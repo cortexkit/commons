@@ -290,9 +290,7 @@ impl HubRefusal {
 #[derive(Clone, Default)]
 pub(crate) struct CredentialRevision {
     pub number: u64,
-    // Publish the hub with its revision so synchronous readers see the update
-    // without taking the async credential lock.
-    hub: Option<HubRef>,
+    pub hub: Option<HubRef>,
     hub_refusal: Option<HubRefusal>,
     // Each client sharing this manager must install the recovered credential
     // before it can expose its connection again.
@@ -396,10 +394,6 @@ impl CredentialManager {
 
     pub fn revision(&self) -> CredentialRevision {
         self.revisions.borrow().clone()
-    }
-
-    pub(crate) fn hub(&self) -> Option<HubRef> {
-        self.revisions.borrow().hub.clone()
     }
 
     fn record_refusal(&self, observed_revision: u64, error: Error) -> Error {

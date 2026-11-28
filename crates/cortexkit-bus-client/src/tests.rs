@@ -145,7 +145,7 @@ async fn box_credential_ignores_stray_hub_reference() {
         let mut subc = FakeSubc::new("nats://127.0.0.1:14222");
         Arc::get_mut(&mut subc).unwrap().issue_hub = Some(hub);
         let manager = CredentialManager::start(subc).await.unwrap();
-        assert_eq!(manager.hub(), None);
+        assert_eq!(manager.revision().hub, None);
     }
 }
 

@@ -213,6 +213,7 @@ async fn renewal_uses_dynamic_jwt_and_reissue_replaces_inbox() {
     assert_eq!(old.inbox_prefix(), "_INBOX.UKEY0");
     assert_eq!(client.inbox_prefix(), "_INBOX.UKEY0");
     assert_eq!(client.box_id(), None);
+    assert_eq!(client.managed.hub(), None);
     manager.renew().await.unwrap();
     old.client().force_reconnect().await.unwrap();
     server.wait_for(|seen| seen.auth.len() >= 2).await;
@@ -230,6 +231,7 @@ async fn renewal_uses_dynamic_jwt_and_reissue_replaces_inbox() {
     assert_eq!(*changes.borrow_and_update(), 1);
     assert_eq!(client.connection().inbox_prefix(), "_INBOX.UKEY1");
     assert_eq!(client.inbox_prefix(), "_INBOX.UKEY1");
+    assert_eq!(client.managed.hub(), None);
     assert_eq!(
         old.inbox_prefix(),
         "_INBOX.UKEY0",

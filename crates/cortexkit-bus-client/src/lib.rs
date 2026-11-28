@@ -166,11 +166,16 @@ pub enum ConnectionState {
 }
 
 struct ManagedConnection {
-    connection: Arc<RwLock<NatsConnection>>,
+    installed: Arc<RwLock<InstalledConnection>>,
     changes: watch::Receiver<u64>,
     outages: Arc<OutageLog>,
     task: tokio::task::JoinHandle<()>,
     forged_deliveries_dropped: Arc<AtomicU64>,
+}
+
+struct InstalledConnection {
+    connection: NatsConnection,
+    hub: Option<HubRef>,
 }
 
 impl Drop for ManagedConnection {
@@ -206,14 +211,19 @@ impl ManagedConnection {
     async fn connect(manager: Arc<CredentialManager>, timeout: Duration) -> Result<Self> {
         let outages = Arc::new(OutageLog::new());
         let mut revisions = manager.revisions();
-        let (connection, lifetime, recovered_at) = loop {
+        let (installed, lifetime, recovered_at) = loop {
             let revision = revisions.borrow_and_update().clone();
             revision.check_hub_availability()?;
             let credential = manager.credential().await;
             match connect_current(manager.clone(), &credential, timeout, &outages).await {
                 Ok((connection, lifetime)) if !revisions.has_changed().unwrap_or(false) => {
                     lifetime.ready(&outages);
-                    break (connection, lifetime, revision.recovered_at());
+                    let recovered_at = revision.recovered_at();
+                    let installed = InstalledConnection {
+                        connection,
+                        hub: revision.hub,
+                    };
+                    break (installed, lifetime, recovered_at);
                 }
                 Ok((connection, mut lifetime)) => {
                     lifetime.retire(&connection).await;
@@ -227,8 +237,8 @@ impl ManagedConnection {
                 }
             }
         };
-        let connection = Arc::new(RwLock::new(connection));
-        let shared = connection.clone();
+        let installed = Arc::new(RwLock::new(installed));
+        let shared = installed.clone();
         let (changes, receiver) = watch::channel(recovered_at);
         let task_outages = outages.clone();
         let task = tokio::spawn(async move {
@@ -246,7 +256,7 @@ impl ManagedConnection {
             }
         });
         Ok(Self {
-            connection,
+            installed,
             changes: receiver,
             outages,
             task,
@@ -255,14 +265,23 @@ impl ManagedConnection {
     }
 
     fn snapshot(&self) -> NatsConnection {
-        snapshot(&self.connection)
+        snapshot(&self.installed)
+    }
+
+    fn hub(&self) -> Option<HubRef> {
+        self.installed
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .hub
+            .clone()
     }
 }
 
-fn snapshot(connection: &RwLock<NatsConnection>) -> NatsConnection {
-    connection
+fn snapshot(installed: &RwLock<InstalledConnection>) -> NatsConnection {
+    installed
         .read()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .connection
         .clone()
 }
 
@@ -324,7 +343,7 @@ async fn renew_credentials(manager: &CredentialManager) {
 
 async fn replace_connections(
     manager: &Arc<CredentialManager>,
-    connection: &RwLock<NatsConnection>,
+    installed: &RwLock<InstalledConnection>,
     changes: &watch::Sender<u64>,
     mut revisions: watch::Receiver<credentials::CredentialRevision>,
     mut lifetime: ConnectionLifetime,
@@ -349,7 +368,7 @@ async fn replace_connections(
             lifetime.log_retirement();
         }
         if credential_changed {
-            lifetime.retire_active(&snapshot(connection), outages).await;
+            lifetime.retire_active(&snapshot(installed), outages).await;
         }
 
         let mut backoff = Duration::from_millis(250);
@@ -373,9 +392,12 @@ async fn replace_connections(
                     replacement_lifetime.retire(&replacement).await;
                     continue;
                 }
-                *connection
+                *installed
                     .write()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner) = replacement;
+                    .unwrap_or_else(std::sync::PoisonError::into_inner) = InstalledConnection {
+                    connection: replacement,
+                    hub: revision.hub,
+                };
                 replacement_lifetime.ready(outages);
                 lifetime = replacement_lifetime;
                 changes.send_replace(revision.number);

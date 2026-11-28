@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.2
+
+- `HubClient::hub()` now follows the installed connection, not the latest
+  credential. This prevents modules from marking a new hub as seeded while
+  still writing to the old one.
+
 ## 0.2.1
 
 - Add `HubClient::hub()` and `HubRef` to identify the hub named by the current

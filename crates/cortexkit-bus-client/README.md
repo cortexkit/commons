@@ -163,11 +163,10 @@ connection never requests a hub credential. The hub credential must name domain
 `hub` and carry the issued box id, its `fed_{box}` account, and its
 `ckdel.{box}.{module}` inbox prefix.
 
-`HubClient::hub()` returns the hub named by the current credential. Read it at
-startup and after reconnecting, once `HubClient::connection_state()` reports
-`Connected`. Also read it when `HubClient::connection_changes()` signals a ready
-replacement. If renewal changes the hub reference, the client replaces the
-connection and notifies that same watch once the replacement is ready. A
+`HubClient::hub()` returns the hub the current connection reaches. Read it
+after connecting at startup and whenever `HubClient::connection_changes()`
+signals a ready replacement. If renewal names a different hub reference,
+`hub()` keeps reporting the installed hub until the replacement is ready. A
 renewal that omits `hub` keeps the last known reference.
 Compare `HubRef::id()` with the id you last seeded. The id is the SHA-256 pin
 of the listener certificate's Subject Public Key Info (SPKI). If the id changed,

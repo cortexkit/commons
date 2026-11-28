@@ -55,17 +55,16 @@ impl HubClient {
         self.box_id.clone()
     }
 
-    /// Returns the hub named by the current credential, or `None` if the
-    /// running ck-bus is older and does not name the hub.
+    /// Returns the hub the current connection reaches, or `None` if the
+    /// credential used for that connection did not name a hub.
     ///
-    /// Read this once [`Self::connection_state`] reports
-    /// [`ConnectionState::Connected`] at startup and after reconnecting. Also
-    /// read it when [`Self::connection_changes`] signals a ready replacement,
-    /// including after a renewal that changes the hub reference. If
-    /// [`HubRef::id`] differs from the id you last seeded, re-send your
-    /// module's share of the data to the new hub.
+    /// The hub reference changes only when a replacement connection is
+    /// installed and [`Self::connection_changes`] notifies. Read it after
+    /// connecting at startup and after each notification. If [`HubRef::id`]
+    /// differs from the id you last seeded, re-send your module's share of the
+    /// data to the new hub.
     pub fn hub(&self) -> Option<HubRef> {
-        self.manager.hub()
+        self.managed.hub()
     }
 
     /// Returns the current raw NATS client for core publishes. A held snapshot
@@ -116,7 +115,7 @@ impl HubClient {
     }
 
     /// Notifies after a replacement connection is ready, including after a
-    /// renewal that changes [`Self::hub`]. The receiver closes
+    /// renewal that names a different hub reference. The receiver closes
     /// when maintenance stops, including after [`Error::HubNotGranted`].
     /// During [`Error::HubUnavailable`] it stays open and notifies once the
     /// recovered connection is ready. Use [`Self::client`] for a fresh snapshot

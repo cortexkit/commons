@@ -10,12 +10,12 @@ use std::{
 use cortexkit_bus_nats::NatsConnection;
 use tokio::sync::watch;
 
-use crate::{BusClient, Error, ManagedConnection, Result};
+use crate::{snapshot, BusClient, Error, InstalledConnection, ManagedConnection, Result};
 
 /// Shared connection-generation handling for long-lived readers.
 #[derive(Clone)]
 pub(crate) struct ConnectionBinding {
-    connection: Arc<RwLock<NatsConnection>>,
+    installed: Arc<RwLock<InstalledConnection>>,
     changes: watch::Receiver<u64>,
     /// The connection the last successful [`Self::bind`] opened on.
     bound: Option<NatsConnection>,
@@ -32,7 +32,7 @@ impl ConnectionBinding {
 
     pub(crate) fn from_managed(managed: &ManagedConnection) -> Self {
         Self {
-            connection: managed.connection.clone(),
+            installed: managed.installed.clone(),
             changes: managed.changes.clone(),
             bound: None,
             forged_deliveries_dropped: managed.forged_deliveries_dropped.clone(),
@@ -42,10 +42,7 @@ impl ConnectionBinding {
     }
 
     pub(crate) fn snapshot(&self) -> NatsConnection {
-        self.connection
-            .read()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .clone()
+        snapshot(&self.installed)
     }
 
     pub(crate) fn has_changed(&self) -> bool {

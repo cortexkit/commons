@@ -1,5 +1,8 @@
 use std::{
-    sync::{Arc, Mutex},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc, Mutex,
+    },
     time::Duration,
 };
 
@@ -7,6 +10,7 @@ use async_trait::async_trait;
 use base64::{engine::general_purpose::STANDARD, Engine};
 use serde_json::{json, Value};
 use subc_protocol::ErrorBody;
+use tokio::sync::Notify;
 
 use super::{FakeSubc, Server};
 use crate::{
@@ -34,6 +38,14 @@ struct HubIssuer {
     renew_fields: Vec<(&'static str, Value)>,
     renew_now: bool,
     server_nonce: Option<&'static str>,
+    signing_gate: SigningGate,
+}
+
+#[derive(Default)]
+struct SigningGate {
+    hold_next_sign: AtomicBool,
+    started: Notify,
+    release: Notify,
 }
 
 fn hub_unavailable(detail: Option<Value>) -> ErrorBody {
@@ -47,6 +59,11 @@ fn hub_unavailable(detail: Option<Value>) -> ErrorBody {
 #[async_trait]
 impl CredentialTransport for HubIssuer {
     async fn call(&self, method: &str, params: Value) -> Result<Value> {
+        let gate = &self.signing_gate;
+        if method == "ckbus.nonce_sign" && gate.hold_next_sign.swap(false, Ordering::Relaxed) {
+            gate.started.notify_one();
+            gate.release.notified().await;
+        }
         let mut calls = self.calls.lock().unwrap();
         let mut issued_count = self.issued.lock().unwrap();
         let issued = *issued_count;
@@ -469,7 +486,9 @@ async fn hub_credential_renewal_notifies_a_ready_connection_when_hub_changes() {
             )],
             ..Default::default()
         });
-        let manager = CredentialManager::start_hub(issuer, MODULE).await.unwrap();
+        let manager = CredentialManager::start_hub(issuer.clone(), MODULE)
+            .await
+            .unwrap();
         let hub = HubClient::connect_manager(manager.clone(), TIMEOUT)
             .await
             .unwrap();
@@ -479,6 +498,10 @@ async fn hub_credential_renewal_notifies_a_ready_connection_when_hub_changes() {
         let initial = hub.hub().unwrap();
         assert_eq!((initial.id(), initial.generation()), (HUB_ID, 1));
 
+        // Block replacement authentication so the renewed credential and the
+        // last installed connection can be inspected separately.
+        let gate = &issuer.signing_gate;
+        gate.hold_next_sign.store(true, Ordering::Relaxed);
         manager.renew().await.unwrap();
 
         tokio::time::timeout(TIMEOUT, revisions.changed())
@@ -486,8 +509,16 @@ async fn hub_credential_renewal_notifies_a_ready_connection_when_hub_changes() {
             .expect("changed hub advances the credential revision")
             .unwrap();
         assert_eq!(revisions.borrow().number, 1);
-        let renewed = hub.hub().unwrap();
-        assert_eq!((renewed.id(), renewed.generation()), (id, generation));
+        tokio::time::timeout(TIMEOUT, gate.started.notified())
+            .await
+            .expect("replacement requests a nonce signature");
+        assert_eq!(
+            hub.hub(),
+            Some(initial),
+            "hub() must keep reporting the installed hub while replacement is blocked"
+        );
+        assert!(!connections.has_changed().unwrap());
+        gate.release.notify_one();
 
         tokio::time::timeout(TIMEOUT, connections.changed())
             .await
@@ -495,7 +526,8 @@ async fn hub_credential_renewal_notifies_a_ready_connection_when_hub_changes() {
             .unwrap();
         assert_eq!(*connections.borrow(), 1);
         assert_eq!(*state.borrow(), ConnectionState::Connected);
-        assert_eq!(hub.hub(), Some(renewed));
+        let installed = hub.hub().unwrap();
+        assert_eq!((installed.id(), installed.generation()), (id, generation));
         assert_eq!(
             server.observed.lock().unwrap().auth[1]["jwt"],
             "hub-renewed-jwt"
@@ -515,12 +547,12 @@ async fn hub_credential_renewal_without_a_hub_change_keeps_the_revision() {
         });
         let manager = CredentialManager::start_hub(issuer, MODULE).await.unwrap();
         let revisions = manager.revisions();
-        let initial = manager.hub().unwrap();
+        let initial = manager.revision().hub.unwrap();
 
         manager.renew().await.unwrap();
 
         assert_eq!(manager.credential().await.jwt, "hub-renewed-jwt");
-        assert_eq!(manager.hub(), Some(initial));
+        assert_eq!(manager.revision().hub, Some(initial));
         assert!(!revisions.has_changed().unwrap());
     }
 }
