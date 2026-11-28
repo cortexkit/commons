@@ -11,7 +11,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use tokio::sync::{watch, Mutex, RwLock};
 
-use crate::{BusClientOptions, Error, Result};
+use crate::{BusClientOptions, Error, HubUnavailableReason, Result};
 
 pub(crate) const REPLACED_CREDENTIAL: &str = "connection credential was replaced";
 
@@ -90,7 +90,9 @@ impl CredentialTransport for SubcTransport {
             )
             .await
             .map_err(|error| match error {
-                subc_client_rs::CallError::Module(body) => Error::Refused(body.code),
+                subc_client_rs::CallError::Module(body) => {
+                    module_refusal(body.code, body.detail.as_ref())
+                }
                 other => match other.route_open_refusal() {
                     Some(body) => Error::RouteRefused {
                         code: body.code.clone(),
@@ -111,6 +113,21 @@ impl CredentialTransport for SubcTransport {
             .cloned()
             .ok_or(Error::Reply("missing result object"))
     }
+}
+
+pub(crate) fn module_refusal(code: String, detail: Option<&Value>) -> Error {
+    if code != "hub_unavailable" {
+        return Error::Refused(code);
+    }
+    let reason = match detail
+        .and_then(|detail| detail.get("reason"))
+        .and_then(Value::as_str)
+    {
+        Some("not_set_up") => HubUnavailableReason::NotSetUp,
+        Some("moving") => HubUnavailableReason::Moving,
+        _ => HubUnavailableReason::Unreachable,
+    };
+    Error::HubUnavailable(reason)
 }
 
 #[async_trait]
@@ -194,14 +211,14 @@ impl Credential {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum HubRefusal {
-    Unavailable,
+    Unavailable(HubUnavailableReason),
     NotGranted,
 }
 
 impl HubRefusal {
     fn from_error(error: &Error) -> Option<Self> {
         match error {
-            Error::Refused(code) if code == "hub_unavailable" => Some(Self::Unavailable),
+            Error::HubUnavailable(reason) => Some(Self::Unavailable(*reason)),
             Error::Refused(code) if code == "hub_not_granted" => Some(Self::NotGranted),
             _ => None,
         }
@@ -209,7 +226,7 @@ impl HubRefusal {
 
     fn error(self) -> Error {
         match self {
-            Self::Unavailable => Error::HubUnavailable,
+            Self::Unavailable(reason) => Error::HubUnavailable(reason),
             Self::NotGranted => Error::HubNotGranted,
         }
     }
@@ -221,7 +238,7 @@ pub(crate) struct CredentialRevision {
     hub_refusal: Option<HubRefusal>,
     // Each client sharing this manager must install the recovered credential
     // before it can expose its connection again.
-    pub recovered_at: u64,
+    recovered_hub: Option<(u64, HubUnavailableReason)>,
 }
 
 impl CredentialRevision {
@@ -232,22 +249,31 @@ impl CredentialRevision {
         Ok(())
     }
 
-    pub fn hub_unavailable(self) -> bool {
-        self.hub_refusal == Some(HubRefusal::Unavailable)
+    pub fn hub_unavailable(self) -> Option<HubUnavailableReason> {
+        match self.hub_refusal {
+            Some(HubRefusal::Unavailable(reason)) => Some(reason),
+            _ => None,
+        }
+    }
+
+    pub fn recovered_at(self) -> u64 {
+        self.recovered_hub.map_or(0, |(number, _)| number)
     }
 
     pub fn check_hub_availability(self) -> Result<()> {
         self.check_hub_grant()?;
-        if self.hub_unavailable() {
-            return Err(Error::HubUnavailable);
+        if let Some(reason) = self.hub_unavailable() {
+            return Err(Error::HubUnavailable(reason));
         }
         Ok(())
     }
 
     pub fn check_hub_connection(self, installed: u64) -> Result<()> {
         self.check_hub_availability()?;
-        if installed < self.recovered_at {
-            return Err(Error::HubUnavailable);
+        if let Some((number, reason)) = self.recovered_hub {
+            if installed < number {
+                return Err(Error::HubUnavailable(reason));
+            }
         }
         Ok(())
     }
@@ -319,7 +345,7 @@ impl CredentialManager {
                     // new key back into recovery. A denied grant is terminal.
                     if revision.hub_refusal == Some(refusal)
                         || revision.hub_refusal == Some(HubRefusal::NotGranted)
-                        || (refusal == HubRefusal::Unavailable
+                        || (matches!(refusal, HubRefusal::Unavailable(_))
                             && revision.number != observed_revision)
                     {
                         return false;
@@ -376,8 +402,8 @@ impl CredentialManager {
         *current = credential;
         self.revisions.send_modify(|revision| {
             revision.number += 1;
-            if revision.hub_unavailable() {
-                revision.recovered_at = revision.number;
+            if let Some(reason) = revision.hub_unavailable() {
+                revision.recovered_hub = Some((revision.number, reason));
                 revision.hub_refusal = None;
             }
         });

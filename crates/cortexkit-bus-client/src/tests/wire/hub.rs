@@ -6,11 +6,12 @@ use std::{
 use async_trait::async_trait;
 use base64::{engine::general_purpose::STANDARD, Engine};
 use serde_json::{json, Value};
+use subc_protocol::ErrorBody;
 
 use super::{FakeSubc, Server};
 use crate::{
-    credentials::{cached_manager, CredentialManager, CredentialTransport},
-    BusClient, BusClientOptions, Error, HubClient, Result,
+    credentials::{cached_manager, module_refusal, CredentialManager, CredentialTransport},
+    BusClient, BusClientOptions, Error, HubClient, HubUnavailableReason, Result,
 };
 
 const BOX: &str = "0123456789abcdef0123456789abcdef";
@@ -24,13 +25,21 @@ struct HubIssuer {
     calls: Mutex<Vec<(String, Value)>>,
     issued: Mutex<usize>,
     fields: Vec<(&'static str, Value)>,
-    issue_refusal: Option<&'static str>,
-    reissue_refusal: Mutex<Option<&'static str>>,
+    issue_refusal: Option<ErrorBody>,
+    reissue_refusal: Mutex<Option<ErrorBody>>,
     renew_refusal: Option<&'static str>,
     sign_refusal: Mutex<Option<&'static str>>,
     renew_fields: Vec<(&'static str, Value)>,
     renew_now: bool,
     server_nonce: Option<&'static str>,
+}
+
+fn hub_unavailable(detail: Option<Value>) -> ErrorBody {
+    ErrorBody {
+        code: "hub_unavailable".into(),
+        message: "hub is unavailable".into(),
+        detail,
+    }
 }
 
 #[async_trait]
@@ -45,12 +54,12 @@ impl CredentialTransport for HubIssuer {
             "ckbus.hub_credential" => {
                 assert_eq!(params, json!({}));
                 let refusal = if issued == 0 {
-                    self.issue_refusal
+                    self.issue_refusal.clone()
                 } else {
-                    *self.reissue_refusal.lock().unwrap()
+                    self.reissue_refusal.lock().unwrap().clone()
                 };
-                if let Some(code) = refusal {
-                    return Err(Error::Refused(code.to_owned()));
+                if let Some(body) = refusal {
+                    return Err(module_refusal(body.code, body.detail.as_ref()));
                 }
                 let mut reply = json!({
                     "jwt": format!("hub-jwt-{issued}"), "credential_public": format!("UHUB{issued}"),
@@ -69,7 +78,7 @@ impl CredentialTransport for HubIssuer {
                     json!({"credential_public": format!("UHUB{}", issued - 1)})
                 );
                 if let Some(code) = self.renew_refusal {
-                    return Err(Error::Refused(code.to_owned()));
+                    return Err(module_refusal(code.to_owned(), None));
                 }
                 let mut reply = json!({"jwt": "hub-renewed-jwt", "exp": exp, "credential_public": params["credential_public"]});
                 for (name, value) in &self.renew_fields {
@@ -84,7 +93,7 @@ impl CredentialTransport for HubIssuer {
                         "nonce_b64": STANDARD.encode(self.server_nonce.unwrap_or("server-nonce"))})
                 );
                 if let Some(code) = self.sign_refusal.lock().unwrap().take() {
-                    return Err(Error::Refused(code.to_owned()));
+                    return Err(module_refusal(code.to_owned(), None));
                 }
                 Ok(json!({"signature_b64": STANDARD.encode([42; 64])}))
             }
@@ -284,14 +293,14 @@ async fn hub_bucket_watch_live_history_origin_and_reset() {
 
     let old = hub.client().unwrap();
     let mut changes = hub.connection_changes();
-    *issuer.reissue_refusal.lock().unwrap() = Some("hub_unavailable");
+    *issuer.reissue_refusal.lock().unwrap() = Some(hub_unavailable(None));
     assert!(matches!(
         manager.reissue("UHUB0").await,
-        Err(Error::HubUnavailable)
+        Err(Error::HubUnavailable(HubUnavailableReason::Unreachable))
     ));
     assert!(matches!(
         hub.watch_bucket(&name).await,
-        Err(Error::HubUnavailable)
+        Err(Error::HubUnavailable(HubUnavailableReason::Unreachable))
     ));
     tokio::time::timeout(TIMEOUT, async {
         while old.flush().await.is_ok() {
@@ -392,33 +401,76 @@ async fn hub_obtains_connects_and_renews_with_hub_domain_and_inbox() {
     assert!(!hub.connection_changes().has_changed().unwrap());
 }
 
+async fn first_issue_refusal(body: ErrorBody) -> Error {
+    let issuer = Arc::new(HubIssuer {
+        issue_refusal: Some(body),
+        ..Default::default()
+    });
+    let result = tokio::time::timeout(
+        TIMEOUT,
+        CredentialManager::start_hub(issuer.clone(), MODULE),
+    )
+    .await
+    .expect("initial hub refusals are not retried");
+    assert_eq!(issuer.calls.lock().unwrap().len(), 1);
+    result.err().expect("hub issuance is refused")
+}
+
 #[tokio::test]
 async fn hub_first_issue_refusals_are_typed_and_not_retried() {
-    let server = Server::start().await;
-    for code in ["hub_unavailable", "hub_not_granted"] {
-        let is_expected = |error: &Error| {
-            matches!(
-                (code, error),
-                ("hub_unavailable", Error::HubUnavailable)
-                    | ("hub_not_granted", Error::HubNotGranted)
-            )
-        };
-        let issuer = Arc::new(HubIssuer {
-            url: server.url.clone(),
-            issue_refusal: Some(code),
-            ..Default::default()
-        });
-        let result = tokio::time::timeout(
-            TIMEOUT,
-            CredentialManager::start_hub(issuer.clone(), MODULE),
-        )
-        .await
-        .unwrap();
+    let error = first_issue_refusal(ErrorBody::new("hub_not_granted", "not granted")).await;
+    assert!(matches!(error, Error::HubNotGranted), "{error:?}");
+
+    let error = first_issue_refusal(
+        ErrorBody::new("ckbus_not_ready", "not ready").with_detail(json!({"reason": "not_set_up"})),
+    )
+    .await;
+    assert!(
+        matches!(&error, Error::Refused(code) if code == "ckbus_not_ready"),
+        "{error:?}"
+    );
+}
+
+#[tokio::test]
+async fn hub_first_issue_preserves_recognized_unavailable_reasons() {
+    use HubUnavailableReason::{Moving, NotSetUp, Unreachable};
+    for (wire, reason) in [
+        ("not_set_up", NotSetUp),
+        ("unreachable", Unreachable),
+        ("moving", Moving),
+    ] {
+        assert_eq!(reason.as_str(), wire);
+        let error = first_issue_refusal(hub_unavailable(Some(json!({"reason": wire})))).await;
         assert!(
-            matches!(result, Err(error) if is_expected(&error)),
-            "{code}"
+            matches!(error, Error::HubUnavailable(actual) if actual == reason),
+            "{wire}: {error:?}"
         );
-        assert_eq!(issuer.calls.lock().unwrap().len(), 1);
+    }
+}
+
+#[tokio::test]
+async fn hub_first_issue_without_detail_defaults_to_unreachable() {
+    let error = first_issue_refusal(hub_unavailable(None)).await;
+    assert!(
+        matches!(
+            error,
+            Error::HubUnavailable(HubUnavailableReason::Unreachable)
+        ),
+        "{error:?}"
+    );
+}
+
+#[tokio::test]
+async fn hub_first_issue_without_recognized_reason_defaults_to_unreachable() {
+    for detail in [json!({}), json!({"reason": "future_reason"})] {
+        let error = first_issue_refusal(hub_unavailable(Some(detail.clone()))).await;
+        assert!(
+            matches!(
+                error,
+                Error::HubUnavailable(HubUnavailableReason::Unreachable)
+            ),
+            "{detail}: {error:?}"
+        );
     }
 }
 
@@ -484,7 +536,7 @@ async fn hub_recovers_from_unavailable_renewal_or_nonce_sign() {
             url: server.url.clone(),
             renew_now: renewal,
             renew_refusal: renewal.then_some("hub_unavailable"),
-            reissue_refusal: Mutex::new(Some("hub_unavailable")),
+            reissue_refusal: Mutex::new(Some(hub_unavailable(None))),
             ..Default::default()
         });
         let manager = CredentialManager::start_hub(issuer.clone(), MODULE)
@@ -497,7 +549,10 @@ async fn hub_recovers_from_unavailable_renewal_or_nonce_sign() {
             hub.client().unwrap().force_reconnect().await.unwrap();
         }
         wait_for_refused_reissues(&issuer, &changes, 2).await;
-        assert!(matches!(hub.client(), Err(Error::HubUnavailable)));
+        assert!(matches!(
+            hub.client(),
+            Err(Error::HubUnavailable(HubUnavailableReason::Unreachable))
+        ));
         assert!(!changes.has_changed().unwrap());
         *issuer.reissue_refusal.lock().unwrap() = None;
 
@@ -713,35 +768,56 @@ async fn hub_and_box_replacements_are_independent() {
 
 #[tokio::test]
 async fn hub_recovers_when_nonce_reissue_is_unavailable_after_connection_ends() {
+    use HubUnavailableReason::{NotSetUp, Unreachable};
     let server = Server::start().await;
     let issuer = Arc::new(HubIssuer {
         url: server.url.clone(),
-        reissue_refusal: Mutex::new(Some("hub_unavailable")),
+        reissue_refusal: Mutex::new(Some(hub_unavailable(Some(json!({"reason": "not_set_up"}))))),
         ..Default::default()
     });
     let manager = CredentialManager::start_hub(issuer.clone(), MODULE)
         .await
         .unwrap();
-    let hub = HubClient::connect_manager(manager, TIMEOUT).await.unwrap();
+    let hub = HubClient::connect_manager(manager.clone(), TIMEOUT)
+        .await
+        .unwrap();
     let mut changes = hub.connection_changes();
     let raw = hub.client().unwrap();
 
     *issuer.sign_refusal.lock().unwrap() = Some("ckbus_credential_revoked");
     raw.drain().await.unwrap();
     tokio::time::timeout(TIMEOUT, async {
-        while !matches!(hub.client(), Err(Error::HubUnavailable)) {
+        while !matches!(hub.client(), Err(Error::HubUnavailable(NotSetUp))) {
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
     })
     .await
     .expect("hub reports the nonce reissue refusal");
-    assert!(matches!(hub.client(), Err(Error::HubUnavailable)));
-    assert!(matches!(hub.jetstream(), Err(Error::HubUnavailable)));
+    assert!(matches!(hub.client(), Err(Error::HubUnavailable(NotSetUp))));
+    assert!(matches!(
+        hub.jetstream(),
+        Err(Error::HubUnavailable(NotSetUp))
+    ));
     assert!(matches!(
         hub.watch_bucket("fixture").await,
-        Err(Error::HubUnavailable)
+        Err(Error::HubUnavailable(NotSetUp))
     ));
     wait_for_refused_reissues(&issuer, &changes, 2).await;
+    assert!(!changes.has_changed().unwrap());
+    *issuer.reissue_refusal.lock().unwrap() =
+        Some(hub_unavailable(Some(json!({"reason": "unreachable"}))));
+    assert!(matches!(
+        manager.reissue("UHUB0").await,
+        Err(Error::HubUnavailable(Unreachable))
+    ));
+    assert!(matches!(
+        hub.client(),
+        Err(Error::HubUnavailable(Unreachable))
+    ));
+    assert!(matches!(
+        hub.watch_bucket("fixture").await,
+        Err(Error::HubUnavailable(Unreachable))
+    ));
     assert!(!changes.has_changed().unwrap());
     *issuer.reissue_refusal.lock().unwrap() = None;
 

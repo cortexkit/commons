@@ -40,16 +40,40 @@ use outage::{ConnectionObservation, OutageLog};
 /// remain enabled. See the crate's Logging section to restore connector details.
 pub const ASYNC_NATS_LOG_DIRECTIVE: &str = "async_nats=warn,async_nats::connector=off";
 
+/// Why a hub credential or connection is unavailable.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum HubUnavailableReason {
+    /// This computer has no hub configured.
+    NotSetUp,
+    /// A configured hub cannot be reached or issue a credential right now.
+    /// Also used when ck-bus does not supply a recognized reason.
+    Unreachable,
+    /// A hub move is in progress.
+    Moving,
+}
+
+impl HubUnavailableReason {
+    /// Returns the reason's wire spelling.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::NotSetUp => "not_set_up",
+            Self::Unreachable => "unreachable",
+            Self::Moving => "moving",
+        }
+    }
+}
+
 /// Errors contain refusal codes, not credential JWTs or nonce signatures.
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
 pub enum Error {
     #[error("ck-bus refused the request: {0}")]
     Refused(String),
-    /// ck-bus cannot reach the hub. Retry initial connect when needed; an
-    /// established hub client recovers in the background.
+    /// The hub is unavailable for the given reason. Retry initial connect when
+    /// needed; an established hub client recovers in the background.
     #[error("ck-bus refused the hub credential: hub_unavailable")]
-    HubUnavailable,
+    HubUnavailable(HubUnavailableReason),
     /// This module is not allowed to use the hub. Do not retry.
     #[error("ck-bus refused the hub credential: hub_not_granted")]
     HubNotGranted,
@@ -127,9 +151,23 @@ pub struct BusClient {
     module: String,
 }
 
+/// The state of an established module bus connection.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum ConnectionState {
+    /// The bus is connected.
+    Connected,
+    /// The client is trying to restore the connection.
+    Reconnecting {
+        /// Milliseconds since the Unix epoch when this outage began.
+        since_unix_ms: u64,
+    },
+}
+
 struct ManagedConnection {
     connection: Arc<RwLock<NatsConnection>>,
     changes: watch::Receiver<u64>,
+    outages: Arc<OutageLog>,
     task: tokio::task::JoinHandle<()>,
     forged_deliveries_dropped: Arc<AtomicU64>,
 }
@@ -174,7 +212,7 @@ impl ManagedConnection {
             match connect_current(manager.clone(), &credential, timeout, &outages).await {
                 Ok((connection, lifetime)) if !revisions.has_changed().unwrap_or(false) => {
                     lifetime.ready(&outages);
-                    break (connection, lifetime, revision.recovered_at);
+                    break (connection, lifetime, revision.recovered_at());
                 }
                 Ok((connection, mut lifetime)) => {
                     lifetime.retire(&connection).await;
@@ -191,6 +229,7 @@ impl ManagedConnection {
         let connection = Arc::new(RwLock::new(connection));
         let shared = connection.clone();
         let (changes, receiver) = watch::channel(recovered_at);
+        let task_outages = outages.clone();
         let task = tokio::spawn(async move {
             // Renewal is a request to ck-bus that can wait or retry while
             // async-nats has already given up on the connection. Run both
@@ -198,8 +237,8 @@ impl ManagedConnection {
             // replacement never cancels a renewal that is still in flight.
             tokio::select! {
                 () = renew_credentials(&manager) => {}
-                () = replace_connections(&manager, &shared, &changes, revisions, lifetime, timeout, &outages) => {}
-                () = outages.report_long_outages() => {}
+                () = replace_connections(&manager, &shared, &changes, revisions, lifetime, timeout, &task_outages) => {}
+                () = task_outages.report_long_outages() => {}
             }
             if manager.revision().check_hub_grant().is_err() {
                 let _ = snapshot(&shared).close(Duration::from_millis(50)).await;
@@ -208,6 +247,7 @@ impl ManagedConnection {
         Ok(Self {
             connection,
             changes: receiver,
+            outages,
             task,
             forged_deliveries_dropped: Arc::new(AtomicU64::new(0)),
         })
@@ -233,7 +273,7 @@ async fn renew_credentials(manager: &CredentialManager) {
         if revision.check_hub_grant().is_err() {
             return;
         }
-        if revision.hub_unavailable() {
+        if revision.hub_unavailable().is_some() {
             // Connection maintenance is reissuing the credential. Do not keep
             // trying to renew the old lease while ck-bus cannot reach the hub.
             retry = None;
@@ -254,7 +294,7 @@ async fn renew_credentials(manager: &CredentialManager) {
             () = tokio::time::sleep(delay) => {}
         }
         if let Err(error) = manager.renew().await {
-            if matches!(error, Error::HubUnavailable) {
+            if matches!(error, Error::HubUnavailable(_)) {
                 continue;
             }
             if matches!(error, Error::HubNotGranted) {
@@ -298,9 +338,7 @@ async fn replace_connections(
             }
             _ = &mut lifetime.ended => {
                 let diagnostics = &lifetime.diagnostics;
-                let ended = (!diagnostics.stale.load(Ordering::Relaxed))
-                    .then_some((outages.as_ref(), diagnostics.server_url.as_str()));
-                diagnostics.observation.finish(ended);
+                diagnostics.observation.finish(Some((outages, &diagnostics.server_url)));
                 false
             }
         };
@@ -310,7 +348,7 @@ async fn replace_connections(
             lifetime.log_retirement();
         }
         if credential_changed {
-            lifetime.retire(&snapshot(connection)).await;
+            lifetime.retire_active(&snapshot(connection), outages).await;
         }
 
         let mut backoff = Duration::from_millis(250);
@@ -323,7 +361,7 @@ async fn replace_connections(
             if revisions.has_changed().unwrap_or(false) {
                 continue;
             }
-            if revision.hub_unavailable() {
+            if revision.hub_unavailable().is_some() {
                 if manager.reissue(&credential.credential_public).await.is_ok() {
                     continue;
                 }
@@ -345,7 +383,7 @@ async fn replace_connections(
 
             let recovering_hub = matches!(
                 manager.revision().check_hub_connection(*changes.borrow()),
-                Err(Error::HubUnavailable)
+                Err(Error::HubUnavailable(_))
             );
             tokio::select! {
                 // A new key normally wakes replacement immediately. During a
@@ -370,6 +408,12 @@ impl BusClient {
     /// Returns a snapshot. A re-issue does not change an already held snapshot.
     pub fn connection(&self) -> NatsConnection {
         self.managed.snapshot()
+    }
+
+    /// Watches the current connection state, including reconnects that reuse
+    /// the same credential. The outage timestamp stays fixed until recovery.
+    pub fn connection_state(&self) -> watch::Receiver<ConnectionState> {
+        self.managed.outages.connection_state()
     }
 
     /// Changes only after a replacement connection with its issued inbox prefix is ready.
@@ -576,6 +620,18 @@ impl ConnectionLifetime {
     async fn retire(&mut self, connection: &NatsConnection) {
         self.diagnostics.stale.store(true, Ordering::Relaxed);
         self.diagnostics.observation.finish(None);
+        self.close(connection).await;
+    }
+
+    async fn retire_active(&mut self, connection: &NatsConnection, outages: &OutageLog) {
+        self.diagnostics.stale.store(true, Ordering::Relaxed);
+        self.diagnostics
+            .observation
+            .retire(outages, &self.diagnostics.server_url);
+        self.close(connection).await;
+    }
+
+    async fn close(&mut self, connection: &NatsConnection) {
         // A connected handler can drain; a reconnecting one can't read that
         // command. It skips further backoff now that its key can never sign.
         let closed = tokio::time::timeout(Duration::from_secs(2), async {

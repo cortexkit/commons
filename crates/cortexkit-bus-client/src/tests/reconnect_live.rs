@@ -24,7 +24,7 @@ use tokio::{
 };
 
 use super::buckets_live::Rig;
-use crate::{EventDelivery, EventItem, EventReader};
+use crate::{ConnectionState, EventDelivery, EventItem, EventReader};
 
 struct Proxy {
     url: String,
@@ -350,10 +350,41 @@ async fn short_outage_keeps_the_same_connection() {
     let mut changes = client.connection_changes();
     changes.borrow_and_update();
     let before = client.connection();
+    let mut states = client.connection_state();
+    assert_eq!(*states.borrow_and_update(), ConnectionState::Connected);
 
+    let outage_start = Instant::now();
     proxy.down();
-    tokio::time::sleep(Duration::from_secs(20)).await;
+    let outage = *tokio::time::timeout(
+        Duration::from_secs(5),
+        states.wait_for(|state| matches!(state, ConnectionState::Reconnecting { .. })),
+    )
+    .await
+    .expect("the live client reports its disconnect")
+    .unwrap();
+    let attempts = proxy.accepts();
+    tokio::time::sleep_until(outage_start + Duration::from_secs(20)).await;
+    assert!(
+        proxy.accepts() > attempts + 1,
+        "the client retried while down"
+    );
+    assert_eq!(
+        *states.borrow(),
+        outage,
+        "retries must not reset the outage start"
+    );
+    assert!(
+        !states.has_changed().unwrap(),
+        "retries must not publish state changes"
+    );
     proxy.up();
+    tokio::time::timeout(
+        Duration::from_secs(15),
+        states.wait_for(|state| *state == ConnectionState::Connected),
+    )
+    .await
+    .expect("the live client reports recovery")
+    .unwrap();
     // A flush completes only once the same connection has reconnected.
     tokio::time::timeout(Duration::from_secs(15), before.client().flush())
         .await
@@ -388,6 +419,7 @@ async fn ended_connection_is_replaced_during_a_pending_renewal() {
     let mut changes = client.connection_changes();
     changes.borrow_and_update();
     let before = client.connection();
+    let mut states = client.connection_state();
 
     // The reader is mid-pull for the whole outage; it must neither fail while
     // the connection is gone nor stay bound to the dead one.
@@ -400,6 +432,13 @@ async fn ended_connection_is_replaced_during_a_pending_renewal() {
     });
     let outage = Instant::now();
     proxy.down();
+    let reconnecting = *tokio::time::timeout(
+        Duration::from_secs(5),
+        states.wait_for(|state| matches!(state, ConnectionState::Reconnecting { .. })),
+    )
+    .await
+    .expect("the live client reports its disconnect")
+    .unwrap();
     tokio::time::timeout(Duration::from_secs(60), async {
         while !ended(&before).await {
             tokio::time::sleep(Duration::from_millis(500)).await;
@@ -414,12 +453,14 @@ async fn ended_connection_is_replaced_during_a_pending_renewal() {
     );
     // Stay down a little longer so the replacement's first attempts fail.
     tokio::time::sleep(Duration::from_secs(2)).await;
+    assert_eq!(*states.borrow(), reconnecting);
     assert!(!pending.is_finished(), "the reader waits for a replacement");
     proxy.up();
     tokio::time::timeout(Duration::from_secs(5), changes.changed())
         .await
         .expect("the client replaces the ended connection without waiting for renewal")
         .unwrap();
+    assert_eq!(*states.borrow(), ConnectionState::Connected);
     renewal.release.notify_one();
     client.connection().client().flush().await.unwrap();
 

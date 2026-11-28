@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.2.0
+
+- **Breaking:** `Error::HubUnavailable` now carries a `HubUnavailableReason`.
+  Change patterns that ignore the reason to `Error::HubUnavailable(_)`. Missing
+  or unknown reasons map to `Unreachable`.
+- Watch `BusClient::connection_state()` for disconnects and recoveries. The
+  outage start timestamp stays fixed across retries so modules can report
+  prolonged outages.
+
 ## 0.1.21
 
 - Use the latest JWT for the same key when a credential renews while NATS nonce signing is in flight.

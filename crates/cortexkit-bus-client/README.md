@@ -146,6 +146,14 @@ for the retired connection; they do not mean the replacement failed. If
 `connection_changes()` does not advance to a ready connection, or the live
 connection reports authentication errors, investigate those separately.
 
+## Connection health
+
+Watch `BusClient::connection_state()` for outages after connecting. Report
+`Degraded` (`bus_unreachable`) when `Reconnecting { since_unix_ms }` has lasted at
+least 60 seconds, and clear that condition on `Connected`. The timestamp marks
+the start of the current outage and does not reset on retries. A module that has
+not connected yet tracks its own failed `BusClient::connect` calls.
+
 ## Hub connection
 
 Use `HubClient::connect(subc, opts)` with the same daemon consumer and module
@@ -164,12 +172,18 @@ against its own consumer and bucket, and reports bucket resets as described belo
 The hub connection renews independently, with the same bounded NATS reconnect
 behavior as the box connection.
 
-If the first `HubClient::connect` returns `Error::HubUnavailable`, retry when the
-module next needs the hub. An established client recovers from that refusal in
-the background. While it recovers, `client()`, `jetstream()`, and `watch_bucket()`
-return `HubUnavailable`. An open bucket watch that loses its connection waits
-for the replacement and resumes on it. `Error::HubNotGranted` is terminal and
-stops maintenance, closing the connection change watch.
+If the first `HubClient::connect` returns `Error::HubUnavailable(reason)`, retry
+when the module next needs the hub. Use the `HubUnavailableReason` to explain
+what is blocking shared features: `NotSetUp` means no hub is configured (for an
+older install, run `ck upgrade`), `Unreachable` means the hub cannot be reached
+or issue credentials now, and `Moving` means a hub move is in progress. A missing
+or unrecognized reason is treated as `Unreachable`.
+
+An established client recovers in the background. While it recovers, `client()`,
+`jetstream()`, and `watch_bucket()` return `Error::HubUnavailable` with the latest
+reason. An open bucket watch that loses its connection waits for the replacement
+and resumes on it. `Error::HubNotGranted` is terminal and stops maintenance,
+closing the connection change watch.
 
 ## Publishing and reading rules
 

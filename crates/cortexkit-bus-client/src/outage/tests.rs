@@ -66,6 +66,7 @@ fn credential_expiry_quietly_reconnects_then_plain_disconnect_warns() {
     let connection = ConnectionObservation::default();
     emit(&connection, &log, Event::Connected);
     connection.ready(&log, SERVER);
+    let states = log.connection_state();
 
     emit(
         &connection,
@@ -73,7 +74,9 @@ fn credential_expiry_quietly_reconnects_then_plain_disconnect_warns() {
         Event::ServerError(ServerError::Other("User Authentication Expired".into())),
     );
     emit(&connection, &log, Event::Disconnected);
+    assert_eq!(*states.borrow(), ConnectionState::Connected);
     emit(&connection, &log, Event::Connected);
+    assert!(!states.has_changed().unwrap());
 
     emit(&connection, &log, Event::Disconnected);
     emit(&connection, &log, Event::Connected);
@@ -119,6 +122,7 @@ async fn credential_expiry_still_reports_long_outage_and_failed_retries() {
     let connection = ConnectionObservation::default();
     emit(&connection, &log, Event::Connected);
     connection.ready(&log, SERVER);
+    let states = log.connection_state();
     emit(
         &connection,
         &log,
@@ -132,6 +136,10 @@ async fn credential_expiry_still_reports_long_outage_and_failed_retries() {
             Event::ClientError(ClientError::Other(kind.into())),
         );
     }
+    assert!(matches!(
+        *states.borrow(),
+        ConnectionState::Reconnecting { since_unix_ms: 1.. }
+    ));
     tokio::task::yield_now().await;
 
     tokio::time::advance(FIRST_REPORT - Duration::from_secs(1)).await;
@@ -150,6 +158,7 @@ async fn credential_expiry_still_reports_long_outage_and_failed_retries() {
     );
 
     emit(&connection, &log, Event::Connected);
+    assert_eq!(*states.borrow(), ConnectionState::Connected);
     let lines = capture.lines();
     assert_eq!(lines.len(), 2, "{lines:?}");
     assert!(

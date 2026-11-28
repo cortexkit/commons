@@ -1,8 +1,13 @@
-use std::{sync::Mutex, time::Duration};
+use std::{
+    sync::Mutex,
+    time::{Duration, SystemTime, UNIX_EPOCH},
+};
 
 use async_nats::{ClientError, ConnectErrorKind, Event, ServerError};
 use cortexkit_bus_nats::NatsConnectionEvent;
 use tokio::{sync::watch, time::Instant};
+
+use crate::ConnectionState;
 
 const FIRST_REPORT: Duration = Duration::from_secs(60);
 const REPORT_INTERVAL: Duration = Duration::from_secs(600);
@@ -13,6 +18,7 @@ const CREDENTIAL_EXPIRED: &str = "User Authentication Expired";
 struct Outage {
     server: String,
     started: Instant,
+    since_unix_ms: u64,
     next_report: Instant,
     failed_retries: u64,
     credential_reconnect: bool,
@@ -20,15 +26,41 @@ struct Outage {
 
 /// Shared by a managed connection and its replacements, since async-nats can
 /// use up its reconnect budget before the first long-outage report is due.
-pub(crate) struct OutageLog(watch::Sender<Option<Outage>>);
+pub(crate) struct OutageLog {
+    outages: watch::Sender<Option<Outage>>,
+    connection_state: watch::Sender<ConnectionState>,
+}
 
 impl OutageLog {
     pub(crate) fn new() -> Self {
-        Self(watch::Sender::new(None))
+        Self {
+            outages: watch::Sender::new(None),
+            connection_state: watch::Sender::new(ConnectionState::Connected),
+        }
+    }
+
+    pub(crate) fn connection_state(&self) -> watch::Receiver<ConnectionState> {
+        self.connection_state.subscribe()
+    }
+
+    fn publish_state(&self, next: ConnectionState) {
+        self.connection_state.send_if_modified(|state| {
+            if *state == next {
+                return false;
+            }
+            *state = next;
+            true
+        });
+    }
+
+    fn publish_outage(&self, outage: &Outage) {
+        self.publish_state(ConnectionState::Reconnecting {
+            since_unix_ms: outage.since_unix_ms,
+        });
     }
 
     fn disconnected(&self, server: &str, credential_reconnect: bool) {
-        self.0.send_if_modified(|state| {
+        self.outages.send_if_modified(|state| {
             if state.is_some() {
                 return false;
             }
@@ -38,22 +70,30 @@ impl OutageLog {
             } else {
                 tracing::warn!("bus connection to {server} lost; reconnecting");
             }
-            *state = Some(Outage {
+            let outage = Outage {
                 server: server.to_owned(),
                 started: now,
+                since_unix_ms: unix_ms(),
                 next_report: now + FIRST_REPORT,
                 failed_retries: 0,
                 credential_reconnect,
-            });
+            };
+            // An expired JWT normally redials successfully with its renewed
+            // credential. Publish this outage only once the redial fails.
+            if !credential_reconnect {
+                self.publish_outage(&outage);
+            }
+            *state = Some(outage);
             true
         });
     }
 
     fn connected(&self, server: &str) {
-        self.0.send_if_modified(|state| {
+        self.outages.send_if_modified(|state| {
             let Some(outage) = state.take() else {
                 return false;
             };
+            self.publish_state(ConnectionState::Connected);
             let elapsed = outage.started.elapsed();
             let outage_ms = elapsed.as_millis() as u64;
             if outage.credential_reconnect && elapsed < FIRST_REPORT {
@@ -76,9 +116,10 @@ impl OutageLog {
     fn retry_failed(&self) -> bool {
         // A failed retry does not change the next report's deadline.
         let mut counted = false;
-        self.0.send_if_modified(|state| {
+        self.outages.send_if_modified(|state| {
             if let Some(outage) = state {
                 outage.failed_retries += 1;
+                self.publish_outage(outage);
                 counted = true;
             }
             false
@@ -86,8 +127,15 @@ impl OutageLog {
         counted
     }
 
+    fn ended(&self, server: &str) {
+        self.disconnected(server, false);
+        if let Some(outage) = self.outages.borrow().as_ref() {
+            self.publish_outage(outage);
+        }
+    }
+
     pub(crate) async fn report_long_outages(&self) {
-        let mut outages = self.0.subscribe();
+        let mut outages = self.outages.subscribe();
         loop {
             let deadline = outages.borrow_and_update().as_ref().map(|s| s.next_report);
             if let Some(deadline) = deadline {
@@ -96,7 +144,7 @@ impl OutageLog {
                     _ = outages.changed() => continue,
                     () = tokio::time::sleep_until(deadline) => {}
                 }
-                self.0.send_if_modified(|state| {
+                self.outages.send_if_modified(|state| {
                     let now = Instant::now();
                     let Some(outage) = state.as_mut().filter(|s| s.next_report <= now) else {
                         return false;
@@ -117,6 +165,13 @@ impl OutageLog {
     }
 }
 
+fn unix_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis() as u64
+}
+
 #[derive(Default, PartialEq)]
 enum Status {
     #[default]
@@ -127,14 +182,14 @@ enum Status {
 }
 
 #[derive(Default)]
-struct ConnectionState {
+struct ObservationState {
     status: Status,
     ready: bool,
     credential_expired: bool,
 }
 
 #[derive(Default)]
-pub(crate) struct ConnectionObservation(Mutex<ConnectionState>);
+pub(crate) struct ConnectionObservation(Mutex<ObservationState>);
 
 impl ConnectionObservation {
     pub(crate) fn observe(
@@ -193,12 +248,12 @@ impl ConnectionObservation {
                 Event::ClientError(error) => {
                     let folded = match error {
                         ClientError::Other(kind) => {
-                            let in_outage = log.retry_failed();
+                            let in_outage = state.status != Status::Finished && log.retry_failed();
                             transient_retry(kind) && (in_outage || state.status == Status::Finished)
                         }
                         // The manager keeps reconnecting even after this handler gives up.
                         ClientError::MaxReconnects => {
-                            state.status == Status::Finished || log.0.borrow().is_some()
+                            state.status == Status::Finished || log.outages.borrow().is_some()
                         }
                         _ => false,
                     };
@@ -210,6 +265,10 @@ impl ConnectionObservation {
                     tracing::warn!(server, subscription, "slow bus consumer")
                 }
                 Event::LameDuckMode => tracing::warn!(server, "bus server entered lame-duck mode"),
+                Event::Closed if state.status != Status::Finished => {
+                    state.status = Status::Disconnected;
+                    log.ended(server);
+                }
                 Event::Connected | Event::Disconnected | Event::Closed | Event::Draining => {}
             },
             _ => {}
@@ -236,8 +295,17 @@ impl ConnectionObservation {
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         if let Some((log, server)) = ended {
             // A handler can exit before its queued Disconnected is delivered.
-            log.disconnected(server, false);
+            log.ended(server);
         }
+        state.status = Status::Finished;
+    }
+
+    pub(crate) fn retire(&self, log: &OutageLog, server: &str) {
+        let mut state = self
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        log.disconnected(server, state.credential_expired);
         state.status = Status::Finished;
     }
 }
