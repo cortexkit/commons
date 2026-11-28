@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.2.1
+
+- Add `HubClient::hub()` and `HubRef` to identify the hub named by the current
+  credential. The `ckbus.hub_credential` reply may include
+  `"hub": {"id": "<64 lowercase hex>", "generation": "<decimal string>"}`.
+  The id is the SHA-256 pin of the listener certificate's Subject Public Key
+  Info (SPKI); older issuance replies that omit `hub` leave it unknown. A
+  renewal that changes the hub reference replaces the connection and notifies
+  `connection_changes()` once it is ready.
+- Add `HubClient::connection_state()` to watch hub disconnects and reconnects.
+
 ## 0.2.0
 
 - **Breaking:** `Error::HubUnavailable` now carries a `HubUnavailableReason`.

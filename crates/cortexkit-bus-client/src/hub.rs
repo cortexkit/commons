@@ -8,7 +8,7 @@ use tokio::sync::watch;
 use crate::{
     binding::ConnectionBinding,
     credentials::{self, CredentialManager, HUB_DOMAIN},
-    BucketWatch, BusClientOptions, Error, ManagedConnection, Result,
+    BucketWatch, BusClientOptions, ConnectionState, Error, HubRef, ManagedConnection, Result,
 };
 
 /// A module's separate federation-account connection to the hub.
@@ -55,6 +55,19 @@ impl HubClient {
         self.box_id.clone()
     }
 
+    /// Returns the hub named by the current credential, or `None` if the
+    /// running ck-bus is older and does not name the hub.
+    ///
+    /// Read this once [`Self::connection_state`] reports
+    /// [`ConnectionState::Connected`] at startup and after reconnecting. Also
+    /// read it when [`Self::connection_changes`] signals a ready replacement,
+    /// including after a renewal that changes the hub reference. If
+    /// [`HubRef::id`] differs from the id you last seeded, re-send your
+    /// module's share of the data to the new hub.
+    pub fn hub(&self) -> Option<HubRef> {
+        self.manager.hub()
+    }
+
     /// Returns the current raw NATS client for core publishes. A held snapshot
     /// does not follow credential replacements; get a new one after a change.
     /// Returns [`Error::HubUnavailable`] with the latest reason until recovery
@@ -96,7 +109,14 @@ impl HubClient {
         .await
     }
 
-    /// Notifies after a replacement connection is ready. The receiver closes
+    /// Watches the current hub connection state, including reconnects that
+    /// reuse the same credential. The outage timestamp stays fixed until recovery.
+    pub fn connection_state(&self) -> watch::Receiver<ConnectionState> {
+        self.managed.outages.connection_state()
+    }
+
+    /// Notifies after a replacement connection is ready, including after a
+    /// renewal that changes [`Self::hub`]. The receiver closes
     /// when maintenance stops, including after [`Error::HubNotGranted`].
     /// During [`Error::HubUnavailable`] it stays open and notifies once the
     /// recovered connection is ready. Use [`Self::client`] for a fresh snapshot

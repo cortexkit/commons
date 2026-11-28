@@ -135,6 +135,53 @@ pub(crate) trait CredentialTransport: Send + Sync {
     async fn call(&self, method: &str, params: Value) -> Result<Value>;
 }
 
+/// The hub identity and configuration generation supplied by ck-bus.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct HubRef {
+    id: Arc<str>,
+    generation: u64,
+}
+
+impl HubRef {
+    /// The lowercase hex SHA-256 pin of the hub listener certificate's
+    /// Subject Public Key Info (SPKI).
+    pub fn id(&self) -> &str {
+        &self.id
+    }
+
+    /// The generation of this computer's hub configuration.
+    pub fn generation(&self) -> u64 {
+        self.generation
+    }
+
+    fn parse(value: &Value) -> Result<Self> {
+        let hub = value
+            .as_object()
+            .ok_or(Error::Reply("invalid hub object"))?;
+        let id = hub
+            .get("id")
+            .and_then(Value::as_str)
+            .filter(|id| {
+                id.len() == 64
+                    && id
+                        .bytes()
+                        .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
+            })
+            .ok_or(Error::Reply("missing or invalid hub.id"))?;
+        let generation = hub
+            .get("generation")
+            .and_then(Value::as_str)
+            .filter(|generation| generation.bytes().all(|byte| byte.is_ascii_digit()))
+            .and_then(|generation| generation.parse().ok())
+            .ok_or(Error::Reply("missing or invalid hub.generation"))?;
+        Ok(Self {
+            id: Arc::from(id),
+            generation,
+        })
+    }
+}
+
 #[derive(Clone, Deserialize)]
 pub(crate) struct Credential {
     pub jwt: String,
@@ -145,6 +192,8 @@ pub(crate) struct Credential {
     pub inbox_prefix: String,
     #[serde(skip)]
     box_id: Option<BoxId>,
+    #[serde(skip)]
+    hub: Option<HubRef>,
 }
 
 impl Credential {
@@ -163,6 +212,11 @@ impl Credential {
                     .and_then(|id| BoxId::parse(id).ok())
                     .ok_or(Error::Reply("missing or invalid hub credential box id"))?,
             )
+        } else {
+            None
+        };
+        let hub = if hub_module.is_some() {
+            value.get("hub").map(HubRef::parse).transpose()?
         } else {
             None
         };
@@ -205,6 +259,7 @@ impl Credential {
             return Err(Error::Reply("expected a plaintext loopback NATS URL"));
         }
         credential.box_id = hub_box;
+        credential.hub = hub;
         Ok(credential)
     }
 }
@@ -232,9 +287,12 @@ impl HubRefusal {
     }
 }
 
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Default)]
 pub(crate) struct CredentialRevision {
     pub number: u64,
+    // Publish the hub with its revision so synchronous readers see the update
+    // without taking the async credential lock.
+    hub: Option<HubRef>,
     hub_refusal: Option<HubRefusal>,
     // Each client sharing this manager must install the recovered credential
     // before it can expose its connection again.
@@ -242,25 +300,25 @@ pub(crate) struct CredentialRevision {
 }
 
 impl CredentialRevision {
-    pub fn check_hub_grant(self) -> Result<()> {
+    pub fn check_hub_grant(&self) -> Result<()> {
         if self.hub_refusal == Some(HubRefusal::NotGranted) {
             return Err(Error::HubNotGranted);
         }
         Ok(())
     }
 
-    pub fn hub_unavailable(self) -> Option<HubUnavailableReason> {
+    pub fn hub_unavailable(&self) -> Option<HubUnavailableReason> {
         match self.hub_refusal {
             Some(HubRefusal::Unavailable(reason)) => Some(reason),
             _ => None,
         }
     }
 
-    pub fn recovered_at(self) -> u64 {
+    pub fn recovered_at(&self) -> u64 {
         self.recovered_hub.map_or(0, |(number, _)| number)
     }
 
-    pub fn check_hub_availability(self) -> Result<()> {
+    pub fn check_hub_availability(&self) -> Result<()> {
         self.check_hub_grant()?;
         if let Some(reason) = self.hub_unavailable() {
             return Err(Error::HubUnavailable(reason));
@@ -268,7 +326,7 @@ impl CredentialRevision {
         Ok(())
     }
 
-    pub fn check_hub_connection(self, installed: u64) -> Result<()> {
+    pub fn check_hub_connection(&self, installed: u64) -> Result<()> {
         self.check_hub_availability()?;
         if let Some((number, reason)) = self.recovered_hub {
             if installed < number {
@@ -315,7 +373,10 @@ impl CredentialManager {
                 }
                 error
             })?;
-        let (revisions, _) = watch::channel(CredentialRevision::default());
+        let (revisions, _) = watch::channel(CredentialRevision {
+            hub: credential.hub.clone(),
+            ..Default::default()
+        });
         Ok(Arc::new(Self {
             transport,
             hub_module,
@@ -334,7 +395,11 @@ impl CredentialManager {
     }
 
     pub fn revision(&self) -> CredentialRevision {
-        *self.revisions.borrow()
+        self.revisions.borrow().clone()
+    }
+
+    pub(crate) fn hub(&self) -> Option<HubRef> {
+        self.revisions.borrow().hub.clone()
     }
 
     fn record_refusal(&self, observed_revision: u64, error: Error) -> Error {
@@ -402,6 +467,7 @@ impl CredentialManager {
         *current = credential;
         self.revisions.send_modify(|revision| {
             revision.number += 1;
+            revision.hub = current.hub.clone();
             if let Some(reason) = revision.hub_unavailable() {
                 revision.recovered_hub = Some((revision.number, reason));
                 revision.hub_refusal = None;
@@ -472,7 +538,7 @@ impl CredentialManager {
             .await;
         match value {
             Ok(value) => {
-                if let Some(box_id) = &observed.box_id {
+                let hub = if let Some(box_id) = &observed.box_id {
                     for (field, expected, error) in [
                         (
                             "box_id",
@@ -497,7 +563,10 @@ impl CredentialManager {
                             return Err(Error::Reply(error));
                         }
                     }
-                }
+                    value.get("hub").map(HubRef::parse).transpose()?
+                } else {
+                    None
+                };
                 #[derive(Deserialize)]
                 struct Renewal {
                     jwt: String,
@@ -519,6 +588,13 @@ impl CredentialManager {
                 let mut current = self.current.write().await;
                 current.jwt = renewal.jwt;
                 current.exp = renewal.exp;
+                if let Some(hub) = hub.filter(|hub| current.hub.as_ref() != Some(hub)) {
+                    current.hub = Some(hub.clone());
+                    self.revisions.send_modify(|revision| {
+                        revision.number += 1;
+                        revision.hub = Some(hub);
+                    });
+                }
                 Ok(())
             }
             Err(error) if needs_reissue(&error) => {

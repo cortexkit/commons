@@ -11,13 +11,15 @@ use subc_protocol::ErrorBody;
 use super::{FakeSubc, Server};
 use crate::{
     credentials::{cached_manager, module_refusal, CredentialManager, CredentialTransport},
-    BusClient, BusClientOptions, Error, HubClient, HubUnavailableReason, Result,
+    BusClient, BusClientOptions, ConnectionState, Error, HubClient, HubRef, HubUnavailableReason,
+    Result,
 };
 
 const BOX: &str = "0123456789abcdef0123456789abcdef";
 const MODULE: &str = "test_module";
 const PREFIX: &str = "ckdel.0123456789abcdef0123456789abcdef.test_module";
 const TIMEOUT: Duration = Duration::from_secs(5);
+const HUB_ID: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 
 #[derive(Default)]
 struct HubIssuer {
@@ -357,6 +359,7 @@ async fn hub_obtains_connects_and_renews_with_hub_domain_and_inbox() {
         .await
         .unwrap();
     assert_eq!(hub.box_id().as_ref().map(|id| id.as_str()), Some(BOX));
+    assert_eq!(hub.hub(), None);
     let raw = hub.client().unwrap();
     let context = hub.jetstream().unwrap();
     assert!(raw.new_inbox().starts_with(&format!("{PREFIX}.")));
@@ -399,6 +402,127 @@ async fn hub_obtains_connects_and_renews_with_hub_domain_and_inbox() {
     );
     assert_eq!(hub.box_id().as_ref().map(|id| id.as_str()), Some(BOX));
     assert!(!hub.connection_changes().has_changed().unwrap());
+}
+
+#[tokio::test]
+async fn hub_credential_exposes_hub_reference() {
+    let server = Server::start().await;
+    let issuer = Arc::new(HubIssuer {
+        url: server.url.clone(),
+        fields: vec![(
+            "hub",
+            json!({"id": HUB_ID, "generation": "18446744073709551615"}),
+        )],
+        ..Default::default()
+    });
+    let manager = CredentialManager::start_hub(issuer, MODULE).await.unwrap();
+    let hub = HubClient::connect_manager(manager, TIMEOUT).await.unwrap();
+
+    let reference: HubRef = hub.hub().expect("credential names the hub");
+    assert_eq!(reference.id(), HUB_ID);
+    assert_eq!(reference.generation(), u64::MAX);
+}
+
+#[tokio::test]
+async fn hub_credential_refuses_malformed_hub_reference() {
+    for (hub, field) in [
+        (Value::Null, "hub"),
+        (json!({"id": "0123", "generation": "1"}), "hub.id"),
+        (
+            json!({"id": HUB_ID.to_ascii_uppercase(), "generation": "1"}),
+            "hub.id",
+        ),
+        (json!({"id": "g".repeat(64), "generation": "1"}), "hub.id"),
+        (json!({"generation": "1"}), "hub.id"),
+        (json!({"id": HUB_ID}), "hub.generation"),
+        (json!({"id": HUB_ID, "generation": 1}), "hub.generation"),
+        (json!({"id": HUB_ID, "generation": "one"}), "hub.generation"),
+        (json!({"id": HUB_ID, "generation": "+1"}), "hub.generation"),
+        (
+            json!({"id": HUB_ID, "generation": "18446744073709551616"}),
+            "hub.generation",
+        ),
+    ] {
+        let issuer = Arc::new(HubIssuer {
+            url: "nats://127.0.0.1:4222".into(),
+            fields: vec![("hub", hub.clone())],
+            ..Default::default()
+        });
+        assert!(
+            matches!(CredentialManager::start_hub(issuer, MODULE).await, Err(Error::Reply(reason)) if reason.contains(field)),
+            "expected an error naming {field} for {hub}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn hub_credential_renewal_notifies_a_ready_connection_when_hub_changes() {
+    let new_id = "f".repeat(64);
+    for (id, generation) in [(new_id.as_str(), 1), (HUB_ID, 2)] {
+        let server = Server::start().await;
+        let issuer = Arc::new(HubIssuer {
+            url: server.url.clone(),
+            fields: vec![("hub", json!({"id": HUB_ID, "generation": "1"}))],
+            renew_fields: vec![(
+                "hub",
+                json!({"id": id, "generation": generation.to_string()}),
+            )],
+            ..Default::default()
+        });
+        let manager = CredentialManager::start_hub(issuer, MODULE).await.unwrap();
+        let hub = HubClient::connect_manager(manager.clone(), TIMEOUT)
+            .await
+            .unwrap();
+        let mut revisions = manager.revisions();
+        let mut connections = hub.connection_changes();
+        let state = hub.connection_state();
+        let initial = hub.hub().unwrap();
+        assert_eq!((initial.id(), initial.generation()), (HUB_ID, 1));
+
+        manager.renew().await.unwrap();
+
+        tokio::time::timeout(TIMEOUT, revisions.changed())
+            .await
+            .expect("changed hub advances the credential revision")
+            .unwrap();
+        assert_eq!(revisions.borrow().number, 1);
+        let renewed = hub.hub().unwrap();
+        assert_eq!((renewed.id(), renewed.generation()), (id, generation));
+
+        tokio::time::timeout(TIMEOUT, connections.changed())
+            .await
+            .expect("changed hub notifies once the connection is ready")
+            .unwrap();
+        assert_eq!(*connections.borrow(), 1);
+        assert_eq!(*state.borrow(), ConnectionState::Connected);
+        assert_eq!(hub.hub(), Some(renewed));
+        assert_eq!(
+            server.observed.lock().unwrap().auth[1]["jwt"],
+            "hub-renewed-jwt"
+        );
+    }
+}
+
+#[tokio::test]
+async fn hub_credential_renewal_without_a_hub_change_keeps_the_revision() {
+    let hub = json!({"id": HUB_ID, "generation": "1"});
+    for renew_fields in [vec![], vec![("hub", hub.clone())]] {
+        let issuer = Arc::new(HubIssuer {
+            url: "nats://127.0.0.1:4222".into(),
+            fields: vec![("hub", hub.clone())],
+            renew_fields,
+            ..Default::default()
+        });
+        let manager = CredentialManager::start_hub(issuer, MODULE).await.unwrap();
+        let revisions = manager.revisions();
+        let initial = manager.hub().unwrap();
+
+        manager.renew().await.unwrap();
+
+        assert_eq!(manager.credential().await.jwt, "hub-renewed-jwt");
+        assert_eq!(manager.hub(), Some(initial));
+        assert!(!revisions.has_changed().unwrap());
+    }
 }
 
 async fn first_issue_refusal(body: ErrorBody) -> Error {
@@ -644,6 +768,11 @@ async fn hub_renewal_refuses_changed_metadata_but_accepts_matching_echoes() {
             "inbox_prefix",
             Value::Null,
             "renewal changed the inbox prefix",
+        ),
+        (
+            "hub",
+            json!({"id": HUB_ID, "generation": "bad"}),
+            "missing or invalid hub.generation",
         ),
     ] {
         let issuer = Arc::new(HubIssuer {

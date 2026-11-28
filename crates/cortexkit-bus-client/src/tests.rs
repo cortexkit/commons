@@ -21,6 +21,7 @@ mod reconnect_live;
 pub(crate) struct FakeSubc {
     pub issues: AtomicUsize,
     pub issue_exp: AtomicU64,
+    issue_hub: Option<Value>,
     pub renewals: AtomicUsize,
     pub refusals: Mutex<Vec<String>>,
     pub renew_refusal: Mutex<Option<String>>,
@@ -34,6 +35,7 @@ impl FakeSubc {
         Arc::new(Self {
             issues: AtomicUsize::new(0),
             issue_exp: AtomicU64::new(0),
+            issue_hub: None,
             renewals: AtomicUsize::new(0),
             refusals: Mutex::new(vec![]),
             renew_refusal: Mutex::new(None),
@@ -73,13 +75,17 @@ impl CredentialTransport for FakeSubc {
                     0 => expiry(),
                     exp => exp,
                 };
-                Ok(json!({
+                let mut reply = json!({
                     "jwt": format!("jwt-{count}"), "exp": exp, "acct": "box_test",
                     "credential_public": format!("UKEY{count}"),
                     "server_url": self.url, "inbox_prefix": format!("_INBOX.UKEY{count}"),
                     "spawn_generation": 7, "credential_epoch": count,
                     "user_jwt_id": format!("id-{count}"),
-                }))
+                });
+                if let Some(hub) = &self.issue_hub {
+                    reply["hub"] = hub.clone();
+                }
+                Ok(reply)
             }
             "ckbus.credential_renew" => {
                 let refusal = self.renew_refusal.lock().unwrap().clone();
@@ -128,6 +134,19 @@ async fn credential_and_nonce_use_key_without_seed() {
         calls[1].1,
         json!({"credential_public": "UKEY0", "nonce_b64": STANDARD.encode(b"server-nonce")})
     );
+}
+
+#[tokio::test]
+async fn box_credential_ignores_stray_hub_reference() {
+    for hub in [
+        json!({"id": "a".repeat(64), "generation": "1"}),
+        Value::Null,
+    ] {
+        let mut subc = FakeSubc::new("nats://127.0.0.1:14222");
+        Arc::get_mut(&mut subc).unwrap().issue_hub = Some(hub);
+        let manager = CredentialManager::start(subc).await.unwrap();
+        assert_eq!(manager.hub(), None);
+    }
 }
 
 #[tokio::test]

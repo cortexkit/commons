@@ -9,6 +9,7 @@ mod live;
 mod outage;
 
 pub use buckets::{Bucket, BucketEntry, BucketItem, BucketWatch};
+pub use credentials::HubRef;
 pub use events::{EventDelivery, EventItem, EventReader, MalformedDelivery, MalformedReason};
 pub use hub::HubClient;
 pub use live::LiveHints;
@@ -206,7 +207,7 @@ impl ManagedConnection {
         let outages = Arc::new(OutageLog::new());
         let mut revisions = manager.revisions();
         let (connection, lifetime, recovered_at) = loop {
-            let revision = *revisions.borrow_and_update();
+            let revision = revisions.borrow_and_update().clone();
             revision.check_hub_availability()?;
             let credential = manager.credential().await;
             match connect_current(manager.clone(), &credential, timeout, &outages).await {
@@ -269,7 +270,7 @@ async fn renew_credentials(manager: &CredentialManager) {
     let mut revisions = manager.revisions();
     let mut retry = None;
     loop {
-        let revision = *revisions.borrow_and_update();
+        let revision = revisions.borrow_and_update().clone();
         if revision.check_hub_grant().is_err() {
             return;
         }
@@ -353,7 +354,7 @@ async fn replace_connections(
 
         let mut backoff = Duration::from_millis(250);
         loop {
-            let revision = *revisions.borrow_and_update();
+            let revision = revisions.borrow_and_update().clone();
             if revision.check_hub_grant().is_err() {
                 return;
             }

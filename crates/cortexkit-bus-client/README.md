@@ -89,8 +89,8 @@ JWTs last fifteen minutes. A background task renews roughly five minutes before
 `exp`, with zero to six seconds of process jitter. The dynamic NATS auth callback
 reads the latest JWT for that connection's credential public key on each
 reconnect. Renewal must keep the same inbox prefix; older replies that omit the
-prefix leave it unchanged. Renewal does not replace the connection or emit a
-change notification.
+prefix leave it unchanged. Box credential renewal does not replace the
+connection or emit a change notification.
 
 `ckbus_credential_superseded` and `ckbus_credential_revoked` from signing or
 renewal cause one single-flight re-issue for the observed key. Managers are
@@ -162,6 +162,19 @@ federation-account connection and does not require a `BusClient`. Opening a box
 connection never requests a hub credential. The hub credential must name domain
 `hub` and carry the issued box id, its `fed_{box}` account, and its
 `ckdel.{box}.{module}` inbox prefix.
+
+`HubClient::hub()` returns the hub named by the current credential. Read it at
+startup and after reconnecting, once `HubClient::connection_state()` reports
+`Connected`. Also read it when `HubClient::connection_changes()` signals a ready
+replacement. If renewal changes the hub reference, the client replaces the
+connection and notifies that same watch once the replacement is ready. A
+renewal that omits `hub` keeps the last known reference.
+Compare `HubRef::id()` with the id you last seeded. The id is the SHA-256 pin
+of the listener certificate's Subject Public Key Info (SPKI). If the id changed,
+re-send your module's share of the data to the new hub.
+`HubRef::generation()` is this computer's hub configuration generation; only a
+change in id calls for reseeding. `None` means the running ck-bus is older and
+its credential reply does not name the hub.
 
 `HubClient::jetstream()` returns a JetStream context in domain `hub`;
 `HubClient::client()` returns a raw NATS client for core publishes. Both are
