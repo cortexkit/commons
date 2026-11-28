@@ -1,7 +1,7 @@
 //! Conformance against the SUPERVISOR'S data-home resolution rules.
 //!
 //! The golden fixture is authored in subconscious next to `default_data_home`
-//! (`crates/subc-core/tests/golden/data_home_resolution.json`) and vendored
+//! (`crates/subc-daemon/tests/golden/data_home_resolution.json`) and vendored
 //! here byte-identically; the daemon asserts the same rows against its own
 //! resolver. A row failing HERE means this crate diverged from the authority
 //! and any module using it resolves a different directory than the descriptor
@@ -11,7 +11,13 @@
 
 use cortexkit_store_types::{module_store_path, resolve_data_home};
 
-const VARS: [&str; 4] = ["XDG_DATA_HOME", "APPDATA", "USERPROFILE", "HOME"];
+const VARS: [&str; 5] = [
+    "XDG_DATA_HOME",
+    "LOCALAPPDATA",
+    "APPDATA",
+    "USERPROFILE",
+    "HOME",
+];
 
 fn fixture() -> serde_json::Value {
     serde_json::from_str(include_str!("golden/data_home_resolution.json"))

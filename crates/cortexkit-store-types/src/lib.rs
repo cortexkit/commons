@@ -111,7 +111,7 @@ pub fn postgres_database_name(module_id: &str) -> String {
 
 /// The platform data home, resolved by THE SUPERVISOR'S RULES -- this function
 /// is a byte-for-byte mirror of `default_data_home` in subconscious
-/// `crates/subc-core/src/daemon_config.rs`, which is the authority: the daemon
+/// `crates/subc-daemon/src/daemon_config.rs`, which is the authority: the daemon
 /// resolves each module's storage descriptor with that function, so a module
 /// resolving its own path with different rules silently splits from the
 /// directory its supervisor serves. Any change lands THERE first and is
@@ -120,8 +120,8 @@ pub fn postgres_database_name(module_id: &str) -> String {
 ///
 /// The rules, in order: non-empty `XDG_DATA_HOME` is honored AS-IS (relative
 /// values included -- the daemon does not require absoluteness, so neither may
-/// we); on Windows, non-empty `APPDATA`, else `USERPROFILE\AppData\Roaming`;
-/// then `$HOME/.local/share`; finally the relative `.local/share`. Empty env
+/// we); on Windows, non-empty `LOCALAPPDATA`, else `USERPROFILE\AppData\Local`
+/// (data stays local; config roams); then `$HOME/.local/share`; finally the relative `.local/share`. Empty env
 /// values count as unset. No trimming here -- compose sites trim.
 ///
 /// Modules must not re-derive this by hand. Hand-rolled `env-or-XDG-or-HOME`
@@ -222,13 +222,15 @@ fn resolve_data_home_path() -> std::path::PathBuf {
         return PathBuf::from(v);
     }
 
+    // Data stays in local app data on Windows: module stores are large and
+    // must not sync with a roaming profile. Config (below) does roam.
     #[cfg(windows)]
     {
-        if let Some(app_data) = non_empty_env("APPDATA") {
-            return PathBuf::from(app_data);
+        if let Some(local_app_data) = non_empty_env("LOCALAPPDATA") {
+            return PathBuf::from(local_app_data);
         }
         if let Some(user_profile) = non_empty_env("USERPROFILE") {
-            return PathBuf::from(user_profile).join("AppData").join("Roaming");
+            return PathBuf::from(user_profile).join("AppData").join("Local");
         }
     }
 
@@ -408,22 +410,22 @@ mod resolver_tests {
     fn module_store_path_defaults_to_home_local_share() {
         let _g = ENV_LOCK.lock().unwrap_or_else(|p| p.into_inner());
         #[cfg(windows)]
-        let appdata = std::env::var_os("APPDATA");
+        let local_app_data = std::env::var_os("LOCALAPPDATA");
         #[cfg(windows)]
         let userprofile = std::env::var_os("USERPROFILE");
         std::env::remove_var("XDG_DATA_HOME");
         #[cfg(windows)]
         {
-            std::env::remove_var("APPDATA");
+            std::env::remove_var("LOCALAPPDATA");
             std::env::remove_var("USERPROFILE");
         }
         std::env::set_var("HOME", "/tmp/home-test");
         let got = module_store_path("astrocyte");
         #[cfg(windows)]
         {
-            match appdata {
-                Some(value) => std::env::set_var("APPDATA", value),
-                None => std::env::remove_var("APPDATA"),
+            match local_app_data {
+                Some(value) => std::env::set_var("LOCALAPPDATA", value),
+                None => std::env::remove_var("LOCALAPPDATA"),
             }
             match userprofile {
                 Some(value) => std::env::set_var("USERPROFILE", value),
@@ -468,13 +470,13 @@ mod resolver_tests {
         // through to the next rule rather than resolving an empty data home.
         let _g = ENV_LOCK.lock().unwrap_or_else(|p| p.into_inner());
         #[cfg(windows)]
-        let appdata = std::env::var_os("APPDATA");
+        let local_app_data = std::env::var_os("LOCALAPPDATA");
         #[cfg(windows)]
         let userprofile = std::env::var_os("USERPROFILE");
         std::env::set_var("XDG_DATA_HOME", "");
         #[cfg(windows)]
         {
-            std::env::remove_var("APPDATA");
+            std::env::remove_var("LOCALAPPDATA");
             std::env::remove_var("USERPROFILE");
         }
         std::env::set_var("HOME", "/tmp/home-test");
@@ -482,9 +484,9 @@ mod resolver_tests {
         std::env::remove_var("XDG_DATA_HOME");
         #[cfg(windows)]
         {
-            match appdata {
-                Some(value) => std::env::set_var("APPDATA", value),
-                None => std::env::remove_var("APPDATA"),
+            match local_app_data {
+                Some(value) => std::env::set_var("LOCALAPPDATA", value),
+                None => std::env::remove_var("LOCALAPPDATA"),
             }
             match userprofile {
                 Some(value) => std::env::set_var("USERPROFILE", value),
@@ -503,30 +505,33 @@ mod resolver_tests {
 
     #[cfg(windows)]
     #[test]
-    fn module_store_path_prefers_appdata_over_home() {
-        // APPDATA is a resolver tier only on Windows, so its coverage must be
-        // platform-gated too.
+    fn module_store_path_prefers_local_app_data_over_home() {
+        // LOCALAPPDATA is a resolver tier only on Windows, so its coverage must
+        // be platform-gated too.
         let _g = ENV_LOCK.lock().unwrap_or_else(|p| p.into_inner());
         let xdg_data_home = std::env::var_os("XDG_DATA_HOME");
-        let appdata = std::env::var_os("APPDATA");
+        let local_app_data = std::env::var_os("LOCALAPPDATA");
         let home = std::env::var_os("HOME");
         std::env::remove_var("XDG_DATA_HOME");
-        std::env::set_var("APPDATA", "C:\\tmp\\appdata-test");
+        std::env::set_var("LOCALAPPDATA", "C:\\tmp\\local-app-data-test");
         std::env::set_var("HOME", "/tmp/home-test");
         let got = module_store_path("astrocyte");
         match xdg_data_home {
             Some(value) => std::env::set_var("XDG_DATA_HOME", value),
             None => std::env::remove_var("XDG_DATA_HOME"),
         }
-        match appdata {
-            Some(value) => std::env::set_var("APPDATA", value),
-            None => std::env::remove_var("APPDATA"),
+        match local_app_data {
+            Some(value) => std::env::set_var("LOCALAPPDATA", value),
+            None => std::env::remove_var("LOCALAPPDATA"),
         }
         match home {
             Some(value) => std::env::set_var("HOME", value),
             None => std::env::remove_var("HOME"),
         }
-        assert_eq!(got, "C:\\tmp\\appdata-test/cortexkit/astrocyte/store.db");
+        assert_eq!(
+            got,
+            "C:\\tmp\\local-app-data-test/cortexkit/astrocyte/store.db"
+        );
     }
 
     #[test]
