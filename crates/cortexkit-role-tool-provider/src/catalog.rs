@@ -648,6 +648,15 @@ pub struct CatalogTool {
         deserialize_with = "decode_read_only"
     )]
     pub read_only: bool,
+    /// The provider serves this tool with the same name and input schema on
+    /// every computer that shares it. Only true is sent; absence is local only.
+    /// This mark does not grant sharing or consent on the serving computer.
+    #[serde(
+        default,
+        skip_serializing_if = "std::ops::Not::not",
+        deserialize_with = "decode_remote"
+    )]
+    pub remote: bool,
     /// The provider's exact tool name, which is also how the user disables it.
     pub name: String,
     /// The digest of the argument schema's structure ([`schema_digest`]):
@@ -755,6 +764,13 @@ impl CatalogTool {
         self.read_only = true;
         self
     }
+
+    /// Mark this tool as served through federation.
+    pub fn with_remote(mut self) -> Self {
+        self.remote = true;
+        self
+    }
+
     /// Declare reference arguments. Validate with [`check_reference_slots`].
     pub fn with_reference_slots(mut self, slots: Vec<ReferenceSlot>) -> Self {
         self.reference_slots = slots;
@@ -941,6 +957,14 @@ fn decode_read_only<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result
         Err(serde::de::Error::custom(
             "read_only must be true or omitted",
         ))
+    }
+}
+
+fn decode_remote<'de, D: Deserializer<'de>>(deserializer: D) -> Result<bool, D::Error> {
+    if bool::deserialize(deserializer)? {
+        Ok(true)
+    } else {
+        Err(serde::de::Error::custom("remote must be true or omitted"))
     }
 }
 

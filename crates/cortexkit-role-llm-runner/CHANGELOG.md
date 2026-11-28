@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.10.4
+
+- `tool_routes` offers the routing argument only on tools marked `remote: true`.
+- Offer an optional string without an enum, so a change to the route values (for
+  example, a computer paired or removed) does not alter the model's tool schema.
+  Invalid values produce a call error listing the choices.
+- Append `Ran on <value>.` to results from a different provider. A selection
+  that resolves to the item's own provider is default dispatch, with no
+  `tool_route` fact or result suffix.
+
 ## 0.10.3
 
 - `plan_notes`: a note whose anchor a view removed before the full apply is

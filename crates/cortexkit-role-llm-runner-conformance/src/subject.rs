@@ -2002,7 +2002,7 @@ pub trait LlmRunnerSubject: Harness {
         ))
     }
 
-    /// One tool item offering SCRIPTED_TOOL with input schema
+    /// One tool item offering SCRIPTED_TOOL with `remote: true` and input schema
     /// `{type:"object", properties:{marker:{type:"string"}}, required:["marker"]}`.
     /// When `clash` is true, also offer a `machine` property. Apply the supplied
     /// routes verbatim. The routed target is a second scripted provider at

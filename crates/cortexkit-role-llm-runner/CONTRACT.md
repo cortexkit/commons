@@ -7425,32 +7425,51 @@ send receipt rather than sending its words again blindly.
   `argument` matches `^[a-z][a-z0-9_]{0,31}$`; `description` is non-empty and
   at most 512 UTF-8 bytes. `values` has 1–32 entries with distinct, non-empty
   `value` strings, each at most 64 UTF-8 bytes. Each `provider` is a module id
-  string, for example `fed:<fingerprint>:aft`. After fetching the item, if
-  any offered tool already has a property named `argument` in its input
-  schema, admission refuses the same indexed field. `tool_routes::check_plan`
-  checks the declaration and shape; `ToolRoutes::check_schema` checks a tool.
-- [pinned] Every offered tool of that item gains an optional input-schema
-  property named `argument`, exactly `{"type": "string", "enum": [<values>],
-  "description": <description>}`, preserving value order. `type` is always
-  written because some model providers refuse an enum without it. The runner
-  may freeze the augmented definitions at run admission or render them for
-  each request; either way every request offers the augmented definitions.
+  string, for example `fed:<fingerprint>:aft`.
+- [pinned] Only offered tools whose catalog entry carries tool-provider's
+  `remote: true` gain the argument (changed in 0.10.4). The item's other tools
+  are offered and dispatched exactly as without `routes`, even when a call to
+  one names the argument. After fetching the item, if any marked tool already
+  has a property named `argument` in its input schema, admission refuses the
+  same indexed field. An item with no marked tool is admitted and gains
+  nothing. `tool_routes::check_plan` checks the declaration and shape;
+  `ToolRoutes::offered` says whether a tool gains the argument and
+  `ToolRoutes::check_schema` checks one that does.
+- [pinned] Every marked tool of that item gains an optional input-schema
+  property named `argument`, exactly `{"type": "string", "description":
+  <description>}`, with no enum (changed in 0.10.4). The values are computer
+  names that change with pairing; keeping them out of the schema keeps the
+  rendered tools, and the prompt cache, unchanged when they change, so the
+  composer's `description` tells the model where to find valid values. The
+  runner may freeze the augmented definitions at run admission or render them
+  for each request; either way every request offers the augmented definitions.
   Neither `routes` nor the routing argument becomes provider catalog input.
   `routes` participates in plan identity and the usual plan-change rules.
 - [pinned] An absent argument selects the item's own provider. A present
   argument outside `values` (including a non-string) is the call's error
-  result before dispatch, with nothing sent. Otherwise the runner strips it
+  result before dispatch, with nothing sent; its text is
+  `ToolRoutes::unknown_value_text`: `Unknown <argument> "<value>". Use one of:
+  <values in order, comma-separated>.` Otherwise the runner strips it
   and dispatches to the selected value's `provider` on the agent's own route,
   carrying the default provider's frozen `schema_pin`. A target unable to
   honour that pin refuses as a schema change does. The transcript retains
   the model's call as sent, including the routing argument. The durable
   dispatch intent records the selected target and stripped arguments before
   sending: a call lost after dispatch is `outcome_unknown`, never re-sent.
+  A value whose `provider` is the item's own provider is default dispatch.
+- [pinned] The model sees where a call ran (added in 0.10.4). When the selected
+  provider differs from the item's own, the result the model receives (and
+  the transcript keeps) ends with one more text part,
+  `ToolRoutes::ran_on_text`: `Ran on <value>.` An error result before dispatch
+  gets no such part.
 - [pinned] Routed calls use the default provider's frozen transport
   declarations: yield on restart, call yield and held replies. A target
   unable to honour any of those declarations refuses before anything is
   sent. An unreachable dispatch target likewise becomes the call's error
-  result with nothing sent.
+  result with nothing sent. A refusal from the federation module on a
+  `fed:` target counts as never sent only when that module documents its code
+  as never forwarded (it publishes that list with its wire samples); any
+  other error after the route opened is `outcome_unknown`, never re-sent.
 - [pinned] Late results come from the target's own late-results feed, keyed
   by the target provider id. A held call on a sleeping computer stays held;
   cancellation's withdrawal to that target stays owed until the target
@@ -7463,7 +7482,8 @@ send receipt rather than sending its words again blindly.
   `run.tool_calls.args` stays exactly as dispatched (stripped); the model's
   transcript remains exactly as sent. `tool_routes::ToolRoute` is the fact.
 - [pinned] `test-vectors/llm-runner-v1/tool-routes.json` pins the plan,
-  augmented definition, stripped dispatch, shape and clash refusals, and read.
+  augmented definition (marked and unmarked tools), stripped dispatch, the
+  unknown-value text, the ran-on part, shape and clash refusals, and read.
 
 ## 10. `session.baseline` and the admission reply
 

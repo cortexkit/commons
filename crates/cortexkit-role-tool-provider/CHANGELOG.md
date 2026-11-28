@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.15.22
+
+- Add the optional catalog mark `remote: true` for tools served through
+  federation. The mark is frozen and covered by the catalog content digest;
+  unmarked tools keep their existing bytes and digests.
+
 ## 0.15.21
 
 - `test-vectors/tool-provider-v1/notice-views.json` maps tool-display's new

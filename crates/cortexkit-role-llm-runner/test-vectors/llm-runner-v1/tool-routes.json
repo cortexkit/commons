@@ -1,11 +1,19 @@
 {
   "_about": "Each refused patch replaces the same valid routes member; remove deletes a required member. All refusals name the whole indexed field and write nothing.",
-  "plan": {"tool_items": [{"provider": "aft", "params": {}, "routes": {"argument": "machine", "description": "Computer to read from", "values": [{"value": "laptop", "provider": "fed:0123456789abcdef0123456789abcdef:aft"}, {"value": "desktop", "provider": "fed:abcdef0123456789abcdef0123456789:aft"}]}}]},
-  "input_schema": {"type": "object", "properties": {"path": {"type": "string"}}, "required": ["path"]},
-  "offered_schema": {"type": "object", "properties": {"path": {"type": "string"}, "machine": {"type": "string", "enum": ["laptop", "desktop"], "description": "Computer to read from"}}, "required": ["path"]},
+  "plan": {"tool_items": [{"provider": "aft", "params": {}, "routes": {"argument": "machine", "description": "Computer to read from; use a name from the paired computer list.", "values": [{"value": "laptop", "provider": "fed:0123456789abcdef0123456789abcdef:aft"}, {"value": "desktop", "provider": "fed:abcdef0123456789abcdef0123456789:aft"}, {"value": "here", "provider": "aft"}]}}]},
+  "marked": {
+    "tool": {"remote": true, "name": "read", "schema_digest": "923b083c9bcab2e3d3e07c7d9b4401688ad9f3d5e2c2f0c48fcd43052bdcb71b", "semantics": 1, "capabilities": [], "input_schema": {"type": "object", "properties": {"path": {"type": "string"}}, "required": ["path"]}},
+    "offered_schema": {"type": "object", "properties": {"path": {"type": "string"}, "machine": {"type": "string", "description": "Computer to read from; use a name from the paired computer list."}}, "required": ["path"]}
+  },
+  "unmarked": {
+    "tool": {"name": "inspect", "schema_digest": "f0b1d3e2762c4db4b4ba9c05ac3265929a47e50a740b1be839a84239e39849c9", "semantics": 1, "capabilities": [], "input_schema": {"type": "object", "properties": {"machine": {"type": "string"}}}},
+    "offered_schema": {"type": "object", "properties": {"machine": {"type": "string"}}}
+  },
   "model_arguments": {"path": "notes.txt", "machine": "laptop"},
   "dispatch": {"provider": "fed:0123456789abcdef0123456789abcdef:aft", "arguments": {"path": "notes.txt"}, "schema_pin": "tp1:read:923b083c9bcab2e3d3e07c7d9b4401688ad9f3d5e2c2f0c48fcd43052bdcb71b:1"},
+  "ran_on_part": {"type": "text", "text": "Ran on laptop."},
   "read": {"tool_call_id": "model-call-1", "call_key": "runner:1", "dispatched_to": "fed:0123456789abcdef0123456789abcdef:aft", "tool_route": {"argument": "machine", "value": "laptop"}, "indeterminate": false},
+  "default_dispatch": {"model_arguments": {"path": "notes.txt", "machine": "here"}, "arguments": {"path": "notes.txt"}, "read": {"tool_call_id": "model-call-2", "dispatched_to": "aft", "indeterminate": false}},
   "undeclared": {"error": {"code": "invalid_params", "detail": {"field": "plan.tool_items[0].routes"}}},
   "refused": [
     {"rule": "argument grammar", "patch": {"argument": "Machine"}},
@@ -27,6 +35,10 @@
     {"rule": "provider empty", "patch": {"values": [{"value":"laptop","provider":""}]}}
   ],
   "shape_error": {"code": "invalid_params", "detail": {"field": "plan.tool_items[0].routes"}},
-  "clash": {"input_schema": {"type":"object", "properties":{"machine":{"type":"string"}}}, "error":{"code":"invalid_params", "detail":{"field":"plan.tool_items[0].routes"}}},
-  "invalid_call": {"arguments": {"path":"notes.txt", "machine":"unknown"}, "dispatch_count":0, "outcome":"error"}
+  "clash": {"tool": {"remote": true, "name": "inspect", "schema_digest": "f0b1d3e2762c4db4b4ba9c05ac3265929a47e50a740b1be839a84239e39849c9", "semantics": 1, "capabilities": [], "input_schema": {"type": "object", "properties": {"machine": {"type": "string"}}}}, "error": {"code": "invalid_params", "detail": {"field": "plan.tool_items[0].routes"}}},
+  "invalid_calls": [
+    {"arguments": {"path": "notes.txt", "machine": "unknown"}, "dispatch_count": 0, "outcome": "error", "text": "Unknown machine \"unknown\". Use one of: laptop, desktop, here."},
+    {"arguments": {"path": "notes.txt", "machine": "wrong \"name\"\n"}, "dispatch_count": 0, "outcome": "error", "text": "Unknown machine \"wrong \"name\"\n\". Use one of: laptop, desktop, here."},
+    {"arguments": {"path": "notes.txt", "machine": [false, 1, null]}, "dispatch_count": 0, "outcome": "error", "text": "Unknown machine \"[false,1,null]\". Use one of: laptop, desktop, here."}
+  ]
 }

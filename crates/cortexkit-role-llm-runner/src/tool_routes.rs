@@ -4,6 +4,7 @@
 
 use std::collections::BTreeSet;
 
+use cortexkit_role_tool_provider::catalog::CatalogTool;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
@@ -83,8 +84,13 @@ impl ToolRoutes {
             })
     }
 
-    /// Check all offered schemas before rendering any of them. An existing
-    /// property is a clash even when it has the same schema we would add.
+    /// Whether this catalog tool gains the routing argument.
+    pub fn offered(&self, tool: &CatalogTool) -> bool {
+        tool.remote
+    }
+
+    /// Check a tool that gains the routing argument according to [`Self::offered`].
+    /// An existing property clashes even if its schema matches the new property.
     pub fn check_schema(&self, schema: &Value, index: usize) -> Result<(), String> {
         if schema
             .get("properties")
@@ -96,22 +102,46 @@ impl ToolRoutes {
         Ok(())
     }
 
-    /// Add an optional typed enum. Never add the routing argument to `required`.
-    /// Call only after shape and clash checks; the ordinary tool-schema checks
-    /// ensure an object input schema with object properties.
+    /// Add the optional routing string after shape and clash checks. The route
+    /// values (for example, the computers a tool can run on) can change without
+    /// changing the schema or the prompt cache, so the property lists none of
+    /// them; the description tells the model where to find valid values.
     pub fn offer(&self, schema: &Value) -> Value {
         let mut schema = schema.clone();
         if schema.get("properties").is_none() {
             schema["properties"] = json!({});
         }
         schema["properties"][&self.argument] = json!({
-            "type": "string", "enum": self.values.iter().map(|entry| &entry.value).collect::<Vec<_>>(),
+            "type": "string",
             "description": self.description
         });
         schema
     }
 
+    /// Model-facing error for an argument outside the configured values.
+    pub fn unknown_value_text(&self, value: &Value) -> String {
+        let value = value
+            .as_str()
+            .map_or_else(|| value.to_string(), str::to_owned);
+        let values = self
+            .values
+            .iter()
+            .map(|entry| entry.value.as_str())
+            .collect::<Vec<_>>()
+            .join(", ");
+        format!(
+            "Unknown {} \"{value}\". Use one of: {values}.",
+            self.argument
+        )
+    }
+
+    /// Text for the final result part when a call ran on a different provider.
+    pub fn ran_on_text(value: &str) -> String {
+        format!("Ran on {value}.")
+    }
+
     /// Resolve the chosen provider and strip only the routing argument.
+    /// A selection that names the default provider has no routing fact.
     /// An error is a call error result before dispatch, not a plan refusal.
     /// The transcript retains the original `arguments`; persist this return
     /// value and target in the dispatch intent before sending at most once.
@@ -136,7 +166,7 @@ impl ToolRoutes {
         Ok((
             target.provider.clone(),
             stripped,
-            Some(ToolRoute::new(&self.argument, value)),
+            (target.provider != default).then(|| ToolRoute::new(&self.argument, value)),
         ))
     }
 }

@@ -359,6 +359,18 @@ responsibilities, not behaviors checked by this provider kit.
   merely adding the marker to a call proves nothing. The mark is frozen with
   the tools and covered by the catalog's content digest.
 
+- [pinned] A tool entry may carry `remote: true`: the provider serves this tool
+  to callers on other computers, through the federation module's
+  `fed:<fingerprint>:<module>` re-export, with the same name and input schema.
+  Absence means local only; `false` is never sent (omit it). Catalog readers
+  decode leniently, so emitting the mark needs no request opt-in. A provider
+  marks only tools its remote path actually serves on every computer that
+  shares it; a tool that runs remotely only on some targets stays unmarked.
+  The mark is what lets a runner offer the tool's routing argument (llm-runner
+  §9.25); it grants nothing on the serving computer, which keeps its own
+  sharing and consent checks. Frozen with the tools and covered by the
+  catalog's content digest.
+
 - [pinned] A tool may declare `reference_slots: [{name, kind}]`: at most
   eight distinct, non-empty literal top-level argument names. Names are not
   paths. `kind` is `token` or `source:<dialect>` with a non-empty dialect.

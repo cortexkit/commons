@@ -8,15 +8,15 @@
 Version **0.17.78** pins runner **0.8.64**. Checked `session.head` replies
 reject `model.default_variant` alongside `model.variant`.
 
-`tool_routes_*` cases use
-`tool_routes_plan_fields` for one scripted item and a second provider,
-`conformance-route-target`. Supply the default catalog's independent pin,
-the offered schema captured at the model boundary, target provider/body
-observations and native durable admission snapshots. The checks cover
-refusals of malformed routing members and existing-schema-property clashes
-without durable writes, the model's optional string-enum routing property,
-and one stripped dispatch with the default pin. Recovery, target sleep and
-late-result transport remain the runner's obligations, not these probes.
+`tool_routes_*` cases use `tool_routes_plan_fields` for one scripted item with
+a `remote: true` tool and a second provider, `conformance-route-target`.
+Supply the default catalog's independent pin, the offered schema captured at
+the model boundary, target provider/body observations and native durable
+admission snapshots. The checks cover refusals of malformed routing members
+and marked-tool schema clashes without durable writes, the model's optional
+string routing property without an enum, and one stripped dispatch with the
+default pin. The probes do not cover restart recovery, a held call whose
+target computer goes offline, or late results arriving from that target.
 Undeclared optional groups are inapplicable, including the routed-plan admission
 case, rather than missing test fixtures that change the subject's verdict.
 

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.18.6
+
+- Pin cortexkit-role-llm-runner `=0.10.4`. The `tool_routes` probes use a
+  `remote: true` tool fixture and expect an optional string without an enum.
+
 ## 0.18.5
 
 - Pin cortexkit-role-llm-runner 0.10.3. No case changes.

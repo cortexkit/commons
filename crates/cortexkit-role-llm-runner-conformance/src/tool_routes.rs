@@ -35,11 +35,17 @@ fn check_refusal(
 }
 
 fn check_schema(name: &str, schema: &Value) -> Result<(), String> {
-    if schema
-        != &json!({"type":"object", "properties":{"marker":{"type":"string"},"machine":{"type":"string","enum":["remote"],"description":"Computer to read from"}},"required":["marker"]})
-    {
+    let expected = json!({
+        "type": "object",
+        "properties": {
+            "marker": {"type": "string"},
+            "machine": {"type": "string", "description": "Computer to read from"}
+        },
+        "required": ["marker"]
+    });
+    if schema != &expected {
         return Err(format!(
-            "{name}: offered schema did not add exactly the optional typed enum"
+            "{name}: marked tool schema did not add exactly the optional routing string without an enum"
         ));
     }
     Ok(())
@@ -220,8 +226,11 @@ mod tests {
                 .starts_with(name));
         }
         let name = "tool_routes_offered_definition";
-        let good = json!({"type":"object", "properties":{"marker":{"type":"string"},"machine":{"type":"string","enum":["remote"],"description":"Computer to read from"}},"required":["marker"]});
+        let good = json!({"type":"object", "properties":{"marker":{"type":"string"},"machine":{"type":"string","description":"Computer to read from"}},"required":["marker"]});
         check_schema(name, &good).unwrap();
+        let mut bad = good.clone();
+        bad["properties"]["machine"]["enum"] = json!(["remote"]);
+        assert!(check_schema(name, &bad).unwrap_err().starts_with(name));
         let mut bad = good.clone();
         bad["properties"]["machine"]
             .as_object_mut()
