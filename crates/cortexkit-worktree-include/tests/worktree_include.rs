@@ -423,8 +423,14 @@ fn worktree_include_git_path_input_is_nul_delimited_and_literal() {
     write(&root, ".gitignore", "*.txt\n");
     write(&root, ":magic.txt", "x");
     write(&root, "with\nnewline.txt", "x");
+    // Some filesystems (APFS on macOS) refuse a name that isn't UTF-8 with
+    // EILSEQ, so the non-UTF-8 skip is checked only where such a name exists.
     let name = std::ffi::OsStr::from_bytes(b"byte-\xff.txt");
-    fs::write(root.join(name), "x").unwrap();
+    let non_utf8 = match fs::write(root.join(name), "x") {
+        Ok(()) => true,
+        Err(error) if error.raw_os_error() == Some(libc::EILSEQ) => false,
+        Err(error) => panic!("creating the non-UTF-8 name failed: {error}"),
+    };
     let selected = select(&root, &Options::default()).unwrap();
     assert_eq!(
         selected
@@ -434,9 +440,13 @@ fn worktree_include_git_path_input_is_nul_delimited_and_literal() {
             .collect::<Vec<_>>(),
         [":magic.txt", "with\nnewline.txt"]
     );
-    assert_eq!(selected.skipped.len(), 1);
-    assert_eq!(
-        selected.skipped[0].reason,
-        cortexkit_worktree_include::SkipReason::NonUtf8Path
-    );
+    if non_utf8 {
+        assert_eq!(selected.skipped.len(), 1);
+        assert_eq!(
+            selected.skipped[0].reason,
+            cortexkit_worktree_include::SkipReason::NonUtf8Path
+        );
+    } else {
+        assert!(selected.skipped.is_empty());
+    }
 }
