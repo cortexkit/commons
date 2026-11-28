@@ -71,6 +71,10 @@ pub const CATALOG_CAPABILITY_FILTER: &str = "tool-catalog-capability-filter/v1";
 /// ordinary catalog requests.
 pub const CATALOG_MODEL: &str = "tool-catalog-model/v1";
 
+/// The optional `role.describe` capability for accepting `params.tools` on
+/// ordinary catalog requests.
+pub const CATALOG_TOOLS: &str = "tool-catalog-tools/v1";
+
 /// Optional capability promising the `tool.views` operation.
 pub const TOOL_VIEWS_CAPABILITY: &str = "tool-views/v1";
 

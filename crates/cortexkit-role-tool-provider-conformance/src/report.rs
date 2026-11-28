@@ -152,6 +152,16 @@ pub const CASES: &[CaseSpec] = &[
         checks: "a provider advertising tool-catalog-model/v1 refuses each malformed model selector as invalid_request naming params.model",
     },
     CaseSpec {
+        name: "catalog_tools_narrowed",
+        requires: &[Capability::CatalogTools],
+        checks: "the ordinary catalog's last tool, then its last and first tools requested in reverse order, are returned unchanged in provider order with no other tools",
+    },
+    CaseSpec {
+        name: "catalog_tools_refused",
+        requires: &[Capability::CatalogTools],
+        checks: "each malformed params.tools list and a list naming an unserved tool are refused as invalid_request naming the vector's field",
+    },
+    CaseSpec {
         name: "system_text_digests_match_text",
         requires: &[SystemText],
         checks: "a catalog requested with system_text includes text, item_digest equal to SHA-256 of its exact UTF-8 bytes, both digests as 64 lowercase hex characters, and sorted, deduplicated tool_names",

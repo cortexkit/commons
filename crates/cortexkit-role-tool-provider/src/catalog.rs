@@ -8,6 +8,8 @@
 //! Tools the project disables are omitted. Tool names and argument schemas
 //! never depend on the composition; descriptions and system text may.
 
+use std::collections::HashSet;
+
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
@@ -112,6 +114,71 @@ pub fn check_model_param(params: &Map<String, Value>) -> Result<(), ErrorBody> {
             "model must contain only non-empty provider and model strings",
         ))
     }
+}
+
+/// Check the optional `params.tools` list's shape without a served catalog.
+///
+/// Providers advertise [`crate::CATALOG_TOOLS`] to accept this list. Use
+/// [`select_tools`] to check both shape and availability in request order.
+pub fn check_tools_param(params: &Map<String, Value>) -> Result<(), ErrorBody> {
+    requested_tool_names(params, None).map(|_| ())
+}
+
+/// Select the named tools in provider order, or return every tool if the list
+/// is absent. Supply the tools this request would serve after applying its
+/// preset and all other parameters.
+///
+/// This checks the full list itself: an unserved name before a malformed
+/// element must be reported before the later shape error.
+pub fn select_tools<'a>(
+    params: &Map<String, Value>,
+    tools: &'a [CatalogTool],
+) -> Result<Vec<&'a CatalogTool>, ErrorBody> {
+    let selected = requested_tool_names(params, Some(tools))?;
+    Ok(tools
+        .iter()
+        .filter(|tool| {
+            selected
+                .as_ref()
+                .is_none_or(|names| names.contains(tool.name.as_str()))
+        })
+        .collect())
+}
+
+fn requested_tool_names<'a>(
+    params: &'a Map<String, Value>,
+    tools: Option<&[CatalogTool]>,
+) -> Result<Option<HashSet<&'a str>>, ErrorBody> {
+    let Some(list) = params.get("tools") else {
+        return Ok(None);
+    };
+    let list = list
+        .as_array()
+        .filter(|list| !list.is_empty())
+        .ok_or_else(|| {
+            errors::invalid_request("params.tools", "tools must be a non-empty array")
+        })?;
+    let served = tools.map(|tools| {
+        tools
+            .iter()
+            .map(|tool| tool.name.as_str())
+            .collect::<HashSet<_>>()
+    });
+    let mut names = HashSet::new();
+    for (index, entry) in list.iter().enumerate() {
+        let refusal = |message| errors::invalid_request(&format!("params.tools[{index}]"), message);
+        let name = entry
+            .as_str()
+            .filter(|name| !name.is_empty())
+            .ok_or_else(|| refusal("tool name must be a non-empty string"))?;
+        if !names.insert(name) {
+            return Err(refusal("tool name is repeated"));
+        }
+        if served.as_ref().is_some_and(|served| !served.contains(name)) {
+            return Err(refusal("this request does not serve the named tool"));
+        }
+    }
+    Ok(Some(names))
 }
 
 /// Select tools carrying any requested capability tag.
@@ -1531,6 +1598,64 @@ mod tests {
                 Some("params.model")
             );
         }
+    }
+
+    #[test]
+    fn catalog_tools_vectors_check_shape_selection_and_order() {
+        let vectors = vectors::load("catalog-tools.json");
+        let served: Vec<_> = vectors["served"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|name| CatalogTool {
+                name: name.as_str().unwrap().into(),
+                ..CatalogTool::default()
+            })
+            .collect();
+        for case in vectors["accept"].as_array().unwrap() {
+            let params = case["params"].as_object().unwrap();
+            assert!(check_tools_param(params).is_ok(), "{}", case["name"]);
+            let selected = select_tools(params, &served).unwrap();
+            let names: Vec<_> = selected.iter().map(|tool| &tool.name).collect();
+            assert_eq!(json!(names), case["selected"], "{}", case["name"]);
+        }
+        let unserved = &vectors["unserved"];
+        for case in vectors["refuse"].as_array().unwrap() {
+            let params = case["params"].as_object().unwrap();
+            assert_tools_refusal(case, check_tools_param(params).unwrap_err());
+            assert_tools_refusal(case, select_tools(params, &served).unwrap_err());
+        }
+        let params = unserved["params"].as_object().unwrap();
+        assert!(check_tools_param(params).is_ok());
+        assert_tools_refusal(unserved, select_tools(params, &served).unwrap_err());
+    }
+
+    fn assert_tools_refusal(case: &Value, error: ErrorBody) {
+        assert_eq!(error.code, case["error"]["code"], "{}", case["name"]);
+        assert_eq!(
+            serde_json::to_value(error).unwrap()["detail"],
+            case["error"]["detail"],
+            "{}",
+            case["name"]
+        );
+    }
+
+    #[test]
+    fn catalog_tools_selection_reports_an_earlier_unserved_name_before_a_shape_error() {
+        let served = [CatalogTool {
+            name: "example_read".into(),
+            ..CatalogTool::default()
+        }];
+        let params = json!({"tools": ["provider.example_read", ""]});
+        let params = params.as_object().unwrap();
+        assert_eq!(
+            errors::invalid_request_field(&check_tools_param(params).unwrap_err()),
+            Some("params.tools[1]")
+        );
+        assert_eq!(
+            errors::invalid_request_field(&select_tools(params, &served).unwrap_err()),
+            Some("params.tools[0]")
+        );
     }
 
     #[test]

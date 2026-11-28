@@ -88,6 +88,11 @@ pub const CATALOG_CAPABILITIES_JSON: &str =
 /// The optional model selector's valid and malformed shapes.
 pub const CATALOG_MODEL_JSON: &str =
     include_str!("../test-vectors/tool-provider-v1/catalog-model.json");
+
+/// The optional tool list's accepted and refused requests.
+pub const CATALOG_TOOLS_JSON: &str =
+    include_str!("../test-vectors/tool-provider-v1/catalog-tools.json");
+
 /// Opt-in notice-template requests, answers and provider-bound refusals.
 pub const CATALOG_NOTICE_TEMPLATES_JSON: &str =
     include_str!("../test-vectors/tool-provider-v1/catalog-notice-templates.json");
@@ -196,6 +201,7 @@ pub const FILES: &[(&str, &str)] = &[
         CATALOG_NOTICE_TEMPLATES_JSON,
     ),
     ("catalog-requests.json", CATALOG_REQUESTS_JSON),
+    ("catalog-tools.json", CATALOG_TOOLS_JSON),
     ("catalog-schemas.json", CATALOG_SCHEMAS_JSON),
     ("composition-digest.json", COMPOSITION_DIGEST_JSON),
     ("tool-result-v1.json", TOOL_RESULT_V1_JSON),

@@ -707,6 +707,62 @@ async fn catalog_model_case_is_skipped_without_the_live_token() {
 }
 
 #[tokio::test]
+async fn catalog_tools_cases_pass_when_a_provider_honors_the_list() {
+    let report = run(&FakeSubject::new(Defects::default())).await;
+    assert_passed(&report, "catalog_tools_narrowed");
+    assert_passed(&report, "catalog_tools_refused");
+}
+
+#[tokio::test]
+async fn catalog_tools_narrowed_fails_when_the_provider_ignores_the_list() {
+    let report = run(&FakeSubject::new(Defects {
+        ignore_catalog_tools: true,
+        ..Defects::default()
+    }))
+    .await;
+    let reason = failed(&report, "catalog_tools_narrowed");
+    assert!(
+        reason.contains("unchanged entries in provider order"),
+        "{reason}"
+    );
+    assert!(report.render().contains("FAIL catalog_tools_narrowed:"));
+}
+
+#[tokio::test]
+async fn catalog_tools_refused_fails_when_the_provider_names_the_wrong_field() {
+    let report = run(&FakeSubject::new(Defects {
+        wrong_catalog_tools_field: true,
+        ..Defects::default()
+    }))
+    .await;
+    assert_passed(&report, "catalog_tools_narrowed");
+    let reason = failed(&report, "catalog_tools_refused");
+    assert!(
+        reason.contains("not invalid_request {field: \"params.tools[1]\"}"),
+        "{reason}"
+    );
+    assert!(report.render().contains("FAIL catalog_tools_refused:"));
+}
+
+#[tokio::test]
+async fn catalog_tools_cases_are_skipped_without_the_live_token() {
+    let mut subject = FakeSubject::new(Defects {
+        omit_catalog_tools: true,
+        ..Defects::default()
+    });
+    subject.capabilities.insert(Capability::CatalogTools);
+    let report = run(&subject).await;
+    for case in ["catalog_tools_narrowed", "catalog_tools_refused"] {
+        assert_eq!(
+            report.outcome(case),
+            Some(&CaseOutcome::Skipped {
+                missing: vec![Capability::CatalogTools],
+            })
+        );
+    }
+}
+
+#[tokio::test]
 async fn an_undefined_unprefixed_capability_tag_fails_the_catalog_case() {
     let report = run(&FakeSubject::new(Defects {
         undefined_unprefixed_tag: true,

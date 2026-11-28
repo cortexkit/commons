@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.15.25
+
+- Pin tool-provider `=0.15.23`. Add `catalog_tools_narrowed` and
+  `catalog_tools_refused`, gated on `tool-catalog-tools/v1`.
+
 ## 0.15.24
 
 - Pin tool-provider `=0.15.22` to read the new catalog `remote` mark. No case changes.

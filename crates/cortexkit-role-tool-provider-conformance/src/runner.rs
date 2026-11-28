@@ -22,7 +22,7 @@ use cortexkit_role_tool_provider::{
     lint_input_schema, ops, points,
     result::{validate, ResultFormat, ToolResult, MAX_RESULT_BYTES},
     withdraw::{WithdrawAnswer, TARGET_CALL_KEY_FIELD},
-    CallMode, CATALOG_MODEL, HELD_REPLY_V1, PROVIDES, TOOL_RESULT_V1_CAPABILITY,
+    CallMode, CATALOG_MODEL, CATALOG_TOOLS, HELD_REPLY_V1, PROVIDES, TOOL_RESULT_V1_CAPABILITY,
 };
 use futures_util::future::join;
 use serde_json::{json, Value};
@@ -113,6 +113,7 @@ where
 
     let mut capabilities = subject.capabilities();
     capabilities.remove(&Capability::CatalogModel);
+    capabilities.remove(&Capability::CatalogTools);
     capabilities.remove(&Capability::SessionNotices);
     // A provider may serve every known mode on every tool. Without a
     // restricted probe there is no refusal to exercise, so report a skip.
@@ -127,7 +128,7 @@ where
         .map_err(|e| format!("spawning the provider failed: {e}"));
 
     // The live role.describe answer, not a subject flag, decides whether the
-    // catalog model and session-notice cases are required.
+    // catalog model, tool narrowing and session-notice cases are required.
     let catalog_capabilities = match &main {
         Ok(handle) => {
             let case = Case {
@@ -151,6 +152,7 @@ where
     };
     for (token, capability) in [
         (CATALOG_MODEL, Capability::CatalogModel),
+        (CATALOG_TOOLS, Capability::CatalogTools),
         (
             cortexkit_role_tool_provider::SESSION_NOTICES_V1,
             Capability::SessionNotices,
@@ -519,6 +521,8 @@ where
             "catalog_unknown_preset_refused" => self.catalog_unknown_preset_refused().await,
             "catalog_listed_presets_served" => self.catalog_listed_presets_served().await,
             "catalog_model_malformed_refused" => self.catalog_model_malformed_refused().await,
+            "catalog_tools_narrowed" => self.catalog_tools_narrowed().await,
+            "catalog_tools_refused" => self.catalog_tools_refused().await,
             "system_text_digests_match_text" => self.system_text_digests_match_text().await,
             "system_text_facts_accepted"
             | "system_text_facts_malformed_refused"
@@ -620,12 +624,15 @@ where
         route: &S::Route,
         arguments: Value,
     ) -> Result<CatalogAnswer, String> {
-        let body = expect_response(
+        serde_json::from_value(self.catalog_body(route, arguments).await?)
+            .map_err(|e| format!("tool.catalog answer does not decode: {e}"))
+    }
+
+    async fn catalog_body(&self, route: &S::Route, arguments: Value) -> Result<Value, String> {
+        expect_response(
             "tool.catalog",
             request(route, op_body(ops::TOOL_CATALOG, arguments)).await?,
-        )?;
-        serde_json::from_value(body)
-            .map_err(|e| format!("tool.catalog answer does not decode: {e}"))
+        )
     }
 
     async fn catalog_with(
@@ -1117,6 +1124,101 @@ where
             )?;
             expect_invalid_field(&error, "params.model")
                 .map_err(|reason| format!("{what}: {reason}"))?;
+        }
+        Ok(())
+    }
+
+    fn catalog_arguments_without_tools(&self) -> Value {
+        let mut arguments = self.subject.catalog_arguments();
+        if let Some(params) = arguments.get_mut("params").and_then(Value::as_object_mut) {
+            params.remove("tools");
+        }
+        arguments
+    }
+
+    async fn catalog_tools_narrowed(&self) -> CaseResult {
+        let route = self.plain_route().await?;
+        let arguments = self.catalog_arguments_without_tools();
+        let ordinary = self.catalog_body(&route, arguments.clone()).await?;
+        let tools = ordinary["tools"]
+            .as_array()
+            .filter(|tools| !tools.is_empty())
+            .ok_or("ordinary tool.catalog must answer with at least one tool")?;
+        let first = &tools[0];
+        let last = &tools[tools.len() - 1];
+        let last_name = last["name"].as_str().ok_or("last tool has no name")?;
+        let mut probes = vec![(vec![last_name], vec![last])];
+        if tools.len() > 1 {
+            let first_name = first["name"].as_str().ok_or("first tool has no name")?;
+            probes.push((vec![last_name, first_name], vec![first, last]));
+        }
+        for (names, expected) in probes {
+            let mut arguments = arguments.clone();
+            arguments["params"]["tools"] = json!(names);
+            let narrowed = self.catalog_body(&route, arguments).await?;
+            // Compare the entries as sent, including fields an older reader
+            // would discard when decoding the catalog.
+            if !narrowed["tools"]
+                .as_array()
+                .is_some_and(|tools| tools.iter().eq(expected))
+            {
+                return Err(format!(
+                    "params.tools {names:?} did not return exactly those unchanged entries in provider order"
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    async fn catalog_tools_refused(&self) -> CaseResult {
+        let route = self.plain_route().await?;
+        let arguments = self.catalog_arguments_without_tools();
+        let ordinary = self.catalog_for(&route, arguments.clone()).await?;
+        let first = ordinary
+            .tools
+            .first()
+            .ok_or("ordinary tool.catalog must answer with at least one tool")?;
+        let vectors: Value =
+            serde_json::from_str(cortexkit_role_tool_provider::vectors::CATALOG_TOOLS_JSON)
+                .map_err(|e| format!("catalog tools vectors do not decode: {e}"))?;
+        let mut probes = vectors["refuse"]
+            .as_array()
+            .ok_or("missing tools refusal vectors")?
+            .clone();
+        for case in &mut probes {
+            if let Some(tools) = case["params"]["tools"].as_array_mut() {
+                for tool in tools {
+                    // Use a served name so availability cannot mask the
+                    // shape error. Each list uses at most one distinct name.
+                    if tool.as_str().is_some_and(|name| !name.is_empty()) {
+                        *tool = json!(first.name);
+                    }
+                }
+            }
+        }
+        let mut unserved = vectors["unserved"].clone();
+        let mut absent = unserved["params"]["tools"][0]
+            .as_str()
+            .ok_or("missing unserved tool name in vector")?
+            .to_owned();
+        while ordinary.tools.iter().any(|tool| tool.name == absent) {
+            absent.push('_');
+        }
+        unserved["params"]["tools"] = json!([absent]);
+        probes.push(unserved);
+
+        for case in probes {
+            let mut arguments = arguments.clone();
+            arguments["params"]["tools"] = case["params"]["tools"].clone();
+            let what = format!("tool.catalog with params.tools: {}", case["name"]);
+            let field = case["error"]["detail"]["field"]
+                .as_str()
+                .ok_or_else(|| format!("{what}: missing expected refusal field"))?;
+            let error = expect_error(
+                &what,
+                request(&route, op_body(ops::TOOL_CATALOG, arguments)).await?,
+            )?;
+            expect_invalid_field(&error, field).map_err(|reason| format!("{what}: {reason}"))?;
         }
         Ok(())
     }

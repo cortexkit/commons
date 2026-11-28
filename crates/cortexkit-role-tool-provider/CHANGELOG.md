@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.15.23
+
+- Add the optional `tool-catalog-tools/v1` feature. Its `params.tools` list
+  narrows a catalog to named tools in provider order. Add helpers and test
+  vectors for validating and applying the list.
+
 ## 0.15.22
 
 - Add the optional catalog mark `remote: true` for tools served through

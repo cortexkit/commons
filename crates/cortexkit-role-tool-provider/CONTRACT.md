@@ -410,6 +410,37 @@ responsibilities, not behaviors checked by this provider kit.
       change, and a runner fetches the item again at its next refresh.
       Under the runner contract a plan's tools are frozen per run, so a
       send that names a different model for one run keeps the plan's tools.
+    - [pinned] `params.tools` narrows the catalog to named tools. It is a
+      non-empty array of distinct, non-empty strings, each the name of a tool
+      exactly as this provider serves it in the catalog reply (the host-facing
+      name, never a prefixed form). The reply holds exactly the named tools,
+      in the provider's own order; the order of the list means nothing. It
+      only removes tools: the set it selects from is the one the same request
+      without `params.tools` would answer, with its `preset` and every other
+      param (such as `model` or `exclude`) applied first.
+      - Refusals are `invalid_request`, never a guess:
+        `detail.field: "params.tools"` when the value is not an array or is
+        empty, and `detail.field: "params.tools[<i>]"`, with `<i>` the
+        zero-based index, for an element that is not a string, is empty,
+        repeats an earlier element, or names a tool that request would not
+        serve. The first offending element is the one named. Shape checks are
+        `catalog::check_tools_param`; selection is `catalog::select_tools`.
+        `test-vectors/tool-provider-v1/catalog-tools.json` pins the
+        acceptance and refusal forms.
+      - A provider accepts it by advertising `tool-catalog-tools/v1`
+        (`CATALOG_TOOLS`) in `role.describe` capabilities, and a consumer
+        sends it only to a provider advertising that token, as with
+        `params.model`. A provider without the token refuses the key as
+        undocumented, by the rule above.
+      - Everything the reply says about its tools follows the narrowed set:
+        the content digest covers only the served tools, and a `system_text`
+        answered in the same request describes and names only them. Text
+        about a tool the reply does not serve would steer the model toward a
+        call it cannot make.
+      - A plan composer that wants part of a provider's tools puts the list
+        in that plan item's `params`, like any other per-provider param. A
+        change to the list changes the item's params, so a runner fetches the
+        item again at its next refresh.
   - `preset` is the plan item's named variant, defined by the provider. It
     sits beside `params`, not inside it, so it never collides with a
     provider's own axis, and mirrors `system_text`'s `{preset?, params}`.
@@ -1723,6 +1754,7 @@ CI against its real module over a real route; never against a double.
 | `role_describe_shape`, `role_describe_cacheable` | — |
 | `catalog_schemas_flat`, `catalog_schemas_portable`, `catalog_reply_valid`, `catalog_modes_valid`, `catalog_emits_events_boolean`, `catalog_schema_digest_stable`, `catalog_digest_only`, `catalog_unknown_preset_refused` | — |
 | `catalog_model_malformed_refused` | `tool-catalog-model/v1` advertised in `role.describe` |
+| `catalog_tools_narrowed`, `catalog_tools_refused` | `tool-catalog-tools/v1` advertised in `role.describe` |
 | `catalog_listed_presets_served` | `presets` listed in the live preset-less catalog answer |
 | `call_mode_matches_catalog` | `call_modes` (restricted tool probe and routes with known bind modes) |
 | `system_text_digests_match_text`, `system_text_preflight_digest_stable` | `system_text` |
@@ -1824,6 +1856,16 @@ The `catalog_model_malformed_refused` case is gated by the live
 in `catalog-model.json` on an ordinary request and requires `invalid_request`
 naming `params.model`. Without that live token, the case is skipped by name;
 no subject flag can opt out of an advertisement.
+
+The `catalog_tools_narrowed` and `catalog_tools_refused` cases are gated the
+same way, by the live `tool-catalog-tools/v1` advertisement. The first reads
+the subject's ordinary catalog, then asks again with `params.tools` naming the
+last tool and then the first and last in reverse order, and requires each
+reply to hold exactly those tools in the provider's order, each entry equal to
+its entry in the full answer. A subject whose catalog has one tool runs only
+the first request. The second sends every malformed list in `catalog-tools.json`, plus a
+list naming a tool absent from the full answer, and requires `invalid_request`
+naming the field the vector gives.
 
 The `catalog_listed_presets_served` case is gated by the live catalog, never
 a subject flag: it runs when the answer to the subject's catalog request,

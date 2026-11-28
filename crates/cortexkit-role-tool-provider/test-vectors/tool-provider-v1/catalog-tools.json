@@ -1,0 +1,53 @@
+{
+  "_about": "Optional params.tools narrows the ordinary catalog to distinct non-empty names in provider order. Malformed lists and unserved names are refused at the first offending field.",
+  "served": ["example_read", "example_write", "example_find"],
+  "accept": [
+    {
+      "name": "tools list is optional",
+      "params": {},
+      "selected": ["example_read", "example_write", "example_find"]
+    },
+    {
+      "name": "one named tool",
+      "params": {"tools": ["example_find"]},
+      "selected": ["example_find"]
+    },
+    {
+      "name": "request order does not change provider order",
+      "params": {"tools": ["example_find", "example_read"]},
+      "selected": ["example_read", "example_find"]
+    }
+  ],
+  "refuse": [
+    {
+      "name": "not an array",
+      "params": {"tools": "example_read"},
+      "error": {"code": "invalid_request", "detail": {"field": "params.tools"}}
+    },
+    {
+      "name": "empty array",
+      "params": {"tools": []},
+      "error": {"code": "invalid_request", "detail": {"field": "params.tools"}}
+    },
+    {
+      "name": "non-string element before another malformed element",
+      "params": {"tools": ["example_read", false, ""]},
+      "error": {"code": "invalid_request", "detail": {"field": "params.tools[1]"}}
+    },
+    {
+      "name": "empty string",
+      "params": {"tools": ["example_read", ""]},
+      "error": {"code": "invalid_request", "detail": {"field": "params.tools[1]"}}
+    },
+    {
+      "name": "repeated name",
+      "params": {"tools": ["example_read", "example_read"]},
+      "error": {"code": "invalid_request", "detail": {"field": "params.tools[1]"}}
+    }
+  ],
+  "unserved": {
+    "name": "unserved tool name",
+    "params": {"tools": ["example_unserved"]},
+    "error": {"code": "invalid_request", "detail": {"field": "params.tools[0]"}}
+  }
+}

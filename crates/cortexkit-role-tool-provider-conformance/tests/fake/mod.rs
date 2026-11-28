@@ -38,7 +38,7 @@ use cortexkit_role_tool_provider_conformance::{
             check_versioned_call, SchemaPin, ToolCallRequest, VersionedSchemaPin, CALL_KEY_FIELD,
         },
         catalog::{
-            check_model_param, composition_digest, schema_digest, serves_call_mode,
+            check_model_param, composition_digest, schema_digest, select_tools, serves_call_mode,
             system_text_digest, CatalogRequest, CatalogTool, ToolVersion,
         },
         consumer_reads_held_reply_v1, consumer_reads_tool_result_v1,
@@ -54,7 +54,7 @@ use cortexkit_role_tool_provider_conformance::{
             check_record_scope, parse_withdraw_request, resolve_carrier, CallerProblem,
             CarrierResolution, CompletedResult, StartedOutcome, WithdrawAnswer,
         },
-        CallMode, CATALOG_MODEL, REQUIRED_OPS,
+        CallMode, CATALOG_MODEL, CATALOG_TOOLS, REQUIRED_OPS,
     },
     CallModeProbe, CallSpec, Capability, Exchange, MinorVersionProbe, ObservedFrame, RouteFailure,
     ScopedPrincipals, ToolProviderSubject, ToolRoute, ToolVersionFixture,
@@ -228,6 +228,12 @@ pub struct Defects {
     pub omit_catalog_model: bool,
     /// Accept malformed model selectors instead of checking their shape.
     pub accept_malformed_model: bool,
+    /// Do not advertise or accept the optional catalog tool list.
+    pub omit_catalog_tools: bool,
+    /// Advertise `params.tools` but leave the catalog unchanged on every request.
+    pub ignore_catalog_tools: bool,
+    /// Report an indexed tool-list refusal at the list field instead.
+    pub wrong_catalog_tools_field: bool,
     /// The quick tool's `emits_events` is this JSON text instead of `false`.
     pub emits_events_override: Option<&'static str>,
     /// Send the `held` marker to content-only routes without `held-reply/v1`.
@@ -513,6 +519,9 @@ impl Module {
         if !self.defects.omit_catalog_model {
             role.capabilities.push(CATALOG_MODEL.into());
         }
+        if !self.defects.omit_catalog_tools {
+            role.capabilities.push(CATALOG_TOOLS.into());
+        }
         if let Some(token) = self.defects.session_notices_token {
             role.capabilities.push(token.into());
         }
@@ -603,12 +612,11 @@ impl Module {
         cortexkit_role_tool_provider_conformance::wire::catalog::check_notice_templates_request(
             &request, &provides,
         )?;
-        // The fake documents only scope and model as catalog params.
-        if let Some(param) = request
-            .params
-            .keys()
-            .find(|param| !["scope", "model"].contains(&param.as_str()))
-        {
+        if let Some(param) = request.params.keys().find(|param| match param.as_str() {
+            "scope" | "model" => false,
+            "tools" => self.defects.omit_catalog_tools,
+            _ => true,
+        }) {
             return Err(errors::invalid_request(
                 &format!("params.{param}"),
                 "unsupported catalog parameter",
@@ -672,7 +680,21 @@ impl Module {
             })
             .collect::<Result<_, _>>()
             .map_err(|e| errors::invalid_request("catalog", e.to_string()))?;
-        let mut tools: Vec<Value> = definitions
+        let selected: Vec<_> = if self.defects.ignore_catalog_tools {
+            definitions.iter().collect()
+        } else {
+            select_tools(&request.params, &definitions).map_err(|error| {
+                if self.defects.wrong_catalog_tools_field
+                    && errors::invalid_request_field(&error)
+                        .is_some_and(|field| field.starts_with("params.tools["))
+                {
+                    errors::invalid_request("params.tools", error.message)
+                } else {
+                    error
+                }
+            })?
+        };
+        let mut tools: Vec<Value> = selected
             .iter()
             .map(serde_json::to_value)
             .collect::<Result<_, _>>()
@@ -711,7 +733,19 @@ impl Module {
                 None => DEFAULT_PRESET,
                 Some(preset) => preset,
             };
-            answer["system_text"] = self.system_text(preset);
+            answer["system_text"] = if request.params.contains_key("tools") {
+                let mut names: Vec<_> = selected.iter().map(|tool| tool.name.as_str()).collect();
+                names.sort_unstable();
+                let text = format!("Available tools: {}.\n", names.join(", "));
+                json!({
+                    "item_digest": system_text_digest(&text),
+                    "preflight_digest": composition_digest(&json!({"preset": preset, "template": text})).unwrap(),
+                    "text": text,
+                    "tool_names": names,
+                })
+            } else {
+                self.system_text(preset)
+            };
         }
         if request.notice_templates == Some(true) {
             answer["notice_templates"] = json!([]);

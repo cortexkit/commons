@@ -83,6 +83,9 @@ pub enum Capability {
     /// The provider advertises `tool-catalog-model/v1` in `role.describe`.
     /// Inferred from the live answer, not a subject flag.
     CatalogModel,
+    /// The provider advertises `tool-catalog-tools/v1` in `role.describe`.
+    /// Inferred from the live answer, not a subject flag.
+    CatalogTools,
     /// The provider's catalog answer to a request without a preset lists the
     /// presets it serves. Inferred from the live catalog, not a subject flag.
     Presets,
@@ -126,6 +129,7 @@ impl Capability {
             Self::HeldReplyV1 => "held-reply/v1",
             Self::CatalogCapabilityFilter => "tool-catalog-capability-filter/v1",
             Self::CatalogModel => cortexkit_role_tool_provider::CATALOG_MODEL,
+            Self::CatalogTools => cortexkit_role_tool_provider::CATALOG_TOOLS,
             Self::Presets => "presets",
             Self::SystemTextOptionalPreset => "system_text_optional_preset",
             Self::SystemTextDefault => cortexkit_role_tool_provider::SYSTEM_TEXT_DEFAULT,
