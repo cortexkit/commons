@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.6.0 (breaking)
+
+- `tags::is_numbered` takes `&Part` instead of `&PartBody` so it can exclude
+  host-omitted parts. Plans and rule checks exclude those parts, and an edit
+  naming one returns `omitted_part` rather than treating it as editable.
+- `PLAN_VERSION` stays 4: `omitted` is a new capability-gated input, and
+  transcripts without it render exactly as in 0.5.0.
+  A transcript that carries `omitted` is rendered only by a library that
+  knows the field. The runner that marks a part is the one that renders the
+  plan, and it can mark only when built with this version or later.
+
 ## 0.5.0
 
 - Use compaction 0.5. The public view APIs now take and return compaction 0.5

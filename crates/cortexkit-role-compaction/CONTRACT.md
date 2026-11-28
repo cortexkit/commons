@@ -33,7 +33,7 @@ The request, answer and refusal examples in `test-vectors/compaction-v2` round-t
 | P2 | The part model covers every content type of the AI SDK's provider prompt (LanguageModelV4), so every model provider's history maps to it (W4.2 to W4.5, W4.10). |
 | P3 | A tool part is one item at the call's position, holding both call and result even when the host stores them apart. Dropping it removes both. |
 | P4 | Compact detail keeps what the provider plans with and leaves out the bulk (W4.8). Checksums use the full-detail projections defined in W7, minus the metadata W7 lists. |
-| P5 | A stored entry changes only when a tool call in it gets its result (even when the host stores that result in a later message) or a send is delivered with one of its results (W4.9). It may also gain a previously absent `completed_at`, stored `speaks_for` attribution, `host_parts` facts or `host_frames` facts, none of which is a transcript change (W4.9, W7). Count metadata updates alone (W4.11) are not entry changes; an update that also includes a notice trigger still sends the notice normally. Any other change is a transcript change. Adopting unknown-number stretches is also not a transcript change (T9–T10, W7). |
+| P5 | A stored entry changes only when a tool call in it gets its result (even when the host stores that result in a later message) or a send is delivered with one of its results (W4.9). It may also gain a previously absent `completed_at`, stored `speaks_for` attribution, `host_parts` facts or `host_frames` facts, none of which is a transcript change (W4.9, W7). Count metadata updates alone (W4.11) are not entry changes; an update that also includes a notice trigger still sends the notice normally. Any other change is a transcript change. Adopting unknown-number stretches is also not a transcript change (T9–T10, W7). A running tool part that settles as omitted is not an entry update: it loses its number, so the numbers after it move, and the runner serves it as a transcript change (W4.12 O5). |
 | P6 | Within a session, a message id is never given to a different message, even after a revert or branch switch; the same message keeps its id if it returns to the active path. A part's id is unique within its message, so within the session's state a provider identifies a part by `(mid, part id)` and keys durable part state on both. |
 
 ## A3. Tag numbers
@@ -106,6 +106,10 @@ The request, answer and refusal examples in `test-vectors/compaction-v2` round-t
 | PR4 | `history_edit_cost: full_resend` changes nothing in the runner. It tells the provider that any edit to history already sent costs a full resend. A runner that cannot tell whether requests are chained (for example where an auth plugin chains) declares `suffix`. |
 | PR5 | A sealed part (signed or encrypted) can be dropped but never replaced; neither can a provider-executed tool part (the host replays it by reference). |
 | PR6 | A view never removes the final parts of the transcript's newest entry that has parts. Entries with no parts (a step the runner has opened but not filled, or a message whose tool results ride inside the calls) render nothing and never count. When the newest entry with parts has role `system`, the newest entry with parts whose role is not `system` is also protected: skip any run of trailing system entries to find it. Select by role, never by the optional `notice` mark. A trailing user-role notice changes nothing: the request already ends on a user message, which every provider accepts. For each protected entry, when it holds a tool part (a call and its result as one item), its last tool part stays, though its output may be replaced; otherwise at least one of its parts stays; and no cut reaches it. Without this the request can end on the model's own reply, including before standalone system deliveries, which providers refuse. These protections are a strict superset of the original newest-entry rule: every view accepted by this rule also passes the original rule. Roll out the provider first, then runners: a runner that checks this rule refuses views that a provider still on the original rule may build. The provider builds views that keep the protected parts. The runner checks the rule wherever it checks a view (`session.apply_view`, a ride's answer, and each step boundary) and refuses a view that breaks it with the existing `rule` refusal `final_turn_removed` (W6.5), whose `index` is the zero-based edit after which protected parts are gone, keeping the view already in force; at a step boundary it reports `view_refused`. |
+
+In PR2 and PR6, a part means a part that is not omitted (W4.12). An omitted
+part is never rendered, so it is never before or after anything in a request,
+and an entry whose parts are all omitted counts as an entry with no parts.
 
 ## A9. Rides
 
@@ -301,6 +305,13 @@ the runner omits the marker and refuses reads that would return such an entry;
 it never serves wrong numbers or silently leaves that entry out. Declaring
 providers MUST apply W7's identity-continuity rule when a previously numbered
 entry becomes marked, despite its changed entry digest.
+
+For `Part.omitted`, the provider declares `compaction-omitted-parts/v1`
+alongside `compaction-provider/v2` (`COMPACTION_OMITTED_PARTS_PROVIDES`;
+`provides_omitted_parts`). The runner reads and retains the declaration as for
+`numbers_unknown`. Send the fact in full and compact entries, including
+notices, only to declaring providers. Without the declaration, the runner
+marks nothing omitted and numbers the parts as before (W4.12 O6).
 
 **W1.5 Unknown values.** The sets below may grow in later versions. A receiver decodes a value it does not know and keeps it, so one unknown value never fails the whole request, then acts on it on the safe side. It logs each unknown value it meets. A fallback never waives another check: PR2 and the running-tool rule still apply.
 
@@ -678,6 +689,7 @@ with.
 | `tag` | integer, optional | The part's number (A3), when it is numbered (W4.7). |
 | `seal` | `none`, `signed`, `encrypted` | Below. Absent means `none`. |
 | `tokens` | `{count}` or `{input, output}`, optional | Reserved Part envelope member for every kind; W4.11 defines which known kinds carry counts. W1.5 preserves the remaining payload of an unknown kind. |
+| `omitted` | boolean, optional | The host leaves this part out of every model request it builds, so the model never sees it. Readers still show it as stored. Absent means false; serialize only when true. Sent only under W1.4's `compaction-omitted-parts/v1` declaration. Present in the full and the compact form. Outside the part `digest`, like `tag` and `tokens`; the entry checksum moves with the tags it changes. |
 | `digest` | string | Checksum of the part in full form without `id`, `tag`, `digest` and `tokens` (W7): its kind, content fields and `seal`. |
 
 - `text`: `text` (string), the text without any tag prefix, cleaned per W4.6 for assistant replies; `tokens` (`{count}`, optional, W4.11). A text block the host stores empty is not a part: it carries nothing and takes no number, and the runner keeps it with its row (OpenCode 1 keeps one as a separator between signed thinking blocks and sends it as `" "`). Text that becomes empty only through W4.6 cleaning stays a part.
@@ -732,13 +744,17 @@ An `Attachment` is `id` (stable within its tool part) plus the fields of a `file
 - text parts of user, notice and assistant entries;
 - tool parts, for their result, whatever its format: text, JSON, error or denial text, or only attachments.
 
-Never numbered: reasoning, files, opaque parts, the text of `system` entries, and provider-executed tool parts, which the host sends back by reference or as signed blocks, so no prefix can be attached.
+Never numbered: reasoning, files, opaque parts, the text of `system` entries, provider-executed tool parts (which the host sends back by reference or as signed blocks, so no prefix can be attached), and any part marked `omitted` (W4.3).
 
 The prefix is the number between two section signs followed by one space: `§12§ `. The runner renders it in front of a text part's text and a tool result's `output`. A tool result with no text renders the prefix followed by `[image]` when every attachment is an image, or `[file]` otherwise.
 
 **W4.8 Compact form.** A part in compact form leaves out a tool part's `output`, each `delivered` text (their sizes stay), and a reasoning part's `text`. Everything else, including the full tool `input` and every text part, stays. `digest` is always the checksum of W7's full-detail projection minus its listed metadata, so an edit computed from compact detail names the exact part.
 
 **W4.9 What may change.** A stored entry changes only when a tool part in it goes from `running` to a final status with its result (also when the host stores that result in a later message), or when a send is delivered with one of its results. The runner then sends the changed entry again in its next notice. Any other change to a stored entry is a transcript change (W5.2 `transcript_changed`).
+
+A running tool part that settles as omitted is not an entry update under
+this section. It loses its number, so the numbers after it move, and the
+runner serves it as a transcript change (W4.12 O5).
 
 For rides delivered after adopting 0.2.6, the runner sets `send_id` and
 `forms`: the send's `delivery` list restricted to `tool_result`,
@@ -815,6 +831,8 @@ Provider options a host keeps on a part (cache control, citations) are the runne
 
 **W4.11 Optional token counts.** Except for the capability-gated `notes_tokens` below, these additive fields require no new capability. A runner may send part `tokens`, each `delivered` item's `tokens`, and assistant-entry `reasoning_tokens` in `session.entries` pages and notices, including compact parts. Reasoning parts have no per-part count. An absent count means the provider keeps its own estimate, never zero.
 
+Exception: an omitted part (W4.12) carries no token count and costs nothing (O4).
+
 **Coverage.** Part counts cover full content as the runner renders it to the model provider, without message framing, using that family's counter. They describe full content, not a view's rendering.
 
 | Part / field | Counted content |
@@ -865,6 +883,15 @@ since that measured request to the fixed part of the prompt, rather than
 lagging one pending note behind or counting previously measured notes twice.
 
 **Notice budget.** The W5.2 budget is on the serialized compact `entries` array. Drop entry counts (`tokens`, `reasoning_tokens`) first, then the entries if still over budget. Condition counts stay, and `token_family` stays whenever any count remains. Providers may read omitted entries and their counts with `session.entries`; condition counts are not returned there. Counts, `token_family` and `token_family_exact` sit outside every W7 checksum.
+
+**W4.12 Omitted parts.**
+
+- O1. A runner marks a part `omitted` only when its host's own request builder leaves that part out of every request, by a rule the runner can name for that host version. Example: OpenCode 2.4 leaves out a cut reply's tool calls that never ran (unless their error is a tool-input error) and every item after the cut reply's last call that ran. The fact describes the host's own request builder. A part that a view drops, replaces or cuts is not omitted.
+- O2. An omitted part takes no number. It carries no `tag`, and T1's count skips it.
+- O3. No view edit may name an omitted part. The runner refuses such an edit as it refuses one naming a part it does not hold.
+- O4. An omitted part costs nothing in a request. It carries no `tokens`, and a provider counts it as zero.
+- O5. A part never gains or loses `omitted`, with one exception. A tool part handed over `running` may become omitted when it settles without having run, and only if no request has rendered its number or the number of any part after it. The runner serves the change as a transcript change (a notice), with the numbers after it recounted. If such a number was already rendered, the part stays numbered (O6).
+- O6. The provider declares `compaction-omitted-parts/v1` alongside `compaction-provider/v2`. The runner reads the declaration at every Setup, as for `compaction-numbers-unknown/v1`. Without it, the runner marks nothing omitted and numbers such parts as before. A runner never changes a number already rendered into a request: parts it numbered before it began marking keep their numbers.
 
 ## W5. Ops
 
@@ -948,7 +975,7 @@ Events, each an object with an `event` field:
 
 | `event` | Fields | Meaning |
 |---|---|---|
-| `transcript_changed` | `from_ordinal` | Entries from this ordinal on may differ from what earlier notices and reads said: a revert, a branch switch, or a host edit of stored messages. Sent in the first notice after the change. A runner whose host never reverts, switches branch, or changes stored messages beyond what W4.9 allows never sends it. |
+| `transcript_changed` | `from_ordinal` | Entries from this ordinal on may differ from what earlier notices and reads said: a revert, a branch switch, a host edit of stored messages, or an omitted settlement (W4.12 O5). Sent in the first notice after the change. A runner whose host never reverts, switches branch, or changes stored messages beyond what W4.9 allows never sends it, except for O5, which is a transcript change even for a host that otherwise sends only W4.9 updates. |
 | `view_refused` | `version`, `refusal` (W6.5) | A view the runner refused when it came to apply it: a ride's answer, or an accepted view that no longer fits the transcript at the next step boundary, including a host rendering failure (W6.6a). Also an applied view dropped because its cut's message left the active path (W6.6). |
 | `marker_written` | `version` | The runner wrote its host's compaction marker for this view's cut. |
 
@@ -1102,6 +1129,13 @@ A runner gets this strip behaviour through the view library's view-aware plannin
 | `insert` | `at`, `message` | Render a message the transcript does not hold, such as the history head. `at`: `"start"` (before the first rendered message) or `{"before": mid}` (immediately before that entry, even if it is dropped). `message`: `id` (unique in the view, kept the same while the message is unchanged), `role`, `texts` (array of strings), `images` (array of images; may be left out when empty). Each image has `media_type` (string, currently only `image/png`) and `data` (string, standard padded base64 of the bytes). Only a `user`-role inserted message may carry images, and a provider inserts them only when `accepts_images` is `true`. Inserted messages are never numbered. |
 | `cut` | `through` (mid) | Leave out every entry up to and including `through`: the entries the history head replaces. At most one per view. |
 
+Dropping a whole entry with some omitted parts leaves out only its other
+parts under PR2 and PR6; if all are omitted, the drop changes no rendered
+content and has no PR2 or PR6 effect. A drop naming an omitted part is refused
+under O3. A cut through or past an all-omitted entry still removes any visible
+history before it and is checked as usual. An insert anchored before an
+all-omitted entry still renders at that entry's position in transcript order.
+
 A tool part's `replace` edits of `output` and `attachments` apply together,
 as one edit of the stored result, in either order. When `output` is replaced,
 the new text takes the place of the result's first text item, or goes at the
@@ -1130,7 +1164,13 @@ conditions hold.
 
 **W6.3 The render plan.** The view library turns a view and the transcript into a render plan, and every runner renders from it (V9): for each entry, keep or leave out; for each kept part, keep, leave out, or replace a field with given bytes; the inserted messages and where each goes; and each kept part's number, with whether its prefix is rendered. Rules: inserts at the start come first, in edit order; each entry follows in transcript order, preceded by the inserts anchored before it; a dropped or cut entry is left out; dropped parts are left out; an entry left with no parts is not rendered; numbered text gets its prefix (W4.7), except text a `replace` wrote, which is final. The runner applies the plan to its host messages, so everything the plan keeps goes out byte-identical. The plan is available from the Rust library, from its WebAssembly build, and as JSON test vectors.
 
+An omitted part is not in the plan: it is left out before any edit applies
+and takes no number (W4.12 O2). An entry whose parts are all omitted is not
+rendered, like an entry left with no parts.
+
 **W6.4 Numbers and views.** No edit changes a number. The runner counts from the transcript (A3), not from what it renders: inserted messages are not entries and are never counted, a dropped part keeps its number unused (a gap, unless a `replace` writes a placeholder showing it instead), a replaced part keeps its number, and a cut only hides the oldest numbers. What the model sees may therefore have gaps and start above 1. If a view leaves out the newest number (for example by dropping the newest result to fit the usable window) and the model then writes a lower number, the runner replaces it with the assigned number (T7).
+
+The count skips parts marked `omitted` (W4.12 O2), which the host leaves out independently of any view.
 
 What could mislead the model is a number in bytes the provider writes, such as a summary quoting an old prefix. So the runner checks every view's bytes for tag prefixes (a section sign, one or more ASCII digits, a section sign, anywhere in the text):
 
@@ -1146,6 +1186,7 @@ What could mislead the model is a number in bytes the provider writes, such as a
 | `bad_since` | | An edit's `since` is 0, greater than the view's version, or claims a version the runner applied while the edit is not in that view unchanged. |
 | `unknown_message` | `mid` | An edit names an entry not on the active path. |
 | `unknown_part` | `mid`, `part` | |
+| `omitted_part` | `mid`, `part` | The edit names a part the host never renders (W4.12 O3). Sent only under W1.4's `compaction-omitted-parts/v1` declaration. |
 | `stale_part` | `mid`, `part` | The part's `digest` differs from the edit's `expect`. |
 | `bad_field` | `mid`, `part`, `field` | The field does not exist for that kind, the value has the wrong shape, an attachment or delivered index does not exist or repeats, or the part is sealed or provider-executed (PR5). |
 | `render_failed` | `mid`, `part`, `field` (all optional) | The host could not render an accepted view while building a request. `mid` and `part` always mean this view version is served minus every replacement of that part; the runner reports this shape only when that is what it serves. Optional `field` names `text`, `output`, `attachments`, `delivered` or `input.<name>`, as for `replace` and `bad_field`, and only narrows the diagnosis. `mid` alone means no view is served and the host knows the message; with none of these fields, no view is served and the host cannot locate the failure. A no-view fallback never reports `mid` with `part`. No message text is included. Sent only in `view_refused`, to providers declaring `compaction-render-failed/v1` (W1.4). |
@@ -1257,11 +1298,17 @@ Every checksum is the lowercase hex SHA-256 of the value's RFC 8785 (JCS) serial
 
 | Checksum | Over |
 |---|---|
-| Part `digest` | The part's object in full form without `id`, `tag`, `digest` and `tokens`. |
-| Entry `digest` | `{"role", "notice", "parts"}`, with each part in full form including its `id`, `tag` and `digest`, but without its `tokens`. |
+| Part `digest` | The part's object in full form without `id`, `tag`, `omitted`, `digest` and `tokens`. |
+| Entry `digest` | `{"role", "notice", "parts"}`, with each part in full form including its `id`, `tag` and `digest`, but without its `omitted` or `tokens`. |
 | View `checksum` | `{"version", "edits", "built_through"?, "new_signed"?}`, including inserted images and their base64 data. Absent optional members never enter it; present `new_signed` values enter it even when unknown. Empty `images` arrays hash as absent (W1.6). |
 
 Entry timing metadata (`written_at` and `completed_at`) enters none of these checksums.
+
+`omitted` needs no place in any checksum projection: a part is either handed
+over omitted, or becomes omitted only together with a change of its own
+state, which its digest covers (O5), and the entry checksum then moves with
+the recounted tags as well.
+
 Entry `speaks_for`, including its optional `name`, is outside every checksum,
 including the entry digest. It is frozen write-time attribution, like
 `completed_at`, not content or a view edit. A runner may fill it for entries

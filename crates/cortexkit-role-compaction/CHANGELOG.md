@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.5.1
+
+- Add `compaction-omitted-parts/v1`, the true-only `Part.omitted` fact in full
+  and compact detail, and the `omitted_part` view refusal. Omitted parts are
+  still served to readers but never rendered, numbered, counted or editable.
+- Specify when an unrendered running tool may settle as omitted and be reported
+  as a transcript change. Include wire examples of a born-omitted part, the
+  settlement notice with recounted tags, and a refused edit.
+
 ## 0.5.0
 
 - Use llm-runner 0.10. The public `rides` and `SpeaksFor` re-exports now use

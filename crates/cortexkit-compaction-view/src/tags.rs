@@ -1,7 +1,7 @@
 //! Tag numbers: which parts take one, how runners count them, and how they
 //! are written in front of a part's text.
 
-use cortexkit_role_compaction::part::{AttachmentItem, PartBody, ToolPart};
+use cortexkit_role_compaction::part::{AttachmentItem, Part, PartBody, ToolPart};
 use cortexkit_role_compaction::read::{Entry, Role};
 
 /// What a runner renders in front of a numbered part's text (a text part's
@@ -62,19 +62,19 @@ pub fn tag_numbers_in(text: &str) -> Vec<u64> {
         .collect()
 }
 
-/// Whether a part takes a number: text parts of user, notice and assistant
-/// entries, and tool parts the model provider did not run itself (the number
+/// Whether a visible part takes a number: text parts of user, notice and
+/// assistant entries, and tool parts the model provider did not run itself (the number
 /// belongs to the result, whatever its format: text, JSON, error or denial
 /// text, or attachments only). Reasoning, files, opaque items, the text of
 /// system entries and provider-executed tool parts never take one: a
 /// provider-run result is replayed by the host as it is and cannot carry a
 /// prefix. Parts of a kind, or of an entry role, the runner does not know
 /// are handled as opaque parts (W1.5) and take none either.
-pub fn is_numbered(role: &Role, body: &PartBody) -> bool {
-    if matches!(role, Role::Unknown(_)) {
+pub fn is_numbered(role: &Role, part: &Part) -> bool {
+    if part.omitted || matches!(role, Role::Unknown(_)) {
         return false;
     }
-    match body {
+    match &part.body {
         PartBody::Text { .. } => *role != Role::System,
         PartBody::Tool(tool) => !tool.provider_executed,
         _ => false,
@@ -94,7 +94,7 @@ pub fn assign_tags(checkpoint: u64, entries: &mut [Entry]) {
     for entry in entries.iter_mut() {
         let role = entry.role.clone();
         for part in &mut entry.parts {
-            part.tag = if is_numbered(&role, &part.body) {
+            part.tag = if is_numbered(&role, part) {
                 next += 1;
                 Some(next)
             } else {
@@ -171,7 +171,7 @@ mod tests {
     #[test]
     fn provider_executed_tools_files_and_system_text_take_no_number() {
         use Role;
-        let text = PartBody::Text { text: "x".into() };
+        let text = Part::new("text", PartBody::Text { text: "x".into() });
         assert!(is_numbered(&Role::User, &text));
         assert!(is_numbered(&Role::Assistant, &text));
         assert!(!is_numbered(&Role::System, &text));
@@ -179,11 +179,14 @@ mod tests {
         if let PartBody::Tool(tool) = &mut hosted {
             tool.provider_executed = true;
         }
-        assert!(is_numbered(&Role::Assistant, &tool("result")));
-        assert!(!is_numbered(&Role::Assistant, &hosted));
+        assert!(is_numbered(
+            &Role::Assistant,
+            &Part::new("tool", tool("result"))
+        ));
+        assert!(!is_numbered(&Role::Assistant, &Part::new("hosted", hosted)));
         assert!(!is_numbered(
             &Role::User,
-            &PartBody::File(FileMedia::inline("image/png", None))
+            &Part::new("file", PartBody::File(FileMedia::inline("image/png", None)))
         ));
     }
 

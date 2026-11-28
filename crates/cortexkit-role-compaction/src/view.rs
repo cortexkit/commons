@@ -314,6 +314,11 @@ pub enum ViewRefusal, "code" {
         mid: String,
         part: String,
     },
+    /// The edit names a stored part the host never renders (W4.12).
+    OmittedPart => "omitted_part" {
+        mid: String,
+        part: String,
+    },
     /// The part changed since the provider computed the edit.
     StalePart => "stale_part" {
         mid: String,

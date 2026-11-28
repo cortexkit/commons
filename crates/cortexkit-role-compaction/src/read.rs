@@ -526,9 +526,9 @@ pub struct Head {
 /// Checksum of an entry's role, notice origin (left out when absent) and
 /// parts, each part with its `id`, `tag` and `digest`, as [`Entry::digest`]
 /// carries it. The ordinal, `mid`, `written_at`, `completed_at`, usage and
-/// `generated_under`, reasoning counts, part `tokens` and delivered-item
-/// `tokens` and entry `speaks_for`, `host_parts`, `host_frame`, `host_frames` and
-/// `numbers_unknown` are not hashed.
+/// `generated_under`, reasoning counts, part `omitted` and `tokens`,
+/// delivered-item `tokens`, and entry `speaks_for`, `host_parts`, `host_frame`,
+/// `host_frames` and `numbers_unknown` are not hashed.
 /// Tags absent from the served parts never enter the checksum.
 /// Pass full parts: compact parts hash to a
 /// different value.
@@ -549,7 +549,9 @@ pub fn entry_digest(role: Role, notice: Option<&NoticeOrigin>, parts: &[Part]) -
     // Strip only part metadata, never similarly named fields in tool input
     // or other opaque content.
     for part in value["parts"].as_array_mut().unwrap() {
-        part.as_object_mut().unwrap().remove("tokens");
+        let envelope = part.as_object_mut().unwrap();
+        envelope.remove("tokens");
+        envelope.remove("omitted");
         crate::part::strip_delivered_tokens(part);
     }
     crate::digest::digest_of(&value)

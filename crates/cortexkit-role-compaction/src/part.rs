@@ -35,6 +35,10 @@ pub struct Part {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[serde(deserialize_with = "crate::integer::optional")]
     pub tag: Option<u64>,
+    /// The host never sends this stored part to the model (W4.12). It has no
+    /// tag or tokens. Send only under `compaction-omitted-parts/v1` (W1.4).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub omitted: bool,
     /// What the model provider checks when the part is sent back.
     #[serde(default, skip_serializing_if = "Seal::is_none")]
     pub seal: Seal,
@@ -44,7 +48,7 @@ pub struct Part {
     /// checksum; absent means estimate. Decoding checks shape, not conformance.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tokens: Option<crate::tokens::PartTokens>,
-    /// Checksum of the part without `id`, `tag`, `digest` and `tokens`
+    /// Checksum of the part without `id`, `tag`, `omitted`, `digest` and `tokens`
     /// ([`body_digest`]). A replace edit names the checksum it was computed
     /// from, so it never lands on a changed part.
     pub digest: Digest,
@@ -62,6 +66,7 @@ impl Part {
         Self {
             id: id.into(),
             tag: None,
+            omitted: false,
             tokens: None,
             seal,
             digest,
@@ -111,6 +116,7 @@ impl Part {
         Part {
             id: self.id.clone(),
             tag: self.tag,
+            omitted: self.omitted,
             tokens: self.tokens,
             seal: self.seal.clone(),
             digest: self.digest.clone(),
@@ -497,7 +503,7 @@ pub struct Opaque {
     pub size: Option<u64>,
 }
 
-/// Checksum of a part without its `id`, `tag`, `digest`, part `tokens` or
+/// Checksum of a part without its `id`, `tag`, `omitted`, `digest`, part `tokens` or
 /// delivered-item `tokens`: its seal (left out when `none`), kind and kind
 /// fields. Pass the full body: a compact body hashes to a different value.
 pub fn body_digest(seal: Seal, body: &PartBody) -> Digest {

@@ -29,6 +29,15 @@ provider declaring `compaction-host-parts/v1` receives the facts. Host text is
 neither the person's prompt nor the model's words, and a host-only entry is not
 a user turn or summary boundary.
 
+`Part.omitted` marks a stored part the host never sends to the model. Capture
+`provides_omitted_parts` at Setup and send the fact only to a provider declaring
+`compaction-omitted-parts/v1`. The [born-omitted example](test-vectors/compaction-v2/omitted-parts-born.json)
+shows skipped numbers and a trailing all-omitted reply that leaves the previous
+visible entry protected. The [settlement notice](test-vectors/compaction-v2/notice-omitted-settlement.json)
+shows a host that otherwise sends ordinary entry updates resending entries
+after an omitted settlement, and the [refusal](test-vectors/compaction-v2/view-omitted-part-refused.json)
+shows what happens when a view names an omitted part.
+
 See [CONTRACT.md](CONTRACT.md) for the protocol rules and
 [`test-vectors/compaction-v2`](test-vectors/compaction-v2) for wire examples.
 The earlier `compaction-provider/v1` protocol remains in

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.2
+
+- Use compaction-view 0.6 to read and plan over host-omitted parts. The Wasm
+  exports, JavaScript loader, and JSON operation names are unchanged.
+  `clean_reply`, `plan_at` and `cleared_ride` keep their reply shapes.
+
 ## 0.2.1
 
 - Use compaction-view 0.5 without changing the WebAssembly interface.

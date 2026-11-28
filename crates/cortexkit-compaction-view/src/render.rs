@@ -318,7 +318,7 @@ pub fn plan_with(
                 let entry = find_entry(&by_mid, mid)?;
                 match part {
                     None => {
-                        for part in &entry.parts {
+                        for part in visible_parts(entry) {
                             refuse_running(mid, part)?;
                         }
                         dropped_messages.insert(mid);
@@ -372,7 +372,7 @@ pub fn plan_with(
                 }
                 let last = find_entry(&by_mid, through)?.ordinal;
                 for entry in entries.iter().take_while(|entry| entry.ordinal <= last) {
-                    for part in &entry.parts {
+                    for part in visible_parts(entry) {
                         refuse_running(&entry.mid, part)?;
                     }
                     dropped_messages.insert(&entry.mid);
@@ -442,7 +442,7 @@ pub fn plan_with(
             continue;
         }
         let mut parts = Vec::with_capacity(entry.parts.len());
-        for part in &entry.parts {
+        for part in visible_parts(entry) {
             if dropped_parts.contains(&(entry.mid.as_str(), part.id.as_str())) {
                 continue;
             }
@@ -553,9 +553,10 @@ pub fn plan_view_with(
 }
 
 /// The compaction contract's rule PR6: a view never removes the turn the
-/// request ends on. The newest entry that has parts stays protected; entries
-/// with no parts render nothing. If that entry's role is `system`, the newest
-/// non-system entry with parts is protected too, skipping any trailing system
+/// request ends on. The newest entry with a visible part stays protected;
+/// entries with no visible parts render nothing. If that entry's role is
+/// `system`, the newest non-system entry with a visible part is protected too,
+/// skipping any trailing system
 /// entries. This depends on role, never the optional notice origin: a trailing
 /// user notice already ends the request on a user message.
 ///
@@ -571,23 +572,25 @@ pub fn plan_view_with(
 /// so a later request ends on them.
 /// [`plan_view`] also checks any automatically stripped signed parts.
 pub fn check_final_turn(entries: &[Entry], edits: &[Edit]) -> Result<(), ViewRefusal> {
-    let Some(last) = entries.iter().rev().find(|entry| !entry.parts.is_empty()) else {
+    let Some(last) = entries
+        .iter()
+        .rev()
+        .find(|entry| visible_parts(entry).next().is_some())
+    else {
         return Ok(());
     };
     let non_system = if last.role == Role::System {
         entries
             .iter()
             .rev()
-            .find(|entry| !entry.parts.is_empty() && entry.role != Role::System)
+            .find(|entry| entry.role != Role::System && visible_parts(entry).next().is_some())
     } else {
         None
     };
     let protected: Vec<_> = std::iter::once(last)
         .chain(non_system)
         .map(|entry| {
-            let final_call = entry
-                .parts
-                .iter()
+            let final_call = visible_parts(entry)
                 .rev()
                 .find(|part| matches!(part.body, PartBody::Tool(_)));
             (entry, final_call)
@@ -605,9 +608,7 @@ pub fn check_final_turn(entries: &[Entry], edits: &[Edit]) -> Result<(), ViewRef
                     removed.insert((mid.as_str(), part.as_str()));
                     match final_call {
                         Some(call) => removed.contains(&(mid.as_str(), call.id.as_str())),
-                        None => entry
-                            .parts
-                            .iter()
+                        None => visible_parts(entry)
                             .all(|part| removed.contains(&(mid.as_str(), part.id.as_str()))),
                     }
                 }
@@ -625,6 +626,10 @@ pub fn check_final_turn(entries: &[Entry], edits: &[Edit]) -> Result<(), ViewRef
         }
     }
     Ok(())
+}
+
+fn visible_parts(entry: &Entry) -> impl DoubleEndedIterator<Item = &Part> {
+    entry.parts.iter().filter(|part| !part.omitted)
 }
 
 /// The sends still riding a tool part after its replaces: the ones a
@@ -794,14 +799,21 @@ fn find_entry<'a>(by_mid: &HashMap<&str, &'a Entry>, mid: &str) -> Result<&'a En
 }
 
 fn find_part<'a>(entry: &'a Entry, part_id: &str) -> Result<&'a Part, ViewRefusal> {
-    entry
+    let part = entry
         .parts
         .iter()
         .find(|part| part.id == part_id)
         .ok_or_else(|| ViewRefusal::UnknownPart {
             mid: entry.mid.clone(),
             part: part_id.to_owned(),
-        })
+        })?;
+    if part.omitted {
+        return Err(ViewRefusal::OmittedPart {
+            mid: entry.mid.clone(),
+            part: part_id.to_owned(),
+        });
+    }
+    Ok(part)
 }
 
 /// A running call, or one whose status is unknown (W1.5), is never dropped,

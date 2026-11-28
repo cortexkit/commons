@@ -178,7 +178,7 @@ pub fn invalid_signed_parts(
                 }
             }
             EditOp::Drop { mid, part: None } => {
-                if let Some(position) = layout.message(mid) {
+                if let Some(position) = layout.dropped_message(mid) {
                     changes.push((position, since));
                 }
             }
@@ -214,9 +214,9 @@ pub fn invalid_signed_parts(
     let dropped_messages: BTreeSet<usize> = edits
         .iter()
         .filter_map(|edit| match &edit.op {
-            EditOp::Drop { mid, part: None } => {
-                layout.message(mid).map(|position| vec![position.entry])
-            }
+            EditOp::Drop { mid, part: None } => layout
+                .dropped_message(mid)
+                .map(|position| vec![position.entry]),
             EditOp::Cut { through } => layout
                 .message(through)
                 .map(|last| (0..=last.entry).collect()),
@@ -360,12 +360,20 @@ impl<'a> Layout<'a> {
             .map(|&entry| Position { entry, slot: 0 })
     }
 
+    fn dropped_message(&self, mid: &str) -> Option<Position> {
+        let position = self.message(mid)?;
+        let parts = &self.entries[position.entry].parts;
+        // Dropping a stored message the host never renders changes no signed
+        // prefix. Insert and cut anchors still refer to its original position.
+        (parts.is_empty() || parts.iter().any(|part| !part.omitted)).then_some(position)
+    }
+
     fn part(&self, mid: &str, part: &str) -> Option<Position> {
         let &entry = self.by_mid.get(mid)?;
         let index = self.entries[entry]
             .parts
             .iter()
-            .position(|candidate| candidate.id == part)?;
+            .position(|candidate| !candidate.omitted && candidate.id == part)?;
         Some(Position {
             entry,
             slot: index + 1,
@@ -387,7 +395,7 @@ impl<'a> Layout<'a> {
                 continue;
             }
             for (part, candidate) in message.parts.iter().enumerate() {
-                if is_signed(&candidate.seal) {
+                if !candidate.omitted && is_signed(&candidate.seal) {
                     out.push(Position {
                         entry,
                         slot: part + 1,

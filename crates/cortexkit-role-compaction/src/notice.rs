@@ -57,6 +57,8 @@ pub struct NoticeRequest {
     /// form. A message that changes after it was sent (a running tool gets
     /// its result, or a send is delivered with it) is sent again at the same
     /// ordinal, even when the host stored the result in a later message.
+    /// An omitted settlement is a transcript change, not an ordinary update
+    /// (W4.12 O5). Compact parts retain the `omitted` marker.
     /// Drop entry counts first to fit [`ENTRIES_BUDGET_BYTES`], then omit
     /// entries if still over budget. Condition counts stay; `session.entries`
     /// returns omitted entries and their counts, never condition counts.
@@ -142,9 +144,10 @@ open_tagged! {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Event, "event" {
     /// Entries from this ordinal on may differ from what the provider saw
-    /// before: a revert, a branch switch, or a host that changed stored
-    /// messages. The provider re-reads from there; edits naming messages that
-    /// are gone leave its next view. If the applied cut's message is gone,
+    /// before: a revert, a branch switch, a host that changed stored messages,
+    /// or an omitted settlement (W4.12 O5). The provider re-reads from there;
+    /// edits naming messages that are gone leave its next view. If the applied
+    /// cut's message is gone,
     /// the runner drops the view and its window and reports `unknown_message`
     /// for that message in `view_refused` (CONTRACT.md W6.6). Until a new view
     /// arrives, a moved-in session (MV2, MV6) or one past its host's compaction

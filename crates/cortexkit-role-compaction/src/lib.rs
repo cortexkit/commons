@@ -89,6 +89,11 @@ pub const COMPACTION_HOST_FRAMES_PROVIDES: &str = "compaction-host-frame/v2";
 /// and retain it until the next Setup; providers must restart to withdraw it.
 pub const COMPACTION_NUMBERS_UNKNOWN_PROVIDES: &str = "compaction-numbers-unknown/v1";
 
+/// Additional provider manifest capability enabling `Part.omitted` (W4.12).
+/// Runners capture it at every Setup and retain it until the next Setup;
+/// providers must restart to withdraw it.
+pub const COMPACTION_OMITTED_PARTS_PROVIDES: &str = "compaction-omitted-parts/v1";
+
 /// Additional provider manifest capability enabling Setup and Conditions
 /// `signed_floor`. Runners send the boundary only to declaring providers.
 pub const COMPACTION_SIGNED_FLOOR_PROVIDES: &str = "compaction-signed-floor/v1";
@@ -187,6 +192,14 @@ pub fn provides_numbers_unknown(provides: &[String]) -> bool {
     provides
         .iter()
         .any(|capability| capability == COMPACTION_NUMBERS_UNKNOWN_PROVIDES)
+}
+
+/// Whether a provider's catalog declares support for host-omitted parts.
+/// Evaluate at Setup, not from the runner's own Setup request fields.
+pub fn provides_omitted_parts(provides: &[String]) -> bool {
+    provides
+        .iter()
+        .any(|capability| capability == COMPACTION_OMITTED_PARTS_PROVIDES)
 }
 
 /// The role and version a runner declares when it opens a route for this
