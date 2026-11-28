@@ -373,11 +373,7 @@ fn runner_helper_environment() {
             FixResult::Fixed
         );
         let mut expected_fix = expected.clone();
-        expected_fix.extend(
-            prompt_env()
-                .iter()
-                .map(|&(k, v)| (k.to_owned(), v.to_owned())),
-        );
+        expected_fix.extend(fixture_prompt_env(&root));
         assert_eq!(env(), expected_fix);
 
         #[cfg(feature = "conformance")]
@@ -413,7 +409,7 @@ fn runner_helper_environment() {
         .env("OTHER", "not passed")
         .env(MARKER, "not passed")
         .env(SWITCH, "not passed")
-        .envs(prompt_env().iter().copied())
+        .envs(fixture_prompt_env(root))
         .output()
         .unwrap();
     assert!(
@@ -456,10 +452,32 @@ fn resolved_fixture_homes(root: &Path) -> (PathBuf, PathBuf) {
     {
         (root.join(".local").join("share"), root.join(".config"))
     }
+    // On Windows the data home comes from LOCALAPPDATA and the config home from
+    // APPDATA (cortexkit-store-types 0.2.3), so the two differ.
     #[cfg(windows)]
     {
-        (root.join("AppData"), root.join("AppData"))
+        (root.join("Local"), root.join("AppData"))
     }
+}
+
+/// The prompt variables the child process gets, as owned pairs. On Windows,
+/// LOCALAPPDATA is both a prompt variable the runner passes on and the source
+/// of the data home, so it points inside the fixture root rather than at the
+/// fixed sample value.
+fn fixture_prompt_env(root: &Path) -> BTreeMap<String, String> {
+    #[cfg_attr(not(windows), allow(unused_mut))]
+    let mut env: BTreeMap<String, String> = prompt_env()
+        .iter()
+        .map(|&(k, v)| (k.to_owned(), v.to_owned()))
+        .collect();
+    #[cfg(windows)]
+    env.insert(
+        "LOCALAPPDATA".to_owned(),
+        resolved_fixture_homes(root).0.to_str().unwrap().to_owned(),
+    );
+    #[cfg(not(windows))]
+    let _ = root;
+    env
 }
 
 #[cfg(target_os = "linux")]
