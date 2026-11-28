@@ -1,0 +1,4 @@
+{
+  "files": {"carry.txt": "not selected", "actual/list.txt": "carry.txt\n"},
+  "links": {".worktreeinclude": "actual"}
+}

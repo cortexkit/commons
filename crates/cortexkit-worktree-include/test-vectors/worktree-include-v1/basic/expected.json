@@ -1,0 +1,42 @@
+[
+  {
+    "selected": [
+      {"path": "artifact/.env.local", "bytes": 3},
+      {"path": "artifact/A.txt", "bytes": 1},
+      {"path": "artifact/deep/readme.txt", "bytes": 4},
+      {"path": "cache/log.txt", "bytes": 3},
+      {"path": "config/local.toml", "bytes": 5},
+      {"path": "config/nested/tool.toml", "bytes": 4}
+    ],
+    "skipped": []
+  },
+  {
+    "options": {"exclude_credentials": true, "max_bytes": 4, "max_files": 2},
+    "selected": [
+      {"path": "artifact/A.txt", "bytes": 1},
+      {"path": "cache/log.txt", "bytes": 3}
+    ],
+    "skipped": [
+      {"path": "artifact/.env.local", "reason": "CredentialName"},
+      {"path": "artifact/deep/readme.txt", "reason": "OverCap"},
+      {"path": "config/local.toml", "reason": "OverCap"},
+      {"path": "config/nested/tool.toml", "reason": "OverCap"}
+    ]
+  },
+  {
+    "options": {"max_files": 1},
+    "selected": [{"path": "artifact/.env.local", "bytes": 3}],
+    "skipped": [
+      {"path": "artifact/A.txt", "reason": "OverCap"},
+      {"path": "artifact/deep/readme.txt", "reason": "OverCap"},
+      {"path": "cache/log.txt", "reason": "OverCap"},
+      {"path": "config/local.toml", "reason": "OverCap"},
+      {"path": "config/nested/tool.toml", "reason": "OverCap"}
+    ]
+  },
+  {
+    "options": {"max_entries": 1},
+    "error": "EntryLimit",
+    "max_entries": 1
+  }
+]

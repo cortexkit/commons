@@ -1,0 +1,16 @@
+{
+  "files": {
+    "artifact/.env.local": "abc",
+    "artifact/A.txt": "A",
+    "artifact/deep/readme.txt": "four",
+    "artifact/omit.txt": "omitted",
+    "artifact/track.txt": "tracked",
+    "cache/log.txt": "log",
+    "cache/no-match.toml": "ignored",
+    "config/local.toml": "local",
+    "config/nested/tool.toml": "tool",
+    "config/visible.toml": "not ignored",
+    "elsewhere/artifact/padding.txt": "not matched by an anchored pattern"
+  },
+  "tracked": ["artifact/track.txt"]
+}

@@ -1,0 +1,15 @@
+{
+  "files": {
+    ".env": "root",
+    "dir/.env": "nested",
+    "elsewhere/artifact/padding.txt": "artifact",
+    "target/.env": "not reached",
+    "target/cache-1": "a",
+    "target/cache-2": "b",
+    "target/cache-3": "c",
+    "target/cache-4": "d",
+    "target/cache-5": "e",
+    "target/cache-6": "f",
+    "target/cache-7": "g"
+  }
+}

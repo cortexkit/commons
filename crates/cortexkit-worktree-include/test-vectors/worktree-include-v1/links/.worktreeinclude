@@ -1,0 +1,4 @@
+link
+# A symlink is not a directory entry for matching, even if its target is one.
+folder-rule/
+/ignored-dir/**/data.txt

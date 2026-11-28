@@ -1,0 +1,4 @@
+{
+  "files": {"ignored-dir/data.txt": "data"},
+  "links": {"folder-rule": "ignored-dir", "link": "ignored-dir"}
+}

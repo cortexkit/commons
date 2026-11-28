@@ -1,0 +1,136 @@
+use std::collections::BTreeSet;
+use std::fs::OpenOptions;
+use std::io::{self, Read};
+use std::path::Path;
+
+use ignore::gitignore::{Gitignore, GitignoreBuilder};
+
+use crate::{is_link, ListError};
+
+pub(crate) struct Patterns {
+    matcher: Gitignore,
+    prefixes: BTreeSet<Vec<u8>>,
+}
+
+impl Patterns {
+    pub(crate) fn read(path: &Path) -> Result<Option<Self>, ListError> {
+        let read_error = |source| ListError::Read {
+            path: path.to_path_buf(),
+            source,
+        };
+        let mut options = OpenOptions::new();
+        options.read(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            // A named pipe must not block the open before its file type is checked.
+            options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+        }
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::OpenOptionsExt;
+            const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
+            options.custom_flags(FILE_FLAG_OPEN_REPARSE_POINT);
+        }
+        let mut file = match options.open(path) {
+            Ok(file) => file,
+            Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(None),
+            Err(source) => return Err(read_error(source)),
+        };
+        let metadata = file.metadata().map_err(read_error)?;
+        if is_link(&metadata) || !metadata.is_file() {
+            return Err(read_error(io::Error::other(
+                "expected a regular, non-symlink file",
+            )));
+        }
+        let mut content = Vec::new();
+        file.read_to_end(&mut content).map_err(read_error)?;
+        let mut builder = GitignoreBuilder::new(".");
+        builder.allow_unclosed_class(false);
+        let mut prefixes = BTreeSet::new();
+        for (index, raw) in content.split(|byte| *byte == b'\n').enumerate() {
+            let raw = raw.strip_suffix(b"\r").unwrap_or(raw);
+            let invalid = |message| ListError::InvalidLine {
+                line_number: index + 1,
+                line: String::from_utf8_lossy(raw).into_owned(),
+                message,
+            };
+            let line = std::str::from_utf8(raw).map_err(|err| invalid(err.to_string()))?;
+            let line = if index == 0 {
+                line.strip_prefix('\u{feff}').unwrap_or(line)
+            } else {
+                line
+            };
+            if line.contains('\0') {
+                return Err(invalid("NUL is not allowed".into()));
+            }
+            builder
+                .add_line(None, line)
+                .map_err(|err| invalid(err.to_string()))?;
+            if let Some(prefix) = literal_prefix(line).filter(|prefix| !prefix.is_empty()) {
+                prefixes.insert(prefix.into_bytes());
+            }
+        }
+        let matcher = builder
+            .build()
+            .map_err(|err| read_error(io::Error::other(err)))?;
+        Ok((matcher.num_ignores() > 0).then_some(Self { matcher, prefixes }))
+    }
+
+    pub(crate) fn matches_leaf(&self, relative: &Path) -> bool {
+        self.matcher
+            .matched_path_or_any_parents(relative, false)
+            .is_ignore()
+    }
+
+    pub(crate) fn reaches_into(&self, relative: &Path, directory: &[u8]) -> bool {
+        if self.prefixes.contains(directory)
+            || self
+                .matcher
+                .matched_path_or_any_parents(relative, true)
+                .is_ignore()
+        {
+            return true;
+        }
+        if directory
+            .iter()
+            .enumerate()
+            .any(|(index, &byte)| byte == b'/' && self.prefixes.contains(&directory[..index]))
+        {
+            return true;
+        }
+        let mut below = directory.to_vec();
+        below.push(b'/');
+        self.prefixes
+            .range(below.clone()..)
+            .next()
+            .is_some_and(|prefix| prefix.starts_with(&below))
+    }
+}
+
+// Pruning must be conservative: only a root-relative pattern with plain
+// leading components can exclude branches. The matcher decides eligibility.
+fn literal_prefix(line: &str) -> Option<String> {
+    if line.starts_with(['#', '!']) || line.trim_end().is_empty() {
+        return None;
+    }
+    let line = if line.ends_with("\\ ") {
+        line
+    } else {
+        line.trim_end()
+    };
+    let body = line.trim_end_matches('/');
+    if !line.starts_with('/') && !body.contains('/') {
+        return Some(String::new());
+    }
+    Some(
+        body.strip_prefix('/')
+            .unwrap_or(body)
+            .split('/')
+            .take_while(|component| {
+                !component.is_empty() && !component.contains(['*', '?', '[', ']', '{', '}', '\\'])
+            })
+            .collect::<Vec<_>>()
+            .join("/"),
+    )
+}

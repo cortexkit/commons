@@ -1,0 +1,11 @@
+[
+  {
+    "selected": [
+      {"path": ".env", "bytes": 4},
+      {"path": "local-config/deep/readme.txt", "bytes": 6},
+      {"path": "local-config/readme.txt", "bytes": 11},
+      {"path": "nested/local-config/settings.txt", "bytes": 6}
+    ],
+    "skipped": []
+  }
+]

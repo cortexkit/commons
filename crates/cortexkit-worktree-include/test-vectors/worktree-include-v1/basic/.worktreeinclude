@@ -1,0 +1,5 @@
+# The folder pattern also includes files in nested directories.
+/artifact/
+!/artifact/omit.txt
+/config/**/*.toml
+/cache/*.txt

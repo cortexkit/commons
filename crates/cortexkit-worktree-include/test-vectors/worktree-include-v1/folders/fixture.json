@@ -1,0 +1,11 @@
+{
+  "files": {
+    ".env": "root",
+    "local-config/readme.txt": "root config",
+    "local-config/deep/readme.txt": "deeper",
+    "local-config/omit.txt": "not carried",
+    "nested/local-config/settings.txt": "nested",
+    "nested/local-config/omit.txt": "not carried",
+    "target/.env": "not reached"
+  }
+}

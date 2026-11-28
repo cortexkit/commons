@@ -1,0 +1,8 @@
+{
+  "files": {
+    "carry.txt": "carry",
+    "sub/.gitignore": "private.txt\n",
+    "sub/private.txt": "submodule local file"
+  },
+  "submodules": ["sub"]
+}

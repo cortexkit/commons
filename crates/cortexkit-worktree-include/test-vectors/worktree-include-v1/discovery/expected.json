@@ -1,0 +1,21 @@
+[
+  {
+    "options": {"max_entries": 7},
+    "selected": [
+      {"path": ".env", "bytes": 4},
+      {"path": "dir/.env", "bytes": 6},
+      {"path": "elsewhere/artifact/padding.txt", "bytes": 8}
+    ],
+    "skipped": []
+  },
+  {
+    "options": {"max_entries": 5},
+    "error": "EntryLimit",
+    "max_entries": 5
+  },
+  {
+    "options": {"max_entries": 6},
+    "error": "EntryLimit",
+    "max_entries": 6
+  }
+]

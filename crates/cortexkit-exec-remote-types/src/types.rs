@@ -166,6 +166,13 @@ pub struct RunRequest {
     /// the runner applies its default of 2 GiB per vCPU.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub memory_mib: Option<u64>,
+    /// Git-ignored files to add to the job snapshot, as forward-slash paths
+    /// relative to `repository_root`. Send only to a runner advertising
+    /// [`NAMED_IGNORED_FILES_CAPABILITY`]; older executors ignore this field.
+    /// The runner re-checks every path and refuses the run before it starts
+    /// if any check fails.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ignored_files: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -194,6 +201,8 @@ struct RunRequestInput {
     progress: bool,
     #[serde(default, deserialize_with = "deserialize_memory_mib")]
     memory_mib: Option<u64>,
+    #[serde(default)]
+    ignored_files: Vec<String>,
 }
 
 fn deserialize_memory_mib<'de, D: Deserializer<'de>>(
@@ -245,6 +254,7 @@ impl<'de> Deserialize<'de> for RunRequest {
             resume_from_seq: input.resume_from_seq,
             progress: input.progress,
             memory_mib: input.memory_mib,
+            ignored_files: input.ignored_files,
         })
     }
 }
@@ -281,6 +291,7 @@ impl RunRequest {
             resume_from_seq: None,
             progress: false,
             memory_mib: None,
+            ignored_files: Vec::new(),
         }
     }
 
@@ -357,6 +368,12 @@ impl RunRequest {
     /// Set sibling repositories by their canonical absolute paths.
     pub fn with_siblings(mut self, siblings: Vec<String>) -> Self {
         self.siblings = siblings;
+        self
+    }
+
+    /// Name ignored files only after checking [`NAMED_IGNORED_FILES_CAPABILITY`].
+    pub fn with_ignored_files(mut self, ignored_files: Vec<String>) -> Self {
+        self.ignored_files = ignored_files;
         self
     }
 
@@ -500,6 +517,14 @@ pub enum RefusalReason {
     /// ever accepted the earlier submission and this resubmit was refused too.
     /// Nothing ran under the key; the caller may resubmit under a new key.
     SubmissionNeverAccepted,
+    /// The runner is configured not to accept named ignored files.
+    NamedIgnoredFilesDisabled,
+    /// A named file failed validation: paths must be relative and inside the
+    /// checkout, with no symlink or Windows reparse point in any component.
+    /// Each file must be regular and ignored by Git, and its name must pass the
+    /// [credential-name check](https://docs.rs/cortexkit-worktree-include/0.1.0/cortexkit_worktree_include/fn.is_credential_name.html).
+    /// The list must fit [`IGNORED_FILES_MAX_COUNT`] and [`IGNORED_FILES_MAX_BYTES`].
+    NamedIgnoredFileRejected,
     /// A refusal tag this version does not recognise. The refused command
     /// still did not start.
     Unknown(String),
@@ -526,6 +551,8 @@ impl From<String> for RefusalReason {
             "request_rejected" => Self::RequestRejected,
             "runner_authentication_failed" => Self::RunnerAuthenticationFailed,
             "submission_never_accepted" => Self::SubmissionNeverAccepted,
+            "named_ignored_files_disabled" => Self::NamedIgnoredFilesDisabled,
+            "named_ignored_file_rejected" => Self::NamedIgnoredFileRejected,
             _ => Self::Unknown(reason),
         }
     }
@@ -552,6 +579,8 @@ impl From<RefusalReason> for String {
             RefusalReason::RequestRejected => "request_rejected".into(),
             RefusalReason::RunnerAuthenticationFailed => "runner_authentication_failed".into(),
             RefusalReason::SubmissionNeverAccepted => "submission_never_accepted".into(),
+            RefusalReason::NamedIgnoredFilesDisabled => "named_ignored_files_disabled".into(),
+            RefusalReason::NamedIgnoredFileRejected => "named_ignored_file_rejected".into(),
             RefusalReason::Unknown(reason) => reason,
         }
     }
@@ -923,6 +952,12 @@ pub const PROGRESS_CAPABILITY: &str = "exec-remote-progress/v1";
 pub const MEMORY_CAPABILITY: &str = "exec-remote-memory/v1";
 /// Hard ceiling for stated job memory in MiB (256 GiB), not a default.
 pub const MEMORY_MAX_MIB: u64 = 262_144;
+/// Capability a runner advertises when it accepts [`RunRequest::ignored_files`].
+pub const NAMED_IGNORED_FILES_CAPABILITY: &str = "named_ignored_files";
+/// Maximum number of named ignored files per run.
+pub const IGNORED_FILES_MAX_COUNT: usize = 64;
+/// Maximum total bytes of named ignored files per run.
+pub const IGNORED_FILES_MAX_BYTES: u64 = 16 * 1024 * 1024;
 /// Maximum requested returned-file bytes on a v2-only runner, and the default
 /// when `return_max_bytes` is absent from any `return_chunked` request, even v3.
 pub const RETURN_CHUNKED_MAX_BYTES_CAP: u64 = 10_485_760;

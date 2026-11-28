@@ -1,0 +1,6 @@
+[
+  {
+    "selected": [{"path": "ignored-dir/data.txt", "bytes": 4}],
+    "skipped": [{"path": "link", "reason": "Symlink"}]
+  }
+]

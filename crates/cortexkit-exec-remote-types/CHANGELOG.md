@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.24
+
+- Add capability-gated `RunRequest.ignored_files`, shared count and byte caps,
+  and refusal reasons for disabled or rejected named ignored files. Empty lists
+  preserve existing request bytes.
+
 ## 0.2.23
 
 - Add optional `executable` to plain returned files and successful chunked
