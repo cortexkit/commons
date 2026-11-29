@@ -21,6 +21,10 @@ const VERSION_CASES: &[(VersionDefect, &str)] = &[
         "tool_versions_newer_minor_argument_refused",
     ),
     (
+        VersionDefect::WrongArgumentRefusalCode,
+        "tool_versions_newer_minor_argument_refused",
+    ),
+    (
         VersionDefect::IncorrectMajorDetail,
         "tool_versions_different_major_refused",
     ),
@@ -55,6 +59,30 @@ async fn tool_versions_checks_reject_incorrect_providers_by_name() {
         for &(_, unaffected) in VERSION_CASES.iter().filter(|(_, name)| *name != case) {
             assert_passed(&observed, unaffected);
         }
+    }
+}
+
+#[tokio::test]
+async fn tool_versions_accept_an_argument_refusal_sent_as_an_error_result() {
+    let run_as_result = |version_defect| async move {
+        run(&FakeSubject::new(Defects {
+            versioned: true,
+            version_defect,
+            version_refusal_as_result: true,
+            ..Defects::default()
+        }))
+        .await
+    };
+    let faithful = run_as_result(None).await;
+    for &(_, case) in VERSION_CASES {
+        assert_passed(&faithful, case);
+    }
+    for defect in [
+        VersionDefect::AcceptUnknownArgument,
+        VersionDefect::WrongArgumentRefusalCode,
+    ] {
+        let observed = run_as_result(Some(defect)).await;
+        failed(&observed, "tool_versions_newer_minor_argument_refused");
     }
 }
 

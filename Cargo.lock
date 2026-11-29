@@ -1162,7 +1162,7 @@ dependencies = [
 
 [[package]]
 name = "cortexkit-role-tool-provider-conformance"
-version = "0.15.25"
+version = "0.15.26"
 dependencies = [
  "async-trait",
  "cortexkit-role-harness",

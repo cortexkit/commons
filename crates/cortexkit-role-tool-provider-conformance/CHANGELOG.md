@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.15.26
+
+- `tool_versions_newer_minor_argument_refused` accepts the refusal the
+  contract allows: an ERROR frame or a tool result with `isError: true`.
+  Either must now carry the fixture's `argument_refusal_code`; before, any
+  ERROR frame other than `tool_major_changed` passed.
+
 ## 0.15.25
 
 - Pin tool-provider `=0.15.23`. Add `catalog_tools_narrowed` and

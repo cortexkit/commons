@@ -1713,10 +1713,39 @@ where
                 }
             }
             VersionCase::NewerArgument => {
-                let error = expect_error("newer minor with an unknown argument", exchange)?;
-                if error.code == errors::TOOL_MAJOR_CHANGED {
+                // The contract refuses this call the way the provider refuses any
+                // argument that fails its schema, so either shape it uses counts:
+                // an ERROR frame, or a tool result marked as an error. Both must
+                // carry the code the fixture declares for argument refusals.
+                let code = match single_terminal(&exchange).map_err(|e| e.to_string())? {
+                    ObservedFrame::Error(error) => error.code.clone(),
+                    ObservedFrame::Response(body) => {
+                        let result: ToolResult =
+                            serde_json::from_value(body.clone()).map_err(|e| {
+                                format!("newer minor with an unknown argument ran: {e}")
+                            })?;
+                        validate(&result).map_err(|e| e.to_string())?;
+                        if result.is_error != Some(true) {
+                            return Err(
+                                "newer minor with an unknown argument ran instead of being refused"
+                                    .into(),
+                            );
+                        }
+                        result.error_code.unwrap_or_default()
+                    }
+                    other => {
+                        return Err(format!("newer minor argument call ended with {other:?}"));
+                    }
+                };
+                if code == errors::TOOL_MAJOR_CHANGED {
                     return Err(format!(
                         "same major got a major refusal instead of an argument refusal ({})",
+                        fixture.argument_refusal_code
+                    ));
+                }
+                if code != fixture.argument_refusal_code {
+                    return Err(format!(
+                        "newer minor with an unknown argument was refused as {code}, not as this provider's argument refusal {}",
                         fixture.argument_refusal_code
                     ));
                 }

@@ -102,6 +102,7 @@ fn version_fixture() -> ToolVersionFixture {
 pub enum VersionDefect {
     RefuseOlder,
     AcceptUnknownArgument,
+    WrongArgumentRefusalCode,
     IncorrectMajorDetail,
     AcceptMalformed,
     ForgetShipped,
@@ -167,6 +168,9 @@ pub enum LateCustodyDefect {
 pub struct Defects {
     pub versioned: bool,
     pub version_defect: Option<VersionDefect>,
+    /// Refuse an unknown argument with a tool result marked as an error
+    /// instead of an ERROR frame; both are conforming refusals.
+    pub version_refusal_as_result: bool,
     pub refuse_system_text_facts: bool,
     pub accept_malformed_system_text_facts: bool,
     pub late_custody: Option<LateCustodyDefect>,
@@ -939,8 +943,22 @@ impl Module {
                 if request.arguments.get("locale").is_some()
                     && self.defects.version_defect != Some(VersionDefect::AcceptUnknownArgument)
                 {
+                    let code = if self.defects.version_defect
+                        == Some(VersionDefect::WrongArgumentRefusalCode)
+                    {
+                        "invented_code"
+                    } else {
+                        VERSION_ARGUMENT_ERROR
+                    };
+                    if self.defects.version_refusal_as_result {
+                        return Ok(vec![ObservedFrame::Response(json!({
+                            "content": [{"type": "text", "text": "locale is not a declared argument"}],
+                            "isError": true,
+                            "errorCode": code,
+                        }))]);
+                    }
                     return Ok(error(ErrorBody::new(
-                        VERSION_ARGUMENT_ERROR,
+                        code,
                         "locale is not a declared argument",
                     )));
                 }

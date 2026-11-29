@@ -214,7 +214,9 @@ pub struct ToolVersionFixture {
     pub newer: MinorVersionProbe,
     /// Shipped `tp1` pin mapped to `older.version`, with its exact old digest.
     pub shipped_tp1: String,
-    /// The error code this provider uses for arguments that fail its schema.
+    /// The code this provider uses for arguments that fail its schema: the
+    /// ERROR frame's code, or the `errorCode` of a tool result marked
+    /// `isError` when the provider refuses that way.
     pub argument_refusal_code: String,
 }
 
