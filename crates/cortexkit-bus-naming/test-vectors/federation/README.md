@@ -29,11 +29,9 @@ with no purge or delete authority. `fleet` is not a canonical box id.
 age or per-subject message limit, caps messages at 64 KiB, and refuses new
 publishes when it reaches 1 GiB. Its leaf read and consumer APIs match HUB_ROOMS.
 
-`hub-module-grants.json` pins the six canonical modules' federation-account
+`hub-module-grants.json` pins the six modules' federation-account
 hub user grants for the same sample box. Each entry has publish and subscribe
-allow lists and explicit denies keyed by operation and subject. During the
-rename, `prefrontal-core` gets the same publish allows and denies as
-`prefrontal`, but can subscribe only to `ckdel.<box id>.prefrontal-core.>`.
+allow lists and explicit denies keyed by operation and subject.
 The vault module reads and watches both vault buckets and can put or delete only
 records where its own box ID is the `home` or `computer`. Each shared-login list
 is sealed to its recipient even though every vault can read the ciphertext.
@@ -41,7 +39,7 @@ The connectors module can read only `vault-manifest-active` and cannot write to
 either bucket.
 
 `local.json` pins the box-account handoff streams, inbound/outbound subjects,
-universal publish deny, both delivery authority ids' outbound grants and module
+universal publish deny, the delivery authority's outbound grants and module
 readers, and the federation account's separate `FEDOUT` stream. Box-account names
 use `box_<box id>` while destination and origin tokens are bare box ids. Every
 box-account user must receive the explicit deny in addition to its allow list.

@@ -393,7 +393,7 @@ fn add_consumer_permissions(
         account.event_publish_grant(module_id)?,
     );
 
-    if ["prefrontal-core", "prefrontal"].contains(&module_id) {
+    if module_id == "prefrontal" {
         for family in ["peer", "wake"] {
             add(
                 entries,

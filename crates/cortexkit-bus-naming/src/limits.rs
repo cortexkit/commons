@@ -429,14 +429,7 @@ pub fn validate_consumer(
         })?;
 
     let valid_owner = match stream.kind {
-        StreamKind::Wake | StreamKind::Peer
-            if matches!(
-                consumer.durable.as_str(),
-                "m_prefrontal" | "m_prefrontal-core"
-            ) =>
-        {
-            true
-        }
+        StreamKind::Wake | StreamKind::Peer if consumer.durable == "m_prefrontal" => true,
         StreamKind::Wake | StreamKind::Peer | StreamKind::Effect => consumer
             .durable
             .strip_prefix("c_")
@@ -693,13 +686,7 @@ mod tests {
                 delivery_consumer_specs(&account)
                     .unwrap()
                     .into_iter()
-                    .chain(
-                        ["prefrontal-core", "prefrontal"]
-                            .into_iter()
-                            .flat_map(|module| {
-                                federation_consumer_specs(&account, module).unwrap()
-                            }),
-                    )
+                    .chain(federation_consumer_specs(&account, "prefrontal").unwrap())
                     .map(|spec| spec.consumer),
             );
         for consumer in consumers {

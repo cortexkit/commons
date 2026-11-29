@@ -602,7 +602,7 @@ fn federation_only_identity_log_module_can_read_residence_from_the_leader() {
     let grant = hub_module_grant(&box_id, "entorhinal").unwrap();
     assert!(grant.publish.iter().any(|allow| allow == subject));
 
-    for module in HUB_MODULES.into_iter().chain(["prefrontal-core"]) {
+    for module in HUB_MODULES {
         if module != "entorhinal" {
             let grant = hub_module_grant(&box_id, module).unwrap();
             assert!(
@@ -622,7 +622,6 @@ fn federation_hub_modules_can_reply_to_ordered_consumer_flow_control() {
     for (module, subject) in [
         ("magic-context", "$JS.FC.HUB_MEMORY.*.*"),
         ("prefrontal", "$JS.FC.HUB_ROOMS.*.*"),
-        ("prefrontal-core", "$JS.FC.HUB_ROOMS.*.*"),
     ] {
         let grant = hub_module_grant(&box_id, module).unwrap();
         assert!(
@@ -633,17 +632,10 @@ fn federation_hub_modules_can_reply_to_ordered_consumer_flow_control() {
 }
 
 #[test]
-fn federation_hub_module_alias_uses_attested_deliver_prefix() {
+fn federation_hub_refuses_retired_module_id() {
     let box_id = sample_box();
-    assert!(is_hub_module("prefrontal-core"));
-    let legacy = hub_module_grant(&box_id, "prefrontal-core").unwrap();
-    let current = hub_module_grant(&box_id, "prefrontal").unwrap();
-    assert_eq!(legacy.publish, current.publish);
-    assert_eq!(legacy.denies, current.denies);
-    assert_eq!(
-        legacy.subscribe,
-        [format!("ckdel.{SAMPLE_BOX}.prefrontal-core.>")]
-    );
+    assert!(!is_hub_module("prefrontal-core"));
+    assert_eq!(hub_module_grant(&box_id, "prefrontal-core"), None);
 }
 
 fn assert_golden(name: &str, document: &Value, expected: &str) {
@@ -862,32 +854,38 @@ fn federation_handoff_limits_protect_stored_frames_and_bound_shared_rooms() {
 fn federation_module_readers_are_separate_and_can_defer_for_the_whole_retention() {
     let account = AccountNames::from_roster_host_id(SAMPLE_BOX).unwrap();
     let streams = shipped_streams(&account);
-    for module in ["prefrontal-core", "prefrontal"] {
-        let specs = federation_consumer_specs(&account, module).unwrap();
-        assert_eq!(specs.len(), 2);
-        let expected = [
-            (
-                account.streams().peer.clone(),
-                vec![
-                    format!("ck.box_{SAMPLE_BOX}.peer.fed.*.*.handoff"),
-                    format!("ck.box_{SAMPLE_BOX}.peer.fed.*.custody"),
-                ],
-            ),
-            (
-                account.streams().wake.clone(),
-                vec![format!("ck.box_{SAMPLE_BOX}.wake.fed.*.*.handoff")],
-            ),
-        ];
-        for (spec, (stream, filters)) in specs.iter().zip(expected) {
-            assert_eq!(spec.consumer.durable, format!("m_{module}"));
-            assert_eq!(spec.consumer.stream, stream);
-            assert_eq!(spec.consumer.filter_subjects, filters);
-            assert_eq!(spec.max_deliver, -1);
-            assert!(spec.pull);
-            assert_eq!(spec.ack_policy, cortexkit_bus_naming::AckPolicy::Explicit);
-            validate_consumer(&spec.consumer, &streams).unwrap();
-        }
+    let specs = federation_consumer_specs(&account, "prefrontal").unwrap();
+    assert_eq!(specs.len(), 2);
+    let expected = [
+        (
+            account.streams().peer.clone(),
+            vec![
+                format!("ck.box_{SAMPLE_BOX}.peer.fed.*.*.handoff"),
+                format!("ck.box_{SAMPLE_BOX}.peer.fed.*.custody"),
+            ],
+        ),
+        (
+            account.streams().wake.clone(),
+            vec![format!("ck.box_{SAMPLE_BOX}.wake.fed.*.*.handoff")],
+        ),
+    ];
+    for (spec, (stream, filters)) in specs.iter().zip(expected) {
+        assert_eq!(spec.consumer.durable, "m_prefrontal");
+        assert_eq!(spec.consumer.stream, stream);
+        assert_eq!(spec.consumer.filter_subjects, filters);
+        assert_eq!(spec.max_deliver, -1);
+        assert!(spec.pull);
+        assert_eq!(spec.ack_policy, cortexkit_bus_naming::AckPolicy::Explicit);
+        validate_consumer(&spec.consumer, &streams).unwrap();
+
+        let mut retired = spec.consumer.clone();
+        retired.durable = "m_prefrontal-core".into();
+        assert!(matches!(
+            validate_consumer(&retired, &streams),
+            Err(LimitError::InvalidDurableOwner { durable, .. }) if durable == retired.durable
+        ));
     }
+    assert!(federation_consumer_specs(&account, "prefrontal-core").is_err());
     assert!(federation_consumer_specs(&account, "example-module").is_err());
     for stream in [
         &account.streams().peer,
@@ -936,8 +934,7 @@ fn federation_box_users_cannot_forge_origins_and_only_bus_publishes_dead_frames(
                     .iter()
                     .any(|entry| entry.operation == Operation::Publish
                         && subject_matches(&entry.subject, &subject)),
-                ["prefrontal-core", "prefrontal"].contains(&module)
-                    && ["peer", "wake"].contains(&family),
+                module == "prefrontal" && ["peer", "wake"].contains(&family),
                 "{module} {family}"
             );
         }
@@ -949,10 +946,14 @@ fn federation_box_users_cannot_forge_origins_and_only_bus_publishes_dead_frames(
             let subject = account
                 .fedsend(&sample_box(), family, &["custody"])
                 .unwrap();
-            assert!(grants
-                .iter()
-                .any(|entry| entry.operation == Operation::Publish
-                    && subject_matches(&entry.subject, &subject)));
+            assert_eq!(
+                grants
+                    .iter()
+                    .any(|entry| entry.operation == Operation::Publish
+                        && subject_matches(&entry.subject, &subject)),
+                module == "prefrontal",
+                "{module} {family}"
+            );
         }
         users.push(grants);
     }
@@ -1007,39 +1008,29 @@ fn federation_local_golden_matches_bytes() {
         })
         .map(base_stream_json)
         .collect::<Vec<_>>();
-    let mut readers = serde_json::Map::new();
-    let mut grants = serde_json::Map::new();
-    for module in ["prefrontal-core", "prefrontal"] {
-        let specs = federation_consumer_specs(&account, module).unwrap();
-        readers.insert(
-            module.into(),
-            json!(specs
-                .iter()
-                .map(|spec| json!({
-                    "durable": spec.consumer.durable,
-                    "stream": spec.consumer.stream,
-                    "filter_subjects": spec.consumer.filter_subjects,
-                    "pull": spec.pull,
-                    "ack_policy": "explicit",
-                    "deliver_policy": "all",
-                    "ack_wait_seconds": spec.ack_wait.as_secs(),
-                    "max_deliver": spec.max_deliver,
-                    "max_ack_pending": spec.max_ack_pending,
-                }))
-                .collect::<Vec<_>>()),
-        );
-        grants.insert(
-            module.into(),
-            json!(
-                delivery_authority_permissions(&account, "UAUTHORITY", module, &[])
-                    .unwrap()
-                    .iter()
-                    .filter(|entry| entry.subject.contains(".fedsend."))
-                    .map(|entry| entry.subject.clone())
-                    .collect::<Vec<_>>()
-            ),
-        );
-    }
+    let readers = federation_consumer_specs(&account, "prefrontal")
+        .unwrap()
+        .iter()
+        .map(|spec| {
+            json!({
+                "durable": spec.consumer.durable,
+                "stream": spec.consumer.stream,
+                "filter_subjects": spec.consumer.filter_subjects,
+                "pull": spec.pull,
+                "ack_policy": "explicit",
+                "deliver_policy": "all",
+                "ack_wait_seconds": spec.ack_wait.as_secs(),
+                "max_deliver": spec.max_deliver,
+                "max_ack_pending": spec.max_ack_pending,
+            })
+        })
+        .collect::<Vec<_>>();
+    let grants = delivery_authority_permissions(&account, "UAUTHORITY", "prefrontal", &[])
+        .unwrap()
+        .into_iter()
+        .filter(|entry| entry.subject.contains(".fedsend."))
+        .map(|entry| entry.subject)
+        .collect::<Vec<_>>();
     let names = [
         ("peer_handoff", "peer", vec!["agent_a", "handoff"]),
         ("wake_handoff", "wake", vec!["agent_a", "handoff"]),
@@ -1064,8 +1055,8 @@ fn federation_local_golden_matches_bytes() {
         "subjects": names,
         "box_streams": streams,
         "federation_account_stream": base_stream_json(&fedout_stream()),
-        "readers": readers,
-        "fedsend_publish": grants,
+        "readers": { "prefrontal": readers },
+        "fedsend_publish": { "prefrontal": grants },
         "bus_only_publish": account.fedsend_dead_binding(),
         "all_box_users_deny": box_account_denies(&account).iter().map(|entry| json!({
             "operation": entry.operation.as_str(), "subject": entry.subject,

@@ -51,13 +51,12 @@ const HUB_MAX_CONSUMERS: i32 = 256;
 
 const HUB_MEMORY_MODULE: &str = "magic-context";
 const HUB_ROOMS_MODULE: &str = "prefrontal";
-const HUB_ROOMS_MODULE_LEGACY: &str = "prefrontal-core";
 const HUB_IDLOG_MODULE: &str = "entorhinal";
 const HUB_CUTS_MODULE: &str = "engram";
 const HUB_VAULT_MODULE: &str = "claustrum";
 const HUB_MANIFEST_READER_MODULE: &str = "plexus";
 
-/// Canonical module IDs with direct hub access. Use [`is_hub_module`] to also check the legacy ID.
+/// Module IDs with direct hub access.
 /// The vault module uses [`VAULT_SHARED_LOGINS_STREAM`] and [`VAULT_MANIFEST_ACTIVE_STREAM`];
 /// the manifest reader uses only [`VAULT_MANIFEST_ACTIVE_STREAM`].
 pub const HUB_MODULES: [&str; 6] = [
@@ -70,9 +69,8 @@ pub const HUB_MODULES: [&str; 6] = [
 ];
 
 /// Whether the caller's module ID is eligible for a hub credential.
-/// `prefrontal-core` is accepted only during prefrontal's rename, until the old name retires.
 pub fn is_hub_module(module_id: &str) -> bool {
-    HUB_MODULES.contains(&module_id) || module_id == HUB_ROOMS_MODULE_LEGACY
+    HUB_MODULES.contains(&module_id)
 }
 
 /// A machine id in its canonical, unprefixed 32-character lowercase hexadecimal form.
@@ -550,7 +548,7 @@ pub fn hub_module_grant(box_id: &BoxId, module_id: &str) -> Option<HubUserGrant>
                 format!("$JS.FC.{HUB_MEMORY_STREAM}.*.*"),
             ],
         ),
-        HUB_ROOMS_MODULE | HUB_ROOMS_MODULE_LEGACY => (
+        HUB_ROOMS_MODULE => (
             &[HUB_ROOMS_STREAM],
             vec![
                 HUB_ROOMS_SUBJECT.to_owned(),
@@ -640,7 +638,7 @@ mod tests {
         for id in [SAMPLE_BOX, OTHER_BOX] {
             let box_id = BoxId::parse(id).unwrap();
             let leaf = leaf_user_grant(&box_id, &hub_name);
-            for module in HUB_MODULES.into_iter().chain([HUB_ROOMS_MODULE_LEGACY]) {
+            for module in HUB_MODULES {
                 let grant = hub_module_grant(&box_id, module).unwrap();
                 for (operation, module_allows, leaf_allows) in [
                     (Operation::Publish, &grant.publish, &leaf.publish),
@@ -751,7 +749,7 @@ mod tests {
             "$JS.hub.API.CONSUMER.CREATE.KV_vault-shared-logins".to_owned(),
             format!("$JS.hub.API.CONSUMER.CREATE.KV_vault-shared-logins.watch.{key}"),
         ];
-        for module in HUB_MODULES.into_iter().chain([HUB_ROOMS_MODULE_LEGACY]) {
+        for module in HUB_MODULES {
             let grant = hub_module_grant(&box_id, module).unwrap();
             for subject in &read_subjects {
                 let allowed = grant

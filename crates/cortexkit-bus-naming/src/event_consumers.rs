@@ -84,7 +84,6 @@ pub const EVENT_CONSUMERS: &[EventConsumer] = &[
             "event.broca.route_fact.v1",
             "event.thalamus-harness.route_fact.v1",
             "event.colliculus.route_fact.v1",
-            "event.prefrontal-core.route_fact.v1",
             "event.prefrontal.route_fact.v1",
             "event.plexus.route_fact.v1",
             "event.fusiform.catalog_changed.v1",
@@ -113,18 +112,12 @@ pub const EVENT_CONSUMERS: &[EventConsumer] = &[
         filter_subjects: &["event.magic-context.compaction.>"],
     },
     EventConsumer {
-        module_id: "thalamus",
-        durable: "m_thalamus",
-        filter_subjects: &["event.magic-context.compaction.>"],
-    },
-    EventConsumer {
         module_id: "broca",
         durable: "m_broca",
         filter_subjects: &[
             "event.magic-context.compaction.>",
             "event.aft.late_result_ready.v1.broca",
             "event.cerebellum.late_result_ready.v1.broca",
-            "event.prefrontal-core.late_result_ready.v1.broca",
             "event.prefrontal.late_result_ready.v1.broca",
             "event.basal.late_result_ready.v1.broca",
             "event.fusiform.catalog_changed.v1",
@@ -162,7 +155,6 @@ pub const EVENT_CONSUMERS: &[EventConsumer] = &[
             "event.aft.late_result_ready.v1.thalamus-harness",
             "event.cerebellum.late_result_ready.v1.thalamus-harness",
             "event.basal.late_result_ready.v1.thalamus-harness",
-            "event.prefrontal-core.late_result_ready.v1.thalamus-harness",
             "event.prefrontal.late_result_ready.v1.thalamus-harness",
         ],
     },
@@ -180,7 +172,6 @@ pub const EVENT_CONSUMERS: &[EventConsumer] = &[
         module_id: "astrocyte",
         durable: "m_astrocyte_attribution",
         filter_subjects: &[
-            "event.prefrontal-core.attribution_fact.v1",
             "event.prefrontal.attribution_fact.v1",
             "event.magic-context.attribution_fact.v1",
             "event.entorhinal.placement_fact.v1",
@@ -204,7 +195,6 @@ pub const EVENT_CONSUMERS: &[EventConsumer] = &[
         module_id: "plexus",
         durable: "m_plexus",
         filter_subjects: &[
-            "event.prefrontal-core.agent_changed.v1",
             "event.prefrontal.agent_changed.v1",
             "event.cingulate.card_settled.v1.plexus",
         ],
@@ -212,17 +202,13 @@ pub const EVENT_CONSUMERS: &[EventConsumer] = &[
     EventConsumer {
         module_id: "wernicke",
         durable: "m_wernicke_agents",
-        filter_subjects: &[
-            "event.prefrontal-core.agent_changed.v1",
-            "event.prefrontal.agent_changed.v1",
-        ],
+        filter_subjects: &["event.prefrontal.agent_changed.v1"],
     },
     EventConsumer {
         module_id: "colliculus",
         durable: "m_colliculus_events",
         filter_subjects: &[
             "event.fusiform.catalog_changed.v1",
-            "event.prefrontal-core.board_changed.v1",
             "event.prefrontal.board_changed.v1",
             "event.magic-context.memory_changed.v1",
             "event.thalamus-harness.turn_ended.v1",
@@ -426,7 +412,7 @@ pub fn federation_consumer_specs(
     account: &AccountNames,
     module_id: &str,
 ) -> Result<Vec<DeliveryConsumerSpec>, EventConsumerError> {
-    if !["prefrontal-core", "prefrontal"].contains(&module_id) {
+    if module_id != "prefrontal" {
         return Err(EventConsumerError::Naming(NamingError::new(
             TokenKind::ModuleId,
             module_id,

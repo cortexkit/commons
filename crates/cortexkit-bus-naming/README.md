@@ -29,8 +29,10 @@ The bus module should derive live permissions from
 deduplicated union of both tables under `ck.{account}.live.`. Do not derive live
 permissions by rewriting only `EVENT_CONSUMERS` filters.
 
-Bootstrap should leave removed, now-unlisted durables alone. `thalamus-pi` no
-longer appears in either reader table or the generated permission fixture.
+Bootstrap should leave removed, now-unlisted durables alone. The retired
+`m_thalamus` reader is no longer declared; `m_thalamus-harness` and
+`m_thalamus-harness_late_results` remain listed. `thalamus-pi` no longer appears
+in either reader table or the generated permission fixture.
 
 EVENT readers may own several durables. Each name is `m_{module}` or
 `m_{module}_{suffix}`, with suffix `[a-z0-9_]+`. Grants include all of a module's
@@ -38,16 +40,10 @@ declared durables, and no other module's. Bootstrap must use each row's explicit
 name, not synthesize one name per module. Mutable filter updates preserve each
 durable's cursor.
 
-Version 0.5 renames the `prefrontal-core` module's bus identity to `prefrontal`:
-its EVENT durable and delivery durables are `m_prefrontal`, reader-qualified
-filters end in `.v1.prefrontal`, and its bucket is `prefrontal.session-liveness`.
-A reader using 0.5 must be deployed together with the module rename. Use 0.4.8
-for readers-first deployment: it adds other modules' `event.prefrontal.*` filters
-beside `event.prefrontal-core.*` and subscribes to both publishers' corresponding
-ephemeral notifications under `ck.{account}.live.*`, without changing delivery
-ownership. Both publisher spellings remain readable in 0.5. Bootstrap must not
-create the renamed EVENT durable before the rename, since it would accumulate
-a separate backlog; INBOX and CORE_WORK cannot host both delivery readers.
+Use `prefrontal` as the module's bus identity. Its EVENT durable and delivery
+durables are `m_prefrontal`, reader-qualified filters end in `.v1.prefrontal`,
+and its bucket is `prefrontal.session-liveness`. Event readers and live-hint
+subscriptions use only the current publisher name.
 
 `AccountNames::event_subject_with_reader` appends the intended reader module
 after the version. `AccountNames::parse_event_subject` parses both forms for
@@ -103,10 +99,9 @@ reserved for frames delivered from other computers. Session and destination
 tokens do not occupy that position and retain their existing lexicon.
 
 `federation_consumer_specs` supplies federation-only PEER and WAKE module readers
-for `prefrontal-core` and `prefrontal` while deployments move to the latter id,
-without changing agent durables. Use the reader for the deployed identity; these readers route handoffs
-and custody replies to agents. They have unlimited delivery attempts so delayed
-naks can defer a frame throughout the seven-day retention.
+for `prefrontal` without changing agent durables. These readers route handoffs
+and custody replies to agents. They have unlimited delivery attempts so
+delayed naks can defer a frame throughout the seven-day retention.
 
 `HUB_ROOMS` stores `ck.fleet.room.{room_id}` with a per-room history cap, not a
 box-scoped subject (`fleet` cannot be a canonical box id). Its leaf APIs match

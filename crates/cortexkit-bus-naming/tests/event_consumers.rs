@@ -73,16 +73,14 @@ fn reviewed_readers_and_basal_share_the_bootstrap_pull_configuration() {
                 format!("ck.{account}.event.broca.compaction.>"),
             ]
         );
-        for durable in ["m_thalamus-harness", "m_thalamus"] {
-            let reader = specs
-                .iter()
-                .find(|spec| spec.consumer.durable == durable)
-                .unwrap();
-            assert_eq!(
-                reader.consumer.filter_subjects,
-                [format!("ck.{account}.event.magic-context.compaction.>")]
-            );
-        }
+        let harness = specs
+            .iter()
+            .find(|spec| spec.consumer.durable == "m_thalamus-harness")
+            .unwrap();
+        assert_eq!(
+            harness.consumer.filter_subjects,
+            [format!("ck.{account}.event.magic-context.compaction.>")]
+        );
         let cerebellum = specs
             .iter()
             .find(|spec| spec.consumer.durable == "m_cerebellum")
@@ -109,7 +107,7 @@ fn routing_live_hint_subscriptions_include_insula_and_exact_step_hints() {
     ] {
         assert!(subscriptions.iter().any(|actual| actual == subject));
     }
-    assert_eq!(subscriptions.len(), 10);
+    assert_eq!(subscriptions.len(), 9);
     let routing = LIVE_HINT_READERS
         .iter()
         .find(|reader| reader.module_id == "striatum")
@@ -138,7 +136,6 @@ fn striatum_preserves_insula_and_live_hints_while_adding_route_facts_and_catalog
             "event.broca.route_fact.v1",
             "event.thalamus-harness.route_fact.v1",
             "event.colliculus.route_fact.v1",
-            "event.prefrontal-core.route_fact.v1",
             "event.prefrontal.route_fact.v1",
             "event.plexus.route_fact.v1",
             "event.fusiform.catalog_changed.v1",
@@ -158,7 +155,7 @@ fn striatum_preserves_insula_and_live_hints_while_adding_route_facts_and_catalog
 }
 
 #[test]
-fn other_modules_read_both_prefrontal_publishers_in_event_and_live_subjects() {
+fn prefrontal_readers_exclude_retired_publisher_in_event_and_live_subjects() {
     use cortexkit_bus_naming::live_hint_subscriptions;
 
     let account = AccountNames::derive("box_rename").unwrap();
@@ -185,18 +182,22 @@ fn other_modules_read_both_prefrontal_publishers_in_event_and_live_subjects() {
             .find(|spec| spec.consumer.durable == durable)
             .unwrap();
         let live = live_hint_subscriptions(&account, module).unwrap();
-        for publisher in ["prefrontal-core", "prefrontal"] {
-            assert!(
-                spec.consumer
-                    .filter_subjects
-                    .contains(&format!("ck.box_rename.event.{publisher}.{suffix}")),
-                "{durable} must read {publisher}.{suffix}"
-            );
-            assert!(
-                live.contains(&format!("ck.box_rename.live.{publisher}.{suffix}")),
-                "{module} must observe live hints from {publisher}.{suffix}"
-            );
-        }
+        assert!(spec
+            .consumer
+            .filter_subjects
+            .contains(&format!("ck.box_rename.event.prefrontal.{suffix}")));
+        assert!(live.contains(&format!("ck.box_rename.live.prefrontal.{suffix}")));
+        assert!(
+            !spec
+                .consumer
+                .filter_subjects
+                .contains(&format!("ck.box_rename.event.prefrontal-core.{suffix}")),
+            "{durable} must not read prefrontal-core.{suffix}"
+        );
+        assert!(
+            !live.contains(&format!("ck.box_rename.live.prefrontal-core.{suffix}")),
+            "{module} must not observe live hints from prefrontal-core.{suffix}"
+        );
     }
 }
 
@@ -214,7 +215,6 @@ fn live_hint_subscriptions_preserve_event_only_readers_and_validate_modules() {
             "ck.box_hints.live.fusiform.catalog_changed.v1",
             "ck.box_hints.live.insula.>",
             "ck.box_hints.live.magic-context.attribution_fact.v1",
-            "ck.box_hints.live.prefrontal-core.attribution_fact.v1",
             "ck.box_hints.live.prefrontal.attribution_fact.v1",
             "ck.box_hints.live.thalamus-harness.step.finished.v1",
             "ck.box_hints.live.thalamus.step.finished.v1",
@@ -257,6 +257,15 @@ fn retired_runner_is_absent_from_reader_tables_and_permission_golden() {
         assert!(reader.subjects.iter().all(|s| !s.contains(RETIRED)));
     }
     assert!(!include_str!("grants/permission_golden.txt").contains(RETIRED));
+}
+
+#[test]
+fn retired_thalamus_reader_is_not_bootstrapped() {
+    let account = AccountNames::derive("box_readers").unwrap();
+    assert!(event_consumer_specs(&account)
+        .unwrap()
+        .iter()
+        .all(|spec| spec.consumer.durable != "m_thalamus"));
 }
 
 #[test]
@@ -303,7 +312,6 @@ fn new_reader_rows_pin_exact_subjects_and_explicit_durable_names() {
                 "event.aft.late_result_ready.v1.thalamus-harness",
                 "event.cerebellum.late_result_ready.v1.thalamus-harness",
                 "event.basal.late_result_ready.v1.thalamus-harness",
-                "event.prefrontal-core.late_result_ready.v1.thalamus-harness",
                 "event.prefrontal.late_result_ready.v1.thalamus-harness",
             ],
         ),
@@ -321,7 +329,6 @@ fn new_reader_rows_pin_exact_subjects_and_explicit_durable_names() {
             "astrocyte",
             "m_astrocyte_attribution",
             &[
-                "event.prefrontal-core.attribution_fact.v1",
                 "event.prefrontal.attribution_fact.v1",
                 "event.magic-context.attribution_fact.v1",
                 "event.entorhinal.placement_fact.v1",
@@ -345,7 +352,6 @@ fn new_reader_rows_pin_exact_subjects_and_explicit_durable_names() {
             "plexus",
             "m_plexus",
             &[
-                "event.prefrontal-core.agent_changed.v1",
                 "event.prefrontal.agent_changed.v1",
                 "event.cingulate.card_settled.v1.plexus",
             ],
@@ -353,17 +359,13 @@ fn new_reader_rows_pin_exact_subjects_and_explicit_durable_names() {
         (
             "wernicke",
             "m_wernicke_agents",
-            &[
-                "event.prefrontal-core.agent_changed.v1",
-                "event.prefrontal.agent_changed.v1",
-            ],
+            &["event.prefrontal.agent_changed.v1"],
         ),
         (
             "colliculus",
             "m_colliculus_events",
             &[
                 "event.fusiform.catalog_changed.v1",
-                "event.prefrontal-core.board_changed.v1",
                 "event.prefrontal.board_changed.v1",
                 "event.magic-context.memory_changed.v1",
                 "event.thalamus-harness.turn_ended.v1",
@@ -388,7 +390,6 @@ fn new_reader_rows_pin_exact_subjects_and_explicit_durable_names() {
                 "event.magic-context.compaction.>",
                 "event.aft.late_result_ready.v1.broca",
                 "event.cerebellum.late_result_ready.v1.broca",
-                "event.prefrontal-core.late_result_ready.v1.broca",
                 "event.prefrontal.late_result_ready.v1.broca",
                 "event.basal.late_result_ready.v1.broca",
                 "event.fusiform.catalog_changed.v1",
@@ -411,7 +412,7 @@ fn new_reader_rows_pin_exact_subjects_and_explicit_durable_names() {
     ];
     let names = AccountNames::derive("box_readers").unwrap();
     let specs = event_consumer_specs(&names).unwrap();
-    assert_eq!(EVENT_CONSUMERS.len(), 20);
+    assert_eq!(EVENT_CONSUMERS.len(), 19);
     for (module, durable, filters) in expected {
         let row = EVENT_CONSUMERS
             .iter()

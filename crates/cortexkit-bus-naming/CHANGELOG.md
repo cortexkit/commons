@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.12
+
+- Drop the `prefrontal-core` alias from event and live-hint filters, federation
+  readers and publish grants, and hub credential eligibility. The retired
+  `m_thalamus` EVENT reader is no longer declared. No live module used either
+  retired name; both `thalamus-harness` durables are unchanged.
+
 ## 0.5.11
 
 - `m_prefrontal` also reads `event.basal.flow_version_changed.v1`, the notice

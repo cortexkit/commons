@@ -108,10 +108,6 @@
     "prefrontal": [
       "ck.box_0123456789abcdef0123456789abcdef.fedsend.*.peer.>",
       "ck.box_0123456789abcdef0123456789abcdef.fedsend.*.wake.>"
-    ],
-    "prefrontal-core": [
-      "ck.box_0123456789abcdef0123456789abcdef.fedsend.*.peer.>",
-      "ck.box_0123456789abcdef0123456789abcdef.fedsend.*.wake.>"
     ]
   },
   "readers": {
@@ -135,35 +131,6 @@
         "ack_wait_seconds": 30,
         "deliver_policy": "all",
         "durable": "m_prefrontal",
-        "filter_subjects": [
-          "ck.box_0123456789abcdef0123456789abcdef.wake.fed.*.*.handoff"
-        ],
-        "max_ack_pending": 1000,
-        "max_deliver": -1,
-        "pull": true,
-        "stream": "CK_BOX_0123456789ABCDEF0123456789ABCDEF_WAKE"
-      }
-    ],
-    "prefrontal-core": [
-      {
-        "ack_policy": "explicit",
-        "ack_wait_seconds": 30,
-        "deliver_policy": "all",
-        "durable": "m_prefrontal-core",
-        "filter_subjects": [
-          "ck.box_0123456789abcdef0123456789abcdef.peer.fed.*.*.handoff",
-          "ck.box_0123456789abcdef0123456789abcdef.peer.fed.*.custody"
-        ],
-        "max_ack_pending": 1000,
-        "max_deliver": -1,
-        "pull": true,
-        "stream": "CK_BOX_0123456789ABCDEF0123456789ABCDEF_PEER"
-      },
-      {
-        "ack_policy": "explicit",
-        "ack_wait_seconds": 30,
-        "deliver_policy": "all",
-        "durable": "m_prefrontal-core",
         "filter_subjects": [
           "ck.box_0123456789abcdef0123456789abcdef.wake.fed.*.*.handoff"
         ],

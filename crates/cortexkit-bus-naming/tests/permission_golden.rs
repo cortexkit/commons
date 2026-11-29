@@ -151,8 +151,10 @@ fn permission_validator_accepts_declared_module_principals_and_rejects_unknown()
     {
         validate(module).unwrap_or_else(|error| panic!("{module}: {error}"));
     }
-    let error = validate("unknown-test-module").expect_err("unknown principal must be refused");
-    assert!(error.to_string().contains("unknown principal"));
+    for module in ["thalamus", "prefrontal-core", "unknown-test-module"] {
+        let error = validate(module).expect_err("unlisted principal must be refused");
+        assert!(error.to_string().contains("unknown principal"));
+    }
 }
 
 #[test]
@@ -865,7 +867,7 @@ fn event_consumer_grants_and_federation_publishes_are_exact() {
             .chain(
                 ["peer", "wake"]
                     .into_iter()
-                    .filter(|_| ["prefrontal-core", "prefrontal"].contains(&module_id))
+                    .filter(|_| module_id == "prefrontal")
                     .map(|family| format!("ck.box_readers.fedsend.*.{family}.>")),
             )
             .map(|subject| AllowEntry {
