@@ -353,7 +353,7 @@ fn schema_versions_preserves_removals_lease_epoch_and_fence() {
     .unwrap();
     assert_eq!(unchanged_read(&db).unwrap(), Some(expected()));
     assert_eq!(store.epoch(), epoch);
-    let fence: u64 = store
+    let fence: i64 = store
         .with_read(|conn| {
             conn.query_row(
                 "SELECT epoch FROM cortexkit_fence WHERE id = 0",
@@ -362,7 +362,7 @@ fn schema_versions_preserves_removals_lease_epoch_and_fence() {
             )
         })
         .unwrap();
-    assert_eq!(fence, epoch);
+    assert_eq!(u64::try_from(fence).unwrap(), epoch);
     drop(store);
     let lease = acquire_store_lease(&db.descriptor).unwrap();
     assert_eq!(lease.epoch(), epoch + 1);
@@ -483,7 +483,7 @@ fn schema_versions_writer_process() {
             std::io::stdin().read_line(&mut input).unwrap();
             assert_eq!(input.trim(), "commit");
             conn.execute_batch("COMMIT;")?;
-            let version: u64 = conn.query_row(
+            let version: i64 = conn.query_row(
                 "SELECT MAX(version) FROM cortexkit_schema_version WHERE namespace = 'alpha'",
                 [],
                 |row| row.get(0),
@@ -542,7 +542,7 @@ fn schema_versions_reads_while_another_process_holds_write_and_lease() {
     assert!(status.success(), "writer failed to commit: {status}");
     assert!(committed);
     let conn = Connection::open(db.path()).unwrap();
-    let version: u64 = conn
+    let version: i64 = conn
         .query_row(
             "SELECT MAX(version) FROM cortexkit_schema_version WHERE namespace = 'alpha'",
             [],

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.0
+
+- Upgrade to `rusqlite` 0.43 with bundled SQLite 3.54.1, which includes
+  SQLite's WAL-reset fix (first released in 3.51.3).
+- Breaking: store callbacks and removals handlers that use `rusqlite` types
+  now use the 0.43 types. Update any direct `rusqlite` dependency to match.
+
 ## 0.4.5
 
 - Require `cortexkit-lease` 0.1.10 so opening a store on Windows does not grant

@@ -475,7 +475,7 @@ fn in_memory_operations_create_no_files() {
                 Ok(())
             })
             .unwrap();
-        let epoch: u64 = store
+        let epoch: i64 = store
             .with_conn(|conn| {
                 conn.query_row(
                     "SELECT epoch FROM cortexkit_fence WHERE id = 0",
@@ -484,7 +484,7 @@ fn in_memory_operations_create_no_files() {
                 )
             })
             .unwrap();
-        assert_eq!(epoch, store.epoch());
+        assert_eq!(u64::try_from(epoch).unwrap(), store.epoch());
         assert!(matches!(
             store.remove("items", ["1"], |_, _| panic!(
                 "no journal: erase must not run"
@@ -497,7 +497,7 @@ fn in_memory_operations_create_no_files() {
                 Ok(())
             })
             .unwrap();
-        let count: u64 = store
+        let count: i64 = store
             .with_conn(|conn| conn.query_row("SELECT count(*) FROM items", [], |row| row.get(0)))
             .unwrap();
         assert_eq!(count, 1);
@@ -585,7 +585,10 @@ fn shared_in_memory_stores_keep_an_exclusive_in_process_lease() {
         drop(first);
         let restored_epoch = epoch + 1_000_000;
         keeper
-            .execute("UPDATE cortexkit_fence SET epoch = ?1", [restored_epoch])
+            .execute(
+                "UPDATE cortexkit_fence SET epoch = ?1",
+                [i64::try_from(restored_epoch).unwrap()],
+            )
             .unwrap();
         let second = open_sqlite(&descriptor).expect("drop releases the in-process lease");
         assert!(second.epoch() > restored_epoch);

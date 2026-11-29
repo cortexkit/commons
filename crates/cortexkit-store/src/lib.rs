@@ -940,7 +940,11 @@ mod sqlite_backend {
                     "SELECT namespace, MAX(version) FROM cortexkit_schema_version GROUP BY namespace",
                 )?;
                 for row in stmt.query_map([], |row| {
-                    Ok((row.get::<_, String>(0)?, row.get::<_, u64>(1)?))
+                    let namespace = row.get::<_, String>(0)?;
+                    let version = row.get::<_, i64>(1)?;
+                    let version = u64::try_from(version)
+                        .map_err(|_| rusqlite::Error::IntegralValueOutOfRange(1, version))?;
+                    Ok((namespace, version))
                 })? {
                     let (namespace, version) = row?;
                     versions.insert(namespace, version);
@@ -1986,6 +1990,27 @@ pub use sqlite_backend::{
 #[cfg(all(test, feature = "sqlite"))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn store_uses_sqlite_with_the_wal_reset_fix() {
+        let (root, descriptor) = tmp();
+        let store = open_sqlite(&descriptor).expect("open store");
+        let version: String = store
+            .with_conn(|conn| conn.query_row("SELECT sqlite_version()", [], |row| row.get(0)))
+            .expect("query the store's SQLite version");
+        drop(store);
+        let _ = std::fs::remove_dir_all(&root);
+
+        let parts = version
+            .split('.')
+            .map(str::parse::<u32>)
+            .collect::<Result<Vec<_>, _>>()
+            .expect("numeric SQLite version components");
+        assert!(
+            parts.as_slice() >= &[3, 51, 3],
+            "SQLite {version} predates the WAL-reset fix in 3.51.3"
+        );
+    }
 
     /// The database file AND its WAL sibling are owner-only on disk after
     /// `open_sqlite`, including a database that already exists permissively.
