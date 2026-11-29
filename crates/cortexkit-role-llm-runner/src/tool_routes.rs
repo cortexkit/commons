@@ -135,7 +135,9 @@ impl ToolRoutes {
         )
     }
 
-    /// Text for the final result part when a call ran on a different provider.
+    /// Attribution text for a call that ran on a different provider: the last
+    /// text part of a parts result, or the end of the message of an error the
+    /// target answered (CONTRACT.md §9.25).
     pub fn ran_on_text(value: &str) -> String {
         format!("Ran on {value}.")
     }

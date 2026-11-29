@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.10.5
+
+- §9.25 wording, no behaviour change: for an error the routed target answered,
+  `Ran on <value>.` ends the error's message and the code and detail stay
+  unchanged; for a parts result it is the last text part.
+- §9.25: only `fed_*` codes are federation refusals. Every other error on a
+  routed call is the target's own answer, and a schema refusal from a routed
+  target raises no `tool_changed`.
+
 ## 0.10.4
 
 - `tool_routes` offers the routing argument only on tools marked `remote: true`.

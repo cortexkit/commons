@@ -7459,9 +7459,12 @@ send receipt rather than sending its words again blindly.
   A value whose `provider` is the item's own provider is default dispatch.
 - [pinned] The model sees where a call ran (added in 0.10.4). When the selected
   provider differs from the item's own, the result the model receives (and
-  the transcript keeps) ends with one more text part,
-  `ToolRoutes::ran_on_text`: `Ran on <value>.` An error result before dispatch
-  gets no such part.
+  the transcript keeps) carries `ToolRoutes::ran_on_text`: `Ran on <value>.`
+  A parts result ends with it as one more text part. An error result that
+  the target answered keeps its code and detail unchanged, and `Ran on
+  <value>.` ends the error's message, so a runner that renders an error's
+  code and detail after its message still does (changed in 0.10.5). An error
+  result before dispatch gets no attribution.
 - [pinned] Routed calls use the default provider's frozen transport
   declarations: yield on restart, call yield and held replies. A target
   unable to honour any of those declarations refuses before anything is
@@ -7469,7 +7472,16 @@ send receipt rather than sending its words again blindly.
   result with nothing sent. A refusal from the federation module on a
   `fed:` target counts as never sent only when that module documents its code
   as never forwarded (it publishes that list with its wire samples); any
-  other error after the route opened is `outcome_unknown`, never re-sent.
+  other federation refusal, or a route lost after it opened, is
+  `outcome_unknown`, never re-sent.
+- [pinned] Only `fed_*` codes are federation refusals: the federation
+  module's own answer about reaching the target. Any other error returned
+  after dispatch is the routed target's own answer, and the runner treats it
+  as it treats that answer on default dispatch, with one exception: a schema
+  refusal from a routed target raises no `tool_changed`, because the item's
+  tools are the default provider's and they did not change (added in 0.10.5).
+  The runner's own errors above (an unknown value, a declaration the target
+  can't honour, an unreachable target, a lost route) keep their rules.
 - [pinned] Late results come from the target's own late-results feed, keyed
   by the target provider id. A held call on a sleeping computer stays held;
   cancellation's withdrawal to that target stays owed until the target

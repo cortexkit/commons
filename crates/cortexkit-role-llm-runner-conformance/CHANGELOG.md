@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.18.7
+
+- Pin cortexkit-role-llm-runner `=0.10.5` (contract wording only).
+
 ## 0.18.6
 
 - Pin cortexkit-role-llm-runner `=0.10.4`. The `tool_routes` probes use a
