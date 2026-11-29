@@ -410,11 +410,16 @@ mod sqlite_backend {
         }
     }
 
+    type ReaderInit = Arc<dyn Fn(&mut Connection) -> rusqlite::Result<()> + Send + Sync>;
+
     #[derive(Default)]
     struct ReaderState {
         idle: Vec<Connection>,
         // Includes connections being opened, so concurrent lazy opens stay bounded.
         total: usize,
+        // Unlike total, this stays set if the last usable reader is discarded.
+        has_opened_reader: bool,
+        init: Option<ReaderInit>,
     }
 
     struct ReadPool {
@@ -434,6 +439,22 @@ mod sqlite_backend {
             }
         }
 
+        fn set_init(&self, init: ReaderInit) -> Result<(), StoreError> {
+            let mut state = self.state.lock().unwrap_or_else(|p| p.into_inner());
+            if state.init.is_some() {
+                return Err(StoreError::Backend(
+                    "sqlite read pool already has an initializer".into(),
+                ));
+            }
+            if state.total > 0 || state.has_opened_reader {
+                return Err(StoreError::Backend(
+                    "sqlite read pool initializer must be set before opening readers".into(),
+                ));
+            }
+            state.init = Some(init);
+            Ok(())
+        }
+
         fn acquire(&self) -> Result<PooledReader<'_>, StoreError> {
             let started = Instant::now();
             let mut state = self.state.lock().unwrap_or_else(|p| p.into_inner());
@@ -446,28 +467,29 @@ mod sqlite_backend {
                 }
                 if state.total < self.options.read_pool_size {
                     state.total += 1;
+                    let init = state.init.clone();
                     drop(state);
+                    let mut reader = PooledReader {
+                        pool: self,
+                        conn: None,
+                    };
                     let opened = (|| {
-                        let conn = Connection::open_with_flags(
+                        let mut conn = Connection::open_with_flags(
                             &self.path,
                             OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_URI,
                         )?;
                         conn.busy_timeout(self.options.busy_timeout)?;
                         conn.pragma_update(None, "query_only", true)?;
+                        if let Some(init) = init {
+                            init(&mut conn)?;
+                        }
                         Ok::<_, rusqlite::Error>(conn)
                     })();
-                    return match opened {
-                        Ok(conn) => Ok(PooledReader {
-                            pool: self,
-                            conn: Some(conn),
-                        }),
-                        Err(e) => {
-                            let mut state = self.state.lock().unwrap_or_else(|p| p.into_inner());
-                            state.total -= 1;
-                            self.available.notify_one();
-                            Err(StoreError::Backend(format!("sqlite read pool open: {e}")))
-                        }
-                    };
+                    reader.conn =
+                        Some(opened.map_err(|e| {
+                            StoreError::Backend(format!("sqlite read pool open: {e}"))
+                        })?);
+                    return Ok(reader);
                 }
                 let remaining = self.options.busy_timeout.saturating_sub(started.elapsed());
                 if remaining.is_zero() {
@@ -491,13 +513,14 @@ mod sqlite_backend {
 
     impl Drop for PooledReader<'_> {
         fn drop(&mut self) {
+            let conn = self.conn.take();
             let mut state = self.pool.state.lock().unwrap_or_else(|p| p.into_inner());
-            let conn = self.conn.take().expect("pooled reader owns a connection");
+            state.has_opened_reader |= conn.is_some();
             // Do not reuse a connection if a failed rollback left a transaction open.
-            if conn.is_autocommit() {
-                state.idle.push(conn);
-            } else {
-                state.total -= 1;
+            // An unsuccessful open also releases its reserved slot.
+            match conn {
+                Some(conn) if conn.is_autocommit() => state.idle.push(conn),
+                _ => state.total -= 1,
             }
             self.pool.available.notify_one();
         }
@@ -616,6 +639,40 @@ mod sqlite_backend {
         ) -> Result<T, StoreError> {
             let guard = self.conn.lock().unwrap_or_else(|p| p.into_inner());
             f(&guard).map_err(|e| StoreError::Backend(e.to_string()))
+        }
+
+        /// Set up the writer connection under the store mutex when mutable access
+        /// is needed, for example to install hooks, authorizers, or user-defined
+        /// functions. Hooks stay on the writer for the store's lifetime unless
+        /// explicitly replaced or removed.
+        ///
+        /// For ordinary queries and writes, use [`Self::with_conn`] or
+        /// [`Self::with_conn_fenced`].
+        pub fn with_conn_mut<T>(
+            &self,
+            f: impl FnOnce(&mut Connection) -> rusqlite::Result<T>,
+        ) -> Result<T, StoreError> {
+            let mut guard = self.conn.lock().unwrap_or_else(|p| p.into_inner());
+            f(&mut guard).map_err(|e| StoreError::Backend(e.to_string()))
+        }
+
+        /// Register setup for pooled read connections, once and before the pool
+        /// starts opening readers. Each reader runs `init` after its busy timeout
+        /// and `query_only` setting are applied and before its first use. Multiple
+        /// readers can initialize concurrently. An error from `init` fails the
+        /// reader open and is returned by [`Self::with_read`].
+        ///
+        /// In-memory stores (`:memory:` and `file::memory:`) have no read pool:
+        /// they share the writer for reads, so this returns `Ok(())` without
+        /// storing or running `init`.
+        pub fn set_reader_init(
+            &self,
+            init: impl Fn(&mut Connection) -> rusqlite::Result<()> + Send + Sync + 'static,
+        ) -> Result<(), StoreError> {
+            if let Some(pool) = &self.readers {
+                pool.set_init(Arc::new(init))?;
+            }
+            Ok(())
         }
 
         /// Run a closure in one read-only, DEFERRED transaction: all its statements

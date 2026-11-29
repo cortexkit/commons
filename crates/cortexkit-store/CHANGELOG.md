@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.5.1
+
+- Add `SqliteStore::with_conn_mut` for writer setup and
+  `SqliteStore::set_reader_init` for setup of each pooled reader. Hook setters
+  such as `commit_hook`, `rollback_hook`, and `authorizer` now require
+  `&mut Connection` in `rusqlite` 0.43. Reader setup is a no-op for in-memory
+  stores, which share the writer for reads.
+
 ## 0.5.0
 
 - Upgrade to `rusqlite` 0.43 with bundled SQLite 3.54.1, which includes

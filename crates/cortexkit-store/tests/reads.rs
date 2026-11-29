@@ -2,8 +2,9 @@
 
 use cortexkit_store::{
     open_sqlite, open_sqlite_with, Isolation, Migration, SqliteOpenOptions, SqliteStore,
-    StorageBackend, StorageDescriptor,
+    StorageBackend, StorageDescriptor, StoreError,
 };
+use rusqlite::hooks::{AuthAction, AuthContext, Authorization};
 use rusqlite::{Connection, Transaction, TransactionBehavior};
 use std::{
     path::PathBuf,
@@ -66,6 +67,166 @@ fn point(conn: &Connection) -> rusqlite::Result<i64> {
     conn.query_row("SELECT value FROM points WHERE id = 1", [], |row| {
         row.get(0)
     })
+}
+
+#[test]
+fn writer_commit_hook_observes_plain_and_fenced_writes() {
+    let db = TestDb::new();
+    let store = db.open(SqliteOpenOptions::default());
+    let commits = Arc::new(AtomicU64::new(0));
+    let hook_commits = Arc::clone(&commits);
+    store
+        .with_conn_mut(|conn| {
+            conn.commit_hook(Some(move || {
+                hook_commits.fetch_add(1, Ordering::Relaxed);
+                false
+            }))
+        })
+        .unwrap();
+
+    assert_eq!(commits.load(Ordering::Relaxed), 0);
+    let update = "UPDATE points SET value = value + 1 WHERE id = 1";
+    assert_eq!(store.with_conn(|conn| conn.execute(update, [])).unwrap(), 1);
+    assert_eq!(commits.load(Ordering::Relaxed), 1);
+    assert_eq!(
+        store.with_conn_fenced(|tx| tx.execute(update, [])).unwrap(),
+        1
+    );
+    assert_eq!(commits.load(Ordering::Relaxed), 2);
+}
+
+#[test]
+fn reader_init_guards_each_pooled_reader() {
+    let db = TestDb::new();
+    let busy_timeout_ms = 2345_u32;
+    let store = db.open(SqliteOpenOptions {
+        read_pool_size: 2,
+        busy_timeout: Duration::from_millis(busy_timeout_ms.into()),
+    });
+    store
+        .with_conn(|conn| {
+            conn.execute_batch(
+                "CREATE TABLE visible (value INTEGER); INSERT INTO visible VALUES (42)",
+            )
+        })
+        .unwrap();
+    let initialized = Arc::new(AtomicU64::new(0));
+    let init_count = Arc::clone(&initialized);
+    store
+        .set_reader_init(move |conn| {
+            assert!(conn.pragma_query_value(None, "query_only", |row| row.get::<_, bool>(0))?);
+            assert_eq!(
+                conn.pragma_query_value(None, "busy_timeout", |row| row.get::<_, i64>(0))?,
+                i64::from(busy_timeout_ms)
+            );
+            init_count.fetch_add(1, Ordering::Relaxed);
+            conn.authorizer(Some(|ctx: AuthContext<'_>| match ctx.action {
+                AuthAction::Read {
+                    table_name: "points",
+                    ..
+                } => Authorization::Deny,
+                _ => Authorization::Allow,
+            }))
+        })
+        .unwrap();
+
+    let assert_denied = |result| {
+        let Err(StoreError::Backend(message)) = result else {
+            panic!("expected a read authorization error, got {result:?}");
+        };
+        assert!(
+            message.contains("access to points.value is prohibited"),
+            "{message}"
+        );
+    };
+    assert_eq!(initialized.load(Ordering::Relaxed), 0);
+    assert_denied(store.with_read(point));
+    assert_eq!(initialized.load(Ordering::Relaxed), 1);
+
+    let (entered_tx, entered_rx) = mpsc::channel();
+    let (release_tx, release_rx) = mpsc::channel();
+    let first = {
+        let store = Arc::clone(&store);
+        thread::spawn(move || {
+            store.with_read(|conn| {
+                entered_tx.send(()).unwrap();
+                release_rx.recv().unwrap();
+                conn.query_row("SELECT value FROM visible", [], |row| row.get::<_, i64>(0))
+            })
+        })
+    };
+    entered_rx.recv_timeout(Duration::from_secs(2)).unwrap();
+    let second = store.with_read(point);
+    release_tx.send(()).unwrap();
+    assert_eq!(first.join().unwrap().unwrap(), 42);
+    assert_denied(second);
+    assert_eq!(initialized.load(Ordering::Relaxed), 2);
+    assert_eq!(store.with_conn(point).unwrap(), 10);
+}
+
+#[test]
+fn reader_init_refuses_after_readers_open() {
+    let db = TestDb::new();
+    let store = db.open(SqliteOpenOptions::default());
+    assert_eq!(store.with_read(point).unwrap(), 10);
+    assert!(matches!(
+        store.set_reader_init(|_| Ok(())),
+        Err(StoreError::Backend(message)) if message.contains("before opening readers")
+    ));
+}
+
+#[test]
+fn reader_init_refuses_a_second_registration() {
+    let db = TestDb::new();
+    let store = db.open(SqliteOpenOptions::default());
+    store.set_reader_init(|_| Ok(())).unwrap();
+    assert!(matches!(
+        store.set_reader_init(|_| Ok(())),
+        Err(StoreError::Backend(message)) if message.contains("already has an initializer")
+    ));
+}
+
+#[test]
+fn reader_init_does_not_run_on_in_memory_writer() {
+    for path in [":memory:", "file::memory:"] {
+        let store = open_sqlite(&StorageDescriptor {
+            module_id: "read-tests".into(),
+            storage_namespace: "main".into(),
+            isolation: Isolation::Module,
+            backend: StorageBackend::Sqlite { path: path.into() },
+        })
+        .unwrap();
+        store
+            .set_reader_init(|_| panic!("in-memory reads do not have a pooled connection"))
+            .unwrap();
+        store.migrate("points", SCHEMA).unwrap();
+        assert_eq!(store.with_read(point).unwrap(), 10);
+    }
+}
+
+#[test]
+fn reader_init_error_releases_pool_slot() {
+    let db = TestDb::new();
+    let store = db.open(SqliteOpenOptions {
+        read_pool_size: 1,
+        busy_timeout: Duration::from_millis(75),
+    });
+    let attempts = Arc::new(AtomicU64::new(0));
+    let init_attempts = Arc::clone(&attempts);
+    store
+        .set_reader_init(move |_| {
+            init_attempts.fetch_add(1, Ordering::Relaxed);
+            Err(rusqlite::Error::InvalidQuery)
+        })
+        .unwrap();
+
+    let expected = format!("sqlite read pool open: {}", rusqlite::Error::InvalidQuery);
+    for _ in 0..2 {
+        assert!(
+            matches!(store.with_read(point), Err(StoreError::Backend(message)) if message == expected)
+        );
+    }
+    assert_eq!(attempts.load(Ordering::Relaxed), 2);
 }
 
 #[test]
