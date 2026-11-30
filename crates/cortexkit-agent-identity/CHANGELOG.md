@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.6
+
+- Add typed `agent.sessions` params, paginated replies, and session records.
+- Bundle byte-identical session list and watch captures from `agent-sessions-v1.16`
+  and round-trip the list requests and replies through the new types.
+
 ## 0.1.5
 
 - Decode optional memory-profile roles and project pack records in `context.session`

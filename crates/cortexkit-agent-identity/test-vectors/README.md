@@ -5,9 +5,9 @@ The JSON files in `memory-context-v1/`, `agent-sessions-v1/`, and
 agent registry's handler. Each directory's `SHA256SUMS` lists its JSON files;
 the checksum test verifies the manifests against the embedded bytes.
 
-Only context project/session and agent resolve/where/batch, session lookup and
-fleet identity records are included. Session writes and unrelated reads are not
-part of this crate.
+Typed coverage includes context project/session, agent resolve/where/batch,
+session listing and lookup, and fleet identity. Session writes and watch streams
+are not part of this crate's typed coverage.
 Context replies embed document metadata, not a full workspace document, so the
 separate `workspace-document.json` operation is not copied. `agent-resolve.json`
 includes seven direct resolve records: live head, live hire, retired, unknown, and three
@@ -28,18 +28,27 @@ a runner, an OpenCode head with a null runner, a remote ended session, a `not_fo
 refusal, and an `invalid_request` refusal for an extra `session_id` param. Its
 SHA-256 is `32ec4b73a8571b8d534b76c4858d4d0190063c8343fe5aea5f2630e50a2c9544`.
 
-`sessions-delegated.json` is copied byte for byte from the agent registry's
-`agent-sessions-v1.10` tag. Its `agent.sessions` reply is checked as untyped JSON
-because this crate has no typed reply for that operation; the three lookup replies
-are checked with the corresponding types. The tag's `register-session-delegated.json`
-and `register-session-unknown-role.json` request samples are not bundled because
-this crate has no typed register-session request.
+The seven `sessions-*.json` files are copied byte for byte from the agent
+registry's `agent-sessions-v1.16` tag. Counting from 1, the typed `agent.sessions`
+round-trip test covers:
+
+- `sessions-delegated.json`: record 1 (delegated role); the other three records
+  are checked with their corresponding session lookup types.
+- `sessions-head-runners.json`: records 1 and 3 (head rows with and without a
+  runner); record 2 is a registration and is skipped.
+- `sessions-held-on.json`: record 1 (a remote holder and an ended session);
+  record 2 is a registration refusal and is skipped.
+- `sessions-open.json`: both records (open-only pagination).
+- `sessions-open-roles.json`: record 1 (a delegated row and a head row).
+- `sessions-watch.json` and `sessions-watch-roles.json` contain watch frames,
+  not `agent.sessions` records, and are covered only by the checksum test.
 
 `where-holder-box.json`, `where-box-unknown.json`, and `where-many-holder-box.json`
 are copied byte for byte from the agent registry's `agent-sessions-v1.11` tag.
 The tag's `node-self-box.json` is not bundled because this crate has no typed
 `node.self` reply.
 
-Record metadata is not part of a reply. Tests decode each reply and serialize
-through a sorted-key JSON value to compare with its exact embedded compact bytes.
-Synthetic compatibility tests live separately in `tests/decoding.rs`.
+Record metadata is not part of a reply. The list test compares the re-encoded
+request and reply to their original JSON values. The other typed reply tests
+serialize through a sorted-key JSON value to compare with the exact embedded
+compact bytes. Synthetic compatibility tests live separately in `tests/decoding.rs`.

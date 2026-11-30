@@ -422,6 +422,20 @@ wire_struct!(AgentWhereEntry {
 wire_struct!(AgentWhereManyReply { agents: Vec<AgentWhereEntry> });
 
 wire_struct!(
+    /// Session page params. The agent registry validates cursors and limit bounds.
+    #[serde(deny_unknown_fields)]
+    AgentSessionsParams {
+        agent_id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        cursor: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        limit: Option<u64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        open: Option<bool>,
+    }
+);
+
+wire_struct!(
     /// Exact reference lookup; bounds are checked by the agent registry only.
     #[serde(deny_unknown_fields)]
     AgentSessionForRefParams {
@@ -478,6 +492,34 @@ wire_struct!(
     }
 );
 open_string!(SessionNetwork { Yes => "yes", No => "no", Unknown => "unknown" });
+open_string!(
+    /// Observed liveness of a listed session, not permission to use it.
+    SessionLiveness { Active => "active", Gone => "gone", Unknown => "unknown" }
+);
+wire_struct!(
+    /// A listed session, including bindings that have no recorded runner or local session.
+    AgentSessionRecord {
+        runner: Option<String>, session: Option<String>, harness: Option<String>,
+        ref_kind: String,
+        #[serde(rename = "ref")]
+        session_ref: String,
+        project_root: Option<String>, registered_at_ms: i64, ended_at_ms: Option<i64>,
+        liveness: SessionLiveness, network: SessionNetwork,
+        #[serde(rename = "heldOn", default, skip_serializing_if = "Presence::is_missing")]
+        held_on: Presence<String>,
+        ;
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        role: Option<SessionRole>
+    }
+);
+wire_struct!(
+    /// One page of sessions; a null cursor means there is no next page.
+    AgentSessionsReply {
+        sessions: Vec<AgentSessionRecord>,
+        next_cursor: Option<String>,
+        incarnation: String,
+    }
+);
 wire_struct!(SessionNetworkEntry {
     network: SessionNetwork,
     since_ms: i64

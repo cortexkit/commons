@@ -36,6 +36,14 @@ const WHERE_BOX_UNKNOWN: &str =
 const MANY_BOX: &str =
     include_str!("../test-vectors/agent-identity-reads-v1/where-many-holder-box.json");
 const DELEGATED: &str = include_str!("../test-vectors/agent-sessions-v1/sessions-delegated.json");
+const HEAD_RUNNERS: &str =
+    include_str!("../test-vectors/agent-sessions-v1/sessions-head-runners.json");
+const HELD_ON: &str = include_str!("../test-vectors/agent-sessions-v1/sessions-held-on.json");
+const OPEN: &str = include_str!("../test-vectors/agent-sessions-v1/sessions-open.json");
+const OPEN_ROLES: &str = include_str!("../test-vectors/agent-sessions-v1/sessions-open-roles.json");
+const WATCH: &str = include_str!("../test-vectors/agent-sessions-v1/sessions-watch.json");
+const WATCH_ROLES: &str =
+    include_str!("../test-vectors/agent-sessions-v1/sessions-watch-roles.json");
 
 #[derive(Deserialize)]
 struct Record<'a> {
@@ -342,9 +350,57 @@ fn box_id_format_check() {
 }
 
 #[test]
+fn session_list_vectors_round_trip() {
+    for (name, bytes, expected_count) in [
+        ("sessions-delegated.json", DELEGATED, 1),
+        ("sessions-head-runners.json", HEAD_RUNNERS, 2),
+        ("sessions-held-on.json", HELD_ON, 1),
+        ("sessions-open-roles.json", OPEN_ROLES, 1),
+        ("sessions-open.json", OPEN, 2),
+        ("sessions-watch-roles.json", WATCH_ROLES, 0),
+        ("sessions-watch.json", WATCH, 0),
+    ] {
+        let records: Vec<Value> = serde_json::from_str(bytes).unwrap();
+        let mut count = 0;
+        for (index, record) in records.iter().enumerate() {
+            let request_json = &record["request"];
+            let method = record["op"]
+                .as_str()
+                .unwrap_or_else(|| request_json["method"].as_str().expect("record method"));
+            if method != "agent.sessions" {
+                continue;
+            }
+            let row = index + 1;
+            let request: Request<AgentSessionsParams> =
+                serde_json::from_value(request_json.clone())
+                    .unwrap_or_else(|err| panic!("{name} record {row} request: {err}"));
+            assert_eq!(
+                serde_json::to_value(request).unwrap(),
+                *request_json,
+                "{name} record {row} request"
+            );
+            let reply_json = &record["reply"];
+            let reply: Outcome<AgentSessionsReply> = serde_json::from_value(reply_json.clone())
+                .unwrap_or_else(|err| panic!("{name} record {row} reply: {err}"));
+            assert_eq!(
+                serde_json::to_value(reply).unwrap(),
+                *reply_json,
+                "{name} record {row} reply"
+            );
+            count += 1;
+        }
+        assert_eq!(count, expected_count, "{name} session list record count");
+    }
+}
+
+#[test]
 fn delegated_session_vectors() {
-    let sessions: Value = success(sample::<AgentIdParams, _>(DELEGATED, 0, "agent.sessions"));
-    assert_eq!(sessions["sessions"][0]["role"], "delegated");
+    let sessions: AgentSessionsReply = success(sample::<AgentSessionsParams, _>(
+        DELEGATED,
+        0,
+        "agent.sessions",
+    ));
+    assert_eq!(sessions.sessions[0].role, Some(SessionRole::Delegated));
     let by_ref: AgentSessionForRefReply = success(sample::<AgentSessionForRefParams, _>(
         DELEGATED,
         1,
@@ -966,6 +1022,12 @@ fn vector_checksums() {
                 ("session-for-runner.json", FOR_RUNNER),
                 ("session-lookup-cases.json", LOOKUPS),
                 ("sessions-delegated.json", DELEGATED),
+                ("sessions-head-runners.json", HEAD_RUNNERS),
+                ("sessions-held-on.json", HELD_ON),
+                ("sessions-open-roles.json", OPEN_ROLES),
+                ("sessions-open.json", OPEN),
+                ("sessions-watch-roles.json", WATCH_ROLES),
+                ("sessions-watch.json", WATCH),
                 ("where-many.json", MANY),
                 ("where-moving-receiver.json", RECEIVER),
                 ("where-moving-source.json", SOURCE),

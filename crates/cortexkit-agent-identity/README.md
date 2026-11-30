@@ -7,9 +7,10 @@
 
 Serde-only requests and replies for the agent registry's `context.project`,
 `context.session`, `agent.resolve`, `agent.where`, `agent.where_many`,
-`agent.session_for_ref`, `agent.session_for_runner`, `agent.session_for_harness`,
-and `agent.fleet_identity` reads. Version 0.1.2 adds harness session lookup
-compatibly to 0.1.1, including sessions without a recorded runner.
+`agent.sessions`, `agent.session_for_ref`, `agent.session_for_runner`,
+`agent.session_for_harness`, and `agent.fleet_identity` reads. Version 0.1.2 adds
+harness session lookup compatibly to 0.1.1, including sessions without a recorded
+runner.
 
 The crate does no I/O, automatic ID/path validation, or cross-field validation.
 `is_valid_box_id` provides an explicit check for box IDs. Params
@@ -272,6 +273,32 @@ populated; the batch introduces no additional missing fields. Value gaps: move
 steps other than published/claimed/releasing, notice statuses other than
 waiting-for-target, and foreign-store reads (which synthesize unknown/unclaimed,
 epoch zero, null holder/cut/read time, stale true).
+
+## `agent.sessions`
+
+Request: `AgentSessionsParams` has required `agent_id` and optional `cursor`
+(string), `limit` (u64), and `open` (bool). Optional params are omitted when
+absent. The handler validates the cursor and limit and uses `open: true` to
+return only sessions without an end time. Unknown params are refused.
+
+Reply: `AgentSessionsReply` has `sessions` (an array of `AgentSessionRecord`),
+`next_cursor` (an opaque string, or null on the last page), and `incarnation`
+(the handler lifetime nonce).
+
+| Record field | Type / presence | Meaning |
+|---|---|---|
+| `runner` | string, R+N | Recorded runner, null for a runnerless binding. |
+| `session`, `harness` | strings, R+N | Host session ID and harness; null for a moved-in reference not yet opened on this host. |
+| `ref_kind`, `ref` | strings, R | Stored reference kind and reference; Rust `session_ref` for `ref`. |
+| `project_root` | string, R+N | Stored project root, null when unavailable. |
+| `registered_at_ms` | i64, R | Registration timestamp. |
+| `ended_at_ms` | i64, R+N | First end timestamp; null while open. |
+| `liveness` | `SessionLiveness`, R | `active`, `gone`, `unknown`, or a preserved future string. |
+| `network` | `SessionNetwork`, R | `yes`, `no`, `unknown`, or a preserved future string. |
+| `heldOn` | string, O | Remote holder of finished session data; exact camelCase spelling. |
+| `role` | `SessionRole`, O | `delegated` for sessions opened on the agent's behalf; omitted for its head session. |
+
+See the [bundled vectors](test-vectors/README.md) for the covered list records.
 
 ## `agent.session_for_ref`
 
