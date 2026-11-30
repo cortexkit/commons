@@ -49,7 +49,13 @@ is unchanged and does not emit template ids.
   within the list and match `[a-z0-9_]{1,64}` subject to the secret check.
 - [pinned] A `Fix` has `class`, a boolean `needs_stop`, and an optional `plan`.
   `FixClass` is `none`, `safe`, or `risky`. A plan is absent for `none` and
-  required for `safe` or `risky`. A `Plan` carries `steps`, `digest`, and
+  required for `safe` or `risky`. A `safe` fix deletes or rewrites none of the
+  person's data (messages, memories, settings they wrote, sign-ins, files) and
+  never widens access or trust. It may restart the module, rebuild what the
+  module can recreate from what it keeps, or tighten permissions, and running
+  it twice does no harm. A `risky` fix may lose something or widen access or
+  trust, and its steps say which, in sentences an app can show as written. A
+  module that cannot tell classes the fix `risky`. A `Plan` carries `steps`, `digest`, and
   `timeout_ms`. There are 1 to 16 steps, each subject to the summary rules.
   The timeout is an integer from 1,000 to 600,000 milliseconds.
 - [pinned] `plan_digest` hashes the RFC 8785 canonical JSON

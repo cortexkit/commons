@@ -96,8 +96,13 @@ pub enum Severity {
 #[serde(rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum FixClass {
+    /// The finding has no fix.
     None,
+    /// Deletes or rewrites none of the person's data and never widens access
+    /// or trust. It may restart, rebuild what the module can recreate, or
+    /// tighten permissions, and it is harmless to run twice.
     Safe,
+    /// May lose something or widen access or trust; the plan's steps say which.
     Risky,
 }
 
