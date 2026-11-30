@@ -51,12 +51,12 @@ macro_rules! wire_struct {
         $(#[$doc])*
         pub struct $name {
             $($(#[$attr])* pub $field: $ty,)*
-            $(#[$extra_attr])* pub $extra: Option<$extra_ty>,
+            $(#[$extra_attr])* pub $extra: $extra_ty,
         }
         impl $name {
             /// Constructs data without validating relationships between fields.
             #[allow(clippy::too_many_arguments)]
-            pub fn new($($field: $ty),*) -> Self { Self { $($field,)* $extra: None } }
+            pub fn new($($field: $ty),*) -> Self { Self { $($field,)* $extra: Default::default() } }
         }
     };
     ($(#[$doc:meta])* $name:ident { $($(#[$attr:meta])* $field:ident: $ty:ty),* $(,)? }) => {
@@ -168,6 +168,10 @@ wire_struct!(CatalogGeneration {
     state: CatalogGenerationState
 });
 open_string!(PinKind { MemoryProfile => "memory-profile", Persona => "persona" });
+open_string!(
+    /// How a memory-profile pin contributes to the session's memory.
+    MemoryProfileRole { Project => "project", Agent => "agent", Base => "base" }
+);
 
 /// The read projects stored JSON without revalidating its state type.
 /// `blocked`, not the state spelling, is the handler's evaluated decision.
@@ -251,13 +255,86 @@ impl PinStatus {
 wire_struct!(ContextPin {
     name: String, version: String, kind: PinKind, manifest_sha256: String,
     archive_sha256: String, publisher_fingerprint: String, status: Option<PinStatus>,
+    ;
+    /// Omitted when there is no memory-profile role.
+    #[serde(default, skip_serializing_if = "Presence::is_missing")]
+    role: Presence<MemoryProfileRole>
 });
+
+wire_struct!(
+    /// The exact package recorded for the project.
+    #[serde(deny_unknown_fields)]
+    ProjectPackRef {
+        name: String,
+        version: String,
+        manifest_sha256: String,
+        archive_sha256: String,
+        publisher_fingerprint: String,
+    }
+);
+open_string!(
+    /// Registry status text for a recorded project pack.
+    ProjectPackStatusState { Revoked => "revoked" }
+);
+wire_struct!(
+    /// Registry status for a recorded project pack. `blocked` is the registry's decision.
+    #[serde(deny_unknown_fields)]
+    ProjectPackStatus {
+        state: ProjectPackStatusState,
+        blocked: bool,
+    }
+);
+
+/// Whether the agent's project has a recorded pack. An unknown `state` is
+/// refused: unlike registry status text, the tag selects the required fields.
+#[non_exhaustive]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "state", rename_all = "lowercase", deny_unknown_fields)]
+pub enum ProjectPack {
+    #[non_exhaustive]
+    Unset { project_id: String },
+    #[non_exhaustive]
+    Set {
+        project_id: String,
+        pack: ProjectPackRef,
+        /// Whether the archive is present locally.
+        local: bool,
+        /// Required on the wire; null when there is no registry status.
+        #[serde(deserialize_with = "Option::deserialize")]
+        status: Option<ProjectPackStatus>,
+    },
+}
+
+impl ProjectPack {
+    pub fn unset(project_id: String) -> Self {
+        Self::Unset { project_id }
+    }
+
+    pub fn set(
+        project_id: String,
+        pack: ProjectPackRef,
+        local: bool,
+        status: Option<ProjectPackStatus>,
+    ) -> Self {
+        Self::Set {
+            project_id,
+            pack,
+            local,
+            status,
+        }
+    }
+}
+
 wire_struct!(ContextSessionReply {
     agent: CoreAgentResolution, catalog_generations: Vec<CatalogGeneration>,
     pins: Vec<ContextPin>,
     #[serde(rename = "where")]
     whereabouts: AgentWhere,
     stamp: ContextStamp,
+    ;
+    /// Omitted for agents without a project.
+    #[serde(default, skip_serializing_if = "Presence::is_missing")]
+    project_pack: Presence<ProjectPack>
 });
 
 open_string!(WhereStatus {
@@ -333,7 +410,7 @@ wire_struct!(
         ;
         /// The holding computer's box id, when known.
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        holder_box: String
+        holder_box: Option<String>
     }
 );
 pub type AgentWhereReply = AgentWhere;
@@ -397,7 +474,7 @@ wire_struct!(
         incarnation: String,
         ;
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        role: SessionRole
+        role: Option<SessionRole>
     }
 );
 open_string!(SessionNetwork { Yes => "yes", No => "no", Unknown => "unknown" });
@@ -418,7 +495,7 @@ wire_struct!(
         network_history: Vec<SessionNetworkEntry>, incarnation: String,
         ;
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        role: SessionRole
+        role: Option<SessionRole>
     }
 );
 wire_struct!(
@@ -436,7 +513,7 @@ wire_struct!(
         network_history: Vec<SessionNetworkEntry>, incarnation: String,
         ;
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        role: SessionRole
+        role: Option<SessionRole>
     }
 );
 

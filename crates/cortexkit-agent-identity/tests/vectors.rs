@@ -7,6 +7,14 @@ const PROJECT: &str = include_str!("../test-vectors/memory-context-v1/context-pr
 const SESSION: &str = include_str!("../test-vectors/memory-context-v1/context-session.json");
 const POPULATED: &str =
     include_str!("../test-vectors/memory-context-v1/context-session-populated.json");
+const PACK_UNSET: &str = include_str!("../test-vectors/memory-pack-v1/project-pack-unset.json");
+const PACK_MISSING: &str =
+    include_str!("../test-vectors/memory-pack-v1/project-pack-set-missing.json");
+const PACK_LOCAL: &str = include_str!("../test-vectors/memory-pack-v1/project-pack-set-local.json");
+const PACK_BLOCKED: &str =
+    include_str!("../test-vectors/memory-pack-v1/project-pack-set-blocked.json");
+const AGENT_PART: &str = include_str!("../test-vectors/memory-pack-v1/agent-part-via-persona.json");
+const NO_PROJECT: &str = include_str!("../test-vectors/memory-pack-v1/no-project.json");
 const WHERE: &str = include_str!("../test-vectors/agent-sessions-v1/where.json");
 const MANY: &str = include_str!("../test-vectors/agent-sessions-v1/where-many.json");
 const SOURCE: &str = include_str!("../test-vectors/agent-sessions-v1/where-moving-source.json");
@@ -214,6 +222,74 @@ fn session_retired_refusal() {
         }
         _ => panic!("expected refusal"),
     }
+}
+
+#[test]
+fn memory_pack_unset() {
+    let reply = session(PACK_UNSET, 0);
+    assert!(matches!(
+        reply.project_pack,
+        Presence::Present(ProjectPack::Unset { .. })
+    ));
+}
+
+#[test]
+fn memory_pack_archive_missing() {
+    let reply = session(PACK_MISSING, 0);
+    assert!(matches!(
+        reply.project_pack,
+        Presence::Present(ProjectPack::Set {
+            local: false,
+            status: None,
+            ..
+        })
+    ));
+}
+
+#[test]
+fn memory_pack_archive_local() {
+    let reply = session(PACK_LOCAL, 0);
+    assert!(matches!(
+        reply.project_pack,
+        Presence::Present(ProjectPack::Set {
+            local: true,
+            status: None,
+            ..
+        })
+    ));
+}
+
+#[test]
+fn memory_pack_archive_blocked() {
+    let reply = session(PACK_BLOCKED, 0);
+    let Presence::Present(ProjectPack::Set {
+        local: true,
+        status: Some(status),
+        ..
+    }) = reply.project_pack
+    else {
+        panic!("expected a local pack with registry status");
+    };
+    assert_eq!(status.state, ProjectPackStatusState::Revoked);
+    assert!(status.blocked);
+}
+
+#[test]
+fn memory_pack_agent_part_via_persona() {
+    let reply = session(AGENT_PART, 0);
+    assert_eq!(reply.pins[0].kind, PinKind::MemoryProfile);
+    assert_eq!(
+        reply.pins[0].role,
+        Presence::Present(MemoryProfileRole::Agent)
+    );
+    assert_eq!(reply.pins[1].kind, PinKind::Persona);
+    assert!(reply.pins[1].role.is_missing());
+}
+
+#[test]
+fn memory_pack_no_project() {
+    let reply = session(NO_PROJECT, 0);
+    assert!(reply.project_pack.is_missing());
 }
 
 #[test]
@@ -851,7 +927,7 @@ read_sample!(
 
 #[test]
 fn vector_checksums() {
-    let sets: [(&str, &[(&str, &str)]); 3] = [
+    let sets: [(&str, &[(&str, &str)]); 4] = [
         (
             include_str!("../test-vectors/agent-identity-reads-v1/SHA256SUMS"),
             &[
@@ -869,6 +945,17 @@ fn vector_checksums() {
                 ("context-project.json", PROJECT),
                 ("context-session-populated.json", POPULATED),
                 ("context-session.json", SESSION),
+            ],
+        ),
+        (
+            include_str!("../test-vectors/memory-pack-v1/SHA256SUMS"),
+            &[
+                ("agent-part-via-persona.json", AGENT_PART),
+                ("no-project.json", NO_PROJECT),
+                ("project-pack-set-blocked.json", PACK_BLOCKED),
+                ("project-pack-set-local.json", PACK_LOCAL),
+                ("project-pack-set-missing.json", PACK_MISSING),
+                ("project-pack-unset.json", PACK_UNSET),
             ],
         ),
         (

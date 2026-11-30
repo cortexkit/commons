@@ -37,18 +37,18 @@ let reply: Outcome<AgentWhereReply> = serde_json::from_str(
 
 ## Reader policy and notation
 
-All public structs/enums are non-exhaustive and offer `new` constructors; their
-fields are public. Unknown object members are ignored, except within explicitly
-open JSON payloads, whose keys/values are preserved. Every string vocabulary has
-`Other(String)` and preserves unfamiliar spelling without assigning meaning.
+Wire structs are non-exhaustive, have public fields, and offer `new` constructors.
+Unknown object members are ignored unless documented as refused. Open JSON payloads
+preserve their keys and values. Open string vocabularies preserve unfamiliar
+spellings as `Other(String)` without assigning meaning.
 Never infer write or activation permission from an unfamiliar state.
 
 `R` below means writer-required, non-null; `R+N` means writer-required, nullable;
 `O` means omitted when unavailable. Nullable fields use `Option<T>`: as in the
 project crate, readers generally also accept omission and serialize `None` as null.
-The harness lookup reply's `runner` is the exception: null is accepted but omission
-is refused. Optional
-members use `Presence<T>` with omission preserved. JSON-valued `Presence<Value>`
+The harness lookup reply's `runner` and a set project pack's `status` accept null
+but refuse omission. Optional members use `Presence<T>` with omission preserved.
+JSON-valued `Presence<Value>`
 also preserves a present null separately from a missing member. The types do not
 validate the handler's presence/ordering/reachability invariants.
 
@@ -93,8 +93,8 @@ Request: `ContextSessionParams` (alias of `AgentIdParams`), required non-null
 `agent_id: string`, no aliases (`agentId` is not accepted). The handler rejects
 extra params; unlike direct whereabouts it does not separately validate ID syntax.
 
-Reply: `ContextSessionReply`. All five top-level members are required and read in
-one transaction. `where` is named `whereabouts` in Rust.
+Reply: `ContextSessionReply`. The five required top-level members are read in one
+transaction. `where` is named `whereabouts` in Rust.
 
 | Field | Type / presence | Meaning |
 |---|---|---|
@@ -111,12 +111,14 @@ one transaction. `where` is named `whereabouts` in Rust.
 | `pins[].name` | string, R | Package name. |
 | `pins[].version` | string, R | Exact pinned version, not a range. |
 | `pins[].kind` | `PinKind`, R | `memory-profile`, `persona`, or future string. |
+| `pins[].role` | `MemoryProfileRole`, O | `project`, `agent`, `base`, or future string on a `memory-profile` pin. Omitted when unset; never null. |
 | `pins[].manifest_sha256` | string, R | Manifest digest. |
 | `pins[].archive_sha256` | string, R | Archive digest. |
 | `pins[].publisher_fingerprint` | string, R | Publisher key fingerprint. |
 | `pins[].status` | `PinStatus`, R+N | Null without a status row for the exact name/version. |
 | `pins[].status.state` | `PinStatusState`, R | Admitted strings: `available`, `withdrawn`, `tombstoned`, `revoked`; preserves future strings and non-string JSON. |
 | `pins[].status.blocked` | bool, R | Handler's evaluated decision; do not reconstruct from state alone. |
+| `project_pack` | `ProjectPack`, O | Omitted for an agent without a project; never null. |
 | `where` | `AgentWhere`, R | Every whereabouts field/presence rule below, **except** `moving.waiting_ms` is never added here. |
 | `stamp` | `ContextStamp`, R | Required `incarnation: string`, `generation: i64`, `logPosition: i64`, exactly as in `context.project`. |
 
@@ -132,6 +134,15 @@ non-string projections, including null. Invalid stored JSON refuses with
 `store_corrupt`; syntactically valid JSON is not necessarily an admitted status.
 The `blocked` boolean remains authoritative even for a known state spelling.
 
+`project_pack` has a required string `project_id` and a `state` tag. `unset` means
+the project has no recorded pack. `set` also requires `pack` (string fields `name`,
+`version`, `manifest_sha256`, `archive_sha256`, `publisher_fingerprint`), `local`
+(a boolean indicating archive availability on this machine), and `status` (null
+or an object with string `state` and boolean `blocked`). The record and its nested
+objects refuse unknown members. Unknown `project_pack.state` tags are refused
+because the tag selects the required fields. Registry `status.state` is open and
+preserves unfamiliar strings; `blocked` is the registry's evaluated decision.
+
 Published coverage: three original session records plus two populated-session
 records (live remote/releasing and retired refusal). Wholly unpopulated successful
 fields across both files: `agent.merged_into`, `agent.gone` (unreachable);
@@ -142,8 +153,10 @@ fields across both files: `agent.merged_into`, `agent.gone` (unreachable);
 movement names all have the `where.moving.` prefix. `where.moving.waiting_ms` is
 never emitted, not a sample gap. Refusal detail shows gone `reason` and `at`, but
 not `into_agent_id`. Every other session field/child has a populated example.
-Additional value gaps: persona pins, non-revoked/unblocked pin status, degraded
-generations, held-here/unknown/stale whereabouts, and nonzero `stamp.logPosition`.
+Additional value gaps: non-revoked/unblocked pin status, degraded generations,
+held-here/unknown/stale whereabouts, and nonzero `stamp.logPosition`.
+Six `memory-pack-v1` records cover no project, no recorded pack, a recorded pack
+with and without local bytes, a blocked pack, and an agent-role pin beside a persona.
 No full identity, workspace document text, memory-profile content, bundle/resources,
 top-level diagnostics, or top-level incarnation is part of this reply.
 

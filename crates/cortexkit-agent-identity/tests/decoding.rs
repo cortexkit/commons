@@ -74,6 +74,8 @@ fn unknown_enum_spellings() {
         );
     }
     vocabulary!(PinKind, ["memory-profile", "persona"]);
+    vocabulary!(MemoryProfileRole, ["project", "agent", "base"]);
+    vocabulary!(ProjectPackStatusState, ["revoked"]);
     vocabulary!(WhereStatus, ["unclaimed", "held_here", "held_elsewhere"]);
     vocabulary!(MoveSide, ["source", "receiver"]);
     vocabulary!(
@@ -141,6 +143,98 @@ fn unknown_enum_spellings() {
         PinStatusState::new(json!("future-spelling")),
         PinStatusState::Other("future-spelling".into())
     );
+}
+
+#[test]
+fn memory_pack_pin_keeps_unknown_role_but_refuses_null() {
+    let mut value = json!({
+        "name": "@example/memory", "version": "1.0.0", "kind": "memory-profile",
+        "manifest_sha256": "a".repeat(64), "archive_sha256": "b".repeat(64),
+        "publisher_fingerprint": "c".repeat(64), "status": null, "role": "future-role"
+    });
+    let pin: ContextPin = round_trip(value.clone());
+    assert_eq!(
+        pin.role,
+        Presence::Present(MemoryProfileRole::Other("future-role".into()))
+    );
+    value["role"] = Value::Null;
+    assert!(serde_json::from_value::<ContextPin>(value).is_err());
+}
+
+#[test]
+fn memory_pack_project_is_omitted_not_null() {
+    let records: Value = serde_json::from_str(include_str!(
+        "../test-vectors/memory-pack-v1/no-project.json"
+    ))
+    .unwrap();
+    let mut value = records[0]["reply"]["result"].clone();
+    let reply: ContextSessionReply = round_trip(value.clone());
+    assert!(reply.project_pack.is_missing());
+    value["project_pack"] = Value::Null;
+    assert!(serde_json::from_value::<ContextSessionReply>(value).is_err());
+}
+
+fn set_project_pack() -> Value {
+    json!({
+        "project_id": "example-project", "state": "set", "local": false, "status": null,
+        "pack": {
+            "name": "@example/memory", "version": "1.0.0",
+            "manifest_sha256": "a".repeat(64), "archive_sha256": "b".repeat(64),
+            "publisher_fingerprint": "c".repeat(64)
+        }
+    })
+}
+
+#[test]
+fn memory_pack_set_requires_local_and_nullable_status() {
+    let value = set_project_pack();
+    round_trip::<ProjectPack>(value.clone());
+    for field in ["local", "status"] {
+        let mut missing = value.clone();
+        assert!(missing.as_object_mut().unwrap().remove(field).is_some());
+        let error = serde_json::from_value::<ProjectPack>(missing).unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains(&format!("missing field `{field}`")),
+            "{error}"
+        );
+    }
+}
+
+#[test]
+fn memory_pack_refuses_unknown_project_state() {
+    let error = serde_json::from_value::<ProjectPack>(json!({
+        "project_id": "example-project", "state": "future-state"
+    }))
+    .unwrap_err();
+    assert!(
+        error.to_string().contains("unknown variant `future-state`"),
+        "{error}"
+    );
+}
+
+#[test]
+fn memory_pack_registry_state_keeps_future_strings_only() {
+    let mut value = set_project_pack();
+    value["status"] = json!({"state": "future-state", "blocked": false});
+    round_trip::<ProjectPack>(value.clone());
+    value["status"]["state"] = json!({"future": true});
+    assert!(serde_json::from_value::<ProjectPack>(value).is_err());
+}
+
+#[test]
+fn memory_pack_refuses_fields_outside_the_selected_shape() {
+    let unset_with_local = json!({"project_id": "example", "state": "unset", "local": false});
+    assert!(serde_json::from_value::<ProjectPack>(unset_with_local).is_err());
+
+    let mut value = set_project_pack();
+    value["pack"]["kind"] = json!("memory-profile");
+    assert!(serde_json::from_value::<ProjectPack>(value).is_err());
+
+    let mut value = set_project_pack();
+    value["status"] = json!({"state": "revoked", "blocked": true, "stale_since_ms": 10});
+    assert!(serde_json::from_value::<ProjectPack>(value).is_err());
 }
 
 fn movement() -> Value {

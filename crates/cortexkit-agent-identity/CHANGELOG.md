@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.5
+
+- Decode optional memory-profile roles and project pack records in `context.session`
+  replies. Unfamiliar role strings round-trip, while an unrecognized project pack
+  state is refused because the state selects the required fields.
+- Preserve the existing `ContextPin::new` and `ContextSessionReply::new` signatures;
+  they omit the new members by default.
+- Bundle six byte-identical memory pack captures with round-trip and checksum tests.
+
 ## 0.1.4
 
 - Preserve the holding computer's optional box id in whereabouts replies, and
