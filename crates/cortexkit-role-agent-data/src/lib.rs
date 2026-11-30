@@ -19,8 +19,8 @@
 //! `CONTRACT.md`, next to this crate's `Cargo.toml`, is the contract. The
 //! types here are its wire shapes. Requests and replies are strict at the
 //! top level and in every sub-object the contract types; the values a
-//! participant passes through opaquely (`describe.detail`, an item's
-//! `format`, an external entry's `check`) are tolerant.
+//! participant passes through opaquely (`describe.detail`, a busy entry's
+//! `detail`, an item's `format`, an external entry's `check`) are tolerant.
 //!
 //! With the `test-vectors` feature, [`vectors`] exposes the contract's test
 //! vectors, so a participant's own tests can check the same bytes.

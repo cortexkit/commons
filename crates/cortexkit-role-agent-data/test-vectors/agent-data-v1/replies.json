@@ -58,6 +58,23 @@
       }
     },
     {
+      "name": "describe, participant accepts release to an archive",
+      "method": "agent_data.describe",
+      "reply": {
+        "ref_kinds": [
+          "sample.stream"
+        ],
+        "stores": [
+          {
+            "name": "streams",
+            "sync_class": "agent"
+          }
+        ],
+        "external": false,
+        "archive": true
+      }
+    },
+    {
       "name": "busy, in request order",
       "method": "agent_data.busy",
       "reply": {
@@ -69,6 +86,29 @@
             "state": "busy",
             "reason_code": "turn_in_flight",
             "reason": "a turn is in flight"
+          }
+        ]
+      }
+    },
+    {
+      "name": "busy, open delegated work with detail",
+      "method": "agent_data.busy",
+      "reply": {
+        "refs": [
+          {
+            "state": "busy",
+            "reason_code": "delegated_work_open",
+            "detail": {
+              "open_work": [
+                {
+                  "kind": "worker",
+                  "id": "wi_0000000000000001",
+                  "title": "Example task",
+                  "state": "running"
+                }
+              ],
+              "total": 1
+            }
           }
         ]
       }
@@ -298,6 +338,42 @@
         "refs": [
           {
             "state": "paused"
+          }
+        ]
+      }
+    },
+    {
+      "name": "busy with a string detail",
+      "method": "agent_data.busy",
+      "reply": {
+        "refs": [
+          {
+            "state": "busy",
+            "detail": "unfinished work"
+          }
+        ]
+      }
+    },
+    {
+      "name": "busy with a list detail",
+      "method": "agent_data.busy",
+      "reply": {
+        "refs": [
+          {
+            "state": "busy",
+            "detail": []
+          }
+        ]
+      }
+    },
+    {
+      "name": "busy with a null detail",
+      "method": "agent_data.busy",
+      "reply": {
+        "refs": [
+          {
+            "state": "busy",
+            "detail": null
           }
         ]
       }

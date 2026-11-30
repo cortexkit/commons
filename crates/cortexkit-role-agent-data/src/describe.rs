@@ -21,7 +21,7 @@ impl DescribeRequest {
     }
 }
 
-/// The `describe` reply: `{ref_kinds, stores, external, optional?, detail?}`.
+/// The `describe` reply: `{ref_kinds, stores, external, optional?, archive?, detail?}`.
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 #[non_exhaustive]
@@ -41,6 +41,10 @@ pub struct DescribeReply {
     /// Absent or false means required; only true is serialized.
     #[serde(default, skip_serializing_if = "is_false")]
     pub optional: bool,
+    /// True when this participant accepts `release` to an archive file
+    /// (CONTRACT.md §7.1). Absent means false; only true is serialized.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub archive: bool,
     /// Optional and opaque: any JSON value is accepted and entorhinal
     /// passes it on without reading it, so a newer participant can add to
     /// it without breaking an older entorhinal.
@@ -55,6 +59,7 @@ impl DescribeReply {
             stores,
             external,
             optional: false,
+            archive: false,
             detail: None,
         }
     }
@@ -62,6 +67,12 @@ impl DescribeReply {
     /// Set whether a participant missing on the receiver may be skipped.
     pub fn with_optional(mut self, optional: bool) -> Self {
         self.optional = optional;
+        self
+    }
+
+    /// Set whether the participant accepts `release` to an archive file.
+    pub fn with_archive(mut self, archive: bool) -> Self {
+        self.archive = archive;
         self
     }
 

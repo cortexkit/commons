@@ -37,6 +37,10 @@ The crate's source files use these words as defined here.
   `activating` while receivers make it live, `activated` when they have).
   The move protocol and its states are entorhinal's; this contract names
   the states only where an op depends on them.
+- **Archive**: an agent saved to a file and held by no Mac. Entorhinal runs
+  it as the source half of a move. Engram writes the file, and entorhinal
+  records the agent's location as `archive:<archive id>` before it calls
+  `release`. A **restore** brings the agent back from the file (§9).
 - **Claim**: being the Mac an agent lives on, as the move record says. The
   source holds it until the driver starts activating the receiver; from
   then on the receiver holds it, which is why a move cannot be aborted
@@ -66,12 +70,14 @@ The crate's source files use these words as defined here.
   lands past the cut. `abort` lifts it; `release` turns it into a
   tombstone.
 - **Tombstone**: what `release` leaves on the source: a durable marker that
-  these refs now live on another Mac, naming the new holder. The old copy
-  is hidden, and local writes are refused when the reply says `enforced`.
-- **Fork**: two Macs each holding data for the same refs that the other
-  lacks, for example writes on the source after an unfrozen cut, or on
-  the receiver after `diverged`. Entorhinal never resolves a fork by
-  itself: it offers the operator the fork choice, which copy to keep.
+  these refs no longer live on this Mac. It names the new holder, or the
+  archive file they went into. The old copy is hidden, and local writes are
+  refused when the reply says `enforced`.
+- **Fork**: two copies of the same refs, each holding data the other lacks:
+  two Macs, or a Mac and an archive file. For example, writes on the source
+  after an unfrozen cut or an unenforced release, or on the receiver after
+  `diverged`. Entorhinal never resolves a fork by itself. It offers the
+  operator the fork choice: which copy to keep.
 - **`at_cut`**: a `diverged` answer meaning this Mac has nothing for these
   refs that the cut doesn't contain, so importing the cut loses nothing
   (§7.6).
@@ -165,8 +171,9 @@ The crate's source files use these words as defined here.
   any state is read (`errors::decode_request`, `request::Request::decode`).
 - The values a participant passes through opaquely are tolerant, so a newer
   participant can add to them without breaking an older entorhinal:
-  `describe.detail` (any JSON value), `prepare.items[].format` (any text)
-  and `prepare.external[].check` (any JSON value).
+  `describe.detail` (any JSON value), `busy.refs[].detail` (any JSON
+  object), `prepare.items[].format` (any text) and `prepare.external[].check`
+  (any JSON value).
 - The refusal body (§6.2) is the daemon's ERROR body and is decoded
   leniently, like the other roles' ERROR bodies; the `detail` objects this
   contract types are strict.
@@ -229,8 +236,9 @@ The crate's source files use these words as defined here.
     reorder it, and a reordered list is the same request, never
     `id_reused`, which would stop the move for good;
   - a repeat with any field different (another ref set, a different `holder`
-    or `holderBox` on `release`, anything else) is refused `id_reused`.
-    Adding or omitting `holderBox` on a repeat counts as a difference.
+    or `holderBox`, another release target or `archive` id on `release`,
+    anything else) is refused `id_reused`. Adding or omitting `holderBox`
+    on a repeat counts as a difference.
   - The comparison is on the decoded request: member order and whitespace
     on the wire never make two requests differ.
   - The reads `describe`, `busy`, `status` and `diverged` are exempt: they
@@ -346,7 +354,7 @@ code outside the closed set is in no row.
 - Request: `{}` (`describe::DescribeRequest`). Any member is
   `invalid_request`.
 - Reply: `{ref_kinds: [string], stores: [{name, sync_class}], external:
-  bool, optional?: bool, detail?}` (`describe::DescribeReply`).
+  bool, optional?: bool, archive?: bool, detail?}` (`describe::DescribeReply`).
   - `ref_kinds`: the ref kinds this participant holds.
   - `stores`: its per-agent stores, each with the `sync_class` AGENT_SYNC
     assigns it (Terms). The set is closed; a store declares exactly one of:
@@ -377,6 +385,14 @@ code outside the closed set is in no row.
     participant sends `optional`. A strict 0.3.1 decoder rejects this
     unknown member; it does not ignore it or treat the participant as
     required. Drivers must honour the flag before participants set it.
+  - `archive`: a boolean that says this participant accepts `release` to an
+    archive file (§7.10). Send only `true`, and omit it otherwise. Entorhinal
+    archives an agent only when every participant holding that agent's data
+    declares it. It refuses before `prepare`, so nothing is frozen.
+    **Readers first:** upgrade entorhinal on every computer to read
+    agent-data 0.4.0 before a participant sends `archive`. A strict 0.3.x
+    decoder rejects the unknown member. A participant declares it only once
+    its own `release` decodes the archive form.
   - `detail`: optional and opaque. It accepts any JSON value, and entorhinal
     passes it on without reading it, so a newer participant can add to it
     without breaking an older entorhinal.
@@ -385,7 +401,7 @@ code outside the closed set is in no row.
 ### 7.2 `agent_data.busy {refs}`
 
 - Request: `{refs}` (`busy::BusyRequest`). No `cutId`.
-- Reply: `{refs: [{state, reason_code?, reason?}]}`, in request order
+- Reply: `{refs: [{state, reason_code?, reason?, detail?}]}`, in request order
   (`busy::BusyReply`). `state` is `idle`, `busy` or `unknown`.
   - `busy` covers anything that would change the data during a move: a turn
     or run in flight, a queued send, an open approval card, a background
@@ -396,6 +412,16 @@ code outside the closed set is in no row.
     `approval_open`, `historian_running`, `dreamer_running`
     (`busy::reason_codes`). The set is open. `reason` is short operator
     text.
+  - `detail`: an optional JSON object that explains the busy state, for
+    example the open work that keeps the agent busy. Entorhinal doesn't
+    read it: it copies it unchanged into its own admission refusal, so the
+    apps can show it. Each participant defines its own shape. **Readers
+    first:** upgrade entorhinal on every computer to read agent-data 0.4.0
+    before a participant sends `detail`. A strict 0.3.x decoder rejects the
+    unknown member. `detail` counts toward the reply's frame size (§3), so
+    keep it small: a participant that lists items caps the list and gives
+    a total. A present `detail` that is not an object, including `null`,
+    is `invalid_request` (§3), with `detail` named in the error message.
 - Refusals: `unknown_ref` (source side, §4).
 - A read. No step change.
 
@@ -607,33 +633,41 @@ unfreezes and removes its durable freeze; the receiver drops its staging.
 - **Step:** any earlier step (`none`, `prepared`, `exported`, `imported`),
   or `aborted` itself, → `aborted`.
 
-### 7.10 `agent_data.release {refs, cutId, holder, holderBox?}`
+### 7.10 `agent_data.release {refs, cutId, holder, holderBox?}` or `{refs, cutId, archive}`
 
-On the source, after the move record reads `activated`. The freeze becomes
-a durable tombstone naming the new holder (`holder` is its author
-pseudonym), and the old copy is hidden.
+On the source, once the move record reads `activated`, or, for an archive,
+once entorhinal has recorded the agent's location as the archive file. The
+freeze becomes a durable tombstone naming where the data went, and the old
+copy is hidden.
 
-- Request: `{refs, cutId, holder, holderBox?}` (`release::ReleaseRequest`).
-  `holder` is required. `holderBox` is the new holder's permanent box id,
-  exactly 32 lowercase hex characters (`^[0-9a-f]{32}$`). A malformed
-  `holderBox` is refused `invalid_request` (§3), with `holderBox` named in
-  the error message.
-- When a participant names the holder to its own callers, it uses `holderBox`,
-  never the `holder` pseudonym. If the driver omits `holderBox`, the
-  participant names no holder rather than guessing.
-- Upgrade participant readers before drivers send `holderBox`. Readers
-  through 0.3.2 reject the unknown member and refuse the whole request.
-- Reply: `{enforced: bool}` (`release::ReleaseReply`). `enforced` is
-  required.
-  - `true`: the participant refuses later writes for these refs by its
-    local callers, using its own error codes (§10) and naming the holder
-    only if `holderBox` was supplied.
+- Request (`release::ReleaseRequest`) has one of two targets (`release::ReleaseTarget`):
+  - **Another Mac:** `{refs, cutId, holder, holderBox?}`. `holder` is the new
+    holder's author pseudonym. `holderBox` is its permanent box id, exactly
+    32 lowercase hex characters (`^[0-9a-f]{32}$`).
+  - **An archive file:** `{refs, cutId, archive}`. `archive` is the archive id,
+    32 lowercase hex characters, under which entorhinal recorded the agent's
+    location. No Mac holds the data.
+  - Both `holder` and `archive`, neither, `holderBox` beside `archive`, or a
+    malformed `holderBox` or `archive` is refused `invalid_request` (§3), with
+    the member named in the error message.
+- Naming where the data went to its own callers: for another Mac, a
+  participant uses `holderBox` and never the `holder` pseudonym. If `holderBox`
+  is omitted, it names no holder rather than guessing. For an archive, it
+  says the agent is archived and names the archive id.
+- Upgrade participant readers before drivers send new members. Readers through
+  0.3.2 reject `holderBox`, and readers through 0.3.4 reject `archive`. Either
+  way they refuse the whole request. Entorhinal sends `archive` only to a
+  participant whose `describe` declares `archive: true` (§7.1).
+- Reply: `{enforced: bool}` (`release::ReleaseReply`). `enforced` is required.
+  - `true`: the participant refuses later writes for these refs from its local
+    callers, using its own error codes (§10). It names the holder only if
+    `holderBox` was supplied, or names the archive.
   - `false`: the tombstone is recorded and the old copy hidden, but writes
-    aren't blocked, so anything written afterwards becomes a fork that
-    `diverged` reports (`advanced`) on a move back.
+    aren't blocked. Anything written afterwards becomes a fork, which
+    `diverged` reports (`advanced`) on a move back or a restore.
 - Refusals: `cut_unknown` (no `prepare` for this `cutId`), `unknown_ref`,
   `invalid_state` (another ref set than `prepare`'s, §8.1).
-- **Step:** `exported` → `released`.
+- **Step:** `exported` → `released`, for both targets.
 
 ## 8. The step machine
 
@@ -692,6 +726,13 @@ participant whose data is an append-only log (broca's WAL) accepts the
 incoming cut only if it extends the local copy byte for byte, and a row
 store only if its newest rows match the last cut it exported or imported;
 otherwise `diverged` answers `advanced`.
+
+A restore from an archive file is a move back whose cut comes from the file
+instead of a source Mac. The participant sees the same `diverged`, `import`
+and `activate`, and a restore never sends `release`, because the file stays
+where it is. A restore uses its own `cutId`, never the archive's: on the Mac
+that wrote the archive, the archive's `cutId` is `released`, so an `import`
+under it would be refused `invalid_state`.
 
 ## 10. Settled elsewhere, not in this contract
 

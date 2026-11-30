@@ -191,6 +191,34 @@
       }
     },
     {
+      "name": "release to an archive file",
+      "method": "agent_data.release",
+      "params": {
+        "refs": [
+          {
+            "ref_kind": "sample.stream",
+            "ref": "stream-1"
+          }
+        ],
+        "cutId": "7f3a9c2e5b8d41f6a0c3e9b7d2f84a15",
+        "archive": "7f3a9c2e5b8d41f6a0c3e9b7d2f84a15"
+      }
+    },
+    {
+      "name": "release to an archive whose id differs from the cut id",
+      "method": "agent_data.release",
+      "params": {
+        "refs": [
+          {
+            "ref_kind": "sample.stream",
+            "ref": "stream-1"
+          }
+        ],
+        "cutId": "7f3a9c2e5b8d41f6a0c3e9b7d2f84a15",
+        "archive": "fedcba9876543210fedcba9876543210"
+      }
+    },
+    {
       "name": "release names the new holder with a box id",
       "method": "agent_data.release",
       "params": {
@@ -345,6 +373,67 @@
         "cutId": "7f3a9c2e5b8d41f6a0c3e9b7d2f84a15",
         "holder": "ada-mbp-7c1e",
         "holderBox": "0123456789ABCDEF0123456789ABCDEF"
+      },
+      "code": "invalid_request"
+    },
+    {
+      "name": "release with both holder and archive",
+      "method": "agent_data.release",
+      "params": {
+        "refs": [],
+        "cutId": "7f3a9c2e5b8d41f6a0c3e9b7d2f84a15",
+        "holder": "ada-mbp-7c1e",
+        "archive": "fedcba9876543210fedcba9876543210"
+      },
+      "code": "invalid_request"
+    },
+    {
+      "name": "release with neither holder nor archive",
+      "method": "agent_data.release",
+      "params": {
+        "refs": [],
+        "cutId": "7f3a9c2e5b8d41f6a0c3e9b7d2f84a15"
+      },
+      "code": "invalid_request"
+    },
+    {
+      "name": "release with holderBox beside archive",
+      "method": "agent_data.release",
+      "params": {
+        "refs": [],
+        "cutId": "7f3a9c2e5b8d41f6a0c3e9b7d2f84a15",
+        "holderBox": "0123456789abcdef0123456789abcdef",
+        "archive": "fedcba9876543210fedcba9876543210"
+      },
+      "code": "invalid_request"
+    },
+    {
+      "name": "release with uppercase archive id",
+      "method": "agent_data.release",
+      "params": {
+        "refs": [],
+        "cutId": "7f3a9c2e5b8d41f6a0c3e9b7d2f84a15",
+        "archive": "FEDCBA9876543210FEDCBA9876543210"
+      },
+      "code": "invalid_request"
+    },
+    {
+      "name": "release with short archive id",
+      "method": "agent_data.release",
+      "params": {
+        "refs": [],
+        "cutId": "7f3a9c2e5b8d41f6a0c3e9b7d2f84a15",
+        "archive": "fedcba9876543210fedcba987654321"
+      },
+      "code": "invalid_request"
+    },
+    {
+      "name": "release with non-hex archive id",
+      "method": "agent_data.release",
+      "params": {
+        "refs": [],
+        "cutId": "7f3a9c2e5b8d41f6a0c3e9b7d2f84a15",
+        "archive": "fedcba9876543210fedcba987654321g"
       },
       "code": "invalid_request"
     },

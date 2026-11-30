@@ -4,7 +4,8 @@
 //! or run in flight, a queued send, an open approval card, a background
 //! job. A read: it changes nothing and needs no `cutId`.
 
-use serde::{Deserialize, Serialize};
+use serde::{de::Error as _, Deserialize, Deserializer, Serialize};
+use serde_json::Value;
 
 use crate::refs::Refs;
 
@@ -34,7 +35,7 @@ impl BusyRequest {
     }
 }
 
-/// The `busy` reply: `{refs: [{state, reason_code?, reason?}]}`, one entry
+/// The `busy` reply: `{refs: [{state, reason_code?, reason?, detail?}]}`, one entry
 /// per request ref, in request order.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -60,8 +61,8 @@ impl BusyReply {
     }
 }
 
-/// The `busy` answer for one request ref: its state, and optionally a
-/// reason code and operator text.
+/// The `busy` answer for one request ref: its state and optional
+/// explanations (CONTRACT.md §7.2).
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 #[non_exhaustive]
@@ -74,6 +75,13 @@ pub struct BusyEntry {
     /// Short text the participant writes for the operator to read.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
+    /// A participant-defined JSON object passed through unchanged to the apps.
+    #[serde(
+        default,
+        deserialize_with = "deserialize_detail",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub detail: Option<Value>,
 }
 
 impl BusyEntry {
@@ -82,6 +90,7 @@ impl BusyEntry {
             state,
             reason_code: None,
             reason: None,
+            detail: None,
         }
     }
 
@@ -94,6 +103,27 @@ impl BusyEntry {
         self.reason = Some(reason.into());
         self
     }
+
+    /// Explain why the ref is busy. Returns an error if `detail` isn't a JSON object.
+    pub fn with_detail(mut self, detail: Value) -> Result<Self, &'static str> {
+        self.detail = Some(check_detail(detail)?);
+        Ok(self)
+    }
+}
+
+fn check_detail(detail: Value) -> Result<Value, &'static str> {
+    if detail.is_object() {
+        Ok(detail)
+    } else {
+        Err("detail must be a JSON object")
+    }
+}
+
+fn deserialize_detail<'de, D: Deserializer<'de>>(de: D) -> Result<Option<Value>, D::Error> {
+    // Only omission means no detail. A present null is not an object.
+    check_detail(Value::deserialize(de)?)
+        .map(Some)
+        .map_err(D::Error::custom)
 }
 
 /// `idle`, `busy` or `unknown`.
@@ -114,5 +144,57 @@ impl BusyState {
     /// or fork the changes.
     pub fn counts_as_busy(self) -> bool {
         self != Self::Idle
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn busy_entry_without_detail_keeps_original_bytes() {
+        let wire =
+            r#"{"state":"busy","reason_code":"turn_in_flight","reason":"a turn is in flight"}"#;
+        let built = BusyEntry::new(BusyState::Busy)
+            .with_reason_code(reason_codes::TURN_IN_FLIGHT)
+            .with_reason("a turn is in flight");
+        let decoded: BusyEntry = serde_json::from_str(wire).unwrap();
+        assert_eq!(decoded, built);
+        assert_eq!(decoded.detail, None);
+        assert_eq!(serde_json::to_string(&decoded).unwrap(), wire);
+    }
+
+    #[test]
+    fn busy_detail_round_trips_as_an_opaque_object() {
+        for detail in [
+            json!({}),
+            json!({"participant_defined": [42, null, {"extra": true}]}),
+        ] {
+            let wire = json!({"state": "busy", "detail": detail});
+            let built = BusyEntry::new(BusyState::Busy).with_detail(detail).unwrap();
+            let decoded: BusyEntry = serde_json::from_value(wire.clone()).unwrap();
+            assert_eq!(decoded, built);
+            assert_eq!(serde_json::to_value(decoded).unwrap(), wire);
+        }
+    }
+
+    #[test]
+    fn busy_non_object_detail_is_rejected_and_named() {
+        for detail in [
+            json!("explanation"),
+            json!([]),
+            json!(null),
+            json!(1),
+            json!(true),
+        ] {
+            let wire = json!({"refs": [{"state": "busy", "detail": detail}]});
+            let error = serde_json::from_value::<BusyReply>(wire).unwrap_err();
+            assert!(error.to_string().contains("detail"), "{detail}: {error}");
+            assert!(BusyEntry::new(BusyState::Busy)
+                .with_detail(detail)
+                .unwrap_err()
+                .contains("detail"));
+        }
     }
 }

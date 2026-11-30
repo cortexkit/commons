@@ -65,3 +65,27 @@ fn describe_optional_is_boolean_and_reply_remains_strict() {
         .to_string()
         .contains("unknown field `future`"));
 }
+
+#[test]
+fn describe_archive_defaults_to_false_and_only_serializes_true() {
+    let decoded: DescribeReply = serde_json::from_str(REQUIRED_REPLY).unwrap();
+    assert!(!decoded.archive);
+    assert_eq!(serde_json::to_string(&decoded).unwrap(), REQUIRED_REPLY);
+
+    let mut wire: serde_json::Value = serde_json::from_str(REQUIRED_REPLY).unwrap();
+    wire["archive"] = json!(false);
+    let decoded: DescribeReply = serde_json::from_value(wire.clone()).unwrap();
+    assert_eq!(decoded, reply().with_archive(true).with_archive(false));
+    assert_eq!(serde_json::to_string(&decoded).unwrap(), REQUIRED_REPLY);
+
+    wire["archive"] = json!(true);
+    let decoded: DescribeReply = serde_json::from_value(wire.clone()).unwrap();
+    assert!(decoded.archive);
+    assert_eq!(decoded, reply().with_archive(true));
+    assert_eq!(serde_json::to_value(&decoded).unwrap(), wire);
+
+    for invalid in [json!(null), json!("true"), json!(1), json!({})] {
+        wire["archive"] = invalid;
+        assert!(serde_json::from_value::<DescribeReply>(wire.clone()).is_err());
+    }
+}

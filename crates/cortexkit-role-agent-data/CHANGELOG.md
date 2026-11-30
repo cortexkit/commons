@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.4.0
+
+- Let `release` record an archive file instead of a receiving Mac. Breaking
+  Rust API: `ReleaseRequest::target` holds the new `ReleaseTarget` enum, and
+  `ArchiveId` is distinct from `CutId`. Switching targets or changing the
+  archive id on a repeat is `id_reused`. The holder form keeps its wire bytes.
+- Add `archive: true` to `describe` for participants that accept the archive
+  form. Entorhinal refuses to archive before freezing anything unless every
+  participant holding the agent's data advertises support.
+- Upgrade readers first: upgrade entorhinal on every computer to read
+  agent-data 0.4.0. Then upgrade participants to accept archive releases and
+  declare `archive: true`. Only then does entorhinal send archive releases
+  to those participants. The wire version stays `agent-data/v1`.
+- Let a `busy` entry carry an optional `detail` object, for example to
+  show the open delegated work blocking a move. Entorhinal copies it into
+  its admission refusal without interpreting it. Upgrade entorhinal on
+  every computer to read 0.4.0 before participants send busy detail: strict
+  0.3.x readers reject the unknown member.
+
 ## 0.3.4
 
 - Track llm-runner `0.9`.
