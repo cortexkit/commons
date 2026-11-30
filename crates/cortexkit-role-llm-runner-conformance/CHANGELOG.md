@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.18.8
+
+- Pin cortexkit-role-llm-runner `=0.10.6` (`archive` in the
+  `session_held_elsewhere` detail).
+
 ## 0.18.7
 
 - Pin cortexkit-role-llm-runner `=0.10.5` (contract wording only).

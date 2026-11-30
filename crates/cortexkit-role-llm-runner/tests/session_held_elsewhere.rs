@@ -2,7 +2,7 @@ use cortexkit_role_llm_runner::{errors, session_retention::SessionHeldElsewhereD
 use serde_json::{json, Value};
 
 #[test]
-fn session_held_elsewhere_samples_preserve_optional_holder() {
+fn session_held_elsewhere_samples_preserve_optional_holder_or_archive() {
     let samples: Value = serde_json::from_str(include_str!(
         "../test-vectors/llm-runner-v1/session-held-elsewhere.json"
     ))
@@ -15,13 +15,21 @@ fn session_held_elsewhere_samples_preserve_optional_holder() {
         let raw = error.get("detail").cloned().unwrap_or_else(|| json!({}));
         let detail: SessionHeldElsewhereDetail = serde_json::from_value(raw.clone()).unwrap();
         assert_eq!(serde_json::to_value(&detail).unwrap(), raw);
-        let expected = match &detail.holder {
-            Some(holder) => {
+        let expected = match (&detail.holder, &detail.archive) {
+            (Some(holder), None) => {
                 assert_eq!(holder.len(), 32);
                 assert!(holder.bytes().all(|byte| byte.is_ascii_hexdigit()));
                 SessionHeldElsewhereDetail::new().with_holder(holder)
             }
-            None => SessionHeldElsewhereDetail::new(),
+            (None, Some(archive)) => {
+                assert_eq!(archive.len(), 32);
+                assert!(archive
+                    .bytes()
+                    .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte)));
+                SessionHeldElsewhereDetail::new().with_archive(archive)
+            }
+            (None, None) => SessionHeldElsewhereDetail::new(),
+            (Some(_), Some(_)) => panic!("a detail names a holder or an archive, never both"),
         };
         assert_eq!(detail, expected);
     }

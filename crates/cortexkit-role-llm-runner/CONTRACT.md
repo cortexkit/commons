@@ -6433,7 +6433,11 @@ its host's file storage, not a second copy of the host's media store.
   and its session was released here, `session.send` and other operations that
   start or steer a run refuse `session_held_elsewhere {holder?}` instead.
   `holder`, when known, is the receiving computer's 32-hex box id; otherwise
-  it is omitted (`session_retention::SessionHeldElsewhereDetail`). This refusal
+  it is omitted (`session_retention::SessionHeldElsewhereDetail`). When the
+  agent was archived instead (an agent-data release to an archive,
+  `cortexkit-role-agent-data` §7.10), the same refusal carries `archive`, the
+  archive's 32 lowercase hex id, and no `holder`; the name stays held until the
+  archive is restored here. A detail never carries both. This refusal
   is not retryable on this computer. Unlike `session_released`, it never lets
   a later send create a new incarnation under the same name, even after local
   deletion or restart: the name remains held elsewhere until the session is
@@ -8304,7 +8308,7 @@ treats it as a terminal refusal of that one request.
 | `retention_required` | first send or adopt omitted a required policy (§9.14) | — | no |
 | `retention_conflict` | policy differs from the starter's frozen policy (§9.14) | `frozen` (policy) | no |
 | `session_released` | send while ordinary release deletion is pending (§9.14) | — | **yes** |
-| `session_held_elsewhere` | start or steer a run after an agent-data move released this session here; no new incarnation under the same name until move-back activation (§9.14) | `holder?` (receiving computer's 32-hex box id) | no |
+| `session_held_elsewhere` | start or steer a run after an agent-data move or archive released this session here; no new incarnation under the same name until move-back activation (§9.14) | `holder?` (receiving computer's 32-hex box id) or `archive?` (the archive's 32-hex id when the agent was archived); never both | no |
 | `backup_unsupported` | runner cannot back up a single session, or keeps a session's `backup` setting fixed from its creation (§9.14) | `reason` | no |
 | `send_id_reuse` | a `send_id` reused with another payload or mode (another list in `delivery` included, §9.7), a `session.adopt` `send_id` reused with another plan (§9.5), or a `session.refresh_policy` `send_id` reused with another `generation` or `policy` (§10.2) | `field` when the runner can identify it; `plan` on `session.adopt` | no |
 | `request_id_reuse` | a `session.promote` `request_id` reused with another `send_id` (§9.24) | `field: "send_id"` | no |

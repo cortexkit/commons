@@ -260,14 +260,20 @@ impl SessionReleasedDetail {
     }
 }
 
-/// A moved-away session's receiving computer, when known. The outer refusal
-/// remains terminal here even when the receiving computer is unknown.
+/// Where a session released here is now held: a receiving computer after a
+/// move, or an archive after an agent-data release to an archive. At most one
+/// member is present. The outer refusal remains terminal here even when
+/// neither is known.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[non_exhaustive]
 pub struct SessionHeldElsewhereDetail {
     /// The receiving computer's 32-hex box id. Omit when unknown.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub holder: Option<String>,
+    /// The archive's 32 lowercase hex id when the agent was archived rather
+    /// than moved. Never sent together with `holder`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub archive: Option<String>,
 }
 
 impl SessionHeldElsewhereDetail {
@@ -277,6 +283,11 @@ impl SessionHeldElsewhereDetail {
 
     pub fn with_holder(mut self, holder: impl Into<String>) -> Self {
         self.holder = Some(holder.into());
+        self
+    }
+
+    pub fn with_archive(mut self, archive: impl Into<String>) -> Self {
+        self.archive = Some(archive.into());
         self
     }
 }

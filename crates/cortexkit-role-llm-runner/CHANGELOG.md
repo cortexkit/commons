@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.10.6
+
+- §9.14: `session_held_elsewhere` also answers for a session whose agent was
+  archived (an agent-data release to an archive). Its detail then carries
+  `archive`, the archive's 32 lowercase hex id, and no `holder`;
+  `SessionHeldElsewhereDetail` gains `archive` and `with_archive`. Readers
+  first: nothing sends `archive` until runners accept archive releases.
+
 ## 0.10.5
 
 - §9.25 wording, no behaviour change: for an error the routed target answered,
