@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.18.9
+
+- Pin cortexkit-role-llm-runner `=0.10.7` (`cache.chain` on step facts).
+
 ## 0.18.8
 
 - Pin cortexkit-role-llm-runner `=0.10.6` (`archive` in the

@@ -239,4 +239,16 @@ fn cache_vectors_cover_plan_send_and_step_report_round_trips() {
     );
     value["cache"]["unexpected"] = json!(0);
     assert!(serde_json::from_value::<StepFinished>(value).is_err());
+    let mut value = legacy["minimal"].clone();
+    value["cache"] = json!({"ttl_ms":1000,"chain":{"continued":true,"reason":"expired"}});
+    let event: StepFinished = serde_json::from_value(value.clone()).unwrap();
+    assert_eq!(event.check(), Err("cache.chain.reason"));
+    value["cache"]["chain"] = json!({"continued":false});
+    let event: StepFinished = serde_json::from_value(value.clone()).unwrap();
+    assert_eq!(event.check(), Ok(()));
+    value["cache"]["chain"] = json!({"continued":false,"reason":"Not A Code"});
+    let event: StepFinished = serde_json::from_value(value.clone()).unwrap();
+    assert_eq!(event.check(), Err("cache.chain.reason"));
+    value["cache"]["chain"] = json!({"continued":false,"reason":"expired","unexpected":0});
+    assert!(serde_json::from_value::<StepFinished>(value).is_err());
 }

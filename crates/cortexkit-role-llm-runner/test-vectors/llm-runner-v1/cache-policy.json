@@ -38,6 +38,10 @@
     {"ttl_ms":300000,"warming":{"on":false,"stop_reason":"count-cap"}},
     {"ttl_ms":300000,"warming":{"on":false,"stop_reason":"outside-hours"}},
     {"ttl_ms":300000,"warming":{"on":false,"stop_reason":"session-ended"}},
-    {"ttl_ms":0,"warming":{"on":false}}
+    {"ttl_ms":0,"warming":{"on":false}},
+    {"ttl_ms":3600000,"chain":{"continued":true}},
+    {"ttl_ms":3600000,"warming":{"on":true},"chain":{"continued":false,"reason":"expired"}},
+    {"ttl_ms":3600000,"chain":{"continued":false,"reason":"history_changed"}},
+    {"implicit":true,"chain":{"continued":false,"reason":"a_later_reason"}}
   ]
 }

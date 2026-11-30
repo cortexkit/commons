@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.10.7
+
+- §9.3.5 step facts: `cache.chain: {continued, reason?}` says whether a step
+  extended the provider's server-side conversation chain and, when it went out
+  in full, why (`first`, `expired`, `account_changed`, `request_changed`,
+  `history_changed`, `not_chained`; the set is open). `cache::Chain`,
+  `Report::with_chain` and `cache::chain_reason` are new;
+  `StepFinished::check` refuses a `reason` with `continued: true` or outside
+  the reason grammar.
+  Readers first: `cache` is a closed object, so every step-hint reader moves to
+  0.10.7 before any runner emits `chain`.
+
 ## 0.10.6
 
 - §9.14: `session_held_elsewhere` also answers for a session whose agent was

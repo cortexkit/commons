@@ -228,6 +228,10 @@ pub struct Report {
     pub implicit: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub warming: Option<Warming>,
+    /// Whether the step extended the provider's server-side conversation chain;
+    /// absent when the route keeps no chain or the plugin doesn't say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chain: Option<Chain>,
 }
 
 impl Report {
@@ -245,6 +249,10 @@ impl Report {
     }
     pub fn with_warming(mut self, warming: Warming) -> Self {
         self.warming = Some(warming);
+        self
+    }
+    pub fn with_chain(mut self, chain: Chain) -> Self {
+        self.chain = Some(chain);
         self
     }
     /// Producer-side consistency, without dropping usage on a reader.
@@ -269,8 +277,72 @@ impl Report {
                 }
             }
         }
+        if let Some(chain) = &self.chain {
+            let reason_ok = match (&chain.continued, &chain.reason) {
+                (true, reason) => reason.is_none(),
+                (false, reason) => reason.as_deref().is_none_or(is_chain_reason),
+            };
+            if !reason_ok {
+                return Err("cache.chain.reason");
+            }
+        }
         Ok(())
     }
+}
+
+/// Whether a step extended the session's server-side conversation chain (a
+/// message thread on Anthropic, a `previous_response_id` chain on OpenAI), and
+/// when it did not, why the request went out in full.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[non_exhaustive]
+pub struct Chain {
+    pub continued: bool,
+    /// Only when `continued` is false, and producers always send one then;
+    /// absent means the producer didn't know the cause. The set is open:
+    /// readers keep a value they don't know and treat it as unknown.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+}
+
+impl Chain {
+    pub fn continued() -> Self {
+        Self {
+            continued: true,
+            reason: None,
+        }
+    }
+    /// A request sent in full; `reason` is one of [`chain_reason`] or a newer value.
+    pub fn sent_in_full(reason: impl Into<String>) -> Self {
+        Self {
+            continued: false,
+            reason: Some(reason.into()),
+        }
+    }
+}
+
+/// The `cache.chain.reason` values this contract version defines.
+pub mod chain_reason {
+    /// No earlier chain to extend: the first step, a restart or a clock rollback.
+    pub const FIRST: &str = "first";
+    /// The chain's lifetime passed.
+    pub const EXPIRED: &str = "expired";
+    /// Another login served the step.
+    pub const ACCOUNT_CHANGED: &str = "account_changed";
+    /// The model, system text, tools or request settings differ from the chain's start.
+    pub const REQUEST_CHANGED: &str = "request_changed";
+    /// Earlier messages or the last reply differ from what the chain holds.
+    pub const HISTORY_CHANGED: &str = "history_changed";
+    /// A request kind that never chains, such as a title, summary, compaction or keep-warm.
+    pub const NOT_CHAINED: &str = "not_chained";
+}
+
+/// A reason is 1 to 64 bytes of lowercase ASCII letters, digits and `_`.
+fn is_chain_reason(reason: &str) -> bool {
+    (1..=64).contains(&reason.len())
+        && reason
+            .bytes()
+            .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_')
 }
 
 /// Whether warming is on for the session at the recorded step.
@@ -301,7 +373,34 @@ impl Warming {
 
 #[cfg(test)]
 mod tests {
-    use super::{Report, Warming};
+    use super::{chain_reason, Chain, Report, Warming};
+
+    #[test]
+    fn chain_reason_only_explains_a_request_sent_in_full() {
+        let report = |chain| Report::explicit(3_600_000).with_chain(chain);
+        assert_eq!(report(Chain::continued()).check(), Ok(()));
+        assert_eq!(
+            report(Chain::sent_in_full(chain_reason::EXPIRED)).check(),
+            Ok(())
+        );
+        assert_eq!(
+            report(Chain::sent_in_full("a_later_reason")).check(),
+            Ok(())
+        );
+        let mut continued_with_reason = Chain::continued();
+        continued_with_reason.reason = Some(chain_reason::EXPIRED.into());
+        assert_eq!(
+            report(continued_with_reason).check(),
+            Err("cache.chain.reason")
+        );
+        let mut cause_unknown = Chain::sent_in_full(chain_reason::FIRST);
+        cause_unknown.reason = None;
+        assert_eq!(report(cause_unknown).check(), Ok(()));
+        assert_eq!(
+            report(Chain::sent_in_full("Expired")).check(),
+            Err("cache.chain.reason")
+        );
+    }
 
     #[test]
     fn warming_report_accepts_deadline_missed_and_rejects_unknown_reason() {

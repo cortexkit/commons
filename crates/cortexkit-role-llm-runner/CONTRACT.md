@@ -8905,7 +8905,7 @@ to the session's whole length.
   | `request_body_bytes?`, `context_limit?`, `finish_reason?` | Optional unsigned 64-bit request-byte count and context-token limit, and optional open finish-reason string |
   | `sent_to_last_content_ms?`, `first_to_last_content_ms?` | Optional unsigned 64-bit milliseconds from sending the model request to its last content, and from its first to last content |
   | `route_decision_id?` | Optional string: the run's routing decision (§9.3.3), absent when the run had none |
-  | `cache?` | Optional closed object: actual cache lifetime as `ttl_ms?` (u64 milliseconds) or `implicit?: true`, and optional session `warming?: {on: boolean, stop_reason?: string}` (§9.3.5). Missing members mean unknown, not zero or off. |
+  | `cache?` | Optional closed object: actual cache lifetime as `ttl_ms?` (u64 milliseconds) or `implicit?: true`, and optional session `warming?: {on: boolean, stop_reason?: string}` (§9.3.5), and `chain?: {continued: boolean, reason?: string}` (below). Missing members mean unknown, not zero or off. |
   | `fallback?` | Optional closed object: a refusal made a different model serve this step (below). Absent when no fallback happened, including when a refusal stands |
   | `started_at_ms`, `finished_at_ms` | Required unsigned 64-bit Unix epoch millisecond timestamps |
 
@@ -9002,6 +9002,33 @@ to the session's whole length.
 - [pinned] When a request's cache breakpoints carry different lifetimes,
   `cache.ttl_ms` reports the shortest of them; with a single lifetime, nothing
   changes.
+- [pinned] `cache.chain` says whether the step extended the session's
+  server-side conversation chain: a message thread on Anthropic, a
+  `previous_response_id` chain on OpenAI. `continued: true` means it did, and
+  a continuation should read the whole earlier cache. `continued: false` means
+  the request went out in full, and producers then always send `reason`, so a
+  reader never has to guess the cause from idle time or token counts; an
+  absent `reason` there means the producer didn't know the cause. Defined
+  reasons (`cache::chain_reason`): `first` (no earlier chain: the first step,
+  a restart or a clock rollback), `expired` (the chain's lifetime passed),
+  `account_changed` (another login served the step), `request_changed` (the
+  model, system text, tools or request settings differ from the chain's
+  start), `history_changed` (earlier messages or the last reply differ from
+  what the chain holds), and `not_chained` (a request kind that never chains,
+  such as a title, summary, compaction or keep-warm). The set is open: a
+  reason is 1 to 64 bytes of lowercase ASCII letters, digits and `_`, and a
+  reader keeps a value it doesn't know and treats it as unknown. `reason` with
+  `continued: true`, or a `reason` outside that grammar, fails
+  `StepFinished::check`. A runner that copies a provider plugin's report drops
+  only `chain` when it breaks this rule, and keeps the other cache members.
+  Routes that keep no chain (for example Claude Code through a gateway that
+  sends every request in full) omit `chain`. The `chain` object is closed to
+  unknown members.
+- [pinned] **Readers first for 0.10.7:** every reader of a runner's step hints
+  moves to runner contract 0.10.7 or later before any runner emits
+  `cache.chain`. `cache` is a closed object, so an older reader refuses the
+  whole step that carries it. Absent `chain` leaves older bodies byte for byte
+  unchanged.
 - [pinned] **Readers first for 0.8.19:** every reader of a runner's step hints
   moves to runner contract 0.8.19 or later before that runner emits `cache`.
   `StepFinished` uses `deny_unknown_fields`, so older readers refuse the new
