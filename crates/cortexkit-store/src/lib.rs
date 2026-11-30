@@ -103,6 +103,9 @@ pub enum StoreError {
     Migration(String),
     /// A backend (database driver) operation failed.
     Backend(String),
+    /// SQLite could not complete the operation because storage was full (`SQLITE_FULL`).
+    /// Callers that handle [`StoreError::Backend`] as a backend failure should also handle this variant.
+    StorageFull(String),
     /// Recorded schema versions could not be read safely.
     SchemaVersionsUnavailable { reason: String },
     /// An io failure preparing the store location.
@@ -149,6 +152,21 @@ pub enum StoreError {
     RemovalsHandlerRequired,
 }
 
+impl StoreError {
+    /// Whether SQLite reported that storage was full.
+    pub fn is_storage_full(&self) -> bool {
+        matches!(self, Self::StorageFull(_))
+    }
+
+    #[cfg(feature = "sqlite")]
+    fn with_backend_context(mut self, context: std::fmt::Arguments<'_>) -> Self {
+        if let Self::Backend(message) | Self::StorageFull(message) = &mut self {
+            *message = format!("{context}: {message}");
+        }
+        self
+    }
+}
+
 impl std::fmt::Display for StoreError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
@@ -158,7 +176,9 @@ impl std::fmt::Display for StoreError {
                 "storage backend '{b}' is not supported by this build (missing feature)"
             ),
             StoreError::Migration(m) => write!(f, "migration: {m}"),
-            StoreError::Backend(m) => write!(f, "storage backend: {m}"),
+            StoreError::Backend(m) | StoreError::StorageFull(m) => {
+                write!(f, "storage backend: {m}")
+            }
             StoreError::SchemaVersionsUnavailable { reason } => {
                 write!(f, "schema versions unavailable: {reason}")
             }
@@ -247,6 +267,14 @@ mod sqlite_backend {
 
     use cortexkit_lease::{protect_file, FileLeaseStore, LeaseHandle};
     use rusqlite::{Connection, OpenFlags, OptionalExtension, Transaction, TransactionBehavior};
+
+    fn map_sqlite_error(error: rusqlite::Error) -> StoreError {
+        if error.sqlite_error_code() == Some(rusqlite::ErrorCode::DiskFull) {
+            StoreError::StorageFull(error.to_string())
+        } else {
+            StoreError::Backend(error.to_string())
+        }
+    }
 
     mod removals;
     pub use removals::{
@@ -485,10 +513,10 @@ mod sqlite_backend {
                         }
                         Ok::<_, rusqlite::Error>(conn)
                     })();
-                    reader.conn =
-                        Some(opened.map_err(|e| {
-                            StoreError::Backend(format!("sqlite read pool open: {e}"))
-                        })?);
+                    reader.conn = Some(opened.map_err(|error| {
+                        map_sqlite_error(error)
+                            .with_backend_context(format_args!("sqlite read pool open"))
+                    })?);
                     return Ok(reader);
                 }
                 let remaining = self.options.busy_timeout.saturating_sub(started.elapsed());
@@ -544,10 +572,9 @@ mod sqlite_backend {
         f: impl FnOnce(&Connection) -> rusqlite::Result<T>,
     ) -> Result<T, StoreError> {
         let tx = Transaction::new_unchecked(conn, TransactionBehavior::Deferred)
-            .map_err(|e| StoreError::Backend(e.to_string()))?;
-        let out = f(&tx).map_err(|e| StoreError::Backend(e.to_string()))?;
-        tx.commit()
-            .map_err(|e| StoreError::Backend(e.to_string()))?;
+            .map_err(map_sqlite_error)?;
+        let out = f(&tx).map_err(map_sqlite_error)?;
+        tx.commit().map_err(map_sqlite_error)?;
         Ok(out)
     }
 
@@ -638,7 +665,7 @@ mod sqlite_backend {
             f: impl FnOnce(&Connection) -> rusqlite::Result<T>,
         ) -> Result<T, StoreError> {
             let guard = self.conn.lock().unwrap_or_else(|p| p.into_inner());
-            f(&guard).map_err(|e| StoreError::Backend(e.to_string()))
+            f(&guard).map_err(map_sqlite_error)
         }
 
         /// Set up the writer connection under the store mutex when mutable access
@@ -653,7 +680,7 @@ mod sqlite_backend {
             f: impl FnOnce(&mut Connection) -> rusqlite::Result<T>,
         ) -> Result<T, StoreError> {
             let mut guard = self.conn.lock().unwrap_or_else(|p| p.into_inner());
-            f(&mut guard).map_err(|e| StoreError::Backend(e.to_string()))
+            f(&mut guard).map_err(map_sqlite_error)
         }
 
         /// Register setup for pooled read connections, once and before the pool
@@ -705,9 +732,9 @@ mod sqlite_backend {
                 let conn = self.conn.lock().unwrap_or_else(|p| p.into_inner());
                 let previous = conn
                     .pragma_query_value(None, "query_only", |row| row.get(0))
-                    .map_err(|e| StoreError::Backend(e.to_string()))?;
+                    .map_err(map_sqlite_error)?;
                 conn.pragma_update(None, "query_only", true)
-                    .map_err(|e| StoreError::Backend(e.to_string()))?;
+                    .map_err(map_sqlite_error)?;
                 let _query_only = QueryOnlyGuard {
                     conn: &conn,
                     previous,
@@ -745,14 +772,13 @@ mod sqlite_backend {
             let mut guard = self.conn.lock().unwrap_or_else(|p| p.into_inner());
             let tx = guard
                 .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
-                .map_err(|e| StoreError::Backend(e.to_string()))?;
+                .map_err(map_sqlite_error)?;
 
             // On a refusal the transaction rolls back on drop, without applying `f`.
             claim_fence(&tx, self.epoch)?;
 
-            let out = f(&tx).map_err(|e| StoreError::Backend(e.to_string()))?;
-            tx.commit()
-                .map_err(|e| StoreError::Backend(e.to_string()))?;
+            let out = f(&tx).map_err(map_sqlite_error)?;
+            tx.commit().map_err(map_sqlite_error)?;
             Ok(out)
         }
 
@@ -1087,16 +1113,15 @@ mod sqlite_backend {
         lease: Arc<dyn LeaseHandle>,
         applied_removals: AppliedRemovals,
     ) -> Result<SqliteStore, StoreError> {
-        let mut conn = Connection::open(&path).map_err(|e| StoreError::Backend(e.to_string()))?;
+        let mut conn = Connection::open(&path).map_err(map_sqlite_error)?;
         conn.busy_timeout(options.busy_timeout)
-            .map_err(|e| StoreError::Backend(e.to_string()))?;
+            .map_err(map_sqlite_error)?;
         if !is_memory_or_uri(&path) {
             claim_owner(&mut conn, owner)?;
             if let AppliedRemovals::Refuse = applied_removals {
                 // Catches a database restored without its `removals/`
                 // directory, which the directory check cannot see.
-                let applied = removals::read_applied_seq(&conn)
-                    .map_err(|e| StoreError::Backend(e.to_string()))?;
+                let applied = removals::read_applied_seq(&conn).map_err(map_sqlite_error)?;
                 if applied > 0 {
                     return Err(StoreError::RemovalsHandlerRequired);
                 }
@@ -1107,9 +1132,9 @@ mod sqlite_backend {
         let epoch = raise_lease_past_fence(&conn, &path, lease.as_ref())?;
 
         // WAL permits concurrent readers; foreign keys protect referential integrity.
-        enable_wal(&conn, options.busy_timeout).map_err(|e| StoreError::Backend(e.to_string()))?;
+        enable_wal(&conn, options.busy_timeout).map_err(map_sqlite_error)?;
         conn.pragma_update(None, "foreign_keys", "ON")
-            .map_err(|e| StoreError::Backend(e.to_string()))?;
+            .map_err(map_sqlite_error)?;
 
         // Owner-only, decided here rather than left to the caller's umask.
         //
@@ -1178,7 +1203,7 @@ mod sqlite_backend {
         path: &str,
         lease: &dyn LeaseHandle,
     ) -> Result<u64, StoreError> {
-        let fence = read_fence_epoch(conn).map_err(|e| StoreError::Backend(e.to_string()))?;
+        let fence = read_fence_epoch(conn).map_err(map_sqlite_error)?;
         let epoch = lease.epoch();
         if fence < epoch {
             return Ok(epoch);
@@ -1222,7 +1247,7 @@ mod sqlite_backend {
                  id INTEGER PRIMARY KEY CHECK (id = 0), \
                  epoch INTEGER NOT NULL)",
         )
-        .map_err(|e| StoreError::Backend(e.to_string()))?;
+        .map_err(map_sqlite_error)?;
 
         // COALESCE over the (at most one) fence row yields 0 when unclaimed.
         let db_epoch: u64 = tx
@@ -1231,7 +1256,7 @@ mod sqlite_backend {
                 [],
                 |r| r.get::<_, i64>(0).map(|v| v as u64),
             )
-            .map_err(|e| StoreError::Backend(e.to_string()))?;
+            .map_err(map_sqlite_error)?;
 
         if db_epoch > epoch {
             return Err(StoreError::Fenced {
@@ -1245,7 +1270,7 @@ mod sqlite_backend {
                  ON CONFLICT(id) DO UPDATE SET epoch = excluded.epoch",
                 rusqlite::params![epoch as i64],
             )
-            .map_err(|e| StoreError::Backend(e.to_string()))?;
+            .map_err(map_sqlite_error)?;
         }
         Ok(())
     }
@@ -1520,13 +1545,12 @@ mod sqlite_backend {
         conn: &mut Connection,
         descriptor: &StorageDescriptor,
     ) -> Result<(), StoreError> {
-        let backend = |e: rusqlite::Error| StoreError::Backend(e.to_string());
         // Almost every open finds an owner already recorded. Check that with a plain
         // read first, so it never waits for the write lock. An opener under another
         // namespace holds a lease of its own and gets this far even while the owner
         // is writing; behind a busy writer it would otherwise time out as a backend
         // error instead of reporting the ownership mismatch.
-        if let Some(recorded) = read_owner(conn).map_err(backend)? {
+        if let Some(recorded) = read_owner(conn).map_err(map_sqlite_error)? {
             return check_owner(recorded, descriptor);
         }
         // No owner yet. Serialize the first claim with every other writer open, not
@@ -1539,10 +1563,10 @@ mod sqlite_backend {
         // refused. The single-row primary key would reject a second insert anyway.
         let tx = conn
             .transaction_with_behavior(TransactionBehavior::Immediate)
-            .map_err(backend)?;
-        if let Some(recorded) = read_owner(&tx).map_err(backend)? {
+            .map_err(map_sqlite_error)?;
+        if let Some(recorded) = read_owner(&tx).map_err(map_sqlite_error)? {
             check_owner(recorded, descriptor)?;
-            return tx.commit().map_err(backend);
+            return tx.commit().map_err(map_sqlite_error);
         } else {
             tx.execute_batch(
                 "CREATE TABLE IF NOT EXISTS cortexkit_owner (
@@ -1551,14 +1575,14 @@ mod sqlite_backend {
                 storage_namespace TEXT NOT NULL
              );",
             )
-            .map_err(backend)?;
+            .map_err(map_sqlite_error)?;
             tx.execute(
                 "INSERT INTO cortexkit_owner (id, module_id, storage_namespace) VALUES (1, ?1, ?2)",
                 rusqlite::params![descriptor.module_id, descriptor.storage_namespace],
             )
-            .map_err(backend)?;
+            .map_err(map_sqlite_error)?;
         }
-        tx.commit().map_err(backend)?;
+        tx.commit().map_err(map_sqlite_error)?;
 
         // Publish a first claim in the main file when possible, since a hard-link
         // alias has a different WAL file name. A pinned read snapshot can delay
@@ -2774,6 +2798,44 @@ mod tests {
             .expect("read back");
         assert_eq!(v, "1");
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn fenced_write_reports_storage_full_at_commit() {
+        let conn = rusqlite::Connection::open_in_memory().expect("open in-memory database");
+        let store = SqliteStore::for_test(conn, 1);
+        store
+            .with_conn_fenced(|tx| {
+                tx.execute_batch(
+                    "CREATE VIRTUAL TABLE docs USING fts5(body, content='', columnsize=0)",
+                )
+            })
+            .expect("create FTS table and initialize fence");
+        store
+            .with_conn(|conn| {
+                let pages: u32 = conn.pragma_query_value(None, "page_count", |row| row.get(0))?;
+                let limit: u32 =
+                    conn.pragma_update_and_check(None, "max_page_count", pages, |row| row.get(0))?;
+                assert_eq!(limit, pages, "database must not be allowed to grow");
+                Ok(())
+            })
+            .expect("limit database to its current size");
+
+        // A contentless FTS5 table buffers the index for this insert until COMMIT.
+        let text: String = (0..4096).map(|i| format!("term{i:04} ")).collect();
+        let error = store
+            .with_conn_fenced(|tx| {
+                tx.execute("INSERT INTO docs (rowid, body) VALUES (1, ?1)", [&text])
+                    .expect("the insert itself must succeed");
+                Ok(())
+            })
+            .expect_err("committing the index must exceed the page limit");
+
+        let StoreError::StorageFull(message) = &error else {
+            panic!("expected StorageFull, got {error:?}");
+        };
+        assert!(error.is_storage_full());
+        assert_eq!(error.to_string(), format!("storage backend: {message}"));
     }
 
     #[test]

@@ -306,7 +306,6 @@ impl SqliteStore {
             .removals
             .as_ref()
             .ok_or(StoreError::RemovalsHandlerRequired)?;
-        let backend = |e: rusqlite::Error| StoreError::Backend(e.to_string());
         let mut conn = self.conn.lock().unwrap_or_else(|p| p.into_inner());
         let mut journal = journal.lock().unwrap_or_else(|p| p.into_inner());
         if let Some(why) = &journal.poisoned {
@@ -319,13 +318,13 @@ impl SqliteStore {
         // same database state; no erase runs until the record is durable.
         let tx = conn
             .transaction_with_behavior(TransactionBehavior::Immediate)
-            .map_err(backend)?;
+            .map_err(map_sqlite_error)?;
         // Step 1: the fence check, BEFORE the append. A superseded writer is
         // refused here, so it never journals a record whose erase it could not
         // commit. The transaction's write lock keeps the outcome valid until
         // the commit.
         claim_fence(&tx, self.epoch)?;
-        let applied = read_applied_seq(&tx).map_err(backend)?;
+        let applied = read_applied_seq(&tx).map_err(map_sqlite_error)?;
         if applied + 1 != journal.next_seq {
             return Err(StoreError::Backend(format!(
                 "the database has applied removals up to {applied}, but the journal's next \
@@ -363,10 +362,8 @@ impl SqliteStore {
                 "record {} is journaled but its erase did not commit; reopening replays it",
                 record.seq
             ));
-            return Err(StoreError::Backend(format!(
-                "erasing removal record {}: {error}",
-                record.seq
-            )));
+            return Err(map_sqlite_error(error)
+                .with_backend_context(format_args!("erasing removal record {}", record.seq)));
         }
         Ok(record)
     }
@@ -407,7 +404,6 @@ fn replay_journal(
     handler: &dyn RemovalsHandler,
     if_missing: IfMissing,
 ) -> Result<u64, StoreError> {
-    let backend = |e: rusqlite::Error| StoreError::Backend(e.to_string());
     let dir = journal_dir(journal_db_path);
     let journal = journal_file(journal_db_path);
     let applied = store.with_conn(read_applied_seq)?;
@@ -459,12 +455,13 @@ fn replay_journal(
         let mut conn = store.conn.lock().unwrap_or_else(|p| p.into_inner());
         let tx = conn
             .transaction_with_behavior(TransactionBehavior::Immediate)
-            .map_err(backend)?;
-        handler.replay(&tx, record).map_err(|e| {
-            StoreError::Backend(format!("replaying removal record {}: {e}", record.seq))
+            .map_err(map_sqlite_error)?;
+        handler.replay(&tx, record).map_err(|error| {
+            map_sqlite_error(error)
+                .with_backend_context(format_args!("replaying removal record {}", record.seq))
         })?;
-        set_applied_seq(&tx, record.seq).map_err(backend)?;
-        tx.commit().map_err(backend)?;
+        set_applied_seq(&tx, record.seq).map_err(map_sqlite_error)?;
+        tx.commit().map_err(map_sqlite_error)?;
     }
     Ok(records.last().map_or(0, |r| r.seq))
 }

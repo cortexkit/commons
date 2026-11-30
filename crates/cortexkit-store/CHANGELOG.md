@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.2
+
+- Report SQLite `SQLITE_FULL` as `StoreError::StorageFull`, with the same
+  display text as `StoreError::Backend`. Use `is_storage_full()` to distinguish
+  a full store from other backend failures.
+
 ## 0.5.1
 
 - Add `SqliteStore::with_conn_mut` for writer setup and
