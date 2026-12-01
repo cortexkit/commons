@@ -1,22 +1,18 @@
 //! Checking a view against the provider rules a runner declared, and the
 //! rules a runner declares for a model unless it knows better. The runner
 //! refuses a view that breaks a rule by name. A view may explicitly authorize
-//! stripping invalidated signatures that arrived after it was built.
+//! stripping invalidated bound parts that arrived after it was built.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use cortexkit_role_compaction::part::Seal;
 use cortexkit_role_compaction::read::Entry;
 use cortexkit_role_compaction::rules::{EditCost, ProviderRules, RuleBreak, SignedParts};
 use cortexkit_role_compaction::view::{Edit, EditOp, InsertAt, View};
 
-/// Claude models whose signed thinking Anthropic binds to the request
-/// prefix, as family, major and minor. The source is Anthropic's
-/// preserved-thinking page ("Keeping the prefix unchanged"), which applies the
-/// check to "Claude 5.1 and later models"; add a row for each new model of
-/// that generation. Accounts created on or after 2026-08-31 enforce the
-/// binding on the Claude API, Vertex and Bedrock alike, so the route does not
-/// matter. Mythos 5.1, Fable 5.2 and Mythos 5.2 enforce it on every account.
+/// Fallback for models whose catalog has no `capability.preserved_reasoning`
+/// fact: Claude families whose signed thinking Anthropic binds to the request
+/// prefix, as family, major and minor. New models get a catalog fact, not a row.
 pub const BOUND_SIGNED_MODELS: &[(&str, u32, u32)] = &[
     ("fable", 5, 1),
     ("fable", 5, 2),
@@ -39,6 +35,17 @@ pub fn defaults(model: &str) -> ProviderRules {
         SignedParts::None
     };
     ProviderRules::new(signed_parts, EditCost::Suffix)
+}
+
+/// The rules a runner declares from the serving model's catalog fact
+/// (`capability.preserved_reasoning`), falling back to [`defaults`] when absent.
+/// The runner can still set the edit cost for a route that chains requests.
+pub fn for_model(model: &str, preserved_reasoning: Option<bool>) -> ProviderRules {
+    match preserved_reasoning {
+        Some(true) => ProviderRules::new(SignedParts::Bound, EditCost::Suffix),
+        Some(false) => ProviderRules::new(SignedParts::None, EditCost::Suffix),
+        None => defaults(model),
+    }
 }
 
 /// Whether a model id names one of [`BOUND_SIGNED_MODELS`] on any route:
@@ -80,14 +87,13 @@ pub fn is_bound_signed_model(model: &str) -> bool {
 }
 
 /// The runner's signed floor (compaction contract W3.5): the message it goes
-/// through. After a tool-set change on a route whose model binds signed
-/// reasoning to the request prefix, the runner strips every signed part at or
-/// before that message from each request. Those parts are never sent, so the
-/// checks treat them as an already-removed oldest run: never invalid, and
-/// never the earlier side of a gap between kept signed parts (contract rule
-/// PR2). Dropping one is not an edit to later parts. Edits before the floor
-/// still invalidate the signed parts after it. A floor that names no message
-/// in the entries covers nothing, which keeps the checks strict, never looser.
+/// through. After a tool-set change on a route whose model binds reasoning to
+/// the request prefix, the runner strips every bound part at or before that
+/// message from each request. Those parts are never sent, so the checks treat
+/// them as already absent: never invalid, and never one side of a gap between
+/// kept signed parts (PR2). Dropping one is not an edit to later parts. Other
+/// edits before the floor still invalidate bound parts after it. A floor that
+/// names no message in the entries covers nothing.
 ///
 /// The floor decides validity only: covered parts stay in render plans, and
 /// removing them from the request is the runner's strip. It enters no
@@ -100,7 +106,7 @@ pub struct Floor<'a> {
 }
 
 impl<'a> Floor<'a> {
-    /// No signed floor: every signed part is checked.
+    /// No signed floor: every bound part is checked.
     pub const fn none() -> Self {
         Self { through: None }
     }
@@ -116,11 +122,12 @@ impl<'a> Floor<'a> {
     }
 }
 
-/// Check a view's edits against the rules.
+/// Check a view's edits against the current rules. Use [`check_at`] to check
+/// a view against the plan version it was first rendered with.
 ///
-/// An edit already in the view a signed part was generated under (its
+/// An edit already in the view a bound part was generated under (its
 /// `since` is not later than that view's version) was part of the history the
-/// part was signed against, so it does not invalidate the part.
+/// model saw, so it does not invalidate the part.
 /// `floor` is the runner's signed floor; see [`Floor`].
 /// Use [`crate::render::plan_view`] to honor a view's newer-signature policy.
 pub fn check(
@@ -129,21 +136,35 @@ pub fn check(
     rules: &ProviderRules,
     floor: Floor<'_>,
 ) -> Result<(), RuleBreak> {
-    match invalid_signed_parts(entries, edits, rules, floor)
-        .into_iter()
-        .next()
-    {
+    refuse_first_invalid(invalid_signed_parts(entries, edits, rules, floor))
+}
+
+/// [`check`] at a supported plan version, or `None` for an unsupported one.
+/// Before plan version 5, encrypted parts are not bound.
+pub fn check_at(
+    version: u32,
+    entries: &[Entry],
+    edits: &[Edit],
+    rules: &ProviderRules,
+    floor: Floor<'_>,
+) -> Option<Result<(), RuleBreak>> {
+    invalid_signed_parts_at(version, entries, edits, rules, floor).map(refuse_first_invalid)
+}
+
+fn refuse_first_invalid(invalid: Vec<(String, String)>) -> Result<(), RuleBreak> {
+    match invalid.into_iter().next() {
         Some((mid, part)) => Err(RuleBreak::SignedPartInvalid { mid, part }),
         None => Ok(()),
     }
 }
 
-/// The signed parts a view keeps that its own edits invalidate, in
-/// transcript order. A provider adds a drop for each of them; since a drop is
-/// itself an edit, it repeats until this returns nothing.
+/// The bound parts a view keeps that its own edits invalidate under the
+/// current plan version, in transcript order. A provider adds a drop for
+/// each of them. Since a drop is itself an edit, the provider repeats the
+/// check until this returns nothing.
 /// [`crate::render::plan_view`] also handles authorized newer-signature drops.
 ///
-/// `floor` is the runner's signed floor; see [`Floor`]. Signed parts it
+/// `floor` is the runner's signed floor; see [`Floor`]. Bound parts it
 /// covers are never invalid.
 pub fn invalid_signed_parts(
     entries: &[Entry],
@@ -151,17 +172,64 @@ pub fn invalid_signed_parts(
     rules: &ProviderRules,
     floor: Floor<'_>,
 ) -> Vec<(String, String)> {
+    invalid_bound_parts(entries, edits, rules, floor, Binding::SignedAndEncrypted)
+}
+
+/// [`invalid_signed_parts`] at a supported plan version, or `None` for an
+/// unsupported one. Before plan version 5, encrypted parts are not bound.
+pub fn invalid_signed_parts_at(
+    version: u32,
+    entries: &[Entry],
+    edits: &[Edit],
+    rules: &ProviderRules,
+    floor: Floor<'_>,
+) -> Option<Vec<(String, String)>> {
+    let binding = Binding::for_version(version)?;
+    Some(invalid_bound_parts(entries, edits, rules, floor, binding))
+}
+
+/// Historical replay keeps the binding semantics of the recorded plan.
+#[derive(Clone, Copy)]
+pub(crate) enum Binding {
+    SignedOnly,
+    SignedAndEncrypted,
+}
+
+impl Binding {
+    pub(crate) fn for_version(version: u32) -> Option<Self> {
+        match version {
+            2..=4 => Some(Self::SignedOnly),
+            5 => Some(Self::SignedAndEncrypted),
+            _ => None,
+        }
+    }
+
+    fn applies_to(self, seal: &Seal) -> bool {
+        // An unknown seal is sealed but not bound (W1.5).
+        matches!(
+            (self, seal),
+            (_, Seal::Signed) | (Self::SignedAndEncrypted, Seal::Encrypted)
+        )
+    }
+}
+
+fn invalid_bound_parts(
+    entries: &[Entry],
+    edits: &[Edit],
+    rules: &ProviderRules,
+    floor: Floor<'_>,
+    binding: Binding,
+) -> Vec<(String, String)> {
     // An unknown `signed_parts` value is treated as `bound` (W1.5).
     if rules.signed_parts == SignedParts::None {
         return Vec::new();
     }
     let layout = Layout::new(entries, floor);
 
-    // Positions of edits other than leaving out a signed part, with the
-    // version that introduced each.
+    // Positions of prefix changes for either kept seal, with the version
+    // that introduced each. A signed part drop has its own allowance.
     let mut changes: Vec<(Position, u64)> = Vec::new();
-    // Signed parts left out, with the version that left each out.
-    let mut signed_drops: std::collections::HashMap<(usize, usize), u64> = Default::default();
+    let mut bound_drops = BTreeMap::new();
     for edit in edits {
         let since = edit.since;
         match &edit.op {
@@ -170,8 +238,14 @@ pub fn invalid_signed_parts(
                 part: Some(part),
             } => {
                 if let Some(position) = layout.part(mid, part) {
-                    if layout.is_signed(position) {
-                        signed_drops.insert((position.entry, position.slot), since);
+                    let seal = layout.seal(position);
+                    if binding.applies_to(seal) {
+                        if !layout.covered(position.entry) {
+                            bound_drops.insert(position, since);
+                            if *seal == Seal::Encrypted {
+                                changes.push((position, since));
+                            }
+                        }
                     } else {
                         changes.push((position, since));
                     }
@@ -188,7 +262,7 @@ pub fn invalid_signed_parts(
                 }
             }
             // A cut removes the earliest messages, so it changes what every
-            // later part was signed after.
+            // later bound part was generated after.
             EditOp::Cut { through } => {
                 if layout.message(through).is_some() {
                     changes.push((Position::BEFORE_ALL, since));
@@ -225,12 +299,11 @@ pub fn invalid_signed_parts(
         .flatten()
         .collect();
 
-    // Every signed part, in transcript order.
-    let signed: Vec<Position> = layout.signed();
-    let mut invalid = Vec::new();
-    for (index, &position) in signed.iter().enumerate() {
-        let kept = !dropped_messages.contains(&position.entry)
-            && !signed_drops.contains_key(&(position.entry, position.slot));
+    let bound = layout.bound(binding);
+    let mut invalid_parts = Vec::new();
+    for (index, &position) in bound.iter().enumerate() {
+        let kept =
+            !dropped_messages.contains(&position.entry) && !bound_drops.contains_key(&position);
         if !kept {
             continue;
         }
@@ -238,31 +311,26 @@ pub fn invalid_signed_parts(
         let edited_before = changes
             .iter()
             .any(|(change, since)| *since > generated && *change < position);
-        // Signed parts may be left out only at the ends, as an oldest run, a
-        // newest run, or both (PR2): a kept part is invalid when a part left
-        // out after it was generated lies between it and an earlier kept one.
-        // Leaving out the newest parts makes no kept part invalid.
-        let mut seen_kept = false;
-        let mut gap = false;
-        for earlier in &signed[..index] {
-            match signed_drops.get(&(earlier.entry, earlier.slot)) {
-                Some(since) if *since > generated => {
-                    if seen_kept {
-                        gap = true;
-                        break;
-                    }
-                }
-                Some(_) => {}
-                None if dropped_messages.contains(&earlier.entry) => {}
-                None => seen_kept = true,
-            }
-        }
-        if edited_before || gap {
+        let invalid = edited_before
+            || match layout.seal(position) {
+                // Encrypted reasoning has no allowance for earlier omissions,
+                // even an otherwise permitted signed omission.
+                Seal::Encrypted => bound_drops
+                    .range(..position)
+                    .any(|(_, since)| *since > generated),
+                _ => layout.has_signed_gap(
+                    &bound[..index],
+                    &bound_drops,
+                    &dropped_messages,
+                    generated,
+                ),
+            };
+        if invalid {
             let entry = &entries[position.entry];
-            invalid.push((entry.mid.clone(), entry.parts[position.slot - 1].id.clone()));
+            invalid_parts.push((entry.mid.clone(), entry.parts[position.slot - 1].id.clone()));
         }
     }
-    invalid
+    invalid_parts
 }
 
 /// Resolve the view's explicit permission into temporary drops. These are
@@ -273,6 +341,7 @@ pub(crate) fn edits_for_view<'a>(
     view: &'a View,
     rules: &ProviderRules,
     floor: Floor<'_>,
+    binding: Binding,
 ) -> Result<std::borrow::Cow<'a, [Edit]>, RuleBreak> {
     let anchor = view
         .built_through
@@ -280,7 +349,7 @@ pub(crate) fn edits_for_view<'a>(
         .and_then(|mid| entries.iter().position(|entry| &entry.mid == mid));
     let mut edits = std::borrow::Cow::Borrowed(view.edits.as_slice());
     loop {
-        let invalid = invalid_signed_parts(entries, &edits, rules, floor);
+        let invalid = invalid_bound_parts(entries, &edits, rules, floor, binding);
         if invalid.is_empty() {
             return Ok(edits);
         }
@@ -305,15 +374,15 @@ pub(crate) fn edits_for_view<'a>(
                     part: Some(part.clone()),
                 },
             ));
-            // Permission to strip a signature does not waive the final-turn
-            // rule. Refuse the invalid signature instead of producing a plan
+            // Permission to strip a bound part does not waive the final-turn
+            // rule. Refuse the invalid part instead of producing a plan
             // that loses a protected tool call or the entry's last part.
             if crate::render::check_final_turn(entries, &edits).is_err() {
                 return Err(refusal());
             }
         }
-        // A newly omitted signature can create a gap under PR2. Recheck until
-        // the retained signatures are valid, or a protected one must refuse.
+        // A new drop can invalidate a later part. Each pass removes at least
+        // one kept part, so rechecking ends at a valid view or a refusal.
     }
 }
 
@@ -380,22 +449,23 @@ impl<'a> Layout<'a> {
         })
     }
 
-    fn is_signed(&self, position: Position) -> bool {
-        is_signed(&self.entries[position.entry].parts[position.slot - 1].seal)
+    fn seal(&self, position: Position) -> &Seal {
+        &self.entries[position.entry].parts[position.slot - 1].seal
     }
 
-    /// Every signed part the request can still carry, in transcript order.
-    /// Parts the signed floor covers are left out: the runner strips them. A
-    /// drop of one still counts as leaving out a signed part, not as an edit
-    /// that changes what later parts were signed after.
-    fn signed(&self) -> Vec<Position> {
+    fn covered(&self, entry: usize) -> bool {
+        self.floor.is_some_and(|floor| entry <= floor)
+    }
+
+    /// Every bound part the request can still carry, in transcript order.
+    fn bound(&self, binding: Binding) -> Vec<Position> {
         let mut out = Vec::new();
         for (entry, message) in self.entries.iter().enumerate() {
-            if self.floor.is_some_and(|floor| entry <= floor) {
+            if self.covered(entry) {
                 continue;
             }
             for (part, candidate) in message.parts.iter().enumerate() {
-                if !candidate.omitted && is_signed(&candidate.seal) {
+                if !candidate.omitted && binding.applies_to(&candidate.seal) {
                     out.push(Position {
                         entry,
                         slot: part + 1,
@@ -404,6 +474,30 @@ impl<'a> Layout<'a> {
             }
         }
         out
+    }
+
+    /// A signed omission invalidates a later signed part only if it leaves a
+    /// gap between kept signed parts, rather than shortening the run (PR2).
+    fn has_signed_gap(
+        &self,
+        before: &[Position],
+        bound_drops: &BTreeMap<Position, u64>,
+        dropped_messages: &BTreeSet<usize>,
+        generated: u64,
+    ) -> bool {
+        let mut seen_kept = false;
+        for earlier in before {
+            if *self.seal(*earlier) != Seal::Signed {
+                continue;
+            }
+            match bound_drops.get(earlier) {
+                Some(since) if *since > generated && seen_kept => return true,
+                Some(_) => {}
+                None if dropped_messages.contains(&earlier.entry) => {}
+                None => seen_kept = true,
+            }
+        }
+        false
     }
 
     /// The view version a message was generated under; 0 when it was
@@ -416,15 +510,24 @@ impl<'a> Layout<'a> {
     }
 }
 
-/// Whether a seal binds the part to the history before it. Only `signed`
-/// does; an unknown seal is only sealed (W1.5: dropped, never replaced).
-fn is_signed(seal: &Seal) -> bool {
-    *seal == Seal::Signed
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn catalog_fact_overrides_the_model_fallback_in_both_directions() {
+        assert_eq!(
+            for_model("model-not-in-fallback", Some(true)),
+            ProviderRules::new(SignedParts::Bound, EditCost::Suffix)
+        );
+        assert_eq!(
+            for_model("claude-opus-5-5", Some(false)),
+            ProviderRules::new(SignedParts::None, EditCost::Suffix)
+        );
+        for model in ["claude-opus-5-5", "model-not-in-fallback"] {
+            assert_eq!(for_model(model, None), defaults(model));
+        }
+    }
 
     #[test]
     fn current_claude_families_are_bound_on_every_route() {

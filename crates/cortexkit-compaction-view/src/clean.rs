@@ -51,8 +51,8 @@ pub fn clean_reply(text: &str) -> CleanedReply {
 
 /// [`clean_reply`] as plan version `plan_version` cleaned. Plan version 3 and
 /// earlier remove a mid-text tag alone and keep the spaces around it, byte for
-/// byte as before; 4 drops the space the removal would leave doubled or before
-/// punctuation. `None` for a version newer than this library.
+/// byte as before; 4 and 5 drop the space the removal would leave doubled or
+/// before punctuation. `None` for a version newer than this library.
 ///
 /// The older versions exist only to reproduce bytes recorded before a runner
 /// adopted version 4: a resumed run's requests, and offline checks that rebuild
@@ -62,7 +62,7 @@ pub fn clean_reply_for_plan(plan_version: u32, text: &str) -> Option<CleanedRepl
     let (model_tag, rest) = split_leading(text);
     let rest = match plan_version {
         0..=3 => remove_matches(rest, well_formed_pair),
-        4 => remove_mid_text_tags(rest),
+        4 | 5 => remove_mid_text_tags(rest),
         _ => return None,
     };
     let rest = remove_matches(&rest, malformed_hybrid);
@@ -334,7 +334,11 @@ mod tests {
             clean_reply_for_plan(crate::PLAN_VERSION, "a §3§ b"),
             Some(clean_reply("a §3§ b"))
         );
-        assert_eq!(clean_reply_for_plan(5, "see §3§."), None);
+        assert_eq!(at(5, "see §3§."), "see.");
+        assert_eq!(
+            clean_reply_for_plan(crate::PLAN_VERSION + 1, "see §3§."),
+            None
+        );
         // Everything but the space rule is the same in both versions.
         assert_eq!(
             clean_reply_for_plan(3, "§12§ §13§ x §5\">§6§ y")

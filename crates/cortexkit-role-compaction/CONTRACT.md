@@ -100,8 +100,8 @@ The request, answer and refusal examples in `test-vectors/compaction-v2` round-t
 
 | Id | Rule |
 |---|---|
-| PR1 | The runner declares the session's rules (W3.3) on Setup and in every notice and ride. Only it knows the route and the account. Defaults by model family come from the view library, so runners keep no table of their own. |
-| PR2 | Under `signed_parts: bound`, a kept signed part is valid only while everything rendered before it, apart from signed parts left out as allowed here, renders as it did when the part was generated. Among the session's signed parts, those left out may form only an oldest run, a newest run, or both; any other edit before a kept signed part invalidates it. The provider writes the companion drops this requires into the view; the runner refuses a view that breaks it, except for the explicitly authorized stripping of newer signed parts in W6.1. |
+| PR1 | The runner declares the session's rules (W3.3) on Setup and in every notice and ride. Only it knows the route and the account. It sets `signed_parts` from the model catalog's `capability.preserved_reasoning` fact for the serving model: `true` gives `bound`, `false` gives `none`. When the catalog has no value, the view library's defaults by model family apply, so runners keep no table of their own. |
+| PR2 | Under `signed_parts: bound`, a kept bound part (`seal: signed` or `seal: encrypted`, W4.3) is valid only while everything rendered before it, apart from parts left out as allowed here, renders as it did when the part was generated. Among the session's signed parts, those left out may form only an oldest run, a newest run, or both. An encrypted part has no such allowance: leaving one out is an edit before every later bound part generated while it was present. A kept encrypted part is also invalidated by any bound part, signed or encrypted, left out before it that was present when it was generated. Any other edit before a kept bound part invalidates it. The provider writes the companion drops this requires into the view; the runner refuses a view that breaks it, except for the explicitly authorized stripping of newer bound parts in W6.1. |
 | PR3 | A tool call is never separated from its result. |
 | PR4 | `history_edit_cost: full_resend` changes nothing in the runner. It tells the provider that any edit to history already sent costs a full resend. A runner that cannot tell whether requests are chained (for example where an auth plugin chains) declares `suffix`. |
 | PR5 | A sealed part (signed or encrypted) can be dropped but never replaced; neither can a provider-executed tool part (the host replays it by reference). |
@@ -110,6 +110,13 @@ The request, answer and refusal examples in `test-vectors/compaction-v2` round-t
 In PR2 and PR6, a part means a part that is not omitted (W4.12). An omitted
 part is never rendered, so it is never before or after anything in a request,
 and an entry whose parts are all omitted counts as an entry with no parts.
+
+Under `signed_parts: bound`, every rule this contract states for signed parts
+covers both bound seals, `signed` and `encrypted`: the signed floor (W3.5),
+`generated_under`, the `new_signed: "strip"` permission (W6.1) and the
+`signed_part_invalid` refusal. Only PR2's allowance for leaving parts out
+differs between them. The wire names `signed_parts`, `signed_floor`,
+`new_signed` and `signed_part_invalid` stay as they are.
 
 ## A9. Rides
 
@@ -412,10 +419,10 @@ On routes the runner opens, the provider keys session state by (`runner`, `harne
 
 | Field | Values | Meaning |
 |---|---|---|
-| `signed_parts` | `none`, `bound` | `bound`: PR2 holds for parts with `seal: signed` (W4.3). Anthropic thinking on the current families (Opus 5.5, Sonnet 5.5, Fable 5.1, Haiku 5.5). `none`: PR2's binding doesn't apply; PR5 still does. |
+| `signed_parts` | `none`, `bound` | `bound`: PR2 holds for parts with `seal: signed` or `seal: encrypted` (W4.3). The model provider binds earlier reasoning to everything before it: Anthropic's models with preserved thinking, and OpenAI's GPT-6.2 and later. The value comes from the model catalog (PR1). `none`: PR2's binding doesn't apply; PR5 still does. |
 | `history_edit_cost` | `suffix`, `full_resend` | `suffix`: an edit costs a re-read from the first changed byte. `full_resend`: any edit to history already sent forces the whole prompt to be resent (chained OpenAI requests). |
 
-The view library (`cortexkit-compaction-view`) gives the default values for known model families, from the route's provider and model; a runner overrides them only with what it knows better (an account it knows is not bound, a chained route).
+The view library (`cortexkit-compaction-view`) gives the default values for known model families, from the route's provider and model, for a model whose catalog entry has no `capability.preserved_reasoning` value; a runner overrides them only with what it knows better (an account it knows is not bound, a chained route).
 
 **W3.4 Windows.** `context_window` is the tokens the model takes for prompt and reply together: the runner's configured limit, or the model's maximum from the model catalog. `output_reserve` is the tokens the runner keeps free for the reply. The usable window is `context_window − output_reserve` and remains the hard model-request limit.
 
@@ -696,7 +703,7 @@ with.
 - `reasoning`: `text` (string, optional), the visible reasoning text or summary when the model provider returned any; `text_bytes` (integer, optional), its size.
 - `seal` says what the model provider checks when the part is sent back:
   - `signed`: a provider signature binds it to what came before it. Anthropic thinking and redacted thinking; Gemini thought signatures on text, tool calls and files (open point 5).
-  - `encrypted`: opaque provider content, not bound to earlier history. OpenAI Responses reasoning with `encrypted_content`.
+  - `encrypted`: opaque provider content. OpenAI Responses reasoning with `encrypted_content`. Under `signed_parts: bound` it is bound to the history before it, with no allowance for leaving one out (PR2). Under `none` it is not bound.
   - `none`: nothing to check.
 - A sealed part can be dropped, never replaced (PR5).
 
@@ -1118,7 +1125,7 @@ At every point the runner checks a view, if applying its edits invalidates a `se
 
 A runner gets this strip behaviour through the view library's view-aware planning entry point (`render::plan_view`, or JSON `plan_view` for WebAssembly), supplying the whole view and the session's provider rules. The edit-only planning and rule-checking entry points do not grant this permission and keep refusing invalidated signatures. That remains conformant: stripping is an authorized alternative to refusal, never permission to keep an invalidated signed part.
 
-**Provider guidance (informative).** Set `new_signed: strip` only for model families with captured evidence. Anthropic Messages has that evidence: on 2026-10-22, through a production transport with a cached prefix of about 31k tokens, Opus 5.5, Sonnet 5.5, Fable 5.1 and Haiku 5.5 each answered 200 under both adaptive and budget thinking with the newest assistant message's signed thinking removed mid tool loop. `cache_read` equalled the unchanged control (31,318, or 31,280 on Haiku). Gemini thought signatures are also `seal: signed`; do not authorize stripping them until a Gemini capture exists, so invalidated signatures keep refusing. OpenAI reasoning is `seal: encrypted`, is not bound to earlier history, and never reaches this rule.
+**Provider guidance (informative).** Set `new_signed: strip` only for model families with captured evidence. Anthropic Messages has that evidence: on 2026-10-22, through a production transport with a cached prefix of about 31k tokens, Opus 5.5, Sonnet 5.5, Fable 5.1 and Haiku 5.5 each answered 200 under both adaptive and budget thinking with the newest assistant message's signed thinking removed mid tool loop. `cache_read` (the prompt tokens the provider read from its cache) equalled the unchanged control (31,318, or 31,280 on Haiku). Gemini thought signatures are also `seal: signed`; do not authorize stripping them until a Gemini capture exists, so invalidated signatures keep refusing. OpenAI reasoning is `seal: encrypted`. Under `signed_parts: bound` it reaches this rule too, and stripping it loses nothing the model would keep: GPT-6.2 accepts a request whose earlier history changed and drops the reasoning after the change itself.
 
 **W6.2 `Edit`:** `since` (integer: the version of the first view that held this edit unchanged; a new or changed edit gets the view's own version) plus `op` and the op's fields:
 

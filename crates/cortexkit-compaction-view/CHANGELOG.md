@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.7.0 (breaking)
+
+- **Behaviour change, `PLAN_VERSION` 5:** under `signed_parts: bound`, an
+  earlier edit invalidates encrypted parts as well as signed parts. Unlike
+  signed parts, encrypted parts have no allowance for earlier reasoning left
+  out. Removing an encrypted part changes the history for either bound seal.
+  Version 4 already counted an encrypted drop as a history change for later
+  signed parts because it was a non-signed drop; only its effect on kept
+  encrypted parts and its exemption at or before the signed floor are new.
+  The signed floor and `new_signed: "strip"` now cover encrypted parts too.
+  `plan_view_at(4, …)` still validates and renders as before: encrypted parts
+  do not bind. Reply cleaning and tool-result ride rendering are unchanged.
+- Check and apply a view first rendered under version 4 with
+  `rules::check_at(4, …)`, `rules::invalid_signed_parts_at(4, …)` and
+  `render::apply_with_rules_at(4, …)` to keep the original binding rules.
+- `rules::for_model` (JSON `rules_for_model`) lets runners use the model
+  catalog's `capability.preserved_reasoning` fact. Only a missing fact falls
+  back to the existing model list.
+- Requires `cortexkit-role-compaction` 0.5.2. The JSON vectors cover mixed
+  seals, dropping encrypted parts at or before the signed floor, edits before
+  the floor that invalidate later encrypted parts, stripping, and plan
+  versions 4 and 5.
+
 ## 0.6.0 (breaking)
 
 - `tags::is_numbered` takes `&Part` instead of `&PartBody` so it can exclude

@@ -14,20 +14,22 @@ pub struct ProviderRules {
     pub history_edit_cost: EditCost,
 }
 
-/// How parts with [`crate::part::Seal::Signed`] constrain edits.
+/// How parts with [`crate::part::Seal::Signed`] or
+/// [`crate::part::Seal::Encrypted`] constrain edits.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(from = "String", into = "String")]
 #[non_exhaustive]
 pub enum SignedParts {
     /// No constraint.
     None,
-    /// Anthropic thinking on the current families (Opus 5.5, Sonnet 5.5,
-    /// Fable 5.1, Haiku 5.5). A signed part stays valid only while the
-    /// history before it renders exactly as it did when the part was
-    /// generated, with one allowance: signed parts may be left out as an
-    /// oldest run, a newest run, or both. Leaving out a part in the middle, or any
-    /// other edit before it (a drop, a replace, an inserted message),
-    /// invalidates it, so the view must leave it out as well.
+    /// A signed or encrypted part stays valid only while the history before
+    /// it renders as it did when the part was generated. Signed parts may be
+    /// left out as an oldest run, a newest run, or both. Encrypted parts have
+    /// no such allowance: leaving one out is an edit for every later bound
+    /// part generated while it was present. A kept encrypted part is also
+    /// invalidated by leaving out any bound part before it that it was
+    /// generated with. A view must leave out any part its edits invalidate
+    /// (PR2).
     Bound,
     /// An unrecognised wire value, kept verbatim; handled as CONTRACT.md
     /// W1.5 says.

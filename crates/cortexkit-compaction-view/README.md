@@ -24,7 +24,7 @@ release-review obligations. Runners requiring replay compatibility must persist
 and check the version themselves.
 
 Reply cleaning has two versions in the vectors, pinned on the same inputs:
-`clean_reply` is the current rule (plan version 4), and `clean_reply_for_plan`
+`clean_reply` uses the same rule in plan versions 4 and 5, and `clean_reply_for_plan`
 at 3 reproduces the rule before it. Version 3 exists only to reproduce bytes
 recorded before a runner adopted version 4: a resumed run's requests, and
 offline checks that rebuild recorded requests. It is never for a new render or
@@ -33,28 +33,29 @@ a served read.
 The companion
 [`cortexkit-compaction-view-wasm`](https://crates.io/crates/cortexkit-compaction-view-wasm)
 crate exposes the same implementation to JavaScript runners. On the JavaScript
-side reply cleaning stays current-only: a JavaScript runner calls `clean_reply`
-(version 4), because nothing on that side replays recorded requests. A
+side reply cleaning stays current-only: a JavaScript runner calls `clean_reply`,
+because nothing on that side replays recorded requests. A
 JavaScript implementation checked against `vectors/cases.json` implements
 `clean_reply` and skips the `clean_reply_for_plan` cases.
 
 Use `render::plan_view(entries, view, rules, floor)` (JSON `plan_view` in
-WebAssembly) to check a whole view and honor `new_signed: "strip"`. It drops invalidated
-signed parts only in entries strictly after the view's active-path
+WebAssembly) to check a whole view and honor `new_signed: "strip"`. It drops
+invalidated bound parts only in entries strictly after the view's active-path
 `built_through` message id. Recheck at every step boundary, because a revert
 can remove the anchor. `plan_view_at` selects a supported plan version;
 `apply_with_rules` produces neutral rendered messages with the same policy.
-The edit-only APIs remain strict and cannot authorize stripping. Encrypted
-reasoning is unaffected, and the final protected tool part always stays.
-Providers must decode the new wire members before runners send them.
+The edit-only APIs remain strict and cannot authorize stripping. From plan
+version 5, `signed_parts: bound` binds encrypted reasoning too. Encrypted
+reasoning remains unbound under `none`, and plan version 4 keeps the earlier
+behavior for replay. The final protected tool part always stays.
 
 Pass the session's signed floor (compaction contract rule W3.5) as
 `rules::Floor::through(mid)`, or `Floor::none()` when it has none, to
 `plan_view`, `plan_view_at`, `apply_with_rules`, `rules::check` and
 `rules::invalid_signed_parts` (JSON: an optional `signed_floor` member holding
-the `through` message id). Signed parts at or before it are treated as an
-already-stripped oldest run: never invalid and never one side of a gap. Edits
-before the floor still invalidate signed parts after it, and a floor naming no
+the `through` message id). Bound parts at or before it are treated as already
+absent: never invalid and never one side of a gap. Other edits
+before the floor still invalidate bound parts after it, and a floor naming no
 message in the entries covers nothing. The floor only decides validity: covered
 parts stay in the plan, and removing them from the request is the runner's
 strip.

@@ -167,8 +167,10 @@ pub enum Seal {
     /// thinking and redacted thinking, Gemini thought signatures.
     /// [`crate::rules`] says which edits that forbids.
     Signed,
-    /// Opaque provider content, not bound to earlier history: OpenAI
-    /// reasoning with encrypted content.
+    /// Opaque provider content, such as OpenAI reasoning with encrypted
+    /// content. Under [`crate::rules::SignedParts::Bound`] it is bound to the
+    /// history before it, without an allowance for leaving it out (PR2).
+    /// Under [`crate::rules::SignedParts::None`] it is not bound.
     Encrypted,
     /// An unrecognised wire value, kept verbatim; handled as CONTRACT.md
     /// W1.5 says.

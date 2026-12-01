@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.5.2
+
+- Under `signed_parts: bound`, parts with `seal: encrypted` are bound like
+  signed parts (PR2, W4.3), with no allowance for leaving one out. The signed
+  floor, `generated_under`, `new_signed: "strip"` and `signed_part_invalid`
+  cover them too. Wire names are unchanged.
+- The runner sets `signed_parts` from the model catalog's
+  `capability.preserved_reasoning` fact; the view library's family defaults
+  apply only when the catalog has no value (PR1, W3.3).
+
 ## 0.5.1
 
 - Add `compaction-omitted-parts/v1`, the true-only `Part.omitted` fact in full

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.0
+
+- Use compaction-view 0.7 and `PLAN_VERSION` 5. Bound encrypted reasoning can
+  now cause a plan to refuse a view or strip invalidated parts. Use
+  `plan_view_at` at version 4 to replay the prior behaviour.
+- `rules_for_model` takes `{model, preserved_reasoning?}` through the existing
+  JSON dispatcher. The WebAssembly exports and JavaScript loader are unchanged.
+
 ## 0.2.2
 
 - Use compaction-view 0.6 to read and plan over host-omitted parts. The Wasm

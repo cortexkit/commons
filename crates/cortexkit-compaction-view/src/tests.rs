@@ -169,7 +169,7 @@ fn stripping_requires_a_known_policy_and_an_active_earlier_anchor() {
 }
 
 #[test]
-fn stripping_never_drops_a_protected_last_part_or_tool_or_encrypted_part() {
+fn stripping_never_drops_a_protected_last_part_or_tool() {
     let view = strip_view(Some("anchor"), Some("strip"));
     let mut entries = strip_entries();
     entries[1].parts.pop();
@@ -177,11 +177,6 @@ fn stripping_never_drops_a_protected_last_part_or_tool_or_encrypted_part() {
     entries = strip_entries();
     entries[1].parts[1].seal = Seal::Signed;
     assert!(crate::render::plan_view(&entries, &view, &bound(), Floor::none()).is_err());
-    entries = strip_entries();
-    entries[1].parts[0].seal = Seal::Encrypted;
-    let rendered =
-        crate::render::apply_with_rules(&entries, &view, &bound(), Floor::none()).unwrap();
-    assert_eq!(rendered.last().unwrap().parts, entries[1].parts);
 }
 
 fn tool_body(id: &str, status: ToolStatus) -> ToolPart {
@@ -728,6 +723,241 @@ fn plan_view_accepts_a_view_whose_edits_precede_only_covered_signed_parts() {
     );
 }
 
+fn with_reasoning_seals(generated: [u64; 3], seals: [Seal; 3]) -> Vec<Entry> {
+    let mut entries = signed_transcript(generated);
+    for (index, seal) in [1, 3, 5].into_iter().zip(seals) {
+        let current = &mut entries[index];
+        current.parts[0] = current.parts[0].clone().with_seal(seal);
+        current.digest = cortexkit_role_compaction::read::entry_digest(
+            current.role.clone(),
+            current.notice.as_ref(),
+            &current.parts,
+        );
+    }
+    entries
+}
+
+fn encrypted_transcript(generated: [u64; 3]) -> Vec<Entry> {
+    with_reasoning_seals(
+        generated,
+        [Seal::Encrypted, Seal::Encrypted, Seal::Encrypted],
+    )
+}
+
+mod encrypted_binding {
+    use super::*;
+
+    fn invalid_part(mid: &str, part: &str) -> RuleBreak {
+        RuleBreak::SignedPartInvalid {
+            mid: mid.into(),
+            part: part.into(),
+        }
+    }
+
+    #[test]
+    fn encrypted_reasoning_is_bound_to_its_prefix_under_bound_and_unknown_rules() {
+        let entries = encrypted_transcript([0, 0, 0]);
+        let edits = [insert(1, InsertAt::Before("a3".into()), "new-head")];
+        assert_eq!(invalid(&entries, &edits), ["r3", "r5"]);
+        for signed_parts in [SignedParts::Bound, SignedParts::Unknown("future".into())] {
+            let rules = ProviderRules::new(signed_parts, EditCost::Suffix);
+            assert_eq!(
+                check(&entries, &edits, &rules, Floor::none()),
+                Err(invalid_part("a3", "r3"))
+            );
+        }
+    }
+
+    #[test]
+    fn dropping_the_oldest_encrypted_part_changes_history_for_both_seals() {
+        let entries =
+            with_reasoning_seals([0, 0, 0], [Seal::Encrypted, Seal::Signed, Seal::Encrypted]);
+        assert_eq!(invalid(&entries, &[drop_part(1, "a1", "r1")]), ["r3", "r5"]);
+        assert!(invalid(&entries, &[drop_part(1, "a5", "r5")]).is_empty());
+    }
+
+    #[test]
+    fn signed_omission_allowance_uses_only_signed_parts() {
+        let entries =
+            with_reasoning_seals([0, 0, 0], [Seal::Encrypted, Seal::Signed, Seal::Signed]);
+        assert!(invalid(&entries, &[drop_part(1, "a3", "r3")]).is_empty());
+    }
+
+    #[test]
+    fn kept_encrypted_reasoning_has_no_allowance_for_a_signed_omission() {
+        let entries =
+            with_reasoning_seals([0, 0, 0], [Seal::Signed, Seal::Signed, Seal::Encrypted]);
+        assert_eq!(invalid(&entries, &[drop_part(1, "a3", "r3")]), ["r5"]);
+        let entries =
+            with_reasoning_seals([0, 0, 1], [Seal::Signed, Seal::Signed, Seal::Encrypted]);
+        assert!(invalid(&entries, &[drop_part(1, "a3", "r3")]).is_empty());
+    }
+
+    #[test]
+    fn plan_version_four_replays_encrypted_reasoning_that_five_refuses() {
+        let entries = encrypted_transcript([0, 0, 0]);
+        let view = View::seal(1, vec![insert(1, InsertAt::Start, "new-head")]);
+        assert_eq!(
+            crate::render::plan_view_at(4, &entries, &view, &bound(), Floor::none()),
+            Some(plan(&entries, &view.edits))
+        );
+        assert_eq!(
+            crate::render::plan_view_at(5, &entries, &view, &bound(), Floor::none()),
+            Some(Err(ViewRefusal::Rule(invalid_part("a1", "r1"))))
+        );
+    }
+
+    #[test]
+    fn versioned_check_uses_the_recorded_binding() {
+        let entries = encrypted_transcript([0, 0, 0]);
+        let edits = [insert(1, InsertAt::Start, "new-head")];
+        let check_at = |version| {
+            crate::vectors::call(
+                "check_rules_at",
+                json!({"version": version, "entries": entries, "edits": edits, "rules": bound()}),
+            )
+        };
+        assert_eq!(check_at(4), json!({"ok": null}));
+        assert_eq!(check_at(5), json!({"refused": invalid_part("a1", "r1")}));
+        assert_eq!(
+            check_at(crate::PLAN_VERSION + 1),
+            json!({"error": format!("unsupported plan version {}", crate::PLAN_VERSION + 1)})
+        );
+    }
+
+    #[test]
+    fn versioned_invalid_parts_uses_the_recorded_binding() {
+        let entries = encrypted_transcript([0, 0, 0]);
+        let edits = [insert(1, InsertAt::Before("a5".into()), "new-head")];
+        let invalid_at = |version| {
+            crate::rules::invalid_signed_parts_at(
+                version,
+                &entries,
+                &edits,
+                &bound(),
+                Floor::none(),
+            )
+        };
+        assert_eq!(invalid_at(4), Some(vec![]));
+        assert_eq!(invalid_at(5), Some(vec![("a5".into(), "r5".into())]));
+        assert_eq!(invalid_at(crate::PLAN_VERSION + 1), None);
+    }
+
+    #[test]
+    fn versioned_apply_keeps_v4_reasoning_and_strips_in_v5() {
+        let entries = &encrypted_transcript([0, 0, 0])[..2];
+        let view = strip_view(Some("u1"), Some("strip"));
+        let apply_at = |version| {
+            crate::vectors::call(
+                "apply_with_rules_at",
+                json!({"version": version, "entries": entries, "view": view, "rules": bound()}),
+            )
+        };
+        let kept = apply_edits(entries, &view.edits).unwrap();
+        let mut edits = view.edits.clone();
+        edits.push(drop_part(1, "a1", "r1"));
+        let stripped = apply_edits(entries, &edits).unwrap();
+        assert_ne!(kept, stripped);
+        assert_eq!(apply_at(4), json!({"ok": kept}));
+        assert_eq!(apply_at(5), json!({"ok": stripped}));
+        assert_eq!(
+            apply_at(crate::PLAN_VERSION + 1),
+            json!({"error": format!("unsupported plan version {}", crate::PLAN_VERSION + 1)})
+        );
+    }
+
+    #[test]
+    fn encrypted_reasoning_honors_the_floor_and_the_view_it_was_generated_under() {
+        let entries = encrypted_transcript([0, 0, 1]);
+        let drop = [drop_part(1, "a1", "r1")];
+        assert_eq!(invalid(&entries, &drop), ["r3"]);
+        assert!(invalid_under_floor(&entries, &drop, "a1").is_empty());
+
+        let edit_before_floor = [insert(1, InsertAt::Start, "new-head")];
+        assert_eq!(invalid(&entries, &edit_before_floor), ["r1", "r3"]);
+        assert_eq!(
+            invalid_under_floor(&entries, &edit_before_floor, "a1"),
+            ["r3"]
+        );
+        assert!(invalid_under_floor(&entries, &edit_before_floor, "a3").is_empty());
+    }
+
+    #[test]
+    fn encrypted_strips_cascade_and_still_require_the_active_earlier_anchor() {
+        let entries = encrypted_transcript([0, 1, 1]);
+        let edits = vec![insert(1, InsertAt::Start, "new-head")];
+        let view = View::seal_with_policy(2, edits, Some("u1".into()), Some("strip".into()));
+        let rendered =
+            crate::render::apply_with_rules(&entries, &view, &bound(), Floor::none()).unwrap();
+        // The carried insert only invalidates r1; stripping r1 under view 2
+        // then changes the prefix seen by r3 and r5, both generated under 1.
+        assert_eq!(invalid(&entries, &view.edits), ["r1"]);
+        for index in [1, 3, 5] {
+            let original = &entries[index];
+            let message = rendered
+                .iter()
+                .find(
+                    |msg| matches!(&msg.source, Source::Entry { mid, .. } if mid == &original.mid),
+                )
+                .unwrap();
+            assert_eq!(message.parts, original.parts[1..]);
+        }
+
+        for anchor in [None, Some("a1"), Some("removed-branch")] {
+            let refusing = View::seal_with_policy(
+                2,
+                view.edits.clone(),
+                anchor.map(str::to_owned),
+                Some("strip".into()),
+            );
+            assert_eq!(
+                crate::render::plan_view(&entries, &refusing, &bound(), Floor::none()),
+                Err(ViewRefusal::Rule(invalid_part("a1", "r1")))
+            );
+        }
+    }
+
+    #[test]
+    fn a_cascading_encrypted_strip_refuses_if_it_would_empty_the_final_entry() {
+        let mut entries = encrypted_transcript([0, 1, 1]);
+        entries[5].parts.truncate(1);
+        let view = View::seal_with_policy(
+            2,
+            vec![insert(1, InsertAt::Start, "new-head")],
+            Some("u1".into()),
+            Some("strip".into()),
+        );
+        assert_eq!(
+            crate::render::plan_view(&entries, &view, &bound(), Floor::none()),
+            Err(ViewRefusal::Rule(invalid_part("a5", "r5")))
+        );
+    }
+
+    #[test]
+    fn none_neither_invalidates_nor_strips_bound_seals() {
+        let entries =
+            with_reasoning_seals([0, 0, 0], [Seal::Encrypted, Seal::Signed, Seal::Encrypted]);
+        let view = strip_view(Some("u1"), Some("strip"));
+        let rules = ProviderRules::new(SignedParts::None, EditCost::Suffix);
+        assert_eq!(check(&entries, &view.edits, &rules, Floor::none()), Ok(()));
+        assert_eq!(
+            crate::render::plan_view(&entries, &view, &rules, Floor::none()),
+            plan(&entries, &view.edits)
+        );
+    }
+
+    #[test]
+    fn an_unknown_seal_is_not_bound_but_its_removal_changes_the_prefix() {
+        let entries = with_reasoning_seals(
+            [0, 0, 0],
+            [Seal::Unknown("future".into()), Seal::Signed, Seal::Signed],
+        );
+        let insert = [insert(1, InsertAt::Start, "new-head")];
+        assert_eq!(invalid(&entries, &insert), ["r3", "r5"]);
+        assert_eq!(invalid(&entries, &[drop_part(1, "a1", "r1")]), ["r3", "r5"]);
+    }
+}
+
 /// The same transcript in compact form, as a notice carries it.
 fn compact(entries: &[Entry]) -> Vec<Entry> {
     entries
@@ -1257,6 +1487,127 @@ mod vector_file {
         ProviderRules::new(SignedParts::None, EditCost::Suffix)
     }
 
+    fn encrypted_cases() -> Vec<(&'static str, &'static str, Value)> {
+        let entries = encrypted_transcript([0, 0, 0]);
+        let after_drop = encrypted_transcript([0, 0, 1]);
+        let cascading = encrypted_transcript([0, 1, 1]);
+        let oldest = drop_part(1, "a1", "r1");
+        let middle = drop_part(1, "a3", "r3");
+        let historical = View::seal(1, vec![head(1)]);
+        let replay_entries = &entries[..2];
+        let replay_view = strip_view(Some("u1"), Some("strip"));
+        let view = |anchor: &str| {
+            View::seal_with_policy(2, vec![head(1)], Some(anchor.into()), Some("strip".into()))
+        };
+        vec![
+            (
+                "an earlier edit invalidates bound encrypted reasoning",
+                "check_rules",
+                json!({"entries": entries, "edits": [head(1)], "rules": bound()}),
+            ),
+            (
+                "an unknown binding rule still binds encrypted reasoning",
+                "check_rules",
+                json!({"entries": entries, "edits": [head(1)], "rules": ProviderRules::new(SignedParts::Unknown("future".into()), EditCost::Suffix)}),
+            ),
+            (
+                "dropping the oldest encrypted part invalidates later bound reasoning",
+                "check_rules",
+                json!({"entries": entries, "edits": [oldest], "rules": bound()}),
+            ),
+            (
+                "dropping the newest encrypted part leaves older bound reasoning valid",
+                "check_rules",
+                json!({"entries": entries, "edits": [drop_part(1, "a5", "r5")], "rules": bound()}),
+            ),
+            (
+                "omitting the newest signed part still invalidates later encrypted reasoning",
+                "check_rules",
+                json!({"entries": with_reasoning_seals([0, 0, 0], [Seal::Signed, Seal::Signed, Seal::Encrypted]), "edits": [middle], "rules": bound()}),
+            ),
+            (
+                "an earlier kept encrypted part does not turn an oldest signed omission into a gap",
+                "check_rules",
+                json!({"entries": with_reasoning_seals([0, 0, 0], [Seal::Encrypted, Seal::Signed, Seal::Signed]), "edits": [middle], "rules": bound()}),
+            ),
+            (
+                "dropping floor-covered encrypted reasoning does not change history",
+                "check_rules",
+                json!({"entries": after_drop, "edits": [oldest], "rules": bound(), "signed_floor": "a1"}),
+            ),
+            (
+                "an edit before the floor invalidates only later encrypted reasoning generated without it",
+                "check_rules",
+                json!({"entries": after_drop, "edits": [head(1)], "rules": bound(), "signed_floor": "a1"}),
+            ),
+            (
+                "an encrypted part generated under a view can keep that view's earlier drop",
+                "check_rules",
+                json!({"entries": encrypted_transcript([0, 1, 1]), "edits": [oldest], "rules": bound()}),
+            ),
+            (
+                "stripping newer encrypted reasoning rechecks later bound reasoning",
+                "plan_view",
+                json!({"entries": cascading, "view": view("u1"), "rules": bound()}),
+            ),
+            (
+                "an invalid encrypted part at the anchor cannot be stripped",
+                "plan_view",
+                json!({"entries": cascading, "view": view("a1"), "rules": bound()}),
+            ),
+            (
+                "none keeps encrypted reasoning despite an earlier edit and strip permission",
+                "plan_view",
+                json!({"entries": entries, "view": view("u1"), "rules": free()}),
+            ),
+            (
+                "plan version 4 keeps encrypted reasoning after a prefix edit",
+                "plan_view_at",
+                json!({"version": 4, "entries": entries, "view": historical, "rules": bound()}),
+            ),
+            (
+                "plan version 5 refuses encrypted reasoning after the same prefix edit",
+                "plan_view_at",
+                json!({"version": 5, "entries": entries, "view": historical, "rules": bound()}),
+            ),
+            (
+                "catalog true binds reasoning for a model outside the fallback",
+                "rules_for_model",
+                json!({"model": "model-not-in-fallback", "preserved_reasoning": true}),
+            ),
+            (
+                "catalog false disables binding for a model in the fallback",
+                "rules_for_model",
+                json!({"model": "claude-opus-5-5", "preserved_reasoning": false}),
+            ),
+            (
+                "an absent catalog fact uses the model fallback",
+                "rules_for_model",
+                json!({"model": "claude-opus-5-5"}),
+            ),
+            (
+                "version 4 rule check accepts kept encrypted reasoning after a prefix edit",
+                "check_rules_at",
+                json!({"version": 4, "entries": replay_entries, "edits": replay_view.edits, "rules": bound()}),
+            ),
+            (
+                "version 5 rule check refuses kept encrypted reasoning after the same edit",
+                "check_rules_at",
+                json!({"version": 5, "entries": replay_entries, "edits": replay_view.edits, "rules": bound()}),
+            ),
+            (
+                "version 4 application keeps encrypted reasoning despite strip permission",
+                "apply_with_rules_at",
+                json!({"version": 4, "entries": replay_entries, "view": replay_view, "rules": bound()}),
+            ),
+            (
+                "version 5 application strips encrypted reasoning with the same permission",
+                "apply_with_rules_at",
+                json!({"version": 5, "entries": replay_entries, "view": replay_view, "rules": bound()}),
+            ),
+        ]
+    }
+
     fn cases() -> Vec<(&'static str, &'static str, Value)> {
         let t = transcript([0, 0]);
         let plan = |edits: Vec<Edit>| json!({"entries": t, "edits": edits});
@@ -1357,7 +1708,7 @@ mod vector_file {
         ridden[1].parts[2] = mk("k1", Some(3), Seal::None, PartBody::Tool(ridden_body));
         let ridden_output = replace(1, &ridden, "a1", "k1", "output", json!("[dropped §3§]"));
         let keep_ride = replace(2, &ridden, "a1", "k1", "delivered", json!([0]));
-        vec![
+        let mut cases = vec![
             (
                 "the version of what this library renders",
                 "plan_version",
@@ -2611,7 +2962,9 @@ mod vector_file {
                 "plan",
                 json!({"entries": unknown_cut, "edits": [head(1), cut(1, "a1")]}),
             ),
-        ]
+        ];
+        cases.extend(encrypted_cases());
+        cases
     }
 
     #[test]
@@ -2841,6 +3194,25 @@ mod vector_file {
                 ),
             ],
         ),
+        // Version 5 binds encrypted parts. The earlier cases have no bound
+        // encrypted inputs, so their outputs still have the same checksum.
+        (
+            5,
+            &[
+                (
+                    218,
+                    "be1c1192c739f81b8ad3cecec87f99073170d1c76c81c8bdc67373d49a15cc1f",
+                ),
+                (
+                    223,
+                    "731d0b3e4ffa391350af3d1d24eebb02627108dc62709fe561741dd8bbe68cc2",
+                ),
+                (
+                    225,
+                    "45f5548215932e0e2924bf368eff96ac22da378790b1ecdddb4864f729d06559",
+                ),
+            ],
+        ),
     ];
 
     /// The functions whose output a runner renders, or renders from.
@@ -2848,6 +3220,7 @@ mod vector_file {
         "plan_view",
         "plan_view_at",
         "apply_with_rules",
+        "apply_with_rules_at",
         "plan",
         "plan_at",
         "apply",

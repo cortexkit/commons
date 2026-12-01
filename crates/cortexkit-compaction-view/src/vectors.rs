@@ -46,6 +46,10 @@ pub const FUNCTIONS: &[(&str, &str)] = &[
         "apply_with_rules",
         "{entries, view, rules, signed_floor?}: rendered messages with provider rules and newer-signature stripping",
     ),
+    (
+        "apply_with_rules_at",
+        "{version, entries, view, rules, signed_floor?}: the rendered messages at a supported plan version",
+    ),
     ("plan", "{entries, edits}: the render plan, or the refusal"),
     (
         "plan_at",
@@ -73,11 +77,19 @@ pub const FUNCTIONS: &[(&str, &str)] = &[
     ),
     (
         "check_rules",
-        "{entries, edits, rules, signed_floor?}: whether every signed part the view keeps stays valid",
+        "{entries, edits, rules, signed_floor?}: whether every bound part the view keeps stays valid",
+    ),
+    (
+        "check_rules_at",
+        "{version, entries, edits, rules, signed_floor?}: whether every kept bound part stays valid at a supported plan version",
     ),
     (
         "rules_defaults",
         "{model}: the rules a runner declares for a model",
+    ),
+    (
+        "rules_for_model",
+        "{model, preserved_reasoning?}: the rules from the catalog fact, or the model fallback",
     ),
     (
         "assign_tags",
@@ -144,18 +156,23 @@ fn dispatch(function: &str, input: Value) -> Result<Outcome, String> {
                 ))
             }
         }
-        "plan_view_at" => {
-            let input: VersionedViewRules = parse(input)?;
-            match render::plan_view_at(
-                input.version,
-                &input.input.entries,
-                &input.input.view,
-                &input.input.rules,
-                floor_of(&input.input.signed_floor),
-            ) {
-                Some(result) => refusable(result),
-                None => return Err(format!("unsupported plan version {}", input.version)),
-            }
+        "plan_view_at" | "apply_with_rules_at" => {
+            let VersionedViewRules { version, input } = parse(input)?;
+            let floor = floor_of(&input.signed_floor);
+            let outcome = if function == "plan_view_at" {
+                render::plan_view_at(version, &input.entries, &input.view, &input.rules, floor)
+                    .map(refusable)
+            } else {
+                render::apply_with_rules_at(
+                    version,
+                    &input.entries,
+                    &input.view,
+                    &input.rules,
+                    floor,
+                )
+                .map(refusable)
+            };
+            outcome.ok_or_else(|| format!("unsupported plan version {version}"))?
         }
         "plan" => {
             let input: EntriesEdits = parse(input)?;
@@ -197,9 +214,25 @@ fn dispatch(function: &str, input: Value) -> Result<Outcome, String> {
                 floor_of(&input.signed_floor),
             ))
         }
+        "check_rules_at" => {
+            let VersionedRulesInput { version, input } = parse(input)?;
+            let result = rules::check_at(
+                version,
+                &input.entries,
+                &input.edits,
+                &input.rules,
+                floor_of(&input.signed_floor),
+            )
+            .ok_or_else(|| format!("unsupported plan version {version}"))?;
+            refusable(result)
+        }
         "rules_defaults" => {
             let input: Model = parse(input)?;
             ok(rules::defaults(&input.model))
+        }
+        "rules_for_model" => {
+            let input: ModelCatalogFact = parse(input)?;
+            ok(rules::for_model(&input.model, input.preserved_reasoning))
         }
         "assign_tags" => {
             let mut input: Numbering = parse(input)?;
@@ -330,8 +363,21 @@ struct RulesInput {
 }
 
 #[derive(Deserialize)]
+struct VersionedRulesInput {
+    version: u32,
+    #[serde(flatten)]
+    input: RulesInput,
+}
+
+#[derive(Deserialize)]
 struct Model {
     model: String,
+}
+
+#[derive(Deserialize)]
+struct ModelCatalogFact {
+    model: String,
+    preserved_reasoning: Option<bool>,
 }
 
 #[derive(Deserialize)]

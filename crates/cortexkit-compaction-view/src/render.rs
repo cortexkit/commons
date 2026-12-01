@@ -27,7 +27,7 @@ use cortexkit_role_compaction::view::{
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::rules::Floor;
+use crate::rules::{Binding, Floor};
 use crate::tags::tag_notation_in;
 
 /// One message as the model sees it after a view is applied.
@@ -94,8 +94,9 @@ pub fn apply(entries: &[Entry], view: &View) -> Result<Vec<RenderedMessage>, Vie
     apply_edits(entries, &view.edits)
 }
 
-/// Apply a whole view with provider-rule checking and authorized stripping
-/// of invalidated signatures newer than its active-path anchor.
+/// Apply a whole view with current provider-rule checking and authorized
+/// stripping of invalidated bound parts newer than its active-path anchor.
+/// For replay, use [`apply_with_rules_at`] with the original plan version.
 /// `floor` is the runner's signed floor; see [`crate::rules::Floor`]. The
 /// parts it covers stay in the result: removing them from the request is the
 /// runner's own strip.
@@ -107,6 +108,20 @@ pub fn apply_with_rules(
 ) -> Result<Vec<RenderedMessage>, ViewRefusal> {
     let plan = plan_view(entries, view, rules, floor)?;
     Ok(render_plan(entries, &plan))
+}
+
+/// [`apply_with_rules`] at a supported plan version, or `None` for an
+/// unsupported one. Uses the same replay rules as [`plan_view_at`].
+pub fn apply_with_rules_at(
+    version: u32,
+    entries: &[Entry],
+    view: &View,
+    rules: &ProviderRules,
+    floor: Floor<'_>,
+) -> Option<Result<Vec<RenderedMessage>, ViewRefusal>> {
+    Some(
+        plan_view_at(version, entries, view, rules, floor)?.map(|plan| render_plan(entries, &plan)),
+    )
 }
 
 /// What a runner renders, as instructions over its own host messages
@@ -242,7 +257,7 @@ pub fn cleared_ride(form: RideForm, route_clears: bool) -> RideRender {
 pub enum RideRule {
     /// Plan version 2: the rides still render after the replaced output.
     KeepAfterReplacedOutput,
-    /// Plan versions 3 and 4: a ride renders only while its carrying output
+    /// Plan versions 3 through 5: a ride renders only while its carrying output
     /// does, so replacing the output drops its rides unless the view names
     /// `delivered` itself. Version 4 changed only reply cleaning.
     FollowOutput,
@@ -254,7 +269,7 @@ impl RideRule {
     pub fn for_version(version: u32) -> Option<Self> {
         match version {
             2 => Some(RideRule::KeepAfterReplacedOutput),
-            3 | 4 => Some(RideRule::FollowOutput),
+            3..=5 => Some(RideRule::FollowOutput),
             _ => None,
         }
     }
@@ -501,11 +516,11 @@ pub fn plan_with(
 }
 
 /// Plan a whole view, including its checksum, provider rules and explicit
-/// permission to strip newer invalidated signatures. Call at acceptance and
+/// permission to strip newer invalidated bound parts. Call at acceptance and
 /// each step boundary: a revert can remove the anchor. Version ordering and
 /// honest `since` values still require the runner's own checks.
 ///
-/// `floor` is the runner's signed floor; see [`crate::rules::Floor`]. Signed
+/// `floor` is the runner's signed floor; see [`crate::rules::Floor`]. Bound
 /// parts it covers never make the view invalid, and they stay in the plan:
 /// removing them from the request is the runner's own strip.
 pub fn plan_view(
@@ -517,7 +532,8 @@ pub fn plan_view(
     plan_view_with(RideRule::FollowOutput, entries, view, rules, floor)
 }
 
-/// [`plan_view`] at a supported historical plan version.
+/// [`plan_view`] at a supported plan version. Prior to version 5, encrypted
+/// parts are not bound, even when the runner declares `signed_parts: bound`.
 pub fn plan_view_at(
     version: u32,
     entries: &[Entry],
@@ -525,7 +541,11 @@ pub fn plan_view_at(
     rules: &ProviderRules,
     floor: Floor<'_>,
 ) -> Option<Result<RenderPlan, ViewRefusal>> {
-    RideRule::for_version(version).map(|rule| plan_view_with(rule, entries, view, rules, floor))
+    let rule = RideRule::for_version(version)?;
+    let binding = Binding::for_version(version)?;
+    Some(plan_view_with_binding(
+        rule, entries, view, rules, floor, binding,
+    ))
 }
 
 /// [`plan_view`] with an explicit ride rule. Temporary drops affect only the
@@ -537,14 +557,32 @@ pub fn plan_view_with(
     rules: &ProviderRules,
     floor: Floor<'_>,
 ) -> Result<RenderPlan, ViewRefusal> {
+    plan_view_with_binding(
+        rule,
+        entries,
+        view,
+        rules,
+        floor,
+        Binding::SignedAndEncrypted,
+    )
+}
+
+fn plan_view_with_binding(
+    rule: RideRule,
+    entries: &[Entry],
+    view: &View,
+    rules: &ProviderRules,
+    floor: Floor<'_>,
+    binding: Binding,
+) -> Result<RenderPlan, ViewRefusal> {
     if !view.verify() {
         return Err(ViewRefusal::BadChecksum);
     }
     // Validate explicit edits first, so stripping never hides a malformed
     // replacement, a running tool or a final-turn violation.
     let original = plan_with(rule, entries, &view.edits)?;
-    let edits =
-        crate::rules::edits_for_view(entries, view, rules, floor).map_err(ViewRefusal::Rule)?;
+    let edits = crate::rules::edits_for_view(entries, view, rules, floor, binding)
+        .map_err(ViewRefusal::Rule)?;
     if matches!(edits, std::borrow::Cow::Borrowed(_)) {
         Ok(original)
     } else {

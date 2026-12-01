@@ -17,8 +17,8 @@
 //!   edit also leaves when a later cut covers its message or a revert removes
 //!   it, and only the provider holds those rules, so carrying edits forward
 //!   is the provider's obligation;
-//! - [`rules::check`]: whether a view keeps every signed part valid under the
-//!   rules the runner declared, and [`rules::defaults`] for a model;
+//! - [`rules::check`]: whether a view keeps every bound part valid under the
+//!   rules the runner declared, and [`rules::for_model`] for those declarations;
 //! - [`tags`]: which parts take a number, how a runner counts them and how it
 //!   writes them;
 //! - [`clean::clean_reply`]: a cleaned candidate for an assistant reply. The
@@ -38,7 +38,7 @@
 /// not hash final host requests; retaining historical pins and requiring version
 /// bumps are release-review obligations. Runners requiring replay compatibility
 /// must persist/check the version themselves.
-pub const PLAN_VERSION: u32 = 4;
+pub const PLAN_VERSION: u32 = 5;
 
 pub mod clean;
 pub mod render;
