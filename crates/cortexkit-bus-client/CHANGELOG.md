@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.3
+
+- Accepts `subc-client-rs` 0.44 and 0.45 (the range is now `>=0.40, <0.46`), so a
+  module using `subc-client-rs` 0.45 (`subc-protocol` 0.37.12) has only one
+  `subc-client-rs` version in its dependency tree. No API change.
+
 ## 0.2.2
 
 - `HubClient::hub()` now follows the installed connection, not the latest
