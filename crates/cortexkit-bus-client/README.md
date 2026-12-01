@@ -103,6 +103,14 @@ credential and retry with exponential backoff from 250 ms to 30 seconds. The
 specifies backoff but no numeric schedule. Initial connect waits
 through those refusals too; cancel its future to stop waiting.
 
+Once a credential is available, the first NATS dial retries an unreachable
+server with exponential backoff from 250 ms to 30 seconds. The total dial and
+retry budget is `BusClientOptions::startup_grace` (60 seconds by default). If it
+expires, connect returns the last dial error, or a timeout if no dial finished.
+Set the grace to zero to disable startup backoff. Authentication and
+authorization refusals, malformed credentials, and hub availability errors
+do not enter startup backoff. The grace does not limit credential issuance.
+
 Re-issue creates a **new connection with the new credential's inbox prefix**.
 `connection()` returns a cloned snapshot, not a permanently updating handle.
 Watch `connection_changes()` and reopen raw subscriptions and durable pulls on

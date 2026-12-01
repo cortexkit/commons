@@ -218,7 +218,7 @@ async fn hub_bucket_watch_live_history_origin_and_reset() {
     let manager = CredentialManager::start_hub(issuer.clone(), MODULE)
         .await
         .unwrap();
-    let hub = HubClient::connect_manager(manager.clone(), TIMEOUT)
+    let hub = HubClient::connect_manager(manager.clone(), TIMEOUT, TIMEOUT)
         .await
         .unwrap();
     let admin = async_nats::connect(url).await.unwrap();
@@ -372,7 +372,7 @@ async fn hub_obtains_connects_and_renews_with_hub_domain_and_inbox() {
     let manager = CredentialManager::start_hub(issuer.clone(), MODULE)
         .await
         .unwrap();
-    let hub = HubClient::connect_manager(manager.clone(), TIMEOUT)
+    let hub = HubClient::connect_manager(manager.clone(), TIMEOUT, TIMEOUT)
         .await
         .unwrap();
     assert_eq!(hub.box_id().as_ref().map(|id| id.as_str()), Some(BOX));
@@ -433,7 +433,9 @@ async fn hub_credential_exposes_hub_reference() {
         ..Default::default()
     });
     let manager = CredentialManager::start_hub(issuer, MODULE).await.unwrap();
-    let hub = HubClient::connect_manager(manager, TIMEOUT).await.unwrap();
+    let hub = HubClient::connect_manager(manager, TIMEOUT, TIMEOUT)
+        .await
+        .unwrap();
 
     let reference: HubRef = hub.hub().expect("credential names the hub");
     assert_eq!(reference.id(), HUB_ID);
@@ -489,7 +491,7 @@ async fn hub_credential_renewal_notifies_a_ready_connection_when_hub_changes() {
         let manager = CredentialManager::start_hub(issuer.clone(), MODULE)
             .await
             .unwrap();
-        let hub = HubClient::connect_manager(manager.clone(), TIMEOUT)
+        let hub = HubClient::connect_manager(manager.clone(), TIMEOUT, TIMEOUT)
             .await
             .unwrap();
         let mut revisions = manager.revisions();
@@ -643,7 +645,7 @@ async fn hub_not_granted_is_sticky_after_renewal_or_nonce_sign() {
         let manager = CredentialManager::start_hub(issuer.clone(), MODULE)
             .await
             .unwrap();
-        let hub = HubClient::connect_manager(manager.clone(), TIMEOUT)
+        let hub = HubClient::connect_manager(manager.clone(), TIMEOUT, TIMEOUT)
             .await
             .unwrap();
         let mut changes = hub.connection_changes();
@@ -698,7 +700,9 @@ async fn hub_recovers_from_unavailable_renewal_or_nonce_sign() {
         let manager = CredentialManager::start_hub(issuer.clone(), MODULE)
             .await
             .unwrap();
-        let hub = HubClient::connect_manager(manager, TIMEOUT).await.unwrap();
+        let hub = HubClient::connect_manager(manager, TIMEOUT, TIMEOUT)
+            .await
+            .unwrap();
         let mut changes = hub.connection_changes();
         if !renewal {
             *issuer.sign_refusal.lock().unwrap() = Some("hub_unavailable");
@@ -842,7 +846,7 @@ async fn hub_box_id_is_unchanged_when_renewal_refuses_a_different_box() {
         ..Default::default()
     });
     let manager = CredentialManager::start_hub(issuer, MODULE).await.unwrap();
-    let hub = HubClient::connect_manager(manager.clone(), TIMEOUT)
+    let hub = HubClient::connect_manager(manager.clone(), TIMEOUT, TIMEOUT)
         .await
         .unwrap();
 
@@ -874,7 +878,7 @@ async fn hub_and_box_replacements_are_independent() {
     )
     .await
     .unwrap();
-    let hub = HubClient::connect_manager(hub_manager.clone(), TIMEOUT)
+    let hub = HubClient::connect_manager(hub_manager.clone(), TIMEOUT, TIMEOUT)
         .await
         .unwrap();
     let mut box_changes = bus.connection_changes();
@@ -939,7 +943,7 @@ async fn hub_recovers_when_nonce_reissue_is_unavailable_after_connection_ends() 
     let manager = CredentialManager::start_hub(issuer.clone(), MODULE)
         .await
         .unwrap();
-    let hub = HubClient::connect_manager(manager.clone(), TIMEOUT)
+    let hub = HubClient::connect_manager(manager.clone(), TIMEOUT, TIMEOUT)
         .await
         .unwrap();
     let mut changes = hub.connection_changes();

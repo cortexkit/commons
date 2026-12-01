@@ -15,6 +15,8 @@ pub use hub::HubClient;
 pub use live::LiveHints;
 
 use std::{
+    error::Error as _,
+    io,
     sync::{
         atomic::{AtomicBool, AtomicU64, Ordering},
         Arc, RwLock,
@@ -24,8 +26,8 @@ use std::{
 
 use bytes::Bytes;
 use cortexkit_bus_naming::{validate_token, AccountNames, TokenKind};
-use cortexkit_bus_nats::{ConnectConfig, NatsConnection};
-use cortexkit_bus_trait::{ContentDigest, Headers, PublishReceipt, Stream};
+use cortexkit_bus_nats::{ConnectConfig, NatsConnection, NatsConnectionEvent};
+use cortexkit_bus_trait::{BusError, ContentDigest, Headers, PublishReceipt, Stream};
 
 /// The header carrying a body's SHA-256, spelled as the NATS codec writes it
 /// for claim checks.
@@ -132,6 +134,10 @@ pub type Result<T> = std::result::Result<T, Error>;
 pub struct BusClientOptions {
     module: String,
     pub request_timeout: Duration,
+    /// Time allowed for the first NATS connection, including retries while
+    /// the server is unreachable. Defaults to 60 seconds. Set to zero to
+    /// disable startup backoff and use the normal per-attempt timeout.
+    pub startup_grace: Duration,
 }
 
 impl BusClientOptions {
@@ -141,6 +147,7 @@ impl BusClientOptions {
         Ok(Self {
             module,
             request_timeout: Duration::from_secs(5),
+            startup_grace: Duration::from_secs(60),
         })
     }
 }
@@ -198,7 +205,8 @@ impl BusClient {
     ) -> Result<Self> {
         let initial = manager.credential().await;
         let names = AccountNames::derive(&initial.acct)?;
-        let managed = ManagedConnection::connect(manager, opts.request_timeout).await?;
+        let managed =
+            ManagedConnection::connect(manager, opts.request_timeout, opts.startup_grace).await?;
         Ok(Self {
             managed,
             names,
@@ -208,32 +216,66 @@ impl BusClient {
 }
 
 impl ManagedConnection {
-    async fn connect(manager: Arc<CredentialManager>, timeout: Duration) -> Result<Self> {
+    async fn connect(
+        manager: Arc<CredentialManager>,
+        timeout: Duration,
+        startup_grace: Duration,
+    ) -> Result<Self> {
         let outages = Arc::new(OutageLog::new());
         let mut revisions = manager.revisions();
-        let (installed, lifetime, recovered_at) = loop {
-            let revision = revisions.borrow_and_update().clone();
-            revision.check_hub_availability()?;
-            let credential = manager.credential().await;
-            match connect_current(manager.clone(), &credential, timeout, &outages).await {
-                Ok((connection, lifetime)) if !revisions.has_changed().unwrap_or(false) => {
-                    lifetime.ready(&outages);
-                    let recovered_at = revision.recovered_at();
-                    let installed = InstalledConnection {
-                        connection,
-                        hub: revision.hub,
-                    };
-                    break (installed, lifetime, recovered_at);
+        let mut last_error = None;
+        let startup = async {
+            let mut backoff = INITIAL_CONNECTION_BACKOFF;
+            loop {
+                let revision = revisions.borrow_and_update().clone();
+                revision.check_hub_availability()?;
+                let credential = manager.credential().await;
+                match connect_current(manager.clone(), &credential, timeout, &outages).await {
+                    Ok((connection, lifetime)) if !revisions.has_changed().unwrap_or(false) => {
+                        lifetime.ready(&outages);
+                        let recovered_at = revision.recovered_at();
+                        let installed = InstalledConnection {
+                            connection,
+                            hub: revision.hub,
+                        };
+                        return Ok((installed, lifetime, recovered_at));
+                    }
+                    Ok((connection, mut lifetime)) => {
+                        lifetime.retire(&connection).await;
+                    }
+                    Err(failure) => {
+                        manager.revision().check_hub_availability()?;
+                        let credential_changed = manager.credential().await.credential_public
+                            != credential.credential_public;
+                        if !credential_changed && (!failure.unreachable || startup_grace.is_zero())
+                        {
+                            return Err(failure.error);
+                        }
+                        last_error = Some(failure.error);
+                        if !credential_changed {
+                            tokio::select! {
+                                result = revisions.wait_for(|latest| latest.check_hub_availability().is_err()) => {
+                                    // The manager owns the watch sender throughout startup.
+                                    result.expect("manager owns revision sender").check_hub_availability()?;
+                                }
+                                () = wait_for_connection_retry(&mut backoff) => {}
+                            }
+                        }
+                    }
                 }
-                Ok((connection, mut lifetime)) => {
-                    lifetime.retire(&connection).await;
-                }
-                Err(_)
-                    if manager.credential().await.credential_public
-                        != credential.credential_public => {}
-                Err(error) => {
+            }
+        };
+        let (installed, lifetime, recovered_at) = if startup_grace.is_zero() {
+            startup.await?
+        } else {
+            match tokio::time::timeout(startup_grace, startup).await {
+                Ok(result) => result?,
+                Err(_) => {
                     manager.revision().check_hub_availability()?;
-                    return Err(error);
+                    return Err(last_error.unwrap_or_else(|| {
+                        BusError::unavailable(async_nats::ConnectErrorKind::TimedOut.to_string())
+                            .into()
+                    }));
                 }
             }
         };
@@ -341,6 +383,13 @@ async fn renew_credentials(manager: &CredentialManager) {
     }
 }
 
+const INITIAL_CONNECTION_BACKOFF: Duration = Duration::from_millis(250);
+
+async fn wait_for_connection_retry(backoff: &mut Duration) {
+    tokio::time::sleep(*backoff).await;
+    *backoff = (*backoff * 2).min(Duration::from_secs(30));
+}
+
 async fn replace_connections(
     manager: &Arc<CredentialManager>,
     installed: &RwLock<InstalledConnection>,
@@ -371,7 +420,7 @@ async fn replace_connections(
             lifetime.retire_active(&snapshot(installed), outages).await;
         }
 
-        let mut backoff = Duration::from_millis(250);
+        let mut backoff = INITIAL_CONNECTION_BACKOFF;
         loop {
             let revision = revisions.borrow_and_update().clone();
             if revision.check_hub_grant().is_err() {
@@ -417,11 +466,9 @@ async fn replace_connections(
                         || (!recovering_hub && latest.number != revision.number)
                 }) => {
                     if !matches!(result, Ok(latest) if latest.check_hub_grant().is_ok()) { return; }
-                    backoff = Duration::from_millis(250);
+                    backoff = INITIAL_CONNECTION_BACKOFF;
                 }
-                () = tokio::time::sleep(backoff) => {
-                    backoff = (backoff * 2).min(Duration::from_secs(30));
-                }
+                () = wait_for_connection_retry(&mut backoff) => {}
             }
         }
     }
@@ -605,6 +652,7 @@ static NEXT_CONNECTION_ID: AtomicU64 = AtomicU64::new(1);
 
 struct ConnectionDiagnostics {
     stale: AtomicBool,
+    dial_unreachable: AtomicBool,
     id: u64,
     server_url: String,
     observation: ConnectionObservation,
@@ -672,15 +720,45 @@ impl ConnectionLifetime {
     }
 }
 
+#[derive(Debug)]
+struct DialFailure {
+    error: Error,
+    unreachable: bool,
+}
+
+fn server_unreachable(error: &async_nats::ConnectError) -> bool {
+    match error.kind() {
+        async_nats::ConnectErrorKind::TimedOut => true,
+        // async-nats also uses Io for server error replies and invalid
+        // handshakes. Only retry I/O errors that indicate a lost network path.
+        async_nats::ConnectErrorKind::Io => error
+            .source()
+            .and_then(|source| source.downcast_ref::<io::Error>())
+            .is_some_and(|source| {
+                matches!(
+                    source.kind(),
+                    io::ErrorKind::ConnectionRefused
+                        | io::ErrorKind::ConnectionReset
+                        | io::ErrorKind::ConnectionAborted
+                        | io::ErrorKind::NetworkUnreachable
+                        | io::ErrorKind::HostUnreachable
+                        | io::ErrorKind::TimedOut
+                )
+            }),
+        _ => false,
+    }
+}
+
 async fn connect_current(
     manager: Arc<CredentialManager>,
     credential: &credentials::Credential,
     timeout: Duration,
     outages: &Arc<OutageLog>,
-) -> Result<(NatsConnection, ConnectionLifetime)> {
+) -> std::result::Result<(NatsConnection, ConnectionLifetime), DialFailure> {
     let public = credential.credential_public.clone();
     let diagnostics = Arc::new(ConnectionDiagnostics {
         stale: AtomicBool::new(false),
+        dial_unreachable: AtomicBool::new(false),
         id: NEXT_CONNECTION_ID.fetch_add(1, Ordering::Relaxed),
         server_url: credential.server_url.clone(),
         observation: ConnectionObservation::default(),
@@ -748,7 +826,11 @@ async fn connect_current(
     .connection_timeout(timeout)
     .request_timeout(Some(timeout))
     .max_reconnects(MAX_RECONNECTS);
-    let mut config = ConnectConfig::new(&credential.credential_public)?;
+    let mut config =
+        ConnectConfig::new(&credential.credential_public).map_err(|error| DialFailure {
+            error: error.into(),
+            unreachable: false,
+        })?;
     config.request_timeout = timeout;
     let inbox_prefix =
         (credential.inbox_prefix != config.inbox_prefix()).then(|| credential.inbox_prefix.clone());
@@ -760,6 +842,11 @@ async fn connect_current(
         config,
         inbox_prefix,
         move |event| {
+            if let NatsConnectionEvent::ConnectFailed(error) = &event {
+                observation
+                    .dial_unreachable
+                    .store(server_unreachable(error), Ordering::Relaxed);
+            }
             if let Some(outages) = outages.upgrade() {
                 observation.observation.observe(
                     event,
@@ -771,7 +858,10 @@ async fn connect_current(
         },
     )
     .await
-    .map_err(Error::from)?;
+    .map_err(|error| DialFailure {
+        error: error.into(),
+        unreachable: diagnostics.dial_unreachable.load(Ordering::Relaxed),
+    })?;
     Ok((connection, ConnectionLifetime { diagnostics, ended }))
 }
 

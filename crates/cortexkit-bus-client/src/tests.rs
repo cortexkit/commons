@@ -17,6 +17,7 @@ use crate::{
 
 mod buckets_live;
 mod reconnect_live;
+mod startup;
 
 pub(crate) struct FakeSubc {
     pub issues: AtomicUsize,

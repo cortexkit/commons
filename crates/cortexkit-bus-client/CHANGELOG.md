@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.0
+
+- Retry the first NATS connection when the server is unreachable, so modules
+  can start before the bus. `BusClientOptions::startup_grace` defaults to 60
+  seconds. Authentication, authorization, and hub availability errors do not
+  enter the retry loop.
+
 ## 0.2.3
 
 - Accepts `subc-client-rs` 0.44 and 0.45 (the range is now `>=0.40, <0.46`), so a

@@ -64,6 +64,30 @@ pub(super) struct RenewalGate {
 }
 
 impl Issuer {
+    pub(super) fn new(
+        trust: TrustChain,
+        account: String,
+        acct: &'static str,
+        module: &'static str,
+        url: &str,
+    ) -> Self {
+        Self {
+            url: url.into(),
+            account,
+            acct,
+            inbox_prefix: None,
+            live_subscription: None,
+            trust,
+            module,
+            keys: Mutex::new(vec![]),
+            revoked: Mutex::new(vec![]),
+            refuse_next_sign: AtomicBool::new(false),
+            signing: tokio::sync::Mutex::new(()),
+            sign_calls: AtomicUsize::new(0),
+            renewal_gate: None,
+        }
+    }
+
     fn credential(&self, key: &KeyPair) -> Value {
         let names = AccountNames::derive(self.acct).unwrap();
         let public = key.public_key();
@@ -374,21 +398,17 @@ impl Rig {
         renewal_gate: Option<Arc<RenewalGate>>,
         live_subscription: Option<String>,
     ) -> (BusClient, Arc<CredentialManager>, Arc<Issuer>) {
-        let issuer = Arc::new(Issuer {
-            url: url.into(),
-            account: self.account.clone(),
-            acct: self.acct,
-            inbox_prefix,
-            live_subscription,
-            trust: self.server.trust.clone(),
+        let mut issuer = Issuer::new(
+            self.server.trust.clone(),
+            self.account.clone(),
+            self.acct,
             module,
-            keys: Mutex::new(vec![]),
-            revoked: Mutex::new(vec![]),
-            refuse_next_sign: AtomicBool::new(false),
-            signing: tokio::sync::Mutex::new(()),
-            sign_calls: AtomicUsize::new(0),
-            renewal_gate,
-        });
+            url,
+        );
+        issuer.inbox_prefix = inbox_prefix;
+        issuer.live_subscription = live_subscription;
+        issuer.renewal_gate = renewal_gate;
+        let issuer = Arc::new(issuer);
         let manager = CredentialManager::start(issuer.clone()).await.unwrap();
         let client =
             BusClient::connect_manager(manager.clone(), BusClientOptions::new(module).unwrap())

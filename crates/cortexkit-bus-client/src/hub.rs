@@ -30,15 +30,16 @@ impl HubClient {
     /// recovers in the background. [`Error::HubNotGranted`] is terminal.
     pub async fn connect(subc: Arc<SubcConsumer>, opts: BusClientOptions) -> Result<Self> {
         let manager = credentials::module_manager(subc, &opts, true).await?;
-        Self::connect_manager(manager, opts.request_timeout).await
+        Self::connect_manager(manager, opts.request_timeout, opts.startup_grace).await
     }
 
     pub(crate) async fn connect_manager(
         manager: Arc<CredentialManager>,
         timeout: Duration,
+        startup_grace: Duration,
     ) -> Result<Self> {
         let box_id = manager.credential().await.box_id();
-        let managed = ManagedConnection::connect(manager.clone(), timeout).await?;
+        let managed = ManagedConnection::connect(manager.clone(), timeout, startup_grace).await?;
         Ok(Self {
             managed,
             manager,
