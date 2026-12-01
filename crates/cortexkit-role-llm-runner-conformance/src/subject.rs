@@ -213,6 +213,9 @@ pub enum Capability {
     /// [`LlmRunnerSubject::await_tool_call`] and
     /// [`LlmRunnerSubject::release_tool_call`].
     HoldToolCalls,
+    /// The adapter can stop the runner orderly with no time to drain a held
+    /// call. See [`LlmRunnerSubject::stop_with_zero_drain`].
+    ZeroDrainStop,
     /// The runner adapter records the texts each model request carried, as
     /// the model received them, in
     /// [`ModelRequestObservation::rendered`]. See
@@ -310,6 +313,7 @@ impl Capability {
             Some(group) => group.to_owned(),
             None => match self {
                 Self::HoldToolCalls => "hold_tool_calls".to_owned(),
+                Self::ZeroDrainStop => "zero_drain_stop".to_owned(),
                 Self::HoldContextCeiling => "hold_context_ceiling".to_owned(),
                 Self::HostMetadataChange => "host_metadata_change".to_owned(),
                 Self::RetentionClock => "advance_retention_clock".to_owned(),
@@ -394,6 +398,7 @@ impl Capability {
             Self::ForkAnswer => groups::FORK_ANSWER,
             Self::ForkEffort => groups::FORK_EFFORT,
             Self::HoldToolCalls
+            | Self::ZeroDrainStop
             | Self::HoldContextCeiling
             | Self::HostMetadataChange
             | Self::RetentionClock
@@ -918,6 +923,14 @@ pub enum AttributionFixture {
 /// contract; this kit does not check that protocol.
 #[async_trait]
 pub trait LlmRunnerSubject: Harness {
+    /// Stop the runner through its planned-stop path, with a zero tool drain
+    /// budget, and return once the runner has stopped. Leave any held provider
+    /// call unanswered through the seal; do not kill the process or simulate
+    /// a result or terminal state in the adapter.
+    async fn stop_with_zero_drain(&self, _handle: Self::Handle) -> Result<(), HarnessError> {
+        Err(HarnessError::new("zero-drain stop is not implemented"))
+    }
+
     /// An IANA zone the runner knows, used for cache-policy hours requests.
     /// Zone knowledge is not discoverable through the flag-only capability.
     fn cache_policy_zone(&self) -> &str {
@@ -925,8 +938,8 @@ pub trait LlmRunnerSubject: Harness {
     }
 
     /// Whether this adapter drives hosts that outlive a runner process restart.
-    /// False leaves the restart-survival experiments not applicable and keeps
-    /// the existing crash cases unchanged. True requires `restart_survival`.
+    /// False leaves the restart-survival experiments inapplicable. True
+    /// requires `restart_survival` and skips cases that cut a held tool call.
     fn host_survives_restart(&self) -> bool {
         false
     }

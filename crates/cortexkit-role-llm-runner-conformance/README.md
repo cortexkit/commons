@@ -740,13 +740,29 @@ flag, and display rows remove only a verified prefix. The kit observes stored
 bytes through reads; it does not inspect the model's request or exercise a plan
 refresh between intake and storage.
 
+## Runner restart and tool drain
+
+`restart_resumes_drained_call` needs `Queue`, `RunOps` and `HoldToolCalls`.
+The kit drops the handle to drive an ordinary planned stop, lets the runner
+settle the dispatched call at drain, then restarts on the same root. The
+provider never releases its reply. The original run must complete with the
+scripted second turn, without a new send or a second dispatch.
+
+`interrupt_reason_shutdown_durable` also needs `InterruptReason`,
+`TranscriptReads` and `ZeroDrainStop` (`zero_drain_stop`). An adapter declaring
+`ZeroDrainStop` implements `stop_with_zero_drain`: run the real planned stop
+with zero tool drain time and wait for it to stop. The dispatched call must
+still have no recorded result when the stop seals the run. The kit then
+restarts it and checks for durable `runner_shutdown` on the read surfaces.
+The capability is a kit fixture, not a `role.describe` group.
+
 ## Host-preserving runner restarts
 
 Runner 0.8.18's additive `restart_survival` group is checked by kit 0.17.22.
 The adapter's `host_survives_restart()` defaults to false: the eight
-`restart_survival_*` cases are then not applicable, and existing crash checks
-stay unchanged. An adapter returning true must expose the group (including
-its `interrupt_reason` and `live_events` dependencies), and implement
+`restart_survival_*` cases are then not applicable. An adapter returning
+true must expose the group (including its `interrupt_reason` and
+`live_events` dependencies), and implement
 `restart_survival_observation`. A missing hook fails, rather than earning a pass.
 
 The kit selects a model-step, held-tool, send-handoff, unknown-host or recovering
@@ -769,7 +785,7 @@ liveness must interrupt only the stopped session's turn, never kill the shared
 host. Faulty in-process runners exercise every check by name.
 
 For surviving-host adapters only, `crash_at_DispatchIntent`,
-`run_result_interrupted_not_cancelled` and `interrupt_reason_shutdown_durable`
-are not applicable: those three assert restart-based sealing, which survival
-replaces. Other crash properties, including durable identity and replay, remain
-applicable.
+`run_result_interrupted_not_cancelled`, `interrupt_reason_shutdown_durable`
+and `restart_resumes_drained_call` are not applicable: those cases cut or
+settle a call that a surviving host can keep in flight. Other crash
+properties, including durable identity and replay, remain applicable.

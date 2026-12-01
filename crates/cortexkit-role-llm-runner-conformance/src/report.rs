@@ -598,8 +598,10 @@ pub const CASES: &[CaseSpec] = &[
     case("user_commands_outcome_unknown", &[Capability::UserCommands, Capability::Queue, Capability::RunOps, KillAt(points::USER_COMMAND_FORWARDED)], "after the provider receives a command but its reply is lost, restart returns terminal outcome_unknown through invocation and status without forwarding again; the module observed one invocation"),
     case("user_commands_cutoff_after_forward", &[Capability::UserCommands, Queue, RunOps], "a cutoff after forwarding stores outcome_unknown and replays it without forwarding again; inapplicable without a cutoff adapter"),
     case("user_commands_cutoff_before_forward", &[Capability::UserCommands, Queue, RunOps], "a cutoff before forwarding stores failed and replays it without forwarding; inapplicable without a cutoff adapter"),
-    case("interrupt_reason_shutdown_durable", &[Capability::InterruptReason, Queue, TranscriptReads, RunOps, HoldToolCalls],
-        "an orderly handle stop during a held run records interrupted reason runner_shutdown, preserved on restart across result, status and last_run_state"),
+    case("interrupt_reason_shutdown_durable", &[Capability::InterruptReason, Queue, TranscriptReads, RunOps, HoldToolCalls, Capability::ZeroDrainStop],
+        "an orderly zero-drain stop leaves a dispatched call unanswered at the seal and records interrupted reason runner_shutdown, preserved on restart across result, status and last_run_state"),
+    case("restart_resumes_drained_call", &[Queue, RunOps, HoldToolCalls],
+        "an ordinary orderly stop settles a held call at drain; without a new send or tool reply, the same run completes with its scripted next turn after restart"),
     case("run_tool_calls_positions_identify_siblings", TOOL_CALLS,
         "two calls in one assistant message carry positions 0 and 1 at the same requesting ordinal, independent of text/reasoning parts and list order"),
     case("run_tool_calls_result_ordinal_tracks_storage", &[Capability::RunToolCalls, Queue, TranscriptReads, HoldToolCalls],
@@ -984,7 +986,7 @@ pub const CASES: &[CaseSpec] = &[
     case(
         "run_result_interrupted_not_cancelled",
         &[RunOps, Queue, TranscriptReads, KillAt(points::DISPATCH_INTENT)],
-        "a run cut by a kill at DispatchIntent answers run.result interrupted, never cancelled",
+        "a run cut by a kill at DispatchIntent answers run.result interrupted, never cancelled, with runner_crash where interrupt_reason is declared",
     ),
     case(
         "dispatched_to_per_call",
@@ -1107,12 +1109,12 @@ pub const CASES: &[CaseSpec] = &[
     case(
         "crash_at_SendRecorded",
         &[Queue, TranscriptReads, KillAt(points::SEND_RECORDED)],
-        "killed at SendRecorded and restarted: the retried send is answered with the existing state, nothing is written twice, and the run is not cancelled",
+        "killed at SendRecorded and restarted: the run continues to its scripted completion before any retry, the call runs once, and retrying the send writes nothing twice",
     ),
     case(
         "crash_at_StepRecorded",
         &[Queue, TranscriptReads, DispatchAttribution, KillAt(points::STEP_RECORDED)],
-        "killed at StepRecorded and restarted: observations show either one dispatch and a continued run with a result before the later model turn, or zero dispatches and an interrupted run sealed in one of two shapes: the call dropped on a new history version whose old reads are refused history_changed, or the call kept on the same history version with its never-executed result in the message right after it, every message read before the kill unchanged, and an owner follow-up that only appends; the call is not indeterminate and the step is not generated again",
+        "killed at StepRecorded and restarted: the run continues to completion without a retry, with one dispatch and a result before the later model turn; earlier messages and history version are unchanged, the call is not indeterminate and the step is not generated again",
     ),
     case(
         "crash_at_DispatchIntent",
@@ -1122,12 +1124,12 @@ pub const CASES: &[CaseSpec] = &[
             DispatchAttribution,
             KillAt(points::DISPATCH_INTENT),
         ],
-        "killed at DispatchIntent and restarted: the call is never re-dispatched, is closed outcome_unknown and no longer indeterminate, the run ends interrupted without another model call, and call_keys read before the kill are unchanged",
+        "killed at DispatchIntent and restarted: the call is never re-dispatched, is closed outcome_unknown and no longer indeterminate, the run ends interrupted without another model call (reason runner_crash where declared), and call_keys read before the kill are unchanged",
     ),
     case(
         "crash_at_ToolResultRecorded",
         &[Queue, TranscriptReads, KillAt(points::TOOL_RESULT_RECORDED)],
-        "killed at ToolResultRecorded and restarted: the tool is not called again and its result is written once",
+        "killed at ToolResultRecorded and restarted: the run continues to its scripted completion without a retry; the tool is not called again and its result is written once",
     ),
     case(
         "crash_at_Terminal",
@@ -1241,7 +1243,7 @@ pub const NARROWINGS: &[&str] = &[
     "message bodies are in the runner's own schema (§4.2), so the suite finds a scripted prompt, text part or tool result by a unique marker string inside a message body, and counts messages holding it",
     "where a tool result's reason sits is the runner's schema (§12.3), so crash_at_DispatchIntent only checks that some message holds the string outcome_unknown",
     "subscribe_from_head_no_gap_no_duplicate compares a replay from the head with a replay from start on an idle session; the live handoff race is not exercised",
-    "history_changed for an old history version is checked by retention_honoured, for the expired history version after a fresh send, and by crash_at_StepRecorded, after a recovery that drops a never-sent call, and by stale_read_cursor_history_changed for a mismatched version; a revert is exercised only through session.history's cases, where the adapter can revert",
+    "history_changed for an old history version is checked by retention_honoured, for the expired history version after a fresh send, and by stale_read_cursor_history_changed for a mismatched version; a revert is exercised only through session.history's cases, where the adapter can revert",
     "replay, not re-invocation (§14, 5) covers the model and tool; step-transform hooks and the compaction protocol are not in this subset",
     "the crash guarantee that each resume writes one informational record (§14, 8) is not checked: where that record sits is the runner's schema",
     "a call's indeterminate window between a restart and its outcome_unknown close is not observable reliably, so crash_at_DispatchIntent checks the state after the close",

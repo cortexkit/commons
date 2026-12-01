@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.10.8
+
+- A run cut by a runner restart continues under the same id, regardless of
+  runner-specific `on_restart`. Incomplete model replies are requested again.
+  A planned stop seals `runner_shutdown` only with an unanswered dispatched
+  call; crash recovery seals `runner_crash` with an unresolved dispatch intent.
+  A third cut of the same step seals `restart_loop` (`RESTART_LOOP`).
+
 ## 0.10.7
 
 - §9.3.5 step facts: `cache.chain: {continued, reason?}` says whether a step

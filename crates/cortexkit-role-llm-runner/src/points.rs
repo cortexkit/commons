@@ -12,26 +12,25 @@
 pub const ADMITTED: &str = "Admitted";
 
 /// A send's message is durable with its `send_id` (and, for a steered or
-/// queued prompt, its PreUser output). The reply has not been sent. A retry
-/// of the same send after a restart answers the existing state and writes
-/// nothing new.
+/// queued prompt, its PreUser output). The reply has not been sent. Recovery
+/// does not wait for a retry. A retry of the same send answers the existing
+/// state and writes nothing new.
 pub const SEND_RECORDED: &str = "SendRecorded";
 
 /// An assistant step is durable with its PostAssistant output. No tool call
-/// from it has a dispatch intent yet. The runner either resumes and dispatches
-/// each call exactly once, or seals the run `interrupted` without dispatch.
-/// The calls are never indeterminate, and no later request carries them
-/// without results.
+/// from it has a dispatch intent yet. The runner continues the run and
+/// dispatches each call exactly once. The calls are never indeterminate,
+/// and no later request carries them without results.
 pub const STEP_RECORDED: &str = "StepRecorded";
 
 /// A tool call's dispatch intent is durable, holding the input that
 /// executes. The call may or may not have been sent. Resume closes it with
 /// an `outcome_unknown` result, never re-dispatches it, and seals the run
-/// `interrupted`.
+/// `interrupted` with `runner_crash` where interrupt reasons are recorded.
 pub const DISPATCH_INTENT: &str = "DispatchIntent";
 
-/// A tool call's result is durable with its PostTool output. Resume replays
-/// it without calling the tool or the hook again.
+/// A tool call's result is durable with its PostTool output. The runner
+/// continues from it without calling the tool or the hook again.
 pub const TOOL_RESULT_RECORDED: &str = "ToolResultRecorded";
 
 /// The run's terminal state is durable. Resume never writes a second one.

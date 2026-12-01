@@ -307,9 +307,13 @@ pub mod interrupt_reasons {
     /// The owner stopped a session's turn while its host's liveness was unknown.
     /// The runner sent nothing to that host (CONTRACT §14.4).
     pub const HOST_UNKNOWN: &str = "host_unknown";
-    /// The runner sealed the run during a planned stop.
+    /// The runner sealed the run at a planned stop with a dispatched call
+    /// that still had no recorded result.
     pub const RUNNER_SHUTDOWN: &str = "runner_shutdown";
-    /// The next runner start sealed a run left open by process death.
+    /// Restarts cut the same step for the third time.
+    pub const RESTART_LOOP: &str = "restart_loop";
+    /// After process death the runner sealed a run with a possibly dispatched
+    /// call that still had no recorded result.
     pub const RUNNER_CRASH: &str = "runner_crash";
     /// The harness host the runner drives exited while the runner itself
     /// stayed up, so the run could not continue.
@@ -1556,6 +1560,10 @@ mod interrupt_reason_tests {
         );
         let old: RunResult = serde_json::from_value(file["results"][2].clone()).unwrap();
         assert_eq!(old.reason, None);
+        assert_eq!(
+            file["results"][4]["reason"],
+            interrupt_reasons::RESTART_LOOP
+        );
     }
 
     #[test]

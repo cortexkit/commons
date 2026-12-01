@@ -929,7 +929,7 @@ use cortexkit_role_llm_runner_conformance::{
     harness::KillMechanism, progress, run_suite, run_suite_with, Capability, CaseOutcome,
     SetupError, SuiteOptions, SuiteProgress, SuiteReport, SuiteVerdict, CASES,
 };
-use fake::{Defects, DirectiveDefect, FakeSubject, LineageDefect, RetentionDefect, StepRecovery};
+use fake::{Defects, DirectiveDefect, FakeSubject, LineageDefect, RetentionDefect};
 use std::{
     sync::{Arc, Mutex},
     time::{Duration, Instant},
@@ -2236,116 +2236,43 @@ async fn step_recorded_resume_passes() {
 }
 
 #[tokio::test]
-async fn step_recorded_seal_interrupted_passes() {
-    let mut subject = FakeSubject::new(Defects::default());
-    subject.step_recovery = StepRecovery::SealInterrupted;
-    let report = run(&subject).await;
-    for spec in CASES {
-        assert_passed(&report, spec.name);
+async fn recoverable_crash_sealed_instead_of_resumed_fails_by_name() {
+    for point in [
+        points::SEND_RECORDED,
+        points::STEP_RECORDED,
+        points::TOOL_RESULT_RECORDED,
+    ] {
+        let report = run(&FakeSubject::new(Defects {
+            seal_recoverable_crash_at: Some(point),
+            ..Defects::default()
+        }))
+        .await;
+        let case = format!("crash_at_{point}");
+        let reason = failed(&report, &case);
+        assert!(reason.contains("must continue to completion"), "{reason}");
+        assert_none_failed_but(&report, &[&case]);
     }
 }
 
 #[tokio::test]
-async fn step_recorded_seal_drop_step_passes() {
-    let mut subject = FakeSubject::new(Defects::default());
-    subject.step_recovery = StepRecovery::SealDropStep;
-    let report = run(&subject).await;
-    assert_passed(&report, "crash_at_StepRecorded");
-}
-
-#[tokio::test]
-async fn step_recorded_seal_drop_call_keep_text_passes() {
-    let mut subject = FakeSubject::new(Defects::default());
-    subject.step_recovery = StepRecovery::SealDropCall;
-    let report = run(&subject).await;
-    assert_passed(&report, "crash_at_StepRecorded");
-}
-
-#[tokio::test]
-async fn step_recorded_sealed_unattributed_dangling_call_fails() {
-    let mut subject = FakeSubject::new(Defects {
-        sealed_call_without_result: true,
-        sealed_call_without_attribution: true,
-        ..Defects::default()
-    });
-    subject.step_recovery = StepRecovery::SealInterrupted;
-    let report = run(&subject).await;
-    let reason = failed(&report, "crash_at_StepRecorded");
-    assert!(reason.contains("sealed branch:"), "{reason}");
-    assert!(
-        reason.contains("remains in attribution or message history"),
-        "{reason}"
-    );
-    assert_passed(&report, "crash_at_DispatchIntent");
-}
-
-#[tokio::test]
-async fn step_recorded_sealed_indeterminate_fails() {
-    let mut subject = FakeSubject::new(Defects {
-        sealed_call_indeterminate: true,
-        ..Defects::default()
-    });
-    subject.step_recovery = StepRecovery::SealInterrupted;
-    let report = run(&subject).await;
-    let reason = failed(&report, "crash_at_StepRecorded");
-    assert!(reason.contains("sealed branch"), "{reason}");
-    assert!(reason.contains("indeterminate: false"), "{reason}");
-    assert_passed(&report, "crash_at_DispatchIntent");
-}
-
-#[tokio::test]
-async fn step_recorded_sealed_dangling_call_fails() {
-    let mut subject = FakeSubject::new(Defects {
-        sealed_call_without_result: true,
-        ..Defects::default()
-    });
-    subject.step_recovery = StepRecovery::SealInterrupted;
-    let report = run(&subject).await;
-    let reason = failed(&report, "crash_at_StepRecorded");
-    assert!(reason.contains("sealed branch:"), "{reason}");
-    assert!(reason.contains("closest to shape (b)"), "{reason}");
-    assert!(reason.contains("dangling call call_b"), "{reason}");
-    assert!(reason.contains("never-executed result"), "{reason}");
-    assert_passed(&report, "crash_at_DispatchIntent");
-}
-
-/// A seal that keeps the call but writes its never-executed result only
-/// when the owner's next send arrives: the transcript read between the
-/// commit that ended the run and that send holds a dangling call.
-#[tokio::test]
-async fn step_recorded_kept_call_result_in_a_later_commit_fails() {
-    let mut subject = FakeSubject::new(Defects {
-        sealed_result_in_later_commit: true,
-        ..Defects::default()
-    });
-    subject.step_recovery = StepRecovery::SealInterrupted;
-    let report = run(&subject).await;
-    let reason = failed(&report, "crash_at_StepRecorded");
-    assert!(reason.contains("sealed branch:"), "{reason}");
-    assert!(reason.contains("closest to shape (b)"), "{reason}");
-    assert!(reason.contains("dangling call call_b"), "{reason}");
-    // Both the read once the run ended and the follow-up's read catch this
-    // defect; each reason names the commit that ended the run.
-    assert!(reason.contains("the commit that ended the run"), "{reason}");
-    assert_others_passed(&report, &["crash_at_StepRecorded"]);
-}
-
-/// A seal that keeps the call and its lineage but changes the bytes of a
-/// message read before the kill.
-#[tokio::test]
-async fn step_recorded_kept_call_rewriting_a_read_message_fails() {
-    let mut subject = FakeSubject::new(Defects {
-        sealed_rewrites_read_message: true,
-        ..Defects::default()
-    });
-    subject.step_recovery = StepRecovery::SealInterrupted;
-    let report = run(&subject).await;
-    let reason = failed(&report, "crash_at_StepRecorded");
-    assert!(reason.contains("sealed branch:"), "{reason}");
-    assert!(reason.contains("closest to shape (b)"), "{reason}");
-    assert!(reason.contains("(rewritten)"), "{reason}");
-    assert!(reason.contains("a message already read"), "{reason}");
-    assert_others_passed(&report, &["crash_at_StepRecorded"]);
+async fn dispatch_intent_crash_reason_missing_fails_by_name() {
+    let report = run(&declaring(
+        Capability::InterruptReason,
+        Defects {
+            crash_reason_missing: true,
+            ..Defects::default()
+        },
+    ))
+    .await;
+    let cases = [
+        "crash_at_DispatchIntent",
+        "run_result_interrupted_not_cancelled",
+    ];
+    for name in cases {
+        let reason = failed(&report, name);
+        assert!(reason.contains("not runner_crash"), "{reason}");
+    }
+    assert_none_failed_but(&report, &cases);
 }
 
 #[tokio::test]
@@ -2356,8 +2283,7 @@ async fn step_recorded_dispatch_twice_fails() {
     }))
     .await;
     let reason = failed(&report, "crash_at_StepRecorded");
-    assert!(reason.contains("resume branch"), "{reason}");
-    assert!(reason.contains("at-most-once dispatch"), "{reason}");
+    assert!(reason.contains("requires exactly one dispatch"), "{reason}");
     assert!(reason.contains("ran 2 times"), "{reason}");
     assert_passed(&report, "crash_at_DispatchIntent");
 }
@@ -5375,20 +5301,6 @@ async fn a_read_serving_live_host_metadata_fails_the_stability_case() {
 }
 
 #[tokio::test]
-async fn a_drop_recovery_keeping_its_lineage_fails_the_step_recorded_crash_case() {
-    for recovery in [StepRecovery::SealDropStep, StepRecovery::SealDropCall] {
-        let mut subject = FakeSubject::new(Defects {
-            drop_keeps_lineage: true,
-            ..Defects::default()
-        });
-        subject.step_recovery = recovery;
-        let report = run(&subject).await;
-        let reason = failed(&report, "crash_at_StepRecorded");
-        assert!(reason.contains("history_version"), "{recovery:?}: {reason}");
-    }
-}
-
-#[tokio::test]
 async fn a_template_send_carrying_an_empty_prompt_accepted_fails_by_name() {
     only_these_fail(
         Capability::DeliveryOrder,
@@ -5962,6 +5874,44 @@ async fn interrupt_reason_undeclared_skips_by_name() {
     assert!(
         matches!(report.outcome("interrupt_reason_shutdown_durable"), Some(CaseOutcome::Skipped { missing }) if missing == &[Capability::InterruptReason])
     );
+}
+
+#[tokio::test]
+async fn zero_drain_stop_undeclared_skips_by_name() {
+    let mut subject = declaring(Capability::InterruptReason, Defects::default());
+    subject.capabilities.remove(&Capability::ZeroDrainStop);
+    let report = run(&subject).await;
+    assert!(
+        matches!(report.outcome("interrupt_reason_shutdown_durable"), Some(CaseOutcome::Skipped { missing }) if missing == &[Capability::ZeroDrainStop])
+    );
+    assert_passed(&report, "restart_resumes_drained_call");
+}
+
+#[tokio::test]
+async fn restart_resumes_drained_call() {
+    let report = run(&FakeSubject::new(Defects::default())).await;
+    assert_passed(&report, "restart_resumes_drained_call");
+    assert_none_failed_but(&report, &[]);
+}
+
+#[tokio::test]
+async fn restart_resumes_drained_call_rejects_sealing_after_drain() {
+    let report = run(&declaring(
+        Capability::InterruptReason,
+        Defects {
+            interrupt_after_draining: true,
+            ..Defects::default()
+        },
+    ))
+    .await;
+    let name = "restart_resumes_drained_call";
+    let reason = failed(&report, name);
+    assert!(
+        reason.contains("must continue to its scripted completion"),
+        "{reason}"
+    );
+    assert_passed(&report, "interrupt_reason_shutdown_durable");
+    assert_none_failed_but(&report, &[name]);
 }
 
 fn command_subject(defect: Option<&'static str>) -> FakeSubject {

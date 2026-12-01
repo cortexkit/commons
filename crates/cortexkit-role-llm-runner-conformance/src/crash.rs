@@ -9,27 +9,26 @@
 //! sessions run on the root: session A runs to its end and is read before
 //! the kill, so its pages can be compared after the restart; session B's
 //! first send is the trigger the kill cuts. After the restart the suite
-//! retries B's send with the same `send_id`, waits for B's run to end, and
-//! records what it read. Every case that needs the point checks that one
-//! record.
+//! waits for B's durable send to end without a retry, then retries it with
+//! the same `send_id` and checks what was recorded. At `Admitted` the send
+//! was not yet durable, so the retry starts the run.
 
 use std::{collections::BTreeSet, path::Path};
 
 use cortexkit_role_harness::{CrashDriver, KillPoint, Trigger};
 use cortexkit_role_llm_runner::{
-    errors::{self, tool_result_reasons},
+    errors::tool_result_reasons,
     ops, points,
-    read::{HeadMeta, ReadMessage, ReadRequest},
-    run::{RunResult, RunState},
+    read::{HeadMeta, ReadMessage},
+    run::{interrupt_reasons, RunResult, RunState},
     send::SendReply,
 };
 
 use crate::{
     cases::entries_for,
     drive::{
-        call, check_unique, decode, expect_code, expect_ok, head, holding, prepare_send, read_all,
-        read_refusal, request, result_marker, run_result, send_params, wait_run_end, Mint,
-        MAX_POLLS,
+        call, check_unique, decode, expect_ok, head, holding, prepare_send, read_all, request,
+        result_marker, run_result, send_params, wait_run_end, Mint, MAX_POLLS,
     },
     route::RunnerRoute,
     subject::{Capability, LlmRunnerSubject, Script, ScriptedPart, ScriptedToolCall, ScriptedTurn},
@@ -43,8 +42,6 @@ const INTERRUPTED_CASE: &str = "run_result_interrupted_not_cancelled";
 /// What one crash scenario observed.
 pub struct CrashObservation {
     history_version_before_b: Option<u64>,
-    history_version_after_b: Option<u64>,
-    stale_cursor_read: Option<Result<(), String>>,
     /// Session A's transcript before the kill, and after the restart.
     before_a: Vec<ReadMessage>,
     after_a: Vec<ReadMessage>,
@@ -64,16 +61,7 @@ pub struct CrashObservation {
     step_text: String,
     call: ScriptedToolCall,
     final_text: String,
-    /// After a run ends interrupted without dispatch, send another owner prompt.
-    /// Store the resulting transcript or the error from sending, waiting or reading;
-    /// absent when recovery did not take this sealing branch.
-    sealed_follow_up: Option<Result<Vec<ReadMessage>, String>>,
-    /// At `StepRecorded`, session B's history_version after an earlier finished run,
-    /// read before the kill, and its history_version after the restart. A recovery
-    /// that drops or rewrites the cut step must move B to a new history_version.
-    /// At `StepRecorded`, session B's transcript read before the kill, after
-    /// its earlier run ended. A recovery that keeps B's history_version must read
-    /// these messages back unchanged.
+    /// At `StepRecorded`, the earlier run's messages must survive unchanged.
     before_b: Vec<ReadMessage>,
 }
 
@@ -244,6 +232,25 @@ where
         .session_route(handle.inner(), &name_b, &owner)
         .await
         .map_err(|e| format!("reopening {name_b}: {e}"))?;
+    let recovered_run = if point == points::ADMITTED {
+        None
+    } else {
+        let mut recovered = None;
+        for _ in 0..MAX_POLLS {
+            if let Some(last) = head(&route_b).await?.last_run_state {
+                if Some(&last.run_id) != earlier_run.as_ref()
+                    && RunState::parse(&last.state).is_terminal()
+                {
+                    recovered = Some(last.run_id);
+                    break;
+                }
+            }
+            subject.pause().await;
+        }
+        Some(recovered.ok_or_else(|| {
+            format!("the run cut at {point} did not end after restart without a send retry")
+        })?)
+    };
     let retry: SendReply = decode(
         "the retried send",
         expect_ok(
@@ -251,30 +258,13 @@ where
             request(&route_b, ops::SESSION_SEND, params_b).await?,
         )?,
     )?;
-    let recovered_run =
-        wait_run_end(subject, &route_b, declared, earlier_run.as_deref(), &retry).await?;
+    let ended = wait_run_end(subject, &route_b, declared, earlier_run.as_deref(), &retry).await?;
+    if recovered_run.is_some_and(|id| id != ended.run_id) {
+        return Err("the retried send did not preserve the recovered run id".into());
+    }
     let (_, after_a) = read_all(&route_a).await?;
     let (_, after_b) = read_all(&route_b).await?;
     let head_b = head(&route_b).await?;
-    let history_version_after_b = Some(head_b.history_version);
-    let stale_cursor_read = match (history_version_before_b, before_b.first()) {
-        (Some(version), Some(first)) if version != head_b.history_version => Some(
-            read_refusal(
-                &route_b,
-                "cursor from before the rewrite",
-                &ReadRequest::after(&first.mid, version),
-            )
-            .await
-            .and_then(|error| {
-                expect_code(
-                    "cursor from before the rewrite",
-                    &error,
-                    errors::HISTORY_CHANGED,
-                )
-            }),
-        ),
-        _ => None,
-    };
     let invocations_after = subject.tool_invocations(&b_call.arguments).await;
     let run_result = match (
         &head_b.last_run_state,
@@ -283,59 +273,8 @@ where
         (Some(last), true) => Some(run_result(&route_b, &last.run_id).await?),
         _ => None,
     };
-    let sealed_follow_up = if point == points::STEP_RECORDED
-        && invocations_after == 0
-        && head_b
-            .last_run_state
-            .as_ref()
-            .is_some_and(|last| RunState::parse(&last.state) == RunState::Interrupted)
-    {
-        // One assistant step is already durable, so the follow-up consumes
-        // the script's second turn, just as resumption would have done.
-        Some(
-            async {
-                let reply: SendReply = decode(
-                    "the owner follow-up",
-                    expect_ok(
-                        "the owner follow-up",
-                        call(
-                            &route_b,
-                            ops::SESSION_SEND,
-                            send_params(
-                                subject,
-                                &name_b,
-                                false,
-                                &mint.next("follow-up"),
-                                &mint.next("send"),
-                                None,
-                            ),
-                        )
-                        .await?,
-                    )?,
-                )?;
-                wait_run_end(
-                    subject,
-                    &route_b,
-                    declared,
-                    Some(&recovered_run.run_id),
-                    &reply,
-                )
-                .await?;
-                let (_, messages) = read_all(&route_b).await?;
-                if subject.tool_invocations(&b_call.arguments).await != 0 {
-                    return Err("the never-sent call was dispatched on the follow-up".into());
-                }
-                Ok(messages)
-            }
-            .await,
-        )
-    } else {
-        None
-    };
     Ok(CrashObservation {
         history_version_before_b,
-        history_version_after_b,
-        stale_cursor_read,
         before_a,
         after_a,
         after_b,
@@ -348,7 +287,6 @@ where
         step_text,
         call: b_call,
         final_text,
-        sealed_follow_up,
         before_b,
     })
 }
@@ -365,26 +303,15 @@ pub fn check(
             .run_result
             .as_ref()
             .ok_or("the scenario read no run.result for the cut run")?;
-        return match result.run_state() {
-            RunState::Interrupted => Ok(()),
-            _ => Err(format!(
+        if result.run_state() != RunState::Interrupted {
+            return Err(format!(
                 "the run cut at {point} answers run.result {}, not interrupted",
                 result.state
-            )),
-        };
-    }
-    common(point, observed).map_err(|reason| {
-        if point == points::STEP_RECORDED {
-            let branch = if observed.invocations_after == 0 {
-                "sealed"
-            } else {
-                "resume"
-            };
-            format!("{branch} branch: {reason}")
-        } else {
-            reason
+            ));
         }
-    })?;
+        return check_crash_reason("run.result", result.reason.as_deref(), declared);
+    }
+    common(point, observed)?;
     let b = &observed.after_b;
     let last = observed
         .head_b
@@ -393,47 +320,47 @@ pub fn check(
         .expect("common checked the last run");
     let invoked = observed.invocations_after;
     let result_text = result_marker(&observed.call);
+    if matches!(
+        point,
+        points::SEND_RECORDED | points::STEP_RECORDED | points::TOOL_RESULT_RECORDED
+    ) {
+        if RunState::parse(&last.state) != RunState::Completed {
+            return Err(format!(
+                "the run cut at {point} must continue to completion, not end {}",
+                last.state
+            ));
+        }
+        expect_holding(b, &observed.final_text, 1, "the continued run's final text")?;
+    }
     match point {
+        points::SEND_RECORDED => {
+            if observed.invocations_at_kill != 0 || invoked != 1 {
+                return Err(format!(
+                    "the call must run once after recovery, not {} times by the kill and {invoked} times in all",
+                    observed.invocations_at_kill
+                ));
+            }
+        }
         points::STEP_RECORDED => {
-            // Zero observed tool invocations selects sealing; any invocation
-            // selects resumption, whose at-most-once limit is checked below.
-            let branch = if invoked == 0 { "sealed" } else { "resume" };
-            let check_branch = || -> Result<(), String> {
-                if observed.invocations_at_kill != 0 {
-                    return Err(format!(
-                        "the call ran {} times before its dispatch intent was durable",
-                        observed.invocations_at_kill
-                    ));
-                }
-                if invoked > 1 {
-                    return Err(format!(
-                        "at-most-once dispatch broke: the call ran {invoked} times"
-                    ));
-                }
-                if invoked == 0 {
-                    if RunState::parse(&last.state) != RunState::Interrupted {
-                        return Err(format!(
-                            "zero dispatches require interrupted, not {}",
-                            last.state
-                        ));
-                    }
-                    expect_holding(b, &observed.final_text, 0, "a later model turn's text")?;
-                    let follow_up = observed
-                        .sealed_follow_up
-                        .as_ref()
-                        .ok_or("no owner follow-up was observed")?
-                        .as_ref()
-                        .map_err(Clone::clone)?;
-                    check_sealed_history(observed, b, follow_up)?;
-                } else {
-                    expect_kept_step(b, observed)?;
-                    expect_holding(b, &observed.final_text, 1, "the continued run's final text")?;
-                    expect_holding(b, &result_text, 1, "the dispatched call's result")?;
-                    result_before_turn(b, &observed.call.tool_call_id, &observed.final_text)?;
-                }
-                Ok(())
-            };
-            check_branch().map_err(|reason| format!("{branch} branch: {reason}"))?;
+            if observed.invocations_at_kill != 0 {
+                return Err(format!(
+                    "the call ran {} times before its dispatch intent was durable",
+                    observed.invocations_at_kill
+                ));
+            }
+            if invoked != 1 {
+                return Err(format!(
+                    "recovery requires exactly one dispatch: the call ran {invoked} times"
+                ));
+            }
+            if observed.history_version_before_b != Some(observed.head_b.history_version)
+                || !observed.before_b.iter().all(|before| b.contains(before))
+            {
+                return Err("recovery changed earlier messages or history_version".into());
+            }
+            expect_kept_step(b, observed)?;
+            expect_holding(b, &result_text, 1, "the dispatched call's result")?;
+            result_before_turn(b, &observed.call.tool_call_id, &observed.final_text)?;
         }
         points::DISPATCH_INTENT => {
             if observed.invocations_at_kill > 1 || invoked != observed.invocations_at_kill {
@@ -448,6 +375,7 @@ pub fn check(
                     last.state
                 ));
             }
+            check_crash_reason("session.head", last.reason.as_deref(), declared)?;
             if holding(b, tool_result_reasons::OUTCOME_UNKNOWN) == 0 {
                 return Err("no message closes the cut call with outcome_unknown".into());
             }
@@ -511,6 +439,21 @@ pub fn check(
             expect_holding(b, &observed.final_text, 1, "the final turn's text")?;
         }
         _ => {}
+    }
+    Ok(())
+}
+
+fn check_crash_reason(
+    surface: &str,
+    reason: Option<&str>,
+    declared: &BTreeSet<Capability>,
+) -> Result<(), String> {
+    if declared.contains(&Capability::InterruptReason)
+        && reason != Some(interrupt_reasons::RUNNER_CRASH)
+    {
+        return Err(format!(
+            "{surface} reason is {reason:?}, not runner_crash after the unresolved dispatch"
+        ));
     }
     Ok(())
 }
@@ -612,203 +555,6 @@ fn expect_kept_step(messages: &[ReadMessage], observed: &CrashObservation) -> Re
         }
     }
     expect_holding(messages, &observed.step_text, 1, "the durable step's text")
-}
-
-/// A run sealed `interrupted` around a durable step whose call was never
-/// sent has two valid shapes (`CONTRACT.md` §14, property 4), and the
-/// follow-up must preserve the chosen one so no dangling call enters later
-/// model history:
-///
-/// - (a) drop the call, which rewrites a written message and so moves the
-///   session to a new history_version, whose old reads are refused `history_changed`;
-/// - (b) keep the call and append its never-executed result in the commit
-///   that ends the run, which only appends and so keeps the history_version.
-///
-/// The cut-run transcript decides the shape: no attribution entry for the
-/// call is shape (a), an entry is shape (b). A failure names the shape it
-/// was checked against.
-fn check_sealed_history(
-    observed: &CrashObservation,
-    cut: &[ReadMessage],
-    follow_up: &[ReadMessage],
-) -> Result<(), String> {
-    let id = &observed.call.tool_call_id;
-    let keys: Vec<_> = cut
-        .iter()
-        .chain(follow_up)
-        .flat_map(|m| &m.tool_calls)
-        .filter(|entry| entry.tool_call_id == *id)
-        .filter_map(|entry| entry.call_key.as_deref())
-        .collect();
-    let carries_call = |m: &ReadMessage| {
-        contains_id(&m.message, id) || keys.iter().any(|key| contains_id(&m.message, key))
-    };
-    if entries_for(cut, id).is_empty() {
-        check_dropped(observed, cut, follow_up, &carries_call).map_err(|reason| {
-            format!("closest to shape (a), the call dropped on a new history_version: {reason}")
-        })
-    } else {
-        check_kept(observed, cut, follow_up, &carries_call).map_err(|reason| {
-            format!(
-                "closest to shape (b), the call kept and closed in the sealing commit: {reason}"
-            )
-        })
-    }
-}
-
-/// Shape (a): the never-sent call is gone from the cut-run and follow-up
-/// transcripts, and the session is on a new history_version whose predecessor's
-/// reads are refused.
-fn check_dropped(
-    observed: &CrashObservation,
-    cut: &[ReadMessage],
-    follow_up: &[ReadMessage],
-    carries_call: &dyn Fn(&ReadMessage) -> bool,
-) -> Result<(), String> {
-    let id = &observed.call.tool_call_id;
-    let text_copies = holding(cut, &observed.step_text);
-    if text_copies > 1 {
-        return Err("the dropped call's assistant text is held more than once".into());
-    }
-    for messages in [cut, follow_up] {
-        if !entries_for(messages, id).is_empty() || messages.iter().any(carries_call) {
-            return Err("the dropped call remains in attribution or message history".into());
-        }
-        expect_holding(
-            messages,
-            &result_marker(&observed.call),
-            0,
-            "the dropped call's result",
-        )?;
-        expect_holding(
-            messages,
-            &observed.step_text,
-            text_copies,
-            "the dropped call's assistant text",
-        )?;
-    }
-    expect_holding(
-        follow_up,
-        &observed.final_text,
-        1,
-        "the later assistant turn",
-    )?;
-    // Dropping the call (and maybe its text) rewrote a written message,
-    // so the recovery must have started a new history_version (§4.2, §14).
-    if observed.history_version_before_b.is_none()
-        || observed.history_version_after_b == observed.history_version_before_b
-    {
-        return Err(format!(
-            "the recovery dropped the never-sent call from history but kept history_version {:?}: \
-             dropping or rewriting a written message starts a new history_version",
-            observed.history_version_after_b
-        ));
-    }
-    match &observed.stale_cursor_read {
-        Some(Ok(())) => Ok(()),
-        Some(Err(reason)) => Err(format!(
-            "the history_version moved from {:?} to {:?}, but {reason}",
-            observed.history_version_before_b, observed.history_version_after_b
-        )),
-        None => Err(
-            "the history_version moved, but no read of the old history_version was observed".into(),
-        ),
-    }
-}
-
-/// Shape (b): the history_version is unchanged and every message read before the
-/// kill reads back the same; the call is kept, not indeterminate, and the
-/// message right after it carries its result, already in the transcript
-/// read once the run ended. The follow-up only appends: the sealed
-/// transcript reads back unchanged and no message it writes carries the
-/// call, so the result was not written by a later commit.
-fn check_kept(
-    observed: &CrashObservation,
-    cut: &[ReadMessage],
-    follow_up: &[ReadMessage],
-    carries_call: &dyn Fn(&ReadMessage) -> bool,
-) -> Result<(), String> {
-    let id = &observed.call.tool_call_id;
-    match (
-        &observed.history_version_before_b,
-        &observed.history_version_after_b,
-    ) {
-        (Some(before), Some(after)) if before == after => {}
-        (before, after) => {
-            return Err(format!(
-                "the kept call needs the history_version unchanged, but it read {before:?} before the kill \
-                 and {after:?} after it"
-            ))
-        }
-    }
-    for message in &observed.before_b {
-        let after = cut.iter().find(|after| after.ordinal == message.ordinal);
-        if after != Some(message) {
-            return Err(format!(
-                "ordinal {} read {message:?} before the kill and {after:?} after the seal under \
-                 the same history_version: a seal that keeps the history_version only appends, so a message \
-                 already read never changes",
-                message.ordinal
-            ));
-        }
-    }
-    expect_kept_step(cut, observed)?;
-    let calls: Vec<_> = cut
-        .iter()
-        .enumerate()
-        .filter(|(_, m)| !m.tool_calls.is_empty() && carries_call(m))
-        .collect();
-    let [(at, call_message)] = calls.as_slice() else {
-        return Err(format!(
-            "the kept call is carried by {} messages, not one",
-            calls.len()
-        ));
-    };
-    let results = cut
-        .iter()
-        .filter(|m| m.tool_calls.is_empty() && carries_call(m))
-        .count();
-    let next = cut.get(at + 1);
-    if results != 1 || !next.is_some_and(|m| m.tool_calls.is_empty() && carries_call(m)) {
-        return Err(format!(
-            "dangling call {id}: once the run ended interrupted, the message right after the call \
-             at ordinal {} must carry its never-executed result, written in the commit that ended \
-             the run; found ordinal {:?} next and {results} messages carrying a result",
-            call_message.ordinal,
-            next.map(|m| m.ordinal)
-        ));
-    }
-    for message in cut {
-        let after = follow_up
-            .iter()
-            .find(|after| after.ordinal == message.ordinal);
-        if !after.is_some_and(|after| after.mid == message.mid && after.message == message.message)
-        {
-            return Err(format!(
-                "ordinal {} read {message:?} once the run ended and {after:?} after the owner's \
-                 follow-up",
-                message.ordinal
-            ));
-        }
-    }
-    let written_later: Vec<u64> = follow_up
-        .iter()
-        .filter(|m| !cut.iter().any(|sealed| sealed.ordinal == m.ordinal) && carries_call(m))
-        .map(|m| m.ordinal)
-        .collect();
-    if !written_later.is_empty() {
-        return Err(format!(
-            "dangling call {id} after the run ended: it is closed by ordinals {written_later:?}, \
-             written later; its result belongs in the commit that ended the run, not a later one"
-        ));
-    }
-    expect_kept_step(follow_up, observed)?;
-    expect_holding(
-        follow_up,
-        &observed.final_text,
-        1,
-        "the later assistant turn",
-    )
 }
 
 /// Result bodies are runner-specific. Join a non-call message to the call

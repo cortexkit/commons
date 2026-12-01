@@ -378,23 +378,11 @@ pub struct Defects {
     /// A call's key is minted from the model's tool_call_id, so a model id
     /// used in two steps gets the same key twice.
     pub call_key_from_model_id: bool,
-    /// Resume seals a run cut by a kill `cancelled` instead of
-    /// `interrupted`.
+    /// Recovery cancels a run whose dispatch intent was left unanswered.
     pub cancel_cut_runs: bool,
-    /// A never-sent call in a sealed run falsely reports an unknown outcome
-    /// through `indeterminate: true`.
-    pub sealed_call_indeterminate: bool,
-    /// Sealing leaves the never-sent call dangling in the next model history.
-    pub sealed_call_without_result: bool,
-    /// A seal that keeps the never-sent call ends the run without its
-    /// never-executed result and writes the result only when the owner's
-    /// next send arrives, in a later commit.
-    pub sealed_result_in_later_commit: bool,
-    /// A seal that keeps the never-sent call also changes the bytes of the
-    /// session's first message, already read, under the same lineage.
-    pub sealed_rewrites_read_message: bool,
-    /// Sealing hides attribution but leaves the dangling call in the raw message.
-    pub sealed_call_without_attribution: bool,
+    /// Recovery seals at the selected point even though no dispatch is unanswered.
+    pub seal_recoverable_crash_at: Option<&'static str>,
+    pub crash_reason_missing: bool,
     /// Resumption invokes a never-sent call twice, breaking at-most-once dispatch.
     pub dispatch_twice_on_resume: bool,
     /// A step holding `submit_result` still invokes its sibling calls at the
@@ -505,9 +493,6 @@ pub struct Defects {
     /// A template send carrying `"prompt": ""` is accepted as if it carried
     /// no prompt, instead of refused naming `template`.
     pub order_template_with_empty_prompt_accepted: bool,
-    /// A recovery that drops a never-sent call from history keeps the
-    /// session's lineage.
-    pub drop_keeps_lineage: bool,
     /// `session.read` serves the host's live record, so a host-side metadata
     /// change shows up in an entry's bytes under the same lineage.
     pub read_serves_live_host_metadata: bool,
@@ -535,6 +520,7 @@ pub struct Defects {
     pub delivered_steer_without_run_id: bool,
     /// A planned-stop seal deliberately omits its durable reason.
     pub interrupt_shutdown_reason_missing: bool,
+    pub interrupt_after_draining: bool,
     /// Sibling call positions are reversed without changing the listed calls.
     pub run_tool_calls_positions_swapped: bool,
     /// An open call falsely claims a stored result location.
@@ -726,16 +712,6 @@ pub struct Defects {
     pub upfront_accepts_stale: bool,
 }
 
-/// Recovery of a recorded assistant step whose tool calls were never sent.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum StepRecovery {
-    #[default]
-    Resume,
-    SealInterrupted,
-    SealDropStep,
-    SealDropCall,
-}
-
 /// What the subject and every module incarnation share: the scripted model
 /// and the scripted tool provider live outside the runner, so they survive
 /// its kills.
@@ -778,7 +754,6 @@ struct World {
     /// Store media the way a runner whose own schema keeps it inline does,
     /// as a `data:` URL `file` part that carries the digest nowhere.
     data_url_media: bool,
-    step_recovery: StepRecovery,
     queue_receipt_pending_then_unknown: bool,
     first_answer_pending: bool,
     steer_receipt_confirm: bool,
@@ -1519,6 +1494,7 @@ impl Module {
             user_command_gate: Mutex::new(()),
             replayed: AtomicBool::new(false),
         });
+        let mut last_point = "";
         if let Ok(text) = std::fs::read_to_string(&module.log) {
             module
                 .replayed
@@ -1526,11 +1502,17 @@ impl Module {
             for line in text.lines() {
                 let record: Value = serde_json::from_str(line)
                     .map_err(|e| HarnessError::new(format!("corrupt log: {e}")))?;
+                // A result written during an orderly drain is not a crash cut.
+                last_point = if record["recorded_at_drain"] == json!(true) {
+                    ""
+                } else {
+                    point_of(record["kind"].as_str().unwrap_or_default())
+                };
                 module.apply(&record);
             }
         }
         fork_answer::recover(&module);
-        let _ = module.resume();
+        let _ = module.resume(last_point);
         let pending: Vec<String> = module
             .sessions
             .lock()
@@ -1555,7 +1537,7 @@ impl Module {
     /// no stored reply, then resume runs interrupted by a kill. The durable log
     /// stores each reservation beside session state, so it survives a process
     /// restart.
-    fn resume(&self) -> Result<(), Killed> {
+    fn resume(&self, last_point: &str) -> Result<(), Killed> {
         let unfinished_commands: Vec<(String, String, UserCommandRec)> = self
             .sessions
             .lock()
@@ -1618,34 +1600,12 @@ impl Module {
                     .filter(|(_, call)| call.run_id == run_id && !call.intent)
                     .map(|(key, call)| (key.clone(), call.arguments.clone()))
                     .collect();
-                if !pending.is_empty() && self.world.step_recovery != StepRecovery::Resume {
-                    if matches!(
-                        self.world.step_recovery,
-                        StepRecovery::SealDropStep | StepRecovery::SealDropCall
-                    ) {
-                        self.commit(
-                            &session,
-                            json!({ "kind": "drop_step", "run_id": run_id,
-                            "keep_text": self.world.step_recovery == StepRecovery::SealDropCall }),
-                        )?;
-                    }
-                    // Keeping the call closes it with a never-executed result
-                    // in the same record that ends the run, as a hard stop does.
-                    let keep = self.world.step_recovery == StepRecovery::SealInterrupted;
-                    let defects = &self.world.defects;
-                    let sealed: Vec<&String> = pending
-                        .iter()
-                        .map(|(key, _)| key)
-                        .filter(|_| {
-                            keep && !defects.sealed_call_without_result
-                                && !defects.sealed_result_in_later_commit
-                        })
-                        .collect();
+                if self.world.defects.seal_recoverable_crash_at == Some(last_point) {
+                    let sealed: Vec<_> = pending.into_iter().map(|(key, _)| key).collect();
                     self.commit(
                         &session,
                         json!({ "kind": "terminal", "run_id": run_id,
-                        "state": "interrupted", "sealed": sealed,
-                        "rewrite_read": keep && defects.sealed_rewrites_read_message }),
+                        "state": "interrupted", "sealed": sealed }),
                     )?;
                 } else {
                     if self.world.defects.dispatch_twice_on_resume {
@@ -1669,9 +1629,13 @@ impl Module {
             } else {
                 "interrupted"
             };
+            let reason = (state == "interrupted"
+                && self.world.serves(groups::INTERRUPT_REASON)
+                && !self.world.defects.crash_reason_missing)
+                .then_some(cortexkit_role_llm_runner::run::interrupt_reasons::RUNNER_CRASH);
             self.commit(
                 &session,
-                json!({ "kind": "terminal", "run_id": run_id, "state": state }),
+                json!({ "kind": "terminal", "run_id": run_id, "state": state, "reason": reason }),
             )?;
         }
         Ok(())
@@ -1728,14 +1692,6 @@ impl Module {
             if let Some(sess) = self.sessions.lock().unwrap().get(session) {
                 record["output_sets"] = output_refs::capture(sess, &record, &self.world.defects);
             }
-        }
-        if self.world.serves(groups::INTERRUPT_REASON)
-            && record["kind"] == "terminal"
-            && record["state"] == "interrupted"
-            && record.get("reason").is_none()
-        {
-            record["reason"] =
-                json!(cortexkit_role_llm_runner::run::interrupt_reasons::RUNNER_CRASH);
         }
         record["session"] = json!(session);
         record["at"] = json!(self.world.now());
@@ -2362,32 +2318,6 @@ impl Module {
                 };
                 sess.push(body, &run_id, keys);
             }
-            "drop_step" => {
-                let run_id = text("run_id");
-                // Dropping a written message starts a new lineage, so no
-                // reader sees changed bytes under the old one.
-                if !self.world.defects.drop_keeps_lineage {
-                    sess.lineage = format!("{}-r", sess.lineage);
-                    sess.history_version += 1;
-                }
-                sess.calls.retain(|_, call| call.run_id != run_id);
-                if record["keep_text"] == json!(true) {
-                    for message in sess
-                        .messages
-                        .iter_mut()
-                        .filter(|m| m.run_id == run_id && !m.calls.is_empty())
-                    {
-                        message.calls.clear();
-                        if let Some(parts) = message.body["parts"].as_array_mut() {
-                            parts.retain(|part| part["type"] != "tool_call");
-                        }
-                    }
-                } else {
-                    sess.messages
-                        .retain(|m| m.run_id != run_id || m.calls.is_empty());
-                }
-                // The new lineage numbers afresh.
-            }
             "intent" => {
                 if let Some(call) = sess.calls.get_mut(&text("call_key")) {
                     call.intent = true;
@@ -2476,11 +2406,6 @@ impl Module {
                         &run_id,
                         Vec::new(),
                     );
-                }
-                if record["rewrite_read"] == json!(true) {
-                    if let Some(first) = sess.messages.first_mut() {
-                        first.body["text"] = json!(format!("{} (rewritten)", first.body["text"]));
-                    }
                 }
                 for blocked in record["blocked"].as_array().into_iter().flatten() {
                     let key = blocked["call_key"].as_str().unwrap();
@@ -4745,32 +4670,6 @@ impl Module {
             "run-{}",
             self.sessions.lock().unwrap()[session].runs.len() + 1
         );
-        if self.world.defects.sealed_result_in_later_commit {
-            // A recovery that kept a never-sent call and ended its run
-            // `interrupted` without a result closes that call only now, in a
-            // later commit than the one that ended the run.
-            let open: Vec<String> = {
-                let sessions = self.sessions.lock().unwrap();
-                let sess = &sessions[session];
-                sess.calls
-                    .iter()
-                    .filter(|(_, call)| {
-                        !call.intent
-                            && !call.result
-                            && sess
-                                .run(&call.run_id)
-                                .is_some_and(|run| run.state == "interrupted")
-                    })
-                    .map(|(key, _)| key.clone())
-                    .collect()
-            };
-            for key in open {
-                self.commit(
-                    session,
-                    json!({ "kind": "result", "call_key": key, "content": {"executed": false} }),
-                )?;
-            }
-        }
         // A pending change that is due applies here, at the start of the
         // run, never inside one already running.
         self.apply_due_change(session)?;
@@ -5387,21 +5286,11 @@ impl Module {
         let tool_calls = m
             .calls
             .iter()
-            .filter(|key| {
-                !(self.world.defects.sealed_call_without_attribution
-                    && run.is_some_and(|run| run.state == "interrupted")
-                    && !sess.calls[*key].intent)
-            })
             .map(|key| {
                 let call = &sess.calls[key];
                 let mut entry = ToolCallAttribution::new(&call.tool_call_id)
                     .with_call_key(key)
-                    .with_indeterminate(
-                        (call.intent && !call.result)
-                            || (self.world.defects.sealed_call_indeterminate
-                                && !call.intent
-                                && run.is_some_and(|run| run.state == "interrupted")),
-                    );
+                    .with_indeterminate(call.intent && !call.result);
                 if call.intent {
                     entry = entry.with_dispatched_to(TOOL_MODULE);
                 }
@@ -6504,29 +6393,58 @@ fn unknown_field(params: &Value, allowed: &[&str]) -> Option<String> {
 
 pub struct FakeHandle(Arc<Module>);
 
-impl Drop for FakeHandle {
-    fn drop(&mut self) {
-        if self.0.alive.load(Ordering::SeqCst) && self.0.world.serves(groups::INTERRUPT_REASON) {
-            let active: Vec<_> = self
+impl FakeHandle {
+    fn stop(&self, zero_drain: bool) -> Result<(), Killed> {
+        if self.0.alive.load(Ordering::SeqCst) {
+            let unanswered: Vec<_> = self
                 .0
                 .sessions
                 .lock()
                 .unwrap()
                 .iter()
                 .flat_map(|(name, sess)| {
-                    sess.runs
+                    sess.calls
                         .iter()
-                        .filter(|run| run.state == "active")
-                        .map(move |run| (name.clone(), run.run_id.clone()))
+                        .filter(|(_, call)| {
+                            call.intent
+                                && !call.result
+                                && sess
+                                    .runs
+                                    .iter()
+                                    .any(|run| run.run_id == call.run_id && run.state == "active")
+                        })
+                        .map(move |(key, call)| (name.clone(), call.run_id.clone(), key.clone()))
                 })
                 .collect();
-            for (session, run) in active {
-                let reason = (!self.0.world.defects.interrupt_shutdown_reason_missing)
+            let mut seals = BTreeSet::new();
+            for (session, run, key) in unanswered {
+                if !zero_drain {
+                    self.0.commit(
+                        &session,
+                        json!({"kind":"result", "call_key":key,
+                        "content":null, "reason":errors::tool_result_reasons::OUTCOME_UNKNOWN,
+                        "recorded_at_drain":true}),
+                    )?;
+                }
+                if zero_drain || self.0.world.defects.interrupt_after_draining {
+                    seals.insert((session, run));
+                }
+            }
+            for (session, run) in seals {
+                let reason = (self.0.world.serves(groups::INTERRUPT_REASON)
+                    && !self.0.world.defects.interrupt_shutdown_reason_missing)
                     .then_some(cortexkit_role_llm_runner::run::interrupt_reasons::RUNNER_SHUTDOWN);
-                let _ = self.0.commit(&session, json!({"kind":"terminal", "run_id":run, "state":"interrupted", "reason":reason}));
+                self.0.commit(&session, json!({"kind":"terminal", "run_id":run, "state":"interrupted", "reason":reason}))?;
             }
         }
         self.0.alive.store(false, Ordering::SeqCst);
+        Ok(())
+    }
+}
+
+impl Drop for FakeHandle {
+    fn drop(&mut self) {
+        let _ = self.stop(false);
     }
 }
 
@@ -6704,7 +6622,6 @@ pub struct FakeSubject {
     pub advertise_status: bool,
     pub cancel_step_boundary: bool,
     pub defects: Defects,
-    pub step_recovery: StepRecovery,
     pub capabilities: BTreeSet<Capability>,
     pub delivery_order_modes: Option<Vec<String>>,
     pub kill_points: Vec<&'static str>,
@@ -6793,6 +6710,7 @@ pub fn served() -> BTreeSet<Capability> {
         Capability::Queue,
         Capability::Retract,
         Capability::HoldToolCalls,
+        Capability::ZeroDrainStop,
         Capability::HoldContextCeiling,
         Capability::HostMetadataChange,
         Capability::RenderedModelInput,
@@ -6858,7 +6776,6 @@ impl FakeSubject {
             advertise_status: false,
             cancel_step_boundary: true,
             defects,
-            step_recovery: StepRecovery::Resume,
             capabilities: served(),
             delivery_order_modes: None,
             without_plans: false,
@@ -6926,7 +6843,6 @@ impl FakeSubject {
                     cancel_step_boundary: self.cancel_step_boundary,
                     defects: self.defects,
                     data_url_media: self.data_url_media,
-                    step_recovery: self.step_recovery,
                     queue_receipt_pending_then_unknown: self.queue_receipt_pending_then_unknown,
                     first_answer_pending: self.first_answer_pending,
                     steer_receipt_confirm: self.steer_receipt_confirm,
@@ -7146,6 +7062,12 @@ impl Harness for FakeSubject {
 
 #[async_trait]
 impl LlmRunnerSubject for FakeSubject {
+    async fn stop_with_zero_drain(&self, handle: FakeHandle) -> Result<(), HarnessError> {
+        handle
+            .stop(true)
+            .map_err(|Killed| HarnessError::new("runner crashed during its zero-drain stop"))
+    }
+
     fn serves_harnesses(&self) -> Option<Vec<String>> {
         (self.defects.serves_describe != Some("unsupported")).then(|| vec!["host".into()])
     }

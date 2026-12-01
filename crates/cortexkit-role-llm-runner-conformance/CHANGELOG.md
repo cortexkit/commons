@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.19.0
+
+- Pin cortexkit-role-llm-runner `=0.10.8`. Check that a run continues when
+  orderly shutdown settles its held call, and use the optional `ZeroDrainStop`
+  adapter hook to check durable `runner_shutdown` with no recorded result.
+- Crash cases now require runs to resume after restart if no dispatched
+  tool call was left unanswered. A runner that ends such a run as
+  `interrupted` fails these checks. If the runner crashed at
+  `DispatchIntent` before recording a result, the run must still end
+  `interrupted`, not `cancelled`.
+
 ## 0.18.9
 
 - Pin cortexkit-role-llm-runner `=0.10.7` (`cache.chain` on step facts).

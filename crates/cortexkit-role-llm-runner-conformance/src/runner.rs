@@ -125,9 +125,10 @@ where
                         "crash_at_DispatchIntent"
                             | "run_result_interrupted_not_cancelled"
                             | "interrupt_reason_shutdown_durable"
+                            | "restart_resumes_drained_call"
                     ) {
                     Ok(Ending::Inapplicable(
-                        "surviving hosts use restart_survival instead of restart-based sealing"
+                        "a surviving host can keep the tool call in flight across runner restarts"
                             .into(),
                     ))
                 } else if let Err(error) = mode_gate {
@@ -188,8 +189,17 @@ where
                     )
                     .await
                     .map(|()| Ending::Passed)
-                } else if spec.name == "interrupt_reason_shutdown_durable" {
-                    crate::interrupt_reason::shutdown(subject, work_dir, &declared, &mint)
+                } else if matches!(
+                    spec.name,
+                    "interrupt_reason_shutdown_durable" | "restart_resumes_drained_call"
+                ) {
+                    use crate::interrupt_reason::Drain;
+                    let drain = if spec.name == "interrupt_reason_shutdown_durable" {
+                        Drain::Zero
+                    } else {
+                        Drain::Ordinary
+                    };
+                    crate::interrupt_reason::shutdown(subject, work_dir, &declared, &mint, drain)
                         .await
                         .map(|()| Ending::Passed)
                 } else if spec.name == crate::promote::REPLAY {

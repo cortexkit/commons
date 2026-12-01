@@ -2898,19 +2898,33 @@ whichever runner served it.
 
 ### 6.5 `interrupt_reason`: durable interrupted-run reasons
 
+- [pinned] A run that a runner restart stops or cuts continues under the
+  same `run_id` after restart, except for the interrupted seals below. The
+  runner requests a model response cut in flight again, and continues from
+  any results already recorded. This applies regardless of the restart
+  option named by the send. Runners keep accepting their existing
+  `on_restart` values; the value does not choose whether a run continues (§9).
 - [pinned] A runner declaring `interrupt_reason` records a reason durably
-  when it seals an `interrupted` run. Known values are `runner_shutdown`
-  (`run::interrupt_reasons::RUNNER_SHUTDOWN`), sealed during a planned stop,
-  `runner_crash` (`RUNNER_CRASH`), sealed at the next start after the
-  runner died, and `host_exited` (`HOST_EXITED`), sealed when the harness
-  host the runner drives exited while the runner itself stayed up.
-  Under `restart_survival`, §14.4 R1–R2 excepts restart-based sealing:
-  `host_exited` also covers a host proven gone during recovery, and
-  `host_unknown` (`HOST_UNKNOWN`) records an owner's Stop or interrupt of
-  a session's turn whose host liveness is unknown. No host request is sent
-  for that immediate settlement.
-  Unlike `host_exited`, `host_interrupted` (`HOST_INTERRUPTED`) means the
-  host aborted the turn while its process kept running.
+  when it seals an `interrupted` run. Known values are:
+  - `runner_shutdown` (`run::interrupt_reasons::RUNNER_SHUTDOWN`): a planned
+    stop seals the run only if a dispatched tool call has no recorded result
+    at the seal. A result recorded by the runner during its drain (for example,
+    `outcome_unknown`) counts as a recorded result, even if the provider
+    never answered.
+  - `runner_crash` (`RUNNER_CRASH`): the next start seals a run left by process
+    death with a tool call that may have reached its provider and has no
+    recorded result at the seal. A durable dispatch intent without a result
+    counts (§14).
+  - `restart_loop` (`RESTART_LOOP`): restarts cut the same step for the third
+    time.
+  - `host_exited` (`HOST_EXITED`): the harness host exited while the runner
+    stayed up, or was proven gone during `restart_survival` recovery (§14.4 R2).
+  - `host_unknown` (`HOST_UNKNOWN`): under `restart_survival`, the owner
+    stopped or interrupted a session's turn whose host liveness was unknown.
+    No host request is sent for that immediate settlement (§14.4 R2).
+  - `host_interrupted` (`HOST_INTERRUPTED`): the host aborted the turn while
+    its process kept running.
+
   Runner-specific values are allowed: `reason` stays decoded open, with no
   new wire member.
 - [pinned] The recorded value is the same on `run.result`, `run.status` and
@@ -3435,6 +3449,8 @@ Model-view reads and replacement-entry pages are not part of this contract.
     message starts. The in-flight model stream is aborted and its partial
     step discarded. A running tool call is waited on up to its deadline,
     never killed, so at-most-once holds.
+- [pinned] Delivery mode does not choose how a run recovers after a runner
+  restart. See §6.5 for restart behavior, including runner-specific `on_restart`.
 - [pinned] `steer`, `queue` and `interrupt` are each declared on their own
   (§3). An absent `delivery` means `queue`, and `queue` is a declared group
   like the others. A runner refuses a mode it does not declare as
@@ -8614,8 +8630,9 @@ above.
   not be repeated just to see it. No truncation or redispatch (§11.3.1).
 
 - [pinned] `outcome_unknown`: the call had a dispatch intent and no result at
-  a restart, or a daemon upgrade cut it off and its result couldn't be
-  recovered (§14.5); it may or may not have run, and is never re-dispatched
+  a restart or at a planned stop's drain, or a daemon upgrade cut it off and
+  its result couldn't be recovered (§14.5). It may or may not have run, and
+  is never re-dispatched
   under that key. `restart_survival` first resolves custody under §14.4 R7; only
   Pure tools may be tried again under a fresh key there. A call that was sent
   and whose reply was lost while the runner kept running also gets this result
@@ -8707,18 +8724,22 @@ state root (`cortexkit-role-harness`):
    `history_version` after a rewrite is refused `history_changed`. A cut
    is not a rewrite: it never raises the version or invalidates the read.
 3. [pinned] **One terminal per run.** Every run reaches exactly one terminal
-   state. A run cut by a kill ends `interrupted`, never `cancelled`, and
-    never gets a second terminal. A kill of only the runner does not cut a
-    surviving host's run under `restart_survival` (§14.4 R1).
+   state. After a kill, a run with a tool call that may have reached its
+   provider and still has no recorded result at the seal ends `interrupted`,
+   never `cancelled`. Otherwise the runner continues the same run (§6.5),
+   unless the restart cuts the same step for the third time. A kill of only
+   the runner does not cut a surviving host's run under `restart_survival`
+   (§14.4 R1).
 4. [pinned] **At-most-once dispatch.** A tool call is dispatched at most
    once. A call with a durable dispatch intent and no result is closed with
     an `outcome_unknown` result before any later model call in the session
     (except the custody resolution and fresh-key Pure retry of §14.4 R7),
    is visible as indeterminate until then, and is never re-dispatched. A call
-   whose step is durable but whose intent is not was never sent. The runner
-   either resumes the run and dispatches it exactly once, or seals the run
-   `interrupted` without dispatching it. Either way the call is never marked
-   indeterminate, its tool runs at most once, and no later request carries
+   whose step is durable but whose intent is not was never sent. When the
+   run continues the runner dispatches that call exactly once. If the run
+   must be sealed `interrupted` under §6.5, it never dispatches that call.
+   Either way the call is never marked indeterminate, its tool runs at most
+   once, and no later request carries
    the call without a result. A seal has exactly two valid shapes for such a
    written but never-dispatched call, and the follow-up preserves the shape
    the seal chose:
@@ -9103,21 +9124,21 @@ to the session's whole length.
   and `live_events`; `check_describe` names missing dependencies
   `restart_survival_without_interrupt_reason` and
   `restart_survival_without_live_events`. It requires the ops listed in §3,
-  and extends `session.history` where served. Without the group, the existing
-  crash and shutdown rules stand unchanged. A host can serve many sessions;
+  and extends `session.history` where served. Without the group, §6.5 and
+  §14 govern recovery. A host can serve many sessions;
   none of the session-turn actions below means stopping or killing a host
   process.
   Survival assumes the same durable runner store. Restoring an older copy is
   not a surviving restart; the existing restore and cursor-expiry rules apply.
 
-- [pinned] **R1 — A run survives with its host.** This extends §6's run
-  lifecycle and excepts §6.5's `runner_shutdown` / `runner_crash` sealing and
-  §14 property 3 when the host survives. When a restarted runner finds a
-  session's host still running, every active run stays active under the same
+- [pinned] **R1 — A run survives with its host.** A runner restart does not
+  cut a step still running on a surviving host or seal its run under §6.5.
+  When a restarted runner finds a session's host still running, every
+  active run stays active under the same
   `run_id`. Its end comes only from host evidence: the host's turn ending,
   its own exit, or its plugin's terminal report. No restart-caused timeout
-  ends it, and it is never sealed `runner_crash`. Explicit caller deadlines
-  still apply, including a send's `expires_at_ms` and run limits in the plan.
+  ends it. Explicit caller deadlines still apply, including a send's
+  `expires_at_ms` and run limits in the plan.
   An explicit owner stop remains effective under R2.
 
 - [pinned] **R2 — Unknown host.** This extends §4.3's head metadata and
@@ -9126,7 +9147,7 @@ to the session's whole length.
   its runs stay active, `session.head` carries `host: "unknown"`, and the
   session is degraded; the runner never starts a second host in its place.
   Only a host proven gone, by pid **and start time** or its own signal,
-  ends its runs under the existing rules, with `host_exited`. The owner's
+  ends its runs with `host_exited`. The owner's
   Stop or interrupt instead settles the affected run at once as
   `interrupted` with `reason: "host_unknown"`, sending nothing to the host.
   Even a requested `step_boundary` Stop settles immediately here, because the
