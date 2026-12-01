@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.7
+
+- Add typed `agent.list` pages with optional gone agents and typed
+  `hub.move_status` replies with the recorded hub ID, move state, and hold status.
+- Bundle byte-identical captures from `agent-identity-reads-v1.4` and
+  `hub-move-v1.1` and round-trip their replies, including refusals.
+
 ## 0.1.6
 
 - Add typed `agent.sessions` params, paginated replies, and session records.

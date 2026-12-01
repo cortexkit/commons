@@ -6,11 +6,10 @@
 > stored data and interfaces. Pin an exact version if you depend on it.
 
 Serde-only requests and replies for the agent registry's `context.project`,
-`context.session`, `agent.resolve`, `agent.where`, `agent.where_many`,
+`context.session`, `agent.resolve`, `agent.list`, `agent.where`, `agent.where_many`,
 `agent.sessions`, `agent.session_for_ref`, `agent.session_for_runner`,
-`agent.session_for_harness`, and `agent.fleet_identity` reads. Version 0.1.2 adds
-harness session lookup compatibly to 0.1.1, including sessions without a recorded
-runner.
+`agent.session_for_harness`, and `agent.fleet_identity` reads, plus replies for
+`hub.move_status`.
 
 The crate does no I/O, automatic ID/path validation, or cross-field validation.
 `is_valid_box_id` provides an explicit check for box IDs. Params
@@ -47,8 +46,10 @@ Never infer write or activation permission from an unfamiliar state.
 `R` below means writer-required, non-null; `R+N` means writer-required, nullable;
 `O` means omitted when unavailable. Nullable fields use `Option<T>`: as in the
 project crate, readers generally also accept omission and serialize `None` as null.
-The harness lookup reply's `runner` and a set project pack's `status` accept null
-but refuse omission. Optional members use `Presence<T>` with omission preserved.
+The harness lookup reply's `runner`, the `status` field on a recorded project
+pack, and the hub move status reply's `installed_hub_id` accept null but refuse
+omission.
+Optional members can use `Presence<T>` with omission preserved.
 JSON-valued `Presence<Value>`
 also preserves a present null separately from a missing member. The types do not
 validate the handler's presence/ordering/reachability invariants.
@@ -199,6 +200,23 @@ captured through a real merge: the merged agent (`status: "merged"`, populated
 `merged_into`, and `gone` with `reason: "merged"` and `into_agent_id`) and the
 surviving agent, which is live. Every resolve field is therefore present in a
 captured sample.
+
+## `agent.list`
+
+`AgentListParams` covers the sampled params: optional `include_gone` (default
+false), `limit` (default 50, valid range 1–200), and `cursor` (omit on the first
+request). Gone agents count toward `limit`. The registry validates the limit and
+rejects an empty cursor. The typed params reject unknown members and do not model
+the registry's additional, unsampled filters.
+
+`AgentListReply` contains live `agents`, the machine-local journal `generation`,
+and the registry instance `incarnation`. Each `AgentListEntry` has `agent_id`,
+`name`, `name_version`, `tag`, `labels`, `role`, `created_at` (Unix milliseconds),
+and `agent_generation` (the row's generation, not the journal head). `gone`
+contains `AgentListGoneEntry` records with `agent_id` and the same `AgentGone`
+payload as `agent.resolve`. Empty `gone` is omitted, and `next_cursor` is omitted
+on the last page. Neither is written as null. Pass `next_cursor` back as `cursor`
+to continue. Roles and gone reasons preserve unfamiliar strings.
 
 ## `agent.where` and `agent.where_many`
 
@@ -453,6 +471,19 @@ empty/overlong string bounds/control-character failures are **untested by the
 published captures**. Only the session lookups have string bounds; no fleet token
 value is invalid. The crate does not simulate these handler checks.
 
+## `hub.move_status`
+
+The request takes an empty params object. `HubMoveStatusReply` contains a
+required, nullable `installed_hub_id` and a `HubMoveState`: `installed`, `seeding`,
+`join_pending`, `fenced`, `backfill_incomplete`, or a preserved unfamiliar string.
+`installed` with a null ID means no hub has been recorded. Compare
+`installed_hub_id` as well as `state` when checking which hub is installed.
+
+`moves_held` reports whether new agent moves are held independently of `state`.
+`hold_until_ms` is the Unix millisecond deadline of an active time-limited
+admission hold and is omitted when no such deadline applies, even if moves are held.
+Do not treat an unfamiliar state as ready.
+
 ## Refusals
 
 All operations preserve unknown refusal codes/message/detail through shared
@@ -466,12 +497,14 @@ Domain errors retain their own code/message/detail.
 | `context.project` | `invalid_params`; unregistered existing folders resolve implicitly rather than `unknown_project`. |
 | `context.session` | `invalid_params`, `unknown_agent` (also malformed IDs), `gone` with gone detail, `claim_integrity_failed`, `store_corrupt`. |
 | `agent.resolve` | `invalid_request`; unknown and terminal identities are successful answers, not `unknown_agent`/`gone` refusals. |
+| `agent.list` | `invalid_cursor` for an out-of-range limit or empty cursor; `invalid_request` for an unknown param. |
 | `agent.where` | `invalid_request`, `unknown_agent`, `gone` with gone detail, `claim_integrity_failed`; internal projection serialization can yield `invalid_params`. |
 | `agent.where_many` | Same as where, but skips `unknown_agent`; duplicate/out-of-range/invalid IDs yield `invalid_request`. |
 | `agent.session_for_ref` | `invalid_request` for decode/bounds; `not_found` for an absent exact reference. |
 | `agent.session_for_runner` | `invalid_request` for decode/bounds; `not_found` for an absent pair, including runnerless bindings. |
 | `agent.session_for_harness` | `invalid_request` for malformed params; `not_found` for an absent harness/session pair. |
 | `agent.fleet_identity` | `invalid_request` for extra params/envelope/decode, never a token value. No unknown-agent, bad-token, stale-token or `not_found` refusal; an empty fleet succeeds. |
+| `hub.move_status` | `invalid_params` for an unknown param. |
 
 The lists above are not an exhaustive future refusal vocabulary.
 

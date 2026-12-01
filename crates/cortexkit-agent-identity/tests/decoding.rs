@@ -9,6 +9,79 @@ fn round_trip<T: DeserializeOwned + Serialize>(value: Value) -> T {
 }
 
 #[test]
+fn agent_list_params_omit_unset_fields_and_keep_explicit_false() {
+    let params = AgentListParams::new(None, None, None);
+    assert_eq!(serde_json::to_value(params).unwrap(), json!({}));
+
+    let params = AgentListParams::new(Some(false), Some(10), None);
+    let request = Request::new("agent.list", params);
+    assert_eq!(
+        serde_json::to_value(request).unwrap(),
+        json!({"method": "agent.list", "params": {"include_gone": false, "limit": 10}}),
+    );
+}
+
+#[test]
+fn agent_list_reply_omits_empty_gone_and_rejects_null() {
+    let page = json!({"agents": [], "generation": 42, "incarnation": "instance"});
+    let decoded = round_trip::<AgentListReply>(page.clone());
+    assert!(decoded.gone.is_empty());
+    assert!(decoded.next_cursor.is_missing());
+
+    let mut empty = page.clone();
+    empty["gone"] = json!([]);
+    let decoded: AgentListReply = serde_json::from_value(empty).unwrap();
+    assert_eq!(serde_json::to_value(decoded).unwrap(), page);
+
+    for field in ["gone", "next_cursor"] {
+        let mut null = page.clone();
+        null[field] = Value::Null;
+        assert!(serde_json::from_value::<AgentListReply>(null).is_err());
+    }
+}
+
+#[test]
+fn agent_list_reply_keeps_unfamiliar_roles_and_gone_reasons() {
+    let page = round_trip::<AgentListReply>(json!({
+        "agents": [{
+            "agent_generation": 1, "agent_id": "agent_12345678", "created_at": 10,
+            "labels": ["work"], "name": "Vela", "name_version": 1,
+            "role": "future-role", "tag": "Research assistant"
+        }],
+        "generation": 42,
+        "gone": [{
+            "agent_id": "agent_87654321", "gone": {"reason": "future-reason", "at": 123}
+        }],
+        "incarnation": "instance"
+    }));
+    assert_eq!(
+        page.agents[0].role,
+        FleetAgentRole::Other("future-role".into())
+    );
+    assert_eq!(
+        page.gone[0].gone.reason,
+        GoneReason::Other("future-reason".into())
+    );
+}
+
+#[test]
+fn hub_move_status_requires_nullable_hub_and_preserves_unfamiliar_state() {
+    let reply = json!({"installed_hub_id": null, "state": "future-state", "moves_held": false});
+    let status = round_trip::<HubMoveStatusReply>(reply.clone());
+    assert_eq!(status.installed_hub_id, None);
+    assert_eq!(status.state, HubMoveState::Other("future-state".into()));
+    assert!(status.hold_until_ms.is_missing());
+
+    let mut null_deadline = reply;
+    null_deadline["hold_until_ms"] = Value::Null;
+    assert!(serde_json::from_value::<HubMoveStatusReply>(null_deadline).is_err());
+    assert!(serde_json::from_value::<HubMoveStatusReply>(
+        json!({"state": "installed", "moves_held": false})
+    )
+    .is_err());
+}
+
+#[test]
 fn resolve_hand_built_round_trip() {
     // The merged case remains unsampled; these constructed values are not handler captures.
     let request = Request::new(

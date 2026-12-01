@@ -422,6 +422,75 @@ wire_struct!(AgentWhereEntry {
 wire_struct!(AgentWhereManyReply { agents: Vec<AgentWhereEntry> });
 
 wire_struct!(
+    /// Page params for `agent.list`. This type covers `include_gone`, `limit`,
+    /// and `cursor`; other filters accepted by the registry are not modeled.
+    #[serde(deny_unknown_fields)]
+    AgentListParams {
+        /// Include gone agents. The registry defaults to live agents only.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        include_gone: Option<bool>,
+        /// Maximum rows per page, including gone agents. The registry defaults
+        /// to 50 and accepts 1 through 200.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        limit: Option<u64>,
+        /// Resume after this cursor from the previous page. Omit for the first page.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        cursor: Option<String>,
+    }
+);
+
+wire_struct!(
+    /// Sampled fields of a live agent listed by `agent.list`.
+    AgentListEntry {
+        /// Generation of this agent record, not the registry journal position.
+        agent_generation: i64,
+        /// Stable identifier of the agent.
+        agent_id: String,
+        /// Creation time in Unix milliseconds.
+        created_at: i64,
+        /// Labels attached to the agent.
+        labels: Vec<String>,
+        /// Current display name.
+        name: String,
+        /// Version of the display name.
+        name_version: i64,
+        /// Registry role, with unfamiliar strings preserved.
+        role: FleetAgentRole,
+        /// Human-readable description of the agent's purpose.
+        tag: String,
+    }
+);
+
+wire_struct!(
+    /// A terminal agent listed when `include_gone` is enabled.
+    AgentListGoneEntry {
+        /// Identifier of the deleted or merged agent.
+        agent_id: String,
+        /// Terminal timestamp, reason, and merge destination when present.
+        gone: AgentGone,
+    }
+);
+
+wire_struct!(
+    /// One page of live and optionally gone agents.
+    AgentListReply {
+        /// Live agents on this page, possibly empty.
+        agents: Vec<AgentListEntry>,
+        /// Machine-local registry journal head, not an individual agent generation.
+        generation: i64,
+        /// Gone agents on this page. They count toward the page limit;
+        /// the wire member is omitted when this list is empty.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        gone: Vec<AgentListGoneEntry>,
+        /// Registry instance incarnation, which scopes the journal generation.
+        incarnation: String,
+        /// Cursor to pass to the next request. Absent on the last page, never null.
+        #[serde(default, skip_serializing_if = "Presence::is_missing")]
+        next_cursor: Presence<String>,
+    }
+);
+
+wire_struct!(
     /// Session page params. The agent registry validates cursors and limit bounds.
     #[serde(deny_unknown_fields)]
     AgentSessionsParams {
@@ -627,5 +696,31 @@ wire_struct!(
         token: String, unchanged: bool,
         #[serde(default, skip_serializing_if = "Presence::is_missing")]
         agents: Presence<Vec<FleetAgentIdentity>>,
+    }
+);
+
+open_string!(
+    /// Hub move state. An unfamiliar value does not establish readiness.
+    HubMoveState {
+        Installed => "installed", Seeding => "seeding", JoinPending => "join_pending",
+        Fenced => "fenced", BackfillIncomplete => "backfill_incomplete",
+    }
+);
+
+wire_struct!(
+    /// Current hub and admission-hold status returned by `hub.move_status`.
+    HubMoveStatusReply {
+        /// Locally recorded hub ID, or null if no hub has been recorded.
+        /// Compare this ID as well as `state` when checking which hub is installed.
+        #[serde(deserialize_with = "Option::deserialize")]
+        installed_hub_id: Option<String>,
+        /// Current hub move state. `installed` can occur without a recorded hub.
+        state: HubMoveState,
+        /// Whether new agent moves are currently held, independently of `state`.
+        moves_held: bool,
+        /// Unix millisecond deadline of an active time-limited admission hold.
+        /// Absent if there is no such deadline, even when moves are held.
+        #[serde(default, skip_serializing_if = "Presence::is_missing")]
+        hold_until_ms: Presence<i64>,
     }
 );

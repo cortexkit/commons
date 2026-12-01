@@ -23,6 +23,9 @@ const SHARING_OFF: &str = include_str!("../test-vectors/agent-sessions-v1/where-
 const RESOLVE: &str = include_str!("../test-vectors/agent-identity-reads-v1/agent-resolve.json");
 const RESOLVE_MERGED: &str =
     include_str!("../test-vectors/agent-identity-reads-v1/agent-resolve-merged.json");
+const AGENT_LIST: &str =
+    include_str!("../test-vectors/agent-identity-reads-v1/agent-list-include-gone.json");
+const HUB_MOVE_STATUS: &str = include_str!("../test-vectors/hub-move-v1/move-status.json");
 const FOR_REF: &str = include_str!("../test-vectors/agent-sessions-v1/session-for-ref.json");
 const FOR_RUNNER: &str = include_str!("../test-vectors/agent-sessions-v1/session-for-runner.json");
 const FOR_HARNESS: &str =
@@ -390,6 +393,96 @@ fn session_list_vectors_round_trip() {
             count += 1;
         }
         assert_eq!(count, expected_count, "{name} session list record count");
+    }
+}
+
+#[test]
+fn agent_list_vectors_round_trip() {
+    let records: Vec<Record<'_>> = serde_json::from_str(AGENT_LIST).unwrap();
+    assert_eq!(records.len(), 8);
+
+    for (index, (live, gone, cursor)) in [
+        (2, 2, Some("agent_0000000000000704")),
+        (4, 0, Some("agent_0000000000000708")),
+        (1, 0, None),
+        (4, 0, Some("agent_0000000000000706")),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let page = success(sample::<AgentListParams, AgentListReply>(
+            AGENT_LIST,
+            index,
+            "agent.list",
+        ));
+        assert_eq!(page.agents.len(), live);
+        assert_eq!(page.gone.len(), gone);
+        assert_eq!(
+            page.next_cursor,
+            cursor.map_or_else(Presence::missing, |id| Presence::new(id.to_owned())),
+        );
+        if index == 0 {
+            assert_eq!(page.agents[0].role, FleetAgentRole::Assistant);
+            assert_eq!(page.gone[0].gone.reason, GoneReason::Deleted);
+            assert!(page.gone[0].gone.into_agent_id.is_missing());
+            assert_eq!(page.gone[1].gone.reason, GoneReason::Merged);
+            assert_eq!(
+                page.gone[1].gone.into_agent_id,
+                Presence::new("agent_0000000000000705".to_owned()),
+            );
+        }
+    }
+
+    for index in 4..7 {
+        read_refusal::<AgentListParams, AgentListReply>(
+            AGENT_LIST,
+            index,
+            "agent.list",
+            RefusalCode::new("invalid_cursor"),
+        );
+    }
+    read_refusal::<AgentListParams, AgentListReply>(
+        AGENT_LIST,
+        7,
+        "agent.list",
+        RefusalCode::InvalidRequest,
+    );
+}
+
+#[test]
+fn hub_move_status_vectors_round_trip() {
+    let records: Vec<Record<'_>> = serde_json::from_str(HUB_MOVE_STATUS).unwrap();
+    assert_eq!(records.len(), 8);
+
+    for (index, record) in records.iter().enumerate() {
+        assert_eq!(record.op.as_deref(), Some("hub.move_status"));
+        let reply = check_reply::<HubMoveStatusReply>(record.reply.get());
+        let (state, held, deadline) = match index {
+            0 => (HubMoveState::Installed, true, Presence::new(1_800_700)),
+            1 | 7 => (HubMoveState::Installed, false, Presence::missing()),
+            2 => (HubMoveState::Seeding, true, Presence::missing()),
+            3 => (HubMoveState::Fenced, true, Presence::missing()),
+            4 => (HubMoveState::BackfillIncomplete, false, Presence::missing()),
+            5 => {
+                assert_eq!(record.request, serde_json::json!({"unknown": true}));
+                let Outcome::Refusal(refusal) = reply else {
+                    panic!("expected invalid_params refusal");
+                };
+                assert_eq!(refusal.code, RefusalCode::InvalidParams);
+                continue;
+            }
+            6 => (HubMoveState::JoinPending, true, Presence::missing()),
+            _ => unreachable!(),
+        };
+        assert_eq!(record.request, serde_json::json!({}));
+        let status = success(reply);
+        assert_eq!(status.state, state);
+        assert_eq!(status.moves_held, held);
+        assert_eq!(status.hold_until_ms, deadline);
+        assert_eq!(
+            status.installed_hub_id,
+            (index != 7).then(|| "1".repeat(64))
+        );
     }
 }
 
@@ -983,7 +1076,7 @@ read_sample!(
 
 #[test]
 fn vector_checksums() {
-    let sets: [(&str, &[(&str, &str)]); 4] = [
+    let sets: [(&str, &[(&str, &str)]); 5] = [
         (
             include_str!("../test-vectors/agent-identity-reads-v1/SHA256SUMS"),
             &[
@@ -993,7 +1086,12 @@ fn vector_checksums() {
                 ("where-box-unknown.json", WHERE_BOX_UNKNOWN),
                 ("where-holder-box.json", WHERE_BOX),
                 ("where-many-holder-box.json", MANY_BOX),
+                ("agent-list-include-gone.json", AGENT_LIST),
             ],
+        ),
+        (
+            include_str!("../test-vectors/hub-move-v1/SHA256SUMS"),
+            &[("move-status.json", HUB_MOVE_STATUS)],
         ),
         (
             include_str!("../test-vectors/memory-context-v1/SHA256SUMS"),

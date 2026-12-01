@@ -1,12 +1,12 @@
 # Bundled read vectors
 
-The JSON files in `memory-context-v1/`, `agent-sessions-v1/`, and
-`agent-identity-reads-v1/` are unchanged published captures from the
+The JSON files in `memory-context-v1/`, `agent-sessions-v1/`,
+`agent-identity-reads-v1/`, and `hub-move-v1/` are unchanged published captures from the
 agent registry's handler. Each directory's `SHA256SUMS` lists its JSON files;
 the checksum test verifies the manifests against the embedded bytes.
 
-Typed coverage includes context project/session, agent resolve/where/batch,
-session listing and lookup, and fleet identity. Session writes and watch streams
+Typed coverage includes context project/session, agent resolve/list/where/batch,
+session listing and lookup, fleet identity, and hub move status. Session writes and watch streams
 are not part of this crate's typed coverage.
 Context replies embed document metadata, not a full workspace document, so the
 separate `workspace-document.json` operation is not copied. `agent-resolve.json`
@@ -48,7 +48,14 @@ are copied byte for byte from the agent registry's `agent-sessions-v1.11` tag.
 The tag's `node-self-box.json` is not bundled because this crate has no typed
 `node.self` reply.
 
-Record metadata is not part of a reply. The list test compares the re-encoded
-request and reply to their original JSON values. The other typed reply tests
-serialize through a sorted-key JSON value to compare with the exact embedded
-compact bytes. Synthetic compatibility tests live separately in `tests/decoding.rs`.
+`agent-identity-reads-v1/agent-list-include-gone.json` is copied from
+`agent-identity-reads-v1.4` and `hub-move-v1/move-status.json` from
+`hub-move-v1.1`. Both tags resolve to commit `750217858c1be57e767dd504171754b0908aa1ca`.
+The tests cover all eight records in each file: live and gone pagination, invalid
+list params, the five hub move states, time-limited holds, an unrecorded hub,
+and the hub status refusal for an unexpected param.
+
+Record metadata is not part of a reply. Typed requests and the session list
+replies are compared as JSON values. The other typed reply tests serialize
+through a sorted-key JSON value to compare with the exact embedded compact bytes.
+Synthetic compatibility tests live separately in `tests/decoding.rs`.
