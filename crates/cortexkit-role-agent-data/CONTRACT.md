@@ -169,8 +169,9 @@ The crate's source files use these words as defined here.
   sub-object this contract types, are strict: an unknown field is
   `invalid_request`. A request that does not decode for any reason (an
   unknown or missing field, a mistyped value, more than 256 refs, a ref
-  listed twice, a malformed `cutId`) is refused `invalid_request` before
-  any state is read (`errors::decode_request`, `request::Request::decode`).
+  listed twice, a malformed `cutId` or `sourceCutId`) is refused
+  `invalid_request` before any state is read (`errors::decode_request`,
+  `request::Request::decode`).
 - The values a participant passes through opaquely are tolerant, so a newer
   participant can add to them without breaking an older entorhinal:
   `describe.detail` (any JSON value), `busy.refs[].detail` (any JSON
@@ -230,6 +231,9 @@ The crate's source files use these words as defined here.
   entorhinal per move (`refs::CutId`, `refs::check_cut_id`). Uppercase hex
   or any other length is `invalid_request`. Every op except `describe` and
   `busy` carries one.
+- **`sourceCutId`**: the cut an archive was sealed under, also 32 lowercase
+  hex characters. It is not the restore's `cutId` or the archive id. Only
+  `import`, `activate` and `abort` during a restore from a file carry it (§9).
 - **Idempotency**: every op that changes state (`prepare`, `export`,
   `import`, `activate`, `abort`, `release`) is keyed by `(cutId, op)`, and
   the whole request is compared (`idempotency::compare`):
@@ -240,7 +244,7 @@ The crate's source files use these words as defined here.
   - a repeat with any field different (another ref set, a different `holder`
     or `holderBox`, another release target or `archive` id on `release`,
     anything else) is refused `id_reused`. Adding or omitting `holderBox`
-    on a repeat counts as a difference.
+    or `sourceCutId` on a repeat counts as a difference.
   - The comparison is on the decoded request: member order and whitespace
     on the wire never make two requests differ.
   - The reads `describe`, `busy`, `status` and `diverged` are exempt: they
@@ -356,7 +360,8 @@ code outside the closed set is in no row.
 - Request: `{}` (`describe::DescribeRequest`). Any member is
   `invalid_request`.
 - Reply: `{ref_kinds: [string], stores: [{name, sync_class}], external:
-  bool, optional?: bool, archive?: bool, detail?}` (`describe::DescribeReply`).
+  bool, optional?: bool, archive?: bool, detail?, formats?}`
+  (`describe::DescribeReply`).
   - `ref_kinds`: the ref kinds this participant holds.
   - `stores`: its per-agent stores, each with the `sync_class` AGENT_SYNC
     assigns it (Terms). The set is closed; a store declares exactly one of:
@@ -398,6 +403,16 @@ code outside the closed set is in no row.
   - `detail`: optional and opaque. It accepts any JSON value, and entorhinal
     passes it on without reading it, so a newer participant can add to it
     without breaking an older entorhinal.
+  - `formats`: optional. It has `writes`, a map from ref kind to the
+    format the participant currently writes for that kind, and `reads`,
+    a list of formats the participant has tested it can read. Include its
+    current write formats in `reads`. The participant decides the format
+    strings. They are opaque to the registry: it only checks whether a
+    value in `writes` appears in the other computer's `reads` list. Omit
+    `formats` when not declaring it; do not send `null`.
+    **Readers first:** upgrade entorhinal on every computer to read
+    agent-data 0.4.2 before participants send `formats`. Older strict
+    readers reject the unknown member.
 - A read. No step change.
 
 ### 7.2 `agent_data.busy {refs}`
@@ -526,7 +541,7 @@ On the receiver, before import: compare this Mac's copy with the cut.
   `unknown` when it can't parse the cut's items.
 - A read. No step change.
 
-### 7.7 `agent_data.import {refs, cutId}`
+### 7.7 `agent_data.import {refs, cutId, sourceCutId?}`
 
 On the receiver: read each stream of the cut through the door with
 `session.read {sessionRef, fromOffset, limit, cutId}`, which needs no lease,
@@ -537,8 +552,9 @@ once the stream has been trimmed. A cut that isn't published answers
 Participants do not call `cut.read`: the door answers `cut.*` only for the
 driver.
 
-- Request: `{refs, cutId}`. Refs this participant doesn't hold yet are
-  accepted (a first-time import).
+- Request: `{refs, cutId, sourceCutId?}`. Include `sourceCutId` only on a
+  restore from an archive file (§9). Refs this participant doesn't hold
+  yet are accepted (a first-time import).
 - Reply: `{items: [{sessionRef, endOffset, digest, dropped?}]}`
   (`import::ImportReply`).
 - Each item may carry `dropped`, a map from participant-defined reasons to
@@ -585,11 +601,12 @@ driver.
     side the operator picks can still be applied.
 - **Step:** `none` → `imported`.
 
-### 7.8 `agent_data.activate {refs, cutId}`
+### 7.8 `agent_data.activate {refs, cutId, sourceCutId?}`
 
 On the receiver: make the staged data live.
 
-- Request: `{refs, cutId}`.
+- Request: `{refs, cutId, sourceCutId?}`. Include `sourceCutId` only on a
+  restore from an archive file (§9).
 - Reply: `{}` (`EmptyReply`).
 - Refuses `external_not_present` until the host data matches its `check`,
   and `busy` while the participant's own data for these refs is in use and
@@ -616,12 +633,13 @@ On the receiver: make the staged data live.
   claim, because other participants may already be live.
 - **Step:** `imported` → `activated`.
 
-### 7.9 `agent_data.abort {refs, cutId}`
+### 7.9 `agent_data.abort {refs, cutId, sourceCutId?}`
 
 On either side, only before the move record reads `activated`. The source
 unfreezes and removes its durable freeze; the receiver drops its staging.
 
-- Request: `{refs, cutId}`.
+- Request: `{refs, cutId, sourceCutId?}`. Include `sourceCutId` only on a
+  restore from an archive file (§9).
 - Reply: `{}`.
 - Aborting a `cutId` this participant never saw succeeds and touches no
   data. Its step reads `aborted` afterwards, so a delayed `prepare` or
@@ -653,7 +671,8 @@ copy is hidden.
     32 lowercase hex characters (`^[0-9a-f]{32}$`).
   - **An archive file:** `{refs, cutId, archive}`. `archive` is the archive id,
     32 lowercase hex characters, under which entorhinal recorded the agent's
-    location. No Mac holds the data.
+    location. No Mac holds the data. A later restore names the cut the
+    file was sealed under as `sourceCutId`, not `archive` (§9).
   - Both `holder` and `archive`, neither, `holderBox` beside `archive`, or a
     malformed `holderBox` or `archive` is refused `invalid_request` (§3), with
     the member named in the error message.
@@ -740,6 +759,15 @@ and `activate`, and a restore never sends `release`, because the file stays
 where it is. A restore uses its own `cutId`, never the archive's: on the Mac
 that wrote the archive, the archive's `cutId` is `released`, so an `import`
 under it would be refused `invalid_state`.
+
+On a restore from a file, `import`, `activate` and `abort` carry
+`sourceCutId` alongside `cutId`. The participant uses `sourceCutId` to find
+its own data in the restored file. The step and idempotency key still use
+the restore's `cutId`. Omit `sourceCutId` on every other restore, and never
+send `null`. No other op, including `diverged`, accepts `sourceCutId`.
+**Readers first:** upgrade the participants to read agent-data 0.4.2
+before the driver sends `sourceCutId`. Older strict readers refuse the
+whole request as `invalid_request`.
 
 ## 10. Settled elsewhere, not in this contract
 

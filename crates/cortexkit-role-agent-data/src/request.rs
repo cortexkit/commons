@@ -1,7 +1,7 @@
-//! The request shape seven ops share, `{refs, cutId}`, and [`Request`], one
-//! value for any of the ten ops, decoded from a method name and its params.
+//! The request shape seven ops share, and [`Request`], one value for any of
+//! the ten ops, decoded from a method name and its params.
 
-use serde::{Deserialize, Serialize};
+use serde::{de::Error as _, Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 
 use crate::{
@@ -14,8 +14,8 @@ use crate::{
 };
 
 /// `{refs, cutId}`: the request of `status`, `prepare`, `export`,
-/// `diverged`, `import`, `activate` and `abort`. Strict: an unknown member
-/// is refused.
+/// `diverged`, `import`, `activate` and `abort`. The last three can also
+/// carry `sourceCutId` during a restore from an archive file.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 #[non_exhaustive]
@@ -23,12 +23,39 @@ pub struct CutRequest {
     pub refs: Refs,
     #[serde(rename = "cutId")]
     pub cut_id: CutId,
+    /// The cut the archive was sealed under, not this restore's `cutId`.
+    /// Only `import`, `activate` and `abort` during a restore from an
+    /// archive file carry this member. [`Request::decode`] refuses it on
+    /// every other op.
+    #[serde(
+        rename = "sourceCutId",
+        default,
+        deserialize_with = "deserialize_source_cut_id",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub source_cut_id: Option<CutId>,
 }
 
 impl CutRequest {
     pub fn new(refs: Refs, cut_id: CutId) -> Self {
-        Self { refs, cut_id }
+        Self {
+            refs,
+            cut_id,
+            source_cut_id: None,
+        }
     }
+
+    /// Name the cut an archive was sealed under on a restore step.
+    pub fn with_source_cut_id(mut self, source_cut_id: CutId) -> Self {
+        self.source_cut_id = Some(source_cut_id);
+        self
+    }
+}
+
+fn deserialize_source_cut_id<'de, D: Deserializer<'de>>(de: D) -> Result<Option<CutId>, D::Error> {
+    CutId::deserialize(de)
+        .map(Some)
+        .map_err(|error| D::Error::custom(format_args!("sourceCutId: {error}")))
 }
 
 /// Any of the ten requests, tagged by its op.
@@ -56,6 +83,14 @@ impl Request {
                 format!("{method:?} is not an agent-data/v1 op"),
             )
         })?;
+        if !matches!(op, Op::Import | Op::Activate | Op::Abort)
+            && params.get("sourceCutId").is_some()
+        {
+            return Err(ErrorBody::new(
+                RefusalCode::InvalidRequest,
+                format!("sourceCutId is not allowed on {method}"),
+            ));
+        }
         Ok(match op {
             Op::Describe => Self::Describe(decode_request(params)?),
             Op::Busy => Self::Busy(decode_request(params)?),

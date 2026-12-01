@@ -32,7 +32,7 @@ pub const DROPPED_REASON_MAX_BYTES: usize = 64;
 /// Largest drop count exactly representable as a JSON safe integer (2^53 - 1).
 pub const DROPPED_MAX_COUNT: u64 = (1 << 53) - 1;
 
-/// The `import` request: `{refs, cutId}`.
+/// The `import` request: `{refs, cutId, sourceCutId?}`.
 pub type ImportRequest = crate::request::CutRequest;
 
 /// The `import` reply: `{items: [{sessionRef, endOffset, digest, dropped?}]}`.

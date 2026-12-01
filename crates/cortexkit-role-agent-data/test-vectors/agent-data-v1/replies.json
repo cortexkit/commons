@@ -75,6 +75,34 @@
       }
     },
     {
+      "name": "describe, read and write formats for several ref kinds",
+      "method": "agent_data.describe",
+      "reply": {
+        "ref_kinds": [
+          "sample.session",
+          "sample.stream"
+        ],
+        "stores": [
+          {
+            "name": "streams",
+            "sync_class": "agent"
+          }
+        ],
+        "external": false,
+        "formats": {
+          "writes": {
+            "sample.session": "session/2.1",
+            "sample.stream": "stream=v3"
+          },
+          "reads": [
+            "session/2.1",
+            "session/2.0",
+            "stream=v3"
+          ]
+        }
+      }
+    },
+    {
       "name": "busy, in request order",
       "method": "agent_data.busy",
       "reply": {

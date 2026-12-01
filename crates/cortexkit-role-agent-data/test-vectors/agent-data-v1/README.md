@@ -47,6 +47,12 @@ computer, while leaving that participant's source copy unreleased. The
 overall move outcome wire shape belongs to the move orchestrator, not this
 crate.
 
+`replies.json` includes a `describe` reply with `formats` for two ref
+kinds. `requests.json` includes `import`, `activate` and `abort` with
+`sourceCutId` for a restore from an archive file, and refusals for a
+malformed `sourceCutId` and for `sourceCutId` on `export`. The original
+samples without these members are unchanged.
+
 `SHA256SUMS` pins every file in this directory, this README included, in
 `sha256sum` format. Changing a vector changes the contract: bump the crate's
 version, regenerate `SHA256SUMS`, and say why in the commit.

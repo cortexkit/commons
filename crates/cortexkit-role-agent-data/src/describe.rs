@@ -6,7 +6,12 @@
 //! of an agent's data is a file another program owns and ships itself. A
 //! read.
 
-use serde::{Deserialize, Serialize};
+use std::{collections::BTreeMap, fmt};
+
+use serde::{
+    de::{value::MapAccessDeserializer, MapAccess, Visitor},
+    Deserialize, Deserializer, Serialize,
+};
 use serde_json::Value;
 
 /// The `describe` request: an empty object. Strict: any member is refused.
@@ -21,7 +26,7 @@ impl DescribeRequest {
     }
 }
 
-/// The `describe` reply: `{ref_kinds, stores, external, optional?, archive?, detail?}`.
+/// The `describe` reply: `{ref_kinds, stores, external, optional?, archive?, detail?, formats?}`.
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 #[non_exhaustive]
@@ -50,6 +55,13 @@ pub struct DescribeReply {
     /// it without breaking an older entorhinal.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub detail: Option<Value>,
+    /// What this participant writes and has tested it can read.
+    #[serde(
+        default,
+        deserialize_with = "deserialize_formats",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub formats: Option<Formats>,
 }
 
 impl DescribeReply {
@@ -61,6 +73,7 @@ impl DescribeReply {
             optional: false,
             archive: false,
             detail: None,
+            formats: None,
         }
     }
 
@@ -81,6 +94,11 @@ impl DescribeReply {
         self
     }
 
+    pub fn with_formats(mut self, formats: Formats) -> Self {
+        self.formats = Some(formats);
+        self
+    }
+
     /// Whether this participant lists `ref_kind` in its `ref_kinds`.
     pub fn holds_kind(&self, ref_kind: &str) -> bool {
         self.ref_kinds.iter().any(|kind| kind == ref_kind)
@@ -89,6 +107,44 @@ impl DescribeReply {
 
 fn is_false(value: &bool) -> bool {
     !value
+}
+
+fn deserialize_formats<'de, D: Deserializer<'de>>(de: D) -> Result<Option<Formats>, D::Error> {
+    struct FormatsObject;
+
+    impl<'de> Visitor<'de> for FormatsObject {
+        type Value = Formats;
+
+        fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+            formatter.write_str("a formats object")
+        }
+
+        fn visit_map<A: MapAccess<'de>>(self, map: A) -> Result<Formats, A::Error> {
+            Formats::deserialize(MapAccessDeserializer::new(map))
+        }
+    }
+
+    // Require named members rather than serde's positional struct form.
+    de.deserialize_map(FormatsObject).map(Some)
+}
+
+/// Participant-defined format strings. The registry compares them without
+/// interpreting them (CONTRACT.md §7.1).
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+#[non_exhaustive]
+pub struct Formats {
+    /// The current write format for each ref kind.
+    pub writes: BTreeMap<String, String>,
+    /// Formats the participant has tested it can read, including its current
+    /// write formats.
+    pub reads: Vec<String>,
+}
+
+impl Formats {
+    pub fn new(writes: BTreeMap<String, String>, reads: Vec<String>) -> Self {
+        Self { writes, reads }
+    }
 }
 
 /// One per-agent store: `{name, sync_class}`. `sync_class` is the class the

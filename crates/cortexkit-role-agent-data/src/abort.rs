@@ -10,7 +10,7 @@
 //! The contract terms used here (source, receiver, cut, the door, driver
 //! and the rest) are defined in the "Terms" section of `CONTRACT.md`.
 
-/// The `abort` request: `{refs, cutId}`.
+/// The `abort` request: `{refs, cutId, sourceCutId?}`.
 pub type AbortRequest = crate::request::CutRequest;
 
 /// The `abort` reply: `{}`.

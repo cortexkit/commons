@@ -1,4 +1,6 @@
-use cortexkit_role_agent_data::describe::{DescribeReply, Store};
+use std::collections::BTreeMap;
+
+use cortexkit_role_agent_data::describe::{DescribeReply, Formats, Store};
 use serde_json::json;
 
 const REQUIRED_REPLY: &str = concat!(
@@ -19,9 +21,61 @@ fn reply() -> DescribeReply {
 fn describe_absent_optional_round_trips_with_original_bytes() {
     let decoded: DescribeReply = serde_json::from_str(REQUIRED_REPLY).unwrap();
     assert!(!decoded.optional);
+    assert!(decoded.formats.is_none());
     assert_eq!(decoded, reply());
     assert_eq!(serde_json::to_string(&decoded).unwrap(), REQUIRED_REPLY);
     assert_eq!(serde_json::to_string(&reply()).unwrap(), REQUIRED_REPLY);
+}
+
+#[test]
+fn describe_formats_round_trip_in_ref_kind_order() {
+    let wire = concat!(
+        "{\"ref_kinds\":[\"sample.stream\",\"sample.session\"],\"stores\":[],\"external\":false,",
+        "\"formats\":{\"writes\":{\"sample.stream\":\"stream=v3\",\"sample.session\":\"session/2.1\"},",
+        "\"reads\":[\"stream=v3\",\"session/2.1\",\"session/2.0\"]}}"
+    );
+    let decoded: DescribeReply = serde_json::from_str(wire).unwrap();
+    let expected = DescribeReply::new(
+        vec!["sample.stream".into(), "sample.session".into()],
+        vec![],
+        false,
+    )
+    .with_formats(Formats::new(
+        BTreeMap::from([
+            ("sample.stream".into(), "stream=v3".into()),
+            ("sample.session".into(), "session/2.1".into()),
+        ]),
+        vec![
+            "stream=v3".into(),
+            "session/2.1".into(),
+            "session/2.0".into(),
+        ],
+    ));
+    assert_eq!(decoded, expected);
+    assert_eq!(
+        serde_json::to_string(&decoded).unwrap(),
+        concat!(
+            "{\"ref_kinds\":[\"sample.stream\",\"sample.session\"],\"stores\":[],\"external\":false,",
+            "\"formats\":{\"writes\":{\"sample.session\":\"session/2.1\",\"sample.stream\":\"stream=v3\"},",
+            "\"reads\":[\"stream=v3\",\"session/2.1\",\"session/2.0\"]}}"
+        )
+    );
+}
+
+#[test]
+fn describe_formats_is_a_strict_object_of_strings() {
+    let mut wire: serde_json::Value = serde_json::from_str(REQUIRED_REPLY).unwrap();
+    for invalid in [
+        json!(null),
+        json!([{}, []]),
+        json!({"writes": {}}),
+        json!({"writes": {"sample.session": 1}, "reads": []}),
+        json!({"writes": {}, "reads": [null]}),
+        json!({"writes": {}, "reads": [], "other": []}),
+    ] {
+        wire["formats"] = invalid;
+        assert!(serde_json::from_value::<DescribeReply>(wire.clone()).is_err());
+    }
 }
 
 #[test]

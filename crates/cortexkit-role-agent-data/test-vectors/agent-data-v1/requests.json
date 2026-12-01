@@ -173,6 +173,48 @@
       }
     },
     {
+      "name": "import from an archive file",
+      "method": "agent_data.import",
+      "params": {
+        "refs": [
+          {
+            "ref_kind": "sample.stream",
+            "ref": "stream-1"
+          }
+        ],
+        "cutId": "0123456789abcdef0123456789abcdef",
+        "sourceCutId": "7f3a9c2e5b8d41f6a0c3e9b7d2f84a15"
+      }
+    },
+    {
+      "name": "activate a restore from an archive file",
+      "method": "agent_data.activate",
+      "params": {
+        "refs": [
+          {
+            "ref_kind": "sample.stream",
+            "ref": "stream-1"
+          }
+        ],
+        "cutId": "0123456789abcdef0123456789abcdef",
+        "sourceCutId": "7f3a9c2e5b8d41f6a0c3e9b7d2f84a15"
+      }
+    },
+    {
+      "name": "abort a restore from an archive file",
+      "method": "agent_data.abort",
+      "params": {
+        "refs": [
+          {
+            "ref_kind": "sample.stream",
+            "ref": "stream-1"
+          }
+        ],
+        "cutId": "0123456789abcdef0123456789abcdef",
+        "sourceCutId": "7f3a9c2e5b8d41f6a0c3e9b7d2f84a15"
+      }
+    },
+    {
       "name": "release names the new holder",
       "method": "agent_data.release",
       "params": {
@@ -316,6 +358,36 @@
           }
         ],
         "cutId": "7f3a9c2e5b8d41f6a0c3e9b7d2f84a1g"
+      },
+      "code": "invalid_request"
+    },
+    {
+      "name": "uppercase sourceCutId",
+      "method": "agent_data.import",
+      "params": {
+        "refs": [
+          {
+            "ref_kind": "sample.stream",
+            "ref": "stream-1"
+          }
+        ],
+        "cutId": "0123456789abcdef0123456789abcdef",
+        "sourceCutId": "7F3A9C2E5B8D41F6A0C3E9B7D2F84A15"
+      },
+      "code": "invalid_request"
+    },
+    {
+      "name": "sourceCutId on export",
+      "method": "agent_data.export",
+      "params": {
+        "refs": [
+          {
+            "ref_kind": "sample.stream",
+            "ref": "stream-1"
+          }
+        ],
+        "cutId": "0123456789abcdef0123456789abcdef",
+        "sourceCutId": "7f3a9c2e5b8d41f6a0c3e9b7d2f84a15"
       },
       "code": "invalid_request"
     },

@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.4.2
+
+- Add optional `formats` to `describe`: each participant names what it
+  writes per ref kind and what it has tested it can read. The registry
+  compares format strings without interpreting them.
+- Add optional `sourceCutId` to `import`, `activate` and `abort` when
+  restoring from an archive file. It names the cut the file was sealed
+  under; the restore's own `cutId` still keys the steps. Other ops refuse
+  `sourceCutId`.
+- Keep previous wire bytes when the new members are omitted. Upgrade
+  registry readers before participants send `formats` and participant
+  readers before drivers send `sourceCutId`. The wire stays `agent-data/v1`.
+
 ## 0.4.1
 
 - Contract text only: a receiver reads a cut with `session.read` and the

@@ -19,7 +19,7 @@
 //! The contract terms used here (source, receiver, cut, the door, driver
 //! and the rest) are defined in the "Terms" section of `CONTRACT.md`.
 
-/// The `activate` request: `{refs, cutId}`.
+/// The `activate` request: `{refs, cutId, sourceCutId?}`.
 pub type ActivateRequest = crate::request::CutRequest;
 
 /// The `activate` reply: `{}`.
