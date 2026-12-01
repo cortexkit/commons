@@ -30,37 +30,70 @@ fn response(exchange: crate::Exchange) -> Result<Value, String> {
     }
 }
 
-pub(crate) async fn check<
-    R: ToolRoute,
-    F: Future<Output = Result<(), crate::harness::HarnessError>>,
->(
-    name: &str,
-    carrier: &R,
-    other: &R,
+fn yield_request(key: &str, reason: &str) -> Value {
+    json!({"name":"tool.yield","arguments":{"call_key":key,"reason":reason}})
+}
+
+/// Send a yield while the keyed call is still live. The returned future checks
+/// the accepted call's final frame and reports whether it was a held reply.
+pub(crate) async fn yield_live_call<'a, R: ToolRoute>(
+    carrier: &'a R,
+    route: &R,
     key: &str,
     spec: CallSpec,
-    ready: F,
-) -> Result<(), String> {
-    let (name, reason) = case_parts(name).ok_or("unknown call-yield case reason")?;
+    reason: &str,
+    ready: impl Future<Output = Result<(), crate::harness::HarnessError>>,
+) -> Result<(YieldAnswer, impl Future<Output = Result<bool, String>> + 'a), String> {
     let call = carrier.request(json!({"name":spec.0,"arguments":spec.1,"call_key":key}));
     let mut call = Box::pin(call);
     match select(call.as_mut(), Box::pin(ready)).await {
         Either::Left(_) => return Err("fixture returned before a yield could be sent".into()),
         Either::Right((ready, _)) => ready.map_err(|e| e.to_string())?,
     }
-    let route = if name == "call_yield_non_carrier_unknown_call" {
-        other
-    } else {
-        carrier
-    };
-    let body = json!({"name":"tool.yield","arguments":{"call_key":key,"reason":reason}});
-    let yielding = route.request(body.clone());
+    let yielding = route.request(yield_request(key, reason));
     let (answer, early_final) = match select(call.as_mut(), Box::pin(yielding)).await {
         Either::Left((finished, yielding)) => (yielding.await, Some(finished)),
         Either::Right((answer, _)) => (answer, None),
     };
     let answer: YieldAnswer = serde_json::from_value(response(answer.map_err(|e| e.message)?)?)
         .map_err(|e| e.to_string())?;
+    let held = async move {
+        let final_frame = match early_final {
+            Some(frame) => frame,
+            None => tokio::time::timeout(Duration::from_millis(CALL_YIELD_DEADLINE_MS), call)
+                .await
+                .map_err(|_| "accepted yield sent no final frame within 5 s")?,
+        }
+        .map_err(|e| e.message)?;
+        let value = response(final_frame)?;
+        let Some(held) = value.get("held") else {
+            return Ok(false);
+        };
+        if held["reason"] != "running" || held["yielded"] != true {
+            return Err("yielded held reply lacks running/true".into());
+        }
+        let result: ToolResult = serde_json::from_value(value).map_err(|e| e.to_string())?;
+        validate(&result).map_err(|e| e.to_string())?;
+        Ok(true)
+    };
+    Ok((answer, held))
+}
+
+pub(crate) async fn check<R: ToolRoute>(
+    name: &str,
+    carrier: &R,
+    other: &R,
+    key: &str,
+    spec: CallSpec,
+    ready: impl Future<Output = Result<(), crate::harness::HarnessError>>,
+) -> Result<(), String> {
+    let (name, reason) = case_parts(name).ok_or("unknown call-yield case reason")?;
+    let route = if name == "call_yield_non_carrier_unknown_call" {
+        other
+    } else {
+        carrier
+    };
+    let (answer, held) = yield_live_call(carrier, route, key, spec, reason, ready).await?;
     if name == "call_yield_non_carrier_unknown_call" {
         return if answer == YieldAnswer::UnknownCall {
             Ok(())
@@ -78,24 +111,13 @@ pub(crate) async fn check<
     if answer != YieldAnswer::Accepted {
         return Err(format!("yieldable fixture did not accept: {answer:?}"));
     }
-    let final_frame = match early_final {
-        Some(frame) => frame,
-        None => tokio::time::timeout(Duration::from_millis(CALL_YIELD_DEADLINE_MS), call)
-            .await
-            .map_err(|_| "accepted yield sent no final frame within 5 s")?,
-    }
-    .map_err(|e| e.message)?;
-    let value = response(final_frame)?;
-    if let Some(held) = value.get("held") {
-        if held["reason"] != "running" || held["yielded"] != true {
-            return Err("yielded held reply lacks running/true".into());
-        }
-        let result: ToolResult = serde_json::from_value(value).map_err(|e| e.to_string())?;
-        validate(&result).map_err(|e| e.to_string())?;
-    }
+    held.await?;
     if name == "call_yield_repeat_unknown_call" {
         let repeated: YieldAnswer = serde_json::from_value(response(
-            carrier.request(body).await.map_err(|e| e.message)?,
+            carrier
+                .request(yield_request(key, reason))
+                .await
+                .map_err(|e| e.message)?,
         )?)
         .map_err(|e| e.to_string())?;
         if repeated != YieldAnswer::UnknownCall {

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.15.28
+
+- Add `held_release_after_restart_yield`, which checks that a call held after
+  accepting a `runner_restart` yield can still be released by a `person_message`.
+  The adapter declares `Capability::HeldReleaseV1` to run this case.
+
 ## 0.15.27
 
 - Pin tool-provider `=0.15.24`. Add the `held_release_*` cases for releasing

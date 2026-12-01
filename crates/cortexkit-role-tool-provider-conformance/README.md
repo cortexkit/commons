@@ -168,8 +168,17 @@ Supply `held_release_call()` for a call whose first reply is a held reply
 that the provider can release, and `settle_held_release_call(handle,
 call_key)` to let that call's real work finish. Supplying the fixture
 promises the manifest provides `call-yield/v1` and `held-release/v1`; without
-it the `held_release_*` cases are not applicable. They also require
-`held_calls`, `scope_stamp`, `call_key` and `late_results`.
+it the cases starting from a direct held reply are not applicable. All release
+cases also require `held_calls`, `scope_stamp`, `call_key` and `late_results`.
+
+For `held_release_after_restart_yield`, declare `Capability::HeldReleaseV1`
+when the manifest provides `held-release/v1`, and supply a tagged live call
+through `call_yield_call(true)` and `await_yield_call`. The call must answer an
+accepted `runner_restart` yield with a held reply with `yielded: true`. That
+hold must still accept a `person_message` release and leave exactly one
+terminal `result` entry with no `held` member and no entry after it. Without
+the tagged live fixture the case is not applicable; it does not use
+`held_release_call()`.
 
 Each case holds a fresh call on a route declaring `tool-result/v1`,
 `held-reply/v1` and `call-yield/v1`, then sends `tool.yield` on a fresh route

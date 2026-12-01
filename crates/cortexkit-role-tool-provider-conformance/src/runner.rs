@@ -274,7 +274,8 @@ where
                     .await
                 }
             }
-        } else if spec.name.starts_with("call_yield_")
+        } else if (spec.name.starts_with("call_yield_")
+            || spec.name == crate::held_release::AFTER_RESTART_YIELD)
             && subject
                 .call_yield_call(
                     crate::call_yield::case_parts(spec.name).map(|(name, _)| name)
@@ -285,7 +286,10 @@ where
             CaseOutcome::Inapplicable {
                 reason: "adapter supplies no call-yield fixture for this tool".into(),
             }
-        } else if spec.name.starts_with("held_release_") && subject.held_release_call().is_none() {
+        } else if spec.name.starts_with("held_release_")
+            && spec.name != crate::held_release::AFTER_RESTART_YIELD
+            && subject.held_release_call().is_none()
+        {
             CaseOutcome::Inapplicable {
                 reason: "adapter supplies no held-release fixture".into(),
             }
@@ -439,27 +443,7 @@ where
                 .map_err(|e| e.to_string())?;
             let tagged = crate::call_yield::case_parts(name).map(|(name, _)| name)
                 != Some("call_yield_untagged_not_yieldable");
-            let spec = self
-                .subject
-                .call_yield_call(tagged)
-                .ok_or("missing call-yield fixture")?;
-            let catalog = self.catalog(&carrier).await?;
-            let tool = catalog
-                .tools
-                .iter()
-                .find(|tool| tool.name == spec.0)
-                .ok_or("call-yield tool missing from catalog")?;
-            if tool
-                .capabilities
-                .iter()
-                .any(|tag| tag == cortexkit_role_tool_provider::CALL_YIELD_TOOL_TAG)
-                != tagged
-            {
-                return Err("call-yield fixture disagrees with the live catalog tag".into());
-            }
-            if !catalog.declares(session_capabilities::LATE_RESULTS) {
-                return Err("call yielding requires late_results".into());
-            }
+            let spec = self.call_yield_fixture(&carrier, tagged).await?;
             let key = mint.next(name);
             return crate::call_yield::check(
                 name,
@@ -619,10 +603,37 @@ where
         principals(self.subject)
     }
 
-    /// Hold a fresh fixture call and run one held-release case on routes
-    /// under its carrier: the call's own route, a fresh release route with all
-    /// four declarations, the same under the owner's other scope, and a route
-    /// without `held-release/v1`.
+    async fn call_yield_fixture(
+        &self,
+        route: &S::Route,
+        tagged: bool,
+    ) -> Result<crate::CallSpec, String> {
+        let spec = self
+            .subject
+            .call_yield_call(tagged)
+            .ok_or("missing call-yield fixture")?;
+        let catalog = self.catalog(route).await?;
+        let tool = catalog
+            .tools
+            .iter()
+            .find(|tool| tool.name == spec.0)
+            .ok_or("call-yield tool missing from catalog")?;
+        if tool
+            .capabilities
+            .iter()
+            .any(|tag| tag == cortexkit_role_tool_provider::CALL_YIELD_TOOL_TAG)
+            != tagged
+        {
+            return Err("call-yield fixture disagrees with the live catalog tag".into());
+        }
+        if !catalog.declares(session_capabilities::LATE_RESULTS) {
+            return Err("call yielding requires late_results".into());
+        }
+        Ok(spec)
+    }
+
+    /// Drive a fresh fixture call and open a separate release route under the
+    /// same carrier. Direct-held cases also probe routes that cannot release.
     async fn held_release(&self, name: &str, mint: &mut KeyMint) -> CaseResult {
         let principals = self.principals()?;
         let carrier = principals.stamp(&principals.carrier);
@@ -642,6 +653,18 @@ where
                 .map_err(|e| format!("opening a held-release route: {e}"))
         };
         let hold = open(carrier.clone(), base.to_vec()).await?;
+        if name == crate::held_release::AFTER_RESTART_YIELD {
+            let spec = self.call_yield_fixture(&hold, true).await?;
+            let key = mint.next(name);
+            return crate::held_release::check_after_restart(
+                &hold,
+                open(carrier, all),
+                &key,
+                spec,
+                self.subject.await_yield_call(&key),
+            )
+            .await;
+        }
         let release = open(carrier.clone(), all.clone()).await?;
         let other = open(other_scope, all).await?;
         let undeclared = open(carrier, base.to_vec()).await?;

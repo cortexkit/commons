@@ -100,6 +100,9 @@ pub enum Capability {
     SystemTextDefault,
     /// Inferred from the exact session-notices/v1 token in live role.describe.
     SessionNotices,
+    /// The module manifest declares `held-release/v1` in `capabilities.provides`.
+    /// The adapter supplies this fact for the restart-yielded held-release case.
+    HeldReleaseV1,
 }
 
 impl Capability {
@@ -134,6 +137,7 @@ impl Capability {
             Self::SystemTextOptionalPreset => "system_text_optional_preset",
             Self::SystemTextDefault => cortexkit_role_tool_provider::SYSTEM_TEXT_DEFAULT,
             Self::SessionNotices => cortexkit_role_tool_provider::SESSION_NOTICES_V1,
+            Self::HeldReleaseV1 => cortexkit_role_tool_provider::HELD_RELEASE_V1,
         }
     }
 }

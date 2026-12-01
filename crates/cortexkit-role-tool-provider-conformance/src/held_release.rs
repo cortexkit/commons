@@ -1,6 +1,6 @@
 //! Live-route checks for releasing a held call (`held-release/v1`, CONTRACT
-//! §4.6.1). The cases run only when the adapter supplies a held-release
-//! fixture; without one they are not applicable, never passed.
+//! §4.6.1). Each case requires the adapter to supply a call that can be held
+//! directly or after a restart yield, depending on how the case starts.
 
 use crate::{single_terminal, CallSpec, ObservedFrame, ToolRoute};
 use cortexkit_role_tool_provider::{
@@ -16,6 +16,7 @@ use std::{
 };
 
 pub(crate) const ACCEPTED: &str = "held_release_accepted_single_result";
+pub(crate) const AFTER_RESTART_YIELD: &str = "held_release_after_restart_yield";
 pub(crate) const REPEAT: &str = "held_release_repeat_unknown_call";
 pub(crate) const SETTLED_FIRST: &str = "held_release_settled_first_unknown_call";
 pub(crate) const RUNNER_RESTART: &str = "held_release_runner_restart_unknown_call";
@@ -60,9 +61,8 @@ async fn yield_answer<R: ToolRoute>(
         .map_err(|e| format!("yield answer {value} does not decode: {e}"))
 }
 
-/// Every terminal late entry for `key` in the carrier's whole feed. Held
-/// updates are not answers and are left out.
-async fn terminal_entries<R: ToolRoute>(route: &R, key: &str) -> Result<Vec<LateEntry>, String> {
+/// Entries for `key` in cursor order, including any held updates.
+async fn call_entries<R: ToolRoute>(route: &R, key: &str) -> Result<Vec<LateEntry>, String> {
     let mut since = Value::Null;
     let mut entries = Vec::new();
     loop {
@@ -73,20 +73,25 @@ async fn terminal_entries<R: ToolRoute>(route: &R, key: &str) -> Result<Vec<Late
         .await?;
         let mut page: LateResultsReply = serde_json::from_value(value.clone())
             .map_err(|e| format!("late_results reply {value} does not decode: {e}"))?;
-        entries.append(&mut page.entries);
+        entries.extend(page.entries.drain(..).filter(|entry| entry.call_key == key));
         let next = serde_json::to_value(&page.cursor).expect("cursor serializes");
         if !page.more || next == since {
             break;
         }
         since = next;
     }
-    Ok(entries
+    Ok(entries)
+}
+
+fn is_terminal(entry: &LateEntry) -> bool {
+    [kinds::RESULT, kinds::NOT_STARTED, kinds::EXPIRED].contains(&entry.kind.as_str())
+}
+
+async fn terminal_entries<R: ToolRoute>(route: &R, key: &str) -> Result<Vec<LateEntry>, String> {
+    Ok(call_entries(route, key)
+        .await?
         .into_iter()
-        .filter(|entry| {
-            entry.call_key == key
-                && [kinds::RESULT, kinds::NOT_STARTED, kinds::EXPIRED]
-                    .contains(&entry.kind.as_str())
-        })
+        .filter(is_terminal)
         .collect())
 }
 
@@ -95,18 +100,18 @@ async fn terminal_entries<R: ToolRoute>(route: &R, key: &str) -> Result<Vec<Late
 async fn released_entry<R: ToolRoute>(route: &R, key: &str) -> Result<LateEntry, String> {
     let deadline = Instant::now() + Duration::from_millis(CALL_YIELD_DEADLINE_MS);
     loop {
-        let mut entries = terminal_entries(route, key).await?;
-        match entries.len() {
-            0 if Instant::now() < deadline => {
+        let mut entries = call_entries(route, key).await?;
+        match entries.iter().position(is_terminal) {
+            None if Instant::now() < deadline => {
                 tokio::time::sleep(Duration::from_millis(50)).await;
             }
-            0 => return Err("accepted release recorded no terminal late entry within 5 s".into()),
-            1 => return Ok(entries.remove(0)),
-            count => {
-                return Err(format!(
-                    "accepted release left {count} terminal late entries"
-                ))
+            None => {
+                return Err("accepted release recorded no terminal late entry within 5 s".into())
             }
+            Some(index) if index + 1 == entries.len() => {
+                return Ok(entries.pop().expect("terminal entry exists"));
+            }
+            Some(_) => return Err("accepted release has entries after the terminal entry".into()),
         }
     }
 }
@@ -122,6 +127,41 @@ fn check_release_entry(entry: &LateEntry) -> Result<(), String> {
     if result.get("held").is_some() {
         return Err("release result carries a held member".into());
     }
+    Ok(())
+}
+
+async fn release_held<R: ToolRoute>(route: &R, key: &str) -> Result<LateEntry, String> {
+    let answer = yield_answer(route, key, "person_message").await?;
+    if answer != YieldAnswer::Accepted {
+        return Err(format!("the held-release fixture answered {answer:?}"));
+    }
+    let entry = released_entry(route, key).await?;
+    check_release_entry(&entry)?;
+    Ok(entry)
+}
+
+pub(crate) async fn check_after_restart<R: ToolRoute>(
+    hold: &R,
+    release: impl Future<Output = Result<R, String>>,
+    key: &str,
+    spec: CallSpec,
+    ready: impl Future<Output = Result<(), crate::harness::HarnessError>>,
+) -> Result<(), String> {
+    let (answer, held) =
+        crate::call_yield::yield_live_call(hold, hold, key, spec, "runner_restart", ready).await?;
+    if answer != YieldAnswer::Accepted {
+        return Err(format!(
+            "runner_restart yield answered {answer:?}, not Accepted"
+        ));
+    }
+    if !held.await? {
+        return Err("accepted runner_restart yield did not send a held reply".into());
+    }
+    let release = release.await?;
+    if !terminal_entries(&release, key).await?.is_empty() {
+        return Err("restart-yielded hold already has a terminal entry before release".into());
+    }
+    release_held(&release, key).await?;
     Ok(())
 }
 
@@ -224,12 +264,7 @@ where
             .await
         }
         ACCEPTED | REPEAT | WITHDRAW => {
-            let answer = yield_answer(routes.release, key, "person_message").await?;
-            if answer != YieldAnswer::Accepted {
-                return Err(format!("the held-release fixture answered {answer:?}"));
-            }
-            let entry = released_entry(routes.release, key).await?;
-            check_release_entry(&entry)?;
+            let entry = release_held(routes.release, key).await?;
             if name == REPEAT {
                 let again = yield_answer(routes.release, key, "person_message").await?;
                 if again != YieldAnswer::UnknownCall {
@@ -272,8 +307,9 @@ mod tests {
     use async_trait::async_trait;
     use std::sync::{Arc, Mutex};
 
-    const CASES: [&str; 7] = [
+    const CASES: [&str; 8] = [
         ACCEPTED,
+        AFTER_RESTART_YIELD,
         REPEAT,
         SETTLED_FIRST,
         RUNNER_RESTART,
@@ -294,6 +330,8 @@ mod tests {
         SettledFirst,
         /// A `runner_restart` yield releases a held call.
         RunnerRestart,
+        /// A hold created by a restart yield cannot be released.
+        RefuseRestartHold,
         /// The lookup ignores the route's scope.
         OtherScope,
         /// The lookup ignores the route's `held-release/v1` declaration.
@@ -312,6 +350,8 @@ mod tests {
 
     #[derive(Default)]
     struct State {
+        live: bool,
+        restart_yielded: bool,
         released: bool,
         settled: bool,
         entries: Vec<Value>,
@@ -358,14 +398,31 @@ mod tests {
     impl ToolRoute for Route {
         async fn request(&self, body: Value) -> Result<Exchange, RouteFailure> {
             let p = &self.provider;
+            if body["name"] == "live_work" {
+                p.state.lock().unwrap().live = true;
+                while !p.state.lock().unwrap().restart_yielded {
+                    tokio::time::sleep(Duration::from_millis(1)).await;
+                }
+                return reply(json!({
+                    "content":[{"type":"text","text":"Work continues; its result arrives later."}],
+                    "held":{"reason":"running","yielded":true}
+                }));
+            }
             let mut state = p.state.lock().unwrap();
             match body["name"].as_str().unwrap() {
                 "tool.yield" => {
                     let reason = body["arguments"]["reason"].as_str().unwrap();
+                    if state.live && self.kind == Kind::Hold && reason == "runner_restart" {
+                        state.live = false;
+                        state.restart_yielded = true;
+                        return reply(json!({"answer":"accepted"}));
+                    }
                     let unknown = (self.kind == Kind::OtherScope && p.fault != Fault::OtherScope)
                         || (self.kind == Kind::Undeclared && p.fault != Fault::Undeclared)
                         || (state.released && p.fault != Fault::Repeat)
                         || (state.settled && p.fault != Fault::SettledFirst)
+                        || (state.restart_yielded
+                            && (self.kind != Kind::Release || p.fault == Fault::RefuseRestartHold))
                         || (reason == "runner_restart" && p.fault != Fault::RunnerRestart);
                     if unknown {
                         return reply(json!({"answer":"unknown_call"}));
@@ -406,6 +463,22 @@ mod tests {
             provider: provider.clone(),
             kind,
         };
+        if name == AFTER_RESTART_YIELD {
+            return check_after_restart(
+                &route(Kind::Hold),
+                async { Ok(route(Kind::Release)) },
+                "call-1",
+                ("live_work".into(), json!({})),
+                async {
+                    while !provider.state.lock().unwrap().live {
+                        tokio::time::sleep(Duration::from_millis(1)).await;
+                    }
+                    Ok(())
+                },
+            )
+            .await
+            .map_err(|error| format!("{name}: {error}"));
+        }
         let (hold, release, other_scope, undeclared) = (
             route(Kind::Hold),
             route(Kind::Release),
@@ -447,6 +520,17 @@ mod tests {
         for name in CASES {
             run(name, Fault::None).await.unwrap();
         }
+    }
+
+    #[tokio::test]
+    async fn held_release_after_restart_yield_rejects_unknown_call() {
+        let error = run(AFTER_RESTART_YIELD, Fault::RefuseRestartHold)
+            .await
+            .unwrap_err();
+        assert_eq!(
+            error,
+            format!("{AFTER_RESTART_YIELD}: the held-release fixture answered UnknownCall")
+        );
     }
 
     #[tokio::test]

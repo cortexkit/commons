@@ -35,6 +35,13 @@ const CRASH: &[Capability] = &[
     LateResults,
 ];
 const HELD_RELEASE: &[Capability] = &[HeldCalls, ScopeStamp, CallKey, LateResults];
+const RESTART_HELD_RELEASE: &[Capability] = &[
+    HeldCalls,
+    ScopeStamp,
+    CallKey,
+    LateResults,
+    Capability::HeldReleaseV1,
+];
 
 pub(crate) const CALL_YIELD_REASONS: &[&str] = &["person_message", "urgent_notice"];
 
@@ -67,6 +74,7 @@ pub const CASES: &[CaseSpec] = &[
     CaseSpec { name: "call_yield_repeat_unknown_call_urgent_notice", requires: &[], checks: "a repeated yield answers unknown_call" },
     CaseSpec { name: "call_yield_non_carrier_unknown_call_urgent_notice", requires: &[], checks: "a different carrier cannot yield the call" },
     CaseSpec { name: crate::held_release::ACCEPTED, requires: HELD_RELEASE, checks: "an accepted release records exactly one terminal late entry, kind result, with no held member, within five seconds" },
+    CaseSpec { name: crate::held_release::AFTER_RESTART_YIELD, requires: RESTART_HELD_RELEASE, checks: "a call held after accepting a runner_restart yield can still be released by person_message" },
     CaseSpec { name: crate::held_release::REPEAT, requires: HELD_RELEASE, checks: "a second release of the same held call answers unknown_call and adds no entry" },
     CaseSpec { name: crate::held_release::SETTLED_FIRST, requires: HELD_RELEASE, checks: "a release after the real result was recorded answers unknown_call and that result stays the one terminal entry" },
     CaseSpec { name: crate::held_release::RUNNER_RESTART, requires: HELD_RELEASE, checks: "a runner_restart yield for a held call answers unknown_call" },
