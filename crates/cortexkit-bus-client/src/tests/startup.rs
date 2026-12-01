@@ -102,7 +102,14 @@ async fn initial_connect_returns_last_error_at_grace_deadline() {
     else {
         panic!("a dial to a non-listening socket must fail");
     };
-    assert!(reason.starts_with("IO error"), "last dial error: {reason}");
+    // On Linux the loopback refusal arrives at once, so the last error is the
+    // refusal. On macOS it arrives as a later socket event, and the paused
+    // clock can reach the grace deadline first; with no finished dial, connect
+    // reports a timeout. Either way the call must end exactly at the deadline.
+    assert!(
+        reason.starts_with("IO error") || reason == "timed out",
+        "last dial error: {reason}"
+    );
     assert_eq!(start.elapsed(), Duration::from_millis(600));
 }
 
@@ -118,12 +125,12 @@ async fn initial_connect_grace_caps_an_unanswered_first_dial() {
     let mut options = BusClientOptions::new("reader").unwrap();
     options.startup_grace = Duration::from_millis(100);
     let start = Instant::now();
-    // Keep the accepted socket open without sending the NATS greeting.
-    let (result, accepted) = tokio::join!(
-        BusClient::connect_manager(manager, options),
-        timeout(Duration::from_secs(5), listener.accept()),
-    );
-    let _peer = accepted.expect("the client starts dialing").unwrap();
+    // The listener is never accepted from: the kernel completes the TCP
+    // handshake into its backlog, so the dial connects and then waits for a
+    // NATS greeting that never comes. Accepting here would race the paused
+    // clock, which on macOS can pass the grace before the accept is reported.
+    let result = BusClient::connect_manager(manager, options).await;
+    drop(listener);
     let Err(Error::Bus(BusError::Unavailable { reason, .. })) = result else {
         panic!("an unanswered dial must time out");
     };
