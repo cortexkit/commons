@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+- Contract text only (§12.1, §14.4 R5). Routing that does not answer is
+  `account_selection_unavailable`: a run or send holding no account waits as an
+  account wait, asking again 1 s to 30 s apart, and never sends on the runner's
+  own credential; a run holding an account keeps it. A host that cannot hold a
+  request across a sign-in ends the run with run error
+  `provider_code: "auth_required"` and never sends a `signed_out`
+  continuation. Evidence for a send handed before a restart ends at the first
+  complete read of the host's state after reattach, or 120 s after reattach,
+  then settles `outcome_unknown`.
+
 ## 0.10.9
 
 - §9.26 `held_release`: a person's steer, or an urgent message (§9.23),

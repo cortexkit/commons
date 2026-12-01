@@ -8476,6 +8476,37 @@ not refusals in this mapping: `auth_required` pauses for sign-in;
 A runner MUST NOT send a wait code for a refusal waiting cannot cure:
 every reader holds work for wait codes and retries them forever.
 
+- [pinned] **Routing that does not answer.** A runner that takes its
+  account from routing treats a `route.account_for` that gets no answer as
+  routing's `account_selection_unavailable`. No answer means the route
+  cannot be opened or is refused before routing reads the request (for
+  example `route_busy`, `module_warming`, `module_reloading` or
+  `target_unavailable`), the runner's own wait for the reply runs out, or
+  the runner cannot read its own record of which admission is asking. A run
+  or send that holds no account yet then waits as an account wait: a runner
+  choosing accounts at send time refuses the send with
+  `account_selection_refused`; a runner choosing an account per model
+  request keeps the run active, reports `awaits {party: "runner", reason:
+  "account_selection_unavailable", next_ms}` (§6.1) and asks routing again.
+  It asks at least 1 s apart, backing off to at most 30 s, never in a tight
+  loop. It never sends on a credential of its own: only an answered
+  `account_selection_disabled` lets a runner use its own credential. A run
+  that already holds an account keeps using it; routing's silence neither
+  ends that run nor moves it to another account.
+- [pinned] **Sign-in a host cannot hold.** Some hosts cannot keep a request
+  open while a person signs in again. When routing answers `auth_required`,
+  or another definite sign-in signal arrives (routing §9.1.1: the vault
+  reports the credential needs sign-in, or an authentication-class 401 or
+  403 after a freshly loaded token), a runner on such a host ends the run as
+  `error` with run error `provider_code: "auth_required"`, instead of
+  pausing it for sign-in. Its ending carries `awaits {party: "person",
+  action: "sign_in"}` (§6.1), so apps ask the person to sign in again; the
+  person's next send after signing in starts a new run as usual. Such a
+  runner never sends routing a `signed_out` continuation (routing §9.1.1).
+  An unreachable vault or routing is not a sign-in signal: it is the
+  account wait above. A runner whose host can hold the request keeps the
+  sign-in pause.
+
 The `no_route` capacity reason is the one reason-specific exception to the
 outer routing-code mapping: other `no_route` reasons retain the existing
 unknown-code/final rule. A runner receiving `concurrency_full` mid-run from
@@ -9231,9 +9262,14 @@ to the session's whole length.
   remains queued for its first actual delivery, not marked delivered. If the
   send is a guaranteed steer, its optional `delivered` receipt is omitted until
   delivery is confirmed; this internal queued state does not permit a `pending`
-  or `unknown` guaranteed receipt. If the evidence after reattach remains
+  or `unknown` guaranteed receipt. Gathering evidence for a handed send ends
+  at the first complete read of the host's state after reattach (a read that
+  reaches the end of what the host holds for the session), or 120 s after
+  reattach finishes, whichever comes first. If the evidence then remains
   inconclusive, settle `outcome_unknown`
-  (`delivered.as: "unknown"`), and never hand it again. Only this
+  (`delivered.as: "unknown"`), and never hand it again; sends queued behind
+  it then go ahead. An attached host that stays silent does not extend the
+  120 s. Only this
   inconclusive handoff **before a runner restart** excepts §9's guaranteed
   steer receipt rule; it does not permit pending or unknown receipts for
   other guaranteed steers. Replays of `send_id` answer the stored outcome,
