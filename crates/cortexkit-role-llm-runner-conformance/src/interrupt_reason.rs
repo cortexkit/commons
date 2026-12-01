@@ -1,7 +1,9 @@
 //! An unanswered dispatch seals an interrupted run; a drained call lets it continue (§6.5).
 
 use crate::{
-    drive::{call, decode, expect_ok, head, run_result, send_params, wait_run_end, Mint},
+    drive::{
+        call, decode, expect_ok, head, run_result, send_params, wait_run_end, wait_send_run, Mint,
+    },
     route::RunnerRoute,
     subject::{Capability, LlmRunnerSubject, Script, ScriptedPart, ScriptedTurn},
 };
@@ -59,14 +61,8 @@ where
         crate::send_helpers::require_declared(&route, groups::INTERRUPT_REASON, ops::RUN_RESULT)
             .await?;
     }
-    let params = send_params(
-        subject,
-        &session,
-        true,
-        "shutdown probe",
-        &mint.next("shutdown-send"),
-        None,
-    );
+    let send_id = mint.next("shutdown-send");
+    let params = send_params(subject, &session, true, "shutdown probe", &send_id, None);
     let reply: SendReply = decode(
         "session.send",
         expect_ok(
@@ -78,8 +74,8 @@ where
         .await_tool_call(&held.arguments)
         .await
         .map_err(|e| e.to_string())?;
-    let run = reply.run_id.as_deref().ok_or("held send has no run_id")?;
-    if run_result(&route, run).await?.state != "active" {
+    let run = wait_send_run(subject, &route, declared, &send_id, &reply).await?;
+    if run_result(&route, &run).await?.state != "active" {
         return Err("shutdown control run is not active".into());
     }
     drop(route);
@@ -99,8 +95,9 @@ where
     if matches!(drain, Drain::Ordinary) {
         // Never release the provider's reply or re-send the prompt. Recovery
         // must continue the original run on the runner's recorded result.
+        let reply = reply.with_run_id(&run);
         wait_run_end(subject, &route, declared, None, &reply).await?;
-        let result = run_result(&route, run).await?;
+        let result = run_result(&route, &run).await?;
         if result.run_state() != RunState::Completed
             || result
                 .final_message
@@ -117,7 +114,7 @@ where
         }
         return Ok(());
     }
-    let result = run_result(&route, run).await?;
+    let result = run_result(&route, &run).await?;
     if result.state != "interrupted"
         || result.reason.as_deref() != Some(interrupt_reasons::RUNNER_SHUTDOWN)
     {

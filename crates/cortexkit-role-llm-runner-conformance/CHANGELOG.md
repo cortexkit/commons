@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.19.2
+
+- The cases that restart a runner after shutdown, with or without time to
+  settle a held tool call, now follow a pending send instead of requiring a
+  run ID in the first reply.
+
 ## 0.19.1
 
 - Pin cortexkit-role-llm-runner `=0.10.9`. Add the `held_release` cases

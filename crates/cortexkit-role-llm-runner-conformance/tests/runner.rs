@@ -5897,6 +5897,48 @@ async fn restart_resumes_drained_call() {
 }
 
 #[tokio::test]
+async fn shutdown_cases_follow_a_pending_send() {
+    use cortexkit_role_llm_runner::ops;
+
+    let cases = [
+        "interrupt_reason_shutdown_durable",
+        "restart_resumes_drained_call",
+    ];
+    for send_status in [true, false] {
+        let mut subject = declaring(Capability::InterruptReason, Defects::default());
+        subject.pending_opening_send = true;
+        if send_status {
+            subject.capabilities.insert(Capability::SendStatus);
+        }
+        let current = Arc::clone(&subject.current_case);
+        let options = SuiteOptions::new().with_progress(move |event| {
+            *current.lock().unwrap() = match event {
+                SuiteProgress::CaseStarted { case, .. } => Some(*case),
+                _ => None,
+            };
+        });
+        let dir = tempfile::tempdir().unwrap();
+        let report = run_suite_with(&subject, dir.path(), options).await.unwrap();
+        assert_eq!(
+            cases.map(|case| report.outcome(case)),
+            [Some(&CaseOutcome::Passed); 2],
+            "{cases:?} with send_status={send_status}"
+        );
+        let calls = subject.route_calls.lock().unwrap();
+        for case in cases {
+            assert_eq!(
+                calls.iter().any(|(name, method)| {
+                    *name == Some(case)
+                        && matches!(method.as_str(), ops::SESSION_SEND_STATUS | ops::SEND_STATUS)
+                }),
+                send_status,
+                "{case} with send_status={send_status}"
+            );
+        }
+    }
+}
+
+#[tokio::test]
 async fn restart_resumes_drained_call_rejects_sealing_after_drain() {
     let report = run(&declaring(
         Capability::InterruptReason,

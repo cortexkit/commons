@@ -11,6 +11,7 @@ use cortexkit_role_llm_runner::{
     read::{HeadMeta, HeadModel, ReadMessage, ReadPage, ReadRequest},
     run::{RunResult, RunResultRequest, RunState},
     send::SendReply,
+    send_status::SendStatusRequest,
 };
 use serde_json::{json, Map, Value};
 use subc_protocol::ErrorBody;
@@ -21,8 +22,7 @@ use crate::{
     SCRIPTED_TOOL,
 };
 
-/// How many times the suite asks whether a run has ended before it gives
-/// up, pausing between asks.
+/// How many times a polling loop asks before giving up, pausing between asks.
 pub const MAX_POLLS: usize = 400;
 
 /// How many pages a full read follows before it gives up.
@@ -309,6 +309,58 @@ pub fn send_params<S: LlmRunnerSubject>(
     Value::Object(params)
 }
 
+/// Find the run started by a send into a fresh session without waiting for
+/// it to end. Without `send_status`, the session has no older run to confuse
+/// with the newest one on the transcript.
+pub async fn wait_send_run<S: LlmRunnerSubject>(
+    subject: &S,
+    route: &S::Route,
+    declared: &BTreeSet<Capability>,
+    send_id: &str,
+    reply: &SendReply,
+) -> Result<String, String>
+where
+    S::Route: RunnerRoute,
+{
+    if let Some(run_id) = &reply.run_id {
+        return Ok(run_id.clone());
+    }
+    for _ in 0..MAX_POLLS {
+        let run_id = if declared.contains(&Capability::SendStatus) {
+            let params = serde_json::to_value(SendStatusRequest::new(send_id)).expect("serializes");
+            let body = expect_ok(
+                &format!("session.send_status of {send_id}"),
+                call(route, ops::SESSION_SEND_STATUS, params).await?,
+            )?;
+            decode::<SendReply>("session.send_status", body)?.run_id
+        } else if declared.contains(&Capability::TranscriptReads) {
+            head(route).await?.last_run_state.map(|last| last.run_id)
+        } else {
+            newest_attributed_run(route, None).await?
+        };
+        if let Some(run_id) = run_id {
+            return Ok(run_id);
+        }
+        subject.pause().await;
+    }
+    Err(format!(
+        "no run found for send {send_id} within {MAX_POLLS} polls"
+    ))
+}
+
+async fn newest_attributed_run<R: RunnerRoute>(
+    route: &R,
+    before: Option<&str>,
+) -> Result<Option<String>, String> {
+    Ok(read(route, &ReadRequest::tail())
+        .await?
+        .messages
+        .into_iter()
+        .rev()
+        .filter_map(|m| m.run.map(|run| run.run_id))
+        .find(|id| Some(id.as_str()) != before))
+}
+
 /// The run the suite waited for, once it has a terminal state.
 #[derive(Clone, Debug)]
 pub struct RunEnd {
@@ -347,14 +399,7 @@ where
         } else if declared.contains(&Capability::RunOps) {
             let run_id = match &reply.run_id {
                 Some(id) => Some(id.clone()),
-                None => read(route, &ReadRequest::tail())
-                    .await?
-                    .messages
-                    .iter()
-                    .rev()
-                    .filter_map(|m| m.run.as_ref())
-                    .map(|run| run.run_id.clone())
-                    .find(|id| ours(id)),
+                None => newest_attributed_run(route, before).await?,
             };
             if let Some(run_id) = run_id {
                 let result = run_result(route, &run_id).await?;

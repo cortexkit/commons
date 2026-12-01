@@ -758,6 +758,7 @@ struct World {
     data_url_media: bool,
     queue_receipt_pending_then_unknown: bool,
     first_answer_pending: bool,
+    pending_opening_send: bool,
     steer_receipt_confirm: bool,
     omit_first_steer_receipt: bool,
     early_held_steer_receipt: Option<Delivered>,
@@ -4743,6 +4744,12 @@ impl Module {
         }
         self.drive(session, &run_id)?;
         self.deliver_idle(session)?;
+        if admitted && self.world.pending_opening_send {
+            // Only the first reply is pending; status and retries see the run.
+            return Ok(respond(
+                SendReply::new(send_states::PENDING).with_submission_id(&request.send_id),
+            ));
+        }
         let send = self.sessions.lock().unwrap()[session].sends[&request.send_id].clone();
         Ok(self.send_reply(session, &send))
     }
@@ -6641,6 +6648,8 @@ pub struct FakeSubject {
     /// `retract` runner does. Retries report the settled run without a
     /// `submission_id`, which the contract allows.
     pub first_answer_pending: bool,
+    /// Answer the send that opens a session as pending, without a run id.
+    pub pending_opening_send: bool,
     /// Declare `steer_receipt: confirm` (a steer's receipt may be `pending` or
     /// `unknown` until delivery is confirmed) instead of guaranteed delivery,
     /// where every steer receipt is `step` or `turn`.
@@ -6789,6 +6798,7 @@ impl FakeSubject {
             claim_process_kill: false,
             queue_receipt_pending_then_unknown: false,
             first_answer_pending: false,
+            pending_opening_send: false,
             steer_receipt_confirm: false,
             omit_first_steer_receipt: false,
             early_held_steer_receipt: None,
@@ -6852,6 +6862,7 @@ impl FakeSubject {
                     data_url_media: self.data_url_media,
                     queue_receipt_pending_then_unknown: self.queue_receipt_pending_then_unknown,
                     first_answer_pending: self.first_answer_pending,
+                    pending_opening_send: self.pending_opening_send,
                     steer_receipt_confirm: self.steer_receipt_confirm,
                     omit_first_steer_receipt: self.omit_first_steer_receipt,
                     early_held_steer_receipt: self.early_held_steer_receipt.clone(),
