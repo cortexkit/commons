@@ -53,8 +53,10 @@ The crate's source files use these words as defined here.
   source hands bytes to engram), `session.cover` (the source checks what it
   admitted is recorded), `cut.seal` (entorhinal fixes the cut's streams,
   lengths and digests), `cut.accept` (a Mac takes its containers back on a
-  move back), `cut.read` and `session.read` (the receiver reads the cut's
-  bytes).
+  move back), `cut.read` (the driver reads a cut's record) and
+  `session.read` (the receiver reads the cut's bytes). The door answers the
+  `cut.*` ops only for entorhinal; participants read a cut only through
+  `session.read`.
 - **Driver**: entorhinal in its role of running a move: it calls the ops
   below in order, retries or aborts after a refusal, and shows the operator
   what needs a human.
@@ -526,9 +528,14 @@ On the receiver, before import: compare this Mac's copy with the cut.
 
 ### 7.7 `agent_data.import {refs, cutId}`
 
-On the receiver: read the cut through the door (`cut.read`, then
-`session.read` with the `cutId`, which needs no lease) into staging, and
-check every digest.
+On the receiver: read each stream of the cut through the door with
+`session.read {sessionRef, fromOffset, limit, cutId}`, which needs no lease,
+into staging, and check every digest. The read stops at the cut's end and
+returns the verified `streamEnd` and `digest`, plus `floor` and `midstate`
+once the stream has been trimmed. A cut that isn't published answers
+`cut_not_published`, and an item missing from it `cut_item_missing`.
+Participants do not call `cut.read`: the door answers `cut.*` only for the
+driver.
 
 - Request: `{refs, cutId}`. Refs this participant doesn't hold yet are
   accepted (a first-time import).

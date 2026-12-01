@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.1
+
+- Contract text only: a receiver reads a cut with `session.read` and the
+  `cutId` (§7.7), never `cut.read`; the door answers the `cut.*` ops only for
+  entorhinal. The read's end facts and its two refusals are now stated. No code
+  or wire change.
+
 ## 0.4.0
 
 - Let `release` record an archive file instead of a receiving Mac. Breaking
