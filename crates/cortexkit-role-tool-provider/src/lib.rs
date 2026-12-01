@@ -109,8 +109,26 @@ pub const CALL_YIELD_TOOL_TAG: &str = "call.yield/v1";
 /// Provider manifest opt-in for stopping all work on a session's behalf.
 pub const STOP_SESSION_V1: &str = "stop-session/v1";
 
-/// Maximum delay from an accepted yield to the call's final frame.
+/// Maximum delay from an accepted yield to the call's final frame. For an
+/// accepted held release it bounds the provider's write of the release entry.
 pub const CALL_YIELD_DEADLINE_MS: u64 = 5_000;
+
+/// Provider manifest and consumer bind opt-in for releasing a held call with
+/// `tool.yield` (§4.6.1). Declared beside [`CALL_YIELD_V1`]; see
+/// [`consumer_reads_held_release_v1`] for the bind side.
+pub const HELD_RELEASE_V1: &str = "held-release/v1";
+
+/// Whether the bind declares all four capabilities a held release needs:
+/// `held-release/v1`, `call-yield/v1`, `tool-result/v1` and `held-reply/v1`.
+/// A `tool.yield` for a held call on any other route answers `unknown_call`.
+pub fn consumer_reads_held_release_v1(consumer_capabilities: Option<&[String]>) -> bool {
+    consumer_reads_call_yield_v1(consumer_capabilities)
+        && consumer_capabilities.is_some_and(|capabilities| {
+            capabilities
+                .iter()
+                .any(|capability| capability == HELD_RELEASE_V1)
+        })
+}
 
 /// Whether the bind declares all three capabilities needed for call yielding.
 pub fn consumer_reads_call_yield_v1(consumer_capabilities: Option<&[String]>) -> bool {

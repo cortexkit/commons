@@ -1,0 +1,38 @@
+{
+  "opt_in": {
+    "provided_capabilities": ["tool-provider/v1", "call-yield/v1", "held-release/v1"],
+    "consumer_capabilities": ["tool-result/v1", "held-reply/v1", "call-yield/v1", "held-release/v1"]
+  },
+  "bind_gate": [
+    {"consumer_capabilities": ["tool-result/v1", "held-reply/v1", "call-yield/v1", "held-release/v1"], "releases": true},
+    {"consumer_capabilities": ["tool-result/v1", "held-reply/v1", "call-yield/v1"], "releases": false},
+    {"consumer_capabilities": ["held-reply/v1", "call-yield/v1", "held-release/v1"], "releases": false},
+    {"consumer_capabilities": ["tool-result/v1", "call-yield/v1", "held-release/v1"], "releases": false},
+    {"consumer_capabilities": ["tool-result/v1", "held-reply/v1", "held-release/v1"], "releases": false},
+    {"consumer_capabilities": null, "releases": false}
+  ],
+  "requests": [
+    {"request": {"name": "tool.yield", "arguments": {"call_key": "call-1", "reason": "person_message"}}, "answer_if_eligible": "accepted"},
+    {"request": {"name": "tool.yield", "arguments": {"call_key": "call-1", "reason": "urgent_notice"}}, "answer_if_eligible": "accepted"},
+    {"request": {"name": "tool.yield", "arguments": {"call_key": "call-1", "reason": "runner_restart"}}, "answer_if_eligible": "unknown_call"},
+    {"request": {"name": "tool.yield", "arguments": {"call_key": "call-1", "reason": "future_reason"}}, "answer_if_eligible": "not_yieldable"}
+  ],
+  "answers": [{"answer": "accepted"}, {"answer": "not_yieldable"}, {"answer": "not_yieldable", "reason": "no_session_notice"}, {"answer": "unknown_call"}],
+  "release_entry": {
+    "kind": "result",
+    "owner": "reserved:core",
+    "ref": "scope-1",
+    "scope_epoch": 1,
+    "custodian": "reserved:runner",
+    "call_key": "call-1",
+    "event_id": "release-call-1",
+    "settled_at": 1700000000000,
+    "reduced": false,
+    "result": {"content": [{"type": "text", "text": "Still running in the background as task build-7; its outcome arrives as a notice."}]}
+  },
+  "withdraw_after_release": {
+    "answer": "completed",
+    "result": {"content": [{"type": "text", "text": "Still running in the background as task build-7; its outcome arrives as a notice."}]},
+    "result_retained": true
+  }
+}

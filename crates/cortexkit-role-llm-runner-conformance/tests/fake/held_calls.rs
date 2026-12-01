@@ -9,6 +9,13 @@ pub(super) struct HeldReply {
     late: Option<ScriptedLateEntry>,
 }
 
+/// The held-release provider fixture for one session: the call it holds and
+/// the `tool.yield` requests it received.
+pub(super) struct HeldRelease {
+    arguments: Value,
+    yields: Vec<Value>,
+}
+
 impl World {
     pub(super) fn held_first_reply(&self, arguments: &Value, call_key: &str) -> bool {
         let mut replies = self.held_replies.lock().unwrap();
@@ -155,6 +162,72 @@ impl Module {
         }
         self.drive(&session, &run_id)
     }
+
+    /// A person's steer stored while the run waits on a releasable hold: send
+    /// the provider one release, let it record the call's scripted result as
+    /// the terminal late entry, and continue the run as for any held result.
+    /// The stored steer is then delivered at the continued run's first step
+    /// boundary. A released call gets no notice.
+    pub(super) fn release_held_on_steer(
+        &self,
+        session: &str,
+        caller: &str,
+        first_mode: Option<&Mode>,
+    ) -> Result<(), Killed> {
+        if !self.world.serves(groups::HELD_RELEASE) || first_mode != Some(&Mode::Steer) {
+            return Ok(());
+        }
+        let person = self
+            .sessions
+            .lock()
+            .unwrap()
+            .get(session)
+            .is_some_and(|sess| {
+                sess.senders
+                    .iter()
+                    .any(|sender| sender.module == sender_module(caller) && sender.person)
+            });
+        if !person {
+            return Ok(());
+        }
+        let mut releases = self.world.held_releases.lock().unwrap();
+        let Some(release) = releases.get_mut(session) else {
+            return Ok(());
+        };
+        if !release.yields.is_empty() {
+            return Ok(());
+        }
+        let arguments = release.arguments.clone();
+        let mut replies = self.world.held_replies.lock().unwrap();
+        let Some(reply) = replies.get_mut(&arguments.to_string()) else {
+            return Ok(());
+        };
+        let Some(call_key) = reply.call_key.clone().filter(|_| reply.late.is_none()) else {
+            return Ok(());
+        };
+        let Some(result) = self
+            .world
+            .scripts
+            .lock()
+            .unwrap()
+            .get(session)
+            .and_then(|script| {
+                script
+                    .tool_calls()
+                    .find(|call| call.arguments == arguments)
+                    .map(|call| call.result.clone())
+            })
+        else {
+            return Ok(());
+        };
+        release.yields.push(json!({"name":"tool.yield","arguments":{
+            "call_key": call_key, "reason": "person_message"
+        }}));
+        reply.late = Some(ScriptedLateEntry::result(result));
+        drop(replies);
+        drop(releases);
+        self.pull_late_entry(&arguments)
+    }
 }
 
 impl FakeSubject {
@@ -178,6 +251,43 @@ impl FakeSubject {
             .get(&arguments.to_string())
             .and_then(|reply| reply.call_key.clone())
             .ok_or_else(|| HarnessError::new("no held reply was sent"))
+    }
+
+    pub(super) fn install_release(&self, session: &str, arguments: &Value) {
+        self.world().held_releases.lock().unwrap().insert(
+            session.into(),
+            HeldRelease {
+                arguments: arguments.clone(),
+                yields: Vec::new(),
+            },
+        );
+    }
+
+    /// The requests the simulated provider received. This fake never stores a
+    /// notice for a released call, so it reports none.
+    pub(super) fn observed_release(
+        &self,
+        session: &str,
+        arguments: &Value,
+    ) -> Result<cortexkit_role_llm_runner_conformance::HeldReleaseObservation, HarnessError> {
+        let call_key = self.observed_held(arguments)?;
+        let world = self.world();
+        let releases = world.held_releases.lock().unwrap();
+        let release = releases
+            .get(session)
+            .ok_or_else(|| HarnessError::new("no held-release fixture"))?;
+        let mut observation =
+            cortexkit_role_llm_runner_conformance::HeldReleaseObservation::default();
+        // The shared fake is compiled inside and outside the library, so
+        // fill the non-exhaustive observation through its open field pattern.
+        let cortexkit_role_llm_runner_conformance::HeldReleaseObservation {
+            call_key: observed_key,
+            yield_requests,
+            ..
+        } = &mut observation;
+        *observed_key = call_key;
+        *yield_requests = release.yields.clone();
+        Ok(observation)
     }
 
     pub(super) fn publish_late(

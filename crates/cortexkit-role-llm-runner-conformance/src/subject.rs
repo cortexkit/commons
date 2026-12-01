@@ -1044,6 +1044,34 @@ pub trait LlmRunnerSubject: Harness {
     async fn release_call_yield(&self, arguments: &Value) -> Result<(), HarnessError> {
         self.release_tool_call(arguments).await
     }
+
+    /// Install a real provider for this call that answers it with a held
+    /// first reply (`held-reply/v1`, reason `running`, not answering a
+    /// yield). Its manifest provides `call-yield/v1` and `held-release/v1`,
+    /// its catalog tags the tool `call.yield/v1`, and it declares
+    /// `late_results`. On an accepted release it records the call's scripted
+    /// result as the call's one terminal late entry (kind `result`, no `held`
+    /// member) and sends no notice of its own during the case. Report the
+    /// call through [`Self::await_held_reply`]. The default supplies no
+    /// fixture; it does not simulate a passing runner.
+    async fn install_held_release(
+        &self,
+        _session: &str,
+        _arguments: &Value,
+    ) -> Result<bool, HarnessError> {
+        Ok(false)
+    }
+
+    /// Read the actual `tool.yield` requests the held-release provider
+    /// received for this call, and the notices durably stored in the session,
+    /// from outside the runner; never infer them from configuration.
+    async fn observe_held_release(
+        &self,
+        _session: &str,
+        _arguments: &Value,
+    ) -> Result<crate::HeldReleaseObservation, HarnessError> {
+        Err(HarnessError::new("no held-release observation hook"))
+    }
     /// Read the carrying result directly from the host's store, independently
     /// of runner read replies. Required for `Notices`. The returned output
     /// is the native tool's text payload, without wrappers or ride rendering;

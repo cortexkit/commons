@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.19.1
+
+- Pin cortexkit-role-llm-runner `=0.10.9`. Add the `held_release` cases
+  (§9.26), not applicable unless the runner declares `held_release` and the
+  adapter supplies the new `install_held_release` and `observe_held_release`
+  hooks (`HeldReleaseObservation`):
+  `held_release_steer_joins_first_step_boundary` checks that a person's
+  steer sent while the run waits on a hold releases the call and joins the
+  continued run at its first step boundary;
+  `held_release_accepted_result_no_notice` checks that the release result is
+  the call's tool result and that no late-result notice follows. Existing
+  cases are unchanged.
+
 ## 0.19.0
 
 - Pin cortexkit-role-llm-runner `=0.10.8`. Check that a run continues when

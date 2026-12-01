@@ -158,7 +158,10 @@ fn assert_passed(report: &SuiteReport, case: &str) {
     {
         return;
     }
-    if case.starts_with("call_yield_") || case.starts_with("stop_session_") {
+    if case.starts_with("call_yield_")
+        || case.starts_with("stop_session_")
+        || case.starts_with("held_release_")
+    {
         if let Some(CaseOutcome::Inapplicable { reason }) = report.outcome(case) {
             assert!(reason.contains("adapter supplies no"), "{case}: {reason}");
             return;

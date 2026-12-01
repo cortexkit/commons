@@ -221,6 +221,10 @@ pub mod capabilities {
     pub const CALL_YIELD: &str = "call_yield";
     /// Hand-back of waiting tools for urgent messages from plan-marked senders.
     pub const NOTICE_YIELD: &str = "notice_yield";
+    /// Release of a held call (a run waiting on a hold) on the person's steer
+    /// or an urgent message, through `tool.yield` under the provider's
+    /// `held-release/v1`. Requires [`CALL_YIELD`].
+    pub const HELD_RELEASE: &str = "held_release";
     /// Session-wide work stop, admitted like interrupt-granted cancellation.
     pub const STOP_ALL: &str = "stop_all";
     /// Questions on an isolated, prepared base of the head's newest served
@@ -513,6 +517,7 @@ pub mod capabilities {
         (TOOL_ROUTES, &[ops::SESSION_SEND]),
         (CALL_YIELD, &[ops::SESSION_SEND]),
         (NOTICE_YIELD, &[ops::SESSION_SEND]),
+        (HELD_RELEASE, &[ops::SESSION_SEND]),
         (STOP_ALL, &[ops::SESSION_STOP_ALL]),
         (SEND_PROMOTE, &[ops::SESSION_PROMOTE]),
         (

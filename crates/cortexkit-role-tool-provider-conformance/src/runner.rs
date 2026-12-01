@@ -285,6 +285,10 @@ where
             CaseOutcome::Inapplicable {
                 reason: "adapter supplies no call-yield fixture for this tool".into(),
             }
+        } else if spec.name.starts_with("held_release_") && subject.held_release_call().is_none() {
+            CaseOutcome::Inapplicable {
+                reason: "adapter supplies no held-release fixture".into(),
+            }
         } else if spec.name == "fork_calls_honour_marker" && !has_read_only {
             CaseOutcome::Inapplicable {
                 reason: "provider does not mark any tool read_only".into(),
@@ -408,6 +412,9 @@ where
             std::fs::create_dir_all(&root).map_err(|e| e.to_string())?;
             return crate::reply_custody::run(self.subject, &root, scenario, &mint.next(name))
                 .await;
+        }
+        if name.starts_with("held_release_") {
+            return self.held_release(name, mint).await;
         }
         if name.starts_with("call_yield_") {
             let principals = self.principals()?;
@@ -610,6 +617,53 @@ where
 
     fn principals(&self) -> Result<ScopedPrincipals, String> {
         principals(self.subject)
+    }
+
+    /// Hold a fresh fixture call and run one held-release case on routes
+    /// under its carrier: the call's own route, a fresh release route with all
+    /// four declarations, the same under the owner's other scope, and a route
+    /// without `held-release/v1`.
+    async fn held_release(&self, name: &str, mint: &mut KeyMint) -> CaseResult {
+        let principals = self.principals()?;
+        let carrier = principals.stamp(&principals.carrier);
+        let other_scope = principals.stamp_in_other_scope(&principals.carrier);
+        let base = [
+            cortexkit_role_tool_provider::TOOL_RESULT_V1_CAPABILITY,
+            cortexkit_role_tool_provider::HELD_REPLY_V1,
+            cortexkit_role_tool_provider::CALL_YIELD_V1,
+        ]
+        .map(str::to_owned);
+        let mut all = base.to_vec();
+        all.push(cortexkit_role_tool_provider::HELD_RELEASE_V1.to_owned());
+        let open = |stamp, capabilities: Vec<String>| async move {
+            self.subject
+                .route_with_consumer_capabilities(self.handle.inner(), &stamp, &capabilities)
+                .await
+                .map_err(|e| format!("opening a held-release route: {e}"))
+        };
+        let hold = open(carrier.clone(), base.to_vec()).await?;
+        let release = open(carrier.clone(), all.clone()).await?;
+        let other = open(other_scope, all).await?;
+        let undeclared = open(carrier, base.to_vec()).await?;
+        let spec = self
+            .subject
+            .held_release_call()
+            .ok_or("missing held-release fixture")?;
+        let key = mint.next(name);
+        crate::held_release::check(
+            name,
+            crate::held_release::Routes {
+                hold: &hold,
+                release: &release,
+                other_scope: &other,
+                undeclared: &undeclared,
+            },
+            &key,
+            spec,
+            self.subject
+                .settle_held_release_call(self.handle.inner(), &key),
+        )
+        .await
     }
 
     async fn describe(&self, route: &S::Route) -> Result<Value, String> {

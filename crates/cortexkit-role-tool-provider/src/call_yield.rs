@@ -67,12 +67,16 @@ pub fn record_is_open_on_route(
 #[serde(tag = "answer", rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum YieldAnswer {
-    /// The call's final frame will arrive within five seconds.
+    /// The call's final frame will arrive within five seconds. For a held
+    /// call released under `held-release/v1`, its terminal late entry is
+    /// recorded within five seconds instead.
     Accepted,
     NotYieldable {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         reason: Option<String>,
     },
     /// Includes repeats, completed calls, and calls outside this carrier/route.
+    /// For a held call it also covers a route without `held-release/v1`, a
+    /// settled, released or withdrawn hold, and a `runner_restart` yield.
     UnknownCall,
 }

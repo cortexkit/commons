@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.10.9
+
+- §9.26 `held_release`: a person's steer, or an urgent message (§9.23),
+  can release a call the active run waits on as a hold (§6.1.1
+  `tool_held`). The runner sends `tool.yield` on a fresh route declaring
+  `held-release/v1`, `call-yield/v1`, `tool-result/v1` and `held-reply/v1`,
+  at most once per held call per runner start. An accepted release's terminal
+  late entry is the call's tool result, with no `YieldedCall` and no notice.
+  The message joins the continued run at its first step boundary. The group
+  requires `call_yield`; `check_describe` refuses it otherwise as
+  `held_release_without_call_yield`. New `capabilities::HELD_RELEASE` and
+  `problem_names::HELD_RELEASE_WITHOUT_CALL_YIELD`. Opt-in: runners that
+  don't declare the group are unaffected.
+
 ## 0.10.8
 
 - A run cut by a runner restart continues under the same id, regardless of

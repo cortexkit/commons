@@ -734,6 +734,8 @@ struct World {
     >,
     system_text_default: Mutex<BTreeMap<String, system_text_default::Provider>>,
     held_replies: Mutex<BTreeMap<String, held_calls::HeldReply>>,
+    /// Held-release provider fixtures, by session.
+    held_releases: Mutex<BTreeMap<String, held_calls::HeldRelease>>,
     /// Host entries every session holds before the runner numbered
     /// anything, unless the hook seeded another count for it.
     /// Each session's history in the host before the runner numbered
@@ -4925,6 +4927,7 @@ impl Module {
                     "session_structured_output_jcs": session_structured_output_jcs,
                     "request": params }),
         )?;
+        self.release_held_on_steer(session, caller, wanted.modes.first())?;
         if self.world.defects.succession == Some("late_idle_start")
             && wanted.modes == [Mode::IdleStart]
             && sess.senders.iter().any(|sender| sender.succeeds.is_some())
@@ -6571,6 +6574,8 @@ pub struct FakeSubject {
     /// Number of calls refused by the tool-input cap, not sent to the provider.
     pub tool_input_refusals: Arc<AtomicUsize>,
     pub call_yield_fixture: Option<CallYieldFixture>,
+    /// Declare `held_release` and supply the held-release provider fixture.
+    pub held_release_fixture: bool,
     pub fork_peer_errors: bool,
     pub fork_head_key_fixture: bool,
     pub routed_methods: Vec<String>,
@@ -6736,6 +6741,7 @@ impl FakeSubject {
             tool_input_cap: None,
             tool_input_refusals: Arc::new(AtomicUsize::new(0)),
             call_yield_fixture: None,
+            held_release_fixture: false,
             fork_peer_errors: true,
             fork_head_key_fixture: true,
             routed_methods: vec!["apikey".into(), "oauth".into()],
@@ -6828,6 +6834,7 @@ impl FakeSubject {
                     step_event_policy: self.step_event_policy.clone(),
                     step_publications: Mutex::new(BTreeMap::new()),
                     held_replies: Mutex::new(BTreeMap::new()),
+                    held_releases: Mutex::new(BTreeMap::new()),
                     host_prefixes: Mutex::new(BTreeMap::new()),
                     host_cuts: Mutex::new(BTreeSet::new()),
                     retention_defect: if RETENTION_DEFECTS_ENABLED {
@@ -6913,6 +6920,10 @@ impl FakeSubject {
                             self.call_yield_fixture
                                 .is_some()
                                 .then(|| groups::CALL_YIELD.to_owned()),
+                        )
+                        .chain(
+                            self.held_release_fixture
+                                .then(|| groups::HELD_RELEASE.to_owned()),
                         )
                         .collect(),
                     call_yield: call_yield::State::new(self.call_yield_fixture),
@@ -7623,6 +7634,25 @@ impl LlmRunnerSubject for FakeSubject {
     }
     async fn await_held_reply(&self, arguments: &Value) -> Result<String, HarnessError> {
         self.observed_held(arguments)
+    }
+    async fn install_held_release(
+        &self,
+        session: &str,
+        arguments: &Value,
+    ) -> Result<bool, HarnessError> {
+        if !self.held_release_fixture {
+            return Ok(false);
+        }
+        self.install_held(arguments, "running");
+        self.install_release(session, arguments);
+        Ok(true)
+    }
+    async fn observe_held_release(
+        &self,
+        session: &str,
+        arguments: &Value,
+    ) -> Result<cortexkit_role_llm_runner_conformance::HeldReleaseObservation, HarnessError> {
+        self.observed_release(session, arguments)
     }
     async fn publish_late_entry(
         &self,

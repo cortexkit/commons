@@ -44,6 +44,8 @@ mod fork_answer;
 mod head_selection;
 mod head_sender;
 mod held_calls;
+mod held_release;
+pub use held_release::HeldReleaseObservation;
 mod notice_yield;
 mod step_limits;
 pub use call_yield::CallYieldObservation;

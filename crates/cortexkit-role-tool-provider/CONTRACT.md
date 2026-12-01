@@ -1354,8 +1354,9 @@ target-key checks. Malformed requests receive terminal
 `invalid_request` route errors naming the field.
 
 Only the call's carrier may yield: the attested principal that raised the
-call on that route. The call is looked up only under the caller's own carrier
-key and the route's scope; anything else answers `unknown_call`. An owner
+call, on that route or, for a held release (§4.6.1), on a fresh route under
+the same carrier and scope. The call is looked up only under the caller's own
+carrier key and the route's scope; anything else answers `unknown_call`. An owner
 cannot yield another carrier's call. No new caller route-error codes are added.
 
 Answers are bare values (`call_yield::YieldAnswer`), not route errors:
@@ -1364,8 +1365,9 @@ Answers are bare values (`call_yield::YieldAnswer`), not route errors:
   acceptance (`CALL_YIELD_DEADLINE_MS`). Accept only if that promise can be met.
 - `{answer: "not_yieldable", reason?}` means the call cannot hand back now.
 - `{answer: "unknown_call"}` means no open call under that key for this carrier
-  on this route. It covers a repeat or a yield after the final frame and changes
-  nothing. An accepted yield is not accepted again.
+  on this route, or, for a held release (§4.6.1), no open hold under that key
+  for this carrier and scope. It covers a repeat or a yield after the final
+  frame and changes nothing. An accepted yield is not accepted again.
 
 After `accepted`, the final frame is either the real result if ready, an
 ordinary final result handing work to the provider's own background mechanism
@@ -1375,6 +1377,62 @@ boolean, omitted on binds not declaring `call-yield/v1`; true means this held
 reply answers a yield. Such a held reply settles through `late_results` (§7)
 like any other held reply. Yielding never cancels the work. There is no
 `tool.cancel` operation.
+
+### 4.6.1. Releasing a held call: `held-release/v1`
+
+A `tool.yield` under §4.6 hands back a call its consumer is still waiting on
+live. A *held* call already got its final frame, a held reply (§4.1), and its
+consumer waits for its terminal late entry (§7). This subsection is an opt-in
+exception to §4.6 that lets a person's message release such a call. No
+existing declarer takes a new obligation.
+
+- **Opt-in.** A provider that can release a held call declares
+  `held-release/v1` (`HELD_RELEASE_V1`) in its manifest's
+  `capabilities.provides`, beside `call-yield/v1`. A consumer opts in on each
+  route by declaring `held-release/v1` in `route.open.consumer_capabilities`,
+  beside `call-yield/v1`, `tool-result/v1` and `held-reply/v1`;
+  `consumer_reads_held_release_v1` checks all four. Without both the
+  provider's and the route's declarations, a `tool.yield` for a held call
+  keeps the §4.6 answer, `unknown_call`.
+- **Eligible call.** Its first reply was a held reply. Its hold is open: no
+  terminal late entry is recorded for it and no withdrawal of it was
+  answered. Its held reply did not answer a `person_message` or
+  `urgent_notice` yield. A call held after accepting a `runner_restart` yield
+  stays eligible.
+- **Request.** `tool.yield {call_key, reason}` as in §4.6, with reason
+  `person_message` or `urgent_notice`. A `runner_restart` yield for a held
+  call answers `unknown_call`. Any other reason answers `not_yieldable`, as in
+  §4.6. The consumer sends it on a fresh route under the call's own module,
+  carrier and scope. The provider looks the call up only under the route's
+  attested principal as carrier and the route's stamped scope, exactly as
+  §4.6 does; anything else answers `unknown_call`. No new route-error codes
+  are added.
+- **Answers** (`call_yield::YieldAnswer`):
+  - `{answer: "accepted"}`: within 5 seconds of acceptance
+    (`CALL_YIELD_DEADLINE_MS`), the provider durably records the call's one
+    terminal late entry, of kind `result`. Its result is a plain final tool
+    result, for example "still running in the background as task X", with
+    **no `held` member**. The provider then publishes `late_result_ready.v1`
+    as for any settled held result (§7). No later late entry follows for that
+    call. The work keeps running under the provider's own background
+    mechanism, and its outcome reaches the session only as the provider's own
+    notice. A provider answers `accepted` only if it can deliver that notice
+    to the session itself: it is a plan sender with notice authority and
+    holds a session-addressed bind. Otherwise it answers `not_yieldable`.
+  - `{answer: "not_yieldable", reason?}`: the call was found but can't be
+    released now. Nothing changes.
+  - `{answer: "unknown_call"}`: no open hold under that key for this carrier
+    and scope. This covers a call never held, one already settled (its
+    settled entry stays its one terminal entry), one already released, and
+    one whose withdrawal was answered. Nothing changes.
+- **Ordering.** Release, real completion and withdrawal are serialized per
+  call, and the first to commit decides. Withdrawing a released call (§5)
+  answers `completed` with the release result (`result_retained: true`) and
+  stops nothing. Stopping the turn doesn't stop released work;
+  `tool.stop_session` (§5.1) stops it, as it stops any background work.
+
+`test-vectors/tool-provider-v1/held-release.json` pins the four-declaration
+bind gate, the requests and answers, and an accepted release's late entry.
 
 ## 5. `tool.withdraw`
 
@@ -1776,6 +1834,7 @@ CI against its real module over a real route; never against a double.
 | `reply_custody_pure_direct`, `reply_custody_pure_route_close`, `reply_custody_pure_held` | `reply_custody` plus Pure fixture declaration; held also needs the held fixture |
 | `reply_custody_frozen_catalog` | `reply_custody` plus live-catalog-change fixture declaration |
 | `crash_after_prepared_not_started`, `crash_after_authorized_not_started` | `approval_execution`, `held_calls`, `scope_stamp`, `call_key`, `late_results` |
+| `held_release_accepted_single_result`, `held_release_repeat_unknown_call`, `held_release_settled_first_unknown_call`, `held_release_runner_restart_unknown_call`, `held_release_other_scope_unknown_call`, `held_release_undeclared_route_unknown_call`, `held_release_withdraw_completed` | a held-release fixture from the adapter, which promises the manifest provides `held-release/v1` (N/A without it), plus `held_calls`, `scope_stamp`, `call_key`, `late_results` |
 
 The custody cases are opt-in by `Capability::ReplyCustody`; undeclared cases
 are named skips, never passes. The kit README lists the additional fixture

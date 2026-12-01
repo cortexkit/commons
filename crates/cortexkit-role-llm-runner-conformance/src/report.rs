@@ -240,6 +240,8 @@ pub const CASES: &[CaseSpec] = &[
     case("call_yield_late_result_is_notice", &[], "a terminal late result is durably delivered as a provider notice naming the call"),
     case("call_yield_steer_stored_before_waiting", &[], "a blocked yield answer never delays durable steer storage"),
     case("call_yield_stop_never_withdraws", &[], "Stop ends the turn without withdrawing yielded calls"),
+    case(crate::held_release::STEER_JOINS, &[], "a person's steer sent while the run waits on a hold releases the call and joins the continued run at its first step boundary"),
+    case(crate::held_release::RESULT_NO_NOTICE, &[], "an accepted release is used as the held call's tool result, with no late-result notice"),
     case("fork_answer_effort_values", &[Capability::ForkAnswer, Capability::ForkEffort, Queue, RunOps], "each closed effort hint is accepted"),
     case("fork_answer_effort_ask_id_reuse", &[Capability::ForkAnswer, Capability::ForkEffort, Queue, RunOps], "identical asks replay unchanged; a changed or added/removed effort hint refuses ask_id_reuse"),
     case("fork_answer_effort_invalid", &[Capability::ForkAnswer, Capability::ForkEffort, Queue, RunOps], "invalid effort refuses invalid_params naming effort"),

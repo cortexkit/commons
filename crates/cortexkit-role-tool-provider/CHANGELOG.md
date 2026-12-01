@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.15.24
+
+- §4.6.1: a person's message can release a **held** call. A provider declares
+  `held-release/v1` (`HELD_RELEASE_V1`) beside `call-yield/v1`, and a route
+  opts in by declaring it beside `call-yield/v1`, `tool-result/v1` and
+  `held-reply/v1` (`consumer_reads_held_release_v1` checks all four). An
+  accepted `tool.yield` (`person_message` or `urgent_notice`) records the
+  call's one terminal late entry within 5 seconds: a plain `result` without
+  `held`. `runner_restart` answers `unknown_call` for a held call. Without
+  both declarations a held call still answers `unknown_call`, so no existing
+  declarer takes a new obligation. §4.6's carrier rule now also covers the
+  fresh route a release arrives on.
+- New vector `test-vectors/tool-provider-v1/held-release.json` (SHA256SUMS
+  refreshed).
+
 ## 0.15.23
 
 - Add the optional `tool-catalog-tools/v1` feature. Its `params.tools` list

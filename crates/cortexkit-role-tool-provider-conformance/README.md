@@ -162,6 +162,36 @@ The case approves each call and checks that its `(carrier, call_key)` answer
 arrives through `late_results`. Missing fixtures produce named skips, never
 passes. Existing withdraw and crash cases still apply.
 
+## Releasing a held call: `held-release/v1`
+
+Supply `held_release_call()` for a call whose first reply is a held reply
+that the provider can release, and `settle_held_release_call(handle,
+call_key)` to let that call's real work finish. Supplying the fixture
+promises the manifest provides `call-yield/v1` and `held-release/v1`; without
+it the `held_release_*` cases are not applicable. They also require
+`held_calls`, `scope_stamp`, `call_key` and `late_results`.
+
+Each case holds a fresh call on a route declaring `tool-result/v1`,
+`held-reply/v1` and `call-yield/v1`, then sends `tool.yield` on a fresh route
+under the same carrier:
+
+- `held_release_accepted_single_result`: an accepted release records exactly
+  one terminal late entry within five seconds, of kind `result`, with no
+  `held` member.
+- `held_release_repeat_unknown_call`: a second release answers
+  `unknown_call` and adds no entry.
+- `held_release_settled_first_unknown_call`: after the real result is
+  recorded, a release answers `unknown_call` and that result stays the one
+  terminal entry.
+- `held_release_runner_restart_unknown_call`: a `runner_restart` yield
+  answers `unknown_call`.
+- `held_release_other_scope_unknown_call`: a release under the owner's other
+  scope answers `unknown_call`.
+- `held_release_undeclared_route_unknown_call`: a release on a route without
+  `held-release/v1` answers `unknown_call`.
+- `held_release_withdraw_completed`: withdrawing a released call answers
+  `completed` with the release result.
+
 ## Tool versions
 
 When a tool in the live catalog publishes `version`, implement

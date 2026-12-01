@@ -65,6 +65,10 @@ pub const REPLY_CUSTODY_JSON: &str =
 
 /// Opt-in yield requests, answers and a yielded held reply.
 pub const CALL_YIELD_JSON: &str = include_str!("../test-vectors/tool-provider-v1/call-yield.json");
+/// Releasing a held call under `held-release/v1`: the bind gate, requests,
+/// answers and an accepted release's late entry.
+pub const HELD_RELEASE_JSON: &str =
+    include_str!("../test-vectors/tool-provider-v1/held-release.json");
 /// Bound session stops, body-address refusals, and bounded open reply items.
 pub const STOP_SESSION_JSON: &str =
     include_str!("../test-vectors/tool-provider-v1/stop-session.json");
@@ -183,6 +187,7 @@ pub const FILES: &[(&str, &str)] = &[
     ),
     ("stop-session.json", STOP_SESSION_JSON),
     ("call-yield.json", CALL_YIELD_JSON),
+    ("held-release.json", HELD_RELEASE_JSON),
     (
         "reference-slots.json",
         include_str!("../test-vectors/tool-provider-v1/reference-slots.json"),

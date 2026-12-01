@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.15.27
+
+- Pin tool-provider `=0.15.24`. Add the `held_release_*` cases for releasing
+  a held call (`held-release/v1`, CONTRACT §4.6.1):
+  `held_release_accepted_single_result`, `held_release_repeat_unknown_call`,
+  `held_release_settled_first_unknown_call`,
+  `held_release_runner_restart_unknown_call`,
+  `held_release_other_scope_unknown_call`,
+  `held_release_undeclared_route_unknown_call` and
+  `held_release_withdraw_completed`. They run only when the adapter supplies
+  the new `held_release_call` and `settle_held_release_call` hooks; otherwise
+  they are not applicable. Existing cases are unchanged.
+
 ## 0.15.26
 
 - `tool_versions_newer_minor_argument_refused` accepts the refusal the

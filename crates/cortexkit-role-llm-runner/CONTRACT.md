@@ -435,6 +435,7 @@ format stays between the catalog and the runner.
 | `held_calls` | `run.status` and run status events with held tool calls | §6.1 |
 | `call_yield` | Person-steer hand-back of waiting calls and late-result notices; requires `plans`, `delivery_order`, `notices`, `message_marks` | §9.21 |
 | `notice_yield` | Hand-back of waiting calls for an urgent message from a sender the plan's composer marks; requires `call_yield` | §9.23 |
+| `held_release` | Release of a held call on the person's steer or an urgent message; no added op; requires `call_yield` | §9.26 |
 | `stop_all` | `session.stop_all`; requires `run_cancel_by_interrupt` | §9.22 |
 | `run_cancel` | `run.cancel` | §6.2 |
 | `run_cancel_by_interrupt` | no additional op; requires `run_cancel` and `delivery_order` | §6.2 |
@@ -7264,6 +7265,8 @@ provider's breakpoint limit (four on Anthropic).
   steer entry marked `notice: true`. The tool-result size limit (§11.3.1)
   applies. Acknowledge the entry only after the notice is durably stored;
   ordinary late-result deduplication and incarnation handling still apply.
+  A call released from a hold (§9.26) is not a yielded call: it gets no
+  `YieldedCall` record and no late-result notice.
 - [pinned] Stop ends the turn only. Yielded calls are neither withdrawn nor
   cancelled; their terminal late results still arrive as notices. There is
   no `tool.cancel` operation in this release. A yield sent without an answer
@@ -7516,6 +7519,39 @@ send receipt rather than sending its words again blindly.
 - [pinned] `test-vectors/llm-runner-v1/tool-routes.json` pins the plan,
   augmented definition (marked and unmarked tools), stripped dispatch, the
   unknown-value text, the ran-on part, shape and clash refusals, and read.
+
+### 9.26 `held_release`: release a held call on the person's message
+
+- [pinned] A runner declares `held_release` only with `call_yield` (§9.21).
+  A missing prerequisite is refused by name as
+  `held_release_without_call_yield`.
+- [pinned] For a declaring runner, §9.21 and §9.23 also cover an active run
+  waiting on a hold (§6.1.1, `awaits.reason: "tool_held"`). An eligible held
+  call is among the active run's held calls (`held_calls`, §6.1), has no
+  terminal late entry received and isn't being withdrawn. It also meets
+  §9.21's frozen-catalog `call.yield/v1` tag, `call_key`, `late_results` and
+  bind rules, and its provider declares `held-release/v1` (tool-provider
+  §4.6.1).
+- [pinned] The runner sends `tool.yield {call_key, reason}`, with
+  `person_message` for §9.21's trigger or `urgent_notice` for §9.23's, on a
+  fresh route under the call's own module, carrier and scope. That route
+  declares `held-release/v1`, `call-yield/v1`, `tool-result/v1` and
+  `held-reply/v1`. Sending never delays the durable store of the message.
+  The runner sends at most one release request per held call per runner
+  start, across both triggers. A request refused before delivery (a route
+  refusal) may be retried; nothing is retried after delivery. After a runner
+  restart it may ask once more.
+- [pinned] On `accepted`, the call's terminal late entry is its tool result.
+  The runner drops the call from `held_calls`, and the run continues as for
+  any held result. Unlike §9.21's yielded calls, the runner records no
+  `YieldedCall` and sends no late-result notice for a released call. The
+  five seconds bound only the provider's write: the runner reads the entry
+  on `late_result_ready.v1` or its usual poll. On `not_yieldable`,
+  `unknown_call` or no answer, the call keeps waiting under the ordinary
+  rules.
+- [pinned] The person's steer, or the urgent message, is stored as usual. It
+  joins the continued run at its first step boundary and is never deferred to
+  the run's end. Stop is unchanged.
 
 ## 10. `session.baseline` and the admission reply
 

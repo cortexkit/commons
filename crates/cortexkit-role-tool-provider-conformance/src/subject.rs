@@ -269,6 +269,30 @@ pub trait ToolProviderSubject: Harness {
     async fn await_yield_call(&self, _call_key: &str) -> Result<(), HarnessError> {
         Err(HarnessError::new("no call-yield provider observation hook"))
     }
+
+    /// A call whose first reply is a held reply (without `held.yielded`) that
+    /// the provider can release under `held-release/v1`, or no fixture. Each
+    /// call must be a fresh hold with work that keeps running. Supplying it
+    /// promises the manifest provides both `call-yield/v1` and
+    /// `held-release/v1`, and that the routes this adapter opens let the
+    /// provider deliver its own notice to the session, the condition for
+    /// accepting a release. The held-release cases open their routes with
+    /// [`Self::route_with_consumer_capabilities`] under the scoped carrier.
+    fn held_release_call(&self) -> Option<CallSpec> {
+        None
+    }
+
+    /// Let the real work of the held-release call sent with `call_key` finish,
+    /// and resolve once its terminal late entry is durably recorded. Required
+    /// with [`Self::held_release_call`]; used by the case that releases a call
+    /// after its real result was written.
+    async fn settle_held_release_call(
+        &self,
+        _handle: &Self::Handle,
+        _call_key: &str,
+    ) -> Result<(), HarnessError> {
+        Err(HarnessError::new("no held-release settlement hook"))
+    }
     /// Open a real session scope; codemode adds `run_id`, flow adds `flow_id`.
     /// The adapter must stamp these fields on the bind, not in the call body.
     async fn user_command_route(
