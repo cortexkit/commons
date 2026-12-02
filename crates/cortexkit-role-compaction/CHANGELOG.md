@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Contract text only (PR8): a provider removes media so its views stay within the stated limits as far as removal allows; RD7 covers a request that is still over.
+
 ## 0.5.3
 
 - Add capability-gated media limits and rides, and a shared renderer for media replacement notes.
