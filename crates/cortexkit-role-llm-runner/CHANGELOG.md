@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.12
+
+- `RunError.detail` is raw JSON again. 0.10.11 typed it as the media-limit detail, so any run error carrying another detail (such as an account-selection refusal's routing detail) failed to decode. Read the media form with `RunError::media_limit_detail()`, which answers only for `media_limit_exceeded`.
+
 ## Unreleased
 
 - Contract text only (§12.1, §14.4 R5). Routing that does not answer is

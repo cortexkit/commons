@@ -1111,11 +1111,43 @@ mod tests {
             let error = error.clone().with_media_limit(limit);
             wire["detail"] = serde_json::json!({"limit": name});
             assert_eq!(serde_json::to_value(&error).unwrap(), wire);
+            let decoded = serde_json::from_value::<RunError>(wire.clone()).unwrap();
+            assert_eq!(decoded, error);
             assert_eq!(
-                serde_json::from_value::<RunError>(wire.clone()).unwrap(),
-                error
+                decoded.media_limit_detail(),
+                Some(MediaLimitExceededDetail::new(limit))
             );
         }
+    }
+
+    #[test]
+    fn a_run_error_detail_of_another_shape_still_decodes() {
+        use crate::run::RunError;
+
+        // A routing refusal carries routing's own detail object; it must
+        // decode, keep its detail unchanged, and name no media limit.
+        let wire = serde_json::json!({
+            "class": "transient",
+            "message": "No account is available yet.",
+            "provider_code": "account_selection_refused",
+            "detail": {"routing_code": "account_pool_exhausted", "class": "capacity",
+                       "routing_detail": {"pool": "example-pool"}}
+        });
+        let error = serde_json::from_value::<RunError>(wire.clone()).unwrap();
+        assert_eq!(error.detail, Some(wire["detail"].clone()));
+        assert_eq!(error.media_limit_detail(), None);
+        assert_eq!(serde_json::to_value(&error).unwrap(), wire);
+
+        // A media error whose detail this crate doesn't know still decodes;
+        // only the accessor reports no known limit.
+        let unknown = serde_json::json!({
+            "class": "permanent",
+            "message": "Media request refused",
+            "provider_code": "media_limit_exceeded",
+            "detail": {"limit": "frames_per_second"}
+        });
+        let error = serde_json::from_value::<RunError>(unknown).unwrap();
+        assert_eq!(error.media_limit_detail(), None);
     }
 
     #[test]

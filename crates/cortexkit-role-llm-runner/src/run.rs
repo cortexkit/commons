@@ -386,9 +386,13 @@ pub struct RunError {
     /// named cause and omit unknown causes without rejecting the run error.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cause: Option<String>,
-    /// The broken limit, when known, for `media_limit_exceeded`.
+    /// Refusal detail whose shape depends on `provider_code`: the broken limit
+    /// for `media_limit_exceeded`, routing's detail for the account-selection
+    /// refusals, and so on. Kept as raw JSON so a detail this crate has no type
+    /// for never fails the decode of the error; read the media form with
+    /// [`RunError::media_limit_detail`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub detail: Option<crate::errors::MediaLimitExceededDetail>,
+    pub detail: Option<serde_json::Value>,
 }
 
 impl RunError {
@@ -451,8 +455,20 @@ impl RunError {
     }
 
     pub fn with_media_limit(mut self, limit: crate::errors::MediaLimit) -> Self {
-        self.detail = Some(crate::errors::MediaLimitExceededDetail::new(limit));
+        let detail = crate::errors::MediaLimitExceededDetail::new(limit);
+        self.detail =
+            Some(serde_json::to_value(detail).expect("media limit detail serializes to JSON"));
         self
+    }
+
+    /// The broken limit of a `media_limit_exceeded` error, when its `detail`
+    /// names one this crate knows. `None` for any other code, an absent
+    /// detail, or a detail of another shape.
+    pub fn media_limit_detail(&self) -> Option<crate::errors::MediaLimitExceededDetail> {
+        if self.provider_code != crate::errors::provider_codes::MEDIA_LIMIT_EXCEEDED {
+            return None;
+        }
+        serde_json::from_value(self.detail.clone()?).ok()
     }
 }
 

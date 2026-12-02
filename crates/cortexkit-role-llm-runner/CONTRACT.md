@@ -2366,7 +2366,11 @@ exclusion no longer applies. An id and an ordinal never derive from each other.
   `retry_after_secs` is a number of seconds and may be fractional;
   `resets_at_ms` is milliseconds since the Unix epoch. `account_ref`,
   `provider`, `reason`, `provider_detail_code` and `routing_code` are optional strings.
-  `detail` is the optional object described for `media_limit_exceeded` in §12.2.
+  `detail` is an optional object whose shape depends on `provider_code`: the
+  limit object in §12.2 for `media_limit_exceeded`, and the refusal detail
+  object for the account-selection refusals and `concurrency_full`. Readers
+  read `detail` only for a code they know; a `detail` of any other shape never
+  fails the decode of the error.
   An absent optional member means not measured, never zero.
 - [pinned] `routing_code` (added in 0.8.41) is routing's refusal code verbatim,
   diagnostic only; it never decides the outcome. `RunError` is an open
