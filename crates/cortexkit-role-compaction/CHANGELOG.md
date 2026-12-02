@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Contract text (W4.5): a runner never adds `size`, `width` or `height` to an entry it has already served, because a carried edit that expects the part's digest cannot follow; a runner starts sending them from a per-session boundary.
+
 ## 0.5.4
 
 - Require `cortexkit-role-llm-runner` 0.10.11, the first release with the `MediaLimit` type this crate re-exports; 0.5.3 allowed any 0.10, which compiled against an older pin only to fail in this crate.

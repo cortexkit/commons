@@ -766,7 +766,7 @@ An `Attachment` is `id` (stable within its tool part) plus the fields of a `file
 
   A transcript `file` part carries metadata only: `session.entries` never returns its bytes. Inserted images are a separate case and carry their bytes as base64 (W6.2).
 
-  A runner may add `size`, `width` and `height` to `file` parts of entries the provider already holds, so the provider can plan by size for older media too. It adds all it can give to an entry in one change, so the entry's digest changes once; a part whose dimensions the host can't give gets `size` alone, for good. It sends each such entry as changed in a notice (N1), at the step boundary where it applies a new view, never during a step. The entry's text and request bytes don't change.
+  A runner never adds `size`, `width` or `height` to a part of an entry it has already served. Adding them changes the part's digest, and a carried replacement or strip that expects the old digest cannot follow it: keeping the old digest is stale, and taking the new one is a new edit, which under PR2 invalidates every bound part after it. A runner that starts sending these fields does so from a boundary stored with the session: entries created after it carry them, and older entries keep the form they were first served in. The provider plans with what it has; media without `size` make a byte sum a lower bound.
 
 **W4.5a The last-resort note.** When RD7 or RD8 leaves the runner no other way, it renders one line of text in place of a media item, in the item's position:
 

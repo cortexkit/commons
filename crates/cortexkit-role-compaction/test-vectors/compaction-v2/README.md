@@ -7,7 +7,7 @@
 | `ride-media-model-change-request.json` | A ride restates the new serving model's limits in `conditions.rules`. |
 | `ride-media-over-limit-request.json` | A media ride names the broken count and request-bytes limits. The byte limit is unknown, but the request's actual byte count is known. |
 | `ride-media-over-limit-answer.json` | `nothing` means the provider cannot remove more media; the runner substitutes fixed media replacement notes without another media ride for that step. |
-| `checksum-media-backfill.json` | The same entry before and after the image part gains its byte size and dimensions. The file part and entry digests change; the text does not. |
+| `checksum-media-backfill.json` | The same entry before and after the image part gains its byte size and dimensions. The file part and entry digests change; the text does not. This is why a runner never adds these fields to an entry it has already served (W4.5). |
 | `media-notes.json` | Exact replacement lines for an image, a PDF and audio at the request cap, an individually oversized image, and a video in a modality the model does not accept. |
 | `validation-media.json`, `validation-media-over.json` | Malformed requests paired with the `invalid_params` refusals they produce. |
 
