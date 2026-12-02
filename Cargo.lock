@@ -71,7 +71,7 @@ version = "1.1.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "40c48f72fd53cd289104fc64099abca73db4166ad86ea0b4341abe65af83dadc"
 dependencies = [
- "windows-sys 0.60.2",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -82,7 +82,7 @@ checksum = "291e6a250ff86cd4a820112fb8898808a366d8f9f58ce16d1f538353ad55747d"
 dependencies = [
  "anstyle",
  "once_cell_polyfill",
- "windows-sys 0.60.2",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -565,7 +565,7 @@ dependencies = [
 
 [[package]]
 name = "cortexkit-bus-client"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "async-nats",
  "async-trait",
@@ -581,7 +581,7 @@ dependencies = [
  "serde",
  "serde_json",
  "subc-client-rs",
- "subc-protocol 0.37.12",
+ "subc-protocol 0.39.0",
  "subc-transport",
  "tempfile",
  "thiserror",
@@ -625,9 +625,9 @@ dependencies = [
 
 [[package]]
 name = "cortexkit-bus-testkit"
-version = "0.9.12"
+version = "0.10.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cc38bd03b0f2655320826cb72c1de57200b758d2fc90fd8802a0efb992db080e"
+checksum = "548d4406855aec4eeabf6eb0731dc95bc2b9b0e897c6f84833559099dc67e077"
 dependencies = [
  "async-trait",
  "base64",
@@ -638,7 +638,7 @@ dependencies = [
  "subc-client-rs",
  "subc-control",
  "subc-os",
- "subc-protocol 0.37.12",
+ "subc-protocol 0.39.0",
  "subc-transport",
  "tempfile",
  "tokio",
@@ -1542,7 +1542,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "39cab71617ae0d63f51a36d69f866391735b51691dbda63cf6f96d042b63efeb"
 dependencies = [
  "libc",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -2278,7 +2278,7 @@ version = "0.50.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7957b9740744892f114936ab4a57b3f487491bbeafaf8083688b16841a4240e5"
 dependencies = [
- "windows-sys 0.60.2",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -2922,7 +2922,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -3265,7 +3265,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c3d1e2c7f27f8d4cb10542a02c49005dbd6e93095799d6f3be745fae9f8fedd4"
 dependencies = [
  "libc",
- "windows-sys 0.60.2",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -3313,9 +3313,9 @@ checksum = "7da8b5736845d9f2fcb837ea5d9e2628564b3b043a70948a3f0b778838c5fb4f"
 
 [[package]]
 name = "subc-client-rs"
-version = "0.45.0"
+version = "0.46.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "68633e77000483916267431a5803e0f1e9b95a90b908506f4b40b049b1307088"
+checksum = "a3f497e1873f8ec344857c83c79b54c37cfbb4c07e6e9ef2af73e659ada7918d"
 dependencies = [
  "async-trait",
  "serde",
@@ -3324,7 +3324,7 @@ dependencies = [
  "subc-config",
  "subc-control",
  "subc-os",
- "subc-protocol 0.37.12",
+ "subc-protocol 0.39.0",
  "subc-transport",
  "tokio",
  "tokio-util",
@@ -3346,14 +3346,14 @@ dependencies = [
 
 [[package]]
 name = "subc-control"
-version = "0.45.0"
+version = "0.47.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6a6d50561fe120f66b6b3807e3849f5a8b81aabf8feff1acbc0594648176d83f"
+checksum = "97d9352184286fd0a4b6103fcb7b912098c0fd9d7e600b3d790f05068856fc16"
 dependencies = [
  "serde",
  "serde_json",
  "subc-config",
- "subc-protocol 0.37.12",
+ "subc-protocol 0.39.0",
 ]
 
 [[package]]
@@ -3399,9 +3399,9 @@ dependencies = [
 
 [[package]]
 name = "subc-protocol"
-version = "0.37.12"
+version = "0.39.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4bfee38f1e00e5837f2407530487364955732cd6c26d42d16b666fd4bbc9e1c1"
+checksum = "1ce960ab859945f1a90bd43067638f3545e92c6bada07d62128496846187500a"
 dependencies = [
  "base64",
  "serde",
@@ -3411,9 +3411,9 @@ dependencies = [
 
 [[package]]
 name = "subc-transport"
-version = "0.18.0"
+version = "0.18.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cb73c4a8aebcba6e7dd4f6fa889fc02479b7510eaafb889199c33d9ecbe2351f"
+checksum = "673ee3218a34ba162494042d81ccc007eb235ed14719b845d4557013489333fd"
 dependencies = [
  "getrandom 0.2.17",
  "hmac 0.12.1",
@@ -3422,7 +3422,7 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "subc-os",
- "subc-protocol 0.37.12",
+ "subc-protocol 0.39.0",
  "subtle",
  "tokio",
 ]
@@ -3476,7 +3476,7 @@ dependencies = [
  "getrandom 0.4.3",
  "once_cell",
  "rustix",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -3840,7 +3840,7 @@ checksum = "f2f6fb2847f6742cd76af783a2a2c49e9375d0a111c7bef6f71cd9e738c72d6e"
 dependencies = [
  "memoffset",
  "tempfile",
- "windows-sys 0.60.2",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -4119,7 +4119,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

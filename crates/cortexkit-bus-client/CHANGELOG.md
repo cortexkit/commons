@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.4.0
+
+- **Breaking:** move to the `subc-protocol` 0.39 line. Requires
+  `subc-protocol = "0.39"` and `subc-client-rs = ">=0.46, <0.47"`, with
+  `subc-transport` 0.18.6 and `cortexkit-bus-testkit` 0.10.0 in tests. Protocol
+  0.39 adds the optional `summary` sentence to a module's health answer.
+  Consumers that pass `subc-protocol` or `subc-client-rs` types through this
+  crate's API move with the 0.39 line, so a module keeps one protocol copy.
+
 ## 0.3.0
 
 - Retry the first NATS connection when the server is unreachable, so modules
