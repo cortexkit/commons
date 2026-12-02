@@ -99,6 +99,11 @@ jobs:
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "Publishing ${CRATE} v${VERSION}"
 
+      - name: Check published dependency floors
+        env:
+          CRATE: ${{ steps.tag.outputs.crate }}
+        run: bash scripts/check-dep-floors.sh "$CRATE"
+
       # Idempotent: a retag of the same version (recovery re-run) treats
       # "already exists" as success instead of failing the release.
       - name: Publish
