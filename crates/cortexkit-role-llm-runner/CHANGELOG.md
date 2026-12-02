@@ -12,6 +12,10 @@
   complete read of the host's state after reattach, or 120 s after reattach,
   then settles `outcome_unknown`.
 
+## 0.10.11
+
+- Name `media_limit_exceeded` for terminal media refusals, with typed limit detail when known.
+
 ## 0.10.10
 
 - §11.3 defines how runners stamp model tool calls with their message and

@@ -7,11 +7,16 @@
 
 use serde::{Deserialize, Serialize};
 
+pub use crate::media::MediaLimits;
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct ProviderRules {
     pub signed_parts: SignedParts,
     pub history_edit_cost: EditCost,
+    /// Send only to providers declaring `compaction-media-limits/v1`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub media: Option<MediaLimits>,
 }
 
 /// How parts with [`crate::part::Seal::Signed`] or
@@ -80,6 +85,13 @@ impl ProviderRules {
         Self {
             signed_parts,
             history_edit_cost,
+            media: None,
         }
+    }
+
+    /// Project the serving model's limits only to declaring providers.
+    pub fn with_media_limits(mut self, media: Option<MediaLimits>, declared: bool) -> Self {
+        self.media = media.filter(|_| declared);
+        self
     }
 }

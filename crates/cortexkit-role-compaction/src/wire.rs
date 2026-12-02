@@ -82,18 +82,23 @@ pub(crate) fn tagged_fields<T: DeserializeOwned, E: serde::de::Error>(
     value: Value,
 ) -> Result<T, E> {
     params(value).map_err(|refusal| {
-        let error = FieldError {
-            field: refusal.detail.unwrap()["field"]
-                .as_str()
-                .unwrap()
-                .to_owned(),
-            message: refusal.message,
-        };
-        E::custom(format!(
-            "{FIELD_ERROR}{}",
-            serde_json::to_string(&error).unwrap()
-        ))
+        field_error(
+            refusal.detail.unwrap()["field"].as_str().unwrap(),
+            refusal.message,
+        )
     })
+}
+
+/// Name a field when a serde validation error occurs outside its decoding.
+pub(crate) fn field_error<E: serde::de::Error>(field: &str, message: impl Into<String>) -> E {
+    let error = FieldError {
+        field: field.to_owned(),
+        message: message.into(),
+    };
+    E::custom(format!(
+        "{FIELD_ERROR}{}",
+        serde_json::to_string(&error).unwrap()
+    ))
 }
 
 /// An op's refusal: the transport's error frame body.

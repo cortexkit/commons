@@ -26,8 +26,8 @@
 //!   checks each one against the rules it declared ([`rules`]), stores it, and
 //!   applies it from the next step until a newer one arrives.
 //!
-//! This crate holds only what goes over the wire, plus the checksums that are
-//! part of it ([`digest`]). How a view is rendered and checked lives in
+//! This crate holds the wire types, their checksums ([`digest`]), and the fixed
+//! media replacement note ([`media`]). View rendering and validation live in
 //! a separate view library, which depends on this crate:
 //! runners render with it, and providers use the same functions to know
 //! exactly what the model sees.
@@ -42,6 +42,7 @@ mod open;
 mod integer;
 
 pub mod digest;
+pub mod media;
 pub mod notice;
 pub mod part;
 pub mod read;
@@ -113,6 +114,10 @@ pub const COMPACTION_NOTES_TOKENS_PROVIDES: &str = "compaction-notes-tokens/v1";
 /// After-read page ceilings and first-notice deltas need no declaration.
 pub const COMPACTION_LIMITS_PROVIDES: &str = "compaction-limits/v1";
 
+/// Additional provider manifest capability for serving-model media limits
+/// and rides that ask the provider to remove media before sending.
+pub const COMPACTION_MEDIA_LIMITS_PROVIDES: &str = "compaction-media-limits/v1";
+
 /// Additional provider manifest capability enabling the `render_failed`
 /// refusal in `view_refused` notices. Deploy providers that understand the
 /// code before they declare it and runners send it. The runner's durable
@@ -131,6 +136,13 @@ pub fn provides_limits(provides: &[String]) -> bool {
     provides
         .iter()
         .any(|capability| capability == COMPACTION_LIMITS_PROVIDES)
+}
+
+/// Whether a provider declares support for media limits and media rides.
+pub fn provides_media_limits(provides: &[String]) -> bool {
+    provides
+        .iter()
+        .any(|capability| capability == COMPACTION_MEDIA_LIMITS_PROVIDES)
 }
 
 /// Whether a provider declares support for the next request's note count.

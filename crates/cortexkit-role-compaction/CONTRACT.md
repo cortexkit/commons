@@ -106,6 +106,8 @@ The request, answer and refusal examples in `test-vectors/compaction-v2` round-t
 | PR4 | `history_edit_cost: full_resend` changes nothing in the runner. It tells the provider that any edit to history already sent costs a full resend. A runner that cannot tell whether requests are chained (for example where an auth plugin chains) declares `suffix`. |
 | PR5 | A sealed part (signed or encrypted) can be dropped but never replaced; neither can a provider-executed tool part (the host replays it by reference). |
 | PR6 | A view never removes the final parts of the transcript's newest entry that has parts. Entries with no parts (a step the runner has opened but not filled, or a message whose tool results ride inside the calls) render nothing and never count. When the newest entry with parts has role `system`, the newest entry with parts whose role is not `system` is also protected: skip any run of trailing system entries to find it. Select by role, never by the optional `notice` mark. A trailing user-role notice changes nothing: the request already ends on a user message, which every provider accepts. For each protected entry, when it holds a tool part (a call and its result as one item), its last tool part stays, though its output may be replaced; otherwise at least one of its parts stays; and no cut reaches it. Without this the request can end on the model's own reply, including before standalone system deliveries, which providers refuse. These protections are a strict superset of the original newest-entry rule: every view accepted by this rule also passes the original rule. Roll out the provider first, then runners: a runner that checks this rule refuses views that a provider still on the original rule may build. The provider builds views that keep the protected parts. The runner checks the rule wherever it checks a view (`session.apply_view`, a ride's answer, and each step boundary) and refuses a view that breaks it with the existing `rule` refusal `final_turn_removed` (W6.5), whose `index` is the zero-based edit after which protected parts are gone, keeping the view already in force; at a step boundary it reports `view_refused`. |
+| PR7 | For a provider declaring `compaction-media-limits/v1`, the runner adds `media` (W3.3) to the session's rules: the media limits of the serving model at its serving provider, taken from that model's catalog row, plus any limit the runner applies by its own policy where the catalog has no value. Each limit is stated or absent on its own; absent means unknown, never unlimited. The runner resolves the limits when it admits the serving model and states them again whenever the serving model or provider changes. |
+| PR8 | A provider declaring `compaction-media-limits/v1` keeps each request its views produce within the stated `media` limits, removing media parts by its own policy (W6.2). It never removes the parts PR6 protects. |
 
 In PR2 and PR6, a part means a part that is not omitted (W4.12). An omitted
 part is never rendered, so it is never before or after anything in a request,
@@ -128,6 +130,8 @@ differs between them. The wire names `signed_parts`, `signed_floor`,
 | RD4 | The runner's hard model-request limit is its own usable window (W3.4). It rides with `over_limit` only on an exact count above that window before sending, or after the model provider refuses a request for length. After a length refusal the ride carries the provider's count, and the runner applies the answer and resends the step once; a second length refusal or an unanswered ride ends the run `error` with `provider_code: context_overflow` and the provider's numbers. An estimate may trigger the soft window-budget ride (W3.5), never a refusal, an `over_limit` ride, or a pre-send `context_ceiling`. |
 | RD5 | Setup lists the causes the runner can detect (`detects`). A cause the runner cannot detect is unknown to the provider, never "did not happen". A runner lists `cache_expired` only for routes where it can meet RD3; a route that cannot leaves it out. If `cache_expired` is absent from `detects`, the provider treats expiry as unknown. If it is listed but absent from a ride's causes, expiry was not proven for that ride; that does not certify the cache is warm. |
 | RD6 | A one-step fallback is not a model change: a resend to another model after a refusal, or a model provider's own server-side fallback. The session's model stays as it was in the conditions, and no ride happens. |
+| RD7 | Before sending, a runner that states `media` checks the request against those limits. When it breaks one, the runner rides with `media_over_limit` (W5.3), naming each broken limit in `media_over`, and applies the answer. When the answer is `nothing`, or the request still breaks a limit, the runner's last resort (W4.5a) replaces media items with a note, oldest first, until the request fits, and sends. It never replaces media in a person's message that the model has not yet answered: when that alone breaks a limit, the send is refused `media_too_large` (`llm-runner/v1` §9.12). Outside this rule a runner never removes or replaces media in a request on its own. A media item that can't be sent at all (an unsupported type, or one item over the model provider's per-item limit) is not a stated limit: removing other items can't help it, so the runner replaces that item with the note (W4.5a) without a ride. |
+| RD8 | When the model provider refuses a request for its media (too many items, a request too large), the runner rides with `media_over_limit`, applies the answer, uses its last resort if needed, and resends the step once. A second media refusal ends the run `error` with `provider_code: media_limit_exceeded`. A runner whose host runs the model loop rides at once after the refusal; it meets the resend rule when the host's next request for the step, its own retry or the next run, carries the applied view and notes. If the host makes no further request, the run ends `error` with `provider_code: media_limit_exceeded`. A media refusal is never `context_overflow`, and its ride never carries `over_limit`. |
 
 ## A10. A person's message (`pre_user`)
 
@@ -242,6 +246,12 @@ For named-read caps and continuation, `Conditions.window_over_budget`, and the
 runners that project these capability members and advertise the cause in Setup's
 `detects`. Setup's `limits` and the `after` page ceiling apply to all providers
 (W5.1, W5.4); the first-notice delta rule also needs no declaration (N6).
+
+For `ProviderRules.media`, the `media_over_limit` ride cause and the ride's
+`media_over` member, the provider declares `compaction-media-limits/v1`
+(`COMPACTION_MEDIA_LIMITS_PROVIDES`; `provides_media_limits`). The runner sends
+all three only to declaring providers. Deploy providers that read them first,
+then runners that state limits and list the cause in `detects` (PR7, RD7, RD8).
 
 For the `render_failed` refusal in a `view_refused` notice, the provider
 declares `compaction-render-failed/v1` (`COMPACTION_RENDER_FAILED_PROVIDES`;
@@ -421,8 +431,20 @@ On routes the runner opens, the provider keys session state by (`runner`, `harne
 |---|---|---|
 | `signed_parts` | `none`, `bound` | `bound`: PR2 holds for parts with `seal: signed` or `seal: encrypted` (W4.3). The model provider binds earlier reasoning to everything before it: Anthropic's models with preserved thinking, and OpenAI's GPT-6.2 and later. The value comes from the model catalog (PR1). `none`: PR2's binding doesn't apply; PR5 still does. |
 | `history_edit_cost` | `suffix`, `full_resend` | `suffix`: an edit costs a re-read from the first changed byte. `full_resend`: any edit to history already sent forces the whole prompt to be resent (chained OpenAI requests). |
+| `media` | `MediaLimits`, optional | The serving model's media limits (PR7). Only to providers declaring `compaction-media-limits/v1`. |
 
 The view library (`cortexkit-compaction-view`) gives the default values for known model families, from the route's provider and model, for a model whose catalog entry has no `capability.preserved_reasoning` value; a runner overrides them only with what it knows better (an account it knows is not bound, a chained route).
+
+`MediaLimits` holds only the limits a provider can act on by removing older
+media. Limits on a single item (its type, its bytes, its own longest side)
+stay with the runner (RD7). Every member is optional and stated or absent on
+its own; absent means unknown, never unlimited. Integers follow W1.2.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `count` | `{max: integer, kinds?: [kind]}` | The most media items one request may hold, its whole history included. `kinds` lists which kinds count toward `max`, each `image` or `document`, sorted, no repeats. Absent `kinds` means the model provider doesn't say: count images and documents both. |
+| `long_edge_above` | array of `{above: integer, px: integer}` | A stricter side for a request holding many items: once a request holds more than `above` image and document parts, no image in it may have a side longer than `px`. Ascending by `above`, no repeats. |
+| `request_bytes` | integer | The most bytes the whole encoded request body may take, base64 media included. |
 
 **W3.4 Windows.** `context_window` is the tokens the model takes for prompt and reply together: the runner's configured limit, or the model's maximum from the model catalog. `output_reserve` is the tokens the runner keeps free for the reply. The usable window is `context_window − output_reserve` and remains the hard model-request limit.
 
@@ -735,14 +757,24 @@ An `Attachment` is `id` (stable within its tool part) plus the fields of a `file
   | `mime` | string | The media type, for example `image/png`, `video/mp4`, `application/pdf`. |
   | `name` | string, optional | The file name. |
   | `transport` | `inline`, `url`, `reference`, `text` | How the host sends it: bytes, a URL, a provider file id, or text. |
-  | `size` | integer, optional | Size in bytes, when the runner knows it. |
-  | `width`, `height` | integer, optional | Pixels, for images and video, when known. |
+  | `size` | integer, optional | The file's own size in bytes, not its base64 length. Set on every part whose bytes the runner holds or sends; absent only when the runner never sees the bytes (a provider file id, or a URL the host fetches). |
+  | `width`, `height` | integer, optional | Pixels, for images and video. Set for every image whose header the runner can read; absent when the host doesn't give them. |
   | `duration_ms` | integer, optional | For audio and video, when known. |
   | `reasoning` | boolean | The model produced it as part of its reasoning (AI SDK `reasoning-file`). Absent means `false`. |
 
   A file part may also carry `tokens` (`{count}`, optional), counted by the reading model's image rule. Other media (audio, video, PDF) omit it unless the runner has a counting rule (W4.11).
 
   A transcript `file` part carries metadata only: `session.entries` never returns its bytes. Inserted images are a separate case and carry their bytes as base64 (W6.2).
+
+  A runner may add `size`, `width` and `height` to `file` parts of entries the provider already holds, so the provider can plan by size for older media too. It adds all it can give to an entry in one change, so the entry's digest changes once; a part whose dimensions the host can't give gets `size` alone, for good. It sends each such entry as changed in a notice (N1), at the step boundary where it applies a new view, never during a step. The entry's text and request bytes don't change.
+
+**W4.5a The last-resort note.** When RD7 or RD8 leaves the runner no other way, it renders one line of text in place of a media item, in the item's position:
+
+```text
+[media not shown: kind=<kind> mime=<mime> bytes=<size> sha256=<first 12 hex> reason=request_cap]
+```
+
+`kind` is `image`, `audio` or `video` for those MIME top-level types, and `document` for every other type. `bytes` is the file's own size and `sha256` the first 12 lowercase hex digits of its SHA-256. The words sit inside the request bytes, so they never change once a runner has used them. A note for RD7 or RD8's last resort uses `reason=request_cap`. An item that can't be sent at all (RD7, last sentence) uses `reason=too_large` for an item over its own limit, `reason=modality` when the model doesn't take that kind, `reason=carrier` when the route can't carry that kind in that place (for example inside a tool result), and `reason=mime` when the format isn't accepted or can't be recognized. A runner may also use `aged`, `undecodable`, `store_failed`, `provenance` and `not_requested` for its own reasons; a reader treats every reason as text. The note exists only in the rendered request: the stored part, its entry and part ids and what `session.entries` returns stay the media item, unchanged. Because the runner decides the note at each send and it is not in the provider's view, the same history renders the same notes with the same bytes on every request, until a view removes the item.
 - `opaque`: provider-specific content the runner sends back as it is (AI SDK `custom`, Anthropic's server-side fallback). `provider_kind` (string, `provider.type`, for example `anthropic.fallback`) and `size` (integer, optional). It can only be dropped.
 
 **W4.6 Cleaning tag notation from replies.** A model reply's text is cleaned exactly, in this order: the leading prefixes are split off (their first number is the model's own tag, T7); every remaining well-formed `§N§` is removed; then the malformed hybrids `§N">`, `§N">§` and `§N">§M§`; then a dangling `§N` with at most one improvised non-word closer (never followed by a digit or by `.` and a digit, so `§5.1` stays); then any stray `§`; then surrounding whitespace is trimmed. If cleaning leaves the text empty, it becomes empty only on a route that accepts an empty text part; elsewhere the original text stays (standalone: Anthropic accepts empty text, other providers keep the original). Only the model's own replies are cleaned; user, notice and tool text is never changed. Standalone cleans because models, after heavy drops, start writing numbers as delimiters, including broken forms. The view library ships this function with standalone's test cases.
@@ -998,6 +1030,7 @@ Request:
 | `deadline_ms` | integer | How long the runner waits for the answer. Its choice; a ride that may make the provider read the transcript from scratch, for example after either side restarts, can get a longer one. This never implies `cache_expired`, which RD3 alone governs. |
 | `conditions` | `Conditions` | W3.5. |
 | `applied_view` | `AppliedView`, optional | As in a notice. |
+| `media_over` | array, optional | With `media_over_limit`, and only then: each broken limit as `{limit, value?, actual?}`. `limit` is `count`, `long_edge_above` or `request_bytes` (W3.3). `value` is the limit as stated, or as the model provider's refusal states it; `actual` is what the request holds (items, or bytes). Each is absent when unknown. |
 | `request_tokens` | integer, optional | With `over_limit`: the model provider's stated count after a length refusal (for example, "prompt is too long: N tokens > M maximum" or "resulted in N tokens"), or the runner's exact count before sending. Absent when neither is known; never an estimate. |
 
 Causes:
@@ -1012,9 +1045,10 @@ Causes:
 | `account_change` | A different account. |
 | `surface_change` | A different system prompt or tool definitions. |
 | `over_limit` | Before sending, an exact count exceeds the usable window, or the model provider has refused the request for length (W3.4). |
+| `media_over_limit` | Before sending, the request breaks a stated `media` limit (RD7), or the model provider refused it for its media (RD8). Only to providers declaring `compaction-media-limits/v1`, and listed in `detects` when the runner states `media`. |
 | `window_over_budget` | The soft window-budget schedule in W3.5 asks for a view. Only to providers declaring `compaction-limits/v1`, and listed in `detects` when the runner can detect it. May accompany other causes; it does not imply a lost cache. |
 
-A cause says what changed at the runner, not what the provider must do. Only `over_limit` needs a smaller request. With every other cause, `nothing` is a valid answer, and a provider decides from its own policy whether that cause makes edits cheap to land. `window_over_budget` alone is a valid ride with no cache-loss cause; it never ends or refuses a step for exceeding the budget.
+A cause says what changed at the runner, not what the provider must do. Only `over_limit` and `media_over_limit` need a smaller request. For `media_over_limit`, `nothing` means the provider can remove no more media: the runner goes straight to its last resort (W4.5a) and doesn't ride again for media in that step. With every other cause, `nothing` is a valid answer, and a provider decides from its own policy whether that cause makes edits cheap to land. `window_over_budget` alone is a valid ride with no cache-loss cause; it never ends or refuses a step for exceeding the budget.
 
 Answer: `{"answer": "view", "view": View}` or `{"answer": "nothing"}`. The runner checks a returned view like one handed over with `session.apply_view` (W6.5). If accepted, it applies the view to this very request and stores it as its latest; if refused, it keeps its view and reports `view_refused` in its next notice. With a pre-send `over_limit`, it refuses the turn with `context_ceiling` only if an exact count still exceeds the usable window. After a length refusal, it follows W3.4's resend rule.
 

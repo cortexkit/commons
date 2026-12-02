@@ -22,6 +22,8 @@ use serde::{de::DeserializeOwned, Serialize};
 use serde_json::{json, Value};
 use std::path::PathBuf;
 
+#[path = "support/media.rs"]
+mod media_vectors;
 mod support;
 
 fn value(value: impl Serialize) -> Value {
@@ -1031,6 +1033,7 @@ fn samples() -> Vec<(&'static str, Value)> {
         "current": ride_entry(current.clone()),
         "counted": ride_entry(current.with_tokens(cortexkit_role_compaction::tokens::TokenCount::new(5))),
     })));
+    samples.extend(media_vectors::samples());
     samples
 }
 
@@ -1050,6 +1053,9 @@ fn request_round_trip<T: DeserializeOwned + Serialize>(
 }
 
 fn check(name: &str, json: Value) {
+    if media_vectors::check(name, &json) {
+        return;
+    }
     if matches!(
         name,
         "entries-host-parts.json" | "entries-host-parts-legacy.json"

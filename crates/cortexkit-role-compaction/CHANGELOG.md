@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.3
+
+- Add capability-gated media limits and rides, and a shared renderer for media replacement notes.
+
 ## 0.5.2
 
 - Under `signed_parts: bound`, parts with `seal: encrypted` are bound like

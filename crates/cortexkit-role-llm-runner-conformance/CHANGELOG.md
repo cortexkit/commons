@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.19.6
+
+- Pin `cortexkit-role-llm-runner` to `=0.10.11`.
+
 ## 0.19.5
 
 - Pin llm-runner `=0.10.10` and use `Capability::ToolRoutesFixture` to check

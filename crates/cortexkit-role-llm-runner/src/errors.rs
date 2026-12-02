@@ -882,6 +882,9 @@ pub mod provider_codes {
 
     /// The request exceeds the model's context window.
     pub const CONTEXT_OVERFLOW: &str = "context_overflow";
+    /// The model provider refused the request for its media and recovery did not
+    /// get the step through. A permanent run error, not a context overflow.
+    pub const MEDIA_LIMIT_EXCEEDED: &str = "media_limit_exceeded";
     /// The provider's output-token ceiling prevents a complete response.
     pub const OUTPUT_CEILING: &str = "output_ceiling";
     /// Three consecutive steps reached the output limit with an incomplete call.
@@ -931,6 +934,7 @@ pub mod provider_codes {
         ROUTING_DECISION_REFUSED,
         PRE_USER_UNAVAILABLE,
         CONTEXT_OVERFLOW,
+        MEDIA_LIMIT_EXCEEDED,
         OUTPUT_CEILING,
         OUTPUT_LIMIT,
         TOOL_LOOP,
@@ -948,6 +952,29 @@ pub mod provider_codes {
         ACCESS_TERMINATED_ERROR,
         INSUFFICIENT_QUOTA,
     ];
+}
+
+/// A request-wide media limit named in a run error or a compaction ride.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum MediaLimit {
+    Count,
+    LongEdgeAbove,
+    RequestBytes,
+}
+
+/// Detail for a `media_limit_exceeded` run error when the broken limit is known.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[non_exhaustive]
+pub struct MediaLimitExceededDetail {
+    pub limit: MediaLimit,
+}
+
+impl MediaLimitExceededDetail {
+    pub fn new(limit: MediaLimit) -> Self {
+        Self { limit }
+    }
 }
 
 #[cfg(test)]
@@ -1054,6 +1081,41 @@ mod tests {
         assert_eq!(provider_codes::normalize("future-code"), "future-code");
         assert!(CODES.contains(&"send_retracted"));
         assert!(!is_retryable("send_retracted"));
+    }
+
+    #[test]
+    fn media_limit_exceeded_run_error_carries_the_limit_only_when_known() {
+        use crate::run::RunError;
+
+        let code = provider_codes::MEDIA_LIMIT_EXCEEDED;
+        assert_eq!(code, "media_limit_exceeded");
+        assert!(provider_codes::CODES.contains(&code));
+        let error = RunError::new("permanent", "Media request refused", code)
+            .with_provider_detail_code("request_too_big");
+        let mut wire = serde_json::json!({
+            "class": "permanent",
+            "message": "Media request refused",
+            "provider_code": "media_limit_exceeded",
+            "provider_detail_code": "request_too_big"
+        });
+        assert_eq!(serde_json::to_value(&error).unwrap(), wire);
+        assert_eq!(
+            serde_json::from_value::<RunError>(wire.clone()).unwrap(),
+            error
+        );
+        for (limit, name) in [
+            (MediaLimit::Count, "count"),
+            (MediaLimit::LongEdgeAbove, "long_edge_above"),
+            (MediaLimit::RequestBytes, "request_bytes"),
+        ] {
+            let error = error.clone().with_media_limit(limit);
+            wire["detail"] = serde_json::json!({"limit": name});
+            assert_eq!(serde_json::to_value(&error).unwrap(), wire);
+            assert_eq!(
+                serde_json::from_value::<RunError>(wire.clone()).unwrap(),
+                error
+            );
+        }
     }
 
     #[test]

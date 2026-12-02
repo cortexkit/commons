@@ -2360,12 +2360,13 @@ exclusion no longer applies. An id and an ordinal never derive from each other.
 
 - [pinned] A run error (`RunResult::error`) is `{class, message,
   provider_code, status?, retry_after_secs?, resets_at_ms?, account_ref?,
-  provider?, reason?, provider_detail_code?, routing_code?, cause?}`. `class`, `message` and
+  provider?, reason?, provider_detail_code?, routing_code?, cause?, detail?}`. `class`, `message` and
   `provider_code` are required strings; `class` and `provider_code` are
   decoded open. `status` is an HTTP status when applicable;
   `retry_after_secs` is a number of seconds and may be fractional;
   `resets_at_ms` is milliseconds since the Unix epoch. `account_ref`,
   `provider`, `reason`, `provider_detail_code` and `routing_code` are optional strings.
+  `detail` is the optional object described for `media_limit_exceeded` in §12.2.
   An absent optional member means not measured, never zero.
 - [pinned] `routing_code` (added in 0.8.41) is routing's refusal code verbatim,
   diagnostic only; it never decides the outcome. `RunError` is an open
@@ -8160,6 +8161,14 @@ The plan's `compaction_item {provider, preset, params}` names the provider.
 The run reasons `compaction_wait` and `context_ceiling_wait` report waiting
 on the rides and usable-window ceiling defined by that contract (§6).
 
+- [pinned] Media limits: a session whose compaction provider declares
+  `compaction-media-limits/v1` follows compaction PR7, RD7 and RD8. A runner
+  with no such provider for the session still checks a request against the
+  serving model's media limits before sending and, when it breaks one, uses
+  the same last resort (compaction W4.5a) without a ride. A provider's media
+  refusal ends the run with `media_limit_exceeded` (§12.2) under the same
+  resend-once rule.
+
 #### 11.1.1 Tool-set changes and signed reasoning
 
 - [pinned] On a route whose model binds signed reasoning to the request prefix
@@ -8659,6 +8668,7 @@ The provider codes this role names:
 | `provider_error` | the provider refused or failed and no code this role names applies; callers decide only by `class`; the provider's own code, if any, goes in `provider_detail_code` |
 | `host_policy_refused` | the host's managed policy, an administrator's setting, refused the request; a final failure, not retried. The policy's own code or name, if any, goes in `provider_detail_code` |
 | `pre_user_unavailable` | a user turn's PreUser hook was unavailable under `refuse` |
+| `media_limit_exceeded` | the provider refused the request for its media and the runner's media ride and last resort didn't get a request through (rule RD8 in `cortexkit-role-compaction/CONTRACT.md`); `class: "permanent"`. `detail: {limit}` names the broken limit with the compaction `media_over` word when the refusal says which; the provider's own code goes in `provider_detail_code`. Never `context_overflow` |
 | `context_overflow` | the provider refused the request as exceeding the model's context window. Not the ceiling: a stop the runner decides itself before sending is the `context_ceiling` run state or refusal (§6, §12.1), never this code |
 | `output_ceiling` | the provider's output-token ceiling prevents a complete response |
 | `output_limit` | three consecutive model steps ended at the output limit with an unfinished tool call (§14.7); `class: "permanent"` |

@@ -288,6 +288,17 @@ impl Conditions {
         self
     }
 
+    /// State the current model's media limits only to providers declaring
+    /// `compaction-media-limits/v1`.
+    pub fn with_media_limits(
+        mut self,
+        media: Option<crate::media::MediaLimits>,
+        declared: bool,
+    ) -> Self {
+        self.rules = self.rules.with_media_limits(media, declared);
+        self
+    }
+
     /// Project an epoch and state stamp together, only for declaring providers.
     /// The epoch must contain 1 to 64 visible ASCII characters (W3.5).
     pub fn with_statement_order(

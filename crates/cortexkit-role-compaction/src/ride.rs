@@ -1,12 +1,14 @@
 //! `compaction.ride`, served by the provider. The runner asks for a view now,
 //! before a request that rewrites its prompt cache anyway, on an exact count
-//! above the usable window, after a length refusal, or when the runner's window
-//! budget is crossed. The provider answers
+//! above the usable window, after a length refusal, when the runner's window
+//! budget is crossed, or when a request doesn't fit the serving model's media
+//! limits. The provider answers
 //! within the deadline with a view to apply, or with nothing. A budget ride is
 //! soft: it never refuses or ends a step, and does not imply a lost cache.
 
 use serde::{Deserialize, Serialize};
 
+pub use crate::media::{MediaLimit, MediaOver};
 use crate::notice::Conditions;
 use crate::view::{AppliedView, View};
 
@@ -16,7 +18,7 @@ use crate::view::{AppliedView, View};
 /// `provider_code: context_overflow` and the provider's numbers (CONTRACT.md W3.4).
 pub const CONTEXT_CEILING: &str = "context_ceiling";
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct RideRequest {
     /// Every cause that applies, at least one, none twice. An expired cache
@@ -26,17 +28,39 @@ pub struct RideRequest {
     /// How long the runner waits for the answer, in milliseconds. A cold
     /// start gets a longer deadline, since the provider may first have to
     /// read the transcript.
-    #[serde(deserialize_with = "crate::integer::required")]
     pub deadline_ms: u64,
     pub conditions: Conditions,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub applied_view: Option<AppliedView>,
     /// For [`RideCause::OverLimit`]: the model provider's stated count after a
     /// length refusal, or the runner's exact count before sending. Absent when
     /// neither is known; never an estimate.
+    pub request_tokens: Option<u64>,
+    /// The broken media limits. Present exactly when `causes` includes
+    /// `media_over_limit` and only sent to a declaring provider.
+    pub media_over: Option<Vec<MediaOver>>,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(remote = "RideRequest", rename = "RideRequest")]
+struct RideFields {
+    causes: Vec<RideCause>,
+    #[serde(deserialize_with = "crate::integer::required")]
+    deadline_ms: u64,
+    conditions: Conditions,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    applied_view: Option<AppliedView>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[serde(deserialize_with = "crate::integer::optional")]
-    pub request_tokens: Option<u64>,
+    request_tokens: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(deserialize_with = "decode_media_over")]
+    media_over: Option<Vec<MediaOver>>,
+}
+
+fn decode_media_over<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<Vec<MediaOver>>, D::Error> {
+    Vec::<MediaOver>::deserialize(deserializer).map(Some)
 }
 
 impl RideRequest {
@@ -46,11 +70,39 @@ impl RideRequest {
     }
 
     /// Whether the model provider's cache is lost for this request: any cause
-    /// but `over_limit` or `window_over_budget`.
+    /// but `over_limit`, `media_over_limit` or `window_over_budget`.
     pub fn cache_lost(&self) -> bool {
-        self.causes
-            .iter()
-            .any(|cause| !matches!(cause, RideCause::OverLimit | RideCause::WindowOverBudget))
+        self.causes.iter().any(|cause| {
+            !matches!(
+                cause,
+                RideCause::OverLimit | RideCause::MediaOverLimit | RideCause::WindowOverBudget
+            )
+        })
+    }
+
+    fn check_media_over(&self) -> Result<(), &'static str> {
+        let has_cause = self.causes.iter().any(is_media_over_limit);
+        match (has_cause, self.media_over.is_some()) {
+            (true, false) => Err("media_over is required with media_over_limit"),
+            (false, true) => Err("media_over requires media_over_limit"),
+            _ => Ok(()),
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for RideRequest {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let ride = RideFields::deserialize(deserializer)?;
+        ride.check_media_over()
+            .map_err(|message| crate::wire::field_error("media_over", message))?;
+        Ok(ride)
+    }
+}
+
+impl Serialize for RideRequest {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        self.check_media_over().map_err(serde::ser::Error::custom)?;
+        RideFields::serialize(self, serializer)
     }
 }
 
@@ -80,6 +132,9 @@ pub enum RideCause {
     /// An exact count exceeds `context_window - output_reserve` before sending,
     /// or the model provider refused the request for length. Never an estimate.
     OverLimit,
+    /// The request breaks a stated media limit or the model provider refused
+    /// it for its media. Only for declaring providers; not a cache loss.
+    MediaOverLimit,
     /// The runner's window exceeds its Setup budget. Only for providers
     /// declaring `compaction-limits/v1`; unlike cache changes, this is soft.
     WindowOverBudget,
@@ -97,8 +152,20 @@ open_string! { RideCause {
     AccountChange => "account_change",
     SurfaceChange => "surface_change",
     OverLimit => "over_limit",
+    MediaOverLimit => "media_over_limit",
     WindowOverBudget => "window_over_budget",
 } }
+
+fn is_media_over_limit(cause: &RideCause) -> bool {
+    cause.as_str() == RideCause::MediaOverLimit.as_str()
+}
+
+pub(crate) fn project_media_over_limit(causes: &mut Vec<RideCause>, enabled: bool) {
+    causes.retain(|cause| !is_media_over_limit(cause));
+    if enabled {
+        causes.push(RideCause::MediaOverLimit);
+    }
+}
 
 pub(crate) fn project_window_over_budget(
     causes: &mut Vec<RideCause>,
@@ -116,7 +183,9 @@ open_tagged! {
 pub enum RideAnswer, "answer" {
     /// Apply this view to the coming request.
     View => "view" { view: View },
-    /// Keep the current view.
+    /// Keep the current view. On a media ride, the provider cannot remove more
+    /// media; the runner substitutes fixed media replacement notes rather than
+    /// riding again for media.
     Nothing => "nothing",
 }
 }
@@ -130,6 +199,7 @@ impl RideRequest {
             conditions,
             applied_view: None,
             request_tokens: None,
+            media_over: None,
         }
     }
 
@@ -148,6 +218,18 @@ impl RideRequest {
     /// cause. When disabled, another cause must still justify sending the ride.
     pub fn with_window_over_budget(mut self, over_budget: bool, declared: bool) -> Self {
         project_window_over_budget(&mut self.causes, over_budget, declared);
+        self
+    }
+
+    /// Project the media cause and its detail together for declaring providers.
+    /// For other providers also remove the media rules from `conditions`.
+    /// After removing the cause, send the ride only if another cause justifies it.
+    pub fn with_media_over(mut self, media_over: Option<Vec<MediaOver>>, declared: bool) -> Self {
+        self.media_over = media_over.filter(|_| declared);
+        project_media_over_limit(&mut self.causes, self.media_over.is_some());
+        if !declared {
+            self.conditions.rules.media = None;
+        }
         self
     }
 }

@@ -12,6 +12,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::media::MediaLimits;
 use crate::read::Cursor;
 use crate::ride::RideCause;
 use crate::rules::ProviderRules;
@@ -249,6 +250,14 @@ impl SetupRequest {
     /// Advertise budget detection only to providers declaring `compaction-limits/v1`.
     pub fn with_window_over_budget_detection(mut self, detects: bool, declared: bool) -> Self {
         crate::ride::project_window_over_budget(&mut self.detects, detects, declared);
+        self
+    }
+
+    /// State the model's media limits and advertise detection only to providers
+    /// declaring `compaction-media-limits/v1`.
+    pub fn with_media_limits(mut self, media: Option<MediaLimits>, declared: bool) -> Self {
+        self.rules = self.rules.with_media_limits(media, declared);
+        crate::ride::project_media_over_limit(&mut self.detects, self.rules.media.is_some());
         self
     }
 

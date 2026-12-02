@@ -386,6 +386,9 @@ pub struct RunError {
     /// named cause and omit unknown causes without rejecting the run error.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cause: Option<String>,
+    /// The broken limit, when known, for `media_limit_exceeded`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail: Option<crate::errors::MediaLimitExceededDetail>,
 }
 
 impl RunError {
@@ -407,6 +410,7 @@ impl RunError {
             provider_detail_code: None,
             routing_code: None,
             cause: None,
+            detail: None,
         }
     }
     pub fn with_status(mut self, status: u16) -> Self {
@@ -443,6 +447,11 @@ impl RunError {
     }
     pub fn with_cause(mut self, value: impl Into<String>) -> Self {
         self.cause = Some(value.into());
+        self
+    }
+
+    pub fn with_media_limit(mut self, limit: crate::errors::MediaLimit) -> Self {
+        self.detail = Some(crate::errors::MediaLimitExceededDetail::new(limit));
         self
     }
 }
