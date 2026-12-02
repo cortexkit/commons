@@ -6581,6 +6581,9 @@ pub struct FakeSubject {
     /// Number of calls refused by the tool-input cap, not sent to the provider.
     pub tool_input_refusals: Arc<AtomicUsize>,
     pub call_yield_fixture: Option<CallYieldFixture>,
+    pub notice_yield_group: bool,
+    pub sequential_step_tool_calls: bool,
+    pub no_user_command_menu: bool,
     /// Declare `held_release` and supply the held-release provider fixture.
     pub held_release_fixture: bool,
     pub fork_peer_errors: bool,
@@ -6750,6 +6753,9 @@ impl FakeSubject {
             tool_input_cap: None,
             tool_input_refusals: Arc::new(AtomicUsize::new(0)),
             call_yield_fixture: None,
+            notice_yield_group: false,
+            sequential_step_tool_calls: false,
+            no_user_command_menu: false,
             held_release_fixture: false,
             fork_peer_errors: true,
             fork_head_key_fixture: true,
@@ -6928,9 +6934,12 @@ impl FakeSubject {
                                 .then(|| groups::STRUCTURED_OUTPUT_PER_SESSION.to_owned()),
                         )
                         .chain(
-                            self.call_yield_fixture
-                                .is_some()
+                            (self.call_yield_fixture.is_some() || self.notice_yield_group)
                                 .then(|| groups::CALL_YIELD.to_owned()),
+                        )
+                        .chain(
+                            self.notice_yield_group
+                                .then(|| groups::NOTICE_YIELD.to_owned()),
                         )
                         .chain(
                             self.held_release_fixture
@@ -7000,6 +7009,22 @@ impl FakeSubject {
     /// received, served or not.
     pub fn transcript_calls(&self) -> usize {
         self.world().transcript_calls.load(Ordering::SeqCst)
+    }
+
+    #[allow(dead_code, reason = "used by the library's notice-yield unit tests")]
+    pub fn scripted_tool_holds(&self) -> Vec<bool> {
+        self.world()
+            .scripts
+            .lock()
+            .unwrap()
+            .values()
+            .flat_map(|script| &script.turns)
+            .flat_map(|turn| &turn.parts)
+            .filter_map(|part| match part {
+                ScriptedPart::ToolCall(call) => Some(call.hold),
+                _ => None,
+            })
+            .collect()
     }
 
     /// How many `run.result` requests the runner has received, served or
@@ -7906,10 +7931,25 @@ impl LlmRunnerSubject for FakeSubject {
         &self,
         session: &str,
     ) -> Result<cortexkit_role_llm_runner_conformance::UserCommandObservation, HarnessError> {
+        if self.no_user_command_menu {
+            return Err(HarnessError::new("host has no native command menu"));
+        }
         Ok(self.world().user_commands.lock().unwrap().sessions[session]
             .observation
             .clone())
     }
+
+    async fn user_command_provider_calls(&self, session: &str) -> Result<Vec<Value>, HarnessError> {
+        Ok(self.world().user_commands.lock().unwrap().sessions[session]
+            .observation
+            .provider_calls
+            .clone())
+    }
+
+    fn host_runs_step_tool_calls_concurrently(&self) -> bool {
+        !self.sequential_step_tool_calls
+    }
+
     fn capabilities(&self) -> BTreeSet<Capability> {
         self.capabilities.clone()
     }

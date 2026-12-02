@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.19.3
+
+- If a host runs a step's tool calls one at a time, return `false` from
+  `LlmRunnerSubject::host_runs_step_tool_calls_concurrently`. Only
+  `notice_yield_running_calls_and_steer` becomes inapplicable; the single-call
+  yield cases still run. The default keeps the two-call case enabled.
+- `user_commands_outcome_unknown` checks the provider's request log, not the
+  host menu. Adapters for hosts without a native command menu can implement
+  `LlmRunnerSubject::user_command_provider_calls` to supply the request
+  records. The default takes the records from `user_command_observation`,
+  so existing adapters can keep that hook.
+
 ## 0.19.2
 
 - The cases that restart a runner after shutdown, with or without time to

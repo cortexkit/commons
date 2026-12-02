@@ -1001,6 +1001,15 @@ pub trait LlmRunnerSubject: Harness {
     ) -> Result<crate::StopAllObservation, HarnessError> {
         Err(HarnessError::new("no stop-all observation hook"))
     }
+
+    /// Whether the host dispatches a step's tool calls concurrently. This
+    /// defaults to true so adapters keep running the two-call `notice_yield`
+    /// case as before. Return false for a host that runs one call at a time;
+    /// the first held call would prevent the second from starting.
+    fn host_runs_step_tool_calls_concurrently(&self) -> bool {
+        true
+    }
+
     /// Install a real waiting provider with `call-yield/v1` on its manifest
     /// and session route, `call.yield/v1` on its catalog tool, plus late-results
     /// and held-reply support.
@@ -1635,6 +1644,17 @@ pub trait LlmRunnerSubject: Harness {
             "user-command observations are not implemented",
         ))
     }
+
+    /// Actual user-command requests received by the provider for this session,
+    /// including retries. The crash case matches the request's `call_key` to
+    /// the replayed reply without needing a host menu.
+    /// By default, reuse the provider log from [`Self::user_command_observation`]
+    /// so adapters with that observation do not need a separate hook. Override
+    /// this method to supply the provider log when the host has no menu.
+    async fn user_command_provider_calls(&self, session: &str) -> Result<Vec<Value>, HarnessError> {
+        Ok(self.user_command_observation(session).await?.provider_calls)
+    }
+
     /// The capability groups the runner declares, plus the harness
     /// capabilities ([`Capability::HoldToolCalls`] and, when supported,
     /// [`Capability::RetentionClock`]). Kill points come from

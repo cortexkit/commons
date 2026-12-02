@@ -5994,6 +5994,30 @@ async fn user_command_faults_fail_by_name() {
 }
 
 #[tokio::test]
+async fn user_command_outcome_unknown_passes_without_a_menu() {
+    let mut subject = command_subject(None);
+    subject.no_user_command_menu = true;
+    let report = run(&subject).await;
+    assert_eq!(
+        report.outcome("user_commands_outcome_unknown"),
+        Some(&CaseOutcome::Passed)
+    );
+}
+
+#[tokio::test]
+async fn user_command_outcome_unknown_rejects_wrong_provider_key_without_a_menu() {
+    let mut subject = command_subject(Some("wrong_forwarded_key"));
+    subject.no_user_command_menu = true;
+    let report = run(&subject).await;
+    let reason = failed(&report, "user_commands_outcome_unknown");
+    assert!(
+        reason.starts_with("the lost-reply invocation must reach the provider exactly once:")
+            && reason.contains("wrong-forwarded-call-key"),
+        "{reason}"
+    );
+}
+
+#[tokio::test]
 async fn user_command_crash_faults_fail_by_name() {
     for defect in ["retry_after_crash", "report_failed"] {
         failed(

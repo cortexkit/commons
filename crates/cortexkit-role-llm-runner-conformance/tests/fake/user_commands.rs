@@ -39,7 +39,8 @@ impl FakeSubject {
                  was opened"
             )));
         }
-        let menu = if fixture.interactive
+        let menu = if !self.no_user_command_menu
+            && fixture.interactive
             && (fixture.host_replies_outside_history
                 || self.defects.user_command == Some("unsafe_host"))
         {
@@ -214,6 +215,11 @@ impl Module {
             }),
         )?;
         if cutoff != Some(false) {
+            let forwarded_key = if self.world.defects.user_command == Some("wrong_forwarded_key") {
+                "wrong-forwarded-call-key"
+            } else {
+                &call_key
+            };
             self.world
             .user_commands
             .lock()
@@ -223,7 +229,7 @@ impl Module {
             .unwrap()
             .observation
             .provider_calls
-            .push(json!({"name":"user_command.invoke", "arguments":{"command":command,"input":input}, "call_key":call_key}));
+                .push(json!({"name":"user_command.invoke", "arguments":{"command":command,"input":input}, "call_key":forwarded_key}));
         }
         if let Some(after) = cutoff {
             if after {

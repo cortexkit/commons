@@ -17,6 +17,7 @@ use cortexkit_role_llm_runner::{
 use serde_json::{json, Map, Value};
 
 pub(crate) const NON_OWNER_STEER: &str = "notice_yield_non_owner_steer";
+const RUNNING_CALLS_AND_STEER: &str = "notice_yield_running_calls_and_steer";
 
 #[derive(Default)]
 struct Evidence {
@@ -61,7 +62,7 @@ fn check(name: &str, evidence: &Evidence) -> Result<(), String> {
             }
             return Ok(());
         }
-        let expected_calls = if name == "notice_yield_running_calls_and_steer" {
+        let expected_calls = if name == RUNNING_CALLS_AND_STEER {
             2
         } else {
             1
@@ -194,7 +195,13 @@ where
     } else {
         None
     };
-    let count = if name == "notice_yield_running_calls_and_steer" {
+    let count = if name == RUNNING_CALLS_AND_STEER {
+        if !case.subject.host_runs_step_tool_calls_concurrently() {
+            return Ok(Ending::Inapplicable(
+                "host runs a step's tool calls one at a time; the single-call yield cases cover it"
+                    .into(),
+            ));
+        }
         2
     } else {
         1
@@ -427,6 +434,66 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{
+        drive::Mint,
+        fork_fake::{Defects, FakeSubject},
+        subject::Capability,
+    };
+    use cortexkit_role_harness::CrashDriver;
+
+    async fn run_until_provider_fixture(name: &str, sequential: bool) -> (String, Vec<bool>) {
+        let mut subject = FakeSubject::new(Defects::default());
+        subject.sequential_step_tool_calls = sequential;
+        subject.notice_yield_group = true;
+        subject.capabilities.extend([
+            Capability::Plans,
+            Capability::Notices,
+            Capability::MessageMarks,
+            Capability::ReadDisplayFacts,
+            Capability::HistoryDisplay,
+            Capability::LiveEvents,
+        ]);
+        let root = tempfile::tempdir().unwrap();
+        let mut driver = CrashDriver::new(&subject);
+        let handle = driver.spawn(root.path()).await.unwrap();
+        let case = Case {
+            subject: &subject,
+            handle: &handle,
+            declared: &subject.capabilities(),
+            mint: &Mint::default(),
+        };
+        // The fake does not supply an urgent hand-back provider. Check which
+        // scripts the case installs before it asks for that provider.
+        let Ending::Inapplicable(reason) = case.run(name).await.unwrap() else {
+            panic!("expected {name} to report inapplicable");
+        };
+        (reason, subject.scripted_tool_holds())
+    }
+
+    #[tokio::test]
+    async fn notice_yield_running_calls_and_steer_is_inapplicable_for_sequential_host() {
+        let (reason, holds) = run_until_provider_fixture(RUNNING_CALLS_AND_STEER, true).await;
+        assert_eq!(
+            reason,
+            "host runs a step's tool calls one at a time; the single-call yield cases cover it"
+        );
+        assert!(holds.is_empty());
+    }
+
+    #[tokio::test]
+    async fn notice_yield_running_calls_and_steer_scripts_two_held_calls_by_default() {
+        let (reason, holds) = run_until_provider_fixture(RUNNING_CALLS_AND_STEER, false).await;
+        assert_eq!(reason, "adapter supplies no scripted call-yield provider");
+        assert_eq!(holds, [true, true]);
+    }
+
+    #[tokio::test]
+    async fn notice_yield_single_call_still_runs_on_sequential_host() {
+        let (reason, holds) =
+            run_until_provider_fixture("notice_yield_notice_mark_admitted", true).await;
+        assert_eq!(reason, "adapter supplies no scripted call-yield provider");
+        assert_eq!(holds, [true]);
+    }
 
     #[derive(Clone, Copy, PartialEq)]
     enum Fault {
@@ -511,7 +578,7 @@ mod tests {
                     }
                     let notice = name == "notice_yield_notice_mark_admitted";
                     let repeat = name == "notice_yield_second_send_never_reyields";
-                    let count = if name == "notice_yield_running_calls_and_steer" {
+                    let count = if name == RUNNING_CALLS_AND_STEER {
                         2
                     } else {
                         1
@@ -563,7 +630,7 @@ mod tests {
 
     #[test]
     fn notice_yield_running_calls_and_steer_rejects_faulty_runner() {
-        rejects_fault("notice_yield_running_calls_and_steer", Fault::PersonReason);
+        rejects_fault(RUNNING_CALLS_AND_STEER, Fault::PersonReason);
     }
     #[test]
     fn notice_yield_sender_and_delivery_refused_rejects_faulty_runners() {

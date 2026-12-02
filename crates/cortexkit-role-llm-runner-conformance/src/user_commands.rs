@@ -508,18 +508,17 @@ where
         ));
     }
 
-    let observed = subject
-        .user_command_observation(&name)
+    let provider_calls = subject
+        .user_command_provider_calls(&name)
         .await
         .map_err(|error| error.to_string())?;
-    if observed.provider_calls.len() != 1
-        || observed.provider_calls[0]["name"] != "user_command.invoke"
-        || observed.provider_calls[0]["call_key"] != answer.call_key
-        || observed.provider_calls[0]["arguments"]["input"] != "check after restart"
+    if provider_calls.len() != 1
+        || provider_calls[0]["name"] != "user_command.invoke"
+        || provider_calls[0]["call_key"] != answer.call_key
+        || provider_calls[0]["arguments"]["input"] != "check after restart"
     {
         return Err(format!(
-            "the lost-reply invocation must reach the provider exactly once: {:?}",
-            observed.provider_calls
+            "the lost-reply invocation must reach the provider exactly once: {provider_calls:?}"
         ));
     }
     Ok(())
