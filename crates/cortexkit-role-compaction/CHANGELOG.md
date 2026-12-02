@@ -1,8 +1,9 @@
 # Changelog
 
-## Unreleased
+## 0.5.4
 
-- Contract text only (PR8): a provider removes media so its views stay within the stated limits as far as removal allows; RD7 covers a request that is still over.
+- Require `cortexkit-role-llm-runner` 0.10.11, the first release with the `MediaLimit` type this crate re-exports; 0.5.3 allowed any 0.10, which compiled against an older pin only to fail in this crate.
+- Contract text (PR8): a provider removes media so its views stay within the stated limits as far as removal allows; RD7 covers a request that is still over.
 
 ## 0.5.3
 
