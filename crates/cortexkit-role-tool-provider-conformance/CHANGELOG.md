@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.15.29
+
+- Accepts `subc-protocol` 0.38 and 0.39 (range `>=0.34.1, <0.40`). No API change.
+- Pin tool-provider `=0.15.25`.
+
 ## 0.15.28
 
 - Add `held_release_after_restart_yield`, which checks that a call held after

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.1
+
+- Accepts `subc-protocol` 0.38 and 0.39 (range `>=0.34.1, <0.40`). No API change.
+- Pin extractor `=0.3.1`.
+
 ## 0.5.0
 
 - Pin and re-export extractor `0.3.0`, which accepts year steps and date

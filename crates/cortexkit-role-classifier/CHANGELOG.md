@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.6.7
+
+- Accepts `subc-protocol` 0.38 and 0.39 (range `>=0.34.1, <0.40`). No API change.
+
 ## 0.6.6
 
 - Use routing 0.8 for refusal classification, without changing classifier wire

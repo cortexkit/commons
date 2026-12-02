@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.15.25
+
+- Accepts `subc-protocol` 0.38 and 0.39 (range `>=0.34.1, <0.40`). No API change.
+
 ## 0.15.24
 
 - §4.6.1: a person's message can release a **held** call. A provider declares

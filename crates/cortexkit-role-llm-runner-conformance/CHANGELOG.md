@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.19.4
+
+- Accepts `subc-protocol` 0.38 and 0.39 (range `>=0.34.1, <0.40`). No API change.
+
 ## 0.19.3
 
 - If a host runs a step's tool calls one at a time, return `false` from

@@ -581,7 +581,7 @@ dependencies = [
  "serde",
  "serde_json",
  "subc-client-rs",
- "subc-protocol 0.39.0",
+ "subc-protocol",
  "subc-transport",
  "tempfile",
  "thiserror",
@@ -638,7 +638,7 @@ dependencies = [
  "subc-client-rs",
  "subc-control",
  "subc-os",
- "subc-protocol 0.39.0",
+ "subc-protocol",
  "subc-transport",
  "tempfile",
  "tokio",
@@ -951,7 +951,7 @@ dependencies = [
 
 [[package]]
 name = "cortexkit-role-classifier"
-version = "0.6.6"
+version = "0.6.7"
 dependencies = [
  "cortexkit-model-batch",
  "cortexkit-role-routing",
@@ -959,12 +959,12 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.10.9",
- "subc-protocol 0.34.1",
+ "subc-protocol",
 ]
 
 [[package]]
 name = "cortexkit-role-classifier-conformance"
-version = "0.8.6"
+version = "0.8.7"
 dependencies = [
  "async-trait",
  "cortexkit-role-classifier",
@@ -972,7 +972,7 @@ dependencies = [
  "serde",
  "serde_jcs",
  "serde_json",
- "subc-protocol 0.34.1",
+ "subc-protocol",
  "tokio",
 ]
 
@@ -1001,25 +1001,25 @@ dependencies = [
 
 [[package]]
 name = "cortexkit-role-extractor"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "cortexkit-model-batch",
  "indexmap",
  "serde",
  "serde_json",
  "sha2 0.10.9",
- "subc-protocol 0.34.1",
+ "subc-protocol",
 ]
 
 [[package]]
 name = "cortexkit-role-extractor-conformance"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "async-trait",
  "cortexkit-role-extractor",
  "serde",
  "serde_json",
- "subc-protocol 0.34.1",
+ "subc-protocol",
  "tokio",
 ]
 
@@ -1058,7 +1058,7 @@ dependencies = [
 
 [[package]]
 name = "cortexkit-role-llm-runner-conformance"
-version = "0.19.3"
+version = "0.19.4"
 dependencies = [
  "async-trait",
  "base64",
@@ -1071,7 +1071,7 @@ dependencies = [
  "serde",
  "serde_jcs",
  "serde_json",
- "subc-protocol 0.34.1",
+ "subc-protocol",
  "tempfile",
  "tokio",
 ]
@@ -1102,7 +1102,7 @@ dependencies = [
 
 [[package]]
 name = "cortexkit-role-routing"
-version = "0.8.0"
+version = "0.8.1"
 dependencies = [
  "cortexkit-role-llm-runner 0.10.9",
  "cortexkit-role-media",
@@ -1110,19 +1110,19 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.10.9",
- "subc-protocol 0.34.1",
+ "subc-protocol",
 ]
 
 [[package]]
 name = "cortexkit-role-routing-conformance"
-version = "0.11.0"
+version = "0.11.1"
 dependencies = [
  "async-trait",
  "cortexkit-role-llm-runner 0.10.9",
  "cortexkit-role-routing",
  "serde",
  "serde_json",
- "subc-protocol 0.34.1",
+ "subc-protocol",
  "tokio",
 ]
 
@@ -1137,18 +1137,18 @@ dependencies = [
 
 [[package]]
 name = "cortexkit-role-tool-display"
-version = "0.1.15"
+version = "0.1.16"
 dependencies = [
  "serde",
  "serde_jcs",
  "serde_json",
- "subc-protocol 0.34.1",
+ "subc-protocol",
  "url",
 ]
 
 [[package]]
 name = "cortexkit-role-tool-provider"
-version = "0.15.24"
+version = "0.15.25"
 dependencies = [
  "cortexkit-bus-naming",
  "cortexkit-role-tool-display",
@@ -1157,32 +1157,32 @@ dependencies = [
  "serde_jcs",
  "serde_json",
  "sha2 0.10.9",
- "subc-protocol 0.34.1",
+ "subc-protocol",
 ]
 
 [[package]]
 name = "cortexkit-role-tool-provider-conformance"
-version = "0.15.28"
+version = "0.15.29"
 dependencies = [
  "async-trait",
  "cortexkit-role-harness",
  "cortexkit-role-tool-provider",
  "futures-util",
  "serde_json",
- "subc-protocol 0.34.1",
+ "subc-protocol",
  "tempfile",
  "tokio",
 ]
 
 [[package]]
 name = "cortexkit-role-user-commands"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "serde",
  "serde_jcs",
  "serde_json",
  "sha2 0.10.9",
- "subc-protocol 0.34.1",
+ "subc-protocol",
 ]
 
 [[package]]
@@ -3324,7 +3324,7 @@ dependencies = [
  "subc-config",
  "subc-control",
  "subc-os",
- "subc-protocol 0.39.0",
+ "subc-protocol",
  "subc-transport",
  "tokio",
  "tokio-util",
@@ -3353,7 +3353,7 @@ dependencies = [
  "serde",
  "serde_json",
  "subc-config",
- "subc-protocol 0.39.0",
+ "subc-protocol",
 ]
 
 [[package]]
@@ -3389,16 +3389,6 @@ dependencies = [
 
 [[package]]
 name = "subc-protocol"
-version = "0.34.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "96eefeafa9c6e179bf1ab06027cb6dd916b2502b99fc99d4a7dbfa9db04e3e58"
-dependencies = [
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "subc-protocol"
 version = "0.39.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1ce960ab859945f1a90bd43067638f3545e92c6bada07d62128496846187500a"
@@ -3422,7 +3412,7 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "subc-os",
- "subc-protocol 0.39.0",
+ "subc-protocol",
  "subtle",
  "tokio",
 ]

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.1
+
+- Accepts `subc-protocol` 0.38 and 0.39 (range `>=0.34.1, <0.40`). No API change.
+
 ## 0.3.0
 
 - Accept `year` steps on date estimates and ISO date bounds on forecasts.
