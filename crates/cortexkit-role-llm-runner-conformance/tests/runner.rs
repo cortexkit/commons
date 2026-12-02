@@ -929,7 +929,7 @@ use cortexkit_role_llm_runner_conformance::{
     harness::KillMechanism, progress, run_suite, run_suite_with, Capability, CaseOutcome,
     SetupError, SuiteOptions, SuiteProgress, SuiteReport, SuiteVerdict, CASES,
 };
-use fake::{Defects, DirectiveDefect, FakeSubject, LineageDefect, RetentionDefect};
+use fake::{CallStepDefect, Defects, DirectiveDefect, FakeSubject, LineageDefect, RetentionDefect};
 use std::{
     sync::{Arc, Mutex},
     time::{Duration, Instant},
@@ -938,6 +938,53 @@ use std::{
 async fn run(subject: &FakeSubject) -> SuiteReport {
     let dir = tempfile::tempdir().unwrap();
     run_suite(subject, dir.path()).await.unwrap()
+}
+
+#[tokio::test]
+async fn tool_routes_call_step_reports_wrong_metadata() {
+    let name = "tool_routes_call_step";
+    let no_fixture = run(&FakeSubject::new(Defects::default())).await;
+    assert!(
+        matches!(no_fixture.outcome(name), Some(CaseOutcome::Inapplicable { reason })
+        if reason.contains("tool_routes_fixture"))
+    );
+
+    let run_routed = |call_step| async move {
+        let mut subject = FakeSubject::new(Defects {
+            call_step,
+            ..Defects::default()
+        });
+        subject.capabilities.insert(Capability::ToolRoutesFixture);
+        run(&subject).await
+    };
+    let faithful = run_routed(None).await;
+    assert_eq!(
+        faithful.outcome(name),
+        Some(&CaseOutcome::Passed),
+        "{}",
+        faithful.render()
+    );
+
+    for (defect, expected) in [
+        (CallStepDefect::WrongIndex, "expected index 2, got 3"),
+        (
+            CallStepDefect::CrossProviderEarlier,
+            "expected earlier [0], got [0, 1]",
+        ),
+        (
+            CallStepDefect::DoneOutsideEarlier,
+            "done must be a subset of earlier",
+        ),
+    ] {
+        let report = run_routed(Some(defect)).await;
+        assert!(
+            matches!(report.outcome(name), Some(CaseOutcome::Failed { reason })
+            if reason.contains(expected)),
+            "{defect:?}: {}",
+            report.render()
+        );
+        assert!(report.render().contains(&format!("FAIL {name}")));
+    }
 }
 
 const SEND_PROMOTE_CASES: &[&str] = &[

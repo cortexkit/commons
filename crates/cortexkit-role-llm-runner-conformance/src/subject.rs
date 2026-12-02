@@ -221,6 +221,11 @@ pub enum Capability {
     /// [`ModelRequestObservation::rendered`]. See
     /// [`LlmRunnerSubject::model_requests`].
     RenderedModelInput,
+    /// Two scripted tool providers with routed calls and raw request capture.
+    /// The adapter implements [`LlmRunnerSubject::tool_routes_plan_fields`]
+    /// and [`LlmRunnerSubject::tool_routes_calls`] for a runner declaring
+    /// `tool_routes`.
+    ToolRoutesFixture,
     /// The harness can kill the runner at this point of
     /// `cortexkit_role_llm_runner::points`. Never listed by
     /// [`LlmRunnerSubject::capabilities`]: the conformance driver derives it from
@@ -318,6 +323,7 @@ impl Capability {
                 Self::HostMetadataChange => "host_metadata_change".to_owned(),
                 Self::RetentionClock => "advance_retention_clock".to_owned(),
                 Self::RenderedModelInput => "rendered_model_input".to_owned(),
+                Self::ToolRoutesFixture => "tool_routes_fixture".to_owned(),
                 Self::KillAt(point) => format!("kill_at:{point}"),
                 _ => unreachable!("every other capability is a group"),
             },
@@ -403,6 +409,7 @@ impl Capability {
             | Self::HostMetadataChange
             | Self::RetentionClock
             | Self::RenderedModelInput
+            | Self::ToolRoutesFixture
             | Self::KillAt(_) => return None,
         })
     }
@@ -2067,7 +2074,9 @@ pub trait LlmRunnerSubject: Harness {
     /// `{type:"object", properties:{marker:{type:"string"}}, required:["marker"]}`.
     /// When `clash` is true, also offer a `machine` property. Apply the supplied
     /// routes verbatim. The routed target is a second scripted provider at
-    /// `conformance-route-target`, on the agent's own session route.
+    /// `conformance-route-target`, on the agent's own session route. Declare
+    /// [`Capability::ToolRoutesFixture`] to check model step positions using
+    /// both providers.
     fn tool_routes_plan_fields(
         &self,
         _session: &str,

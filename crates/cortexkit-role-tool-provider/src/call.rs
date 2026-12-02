@@ -1,5 +1,6 @@
 //! The body of a tool-call request: subc-protocol's `ToolCallRequest`, with
-//! its top-level `call_key` and `schema_pin`, plus this role's optional `fork_id`.
+//! its top-level `call_key` and `schema_pin`, plus this role's optional
+//! `fork_id` and `step`.
 //!
 //! The request type, both fields' wire names and bounds, and their shape
 //! validators come from `subc_protocol::tool_call` and are re-exported
@@ -7,6 +8,7 @@
 //! pass the same type across. What a `schema_pin` HOLDS is this role's, not
 //! subc-protocol's, and is defined here: see [`SchemaPin`].
 
+use serde::{Deserialize, Serialize};
 use subc_protocol::ErrorBody;
 
 pub use subc_protocol::tool_call::{
@@ -41,6 +43,112 @@ pub fn fork_body(request: &ToolCallRequest, id: &str) -> Result<serde_json::Valu
         .map_err(|error| errors::invalid_request(FORK_ID_FIELD, error.to_string()))?;
     let mut body = serde_json::to_value(request).expect("tool call serializes to an object");
     body[FORK_ID_FIELD] = serde_json::Value::String(id.to_owned());
+    Ok(body)
+}
+
+/// The role-owned top-level model step position, not a `ToolCallRequest` field.
+pub const STEP_FIELD: &str = "step";
+
+/// A tool call's position within the model message that asked for it.
+/// A provider can use it to keep calls in model order even when the caller
+/// dispatches several without waiting for replies. It confers no authority.
+/// All four members are required on the wire, including empty lists.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[non_exhaustive]
+pub struct CallStep {
+    /// The model message's id, with the same alphabet and bound as a call key.
+    pub message_id: String,
+    /// The call's zero-based position among all tool calls in the message.
+    pub index: u32,
+    /// Lower positions sent or to be sent to this provider, in ascending order.
+    pub earlier: Vec<u32>,
+    /// Positions from `earlier` with a result already recorded, in ascending order.
+    pub done: Vec<u32>,
+}
+
+impl CallStep {
+    /// Build a position. [`Self::validate`] checks it before encoding or use.
+    pub fn new(
+        message_id: impl Into<String>,
+        index: u32,
+        earlier: Vec<u32>,
+        done: Vec<u32>,
+    ) -> Self {
+        Self {
+            message_id: message_id.into(),
+            index,
+            earlier,
+            done,
+        }
+    }
+
+    /// Check the message id, lower-position list, and recorded-result subset.
+    pub fn validate(&self) -> Result<(), ErrorBody> {
+        validate_call_key(&self.message_id)
+            .map_err(|error| invalid_step(format!("message_id: {error}")))?;
+        if self.earlier.len() > 1024 {
+            return Err(invalid_step("earlier must have at most 1024 positions"));
+        }
+        if !strictly_ascending(&self.earlier) {
+            return Err(invalid_step("earlier must be strictly ascending"));
+        }
+        if self
+            .earlier
+            .last()
+            .is_some_and(|&index| index >= self.index)
+        {
+            return Err(invalid_step("earlier positions must be below index"));
+        }
+        if !strictly_ascending(&self.done) {
+            return Err(invalid_step("done must be strictly ascending"));
+        }
+        if self
+            .done
+            .iter()
+            .any(|index| self.earlier.binary_search(index).is_err())
+        {
+            return Err(invalid_step("done must be a subset of earlier"));
+        }
+        Ok(())
+    }
+}
+
+fn strictly_ascending(positions: &[u32]) -> bool {
+    positions.windows(2).all(|pair| pair[0] < pair[1])
+}
+
+fn invalid_step(message: impl Into<String>) -> ErrorBody {
+    errors::invalid_request(STEP_FIELD, message)
+}
+
+/// Read and validate `step` alongside [`ToolCallRequest`] in the same body.
+/// Calls not asked for by a model message omit the member.
+pub fn step(body: &serde_json::Value) -> Result<Option<CallStep>, ErrorBody> {
+    let Some(value) = body.get(STEP_FIELD) else {
+        return Ok(None);
+    };
+    if !value.is_object() {
+        return Err(invalid_step("expected an object"));
+    }
+    let step = CallStep::deserialize(value).map_err(|error| invalid_step(error.to_string()))?;
+    step.validate()?;
+    Ok(Some(step))
+}
+
+/// Add a checked `step` to an encoded [`ToolCallRequest`] body, preserving
+/// its other members. Pass the output of [`fork_body`] for a fork call.
+pub fn step_body(
+    mut body: serde_json::Value,
+    step: &CallStep,
+) -> Result<serde_json::Value, ErrorBody> {
+    step.validate()?;
+    let object = body
+        .as_object_mut()
+        .ok_or_else(|| invalid_step("expected a tool call body object"))?;
+    object.insert(
+        STEP_FIELD.to_owned(),
+        serde_json::to_value(step).expect("call step serializes to an object"),
+    );
     Ok(body)
 }
 
@@ -437,6 +545,54 @@ mod tests {
     use crate::vectors;
 
     const D: &str = "839469d5e28de1286cbd75382e5329eb7002d401575fc6c02c4aa17694939b3f";
+
+    #[test]
+    fn call_step_vectors_agree_with_the_published_validator() {
+        let vectors = vectors::load("call-step.json");
+        let valid = vectors["valid"].as_array().unwrap();
+        let invalid = vectors["invalid"].as_array().unwrap();
+        assert!(!valid.is_empty() && !invalid.is_empty());
+        for case in valid {
+            let body = json!({"name": "read", "arguments": {}, "step": case["step"]});
+            let position = step(&body).unwrap().expect("valid step is present");
+            let plain_body = json!({"name": "read", "arguments": {}});
+            assert_eq!(step(&plain_body).unwrap(), None);
+            assert_eq!(step_body(plain_body, &position).unwrap(), body, "{case}");
+        }
+        for case in invalid {
+            let body = json!({"name": "read", "arguments": {}, "step": case["step"]});
+            let error = step(&body).expect_err(case["why"].as_str().unwrap());
+            let encoded = serde_json::to_value(error).unwrap();
+            assert_eq!(encoded["code"], case["error"]["code"], "{case}");
+            assert_eq!(encoded["detail"], case["error"]["detail"], "{case}");
+        }
+    }
+
+    #[test]
+    fn call_step_preserves_fork_marker_and_plain_request() {
+        let request = ToolCallRequest::new("read", json!({"path": "a"}));
+        let position = CallStep::new("message:1", 2, vec![0], vec![0]);
+        let fork = fork_body(&request, "fork:1").unwrap();
+        let body = step_body(fork, &position).unwrap();
+        assert_eq!(fork_id(&body).unwrap(), Some("fork:1"));
+        assert_eq!(step(&body).unwrap(), Some(position));
+        assert_eq!(
+            serde_json::from_value::<ToolCallRequest>(body).unwrap(),
+            request
+        );
+    }
+
+    #[test]
+    fn call_step_writer_checks_positions_and_includes_boundaries() {
+        let body = json!({"name": "read", "arguments": {}});
+        let limit = CallStep::new("m".repeat(256), u32::MAX, (0..1024).collect(), vec![1023]);
+        let encoded = step_body(body.clone(), &limit).unwrap();
+        assert_eq!(step(&encoded).unwrap(), Some(limit));
+
+        let malformed = CallStep::new("message:1", 1, vec![1], vec![]);
+        let error = step_body(body, &malformed).unwrap_err();
+        assert_eq!(errors::invalid_request_field(&error), Some(STEP_FIELD));
+    }
 
     #[test]
     fn call_key_vectors_agree_with_the_published_validator() {

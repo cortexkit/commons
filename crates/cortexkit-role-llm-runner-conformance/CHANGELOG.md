@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.19.5
+
+- Pin llm-runner `=0.10.10` and use `Capability::ToolRoutesFixture` to check
+  `step` on three calls interleaved across two providers.
+
 ## 0.19.4
 
 - Accepts `subc-protocol` 0.38 and 0.39 (range `>=0.34.1, <0.40`). No API change.

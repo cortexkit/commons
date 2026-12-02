@@ -12,6 +12,11 @@
   complete read of the host's state after reattach, or 120 s after reattach,
   then settles `outcome_unknown`.
 
+## 0.10.10
+
+- §11.3 defines how runners stamp model tool calls with their message and
+  position, and which earlier calls count for the receiving provider.
+
 ## 0.10.9
 
 - §9.26 `held_release`: a person's steer, or an urgent message (§9.23),

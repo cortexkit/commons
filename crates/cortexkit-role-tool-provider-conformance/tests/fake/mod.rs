@@ -36,6 +36,7 @@ use cortexkit_role_tool_provider_conformance::{
     wire::{
         call::{
             check_versioned_call, SchemaPin, ToolCallRequest, VersionedSchemaPin, CALL_KEY_FIELD,
+            STEP_FIELD,
         },
         catalog::{
             check_model_param, composition_digest, schema_digest, select_tools, serves_call_mode,
@@ -166,6 +167,7 @@ pub enum LateCustodyDefect {
 /// Fixture variations and deliberate contract breaks for runner tests.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Defects {
+    pub refuse_call_step: bool,
     pub versioned: bool,
     pub version_defect: Option<VersionDefect>,
     /// Refuse an unknown argument with a tool result marked as an error
@@ -852,6 +854,9 @@ impl Module {
     ) -> Result<Vec<ObservedFrame>, RouteFailure> {
         if !self.alive.load(Ordering::SeqCst) {
             return Err(RouteFailure::new("module is gone"));
+        }
+        if self.defects.refuse_call_step && body.get(STEP_FIELD).is_some() {
+            return Ok(error(errors::invalid_request(STEP_FIELD, "unknown member")));
         }
         let request: ToolCallRequest = match serde_json::from_value(body) {
             Ok(request) => request,

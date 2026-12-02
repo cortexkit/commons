@@ -668,6 +668,6 @@ mod optional_tool_gate_tests {
             assert!(gate(spec, &declared).is_none(), "{}", spec.name);
             checked += 1;
         }
-        assert_eq!(checked, 10);
+        assert_eq!(checked, 11);
     }
 }

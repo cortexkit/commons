@@ -373,7 +373,8 @@ pub trait ToolProviderSubject: Harness {
     }
 
     /// A call that completes promptly and successfully. Its tool must be in
-    /// the catalog.
+    /// the catalog. Use arguments safe to repeat and with a stable answer so
+    /// the kit can compare replies to calls with and without `step`.
     fn quick_call(&self) -> CallSpec;
 
     /// Required when a tool in the catalog publishes `version`. The runner

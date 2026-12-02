@@ -211,6 +211,11 @@ pub const CASES: &[CaseSpec] = &[
         checks: "a successful call gets exactly one terminal frame, not an error",
     },
     CaseSpec {
+        name: "call_step_accepted",
+        requires: &[],
+        checks: "the quick call succeeds with the same answer when it carries a well-formed step",
+    },
+    CaseSpec {
         name: "tool_result_v1_valid",
         requires: &[ToolResultV1],
         checks: "each declared tool-result/v1 tool is listed on both routes and returns a valid tool-result/v1 body under 3 MiB to a route whose consumer declares support",

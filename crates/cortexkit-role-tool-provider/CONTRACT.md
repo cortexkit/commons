@@ -867,11 +867,12 @@ responsibilities, not behaviors checked by this provider kit.
 
 - A call is a route `REQUEST` whose body is subc-protocol's
   `ToolCallRequest`: `{name, arguments, tool_call_id?, progress_token?,
-  call_key?, schema_pin?}`, plus the optional top-level `fork_id` defined by
-  this role, not by subc-protocol. Decode `call::fork_id` from the same body
-  alongside `ToolCallRequest`; the latter decodes leniently and older readers
-  ignore the member. `call::fork_body` builds the extended body without
-  changing subc-protocol's public type.
+  call_key?, schema_pin?}`, plus the optional top-level `fork_id` and `step`
+  defined by this role, not by subc-protocol. Decode `call::fork_id` and
+  `call::step` from the same body alongside `ToolCallRequest`; the latter
+  decodes leniently and older readers ignore both members. `call::fork_body`
+  and `call::step_body` build the extended body without changing
+  subc-protocol's public type.
 - [pinned] `fork_id` has the same alphabet and bound as `call_key`: 1–256
   bytes, printable ASCII 0x21–0x7E. A present malformed value, including null
   or a non-string, is refused `invalid_request {field: "fork_id"}`.
@@ -891,6 +892,42 @@ responsibilities, not behaviors checked by this provider kit.
   so the provider sees the head's session identity. No new session member
   is needed. `test-vectors/tool-provider-v1/fork-calls.json` pins a marked
   and unmarked catalog tool, a fork call and both refusal forms.
+- [pinned] `step` (0.15.26) says where a call sits in the model step that
+  asked for it, so a provider can keep one step's calls in the model's order
+  when the caller sends them without waiting for replies. It is an object
+  `{message_id, index, earlier, done}`:
+  - `message_id`: the id of the model message that holds the call, with
+    `call_key`'s alphabet and bound.
+  - `index`: the call's 0-based position among that message's tool calls, in
+    the order the model wrote them.
+  - `earlier`: the positions of that message's calls before this one that the
+    caller sent, or will send, to this same provider. Ascending, no repeats,
+    each below `index`, at most 1,024 entries; empty when there are none.
+  - `done`: the members of `earlier` whose result the caller had already
+    recorded when it sent this call. Ascending, no repeats.
+- [pinned] A provider that reads `step` refuses a malformed one as
+  `invalid_request {field: "step"}`: a value that is not an object, a member
+  missing or of the wrong type, a `message_id` outside the bound, or lists
+  that break the rules above. A provider that never orders calls may ignore
+  the member.
+- [pinned] `step` is a claim about order, never authority, like
+  subc-protocol's relay `origin`. A
+  provider may hold a call until each call in `earlier` that is not in `done`
+  has arrived, and, where its own rules require, has finished. It never waits
+  without a bound for a listed call that has not arrived: when its bound
+  passes, it runs the call. Which calls wait, and for how long, is the
+  provider's own rule. A call without `step` runs as it would if this member
+  did not exist.
+- [pinned] Each provider sees only the calls sent to it, so `step` orders one
+  provider's calls within a step, never calls to two different providers.
+- [pinned] A provider that relays a call to another provider, naming the
+  caller behind it in subc-protocol's `origin`, does not forward `step`: its
+  `earlier` and `done` name calls sent to the relaying provider, not to the
+  target. The call's position still travels in `origin.message_position`.
+- [pinned] Only a call that a model step asked for carries `step`. A call
+  from a program, or any other call that no model message holds, carries
+  none. `test-vectors/tool-provider-v1/call-step.json` pins valid members and
+  each refusal.
 - `call_key` (subc-protocol 0.26.0) is opaque, 1 to 256 bytes, each printable
   ASCII from 0x21 to 0x7E; space is not allowed. A present but malformed key
   is refused as `invalid_request` with `detail: {field: "call_key"}`. A call
@@ -1538,7 +1575,13 @@ The provider stops or pauses everything it runs for that session: active and
 handed-back calls, background tasks, and work started on the session's behalf,
 including remote builds. It never touches another session or principal.
 The operation is idempotent under that session key and `request_id`: a repeat
-stops nothing new, including work started after the first request.
+stops nothing new, including work started after the first request. A runner
+stores its reply only once every provider has answered (llm-runner/v1
+§9.22), so after a runner restart the same `request_id` can arrive again
+minutes later. A provider therefore remembers each `request_id` under its
+session key for at least 10 minutes after the first request. The record may
+live in memory: after the provider itself restarts, a repeat is handled as a
+first request.
 
 The reply is `{items: [{kind, id?, label, outcome, reason?}], more?}`
 (`stop_session::StopSessionReply`). `kind` is an open nonempty snake_case

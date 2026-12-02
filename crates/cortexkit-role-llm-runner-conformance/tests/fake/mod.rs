@@ -93,11 +93,13 @@ mod session_change;
 mod step_events;
 mod system_text_default;
 mod tag_read;
+mod tool_routes;
 mod user_commands;
 use display::{anthropic_assistant, live_events, profiled, result_text};
 pub use fork_answer::ForkDefect;
 pub use history::LineageDefect;
 pub use service_tier::ServiceTierDefect;
+pub use tool_routes::CallStepDefect;
 
 pub const TOOL_MODULE: &str = "fake.tools";
 /// The module id (and route principal) of the sender the delivery-order
@@ -186,6 +188,7 @@ const READ_FIELDS: &[&str] = &[
 /// fake violate a rule a case must catch; declaration fields advertise groups.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Defects {
+    pub call_step: Option<CallStepDefect>,
     pub serves_describe: Option<&'static str>,
     /// Break one promotion decision, admission, durable replay or queue move.
     pub promote: Option<&'static str>,
@@ -782,6 +785,7 @@ struct World {
     held_models: Mutex<BTreeMap<String, String>>,
     staging_holds: Mutex<BTreeSet<String>>,
     invocations: Mutex<BTreeMap<String, usize>>,
+    tool_route_calls: tool_routes::ProviderCalls,
     tool_outcomes: Mutex<BTreeMap<String, ScriptedToolOutcome>>,
     held: Mutex<BTreeSet<String>>,
     released: Mutex<BTreeSet<String>>,
@@ -1094,6 +1098,7 @@ struct Sess {
     host_starts: BTreeMap<String, (Value, Value)>,
     /// The session's admitted tool set, from the first send's plan.
     tools: Vec<String>,
+    routed_tool_item: Option<Value>,
     /// Whole-member JCS bytes fixed by the first admitted send, including
     /// the JCS bytes for JSON `null` when that send omitted structured output.
     session_structured_output_jcs: Option<Vec<u8>>,
@@ -1782,6 +1787,10 @@ impl Module {
                     plan_digest: record["plan_digest"].as_str().map(str::to_owned),
                     session_class: record["session_class"].as_str().map(str::to_owned),
                     tools: serde_json::from_value(record["tools"].clone()).unwrap_or_default(),
+                    routed_tool_item: record
+                        .get("routed_tool_item")
+                        .filter(|item| !item.is_null())
+                        .cloned(),
                     senders: serde_json::from_value(record["senders"].clone()).unwrap_or_default(),
                     readers: record
                         .get("readers")
@@ -2641,7 +2650,11 @@ impl Module {
                     self.record_held_status(session, run_id, held)?;
                     return Ok(());
                 }
-                match self.world.dispatch_tool(&call.arguments) {
+                let result = match &sess.routed_tool_item {
+                    Some(item) => tool_routes::dispatch(&self.world, session, &sess, item, key),
+                    None => self.world.dispatch_tool(&call.arguments),
+                };
+                match result {
                     Ok(Some(content)) => self.commit(
                         session,
                         json!({ "kind": "result", "call_key": key, "content": content }),
@@ -4652,12 +4665,19 @@ impl Module {
             } else {
                 format!("lin-{session}")
             };
+            let routed_tool_item = request
+                .plan
+                .as_ref()
+                .filter(|_| self.world.serves(groups::TOOL_ROUTES))
+                .and_then(|plan| plan.get("tool_items")?.as_array())
+                .and_then(|items| items.iter().find(|item| item.get("routes").is_some()));
             self.commit(
                 session,
                 json!({ "kind": "start", "owner": stamp.scope.as_ref().map_or(stamp.principal.as_str(), |scope| scope.owner.as_str()), "lineage": lineage,
                         "session_class": self.world.serves(groups::SESSION_CLASS).then_some(request.session_class.as_deref()).flatten(),
                         "frozen_opener": frozen_opener,
                         "tools": tools,
+                        "routed_tool_item": routed_tool_item,
                         "system_text": request.plan.as_ref().and_then(|plan|plan.get("system_text")),
                         "selection": selection,
                         "output_refs_enabled": request.plan.as_ref().and_then(|p|p.get("tool_items")).and_then(Value::as_array).is_some_and(|items|items.iter().any(|item|item["output_refs"] == true)),
@@ -6926,6 +6946,11 @@ impl FakeSubject {
                         .chain(self.upfront_group.then(|| groups::TOOL_UPFRONT.to_owned()))
                         .chain(self.plan_facts_group.then(|| groups::PLAN_FACTS.to_owned()))
                         .chain(
+                            self.capabilities
+                                .contains(&Capability::ToolRoutesFixture)
+                                .then(|| groups::TOOL_ROUTES.to_owned()),
+                        )
+                        .chain(
                             self.submit_streamed_siblings_group
                                 .then(|| groups::SUBMIT_STREAMED_SIBLINGS.to_owned()),
                         )
@@ -6960,6 +6985,7 @@ impl FakeSubject {
                     held_models: Mutex::new(BTreeMap::new()),
                     staging_holds: Mutex::new(BTreeSet::new()),
                     invocations: Mutex::new(BTreeMap::new()),
+                    tool_route_calls: Mutex::new(BTreeMap::new()),
                     tool_outcomes: Mutex::new(BTreeMap::new()),
                     held: Mutex::new(BTreeSet::new()),
                     released: Mutex::new(BTreeSet::new()),
@@ -8341,6 +8367,32 @@ impl LlmRunnerSubject for FakeSubject {
 
     fn tool_provider_module(&self) -> String {
         TOOL_MODULE.into()
+    }
+
+    fn tool_routes_plan_fields(
+        &self,
+        session: &str,
+        routes: &Value,
+        clash: bool,
+    ) -> Option<Map<String, Value>> {
+        if clash || !self.capabilities.contains(&Capability::ToolRoutesFixture) {
+            return None;
+        }
+        // Only the multi-call probe uses this fake's two-provider fixture.
+        let world = self.world();
+        let scripts = world.scripts.lock().unwrap();
+        (scripts.get(session)?.tool_calls().count() == 3).then(|| tool_routes::plan_fields(routes))
+    }
+
+    async fn tool_routes_calls(&self, session: &str) -> Result<Vec<(String, Value)>, HarnessError> {
+        Ok(self
+            .world()
+            .tool_route_calls
+            .lock()
+            .unwrap()
+            .get(session)
+            .cloned()
+            .unwrap_or_default())
     }
 
     async fn install_script(&self, session: &str, script: Script) -> Result<(), HarnessError> {

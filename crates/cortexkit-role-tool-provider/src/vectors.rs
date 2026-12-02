@@ -75,6 +75,8 @@ pub const STOP_SESSION_JSON: &str =
 
 /// The `call-key.json` vector cases.
 pub const CALL_KEY_JSON: &str = include_str!("../test-vectors/tool-provider-v1/call-key.json");
+/// A tool call's model step position, including malformed positions.
+pub const CALL_STEP_JSON: &str = include_str!("../test-vectors/tool-provider-v1/call-step.json");
 /// The `call-keepalive.json` body, recognition and deadline cases.
 pub const CALL_KEEPALIVE_JSON: &str =
     include_str!("../test-vectors/tool-provider-v1/call-keepalive.json");
@@ -193,6 +195,7 @@ pub const FILES: &[(&str, &str)] = &[
         include_str!("../test-vectors/tool-provider-v1/reference-slots.json"),
     ),
     ("call-key.json", CALL_KEY_JSON),
+    ("call-step.json", CALL_STEP_JSON),
     ("call-keepalive.json", CALL_KEEPALIVE_JSON),
     ("call-modes.json", CALL_MODES_JSON),
     ("catalog-answers.json", CATALOG_ANSWERS_JSON),

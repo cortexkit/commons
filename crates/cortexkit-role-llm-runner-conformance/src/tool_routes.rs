@@ -1,6 +1,7 @@
 //! Live admission, model-definition and dispatch probes for per-item routing.
 
 use cortexkit_role_llm_runner::{capabilities, errors, ops, send::SendReply};
+use cortexkit_role_tool_provider::call::step;
 use serde_json::{json, Value};
 
 use crate::{
@@ -11,6 +12,7 @@ use crate::{
 };
 
 const TARGET: &str = "conformance-route-target";
+const CALL_STEP: &str = "tool_routes_call_step";
 
 fn routes() -> Value {
     json!({"argument":"machine", "description":"Computer to read from", "values":[{"value":"remote", "provider":TARGET}]})
@@ -63,6 +65,62 @@ fn check_dispatch(
         || calls[0].1["schema_pin"] != pin
     {
         return Err(format!("{name}: dispatch must reach the target once with stripped arguments and the frozen default pin"));
+    }
+    Ok(())
+}
+
+fn check_call_steps(
+    name: &str,
+    calls: &[(String, Value)],
+    arguments: &[Value],
+    default_provider: &str,
+) -> Result<(), String> {
+    let [first, routed, last] = arguments else {
+        return Err(format!("{name}: expected three scripted calls"));
+    };
+    if calls.len() != 3 {
+        return Err(format!(
+            "{name}: expected three provider calls, got {}",
+            calls.len()
+        ));
+    }
+    let expected = [
+        (default_provider, first, &[][..]),
+        (TARGET, routed, &[][..]),
+        (default_provider, last, &[0][..]),
+    ];
+    let mut message_id = None;
+    // Providers may receive requests in a different order than the model
+    // wrote them. Identify each call by its unique scripted arguments.
+    for (index, (provider, arguments, earlier)) in expected.into_iter().enumerate() {
+        let (_, body) = calls
+            .iter()
+            .find(|(target, body)| target == provider && &body["arguments"] == arguments)
+            .ok_or_else(|| format!("{name}: position {index} did not reach provider {provider}"))?;
+        let position = step(body)
+            .map_err(|e| format!("{name}: position {index} has malformed step: {}", e.message))?
+            .ok_or_else(|| format!("{name}: position {index} has no step"))?;
+        if position.index as usize != index {
+            return Err(format!(
+                "{name}: expected index {index}, got {}",
+                position.index
+            ));
+        }
+        if position.earlier != earlier {
+            return Err(format!(
+                "{name}: position {index} expected earlier {earlier:?}, got {:?}",
+                position.earlier
+            ));
+        }
+        if let Some(expected) = &message_id {
+            if expected != &position.message_id {
+                return Err(format!(
+                    "{name}: position {index} has a different message_id"
+                ));
+            }
+        } else {
+            message_id = Some(position.message_id);
+        }
     }
     Ok(())
 }
@@ -133,15 +191,32 @@ where
             check_refusal(name, &error.code, error.detail.as_ref(), &before, &after)?;
         }
     } else {
-        let mut tool = case.mint.call("routed-call");
-        let stripped = tool.arguments.clone();
-        tool.arguments["machine"] = json!("remote");
+        let routed = case.mint.call("routed-call");
+        let (mut tools, routed_index) = if name == CALL_STEP {
+            (
+                vec![
+                    case.mint.call("default-before"),
+                    routed,
+                    case.mint.call("default-after"),
+                ],
+                1,
+            )
+        } else {
+            (vec![routed], 0)
+        };
+        let stripped: Vec<_> = tools.iter().map(|tool| tool.arguments.clone()).collect();
+        tools[routed_index].arguments["machine"] = json!("remote");
+        let mut parts = Vec::new();
+        if name == CALL_STEP {
+            parts.push(case.mint.text("read both machines").0);
+        }
+        parts.extend(tools.into_iter().map(ScriptedPart::ToolCall));
         let session = case
             .open(
                 name,
                 Script {
                     turns: vec![
-                        ScriptedTurn::new(vec![ScriptedPart::ToolCall(tool)]),
+                        ScriptedTurn::new(parts),
                         ScriptedTurn::new(vec![case.mint.text(name).0]),
                     ],
                 },
@@ -186,7 +261,20 @@ where
                     .tool_routes_calls(&session.name)
                     .await
                     .map_err(|e| e.to_string())?;
-                check_dispatch(name, &calls, &stripped, &pin)?;
+                check_dispatch(name, &calls, &stripped[routed_index], &pin)?;
+            }
+            CALL_STEP => {
+                let calls = case
+                    .subject
+                    .tool_routes_calls(&session.name)
+                    .await
+                    .map_err(|e| e.to_string())?;
+                check_call_steps(
+                    name,
+                    &calls,
+                    &stripped,
+                    &case.subject.tool_provider_module(),
+                )?;
             }
             _ => return Err(format!("unknown tool routes check {name}")),
         }

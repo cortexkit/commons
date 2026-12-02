@@ -8264,6 +8264,26 @@ on the rides and usable-window ceiling defined by that contract (§6).
 - [pinned] The runner records `tool_schema_changed`,
   `tool_semantics_changed`, `tool_major_changed`, `tool_unavailable` and `capability_not_admitted`
   refusals as that call's error result and never re-dispatches the call.
+- [pinned] Every call the runner dispatches for a model step carries
+  `tool-provider/v1`'s top-level `step` (tool-provider 0.15.26, §4), built
+  with `call::step_body`, so the provider can keep the step's calls in the
+  model's order:
+  - `message_id` names the assistant message that holds the call. It is the
+    same on every dispatch of that message's calls, including a re-dispatch
+    after a restart. A host id outside `call_key`'s bound is replaced by a
+    stable token the runner derives from it.
+  - `index` is the call's 0-based position among that message's tool calls,
+    in the order the model wrote them.
+  - `earlier` lists the lower positions of that message that the runner sent,
+    or will send, to the same provider module, after any tool route (§9.25).
+    A call the runner has already decided not to dispatch (a hook's deny, a
+    skipped sibling, a refusal recorded before dispatch) is left out.
+  - `done` lists the members of `earlier` whose result the runner had durably
+    recorded when it dispatched this call. A re-dispatch after a restart
+    computes it again at that moment.
+- [pinned] The runner never invents a position. When its host does not say
+  which message holds a call or where in it, the call goes without `step`.
+  A call no model step asked for carries no `step`.
 
 ### 11.3.1 Provider result size
 

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.15.26
+
+- Add the optional `step` tool-call member, with helpers and vectors for model
+  message positions and provider-local ordering.
+
 ## 0.15.25
 
 - Accepts `subc-protocol` 0.38 and 0.39 (range `>=0.34.1, <0.40`). No API change.

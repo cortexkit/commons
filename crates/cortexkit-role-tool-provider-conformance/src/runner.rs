@@ -10,7 +10,7 @@ use cortexkit_role_harness::{
     CrashDriver, DriverHandle, KillPoint, RealKillVerdict, RouteStamp, Trigger,
 };
 use cortexkit_role_tool_provider::{
-    call::{SchemaPin, ToolMajorPin, CALL_KEY_FIELD, SCHEMA_PIN_FIELD},
+    call::{step_body, CallStep, SchemaPin, ToolMajorPin, CALL_KEY_FIELD, SCHEMA_PIN_FIELD},
     catalog::{
         check_flat_schema, check_modes, check_presets, check_reply, is_schema_digest,
         schema_digest, session_capabilities, system_text_digest, CatalogAnswer,
@@ -526,6 +526,7 @@ where
             "catalog_disabled_tool_absent" => self.catalog_disabled_tool_absent().await,
             "call_disabled_tool_refused_by_name" => self.call_disabled_tool_refused().await,
             "terminal_frame_on_success" => self.terminal_frame_on_success().await,
+            "call_step_accepted" => self.call_step_accepted(mint).await,
             "tool_result_v1_valid" => self.tool_result_v1_valid().await,
             "tool_result_legacy_route_unchanged" => self.tool_result_legacy_route_unchanged().await,
             "tool_result_held_reply_route_gating" => self.held_reply_route_gating(mint).await,
@@ -1586,6 +1587,30 @@ where
             ObservedFrame::Error(error) => Err(format!("the quick call failed: {error:?}")),
             _ => Ok(()),
         }
+    }
+
+    async fn call_step_accepted(&self, mint: &mut KeyMint) -> CaseResult {
+        let route = self.plain_route().await?;
+        let (name, arguments) = self.subject.quick_call();
+        let plain_body = call_body(&name, arguments, None);
+        let position = CallStep::new(mint.next("call-step"), 0, vec![], vec![]);
+        let step_body = step_body(plain_body.clone(), &position).map_err(|e| e.message)?;
+        let plain = request(&route, plain_body).await?;
+        let marked = request(&route, step_body).await?;
+        let plain_terminal = single_terminal(&plain).map_err(|e| format!("plain call: {e}"))?;
+        let marked_terminal =
+            single_terminal(&marked).map_err(|e| format!("call with step: {e}"))?;
+        if matches!(plain_terminal, ObservedFrame::Error(_)) {
+            return Err(format!("plain quick call failed: {plain_terminal:?}"));
+        }
+        if plain_terminal != marked_terminal
+            || (matches!(plain_terminal, ObservedFrame::StreamEnd) && plain != marked)
+        {
+            return Err(format!(
+                "the quick call with step changed its answer: plain {plain:?}, with step {marked:?}"
+            ));
+        }
+        Ok(())
     }
 
     async fn terminal_frame_on_refusal(&self) -> CaseResult {

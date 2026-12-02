@@ -134,6 +134,22 @@ async fn run(subject: &FakeSubject) -> SuiteReport {
 }
 
 #[tokio::test]
+async fn call_step_accepted_rejects_a_provider_that_refuses_step() {
+    let case = "call_step_accepted";
+    let faithful = run(&FakeSubject::new(Defects::default())).await;
+    assert_passed(&faithful, case);
+
+    let strict = run(&FakeSubject::new(Defects {
+        refuse_call_step: true,
+        ..Defects::default()
+    }))
+    .await;
+    assert!(failed(&strict, case).contains("unknown member"));
+    assert!(strict.render().contains(case));
+    assert_passed(&strict, "terminal_frame_on_success");
+}
+
+#[tokio::test]
 async fn fork_calls_without_read_only_mark_are_inapplicable() {
     let report = run(&FakeSubject::new(Defects::default())).await;
     assert!(

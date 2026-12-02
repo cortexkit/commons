@@ -475,6 +475,7 @@ pub const CASES: &[CaseSpec] = &[
     case("tool_routes_admission_refusals", &[], "a declaring runner refuses malformed routes and schema clashes at the indexed field with no write"),
     case("tool_routes_offered_definition", &[Queue, RunOps], "a remote-marked tool gains an optional routing string without an enum"),
     case("tool_routes_strips_argument", &[Queue, RunOps], "a chosen provider receives the call once, stripped and with the default frozen pin"),
+    case("tool_routes_call_step", &[Queue, RunOps, Capability::ToolRoutesFixture], "the default, routed, and default calls in one model step share a message id and preserve model positions and provider-local earlier and done lists"),
     case("fork_tools_allowed_call", &[Capability::ForkAnswer, Queue, RunOps], "only listed read_only tools run on the head route, with a fork marker and no transport opt-ins"),
     case("fork_tools_denied_calls", &[Capability::ForkAnswer, Queue, RunOps], "listed unmarked and unlisted tools get the fixed result and the fork continues"),
     case("fork_tools_step_limit", &[Capability::ForkAnswer, Queue, RunOps], "eight model requests preserve the base and tools, append the fixed instruction and end step_limit"),

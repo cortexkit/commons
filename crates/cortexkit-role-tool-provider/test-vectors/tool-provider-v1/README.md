@@ -6,6 +6,7 @@ The role document is [`CONTRACT.md`](../../CONTRACT.md).
 | File | What it pins | Checked by |
 |---|---|---|
 | `call-key.json` | the `call_key` bound (1 to 256 bytes, each 0x21–0x7E, no space): valid keys, and invalid keys with the validator's error | the wire crate's validator test; the conformance runner sends every key to a live provider, as a call key and as a withdraw target |
+| `call-step.json` | `step` on a first and later call, and malformed positions refused as `invalid_request {field: "step"}` | the wire crate's `call_step` validator test |
 | `schema-digest.json` | the structural `schema_digest`: exact digests, schema pairs that differ only in description text or key order (same digest), and pairs that differ in structure (different digest) | the wire crate's digest tests; the runner recomputes every live tool's digest |
 | `schema-pin.json` | the `tp1` schema-pin encoding (`tool`, `schema_digest`, `semantics`): canonical pins with their parts, and refused strings | the wire crate's pin test; the runner sends every refused pin to a live provider |
 | `tool-versions.json` | a versioned catalog and view tool, examples of both pin forms and their admission outcomes, and invalid catalog versions | the wire crate's `tool_versions` tests |

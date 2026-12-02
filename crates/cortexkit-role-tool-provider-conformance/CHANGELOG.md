@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.15.30
+
+- Pin tool-provider `=0.15.26` and check that a valid `step` leaves a tool's
+  answer unchanged.
+
 ## 0.15.29
 
 - Accepts `subc-protocol` 0.38 and 0.39 (range `>=0.34.1, <0.40`). No API change.
