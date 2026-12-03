@@ -615,10 +615,8 @@ pub(crate) fn transient(error: &Error) -> bool {
         "ckbus_spawn_snapshot_unavailable" | "ckbus_signing_failed"))
 }
 
-pub(crate) fn renewal_delay(exp: u64) -> Duration {
-    let now = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default();
+pub(crate) fn renewal_delay(exp: u64, now: SystemTime) -> Duration {
+    let now = now.duration_since(UNIX_EPOCH).unwrap_or_default();
     // Renew about ten minutes into a fifteen-minute lease. Process id supplies
     // a stable, small jitter.
     let jitter = u64::from(std::process::id() % 7);
@@ -765,9 +763,12 @@ mod tests {
     async fn route_refusal_keeps_renewal_retry_delay() {
         let transport = Arc::new(RenewalTransport::default());
         let manager = CredentialManager::start(transport.clone()).await.unwrap();
-        tokio::time::timeout(Duration::from_secs(10), crate::renew_credentials(&manager))
-            .await
-            .expect("renewal stops after the terminal module refusal");
+        tokio::time::timeout(
+            Duration::from_secs(10),
+            crate::renew_credentials(&manager, SystemTime::now),
+        )
+        .await
+        .expect("renewal stops after the terminal module refusal");
         let attempts = transport.attempts.lock().await;
         assert_eq!(attempts.len(), 2, "renewal must retry a route refusal");
         assert_eq!(attempts[1] - attempts[0], Duration::from_secs(5));

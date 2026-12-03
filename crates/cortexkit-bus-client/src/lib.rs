@@ -21,7 +21,7 @@ use std::{
         atomic::{AtomicBool, AtomicU64, Ordering},
         Arc, RwLock,
     },
-    time::Duration,
+    time::{Duration, SystemTime},
 };
 
 use bytes::Bytes;
@@ -289,7 +289,7 @@ impl ManagedConnection {
             // side by side, so a lost connection is replaced at once and a
             // replacement never cancels a renewal that is still in flight.
             tokio::select! {
-                () = renew_credentials(&manager) => {}
+                () = renew_credentials(&manager, SystemTime::now) => {}
                 () = replace_connections(&manager, &shared, &changes, revisions, lifetime, timeout, &task_outages) => {}
                 () = task_outages.report_long_outages() => {}
             }
@@ -327,7 +327,9 @@ fn snapshot(installed: &RwLock<InstalledConnection>) -> NatsConnection {
         .clone()
 }
 
-async fn renew_credentials(manager: &CredentialManager) {
+async fn renew_credentials(manager: &CredentialManager, now: impl Fn() -> SystemTime) {
+    const WALL_CLOCK_CHECK_INTERVAL: Duration = Duration::from_secs(30);
+
     let mut revisions = manager.revisions();
     let mut retry = None;
     loop {
@@ -344,16 +346,29 @@ async fn renew_credentials(manager: &CredentialManager) {
             }
             continue;
         }
-        let delay = match retry.take() {
-            Some(delay) => delay,
-            None => credentials::renewal_delay(manager.credential().await.exp),
+        let retry_delay = retry.take();
+        let wait = async {
+            if let Some(delay) = retry_delay {
+                tokio::time::sleep(delay).await;
+                return;
+            }
+            let exp = manager.credential().await.exp;
+            // The JWT uses wall time, but the monotonic timer can stop during
+            // suspend. Recheck wall time after every bounded sleep.
+            loop {
+                let remaining = credentials::renewal_delay(exp, now());
+                if remaining.is_zero() {
+                    break;
+                }
+                tokio::time::sleep(remaining.min(WALL_CLOCK_CHECK_INTERVAL)).await;
+            }
         };
         tokio::select! {
             result = revisions.changed() => {
                 if result.is_err() { return; }
                 continue;
             }
-            () = tokio::time::sleep(delay) => {}
+            () = wait => {}
         }
         if let Err(error) = manager.renew().await {
             if matches!(error, Error::HubUnavailable(_)) {

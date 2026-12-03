@@ -269,8 +269,35 @@ async fn transient_issuance_refusals_retry_with_backoff() {
 
 #[test]
 fn renewal_is_about_five_minutes_before_expiry() {
-    let delay = crate::credentials::renewal_delay(expiry());
+    let delay = crate::credentials::renewal_delay(expiry(), SystemTime::now());
     assert!(delay >= Duration::from_secs(592) && delay <= Duration::from_secs(600));
+}
+
+#[tokio::test(start_paused = true)]
+async fn credential_renews_when_wall_clock_jumps_past_expiry() {
+    let subc = FakeSubc::new("nats://127.0.0.1:14222");
+    let manager = CredentialManager::start(subc.clone()).await.unwrap();
+    let expires_at = UNIX_EPOCH + Duration::from_secs(manager.credential().await.exp);
+    let now = std::cell::Cell::new(expires_at - Duration::from_secs(846));
+    let renewal = crate::renew_credentials(&manager, || now.get());
+    tokio::pin!(renewal);
+
+    // Let renewal start waiting with about nine minutes left, then move only
+    // the wall clock past expiry, as on resume from a long pause.
+    assert!(futures_util::poll!(&mut renewal).is_pending());
+    assert_eq!(subc.renewals.load(Ordering::SeqCst), 0);
+    now.set(expires_at + Duration::from_secs(1));
+
+    tokio::select! {
+        biased;
+        () = &mut renewal => panic!("credential maintenance stopped"),
+        () = tokio::time::sleep(Duration::from_secs(30)) => {}
+    }
+    assert_eq!(
+        manager.credential().await.jwt,
+        "renewed-jwt",
+        "the expired credential should renew within 30 seconds of resume",
+    );
 }
 
 mod wire;

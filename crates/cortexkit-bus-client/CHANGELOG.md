@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.1
+
+- After a computer wakes or a VM resumes, the client tries to renew an expired
+  bus credential within about 30 seconds instead of waiting up to 10 minutes.
+
 ## 0.5.0
 
 - **Breaking:** move to `subc-client-rs` 0.47 (`">=0.47.1, <0.48"`), with

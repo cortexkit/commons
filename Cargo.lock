@@ -565,7 +565,7 @@ dependencies = [
 
 [[package]]
 name = "cortexkit-bus-client"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "async-nats",
  "async-trait",
