@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.5.0
+
+- **Breaking:** move to `subc-client-rs` 0.47 (`">=0.47.1, <0.48"`), with
+  `subc-transport` 0.19.0 and `cortexkit-bus-testkit` 0.11.0 in tests. The
+  `subc-transport` 0.18.5 and 0.18.6 releases are yanked, so a module moving
+  off them takes this line. `subc-protocol` stays on 0.39. Consumers that pass
+  `subc-client-rs` types through this crate's API move with it, so a module
+  keeps one client copy.
+
 ## 0.4.0
 
 - **Breaking:** move to the `subc-protocol` 0.39 line. Requires

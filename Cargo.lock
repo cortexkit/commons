@@ -565,7 +565,7 @@ dependencies = [
 
 [[package]]
 name = "cortexkit-bus-client"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "async-nats",
  "async-trait",
@@ -625,9 +625,9 @@ dependencies = [
 
 [[package]]
 name = "cortexkit-bus-testkit"
-version = "0.10.0"
+version = "0.11.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "548d4406855aec4eeabf6eb0731dc95bc2b9b0e897c6f84833559099dc67e077"
+checksum = "1b4106e1a60aa775a1e2729530b0a30f74fb073011a5d6afd6cfd638269a91b3"
 dependencies = [
  "async-trait",
  "base64",
@@ -3313,9 +3313,9 @@ checksum = "7da8b5736845d9f2fcb837ea5d9e2628564b3b043a70948a3f0b778838c5fb4f"
 
 [[package]]
 name = "subc-client-rs"
-version = "0.46.0"
+version = "0.47.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a3f497e1873f8ec344857c83c79b54c37cfbb4c07e6e9ef2af73e659ada7918d"
+checksum = "6148e325f416b4e3f4aec194000bdfe5ecffb2204d5954f1d4961410b86d4cd0"
 dependencies = [
  "async-trait",
  "serde",
@@ -3401,9 +3401,9 @@ dependencies = [
 
 [[package]]
 name = "subc-transport"
-version = "0.18.6"
+version = "0.19.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "673ee3218a34ba162494042d81ccc007eb235ed14719b845d4557013489333fd"
+checksum = "c35412847aad65c607f695685532eb0c873ece379f18d397a16f12a230c54632"
 dependencies = [
  "getrandom 0.2.17",
  "hmac 0.12.1",
