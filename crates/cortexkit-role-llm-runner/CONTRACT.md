@@ -6466,6 +6466,9 @@ its host's file storage, not a second copy of the host's media store.
   moved back in, and activation here clears the refusal. Readers first: apps
   and other consumers recognize this as the moved-away, non-retryable refusal
   before runners emit it.
+- [pinned] A send to a session frozen for a move, or to the old session after
+  that move commits, meets the retryable `session_moving` refusal (§12.1),
+  distinct from `session_held_elsewhere` for the agent-data release above.
 - [pinned] For `keep: "none"`, if no release arrives, the runner deletes the
   session max(`max_unreleased_hold_ms`, floor in milliseconds) after its last
   run ends, subject to any declared reader wait.
@@ -8394,6 +8397,7 @@ treats it as a terminal refusal of that one request.
 | `retention_conflict` | policy differs from the starter's frozen policy (§9.14) | `frozen` (policy) | no |
 | `session_released` | send while ordinary release deletion is pending (§9.14) | — | **yes** |
 | `session_held_elsewhere` | start or steer a run after an agent-data move or archive released this session here; no new incarnation under the same name until move-back activation (§9.14) | `holder?` (receiving computer's 32-hex box id) or `archive?` (the archive's 32-hex id when the agent was archived); never both | no |
+| `session_moving` | `session.send` to start or steer a run on a session frozen for a move to another computer or harness, or to the old session after the move commits; nothing is sent or written (§9.14) | — | **yes** |
 | `backup_unsupported` | runner cannot back up a single session, or keeps a session's `backup` setting fixed from its creation (§9.14) | `reason` | no |
 | `send_id_reuse` | a `send_id` reused with another payload or mode (another list in `delivery` included, §9.7), a `session.adopt` `send_id` reused with another plan (§9.5), or a `session.refresh_policy` `send_id` reused with another `generation` or `policy` (§10.2) | `field` when the runner can identify it; `plan` on `session.adopt` | no |
 | `request_id_reuse` | a `session.promote` `request_id` reused with another `send_id` (§9.24) | `field: "send_id"` | no |
@@ -8452,6 +8456,11 @@ treats it as a terminal refusal of that one request.
   `errors::is_retryable` is true exactly for `fork_busy` and
   `fork_account_held`. No old code's retry classification changes; no
   refusal gains a `class` member.
+- [pinned] `session_moving` is in `errors::CODES` and `errors.json`. A runner
+  may add `detail.cause`, but readers use only the code. The caller keeps the
+  message and tries again later. Once the move commits, the old session always
+  refuses with this code; the caller uses the new session named in the agent's
+  session records instead of retrying the old one.
 - [pinned] Retry and account-wait decisions use only the outer `code` of the
   error body (§12), as in the `transient` row above. Neither `class`,
   `detail.class`, nor a nested code such as `detail.routing_code` decides the

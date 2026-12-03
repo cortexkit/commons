@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.19.8
+
+- Pin `cortexkit-role-llm-runner` to `=0.10.13` for the retryable
+  `session_moving` refusal.
+
 ## 0.19.7
 
 - Pin `cortexkit-role-llm-runner` 0.10.12, whose run errors decode any `detail`.

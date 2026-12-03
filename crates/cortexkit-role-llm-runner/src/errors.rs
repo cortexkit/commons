@@ -579,6 +579,9 @@ pub const SESSION_RELEASED: &str = "session_released";
 /// the name cannot reincarnate until move-back activation clears the refusal.
 /// Optional detail: [`crate::session_retention::SessionHeldElsewhereDetail`].
 pub const SESSION_HELD_ELSEWHERE: &str = "session_held_elsewhere";
+/// A session move blocks sends to this session without writing anything.
+/// Keep the message for retry, and target the new session once the move commits.
+pub const SESSION_MOVING: &str = "session_moving";
 /// Single-session backup is unavailable; detail carries `reason`.
 pub const BACKUP_UNSUPPORTED: &str = "backup_unsupported";
 
@@ -626,6 +629,7 @@ pub const CODES: &[&str] = &[
     RETENTION_CONFLICT,
     SESSION_RELEASED,
     SESSION_HELD_ELSEWHERE,
+    SESSION_MOVING,
     BACKUP_UNSUPPORTED,
     UNKNOWN_REF,
     UNKNOWN_SESSION,
@@ -701,6 +705,7 @@ pub fn is_retryable(code: &str) -> bool {
             | FETCH_UNAVAILABLE
             | SCOPE_NOT_SYNCED
             | SESSION_RELEASED
+            | SESSION_MOVING
             | FORK_BUSY
             | FORK_ACCOUNT_HELD
     )
@@ -1206,6 +1211,14 @@ mod tests {
                 "{code}"
             );
         }
+    }
+
+    #[test]
+    fn session_moving_is_retryable_not_an_account_wait() {
+        assert_eq!(SESSION_MOVING, "session_moving");
+        assert!(CODES.contains(&"session_moving"));
+        assert!(is_retryable("session_moving"));
+        assert!(!is_account_wait("session_moving"));
     }
 
     #[test]

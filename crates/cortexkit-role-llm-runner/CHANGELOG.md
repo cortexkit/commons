@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.10.13
+
+- Add `session_moving`, a retryable `session.send` refusal that writes nothing
+  while a session is frozen for a move. Once the move commits, retry the message
+  on the new session, not the old one.
+
 ## 0.10.12
 
 - `RunError.detail` is raw JSON again. 0.10.11 typed it as the media-limit detail, so any run error carrying another detail (such as an account-selection refusal's routing detail) failed to decode. Read the media form with `RunError::media_limit_detail()`, which answers only for `media_limit_exceeded`.
