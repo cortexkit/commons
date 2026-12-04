@@ -5,7 +5,7 @@ use std::path::Path;
 
 use crate::{is_digest, secrets::secret_free, FindingId, Mode};
 
-pub(super) fn diagnostic_program() -> String {
+fn diagnostic_program() -> String {
     std::env::args_os()
         .next()
         .as_deref()
@@ -25,17 +25,33 @@ pub(super) enum Help {
 
 impl Help {
     pub(super) fn parse(args: &[impl AsRef<OsStr>]) -> Option<Self> {
-        let is_help = |arg: &OsStr| arg == "--help" || arg == "-h";
-        match args {
-            [flag] if is_help(flag.as_ref()) => Some(Self::Doctor),
-            [cmd, flag] if is_help(flag.as_ref()) => match cmd.as_ref().to_str()? {
-                "manifest" => Some(Self::Manifest),
-                "check" => Some(Self::Check),
-                "fix" => Some(Self::Fix),
-                _ => None,
-            },
-            _ => None,
+        // Scan before parsing any values: even a help flag where a digest was
+        // expected is a request for usage, not a malformed digest.
+        args.iter()
+            .map(AsRef::as_ref)
+            .any(|arg| arg == "--help" || arg == "-h")
+            .then(|| Self::level(args))
+    }
+
+    pub(super) fn level(args: &[impl AsRef<OsStr>]) -> Self {
+        // Only the first argument can name a subcommand. A later word cannot
+        // change the level, including when help comes first.
+        match args.first().and_then(|cmd| cmd.as_ref().to_str()) {
+            Some("manifest") => Self::Manifest,
+            Some("check") => Self::Check,
+            Some("fix") => Self::Fix,
+            _ => Self::Doctor,
         }
+    }
+
+    pub(super) fn hint(self) -> String {
+        let level = match self {
+            Self::Doctor => "",
+            Self::Manifest => " manifest",
+            Self::Check => " check",
+            Self::Fix => " fix",
+        };
+        format!("{} doctor{level} --help", diagnostic_program())
     }
 
     pub(super) fn write(self, stdout: &mut impl Write) -> io::Result<()> {
@@ -77,14 +93,14 @@ impl<'a> Command<'a> {
         let [cmd, rest @ ..] = args else {
             return Err(UsageError::MissingCommand);
         };
-        match cmd.as_ref().to_str() {
-            Some("manifest") => match rest {
+        match Help::level(args) {
+            Help::Manifest => match rest {
                 [] => Ok(Self::Manifest),
                 [extra, ..] => Err(UsageError::Unknown(extra.as_ref())),
             },
-            Some("check") => Self::check(rest),
-            Some("fix") => Self::fix(rest),
-            _ => Err(UsageError::Unknown(cmd.as_ref())),
+            Help::Check => Self::check(rest),
+            Help::Fix => Self::fix(rest),
+            Help::Doctor => Err(UsageError::Unknown(cmd.as_ref())),
         }
     }
 
@@ -104,7 +120,11 @@ impl<'a> Command<'a> {
         let [id, rest @ ..] = args else {
             return Err(UsageError::MissingId);
         };
-        let id = id.as_ref().to_str();
+        let id = id.as_ref();
+        if id.as_encoded_bytes().starts_with(b"-") {
+            return Err(UsageError::Unknown(id));
+        }
+        let id = id.to_str();
         let id = id
             .and_then(|id| id.parse().ok())
             .ok_or(UsageError::InvalidId(id))?;

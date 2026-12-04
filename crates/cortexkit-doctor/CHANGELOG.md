@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.2
+
+- Honor help flags regardless of other doctor arguments, point usage errors to
+  the relevant command's help, and report options in the fix ID position as
+  unknown arguments without exposing secret values.
+
 ## 0.4.1
 
 - Print help at every level of the module doctor CLI and explain usage errors

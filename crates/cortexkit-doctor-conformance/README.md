@@ -25,7 +25,8 @@ sizes, and SHA-256 of regular files. It does not follow symlinks or junctions.
 The two manifest rules inspect the same manifest invocation: `manifest.digest` is
 skipped if `manifest.valid` fails. A stale templates digest fails only
 `manifest.digest`. `cli.help` requires nonempty stdout and exit 0 from
-`doctor --help` and from `--help` after each of `manifest`, `check`, and `fix`.
+`doctor --help`, from `--help` after each of `manifest`, `check`, and `fix`,
+and from `doctor check --json --help`.
 
 The adapter has optional `fixable_id()`, `full_fixable_id()`, and `needs_stop_id()`
 getters (returning `Option<&FindingId>`) and `liveness()` (returning `Option<&Liveness>`).

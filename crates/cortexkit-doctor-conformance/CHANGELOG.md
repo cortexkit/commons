@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.2
+
+- Require help to succeed in `doctor check --json --help` and pin
+  `cortexkit-doctor` 0.4.2.
+
 ## 0.4.1
 
 - Require help at every level of the module doctor CLI and pin

@@ -222,9 +222,21 @@ pub fn run_help_probe(
     subcommand: Option<&str>,
     options: &Options,
 ) -> Result<bool, RunError> {
-    let args = [subcommand.unwrap_or("--help"), "--help"];
-    let args = &args[..if subcommand.is_some() { 2 } else { 1 }];
-    let mut command = isolated_command(program.as_ref(), args, options)?;
+    run_help_with_args_probe(program, subcommand.as_slice(), options)
+}
+
+/// Conformance only: append `--help` to the given doctor arguments and check
+/// for nonempty stdout from a successful request.
+#[cfg(feature = "conformance")]
+#[doc(hidden)]
+pub fn run_help_with_args_probe(
+    program: impl AsRef<Path>,
+    args: &[&str],
+    options: &Options,
+) -> Result<bool, RunError> {
+    let mut args = args.to_vec();
+    args.push("--help");
+    let mut command = isolated_command(program.as_ref(), &args, options)?;
     // Help never needs terminal access, including help for the fix command.
     process::run(
         &mut command,

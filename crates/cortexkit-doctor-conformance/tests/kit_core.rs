@@ -225,12 +225,13 @@ fn kit_core_reports_missing_doctor_for_check_and_manifest() {
 }
 
 #[test]
-fn kit_core_cli_help_requires_success_and_stdout_at_every_level() {
+fn kit_core_cli_help_requires_success_and_stdout_at_every_level_and_with_other_args() {
     for (mode, reason) in [
         ("no-help-doctor", "crashed"),
         ("no-help-manifest", "crashed"),
         ("no-help-check", "crashed"),
         ("no-help-fix", "crashed"),
+        ("no-help-with-args", "crashed"),
         ("empty-help", "empty_output"),
     ] {
         let runs = run(&mut Fixture::new(mode));

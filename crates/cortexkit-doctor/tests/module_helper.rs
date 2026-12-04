@@ -243,12 +243,54 @@ fn module_helper_process_help_at_each_level_ignores_invalid_manifest() {
 }
 
 #[test]
+fn module_helper_process_help_takes_precedence_over_other_arguments() {
+    let exe = std::env::current_exe().unwrap();
+    let program = exe.file_name().unwrap().to_string_lossy();
+    let cases: &[(&[&str], &str)] = &[
+        (&["check", "--full", "--help"], "check [--full] --json"),
+        (&["check", "--unknown", "--help"], "check [--full] --json"),
+        (&["check", "--json", "--help"], "check [--full] --json"),
+        (&["check", "-h", "--full"], "check [--full] --json"),
+        (&["manifest", "extra", "-h"], "manifest"),
+        (
+            &["fix", ID, "--help"],
+            "fix <id> --digest <sha256:…> [--full]",
+        ),
+        (
+            &["fix", "--digest", "--help"],
+            "fix <id> --digest <sha256:…> [--full]",
+        ),
+        (
+            &["fix", ID, "--digest", "--help"],
+            "fix <id> --digest <sha256:…> [--full]",
+        ),
+        (&["--help", "check"], "<manifest|check|fix>"),
+        (&["--unknown", "-h"], "<manifest|check|fix>"),
+        (&["unknown", "check", "--help"], "<manifest|check|fix>"),
+    ];
+    for &(args, usage) in cases {
+        let (stdout, stderr) = invoke_output("help", args, 0);
+        let expected = format!("Usage: {program} doctor {usage}");
+        assert_eq!(
+            String::from_utf8(stdout).unwrap().lines().next(),
+            Some(expected.as_str()),
+            "{args:?}"
+        );
+        assert!(stderr.is_empty(), "{args:?}: {stderr:?}");
+    }
+}
+
+#[test]
 fn module_helper_process_usage_errors_write_only_one_safe_stderr_line() {
     let exe = std::env::current_exe().unwrap();
     let program = exe.file_name().unwrap().to_string_lossy();
     let assert_output = |args: &[OsString], problem| {
         let (stdout, stderr) = invoke_output("usage", args, 2);
-        let expected = format!("{problem}; run \"{program} doctor --help\" for usage\n");
+        let level = match args.first().and_then(|arg| arg.to_str()) {
+            Some(command @ ("check" | "fix" | "manifest")) => format!(" {command}"),
+            _ => String::new(),
+        };
+        let expected = format!("{problem}; run \"{program} doctor{level} --help\" for usage\n");
         assert!(stdout.is_empty(), "{args:?}");
         assert_eq!(String::from_utf8(stderr).unwrap(), expected, "{args:?}");
     };
@@ -256,6 +298,7 @@ fn module_helper_process_usage_errors_write_only_one_safe_stderr_line() {
     let digest = finding.fix().plan().unwrap().digest();
     let invalid_digest = "--digest must be sha256: followed by 64 lowercase hex digits";
     let redacted_id = "the finding id is not valid";
+    let redacted_arg = "unknown argument (value omitted)";
     let cases: &[(&[&str], &str)] = &[
         (&[], "doctor needs a subcommand"),
         (&["--foo"], r#"unknown argument "--foo""#),
@@ -271,11 +314,10 @@ fn module_helper_process_usage_errors_write_only_one_safe_stderr_line() {
             r#"unknown argument "--full""#,
         ),
         (&["check", "--other"], r#"unknown argument "--other""#),
-        (
-            &["check", "--json", "--help"],
-            r#"unknown argument "--help""#,
-        ),
         (&["fix"], "fix needs a finding id"),
+        (&["fix", "--unknown"], r#"unknown argument "--unknown""#),
+        (&["fix", "-"], r#"unknown argument "-""#),
+        (&["fix", "--sk-secret"], redacted_arg),
         (&["fix", ID], "fix needs --digest"),
         (&["fix", ID, "--digest"], invalid_digest),
         (&["fix", ID, "--digest", "sha256:bad"], invalid_digest),
@@ -306,10 +348,7 @@ fn module_helper_process_usage_errors_write_only_one_safe_stderr_line() {
             r#"unknown argument "--full""#,
         ),
         (&["manifest", "extra"], r#"unknown argument "extra""#),
-        (
-            &["manifest", "sk-secret"],
-            "unknown argument (value omitted)",
-        ),
+        (&["manifest", "sk-secret"], redacted_arg),
         (
             &["manifest", "bad\nline"],
             r#"unknown argument "bad\nline""#,
@@ -324,6 +363,9 @@ fn module_helper_process_usage_errors_write_only_one_safe_stderr_line() {
     let invalid = OsString::from_vec(vec![0xff]);
     #[cfg(windows)]
     let invalid = OsString::from_wide(&[0xd800]);
+    let mut invalid_option = OsString::from("-");
+    invalid_option.push(&invalid);
+    assert_output(&["fix".into(), invalid_option], redacted_arg);
     let non_utf8 = ["fix".into(), invalid, "--digest".into(), digest.into()];
     assert_output(&non_utf8, redacted_id);
 }

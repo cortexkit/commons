@@ -16,7 +16,7 @@ use crate::{
     CheckOutput, DecodeError, Evidence, Finding, FindingId, FixOutput, Manifest, Mode, ModuleId,
     MAX_OUTPUT_BYTES,
 };
-use command::{diagnostic_program, Command, Help};
+use command::{Command, Help};
 
 pub use confirmation::{Hooks, Presence, PublishWithdraw, Timing};
 pub use subc_presence::{LocalAuthenticationFailure, Outcome, Withdraw};
@@ -121,7 +121,7 @@ pub fn run_with(
     let command = match Command::parse(args) {
         Ok(command) => command,
         Err(error) => {
-            let help = format!("{} doctor --help", diagnostic_program());
+            let help = Help::level(args).hint();
             // A closed stderr does not change the runner's usage-error signal.
             let _ = writeln!(io::stderr().lock(), "{error}; run {help:?} for usage");
             return ExitCode::from(2);

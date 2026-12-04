@@ -138,8 +138,17 @@ pub fn run(adapter: &mut impl Adapter) -> Vec<RuleResult> {
 fn check_help(adapter: &mut impl Adapter) -> Result<(), &'static str> {
     let scratch = Scratch::new(adapter)?;
     let options = scratch.runner_options();
-    for subcommand in [None, Some("manifest"), Some("check"), Some("fix")] {
-        if !runner::run_help_probe(adapter.program(), subcommand, &options).map_err(run_failure)? {
+    let probes: &[&[&str]] = &[
+        &[],
+        &["manifest"],
+        &["check"],
+        &["fix"],
+        &["check", "--json"],
+    ];
+    for args in probes {
+        if !runner::run_help_with_args_probe(adapter.program(), args, &options)
+            .map_err(run_failure)?
+        {
             return Err("empty_output");
         }
     }

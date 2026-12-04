@@ -44,6 +44,9 @@ mod fixture {
         let full_check = args == ["check", "--full", "--json"];
 
         let command = if args.last().is_some_and(|arg| arg == "--help") {
+            if mode == "no-help-with-args" && args == ["check", "--json", "--help"] {
+                return ExitCode::from(2);
+            }
             let level = if args.len() == 1 {
                 "doctor"
             } else {
