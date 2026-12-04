@@ -118,11 +118,11 @@ pub use route::{envelope, Reply, RouteFailure, RunnerRoute, SubscribeOutcome};
 pub use routed_accounts::RecordingRoutingPeer;
 pub use runner::{run_suite, run_suite_with, SetupError};
 pub use subject::{
-    ArchivePruningPart, AttributionFixture, Capability, LiveIdsObservation, LlmRunnerSubject,
-    ModelRequestObservation, ModelToolResultObservation, PlanNotesFixture, PlanSenderIdentity,
-    RawModelRequestObservation, RefreshPlan, RefreshVariant, Script, ScriptedLateEntry,
-    ScriptedPart, ScriptedToolCall, ScriptedToolOutcome, ScriptedTurn, ScriptedUsage,
-    SystemTextDefaultObservation, ToolResultLimitObservation, ToolResultObservation,
+    ArchivePruningPart, AttachmentMimeFixture, AttributionFixture, Capability, LiveIdsObservation,
+    LlmRunnerSubject, ModelRequestObservation, ModelToolResultObservation, PlanNotesFixture,
+    PlanSenderIdentity, RawModelRequestObservation, RefreshPlan, RefreshVariant, Script,
+    ScriptedLateEntry, ScriptedPart, ScriptedToolCall, ScriptedToolOutcome, ScriptedTurn,
+    ScriptedUsage, SystemTextDefaultObservation, ToolResultLimitObservation, ToolResultObservation,
     UserCommandFixture, UserCommandObservation,
 };
 

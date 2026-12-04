@@ -5,6 +5,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use async_trait::async_trait;
+use base64::{engine::general_purpose::STANDARD, Engine};
 use cortexkit_role_harness::{Harness, HarnessError, RouteStamp};
 use cortexkit_role_llm_runner::capabilities as groups;
 use serde_json::{Map, Value};
@@ -17,6 +18,34 @@ pub struct LiveIdsObservation {
     pub before_storage: Vec<Value>,
     pub after_storage: Vec<Value>,
     pub stored_mid: Option<String>,
+}
+
+/// Input facts for the attachment MIME case and a sample of the refused type.
+#[derive(Clone, Debug)]
+#[non_exhaustive]
+pub struct AttachmentMimeFixture {
+    pub accepted: String,
+    pub refused: String,
+    pub refused_bytes: Vec<u8>,
+}
+
+impl AttachmentMimeFixture {
+    pub fn new(accepted: impl Into<String>, refused: impl Into<String>, bytes: Vec<u8>) -> Self {
+        Self {
+            accepted: accepted.into(),
+            refused: refused.into(),
+            refused_bytes: bytes,
+        }
+    }
+}
+
+impl Default for AttachmentMimeFixture {
+    fn default() -> Self {
+        let gif = STANDARD
+            .decode("R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==")
+            .expect("the built-in GIF sample is base64");
+        Self::new("image/png", "image/gif", gif)
+    }
 }
 
 impl LiveIdsObservation {
@@ -1591,15 +1620,33 @@ pub trait LlmRunnerSubject: Harness {
         ))
     }
 
-    /// Configure the scripted model to accept only PNG/PDF media (besides text)
-    /// when true, or only text when false. These are provider/catalog facts, not a
-    /// synthesized `session.head` answer. Required with `attachments`.
+    /// Configure the scripted model to accept media (including PNG) when true,
+    /// or only text when false. These are provider/catalog facts, not a
+    /// synthesized `session.head` answer. Required with `attachments` unless
+    /// [`Self::has_text_only_attachment_model`] opts out of the text-only fixture.
     fn attachment_model_fields(
         &self,
         _session: &str,
         _accepts: bool,
     ) -> Option<Map<String, Value>> {
         None
+    }
+
+    /// MIME types that the media-capable attachment model accepts and refuses,
+    /// with valid sample bytes for the refused type. The host must accept that
+    /// sample at `session.upload_begin` and let the case commit it, so the
+    /// refusal can be observed at send admission for this model. Return `None`
+    /// to make the MIME case inapplicable if no pair meets those conditions.
+    fn attachment_model_mime_fixture(&self, _session: &str) -> Option<AttachmentMimeFixture> {
+        Some(AttachmentMimeFixture::default())
+    }
+
+    /// Whether the adapter can select a text-only twin of its media-capable
+    /// attachment model. Return false to make only the unsupported and frozen
+    /// model cases inapplicable. When true, `attachment_model_fields` must
+    /// supply the text-only model fields.
+    fn has_text_only_attachment_model(&self) -> bool {
+        true
     }
 
     /// Encode a tool result containing text `before-media`, the supplied PNG,
@@ -1967,7 +2014,8 @@ pub trait LlmRunnerSubject: Harness {
     /// the person also sends `prompt` as the session's first turn, answered
     /// by the script installed for `session`; return once the turn has
     /// started, without waiting for it to end. Pass `None` for a session
-    /// with no message yet. Required with [`Capability::Adopt`].
+    /// with no message yet. Required by the host adoption cases unless
+    /// [`Self::supports_adopt_host_sessions`] opts out of those fixtures.
     async fn start_host_session(
         &self,
         _handle: &Self::Handle,
@@ -1978,6 +2026,13 @@ pub trait LlmRunnerSubject: Harness {
         Err(HarnessError::new(
             "host-started sessions are not implemented",
         ))
+    }
+
+    /// Whether the adapter can start a host session with a person's turn
+    /// outside the runner. Return false to make the eight host adoption
+    /// cases inapplicable. The `adopt_open` cases use a different fixture.
+    fn supports_adopt_host_sessions(&self) -> bool {
+        true
     }
 
     /// A plan for a `session.refresh` of `session`, a session admitted with
@@ -2412,6 +2467,13 @@ pub trait LlmRunnerSubject: Harness {
     /// also need a source from `model_finish_reason_source`.
     fn supports_tool_argument_prefixes(&self) -> bool {
         false
+    }
+
+    /// Whether the host runs a complete sibling tool call in the same step as
+    /// a length-cut call. Return false to make `cut_call_not_run` inapplicable;
+    /// the three-cut case does not require the sibling.
+    fn runs_complete_sibling_of_cut_call(&self) -> bool {
+        true
     }
 
     /// Select a real provider path that takes no request output cap for this

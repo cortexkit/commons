@@ -3539,6 +3539,16 @@ async fn run_attribution_installed_fixture_passes() {
 }
 
 #[tokio::test]
+async fn run_attribution_accepts_an_unattributed_system_prefix() {
+    let report = run(&FakeSubject::new(Defects {
+        system_prefix_row: true,
+        ..Defects::default()
+    }))
+    .await;
+    assert_passed(&report, "run_attribution_per_message");
+}
+
+#[tokio::test]
 async fn run_attribution_missing_fixture_fails_by_name() {
     let report = run(&FakeSubject::new(Defects {
         attribution_fixture_missing: true,
@@ -4123,6 +4133,23 @@ async fn adopt_same_owner_readopts() {
 #[tokio::test]
 async fn adopt_then_owner_sends() {
     adopt_case("adopt_then_owner_sends").await;
+}
+
+#[tokio::test]
+async fn adopt_cases_without_an_outside_turn_are_inapplicable() {
+    let report = run(&adopting(Defects {
+        no_adopt_host_sessions: true,
+        ..Defects::default()
+    }))
+    .await;
+    for name in ADOPT_CASES {
+        assert!(
+            matches!(report.outcome(name), Some(CaseOutcome::Inapplicable { reason }) if reason.contains("outside turn")),
+            "{name}: {:?}",
+            report.outcome(name)
+        );
+    }
+    assert_passed(&report, "adopt_host_turn_is_a_run");
 }
 
 #[tokio::test]
@@ -5784,6 +5811,33 @@ directive_case!(
     turn_directives_case_cancelled_reports_none,
     "turn_directives_cancelled_reports_none"
 );
+
+#[tokio::test]
+async fn turn_directives_cancelled_follows_pending_admission() {
+    let mut subject = directing(DirectiveDefect::None);
+    subject.pending_opening_send = true;
+    subject.capabilities.insert(Capability::SendStatus);
+    let name = "turn_directives_cancelled_reports_none";
+    let current = Arc::clone(&subject.current_case);
+    let options = SuiteOptions::new().with_progress(move |event| {
+        *current.lock().unwrap() = match event {
+            SuiteProgress::CaseStarted { case, .. } => Some(*case),
+            _ => None,
+        };
+    });
+    let dir = tempfile::tempdir().unwrap();
+    let report = run_suite_with(&subject, dir.path(), options).await.unwrap();
+    assert_passed(&report, name);
+    assert!(subject
+        .route_calls
+        .lock()
+        .unwrap()
+        .iter()
+        .any(|(case, method)| {
+            *case == Some(name) && method == cortexkit_role_llm_runner::ops::SESSION_SEND_STATUS
+        }));
+}
+
 directive_case!(
     turn_directives_case_not_requested_reports_none,
     "turn_directives_not_requested_reports_none"
@@ -6151,6 +6205,38 @@ async fn mixed_size_fallback_frame_budget_case() {
     subject.descriptor_case = Some("media_descriptors_frame_budget");
     let report = run(&subject).await;
     assert_passed(&report, "media_descriptors_frame_budget");
+}
+
+#[tokio::test]
+async fn media_descriptors_frame_budget_only_skips_typed_context_limits() {
+    let name = "media_descriptors_frame_budget";
+    for (fixture, inapplicable) in [
+        ("frame_context_stop", true),
+        ("frame_context_overflow", true),
+        ("frame_length_without_raw", false),
+        ("frame_plain_text", false),
+    ] {
+        let mut subject = FakeSubject::new(Defects {
+            media: Some(fixture),
+            ..Defects::default()
+        });
+        subject.descriptor_fixtures = true;
+        subject.descriptor_case = Some(name);
+        subject.capabilities.insert(Capability::FinishReason);
+        let report = run(&subject).await;
+        if inapplicable {
+            assert!(
+                matches!(report.outcome(name), Some(CaseOutcome::Inapplicable { reason }) if reason.contains("context window")),
+                "{fixture}: {:?}",
+                report.outcome(name)
+            );
+        } else {
+            assert!(
+                failed(&report, name).contains("got 0 distinct"),
+                "{fixture}"
+            );
+        }
+    }
 }
 
 #[tokio::test]
@@ -6790,6 +6876,17 @@ fn history_subject(defect: LineageDefect, prefix: u64) -> FakeSubject {
     subject.host_prefix_hook = true;
     subject.host_prefix_everywhere = prefix;
     subject
+}
+
+#[tokio::test]
+async fn history_cursor_expires_with_a_numbered_system_prefix() {
+    let mut subject = FakeSubject::new(Defects {
+        system_prefix_row: true,
+        ..Defects::default()
+    });
+    subject.capabilities.insert(Capability::HostHistory);
+    let report = run(&subject).await;
+    assert_passed(&report, "history_cursor_expired_after_a_revert_past_it");
 }
 
 /// Without the hooks a history case needs, it is inapplicable by name,
@@ -8099,6 +8196,37 @@ attachment_control!(attachments_tool_result);
 attachment_control!(attachments_media_unreferenced);
 attachment_control!(attachments_commit_sha256);
 attachment_control!(attachments_chunk_cap);
+
+#[tokio::test]
+async fn attachments_chunk_cap_passes_when_upload_begin_refuses_pdf() {
+    let report = run(&attachment_subject_with("attachments_begin_rejects_pdf")).await;
+    assert_passed(&report, "attachments_chunk_cap");
+}
+
+#[tokio::test]
+async fn attachments_model_cases_without_fixtures_are_inapplicable() {
+    let mut subject = FakeSubject::new(Defects {
+        no_attachment_mime_pair: true,
+        no_text_only_attachment_model: true,
+        ..Defects::default()
+    });
+    subject
+        .capabilities
+        .extend([Capability::Attachments, Capability::Steer]);
+    let report = run(&subject).await;
+    for (name, expected) in [
+        ("attachments_model_mime", "no MIME pair"),
+        ("attachments_model_unsupported", "no text-only twin"),
+        ("attachments_frozen_model", "no text-only twin"),
+    ] {
+        assert!(
+            matches!(report.outcome(name), Some(CaseOutcome::Inapplicable { reason }) if reason.contains(expected)),
+            "{name}: {:?}",
+            report.outcome(name)
+        );
+    }
+    assert_passed(&report, "attachments_chunk_cap");
+}
 
 #[tokio::test]
 async fn attachment_faults_fail_cases_by_name() {

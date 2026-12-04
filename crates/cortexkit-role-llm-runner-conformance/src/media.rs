@@ -9,8 +9,11 @@ use crate::{
 };
 use cortexkit_role_llm_runner::{
     content_digest::{content_digest, sha256_hex},
-    errors, ops,
+    errors::{self, provider_codes},
+    finish::Finish,
+    ops,
     read::{descriptors::PART_INLINE_MAX, MediaMode, ReadMessage, ReadPage, ReadRequest},
+    run::{RunResult, RunState},
     send::SendReply,
 };
 use serde_json::{json, Value};
@@ -395,7 +398,7 @@ where
         )?,
     )?;
     session.first = Some((send_id, "media prompt".into()));
-    wait_run_end(case.subject, &session.route, case.declared, None, &send).await?;
+    let end = wait_run_end(case.subject, &session.route, case.declared, None, &send).await?;
     let described = pages(
         case,
         &session.route,
@@ -471,6 +474,20 @@ where
             };
             let count = described_arguments(&found);
             if count != 2 {
+                if count < 2 {
+                    let result = expect_ok(
+                        "run.result",
+                        call(
+                            &session.route,
+                            ops::RUN_RESULT,
+                            json!({"run_id":end.run_id}),
+                        )
+                        .await?,
+                    )?;
+                    if let Some(reason) = frame_budget_context_limit(result)? {
+                        return Ok(Ending::Inapplicable(reason.into()));
+                    }
+                }
                 return Err(format!("each of the two sibling calls' oversize arguments must be described as an args_ref, got {count} distinct"));
             }
             let mut selected: Vec<usize> = found
@@ -593,6 +610,22 @@ where
         _ => return Err(format!("unknown media case {name}")),
     }
     Ok(Ending::Passed)
+}
+
+fn frame_budget_context_limit(body: Value) -> Result<Option<&'static str>, String> {
+    // Normalized length also covers output caps. Only the exact provider
+    // stop reason distinguishes context exhaustion from an ordinary cut.
+    let context_stop = body["final_step_finish_reason"] == "model_context_window_exceeded";
+    let result: RunResult = decode("run.result", body)?;
+    let context_stop =
+        result.run_state().is_terminal() && result.finish == Some(Finish::Length) && context_stop;
+    let context_refusal = result.run_state() == RunState::Error
+        && result
+            .error
+            .is_some_and(|error| error.provider_code == provider_codes::CONTEXT_OVERFLOW);
+    Ok((context_stop || context_refusal).then_some(
+        "the model's context window is too small for the oversized arguments; this fixture cannot exceed the frame budget within that limit",
+    ))
 }
 
 type ToolOutputs = BTreeMap<(String, String), Value>;

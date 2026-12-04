@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.10.14
+
+- Allow `session.upload_begin` to refuse MIME types that no runnable model
+  accepts, without changing the model-specific check at send admission.
+
 ## 0.10.13
 
 - Add `session_moving`, a retryable `session.send` refusal that writes nothing

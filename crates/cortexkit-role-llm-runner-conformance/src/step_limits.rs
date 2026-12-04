@@ -101,6 +101,11 @@ where
             "adapter cannot stream raw tool argument prefixes".into(),
         ));
     }
+    if !three && !case.subject.runs_complete_sibling_of_cut_call() {
+        return Ok(Ending::Inapplicable(
+            "the host does not run the complete sibling of a cut call".into(),
+        ));
+    }
     let source = case
         .subject
         .model_finish_reason_source()

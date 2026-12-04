@@ -200,6 +200,11 @@ pub fn handle(
         if let Err(field) = request.check() {
             return invalid(field);
         }
+        if module.world.defects.attachments == "attachments_begin_rejects_pdf"
+            && request.mime == "application/pdf"
+        {
+            return refuse(errors::MEDIA_UNSUPPORTED, None);
+        }
         let id = format!("upload-{}", store.uploads.len() + 1);
         store.uploads.insert(
             id.clone(),

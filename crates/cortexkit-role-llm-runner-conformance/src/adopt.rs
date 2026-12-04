@@ -253,6 +253,11 @@ where
     if name == "adopt_host_turn_is_a_run" {
         return host_turn_is_a_run(case).await;
     }
+    if !case.subject.supports_adopt_host_sessions() {
+        return Ok(Ending::Inapplicable(
+            "the adapter cannot start a host session with a person's outside turn".into(),
+        ));
+    }
     let check = match name {
         "adopt_binds_owner_without_a_run" => binds_owner(case).await,
         "adopt_exact_repeat_replays_reply" => exact_repeat(case).await,

@@ -52,18 +52,35 @@ async fn session<S: LlmRunnerSubject>(
 where
     S::Route: RunnerRoute,
 {
-    let mut session = case
-        .open(
-            label,
-            Script {
-                turns: (0..8)
-                    .map(|_| {
-                        ScriptedTurn::new(vec![ScriptedPart::Text("attachment-answer".into())])
-                    })
-                    .collect(),
-            },
-        )
-        .await?;
+    admit_session(case, open_session(case, label).await?, accepts).await
+}
+
+async fn open_session<S: LlmRunnerSubject>(
+    case: &Case<'_, S>,
+    label: &str,
+) -> Result<Session<S::Route>, String>
+where
+    S::Route: RunnerRoute,
+{
+    case.open(
+        label,
+        Script {
+            turns: (0..8)
+                .map(|_| ScriptedTurn::new(vec![ScriptedPart::Text("attachment-answer".into())]))
+                .collect(),
+        },
+    )
+    .await
+}
+
+async fn admit_session<S: LlmRunnerSubject>(
+    case: &Case<'_, S>,
+    mut session: Session<S::Route>,
+    accepts: bool,
+) -> Result<Session<S::Route>, String>
+where
+    S::Route: RunnerRoute,
+{
     let mut params = case.params(
         &session,
         "attachment-session",
@@ -238,7 +255,17 @@ pub(crate) async fn run<S: LlmRunnerSubject>(
 where
     S::Route: RunnerRoute,
 {
+    if matches!(
+        name,
+        "attachments_model_unsupported" | "attachments_frozen_model"
+    ) && !case.subject.has_text_only_attachment_model()
+    {
+        return Ok(Ending::Inapplicable(
+            "the adapter has no text-only twin of its media-capable model".into(),
+        ));
+    }
     let result = match name {
+        "attachments_model_mime" => return model_mime(case).await,
         "attachments_frozen_model" => frozen(case).await,
         "attachments_tool_result" => tool_result(case).await,
         "attachments_plan_sender" => plan_sender(case).await,
@@ -437,8 +464,8 @@ where
             }
         }
         "attachments_chunk_cap" => {
-            let data = vec![0; CHUNK_MAX + 1];
-            let id = begin(&s.route, "application/pdf", &data, None, None).await?;
+            let data = crate::media::padded_png(CHUNK_MAX + 1);
+            let id = begin(&s.route, "image/png", &data, None, None).await?;
             refused(
                 &s.route,
                 ops::SESSION_UPLOAD_APPEND,
@@ -486,31 +513,6 @@ where
                 status(&s.route, &id, "open", bytes.len()).await?;
             }
             Ok(())
-        }
-        "attachments_model_mime" => {
-            let bytes = STANDARD
-                .decode("R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==")
-                .unwrap();
-            let input = head(&s.route)
-                .await?
-                .input
-                .ok_or("session.head has no model input facts")?;
-            check(
-                input.mime_types.as_ref().is_some_and(|types| {
-                    types.iter().any(|mime| mime == "image/png")
-                        && !types.iter().any(|mime| mime == "image/gif")
-                }),
-                "fixture must report PNG support but not GIF support",
-            )?;
-            let id = begin(&s.route, "image/gif", &bytes, None, None).await?;
-            append(&s.route, &id, 0, &bytes).await?;
-            ok(
-                &s.route,
-                ops::SESSION_UPLOAD_COMMIT,
-                json!({"upload_id":id}),
-            )
-            .await?;
-            no_send(case, &s, &id, errors::MEDIA_UNSUPPORTED, false).await
         }
         "attachments_model_unsupported" => {
             let id = upload(&s.route, &bytes).await?;
@@ -801,6 +803,43 @@ where
         }
     }
     media(route, &hash, bytes).await
+}
+
+async fn model_mime<S: LlmRunnerSubject>(case: &Case<'_, S>) -> Result<Ending, String>
+where
+    S::Route: RunnerRoute,
+{
+    let s = open_session(case, "attachments_model_mime").await?;
+    let Some(fixture) = case.subject.attachment_model_mime_fixture(&s.name) else {
+        return Ok(Ending::Inapplicable(
+            "the adapter has no MIME pair it can stage and test at send admission".into(),
+        ));
+    };
+    let s = admit_session(case, s, true).await?;
+    let input = head(&s.route)
+        .await?
+        .input
+        .ok_or("session.head has no model input facts")?;
+    check(
+        input.mime_types.as_ref().is_some_and(|types| {
+            types.contains(&fixture.accepted) && !types.contains(&fixture.refused)
+        }),
+        &format!(
+            "fixture must report {} support but not {} support",
+            fixture.accepted, fixture.refused
+        ),
+    )?;
+    let bytes = &fixture.refused_bytes;
+    let id = begin(&s.route, &fixture.refused, bytes, None, None).await?;
+    append(&s.route, &id, 0, bytes).await?;
+    ok(
+        &s.route,
+        ops::SESSION_UPLOAD_COMMIT,
+        json!({"upload_id":id}),
+    )
+    .await?;
+    no_send(case, &s, &id, errors::MEDIA_UNSUPPORTED, false).await?;
+    Ok(Ending::Passed)
 }
 
 async fn frozen<S: LlmRunnerSubject>(case: &Case<'_, S>) -> Check

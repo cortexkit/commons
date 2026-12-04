@@ -1285,9 +1285,10 @@ where
                 },
             )
             .await?;
-        let (_, first) = self.run_prompt(&mut session, "first-prompt").await?;
+        let first_prompt = self.mint.next("first-prompt");
+        let (_, first) = self.run_prompt(&mut session, &first_prompt).await?;
         let (_, before) = read_all(&session.route).await?;
-        check_run_attribution(&before, &first.run_id, true)?;
+        check_first_run_attribution(&before, &first_prompt, &first.run_id)?;
         let reply: SendReply = decode(
             "session.send",
             expect_ok(
@@ -1309,7 +1310,7 @@ where
         if during.len() < before.len() {
             return Err("transcript lost the first run's messages".into());
         }
-        check_run_attribution(&during[..before.len()], &first.run_id, true)?;
+        check_first_run_attribution(&during[..before.len()], &first_prompt, &first.run_id)?;
         check_run_attribution(&during[before.len()..], &second, false)?;
         // Cancellation is optional, but when declared it exercises a terminal
         // whose last message need not be an assistant answer.
@@ -1349,7 +1350,7 @@ where
         if after.len() < before.len() {
             return Err("transcript lost the first run's messages".into());
         }
-        check_run_attribution(&after[..before.len()], &first.run_id, true)?;
+        check_first_run_attribution(&after[..before.len()], &first_prompt, &first.run_id)?;
         check_run_attribution(&after[before.len()..], &second, true)?;
         match self.subject.install_attribution_fixture(self.handle.inner(), &session.name).await.map_err(|e| e.to_string())? {
             AttributionFixture::NotSupported => Err("run_attribution_per_message: native attribution fixture hook is missing (NotSupported)".into()),
@@ -2530,6 +2531,15 @@ fn distinct_keys(what: &str, keys: &[Option<String>]) -> Check {
         (Some(a), Some(_)) => Err(format!("{what} share call_key {a}")),
         _ => Err(format!("{what}: a call carries no call_key ({keys:?})")),
     }
+}
+
+/// Only rows before the first prompt can be host history outside the run.
+fn check_first_run_attribution(messages: &[ReadMessage], prompt: &str, run_id: &str) -> Check {
+    let start = messages
+        .iter()
+        .position(|message| holding(std::slice::from_ref(message), prompt) == 1)
+        .ok_or("transcript omitted the first scripted prompt")?;
+    check_run_attribution(&messages[start..], run_id, true)
 }
 
 /// Compare against the run driven by the case, not against run ids reported by

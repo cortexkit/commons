@@ -29,6 +29,22 @@ async fn step_limits_reference_passes_all_four() {
     assert_none_failed_but(&report, &[]);
 }
 
+#[tokio::test]
+async fn step_limits_without_a_complete_sibling_skip_only_the_single_cut_case() {
+    let report = run(&subject(Defects {
+        no_complete_cut_sibling: true,
+        ..Defects::default()
+    }))
+    .await;
+    assert!(matches!(
+        report.outcome("cut_call_not_run"),
+        Some(CaseOutcome::Inapplicable { reason }) if reason.contains("complete sibling")
+    ));
+    for name in CASES.into_iter().filter(|name| *name != "cut_call_not_run") {
+        assert_eq!(report.outcome(name), Some(&CaseOutcome::Passed), "{name}");
+    }
+}
+
 async fn rejected(defects: Defects, name: &str, reason: &str) {
     let report = run(&subject(defects)).await;
     let diagnostic = failed(&report, name);

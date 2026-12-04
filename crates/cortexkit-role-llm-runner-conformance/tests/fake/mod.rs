@@ -366,6 +366,11 @@ pub struct Defects {
     pub cancel_ignores_escalation: bool,
     /// Omit run attribution from messages whose run is recorded.
     pub attribution_missing_run: bool,
+    pub system_prefix_row: bool,
+    pub no_attachment_mime_pair: bool,
+    pub no_text_only_attachment_model: bool,
+    pub no_adopt_host_sessions: bool,
+    pub no_complete_cut_sibling: bool,
     /// Mark the first message final, even before a durable terminal exists.
     pub attribution_wrong_final: bool,
     /// Mark a running run's newest message final before its terminal is durable.
@@ -1816,6 +1821,16 @@ impl Module {
         if kind == "start" {
             if let Some(sess) = sessions.get_mut(&session) {
                 history::adopt_host_cut(sess, &self.world);
+                if self.world.defects.system_prefix_row
+                    && (session.starts_with("cf-cf-history-")
+                        || session.starts_with("cf-attribution-"))
+                {
+                    sess.push(
+                        json!({"role":"system", "text":"tool declarations"}),
+                        "",
+                        vec![],
+                    );
+                }
             }
         }
         if kind == "fork" {
@@ -5886,6 +5901,13 @@ impl Module {
                 result.finish = Some(Finish::Stop);
             }
         }
+        if self.world.defects.media == Some("frame_context_stop")
+            && session.starts_with("cf-media-")
+        {
+            let mut body = serde_json::to_value(result).unwrap();
+            body["final_step_finish_reason"] = json!("model_context_window_exceeded");
+            return respond(body);
+        }
         respond(result)
     }
 
@@ -7404,6 +7426,10 @@ impl LlmRunnerSubject for FakeSubject {
         self.step_limit_fixtures
     }
 
+    fn runs_complete_sibling_of_cut_call(&self) -> bool {
+        !self.defects.no_complete_cut_sibling
+    }
+
     async fn configure_runner_enforced_cap(&self, session: &str) -> Result<bool, HarnessError> {
         if self.step_limit_fixtures {
             self.world()
@@ -7733,6 +7759,17 @@ impl LlmRunnerSubject for FakeSubject {
             "attachment_accepts".into(),
             json!(accepts),
         )]))
+    }
+
+    fn attachment_model_mime_fixture(
+        &self,
+        _session: &str,
+    ) -> Option<cortexkit_role_llm_runner_conformance::AttachmentMimeFixture> {
+        (!self.defects.no_attachment_mime_pair).then(Default::default)
+    }
+
+    fn has_text_only_attachment_model(&self) -> bool {
+        !self.defects.no_text_only_attachment_model
     }
 
     fn attachment_tool_result(&self, png: &[u8]) -> Option<Value> {
@@ -8365,6 +8402,10 @@ impl LlmRunnerSubject for FakeSubject {
             .map_err(|Killed| HarnessError::new("the module was killed"))
     }
 
+    fn supports_adopt_host_sessions(&self) -> bool {
+        !self.defects.no_adopt_host_sessions
+    }
+
     fn tool_provider_module(&self) -> String {
         TOOL_MODULE.into()
     }
@@ -8395,7 +8436,7 @@ impl LlmRunnerSubject for FakeSubject {
             .unwrap_or_default())
     }
 
-    async fn install_script(&self, session: &str, script: Script) -> Result<(), HarnessError> {
+    async fn install_script(&self, session: &str, mut script: Script) -> Result<(), HarnessError> {
         // The scripted tool's input schema requires a string `marker`
         // (`SCRIPTED_TOOL`'s docs). A host that validates input refuses a
         // call without one and never runs it, so a case scripting such a call
@@ -8412,6 +8453,31 @@ impl LlmRunnerSubject for FakeSubject {
                         )));
                     }
                 }
+            }
+        }
+        if self.descriptor_case == Some("media_descriptors_frame_budget")
+            && session.starts_with("cf-media-")
+        {
+            use cortexkit_role_llm_runner::run::RunError;
+            use cortexkit_role_llm_runner_conformance::ScriptedTurn;
+            let answer =
+                || ScriptedTurn::new(vec![ScriptedPart::Text("fixture answer missing".into())]);
+            let replacement = match self.defects.media {
+                Some("frame_context_stop" | "frame_length_without_raw") => {
+                    Some(answer().with_finish_reason("length"))
+                }
+                Some("frame_context_overflow") => {
+                    Some(ScriptedTurn::new(vec![]).with_model_failure(RunError::new(
+                        "permanent",
+                        "the request exceeded the context window",
+                        "context_overflow",
+                    )))
+                }
+                Some("frame_plain_text") => Some(answer()),
+                _ => None,
+            };
+            if let Some(turn) = replacement {
+                script.turns = vec![turn];
             }
         }
         self.world()

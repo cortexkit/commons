@@ -7,7 +7,10 @@ use serde_json::{json, Value};
 
 use crate::{
     cases::{Case, Ending, Session},
-    drive::{call, decode, expect_error, expect_field, expect_ok, run_result, wait_run_end},
+    drive::{
+        call, decode, expect_error, expect_field, expect_ok, run_result, wait_run_end,
+        wait_send_run,
+    },
     route::RunnerRoute,
     subject::{Capability, LlmRunnerSubject, Script, ScriptedPart, ScriptedTurn},
 };
@@ -15,6 +18,7 @@ use crate::{
 async fn send<S: LlmRunnerSubject>(
     case: &Case<'_, S>,
     session: &Session<S::Route>,
+    send_id: &str,
     requested: bool,
     max_steps: bool,
 ) -> Result<SendReply, String>
@@ -23,12 +27,7 @@ where
 {
     crate::send_helpers::require_declared(&session.route, groups::TURN_DIRECTIVES, "directives")
         .await?;
-    let mut params = case.params(
-        session,
-        "directive probe",
-        &case.mint.next("directive-send"),
-        None,
-    );
+    let mut params = case.params(session, "directive probe", send_id, None);
     params.as_object_mut().unwrap().remove("directives");
     if requested {
         params["directives"] = json!(["wake"]);
@@ -148,9 +147,11 @@ where
         }
         return Ok(Ending::Passed);
     }
-    let reply = send(
+    let send_id = case.mint.next("directive-send");
+    let mut reply = send(
         case,
         &session,
+        &send_id,
         name != "turn_directives_not_requested_reports_none",
         limited,
     )
@@ -160,8 +161,15 @@ where
             .await_tool_call(&held.arguments)
             .await
             .map_err(|e| e.to_string())?;
-        let run = reply.run_id.as_deref().ok_or("held send has no run_id")?;
-        check(case, &session, run, Value::Null).await?;
+        let run = wait_send_run(
+            case.subject,
+            &session.route,
+            case.declared,
+            &send_id,
+            &reply,
+        )
+        .await?;
+        check(case, &session, &run, Value::Null).await?;
         let cancel = expect_ok(
             "run.cancel",
             call(&session.route, ops::RUN_CANCEL, json!({"run_id":run})).await?,
@@ -173,6 +181,7 @@ where
             .release_tool_call(&held.arguments)
             .await
             .map_err(|e| e.to_string())?;
+        reply.run_id = Some(run);
     }
     let end = wait_run_end(case.subject, &session.route, case.declared, None, &reply).await?;
     let result = run_result(&session.route, &end.run_id).await?;

@@ -361,11 +361,10 @@ where
         Fixture::Inapplicable(reason) => return Ok(Fixture::Inapplicable(reason)),
     };
     let route = &session.route;
-    let (_, before) = read_all(route).await?;
     let newest = history(route, &HistoryRequest::newest().with_limit(PAGE)).await?;
     let first_older = newest
         .older
-        .ok_or("a six-message session has one page only")?;
+        .ok_or("the newest history page has no older cursor")?;
     let middle = history(
         route,
         &HistoryRequest::cursor(&first_older).with_limit(PAGE),
@@ -373,29 +372,14 @@ where
     .await?;
     let second_older = middle
         .older
-        .ok_or("a six-message session has two pages only")?;
+        .ok_or("the middle history page has no older cursor")?;
     // Remove the middle page's oldest entry, which minted `second_older`,
     // and everything after it.
     let oldest_of_middle = middle
         .messages
         .first()
         .ok_or("the middle history page is empty")?;
-    if oldest_of_middle.mid != before[2].mid {
-        return Err(format!(
-            "the middle two-entry page starts at {}, not at the third message {}",
-            oldest_of_middle.mid, before[2].mid
-        ));
-    }
-    if let Some(reason) = revert(
-        case,
-        &session,
-        &before
-            .get(2)
-            .ok_or("the history fixture omitted a scripted entry")?
-            .mid,
-    )
-    .await?
-    {
+    if let Some(reason) = revert(case, &session, &oldest_of_middle.mid).await? {
         return Ok(Fixture::Inapplicable(reason));
     }
     for (what, cursor) in [

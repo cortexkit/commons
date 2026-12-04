@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.19.9
+
+- Make history, attribution, directive cancellation, and attachment cases
+  work across host transcript, admission, and model differences. Report
+  inapplicability when an adapter cannot supply a required fixture or a model
+  rejects the frame-budget fixture at its context limit.
+- Pin `cortexkit-role-llm-runner` to `=0.10.14`.
+
 ## 0.19.8
 
 - Pin `cortexkit-role-llm-runner` to `=0.10.13` for the retryable

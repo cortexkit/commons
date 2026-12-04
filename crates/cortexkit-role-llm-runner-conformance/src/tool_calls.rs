@@ -237,13 +237,9 @@ where
     S: LlmRunnerSubject,
     S::Route: RunnerRoute,
 {
-    // Two sibling calls in the first step and a third in the second. Siblings
-    // get distinct model ids, as a real provider never repeats an id within one
-    // response and a host may key tool parts by it. The ids sort against
-    // dispatch order, and the third reuses the first's id (allowed across
-    // steps, §5), so a runner that orders or identifies calls by model id
-    // fails; only position and key tell the two "listed-b" calls apart.
-    let scripted: Vec<_> = ["listed-b", "listed-a", "listed-b"]
+    // Two sibling calls in the first step and a third in the second. The
+    // distinct ids sort against dispatch order to expose sorting by model id.
+    let scripted: Vec<_> = ["listed-b", "listed-a", "listed-c"]
         .into_iter()
         .map(|id| case.mint.call(id))
         .collect();

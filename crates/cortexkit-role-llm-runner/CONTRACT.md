@@ -6125,6 +6125,8 @@ its host's file storage, not a second copy of the host's media store.
   existing session: there are no pre-session uploads, and an absent session
   is refused `unknown_session`. `sha256` is lowercase hex over decoded bytes.
   Malformed metadata is `invalid_params` naming `mime` or `sha256`.
+  The runner MAY refuse `session.upload_begin` with `media_unsupported`
+  when no model it can run accepts the declared MIME type.
 - [pinned] Upload operations admit exactly the owner or a plan-named sender
   who may send to the bound session (§9.7); any other caller is refused
   `scope_owner_mismatch`. An upload belongs to the session where it began.
@@ -6178,6 +6180,9 @@ its host's file storage, not a second copy of the host's media store.
   freeze when starting a run, using the same facts as `session.head.input`.
   A known unsupported modality or MIME type is refused `media_unsupported`
   and writes nothing; an unknown fact is not a known lack of support.
+  The optional MIME refusal at `session.upload_begin` checks whether any
+  runnable model accepts the type; it does not replace this per-model check
+  at send admission.
 - [pinned] A runner reporting `max_image_bytes` or `max_image_dimension` in
   `session.head.input` MUST refuse at admission a send whose committed image
   upload exceeds a reported limit, before writing anything, including the
