@@ -783,11 +783,26 @@ fn verify_published_bytes(
 /// of group and other permission bits that must be absent.
 fn prepare_root(root: &Path, forbidden_access: u32) -> io::Result<()> {
     if !root.exists() {
-        fs::create_dir_all(root)?;
+        if let Some(parent) = root.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        // Create the root with its final mode in one step. Creating it first
+        // and narrowing the mode afterwards lets a concurrent test process
+        // find it group- or other-accessible in between and refuse it.
         #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            fs::set_permissions(root, fs::Permissions::from_mode(0o700))?;
+        let builder = {
+            use std::os::unix::fs::DirBuilderExt;
+            let mut builder = fs::DirBuilder::new();
+            builder.mode(0o700);
+            builder
+        };
+        #[cfg(not(unix))]
+        let builder = fs::DirBuilder::new();
+        match builder.create(root) {
+            Ok(()) => {}
+            // Another process created it first; validation below checks it.
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+            Err(error) => return Err(error),
         }
     }
     validate_root(root, forbidden_access)
@@ -2444,7 +2459,12 @@ mod tests {
             "a published binary must not share the built binary's inode"
         );
         assert_eq!(fs::read(&built).unwrap(), fs::read(&placed).unwrap());
-        assert_eq!(copy.permissions().mode() & 0o777, 0o555);
+        // The copy keeps the build's read and execute bits and drops every
+        // write bit, so a runner's umask (077 on some) decides the rest.
+        assert_eq!(
+            copy.permissions().mode() & 0o777,
+            source.permissions().mode() & 0o555
+        );
         let dir = placed.parent().unwrap();
         assert_eq!(
             fs::metadata(dir).unwrap().permissions().mode() & 0o777,

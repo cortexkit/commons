@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.17
+
+- The private test root is created with mode 0700 in one step. It used to be created and
+  then narrowed, so a second test process could find it group-readable in between and
+  refuse it ("must be a directory owned by uid … and writable by no one else").
+
 ## 0.1.16
 
 - Fenced children reuse the parent's `ckdev-*` executable cache instead of
