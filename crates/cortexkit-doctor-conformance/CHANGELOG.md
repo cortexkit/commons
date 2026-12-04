@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.1
+
+- Require help at every level of the module doctor CLI and pin
+  `cortexkit-doctor` 0.4.1.
+
 ## 0.4.0
 
 - Run the same conformance rules on Windows and pin `cortexkit-doctor` 0.4.0.

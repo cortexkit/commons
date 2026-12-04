@@ -15,8 +15,8 @@ error messages. A skip is not a pass.
 The adapter supplies `program(&self) -> &Path` and
 `seed(&mut self, data: &Path, config: &Path) -> io::Result<()>`. Seed the two
 empty directories with representative data and settings; do not replace the
-directories themselves. The kit creates fresh homes for each check or fix rule
-and fresh homes for the shared manifest invocation.
+directories themselves. The kit creates fresh homes for each check or fix rule,
+the shared manifest invocation, and the help rule.
 `output.valid` validates the quick check document, and `check.read_only` compares
 both home trees before and after a separate quick check. `check.full` validates
 the full check document and runs the same before-and-after comparison. The
@@ -24,7 +24,8 @@ comparison includes relative paths, entry types, exact link targets, file
 sizes, and SHA-256 of regular files. It does not follow symlinks or junctions.
 The two manifest rules inspect the same manifest invocation: `manifest.digest` is
 skipped if `manifest.valid` fails. A stale templates digest fails only
-`manifest.digest`.
+`manifest.digest`. `cli.help` requires nonempty stdout and exit 0 from
+`doctor --help` and from `--help` after each of `manifest`, `check`, and `fix`.
 
 The adapter has optional `fixable_id()`, `full_fixable_id()`, and `needs_stop_id()`
 getters (returning `Option<&FindingId>`) and `liveness()` (returning `Option<&Liveness>`).

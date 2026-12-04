@@ -127,8 +127,23 @@ pub fn run(adapter: &mut impl Adapter) -> Vec<RuleResult> {
             name: "manifest.digest",
             outcome: digest,
         },
+        RuleResult {
+            name: "cli.help",
+            outcome: verdict(check_help(adapter)),
+        },
     ]);
     results
+}
+
+fn check_help(adapter: &mut impl Adapter) -> Result<(), &'static str> {
+    let scratch = Scratch::new(adapter)?;
+    let options = scratch.runner_options();
+    for subcommand in [None, Some("manifest"), Some("check"), Some("fix")] {
+        if !runner::run_help_probe(adapter.program(), subcommand, &options).map_err(run_failure)? {
+            return Err("empty_output");
+        }
+    }
+    Ok(())
 }
 
 fn check_read_only(adapter: &mut impl Adapter, mode: Mode) -> Result<(), &'static str> {

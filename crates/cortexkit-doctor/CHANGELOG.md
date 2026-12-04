@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.1
+
+- Print help at every level of the module doctor CLI and explain usage errors
+  on stderr. Document output and the runner's usage-error signal are unchanged.
+
 ## 0.4.0
 
 - Run module doctor commands and manage their deadlines on Windows, with

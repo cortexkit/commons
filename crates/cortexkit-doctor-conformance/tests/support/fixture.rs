@@ -43,7 +43,23 @@ mod fixture {
         let canonical = String::from_utf8(manifest.to_canonical_bytes().unwrap()).unwrap();
         let full_check = args == ["check", "--full", "--json"];
 
-        match (args[0].to_str().unwrap(), mode) {
+        let command = if args.last().is_some_and(|arg| arg == "--help") {
+            let level = if args.len() == 1 {
+                "doctor"
+            } else {
+                args[0].to_str().unwrap()
+            };
+            if mode.strip_prefix("no-help-") == Some(level) {
+                return ExitCode::from(2);
+            }
+            if mode == "empty-help" {
+                return ExitCode::SUCCESS;
+            }
+            "--help"
+        } else {
+            args[0].to_str().unwrap()
+        };
+        match (command, mode) {
             ("check", "invalid-check") if !full_check => {
                 println!("child-output-canary");
                 return ExitCode::SUCCESS;

@@ -73,11 +73,16 @@ is unchanged and does not emit template ids.
 - [pinned] The module helper writes `check` and `fix` documents with one final
   LF, and writes the embedded `Manifest` bytes unchanged for
   `<program> doctor manifest`. It exits 0 for a document, including `refused`
-  or `failed`. It exits 2 with empty stdout for a usage error: a missing
+  or `failed`. `--help` and `-h` on their own at the doctor level or after
+  `manifest`, `check`, or `fix` write usage to stdout and exit 0 without
+  validating the manifest or running a check or fix. The helper exits 2 with
+  empty stdout and one line on stderr for a usage error: a missing
   `--json`, malformed `--digest`, invalid `FindingId` (including a secret
-  pattern), or any unknown or extra argument.
-- [pinned] At entry the module helper decodes the embedded `Manifest`, takes
-  its `ModuleId`, and checks that its bytes equal `Manifest::to_canonical_bytes`.
+  pattern), or any unknown or extra argument. The `ck doctor` runner never
+  passes a help flag and discards stderr, so it sees no change.
+- [pinned] For a document request the module helper decodes the embedded
+  `Manifest`, takes its `ModuleId`, and checks that its bytes equal
+  `Manifest::to_canonical_bytes`.
   A bad or noncanonical embedded manifest exits 1 with empty stdout. The
   adopter embeds the generator's file with `include_str!`. `manifest` opens no
   store, daemon connection, or network.
@@ -86,7 +91,7 @@ is unchanged and does not emit template ids.
   saves a non-inheritable copy of stdout and redirects stdout to the null
   device without restoring it. Unix redirects fd 1; Windows redirects both
   the standard output handle and the C runtime's stdout descriptor. The helper
-  writes the document on the saved descriptor or handle. Callback output,
+  writes the document or help on the saved descriptor or handle. Callback output,
   even if buffered until exit, does not enter the document. A terminal
   prompt goes only to the terminal.
 

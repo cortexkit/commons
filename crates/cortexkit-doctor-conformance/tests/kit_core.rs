@@ -158,11 +158,12 @@ fn kit_core_passes_a_correct_program_with_independent_homes() {
         "check.full",
         "manifest.valid",
         "manifest.digest",
+        "cli.help",
     ] {
         assert_eq!(outcome(&runs, rule), Outcome::Passed, "{rule}");
     }
-    assert_eq!(fixture.seeded.len(), 4);
-    assert_eq!(fixture.seeded.iter().collect::<HashSet<_>>().len(), 4);
+    assert_eq!(fixture.seeded.len(), 5);
+    assert_eq!(fixture.seeded.iter().collect::<HashSet<_>>().len(), 5);
     for (data, config) in fixture.seeded {
         assert!(data.is_absolute() && config.is_absolute());
         assert!(!data.exists() && !config.exists());
@@ -218,8 +219,27 @@ fn kit_core_reports_missing_doctor_for_check_and_manifest() {
                     reason: "no_doctor"
                 }
             ),
+            ("cli.help", Outcome::Failed { reason: "crashed" }),
         ]
     );
+}
+
+#[test]
+fn kit_core_cli_help_requires_success_and_stdout_at_every_level() {
+    for (mode, reason) in [
+        ("no-help-doctor", "crashed"),
+        ("no-help-manifest", "crashed"),
+        ("no-help-check", "crashed"),
+        ("no-help-fix", "crashed"),
+        ("empty-help", "empty_output"),
+    ] {
+        let runs = run(&mut Fixture::new(mode));
+        assert_eq!(
+            failures(&runs),
+            [("cli.help", Outcome::Failed { reason })],
+            "{mode}"
+        );
+    }
 }
 
 #[test]

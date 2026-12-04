@@ -214,6 +214,29 @@ pub fn manifest(program: impl AsRef<Path>, options: &Options) -> Result<Manifest
     )
 }
 
+/// Conformance only: check for nonempty stdout from a successful help request.
+#[cfg(feature = "conformance")]
+#[doc(hidden)]
+pub fn run_help_probe(
+    program: impl AsRef<Path>,
+    subcommand: Option<&str>,
+    options: &Options,
+) -> Result<bool, RunError> {
+    let args = [subcommand.unwrap_or("--help"), "--help"];
+    let args = &args[..if subcommand.is_some() { 2 } else { 1 }];
+    let mut command = isolated_command(program.as_ref(), args, options)?;
+    // Help never needs terminal access, including help for the fix command.
+    process::run(
+        &mut command,
+        false,
+        "--help",
+        options.limits.manifest,
+        options.limits,
+        None,
+    )
+    .map(|stdout| !stdout.is_empty())
+}
+
 /// Invoke `<program> doctor fix <id> --digest <digest> [--full]` and validate its output.
 /// Pass the selected plan's digest and `timeout_ms`, and use the mode from the
 /// check that reported it.
@@ -278,9 +301,22 @@ fn invoke_with_cancel<T>(
     if cancel.is_some_and(Cancel::is_cancelled) {
         return Err(RunError::Cancelled);
     }
+    let mut command = isolated_command(program, args, options)?;
+    let terminal_handoff = args[0] == "fix" && options.configure_fix(&mut command);
+    let stdout = process::run(
+        &mut command,
+        terminal_handoff,
+        args[0],
+        timeout,
+        options.limits,
+        cancel,
+    )?;
+    decode(&stdout).map_err(RunError::InvalidOutput)
+}
+
+fn isolated_command(program: &Path, args: &[&str], options: &Options) -> Result<Command, RunError> {
     let data = absolute_home(&options.data_home, resolve_data_home)?;
     let config = absolute_home(&options.config_home, resolve_config_home)?;
-    let is_fix = args[0] == "fix";
     let mut command = Command::new(program);
     command
         .arg("doctor")
@@ -291,16 +327,7 @@ fn invoke_with_cancel<T>(
         .stdin(Stdio::null())
         .stderr(Stdio::null())
         .stdout(Stdio::piped());
-    let terminal_handoff = is_fix && options.configure_fix(&mut command);
-    let stdout = process::run(
-        &mut command,
-        terminal_handoff,
-        args[0],
-        timeout,
-        options.limits,
-        cancel,
-    )?;
-    decode(&stdout).map_err(RunError::InvalidOutput)
+    Ok(command)
 }
 
 fn absolute_home(

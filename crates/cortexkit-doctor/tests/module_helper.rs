@@ -67,8 +67,9 @@ fn module_helper_fixture_child() {
     capture_stdout(output);
 
     let mut manifest = example_manifest();
+    let cli_only = matches!(mode.as_str(), "help" | "usage");
     match mode.as_str() {
-        "manifest-invalid" => manifest = "not json".into(),
+        "manifest-invalid" | "help" => manifest = "not json".into(),
         "manifest-noncanonical" => manifest.insert(0, ' '),
         "manifest-no-lf" => {
             manifest.pop();
@@ -97,10 +98,17 @@ fn module_helper_fixture_child() {
                 panic!("fixture callback panic")
             }
             "manifest" => panic!("manifest must not run check"),
+            "help" | "usage" => panic!("help and usage errors must not run check"),
             _ => Ok(vec![example_finding()]),
         },
-        |_| Ok(()),
-        |_| FixOutcome::fixed(vec![]).unwrap(),
+        |_| {
+            assert!(!cli_only, "help and usage errors must not run preflight");
+            Ok(())
+        },
+        |_| {
+            assert!(!cli_only, "help and usage errors must not run fix");
+            FixOutcome::fixed(vec![]).unwrap()
+        },
         &manifest,
         Hooks {
             now: &Instant::now,
@@ -150,6 +158,10 @@ fn capture_stdout(output: std::fs::File) {
 }
 
 fn invoke(mode: &str, args: &[impl AsRef<OsStr>], exit: i32) -> Vec<u8> {
+    invoke_output(mode, args, exit).0
+}
+
+fn invoke_output(mode: &str, args: &[impl AsRef<OsStr>], exit: i32) -> (Vec<u8>, Vec<u8>) {
     let captured = tempfile::NamedTempFile::new().unwrap();
     let mut command = Command::new(std::env::current_exe().unwrap());
     command
@@ -164,10 +176,11 @@ fn invoke(mode: &str, args: &[impl AsRef<OsStr>], exit: i32) -> Vec<u8> {
     assert_eq!(
         child.status.code(),
         Some(exit),
-        "{mode}: {}",
+        "{mode}: {:?}: {}",
+        args.iter().map(AsRef::as_ref).collect::<Vec<_>>(),
         String::from_utf8_lossy(&child.stderr)
     );
-    std::fs::read(captured.path()).unwrap()
+    (std::fs::read(captured.path()).unwrap(), child.stderr)
 }
 
 #[test]
@@ -186,41 +199,133 @@ fn module_helper_process_check_owns_stdout_after_callback_and_return() {
 }
 
 #[test]
-fn module_helper_process_usage_errors_do_not_write() {
+fn module_helper_process_help_at_each_level_ignores_invalid_manifest() {
+    let exe = std::env::current_exe().unwrap();
+    let program = exe.file_name().unwrap().to_string_lossy();
+    for (level, usage) in [
+        (
+            None,
+            concat!(
+                "<manifest|check|fix>\n",
+                "  manifest  Print the module manifest.\n",
+                "  check     Check the module for findings.\n",
+                "  fix       Apply a fix for a finding.",
+            ),
+        ),
+        (Some("manifest"), "manifest"),
+        (
+            Some("check"),
+            concat!(
+                "check [--full] --json\n",
+                "  --json  Write findings as JSON.\n",
+                "  --full  Run a full check instead of the default quick check.",
+            ),
+        ),
+        (
+            Some("fix"),
+            concat!(
+                "fix <id> --digest <sha256:…> [--full]\n",
+                "  --digest <sha256:…>  Use the digest of the selected fix plan.\n",
+                "  --full               Recheck in full mode before fixing.",
+            ),
+        ),
+    ] {
+        for flag in ["--help", "-h"] {
+            let args = level.into_iter().chain([flag]).collect::<Vec<_>>();
+            let (stdout, stderr) = invoke_output("help", &args, 0);
+            let expected = format!(
+                "Usage: {program} doctor {usage}\n  -h, --help  Print this help.\nThese are the commands that ck doctor runs.\n"
+            );
+            assert_eq!(stdout, expected.as_bytes(), "{args:?}");
+            assert!(stderr.is_empty(), "{args:?}: {stderr:?}");
+        }
+    }
+}
+
+#[test]
+fn module_helper_process_usage_errors_write_only_one_safe_stderr_line() {
+    let exe = std::env::current_exe().unwrap();
+    let program = exe.file_name().unwrap().to_string_lossy();
+    let assert_output = |args: &[OsString], problem| {
+        let (stdout, stderr) = invoke_output("usage", args, 2);
+        let expected = format!("{problem}; run \"{program} doctor --help\" for usage\n");
+        assert!(stdout.is_empty(), "{args:?}");
+        assert_eq!(String::from_utf8(stderr).unwrap(), expected, "{args:?}");
+    };
     let finding = example_finding();
     let digest = finding.fix().plan().unwrap().digest();
-    for args in [
-        &[][..],
-        &["check"],
-        &["check", "--json", "extra"],
-        &["check", "--full"],
-        &["check", "--full", "--json", "extra"],
-        &["check", "--full", "--full", "--json"],
-        &["check", "--other"],
-        &["fix", ID],
-        &["fix", ID, "--digest", "sha256:bad"],
-        &["fix", "Invalid!", "--digest", digest],
-        &["fix", "sk-secret", "--digest", digest],
-        &[
-            "fix",
-            "abcdef0123456789abcdef0123456789abcdef01",
-            "--digest",
-            digest,
-        ],
-        &["fix", ID, "--other", digest],
-        &["fix", ID, "--digest", digest, "extra"],
-        &["fix", ID, "--digest", digest, "--full", "--full"],
-        &["manifest", "extra"],
-        &["unknown"],
-    ] {
-        assert!(invoke("usage", args, 2).is_empty(), "{args:?}");
+    let invalid_digest = "--digest must be sha256: followed by 64 lowercase hex digits";
+    let redacted_id = "the finding id is not valid";
+    let cases: &[(&[&str], &str)] = &[
+        (&[], "doctor needs a subcommand"),
+        (&["--foo"], r#"unknown argument "--foo""#),
+        (&["check"], "check needs --json"),
+        (&["check", "--json", "extra"], r#"unknown argument "extra""#),
+        (&["check", "--full"], "check needs --json"),
+        (
+            &["check", "--full", "--json", "extra"],
+            r#"unknown argument "extra""#,
+        ),
+        (
+            &["check", "--full", "--full", "--json"],
+            r#"unknown argument "--full""#,
+        ),
+        (&["check", "--other"], r#"unknown argument "--other""#),
+        (
+            &["check", "--json", "--help"],
+            r#"unknown argument "--help""#,
+        ),
+        (&["fix"], "fix needs a finding id"),
+        (&["fix", ID], "fix needs --digest"),
+        (&["fix", ID, "--digest"], invalid_digest),
+        (&["fix", ID, "--digest", "sha256:bad"], invalid_digest),
+        (
+            &["fix", "Invalid!", "--digest", digest],
+            r#""Invalid!" is not a valid finding id"#,
+        ),
+        (&["fix", "sk-secret", "--digest", digest], redacted_id),
+        (
+            &[
+                "fix",
+                "abcdef0123456789abcdef0123456789abcdef01",
+                "--digest",
+                digest,
+            ],
+            redacted_id,
+        ),
+        (
+            &["fix", ID, "--other", digest],
+            r#"unknown argument "--other""#,
+        ),
+        (
+            &["fix", ID, "--digest", digest, "extra"],
+            r#"unknown argument "extra""#,
+        ),
+        (
+            &["fix", ID, "--digest", digest, "--full", "--full"],
+            r#"unknown argument "--full""#,
+        ),
+        (&["manifest", "extra"], r#"unknown argument "extra""#),
+        (
+            &["manifest", "sk-secret"],
+            "unknown argument (value omitted)",
+        ),
+        (
+            &["manifest", "bad\nline"],
+            r#"unknown argument "bad\nline""#,
+        ),
+        (&["unknown"], r#"unknown argument "unknown""#),
+    ];
+    for &(args, problem) in cases {
+        let args = args.iter().copied().map(OsString::from).collect::<Vec<_>>();
+        assert_output(&args, problem);
     }
     #[cfg(unix)]
     let invalid = OsString::from_vec(vec![0xff]);
     #[cfg(windows)]
     let invalid = OsString::from_wide(&[0xd800]);
     let non_utf8 = ["fix".into(), invalid, "--digest".into(), digest.into()];
-    assert!(invoke("usage", &non_utf8, 2).is_empty());
+    assert_output(&non_utf8, redacted_id);
 }
 
 #[test]

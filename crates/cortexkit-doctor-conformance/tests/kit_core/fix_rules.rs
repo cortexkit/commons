@@ -40,15 +40,15 @@ fn correct_fixture_passes_every_rule_with_fresh_homes_and_either_signal() {
         fixture.full_fixable = Some(full_id());
         fixture.liveness = Some(liveness);
         let runs = run(&mut fixture);
-        assert_eq!(runs.len(), 10);
+        assert_eq!(runs.len(), 11);
         for rule in runs {
             assert_eq!(rule.outcome, Outcome::Passed, "{}", rule.name);
         }
         let seen = invocations(&fixture);
         assert_eq!(seen.lines().count(), 4);
         assert_eq!(seen.lines().collect::<HashSet<_>>().len(), 4);
-        assert_eq!(fixture.seeded.len(), 8);
-        assert_eq!(fixture.seeded.iter().collect::<HashSet<_>>().len(), 8);
+        assert_eq!(fixture.seeded.len(), 9);
+        assert_eq!(fixture.seeded.iter().collect::<HashSet<_>>().len(), 9);
         let seeded: HashSet<_> = fixture
             .seeded
             .iter()

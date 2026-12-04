@@ -1,20 +1,22 @@
 //! Process entry point for a module's `doctor` subcommand.
 
+mod command;
 mod confirmation;
 mod stdout;
 mod terminal;
 
 use std::ffi::OsStr;
-use std::io::Write;
+use std::io::{self, Write};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::process::ExitCode;
 
 use serde::Serialize;
 
 use crate::{
-    is_digest, CheckOutput, DecodeError, Evidence, Finding, FindingId, FixOutput, Manifest, Mode,
-    ModuleId, MAX_OUTPUT_BYTES,
+    CheckOutput, DecodeError, Evidence, Finding, FindingId, FixOutput, Manifest, Mode, ModuleId,
+    MAX_OUTPUT_BYTES,
 };
+use command::{diagnostic_program, Command, Help};
 
 pub use confirmation::{Hooks, Presence, PublishWithdraw, Timing};
 pub use subc_presence::{LocalAuthenticationFailure, Outcome, Withdraw};
@@ -78,7 +80,7 @@ impl FixOutcome {
 /// Serve the arguments following `doctor`. Return the exit code from `main`.
 ///
 /// Dispatch before configuring logging or opening stores. This permanently
-/// redirects process stdout to the null device and writes the document on a
+/// redirects process stdout to the null device and writes documents or help on a
 /// saved handle. It is a process entry point, not an in-process query API.
 /// The check callback receives [`Mode::Quick`] or [`Mode::Full`] on every
 /// call, including both rechecks for a fix.
@@ -106,12 +108,24 @@ pub fn run_with(
     manifest: &str,
     hooks: Hooks<'_>,
 ) -> ExitCode {
+    if let Some(help) = Help::parse(args) {
+        return match stdout::take().and_then(|mut stdout| help.write(&mut stdout)) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(_) => ExitCode::FAILURE,
+        };
+    }
     let entry = (hooks.now)();
     let Ok(mut stdout) = stdout::take() else {
         return ExitCode::FAILURE;
     };
-    let Some(command) = Command::parse(args) else {
-        return ExitCode::from(2);
+    let command = match Command::parse(args) {
+        Ok(command) => command,
+        Err(error) => {
+            let help = format!("{} doctor --help", diagnostic_program());
+            // A closed stderr does not change the runner's usage-error signal.
+            let _ = writeln!(io::stderr().lock(), "{error}; run {help:?} for usage");
+            return ExitCode::from(2);
+        }
     };
     let Ok(decoded) = Manifest::decode(manifest.as_bytes()) else {
         return ExitCode::FAILURE;
@@ -146,43 +160,6 @@ pub fn run_with(
         ExitCode::SUCCESS
     } else {
         ExitCode::FAILURE
-    }
-}
-
-enum Command<'a> {
-    Manifest,
-    Check(Mode),
-    Fix(FindingId, &'a str, Mode),
-}
-
-impl<'a> Command<'a> {
-    fn parse(args: &'a [impl AsRef<OsStr>]) -> Option<Self> {
-        match args {
-            [cmd] if cmd.as_ref() == "manifest" => Some(Self::Manifest),
-            [cmd, json] if cmd.as_ref() == "check" && json.as_ref() == "--json" => {
-                Some(Self::Check(Mode::Quick))
-            }
-            [cmd, full, json]
-                if cmd.as_ref() == "check"
-                    && full.as_ref() == "--full"
-                    && json.as_ref() == "--json" =>
-            {
-                Some(Self::Check(Mode::Full))
-            }
-            [cmd, id, flag, digest, tail @ ..]
-                if cmd.as_ref() == "fix" && flag.as_ref() == "--digest" =>
-            {
-                let mode = match tail {
-                    [] => Mode::Quick,
-                    [full] if full.as_ref() == "--full" => Mode::Full,
-                    _ => return None,
-                };
-                let id = id.as_ref().to_str()?.parse().ok()?;
-                let digest = digest.as_ref().to_str()?;
-                is_digest(digest).then_some(Self::Fix(id, digest, mode))
-            }
-            _ => None,
-        }
     }
 }
 
