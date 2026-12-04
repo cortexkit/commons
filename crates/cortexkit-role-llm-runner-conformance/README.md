@@ -549,7 +549,7 @@ both before and after that append. The numbered `output_refs_*` fixtures and
 
 ## Oversized results and historical snapshot fixtures
 
-`media_descriptors_frame_budget` and `media_descriptors_stable_across_pages`
+`media_descriptors_largest_first` and `media_descriptors_stable_across_pages`
 put their aggregate fallback text in one **assistant message**, not a tool
 result. The 19 mixed-size or 14 equal-size parts each fit `PART_INLINE_MAX`
 but together exceed `DESCRIPTOR_MESSAGE_MAX`. The former checks largest-first
@@ -557,14 +557,21 @@ selection (including the earlier-part tie break); the latter requires exactly
 two `text_ref`s for its 14 assistant text parts, not counting the image's
 `media_ref`, and identical read messages on single-message pages with
 `max_bytes: 1024`.
-The frame case also keeps two sibling calls with over-threshold arguments
-and requires an inline read of their combined message to refuse
-`reply_too_large`. The aggregate text is assistant output, so it no longer
-consumes the provider-result budget, and no host has to keep separate text
-parts inside one tool result. The image must use a negotiated result format
-that leaves image bytes out of the model-visible measure (`tool-result/v1`
-image parts). The kit's guard checks text bytes in its reference fixture
-schema, not every adapter's wire result.
+The aggregate text is assistant output, so it does not consume the
+provider-result budget, and no host has to keep separate text parts inside
+one tool result. `media_descriptors_largest_first` runs without tools, so a
+host context guard triggered by oversized tool arguments cannot prevent it
+from running.
+
+`media_descriptors_frame_budget` keeps two sibling calls with over-threshold
+arguments. A descriptors read must serve their combined message with both
+`args_ref`s, while an inline read must refuse `reply_too_large`. A typed
+context-limit ending makes this case inapplicable if the host did not
+journal both arguments; if both were journaled, it still checks the reads.
+The image must use a negotiated result format that leaves image bytes out
+of the model-visible measure (`tool-result/v1` image parts). The kit's guard
+checks text bytes in its reference fixture schema, not every adapter's wire
+result.
 
 `oversized_tool_result` decodes the actual native stored size-error result,
 including its reason, `bytes`, `limit`, error state and model-visible text.

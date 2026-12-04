@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.19.10
+
+- Keep `media_descriptors_frame_budget` for oversized sibling arguments and
+  add `media_descriptors_largest_first` for mixed text in a separate,
+  tool-free exchange. A host context guard can end the argument exchange
+  without skipping mixed-text coverage. Update host gap lists to track the
+  two case IDs separately.
+
 ## 0.19.9
 
 - Make history, attribution, directive cancellation, and attachment cases

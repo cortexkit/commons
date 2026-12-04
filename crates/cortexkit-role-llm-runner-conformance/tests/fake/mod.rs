@@ -8462,16 +8462,22 @@ impl LlmRunnerSubject for FakeSubject {
             use cortexkit_role_llm_runner_conformance::ScriptedTurn;
             let answer =
                 || ScriptedTurn::new(vec![ScriptedPart::Text("fixture answer missing".into())]);
+            let context_overflow = |class| {
+                ScriptedTurn::new(vec![]).with_model_failure(RunError::new(
+                    class,
+                    "the request exceeded the context window",
+                    "context_overflow",
+                ))
+            };
             let replacement = match self.defects.media {
                 Some("frame_context_stop" | "frame_length_without_raw") => {
                     Some(answer().with_finish_reason("length"))
                 }
-                Some("frame_context_overflow") => {
-                    Some(ScriptedTurn::new(vec![]).with_model_failure(RunError::new(
-                        "permanent",
-                        "the request exceeded the context window",
-                        "context_overflow",
-                    )))
+                Some("frame_context_overflow") => Some(context_overflow("permanent")),
+                Some("frame_transient_context_overflow") => Some(context_overflow("transient")),
+                Some("frame_context_overflow_after_args") => {
+                    script.turns[1] = context_overflow("permanent");
+                    None
                 }
                 Some("frame_plain_text") => Some(answer()),
                 _ => None,

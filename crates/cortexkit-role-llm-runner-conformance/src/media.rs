@@ -2,8 +2,10 @@
 //! supplied by the adapter and digests computed from independent stored-content
 //! reads (blocks on attachment runners, inline on older runners).
 use crate::{
-    cases::{Case, Ending},
-    drive::{call, decode, expect_code, expect_error, expect_field, expect_ok, wait_run_end},
+    cases::{Case, Ending, Session},
+    drive::{
+        call, decode, expect_code, expect_error, expect_field, expect_ok, wait_run_end, RunEnd,
+    },
     route::RunnerRoute,
     subject::{Capability, LlmRunnerSubject, Script, ScriptedPart, ScriptedTurn},
 };
@@ -158,7 +160,6 @@ fn fixture(name: &str) -> Fixture {
             "media_descriptors_stable_across_pages" => {
                 Some(vec!["x".repeat(STABLE_PART_BYTES); STABLE_PARTS])
             }
-            "media_descriptors_frame_budget" => Some(mixed_fallback_texts()),
             _ => None,
         },
         // For frame_budget, use two oversized siblings in one step instead of
@@ -319,6 +320,11 @@ where
     if name == "tool_media_refs_invalid_params" {
         return tool_media::invalid_params(case).await;
     }
+    if name == "media_descriptors_largest_first" {
+        // A host's context guard can end the oversized-arguments run before
+        // the next model turn. Test mixed text in its own session without tools.
+        return largest_first(case).await;
+    }
     let head = name == "media_descriptors_utf8_head";
     let marker = case.mint.next("descriptor");
     let fixture = fixture(name);
@@ -388,17 +394,7 @@ where
     } else {
         None
     };
-    let send_id = case.mint.next("media-send");
-    let params = case.params(&session, "media prompt", &send_id, None);
-    let send: SendReply = decode(
-        "media send",
-        expect_ok(
-            "media send",
-            call(&session.route, ops::SESSION_SEND, params).await?,
-        )?,
-    )?;
-    session.first = Some((send_id, "media prompt".into()));
-    let end = wait_run_end(case.subject, &session.route, case.declared, None, &send).await?;
+    let end = send_and_wait(case, &mut session).await?;
     let described = pages(
         case,
         &session.route,
@@ -473,39 +469,36 @@ where
                     .len()
             };
             let count = described_arguments(&found);
+            let body = expect_ok(
+                "run.result",
+                call(
+                    &session.route,
+                    ops::RUN_RESULT,
+                    json!({"run_id":end.run_id}),
+                )
+                .await?,
+            )?;
+            let context_stop = body["final_step_finish_reason"] == "model_context_window_exceeded";
+            let result: RunResult = decode("run.result", body)?;
+            let context_limit = frame_budget_context_limit(&result, context_stop);
+            if count < 2 && context_limit {
+                return Ok(Ending::Inapplicable(
+                    "the model's context window is too small for the oversized arguments; this fixture cannot exceed the frame budget within that limit".into(),
+                ));
+            }
+            // If both calls were journaled before a context limit, the
+            // descriptor and inline reads can still prove the frame behavior.
             if count != 2 {
-                if count < 2 {
-                    let result = expect_ok(
-                        "run.result",
-                        call(
-                            &session.route,
-                            ops::RUN_RESULT,
-                            json!({"run_id":end.run_id}),
-                        )
-                        .await?,
-                    )?;
-                    if let Some(reason) = frame_budget_context_limit(result)? {
-                        return Ok(Ending::Inapplicable(reason.into()));
-                    }
-                }
                 return Err(format!("each of the two sibling calls' oversize arguments must be described as an args_ref, got {count} distinct"));
             }
-            let mut selected: Vec<usize> = found
-                .iter()
-                .filter(|r| r["type"] == "text_ref")
-                .filter_map(|r| {
-                    r["head"]
-                        .as_str()?
-                        .strip_prefix("mixed-part-")?
-                        .split(':')
-                        .next()?
-                        .parse()
-                        .ok()
-                })
-                .collect();
-            selected.sort_unstable();
-            if selected != [1, 3] {
-                return Err(format!("largest-first fallback must describe mixed parts [1, 3], got {selected:?}; the later tied part 5 stays inline"));
+            if !context_limit
+                && (result.run_state() != RunState::Completed
+                    || result.finish == Some(Finish::Length))
+            {
+                return Err(format!(
+                    "the oversized-arguments run must complete or end at a typed context limit, got {} with finish {:?}",
+                    result.state, result.finish
+                ));
             }
             let huge = described
                 .iter()
@@ -612,20 +605,78 @@ where
     Ok(Ending::Passed)
 }
 
-fn frame_budget_context_limit(body: Value) -> Result<Option<&'static str>, String> {
+async fn send_and_wait<S: LlmRunnerSubject>(
+    case: &Case<'_, S>,
+    session: &mut Session<S::Route>,
+) -> Result<RunEnd, String>
+where
+    S::Route: RunnerRoute,
+{
+    let send_id = case.mint.next("media-send");
+    let params = case.params(session, "media prompt", &send_id, None);
+    let send: SendReply = decode(
+        "media send",
+        expect_ok(
+            "media send",
+            call(&session.route, ops::SESSION_SEND, params).await?,
+        )?,
+    )?;
+    session.first = Some((send_id, "media prompt".into()));
+    wait_run_end(case.subject, &session.route, case.declared, None, &send).await
+}
+
+async fn largest_first<S: LlmRunnerSubject>(case: &Case<'_, S>) -> Result<Ending, String>
+where
+    S::Route: RunnerRoute,
+{
+    let parts = mixed_fallback_texts()
+        .into_iter()
+        .map(ScriptedPart::Text)
+        .collect();
+    let mut session = case
+        .open(
+            "descriptor-largest-first",
+            Script {
+                turns: vec![ScriptedTurn::new(parts)],
+            },
+        )
+        .await?;
+    send_and_wait(case, &mut session).await?;
+    let described = pages(case, &session.route, MediaMode::Descriptors, None).await?;
+    let mut found = Vec::new();
+    for message in &described {
+        refs(&message.message, &mut found);
+    }
+    let mut selected: Vec<usize> = found
+        .iter()
+        .filter(|r| r["type"] == "text_ref")
+        .filter_map(|r| {
+            r["head"]
+                .as_str()?
+                .strip_prefix("mixed-part-")?
+                .split(':')
+                .next()?
+                .parse()
+                .ok()
+        })
+        .collect();
+    selected.sort_unstable();
+    if selected != [1, 3] {
+        return Err(format!("largest-first fallback must describe mixed parts [1, 3], got {selected:?}; the later tied part 5 stays inline"));
+    }
+    Ok(Ending::Passed)
+}
+
+fn frame_budget_context_limit(result: &RunResult, context_stop: bool) -> bool {
     // Normalized length also covers output caps. Only the exact provider
     // stop reason distinguishes context exhaustion from an ordinary cut.
-    let context_stop = body["final_step_finish_reason"] == "model_context_window_exceeded";
-    let result: RunResult = decode("run.result", body)?;
     let context_stop =
         result.run_state().is_terminal() && result.finish == Some(Finish::Length) && context_stop;
     let context_refusal = result.run_state() == RunState::Error
-        && result
-            .error
-            .is_some_and(|error| error.provider_code == provider_codes::CONTEXT_OVERFLOW);
-    Ok((context_stop || context_refusal).then_some(
-        "the model's context window is too small for the oversized arguments; this fixture cannot exceed the frame budget within that limit",
-    ))
+        && result.error.as_ref().is_some_and(|error| {
+            error.class == "permanent" && error.provider_code == provider_codes::CONTEXT_OVERFLOW
+        });
+    context_stop || context_refusal
 }
 
 type ToolOutputs = BTreeMap<(String, String), Value>;
@@ -921,6 +972,9 @@ mod tests {
     /// reference host schema, with images as base64 content blocks. Aggregate
     /// fallback text is model output, not a provider payload.
     fn provider_payloads(name: &str) -> Vec<(String, Value)> {
+        if name == "media_descriptors_largest_first" {
+            return Vec::new();
+        }
         let fixture = fixture(name);
         let image = json!({"type":"image","source":{"type":"base64",
             "media_type":"image/png","data":STANDARD.encode(&fixture.image)}});

@@ -6187,24 +6187,39 @@ async fn descriptor_part_order_fault_fails_runner_check_by_name() {
     subject.descriptor_fixtures = true;
     subject.descriptor_case = Some("media_descriptors_part_keys");
     let report = run(&subject).await;
-    assert!(failed(&report, "media_descriptors_part_keys")
-        .contains("part_digests keys do not match message parts in order"));
-    let failures = report
-        .cases
-        .iter()
-        .filter(|case| matches!(case.outcome, CaseOutcome::Failed { .. }))
-        .map(|case| case.case)
-        .collect::<Vec<_>>();
-    assert_eq!(failures, ["media_descriptors_part_keys"]);
+    let names = [
+        "media_descriptors_part_keys",
+        "media_descriptors_largest_first",
+    ];
+    for name in names {
+        assert!(
+            failed(&report, name).contains("part_digests keys do not match message parts in order")
+        );
+    }
+    assert_none_failed_but(&report, &names);
 }
 
 #[tokio::test]
-async fn mixed_size_fallback_frame_budget_case() {
+async fn frame_budget_and_largest_first_pass_in_separate_cases() {
     let mut subject = FakeSubject::new(Defects::default());
     subject.descriptor_fixtures = true;
     subject.descriptor_case = Some("media_descriptors_frame_budget");
     let report = run(&subject).await;
     assert_passed(&report, "media_descriptors_frame_budget");
+    assert_passed(&report, "media_descriptors_largest_first");
+}
+
+#[tokio::test]
+async fn frame_budget_context_guard_after_args_does_not_starve_largest_first() {
+    let mut subject = FakeSubject::new(Defects {
+        media: Some("frame_context_overflow_after_args"),
+        ..Defects::default()
+    });
+    subject.descriptor_fixtures = true;
+    subject.descriptor_case = Some("media_descriptors_frame_budget");
+    let report = run(&subject).await;
+    assert_passed(&report, "media_descriptors_frame_budget");
+    assert_passed(&report, "media_descriptors_largest_first");
 }
 
 #[tokio::test]
@@ -6213,6 +6228,7 @@ async fn media_descriptors_frame_budget_only_skips_typed_context_limits() {
     for (fixture, inapplicable) in [
         ("frame_context_stop", true),
         ("frame_context_overflow", true),
+        ("frame_transient_context_overflow", false),
         ("frame_length_without_raw", false),
         ("frame_plain_text", false),
     ] {
@@ -6224,6 +6240,7 @@ async fn media_descriptors_frame_budget_only_skips_typed_context_limits() {
         subject.descriptor_case = Some(name);
         subject.capabilities.insert(Capability::FinishReason);
         let report = run(&subject).await;
+        assert_passed(&report, "media_descriptors_largest_first");
         if inapplicable {
             assert!(
                 matches!(report.outcome(name), Some(CaseOutcome::Inapplicable { reason }) if reason.contains("context window")),
@@ -6240,15 +6257,13 @@ async fn media_descriptors_frame_budget_only_skips_typed_context_limits() {
 }
 
 #[tokio::test]
-async fn descriptor_budget_frame_rejects_smallest_first_by_name() {
-    let mut subject = FakeSubject::new(Defects {
+async fn media_descriptors_largest_first_rejects_smallest_first_by_name() {
+    let subject = FakeSubject::new(Defects {
         media: Some("smallest_first"),
         ..Defects::default()
     });
-    subject.descriptor_fixtures = true;
-    subject.descriptor_case = Some("media_descriptors_frame_budget");
     let report = run(&subject).await;
-    let name = "media_descriptors_frame_budget";
+    let name = "media_descriptors_largest_first";
     let reason = failed(&report, name);
     assert!(reason.contains("largest-first fallback"), "{reason}");
     println!("{name}: {reason}");
