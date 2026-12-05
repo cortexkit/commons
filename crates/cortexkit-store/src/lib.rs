@@ -260,19 +260,83 @@ mod sqlite_backend {
     use super::*;
     use std::{
         collections::BTreeMap,
+        ffi::c_int,
         path::{Path, PathBuf},
-        sync::{Arc, Condvar, Mutex},
+        sync::{Arc, Condvar, Mutex, OnceLock},
         time::{Duration, Instant, SystemTime, UNIX_EPOCH},
     };
 
     use cortexkit_lease::{protect_file, FileLeaseStore, LeaseHandle};
-    use rusqlite::{Connection, OpenFlags, OptionalExtension, Transaction, TransactionBehavior};
+    use rusqlite::{
+        ffi, Connection, OpenFlags, OptionalExtension, Transaction, TransactionBehavior,
+    };
+
+    /// Complete SQLite's process-wide initialization before any store connection opens.
+    /// Concurrent first opens can race in SQLite's mutex setup and call a null
+    /// function pointer on arm64. See the [upstream bug report](https://sqlite.org/bugs/info/2026-10-20T07:33:27Z).
+    /// The lock makes other store callers wait for initialization and caches failures too.
+    fn initialize_sqlite() -> Result<(), StoreError> {
+        static RESULT: OnceLock<c_int> = OnceLock::new();
+        initialize_sqlite_once(&RESULT, || {
+            // SAFETY: sqlite3_initialize takes no arguments and can safely be called
+            // repeatedly. The OnceLock only orders initialization before our opens.
+            unsafe { ffi::sqlite3_initialize() }
+        })
+    }
+
+    fn initialize_sqlite_once(
+        result: &OnceLock<c_int>,
+        initialize: impl FnOnce() -> c_int,
+    ) -> Result<(), StoreError> {
+        let code = *result.get_or_init(initialize);
+        if code == ffi::SQLITE_OK {
+            Ok(())
+        } else {
+            Err(
+                map_sqlite_error(rusqlite::Error::SqliteFailure(ffi::Error::new(code), None))
+                    .with_backend_context(format_args!("sqlite initialization")),
+            )
+        }
+    }
 
     fn map_sqlite_error(error: rusqlite::Error) -> StoreError {
         if error.sqlite_error_code() == Some(rusqlite::ErrorCode::DiskFull) {
             StoreError::StorageFull(error.to_string())
         } else {
             StoreError::Backend(error.to_string())
+        }
+    }
+
+    #[cfg(test)]
+    mod initialization_tests {
+        use super::*;
+
+        #[test]
+        fn sqlite_initialization_caches_success_and_failure() {
+            for code in [ffi::SQLITE_OK, ffi::SQLITE_NOMEM] {
+                let result = OnceLock::new();
+                let mut calls = 0;
+                let first = initialize_sqlite_once(&result, || {
+                    calls += 1;
+                    code
+                });
+                let second = initialize_sqlite_once(&result, || {
+                    calls += 1;
+                    ffi::SQLITE_MISUSE
+                });
+
+                assert_eq!(calls, 1, "initializer must not run again");
+                match (first, second) {
+                    (Ok(()), Ok(())) if code == ffi::SQLITE_OK => {}
+                    (Err(StoreError::Backend(first)), Err(StoreError::Backend(second)))
+                        if code == ffi::SQLITE_NOMEM =>
+                    {
+                        assert!(first.starts_with("sqlite initialization:"));
+                        assert_eq!(first, second);
+                    }
+                    outcomes => panic!("unexpected results for SQLite code {code}: {outcomes:?}"),
+                }
+            }
         }
     }
 
@@ -484,6 +548,7 @@ mod sqlite_backend {
         }
 
         fn acquire(&self) -> Result<PooledReader<'_>, StoreError> {
+            initialize_sqlite()?;
             let started = Instant::now();
             let mut state = self.state.lock().unwrap_or_else(|p| p.into_inner());
             loop {
@@ -850,6 +915,7 @@ mod sqlite_backend {
     /// [`StoreError::Lease`]. A database that has never taken a fenced write is
     /// not written to by this check.
     pub fn open_sqlite(descriptor: &StorageDescriptor) -> Result<SqliteStore, StoreError> {
+        initialize_sqlite()?;
         open_sqlite_with(descriptor, SqliteOpenOptions::default())
     }
 
@@ -860,6 +926,7 @@ mod sqlite_backend {
         descriptor: &StorageDescriptor,
         options: SqliteOpenOptions,
     ) -> Result<SqliteStore, StoreError> {
+        initialize_sqlite()?;
         // Both checks run before anything touches the disk, so a descriptor or
         // option this build cannot serve never creates a directory or a lease.
         sqlite_path(descriptor)?;
@@ -934,6 +1001,7 @@ mod sqlite_backend {
     pub fn read_schema_versions(
         descriptor: &StorageDescriptor,
     ) -> Result<Option<BTreeMap<String, u64>>, StoreError> {
+        initialize_sqlite()?;
         let path = sqlite_path(descriptor)?;
         let unavailable = |reason: String| StoreError::SchemaVersionsUnavailable { reason };
         if path.starts_with("file:") || path == ":memory:" {
@@ -1113,6 +1181,7 @@ mod sqlite_backend {
         lease: Arc<dyn LeaseHandle>,
         applied_removals: AppliedRemovals,
     ) -> Result<SqliteStore, StoreError> {
+        initialize_sqlite()?;
         let mut conn = Connection::open(&path).map_err(map_sqlite_error)?;
         conn.busy_timeout(options.busy_timeout)
             .map_err(map_sqlite_error)?;
@@ -1398,6 +1467,7 @@ mod sqlite_backend {
             path: impl AsRef<Path>,
             options: SqliteOpenOptions,
         ) -> Result<SqliteStore, StoreError> {
+            initialize_sqlite()?;
             let path = self.scratch_path(path.as_ref(), &options)?;
             // The live store's journal decides, as in `open_sqlite_with`: a copy
             // prepared without the handler would be placed with resurrected rows.

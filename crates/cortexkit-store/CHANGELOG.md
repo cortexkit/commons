@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.3
+
+- Serialize SQLite initialization before opening connections to prevent a race
+  during concurrent first opens. If initialization fails, all opens return
+  the initialization error.
+
 ## 0.5.2
 
 - Report SQLite `SQLITE_FULL` as `StoreError::StorageFull`, with the same

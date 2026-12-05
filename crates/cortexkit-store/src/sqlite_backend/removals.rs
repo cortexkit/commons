@@ -195,6 +195,7 @@ pub fn open_sqlite_with_removals(
     options: SqliteOpenOptions,
     handler: &dyn RemovalsHandler,
 ) -> Result<SqliteStore, StoreError> {
+    initialize_sqlite()?;
     // All three checks run before anything touches the disk.
     let path = sqlite_path(descriptor)?;
     check_options(&options)?;
@@ -244,6 +245,7 @@ impl StoreLease {
         options: SqliteOpenOptions,
         handler: &dyn RemovalsHandler,
     ) -> Result<SqliteStore, StoreError> {
+        initialize_sqlite()?;
         let path = self.scratch_path(path.as_ref(), &options)?;
         let store = self.open_scratch_at(path, options, AppliedRemovals::Allow)?;
         replay_journal(
