@@ -167,6 +167,7 @@ differs between them. The wire names `signed_parts`, `signed_floor`,
 | MV5 | Claude Code sessions are not moved into this protocol. |
 | MV6 | The same conversion moves a session between any two hosts or runners (for example OpenCode to another host). Two things come on top of MV4: the importer that copies the transcript hands the move a map from each source message to the target entries it became, since message ids change; and the session’s provider data (summaries, notes, search index) is re-keyed from the source `(harness, session)` to the target’s in the same transaction. Numbers continue from a checkpoint equal to the highest number the model has seen (T8). The target runner must be able to adopt the session. |
 | MV7 | On a session moved in (MV2, MV6), every view the runner accepts carries a `cut` whose `through` is the entry the move's cut goes through, or a later entry on the active path. Numbers before that entry follow the source host's rules (T2, T8), so no view may show them. The runner checks this wherever it checks a view (`session.apply_view`, a ride's answer, and each step boundary) and refuses a view with no cut, or with a cut before that entry, as `cut_before_move` (W6.5). It keeps the view already in force; at a step boundary it reports `view_refused`. The provider's first view (MV1) already satisfies this, and each later view keeps its cut there or later. |
+| MV8 | When a coordinator moves a session to another harness, the runner that holds the move list serves it to the provider in byte pages with `harness_move.list_page` (W5.8) on the session's `compaction-runner/v1` route. The list's bytes are the provider's move-in request, unmodified. The provider learns the list id, byte length and SHA-256 from the coordinator, not from this route, and checks the bytes it read against both before using them. |
 
 ## A14. Failures and restarts
 
@@ -200,6 +201,8 @@ Codes and what the caller does next:
 | `compaction_not_permitted` | `reason` | The runner refuses a `compaction-runner/v1` route or call from a caller that is not the session's selected provider (W2.5). | The provider suspends work for that session until a new Setup answers `ready` (W2.5). |
 | `transient` | `{cause, retry_after_ms?}` | The runner cannot answer this read yet, but will. It never means the session is gone or `compaction_not_permitted`. | Ask again after `retry_after_ms` if given, or at the session's next notice. |
 | `numbers_unknown` | `{"tags": [<requested tags covered>]}` | A `session.entries` tag selection names numbers the runner cannot place (T9); the whole read is refused. Permanent for the session, never `transient` and never a silent leave-out. | The provider never asks for those tags again in that session. |
+| `harness_move_list_gone` | | `harness_move.list_page` names a move list this runner does not hold: unknown, aborted, already imported, or the move's new chat already started. | Stop reading; ask the move's coordinator for the move's state. Never retry the same page. |
+| `harness_move_served_by_destination` | | This runner is the move's source, and the destination runner holds the move list and installs the moved view itself. | Read the list from the destination runner's route for the new chat, not from this one. |
 
 For `transient`, `cause` is an open string; the first defined value is
 `index_filling`, for a part-number index still being filled. `retry_after_ms`
@@ -371,7 +374,7 @@ marks nothing omitted and numbers the parts as before (W4.12 O6).
 
 | Role | Ops on it |
 |---|---|
-| `compaction-runner` `v1` | `session.entries`, `session.apply_view`, `session.applied_view` |
+| `compaction-runner` `v1` | `session.entries`, `session.apply_view`, `session.applied_view`, `harness_move.list_page` |
 | `llm-runner` `v1` | `session.send`, `run.result` (published) |
 
 **W2.3 Identity.** A session is keyed by three values, none from a request body: `runner`, the runner's module id (for example `example-runner`), which is the daemon-attested caller on routes the runner opens (W2.1) and the receiving module on routes the provider opens (W2.2); `harness`, the host the session lives in (for example `opencode`, `pi`); and `session`, the host’s own session id. `harness` and `session` stay the same when a session moves from a standalone host to a runner. The project is the daemon’s scope stamp on the route: `workdir` and, when present, `project_id`.
@@ -1139,6 +1142,27 @@ Used as llm-runner publishes them; this contract adds nothing. What a provider s
 
 - Reminders: a template send (`template`, no `prompt`), `send_id` derived from what it delivers, and `delivery` as an ordered list: `["tool_result"]`, or `["steer"]` for text the model must act on.
 - Summarizer runs: a send that starts a run in its own child session, with its system prompt, model and generation settings; then `run.result` until the run finishes.
+
+### W5.8 `harness_move.list_page` (runner, `compaction-runner/v1`)
+
+Reads one page of a move list (MV8). The answer is bare, like every answer on this route (W1.1). Request:
+
+| Field | Type | Meaning |
+|---|---|---|
+| `list_id` | string | The move list's id, as the coordinator gave it to the provider. |
+| `offset` | integer | Byte offset into the list to start from; 0 for the first page, then the previous page's `next_offset`. |
+| `limit` | integer | The most bytes to return; at least 1. |
+
+Answer:
+
+| Field | Type | Meaning |
+|---|---|---|
+| `list_id` | string | The request's `list_id`. |
+| `offset` | integer | The request's `offset`. |
+| `data_base64` | string | Standard base64, with padding, of at most `limit` list bytes starting at `offset`. |
+| `next_offset` | integer or null | The offset of the next page, or null when this page ends the list. |
+
+The provider reads from offset 0 until `next_offset` is null and concatenates the decoded pages in order. It never assumes a page length. Refusals: `invalid_params` with `field` `offset` (past the end of the list) or `limit` (below 1); `harness_move_list_gone`; `harness_move_served_by_destination`; and `compaction_not_permitted` (W2.5) for a caller that is not the session's provider. A runner that never holds move lists answers `unknown_method`.
 
 ## W6. Views
 

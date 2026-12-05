@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Contract text (MV8, W5.8): `harness_move.list_page` on the `compaction-runner` route serves a move list to the provider in byte pages, with a bare answer like every op on that route (W1.1), and the refusals `harness_move_list_gone` and `harness_move_served_by_destination`.
 - Contract text (W4.5): a runner never adds `size`, `width` or `height` to an entry it has already served, because a carried edit that expects the part's digest cannot follow; a runner starts sending them from a per-session boundary.
 
 ## 0.5.4
