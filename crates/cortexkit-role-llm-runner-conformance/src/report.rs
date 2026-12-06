@@ -213,7 +213,7 @@ pub const CASES: &[CaseSpec] = &[
     case("restart_survival_send_handoff", &[], "a pre-restart handoff settles delivered or outcome_unknown and send_id replay never hands it twice"),
     case("restart_survival_stored_cursor", &[], "the stored cursor resumes a contiguous catch-up without cursor_expired"),
     case("restart_survival_history_identity", &[], "surviving restart preserves history_version and incarnation"),
-    case("restart_survival_event_log", &[], "catch-up stores host events once in order, preserves run order and marks lost display deltas"),
+    case("restart_survival_event_log", &[], "catch-up stores downtime events once in host order, preserves lifecycle order and marks lost display deltas"),
     case("restart_survival_unknown_host_stop", &[], "unknown host is degraded; owner Stop settles host_unknown immediately and later interrupts only that session's turn"),
     case("restart_survival_recovery_operations", &[], "stored reads remain available while a host-dependent mutation refuses retryable transient/recovering with no writes"),
     case("call_yield_without_plans", &[], "call_yield requires plans"),

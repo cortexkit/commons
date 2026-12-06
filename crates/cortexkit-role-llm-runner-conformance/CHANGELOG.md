@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.19.12
+
+- In `restart_survival_stored_cursor` and `restart_survival_event_log`, require
+  exact host order for downtime events, then match the live events by payload
+  and count and check message and run lifecycle order. Adapters opt in by
+  setting `RestartSurvivalObservation::downtime_event_count` at reattach;
+  without it, both cases still compare the entire stretch in exact host order.
+
 ## 0.19.11
 
 - If the kit's test route does not report cache lifetime, return `false` from

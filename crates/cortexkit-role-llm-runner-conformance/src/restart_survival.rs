@@ -67,6 +67,11 @@ pub struct RestartSurvivalObservation {
     /// afterward, and the corresponding resumed control payloads in order.
     pub host_events: Vec<Value>,
     pub stored_events: Vec<Value>,
+    /// Count of events in `host_events` at the moment the runner reattaches,
+    /// taken from the independent host recorder. Only this prefix must replay
+    /// in exact host order. Without a count, both restart event cases compare
+    /// the entire stretch in exact host order for compatibility.
+    pub downtime_event_count: Option<usize>,
     /// The host's final stored assistant text, independent of runner reads.
     pub stored_text: Option<String>,
     /// Handoffs of the experiment's send_id, observed at the host boundary.
@@ -115,6 +120,133 @@ fn natural(o: &RestartSurvivalObservation, marker: &str) -> Result<(), String> {
         return Err(
             "restart changed run_id, sealed the run, or lost the natural host reply".into(),
         );
+    }
+    Ok(())
+}
+
+fn check_catch_up(o: &RestartSurvivalObservation, legacy_error: &str) -> Result<(), String> {
+    let Some(count) = o.downtime_event_count else {
+        return if !o.host_events.is_empty() && o.host_events == o.stored_events {
+            Ok(())
+        } else {
+            Err(legacy_error.into())
+        };
+    };
+    let Some((host_downtime, host_live)) = o.host_events.split_at_checked(count) else {
+        return Err(format!(
+            "downtime_event_count {count} exceeds {} host events",
+            o.host_events.len()
+        ));
+    };
+    if o.host_events.is_empty() {
+        return Err("catch-up has no host events".into());
+    }
+    for (index, expected) in host_downtime.iter().enumerate() {
+        let actual = o.stored_events.get(index);
+        if actual != Some(expected) {
+            let actual = actual.map_or_else(|| "<missing>".into(), Value::to_string);
+            return Err(format!(
+                "downtime event order at index {index}: expected {expected} before any newer event, found {actual}"
+            ));
+        }
+    }
+    let stored_live = &o.stored_events[count..];
+    check_live_multiset(host_live, stored_live)?;
+    check_live_order(o, host_live, stored_live, count)
+}
+
+fn check_live_multiset(host: &[Value], stored: &[Value]) -> Result<(), String> {
+    let mut unmatched: Vec<_> = host.iter().collect();
+    for event in stored {
+        let Some(index) = unmatched.iter().position(|expected| *expected == event) else {
+            return Err(format!(
+                "live event multiset: unexpected or duplicate {event}"
+            ));
+        };
+        unmatched.swap_remove(index);
+    }
+    if let Some(event) = unmatched.first() {
+        return Err(format!("live event multiset: missing {event}"));
+    }
+    Ok(())
+}
+
+fn check_live_order(
+    o: &RestartSurvivalObservation,
+    host_live: &[Value],
+    stored_live: &[Value],
+    downtime_count: usize,
+) -> Result<(), String> {
+    let mut messages = BTreeSet::new();
+    let mut runs = BTreeSet::new();
+    let mut running: Option<&Value> = None;
+    // A finish replayed after reattach can belong to a start before reattach.
+    for event in o
+        .prior_frames
+        .iter()
+        .map(|frame| &frame["event"])
+        .chain(&o.stored_events[..downtime_count])
+    {
+        match event["type"].as_str() {
+            Some("message_started") => messages.extend(event["mid"].as_str()),
+            Some("run_started") => {
+                runs.extend(event["run_id"].as_str());
+                running = Some(event);
+            }
+            Some("run_finished" | "run_paused")
+                if running.is_some_and(|start| start["run_id"] == event["run_id"]) =>
+            {
+                running = None;
+            }
+            _ => {}
+        }
+    }
+
+    // The host's starts establish which run is later. Reversing two complete
+    // runs would otherwise satisfy both finish-after-start and no overlap.
+    let mut host_starts = host_live
+        .iter()
+        .filter(|event| event["type"] == "run_started");
+    for event in stored_live {
+        match event["type"].as_str() {
+            Some("message_started") => {
+                let mid = event["mid"]
+                    .as_str()
+                    .ok_or_else(|| format!("live message order: {event} has no mid"))?;
+                messages.insert(mid);
+            }
+            Some("message_finished") => {
+                if !event["mid"]
+                    .as_str()
+                    .is_some_and(|mid| messages.contains(mid))
+                {
+                    return Err(format!("live message order: {event} has no preceding message_started with the same mid"));
+                }
+            }
+            Some("run_started") => {
+                let run_id = event["run_id"]
+                    .as_str()
+                    .ok_or_else(|| format!("live run order: {event} has no run_id"))?;
+                if let Some(earlier) =
+                    running.or_else(|| host_starts.next().filter(|expected| *expected != event))
+                {
+                    return Err(format!(
+                        "live run order: {event} preceded the end for {earlier}"
+                    ));
+                }
+                runs.insert(run_id);
+                running = Some(event);
+            }
+            Some("run_finished" | "run_paused") => {
+                if !event["run_id"].as_str().is_some_and(|id| runs.contains(id)) {
+                    return Err(format!("live run end order: {event} has no preceding run_started with the same run_id"));
+                }
+                if running.is_some_and(|start| start["run_id"] == event["run_id"]) {
+                    running = None;
+                }
+            }
+            _ => {}
+        }
     }
     Ok(())
 }
@@ -177,19 +309,17 @@ fn check(name: &str, o: &RestartSurvivalObservation, marker: &str) -> Result<(),
         }
         "restart_survival_stored_cursor" => {
             let cursor = need(&o.saved_cursor, "stored cursor")?;
-            if o.resumed_from.as_ref() != Some(cursor)
-                || o.subscribe_error.is_some()
-                || o.host_events.is_empty()
-                || o.host_events != o.stored_events
-            {
-                return Err("stored cursor did not resume contiguously (or cursor_expired)".into());
+            let error = "stored cursor did not resume contiguously (or cursor_expired)";
+            if o.resumed_from.as_ref() != Some(cursor) || o.subscribe_error.is_some() {
+                return Err(error.into());
             }
-            Ok(())
+            check_catch_up(o, error)
         }
         "restart_survival_event_log" => {
-            if o.host_events.is_empty() || o.host_events != o.stored_events {
-                return Err("catch-up lost, duplicated or reordered stored host events".into());
-            }
+            check_catch_up(
+                o,
+                "catch-up lost, duplicated or reordered stored host events",
+            )?;
             let mut running: Option<&str> = None;
             let mut gap = false;
             let mut starts = 0;
@@ -351,6 +481,11 @@ mod tests {
     use super::*;
     use serde_json::json;
 
+    const EVENT_CASES: [&str; 2] = [
+        "restart_survival_stored_cursor",
+        "restart_survival_event_log",
+    ];
+
     struct FakeRunner {
         defect: Option<&'static str>,
     }
@@ -360,13 +495,12 @@ mod tests {
                 json!({"type":"message_finished","mid":"answer"}),
                 json!({"type":"run_finished","run_id":"run-1","reason":"completed"}),
                 json!({"type":"run_started","run_id":"run-2"}),
+                json!({"type":"message_started","mid":"live-user"}),
+                json!({"type":"message_finished","mid":"live-user"}),
+                json!({"type":"message_started","mid":"live-reply"}),
+                json!({"type":"message_finished","mid":"live-reply"}),
                 json!({"type":"run_finished","run_id":"run-2","reason":"completed"}),
             ];
-            let mut frames =
-                vec![json!({"seq":1,"kind":"display","event":{"type":"display_gap","dropped":1}})];
-            for (index, event) in host_events.iter().enumerate() {
-                frames.push(json!({"seq":index+2,"kind":"control","cursor":{"offset":index+2},"event":event}));
-            }
             let active = RunResult::new("run-1", "active");
             let head = HeadMeta::empty(7, "record-1");
             let receipt: SendReply = serde_json::from_value(json!({"state":"finished","run_id":"run-1","delivered":{"as":"step","ref":"message-1"}})).unwrap();
@@ -380,10 +514,13 @@ mod tests {
                 head_before: Some(head.clone()), head_after: Some(head.clone()),
                 held_keys: vec!["key-1".into(), "key-2".into()],
                 executed_keys: vec!["key-1".into(), "key-2".into()],
-                saved_cursor: Some(json!({"offset":1})), resumed_from: Some(json!({"offset":1})),
-                prior_frames: vec![json!({"seq":1,"kind":"control","cursor":{"offset":1},"event":{"type":"run_started","run_id":"run-1"}})],
-                resumed_frames: frames,
+                saved_cursor: Some(json!({"offset":2})), resumed_from: Some(json!({"offset":2})),
+                prior_frames: vec![
+                    json!({"seq":1,"kind":"control","cursor":{"offset":1},"event":{"type":"run_started","run_id":"run-1"}}),
+                    json!({"seq":2,"kind":"control","cursor":{"offset":2},"event":{"type":"message_started","mid":"answer"}}),
+                ],
                 host_events: host_events.clone(), stored_events: host_events,
+                downtime_event_count: Some(2),
                 stored_text: Some("natural-reply".into()), send_handoffs: 1,
                 send_outcome: Some(receipt.clone()), send_replay: Some(receipt),
                 unknown_head: Some(serde_json::from_value(json!({"history_version":7,"incarnation":"record-1","host":"unknown","last_run_state":{"run_id":"run-1","state":"active"}})).unwrap()),
@@ -397,6 +534,10 @@ mod tests {
                 ..Default::default()
             };
             match self.defect {
+                Some("permute_live") => {
+                    observed.stored_events[2..7].rotate_left(1);
+                    observed.stored_events[2..5].rotate_right(1);
+                }
                 Some("no_restart") => {
                     observed.runner_process_after = observed.runner_process_before.clone()
                 }
@@ -412,12 +553,32 @@ mod tests {
                     observed.head_after.as_mut().unwrap().incarnation = "record-2".into()
                 }
                 Some("reorder") => observed.stored_events.swap(0, 1),
+                Some("live_before_downtime") => observed.stored_events.swap(1, 2),
+                Some("drop_live") => {
+                    observed.stored_events.remove(4);
+                }
+                Some("duplicate_live") => {
+                    observed
+                        .stored_events
+                        .push(observed.stored_events[4].clone());
+                }
+                Some("live_run_end_first") => observed.stored_events.swap(2, 7),
+                Some("live_message_end_first") => observed.stored_events.swap(3, 4),
+                Some("live_runs_overlap") => {
+                    observed.downtime_event_count = Some(1);
+                    observed.stored_events.swap(1, 2);
+                }
+                Some("live_runs_reverse") => {
+                    let later_run = [
+                        json!({"type":"run_started","run_id":"run-3"}),
+                        json!({"type":"run_finished","run_id":"run-3","reason":"completed"}),
+                    ];
+                    observed.host_events.extend(later_run.iter().cloned());
+                    observed.stored_events.splice(2..2, later_run);
+                }
                 Some("end_first") => {
                     observed.prior_frames[0]["event"] =
                         json!({"type":"run_finished","run_id":"run-1"})
-                }
-                Some("no_gap") => {
-                    observed.resumed_frames[0]["event"] = json!({"type":"display_reset"})
                 }
                 Some("wrong_reason") => {
                     observed.stopped =
@@ -428,6 +589,15 @@ mod tests {
                 Some("refuse_stop") => observed.stopped = Some(active),
                 Some("recovery_write") => observed.recovery_writes = 1,
                 _ => {}
+            }
+            let display = if self.defect == Some("no_gap") {
+                json!({"type":"display_reset"})
+            } else {
+                json!({"type":"display_gap","dropped":1})
+            };
+            observed.resumed_frames = vec![json!({"seq":1,"kind":"display","event":display})];
+            for (index, event) in observed.stored_events.iter().enumerate() {
+                observed.resumed_frames.push(json!({"seq":index+2,"kind":"control","cursor":{"offset":index+3},"event":event}));
             }
             assert!(name.starts_with("restart_survival_"));
             observed
@@ -444,7 +614,6 @@ mod tests {
             ("restart_survival_stored_cursor", "cursor_expired"),
             ("restart_survival_history_identity", "identity"),
             ("restart_survival_history_identity", "incarnation"),
-            ("restart_survival_event_log", "reorder"),
             ("restart_survival_event_log", "end_first"),
             ("restart_survival_event_log", "no_gap"),
             ("restart_survival_unknown_host_stop", "wrong_reason"),
@@ -472,6 +641,147 @@ mod tests {
             assert!(error.starts_with(name), "{error}");
             println!("{fault}: {error}");
         }
+    }
+
+    fn assert_event_error(fault: &'static str, expected: &[&str]) {
+        for name in EVENT_CASES {
+            let observed = FakeRunner {
+                defect: Some(fault),
+            }
+            .observe(name);
+            let error = check(name, &observed, "natural-reply");
+            for text in expected {
+                assert!(
+                    matches!(&error, Err(message) if message.contains(text)),
+                    "{name} ({fault}): expected {text:?}, got {error:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn restart_survival_accepts_live_controls_in_a_different_order() {
+        for name in EVENT_CASES {
+            let observed = FakeRunner {
+                defect: Some("permute_live"),
+            }
+            .observe(name);
+            check(name, &observed, "natural-reply").unwrap_or_else(|e| panic!("{name}: {e}"));
+        }
+    }
+
+    #[test]
+    fn restart_survival_without_boundary_keeps_exact_order() {
+        for name in EVENT_CASES {
+            for defect in [None, Some("permute_live")] {
+                let mut observed = FakeRunner { defect }.observe(name);
+                observed.downtime_event_count = None;
+                assert_eq!(
+                    check(name, &observed, "natural-reply").is_err(),
+                    defect.is_some(),
+                    "{name}: {defect:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn restart_survival_accepts_live_ends_for_starts_before_reattach() {
+        for name in EVENT_CASES {
+            let mut observed = FakeRunner { defect: None }.observe(name);
+            for count in [0, 4] {
+                observed.downtime_event_count = Some(count);
+                check(name, &observed, "natural-reply").unwrap_or_else(|e| panic!("{name}: {e}"));
+            }
+        }
+    }
+
+    #[test]
+    fn restart_survival_rejects_out_of_range_boundary() {
+        for name in EVENT_CASES {
+            let mut observed = FakeRunner { defect: None }.observe(name);
+            observed.downtime_event_count = Some(observed.host_events.len() + 1);
+            let error = check(name, &observed, "natural-reply").unwrap_err();
+            assert!(
+                error.contains("downtime_event_count 9 exceeds 8 host events"),
+                "{name}: {error}"
+            );
+        }
+    }
+
+    #[test]
+    fn restart_survival_rejects_reordered_downtime() {
+        assert_event_error(
+            "reorder",
+            &["downtime event order", "message_finished", "run_finished"],
+        );
+        assert_event_error(
+            "live_before_downtime",
+            &["downtime event order", "run_finished", "run_started"],
+        );
+    }
+
+    #[test]
+    fn restart_survival_rejects_missing_live_event() {
+        assert_event_error(
+            "drop_live",
+            &[
+                "live event multiset",
+                "missing",
+                "message_finished",
+                "live-user",
+            ],
+        );
+    }
+
+    #[test]
+    fn restart_survival_rejects_duplicate_live_event() {
+        assert_event_error(
+            "duplicate_live",
+            &[
+                "live event multiset",
+                "duplicate",
+                "message_finished",
+                "live-user",
+            ],
+        );
+    }
+
+    #[test]
+    fn restart_survival_rejects_live_message_end_before_its_start() {
+        assert_event_error(
+            "live_message_end_first",
+            &[
+                "live message order",
+                "message_finished",
+                "message_started",
+                "live-user",
+            ],
+        );
+    }
+
+    #[test]
+    fn restart_survival_rejects_live_run_end_before_its_start() {
+        assert_event_error(
+            "live_run_end_first",
+            &["live run end order", "run_finished", "run_started", "run-2"],
+        );
+    }
+
+    #[test]
+    fn restart_survival_rejects_live_run_start_before_earlier_run_end() {
+        assert_event_error(
+            "live_runs_overlap",
+            &["live run order", "run_started", "end", "run-1", "run-2"],
+        );
+    }
+
+    #[test]
+    fn restart_survival_rejects_reversing_complete_live_runs() {
+        assert_event_error(
+            "live_runs_reverse",
+            &["live run order", "run_started", "end", "run-2", "run-3"],
+        );
     }
 
     #[test]

@@ -1002,6 +1002,9 @@ pub trait LlmRunnerSubject: Harness {
     /// lose some live text while the runner is down. Resume using that cursor,
     /// recording complete prior/resumed frames and independent host events in
     /// order. Include the run's start and end and a later run's start/end.
+    /// Set [`crate::RestartSurvivalObservation::downtime_event_count`] to the
+    /// count of recorded host events after the cursor at the moment of reattach,
+    /// so only the downtime events are compared in exact host order.
     /// Never reconstruct frames, replies, host records or counts from scripts.
     /// Reads and Stop must use the real management route. Capture native pid
     /// and start-time identities independently for both runner processes and
