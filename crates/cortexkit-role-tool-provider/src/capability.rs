@@ -42,7 +42,7 @@ pub const CAPABILITY_INFO: &[CapabilityInfo] = &[
     entry(
         "shell.exec/v1",
         "Shell commands",
-        "Runs a command in the workspace and returns its output and exit status.",
+        "Runs a command in the project and returns its output and exit status.",
         Activity,
     ),
     entry(
@@ -54,13 +54,13 @@ pub const CAPABILITY_INFO: &[CapabilityInfo] = &[
     entry(
         "code.edit/v1",
         "Code editing",
-        "Changes files in the workspace.",
+        "Changes files in the project.",
         Activity,
     ),
     entry(
         "code.search/v1",
         "Code search",
-        "Finds code in the workspace by text, pattern or meaning.",
+        "Finds code in the project by text, pattern or meaning.",
         Activity,
     ),
     entry(
@@ -120,7 +120,7 @@ pub const CAPABILITY_INFO: &[CapabilityInfo] = &[
     entry(
         "code.search.public/v1",
         "Public code search",
-        "Searches code on public code hosts outside the workspace.",
+        "Searches code on public code hosts outside the project.",
         Activity,
     ),
     entry(

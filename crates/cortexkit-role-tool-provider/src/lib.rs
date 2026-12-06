@@ -377,14 +377,14 @@ mod consumer_capability_tests {
 /// without naming a provider. Every other tag must carry a `<namespace>:`
 /// prefix; see [`check_capability_tag`].
 pub const DEFINED_CAPABILITY_TAGS: &[&str] = &[
-    // Runs a shell command in the session's workspace and returns its output
+    // Runs a shell command in the session's project and returns its output
     // and exit status.
     "shell.exec/v1",
     // Returns file contents, whole or by range.
     "code.read/v1",
-    // Changes files in the workspace.
+    // Changes files in the project.
     "code.edit/v1",
-    // Finds code in the session's own workspace by text, regular expression
+    // Finds code in the session's own project by text, regular expression
     // or meaning. Searching code hosted elsewhere is code.search.public/v1.
     "code.search/v1",
     // Lists or finds files by path pattern.
@@ -415,7 +415,7 @@ pub const DEFINED_CAPABILITY_TAGS: &[&str] = &[
     // anything on GitHub.
     "github.read/v1",
     // Searches code across public code hosts, outside the session's own
-    // workspace.
+    // project.
     "code.search.public/v1",
     // Has an interface view the apps can render for its calls. The view is
     // published in the module's `rich_ui` manifest descriptor and keyed by the

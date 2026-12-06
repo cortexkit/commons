@@ -748,10 +748,10 @@ responsibilities, not behaviors checked by this provider kit.
 
     | Tag | The tool | Title | Summary | Kind |
     |---|---|---|---|---|
-    | `shell.exec/v1` | runs a shell command in the session's workspace and returns its output and exit status | Shell commands | Runs a command in the workspace and returns its output and exit status. | activity |
+    | `shell.exec/v1` | runs a shell command in the session's project and returns its output and exit status | Shell commands | Runs a command in the project and returns its output and exit status. | activity |
     | `code.read/v1` | returns file contents, whole or by range | Code reading | Reads file contents, whole or by line range. | activity |
-    | `code.edit/v1` | changes files in the workspace | Code editing | Changes files in the workspace. | activity |
-    | `code.search/v1` | finds code in the session's own workspace by text, regular expression or meaning | Code search | Finds code in the workspace by text, pattern or meaning. | activity |
+    | `code.edit/v1` | changes files in the project | Code editing | Changes files in the project. | activity |
+    | `code.search/v1` | finds code in the session's own project by text, regular expression or meaning | Code search | Finds code in the project by text, pattern or meaning. | activity |
     | `code.files/v1` | lists or finds files by path pattern | File finding | Lists or finds files by path pattern. | activity |
     | `code.outline/v1` | returns the structure of a file or directory (symbols, headings) | Code outline | Shows the structure of a file or folder: symbols and headings. | activity |
     | `code.callgraph/v1` | answers caller, callee and impact questions about code | Call graph | Answers who calls what, and what a change affects. | activity |
@@ -761,7 +761,7 @@ responsibilities, not behaviors checked by this provider kit.
     | `git.history/v1` | reads repository history: commits, file contents at a revision, and diffs between revisions, without changing the repository | Git history | Reads commits, past file versions and diffs without changing the repository. | activity |
     | `web.search/v1` | searches the general web and returns results | Web search | Searches the web and returns results. | activity |
     | `github.read/v1` | reads GitHub issues, pull requests and repository data, without changing anything on GitHub | GitHub reading | Reads GitHub issues, pull requests and repository data. | activity |
-    | `code.search.public/v1` | searches code across public code hosts, outside the session's own workspace | Public code search | Searches code on public code hosts outside the workspace. | activity |
+    | `code.search.public/v1` | searches code across public code hosts, outside the session's own project | Public code search | Searches code on public code hosts outside the project. | activity |
     | `tool.view/v1` | has an interface view the apps can render for its calls, published in its module's `rich_ui` manifest descriptor and keyed by the tool's `schema_pin` | App view | Has a view the apps can draw for its calls. | trait |
     | `llm.classify/v1` | classifies one item with a model and returns its answers | Model classification | Classifies one item with a model. | activity |
     | `llm.extract/v1` | extracts typed fields from one item with a model | Model extraction | Extracts typed fields from one item with a model. | activity |
@@ -782,7 +782,7 @@ responsibilities, not behaviors checked by this provider kit.
     A tool carries every defined tag whose row describes something it does,
     so a person who turns an activity off turns off every tool that does it.
     In particular, any tool that creates, changes, moves or deletes files in
-    the workspace carries `code.edit/v1`, whatever else it also does.
+    the project carries `code.edit/v1`, whatever else it also does.
 
     A defined tag promises only what its row says about the tool. Everything
     else is the provider's own: its arguments, permission grants, consent flow,

@@ -4,7 +4,7 @@
     {
       "tag": "shell.exec/v1",
       "title": "Shell commands",
-      "summary": "Runs a command in the workspace and returns its output and exit status.",
+      "summary": "Runs a command in the project and returns its output and exit status.",
       "kind": "activity"
     },
     {
@@ -16,13 +16,13 @@
     {
       "tag": "code.edit/v1",
       "title": "Code editing",
-      "summary": "Changes files in the workspace.",
+      "summary": "Changes files in the project.",
       "kind": "activity"
     },
     {
       "tag": "code.search/v1",
       "title": "Code search",
-      "summary": "Finds code in the workspace by text, pattern or meaning.",
+      "summary": "Finds code in the project by text, pattern or meaning.",
       "kind": "activity"
     },
     {
@@ -82,7 +82,7 @@
     {
       "tag": "code.search.public/v1",
       "title": "Public code search",
-      "summary": "Searches code on public code hosts outside the workspace.",
+      "summary": "Searches code on public code hosts outside the project.",
       "kind": "activity"
     },
     {

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.15.32
+
+- Pin tool-provider `=0.15.28` (capability summaries say "project").
+
 ## 0.15.31
 
 - Pin tool-provider `=0.15.27` and check that catalog capability guides meet

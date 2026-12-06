@@ -1,7 +1,10 @@
 # Changelog
 
-## Unreleased
+## 0.15.28
 
+- Capability summaries and meanings say "project", not "workspace": in CortexKit a
+  workspace is a group of projects. Affects `shell.exec/v1`, `code.edit/v1`,
+  `code.search/v1` and `code.search.public/v1`.
 - Contract text: with `params.tools` or `params.direct`, the rule against
   naming tools outside the selection binds the system text. Each tool's own
   entry, description included, stays as in the full answer, which
@@ -11,7 +14,7 @@
   like any argument that fails the schema, never ignored. Major is for changing
   what a remaining argument means or accepts.
 - Contract text: a tool carries every defined tag whose row describes what it
-  does; any tool that creates, changes, moves or deletes workspace files
+  does; any tool that creates, changes, moves or deletes project files
   carries `code.edit/v1`.
 
 ## 0.15.27
