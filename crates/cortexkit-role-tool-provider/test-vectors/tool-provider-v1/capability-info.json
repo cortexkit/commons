@@ -1,0 +1,167 @@
+{
+  "_about": "Shared display information for every defined capability tag, in contract order, and examples of capability groups in tool order. No groups means Other tools.",
+  "capabilities": [
+    {
+      "tag": "shell.exec/v1",
+      "title": "Shell commands",
+      "summary": "Runs a command in the workspace and returns its output and exit status.",
+      "kind": "activity"
+    },
+    {
+      "tag": "code.read/v1",
+      "title": "Code reading",
+      "summary": "Reads file contents, whole or by line range.",
+      "kind": "activity"
+    },
+    {
+      "tag": "code.edit/v1",
+      "title": "Code editing",
+      "summary": "Changes files in the workspace.",
+      "kind": "activity"
+    },
+    {
+      "tag": "code.search/v1",
+      "title": "Code search",
+      "summary": "Finds code in the workspace by text, pattern or meaning.",
+      "kind": "activity"
+    },
+    {
+      "tag": "code.files/v1",
+      "title": "File finding",
+      "summary": "Lists or finds files by path pattern.",
+      "kind": "activity"
+    },
+    {
+      "tag": "code.outline/v1",
+      "title": "Code outline",
+      "summary": "Shows the structure of a file or folder: symbols and headings.",
+      "kind": "activity"
+    },
+    {
+      "tag": "code.callgraph/v1",
+      "title": "Call graph",
+      "summary": "Answers who calls what, and what a change affects.",
+      "kind": "activity"
+    },
+    {
+      "tag": "code.diagnostics/v1",
+      "title": "Code diagnostics",
+      "summary": "Returns compiler and linter errors and warnings.",
+      "kind": "activity"
+    },
+    {
+      "tag": "browser.use/v1",
+      "title": "Browser automation",
+      "summary": "Drives a web browser: opens pages, reads them and acts on them.",
+      "kind": "activity"
+    },
+    {
+      "tag": "computer.use/v1",
+      "title": "Computer use",
+      "summary": "Drives desktop apps: reads what they show and acts on them.",
+      "kind": "activity"
+    },
+    {
+      "tag": "git.history/v1",
+      "title": "Git history",
+      "summary": "Reads commits, past file versions and diffs without changing the repository.",
+      "kind": "activity"
+    },
+    {
+      "tag": "web.search/v1",
+      "title": "Web search",
+      "summary": "Searches the web and returns results.",
+      "kind": "activity"
+    },
+    {
+      "tag": "github.read/v1",
+      "title": "GitHub reading",
+      "summary": "Reads GitHub issues, pull requests and repository data.",
+      "kind": "activity"
+    },
+    {
+      "tag": "code.search.public/v1",
+      "title": "Public code search",
+      "summary": "Searches code on public code hosts outside the workspace.",
+      "kind": "activity"
+    },
+    {
+      "tag": "tool.view/v1",
+      "title": "App view",
+      "summary": "Has a view the apps can draw for its calls.",
+      "kind": "trait"
+    },
+    {
+      "tag": "llm.classify/v1",
+      "title": "Model classification",
+      "summary": "Classifies one item with a model.",
+      "kind": "activity"
+    },
+    {
+      "tag": "llm.extract/v1",
+      "title": "Model extraction",
+      "summary": "Extracts typed fields from one item with a model.",
+      "kind": "activity"
+    },
+    {
+      "tag": "llm.complete/v1",
+      "title": "Model completion",
+      "summary": "Returns one model answer to a prompt, without tools.",
+      "kind": "activity"
+    },
+    {
+      "tag": "call.yield/v1",
+      "title": "Hand back waiting calls",
+      "summary": "Can hand back a call that is still waiting without cancelling its work.",
+      "kind": "trait"
+    }
+  ],
+  "groups": [
+    {
+      "name": "defined activity with a provider twin",
+      "tool_tags": [
+        "example:read/v1",
+        "code.read/v1"
+      ],
+      "groups": [
+        "code.read/v1"
+      ]
+    },
+    {
+      "name": "namespaced tags and no defined activity",
+      "tool_tags": [
+        "example:one/v1",
+        "tool.view/v1",
+        "example:two/v1"
+      ],
+      "groups": [
+        "example:one/v1",
+        "example:two/v1"
+      ]
+    },
+    {
+      "name": "only traits",
+      "tool_tags": [
+        "tool.view/v1",
+        "call.yield/v1"
+      ],
+      "groups": []
+    },
+    {
+      "name": "no tags",
+      "tool_tags": [],
+      "groups": []
+    },
+    {
+      "name": "two defined activities in tool order",
+      "tool_tags": [
+        "code.read/v1",
+        "code.edit/v1"
+      ],
+      "groups": [
+        "code.read/v1",
+        "code.edit/v1"
+      ]
+    }
+  ]
+}

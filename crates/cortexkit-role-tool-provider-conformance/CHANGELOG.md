@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.15.31
+
+- Pin tool-provider `=0.15.27` and check that catalog capability guides meet
+  their bounds and only describe tags carried by the tools in the answer.
+- Add `catalog_direct_narrowed` and `catalog_direct_refused`, gated on
+  `tool-catalog-direct/v1`.
+
 ## 0.15.30
 
 - Pin tool-provider `=0.15.26` and check that a valid `step` leaves a tool's

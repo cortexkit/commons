@@ -1,0 +1,257 @@
+{
+  "_about": "Accepted and refused tool.catalog capability guides. Decode entry bounds first, then check every guide tag is carried by a tool in the same answer.",
+  "answers": [
+    {
+      "name": "defined and namespaced guides",
+      "answer": {
+        "generation": "g1",
+        "catalog_digest": "d1",
+        "tools": [{"name":"read","semantics":1,"schema_digest":"s1","input_schema":{"type":"object"},"capabilities":["code.read/v1","example:archive/v1"]}],
+        "capability_guides": {
+          "code.read/v1": {"guide":"## Reading files\n\nUse a line range to read part of a file."},
+          "example:archive/v1": {"guide":"Use the archive to find résumés.","title":"Résumé archive","summary":"Searches the résumé archive."}
+        }
+      }
+    },
+    {
+      "name": "32 guides, including one at the text limits",
+      "answer": {
+        "generation": "g1",
+        "catalog_digest": "d1",
+        "tools": [{"name":"read","semantics":1,"schema_digest":"s1","input_schema":{"type":"object"},"capabilities":["example:archive0/v1","example:archive1/v1","example:archive2/v1","example:archive3/v1","example:archive4/v1","example:archive5/v1","example:archive6/v1","example:archive7/v1","example:archive8/v1","example:archive9/v1","example:archive10/v1","example:archive11/v1","example:archive12/v1","example:archive13/v1","example:archive14/v1","example:archive15/v1","example:archive16/v1","example:archive17/v1","example:archive18/v1","example:archive19/v1","example:archive20/v1","example:archive21/v1","example:archive22/v1","example:archive23/v1","example:archive24/v1","example:archive25/v1","example:archive26/v1","example:archive27/v1","example:archive28/v1","example:archive29/v1","example:archive30/v1","example:archive/v1"]}],
+        "capability_guides": {
+          "example:archive0/v1": {"guide":"Use the archive to find résumés.","title":"Résumé archive","summary":"Searches the résumé archive."},
+          "example:archive1/v1": {"guide":"Use the archive to find résumés.","title":"Résumé archive","summary":"Searches the résumé archive."},
+          "example:archive2/v1": {"guide":"Use the archive to find résumés.","title":"Résumé archive","summary":"Searches the résumé archive."},
+          "example:archive3/v1": {"guide":"Use the archive to find résumés.","title":"Résumé archive","summary":"Searches the résumé archive."},
+          "example:archive4/v1": {"guide":"Use the archive to find résumés.","title":"Résumé archive","summary":"Searches the résumé archive."},
+          "example:archive5/v1": {"guide":"Use the archive to find résumés.","title":"Résumé archive","summary":"Searches the résumé archive."},
+          "example:archive6/v1": {"guide":"Use the archive to find résumés.","title":"Résumé archive","summary":"Searches the résumé archive."},
+          "example:archive7/v1": {"guide":"Use the archive to find résumés.","title":"Résumé archive","summary":"Searches the résumé archive."},
+          "example:archive8/v1": {"guide":"Use the archive to find résumés.","title":"Résumé archive","summary":"Searches the résumé archive."},
+          "example:archive9/v1": {"guide":"Use the archive to find résumés.","title":"Résumé archive","summary":"Searches the résumé archive."},
+          "example:archive10/v1": {"guide":"Use the archive to find résumés.","title":"Résumé archive","summary":"Searches the résumé archive."},
+          "example:archive11/v1": {"guide":"Use the archive to find résumés.","title":"Résumé archive","summary":"Searches the résumé archive."},
+          "example:archive12/v1": {"guide":"Use the archive to find résumés.","title":"Résumé archive","summary":"Searches the résumé archive."},
+          "example:archive13/v1": {"guide":"Use the archive to find résumés.","title":"Résumé archive","summary":"Searches the résumé archive."},
+          "example:archive14/v1": {"guide":"Use the archive to find résumés.","title":"Résumé archive","summary":"Searches the résumé archive."},
+          "example:archive15/v1": {"guide":"Use the archive to find résumés.","title":"Résumé archive","summary":"Searches the résumé archive."},
+          "example:archive16/v1": {"guide":"Use the archive to find résumés.","title":"Résumé archive","summary":"Searches the résumé archive."},
+          "example:archive17/v1": {"guide":"Use the archive to find résumés.","title":"Résumé archive","summary":"Searches the résumé archive."},
+          "example:archive18/v1": {"guide":"Use the archive to find résumés.","title":"Résumé archive","summary":"Searches the résumé archive."},
+          "example:archive19/v1": {"guide":"Use the archive to find résumés.","title":"Résumé archive","summary":"Searches the résumé archive."},
+          "example:archive20/v1": {"guide":"Use the archive to find résumés.","title":"Résumé archive","summary":"Searches the résumé archive."},
+          "example:archive21/v1": {"guide":"Use the archive to find résumés.","title":"Résumé archive","summary":"Searches the résumé archive."},
+          "example:archive22/v1": {"guide":"Use the archive to find résumés.","title":"Résumé archive","summary":"Searches the résumé archive."},
+          "example:archive23/v1": {"guide":"Use the archive to find résumés.","title":"Résumé archive","summary":"Searches the résumé archive."},
+          "example:archive24/v1": {"guide":"Use the archive to find résumés.","title":"Résumé archive","summary":"Searches the résumé archive."},
+          "example:archive25/v1": {"guide":"Use the archive to find résumés.","title":"Résumé archive","summary":"Searches the résumé archive."},
+          "example:archive26/v1": {"guide":"Use the archive to find résumés.","title":"Résumé archive","summary":"Searches the résumé archive."},
+          "example:archive27/v1": {"guide":"Use the archive to find résumés.","title":"Résumé archive","summary":"Searches the résumé archive."},
+          "example:archive28/v1": {"guide":"Use the archive to find résumés.","title":"Résumé archive","summary":"Searches the résumé archive."},
+          "example:archive29/v1": {"guide":"Use the archive to find résumés.","title":"Résumé archive","summary":"Searches the résumé archive."},
+          "example:archive30/v1": {"guide":"Use the archive to find résumés.","title":"Résumé archive","summary":"Searches the résumé archive."},
+          "example:archive/v1": {"guide":"éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé","title":"Résumé collection and searchable archive","summary":"Searches the résumé collection and returns matching records with excerpts, dates, and links to their original documents."}
+        }
+      }
+    },
+    {
+      "name": "empty guide map",
+      "answer": {
+        "generation": "g1",
+        "catalog_digest": "d1",
+        "tools": [{"name":"read","semantics":1,"schema_digest":"s1","input_schema":{"type":"object"},"capabilities":["code.read/v1"]}],
+        "capability_guides": {}
+      }
+    }
+  ],
+  "refused_answers": [
+    {
+      "name": "33 entries",
+      "answer": {
+        "generation": "g1",
+        "catalog_digest": "d1",
+        "tools": [{"name":"read","semantics":1,"schema_digest":"s1","input_schema":{"type":"object"},"capabilities":["example:archive0/v1","example:archive1/v1","example:archive2/v1","example:archive3/v1","example:archive4/v1","example:archive5/v1","example:archive6/v1","example:archive7/v1","example:archive8/v1","example:archive9/v1","example:archive10/v1","example:archive11/v1","example:archive12/v1","example:archive13/v1","example:archive14/v1","example:archive15/v1","example:archive16/v1","example:archive17/v1","example:archive18/v1","example:archive19/v1","example:archive20/v1","example:archive21/v1","example:archive22/v1","example:archive23/v1","example:archive24/v1","example:archive25/v1","example:archive26/v1","example:archive27/v1","example:archive28/v1","example:archive29/v1","example:archive30/v1","example:archive31/v1","example:archive32/v1"]}],
+        "capability_guides": {
+          "example:archive0/v1": {"guide":"Use the archive to find résumés.","title":"Résumé archive","summary":"Searches the résumé archive."},
+          "example:archive1/v1": {"guide":"Use the archive to find résumés.","title":"Résumé archive","summary":"Searches the résumé archive."},
+          "example:archive2/v1": {"guide":"Use the archive to find résumés.","title":"Résumé archive","summary":"Searches the résumé archive."},
+          "example:archive3/v1": {"guide":"Use the archive to find résumés.","title":"Résumé archive","summary":"Searches the résumé archive."},
+          "example:archive4/v1": {"guide":"Use the archive to find résumés.","title":"Résumé archive","summary":"Searches the résumé archive."},
+          "example:archive5/v1": {"guide":"Use the archive to find résumés.","title":"Résumé archive","summary":"Searches the résumé archive."},
+          "example:archive6/v1": {"guide":"Use the archive to find résumés.","title":"Résumé archive","summary":"Searches the résumé archive."},
+          "example:archive7/v1": {"guide":"Use the archive to find résumés.","title":"Résumé archive","summary":"Searches the résumé archive."},
+          "example:archive8/v1": {"guide":"Use the archive to find résumés.","title":"Résumé archive","summary":"Searches the résumé archive."},
+          "example:archive9/v1": {"guide":"Use the archive to find résumés.","title":"Résumé archive","summary":"Searches the résumé archive."},
+          "example:archive10/v1": {"guide":"Use the archive to find résumés.","title":"Résumé archive","summary":"Searches the résumé archive."},
+          "example:archive11/v1": {"guide":"Use the archive to find résumés.","title":"Résumé archive","summary":"Searches the résumé archive."},
+          "example:archive12/v1": {"guide":"Use the archive to find résumés.","title":"Résumé archive","summary":"Searches the résumé archive."},
+          "example:archive13/v1": {"guide":"Use the archive to find résumés.","title":"Résumé archive","summary":"Searches the résumé archive."},
+          "example:archive14/v1": {"guide":"Use the archive to find résumés.","title":"Résumé archive","summary":"Searches the résumé archive."},
+          "example:archive15/v1": {"guide":"Use the archive to find résumés.","title":"Résumé archive","summary":"Searches the résumé archive."},
+          "example:archive16/v1": {"guide":"Use the archive to find résumés.","title":"Résumé archive","summary":"Searches the résumé archive."},
+          "example:archive17/v1": {"guide":"Use the archive to find résumés.","title":"Résumé archive","summary":"Searches the résumé archive."},
+          "example:archive18/v1": {"guide":"Use the archive to find résumés.","title":"Résumé archive","summary":"Searches the résumé archive."},
+          "example:archive19/v1": {"guide":"Use the archive to find résumés.","title":"Résumé archive","summary":"Searches the résumé archive."},
+          "example:archive20/v1": {"guide":"Use the archive to find résumés.","title":"Résumé archive","summary":"Searches the résumé archive."},
+          "example:archive21/v1": {"guide":"Use the archive to find résumés.","title":"Résumé archive","summary":"Searches the résumé archive."},
+          "example:archive22/v1": {"guide":"Use the archive to find résumés.","title":"Résumé archive","summary":"Searches the résumé archive."},
+          "example:archive23/v1": {"guide":"Use the archive to find résumés.","title":"Résumé archive","summary":"Searches the résumé archive."},
+          "example:archive24/v1": {"guide":"Use the archive to find résumés.","title":"Résumé archive","summary":"Searches the résumé archive."},
+          "example:archive25/v1": {"guide":"Use the archive to find résumés.","title":"Résumé archive","summary":"Searches the résumé archive."},
+          "example:archive26/v1": {"guide":"Use the archive to find résumés.","title":"Résumé archive","summary":"Searches the résumé archive."},
+          "example:archive27/v1": {"guide":"Use the archive to find résumés.","title":"Résumé archive","summary":"Searches the résumé archive."},
+          "example:archive28/v1": {"guide":"Use the archive to find résumés.","title":"Résumé archive","summary":"Searches the résumé archive."},
+          "example:archive29/v1": {"guide":"Use the archive to find résumés.","title":"Résumé archive","summary":"Searches the résumé archive."},
+          "example:archive30/v1": {"guide":"Use the archive to find résumés.","title":"Résumé archive","summary":"Searches the résumé archive."},
+          "example:archive31/v1": {"guide":"Use the archive to find résumés.","title":"Résumé archive","summary":"Searches the résumé archive."},
+          "example:archive32/v1": {"guide":"Use the archive to find résumés.","title":"Résumé archive","summary":"Searches the résumé archive."}
+        }
+      },
+      "field": "capability_guides"
+    },
+    {
+      "name": "undefined unprefixed tag",
+      "answer": {
+        "generation": "g1",
+        "catalog_digest": "d1",
+        "tools": [{"name":"read","semantics":1,"schema_digest":"s1","input_schema":{"type":"object"},"capabilities":["archive/v1"]}],
+        "capability_guides": {
+          "archive/v1": {"guide":"## Reading files"}
+        }
+      },
+      "field": "capability_guides[archive/v1]"
+    },
+    {
+      "name": "malformed namespaced tag",
+      "answer": {
+        "generation": "g1",
+        "catalog_digest": "d1",
+        "tools": [{"name":"read","semantics":1,"schema_digest":"s1","input_schema":{"type":"object"},"capabilities":["example:archive/v01"]}],
+        "capability_guides": {
+          "example:archive/v01": {"guide":"Use the archive to find résumés.","title":"Résumé archive","summary":"Searches the résumé archive."}
+        }
+      },
+      "field": "capability_guides[example:archive/v01]"
+    },
+    {
+      "name": "empty guide",
+      "answer": {
+        "generation": "g1",
+        "catalog_digest": "d1",
+        "tools": [{"name":"read","semantics":1,"schema_digest":"s1","input_schema":{"type":"object"},"capabilities":["code.read/v1"]}],
+        "capability_guides": {
+          "code.read/v1": {"guide":""}
+        }
+      },
+      "field": "capability_guides[code.read/v1].guide"
+    },
+    {
+      "name": "guide is 4097 UTF-8 bytes",
+      "answer": {
+        "generation": "g1",
+        "catalog_digest": "d1",
+        "tools": [{"name":"read","semantics":1,"schema_digest":"s1","input_schema":{"type":"object"},"capabilities":["code.read/v1"]}],
+        "capability_guides": {
+          "code.read/v1": {"guide":"ééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééx"}
+        }
+      },
+      "field": "capability_guides[code.read/v1].guide"
+    },
+    {
+      "name": "defined tag supplies a title",
+      "answer": {
+        "generation": "g1",
+        "catalog_digest": "d1",
+        "tools": [{"name":"read","semantics":1,"schema_digest":"s1","input_schema":{"type":"object"},"capabilities":["code.read/v1"]}],
+        "capability_guides": {
+          "code.read/v1": {"guide":"## Reading files","title":"File contents"}
+        }
+      },
+      "field": "capability_guides[code.read/v1].title"
+    },
+    {
+      "name": "defined tag supplies a summary",
+      "answer": {
+        "generation": "g1",
+        "catalog_digest": "d1",
+        "tools": [{"name":"read","semantics":1,"schema_digest":"s1","input_schema":{"type":"object"},"capabilities":["code.read/v1"]}],
+        "capability_guides": {
+          "code.read/v1": {"guide":"## Reading files","summary":"Reads a file."}
+        }
+      },
+      "field": "capability_guides[code.read/v1].summary"
+    },
+    {
+      "name": "namespaced tag omits title",
+      "answer": {
+        "generation": "g1",
+        "catalog_digest": "d1",
+        "tools": [{"name":"read","semantics":1,"schema_digest":"s1","input_schema":{"type":"object"},"capabilities":["example:archive/v1"]}],
+        "capability_guides": {
+          "example:archive/v1": {"guide":"Use the archive to find résumés.","summary":"Searches the résumé archive."}
+        }
+      },
+      "field": "capability_guides[example:archive/v1].title"
+    },
+    {
+      "name": "namespaced tag omits summary",
+      "answer": {
+        "generation": "g1",
+        "catalog_digest": "d1",
+        "tools": [{"name":"read","semantics":1,"schema_digest":"s1","input_schema":{"type":"object"},"capabilities":["example:archive/v1"]}],
+        "capability_guides": {
+          "example:archive/v1": {"guide":"Use the archive to find résumés.","title":"Résumé archive"}
+        }
+      },
+      "field": "capability_guides[example:archive/v1].summary"
+    },
+    {
+      "name": "title is 41 characters",
+      "answer": {
+        "generation": "g1",
+        "catalog_digest": "d1",
+        "tools": [{"name":"read","semantics":1,"schema_digest":"s1","input_schema":{"type":"object"},"capabilities":["example:archive/v1"]}],
+        "capability_guides": {
+          "example:archive/v1": {"guide":"Use the archive to find résumés.","title":"Résumé collection and searchable archives","summary":"Searches the résumé archive."}
+        }
+      },
+      "field": "capability_guides[example:archive/v1].title"
+    },
+    {
+      "name": "summary is 121 characters",
+      "answer": {
+        "generation": "g1",
+        "catalog_digest": "d1",
+        "tools": [{"name":"read","semantics":1,"schema_digest":"s1","input_schema":{"type":"object"},"capabilities":["example:archive/v1"]}],
+        "capability_guides": {
+          "example:archive/v1": {"guide":"Use the archive to find résumés.","title":"Résumé archive","summary":"Searches the résumé collection and returns matching records with excerpts, dates, and links to their digitized documents."}
+        }
+      },
+      "field": "capability_guides[example:archive/v1].summary"
+    },
+    {
+      "name": "guide tag not carried by any tool",
+      "answer": {
+        "generation": "g1",
+        "catalog_digest": "d1",
+        "tools": [{"name":"read","semantics":1,"schema_digest":"s1","input_schema":{"type":"object"},"capabilities":["code.edit/v1"]}],
+        "capability_guides": {
+          "code.read/v1": {"guide":"## Reading files"}
+        }
+      },
+      "field": "capability_guides[code.read/v1]",
+      "whole_answer": true
+    },
+    {
+      "name": "null instead of an object",
+      "answer": {
+        "generation": "g1",
+        "catalog_digest": "d1",
+        "tools": [{"name":"read","semantics":1,"schema_digest":"s1","input_schema":{"type":"object"},"capabilities":[]}],
+        "capability_guides": null
+      },
+      "field": "capability_guides"
+    }
+  ]
+}

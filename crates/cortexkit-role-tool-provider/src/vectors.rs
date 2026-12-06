@@ -98,6 +98,16 @@ pub const CATALOG_MODEL_JSON: &str =
 /// The optional tool list's accepted and refused requests.
 pub const CATALOG_TOOLS_JSON: &str =
     include_str!("../test-vectors/tool-provider-v1/catalog-tools.json");
+/// Accepted and refused requests to narrow a tool list to direct tools.
+pub const CATALOG_DIRECT_JSON: &str =
+    include_str!("../test-vectors/tool-provider-v1/catalog-direct.json");
+
+/// Shared capability display information and grouping examples.
+pub const CAPABILITY_INFO_JSON: &str =
+    include_str!("../test-vectors/tool-provider-v1/capability-info.json");
+/// Accepted and refused capability guides on catalog answers.
+pub const CAPABILITY_GUIDES_JSON: &str =
+    include_str!("../test-vectors/tool-provider-v1/capability-guides.json");
 
 /// Opt-in notice-template requests, answers and provider-bound refusals.
 pub const CATALOG_NOTICE_TEMPLATES_JSON: &str =
@@ -199,6 +209,8 @@ pub const FILES: &[(&str, &str)] = &[
     ("call-keepalive.json", CALL_KEEPALIVE_JSON),
     ("call-modes.json", CALL_MODES_JSON),
     ("catalog-answers.json", CATALOG_ANSWERS_JSON),
+    ("capability-info.json", CAPABILITY_INFO_JSON),
+    ("capability-guides.json", CAPABILITY_GUIDES_JSON),
     (
         "catalog-capabilities.json",
         include_str!("../test-vectors/tool-provider-v1/catalog-capabilities.json"),
@@ -210,6 +222,7 @@ pub const FILES: &[(&str, &str)] = &[
     ),
     ("catalog-requests.json", CATALOG_REQUESTS_JSON),
     ("catalog-tools.json", CATALOG_TOOLS_JSON),
+    ("catalog-direct.json", CATALOG_DIRECT_JSON),
     ("catalog-schemas.json", CATALOG_SCHEMAS_JSON),
     ("composition-digest.json", COMPOSITION_DIGEST_JSON),
     ("tool-result-v1.json", TOOL_RESULT_V1_JSON),

@@ -9,7 +9,7 @@
 # production build never pulls in the suite.
 [package]
 name = "cortexkit-role-tool-provider"
-version = "0.15.26"
+version = "0.15.27"
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
@@ -67,6 +67,10 @@ required-features = ["test-vectors"]
 
 [[test]]
 name = "notice_templates"
+required-features = ["test-vectors"]
+
+[[test]]
+name = "capability_catalog"
 required-features = ["test-vectors"]
 
 [[test]]

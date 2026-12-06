@@ -39,8 +39,8 @@ use cortexkit_role_tool_provider_conformance::{
             STEP_FIELD,
         },
         catalog::{
-            check_model_param, composition_digest, schema_digest, select_tools, serves_call_mode,
-            system_text_digest, CatalogRequest, CatalogTool, ToolVersion,
+            check_model_param, composition_digest, schema_digest, select_direct, select_tools,
+            serves_call_mode, system_text_digest, CatalogRequest, CatalogTool, ToolVersion,
         },
         consumer_reads_held_reply_v1, consumer_reads_tool_result_v1,
         describe::{Major, RoleDescribe},
@@ -55,7 +55,7 @@ use cortexkit_role_tool_provider_conformance::{
             check_record_scope, parse_withdraw_request, resolve_carrier, CallerProblem,
             CarrierResolution, CompletedResult, StartedOutcome, WithdrawAnswer,
         },
-        CallMode, CATALOG_MODEL, CATALOG_TOOLS, REQUIRED_OPS,
+        CallMode, CATALOG_DIRECT, CATALOG_MODEL, CATALOG_TOOLS, REQUIRED_OPS,
     },
     CallModeProbe, CallSpec, Capability, Exchange, MinorVersionProbe, ObservedFrame, RouteFailure,
     ScopedPrincipals, ToolProviderSubject, ToolRoute, ToolVersionFixture,
@@ -240,8 +240,12 @@ pub struct Defects {
     pub ignore_catalog_tools: bool,
     /// Report an indexed tool-list refusal at the list field instead.
     pub wrong_catalog_tools_field: bool,
+    pub omit_catalog_direct: bool,
+    pub ignore_catalog_direct: bool,
+    pub wrong_catalog_direct_field: bool,
     /// The quick tool's `emits_events` is this JSON text instead of `false`.
     pub emits_events_override: Option<&'static str>,
+    pub uncarried_capability_guide: bool,
     /// Send the `held` marker to content-only routes without `held-reply/v1`.
     pub held_on_content_only: bool,
     /// Omit the held marker even on a fully declared route.
@@ -527,6 +531,9 @@ impl Module {
         }
         if !self.defects.omit_catalog_tools {
             role.capabilities.push(CATALOG_TOOLS.into());
+            if !self.defects.omit_catalog_direct {
+                role.capabilities.push(CATALOG_DIRECT.into());
+            }
         }
         if let Some(token) = self.defects.session_notices_token {
             role.capabilities.push(token.into());
@@ -621,6 +628,7 @@ impl Module {
         if let Some(param) = request.params.keys().find(|param| match param.as_str() {
             "scope" | "model" => false,
             "tools" => self.defects.omit_catalog_tools,
+            "direct" => self.defects.omit_catalog_tools || self.defects.omit_catalog_direct,
             _ => true,
         }) {
             return Err(errors::invalid_request(
@@ -700,6 +708,21 @@ impl Module {
                 }
             })?
         };
+        let direct = select_direct(&request.params, &selected).map_err(|error| {
+            if self.defects.wrong_catalog_direct_field
+                && errors::invalid_request_field(&error)
+                    .is_some_and(|field| field.starts_with("params.direct["))
+            {
+                errors::invalid_request("params.direct", error.message)
+            } else {
+                error
+            }
+        })?;
+        let selected = if self.defects.ignore_catalog_direct {
+            selected
+        } else {
+            direct
+        };
         let mut tools: Vec<Value> = selected
             .iter()
             .map(serde_json::to_value)
@@ -755,6 +778,9 @@ impl Module {
         }
         if request.notice_templates == Some(true) {
             answer["notice_templates"] = json!([]);
+        }
+        if self.defects.uncarried_capability_guide {
+            answer["capability_guides"] = json!({"browser.use/v1": {"guide": "Use a browser."}});
         }
         let mut digestable = answer.clone();
         digestable.as_object_mut().unwrap().remove("catalog_digest");

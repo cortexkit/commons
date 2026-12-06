@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.15.27
+
+- Give each defined capability tag a shared title, summary and kind. Add
+  optional `capability_guides` to catalog answers for per-provider Markdown
+  help. Catalogs without guides keep their existing bytes and digests.
+- Add `tool-catalog-direct/v1`: `params.direct` selects the tools a catalog
+  returns from `params.tools`, leaving the other selected tools available only
+  through codemode.
+
 ## 0.15.26
 
 - Add the optional `step` tool-call member, with helpers and vectors for model

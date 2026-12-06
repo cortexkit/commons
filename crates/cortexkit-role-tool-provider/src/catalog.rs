@@ -8,7 +8,7 @@
 //! Tools the project disables are omitted. Tool names and argument schemas
 //! never depend on the composition; descriptions and system text may.
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Map, Value};
@@ -176,6 +176,57 @@ fn requested_tool_names<'a>(
         }
         if served.as_ref().is_some_and(|served| !served.contains(name)) {
             return Err(refusal("this request does not serve the named tool"));
+        }
+    }
+    Ok(Some(names))
+}
+
+/// Check the optional `params.direct` list against the same request's `params.tools`.
+/// Providers advertise [`crate::CATALOG_DIRECT`] to accept this list.
+pub fn check_direct_param(params: &Map<String, Value>) -> Result<(), ErrorBody> {
+    requested_direct_names(params).map(|_| ())
+}
+
+/// Narrow the tools returned by [`select_tools`] to the direct tools, in
+/// provider order. With no `direct` list, keep the existing selection.
+pub fn select_direct<'a>(
+    params: &Map<String, Value>,
+    tools: &[&'a CatalogTool],
+) -> Result<Vec<&'a CatalogTool>, ErrorBody> {
+    let direct = requested_direct_names(params)?;
+    Ok(tools
+        .iter()
+        .copied()
+        .filter(|tool| {
+            direct
+                .as_ref()
+                .is_none_or(|names| names.contains(tool.name.as_str()))
+        })
+        .collect())
+}
+
+fn requested_direct_names(params: &Map<String, Value>) -> Result<Option<HashSet<&str>>, ErrorBody> {
+    let Some(list) = params.get("direct") else {
+        return Ok(None);
+    };
+    let list = list
+        .as_array()
+        .ok_or_else(|| errors::invalid_request("params.direct", "direct must be an array"))?;
+    let tools = requested_tool_names(params, None)?
+        .ok_or_else(|| errors::invalid_request("params.direct", "direct requires params.tools"))?;
+    let mut names = HashSet::new();
+    for (index, entry) in list.iter().enumerate() {
+        let refusal =
+            |message| errors::invalid_request(&format!("params.direct[{index}]"), message);
+        let name = entry
+            .as_str()
+            .filter(|name| !name.is_empty())
+            .ok_or_else(|| refusal("tool name must be a non-empty string"))?;
+        if !names.insert(name) {
+            return Err(refusal("tool name is repeated"));
+        }
+        if !tools.contains(name) {
+            return Err(refusal("tool name is not in params.tools"));
         }
     }
     Ok(Some(names))
@@ -424,6 +475,14 @@ pub struct CatalogAnswer {
         deserialize_with = "decode_notice_templates"
     )]
     pub notice_templates: Option<Vec<Value>>,
+    /// Provider-specific help for capability tags carried by the tools.
+    /// Nonempty maps are covered by `catalog_digest`.
+    #[serde(
+        default,
+        skip_serializing_if = "BTreeMap::is_empty",
+        deserialize_with = "decode_capability_guides"
+    )]
+    pub capability_guides: BTreeMap<String, CapabilityGuide>,
     /// Session-level capabilities, keyed by name ([`session_capabilities`]),
     /// each declared with the value `true`.
     #[serde(default, skip_serializing_if = "Map::is_empty")]
@@ -480,6 +539,12 @@ impl CatalogAnswer {
         self
     }
 
+    /// Include provider-specific capability help; an empty map encodes as absence.
+    pub fn with_capability_guides(mut self, guides: BTreeMap<String, CapabilityGuide>) -> Self {
+        self.capability_guides = guides;
+        self
+    }
+
     /// Set the session-level capability declarations.
     pub fn with_capabilities(mut self, capabilities: Map<String, Value>) -> Self {
         self.capabilities = capabilities;
@@ -508,6 +573,110 @@ impl CatalogAnswer {
     pub fn lists_preset(&self, preset: &str) -> bool {
         self.presets.iter().any(|listed| listed == preset)
     }
+}
+
+/// A provider's Markdown help for a capability. Only namespaced tags supply
+/// their own title and summary; defined tags use [`crate::capability::info`].
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[non_exhaustive]
+pub struct CapabilityGuide {
+    pub guide: String,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "decode_present_string"
+    )]
+    pub title: Option<String>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "decode_present_string"
+    )]
+    pub summary: Option<String>,
+}
+
+impl CapabilityGuide {
+    /// Make a guide using the shared title and summary of a defined tag.
+    pub fn new(guide: impl Into<String>) -> Self {
+        Self {
+            guide: guide.into(),
+            title: None,
+            summary: None,
+        }
+    }
+}
+
+fn decode_present_string<'de, D: Deserializer<'de>>(
+    decoder: D,
+) -> Result<Option<String>, D::Error> {
+    String::deserialize(decoder).map(Some)
+}
+
+fn decode_capability_guides<'de, D: Deserializer<'de>>(
+    decoder: D,
+) -> Result<BTreeMap<String, CapabilityGuide>, D::Error> {
+    use serde::de::Error;
+
+    let guides = BTreeMap::<String, Value>::deserialize(decoder)
+        .map_err(|error| D::Error::custom(format!("capability_guides: {error}")))?;
+    let guides = guides
+        .into_iter()
+        .map(|(tag, value)| {
+            let guide = serde_json::from_value(value)
+                .map_err(|error| D::Error::custom(format!("capability_guides[{tag}]: {error}")))?;
+            Ok((tag, guide))
+        })
+        .collect::<Result<_, D::Error>>()?;
+    check_capability_guide_entries(&guides).map_err(D::Error::custom)?;
+    Ok(guides)
+}
+
+fn check_capability_guide_entries(
+    guides: &BTreeMap<String, CapabilityGuide>,
+) -> Result<(), String> {
+    if guides.len() > 32 {
+        return Err("capability_guides: at most 32 entries".into());
+    }
+    for (tag, entry) in guides {
+        let field = format!("capability_guides[{tag}]");
+        crate::check_capability_tag(tag).map_err(|error| format!("{field}: {error}"))?;
+        if !(1..=4096).contains(&entry.guide.len()) {
+            return Err(format!("{field}.guide: expected 1–4096 bytes of Markdown"));
+        }
+        for (name, value, max_chars) in [
+            ("title", entry.title.as_deref(), 40),
+            ("summary", entry.summary.as_deref(), 120),
+        ] {
+            if tag.contains(':') {
+                if !value.is_some_and(|text| (1..=max_chars).contains(&text.chars().count())) {
+                    return Err(format!(
+                        "{field}.{name}: a namespaced tag requires 1–{max_chars} characters"
+                    ));
+                }
+            } else if value.is_some() {
+                return Err(format!("{field}.{name}: must be absent for a defined tag"));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Check the guide bounds and that each guide's tag is carried by at least one
+/// tool in this answer. Decoding the guide map alone cannot check the tools.
+pub fn check_capability_guides(answer: &CatalogAnswer) -> Result<(), String> {
+    check_capability_guide_entries(&answer.capability_guides)?;
+    for tag in answer.capability_guides.keys() {
+        if !answer
+            .tools
+            .iter()
+            .any(|tool| tool.capabilities.contains(tag))
+        {
+            return Err(format!(
+                "capability_guides[{tag}]: no tool in the answer carries this tag"
+            ));
+        }
+    }
+    Ok(())
 }
 
 /// The most system-notice templates one catalog answer may carry.
@@ -1628,6 +1797,34 @@ mod tests {
         let params = unserved["params"].as_object().unwrap();
         assert!(check_tools_param(params).is_ok());
         assert_tools_refusal(unserved, select_tools(params, &served).unwrap_err());
+    }
+
+    #[test]
+    fn catalog_direct_vectors_check_shape_selection_and_order() {
+        let vectors = vectors::load("catalog-direct.json");
+        let served: Vec<_> = vectors["served"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|name| CatalogTool {
+                name: name.as_str().unwrap().into(),
+                ..CatalogTool::default()
+            })
+            .collect();
+        for case in vectors["accept"].as_array().unwrap() {
+            let params = case["params"].as_object().unwrap();
+            assert!(check_direct_param(params).is_ok(), "{}", case["name"]);
+            let selected = select_tools(params, &served).unwrap();
+            let direct = select_direct(params, &selected).unwrap();
+            let names: Vec<_> = direct.iter().map(|tool| &tool.name).collect();
+            assert_eq!(json!(names), case["selected"], "{}", case["name"]);
+        }
+        for case in vectors["refuse"].as_array().unwrap() {
+            let params = case["params"].as_object().unwrap();
+            let selected = select_tools(params, &served).unwrap();
+            assert_tools_refusal(case, check_direct_param(params).unwrap_err());
+            assert_tools_refusal(case, select_direct(params, &selected).unwrap_err());
+        }
     }
 
     fn assert_tools_refusal(case: &Value, error: ErrorBody) {

@@ -20,6 +20,7 @@
 
 pub mod call;
 pub mod call_yield;
+pub mod capability;
 pub mod catalog;
 pub mod describe;
 pub mod errors;
@@ -74,6 +75,10 @@ pub const CATALOG_MODEL: &str = "tool-catalog-model/v1";
 /// The optional `role.describe` capability for accepting `params.tools` on
 /// ordinary catalog requests.
 pub const CATALOG_TOOLS: &str = "tool-catalog-tools/v1";
+
+/// The optional `role.describe` capability for accepting `params.direct` on
+/// ordinary catalog requests.
+pub const CATALOG_DIRECT: &str = "tool-catalog-direct/v1";
 
 /// Optional capability promising the `tool.views` operation.
 pub const TOOL_VIEWS_CAPABILITY: &str = "tool-views/v1";
@@ -521,29 +526,36 @@ mod capability_tag_tests {
         }
     }
 
-    /// The contract's table of defined tags and `DEFINED_CAPABILITY_TAGS` must
-    /// list the same tags in the same order, so a tag defined in one place is
-    /// never missing from the other.
+    /// The contract table and Rust definitions give each tag the same position
+    /// and display information.
     #[test]
     fn the_contract_table_lists_exactly_the_defined_tags() {
         let contract = include_str!("../CONTRACT.md");
         let table = contract
-            .split_once("| Tag | The tool |")
+            .split_once("| Tag | The tool | Title | Summary | Kind |")
             .expect("CONTRACT.md has the defined-tag table")
             .1;
-        let tags: Vec<&str> = table
+        let rows: Vec<_> = table
             .lines()
             .skip(2)
             .map(str::trim)
             .take_while(|line| line.starts_with('|'))
             .map(|line| {
-                line.trim_start_matches("| `")
-                    .split_once('`')
-                    .expect("each row starts with a backquoted tag")
-                    .0
+                let columns: Vec<_> = line.trim_matches('|').split('|').map(str::trim).collect();
+                let [tag, _, title, summary, kind] = columns.as_slice() else {
+                    panic!("expected five columns in {line}");
+                };
+                (tag.trim_matches('`'), *title, *summary, *kind)
             })
             .collect();
+        let tags: Vec<_> = rows.iter().map(|row| row.0).collect();
         assert_eq!(tags, DEFINED_CAPABILITY_TAGS);
+        assert_eq!(rows.len(), capability::CAPABILITY_INFO.len());
+        for ((tag, title, summary, kind), info) in rows.into_iter().zip(capability::CAPABILITY_INFO)
+        {
+            assert_eq!((tag, title, summary), (info.tag, info.title, info.summary));
+            assert_eq!(serde_json::to_value(info.kind).unwrap(), kind, "{tag}");
+        }
     }
 
     #[test]

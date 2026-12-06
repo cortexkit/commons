@@ -1,0 +1,58 @@
+{
+  "_about": "Optional params.direct narrows the tools named by params.tools in provider order, including to no model tools. Refuse the first offending field.",
+  "served": ["example_read", "example_write", "example_find"],
+  "accept": [
+    {
+      "name": "no direct selector keeps the tools selection",
+      "params": {"tools": ["example_find", "example_read"]},
+      "selected": ["example_read", "example_find"]
+    },
+    {
+      "name": "direct subset uses provider order",
+      "params": {"tools": ["example_find", "example_write", "example_read"], "direct": ["example_find", "example_read"]},
+      "selected": ["example_read", "example_find"]
+    },
+    {
+      "name": "empty direct list returns no tools",
+      "params": {"tools": ["example_write"], "direct": []},
+      "selected": []
+    },
+    {
+      "name": "all selected tools are direct",
+      "params": {"tools": ["example_find", "example_write"], "direct": ["example_find", "example_write"]},
+      "selected": ["example_write", "example_find"]
+    }
+  ],
+  "refuse": [
+    {
+      "name": "direct is not an array",
+      "params": {"tools": ["example_read"], "direct": "example_read"},
+      "error": {"code": "invalid_request", "detail": {"field": "params.direct"}}
+    },
+    {
+      "name": "even an empty direct list requires tools",
+      "params": {"direct": []},
+      "error": {"code": "invalid_request", "detail": {"field": "params.direct"}}
+    },
+    {
+      "name": "non-string element before another malformed element",
+      "params": {"tools": ["example_read"], "direct": ["example_read", false, ""]},
+      "error": {"code": "invalid_request", "detail": {"field": "params.direct[1]"}}
+    },
+    {
+      "name": "empty direct name",
+      "params": {"tools": ["example_read"], "direct": ["example_read", ""]},
+      "error": {"code": "invalid_request", "detail": {"field": "params.direct[1]"}}
+    },
+    {
+      "name": "repeated direct name",
+      "params": {"tools": ["example_read"], "direct": ["example_read", "example_read"]},
+      "error": {"code": "invalid_request", "detail": {"field": "params.direct[1]"}}
+    },
+    {
+      "name": "served tool outside params.tools before a malformed element",
+      "params": {"tools": ["example_read"], "direct": ["example_write", false]},
+      "error": {"code": "invalid_request", "detail": {"field": "params.direct[0]"}}
+    }
+  ]
+}

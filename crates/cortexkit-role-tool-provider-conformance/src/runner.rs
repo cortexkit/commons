@@ -12,8 +12,8 @@ use cortexkit_role_harness::{
 use cortexkit_role_tool_provider::{
     call::{step_body, CallStep, SchemaPin, ToolMajorPin, CALL_KEY_FIELD, SCHEMA_PIN_FIELD},
     catalog::{
-        check_flat_schema, check_modes, check_presets, check_reply, is_schema_digest,
-        schema_digest, session_capabilities, system_text_digest, CatalogAnswer,
+        check_capability_guides, check_flat_schema, check_modes, check_presets, check_reply,
+        is_schema_digest, schema_digest, session_capabilities, system_text_digest, CatalogAnswer,
     },
     check_capability_tag,
     describe::check_describe,
@@ -22,7 +22,8 @@ use cortexkit_role_tool_provider::{
     lint_input_schema, ops, points,
     result::{validate, ResultFormat, ToolResult, MAX_RESULT_BYTES},
     withdraw::{WithdrawAnswer, TARGET_CALL_KEY_FIELD},
-    CallMode, CATALOG_MODEL, CATALOG_TOOLS, HELD_REPLY_V1, PROVIDES, TOOL_RESULT_V1_CAPABILITY,
+    CallMode, CATALOG_DIRECT, CATALOG_MODEL, CATALOG_TOOLS, HELD_REPLY_V1, PROVIDES,
+    TOOL_RESULT_V1_CAPABILITY,
 };
 use futures_util::future::join;
 use serde_json::{json, Value};
@@ -114,6 +115,7 @@ where
     let mut capabilities = subject.capabilities();
     capabilities.remove(&Capability::CatalogModel);
     capabilities.remove(&Capability::CatalogTools);
+    capabilities.remove(&Capability::CatalogDirect);
     capabilities.remove(&Capability::SessionNotices);
     // A provider may serve every known mode on every tool. Without a
     // restricted probe there is no refusal to exercise, so report a skip.
@@ -153,6 +155,7 @@ where
     for (token, capability) in [
         (CATALOG_MODEL, Capability::CatalogModel),
         (CATALOG_TOOLS, Capability::CatalogTools),
+        (CATALOG_DIRECT, Capability::CatalogDirect),
         (
             cortexkit_role_tool_provider::SESSION_NOTICES_V1,
             Capability::SessionNotices,
@@ -514,6 +517,8 @@ where
             "catalog_model_malformed_refused" => self.catalog_model_malformed_refused().await,
             "catalog_tools_narrowed" => self.catalog_tools_narrowed().await,
             "catalog_tools_refused" => self.catalog_tools_refused().await,
+            "catalog_direct_narrowed" => self.catalog_direct_narrowed().await,
+            "catalog_direct_refused" => self.catalog_direct_refused().await,
             "system_text_digests_match_text" => self.system_text_digests_match_text().await,
             "system_text_facts_accepted"
             | "system_text_facts_malformed_refused"
@@ -702,8 +707,10 @@ where
         route: &S::Route,
         arguments: Value,
     ) -> Result<CatalogAnswer, String> {
-        serde_json::from_value(self.catalog_body(route, arguments).await?)
-            .map_err(|e| format!("tool.catalog answer does not decode: {e}"))
+        let answer = serde_json::from_value(self.catalog_body(route, arguments).await?)
+            .map_err(|e| format!("tool.catalog answer does not decode: {e}"))?;
+        check_capability_guides(&answer).map_err(|e| format!("invalid_answer: {e}"))?;
+        Ok(answer)
     }
 
     async fn catalog_body(&self, route: &S::Route, arguments: Value) -> Result<Value, String> {
@@ -1210,6 +1217,7 @@ where
         let mut arguments = self.subject.catalog_arguments();
         if let Some(params) = arguments.get_mut("params").and_then(Value::as_object_mut) {
             params.remove("tools");
+            params.remove("direct");
         }
         arguments
     }
@@ -1289,6 +1297,84 @@ where
             let mut arguments = arguments.clone();
             arguments["params"]["tools"] = case["params"]["tools"].clone();
             let what = format!("tool.catalog with params.tools: {}", case["name"]);
+            let field = case["error"]["detail"]["field"]
+                .as_str()
+                .ok_or_else(|| format!("{what}: missing expected refusal field"))?;
+            let error = expect_error(
+                &what,
+                request(&route, op_body(ops::TOOL_CATALOG, arguments)).await?,
+            )?;
+            expect_invalid_field(&error, field).map_err(|reason| format!("{what}: {reason}"))?;
+        }
+        Ok(())
+    }
+
+    async fn catalog_direct_narrowed(&self) -> CaseResult {
+        let route = self.plain_route().await?;
+        let arguments = self.catalog_arguments_without_tools();
+        let ordinary = self.catalog_for(&route, arguments.clone()).await?;
+        let names: Vec<_> = ordinary
+            .tools
+            .iter()
+            .take(3)
+            .map(|tool| tool.name.as_str())
+            .collect();
+        let (_, subset) = names
+            .split_last()
+            .ok_or("ordinary tool.catalog must answer with at least one tool")?;
+        let tools: Vec<_> = names.iter().rev().collect();
+        let mut probes = vec![names.as_slice(), &[]];
+        if !subset.is_empty() {
+            probes.push(subset);
+        }
+        for expected in probes {
+            let mut arguments = arguments.clone();
+            let direct: Vec<_> = expected.iter().rev().collect();
+            arguments["params"]["tools"] = json!(tools);
+            arguments["params"]["direct"] = json!(direct);
+            let answer = self.catalog_for(&route, arguments).await?;
+            let actual: Vec<_> = answer.tools.iter().map(|tool| tool.name.as_str()).collect();
+            if actual != expected {
+                return Err(format!(
+                    "params.direct {direct:?}: expected {expected:?} in provider order, got {actual:?}"
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    async fn catalog_direct_refused(&self) -> CaseResult {
+        let route = self.plain_route().await?;
+        let arguments = self.catalog_arguments_without_tools();
+        let ordinary = self.catalog_for(&route, arguments.clone()).await?;
+        let first = ordinary
+            .tools
+            .first()
+            .ok_or("ordinary tool.catalog must answer with at least one tool")?;
+        let vectors: Value =
+            serde_json::from_str(cortexkit_role_tool_provider::vectors::CATALOG_DIRECT_JSON)
+                .map_err(|e| format!("catalog direct vectors do not decode: {e}"))?;
+        for case in vectors["refuse"]
+            .as_array()
+            .ok_or("missing direct refusal vectors")?
+        {
+            let mut arguments = arguments.clone();
+            let mut direct = case["params"]["direct"].clone();
+            if let Some(fixture_name) = case["params"]["tools"][0].as_str() {
+                arguments["params"]["tools"] = json!([first.name]);
+                if let Some(list) = direct.as_array_mut() {
+                    for entry in list {
+                        if entry.as_str() == Some(fixture_name) {
+                            *entry = json!(first.name);
+                        } else if entry.as_str() == Some(first.name.as_str()) {
+                            // An outside name in the vector can match the live tool's name.
+                            *entry = json!(format!("{}_outside", first.name));
+                        }
+                    }
+                }
+            }
+            arguments["params"]["direct"] = direct;
+            let what = format!("tool.catalog with params.direct: {}", case["name"]);
             let field = case["error"]["detail"]["field"]
                 .as_str()
                 .ok_or_else(|| format!("{what}: missing expected refusal field"))?;

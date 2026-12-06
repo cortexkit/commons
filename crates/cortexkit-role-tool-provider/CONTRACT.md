@@ -413,9 +413,10 @@ responsibilities, not behaviors checked by this provider kit.
     - [pinned] `params.tools` narrows the catalog to named tools. It is a
       non-empty array of distinct, non-empty strings, each the name of a tool
       exactly as this provider serves it in the catalog reply (the host-facing
-      name, never a prefixed form). The reply holds exactly the named tools,
-      in the provider's own order; the order of the list means nothing. It
-      only removes tools: the set it selects from is the one the same request
+      name, never a prefixed form). Unless `params.direct` narrows it further,
+      the reply holds exactly the named tools in the provider's own order;
+      the order of the list means nothing. `params.tools` only removes tools:
+      the set it selects from is the one the same request
       without `params.tools` would answer, with its `preset` and every other
       param (such as `model` or `exclude`) applied first.
       - Refusals are `invalid_request`, never a guess:
@@ -436,11 +437,38 @@ responsibilities, not behaviors checked by this provider kit.
         the content digest covers only the served tools, and a `system_text`
         answered in the same request describes and names only them. Text
         about a tool the reply does not serve would steer the model toward a
-        call it cannot make.
+        call it cannot make. `params.direct` below is the exception: it separates
+        tools the model calls directly from tools a program can call.
       - A plan composer that wants part of a provider's tools puts the list
         in that plan item's `params`, like any other per-provider param. A
         change to the list changes the item's params, so a runner fetches the
         item again at its next refresh.
+    - [pinned] `params.direct` is an array of distinct, non-empty strings,
+      each a name in `params.tools`. It may be empty, but it requires
+      `params.tools` in the same request.
+      - Refusals are `invalid_request`: `detail.field: "params.direct"` when
+        the value is not an array or `params.tools` is absent, and
+        `detail.field: "params.direct[<i>]"`, with `<i>` the zero-based index,
+        for an element that is not a string, is empty, repeats an earlier
+        element, or names a tool outside `params.tools`. Refuse the first
+        offending element. Validation is `catalog::check_direct_param`;
+        narrowing the selected tools is `catalog::select_direct`.
+        `test-vectors/tool-provider-v1/catalog-direct.json` pins the acceptance
+        and refusal forms.
+      - A provider accepts it by advertising `tool-catalog-direct/v1`
+        (`CATALOG_DIRECT`) in `role.describe` capabilities, and a consumer
+        sends it only to a provider advertising that token. A provider without
+        the token refuses the key as undocumented, by the rule above.
+      - With `direct` present, the reply holds exactly its named tools in the
+        provider's own order. An empty `direct` returns no tools; a requested
+        `system_text` can still be answered. Only the returned tools are part
+        of the tool list covered by `catalog_digest`. The rest of `params.tools`
+        shapes wording only: descriptions and system text may name those tools
+        only as callable from codemode, and must never name a tool outside
+        `params.tools`. A runner offers the model every tool in the reply, so
+        codemode-only tools must not be in it; programs reach those tools
+        through the codemode provider's own catalog reads. Without `direct`,
+        `params.tools` behaves as before.
   - `preset` is the plan item's named variant, defined by the provider. It
     sits beside `params`, not inside it, so it never collides with a
     provider's own axis, and mirrors `system_text`'s `{preset?, params}`.
@@ -551,6 +579,18 @@ responsibilities, not behaviors checked by this provider kit.
     Routes that do not opt in keep their existing behavior.
   - When published, `tool_capabilities` in `role.describe` is the sorted,
     unique union of the per-tool capability tags in the full catalog.
+  - `capability_guides` is optional per-provider help for capabilities: an
+    object of at most 32 entries keyed by tags that pass `check_capability_tag`.
+    Each entry is `{guide, title?, summary?}`. `guide` is a nonempty Markdown
+    string of at most 4096 UTF-8 bytes. For a defined tag, `title` and `summary`
+    must be absent; the table below supplies both. For a namespaced tag, both
+    are required: a plain noun phrase of at most 40 characters and a sentence
+    of at most 120 characters, respectively, counting Unicode scalar values.
+    Refuse an entry whose tag is not carried by any tool in the same answer
+    (`catalog::check_capability_guides`).
+    A nonempty map is catalog content covered by `catalog_digest`. An absent
+    or empty map emits no new bytes, preserving existing catalogs and digests.
+    Older readers ignore the member: `CatalogAnswer` does not deny unknown fields.
   - `system_text`, when requested, is `{text, item_digest, preflight_digest,
     composition_digest, tool_names, rich_ui?}` (`SystemTextAnswer`), from the
     same configuration resolution as the catalog in the same reply.
@@ -566,7 +606,9 @@ responsibilities, not behaviors checked by this provider kit.
     it only with an earlier `preflight_digest` from the same provider, never
     with `item_digest`. `tool_names` lists, sorted and without
     duplicates, the model-facing names of the tools the text was composed
-    for; it is required whenever `text` is present. A runner compares it with
+    for; it is required whenever `text` is present. With `params.direct`,
+    `tool_names` lists the direct tools, not codemode-only tools the prose
+    may mention. A runner compares it with
     the names of the tools it fetched from the same provider and refuses the
     plan as `plan_stale` with a `text_tool_names` difference (`missing`,
     `unexpected`) when they differ, so text written for one tool set is
@@ -694,36 +736,48 @@ responsibilities, not behaviors checked by this provider kit.
     free for anyone). Data in this answer only. This document defines these
     unprefixed tags, each a promise any provider can make about a tool:
 
-    | Tag | The tool |
-    |---|---|
-    | `shell.exec/v1` | runs a shell command in the session's workspace and returns its output and exit status |
-    | `code.read/v1` | returns file contents, whole or by range |
-    | `code.edit/v1` | changes files in the workspace |
-    | `code.search/v1` | finds code in the session's own workspace by text, regular expression or meaning |
-    | `code.files/v1` | lists or finds files by path pattern |
-    | `code.outline/v1` | returns the structure of a file or directory (symbols, headings) |
-    | `code.callgraph/v1` | answers caller, callee and impact questions about code |
-    | `code.diagnostics/v1` | returns compiler or linter diagnostics |
-    | `browser.use/v1` | drives a web browser session: navigates, reads the page and acts on it |
-    | `computer.use/v1` | drives desktop applications: reads their state and acts on them |
-    | `git.history/v1` | reads repository history: commits, file contents at a revision, and diffs between revisions, without changing the repository |
-    | `web.search/v1` | searches the general web and returns results |
-    | `github.read/v1` | reads GitHub issues, pull requests and repository data, without changing anything on GitHub |
-    | `code.search.public/v1` | searches code across public code hosts, outside the session's own workspace |
-    | `tool.view/v1` | has an interface view the apps can render for its calls, published in its module's `rich_ui` manifest descriptor and keyed by the tool's `schema_pin` |
-    | `llm.classify/v1` | classifies one item with a model and returns its answers |
-    | `llm.extract/v1` | extracts typed fields from one item with a model |
-    | `llm.complete/v1` | returns one model completion for a prompt, with no tools, from a model chosen for an iq/eq demand |
-    | `call.yield/v1` | can hand back a waiting call through `tool.yield` under §4.6 without cancelling the work |
+    | Tag | The tool | Title | Summary | Kind |
+    |---|---|---|---|---|
+    | `shell.exec/v1` | runs a shell command in the session's workspace and returns its output and exit status | Shell commands | Runs a command in the workspace and returns its output and exit status. | activity |
+    | `code.read/v1` | returns file contents, whole or by range | Code reading | Reads file contents, whole or by line range. | activity |
+    | `code.edit/v1` | changes files in the workspace | Code editing | Changes files in the workspace. | activity |
+    | `code.search/v1` | finds code in the session's own workspace by text, regular expression or meaning | Code search | Finds code in the workspace by text, pattern or meaning. | activity |
+    | `code.files/v1` | lists or finds files by path pattern | File finding | Lists or finds files by path pattern. | activity |
+    | `code.outline/v1` | returns the structure of a file or directory (symbols, headings) | Code outline | Shows the structure of a file or folder: symbols and headings. | activity |
+    | `code.callgraph/v1` | answers caller, callee and impact questions about code | Call graph | Answers who calls what, and what a change affects. | activity |
+    | `code.diagnostics/v1` | returns compiler or linter diagnostics | Code diagnostics | Returns compiler and linter errors and warnings. | activity |
+    | `browser.use/v1` | drives a web browser session: navigates, reads the page and acts on it | Browser automation | Drives a web browser: opens pages, reads them and acts on them. | activity |
+    | `computer.use/v1` | drives desktop applications: reads their state and acts on them | Computer use | Drives desktop apps: reads what they show and acts on them. | activity |
+    | `git.history/v1` | reads repository history: commits, file contents at a revision, and diffs between revisions, without changing the repository | Git history | Reads commits, past file versions and diffs without changing the repository. | activity |
+    | `web.search/v1` | searches the general web and returns results | Web search | Searches the web and returns results. | activity |
+    | `github.read/v1` | reads GitHub issues, pull requests and repository data, without changing anything on GitHub | GitHub reading | Reads GitHub issues, pull requests and repository data. | activity |
+    | `code.search.public/v1` | searches code across public code hosts, outside the session's own workspace | Public code search | Searches code on public code hosts outside the workspace. | activity |
+    | `tool.view/v1` | has an interface view the apps can render for its calls, published in its module's `rich_ui` manifest descriptor and keyed by the tool's `schema_pin` | App view | Has a view the apps can draw for its calls. | trait |
+    | `llm.classify/v1` | classifies one item with a model and returns its answers | Model classification | Classifies one item with a model. | activity |
+    | `llm.extract/v1` | extracts typed fields from one item with a model | Model extraction | Extracts typed fields from one item with a model. | activity |
+    | `llm.complete/v1` | returns one model completion for a prompt, with no tools, from a model chosen for an iq/eq demand | Model completion | Returns one model answer to a prompt, without tools. | activity |
+    | `call.yield/v1` | can hand back a waiting call through `tool.yield` under §4.6 without cancelling the work | Hand back waiting calls | Can hand back a call that is still waiting without cancelling its work. | trait |
 
-    A defined tag promises only the activity in its row. Everything else is
-    the provider's own: its arguments, permission grants, consent flow,
+    A title is a plain noun phrase of at most 40 characters. A summary is
+    one sentence of at most 120 characters. The title and summary of a
+    defined tag come only from this table, never from a provider.
+
+    An `activity` names a concept a person can turn on or off; the apps
+    group tools by their defined activity tags, in the order each tool lists
+    them. If a tool has no defined activity tag, each of its namespaced tags
+    forms a group, also in the order listed. A `trait` describes a property of
+    a tool and never forms a group. A tool with no groups (including tools
+    with only traits or no tags) appears under “Other tools”.
+
+    A defined tag promises only what its row says about the tool. Everything
+    else is the provider's own: its arguments, permission grants, consent flow,
     element or object identifiers, output format and refusal wording. A
     consumer that matched a defined tag must not depend on any of those. A
     provider that wants consumers to match its specific contract adds its own
     namespaced tag beside the defined one (for example
     `example-browser:browser.use/v1`), and a consumer that depends on that contract
-    pins the namespaced tag.
+    pins the namespaced tag. Such a twin pins the provider's contract, not
+    a separate concept.
 
     The three `llm.*` tags are the exception: each also promises the request
     and result shapes that the `cortexkit-llm-tools` crate defines for it, so
@@ -1856,6 +1910,7 @@ CI against its real module over a real route; never against a double.
 | `catalog_schemas_flat`, `catalog_schemas_portable`, `catalog_reply_valid`, `catalog_modes_valid`, `catalog_emits_events_boolean`, `catalog_schema_digest_stable`, `catalog_digest_only`, `catalog_unknown_preset_refused` | — |
 | `catalog_model_malformed_refused` | `tool-catalog-model/v1` advertised in `role.describe` |
 | `catalog_tools_narrowed`, `catalog_tools_refused` | `tool-catalog-tools/v1` advertised in `role.describe` |
+| `catalog_direct_narrowed`, `catalog_direct_refused` | `tool-catalog-direct/v1` advertised in `role.describe` |
 | `catalog_listed_presets_served` | `presets` listed in the live preset-less catalog answer |
 | `call_mode_matches_catalog` | `call_modes` (restricted tool probe and routes with known bind modes) |
 | `system_text_digests_match_text`, `system_text_preflight_digest_stable` | `system_text` |
@@ -1968,6 +2023,15 @@ its entry in the full answer. A subject whose catalog has one tool runs only
 the first request. The second sends every malformed list in `catalog-tools.json`, plus a
 list naming a tool absent from the full answer, and requires `invalid_request`
 naming the field the vector gives.
+
+The `catalog_direct_narrowed` and `catalog_direct_refused` cases run only for
+the live `tool-catalog-direct/v1` advertisement. The first takes up to three
+names from the ordinary catalog, then sends `params.tools` with those names
+and `params.direct` with all, none, or a proper nonempty subset of them when
+possible. It sends the lists in reverse order and requires the returned names
+in provider order. The second sends the invalid requests from
+`catalog-direct.json`, using a served tool name, and requires `invalid_request`
+naming the field each vector gives.
 
 The `catalog_listed_presets_served` case is gated by the live catalog, never
 a subject flag: it runs when the answer to the subject's catalog request,

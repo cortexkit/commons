@@ -178,6 +178,16 @@ pub const CASES: &[CaseSpec] = &[
         checks: "each malformed params.tools list and a list naming an unserved tool are refused as invalid_request naming the vector's field",
     },
     CaseSpec {
+        name: "catalog_direct_narrowed",
+        requires: &[Capability::CatalogDirect],
+        checks: "params.direct returns exactly the named tools in provider order, or no tools for an empty list",
+    },
+    CaseSpec {
+        name: "catalog_direct_refused",
+        requires: &[Capability::CatalogDirect],
+        checks: "each invalid params.direct request is refused as invalid_request naming the vector's field",
+    },
+    CaseSpec {
         name: "system_text_digests_match_text",
         requires: &[SystemText],
         checks: "a catalog requested with system_text includes text, item_digest equal to SHA-256 of its exact UTF-8 bytes, both digests as 64 lowercase hex characters, and sorted, deduplicated tool_names",

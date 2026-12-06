@@ -635,6 +635,20 @@ async fn catalog_tool_result_v1_declaration_cannot_be_opted_out_of() {
 }
 
 #[tokio::test]
+async fn capability_guides_are_refused_for_tags_no_catalog_tool_carries() {
+    let report = run(&FakeSubject::new(Defects {
+        uncarried_capability_guide: true,
+        ..Defects::default()
+    }))
+    .await;
+    let reason = failed(&report, "catalog_schemas_flat");
+    assert!(
+        reason.contains("invalid_answer: capability_guides[browser.use/v1]: no tool in the answer carries this tag"),
+        "{reason}"
+    );
+}
+
+#[tokio::test]
 async fn invalid_modes_fail_the_catalog_case_by_tool_and_member() {
     let report = run(&FakeSubject::new(Defects {
         invalid_modes: true,
@@ -807,6 +821,59 @@ async fn catalog_tools_cases_are_skipped_without_the_live_token() {
             })
         );
     }
+}
+
+#[tokio::test]
+async fn catalog_direct_cases_pass_when_a_provider_honors_the_list() {
+    let report = run(&FakeSubject::new(Defects::default())).await;
+    assert_passed(&report, "catalog_direct_narrowed");
+    assert_passed(&report, "catalog_direct_refused");
+}
+
+#[tokio::test]
+async fn catalog_direct_narrowed_fails_when_the_provider_ignores_the_list() {
+    let report = run(&FakeSubject::new(Defects {
+        ignore_catalog_direct: true,
+        ..Defects::default()
+    }))
+    .await;
+    let reason = failed(&report, "catalog_direct_narrowed");
+    assert!(reason.contains("params.direct []: expected []"), "{reason}");
+    assert_passed(&report, "catalog_direct_refused");
+}
+
+#[tokio::test]
+async fn catalog_direct_refused_fails_when_the_provider_names_the_wrong_field() {
+    let report = run(&FakeSubject::new(Defects {
+        wrong_catalog_direct_field: true,
+        ..Defects::default()
+    }))
+    .await;
+    assert_passed(&report, "catalog_direct_narrowed");
+    let reason = failed(&report, "catalog_direct_refused");
+    assert!(
+        reason.contains("not invalid_request {field: \"params.direct[1]\"}"),
+        "{reason}"
+    );
+}
+
+#[tokio::test]
+async fn catalog_direct_cases_are_skipped_without_the_live_token() {
+    let mut subject = FakeSubject::new(Defects {
+        omit_catalog_direct: true,
+        ..Defects::default()
+    });
+    subject.capabilities.insert(Capability::CatalogDirect);
+    let report = run(&subject).await;
+    for case in ["catalog_direct_narrowed", "catalog_direct_refused"] {
+        assert_eq!(
+            report.outcome(case),
+            Some(&CaseOutcome::Skipped {
+                missing: vec![Capability::CatalogDirect],
+            })
+        );
+    }
+    assert_passed(&report, "catalog_tools_narrowed");
 }
 
 #[tokio::test]
