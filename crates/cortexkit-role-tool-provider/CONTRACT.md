@@ -682,13 +682,18 @@ responsibilities, not behaviors checked by this provider kit.
     `version`. Older catalog readers ignore the optional member.
     - **Patch:** nothing a caller or model sees changes, for example adding
       an optional app record field or fixing an internal implementation.
-    - **Minor:** a compatible, model-visible change, for example a new
-      optional argument, updated description text, or a new optional result
-      field. A structural digest change needs at least a minor bump. A
-      description-only change is minor and does not change the digest.
-    - **Major:** an incompatible change, for example removing, renaming or
-      requiring an argument, or changing what it means. A provider that
-      cannot determine the level makes a major change.
+    - **Minor:** a model-visible change that leaves every remaining argument
+      meaning what it meant: a new optional argument, updated description
+      text, a new optional result field, or the removal of an argument, an
+      action or an enum value. A structural digest change needs at least a
+      minor bump. A description-only change is minor and does not change the
+      digest. A removal is minor because the call that still sends the
+      removed part is refused by name (see the same-major rule below), so it
+      fails visibly instead of doing something different.
+    - **Major:** a change to what a remaining argument means or accepts, for
+      example renaming an argument, making one required, changing its type,
+      or giving it a different meaning. A provider that cannot determine the
+      level makes a major change.
   - `modes` lists the call modes this tool serves: `classic`, `codemode` and
     `flow`. Absent means `["classic"]`. An explicit `["classic"]` decodes to
     absence (`None`), and both forms encode without `modes`, including a
@@ -768,6 +773,11 @@ responsibilities, not behaviors checked by this provider kit.
     forms a group, also in the order listed. A `trait` describes a property of
     a tool and never forms a group. A tool with no groups (including tools
     with only traits or no tags) appears under “Other tools”.
+
+    A tool carries every defined tag whose row describes something it does,
+    so a person who turns an activity off turns off every tool that does it.
+    In particular, any tool that creates, changes, moves or deletes files in
+    the workspace carries `code.edit/v1`, whatever else it also does.
 
     A defined tag promises only what its row says about the tool. Everything
     else is the provider's own: its arguments, permission grants, consent flow,
@@ -1022,7 +1032,11 @@ responsibilities, not behaviors checked by this provider kit.
   pin's structural digest. A call with an invalid argument, including an
   unknown new argument sent after rollback, is refused as that provider
   refuses arguments that fail its schema today. While serving a major, the provider keeps valid every argument that
-  any earlier minor or patch of that major could send.
+  any earlier minor or patch of that major could send, except a part a later
+  minor removed (an argument, action or enum value). A call that still sends a
+  removed part is refused the way the provider refuses any argument that fails
+  its schema, and the refusal names the removed part; the provider never
+  ignores it silently.
 - A different major is refused as `tool_major_changed`, with
   `detail: {tool, expected, current}`. `expected` is the call's exact pin;
   `current` is the provider's current `tp2` pin for that tool.

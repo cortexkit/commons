@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- Contract text: removing an argument, an action or an enum value is a minor
+  version change. A call that still sends the removed part is refused by name
+  like any argument that fails the schema, never ignored. Major is for changing
+  what a remaining argument means or accepts.
+- Contract text: a tool carries every defined tag whose row describes what it
+  does; any tool that creates, changes, moves or deletes workspace files
+  carries `code.edit/v1`.
+
 ## 0.15.27
 
 - Give each defined capability tag a shared title, summary and kind. Add
