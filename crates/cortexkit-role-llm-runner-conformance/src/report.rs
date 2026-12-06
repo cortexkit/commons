@@ -207,7 +207,7 @@ pub const CASES: &[CaseSpec] = &[
     case("cache_policy_send_refusals", CACHE, "invalid creating-send cache combinations and unknown zones are refused before acceptance naming the exact field"),
     case("cache_policy_continuation_refused", CACHE, "a continuation carrying cache is refused even when unchanged"),
     case("cache_policy_plan_and_send_refused", CACHE_PLAN, "a creating send carrying both plan and top-level cache is refused before writing"),
-    case("cache_policy_step_report", &[Capability::CachePolicy, Capability::StepEvents, Queue, TranscriptReads], "each model step reports ttl_ms or implicit and the session warming state"),
+    case("cache_policy_step_report", &[Capability::CachePolicy, Capability::StepEvents, Queue, TranscriptReads], "on a route reporting cache lifetime, each model step reports ttl_ms or implicit and the session warming state"),
     case("restart_survival_model_step", &[], "crash and orderly restart mid-model preserve the active run_id through its natural host end"),
     case("restart_survival_held_tool_call", &[], "a held keyed call survives both restart modes and executes at its provider exactly once"),
     case("restart_survival_send_handoff", &[], "a pre-restart handoff settles delivered or outcome_unknown and send_id replay never hands it twice"),

@@ -85,13 +85,39 @@ async fn cache_policy_faulty_runners_fail_each_case_by_name() {
         ("accept_send_invalid", "cache_policy_send_refusals"),
         ("accept_continuation", "cache_policy_continuation_refused"),
         ("accept_both", "cache_policy_plan_and_send_refused"),
-        ("missing_report", "cache_policy_step_report"),
     ] {
         let report = run(&subject(Some(mode))).await;
         let reason = failed(&report, name);
         eprintln!("FAIL {name} ({mode}): {reason}");
         assert_none_failed_but(&report, &[name]);
     }
+}
+
+#[tokio::test]
+async fn cache_policy_step_report_is_inapplicable_for_route_without_lifetime() {
+    let mut subject = subject(Some("missing_report"));
+    subject.test_route_reports_cache_lifetime = false;
+    let report = run(&subject).await;
+    for name in CASE_NAMES {
+        let outcome = report.outcome(name);
+        if *name == "cache_policy_step_report" {
+            assert!(
+                matches!(outcome, Some(CaseOutcome::Inapplicable { reason })
+                    if reason.contains("test_route_reports_cache_lifetime")),
+                "{name}: {outcome:?}"
+            );
+        } else {
+            assert_eq!(outcome, Some(&CaseOutcome::Passed), "{name}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn cache_policy_step_report_rejects_missing_report_on_reporting_route() {
+    let report = run(&subject(Some("missing_report"))).await;
+    let name = "cache_policy_step_report";
+    assert_eq!(failed(&report, name), "model step omitted cache report");
+    assert_none_failed_but(&report, &[name]);
 }
 
 #[tokio::test]

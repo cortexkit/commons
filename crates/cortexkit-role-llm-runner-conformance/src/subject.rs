@@ -973,6 +973,14 @@ pub trait LlmRunnerSubject: Harness {
         "Etc/UTC"
     }
 
+    /// Whether the scripted test route reports the model's cache lifetime.
+    /// Return `false` if the route leaves the lifetime unknown and the contract
+    /// requires its steps to omit `cache`. Only `cache_policy_step_report`
+    /// becomes inapplicable; other cache-policy cases still run.
+    fn test_route_reports_cache_lifetime(&self) -> bool {
+        true
+    }
+
     /// Whether this adapter drives hosts that outlive a runner process restart.
     /// False leaves the restart-survival experiments inapplicable. True
     /// requires `restart_survival` and skips cases that cut a held tool call.

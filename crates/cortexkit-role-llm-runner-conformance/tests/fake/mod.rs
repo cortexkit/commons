@@ -6715,6 +6715,7 @@ pub struct FakeSubject {
     pub turn_system: bool,
     pub turn_system_cleared: bool,
     pub cache_policy_zone: String,
+    pub test_route_reports_cache_lifetime: bool,
     pub keep_warm_fixture: bool,
     /// The cache lifetime this fixture's requests carry on their own, reported
     /// through `fixture_cache_lifetime` (a runner using vendor lifetimes).
@@ -6855,6 +6856,7 @@ impl FakeSubject {
             turn_system: true,
             turn_system_cleared: false,
             cache_policy_zone: "Etc/UTC".into(),
+            test_route_reports_cache_lifetime: true,
             keep_warm_fixture: false,
             keep_warm_lifetime: None,
             host_prefix_hook: false,
@@ -7199,6 +7201,10 @@ impl LlmRunnerSubject for FakeSubject {
     }
     fn cache_policy_zone(&self) -> &str {
         &self.cache_policy_zone
+    }
+
+    fn test_route_reports_cache_lifetime(&self) -> bool {
+        self.test_route_reports_cache_lifetime
     }
 
     fn routing_peer_error_replies(&self) -> bool {

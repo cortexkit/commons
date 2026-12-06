@@ -140,6 +140,12 @@ pub async fn run<S: LlmRunnerSubject>(case: &Case<'_, S>, name: &str) -> Result<
 where
     S::Route: RunnerRoute,
 {
+    if name == "cache_policy_step_report" && !case.subject.test_route_reports_cache_lifetime() {
+        return Ok(Ending::Inapplicable(
+            "the test route does not report cache lifetime (test_route_reports_cache_lifetime)"
+                .into(),
+        ));
+    }
     let mut session = open(case).await?;
     let described: RoleDescribe = decode(
         "describe",

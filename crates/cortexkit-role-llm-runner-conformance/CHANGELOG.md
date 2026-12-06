@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.19.11
+
+- If the kit's test route does not report cache lifetime, return `false` from
+  `LlmRunnerSubject::test_route_reports_cache_lifetime` to make only
+  `cache_policy_step_report` inapplicable. The contract requires steps on
+  such routes to omit `cache`. Reporting routes still require a cache report
+  on every model step, and the hook defaults to `true`.
+
 ## 0.19.10
 
 - Keep `media_descriptors_frame_budget` for oversized sibling arguments and
