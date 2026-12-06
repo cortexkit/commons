@@ -1285,6 +1285,19 @@ fn prune_entries(
     }
 }
 
+#[cfg(target_os = "macos")]
+fn executable_copy_command(dst: &Path) -> Command {
+    let mut command = Command::new("/bin/cp");
+    // The hosted macOS runner returned EIO from fcopyfile, not ENOSPC. The
+    // underlying I/O fault is outside this crate; cloning avoids the data-copy
+    // path that failed. Do not use -c on an existing destination: cp would
+    // unlink it instead of overwriting it.
+    if matches!(fs::symlink_metadata(dst), Err(err) if err.kind() == io::ErrorKind::NotFound) {
+        command.arg("-c");
+    }
+    command
+}
+
 /// Copies through a `cp` child on Unix: a writable descriptor held by this
 /// multi-threaded test process would be inherited by a child another thread
 /// forks at that moment, and executing the copy while that child still holds
@@ -1292,13 +1305,19 @@ fn prune_entries(
 fn copy_executable(src: &Path, dst: &Path) -> io::Result<()> {
     #[cfg(unix)]
     {
-        let status = Command::new("cp").arg(src).arg(dst).status()?;
-        if status.success() {
+        #[cfg(target_os = "macos")]
+        let mut command = executable_copy_command(dst);
+        #[cfg(not(target_os = "macos"))]
+        let mut command = Command::new("cp");
+        let output = command.arg(src).arg(dst).output()?;
+        if output.status.success() {
             Ok(())
         } else {
+            let stderr = String::from_utf8_lossy(&output.stderr);
             Err(io::Error::other(format!(
-                "cp failed: {}",
-                describe_exit_status(status)
+                "cp failed: {}: {}",
+                describe_exit_status(output.status),
+                stderr.trim_end()
             )))
         }
     }
@@ -1481,6 +1500,33 @@ mod tests {
         let built = scratch.join(format!("ck-stage-{}-{nonce}", std::process::id()));
         copy_executable(&std::env::current_exe().unwrap(), &built).unwrap();
         built
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn copy_executable_error_includes_cp_stderr() {
+        let scratch = crate::ScratchDir::new("copy-error");
+        let error = copy_executable(
+            &scratch.join("missing-copy-source"),
+            &scratch.join("copy-destination"),
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(error.contains("exit code Some(1)"), "{error}");
+        assert!(error.contains("missing-copy-source"), "{error}");
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn executable_copy_prefers_clones_only_for_a_new_destination() {
+        let scratch = crate::ScratchDir::new("copy-clone");
+        let dst = scratch.join("copy-destination");
+        let clone = executable_copy_command(&dst);
+        assert_eq!(clone.get_program(), "/bin/cp");
+        assert!(clone.get_args().eq(["-c"]));
+
+        fs::write(&dst, b"existing copy").unwrap();
+        assert_eq!(executable_copy_command(&dst).get_args().len(), 0);
     }
     #[cfg(unix)]
     fn fixture_command(placed: &Path) -> Command {
@@ -2614,6 +2660,7 @@ mod tests {
         );
         assert!(tool_output("/usr/bin/nm", &[], &built).contains(function));
 
+        let build_digest = content_digest(&built, &dev_name_of(&built)).unwrap();
         let placed = ckdev_binary_at(&built, &root.path());
 
         assert_eq!(debug_map_entries(&placed), 0, "{}", placed.display());
@@ -2622,6 +2669,11 @@ mod tests {
             "the symbol table must survive stripping"
         );
         tool_output("/usr/bin/codesign", &["--verify", "--strict"], &placed);
+        assert_eq!(
+            content_digest(&built, &dev_name_of(&built)).unwrap(),
+            build_digest,
+            "stripping and re-signing the copy must not change the build"
+        );
         let output = checked_output(&mut fixture_command(&placed)).unwrap();
         assert!(String::from_utf8_lossy(&output.stdout).contains("1 passed"));
         let record = fs::read_to_string(placed.parent().unwrap().join(PUBLICATION_RECORD)).unwrap();

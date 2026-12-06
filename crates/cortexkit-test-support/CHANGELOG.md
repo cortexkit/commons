@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.18
+
+- The hosted macOS runner returned EIO from `fcopyfile`, with no ENOSPC. The
+  underlying I/O fault is outside this crate. Executable staging now tries a
+  copy-on-write clone for new macOS destinations to avoid the data-copy path
+  that failed. Copy errors include `cp`'s stderr.
+
 ## 0.1.17
 
 - The private test root is created with mode 0700 in one step. It used to be created and
