@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.4
+
+- Flush the drive's write cache on SQLite writer commits and WAL checkpoints on
+  Apple platforms. Pooled readers and other platforms keep their previous behavior.
+
 ## 0.5.3
 
 - Serialize SQLite initialization before opening connections to prevent a race

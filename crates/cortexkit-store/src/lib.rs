@@ -874,6 +874,9 @@ mod sqlite_backend {
     /// separately via [`SqliteStore::migrate`], so a multi-domain module can apply
     /// several independent per-domain chains into its one database.
     ///
+    /// On Apple platforms, SQLite requests a flush of the drive's write cache
+    /// when syncing commits and WAL checkpoints.
+    ///
     /// In-memory and temporary databases (`:memory:`, an empty path, or a memory
     /// `file:` URI) use an in-process lease and create no lease file or directory.
     /// Private memory databases may open concurrently with the same descriptor:
@@ -1185,6 +1188,15 @@ mod sqlite_backend {
         let mut conn = Connection::open(&path).map_err(map_sqlite_error)?;
         conn.busy_timeout(options.busy_timeout)
             .map_err(map_sqlite_error)?;
+        #[cfg(target_vendor = "apple")]
+        {
+            // Plain fsync does not flush the drive's write cache on Apple platforms.
+            // Enable full sync before the owner claim can make its first write.
+            conn.pragma_update(None, "fullfsync", true)
+                .map_err(map_sqlite_error)?;
+            conn.pragma_update(None, "checkpoint_fullfsync", true)
+                .map_err(map_sqlite_error)?;
+        }
         if !is_memory_or_uri(&path) {
             claim_owner(&mut conn, owner)?;
             if let AppliedRemovals::Refuse = applied_removals {

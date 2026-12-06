@@ -69,6 +69,31 @@ fn point(conn: &Connection) -> rusqlite::Result<i64> {
     })
 }
 
+fn fullfsync_pragmas(conn: &Connection) -> rusqlite::Result<(i64, i64)> {
+    Ok((
+        conn.pragma_query_value(None, "fullfsync", |row| row.get(0))?,
+        conn.pragma_query_value(None, "checkpoint_fullfsync", |row| row.get(0))?,
+    ))
+}
+
+#[test]
+fn fullfsync_writer_is_durable_by_default_on_apple() {
+    let db = TestDb::new();
+    let store = open_sqlite(&db.descriptor).unwrap();
+    let expected = i64::from(cfg!(target_vendor = "apple"));
+    assert_eq!(
+        store.with_conn(fullfsync_pragmas).unwrap(),
+        (expected, expected)
+    );
+}
+
+#[test]
+fn fullfsync_is_not_enabled_on_pooled_readers() {
+    let db = TestDb::new();
+    let store = db.open(SqliteOpenOptions::default());
+    assert_eq!(store.with_read(fullfsync_pragmas).unwrap(), (0, 0));
+}
+
 #[test]
 fn writer_commit_hook_observes_plain_and_fenced_writes() {
     let db = TestDb::new();
