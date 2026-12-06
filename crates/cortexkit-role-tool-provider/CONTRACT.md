@@ -437,7 +437,9 @@ responsibilities, not behaviors checked by this provider kit.
         the content digest covers only the served tools, and a `system_text`
         answered in the same request describes and names only them. Text
         about a tool the reply does not serve would steer the model toward a
-        call it cannot make. `params.direct` below is the exception: it separates
+        call it cannot make. Each served tool's own entry is unchanged from the
+        full answer, so the rule binds the system text, not descriptions.
+        `params.direct` below is the exception: it separates
         tools the model calls directly from tools a program can call.
       - A plan composer that wants part of a provider's tools puts the list
         in that plan item's `params`, like any other per-provider param. A
@@ -463,9 +465,12 @@ responsibilities, not behaviors checked by this provider kit.
         provider's own order. An empty `direct` returns no tools; a requested
         `system_text` can still be answered. Only the returned tools are part
         of the tool list covered by `catalog_digest`. The rest of `params.tools`
-        shapes wording only: descriptions and system text may name those tools
-        only as callable from codemode, and must never name a tool outside
-        `params.tools`. A runner offers the model every tool in the reply, so
+        shapes the system text only: it may name those tools only as callable
+        from codemode, and must never name a tool outside `params.tools`. A
+        tool's own entry, description included, is the same whichever other
+        tools are selected or direct (`catalog_tools_narrowed` checks it
+        against the full answer), so a description may still mention a
+        sibling tool by name. A runner offers the model every tool in the reply, so
         codemode-only tools must not be in it; programs reach those tools
         through the codemode provider's own catalog reads. Without `direct`,
         `params.tools` behaves as before.

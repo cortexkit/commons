@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Contract text: with `params.tools` or `params.direct`, the rule against
+  naming tools outside the selection binds the system text. Each tool's own
+  entry, description included, stays as in the full answer, which
+  `catalog_tools_narrowed` already checks.
 - Contract text: removing an argument, an action or an enum value is a minor
   version change. A call that still sends the removed part is refused by name
   like any argument that fails the schema, never ignored. Major is for changing
