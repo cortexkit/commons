@@ -45,18 +45,18 @@ macro_rules! open_string {
 }
 
 macro_rules! wire_struct {
-    ($(#[$doc:meta])* $name:ident { $($(#[$attr:meta])* $field:ident: $ty:ty),* $(,)? ; $(#[$extra_attr:meta])* $extra:ident: $extra_ty:ty }) => {
+    ($(#[$doc:meta])* $name:ident { $($(#[$attr:meta])* $field:ident: $ty:ty),* $(,)? ; $($(#[$extra_attr:meta])* $extra:ident: $extra_ty:ty),+ $(,)? }) => {
         #[non_exhaustive]
         #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
         $(#[$doc])*
         pub struct $name {
             $($(#[$attr])* pub $field: $ty,)*
-            $(#[$extra_attr])* pub $extra: $extra_ty,
+            $($(#[$extra_attr])* pub $extra: $extra_ty,)+
         }
         impl $name {
             /// Constructs data without validating relationships between fields.
             #[allow(clippy::too_many_arguments)]
-            pub fn new($($field: $ty),*) -> Self { Self { $($field,)* $extra: Default::default() } }
+            pub fn new($($field: $ty),*) -> Self { Self { $($field,)* $($extra: Default::default(),)+ } }
         }
     };
     ($(#[$doc:meta])* $name:ident { $($(#[$attr:meta])* $field:ident: $ty:ty),* $(,)? }) => {
@@ -252,13 +252,48 @@ impl PinStatus {
         self
     }
 }
+
+/// A first-party marker. Its only wire value is `true`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "bool", into = "bool")]
+pub struct FirstParty;
+
+impl TryFrom<bool> for FirstParty {
+    type Error = &'static str;
+
+    fn try_from(value: bool) -> Result<Self, Self::Error> {
+        value.then_some(Self).ok_or("first_party must be true")
+    }
+}
+
+impl From<FirstParty> for bool {
+    fn from(_: FirstParty) -> Self {
+        true
+    }
+}
+
+wire_struct!(
+    /// Publisher information accompanying a memory pack or pin.
+    #[serde(deny_unknown_fields)]
+    PackPublisher {
+        scope: String,
+        ;
+        /// Omitted unless first-party status is confirmed.
+        #[serde(default, skip_serializing_if = "Presence::is_missing")]
+        first_party: Presence<FirstParty>,
+    }
+);
+
 wire_struct!(ContextPin {
     name: String, version: String, kind: PinKind, manifest_sha256: String,
     archive_sha256: String, publisher_fingerprint: String, status: Option<PinStatus>,
     ;
     /// Omitted when there is no memory-profile role.
     #[serde(default, skip_serializing_if = "Presence::is_missing")]
-    role: Presence<MemoryProfileRole>
+    role: Presence<MemoryProfileRole>,
+    /// Absent in older replies.
+    #[serde(default, skip_serializing_if = "Presence::is_missing")]
+    publisher: Presence<PackPublisher>,
 });
 
 wire_struct!(
@@ -270,8 +305,31 @@ wire_struct!(
         manifest_sha256: String,
         archive_sha256: String,
         publisher_fingerprint: String,
+        ;
+        /// Absent in older replies.
+        #[serde(default, skip_serializing_if = "Presence::is_missing")]
+        publisher: Presence<PackPublisher>,
     }
 );
+wire_struct!(
+    /// A resolved dependency of a recorded project pack.
+    #[serde(deny_unknown_fields)]
+    ProjectPackDependency {
+        name: String,
+        version: String,
+        manifest_sha256: String,
+        archive_sha256: String,
+        publisher_fingerprint: String,
+        publisher: PackPublisher,
+        /// Whether the dependency archive is present locally.
+        local: bool,
+        ;
+        /// Omitted when the dependency has no memory-profile role.
+        #[serde(default, skip_serializing_if = "Presence::is_missing")]
+        role: Presence<MemoryProfileRole>,
+    }
+);
+
 open_string!(
     /// Registry status text for a recorded project pack.
     ProjectPackStatusState { Revoked => "revoked" }
@@ -290,6 +348,9 @@ wire_struct!(
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "state", rename_all = "lowercase", deny_unknown_fields)]
+// Boxing the pack in this decoded reply would change the field type for existing
+// pattern matches just to shrink an infrequently used value.
+#[allow(clippy::large_enum_variant)]
 pub enum ProjectPack {
     #[non_exhaustive]
     Unset { project_id: String },
@@ -302,7 +363,21 @@ pub enum ProjectPack {
         /// Required on the wire; null when there is no registry status.
         #[serde(deserialize_with = "Option::deserialize")]
         status: Option<ProjectPackStatus>,
+        /// Omitted until resolved on this computer; empty if there are no dependencies.
+        #[serde(
+            default,
+            deserialize_with = "deserialize_present",
+            skip_serializing_if = "Option::is_none"
+        )]
+        dependencies: Option<Vec<ProjectPackDependency>>,
     },
+}
+
+// For an optional member that is not nullable, only absence defaults to None.
+fn deserialize_present<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(
+    decoder: D,
+) -> Result<Option<T>, D::Error> {
+    T::deserialize(decoder).map(Some)
 }
 
 impl ProjectPack {
@@ -321,6 +396,7 @@ impl ProjectPack {
             pack,
             local,
             status,
+            dependencies: None,
         }
     }
 }

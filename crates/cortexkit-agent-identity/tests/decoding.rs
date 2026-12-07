@@ -247,6 +247,25 @@ fn memory_pack_project_is_omitted_not_null() {
     assert!(serde_json::from_value::<ContextSessionReply>(value).is_err());
 }
 
+#[test]
+fn memory_pack_publisher_first_party_is_true_or_omitted() {
+    let unconfirmed = json!({"scope": "@example"});
+    let publisher: PackPublisher = round_trip(unconfirmed.clone());
+    assert!(publisher.first_party.is_missing());
+
+    let mut confirmed = PackPublisher::new("@example".into());
+    confirmed.first_party = Presence::Present(FirstParty);
+    let wire = json!({"scope": "@example", "first_party": true});
+    assert_eq!(round_trip::<PackPublisher>(wire.clone()), confirmed);
+    assert_eq!(serde_json::to_value(confirmed).unwrap(), wire);
+
+    for rejected in [json!(false), Value::Null] {
+        let mut value = unconfirmed.clone();
+        value["first_party"] = rejected;
+        assert!(serde_json::from_value::<PackPublisher>(value).is_err());
+    }
+}
+
 fn set_project_pack() -> Value {
     json!({
         "project_id": "example-project", "state": "set", "local": false, "status": null,
@@ -256,6 +275,13 @@ fn set_project_pack() -> Value {
             "publisher_fingerprint": "c".repeat(64)
         }
     })
+}
+
+#[test]
+fn memory_pack_dependencies_refuse_null() {
+    let mut value = set_project_pack();
+    value["dependencies"] = Value::Null;
+    assert!(serde_json::from_value::<ProjectPack>(value).is_err());
 }
 
 #[test]

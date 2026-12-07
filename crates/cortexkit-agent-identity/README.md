@@ -117,6 +117,7 @@ transaction. `where` is named `whereabouts` in Rust.
 | `pins[].manifest_sha256` | string, R | Manifest digest. |
 | `pins[].archive_sha256` | string, R | Archive digest. |
 | `pins[].publisher_fingerprint` | string, R | Publisher key fingerprint. |
+| `pins[].publisher` | `PackPublisher`, O | Publisher information; older replies may omit it. |
 | `pins[].status` | `PinStatus`, R+N | Null without a status row for the exact name/version. |
 | `pins[].status.state` | `PinStatusState`, R | Admitted strings: `available`, `withdrawn`, `tombstoned`, `revoked`; preserves future strings and non-string JSON. |
 | `pins[].status.blocked` | bool, R | Handler's evaluated decision; do not reconstruct from state alone. |
@@ -140,25 +141,38 @@ The `blocked` boolean remains authoritative even for a known state spelling.
 the project has no recorded pack. `set` also requires `pack` (string fields `name`,
 `version`, `manifest_sha256`, `archive_sha256`, `publisher_fingerprint`), `local`
 (a boolean indicating archive availability on this machine), and `status` (null
-or an object with string `state` and boolean `blocked`). The record and its nested
-objects refuse unknown members. Unknown `project_pack.state` tags are refused
-because the tag selects the required fields. Registry `status.state` is open and
-preserves unfamiliar strings; `blocked` is the registry's evaluated decision.
+or an object with string `state` and boolean `blocked`). Newer replies also include
+`pack.publisher`. `dependencies` is an optional array of `ProjectPackDependency`:
+absent means the dependencies have not been resolved on this computer, and `[]`
+means they were resolved and there are none. Each entry has the five pack string
+fields, required `publisher` and boolean `local`, and optional `role`, using the
+same vocabulary as the pin role.
 
-Published coverage: three original session records plus two populated-session
-records (live remote/releasing and retired refusal). Wholly unpopulated successful
-fields across both files: `agent.merged_into`, `agent.gone` (unreachable);
+`PackPublisher` has a required string `scope` and an optional `first_party`
+marker. The marker is `true` when confirmed and otherwise omitted. The marker,
+publisher, dependency list, and dependency role do not accept explicit null.
+
+The project pack record and its nested objects refuse unknown members. Unknown
+`project_pack.state` tags are refused because the tag selects the required
+fields. Registry `status.state` is open and preserves unfamiliar strings;
+`blocked` is the registry's evaluated decision.
+
+`memory-context-v1` covers three session records plus two populated-session
+records (live remote/releasing and retired refusal). Successful reply fields
+without populated examples include `agent.merged_into`, `agent.gone` (unreachable);
 `where.moving.reason`, `detail`, `hold`, `status`, `message`, `waiting_since_ms`,
 `diagnostics`, `diagnostic`; `where.moveErrors` and `[].cut_id`/`[].code`;
 `where.moveWarnings` and `[].cut_id`/`[].module_id`/`[].code`/`[].message`;
 `where.moveDiagnostics` and `[].cut_id`/open payload members. These abbreviated
 movement names all have the `where.moving.` prefix. `where.moving.waiting_ms` is
 never emitted, not a sample gap. Refusal detail shows gone `reason` and `at`, but
-not `into_agent_id`. Every other session field/child has a populated example.
+not `into_agent_id`.
 Additional value gaps: non-revoked/unblocked pin status, degraded generations,
 held-here/unknown/stale whereabouts, and nonzero `stamp.logPosition`.
-Six `memory-pack-v1` records cover no project, no recorded pack, a recorded pack
-with and without local bytes, a blocked pack, and an agent-role pin beside a persona.
+Nine `memory-pack-v1` records cover no project, no recorded pack, a recorded pack
+with and without local bytes, a blocked pack, an agent-role pin beside a persona,
+first-party and third-party publishers, and nonempty, empty, and unresolved
+dependency lists.
 No full identity, workspace document text, memory-profile content, bundle/resources,
 top-level diagnostics, or top-level incarnation is part of this reply.
 

@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.8
+
+- Preserve publisher metadata on `context.session` pins and project packs.
+  The `first_party` marker is either `true` or omitted.
+- Preserve resolved project pack dependencies, distinguishing an unresolved pack
+  (member omitted) from a pack with no dependencies (empty array). Existing
+  constructors keep their signatures and omit the new members by default.
+- Bundle and round-trip byte-identical `memory-pack-v1.4` captures and refreshed
+  session captures.
+
 ## 0.1.7
 
 - Add typed `agent.list` pages with optional gone agents and typed

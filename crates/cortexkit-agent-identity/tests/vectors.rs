@@ -15,6 +15,12 @@ const PACK_BLOCKED: &str =
     include_str!("../test-vectors/memory-pack-v1/project-pack-set-blocked.json");
 const AGENT_PART: &str = include_str!("../test-vectors/memory-pack-v1/agent-part-via-persona.json");
 const NO_PROJECT: &str = include_str!("../test-vectors/memory-pack-v1/no-project.json");
+const PACK_CERTIFIED: &str =
+    include_str!("../test-vectors/memory-pack-v1/project-pack-v1.4-certified.json");
+const PACK_THIRD_PARTY: &str =
+    include_str!("../test-vectors/memory-pack-v1/project-pack-v1.4-third-party.json");
+const PACK_UNRESOLVED: &str =
+    include_str!("../test-vectors/memory-pack-v1/project-pack-v1.4-unresolved.json");
 const WHERE: &str = include_str!("../test-vectors/agent-sessions-v1/where.json");
 const MANY: &str = include_str!("../test-vectors/agent-sessions-v1/where-many.json");
 const SOURCE: &str = include_str!("../test-vectors/agent-sessions-v1/where-moving-source.json");
@@ -301,6 +307,36 @@ fn memory_pack_agent_part_via_persona() {
 fn memory_pack_no_project() {
     let reply = session(NO_PROJECT, 0);
     assert!(reply.project_pack.is_missing());
+}
+
+#[test]
+fn memory_pack_v1_4_certified() {
+    session(PACK_CERTIFIED, 0);
+}
+
+#[test]
+fn memory_pack_v1_4_third_party() {
+    let reply = session(PACK_THIRD_PARTY, 0);
+    assert!(matches!(
+        reply.project_pack,
+        Presence::Present(ProjectPack::Set {
+            dependencies: Some(dependencies),
+            ..
+        }) if dependencies.is_empty()
+    ));
+}
+
+#[test]
+fn memory_pack_v1_4_unresolved() {
+    let reply = session(PACK_UNRESOLVED, 0);
+    assert!(matches!(
+        reply.project_pack,
+        Presence::Present(ProjectPack::Set {
+            dependencies: None,
+            status: None,
+            ..
+        })
+    ));
 }
 
 #[test]
@@ -1110,6 +1146,9 @@ fn vector_checksums() {
                 ("project-pack-set-local.json", PACK_LOCAL),
                 ("project-pack-set-missing.json", PACK_MISSING),
                 ("project-pack-unset.json", PACK_UNSET),
+                ("project-pack-v1.4-certified.json", PACK_CERTIFIED),
+                ("project-pack-v1.4-third-party.json", PACK_THIRD_PARTY),
+                ("project-pack-v1.4-unresolved.json", PACK_UNRESOLVED),
             ],
         ),
         (
