@@ -66,3 +66,31 @@ fn capability_guides_empty_map_preserves_catalog_bytes() {
         json!({"guide": "Use a line range to read part of a file."})
     );
 }
+
+#[test]
+fn compose_shows_a_section_only_when_every_required_capability_is_present() {
+    use cortexkit_role_tool_provider::catalog::{CapabilityGuide, GuideSection};
+
+    let entry = CapabilityGuide::new("Always.")
+        .with_section(GuideSection::new(vec![], "Also always."))
+        .with_section(GuideSection::new(
+            vec!["llm.classify/v1".into()],
+            "With a classifier.",
+        ))
+        .with_section(GuideSection::new(
+            vec!["llm.classify/v1".into(), "code.read/v1".into()],
+            "With both.",
+        ));
+    assert_eq!(entry.compose(|_| false), "Always.\n\nAlso always.");
+    assert_eq!(
+        entry.compose(|tag| tag == "llm.classify/v1"),
+        "Always.\n\nAlso always.\n\nWith a classifier."
+    );
+    assert_eq!(
+        entry.compose(|_| true),
+        "Always.\n\nAlso always.\n\nWith a classifier.\n\nWith both."
+    );
+    let sections_only = CapabilityGuide::titled("Archive", "Searches the archive.")
+        .with_section(GuideSection::new(vec![], "Only part."));
+    assert_eq!(sections_only.compose(|_| false), "Only part.");
+}

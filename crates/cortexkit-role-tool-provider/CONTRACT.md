@@ -586,11 +586,22 @@ responsibilities, not behaviors checked by this provider kit.
     unique union of the per-tool capability tags in the full catalog.
   - `capability_guides` is optional per-provider help for capabilities: an
     object of at most 32 entries keyed by tags that pass `check_capability_tag`.
-    Each entry is `{guide, title?, summary?}`. `guide` is a nonempty Markdown
-    string of at most 4096 UTF-8 bytes. For a defined tag, `title` and `summary`
-    must be absent; the table below supplies both. For a namespaced tag, both
-    are required: a plain noun phrase of at most 40 characters and a sentence
-    of at most 120 characters, respectively, counting Unicode scalar values.
+    Each entry is `{guide?, title?, summary?, sections?}`. `guide` is
+    Markdown help that always shows. `sections` is a list of at most 16
+    `{requires?, text}` parts (`catalog::GuideSection`): `text` is nonempty
+    Markdown, and `requires` lists at most 8 tags that pass
+    `check_capability_tag`. The guide and every section's text together hold at
+    most 16384 UTF-8 bytes (`catalog::MAX_GUIDE_BYTES`). A consumer that shows
+    a guide to an agent builds it with `CapabilityGuide::compose`: `guide`,
+    then each section whose `requires` tags the agent all has, in order. A
+    section without `requires` always shows. For a defined tag, the guide and
+    sections together must hold some text, and `title` and `summary` must be
+    absent; the table below supplies both. For a namespaced tag, `title` and
+    `summary` are required: a plain noun phrase of at most 40 characters and a
+    sentence of at most 120 characters, respectively, counting Unicode scalar
+    values. A namespaced entry may omit `guide` (or send it empty, which
+    encodes as absent) to give the apps its title and summary with no help
+    text for agents.
     Refuse an entry whose tag is not carried by any tool in the same answer
     (`catalog::check_capability_guides`).
     A nonempty map is catalog content covered by `catalog_digest`. An absent

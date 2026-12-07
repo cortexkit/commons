@@ -575,11 +575,19 @@ impl CatalogAnswer {
     }
 }
 
-/// A provider's Markdown help for a capability. Only namespaced tags supply
-/// their own title and summary; defined tags use [`crate::capability::info`].
+/// A provider's entry for a capability: Markdown help for agents, plus the
+/// title and summary the apps show. Only namespaced tags supply their own title
+/// and summary; defined tags use [`crate::capability::info`]. A namespaced
+/// entry may carry no help text, so a provider can name its capability without
+/// writing any. Help that only applies when the agent also has another
+/// capability goes in a [`GuideSection`]; see [`CapabilityGuide::compose`].
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[non_exhaustive]
 pub struct CapabilityGuide {
+    /// Markdown help an agent can load for this capability. Empty (absent on
+    /// the wire) only for a namespaced tag, whose entry then carries just its
+    /// title and summary for the apps.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub guide: String,
     #[serde(
         default,
@@ -593,6 +601,32 @@ pub struct CapabilityGuide {
         deserialize_with = "decode_present_string"
     )]
     pub summary: Option<String>,
+    /// Help appended after `guide`, in order, each part only for an agent that
+    /// has every capability it requires.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sections: Vec<GuideSection>,
+}
+
+/// Part of a capability guide that applies only when the agent also has other
+/// capabilities, for example a step that uses a classifier model.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[non_exhaustive]
+pub struct GuideSection {
+    /// Capability tags the agent must all have for this section to show. Empty
+    /// means it always shows.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub requires: Vec<String>,
+    /// Nonempty Markdown.
+    pub text: String,
+}
+
+impl GuideSection {
+    pub fn new(requires: Vec<String>, text: impl Into<String>) -> Self {
+        Self {
+            requires,
+            text: text.into(),
+        }
+    }
 }
 
 impl CapabilityGuide {
@@ -602,7 +636,43 @@ impl CapabilityGuide {
             guide: guide.into(),
             title: None,
             summary: None,
+            sections: Vec::new(),
         }
+    }
+
+    /// Make an entry for a namespaced tag that carries only its title and
+    /// summary, with no guide for agents.
+    pub fn titled(title: impl Into<String>, summary: impl Into<String>) -> Self {
+        Self {
+            guide: String::new(),
+            title: Some(title.into()),
+            summary: Some(summary.into()),
+            sections: Vec::new(),
+        }
+    }
+
+    /// Add a section to the end of this entry.
+    #[must_use]
+    pub fn with_section(mut self, section: GuideSection) -> Self {
+        self.sections.push(section);
+        self
+    }
+
+    /// The help one agent sees: `guide`, then each section whose required tags
+    /// the agent all has, in order, separated by blank lines. Every consumer
+    /// that shows a guide builds it this way, so all agents read the same text
+    /// for the same capabilities.
+    pub fn compose(&self, has_capability: impl Fn(&str) -> bool) -> String {
+        let mut parts: Vec<&str> = Vec::new();
+        if !self.guide.is_empty() {
+            parts.push(&self.guide);
+        }
+        for section in &self.sections {
+            if section.requires.iter().all(|tag| has_capability(tag)) {
+                parts.push(&section.text);
+            }
+        }
+        parts.join("\n\n")
     }
 }
 
@@ -640,8 +710,41 @@ fn check_capability_guide_entries(
     for (tag, entry) in guides {
         let field = format!("capability_guides[{tag}]");
         crate::check_capability_tag(tag).map_err(|error| format!("{field}: {error}"))?;
-        if !(1..=4096).contains(&entry.guide.len()) {
-            return Err(format!("{field}.guide: expected 1–4096 bytes of Markdown"));
+        if entry.sections.len() > MAX_GUIDE_SECTIONS {
+            return Err(format!(
+                "{field}.sections: at most {MAX_GUIDE_SECTIONS} sections"
+            ));
+        }
+        for (index, section) in entry.sections.iter().enumerate() {
+            let at = format!("{field}.sections[{index}]");
+            if section.text.is_empty() {
+                return Err(format!("{at}.text: expected nonempty Markdown"));
+            }
+            if section.requires.len() > MAX_SECTION_REQUIRES {
+                return Err(format!(
+                    "{at}.requires: at most {MAX_SECTION_REQUIRES} capability tags"
+                ));
+            }
+            for required in &section.requires {
+                crate::check_capability_tag(required)
+                    .map_err(|error| format!("{at}.requires: {error}"))?;
+            }
+        }
+        let text_bytes = entry.guide.len()
+            + entry
+                .sections
+                .iter()
+                .map(|section| section.text.len())
+                .sum::<usize>();
+        if text_bytes == 0 && !tag.contains(':') {
+            return Err(format!(
+                "{field}.guide: a defined tag's entry needs Markdown in its guide or a section"
+            ));
+        }
+        if text_bytes > MAX_GUIDE_BYTES {
+            return Err(format!(
+                "{field}.guide: the guide and its sections together exceed {MAX_GUIDE_BYTES} bytes of Markdown"
+            ));
         }
         for (name, value, max_chars) in [
             ("title", entry.title.as_deref(), 40),
@@ -681,6 +784,17 @@ pub fn check_capability_guides(answer: &CatalogAnswer) -> Result<(), String> {
 
 /// The most system-notice templates one catalog answer may carry.
 pub const MAX_NOTICE_TEMPLATES: usize = 16;
+
+/// Largest `capability_guides` entry text, in UTF-8 bytes: the guide plus every
+/// section's text. Room for a full skill, such as the automations guide, so an
+/// agent loads one document instead of a summary that points to a second one.
+pub const MAX_GUIDE_BYTES: usize = 16384;
+
+/// Most conditional sections in one `capability_guides` entry.
+pub const MAX_GUIDE_SECTIONS: usize = 16;
+
+/// Most capability tags one guide section may require.
+pub const MAX_SECTION_REQUIRES: usize = 8;
 
 /// The largest compact JSON encoding of one system-notice template, in bytes.
 pub const MAX_NOTICE_TEMPLATE_BYTES: usize = 4096;

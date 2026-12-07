@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.15.29
+
+- Raise the `capability_guides` guide limit from 4096 to 16384 UTF-8 bytes
+  (`catalog::MAX_GUIDE_BYTES`), so a guide can hold a full skill. Readers move
+  first: a provider sends a guide over 4096 bytes only after every catalog
+  reader runs 0.15.29 or later, since older readers refuse the whole answer.
+- A namespaced tag's `capability_guides` entry may omit `guide`, carrying only
+  its title and summary (`CapabilityGuide::titled`). Readers move first here
+  too: older readers refuse an entry without a guide.
+- A `capability_guides` entry may carry `sections`: Markdown parts that show
+  only for an agent that has every capability tag in their `requires`
+  (`catalog::GuideSection`, `CapabilityGuide::compose`). The 16384-byte limit
+  covers the guide and all sections together. Readers move first.
+
 ## 0.15.28
 
 - Capability summaries and meanings say "project", not "workspace": in CortexKit a

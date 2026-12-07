@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.15.33
+
+- Pin tool-provider `=0.15.29` (16384-byte capability guides).
+
 ## 0.15.32
 
 - Pin tool-provider `=0.15.28` (capability summaries say "project").
