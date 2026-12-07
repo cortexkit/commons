@@ -11,7 +11,7 @@ Add to `Cargo.toml`:
 
 ```toml
 [dependencies]
-cortexkit-store = "0.4.0"
+cortexkit-store = "0.5.5"
 ```
 
 The crate re-exports `StorageDescriptor`. See the [crate source](src/lib.rs) for opening and reading storage.
@@ -23,6 +23,8 @@ Maintenance tools that must keep a module's writer out without opening its datab
 A `store.db` moved to another machine (a backup restored, a copy placed by hand) opens and takes fenced writes without its `*.lease` files. Every writer open, and `open_scratch`, reads the epoch the database's last fenced write stamped and, when it is at or above the lease's epoch, raises the lease's persisted epoch to one above it before serving. Epochs are never lowered, so a lingering older writer is still fenced out.
 
 A store's database must be reachable through exactly one path. The lease lives beside the database, so the same `store.db` opened through a second path (a hard link in another directory, or a second mount of the same disk) takes a different lease. Two writers can then both hold one, and the fence does not stop them. The store does not detect this layout.
+
+On Apple platforms, keep the default `DriveCacheFlush::Full` when every committed write must survive a power failure or kernel panic. Call `store.set_drive_cache_flush(DriveCacheFlush::CheckpointsOnly)` to flush the drive's write cache only at checkpoints if losing commits since the last checkpoint is acceptable but database corruption is not. Use `DriveCacheFlush::Off` only for tests or caches that can be rebuilt: it can lose recent commits, and a power failure during a checkpoint can damage the WAL-mode database. The setting applies to the opened writer only and does nothing on other platforms.
 
 ## Removals journal
 

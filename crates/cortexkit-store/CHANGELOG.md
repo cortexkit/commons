@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.5
+
+- Add `SqliteStore::set_drive_cache_flush` to choose full drive-cache flushes on
+  commits and checkpoints (the default), only at checkpoints, or neither on
+  Apple platforms. The setting is per writer and is a no-op on other platforms.
+
 ## 0.5.4
 
 - Flush the drive's write cache on SQLite writer commits and WAL checkpoints on

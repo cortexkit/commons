@@ -1,8 +1,8 @@
 #![cfg(feature = "sqlite")]
 
 use cortexkit_store::{
-    open_sqlite, open_sqlite_with, Isolation, Migration, SqliteOpenOptions, SqliteStore,
-    StorageBackend, StorageDescriptor, StoreError,
+    open_sqlite, open_sqlite_with, DriveCacheFlush, Isolation, Migration, SqliteOpenOptions,
+    SqliteStore, StorageBackend, StorageDescriptor, StoreError,
 };
 use rusqlite::hooks::{AuthAction, AuthContext, Authorization};
 use rusqlite::{Connection, Transaction, TransactionBehavior};
@@ -92,6 +92,57 @@ fn fullfsync_is_not_enabled_on_pooled_readers() {
     let db = TestDb::new();
     let store = db.open(SqliteOpenOptions::default());
     assert_eq!(store.with_read(fullfsync_pragmas).unwrap(), (0, 0));
+}
+
+#[cfg(target_vendor = "apple")]
+#[test]
+fn fullfsync_mode_updates_only_the_writer_on_apple() {
+    let db = TestDb::new();
+    let store = db.open(SqliteOpenOptions::default());
+    assert_eq!(store.with_read(fullfsync_pragmas).unwrap(), (0, 0));
+
+    for (mode, expected) in [
+        (DriveCacheFlush::Off, (0, 0)),
+        (DriveCacheFlush::CheckpointsOnly, (0, 1)),
+        (DriveCacheFlush::Full, (1, 1)),
+    ] {
+        store.set_drive_cache_flush(mode).unwrap();
+        assert_eq!(
+            store.with_conn(fullfsync_pragmas).unwrap(),
+            expected,
+            "{mode:?}"
+        );
+        assert_eq!(
+            store.with_read(fullfsync_pragmas).unwrap(),
+            (0, 0),
+            "{mode:?}"
+        );
+    }
+}
+
+#[cfg(not(target_vendor = "apple"))]
+#[test]
+fn fullfsync_mode_leaves_pragmas_unchanged_off_apple() {
+    let db = TestDb::new();
+    let store = open_sqlite(&db.descriptor).unwrap();
+    // Use a pair that differs from every Apple mode to detect any change.
+    store
+        .with_conn(|conn| conn.pragma_update(None, "fullfsync", true))
+        .unwrap();
+    assert_eq!(store.with_conn(fullfsync_pragmas).unwrap(), (1, 0));
+
+    for mode in [
+        DriveCacheFlush::Full,
+        DriveCacheFlush::CheckpointsOnly,
+        DriveCacheFlush::Off,
+    ] {
+        store.set_drive_cache_flush(mode).unwrap();
+        assert_eq!(
+            store.with_conn(fullfsync_pragmas).unwrap(),
+            (1, 0),
+            "{mode:?}"
+        );
+    }
 }
 
 #[test]

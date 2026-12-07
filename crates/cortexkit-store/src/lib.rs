@@ -483,6 +483,38 @@ mod sqlite_backend {
         }
     }
 
+    /// How SQLite flushes the drive's write cache on Apple platforms.
+    ///
+    /// The guarantees below assume the store's default SQLite sync settings
+    /// and a drive that honors flush requests.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+    #[non_exhaustive]
+    pub enum DriveCacheFlush {
+        /// Flush on commits and checkpoints. No committed transactions are lost
+        /// on power failure or kernel panic.
+        #[default]
+        Full,
+        /// Use plain fsync on commits and flush the drive's cache at checkpoints.
+        /// A power failure or kernel panic may lose commits since the last
+        /// checkpoint, but will not corrupt the database.
+        CheckpointsOnly,
+        /// Use plain fsync on commits and checkpoints. A power failure or kernel
+        /// panic may lose recent commits, and a power failure during a checkpoint
+        /// can damage the WAL-mode database. Use only for rebuildable caches or tests.
+        Off,
+    }
+
+    #[cfg(target_vendor = "apple")]
+    fn apply_drive_cache_flush(conn: &Connection, mode: DriveCacheFlush) -> rusqlite::Result<()> {
+        let (commits, checkpoints) = match mode {
+            DriveCacheFlush::Full => (true, true),
+            DriveCacheFlush::CheckpointsOnly => (false, true),
+            DriveCacheFlush::Off => (false, false),
+        };
+        conn.pragma_update(None, "fullfsync", commits)?;
+        conn.pragma_update(None, "checkpoint_fullfsync", checkpoints)
+    }
+
     /// Options for [`open_sqlite_with`].
     #[derive(Debug, Clone, Copy)]
     pub struct SqliteOpenOptions {
@@ -746,6 +778,23 @@ mod sqlite_backend {
         ) -> Result<T, StoreError> {
             let mut guard = self.conn.lock().unwrap_or_else(|p| p.into_inner());
             f(&mut guard).map_err(map_sqlite_error)
+        }
+
+        /// Set how the writer flushes the drive's write cache on Apple platforms.
+        ///
+        /// Pooled readers are unaffected. The setting is not saved in the
+        /// database; each new store opens in [`DriveCacheFlush::Full`] on Apple
+        /// platforms. On other platforms this method does nothing and returns `Ok(())`.
+        pub fn set_drive_cache_flush(&self, mode: DriveCacheFlush) -> Result<(), StoreError> {
+            #[cfg(target_vendor = "apple")]
+            {
+                self.with_conn(|conn| apply_drive_cache_flush(conn, mode))
+            }
+            #[cfg(not(target_vendor = "apple"))]
+            {
+                let _ = mode;
+                Ok(())
+            }
         }
 
         /// Register setup for pooled read connections, once and before the pool
@@ -1192,10 +1241,7 @@ mod sqlite_backend {
         {
             // Plain fsync does not flush the drive's write cache on Apple platforms.
             // Enable full sync before the owner claim can make its first write.
-            conn.pragma_update(None, "fullfsync", true)
-                .map_err(map_sqlite_error)?;
-            conn.pragma_update(None, "checkpoint_fullfsync", true)
-                .map_err(map_sqlite_error)?;
+            apply_drive_cache_flush(&conn, DriveCacheFlush::default()).map_err(map_sqlite_error)?;
         }
         if !is_memory_or_uri(&path) {
             claim_owner(&mut conn, owner)?;
@@ -2146,7 +2192,7 @@ mod sqlite_backend {
 #[cfg(feature = "sqlite")]
 pub use sqlite_backend::{
     acquire_store_lease, open_sqlite, open_sqlite_with, open_sqlite_with_removals,
-    read_schema_versions, Removal, RemovalJournal, RemovalRecord, RemovalsHandler,
+    read_schema_versions, DriveCacheFlush, Removal, RemovalJournal, RemovalRecord, RemovalsHandler,
     SqliteOpenOptions, SqliteStore, StoreLease,
 };
 
