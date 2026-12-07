@@ -51,7 +51,7 @@ async fn custom_inbox_prefix_refuses_invalid_subjects_before_connecting() {
     }
 }
 
-async fn fake_nats_handshake(socket: TcpStream) -> BufReader<TcpStream> {
+async fn read_fake_nats_connect(socket: TcpStream) -> BufReader<TcpStream> {
     let mut socket = BufReader::new(socket);
     socket.get_mut().write_all(b"INFO {}\r\n").await.unwrap();
     let mut line = String::new();
@@ -60,6 +60,11 @@ async fn fake_nats_handshake(socket: TcpStream) -> BufReader<TcpStream> {
     line.clear();
     socket.read_line(&mut line).await.unwrap();
     assert_eq!(line, "PING\r\n");
+    socket
+}
+
+async fn fake_nats_handshake(socket: TcpStream) -> BufReader<TcpStream> {
+    let mut socket = read_fake_nats_connect(socket).await;
     socket.get_mut().write_all(b"PONG\r\n").await.unwrap();
     socket
 }
@@ -134,25 +139,40 @@ async fn reconnect_exhaustion_closes_state_when_terminal_event_is_lost() {
             }
         }
         drop(socket);
-        // Keep the listening port reserved through the one allowed retry.
         let (retry, _) = listener.accept().await.unwrap();
-        drop(retry);
+        // Wait for CONNECT and PING to prove the client reached the handshake.
+        // Reject it without racing the client's dial with an early TCP close.
+        let mut retry = read_fake_nats_connect(retry).await;
+        retry
+            .get_mut()
+            .write_all(b"-ERR 'test reconnect rejection'\r\n")
+            .await
+            .unwrap();
+        line.clear();
+        assert_eq!(retry.read_line(&mut line).await.unwrap(), 0);
     });
     let (send, mut events) = tokio::sync::mpsc::unbounded_channel();
     let (release, blocked) = mpsc::channel();
     let blocked = Mutex::new(blocked);
     let connection = NatsConnection::connect_observed(
         format!("nats://{address}"),
-        async_nats::ConnectOptions::new().max_reconnects(1),
+        async_nats::ConnectOptions::new()
+            .max_reconnects(1)
+            .reconnect_delay_callback(|_| Duration::ZERO)
+            // The handshake timeout must not compete with the test watchdog.
+            .connection_timeout(Duration::from_secs(2)),
         ConnectConfig::new("UABC234").unwrap(),
         None,
         move |event| {
             if let NatsConnectionEvent::Event(event) = event {
-                send.send(event.clone()).unwrap();
+                // A failed assertion can drop the receiver before the queue drains.
+                let _ = send.send(event.clone());
                 if *event == Event::Connected {
                     // Hold the event dispatch task while the handler fills
-                    // its queue and exits without delivering MaxReconnects.
-                    let _ = blocked.lock().unwrap().recv();
+                    // its queue and exits, without blocking a runtime worker.
+                    tokio::task::block_in_place(|| {
+                        let _ = blocked.lock().unwrap().recv();
+                    });
                 }
             }
         },
@@ -167,8 +187,9 @@ async fn reconnect_exhaustion_closes_state_when_terminal_event_is_lost() {
     flood.send(()).unwrap();
     tokio::time::timeout(timeout, server)
         .await
-        .expect("the server accepts the one reconnect attempt")
+        .expect("the client retries and closes the rejected handshake")
         .unwrap();
+    // Keep the event queue full until the handler drops its command receiver.
     assert!(tokio::time::timeout(timeout, connection.client().flush())
         .await
         .expect("the capped handler stops processing commands")
