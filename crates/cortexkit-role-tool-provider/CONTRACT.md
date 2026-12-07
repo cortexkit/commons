@@ -871,6 +871,15 @@ responsibilities, not behaviors checked by this provider kit.
     plugin carries the plugin's tag. `plugin_capability_tag` derives the tag
     from a package name and a version, and `plugin_package_for_tag` gives the
     package name back from a tag.
+
+    The namespace `ability` is reserved the same way for capabilities that a
+    catalog ability package defines. An ability's tag is
+    `ability:<scope>.<name>/v<N>`, derived from the package name
+    `@<scope>/ability-<name>` exactly as a plugin's is, so
+    `@acme/ability-notion-sync` gives `ability:acme.notion_sync/v1`.
+    `ability_capability_tag` derives it and `ability_package_for_tag` gives the
+    package name back. A plugin tag never maps to an ability package, nor the
+    reverse.
   - `input_schema` is the argument schema; `description` its description.
     - Informative guidance, which no consumer enforces: declare `type` on
       every property; some model providers refuse a property without one even

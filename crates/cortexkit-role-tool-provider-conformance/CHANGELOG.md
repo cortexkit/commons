@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.15.36
+
+- Build against `cortexkit-role-tool-provider` 0.15.32 (the `ability` namespace).
+
 ## 0.15.35
 
 - Pin tool-provider `=0.15.31`. Add `catalog_text_override_applied` and

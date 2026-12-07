@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.15.32
+
+- Reserve the `ability` namespace for catalog ability packages. Add
+  `ability_capability_tag` and `ability_package_for_tag`, which map
+  `@<scope>/ability-<name>` to `ability:<scope>.<name>/v<N>` and back exactly as
+  the plugin functions do.
+
 ## 0.15.31
 
 - Add `tool-catalog-text-override/v1`: `params.text_override` selects an

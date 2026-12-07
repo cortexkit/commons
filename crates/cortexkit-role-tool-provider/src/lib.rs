@@ -532,6 +532,10 @@ pub fn check_capability_tag(tag: &str) -> Result<(), CapabilityTagProblem> {
 /// defines. No module uses it for its own tags.
 pub const PLUGIN_NAMESPACE: &str = "plugin";
 
+/// The namespace reserved for capabilities that a catalog ability package
+/// defines. No module uses it for its own tags.
+pub const ABILITY_NAMESPACE: &str = "ability";
+
 /// The capability tag of the plugin package `@<scope>/plugin-<name>` at
 /// version `version`: `plugin:<scope>.<name>/v<version>`, with each `-` in
 /// `<scope>` and `<name>` written as `_`. Catalog scopes and package names
@@ -539,23 +543,47 @@ pub const PLUGIN_NAMESPACE: &str = "plugin";
 /// share a tag name. `None` when `package` isn't a well-formed plugin package
 /// name or `version` is 0.
 pub fn plugin_capability_tag(package: &str, version: u32) -> Option<String> {
-    let (scope, name) = package.strip_prefix('@')?.split_once('/')?;
-    let name = name.strip_prefix("plugin-")?;
-    if version == 0 || !is_namespace(scope) || !is_namespace(name) {
-        return None;
-    }
-    Some(format!(
-        "{PLUGIN_NAMESPACE}:{}.{}/v{version}",
-        scope.replace('-', "_"),
-        name.replace('-', "_")
-    ))
+    package_capability_tag(PLUGIN_NAMESPACE, package, version)
 }
 
 /// The plugin package name a `plugin:` tag was derived from, the inverse of
 /// [`plugin_capability_tag`]. `None` for any other tag.
 pub fn plugin_package_for_tag(tag: &str) -> Option<String> {
+    package_for_tag(PLUGIN_NAMESPACE, tag)
+}
+
+/// The capability tag of the ability package `@<scope>/ability-<name>` at
+/// version `version`: `ability:<scope>.<name>/v<version>`, derived exactly as
+/// [`plugin_capability_tag`] derives a plugin's. `None` when `package` isn't a
+/// well-formed ability package name or `version` is 0.
+pub fn ability_capability_tag(package: &str, version: u32) -> Option<String> {
+    package_capability_tag(ABILITY_NAMESPACE, package, version)
+}
+
+/// The ability package name an `ability:` tag was derived from, the inverse
+/// of [`ability_capability_tag`]. `None` for any other tag.
+pub fn ability_package_for_tag(tag: &str) -> Option<String> {
+    package_for_tag(ABILITY_NAMESPACE, tag)
+}
+
+/// A catalog package kind whose packages define a capability names its
+/// packages `@<scope>/<kind>-<name>` and its tags `<kind>:<scope>.<name>/v<N>`.
+fn package_capability_tag(kind: &str, package: &str, version: u32) -> Option<String> {
+    let (scope, name) = package.strip_prefix('@')?.split_once('/')?;
+    let name = name.strip_prefix(kind)?.strip_prefix('-')?;
+    if version == 0 || !is_namespace(scope) || !is_namespace(name) {
+        return None;
+    }
+    Some(format!(
+        "{kind}:{}.{}/v{version}",
+        scope.replace('-', "_"),
+        name.replace('-', "_")
+    ))
+}
+
+fn package_for_tag(kind: &str, tag: &str) -> Option<String> {
     check_capability_tag(tag).ok()?;
-    let rest = tag.strip_prefix(PLUGIN_NAMESPACE)?.strip_prefix(':')?;
+    let rest = tag.strip_prefix(kind)?.strip_prefix(':')?;
     let (name, _version) = rest.rsplit_once("/v")?;
     let (scope, name) = name.split_once('.')?;
     let (scope, name) = (scope.replace('_', "-"), name.replace('_', "-"));
@@ -563,7 +591,7 @@ pub fn plugin_package_for_tag(tag: &str) -> Option<String> {
     if !is_namespace(&scope) || !is_namespace(&name) {
         return None;
     }
-    Some(format!("@{scope}/plugin-{name}"))
+    Some(format!("@{scope}/{kind}-{name}"))
 }
 
 #[cfg(test)]
@@ -653,6 +681,41 @@ mod capability_tag_tests {
             "web.search/v1",
         ] {
             assert_eq!(plugin_package_for_tag(tag), None, "{tag}");
+        }
+    }
+
+    #[test]
+    fn an_ability_tag_is_derived_from_its_package_and_back() {
+        for (package, version, tag) in [
+            (
+                "@acme/ability-notion-sync",
+                1,
+                "ability:acme.notion_sync/v1",
+            ),
+            ("@my-org/ability-mail", 2, "ability:my_org.mail/v2"),
+        ] {
+            let derived = ability_capability_tag(package, version).unwrap();
+            assert_eq!(derived, tag);
+            assert_eq!(check_capability_tag(&derived), Ok(()));
+            assert_eq!(ability_package_for_tag(tag).as_deref(), Some(package));
+        }
+    }
+
+    /// Each kind's tags map back only to that kind's packages.
+    #[test]
+    fn ability_and_plugin_tags_never_cross() {
+        assert_eq!(ability_capability_tag("@cortexkit/plugin-notion", 1), None);
+        assert_eq!(plugin_capability_tag("@acme/ability-mail", 1), None);
+        assert_eq!(ability_package_for_tag("plugin:cortexkit.notion/v1"), None);
+        assert_eq!(plugin_package_for_tag("ability:acme.mail/v1"), None);
+        for (package, version) in [
+            ("@acme/ability-mail", 0),
+            ("@acme/ability-", 1),
+            ("@acme/abilitymail", 1),
+            ("acme/ability-mail", 1),
+            ("@acme/ability-ma--il", 1),
+        ] {
+            assert_eq!(ability_capability_tag(package, version), None, "{package}");
         }
     }
 
