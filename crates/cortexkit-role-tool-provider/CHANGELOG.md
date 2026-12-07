@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.15.30
+
+- Reserve the capability namespace `plugin` for catalog plugin packages. A
+  plugin's tag is `plugin:<scope>.<name>/v<N>`, derived from the package name
+  `@<scope>/plugin-<name>` with each `-` written as `_`. Add
+  `PLUGIN_NAMESPACE`, `plugin_capability_tag` and `plugin_package_for_tag`.
+  Today's tag check already accepts the form, so readers need no change.
+
 ## 0.15.29
 
 - Raise the `capability_guides` guide limit from 4096 to 16384 UTF-8 bytes

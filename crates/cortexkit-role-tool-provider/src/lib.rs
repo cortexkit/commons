@@ -515,6 +515,44 @@ pub fn check_capability_tag(tag: &str) -> Result<(), CapabilityTagProblem> {
     }
 }
 
+/// The namespace reserved for capabilities that a catalog plugin package
+/// defines. No module uses it for its own tags.
+pub const PLUGIN_NAMESPACE: &str = "plugin";
+
+/// The capability tag of the plugin package `@<scope>/plugin-<name>` at
+/// version `version`: `plugin:<scope>.<name>/v<version>`, with each `-` in
+/// `<scope>` and `<name>` written as `_`. Catalog scopes and package names
+/// never contain `_`, so the mapping can be undone and two packages never
+/// share a tag name. `None` when `package` isn't a well-formed plugin package
+/// name or `version` is 0.
+pub fn plugin_capability_tag(package: &str, version: u32) -> Option<String> {
+    let (scope, name) = package.strip_prefix('@')?.split_once('/')?;
+    let name = name.strip_prefix("plugin-")?;
+    if version == 0 || !is_namespace(scope) || !is_namespace(name) {
+        return None;
+    }
+    Some(format!(
+        "{PLUGIN_NAMESPACE}:{}.{}/v{version}",
+        scope.replace('-', "_"),
+        name.replace('-', "_")
+    ))
+}
+
+/// The plugin package name a `plugin:` tag was derived from, the inverse of
+/// [`plugin_capability_tag`]. `None` for any other tag.
+pub fn plugin_package_for_tag(tag: &str) -> Option<String> {
+    check_capability_tag(tag).ok()?;
+    let rest = tag.strip_prefix(PLUGIN_NAMESPACE)?.strip_prefix(':')?;
+    let (name, _version) = rest.rsplit_once("/v")?;
+    let (scope, name) = name.split_once('.')?;
+    let (scope, name) = (scope.replace('_', "-"), name.replace('_', "-"));
+    // A second '.', or a '_' at a word edge, has no package name to map back to.
+    if !is_namespace(&scope) || !is_namespace(&name) {
+        return None;
+    }
+    Some(format!("@{scope}/plugin-{name}"))
+}
+
 #[cfg(test)]
 mod capability_tag_tests {
     use super::*;
@@ -562,6 +600,47 @@ mod capability_tag_tests {
     fn namespaced_tags_are_accepted() {
         assert_eq!(check_capability_tag("acme:code.callgraph/v1"), Ok(()));
         assert_eq!(check_capability_tag("aft:safety/v1"), Ok(()));
+    }
+
+    #[test]
+    fn a_plugin_tag_is_derived_from_its_package_and_back() {
+        for (package, version, tag) in [
+            ("@cortexkit/plugin-notion", 1, "plugin:cortexkit.notion/v1"),
+            (
+                "@my-org/plugin-linear-issues",
+                3,
+                "plugin:my_org.linear_issues/v3",
+            ),
+        ] {
+            let derived = plugin_capability_tag(package, version).unwrap();
+            assert_eq!(derived, tag);
+            assert_eq!(check_capability_tag(&derived), Ok(()));
+            assert_eq!(plugin_package_for_tag(tag).as_deref(), Some(package));
+        }
+    }
+
+    #[test]
+    fn only_well_formed_plugin_packages_and_tags_map() {
+        for (package, version) in [
+            ("@cortexkit/plugin-notion", 0),
+            ("@cortexkit/skill-notion", 1),
+            ("@cortexkit/plugin-", 1),
+            ("cortexkit/plugin-notion", 1),
+            ("@Cortexkit/plugin-notion", 1),
+            ("@cortexkit/plugin-no--tion", 1),
+        ] {
+            assert_eq!(plugin_capability_tag(package, version), None, "{package}");
+        }
+        for tag in [
+            "acme:cortexkit.notion/v1",
+            "plugin:notion/v1",
+            "plugin:cortexkit.notion.pages/v1",
+            "plugin:cortexkit._notion/v1",
+            "plugin:cortexkit.notion/v0",
+            "web.search/v1",
+        ] {
+            assert_eq!(plugin_package_for_tag(tag), None, "{tag}");
+        }
     }
 
     #[test]

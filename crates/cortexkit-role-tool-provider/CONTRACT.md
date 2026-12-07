@@ -820,6 +820,22 @@ responsibilities, not behaviors checked by this provider kit.
     (`acme:code.callgraph/v1`). The crate lists the defined tags as
     `DEFINED_CAPABILITY_TAGS` and checks a tag with `check_capability_tag`;
     the conformance suite refuses a catalog with any tag that fails it.
+
+    The namespace `plugin` is reserved for capabilities that a catalog
+    plugin package defines, and no module uses it for its own tags. A
+    plugin's tag is `plugin:<scope>.<name>/v<N>`, derived from the package
+    name `@<scope>/plugin-<name>`: `<scope>` and `<name>` are written with
+    each `-` as `_`, so `@cortexkit/plugin-notion` gives
+    `plugin:cortexkit.notion/v1` and `@my-org/plugin-linear-issues` gives
+    `plugin:my_org.linear_issues/v1`. Scopes and package names never contain
+    `_`, so each package has exactly one tag name and two publishers never
+    share one. The tag names the package, not the module that serves its
+    tools, so a persona naming it stays valid if another module serves that
+    plugin. `<N>` is the publisher's and rises only on an incompatible change
+    to the plugin's tools. Every tool a provider serves for an installed
+    plugin carries the plugin's tag. `plugin_capability_tag` derives the tag
+    from a package name and a version, and `plugin_package_for_tag` gives the
+    package name back from a tag.
   - `input_schema` is the argument schema; `description` its description.
     - Informative guidance, which no consumer enforces: declare `type` on
       every property; some model providers refuse a property without one even

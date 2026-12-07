@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.15.34
+
+- Build against cortexkit-role-tool-provider 0.15.30.
+
 ## 0.15.33
 
 - Pin tool-provider `=0.15.29` (16384-byte capability guides).
