@@ -266,6 +266,10 @@ stores each answer for **at least 24 hours**. A repeat with the same id and
 body returns the stored answer and never runs twice. Comparing a repeat uses
 the full module-side body, including subject, args, version and caller facts,
 not just the command id. Checking and insertion are atomic module duties.
+A repeat that arrives while the first run with that id still waits for its
+approval starts no second prompt: it gets the refusal `unavailable`, and that
+refusal is not stored as the request's answer. The first run's outcome is
+stored when it finishes, and a later repeat returns it.
 
 **[pinned]** A `request_id` is scoped to its subject. The module keys stored
 answers by subject and request id, so the same id on another subject is a
