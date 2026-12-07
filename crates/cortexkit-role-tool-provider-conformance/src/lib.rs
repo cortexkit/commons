@@ -48,6 +48,6 @@ pub use route::{
 };
 pub use runner::{run_suite, SetupError};
 pub use subject::{
-    CallModeProbe, CallSpec, Capability, MinorVersionProbe, ScopedPrincipals, ToolProviderSubject,
-    ToolVersionFixture, UserCommandScope,
+    CallModeProbe, CallSpec, Capability, CatalogTextOverrideProbe, MinorVersionProbe,
+    ScopedPrincipals, ToolProviderSubject, ToolVersionFixture, UserCommandScope,
 };

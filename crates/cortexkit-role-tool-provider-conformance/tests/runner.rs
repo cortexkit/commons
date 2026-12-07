@@ -877,6 +877,80 @@ async fn catalog_direct_cases_are_skipped_without_the_live_token() {
 }
 
 #[tokio::test]
+async fn catalog_text_override_cases_pass_when_the_provider_honors_the_name() {
+    let report = run(&FakeSubject::new(Defects::default())).await;
+    assert_passed(&report, "catalog_text_override_applied");
+    assert_passed(&report, "catalog_text_override_refused");
+}
+
+#[tokio::test]
+async fn catalog_text_override_applied_fails_when_the_provider_ignores_the_name() {
+    let report = run(&FakeSubject::new(Defects {
+        ignore_catalog_text_override: true,
+        ..Defects::default()
+    }))
+    .await;
+    let reason = failed(&report, "catalog_text_override_applied");
+    assert!(reason.contains("expected text_override"), "{reason}");
+    assert_passed(&report, "catalog_text_override_refused");
+}
+
+#[tokio::test]
+async fn catalog_text_override_refused_fails_when_the_provider_gives_the_wrong_reason() {
+    let report = run(&FakeSubject::new(Defects {
+        wrong_catalog_text_override_reason: true,
+        ..Defects::default()
+    }))
+    .await;
+    assert_passed(&report, "catalog_text_override_applied");
+    let reason = failed(&report, "catalog_text_override_refused");
+    assert!(
+        reason.contains("detail.reason") && reason.contains("unknown_override"),
+        "{reason}"
+    );
+}
+
+#[tokio::test]
+async fn catalog_text_override_cases_require_a_probe_for_the_live_token() {
+    let report = run(&FakeSubject::new(Defects {
+        omit_catalog_text_override_probe: true,
+        ..Defects::default()
+    }))
+    .await;
+    for case in [
+        "catalog_text_override_applied",
+        "catalog_text_override_refused",
+    ] {
+        let reason = failed(&report, case);
+        assert!(
+            reason.contains("needs catalog_text_override_probe"),
+            "{reason}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn catalog_text_override_cases_are_skipped_without_the_live_token() {
+    let mut subject = FakeSubject::new(Defects {
+        omit_catalog_text_override: true,
+        ..Defects::default()
+    });
+    subject.capabilities.insert(Capability::CatalogTextOverride);
+    let report = run(&subject).await;
+    for case in [
+        "catalog_text_override_applied",
+        "catalog_text_override_refused",
+    ] {
+        assert_eq!(
+            report.outcome(case),
+            Some(&CaseOutcome::Skipped {
+                missing: vec![Capability::CatalogTextOverride],
+            })
+        );
+    }
+}
+
+#[tokio::test]
 async fn an_undefined_unprefixed_capability_tag_fails_the_catalog_case() {
     let report = run(&FakeSubject::new(Defects {
         undefined_unprefixed_tag: true,

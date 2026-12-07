@@ -80,6 +80,19 @@ pub const CATALOG_TOOLS: &str = "tool-catalog-tools/v1";
 /// ordinary catalog requests.
 pub const CATALOG_DIRECT: &str = "tool-catalog-direct/v1";
 
+/// The `role.describe` capability for accepting `params.text_override` on
+/// catalog requests. Advertise it only while at least one override is configured.
+pub const CATALOG_TEXT_OVERRIDE: &str = "tool-catalog-text-override/v1";
+
+/// The `invalid_request` detail reason for a `params.text_override` value
+/// that is malformed, names no configured override, or was sent without the
+/// provider advertising [`CATALOG_TEXT_OVERRIDE`].
+pub const UNKNOWN_OVERRIDE: &str = "unknown_override";
+
+/// The `invalid_request` detail reason for a `params.text_override` name
+/// whose configured override fails the provider's validation.
+pub const OVERRIDE_INVALID: &str = "override_invalid";
+
 /// Optional capability promising the `tool.views` operation.
 pub const TOOL_VIEWS_CAPABILITY: &str = "tool-views/v1";
 

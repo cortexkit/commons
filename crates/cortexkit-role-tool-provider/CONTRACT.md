@@ -438,7 +438,8 @@ responsibilities, not behaviors checked by this provider kit.
         answered in the same request describes and names only them. Text
         about a tool the reply does not serve would steer the model toward a
         call it cannot make. Each served tool's own entry is unchanged from the
-        full answer, so the rule binds the system text, not descriptions.
+        full answer for the same inputs, including any `params.text_override`,
+        so the rule binds the system text, not descriptions.
         `params.direct` below is the exception: it separates
         tools the model calls directly from tools a program can call.
       - A plan composer that wants part of a provider's tools puts the list
@@ -474,6 +475,31 @@ responsibilities, not behaviors checked by this provider kit.
         codemode-only tools must not be in it; programs reach those tools
         through the codemode provider's own catalog reads. Without `direct`,
         `params.tools` behaves as before.
+    - [pinned] `params.text_override` names an operator-configured override.
+      The name is a string matching `^[a-z0-9][a-z0-9._-]{0,63}$`. A provider
+      chooses by name from the override files listed in its own operator
+      settings; it never takes a file path or replacement text from the caller.
+      - A provider advertises `tool-catalog-text-override/v1`
+        (`CATALOG_TEXT_OVERRIDE`) in `role.describe` capabilities only while
+        at least one override is configured. A consumer sends the parameter
+        only to a provider advertising that token.
+      - Refusals are `invalid_request` with `detail.field: "params.text_override"`.
+        `detail.reason` is `unknown_override` if the value is not a string,
+        does not match the grammar, names no configured override, or is sent
+        without the token advertised. It is `override_invalid` if the named
+        override is configured but fails the provider's validation.
+        `test-vectors/tool-provider-v1/catalog-text-override.json` pins the
+        accepted and unknown-name forms.
+      - The override can replace tool descriptions, parameter descriptions,
+        and requested system text, and can hide tools. It applies before
+        `params.tools` and `params.direct`, so the full answer for selection
+        and entry comparison is the overridden answer. A selected name hidden
+        by the override gets the existing unknown-name refusal. The override
+        does not change call admission, which still uses the tool's major
+        version.
+      - A provider that caches catalog answers includes the override name in
+        the cache key. It never serves an answer built with an override to a
+        request without it or with a different name.
   - `preset` is the plan item's named variant, defined by the provider. It
     sits beside `params`, not inside it, so it never collides with a
     provider's own axis, and mirrors `system_text`'s `{preset?, params}`.
@@ -552,7 +578,7 @@ responsibilities, not behaviors checked by this provider kit.
   to send facts.
 
 - Answer (`CatalogAnswer`): `{generation, catalog_digest, composition_digest?,
-  tools: [...], system_text?, notice_templates?, capabilities?, user_commands?, presets?}`.
+  tools: [...], system_text?, text_override?, notice_templates?, capabilities?, user_commands?, presets?}`.
   `user_commands` is §4.2; `presets` is §4.3.
   - `generation` is an opaque string that changes whenever the full advertised
     definitions change.
@@ -566,6 +592,15 @@ responsibilities, not behaviors checked by this provider kit.
     `notice_templates`, the templates are part of the covered content: a
     change to them alone changes `catalog_digest`, and a `digest_only`
     request with the same `notice_templates: true` detects it.
+  - `text_override` is `{name, digest}` when the provider applied an override
+    and sends a full answer. `name` is the requested name and `digest` is
+    SHA-256 of the override file's bytes as loaded by the provider, written as
+    64 lowercase hex characters. A request without `params.text_override`
+    never receives the member. A `digest_only: true` answer still carries only
+    `generation` and `catalog_digest`, with the catalog digest computed over
+    the overridden full answer, including its `text_override` member. That
+    digest differs from the digest of the same catalog requested without an
+    override or with a different override name.
   - `composition_digest` is SHA-256 over the RFC 8785 (JCS) canonical JSON
     of the request's `composition` object exactly as sent, written as 64
     lowercase hex characters (`composition_digest`). Nothing is stripped
@@ -1957,6 +1992,7 @@ CI against its real module over a real route; never against a double.
 | `catalog_model_malformed_refused` | `tool-catalog-model/v1` advertised in `role.describe` |
 | `catalog_tools_narrowed`, `catalog_tools_refused` | `tool-catalog-tools/v1` advertised in `role.describe` |
 | `catalog_direct_narrowed`, `catalog_direct_refused` | `tool-catalog-direct/v1` advertised in `role.describe` |
+| `catalog_text_override_applied`, `catalog_text_override_refused` | `tool-catalog-text-override/v1` advertised in `role.describe` |
 | `catalog_listed_presets_served` | `presets` listed in the live preset-less catalog answer |
 | `call_mode_matches_catalog` | `call_modes` (restricted tool probe and routes with known bind modes) |
 | `system_text_digests_match_text`, `system_text_preflight_digest_stable` | `system_text` |
@@ -2078,6 +2114,13 @@ possible. It sends the lists in reverse order and requires the returned names
 in provider order. The second sends the invalid requests from
 `catalog-direct.json`, using a served tool name, and requires `invalid_request`
 naming the field each vector gives.
+
+The `catalog_text_override_applied` and `catalog_text_override_refused` cases
+run only for the live `tool-catalog-text-override/v1` advertisement. The
+subject supplies a configured override name, its file digest, and an
+unconfigured name. The first case checks the full and digest-only answers for
+the configured name. The second requires `invalid_request` with the field and
+reason in `catalog-text-override.json` for the unconfigured name.
 
 The `catalog_listed_presets_served` case is gated by the live catalog, never
 a subject flag: it runs when the answer to the subject's catalog request,

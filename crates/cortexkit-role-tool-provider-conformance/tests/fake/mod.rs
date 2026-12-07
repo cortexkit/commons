@@ -55,16 +55,20 @@ use cortexkit_role_tool_provider_conformance::{
             check_record_scope, parse_withdraw_request, resolve_carrier, CallerProblem,
             CarrierResolution, CompletedResult, StartedOutcome, WithdrawAnswer,
         },
-        CallMode, CATALOG_DIRECT, CATALOG_MODEL, CATALOG_TOOLS, REQUIRED_OPS,
+        CallMode, CATALOG_DIRECT, CATALOG_MODEL, CATALOG_TEXT_OVERRIDE, CATALOG_TOOLS,
+        OVERRIDE_INVALID, REQUIRED_OPS, UNKNOWN_OVERRIDE,
     },
-    CallModeProbe, CallSpec, Capability, Exchange, MinorVersionProbe, ObservedFrame, RouteFailure,
-    ScopedPrincipals, ToolProviderSubject, ToolRoute, ToolVersionFixture,
+    CallModeProbe, CallSpec, Capability, CatalogTextOverrideProbe, Exchange, MinorVersionProbe,
+    ObservedFrame, RouteFailure, ScopedPrincipals, ToolProviderSubject, ToolRoute,
+    ToolVersionFixture,
 };
 use serde_json::{json, Map, Value};
 use subc_protocol::ErrorBody;
 
 pub const QUICK: &str = "echo";
 const VERSION_ARGUMENT_ERROR: &str = "bad_arguments";
+const CONFIGURED_OVERRIDE: &str = "fake.benchmark";
+const OVERRIDE_FILE_BYTES: &str = "fake override file contents";
 
 fn version_schema(minor: u64) -> Value {
     let mut schema = json!({"type":"object", "properties":{"text":{"type":"string"}}});
@@ -243,6 +247,10 @@ pub struct Defects {
     pub omit_catalog_direct: bool,
     pub ignore_catalog_direct: bool,
     pub wrong_catalog_direct_field: bool,
+    pub omit_catalog_text_override: bool,
+    pub omit_catalog_text_override_probe: bool,
+    pub ignore_catalog_text_override: bool,
+    pub wrong_catalog_text_override_reason: bool,
     /// The quick tool's `emits_events` is this JSON text instead of `false`.
     pub emits_events_override: Option<&'static str>,
     pub uncarried_capability_guide: bool,
@@ -538,6 +546,9 @@ impl Module {
         if let Some(token) = self.defects.session_notices_token {
             role.capabilities.push(token.into());
         }
+        if !self.defects.omit_catalog_text_override {
+            role.capabilities.push(CATALOG_TEXT_OVERRIDE.into());
+        }
         let mut raw = serde_json::to_value(role).unwrap();
         if self.defects.malformed_notice_capabilities {
             raw["capabilities"].as_array_mut().unwrap().push(json!(7));
@@ -626,7 +637,7 @@ impl Module {
             &request, &provides,
         )?;
         if let Some(param) = request.params.keys().find(|param| match param.as_str() {
-            "scope" | "model" => false,
+            "scope" | "model" | "text_override" => false,
             "tools" => self.defects.omit_catalog_tools,
             "direct" => self.defects.omit_catalog_tools || self.defects.omit_catalog_direct,
             _ => true,
@@ -639,6 +650,25 @@ impl Module {
         if !self.defects.accept_malformed_model {
             check_model_param(&request.params)?;
         }
+        let text_override = match request.params.get("text_override") {
+            None => None,
+            Some(name)
+                if !self.defects.omit_catalog_text_override && name == CONFIGURED_OVERRIDE =>
+            {
+                (!self.defects.ignore_catalog_text_override).then_some(CONFIGURED_OVERRIDE)
+            }
+            Some(_) => {
+                let reason = if self.defects.wrong_catalog_text_override_reason {
+                    OVERRIDE_INVALID
+                } else {
+                    UNKNOWN_OVERRIDE
+                };
+                return Err(
+                    ErrorBody::new(errors::INVALID_REQUEST, "override not found")
+                        .with_detail(json!({"field": "params.text_override", "reason": reason})),
+                );
+            }
+        };
         // The fake documents scope=workspace on its ordinary plan item.
         if request
             .params
@@ -689,6 +719,9 @@ impl Module {
                 // after selection.
                 if override_emits_events.is_some() && tool["name"] == QUICK {
                     tool.as_object_mut().unwrap().remove("emits_events");
+                }
+                if text_override.is_some() && tool["name"] == QUICK {
+                    tool["description"] = json!("Repeat the supplied text for the benchmark.");
                 }
                 serde_json::from_value(tool)
             })
@@ -781,6 +814,10 @@ impl Module {
         }
         if self.defects.uncarried_capability_guide {
             answer["capability_guides"] = json!({"browser.use/v1": {"guide": "Use a browser."}});
+        }
+        if let Some(name) = text_override {
+            answer["text_override"] =
+                json!({"name": name, "digest": system_text_digest(OVERRIDE_FILE_BYTES)});
         }
         let mut digestable = answer.clone();
         digestable.as_object_mut().unwrap().remove("catalog_digest");
@@ -1484,6 +1521,17 @@ impl ToolProviderSubject for FakeSubject {
 
     fn catalog_arguments(&self) -> Value {
         json!({ "params": ordinary_params(), "preset": DEFAULT_PRESET })
+    }
+
+    fn catalog_text_override_probe(&self) -> Option<CatalogTextOverrideProbe> {
+        (!self.defects.omit_catalog_text_override && !self.defects.omit_catalog_text_override_probe)
+            .then(|| {
+                CatalogTextOverrideProbe::new(
+                    CONFIGURED_OVERRIDE,
+                    "0a99206dfbb963d29d7af763e4b637421f7a5fb79bfe62077ef126671cc2273e",
+                    "fake.unconfigured",
+                )
+            })
     }
 
     fn system_text_catalog_arguments(&self) -> Option<Value> {

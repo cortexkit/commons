@@ -1,0 +1,32 @@
+{
+  "_about": "Optional params.text_override selects an operator-configured override by name. Digest-only replies keep their existing shape.",
+  "accept": [
+    {
+      "name": "configured override is applied to the full answer",
+      "fixture_bytes": "benchmark fixture bytes",
+      "params": {"text_override": "benchmark-v1"},
+      "answer": {
+        "generation": "test-generation",
+        "catalog_digest": "test-overridden-catalog-digest",
+        "tools": [],
+        "text_override": {
+          "name": "benchmark-v1",
+          "digest": "1a25d2e0bdea139dbc0277523c1e858b24a497b036f568179deae0f1aaa4e86d"
+        }
+      }
+    }
+  ],
+  "digest_only": {
+    "name": "digest-only answer identifies the overridden full answer without the stamp",
+    "params": {"text_override": "benchmark-v1"},
+    "digest_only": true,
+    "answer": {"generation": "test-generation", "catalog_digest": "test-overridden-catalog-digest"}
+  },
+  "refuse": [
+    {
+      "name": "unconfigured override is refused",
+      "params": {"text_override": "not-configured"},
+      "error": {"code": "invalid_request", "detail": {"field": "params.text_override", "reason": "unknown_override"}}
+    }
+  ]
+}

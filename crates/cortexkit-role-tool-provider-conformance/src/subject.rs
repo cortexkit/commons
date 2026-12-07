@@ -89,6 +89,9 @@ pub enum Capability {
     /// The provider advertises `tool-catalog-direct/v1` in `role.describe`.
     /// Inferred from the live answer, not a subject flag.
     CatalogDirect,
+    /// The provider advertises `tool-catalog-text-override/v1` in `role.describe`.
+    /// Inferred from the live answer, not a subject flag.
+    CatalogTextOverride,
     /// The provider's catalog answer to a request without a preset lists the
     /// presets it serves. Inferred from the live catalog, not a subject flag.
     Presets,
@@ -137,6 +140,7 @@ impl Capability {
             Self::CatalogModel => cortexkit_role_tool_provider::CATALOG_MODEL,
             Self::CatalogTools => cortexkit_role_tool_provider::CATALOG_TOOLS,
             Self::CatalogDirect => cortexkit_role_tool_provider::CATALOG_DIRECT,
+            Self::CatalogTextOverride => cortexkit_role_tool_provider::CATALOG_TEXT_OVERRIDE,
             Self::Presets => "presets",
             Self::SystemTextOptionalPreset => "system_text_optional_preset",
             Self::SystemTextDefault => cortexkit_role_tool_provider::SYSTEM_TEXT_DEFAULT,
@@ -202,6 +206,33 @@ pub enum UserCommandScope {
 pub struct CallModeProbe {
     pub call: CallSpec,
     pub unlisted_mode: CallMode,
+}
+
+/// A configured text override and an unconfigured name for the catalog cases.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct CatalogTextOverrideProbe {
+    /// The name the test configures in the provider's operator settings.
+    pub configured_name: String,
+    /// SHA-256 of the installed file's exact bytes, written as 64 lowercase hex characters.
+    pub expected_digest: String,
+    /// A valid override name that is not configured in the test provider.
+    pub unknown_name: String,
+}
+
+impl CatalogTextOverrideProbe {
+    /// Supply the configured name, its file digest, and an unconfigured name.
+    pub fn new(
+        configured_name: impl Into<String>,
+        expected_digest: impl Into<String>,
+        unknown_name: impl Into<String>,
+    ) -> Self {
+        Self {
+            configured_name: configured_name.into(),
+            expected_digest: expected_digest.into(),
+            unknown_name: unknown_name.into(),
+        }
+    }
 }
 
 /// The schema and safe call sent by another minor in the same major.
@@ -352,6 +383,15 @@ pub trait ToolProviderSubject: Harness {
     /// preset to read the provider's `presets` list, then once per listed
     /// preset.
     fn catalog_arguments(&self) -> Value;
+
+    /// Install an override file when setting up the test provider, configure
+    /// its name in the provider's operator settings, and return the name and
+    /// file digest here along with a valid unconfigured name. If the live
+    /// provider advertises [`Capability::CatalogTextOverride`], both text
+    /// override cases fail when this hook returns `None`.
+    fn catalog_text_override_probe(&self) -> Option<CatalogTextOverrideProbe> {
+        None
+    }
 
     /// The arguments of a full `tool.catalog` request for system text, including
     /// `system_text: {preset, params}` with a preset this provider defines.

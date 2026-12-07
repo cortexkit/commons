@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.15.31
+
+- Add `tool-catalog-text-override/v1`: `params.text_override` selects an
+  operator-configured override for tool descriptions, parameter descriptions,
+  and system text. An applied override can hide tools and is identified by name
+  and digest in the catalog answer.
+
 ## 0.15.30
 
 - Reserve the capability namespace `plugin` for catalog plugin packages. A

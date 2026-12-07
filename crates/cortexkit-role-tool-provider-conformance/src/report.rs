@@ -188,6 +188,16 @@ pub const CASES: &[CaseSpec] = &[
         checks: "each invalid params.direct request is refused as invalid_request naming the vector's field",
     },
     CaseSpec {
+        name: "catalog_text_override_applied",
+        requires: &[Capability::CatalogTextOverride],
+        checks: "a configured override is identified by name and file digest, and has a distinct catalog digest even on digest-only reads",
+    },
+    CaseSpec {
+        name: "catalog_text_override_refused",
+        requires: &[Capability::CatalogTextOverride],
+        checks: "an unconfigured params.text_override name is refused with the vector's code, field, and reason",
+    },
+    CaseSpec {
         name: "system_text_digests_match_text",
         requires: &[SystemText],
         checks: "a catalog requested with system_text includes text, item_digest equal to SHA-256 of its exact UTF-8 bytes, both digests as 64 lowercase hex characters, and sorted, deduplicated tool_names",

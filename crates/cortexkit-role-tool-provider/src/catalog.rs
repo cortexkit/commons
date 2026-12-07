@@ -316,7 +316,8 @@ pub struct CatalogRequest {
     /// only the keys it documents and refuses any other key or value, never
     /// guessing. `behavior`, `scope`, `tool_descs` and `exclude` are
     /// conventional names for axes a provider may support, not keys every
-    /// provider must accept.
+    /// provider must accept. `text_override` names an operator-configured text
+    /// override on providers advertising [`crate::CATALOG_TEXT_OVERRIDE`].
     #[serde(default)]
     pub params: Map<String, Value>,
     /// The plan item's named variant, defined by the provider. Absent means
@@ -360,6 +361,15 @@ impl CatalogRequest {
             params,
             ..Self::default()
         }
+    }
+
+    /// Select a text override by `params.text_override`. The name must match
+    /// `^[a-z0-9][a-z0-9._-]{0,63}$`. Send it only to a provider advertising
+    /// [`crate::CATALOG_TEXT_OVERRIDE`]; the provider validates the name.
+    pub fn with_text_override(mut self, name: impl Into<String>) -> Self {
+        self.params
+            .insert("text_override".into(), Value::String(name.into()));
+        self
     }
 
     /// Name the plan item's preset.
@@ -442,6 +452,27 @@ impl SystemTextItem {
     }
 }
 
+/// The operator-configured text override applied to a full catalog answer.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[non_exhaustive]
+pub struct CatalogTextOverride {
+    /// The name selected by `params.text_override`.
+    pub name: String,
+    /// SHA-256 of the override file's bytes as loaded by the provider,
+    /// written as 64 lowercase hex characters.
+    pub digest: String,
+}
+
+impl CatalogTextOverride {
+    /// Identify an applied override by its requested name and file digest.
+    pub fn new(name: impl Into<String>, digest: impl Into<String>) -> Self {
+        Self {
+            name: name.into(),
+            digest: digest.into(),
+        }
+    }
+}
+
 /// The `tool.catalog` answer. A `digest_only` answer carries only
 /// `generation` and `catalog_digest`.
 ///
@@ -455,7 +486,8 @@ pub struct CatalogAnswer {
     /// Opaque digest of the answer's content under these inputs. A full
     /// answer and a `digest_only` answer to the same inputs carry the same
     /// value, so a caller holding a full answer can check it later with a
-    /// cheap `digest_only` fetch.
+    /// cheap `digest_only` fetch. An applied override's name and file digest
+    /// are part of the covered content, even on a digest-only fetch.
     pub catalog_digest: String,
     /// The composition the answer was resolved against; absent on preflight.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -467,6 +499,10 @@ pub struct CatalogAnswer {
     /// The system-prompt item's answer, when the request named one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub system_text: Option<SystemTextAnswer>,
+    /// The override applied to this full answer. Omitted for requests without
+    /// an override and for digest-only answers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text_override: Option<CatalogTextOverride>,
     /// This preset's runner `delivery_order::Template` objects, only when asked
     /// for. Decoding checks provider bounds, not the runner's template rules.
     #[serde(
@@ -529,6 +565,12 @@ impl CatalogAnswer {
     /// Include the system-prompt item's answer.
     pub fn with_system_text(mut self, system_text: SystemTextAnswer) -> Self {
         self.system_text = Some(system_text);
+        self
+    }
+
+    /// Mark the override applied to this full answer.
+    pub fn with_text_override(mut self, text_override: CatalogTextOverride) -> Self {
+        self.text_override = Some(text_override);
         self
     }
 
@@ -1939,6 +1981,65 @@ mod tests {
             assert_tools_refusal(case, check_direct_param(params).unwrap_err());
             assert_tools_refusal(case, select_direct(params, &selected).unwrap_err());
         }
+    }
+
+    #[test]
+    fn catalog_text_override_absence_preserves_wire_bytes() {
+        let request = CatalogRequest::new(Map::new()).with_preset("default");
+        assert_eq!(
+            serde_json::to_string(&request).unwrap(),
+            r#"{"params":{},"preset":"default"}"#
+        );
+        let answer = CatalogAnswer::new("generation", "catalog-digest");
+        assert_eq!(
+            serde_json::to_string(&answer).unwrap(),
+            r#"{"generation":"generation","catalog_digest":"catalog-digest","tools":[]}"#
+        );
+    }
+
+    #[test]
+    fn catalog_text_override_vectors_pin_the_wire_shape() {
+        let vectors = vectors::load("catalog-text-override.json");
+        let full = &vectors["accept"][0];
+        let stamp = &full["answer"]["text_override"];
+        let name = stamp["name"].as_str().unwrap();
+        let request = CatalogRequest::new(Map::new()).with_text_override(name);
+        assert_eq!(
+            serde_json::to_value(&request).unwrap(),
+            json!({"params": full["params"]})
+        );
+
+        let digest = format!(
+            "{:x}",
+            Sha256::digest(full["fixture_bytes"].as_str().unwrap())
+        );
+        assert_eq!(stamp["digest"], digest);
+        let answer = CatalogAnswer::new("test-generation", "test-overridden-catalog-digest")
+            .with_text_override(CatalogTextOverride::new(name, digest));
+        assert_eq!(serde_json::to_value(&answer).unwrap(), full["answer"]);
+        let mut future_answer = full["answer"].clone();
+        future_answer["text_override"]["future_member"] = json!(true);
+        assert_eq!(
+            serde_json::from_value::<CatalogAnswer>(future_answer).unwrap(),
+            answer
+        );
+
+        let digest_only = &vectors["digest_only"];
+        assert_eq!(
+            serde_json::to_value(request.with_digest_only(true)).unwrap(),
+            json!({"params": digest_only["params"], "digest_only": digest_only["digest_only"]})
+        );
+        let digest_answer = &digest_only["answer"];
+        assert_eq!(digest_answer.as_object().unwrap().len(), 2);
+        let digest_answer: CatalogAnswer = serde_json::from_value(digest_answer.clone()).unwrap();
+        assert_eq!(digest_answer.generation, answer.generation);
+        assert_eq!(digest_answer.catalog_digest, answer.catalog_digest);
+        assert!(digest_answer.text_override.is_none());
+
+        let refusal = &vectors["refuse"][0]["error"];
+        assert_eq!(refusal["code"], errors::INVALID_REQUEST);
+        assert_eq!(refusal["detail"]["field"], "params.text_override");
+        assert_eq!(refusal["detail"]["reason"], crate::UNKNOWN_OVERRIDE);
     }
 
     fn assert_tools_refusal(case: &Value, error: ErrorBody) {

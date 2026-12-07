@@ -14,6 +14,7 @@ use cortexkit_role_tool_provider::{
     catalog::{
         check_capability_guides, check_flat_schema, check_modes, check_presets, check_reply,
         is_schema_digest, schema_digest, session_capabilities, system_text_digest, CatalogAnswer,
+        CatalogTextOverride,
     },
     check_capability_tag,
     describe::check_describe,
@@ -22,8 +23,8 @@ use cortexkit_role_tool_provider::{
     lint_input_schema, ops, points,
     result::{validate, ResultFormat, ToolResult, MAX_RESULT_BYTES},
     withdraw::{WithdrawAnswer, TARGET_CALL_KEY_FIELD},
-    CallMode, CATALOG_DIRECT, CATALOG_MODEL, CATALOG_TOOLS, HELD_REPLY_V1, PROVIDES,
-    TOOL_RESULT_V1_CAPABILITY,
+    CallMode, CATALOG_DIRECT, CATALOG_MODEL, CATALOG_TEXT_OVERRIDE, CATALOG_TOOLS, HELD_REPLY_V1,
+    PROVIDES, TOOL_RESULT_V1_CAPABILITY,
 };
 use futures_util::future::join;
 use serde_json::{json, Value};
@@ -32,7 +33,7 @@ use subc_protocol::ErrorBody;
 use crate::{
     report::{CaseOutcome, CaseReport, SuiteReport, SuiteVerdict, CASES},
     route::{single_terminal, Exchange, ObservedFrame, ToolRoute},
-    subject::{Capability, ScopedPrincipals, ToolProviderSubject},
+    subject::{Capability, CatalogTextOverrideProbe, ScopedPrincipals, ToolProviderSubject},
 };
 
 /// The shared vectors, compiled in so every provider's CI checks the same
@@ -116,6 +117,7 @@ where
     capabilities.remove(&Capability::CatalogModel);
     capabilities.remove(&Capability::CatalogTools);
     capabilities.remove(&Capability::CatalogDirect);
+    capabilities.remove(&Capability::CatalogTextOverride);
     capabilities.remove(&Capability::SessionNotices);
     // A provider may serve every known mode on every tool. Without a
     // restricted probe there is no refusal to exercise, so report a skip.
@@ -130,7 +132,7 @@ where
         .map_err(|e| format!("spawning the provider failed: {e}"));
 
     // The live role.describe answer, not a subject flag, decides whether the
-    // catalog model, tool narrowing and session-notice cases are required.
+    // catalog model, tool narrowing, text override and session-notice cases run.
     let catalog_capabilities = match &main {
         Ok(handle) => {
             let case = Case {
@@ -156,6 +158,7 @@ where
         (CATALOG_MODEL, Capability::CatalogModel),
         (CATALOG_TOOLS, Capability::CatalogTools),
         (CATALOG_DIRECT, Capability::CatalogDirect),
+        (CATALOG_TEXT_OVERRIDE, Capability::CatalogTextOverride),
         (
             cortexkit_role_tool_provider::SESSION_NOTICES_V1,
             Capability::SessionNotices,
@@ -519,6 +522,8 @@ where
             "catalog_tools_refused" => self.catalog_tools_refused().await,
             "catalog_direct_narrowed" => self.catalog_direct_narrowed().await,
             "catalog_direct_refused" => self.catalog_direct_refused().await,
+            "catalog_text_override_applied" => self.catalog_text_override_applied().await,
+            "catalog_text_override_refused" => self.catalog_text_override_refused().await,
             "system_text_digests_match_text" => self.system_text_digests_match_text().await,
             "system_text_facts_accepted"
             | "system_text_facts_malformed_refused"
@@ -1383,6 +1388,120 @@ where
                 request(&route, op_body(ops::TOOL_CATALOG, arguments)).await?,
             )?;
             expect_invalid_field(&error, field).map_err(|reason| format!("{what}: {reason}"))?;
+        }
+        Ok(())
+    }
+
+    fn catalog_text_override_probe(&self) -> Result<CatalogTextOverrideProbe, String> {
+        let probe = self.subject.catalog_text_override_probe().ok_or_else(|| {
+            format!(
+                "a provider advertising {CATALOG_TEXT_OVERRIDE} needs catalog_text_override_probe"
+            )
+        })?;
+        let valid_name = |name: &str| {
+            let alphanumeric = |b: u8| b.is_ascii_lowercase() || b.is_ascii_digit();
+            let mut bytes = name.bytes();
+            name.len() <= 64
+                && bytes.next().is_some_and(alphanumeric)
+                && bytes.all(|b| alphanumeric(b) || matches!(b, b'.' | b'_' | b'-'))
+        };
+        if !valid_name(&probe.configured_name)
+            || !valid_name(&probe.unknown_name)
+            || probe.configured_name == probe.unknown_name
+        {
+            return Err("catalog_text_override_probe must supply distinct valid names".into());
+        }
+        if probe.expected_digest.len() != 64
+            || !probe
+                .expected_digest
+                .bytes()
+                .all(|b| b.is_ascii_digit() || matches!(b, b'a'..=b'f'))
+        {
+            return Err(
+                "catalog_text_override_probe must supply a lowercase hex SHA-256 digest".into(),
+            );
+        }
+        Ok(probe)
+    }
+
+    fn catalog_text_override_arguments(&self) -> Value {
+        let mut arguments = self.subject.catalog_arguments();
+        if let Some(members) = arguments.as_object_mut() {
+            members.remove("digest_only");
+        }
+        if let Some(params) = arguments.get_mut("params").and_then(Value::as_object_mut) {
+            params.remove("text_override");
+        }
+        arguments
+    }
+
+    async fn catalog_text_override_applied(&self) -> CaseResult {
+        let probe = self.catalog_text_override_probe()?;
+        let route = self.plain_route().await?;
+        let vectors = catalog_text_override_vectors()?;
+        let ordinary_arguments = self.catalog_text_override_arguments();
+        let mut arguments = ordinary_arguments.clone();
+        arguments["params"]["text_override"] = json!(probe.configured_name);
+        let full = self.catalog_for(&route, arguments.clone()).await?;
+        let expected = CatalogTextOverride::new(&probe.configured_name, &probe.expected_digest);
+        if full.text_override.as_ref() != Some(&expected) {
+            return Err(format!(
+                "expected text_override {expected:?}, got {:?}",
+                full.text_override
+            ));
+        }
+
+        let digest_only = &vectors["digest_only"];
+        arguments["digest_only"] = digest_only["digest_only"].clone();
+        let digest = self.catalog_body(&route, arguments).await?;
+        let mut expected_digest = digest_only["answer"].clone();
+        expected_digest["generation"] = json!(full.generation);
+        expected_digest["catalog_digest"] = json!(full.catalog_digest);
+        if digest != expected_digest {
+            return Err(format!(
+                "expected digest-only answer {expected_digest}, got {digest}"
+            ));
+        }
+
+        let ordinary = self.catalog_body(&route, ordinary_arguments).await?;
+        if ordinary.get("text_override").is_some() {
+            return Err(
+                "a tool.catalog request without params.text_override received a stamp".into(),
+            );
+        }
+        let ordinary_digest = ordinary["catalog_digest"]
+            .as_str()
+            .filter(|digest| !digest.is_empty())
+            .ok_or("the ordinary answer must have a nonempty catalog_digest")?;
+        if full.catalog_digest.is_empty() || full.catalog_digest == ordinary_digest {
+            return Err("the overridden answer must have its own nonempty catalog_digest".into());
+        }
+        Ok(())
+    }
+
+    async fn catalog_text_override_refused(&self) -> CaseResult {
+        let probe = self.catalog_text_override_probe()?;
+        let route = self.plain_route().await?;
+        let vectors = catalog_text_override_vectors()?;
+        let mut arguments = self.catalog_text_override_arguments();
+        arguments["params"]["text_override"] = json!(probe.unknown_name);
+        let expected = &vectors["refuse"][0]["error"];
+        let error = expect_error(
+            "tool.catalog with an unconfigured params.text_override",
+            request(&route, op_body(ops::TOOL_CATALOG, arguments)).await?,
+        )?;
+        let code = expected["code"]
+            .as_str()
+            .ok_or("missing override refusal code")?;
+        expect_code(&error, code)?;
+        let detail = error.detail.as_ref();
+        for key in ["field", "reason"] {
+            if detail.and_then(|detail| detail.get(key)) != expected["detail"].get(key) {
+                return Err(format!(
+                    "override refusal detail.{key} must be {}, got {detail:?}",
+                    expected["detail"][key]
+                ));
+            }
         }
         Ok(())
     }
@@ -2555,6 +2674,11 @@ fn expect_error(what: &str, exchange: Exchange) -> Result<ErrorBody, String> {
         ObservedFrame::Error(error) => Ok(error.clone()),
         other => Err(format!("{what} ended with {other:?}, not an error frame")),
     }
+}
+
+fn catalog_text_override_vectors() -> Result<Value, String> {
+    serde_json::from_str(cortexkit_role_tool_provider::vectors::CATALOG_TEXT_OVERRIDE_JSON)
+        .map_err(|e| format!("catalog text override vectors do not decode: {e}"))
 }
 
 fn expect_code(error: &ErrorBody, code: &str) -> CaseResult {

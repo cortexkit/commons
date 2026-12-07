@@ -101,6 +101,9 @@ pub const CATALOG_TOOLS_JSON: &str =
 /// Accepted and refused requests to narrow a tool list to direct tools.
 pub const CATALOG_DIRECT_JSON: &str =
     include_str!("../test-vectors/tool-provider-v1/catalog-direct.json");
+/// Full, digest-only, and refused catalog requests naming a text override.
+pub const CATALOG_TEXT_OVERRIDE_JSON: &str =
+    include_str!("../test-vectors/tool-provider-v1/catalog-text-override.json");
 
 /// Shared capability display information and grouping examples.
 pub const CAPABILITY_INFO_JSON: &str =
@@ -223,6 +226,7 @@ pub const FILES: &[(&str, &str)] = &[
     ("catalog-requests.json", CATALOG_REQUESTS_JSON),
     ("catalog-tools.json", CATALOG_TOOLS_JSON),
     ("catalog-direct.json", CATALOG_DIRECT_JSON),
+    ("catalog-text-override.json", CATALOG_TEXT_OVERRIDE_JSON),
     ("catalog-schemas.json", CATALOG_SCHEMAS_JSON),
     ("composition-digest.json", COMPOSITION_DIGEST_JSON),
     ("tool-result-v1.json", TOOL_RESULT_V1_JSON),

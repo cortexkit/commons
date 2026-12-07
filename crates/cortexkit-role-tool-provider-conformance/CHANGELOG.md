@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.15.35
+
+- Pin tool-provider `=0.15.31`. Add `catalog_text_override_applied` and
+  `catalog_text_override_refused`, gated on `tool-catalog-text-override/v1`.
+  Advertising subjects supply their configured and unknown names through
+  `catalog_text_override_probe`.
+
 ## 0.15.34
 
 - Build against cortexkit-role-tool-provider 0.15.30.
