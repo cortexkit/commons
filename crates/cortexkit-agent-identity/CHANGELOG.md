@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.9
+
+- Add `project_pack` to `context.project` replies, in the same shape as on
+  `context.session`. `ContextProjectReply::new` keeps its signature and leaves
+  the member omitted.
+- Bundle and round-trip byte-identical `memory-context-v1.1` captures of
+  `context.project` with an unset pack, a certified pack and a third-party pack.
+
 ## 0.1.8
 
 - Preserve publisher metadata on `context.session` pins and project packs.

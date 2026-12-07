@@ -7,6 +7,12 @@ const PROJECT: &str = include_str!("../test-vectors/memory-context-v1/context-pr
 const SESSION: &str = include_str!("../test-vectors/memory-context-v1/context-session.json");
 const POPULATED: &str =
     include_str!("../test-vectors/memory-context-v1/context-session-populated.json");
+const PROJECT_PACK_UNSET: &str =
+    include_str!("../test-vectors/memory-context-v1/context-project-pack-unset.json");
+const PROJECT_PACK_CERTIFIED: &str =
+    include_str!("../test-vectors/memory-context-v1/context-project-pack-set-certified.json");
+const PROJECT_PACK_THIRD_PARTY: &str =
+    include_str!("../test-vectors/memory-context-v1/context-project-pack-set-third-party.json");
 const PACK_UNSET: &str = include_str!("../test-vectors/memory-pack-v1/project-pack-unset.json");
 const PACK_MISSING: &str =
     include_str!("../test-vectors/memory-pack-v1/project-pack-set-missing.json");
@@ -307,6 +313,50 @@ fn memory_pack_agent_part_via_persona() {
 fn memory_pack_no_project() {
     let reply = session(NO_PROJECT, 0);
     assert!(reply.project_pack.is_missing());
+}
+
+#[test]
+fn context_project_without_pack_member() {
+    assert!(project(0).project_pack.is_missing());
+}
+
+#[test]
+fn context_project_pack_unset() {
+    let reply = project_sample(PROJECT_PACK_UNSET);
+    assert!(matches!(
+        reply.project_pack,
+        Presence::Present(ProjectPack::Unset { .. })
+    ));
+}
+
+#[test]
+fn context_project_pack_set_certified() {
+    let reply = project_sample(PROJECT_PACK_CERTIFIED);
+    assert!(matches!(
+        reply.project_pack,
+        Presence::Present(ProjectPack::Set { .. })
+    ));
+}
+
+#[test]
+fn context_project_pack_set_third_party() {
+    let reply = project_sample(PROJECT_PACK_THIRD_PARTY);
+    assert!(matches!(
+        reply.project_pack,
+        Presence::Present(ProjectPack::Set {
+            local: true,
+            dependencies: Some(dependencies),
+            ..
+        }) if dependencies.is_empty()
+    ));
+}
+
+fn project_sample(bytes: &str) -> ContextProjectReply {
+    success(sample::<ContextProjectParams, _>(
+        bytes,
+        0,
+        "context.project",
+    ))
 }
 
 #[test]
@@ -1132,6 +1182,15 @@ fn vector_checksums() {
         (
             include_str!("../test-vectors/memory-context-v1/SHA256SUMS"),
             &[
+                (
+                    "context-project-pack-set-certified.json",
+                    PROJECT_PACK_CERTIFIED,
+                ),
+                (
+                    "context-project-pack-set-third-party.json",
+                    PROJECT_PACK_THIRD_PARTY,
+                ),
+                ("context-project-pack-unset.json", PROJECT_PACK_UNSET),
                 ("context-project.json", PROJECT),
                 ("context-session-populated.json", POPULATED),
                 ("context-session.json", SESSION),

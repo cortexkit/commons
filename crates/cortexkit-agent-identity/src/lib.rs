@@ -127,6 +127,11 @@ wire_struct!(
 wire_struct!(ContextProjectReply {
     project_id: Option<String>, workspace_id: Option<String>, domain: Option<String>,
     via: Via, document: Option<ContextDocument>, members_digest: Option<String>, stamp: ContextStamp,
+    ;
+    /// The project's memory pack, in the same shape as on `context.session`.
+    /// Absent from replies of registries that predate the member.
+    #[serde(default, skip_serializing_if = "Presence::is_missing")]
+    project_pack: Presence<ProjectPack>
 });
 
 open_string!(AgentStatus {
