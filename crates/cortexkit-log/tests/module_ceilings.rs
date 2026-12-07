@@ -27,8 +27,92 @@ macro_rules! event_metadata {
 }
 
 fn dispatch_event(dispatch: &tracing::Dispatch, metadata: &'static Metadata<'static>) {
-    // Bypass callsite filtering to exercise the ceiling check on the write path.
+    // Bypass callsite filtering to exercise filtering on the write path.
     dispatch.event(&Event::new(metadata, &metadata.fields().value_set(&[])));
+}
+
+#[test]
+fn async_nats_connector_logs_require_a_crate_specific_directive() {
+    let connector = event_metadata!(
+        ERROR,
+        "async_nats::connector",
+        Some("async_nats::connector")
+    );
+    let handshake = event_metadata!(DEBUG, "async_nats::connector::handshake", None);
+    let sibling = event_metadata!(ERROR, "nats", Some("async_nats::connector_pool"));
+    let dependency = event_metadata!(ERROR, "http", Some("hyper_util::client"));
+    let own = event_metadata!(ERROR, "worker", Some("example_core::run"));
+
+    for with_crates in [false, true] {
+        for (spec, show_connector, show_handshake) in [
+            ("", false, false),
+            ("trace,example.dep=trace", false, false),
+            ("info,example.dep.async-nats=error", true, false),
+            ("info,example.dep.async-nats=debug", true, true),
+        ] {
+            let temp = TempDir::new().expect("temp directory");
+            let mut config = Config::in_dir("example", temp.path());
+            config.spec = Some(spec.to_owned());
+            let (layer, handle) = cortexkit_log::layer(config).expect("logger layer");
+            let layer = if with_crates {
+                layer.with_crates(Crates::new().own(["example_core"]))
+            } else {
+                layer
+            };
+
+            let events = [
+                (connector, show_connector),
+                (handshake, show_handshake),
+                (sibling, true),
+                (dependency, true),
+                (own, true),
+            ];
+            for (event, shown) in events {
+                assert_eq!(
+                    <LogLayer as Layer<Registry>>::register_callsite(&layer, event).is_always(),
+                    shown,
+                    "{} at {} with CK_LOG={spec:?} and with_crates={with_crates}",
+                    event.target(),
+                    event.level(),
+                );
+            }
+
+            let dispatch = tracing::Dispatch::new(Registry::default().with(layer));
+            for (event, _) in events {
+                dispatch_event(&dispatch, event);
+            }
+            let contents = fs::read_to_string(handle.path()).expect("log segment readable");
+            let nats_logger = if with_crates {
+                "example.dep.async-nats"
+            } else {
+                "example"
+            };
+            let (other_logger, sibling_logger) = if with_crates {
+                ("example.dep.hyper-util", nats_logger)
+            } else {
+                ("example.http", "example.nats")
+            };
+            let mut expected = vec![
+                format!("ERROR {sibling_logger}:"),
+                format!("ERROR {other_logger}:"),
+                "ERROR example.worker:".to_owned(),
+            ];
+            if show_handshake {
+                expected.insert(0, format!("DEBUG {nats_logger}:"));
+            }
+            if show_connector {
+                expected.insert(0, format!("ERROR {nats_logger}:"));
+            }
+            let lines: Vec<_> = contents.lines().collect();
+            assert_eq!(lines.len(), expected.len(), "{contents}");
+            for (line, expected) in lines.into_iter().zip(expected) {
+                assert!(
+                    line.contains(&expected),
+                    "expected {expected:?} in {line:?}"
+                );
+            }
+        }
+    }
 }
 
 #[test]

@@ -11,7 +11,7 @@ Add to `Cargo.toml`:
 
 ```toml
 [dependencies]
-cortexkit-log = "0.3.7"
+cortexkit-log = "0.3.8"
 ```
 
 With a [`Crates`](src/lib.rs) policy, own crates retain their existing logger
@@ -27,20 +27,11 @@ module path (or its target if none is recorded) on `::` boundaries. The most
 specific ceiling wins, and a module-path ceiling can also cap a path in an
 `own` crate without changing its logger name.
 
-Pair this policy with `cortexkit-bus-client` 0.1.17's outage logs to suppress
-async-nats reconnect and handshake logs while keeping its other warnings and
-errors:
-
-```rust
-use cortexkit_log::{init_with_crates, Config, Crates, LevelFilter};
-
-let crates = Crates::new()
-    .own(["my_module_core"])
-    .ceiling("async_nats", LevelFilter::WARN)
-    .ceiling("async_nats::connector", LevelFilter::OFF);
-let config = Config::in_dir("my-module", "run/logs");
-let _ = init_with_crates(config, crates);
-```
+The bus client reports connectivity, so `async_nats::connector` events are
+hidden by default, even without a `Crates` policy. To see the connector's
+errors, set `CK_LOG=my-module.dep.async-nats=error`, replacing `my-module` with
+the module ID. Use `debug` for more detail. Explicit ceilings still apply,
+and the operator directive doesn't change the logger name.
 
 For a caller-composed subscriber, use `layer(config)?.0.with_crates(policy)`;
 the same method works on `layer_with_stderr_copy(config)?.0`. Under the default

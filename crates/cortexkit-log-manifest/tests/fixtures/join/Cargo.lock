@@ -43,7 +43,7 @@ dependencies = [
 
 [[package]]
 name = "cortexkit-log"
-version = "0.3.7"
+version = "0.3.8"
 dependencies = [
  "chrono",
  "cortexkit-lease",

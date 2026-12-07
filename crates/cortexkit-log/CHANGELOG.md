@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.8
+
+- Hide async-nats connector events by default because the bus client reports
+  connectivity. Set `CK_LOG=<module_id>.dep.async-nats=error` to see connector
+  errors, even without a `Crates` policy. Explicit ceilings still apply.
+
 ## 0.3.7
 
 - Support module-path level ceilings, with the most specific ceiling applied

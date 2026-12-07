@@ -11,6 +11,10 @@
 //! connection details. An outer `filter_fn` cannot bypass the layer's
 //! per-event level and ceiling checks, although its own predicate can suppress
 //! events; it is unnecessary for enforcing `CK_LOG`.
+//!
+//! The bus client reports connectivity, so `async_nats::connector` events are
+//! hidden unless `CK_LOG` names the crate (for example,
+//! `my-module.dep.async-nats=error`), even without a [`Crates`] policy.
 
 mod filter;
 mod format;
@@ -108,18 +112,6 @@ pub type Redactor = dyn for<'line> Fn(&'line str) -> Cow<'line, str> + Send + Sy
 /// whichever is lower. Ceilings are enforced after all `CK_LOG` directives and
 /// rechecked while writing, so an outer `filter_fn` cannot bypass them, although
 /// its own predicate can still suppress events.
-///
-/// Pair this with `cortexkit-bus-client` 0.1.17's outage logs to drop redundant
-/// reconnect and handshake logs while keeping async-nats's other warnings and
-/// errors:
-///
-/// ```
-/// use cortexkit_log::{Crates, LevelFilter};
-///
-/// let crates = Crates::new()
-///     .ceiling("async_nats", LevelFilter::WARN)
-///     .ceiling("async_nats::connector", LevelFilter::OFF);
-/// ```
 #[non_exhaustive]
 #[derive(Clone, Debug, Default)]
 pub struct Crates {
@@ -661,13 +653,26 @@ impl LogLayer {
         self.event_enabled(metadata, path)
     }
 
+    /// The bus client reports bus connectivity without logging every retry.
+    /// Show async-nats's connector diagnostics only when explicitly requested,
+    /// even if the layer writes dependency events under the module's own name.
     fn event_enabled(&self, metadata: &Metadata<'_>, path: format::LoggerPath<'_>) -> bool {
-        let ceiling = self.crates.as_ref().and_then(|crates| {
-            crates.ceiling_for(
-                metadata.module_path().unwrap_or(metadata.target()),
-                path.dependency_name().is_some(),
-            )
-        });
+        let module_path = metadata.module_path().unwrap_or(metadata.target());
+        let ceiling = self
+            .crates
+            .as_ref()
+            .and_then(|crates| crates.ceiling_for(module_path, path.dependency_name().is_some()));
+        if module_path
+            .strip_prefix("async_nats::connector")
+            .is_some_and(|suffix| suffix.is_empty() || suffix.starts_with("::"))
+        {
+            return self.filter.enabled_for_named_dependency(
+                &self.inner.module_id,
+                "async_nats",
+                metadata.level(),
+                ceiling,
+            );
+        }
         self.filter
             .enabled_path(&self.inner.module_id, path, metadata.level(), ceiling)
     }

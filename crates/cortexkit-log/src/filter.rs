@@ -121,6 +121,26 @@ impl LevelFilter {
         Self::allows(apply_ceiling(threshold, ceiling), level)
     }
 
+    pub(crate) fn enabled_for_named_dependency(
+        &self,
+        module_id: &str,
+        crate_name: &str,
+        level: &Level,
+        ceiling: Option<Option<Level>>,
+    ) -> bool {
+        let path = LoggerPath::dependency(crate_name);
+        let threshold = self
+            .directives
+            .iter()
+            .rev()
+            .find(|(prefix, _)| {
+                matches!(dependency_directive_crate(prefix, module_id), Some(Some(_)))
+                    && path.matches_prefix(module_id, prefix)
+            })
+            .and_then(|(_, level)| *level);
+        Self::allows(apply_ceiling(threshold, ceiling), level)
+    }
+
     pub(crate) fn max_level_hint(
         &self,
         module_id: &str,
