@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.2
+
+- Accept `subc-client-rs` 0.48 as well as 0.47 (`">=0.47.1, <0.49"`), so a module
+  on 0.48 can pass its one `SubcConsumer` to the bus client. Nothing the bus
+  client calls changed between the two lines.
+
 ## 0.5.1
 
 - After a computer wakes or a VM resumes, the client tries to renew an expired
