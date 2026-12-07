@@ -246,7 +246,8 @@ neutral placeholder.
 `RunReply` is `{outcome, facts?, open?}`. `open` is `{kind, id}`, kind one of
 `ask | artifact | work_item`, with a nonempty id. An id is not a URL. Outcome
 codes are 1–64 characters `[a-z0-9_]`; modules may add codes. Apps word known
-codes and fall back to a generic line for unknown ones.
+codes and fall back to a generic line for unknown ones. The generic line never
+says the command ran or succeeded, because an unknown code may mean nothing ran.
 
 | Common outcome [pinned] | Meaning |
 | --- | --- |
@@ -256,6 +257,8 @@ codes and fall back to a generic line for unknown ones.
 | `device_proof_required` | A phone-started spend, widen or destroys lacks device proof or approval. |
 | `approval_declined` | The required approval was declined; nothing ran. |
 | `approval_expired` | The approval wait expired; nothing ran. |
+| `approval_unavailable` | The approval could not be asked or finished: the computer's check isn't set up, can't be shown, or was cut off by a restart. Nothing ran. |
+| `approval_busy` | Another approval for this module is already waiting, or recent declines paused new ones. Nothing ran; the person can try again later. |
 | `request_conflict` | The same request id was used with a different body; the conflicting run does not execute. |
 
 **[pinned]** `request_id` is 1–64 ASCII characters `[A-Za-z0-9_-]`. The module
@@ -278,6 +281,12 @@ phone, `spend`, `widen` and `destroys` require device proof or independent
 approval; forwarded caller claims alone do not suffice. `widen` and `destroys`
 require the module's own approval (operator confirmation at the computer or an
 approval card), not merely the relay's word.
+
+A module that asks the computer's check (`operator.confirm`) answers its
+outcome with the common codes: a decline is `approval_declined`, an unanswered
+prompt is `approval_expired`, and the other refusals of the check are
+`approval_unavailable` or `approval_busy`. Apps then word one list for every
+module.
 
 ## Refusals [pinned]
 

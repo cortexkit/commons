@@ -353,6 +353,8 @@ pub mod outcomes {
     pub const DEVICE_PROOF_REQUIRED: &str = "device_proof_required";
     pub const APPROVAL_DECLINED: &str = "approval_declined";
     pub const APPROVAL_EXPIRED: &str = "approval_expired";
+    pub const APPROVAL_UNAVAILABLE: &str = "approval_unavailable";
+    pub const APPROVAL_BUSY: &str = "approval_busy";
     pub const REQUEST_CONFLICT: &str = "request_conflict";
 }
 

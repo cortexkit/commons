@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.6
+
+- Two more common outcomes: `approval_unavailable` and `approval_busy`, with
+  the mapping of the computer's check (`operator.confirm`) onto the approval
+  outcomes. Additive; apps word unknown codes generically as before.
+- The contract now says an app's generic line for an unknown outcome never
+  claims that the command ran.
+
 ## 0.1.5
 
 - Accepts `subc-protocol` 0.38 and 0.39 (range `>=0.34.1, <0.40`). No API change.

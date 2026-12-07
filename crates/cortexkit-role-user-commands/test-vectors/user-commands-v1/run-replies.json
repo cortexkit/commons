@@ -16,6 +16,8 @@
   {"name": "device_proof", "body": {"outcome": "device_proof_required"}},
   {"name": "declined", "body": {"outcome": "approval_declined"}},
   {"name": "expired", "body": {"outcome": "approval_expired"}},
+  {"name": "approval_unavailable", "body": {"outcome": "approval_unavailable"}},
+  {"name": "approval_busy", "body": {"outcome": "approval_busy"}},
   {"name": "conflicting_request", "body": {"outcome": "request_conflict"}},
   {"name": "module_outcome", "body": {"outcome": "example_completed", "open": {"kind": "artifact", "id": "example-artifact"}}}
 ]
