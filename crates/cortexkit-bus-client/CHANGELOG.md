@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.3
+
+- A client that can't reach the bus when it starts now logs one ERROR for the
+  first failed attempt and one "restored" line when it connects, the same as a
+  reconnect. Before, every retry while starting logged its own ERROR (one per
+  backoff step during a daemon restart).
+
 ## 0.5.2
 
 - Accept `subc-client-rs` 0.48 as well as 0.47 (`">=0.47.1, <0.49"`), so a module

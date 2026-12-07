@@ -324,6 +324,46 @@ fn filter_hides_connector_logs_and_keeps_other_nats_diagnostics() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn startup_retries_log_one_failure_and_one_recovery() {
+    let (capture, _subscriber) = Capture::start();
+    let log = OutageLog::new();
+    let error = async_nats::ConnectError::with_source(ConnectErrorKind::Io, "connector detail");
+    // Each startup attempt dials a fresh connection; the startup loop opens
+    // the outage after the first unreachable failure.
+    for attempt in 0..3 {
+        let dial = ConnectionObservation::default();
+        dial.observe(
+            NatsConnectionEvent::ConnectFailed(&error),
+            &log,
+            SERVER,
+            false,
+        );
+        if attempt == 0 {
+            log.unreachable_at_start(SERVER);
+        }
+    }
+    let lines = capture.lines();
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert!(lines[0].starts_with("ERROR ") && lines[0].contains("connection attempt failed"));
+
+    let connection = ConnectionObservation::default();
+    emit(&connection, &log, Event::Connected);
+    connection.ready(&log, SERVER);
+    let lines = capture.lines();
+    assert_eq!(lines.len(), 2, "{lines:?}");
+    assert!(
+        lines[1].trim_start().starts_with("INFO ") && lines[1].contains("restored"),
+        "{}",
+        lines[1]
+    );
+    assert!(
+        lines[1].contains("reported_failed_retries=2"),
+        "{}",
+        lines[1]
+    );
+}
+
+#[tokio::test(start_paused = true)]
 async fn replacement_dial_reports_non_transient_kinds_and_keeps_the_outage_open() {
     let (capture, _subscriber) = Capture::start();
     let log = OutageLog::new();

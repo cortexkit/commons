@@ -88,6 +88,32 @@ impl OutageLog {
         });
     }
 
+    /// Opens an outage for a client that has never connected, so the retries
+    /// that follow are counted rather than each logged, the same as during a
+    /// reconnect, and the first success logs one "restored" line. No
+    /// `Disconnected` event opens one for it, because there was never a
+    /// connection to lose. The failed attempt has already logged its own line,
+    /// so this logs nothing.
+    pub(crate) fn unreachable_at_start(&self, server: &str) {
+        self.outages.send_if_modified(|state| {
+            if state.is_some() {
+                return false;
+            }
+            let now = Instant::now();
+            let outage = Outage {
+                server: server.to_owned(),
+                started: now,
+                since_unix_ms: unix_ms(),
+                next_report: now + FIRST_REPORT,
+                failed_retries: 0,
+                credential_reconnect: false,
+            };
+            self.publish_outage(&outage);
+            *state = Some(outage);
+            true
+        });
+    }
+
     fn connected(&self, server: &str) {
         self.outages.send_if_modified(|state| {
             let Some(outage) = state.take() else {

@@ -252,6 +252,9 @@ impl ManagedConnection {
                             return Err(failure.error);
                         }
                         last_error = Some(failure.error);
+                        if failure.unreachable {
+                            outages.unreachable_at_start(&credential.server_url);
+                        }
                         if !credential_changed {
                             tokio::select! {
                                 result = revisions.wait_for(|latest| latest.check_hub_availability().is_err()) => {
