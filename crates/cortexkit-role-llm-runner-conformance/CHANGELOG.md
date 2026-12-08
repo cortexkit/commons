@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.19.13
+
+- Accept `subc-protocol` 0.40 alongside the previously supported versions.
+
 ## 0.19.12
 
 - In `restart_survival_stored_cursor` and `restart_survival_event_log`, require

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.7
+
+- Accept `subc-protocol` 0.40 alongside the previously supported versions.
+
 ## 0.1.6
 
 - Two more common outcomes: `approval_unavailable` and `approval_busy`, with

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.15.33
+
+- Accept `subc-protocol` 0.40 alongside the previously supported versions.
+
 ## 0.15.32
 
 - Reserve the `ability` namespace for catalog ability packages. Add

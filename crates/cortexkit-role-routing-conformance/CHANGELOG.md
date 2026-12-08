@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.11.2
+
+- Pin `cortexkit-role-routing` 0.8.2 and accept `subc-protocol` 0.40 alongside the previously supported versions.
+
 ## 0.11.1
 
 - Accepts `subc-protocol` 0.38 and 0.39 (range `>=0.34.1, <0.40`). No API change.

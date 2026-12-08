@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.4
+
+- Accept `subc-client-rs` 0.49, `subc-protocol` 0.40, `subc-transport` 0.20, and `cortexkit-bus-testkit` 0.13 alongside the previously supported versions.
+
 ## 0.5.3
 
 - A client that can't reach the bus when it starts now logs one ERROR for the
