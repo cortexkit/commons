@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.13
+
+- Let `prefrontal` read the live hint `event.plexus.plugin_access_changed.v1`, so it can
+  refresh one Alfonso's plan when the person grants or revokes a plugin for it. Live
+  hint only: no durable and no EVENT-stream read.
+
 ## 0.5.12
 
 - Drop the `prefrontal-core` alias from event and live-hint filters, federation
