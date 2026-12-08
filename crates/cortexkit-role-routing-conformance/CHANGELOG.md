@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.11.3
+
+- Pin `cortexkit-role-routing` 0.8.3 (contract text for the reserved
+  `operator_app:<app>` selector). No new check.
+
 ## 0.11.2
 
 - Pin `cortexkit-role-routing` 0.8.2 and accept `subc-protocol` 0.40 alongside the previously supported versions.

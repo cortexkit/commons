@@ -2398,7 +2398,7 @@ breaking release, after callers have migrated to `route.select`.
 - [pinned] The consumer slot remains the flattened object in §1.1, not a new
   nested `defaults` object. It additionally admits `iq?: 0..100`,
   `ladder?: [pin]`, `placement?: "caller_runner" | {module: string}`,
-  `selectors?: [module-id]`, and `kind?: string`. Members use the usual optional
+  `selectors?: [module-id | "operator_app:<app>"]`, and `kind?: string`. Members use the usual optional
   null/omission convention. Module ids are attested ids, never caller-supplied
   identities; an empty module id is invalid. Placement objects have only `module`.
 - [pinned] For typed declarations, `ConsumerDeclarations::validate()` validates
@@ -2419,6 +2419,17 @@ breaking release, after callers have migrated to `route.select`.
   arm). A selector's own scope is not the owner's scope. No request body can
   assert either identity or scope ownership. Other callers get
   `consumer_not_owned {consumer}`.
+- [pinned] A selector of the form `operator_app:<app>` is reserved and never
+  names a module. It admits a select whose route the daemon marked on
+  `route.bind` with `operator_app.app == <app>`: a recognised operator app's
+  own route, for example `operator_app:alfonso-desktop`. A router that reads
+  it declares `operator-app/v1` and keeps the bind's `operator_app` for the
+  route; a request body can't assert it. It admits selection only, like a
+  module selector. The decision stays bound to the route's principal (`direct`
+  for an operator app), so owners keep checking jobs against that principal.
+  The owner and owned-scope arms are unchanged, and an unmarked `direct` route
+  still gets `consumer_not_owned`. A router that doesn't read the mark treats
+  the selector as matching no route.
 - [pinned] A call's explicit `iq` and `eq` override the corresponding declared
   defaults, including an explicit zero. Omission is not zero. A caller may
   omit `requirements.iq` only toward a declaring router for a consumer with a

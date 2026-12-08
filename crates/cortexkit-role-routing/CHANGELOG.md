@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.8.3
+
+- Contract: reserve the consumer selector `operator_app:<app>`, which admits a select
+  only on a route the daemon marked as that operator app's own (`operator-app/v1`).
+  Contract text only; no API change.
+
 ## 0.8.2
 
 - Accept `subc-protocol` 0.40 alongside the previously supported versions.
