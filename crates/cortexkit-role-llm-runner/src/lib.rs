@@ -408,6 +408,9 @@ pub mod capabilities {
     pub const PLANS: &str = "plans";
     /// Accept session cache lifetime, warming and routing-key requests; no discovery metadata.
     pub const CACHE_POLICY: &str = "cache_policy";
+    /// Accept `keep_warm: tool_waits`: warm only during a run's tool waits.
+    /// Requires [`CACHE_POLICY`]; no discovery metadata.
+    pub const CACHE_TOOL_WAITS: &str = "cache_tool_waits";
     /// Admit preset-less system text only for a provider declaring
     /// `system-text-default/v1`, and forward the item unchanged.
     pub const SYSTEM_TEXT_DEFAULT: &str = "system_text_default";
@@ -630,6 +633,7 @@ pub mod capabilities {
         (INTERRUPT, &[ops::SESSION_SEND]),
         (PLANS, &[ops::SESSION_SEND]),
         (CACHE_POLICY, &[ops::SESSION_SEND]),
+        (CACHE_TOOL_WAITS, &[ops::SESSION_SEND]),
         (RETENTION, &[ops::SESSION_SEND]),
         (INPUT_TOKEN_CAP, &[ops::SESSION_SEND]),
         (MAX_STEPS, &[ops::SESSION_SEND]),

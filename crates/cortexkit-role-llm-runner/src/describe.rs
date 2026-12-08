@@ -137,6 +137,9 @@ pub mod problem_names {
     /// `structured_output`, whose admission policy it narrows.
     pub const STRUCTURED_OUTPUT_PER_SESSION_WITHOUT_STRUCTURED_OUTPUT: &str =
         "structured_output_per_session_without_structured_output";
+    /// The answer declares `cache_tool_waits` without `cache_policy`, whose
+    /// `keep_warm` modes it extends.
+    pub const CACHE_TOOL_WAITS_WITHOUT_CACHE_POLICY: &str = "cache_tool_waits_without_cache_policy";
 }
 
 /// The `role.describe` answer: every major of the role the module serves,
@@ -1066,6 +1069,13 @@ pub fn check_describe(raw: &Value) -> Result<RoleDescribe, Vec<DescribeProblem>>
     {
         problems.push(DescribeProblem::Undecodable(
             problem_names::SUBMIT_STREAMED_SIBLINGS_WITHOUT_STRUCTURED_OUTPUT.into(),
+        ));
+    }
+    if describe.declares(capabilities::CACHE_TOOL_WAITS)
+        && !describe.declares(capabilities::CACHE_POLICY)
+    {
+        problems.push(DescribeProblem::Undecodable(
+            problem_names::CACHE_TOOL_WAITS_WITHOUT_CACHE_POLICY.into(),
         ));
     }
     if describe.declares(capabilities::STRUCTURED_OUTPUT_PER_SESSION)
@@ -2306,6 +2316,39 @@ mod structured_output_per_session_tests {
         assert!(check_describe(&serde_json::to_value(paired).unwrap()).is_ok());
         assert_eq!(
             capabilities::group_ops(capabilities::STRUCTURED_OUTPUT_PER_SESSION),
+            Some(&[crate::ops::SESSION_SEND][..])
+        );
+    }
+
+    #[test]
+    fn check_describe_cache_tool_waits_requires_cache_policy() {
+        let describe = RoleDescribe::new(
+            vec![Major::new(
+                crate::PROVIDES,
+                crate::REQUIRED_OPS
+                    .iter()
+                    .map(|op| (*op).into())
+                    .chain([crate::ops::SESSION_SEND.into()])
+                    .collect(),
+                "alpha",
+            )],
+            "0.7.16",
+        )
+        .with_session_capabilities_from("baseline")
+        .with_capabilities(vec![capabilities::CACHE_TOOL_WAITS.into()]);
+        assert_eq!(
+            check_describe(&serde_json::to_value(&describe).unwrap()).unwrap_err(),
+            vec![DescribeProblem::Undecodable(
+                problem_names::CACHE_TOOL_WAITS_WITHOUT_CACHE_POLICY.into()
+            )]
+        );
+        let paired = describe.with_capabilities(vec![
+            capabilities::CACHE_TOOL_WAITS.into(),
+            capabilities::CACHE_POLICY.into(),
+        ]);
+        assert!(check_describe(&serde_json::to_value(paired).unwrap()).is_ok());
+        assert_eq!(
+            capabilities::group_ops(capabilities::CACHE_TOOL_WAITS),
             Some(&[crate::ops::SESSION_SEND][..])
         );
     }

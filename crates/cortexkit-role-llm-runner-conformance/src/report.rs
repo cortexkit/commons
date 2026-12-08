@@ -50,6 +50,19 @@ const TAG_READ: &[Capability] = &[
 const CACHE: &[Capability] = &[Capability::CachePolicy, Queue, TranscriptReads];
 const SESSION_CLASS: &[Capability] = &[Capability::SessionClass, Queue, TranscriptReads];
 const PLAN_VIEW: &[Capability] = &[Capability::PlanView, Queue, TranscriptReads];
+const CACHE_TOOL_WAITS: &[Capability] = &[
+    Capability::CachePolicy,
+    Capability::CacheToolWaits,
+    Queue,
+    TranscriptReads,
+];
+const CACHE_TOOL_WAITS_PLAN: &[Capability] = &[
+    Capability::CachePolicy,
+    Capability::CacheToolWaits,
+    Capability::Plans,
+    Queue,
+    TranscriptReads,
+];
 const CACHE_PLAN: &[Capability] = &[
     Capability::CachePolicy,
     Capability::Plans,
@@ -205,6 +218,8 @@ pub const CASES: &[CaseSpec] = &[
     case("cache_policy_send_decode", CACHE, "valid planless creating-send cache requests are accepted"),
     case("cache_policy_plan_refusals", CACHE_PLAN, "invalid plan cache combinations and unknown zones are refused before acceptance naming the exact field"),
     case("cache_policy_send_refusals", CACHE, "invalid creating-send cache combinations and unknown zones are refused before acceptance naming the exact field"),
+    case("cache_policy_plan_tool_waits", CACHE_TOOL_WAITS_PLAN, "keep_warm tool_waits is accepted on a plan, and its ttl none or hours combinations are refused naming the exact field"),
+    case("cache_policy_send_tool_waits", CACHE_TOOL_WAITS, "keep_warm tool_waits is accepted on a planless creating send, and its invalid combinations are refused naming the exact field"),
     case("cache_policy_continuation_refused", CACHE, "a continuation carrying cache is refused even when unchanged"),
     case("cache_policy_plan_and_send_refused", CACHE_PLAN, "a creating send carrying both plan and top-level cache is refused before writing"),
     case("cache_policy_step_report", &[Capability::CachePolicy, Capability::StepEvents, Queue, TranscriptReads], "on a route reporting cache lifetime, each model step reports ttl_ms or implicit and the session warming state"),

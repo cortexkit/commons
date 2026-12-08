@@ -25,6 +25,9 @@ pub enum KeepWarm {
     Hours,
     Always,
     Auto,
+    /// Warm only while a run waits on tool calls, never between runs or after
+    /// a run ends. Sent only to a runner declaring `cache_tool_waits`.
+    ToolWaits,
 }
 
 /// A half-open local-time window. Crossing midnight is allowed.
@@ -269,6 +272,7 @@ impl Report {
                             | "count-cap"
                             | "deadline-missed"
                             | "outside-hours"
+                            | "run-ended"
                             | "session-ended"
                             | "unsupported"
                     )

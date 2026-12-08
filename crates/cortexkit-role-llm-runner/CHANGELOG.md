@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.10.15
+
+- Add `keep_warm: tool_waits` behind the new `cache_tool_waits` flag (requires
+  `cache_policy`): warm only while a run waits on tool calls, with `auto`'s cost
+  cap per wait, and never between runs or after a run ends. A warming stop can
+  report `run-ended`. Callers send the mode only to a declaring runner.
+
 ## 0.10.14
 
 - Allow `session.upload_begin` to refuse MIME types that no runnable model

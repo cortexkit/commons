@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.19.14
+
+- Add `cache_policy_plan_tool_waits` and `cache_policy_send_tool_waits`, run
+  only for a runner declaring `cache_tool_waits`. Requires llm-runner 0.10.15.
+
 ## 0.19.13
 
 - Accept `subc-protocol` 0.40 alongside the previously supported versions.

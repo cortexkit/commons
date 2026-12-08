@@ -2137,6 +2137,9 @@ fn faithful_runner_with_all_supported_groups() -> FakeSubject {
         Capability::TurnDirectives,
         Capability::InterruptReason,
         Capability::SessionChange,
+        // Keeps a cache warm only while tool calls run, so the tool_waits
+        // cache cases run here like every other cache_policy case.
+        Capability::CacheToolWaits,
     ]);
     // Display rows and live tool events carry call identity, which every
     // other display and live case must still accept.

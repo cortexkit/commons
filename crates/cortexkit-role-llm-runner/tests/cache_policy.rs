@@ -20,12 +20,18 @@ fn absent_cache_and_absent_mode_mean_warming_off() {
 
 #[test]
 fn cache_shape_refusals_name_exact_plan_and_send_fields() {
-    for mode in ["hours", "always", "auto"] {
+    for mode in ["hours", "always", "auto", "tool_waits"] {
         let cache = request(json!({"ttl":"none","keep_warm":mode}));
         assert_refusal(&cache, "keep_warm");
     }
     assert_refusal(&request(json!({"keep_warm":"hours"})), "hours");
-    for mode in [None, Some("off"), Some("always"), Some("auto")] {
+    for mode in [
+        None,
+        Some("off"),
+        Some("always"),
+        Some("auto"),
+        Some("tool_waits"),
+    ] {
         let mut value = json!({"hours":{"from":"09:00","to":"17:00","tz":"Etc/UTC"}});
         if let Some(mode) = mode {
             value["keep_warm"] = json!(mode);
@@ -186,7 +192,14 @@ fn cache_vectors_cover_plan_send_and_step_report_round_trips() {
         "../test-vectors/llm-runner-v1/cache-policy.json"
     ))
     .unwrap();
-    for value in vectors["valid"].as_array().unwrap() {
+    // `tool_waits` cases sit apart so a kit can apply them only to a runner
+    // declaring `cache_tool_waits`; the crate's own checks accept them all.
+    let valid = vectors["valid"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .chain(vectors["tool_waits"]["valid"].as_array().unwrap());
+    for value in valid {
         let cache = request(value.clone());
         assert!(cache::check(&cache).is_ok());
         assert_eq!(serde_json::to_value(cache).unwrap(), *value);
@@ -195,7 +208,12 @@ fn cache_vectors_cover_plan_send_and_step_report_round_trips() {
             .unwrap()
             .is_some());
     }
-    for case in vectors["invalid"].as_array().unwrap() {
+    let invalid = vectors["invalid"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .chain(vectors["tool_waits"]["invalid"].as_array().unwrap());
+    for case in invalid {
         let policy = &case["cache"];
         for (result, prefix) in [
             (

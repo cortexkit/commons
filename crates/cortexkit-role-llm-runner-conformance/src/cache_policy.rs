@@ -208,6 +208,32 @@ where
                 accept(case, &mut session, id, corrected).await?;
             }
         }
+        "cache_policy_plan_tool_waits" | "cache_policy_send_tool_waits" => {
+            // Only a runner declaring `cache_tool_waits` knows the mode; the
+            // case's capabilities keep it off every other runner.
+            for value in vectors["tool_waits"]["valid"].as_array().unwrap() {
+                let mut session = open(case).await?;
+                let id = case.mint.next("cache-tool-waits");
+                let params = params(case, &session, &id, Some(value), plan)
+                    .ok_or("adapter supplies no admission plan")?;
+                accept(case, &mut session, id, params).await?;
+            }
+            for value in vectors["tool_waits"]["invalid"].as_array().unwrap() {
+                let mut session = open(case).await?;
+                let id = case.mint.next("cache-tool-waits-invalid");
+                let bad = params(case, &session, &id, Some(&value["cache"]), plan)
+                    .ok_or("adapter supplies no admission plan")?;
+                let field = format!(
+                    "{}cache.{}",
+                    if plan { "plan." } else { "" },
+                    value["field"].as_str().unwrap()
+                );
+                refuse(&session.route, bad, &field).await?;
+                let corrected = params(case, &session, &id, Some(&good), plan)
+                    .ok_or("adapter supplies no admission plan")?;
+                accept(case, &mut session, id, corrected).await?;
+            }
+        }
         "cache_policy_plan_decode" | "cache_policy_send_decode" => {
             for value in vectors["valid"].as_array().unwrap() {
                 let mut session = open(case).await?;

@@ -60,6 +60,36 @@ async fn cache_policy_faithful_runner_passes() {
     assert_none_failed_but(&report, &[]);
 }
 
+const TOOL_WAITS_CASES: &[&str] = &[
+    "cache_policy_plan_tool_waits",
+    "cache_policy_send_tool_waits",
+];
+
+#[tokio::test]
+async fn cache_tool_waits_cases_run_only_where_declared() {
+    // Without the flag the cases must not run: an older runner refuses the mode.
+    let report = run(&subject(None)).await;
+    for name in TOOL_WAITS_CASES {
+        assert!(
+            matches!(report.outcome(name), Some(CaseOutcome::Inapplicable { .. })),
+            "{name}: {:?}",
+            report.outcome(name)
+        );
+    }
+    let mut declared = subject(None);
+    declared.capabilities.insert(Capability::CacheToolWaits);
+    let report = run(&declared).await;
+    for name in TOOL_WAITS_CASES {
+        assert_eq!(
+            report.outcome(name),
+            Some(&CaseOutcome::Passed),
+            "{}",
+            report.render()
+        );
+    }
+    assert_none_failed_but(&report, &[]);
+}
+
 #[tokio::test]
 async fn cache_policy_adapter_known_zone_is_used() {
     let mut subject = subject(None);

@@ -73,6 +73,8 @@ impl LiveIdsObservation {
 pub enum Capability {
     /// Session cache lifetime and warming requests.
     CachePolicy,
+    /// `keep_warm: tool_waits`: warming only during a run's tool waits.
+    CacheToolWaits,
     /// Opaque session labels with frozen labelled-session admission.
     SessionClass,
     /// Applied plan system text and offered tools, admitted like session reads.
@@ -271,6 +273,7 @@ impl Capability {
     /// `cortexkit_role_llm_runner::capabilities::GROUPS`.
     pub const GROUPS: &'static [Capability] = &[
         Self::CachePolicy,
+        Self::CacheToolWaits,
         Self::SessionClass,
         Self::PlanView,
         Self::ServiceTier,
@@ -364,6 +367,7 @@ impl Capability {
     pub fn group(self) -> Option<&'static str> {
         Some(match self {
             Self::CachePolicy => groups::CACHE_POLICY,
+            Self::CacheToolWaits => groups::CACHE_TOOL_WAITS,
             Self::SessionClass => groups::SESSION_CLASS,
             Self::PlanView => groups::PLAN_VIEW,
             Self::ServiceTier => groups::SERVICE_TIER,

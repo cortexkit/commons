@@ -416,6 +416,7 @@ format stays between the catalog and the runner.
 | `service_tier` | `session.send`; supported levels in discovery, fixed per-run sends and applied/served usage | §9.3.2 |
 | `head_selection` | `session.send`, `session.head`; requires `plans`; selection through `session.refresh` additionally requires `session_change` | §9.3.4 |
 | `cache_policy` | `session.send`; flag accepting `cache`, no discovery metadata | §9.3.5 |
+| `cache_tool_waits` | `session.send`; requires `cache_policy`; flag accepting `keep_warm: tool_waits`, no discovery metadata | §9.3.5 |
 | `session_class` | `session.send` with `session_class`; declares `backup_classes`, the labels the runner backs up | §9 |
 | `plan_view` | `session.plan_view`, the applied plan's system text and offered tools | §4.9 |
 | `call_identity` | No added op; `call_key`, `schema_pin` and `call_carrier` on reader call facts (it requires `history_display` or `live_events`) | §9.16 |
@@ -4375,8 +4376,15 @@ A runner that declares `retract` serves `session.retract`.
   ```
 
   `ttl` is optional (`none`, `short`, `long`); `keep_warm` is optional
-  (`off`, `hours`, `always`, `auto`). `hours`, when used, contains `from`,
-  `to` and an IANA zone name `tz`.
+  (`off`, `hours`, `always`, `auto`, and `tool_waits` on a runner that also
+  declares `cache_tool_waits`). `hours`, when used, contains `from`, `to` and
+  an IANA zone name `tz`.
+- [pinned] `cache_tool_waits` is a flag in `role.describe.capabilities`. It
+  requires `cache_policy` and adds no discovery metadata. A caller sends
+  `keep_warm: tool_waits` only to a declaring runner: a runner without the
+  flag does not know the mode and refuses the policy before acceptance, as
+  any undecodable `cache` (`invalid_params` naming `plan.cache`, or `cache`
+  on a planless creating send).
 - [pinned] `plan.cache.key`, or the creating send's `cache.key` on a planless
   session, is optional. When present it is a string of 1 to 128 bytes, each
   in `0x21` through `0x7E` (printable ASCII without spaces). Any other value,
@@ -4459,18 +4467,30 @@ A runner that declares `retract` serves `session.retract`.
   a warm that would land in the last `min(5 s, ttl/10)` of the lifetime.
 - [pinned] `auto` warms idle sessions and tool waits until the warms since
   the last real request reach the cost of one cache rewrite: its cost cap
-  is counted from that real request. `always` warms at any time. `hours`
+  is counted from that real request. `tool_waits` warms only while a run
+  waits on a tool wait, with the same cost cap as `auto`, counted from the
+  run's last real request; it never warms between runs, while a session is
+  idle, or after a run ends. A tool wait is the time between a model step
+  that ends in tool calls and the run's next real request: the calls are
+  running, including held and yielded calls and a call waiting on the
+  person's answer (a permission prompt), and their results have not all
+  arrived. The cost cap bounds a long wait on a person like any other. A caller that wants a worker's cache kept only for long tool calls,
+  and no warm sends once its work is done, asks for `tool_waits`.
+  `always` warms at any time. `hours`
   warms only while local time in `tz` is in the half-open interval
   [`from`, `to`), including midnight-crossing windows.
 - [pinned] `always` and `hours` stop after 24 warms without a real request.
   Any real request resets that count and resets the `auto` cost cap too.
   When warming stops, its reason in the step cache report (§14.3) is one of
-  `cost-cap`, `count-cap`, `deadline-missed`, `outside-hours`, `session-ended`
-  or `unsupported`. `deadline-missed` means a warm that was due could not
+  `cost-cap`, `count-cap`, `deadline-missed`, `outside-hours`, `run-ended`,
+  `session-ended` or `unsupported`. `run-ended` means the run ended (it
+  finished, failed or was cancelled) while `tool_waits` was warming one of its
+  tool waits; a tool wait that ends in the run's next real request needs no
+  stop reason. `deadline-missed` means a warm that was due could not
   complete before the cached prefix's lifetime ended (it would have landed
   inside the skip margin, it was not sent in time, or its send did not finish
   before expiry), so warming stopped. This is a timing failure; `cost-cap`
-  means only the `auto` cost cap.
+  means only the `auto` or `tool_waits` cost cap.
   Real-time warming schedules, cost/count caps and local-time transitions
   are not exercised by the conformance kit.
 
