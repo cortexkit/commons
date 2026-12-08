@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.10.17
+
+- Add `rich_ui_changed` on sessions declaring `mid_run_apply` and
+  `rich_ui_stamp`: after a mid-run apply changes the stamp, the event sets or
+  clears it for the run's later live words. Stored rows keep their own stamps.
+  Upgrade live event readers before enabling `mid_run_apply`.
+
 ## 0.10.16
 
 - A pending plan change applies at a riding point: a request after which no

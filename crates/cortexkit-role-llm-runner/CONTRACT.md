@@ -3241,6 +3241,22 @@ new members.
     was refused. Recognizing it does not reset the display lane. An older lenient live decoder treats
     it as `display_reset`; an older strict decoder refuses the unknown type.
     Upgrade event readers before runners start emitting it.
+  - [pinned] `rich_ui_changed {rich_ui}` (`live::RichUiChanged`, added in
+    0.10.17) is sent only on a session declaring both `mid_run_apply` and
+    `rich_ui_stamp`, and only when a mid-run apply changes the stamp in force
+    (§10.2). The runner sends it after the apply's durable write and before
+    any live frame of the next model step. It never sends it at the run's
+    first request (`run_started` carries that stamp) or when the stamp is
+    unchanged. `rich_ui` is required: it is a `{dialect, catalog_digest}` stamp
+    validated as in §9.17, or `null` when the applied plan has no stamp.
+    A reader uses this stamp for the run's later live words (`null` means
+    plain Markdown) until another change or `run_finished`; stored rows
+    still use their own `rich_ui`.
+    A reader attaching mid-run still seeds from `session.head`'s
+    `last_run_rich_ui`, the stamp of the newest model step. Recognizing the
+    event does not reset the display lane. An older lenient live decoder reads
+    it as `display_reset`; an older strict decoder refuses the unknown type.
+    Event readers must accept it before any runner declares `mid_run_apply`.
   - `message_started {mid, live_id?}` and `message_finished {mid}` for every stored
     message, started first. `message_finished` rides the control frame that
     carries the stored message's unit, so a consumer gets the re-read signal
@@ -6866,8 +6882,10 @@ froze for a run to every assistant reply the run writes.
   replies a stamped run's model wrote, nothing else.
 - [pinned] **Absence.** From a runner declaring the group, an absent stamp
   on an assistant row, `run_started`, the head's last run or an opt-in read
-  entry means that run is unstamped: a reader renders plain Markdown and
-  never infers a stamp from anything else. From a runner without the group
+  entry means that surface is unstamped: a reader renders plain Markdown and
+  never infers a stamp from anything else. On a session declaring
+  `mid_run_apply`, a later `rich_ui_changed` (§7.1) can set, replace or clear
+  the stamp for the run's later live words. From a runner without the group
   absence says nothing.
 - [pinned] **Readers first.** Readers of display rows, `run_started` and
   `session.head` accept the member, and decode it leniently, before any
@@ -8127,6 +8145,8 @@ every request, answer and refusal.
   its own stamp and never carry `run_started`'s stamp onto later rows. A
   mid-run apply falls between two model steps, and the first step after it
   starts a new assistant message, so no message carries two stamps.
+  On a session also declaring `rich_ui_stamp`, the runner announces a stamp
+  change for the new step with `rich_ui_changed` (§7.1).
 - [pinned] The kit case `plan_mid_run_apply_restart` runs on a declaring
   session whose test route makes a later step of a run a riding point: a
   pending change applies at that step, the runner restarts after the step's

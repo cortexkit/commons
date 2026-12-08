@@ -1,6 +1,23 @@
 {
   "events": [
     {
+      "name": "a mid-run apply changes the rich UI stamp",
+      "event": {
+        "type": "rich_ui_changed",
+        "rich_ui": {
+          "dialect": "1.0",
+          "catalog_digest": "2b8cf2a58e69aee8016627e9edd23b5931751dc8aa9a715eb291fa07195f585c"
+        }
+      }
+    },
+    {
+      "name": "a mid-run apply clears the rich UI stamp",
+      "event": {
+        "type": "rich_ui_changed",
+        "rich_ui": null
+      }
+    },
+    {
       "name": "message started",
       "event": {
         "type": "message_started",
@@ -273,6 +290,22 @@
       "event": {
         "type": "tool_finished",
         "mid": "m1"
+      }
+    },
+    {
+      "name": "rich UI change missing its required stamp member",
+      "event": {
+        "type": "rich_ui_changed"
+      }
+    },
+    {
+      "name": "rich UI change with a malformed catalog digest",
+      "event": {
+        "type": "rich_ui_changed",
+        "rich_ui": {
+          "dialect": "1.0",
+          "catalog_digest": "not-a-sha256-digest"
+        }
       }
     }
   ],

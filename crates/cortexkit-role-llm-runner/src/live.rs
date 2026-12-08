@@ -72,6 +72,7 @@ pub fn validate_live_id(live_id: &str) -> Result<(), LiveIdError> {
 pub mod event_types {
     pub const SESSION_REFRESH_FAILED: &str = "session_refresh_failed";
     pub const TOOL_CHANGED: &str = "tool_changed";
+    pub const RICH_UI_CHANGED: &str = "rich_ui_changed";
     pub const MESSAGE_STARTED: &str = "message_started";
     pub const MESSAGE_FINISHED: &str = "message_finished";
     pub const TOOL_STARTED: &str = "tool_started";
@@ -566,6 +567,7 @@ impl RunStatus {
 pub enum LiveEvent {
     SessionRefreshFailed(SessionRefreshFailed),
     ToolChanged(ToolChanged),
+    RichUiChanged(RichUiChanged),
     MessageStarted(MessageEvent),
     MessageFinished(MessageEvent),
     ToolStarted(ToolStarted),
@@ -626,6 +628,7 @@ impl LiveEvent {
         Ok(match kind {
             t::SESSION_REFRESH_FAILED => Self::SessionRefreshFailed(typed(kind, value)?),
             t::TOOL_CHANGED => Self::ToolChanged(typed(kind, value)?),
+            t::RICH_UI_CHANGED => Self::RichUiChanged(typed(kind, value)?),
             t::MESSAGE_STARTED => Self::MessageStarted(typed(kind, value)?),
             t::MESSAGE_FINISHED => Self::MessageFinished(typed(kind, value)?),
             t::TOOL_STARTED => Self::ToolStarted(typed(kind, value)?),
@@ -650,6 +653,7 @@ impl LiveEvent {
         match self {
             Self::SessionRefreshFailed(_) => t::SESSION_REFRESH_FAILED,
             Self::ToolChanged(_) => t::TOOL_CHANGED,
+            Self::RichUiChanged(_) => t::RICH_UI_CHANGED,
             Self::MessageStarted(_) => t::MESSAGE_STARTED,
             Self::MessageFinished(_) => t::MESSAGE_FINISHED,
             Self::ToolStarted(_) => t::TOOL_STARTED,
@@ -693,6 +697,21 @@ impl ToolChanged {
             expected: expected.into(),
             current: current.into(),
         }
+    }
+}
+
+/// A mid-run plan apply changed the stamp for the run's later live words.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[non_exhaustive]
+pub struct RichUiChanged {
+    /// The new stamp, or explicit `null` to clear it. The member is required.
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub rich_ui: Option<crate::rich_ui::RichUiStamp>,
+}
+
+impl RichUiChanged {
+    pub fn new(rich_ui: Option<crate::rich_ui::RichUiStamp>) -> Self {
+        Self { rich_ui }
     }
 }
 

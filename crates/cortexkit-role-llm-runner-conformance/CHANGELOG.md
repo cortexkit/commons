@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.19.16
+
+- Pin llm-runner 0.10.17 so strict live event decoding accepts `rich_ui_changed`.
+
 ## 0.19.15
 
 - Add `plan_mid_run_apply_restart`: on a session declaring `mid_run_apply`, a
