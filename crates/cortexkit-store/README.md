@@ -11,7 +11,7 @@ Add to `Cargo.toml`:
 
 ```toml
 [dependencies]
-cortexkit-store = "0.5.5"
+cortexkit-store = "0.5.6"
 ```
 
 The crate re-exports `StorageDescriptor`. See the [crate source](src/lib.rs) for opening and reading storage.

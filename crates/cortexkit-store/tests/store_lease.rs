@@ -5,14 +5,14 @@
 //! guard the store exactly like a live writer does.
 
 use cortexkit_store::{
-    acquire_store_lease, open_sqlite, Isolation, Migration, SqliteOpenOptions, SqliteStore,
-    StorageBackend, StorageDescriptor, StoreError,
+    acquire_store_lease, open_sqlite, open_sqlite_with, Isolation, Migration, SqliteOpenOptions,
+    SqliteStore, StorageBackend, StorageDescriptor, StoreError,
 };
 use std::{
     collections::BTreeMap,
     path::{Path, PathBuf},
     sync::atomic::{AtomicU64, Ordering},
-    time::{SystemTime, UNIX_EPOCH},
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
 struct TestDb {
@@ -298,6 +298,97 @@ const POINTS_V2: &[Migration] = &[
         statements: "UPDATE points SET value = 2;",
     },
 ];
+
+#[test]
+fn open_live_keeps_the_held_lease_until_the_store_drops() {
+    let db = TestDb::new();
+    open_sqlite(&db.descriptor)
+        .unwrap()
+        .migrate("points", &POINTS_V2[..1])
+        .unwrap();
+    let lease = acquire_store_lease(&db.descriptor).unwrap();
+    let held_epoch = lease.epoch();
+
+    let writer = lease.open_live(SqliteOpenOptions::default()).unwrap();
+    assert_eq!(writer.epoch(), held_epoch, "opening took another lease");
+    assert_eq!(value(&writer), 1);
+    writer.migrate("points", POINTS_V2).unwrap();
+
+    expect_lease_error(acquire_store_lease(&db.descriptor), "maintenance lease");
+    expect_lease_error(open_sqlite(&db.descriptor), "normal open");
+
+    drop(writer);
+    let reopened = open_sqlite(&db.descriptor).expect("the writer released the lease");
+    assert_eq!(reopened.epoch(), held_epoch + 1);
+    assert_eq!(value(&reopened), 2);
+}
+
+#[test]
+fn open_live_matches_normal_open_on_a_restored_store() {
+    let original = TestDb::new();
+    drop(acquire_store_lease(&original.descriptor).unwrap());
+    let writer = open_sqlite(&original.descriptor).unwrap();
+    writer.migrate("points", &POINTS_V2[..1]).unwrap();
+    writer.with_conn_fenced(|_| Ok(())).unwrap();
+    let old_fence = writer.epoch();
+    drop(writer);
+
+    let normal = TestDb::new();
+    let restored = TestDb::new();
+    for db in [&normal, &restored] {
+        std::fs::create_dir(&db.root).unwrap();
+        std::fs::copy(original.path(), db.path()).unwrap();
+    }
+    let options = SqliteOpenOptions {
+        busy_timeout: Duration::from_millis(350),
+        ..SqliteOpenOptions::default()
+    };
+
+    let normal_writer = open_sqlite_with(&normal.descriptor, options).unwrap();
+    let lease = acquire_store_lease(&restored.descriptor).unwrap();
+    assert!(lease.epoch() < old_fence);
+    let restored_writer = lease.open_live(options).unwrap();
+
+    for writer in [normal_writer, restored_writer] {
+        assert_eq!(writer.epoch(), old_fence + 1);
+        let fence = || {
+            writer
+                .with_conn(|conn| {
+                    conn.query_row("SELECT epoch FROM cortexkit_fence", [], |row| {
+                        row.get::<_, i64>(0).map(|epoch| epoch as u64)
+                    })
+                })
+                .unwrap()
+        };
+        assert_eq!(fence(), old_fence, "opening does not stamp the fence");
+        writer
+            .with_conn_fenced(|tx| tx.execute("UPDATE points SET value = 3", []))
+            .unwrap();
+        assert_eq!(fence(), old_fence + 1, "the first write stamps the fence");
+        assert_eq!(value(&writer), 3);
+
+        writer
+            .with_conn(|conn| {
+                let pragma = |name| conn.pragma_query_value(None, name, |row| row.get::<_, i64>(0));
+                assert_eq!(pragma("busy_timeout")?, 350);
+                assert_eq!(pragma("foreign_keys")?, 1);
+                #[cfg(target_vendor = "apple")]
+                {
+                    assert_eq!(pragma("fullfsync")?, 1);
+                    assert_eq!(pragma("checkpoint_fullfsync")?, 1);
+                }
+                Ok(())
+            })
+            .unwrap();
+    }
+
+    let next = acquire_store_lease(&restored.descriptor).unwrap();
+    assert_eq!(
+        next.epoch(),
+        old_fence + 2,
+        "the raised epoch was persisted"
+    );
+}
 
 /// A restore tool's flow: hold the maintenance lease, open a copy of a backup
 /// as a scratch store, migrate and verify it, then move it into place. The

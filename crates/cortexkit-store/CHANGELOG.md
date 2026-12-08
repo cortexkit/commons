@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.6
+
+- Add `StoreLease::open_live` to open a live SQLite writer after checking a
+  store under its lease, without releasing or reacquiring the lease.
+
 ## 0.5.5
 
 - Add `SqliteStore::set_drive_cache_flush` to choose full drive-cache flushes on

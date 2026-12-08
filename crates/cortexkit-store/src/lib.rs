@@ -985,18 +985,21 @@ mod sqlite_backend {
         check_options(&options)?;
 
         let (path, lease) = take_store_lease(descriptor)?;
+        open_live_under_lease(path, descriptor, options, Arc::from(lease))
+    }
+
+    fn open_live_under_lease(
+        path: String,
+        descriptor: &StorageDescriptor,
+        options: SqliteOpenOptions,
+        lease: Arc<dyn LeaseHandle>,
+    ) -> Result<SqliteStore, StoreError> {
         // A store that has adopted the removals journal must replay it before
         // serving, which needs the module's handler. The directory check runs
         // before SQLite opens, so a forgotten handler never creates or touches
         // the database; `open_under_lease` then checks the database itself.
         removals::refuse_if_journal_dir(&path)?;
-        open_under_lease(
-            path,
-            descriptor,
-            options,
-            Arc::from(lease),
-            AppliedRemovals::Refuse,
-        )
+        open_under_lease(path, descriptor, options, lease, AppliedRemovals::Refuse)
     }
 
     /// Whether [`open_under_lease`] refuses a database that has applied a
@@ -1486,6 +1489,25 @@ mod sqlite_backend {
         /// above it raises it, and this then reports the raised value.
         pub fn epoch(&self) -> u64 {
             self.lease.epoch()
+        }
+
+        /// Open this lease's live store for writing, keeping the lease held.
+        ///
+        /// Use this after checking a store under the lease (for example after
+        /// restoring a backup) to start writing without letting another writer
+        /// take the lease between the check and the open. The returned store
+        /// keeps the lease until it is dropped.
+        ///
+        /// This uses the lease's own store path as given. A relative path must
+        /// keep resolving to the same file while the lease is held; prefer an
+        /// absolute path.
+        ///
+        /// Applies the same checks and SQLite settings as [`open_sqlite_with`],
+        /// including refusing a store that requires a removals handler.
+        pub fn open_live(self, options: SqliteOpenOptions) -> Result<SqliteStore, StoreError> {
+            initialize_sqlite()?;
+            check_options(&options)?;
+            open_live_under_lease(self.live_path, &self.descriptor, options, self.lease)
         }
 
         /// Open a SQLite database at `path`, a different file from the live store,
