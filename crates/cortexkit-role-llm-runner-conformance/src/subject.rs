@@ -1033,6 +1033,50 @@ pub trait LlmRunnerSubject: Harness {
         ))
     }
 
+    /// Opt in when the adapter can cut and resume the experiment at the model
+    /// boundary. An opted-in adapter must implement the observation hook.
+    fn plan_mid_run_apply_restart_supported(&self) -> bool {
+        false
+    }
+
+    /// Drive one fresh session on `state_root` using `fixture` and the supplied
+    /// two-step `script`. Read its actual session capabilities from the source
+    /// named by `role.describe`; if `mid_run_apply` is not `true`, return just
+    /// the advertised capabilities. Otherwise, start on the old tools and
+    /// system text. Only when the runner declares `rich_ui_stamp`, use stamped
+    /// plans with distinct stamps on the initial and replacement system text.
+    /// Step one writes assistant text and calls the tool the refresh removes.
+    /// While that step is in flight, submit a `notes_until_rebuild` refresh
+    /// with the fixture's plan and note. Capture the pending baseline before
+    /// letting step two proceed. Make that request a riding point: no cached
+    /// history would survive even without applying the pending plan. For
+    /// example, change the compaction view's first history message while
+    /// retaining the open tool loop and its result.
+    ///
+    /// Hold step two's answer at provider ingress. Read the applied baseline
+    /// and display rows, then restart the runner on the same state root before
+    /// completing the request. A cut before provider ingress does not qualify:
+    /// the received bytes are the reference for any retries. Read the baseline
+    /// again after restart before releasing the answer, then let the same run
+    /// finish. Capture display rows and the replayed `run_started` after finish.
+    ///
+    /// Read baselines, rows, events and the run result over the real runner
+    /// routes. Outside the runner, record the stamps (when declared) at the
+    /// plan provider and every request attempt at the model provider. Do not
+    /// reconstruct bytes, decoded request facts, stamps, rows or replies from
+    /// the script or a previous capture, and do not simulate the restart.
+    /// The adapter owns process cleanup.
+    async fn plan_mid_run_apply_restart_observation(
+        &self,
+        _state_root: &std::path::Path,
+        _fixture: &PlanNotesFixture,
+        _script: Script,
+    ) -> Result<crate::PlanMidRunApplyObservation, HarnessError> {
+        Err(HarnessError::new(
+            "plan mid-run apply restart experiment hook is not implemented",
+        ))
+    }
+
     /// Script at least two real session-bound providers, including one failure
     /// when requested. Observe frozen and currently applied plans independently.
     /// Do not synthesize runner replies, turn termination, or durable storage.

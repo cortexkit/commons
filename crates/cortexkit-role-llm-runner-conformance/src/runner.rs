@@ -165,6 +165,22 @@ where
                             .await
                         }
                     }
+                } else if spec.name == "plan_mid_run_apply_restart" {
+                    match &main {
+                        Err(error) => Err(error.clone()),
+                        Ok(handle) => {
+                            crate::plan_mid_run_apply::run(
+                                &Case {
+                                    subject,
+                                    handle,
+                                    declared: &declared,
+                                    mint: &mint,
+                                },
+                                work_dir,
+                            )
+                            .await
+                        }
+                    }
                 } else if spec.name == "input_token_cap_restart_between_episodes" {
                     crate::input_token_cap::restart(
                         subject,

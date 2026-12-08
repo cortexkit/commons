@@ -284,6 +284,7 @@ pub const CASES: &[CaseSpec] = &[
     case("fork_answer_survives_restart", &[Capability::ForkAnswer, TranscriptReads, Queue, RunOps], "restart preserves branch and stores model_error for an in-flight ask, clearing busy"),
     case("history_intake_growing_prefix", &[], "a running intake marker lasts through append-only prefix growth with a steady history_version"),
     case("history_intake_send_waits_for_history", &[], "a send is accepted during intake but its run starts only after the complete imported history is stored"),
+    case("plan_mid_run_apply_restart", &[], "a plan applied at the second step's riding point survives restart with identical retries and preserves step-specific rich UI stamps when declared"),
     case("plan_notes_requires_session_change", &[], "a plan_notes declaration without session_change is refused by name"),
     case("plan_notes_undeclared_policy_refused", &[], "notes_until_rebuild is refused without plan_notes"),
     case("plan_notes_pending_until_reconcile", &[], "notes leave the generation pending until a full apply at a reconcile point"),

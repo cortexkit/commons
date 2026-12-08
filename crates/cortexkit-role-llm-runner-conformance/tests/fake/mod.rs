@@ -85,6 +85,7 @@ mod message_senders;
 mod not_delivered;
 mod notices;
 mod output_refs;
+mod plan_mid_run_apply;
 mod promote;
 mod rich_ui;
 mod send_identity;
@@ -210,6 +211,9 @@ pub struct Defects {
     pub plan_notes_fixture: bool,
     /// Deliberate plan-note contract violation, selected by the kit self-tests.
     pub plan_notes: Option<&'static str>,
+    pub plan_mid_run_apply_fixture: bool,
+    pub plan_mid_run_apply_declared: bool,
+    pub plan_mid_run_apply: Option<&'static str>,
     pub notices: Option<&'static str>,
     pub cleared_ride: Option<&'static str>,
     pub attribution: Option<&'static str>,
@@ -7849,6 +7853,25 @@ impl LlmRunnerSubject for FakeSubject {
         self.defects
             .plan_notes_fixture
             .then(session_change::notes_fixture)
+    }
+
+    fn plan_mid_run_apply_restart_supported(&self) -> bool {
+        self.defects.plan_mid_run_apply_fixture
+    }
+
+    async fn plan_mid_run_apply_restart_observation(
+        &self,
+        _state_root: &Path,
+        fixture: &cortexkit_role_llm_runner_conformance::PlanNotesFixture,
+        script: Script,
+    ) -> Result<cortexkit_role_llm_runner_conformance::PlanMidRunApplyObservation, HarnessError>
+    {
+        Ok(plan_mid_run_apply::observe(
+            &self.defects,
+            self.rich_ui_stamp_group,
+            fixture,
+            script,
+        ))
     }
     async fn cut_off_user_command(
         &self,

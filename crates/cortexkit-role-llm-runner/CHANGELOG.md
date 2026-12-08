@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.10.16
+
+- A pending plan change applies at a riding point: a request after which no
+  cached history survives anyway (§10.2). The six-hour forced apply and the
+  `no_note_form` apply are gone; such changes wait for a reconcile point. A
+  session declaring the new session capability `mid_run_apply` may apply at a
+  riding point inside a run, after one durable write and before the
+  `compaction.ride`; rows written after it carry the new plan's rich UI stamp.
+
 ## 0.10.15
 
 - Add `keep_warm: tool_waits` behind the new `cache_tool_waits` flag (requires

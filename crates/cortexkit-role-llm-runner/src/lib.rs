@@ -692,6 +692,11 @@ pub mod capabilities {
         pub const MID_SESSION_APPENDS: &str = "mid_session_appends";
         /// Hook phases run in their fixed order for this session.
         pub const ORDERED_HOOK_PHASES: &str = super::ORDERED_HOOK_PHASES;
+        /// A pending tools and system-text change may apply at a riding
+        /// point inside a run, not only at a run's first request (CONTRACT
+        /// §10.2). Declared per session because it depends on whether the
+        /// session's host can change those surfaces between two model steps.
+        pub const MID_RUN_APPLY: &str = "mid_run_apply";
     }
 
     /// Where a runner's session-level capabilities come from, as

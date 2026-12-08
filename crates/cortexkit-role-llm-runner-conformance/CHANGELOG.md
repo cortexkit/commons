@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.19.15
+
+- Add `plan_mid_run_apply_restart`: on a session declaring `mid_run_apply`, a
+  pending plan applied at a later step's riding point survives a runner restart,
+  the re-sent request is byte-identical, and rows keep their own stamps (stamp
+  checks only for runners declaring `rich_ui_stamp`). Requires llm-runner 0.10.16.
+
 ## 0.19.14
 
 - Add `cache_policy_plan_tool_waits` and `cache_policy_send_tool_waits`, run

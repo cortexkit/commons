@@ -9,6 +9,7 @@ mod fake;
 mod fixture_admission;
 mod host_start;
 mod keep_warm;
+mod plan_mid_run_apply;
 mod plan_view;
 mod session_class;
 
@@ -1524,6 +1525,14 @@ fn assert_passed(report: &SuiteReport, case: &str) {
     }
     if case.starts_with("restart_survival_")
         && matches!(report.outcome(case), Some(CaseOutcome::Inapplicable { reason }) if reason == "adapter declares host_survives_restart: false")
+    {
+        return;
+    }
+    if case == "plan_mid_run_apply_restart"
+        && matches!(report.outcome(case), Some(CaseOutcome::Inapplicable { reason })
+            if matches!(reason.as_str(), "adapter supplies no plan-note fixture"
+                | "adapter does not opt into plan mid-run apply restart"
+                | "session does not declare mid_run_apply"))
     {
         return;
     }

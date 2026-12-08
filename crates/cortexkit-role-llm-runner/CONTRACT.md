@@ -6831,7 +6831,8 @@ froze for a run to every assistant reply the run writes.
   `plan_stale` it is not retried with the same plan: the starter preflights
   again and composes a new one. Identical stamps are not a conflict.
 - [pinned] **Fixed per run.** A run's stamp is fixed when the run starts,
-  from the plan frozen for it. A later replan (`session.refresh`, §10.2)
+  from the plan frozen for it, except on a session declaring `mid_run_apply`,
+  where a mid-run apply changes it for the run's later steps (§10.2). A later replan (`session.refresh`, §10.2)
   affects only runs that start after it applies; the rows of earlier runs
   keep their stamp. A runner may derive the stamp per run from the run's
   start record.
@@ -7613,8 +7614,9 @@ send receipt rather than sending its words again blindly.
   - the rungs the session supports, per surface, tools and system text
     (`rungs`; `rungs::ALL` lists them, cheapest first);
   - the session-level capabilities (`session_capabilities`), keyed by name,
-    each declared by the value `true`: `mid_session_appends`, and
-    `ordered_hook_phases` where it is session-level.
+    each declared by the value `true`: `mid_session_appends`,
+    `ordered_hook_phases` where it is session-level, and `mid_run_apply`
+    (§10.2).
 - [pinned] A send that admits a session is answered with the same facts as a
   hint (`SendReply::baseline`), read from the record the runner wrote. A
   retried first send with the same `send_id` gets the same reply. After a
@@ -7742,11 +7744,12 @@ every request, answer and refusal.
 
 **The next-run rule.**
 
-- [pinned] Except for sender and reader admission below, a change never
-  applies inside a run that is already running.
-  The earliest it applies is the start of the next run, and the
-  `immediately` rung means "from the next run". No step ever sees text or
-  tools its run did not start with.
+- [pinned] Except for sender and reader admission below, and a riding point
+  on a session declaring `mid_run_apply` (below), a change never applies
+  inside a run that is already running. The earliest it applies is the
+  start of the next run, and the `immediately` rung means "from the next
+  run". Without `mid_run_apply`, no step ever sees text or tools its run did
+  not start with.
 - [pinned] Except for sender and reader admission and `head_selection`
   (§9.3.4), a change applies at the
   start of the first run at or after its rung's point (or the `plan_notes`
@@ -7968,12 +7971,11 @@ every request, answer and refusal.
   a form that carries the person's authority, such as text appended to the
   user turn or merged into a user message. When the session's current route
   has no confirmed system-role turn form, a pending change that needs a
-  system-text note is applied in full at that run's first request, subject
-  to the reconcile rule for dropping delivered notes, and the runner
-  records the reason `no_note_form`. A pending change of tools only stays
-  pending to a listed reconcile point: a removed tool is still refused at the
-  gate with the removal string, and an addition waits for the full apply as
-  below.
+  system-text note sends no note and waits for a reconcile point like any
+  other change: the model works on the applied system text until then. A
+  pending change of tools likewise stays pending to a reconcile point: a
+  removed tool is still refused at the gate with the removal string, and an
+  addition waits for the full apply as below.
 - [pinned] Delivery is in the first request of the next run, after the user
   turn starting it, never mid-run, except for the re-delivery of a note whose
   anchor a view removed (below). A plan note never uses `tool_result`
@@ -7989,24 +7991,12 @@ every request, answer and refusal.
   in text alone.
 - [pinned] **Reconcile rule.** In a run's first request, the runner applies
   the full pending plan when any of the following holds:
-  - the request's rendering already differs from the session's previous
-    request at or before the first history message after the system text
-    and tools: rewriting the plan adds no history-prefix rewrite that was
-    not already needed. This is a comparison of the rendered request bytes
-    without the proposed full plan apply, not of view labels or edit kinds;
-    any method giving that same answer conforms. One way to compute the
-    first-history-message condition is
-    `compaction_view::render::first_change(before: &RenderPlan, after: &RenderPlan) -> FirstChange`
-    in `cortexkit-compaction-view` 0.1.5, where `before` is the applied view's
-    plan and `after` the newer one: `FirstChange::from_first_message()` is
-    true exactly when the first difference is the request's first message
-    after the system text and tools;
-  - the runner knows first-hand that the provider cache is lost: a model or
-    route change, or a proven `cache_expired`, not a guessed cache miss;
-  - the oldest pending change is at least six hours old; replacing a pending
-    refresh does not reset that oldest outstanding change's age;
+  - the request is a riding point (below);
   - the owner asks for `immediately`, the existing flush policy, or uses
     `session.flush_prefix`.
+  No age forces an apply: a pending change waits for a reconcile point
+  however long that takes, and the person's Apply now reaches the runner as
+  one of the owner's requests above.
   A full apply that would drop a delivered note waits for a reconcile point,
   even when its change set against the applied plan is empty. A change whose
   apply drops no delivered note follows the usual full-apply rules.
@@ -8044,6 +8034,105 @@ every request, answer and refusal.
   requires the group and an already recorded system note if the pending
   change needs a system-text note; otherwise the owner must send a new
   refresh with `system_note` instead.
+
+**Riding points.**
+
+- [pinned] A model request is a *riding point* when, once it is sent, no
+  cached history from the session's earlier requests survives anyway, so
+  applying the pending tools and system text costs only those two surfaces.
+  The runner decides it before sending, from durable session state only,
+  comparing the request as it renders without the pending change against
+  the session's previous request. It is a riding point when any of these
+  holds:
+  - its first difference is at or before the first history message after
+    the system text and tools, on any route;
+  - on a route where the runner places the provider's cache markers itself
+    (Anthropic's `cache_control`, for example), its first difference comes
+    before every marker the previous request placed inside its history. A
+    marker before the first difference keeps a cached prefix, so the request
+    is not a riding point;
+  - on any other route, at least 20 message endings of the request come
+    after its first difference. Providers look back no more than 20 message
+    endings for a cached prefix, so none is found. A first difference within
+    the last 20 endings keeps a prefix, so the request is not a riding point;
+  - the runner knows first-hand that the provider cache is lost: a model or
+    route change, or a proven `cache_expired`, not a guessed cache miss;
+  - at a run's first request, the cache has lapsed: the time since the last
+    request or warm that touched the session's cache is longer than the
+    lifetime the route reported for it (§14.3 `cache.ttl_ms`). An implicit or
+    unreported lifetime never counts as lapsed.
+  The comparison uses the rendered request bytes, not view labels or edit
+  kinds; any method giving the same answer conforms. One way to compute the
+  first difference is
+  `compaction_view::render::first_change(before: &RenderPlan, after: &RenderPlan) -> FirstChange`
+  in `cortexkit-compaction-view` 0.1.5, where `before` is the applied view's
+  plan and `after` the newer one; `FirstChange::from_first_message()` is true
+  exactly when the first difference is the request's first message after the
+  system text and tools.
+- [pinned] A riding point is a reconcile point for `notes_until_rebuild` and
+  meets the `on_history_rebuild` rung. It meets `on_system_rebuild` or
+  `on_prefix_rebuild` only when the request also rebuilds the system text or
+  the whole prefix, as those rungs already require.
+
+**Session-level `mid_run_apply`.**
+
+- [pinned] `mid_run_apply` is a session-level capability (§10
+  `session_capabilities`), declared by the value `true` for each session
+  whose host can change the session's tools and system text between two
+  model steps of one run. A runner hosting several harnesses declares it per
+  session. It requires the runner to declare `session_change`. A session
+  without it applies only at a run's first request, under the rules above.
+- [pinned] On a declaring session the runner tests every model request of a
+  run, and at a riding point inside a run it applies every pending change
+  the point meets before it sends that request. A fork's request, a code-mode
+  program's request and a change that needs a host relaunch
+  (`refresh_relaunch`) never apply mid-run; they wait for a run's first
+  request.
+- [pinned] **Order.** At a mid-run riding point the runner first makes
+  durable, in one write, the new surface, `applied_generation` and
+  `effective`, the run and step it applied at, and the signed floor where
+  §11.1.1 requires one. Then, for a plan naming a compaction provider, it
+  sends `compaction.ride` with cause `surface_change` and uses the view the
+  ride returns, so a fold it triggers lands in the same rewrite. Then it
+  renders and sends the request. A runner that stops before that write has
+  applied nothing; after a restart it tests the same request again from the
+  same durable state and reaches the same answer.
+- [pinned] **Calls in flight.** Tool calls issued by steps before the apply
+  run to their end under the definitions they were issued with, and their
+  results are delivered: held and yielded calls included, and calls to a
+  tool the change removes. A call the model issues after the apply to a tool
+  the applied plan doesn't offer is refused at the offered-set gate
+  (`tool_not_selected`), with the removal string for a removed tool.
+- [pinned] **Scope.** A mid-run apply changes only the `tools` and
+  `system_text` surfaces (`session_change::surfaces`), `upfront` lists
+  included (§9.18). Every other part of a change keeps its own rule: senders
+  and readers govern from acceptance, a changed `plan.model` applies to later
+  runs under `head_selection` (§9.3.4), and effort follows §9.3.6.
+- [pinned] **Signed reasoning.** A mid-run apply that changes the rendered
+  `tools` array records the signed floor and strips as §11.1.1 requires,
+  the open tool loop's signed reasoning included. A provider that refuses a
+  modified signed part accepts a stripped one, so the strip never holds a
+  change back.
+- [pinned] **Restart.** After a restart the session resumes with the
+  surface, `applied_generation`, `effective`, signed floor and row stamps
+  that were durable. A request re-sent after a restart renders byte-identical
+  to the one sent, or due to be sent, before it. Recovery never re-applies,
+  moves or undoes a mid-run apply.
+- [pinned] **Rich UI stamps.** On a declaring session, an assistant row
+  takes the stamp of the plan in force when the step that wrote it was sent
+  (§9.17). Rows written after a mid-run apply carry the applied plan's stamp,
+  or none if it has none; earlier rows keep theirs. `run_started` keeps the
+  stamp the run started with. `last_run_rich_ui` on `session.head` names the
+  stamp in force at the run's newest model step. Readers render each row by
+  its own stamp and never carry `run_started`'s stamp onto later rows. A
+  mid-run apply falls between two model steps, and the first step after it
+  starts a new assistant message, so no message carries two stamps.
+- [pinned] The kit case `plan_mid_run_apply_restart` runs on a declaring
+  session whose test route makes a later step of a run a riding point: a
+  pending change applies at that step, the runner restarts after the step's
+  durable write, and the resumed session reports the same
+  `applied_generation`, renders the same next request and serves the same
+  rows and stamps as a run without the restart.
 
 **Opt-in `refresh_relaunch`.**
 
