@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.14
+
+- Add the `vault-recovery-key` hub bucket for the latest public ID of each
+  computer's vault recovery key. Machine leaves and the vault module can read
+  the bucket and write only the exact key for their own box ID. No other hub
+  module gets access to the bucket.
+
 ## 0.5.13
 
 - Let `prefrontal` read the live hint `event.plexus.plugin_access_changed.v1`, so it can

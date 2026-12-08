@@ -16,6 +16,7 @@ These hub streams must not be provisioned on a machine's local server.
 | `residence` | `KV_residence` | Agent residence | 1 | 16 KiB | 64 MiB |
 | `vault-shared-logins` | `KV_vault-shared-logins` | Sealed shared logins, keyed by `{home}.{member}` | 1 | 256 KiB | 64 MiB |
 | `vault-manifest-active` | `KV_vault-manifest-active` | Active vault manifests, keyed by `{computer}` | 1 | 16 KiB | 16 MiB |
+| `vault-recovery-key` | `KV_vault-recovery-key` | Vault recovery key public IDs, keyed by `{computer}` | 1 | 4 KiB | 1 MiB |
 
 Each vault key component is a canonical 32-character lowercase hexadecimal box ID.
 
@@ -32,11 +33,13 @@ publishes when it reaches 1 GiB. Its leaf read and consumer APIs match HUB_ROOMS
 `hub-module-grants.json` pins the six modules' federation-account
 hub user grants for the same sample box. Each entry has publish and subscribe
 allow lists and explicit denies keyed by operation and subject.
-The vault module reads and watches both vault buckets and can put or delete only
+The vault module reads and watches all three vault buckets and can put or delete only
 records where its own box ID is the `home` or `computer`. Each shared-login list
 is sealed to its recipient even though every vault can read the ciphertext.
-The connectors module can read only `vault-manifest-active` and cannot write to
-either bucket.
+The manifest reader can read only `vault-manifest-active` and cannot write to
+any vault bucket. For `vault-recovery-key`, machine leaves and the vault module
+can write only their exact box ID key and read any box's record by direct get
+or consumer, not `STREAM.MSG.GET`.
 
 `local.json` pins the box-account handoff streams, inbound/outbound subjects,
 universal publish deny, the delivery authority's outbound grants and module

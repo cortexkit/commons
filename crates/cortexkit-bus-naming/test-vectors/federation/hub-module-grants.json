@@ -43,11 +43,20 @@
         "$JS.hub.API.CONSUMER.CREATE.KV_vault-manifest-active.>",
         "$JS.hub.API.CONSUMER.INFO.KV_vault-manifest-active.>",
         "$JS.hub.API.CONSUMER.DELETE.KV_vault-manifest-active.>",
+        "$JS.hub.API.STREAM.INFO.KV_vault-recovery-key",
+        "$JS.hub.API.DIRECT.GET.KV_vault-recovery-key",
+        "$JS.hub.API.DIRECT.GET.KV_vault-recovery-key.>",
+        "$JS.hub.API.CONSUMER.CREATE.KV_vault-recovery-key",
+        "$JS.hub.API.CONSUMER.CREATE.KV_vault-recovery-key.>",
+        "$JS.hub.API.CONSUMER.INFO.KV_vault-recovery-key.>",
+        "$JS.hub.API.CONSUMER.DELETE.KV_vault-recovery-key.>",
         "$JS.hub.API.$KV.vault-shared-logins.0123456789abcdef0123456789abcdef.>",
         "$JS.hub.API.$KV.vault-manifest-active.0123456789abcdef0123456789abcdef",
+        "$JS.hub.API.$KV.vault-recovery-key.0123456789abcdef0123456789abcdef",
         "$JS.hub.API.STREAM.MSG.GET.KV_vault-shared-logins",
         "$JS.FC.KV_vault-shared-logins.*.*",
-        "$JS.FC.KV_vault-manifest-active.*.*"
+        "$JS.FC.KV_vault-manifest-active.*.*",
+        "$JS.FC.KV_vault-recovery-key.*.*"
       ],
       "subscribe": [
         "ckdel.0123456789abcdef0123456789abcdef.claustrum.>"

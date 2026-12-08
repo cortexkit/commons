@@ -40,6 +40,8 @@ pub const VAULT_SHARED_LOGINS_BUCKET: &str = "vault-shared-logins";
 pub const VAULT_SHARED_LOGINS_STREAM: &str = "KV_vault-shared-logins";
 pub const VAULT_MANIFEST_ACTIVE_BUCKET: &str = "vault-manifest-active";
 pub const VAULT_MANIFEST_ACTIVE_STREAM: &str = "KV_vault-manifest-active";
+pub const VAULT_RECOVERY_KEY_BUCKET: &str = "vault-recovery-key";
+pub const VAULT_RECOVERY_KEY_STREAM: &str = "KV_vault-recovery-key";
 pub const CUTS_BUCKET: &str = "cuts";
 pub const CUTS_STREAM: &str = "OBJ_cuts";
 
@@ -57,8 +59,8 @@ const HUB_VAULT_MODULE: &str = "claustrum";
 const HUB_MANIFEST_READER_MODULE: &str = "plexus";
 
 /// Module IDs with direct hub access.
-/// The vault module uses [`VAULT_SHARED_LOGINS_STREAM`] and [`VAULT_MANIFEST_ACTIVE_STREAM`];
-/// the manifest reader uses only [`VAULT_MANIFEST_ACTIVE_STREAM`].
+/// The vault module uses [`VAULT_SHARED_LOGINS_STREAM`], [`VAULT_MANIFEST_ACTIVE_STREAM`],
+/// and [`VAULT_RECOVERY_KEY_STREAM`]; the manifest reader uses only [`VAULT_MANIFEST_ACTIVE_STREAM`].
 pub const HUB_MODULES: [&str; 6] = [
     HUB_MEMORY_MODULE,
     HUB_ROOMS_MODULE,
@@ -375,6 +377,18 @@ pub fn vault_manifest_active_bucket(hub: HubKind) -> KvBucketSpec {
     )
 }
 
+/// Stores the latest public ID of each computer's vault recovery key under its canonical [`BoxId`].
+pub fn vault_recovery_key_bucket(hub: HubKind) -> KvBucketSpec {
+    hub_kv_bucket(
+        hub,
+        StreamKind::KvVaultRecoveryKey,
+        VAULT_RECOVERY_KEY_BUCKET,
+        VAULT_RECOVERY_KEY_STREAM,
+        4 * 1024,
+        MIB,
+    )
+}
+
 fn hub_kv_bucket(
     hub: HubKind,
     kind: StreamKind,
@@ -431,6 +445,7 @@ pub fn hub_streams(box_id: &BoxId, hub_name: &HubName, hub: HubKind) -> Vec<HubS
         cuts_object_store(),
         vault_shared_logins_bucket(hub).backing_stream,
         vault_manifest_active_bucket(hub).backing_stream,
+        vault_recovery_key_bucket(hub).backing_stream,
     ]
 }
 
@@ -472,6 +487,7 @@ pub fn leaf_user_grant(box_id: &BoxId, hub_name: &HubName) -> LeafUserGrant {
         // Vault writes must stay under the leaf's own box ID.
         format!("{HUB_API_PREFIX}.$KV.{VAULT_SHARED_LOGINS_BUCKET}.{box_id}.>"),
         format!("{HUB_API_PREFIX}.$KV.{VAULT_MANIFEST_ACTIVE_BUCKET}.{box_id}"),
+        format!("{HUB_API_PREFIX}.$KV.{VAULT_RECOVERY_KEY_BUCKET}.{box_id}"),
         format!("$O.{CUTS_BUCKET}.>"),
         IDLOG_SUBJECT.to_owned(),
         HUB_ROOMS_SUBJECT.to_owned(),
@@ -485,10 +501,14 @@ pub fn leaf_user_grant(box_id: &BoxId, hub_name: &HubName) -> LeafUserGrant {
         CUTS_STREAM,
         VAULT_SHARED_LOGINS_STREAM,
         VAULT_MANIFEST_ACTIVE_STREAM,
+        VAULT_RECOVERY_KEY_STREAM,
     ] {
         publish.push(format!("{HUB_API_PREFIX}.STREAM.INFO.{stream}"));
-        // The active manifest readers use direct gets, not STREAM.MSG.GET.
-        if stream != VAULT_MANIFEST_ACTIVE_STREAM {
+        // Active manifests and recovery key IDs are read with direct gets, not STREAM.MSG.GET.
+        if !matches!(
+            stream,
+            VAULT_MANIFEST_ACTIVE_STREAM | VAULT_RECOVERY_KEY_STREAM
+        ) {
             publish.push(format!("{HUB_API_PREFIX}.STREAM.MSG.GET.{stream}"));
         }
         for suffix in [
@@ -578,13 +598,19 @@ pub fn hub_module_grant(box_id: &BoxId, module_id: &str) -> Option<HubUserGrant>
             ],
         ),
         HUB_VAULT_MODULE => (
-            &[VAULT_SHARED_LOGINS_STREAM, VAULT_MANIFEST_ACTIVE_STREAM],
+            &[
+                VAULT_SHARED_LOGINS_STREAM,
+                VAULT_MANIFEST_ACTIVE_STREAM,
+                VAULT_RECOVERY_KEY_STREAM,
+            ],
             vec![
                 format!("{HUB_API_PREFIX}.$KV.{VAULT_SHARED_LOGINS_BUCKET}.{box_id}.>"),
                 format!("{HUB_API_PREFIX}.$KV.{VAULT_MANIFEST_ACTIVE_BUCKET}.{box_id}"),
+                format!("{HUB_API_PREFIX}.$KV.{VAULT_RECOVERY_KEY_BUCKET}.{box_id}"),
                 format!("{HUB_API_PREFIX}.STREAM.MSG.GET.{VAULT_SHARED_LOGINS_STREAM}"),
                 format!("$JS.FC.{VAULT_SHARED_LOGINS_STREAM}.*.*"),
                 format!("$JS.FC.{VAULT_MANIFEST_ACTIVE_STREAM}.*.*"),
+                format!("$JS.FC.{VAULT_RECOVERY_KEY_STREAM}.*.*"),
             ],
         ),
         HUB_MANIFEST_READER_MODULE => (
@@ -723,14 +749,17 @@ mod tests {
             ] {
                 assert!(!may_publish(&subject), "unexpected write to {subject}");
             }
-            assert!(may_publish(&format!(
-                "$JS.hub.API.$KV.vault-manifest-active.{home}"
-            )));
-            for subject in [
-                format!("$JS.hub.API.$KV.vault-manifest-active.{foreign}"),
-                format!("$JS.hub.API.$KV.vault-manifest-active.{home}.extra"),
-            ] {
-                assert!(!may_publish(&subject), "unexpected write to {subject}");
+            for bucket in ["vault-manifest-active", "vault-recovery-key"] {
+                let prefix = format!("$JS.hub.API.$KV.{bucket}");
+                let own_key = format!("{prefix}.{home}");
+                assert!(may_publish(&own_key), "missing write to {own_key}");
+                for subject in [
+                    format!("{prefix}.{foreign}"),
+                    format!("{own_key}.extra"),
+                    format!("$KV.{bucket}.{home}"),
+                ] {
+                    assert!(!may_publish(&subject), "unexpected write to {subject}");
+                }
             }
             assert!(!may_publish(
                 "$JS.hub.API.STREAM.PURGE.KV_vault-shared-logins"
@@ -766,6 +795,41 @@ mod tests {
                     );
                 }
             }
+        }
+    }
+
+    #[test]
+    fn federation_only_vault_module_can_access_recovery_key_ids() {
+        let box_id = BoxId::parse(SAMPLE_BOX).unwrap();
+        let read_foreign = format!(
+            "$JS.hub.API.DIRECT.GET.KV_vault-recovery-key.$KV.vault-recovery-key.{OTHER_BOX}"
+        );
+        let own_key = format!("$JS.hub.API.$KV.vault-recovery-key.{box_id}");
+        for module in HUB_MODULES {
+            let grant = hub_module_grant(&box_id, module).unwrap();
+            let may_publish = |subject| {
+                grant
+                    .publish
+                    .iter()
+                    .any(|allow| subject_filters_overlap(allow, subject).unwrap())
+            };
+            for subject in [
+                read_foreign.as_str(),
+                own_key.as_str(),
+                "$JS.hub.API.STREAM.INFO.KV_vault-recovery-key",
+                "$JS.hub.API.CONSUMER.CREATE.KV_vault-recovery-key",
+                "$JS.FC.KV_vault-recovery-key.watch.reply",
+            ] {
+                assert_eq!(
+                    may_publish(subject),
+                    module == HUB_VAULT_MODULE,
+                    "{module}: {subject}"
+                );
+            }
+            assert!(
+                !may_publish("$JS.hub.API.STREAM.MSG.GET.KV_vault-recovery-key"),
+                "{module}"
+            );
         }
     }
 

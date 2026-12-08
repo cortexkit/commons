@@ -131,11 +131,14 @@ fn federation_hub_streams_keep_their_bounds_and_do_not_enter_local_rows() {
         let specs = hub_streams(&box_id, &hub_name, hub);
         let streams: Vec<_> = specs.iter().map(|spec| spec.stream.clone()).collect();
         validate_streams(&streams).unwrap();
-        assert_eq!(specs.len(), 8);
+        assert_eq!(specs.len(), 9);
         assert!(specs.contains(&hub_inbox_stream(&box_id, &hub_name)));
         assert!(specs.contains(&hub_memory_stream()));
         assert!(specs.contains(&vault_shared_logins_bucket(hub).backing_stream));
-        assert!(specs.contains(&vault_manifest_active_bucket(hub).backing_stream));
+        assert!(specs.ends_with(&[
+            vault_manifest_active_bucket(hub).backing_stream,
+            vault_recovery_key_bucket(hub).backing_stream,
+        ]));
         for spec in &specs {
             assert!(!local
                 .iter()
@@ -153,6 +156,7 @@ fn federation_hub_streams_keep_their_bounds_and_do_not_enter_local_rows() {
             | StreamKind::KvResidence
             | StreamKind::KvVaultSharedLogins
             | StreamKind::KvVaultManifestActive
+            | StreamKind::KvVaultRecoveryKey
             | StreamKind::ObjCuts
             | StreamKind::Fedout
     )));
@@ -191,6 +195,14 @@ fn federation_hub_streams_keep_their_bounds_and_do_not_enter_local_rows() {
                 "KV_vault-manifest-active",
                 16 * 1024,
                 16 * MIB,
+                false,
+            ),
+            (
+                vault_recovery_key_bucket(hub),
+                "vault-recovery-key",
+                "KV_vault-recovery-key",
+                4 * 1024,
+                MIB,
                 false,
             ),
         ] {
@@ -339,7 +351,7 @@ fn federation_leaf_grant_is_unique_scoped_and_has_no_effect_subject() {
     for box_text in [SAMPLE_BOX, "fedcba9876543210fedcba9876543210"] {
         let box_id = BoxId::parse(box_text).unwrap();
         let grant = leaf_user_grant(&box_id, &hub_name);
-        assert_eq!(grant.publish.len(), 76);
+        assert_eq!(grant.publish.len(), 84);
         assert_eq!(grant.subscribe.len(), 5);
         let inbox_suffix = format!("{box_text}_{hub_name}");
         for entries in [&grant.publish, &grant.subscribe] {
@@ -403,6 +415,7 @@ fn federation_leaf_grant_is_unique_scoped_and_has_no_effect_subject() {
             CUTS_STREAM,
             VAULT_SHARED_LOGINS_STREAM,
             VAULT_MANIFEST_ACTIVE_STREAM,
+            VAULT_RECOVERY_KEY_STREAM,
         ] {
             assert!(may_publish(&format!(
                 "$JS.hub.API.CONSUMER.CREATE.{stream}"
@@ -425,13 +438,20 @@ fn federation_leaf_grant_is_unique_scoped_and_has_no_effect_subject() {
         assert!(!may_publish(&format!(
             "$KV.vault-shared-logins.{foreign}.{box_id}"
         )));
-        let manifest = "$JS.hub.API.$KV.vault-manifest-active";
-        assert!(may_publish(&format!("{manifest}.{box_id}")));
-        assert!(!may_publish(&format!("{manifest}.{foreign}")));
-        assert!(!may_publish(&format!("{manifest}.{box_id}.extra")));
-        assert!(!may_publish(
-            "$JS.hub.API.STREAM.MSG.GET.KV_vault-manifest-active"
-        ));
+        for bucket in ["vault-manifest-active", "vault-recovery-key"] {
+            let key = format!("$KV.{bucket}.{foreign}");
+            let prefix = format!("$JS.hub.API.$KV.{bucket}");
+            assert!(may_publish(&format!("{prefix}.{box_id}")));
+            assert!(!may_publish(&format!("{prefix}.{foreign}")));
+            assert!(!may_publish(&format!("{prefix}.{box_id}.extra")));
+            assert!(!may_publish(&format!("$KV.{bucket}.{box_id}")));
+            assert!(may_publish(&format!(
+                "$JS.hub.API.DIRECT.GET.KV_{bucket}.{key}"
+            )));
+            assert!(!may_publish(&format!(
+                "$JS.hub.API.STREAM.MSG.GET.KV_{bucket}"
+            )));
+        }
         assert!(!may_publish("$O.other.C.chunk"));
         assert!(may_publish("ck.fleet.room.room_a"));
         assert!(may_publish("ck.fleet.memory.project.pj-example"));
@@ -483,6 +503,7 @@ fn base_stream_json(stream: &StreamSpec) -> Value {
             StreamKind::KvResidence => "kv_residence",
             StreamKind::KvVaultSharedLogins => "kv_vault_shared_logins",
             StreamKind::KvVaultManifestActive => "kv_vault_manifest_active",
+            StreamKind::KvVaultRecoveryKey => "kv_vault_recovery_key",
             StreamKind::ObjCuts => "obj_cuts",
             _ => panic!("not a hub stream"),
         },
@@ -552,6 +573,8 @@ fn federation_golden_matches_bytes() {
             "vault_shared_logins_hosted": bucket_json(vault_shared_logins_bucket(HubKind::Hosted)),
             "vault_manifest_active_self_hosted": bucket_json(vault_manifest_active_bucket(HubKind::SelfHosted)),
             "vault_manifest_active_hosted": bucket_json(vault_manifest_active_bucket(HubKind::Hosted)),
+            "vault_recovery_key_self_hosted": bucket_json(vault_recovery_key_bucket(HubKind::SelfHosted)),
+            "vault_recovery_key_hosted": bucket_json(vault_recovery_key_bucket(HubKind::Hosted)),
         },
     });
     assert_golden(
