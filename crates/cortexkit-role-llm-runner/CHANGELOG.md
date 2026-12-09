@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.19
+
+- Contract: after an apply, a call to a tool the applied request didn't list may be refused by the host itself before the runner sees it (in the host's own words) instead of at the offered-set gate; either way the call never runs.
+
 ## 0.10.18
 
 - Contract: a session admitted without `mid_run_apply` may gain it at a run's first request (never lost), so long-lived sessions get mid-run applies once their runner supports them; the owner reads it through `session.baseline`.

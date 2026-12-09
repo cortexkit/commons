@@ -8123,8 +8123,12 @@ every request, answer and refusal.
   run to their end under the definitions they were issued with, and their
   results are delivered: held and yielded calls included, and calls to a
   tool the change removes. A call the model issues after the apply to a tool
-  the applied plan doesn't offer is refused at the offered-set gate
-  (`tool_not_selected`), with the removal string for a removed tool.
+  the applied plan doesn't offer never runs. It is refused at the offered-set
+  gate (`tool_not_selected`), with the removal string for a removed tool,
+  unless the host refuses it first: a host that checks each call against the
+  tools of the request that produced it refuses a call to a tool that request
+  didn't list before the runner sees it, and that refusal, in the host's own
+  words, stands. The same holds after an apply at a run's first request.
 - [pinned] **Scope.** A mid-run apply changes only the `tools` and
   `system_text` surfaces (`session_change::surfaces`), `upfront` lists
   included (§9.18). Every other part of a change keeps its own rule: senders
