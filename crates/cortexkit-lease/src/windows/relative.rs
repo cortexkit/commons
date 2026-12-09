@@ -22,7 +22,7 @@ use windows_sys::{
     Win32::{
         Foundation::{
             RtlNtStatusToDosError, ERROR_INVALID_FUNCTION, ERROR_INVALID_PARAMETER,
-            ERROR_NOT_SUPPORTED, UNICODE_STRING,
+            ERROR_NOT_SUPPORTED, STATUS_FILE_IS_A_DIRECTORY, UNICODE_STRING,
         },
         Security::SECURITY_DESCRIPTOR,
         Storage::FileSystem::{
@@ -153,6 +153,15 @@ fn relative(
         )
     };
     if result < 0 {
+        // A create-new of a file over an existing directory or junction fails
+        // with STATUS_FILE_IS_A_DIRECTORY, which Win32 reports as access denied.
+        // For FILE_CREATE the name is taken either way, so report it as such.
+        if disposition == FILE_CREATE && result == STATUS_FILE_IS_A_DIRECTORY {
+            return Err(io::Error::new(
+                io::ErrorKind::AlreadyExists,
+                "an entry already exists at that name",
+            ));
+        }
         // SAFETY: The converter accepts any NTSTATUS and takes no pointers.
         return Err(io::Error::from_raw_os_error(
             unsafe { RtlNtStatusToDosError(result) } as i32,
