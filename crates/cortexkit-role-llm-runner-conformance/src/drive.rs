@@ -322,6 +322,25 @@ pub async fn wait_send_run<S: LlmRunnerSubject>(
 where
     S::Route: RunnerRoute,
 {
+    wait_send_run_after(subject, route, declared, send_id, reply, None).await
+}
+
+/// [`wait_send_run`] for a session that already ran: `before` is its
+/// previous run. A send answered `pending` (a queued send, §9) is followed
+/// with `session.send_status` when declared; otherwise the run is read from
+/// the session itself, skipping `before`, so the older run is never taken for
+/// this send's run.
+pub async fn wait_send_run_after<S: LlmRunnerSubject>(
+    subject: &S,
+    route: &S::Route,
+    declared: &BTreeSet<Capability>,
+    send_id: &str,
+    reply: &SendReply,
+    before: Option<&str>,
+) -> Result<String, String>
+where
+    S::Route: RunnerRoute,
+{
     if let Some(run_id) = &reply.run_id {
         return Ok(run_id.clone());
     }
@@ -334,9 +353,13 @@ where
             )?;
             decode::<SendReply>("session.send_status", body)?.run_id
         } else if declared.contains(&Capability::TranscriptReads) {
-            head(route).await?.last_run_state.map(|last| last.run_id)
+            head(route)
+                .await?
+                .last_run_state
+                .map(|last| last.run_id)
+                .filter(|id| Some(id.as_str()) != before)
         } else {
-            newest_attributed_run(route, None).await?
+            newest_attributed_run(route, before).await?
         };
         if let Some(run_id) = run_id {
             return Ok(run_id);

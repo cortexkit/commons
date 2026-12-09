@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.19.19
+
+- `run_attribution_per_message` follows a second send answered `pending` (an idle `queue` send waiting in the runner's own queue, §9 "Following a queued send") through `session.send_status`, or reads the run from the session skipping the first run, instead of requiring `run_id` on the first reply. New `drive::wait_send_run_after` takes the session's previous run so it never takes an older run for the send's; `wait_send_run` is unchanged.
+
 ## 0.19.18
 
 - Follows cortexkit-role-llm-runner 0.10.19 (exact pin); no kit change.

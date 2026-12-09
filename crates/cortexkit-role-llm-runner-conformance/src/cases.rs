@@ -1289,15 +1289,26 @@ where
         let (_, first) = self.run_prompt(&mut session, &first_prompt).await?;
         let (_, before) = read_all(&session.route).await?;
         check_first_run_attribution(&before, &first_prompt, &first.run_id)?;
+        let second_send = self.mint.next("send");
         let reply: SendReply = decode(
             "session.send",
             expect_ok(
                 "session.send",
-                self.send_raw(&session, "second-prompt", &self.mint.next("send"), None)
+                self.send_raw(&session, "second-prompt", &second_send, None)
                     .await?,
             )?,
         )?;
-        let second = reply.run_id.clone().ok_or("second send has no run_id")?;
+        // An idle `queue` send may answer `pending` before its run exists
+        // (§9, following a queued send); the run is then found by following it.
+        let second = crate::drive::wait_send_run_after(
+            self.subject,
+            &session.route,
+            self.declared,
+            &second_send,
+            &reply,
+            Some(&first.run_id),
+        )
+        .await?;
         self.subject
             .await_tool_call(&arguments)
             .await
