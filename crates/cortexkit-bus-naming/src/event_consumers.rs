@@ -63,6 +63,7 @@ pub const EVENT_CONSUMERS: &[EventConsumer] = &[
             "event.fusiform.catalog_changed.v1",
             "event.basal.flow_owner_notice.v1",
             "event.basal.flow_version_changed.v1",
+            "event.basal.flow_copy_changed.v1",
             "event.cingulate.card_settled.v1.prefrontal",
         ],
     },
@@ -886,6 +887,7 @@ mod tests {
                 "ck.box_readers.event.fusiform.catalog_changed.v1",
                 "ck.box_readers.event.basal.flow_owner_notice.v1",
                 "ck.box_readers.event.basal.flow_version_changed.v1",
+                "ck.box_readers.event.basal.flow_copy_changed.v1",
                 "ck.box_readers.event.cingulate.card_settled.v1.prefrontal",
             ]
         );

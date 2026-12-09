@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.15
+
+- `m_prefrontal` also reads `event.basal.flow_copy_changed.v1`. The durable's filter
+  changes in place when ck-bus adopts this release.
+
 ## 0.5.14
 
 - Add the `vault-recovery-key` hub bucket for the latest public ID of each
