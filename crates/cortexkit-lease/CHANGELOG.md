@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.11
+
+- Add `verify_private_handle`, `create_private_file_at`,
+  `create_private_dir_at`, and `remove_at`. Check permissions and create or
+  remove entries relative to an open directory without resolving its path
+  again. The creation helpers refuse existing entries; removal does not follow
+  links or traverse non-empty directories.
+
 ## 0.1.10
 
 - On Windows, `create_private_dir` preserves existing denies and the current

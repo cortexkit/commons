@@ -3,11 +3,16 @@ use super::test_support::{
     set_protected_dacl,
 };
 use crate::{
-    create_private_dir, create_private_file, durable_replace, protect_dir_only, protect_file,
-    reset_to_inherited, sync_dir, verify_private, NotPrivate,
+    create_private_dir, create_private_dir_at, create_private_file, create_private_file_at,
+    durable_replace, protect_dir_only, protect_file, remove_at, reset_to_inherited, sync_dir,
+    verify_private, verify_private_handle, NotPrivate,
 };
 use std::{
-    path::PathBuf,
+    ffi::OsStr,
+    fs::{File, OpenOptions},
+    io::ErrorKind,
+    os::windows::fs::OpenOptionsExt,
+    path::{Path, PathBuf},
     sync::atomic::{AtomicU64, Ordering},
 };
 
@@ -72,6 +77,86 @@ fn junction(link: &std::path::Path, target: &std::path::Path) {
         "mklink /J failed: {}",
         String::from_utf8_lossy(&output.stderr)
     );
+}
+
+fn open_directory_entry(path: &Path) -> File {
+    OpenOptions::new()
+        .read(true)
+        .write(true)
+        .custom_flags(super::FILE_FLAG_BACKUP_SEMANTICS | super::FILE_FLAG_OPEN_REPARSE_POINT)
+        .open(path)
+        .unwrap()
+}
+
+#[test]
+fn private_handle_creation_refuses_a_junction_and_leaves_the_target_unchanged() {
+    let root = TempDir::new();
+    let target = root.0.join("target");
+    create_private_dir(&target).unwrap();
+    let before = read_acl(&target);
+    let link = root.0.join("junction");
+    junction(&link, &target);
+    let parent = open_directory_entry(&root.0);
+    let name = OsStr::new("junction");
+    assert_eq!(
+        create_private_file_at(&parent, name).unwrap_err().kind(),
+        ErrorKind::AlreadyExists
+    );
+    assert_eq!(
+        create_private_dir_at(&parent, name).unwrap_err().kind(),
+        ErrorKind::AlreadyExists
+    );
+    assert!(matches!(verify_private(&link), Err(NotPrivate::Link)));
+    assert_eq!(read_acl(&target), before);
+    std::fs::remove_dir(&link).unwrap();
+}
+
+#[test]
+fn private_handle_verification_refuses_a_junction() {
+    let root = TempDir::new();
+    let target = root.0.join("target");
+    create_private_dir(&target).unwrap();
+    let link = root.0.join("junction");
+    junction(&link, &target);
+    assert!(matches!(
+        verify_private_handle(&open_directory_entry(&link)),
+        Err(NotPrivate::Link)
+    ));
+    std::fs::remove_dir(&link).unwrap();
+}
+
+#[test]
+fn private_handle_verification_refuses_a_widened_dacl() {
+    let root = TempDir::new();
+    let path = root.0.join("wide");
+    create_private_dir(&path).unwrap();
+    let dir = open_directory_entry(&path);
+    grant_everyone(&path);
+    assert!(matches!(
+        verify_private_handle(&dir),
+        Err(NotPrivate::Access { .. })
+    ));
+}
+
+#[test]
+fn private_handle_removal_deletes_a_junction_not_its_target() {
+    let root = TempDir::new();
+    let target = root.0.join("target");
+    create_private_dir(&target).unwrap();
+    std::fs::write(target.join("keep"), b"original child").unwrap();
+    let before = read_acl(&target);
+    let link = root.0.join("junction");
+    junction(&link, &target);
+    remove_at(&open_directory_entry(&root.0), OsStr::new("junction")).unwrap();
+    assert_eq!(
+        std::fs::symlink_metadata(link).unwrap_err().kind(),
+        ErrorKind::NotFound
+    );
+    assert_eq!(
+        std::fs::read(target.join("keep")).unwrap(),
+        b"original child"
+    );
+    assert_eq!(read_acl(&target), before);
 }
 
 fn security_descriptor(path: &std::path::Path) -> Vec<u8> {

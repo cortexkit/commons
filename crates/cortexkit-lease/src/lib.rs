@@ -36,6 +36,10 @@ use std::{
 
 use fs2::FileExt;
 
+#[cfg(all(test, any(unix, windows)))]
+mod private_handle_tests;
+#[cfg(unix)]
+mod unix_at;
 #[cfg(windows)]
 mod windows;
 #[cfg(any(windows, test))]
@@ -118,28 +122,7 @@ impl From<io::Error> for NotPrivate {
 pub fn verify_private(path: &Path) -> Result<(), NotPrivate> {
     #[cfg(unix)]
     {
-        use std::os::unix::fs::MetadataExt;
-        let metadata = std::fs::symlink_metadata(path)?;
-        if metadata.file_type().is_symlink() {
-            return Err(NotPrivate::Link);
-        }
-        // SAFETY: geteuid has no arguments and returns the process's effective uid.
-        if metadata.uid() != unsafe { libc::geteuid() } {
-            return Err(NotPrivate::Owner {
-                principal: format!("uid {}", metadata.uid()),
-            });
-        }
-        if metadata.mode() & 0o070 != 0 {
-            return Err(NotPrivate::Access {
-                principal: format!("group (gid {})", metadata.gid()),
-            });
-        }
-        if metadata.mode() & 0o007 != 0 {
-            return Err(NotPrivate::Access {
-                principal: "everyone (other)".into(),
-            });
-        }
-        Ok(())
+        verify_private_metadata(&std::fs::symlink_metadata(path)?)
     }
     #[cfg(windows)]
     {
@@ -154,6 +137,56 @@ pub fn verify_private(path: &Path) -> Result<(), NotPrivate> {
         )
         .into())
     }
+}
+
+/// Applies the owner-only policy of [`verify_private`] to the open file or
+/// directory itself, without resolving a path. This check cannot tell whether
+/// a link was followed when the handle was first opened.
+///
+/// On Windows the handle needs `READ_CONTROL`. Open a directory handle with
+/// `FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT` to check the
+/// entry itself rather than a reparse point's target. A handle to a reparse
+/// point is refused with [`NotPrivate::Link`].
+pub fn verify_private_handle(file: &File) -> Result<(), NotPrivate> {
+    #[cfg(unix)]
+    {
+        verify_private_metadata(&file.metadata()?)
+    }
+    #[cfg(windows)]
+    {
+        windows::verify_private_handle(file)
+    }
+    #[cfg(not(any(unix, windows)))]
+    {
+        let _ = file;
+        Err(NotPrivate::Io(io::ErrorKind::Unsupported.into()))
+    }
+}
+
+#[cfg(unix)]
+fn verify_private_metadata(metadata: &std::fs::Metadata) -> Result<(), NotPrivate> {
+    use std::os::unix::fs::MetadataExt;
+
+    if metadata.file_type().is_symlink() {
+        return Err(NotPrivate::Link);
+    }
+    // SAFETY: geteuid has no arguments and returns the process's effective uid.
+    if metadata.uid() != unsafe { libc::geteuid() } {
+        return Err(NotPrivate::Owner {
+            principal: format!("uid {}", metadata.uid()),
+        });
+    }
+    if metadata.mode() & 0o070 != 0 {
+        return Err(NotPrivate::Access {
+            principal: format!("group (gid {})", metadata.gid()),
+        });
+    }
+    if metadata.mode() & 0o007 != 0 {
+        return Err(NotPrivate::Access {
+            principal: "everyone (other)".into(),
+        });
+    }
+    Ok(())
 }
 
 /// Removes an entry's explicit Windows DACL and restores inheritance from its
@@ -204,6 +237,35 @@ pub fn create_private_file(path: &Path) -> io::Result<File> {
             io::ErrorKind::Unsupported,
             "private file creation is unsupported",
         ))
+    }
+}
+
+/// Creates a new read/write file relative to an open directory, with the same
+/// creation-time owner-only permissions as [`create_private_file`]. An existing
+/// entry, including a symlink or reparse point, is refused, never followed.
+///
+/// `name` must be one nonempty component other than `.` or `..`, with no path
+/// separator or NUL (and no `:` on Windows). Invalid names return
+/// [`io::ErrorKind::InvalidInput`]. The parent handle is used as given; use
+/// [`verify_private_handle`] to check its permissions when required.
+///
+/// On Windows, open `dir` without following reparse points, as described in
+/// [`verify_private_handle`], and with permission to add files. The returned
+/// file handle also has `READ_CONTROL` and `DELETE` access.
+pub fn create_private_file_at(dir: &File, name: &OsStr) -> io::Result<File> {
+    validate_entry_name(name)?;
+    #[cfg(unix)]
+    {
+        unix_at::create_private_file_at(dir, name)
+    }
+    #[cfg(windows)]
+    {
+        windows::relative::create_at(dir, name, false)
+    }
+    #[cfg(not(any(unix, windows)))]
+    {
+        let _ = dir;
+        Err(io::ErrorKind::Unsupported.into())
     }
 }
 
@@ -359,6 +421,88 @@ pub fn create_private_dir(dir: &std::path::Path) -> std::io::Result<()> {
     {
         std::fs::create_dir_all(dir)
     }
+}
+
+/// Creates and opens a new owner-only directory relative to an open directory.
+/// The returned handle can be verified or used to create children. Unlike
+/// [`create_private_dir`], this does not create ancestors or accept, change, or
+/// follow an existing entry. Names follow the rules of [`create_private_file_at`].
+///
+/// On Windows the protected DACL has an inheritable allow ACE only for the
+/// current user, who is also the owner. Open `dir` without following reparse
+/// points and with permission to add subdirectories. Creation returns the new
+/// directory's handle directly, with `FILE_LIST_DIRECTORY`, `READ_CONTROL`,
+/// `DELETE`, and permission to add files and subdirectories.
+///
+/// On Unix the mode is 0700 narrowed by the umask. The caller must prevent
+/// concurrent changes to the parent directory's entries. Owner-only access
+/// excludes other users, not other processes running as the same user. Unix
+/// creates a directory by name before opening it: the function refuses a link,
+/// a non-private directory, or a mismatch between the entry's observed device
+/// and inode and the open handle's. It cannot detect a replacement that occurred
+/// before its first observation. An error opening the directory can leave the
+/// new entry in place.
+pub fn create_private_dir_at(dir: &File, name: &OsStr) -> io::Result<File> {
+    validate_entry_name(name)?;
+    #[cfg(unix)]
+    {
+        unix_at::create_private_dir_at(dir, name)
+    }
+    #[cfg(windows)]
+    {
+        windows::relative::create_at(dir, name, true)
+    }
+    #[cfg(not(any(unix, windows)))]
+    {
+        let _ = dir;
+        Err(io::ErrorKind::Unsupported.into())
+    }
+}
+
+/// Removes a file or an empty directory relative to an open directory. A
+/// symlink or Windows reparse point (including a junction) is removed as an
+/// entry itself, never followed. Names follow the rules of [`create_private_file_at`].
+///
+/// On Windows, open `dir` without following reparse points, as described in
+/// [`verify_private_handle`]. Removal opens the child with `DELETE` access and
+/// removes it by handle. When POSIX deletion is unsupported, the entry is
+/// marked for deletion when the last handle to it is closed.
+///
+/// On Unix, keep other writers out of the parent while removing a specific
+/// entry. The entry may be replaced between checking its type and unlinking its
+/// name; neither operation follows a symlink.
+pub fn remove_at(dir: &File, name: &OsStr) -> io::Result<()> {
+    validate_entry_name(name)?;
+    #[cfg(unix)]
+    {
+        unix_at::remove_at(dir, name)
+    }
+    #[cfg(windows)]
+    {
+        windows::relative::remove_at(dir, name)
+    }
+    #[cfg(not(any(unix, windows)))]
+    {
+        let _ = dir;
+        Err(io::ErrorKind::Unsupported.into())
+    }
+}
+
+fn validate_entry_name(name: &OsStr) -> io::Result<()> {
+    // The encoding preserves ASCII, so these checks also accept platform names
+    // that are not valid Unicode. Path::components would normalize a trailing slash.
+    let bytes = name.as_encoded_bytes();
+    if matches!(bytes, b"" | b"." | b"..")
+        || bytes.iter().any(|&byte| {
+            matches!(byte, 0 | b'/') || (cfg!(windows) && matches!(byte, b'\\' | b':'))
+        })
+    {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "expected one plain path component",
+        ));
+    }
+    Ok(())
 }
 
 /// Flushes a completed temporary file, atomically replaces `dest`, then makes

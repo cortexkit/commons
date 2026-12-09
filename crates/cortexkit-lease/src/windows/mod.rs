@@ -48,7 +48,15 @@ use windows_sys::Win32::{
 
 use crate::{windows_path::wide, NotPrivate};
 
+pub(super) mod relative;
+
 struct Handle(HANDLE);
+
+impl AsRawHandle for Handle {
+    fn as_raw_handle(&self) -> HANDLE {
+        self.0
+    }
+}
 
 impl Drop for Handle {
     fn drop(&mut self) {
@@ -98,13 +106,21 @@ pub(super) fn remove_locked_lease(file: &File) -> io::Result<()> {
         return Err(io::Error::last_os_error());
     }
     let delete = Handle(delete);
+    set_posix_delete(&delete)?;
+    // Closing the POSIX delete handle unlinks the name even if waiters still
+    // have it open. Use a separate delete handle so unlink precedes unlock.
+    drop(delete);
+    Ok(())
+}
+
+fn set_posix_delete(file: &impl AsRawHandle) -> io::Result<()> {
     let disposition = FILE_DISPOSITION_INFO_EX {
         Flags: FILE_DISPOSITION_FLAG_DELETE | FILE_DISPOSITION_FLAG_POSIX_SEMANTICS,
     };
     // SAFETY: The delete handle and correctly sized disposition are live.
     if unsafe {
         SetFileInformationByHandle(
-            delete.0,
+            file.as_raw_handle(),
             FileDispositionInfoEx,
             (&disposition as *const FILE_DISPOSITION_INFO_EX).cast(),
             size_of::<FILE_DISPOSITION_INFO_EX>() as u32,
@@ -113,9 +129,6 @@ pub(super) fn remove_locked_lease(file: &File) -> io::Result<()> {
     {
         return Err(io::Error::last_os_error());
     }
-    // Closing the POSIX delete handle unlinks the name even if waiters still
-    // have it open. Use a separate delete handle so unlink precedes unlock.
-    drop(delete);
     Ok(())
 }
 
@@ -355,20 +368,26 @@ fn open_no_follow(path: &Path, access: u32) -> io::Result<(Handle, u32)> {
         return Err(io::Error::last_os_error());
     }
     let handle = Handle(raw);
+    let attributes = file_attributes(&handle)?;
+    Ok((handle, attributes))
+}
+
+fn file_attributes(file: &impl AsRawHandle) -> io::Result<u32> {
+    let raw = file.as_raw_handle();
     // SAFETY: BY_HANDLE_FILE_INFORMATION is a plain Win32 output structure.
     let mut info: BY_HANDLE_FILE_INFORMATION = unsafe { zeroed() };
     // SAFETY: handle is live and info is a correctly sized writable output.
-    if unsafe { GetFileInformationByHandle(handle.0, &mut info) } == 0 {
+    if unsafe { GetFileInformationByHandle(raw, &mut info) } == 0 {
         return Err(io::Error::last_os_error());
     }
     // SAFETY: handle is live; GetFileType takes no output pointers.
-    if unsafe { GetFileType(handle.0) } != FILE_TYPE_DISK {
+    if unsafe { GetFileType(raw) } != FILE_TYPE_DISK {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
             "not a disk file",
         ));
     }
-    Ok((handle, info.dwFileAttributes))
+    Ok(info.dwFileAttributes)
 }
 
 struct LocalAllocation(*mut std::ffi::c_void);
@@ -388,7 +407,7 @@ struct Security {
 }
 
 impl Security {
-    fn read(handle: &Handle) -> io::Result<Self> {
+    fn read(handle: &impl AsRawHandle) -> io::Result<Self> {
         let mut owner = null_mut();
         let mut dacl = null_mut();
         let mut descriptor: PSECURITY_DESCRIPTOR = null_mut();
@@ -396,7 +415,7 @@ impl Security {
         // and DACL point into the returned descriptor, retained by Self.
         let error = unsafe {
             GetSecurityInfo(
-                handle.0,
+                handle.as_raw_handle(),
                 SE_FILE_OBJECT,
                 OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION,
                 &mut owner,
@@ -518,11 +537,19 @@ fn principal(sid: PSID) -> io::Result<String> {
 
 pub(super) fn verify_private(path: &Path) -> Result<(), NotPrivate> {
     let (handle, attributes) = open_no_follow(path, READ_CONTROL)?;
+    verify_private_open(&handle, attributes)
+}
+
+pub(super) fn verify_private_handle(file: &File) -> Result<(), NotPrivate> {
+    verify_private_open(file, file_attributes(file)?)
+}
+
+fn verify_private_open(handle: &impl AsRawHandle, attributes: u32) -> Result<(), NotPrivate> {
     if attributes & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
         return Err(NotPrivate::Link);
     }
     let user = User::current()?;
-    let security = Security::read(&handle)?;
+    let security = Security::read(handle)?;
     if security.owner.is_null() {
         return Err(NotPrivate::Owner {
             principal: "unknown (missing owner SID)".into(),
