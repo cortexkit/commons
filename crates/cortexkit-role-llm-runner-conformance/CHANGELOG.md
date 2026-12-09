@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.19.17
+
+- Follows cortexkit-role-llm-runner 0.10.18 (exact pin); no kit change.
+
 ## 0.19.16
 
 - Pin llm-runner 0.10.17 so strict live event decoding accepts `rich_ui_changed`.

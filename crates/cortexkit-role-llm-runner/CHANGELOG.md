@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.18
+
+- Contract: a session admitted without `mid_run_apply` may gain it at a run's first request (never lost), so long-lived sessions get mid-run applies once their runner supports them; the owner reads it through `session.baseline`.
+
 ## 0.10.17
 
 - Add `rich_ui_changed` on sessions declaring `mid_run_apply` and

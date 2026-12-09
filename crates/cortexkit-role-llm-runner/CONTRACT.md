@@ -7642,12 +7642,16 @@ send receipt rather than sending its words again blindly.
   guessing. [pinned] The admission reply nests one `baseline` object, the
   same struct `session.baseline` answers.
 - [pinned] Session-level capabilities are available before the session's
-  first step and frozen for the session, with one exception:
+  first step and frozen for the session, with two exceptions.
   `mid_session_appends` depends on the session's model
   (`capabilities::session::MID_SESSION_APPENDS`), so a runner whose
   sessions can switch model re-evaluates it on a switch, which rebuilds
-  the prefix anyway, and at no other time. After a switch the owner reads
-  the current value through `session.baseline`.
+  the prefix anyway, and at no other time. `mid_run_apply` may be gained by
+  a session admitted without it, so long-lived sessions get it once their
+  runner supports it: only at a run's first request, before that request is
+  sent, and never lost afterwards. The run that gains it is a declaring run
+  from its start. After a switch or a gain the owner reads the current value
+  through `session.baseline`; the runner sends no event for either.
 - [pinned] A policy naming a rung the session does not support for that
   surface is refused `rung_unsupported` when it is set. [pinned] The ops
   that set a policy are `session.refresh` and `session.refresh_policy`, in
