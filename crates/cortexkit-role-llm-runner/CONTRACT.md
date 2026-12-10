@@ -8638,6 +8638,18 @@ treats it as a terminal refusal of that one request.
   takes precedence because routing names when to ask again; a quota reset
   can be later than a useful probe. With neither hint, the caller uses its
   own backoff, never asks the same account again at once.
+- [pinned] On an `account_limit_exhausted` run error, refusal or head
+  `last_run_error`, `resets_at_ms` is only the provider's own reset of that
+  usage limit: read from the provider's limit headers or refusal body, or
+  from a sign-in plugin's `exhausted` report, which carries only the
+  provider's reset. A time routing picked (its `reset_at_ms` on
+  `account_pool_exhausted`, a quota `no_route` or `pin_unavailable`, or an
+  `account_hold`'s `until_ms`) means when to ask again, not when the limit
+  resets: a runner puts it in `retry_after_secs` and leaves `resets_at_ms`
+  absent unless it also knows the provider's reset. Apps word
+  `resets_at_ms` on this code as the limit's reset, so a recheck time there
+  would tell the person the wrong time. `concurrency_full` is not a usage
+  limit: its `resets_at_ms` from routing's `reset_at_ms` stays a wait time.
 - [pinned] `errors::is_wait(code)` is true exactly for the two account-wait
   codes plus `concurrency_full`: all mean wait, never fail the work. It uses
   only the outer refusal code or the run error's `provider_code`, not class
