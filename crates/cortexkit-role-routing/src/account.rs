@@ -388,6 +388,23 @@ pub struct AccountReason {
     pub quota_age_band: String,
 }
 
+/// A budget reservation placed for an admission on a pay-per-use sign-in.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[non_exhaustive]
+pub struct BudgetHold {
+    pub hold_id: String,
+    pub expires_at_ms: u64,
+}
+
+impl BudgetHold {
+    pub fn new(hold_id: impl Into<String>, expires_at_ms: u64) -> Self {
+        Self {
+            hold_id: hold_id.into(),
+            expires_at_ms,
+        }
+    }
+}
+
 /// The `route.account_for` answer.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[non_exhaustive]
@@ -400,6 +417,9 @@ pub struct AccountForAnswer {
     /// Explicit tier requests always receive the chosen level.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub service_tier_chosen: Option<String>,
+    /// Absent when no hold was placed, not evidence that no limit applies.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub budget_hold: Option<BudgetHold>,
 }
 
 impl AccountForAnswer {
@@ -415,11 +435,17 @@ impl AccountForAnswer {
             pin,
             reason,
             service_tier_chosen: None,
+            budget_hold: None,
         }
     }
 
     pub fn with_service_tier_chosen(mut self, tier: crate::service_tier::ServiceTier) -> Self {
         self.service_tier_chosen = Some(tier.as_str().into());
+        self
+    }
+
+    pub fn with_budget_hold(mut self, hold: BudgetHold) -> Self {
+        self.budget_hold = Some(hold);
         self
     }
 }

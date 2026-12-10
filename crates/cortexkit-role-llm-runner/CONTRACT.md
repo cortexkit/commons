@@ -2460,8 +2460,9 @@ state, polled without reading the transcript.
   - `reason`, where the runner names one: why a paused run is paused, why
     an active run is waiting, or why an ended run ended. It is an open
     string; the known pause reasons are `auth_required`, `restart`,
-    `account_limit` (`RunReason::AccountLimit`) and `concurrency_full`
-    (`RunReason::ConcurrencyFull`), and
+    `account_limit` (`RunReason::AccountLimit`), `concurrency_full`
+    (`RunReason::ConcurrencyFull`) and `spend_limit`
+    (`RunReason::SpendLimit`), and
     the known waiting reasons are `context_ceiling_wait` and
     `compaction_wait` (§6).
   - `deadline_ms`: on an `active` or `paused` run in a wait the runner owns
@@ -2470,6 +2471,20 @@ state, polled without reading the transcript.
   - `account_limit` means the runner chose to pause rather than end the run
     because the account's limit reset is close. It resumes the same run by
     itself on the same account and never moves accounts while paused.
+  - `spend_limit` means a spending limit the person set (`budget/v1`) was
+    reached: the budget owner refused or carded the run's next step on a
+    pay-per-use sign-in, or routing answered `spend_limit_reached` to the run's
+    admission or continuation. The runner stopped cleanly before sending the
+    step (the previous step's tool results are durable; nothing is in flight).
+    It resumes the same run by itself when a fresh check allows it: the limit
+    was raised, the card was approved, or the period reset. It asks again with
+    the same `request_id` (routing: the same admission id; a continuation: a
+    fresh `selection_id`), at the latest at `limit.resets_at_ms`, and never
+    ends the run for the limit.
+  - `spend_limit`: an object `{limit, card_id?}` in `budget/v1`'s
+    `SpendLimit` shape, present while paused for `spend_limit`. `card_id` is
+    present while the person's card is open. The same member is on
+    `run.result` and the stream's `paused` control event.
   - `resume_not_before_ms`: optional `u64` Unix-epoch milliseconds, present
     while paused for `account_limit`. It names the earliest time the runner
     resumes, and may lag the account's reset slightly for scheduling. It is

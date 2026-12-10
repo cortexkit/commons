@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.19.21
+
+- Pin llm-runner 0.10.21 (spend-limit pause detail). No check changes.
+
 ## 0.19.20
 
 - `head_last_run_error_matches_run_status` also checks `limit_window` when the head carries it (it must equal `run.status`'s `RunError.limit_window`). Pins llm-runner 0.10.20.

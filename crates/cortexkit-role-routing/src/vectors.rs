@@ -134,6 +134,10 @@ pub const ROUTE_SELECT_SETTINGS_JSON: &str =
 
 /// Every vector file as `(file name, contents)`, in `SHA256SUMS` order.
 pub const FILES: &[(&str, &str)] = &[
+    (
+        "account-spend-limit.json",
+        include_str!("../test-vectors/routing-v1/account-spend-limit.json"),
+    ),
     ("consumer-declarations.json", CONSUMER_DECLARATIONS_JSON),
     ("consumers-and-placement.json", CONSUMERS_AND_PLACEMENT_JSON),
     ("open-sets.json", OPEN_SETS_JSON),

@@ -15,6 +15,8 @@
 use serde::{de::DeserializeOwned, Deserialize, Deserializer, Serialize};
 use serde_json::{Map, Value};
 
+pub use cortexkit_role_budget::SPEND_LIMIT_REACHED;
+
 open_set! {
     /// A refusal code. The contract's refusal table lists which op answers
     /// each one.
@@ -64,6 +66,8 @@ open_set! {
         /// `route.account_for`: no account has headroom;
         /// `detail.reset_at_ms` when one is known.
         AccountPoolExhausted => "account_pool_exhausted",
+        /// A limit the person set, not account quota; `detail {limit, card_id?}`.
+        SpendLimitReached => "spend_limit_reached",
         /// `route.account_for`: the accounts left are held in reserve.
         AccountPoolReserveLimited => "account_pool_reserve_limited",
         /// `route.account_for`: account selection is off on this router for

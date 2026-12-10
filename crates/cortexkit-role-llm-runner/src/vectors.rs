@@ -662,6 +662,10 @@ pub const FILES: &[(&str, &str)] = &[
         include_str!("../test-vectors/llm-runner-v1/run-status-step.json"),
     ),
     (
+        "spend-limit-pause.json",
+        include_str!("../test-vectors/llm-runner-v1/spend-limit-pause.json"),
+    ),
+    (
         "steer-frame-claude-code-v1/README.md",
         include_str!("../test-vectors/llm-runner-v1/steer-frame-claude-code-v1/README.md"),
     ),
@@ -898,6 +902,65 @@ mod tests {
 
     fn dir() -> String {
         format!("{}/test-vectors/{DIR}", env!("CARGO_MANIFEST_DIR"))
+    }
+
+    #[test]
+    fn spend_limit_pause_agrees_across_run_surfaces() {
+        use crate::{
+            live::{run_reasons, LiveEvent, RunEnded},
+            run::{states, RunReason, RunResult, RunStatus},
+        };
+        use cortexkit_role_budget::{Period, Scope, SpendLimit, SpendLimitReached};
+        use serde_json::{json, to_value, Value};
+
+        let vectors: Value = serde_json::from_str(file("spend-limit-pause.json").unwrap()).unwrap();
+        let detail = SpendLimitReached::new(
+            SpendLimit::new(
+                Scope::Project,
+                Period::Day,
+                200_000_000,
+                199_000_000,
+                1_900_000_300_000,
+            )
+            .with_id("example-project"),
+        )
+        .with_card_id("example-card");
+        let status = RunStatus::new(states::PAUSED)
+            .with_reason(RunReason::SpendLimit)
+            .with_spend_limit(detail.clone());
+        let result = RunResult::new("example-run", states::PAUSED)
+            .with_reason(run_reasons::SPEND_LIMIT)
+            .with_spend_limit(detail.clone());
+        let paused = LiveEvent::RunPaused(
+            RunEnded::new("example-run", run_reasons::SPEND_LIMIT).with_spend_limit(detail),
+        );
+
+        assert_eq!(to_value(&status).unwrap(), vectors["status"]);
+        assert_eq!(to_value(&result).unwrap(), vectors["result"]);
+        assert_eq!(to_value(&paused).unwrap(), vectors["event"]);
+        let mut future = vectors.clone();
+        for surface in ["status", "result", "event"] {
+            future[surface]["future"] = json!(true);
+            future[surface]["spend_limit"]["future"] = json!(true);
+        }
+        assert_eq!(
+            serde_json::from_value::<RunStatus>(future["status"].clone()).unwrap(),
+            status
+        );
+        assert_eq!(
+            serde_json::from_value::<RunResult>(future["result"].clone()).unwrap(),
+            result
+        );
+        assert_eq!(LiveEvent::decode_strict(&future["event"]).unwrap(), paused);
+
+        let other: RunStatus =
+            serde_json::from_value(json!({"state":"paused", "reason":"future_pause"})).unwrap();
+        assert_eq!(
+            other.reason,
+            Some(RunReason::Unknown("future_pause".into()))
+        );
+        assert!(other.spend_limit.is_none());
+        assert!(to_value(other).unwrap().get("spend_limit").is_none());
     }
 
     #[test]

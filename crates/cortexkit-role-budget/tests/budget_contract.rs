@@ -1,0 +1,204 @@
+use std::{collections::BTreeSet, fs, path::Path};
+
+use cortexkit_role_budget::{
+    validate_verdict_request, Kind, ReleaseReply, ReleaseRequest, SpendLimit, SpendLimitReached,
+    Verdict, VerdictRequest, MALFORMED, MAX_NANOS, NOT_PERMITTED, SPEND_LIMIT_REACHED,
+};
+use serde::{de::DeserializeOwned, Deserialize, Serialize};
+use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
+
+const REQUESTS: &[&str] = &["verdict-request.json", "verdict-extension-request.json"];
+const VERDICTS: &[&str] = &[
+    "verdict-allow-with-hold.json",
+    "verdict-allow.json",
+    "verdict-refuse.json",
+    "verdict-pending.json",
+];
+const RELEASES: &[&str] = &[
+    "release-request.json",
+    "release-released.json",
+    "release-unknown.json",
+];
+const REFUSALS: &[&str] = &[
+    "refusal-spend-limit-reached.json",
+    "refusal-malformed.json",
+    "refusal-not-permitted.json",
+];
+
+fn vectors() -> &'static Path {
+    Path::new(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/test-vectors/budget-v1"
+    ))
+}
+
+fn sample(name: &str) -> Vec<u8> {
+    fs::read(vectors().join(name)).unwrap()
+}
+
+fn round_trip<T: DeserializeOwned + Serialize>(name: &str) -> T {
+    let bytes = sample(name);
+    let body: T = serde_json::from_slice(&bytes).unwrap_or_else(|error| panic!("{name}: {error}"));
+    let mut encoded = serde_json::to_vec(&body).unwrap();
+    encoded.push(b'\n');
+    assert_eq!(encoded, bytes, "{name}");
+    body
+}
+
+#[derive(Deserialize, Serialize)]
+struct ErrorBody<D> {
+    code: String,
+    message: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    detail: Option<D>,
+}
+
+#[test]
+fn budget_samples_round_trip_exactly() {
+    for name in REQUESTS {
+        let body: VerdictRequest = round_trip(name);
+        let raw: Value = serde_json::from_slice(&sample(name)).unwrap();
+        assert_eq!(validate_verdict_request(&raw).unwrap(), body);
+    }
+    for name in VERDICTS {
+        round_trip::<Verdict>(name);
+    }
+    let release: ReleaseRequest = round_trip(RELEASES[0]);
+    assert_eq!(release.hold_id, "example-hold");
+    assert!(round_trip::<ReleaseReply>(RELEASES[1]).released);
+    assert!(!round_trip::<ReleaseReply>(RELEASES[2]).released);
+
+    let reached: ErrorBody<SpendLimitReached> = round_trip(REFUSALS[0]);
+    assert_eq!(reached.code, SPEND_LIMIT_REACHED);
+    assert_eq!(
+        reached.detail.unwrap().card_id.as_deref(),
+        Some("example-card")
+    );
+    let malformed: ErrorBody<Value> = round_trip(REFUSALS[1]);
+    let error = validate_verdict_request(&request(json!("r"), json!(0.5))).unwrap_err();
+    assert_eq!(malformed.code, error.code);
+    assert_eq!(malformed.detail, Some(json!({"field": error.field})));
+    assert_eq!(
+        round_trip::<ErrorBody<Value>>(REFUSALS[2]).code,
+        NOT_PERMITTED
+    );
+}
+
+#[test]
+fn budget_sample_checksums_cover_every_file() {
+    let expected: BTreeSet<_> = [REQUESTS, VERDICTS, RELEASES, REFUSALS]
+        .into_iter()
+        .flatten()
+        .copied()
+        .chain(["README.md"])
+        .collect();
+    let disk: BTreeSet<_> = fs::read_dir(vectors())
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .filter(|name| name != "SHA256SUMS")
+        .collect();
+    assert_eq!(
+        disk.iter().map(String::as_str).collect::<BTreeSet<_>>(),
+        expected
+    );
+
+    let mut paths = BTreeSet::new();
+    for line in include_str!("../test-vectors/budget-v1/SHA256SUMS").lines() {
+        let (digest, name) = line.split_once("  ").unwrap();
+        assert!(
+            expected.contains(name) && paths.insert(name),
+            "unexpected entry: {name}"
+        );
+        assert_eq!(
+            format!("{:x}", Sha256::digest(sample(name))),
+            digest,
+            "{name}"
+        );
+    }
+    assert_eq!(paths, expected);
+}
+
+fn request(id: Value, nanos: Value) -> Value {
+    json!({"request_id": id, "kind": "model", "est_cost_nanos": nanos})
+}
+
+fn assert_malformed(params: &Value, field: &str) {
+    let error = validate_verdict_request(params).unwrap_err();
+    assert_eq!(error.code, MALFORMED);
+    assert_eq!(error.field, field, "{params}");
+}
+
+#[test]
+fn budget_verdict_checks_request_id_and_exact_money_range() {
+    for (id, nanos) in [
+        ("!".into(), 0),
+        ("~".repeat(128), 9_007_199_254_740_991_u64),
+    ] {
+        let body = validate_verdict_request(&request(json!(id), json!(nanos))).unwrap();
+        assert_eq!(body.est_cost_nanos, nanos);
+        assert_eq!(body.kind, Kind::Model);
+    }
+    for id in [
+        "".into(),
+        "a".repeat(129),
+        "a b".into(),
+        "a\n".into(),
+        "\u{7f}".into(),
+        "é".into(),
+    ] {
+        assert_malformed(&request(json!(id), json!(0)), "request_id");
+    }
+    for nanos in [
+        json!(-1),
+        json!(1.0),
+        json!("0"),
+        Value::Null,
+        json!(9_007_199_254_740_992_u64),
+    ] {
+        assert_malformed(&request(json!("r"), nanos), "est_cost_nanos");
+    }
+    assert_eq!(
+        VerdictRequest::new("r", Kind::Model, MAX_NANOS + 1)
+            .validate()
+            .unwrap_err()
+            .field,
+        "est_cost_nanos"
+    );
+}
+
+#[test]
+fn budget_verdict_rejects_bad_members_by_name() {
+    assert_malformed(&json!([]), "params");
+    for field in ["request_id", "kind", "est_cost_nanos"] {
+        let mut body = request(json!("r"), json!(0));
+        body.as_object_mut().unwrap().remove(field);
+        assert_malformed(&body, field);
+    }
+    for (field, value) in [
+        ("future", json!(true)),
+        ("kind", json!("future")),
+        ("agent_id", json!(null)),
+        ("hold_id", json!(6)),
+    ] {
+        let mut body = request(json!("r"), json!(0));
+        body[field] = value;
+        assert_malformed(&body, field);
+        assert!(serde_json::from_value::<VerdictRequest>(body).is_err());
+    }
+}
+
+#[test]
+fn budget_limit_money_is_also_exact_on_the_wire() {
+    let raw = json!({"scope":"overall", "period":"month", "limit_nanos":0, "spent_nanos":9_007_199_254_740_991_u64, "resets_at_ms":1900000900000_u64});
+    let mut limit: SpendLimit = serde_json::from_value(raw.clone()).unwrap();
+    limit.limit_nanos = MAX_NANOS + 1;
+    assert!(serde_json::to_value(limit).is_err());
+    for field in ["limit_nanos", "spent_nanos"] {
+        for bad in [json!(-1), json!(1.0), json!(9_007_199_254_740_992_u64)] {
+            let mut out_of_range = raw.clone();
+            out_of_range[field] = bad;
+            assert!(serde_json::from_value::<SpendLimit>(out_of_range).is_err());
+        }
+    }
+}

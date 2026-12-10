@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.14
+
+- Name `spend_limit_reached` for paid media. Request refusals carry the shared
+  `budget/v1` detail; terminal failures carry the limit as string members of
+  the existing detail map.
+
 ## 0.1.13
 
 - Add optional `feed: {id, head_seq}` to `usage.read`. This additive change

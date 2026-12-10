@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 
 use base64::{engine::general_purpose::STANDARD, Engine as _};
+use cortexkit_role_budget::{Period, Scope, SpendLimit, SpendLimitReached};
 use cortexkit_role_media::{
     bias::*, describe::*, errors::*, jobs::*, objects::*, realtime::*, streams::*, usage::*,
     vectors, *,
@@ -28,6 +29,38 @@ fn describe() -> Value {
 }
 fn describe_code(value: Value, expected: &str) {
     assert_eq!(check_describe_value(&value).unwrap_err().code, expected);
+}
+
+#[test]
+fn media_contract_spend_limit_refusal_and_failure() {
+    let samples = vector("spend-limit.json");
+    let refusal: Refusal = round_trip(&samples["request_refusal"]);
+    assert_eq!(refusal.code, SPEND_LIMIT_REACHED);
+    assert!(refusal.detail.class.is_retryable());
+    let detail: SpendLimitReached =
+        serde_json::from_value(serde_json::to_value(refusal.detail.members).unwrap()).unwrap();
+    assert_eq!(detail.card_id.as_deref(), Some("example-card"));
+
+    let failure: Failure = round_trip(&samples["terminal_failure"]);
+    assert_eq!(failure.code, SPEND_LIMIT_REACHED);
+    assert!(failure.class.is_retryable());
+    assert_eq!(failure.retry_after_ms, refusal.detail.retry_after_ms);
+    assert_eq!(
+        failure.detail.as_ref().unwrap(),
+        &spend_limit_failure_detail(&detail.limit, detail.card_id.as_deref())
+    );
+    check_failure(&failure).unwrap();
+
+    let overall = SpendLimit::new(
+        Scope::Overall,
+        Period::Month,
+        200_000_000,
+        199_000_000,
+        1_900_000_300_000,
+    );
+    let flat = spend_limit_failure_detail(&overall, None);
+    assert!(!flat.contains_key("id"));
+    assert!(!flat.contains_key("card_id"));
 }
 
 #[test]

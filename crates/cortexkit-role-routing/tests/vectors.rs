@@ -8,8 +8,10 @@
 
 use std::fmt::Debug;
 
+use cortexkit_role_budget::SpendLimitReached;
 use cortexkit_role_routing::{
-    account::{parse_account_for_request, AccountForAnswer, AccountForRequest},
+    account::{parse_account_for_request, AccountForAnswer, AccountForRequest, BudgetHold},
+    account_continue::{ContinueAnswer, ContinueHold},
     capabilities,
     describe::{check_describe, RoleDescribe},
     errors::{
@@ -40,6 +42,7 @@ mod workload;
 /// `vectors::FILES`, which `tests/vectors_feature.rs` checks against the
 /// directory, so a new file cannot land without a test reading it.
 const FILES: &[&str] = &[
+    "account-spend-limit.json",
     "consumer-declarations.json",
     "consumers-and-placement.json",
     "open-sets.json",
@@ -672,10 +675,53 @@ fn legacy_requests_keep_their_bytes() {
 }
 
 #[test]
+fn account_spend_limit_admission_and_continuation() {
+    let vectors = load("account-spend-limit.json");
+    let admitted: AccountForAnswer =
+        round_trip("budget hold", &vectors["admitted"], &vectors["admitted"]);
+    let reconstructed = AccountForAnswer::new(
+        admitted.admission,
+        admitted.account,
+        admitted.pin,
+        admitted.reason,
+    );
+    assert!(serde_json::to_value(&reconstructed)
+        .unwrap()
+        .get("budget_hold")
+        .is_none());
+    assert_eq!(
+        serde_json::to_value(
+            reconstructed.with_budget_hold(BudgetHold::new("example-hold", 1_900_000_120_000))
+        )
+        .unwrap(),
+        vectors["admitted"]
+    );
+
+    let raw = &vectors["continuation"];
+    let continuation: ContinueAnswer = round_trip("spend limit continuation", raw, raw);
+    let refusal: Refusal = serde_json::from_value(vectors["refusals"][0]["body"].clone()).unwrap();
+    assert_eq!(refusal.code, RefusalCode::SpendLimitReached);
+    let detail: SpendLimitReached = refusal.detail_as().unwrap();
+    assert_eq!(detail.card_id.as_deref(), Some("example-card"));
+    assert_eq!(
+        continuation.wait_until_ms(),
+        Some(detail.limit.resets_at_ms)
+    );
+    assert_eq!(
+        ContinueAnswer::Hold(ContinueHold::spend_limit(&detail).unwrap()),
+        continuation
+    );
+}
+
+#[test]
 fn every_refusal_code_has_a_vector() {
     let file = load("refusals.json");
+    let spend_limit = load("account-spend-limit.json");
     let mut seen = Vec::new();
-    for case in cases(&file, "refusals") {
+    for case in cases(&file, "refusals")
+        .iter()
+        .chain(cases(&spend_limit, "refusals"))
+    {
         let name = name(case);
         let body = &case["body"];
         let keys: Vec<&String> = body.as_object().unwrap().keys().collect();
@@ -732,6 +778,7 @@ fn every_refusal_code_has_a_vector() {
                 .detail_as::<cortexkit_role_routing::errors::NoEngineDetail>()
                 .is_some(),
             RefusalCode::AccountHold => refusal.detail_as::<AccountHoldDetail>().is_some(),
+            RefusalCode::SpendLimitReached => refusal.detail_as::<SpendLimitReached>().is_some(),
             RefusalCode::AccountUnservable => {
                 refusal.detail_as::<AccountUnservableDetail>().is_some()
             }

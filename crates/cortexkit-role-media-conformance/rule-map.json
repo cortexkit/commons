@@ -5,6 +5,7 @@
     {"id":"media.identity.scope","cases":["foreign_job_is_unknown","client_job_id_bounds","stream_id_bounds","call_id_bounds","calls_scoped_by_principal"],"bug_shaped":false},
     {"id":"media.identity.attribution","cases":["submit_agent_id_usage_attribution","call_usage_per_billed_model"],"bug_shaped":false},
     {"id":"media.refusal.class","cases":["refusal_class_decides_retry"],"bug_shaped":false},
+    {"id":"media.refusal.spend_limit","not_kit_checked":"informative_dependency","bug_shaped":false},
     {"id":"media.refusal.codes","cases":["deadline_counts_queue_time","empty_output_is_a_failure"],"bug_shaped":false},
     {"id":"media.failure.shape","cases":["failure_identical_across_surfaces"],"bug_shaped":false},
     {"id":"media.wire.extension","cases":["wire_extension"],"bug_shaped":false},

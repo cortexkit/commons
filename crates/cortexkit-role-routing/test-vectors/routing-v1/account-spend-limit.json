@@ -1,0 +1,32 @@
+{
+  "admitted": {
+    "admission": {"id":"example-admission","state":"admitted"},
+    "account": {"provider":"example-metered","account_id":"example-account","credential_id":"example-sign-in","method":"api_key"},
+    "pin": {"id":"example-pin","generation":1,"affinity_expires_at_ms":1900000600000,"admission_valid_until_ms":1900000180000,"lease_valid_until_ms":1900000120000,"mode":"admit"},
+    "reason": {"code":"decision","decision_id":"example-decision","policy_version":"example-policy","quota_age_band":"unknown"},
+    "budget_hold": {"hold_id":"example-hold","expires_at_ms":1900000120000}
+  },
+  "refusals": [
+    {
+      "name": "account_for_at_spend_limit",
+      "ops": ["route.account_for"],
+      "body": {
+        "code": "spend_limit_reached",
+        "message": "The project spending limit was reached.",
+        "detail": {
+          "limit": {"scope":"project","id":"example-project","period":"day","limit_nanos":200000000,"spent_nanos":199000000,"resets_at_ms":1900000300000},
+          "card_id": "example-card"
+        }
+      }
+    }
+  ],
+  "continuation": {
+    "kind": "hold",
+    "routing_code": "spend_limit_reached",
+    "detail": {
+      "limit": {"scope":"project","id":"example-project","period":"day","limit_nanos":200000000,"spent_nanos":199000000,"resets_at_ms":1900000300000},
+      "card_id": "example-card"
+    },
+    "until_ms": 1900000300000
+  }
+}

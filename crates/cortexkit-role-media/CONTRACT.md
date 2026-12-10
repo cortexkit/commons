@@ -46,11 +46,23 @@ bias packs and realtime calls. Bounds in characters count Unicode scalar values.
   `admission_lapsed`, and `job_not_done` for queued/running work are transient.
   Providers may mark `model_loading`, `engine_crashed` and `lane_paused`
   transient. Routing refusals follow the routing rule below. Every other code
-  this contract defines is permanent. A code this contract doesn't define,
+  this contract defines is permanent (except `spend_limit_reached`, below).
+  A code this contract doesn't define,
   such as a provider's own, takes the class its refusal or failure carries,
   and a caller never infers a class from such a code. Queue-full refusals
   include `retry_after_ms`. `front_unavailable {reason}` is permanent; its open
   reason string is kept and shown verbatim, including unknown values.
+- [pinned] `media.refusal.spend_limit`: a paid job, stream or call that a
+  spending limit the person set (`budget/v1`) stops uses code
+  `spend_limit_reached`, class transient, with `retry_after_ms` up to the
+  limit's `resets_at_ms`. The provider checks before routing's admission, so a
+  refusal at submit or open is a request refusal (Error frame) whose detail is
+  `budget/v1`'s `{limit, card_id?}`, and nothing is sent. A live call or
+  dictation stream that reaches a limit (or an open card) mid-way ends cleanly
+  instead of pausing, as `budget/v1` pins; its terminal failure keeps the
+  string-only detail rule and carries the limit as code members: `scope`, `id`
+  (absent for overall), `period`, `limit_nanos`, `spent_nanos` and
+  `resets_at_ms` as decimal strings, and `card_id` when a card is open.
 - [pinned] `media.wire.extension`: Groups, engine kind, latency class, bias unit,
   job status, refusal class, charge basis, authentication method, measurement
   unit and role, realtime watch type and tool, and front-unavailable reason are
@@ -593,4 +605,6 @@ bias packs and realtime calls. Bounds in characters count Unicode scalar values.
   adapter has no management-op classification and no remote-computer caller.
   `media.front.hand_off_message`,
   `media.front.hand_off_send_id` and `media.packs.privacy` are `caller_side`,
-  checked by crate helpers' tests. Other pinned ids are provider-observable.
+  checked by crate helpers' tests. `media.refusal.spend_limit` is an
+  `informative_dependency`: it needs a budget owner (`budget/v1`), which the
+  kit adapter does not provide. Other pinned ids are provider-observable.

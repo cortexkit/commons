@@ -1,0 +1,1 @@
+{"code":"spend_limit_reached","message":"The project spending limit was reached.","detail":{"limit":{"scope":"project","id":"example-project","period":"day","limit_nanos":200000000,"spent_nanos":199000000,"resets_at_ms":1900000300000},"card_id":"example-card"}}

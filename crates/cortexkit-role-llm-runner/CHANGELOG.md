@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.10.21
+
+- Name `spend_limit` as a pause reason. Run status, result and paused stream
+  events can carry the `budget/v1` limit and the id of an open card.
+
 ## 0.10.20
 
 - Contract and types: an optional `limit_window` on `RunError` and on the head's `last_run_error` names which usage limit stopped a run (`five_hour`, `seven_day`, `monthly`, `credit`; open string, absent means unknown), so apps can say "5-hour limit" or "Weekly limit" with the time left from `resets_at_ms`. Display only; it never decides a wait. New `run::limit_windows` constants and `with_limit_window` builders.

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.14
+
+- Pin media `=0.1.14` (spend-limit refusals and failures). No check changes.
+
 ## 0.2.13
 
 - Pin media `=0.1.13`. Add a scripted reader reset scenario and a provider case

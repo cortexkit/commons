@@ -176,10 +176,13 @@ pub struct RunResult {
     pub finish: Option<Finish>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub detail: Option<BudgetExhaustedDetail>,
-    /// Why the run ended, where the runner names a reason. Kept beside
-    /// `awaits` until the next breaking release, once every reader reads it.
+    /// Why the run paused or ended. Older readers use this instead of `awaits`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
+    /// While paused for `spend_limit`, the limit and the id of any approval
+    /// card still waiting for the person to decide.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spend_limit: Option<cortexkit_role_budget::SpendLimitReached>,
     /// The error of a run that ended `error`, with optional measured details.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<RunError>,
@@ -227,6 +230,7 @@ impl RunResult {
             finish: None,
             detail: None,
             reason: None,
+            spend_limit: None,
             error: None,
             final_message: None,
             structured_output: None,
@@ -263,6 +267,11 @@ impl RunResult {
 
     pub fn with_reason(mut self, reason: impl Into<String>) -> Self {
         self.reason = Some(reason.into());
+        self
+    }
+
+    pub fn with_spend_limit(mut self, detail: cortexkit_role_budget::SpendLimitReached) -> Self {
+        self.spend_limit = Some(detail);
         self
     }
 
@@ -548,6 +557,8 @@ pub enum RunReason {
     /// A paused run waiting for the same account's limit to reset; the runner
     /// resumes it by itself, no earlier than `resume_not_before_ms`.
     AccountLimit,
+    /// A spending limit the person set stopped the run before the next step.
+    SpendLimit,
     /// Routing capacity is occupied; the runner resumes this same run at the
     /// router's expected free-slot time without moving its held account.
     ConcurrencyFull,
@@ -578,6 +589,7 @@ impl From<String> for RunReason {
             "auth_required" => Self::AuthRequired,
             "restart" => Self::Restart,
             "account_limit" => Self::AccountLimit,
+            crate::live::run_reasons::SPEND_LIMIT => Self::SpendLimit,
             "concurrency_full" => Self::ConcurrencyFull,
             "tool_held" => Self::ToolHeld,
             "provider_retry" => Self::ProviderRetry,
@@ -598,6 +610,7 @@ impl From<RunReason> for String {
             RunReason::AuthRequired => "auth_required".into(),
             RunReason::Restart => "restart".into(),
             RunReason::AccountLimit => "account_limit".into(),
+            RunReason::SpendLimit => crate::live::run_reasons::SPEND_LIMIT.into(),
             RunReason::ConcurrencyFull => "concurrency_full".into(),
             RunReason::ToolHeld => "tool_held".into(),
             RunReason::ProviderRetry => "provider_retry".into(),
@@ -775,6 +788,9 @@ pub struct RunStatus {
     /// Kept beside `awaits` until the next breaking release, once every reader reads it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reason: Option<RunReason>,
+    /// Exactly what `run.result` carries for the same paused run.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spend_limit: Option<cortexkit_role_budget::SpendLimitReached>,
     /// Earliest automatic resume time, in Unix-epoch milliseconds, while
     /// paused for `account_limit`. May slightly follow the account's reset
     /// for scheduling; the run stays on that account while paused. Kept beside
@@ -866,6 +882,7 @@ impl RunStatus {
             finish: None,
             detail: None,
             reason: None,
+            spend_limit: None,
             resume_not_before_ms: None,
             error: None,
             undelivered_steers: None,
@@ -922,6 +939,11 @@ impl RunStatus {
     }
     pub fn with_reason(mut self, reason: RunReason) -> Self {
         self.reason = Some(reason);
+        self
+    }
+
+    pub fn with_spend_limit(mut self, detail: cortexkit_role_budget::SpendLimitReached) -> Self {
+        self.spend_limit = Some(detail);
         self
     }
     pub fn with_resume_not_before_ms(mut self, resume_not_before_ms: u64) -> Self {

@@ -1,6 +1,10 @@
 use std::collections::BTreeMap;
 
+use cortexkit_role_budget::{Scope, SpendLimit};
+
 use crate::encoded_len;
+
+pub use cortexkit_role_budget::SPEND_LIMIT_REACHED;
 
 pub type CheckResult = Result<(), CheckError>;
 
@@ -48,6 +52,30 @@ wire_struct!(Failure { code: String, class: RefusalClass, message: String } opti
     retry_after_ms: u64 => with_retry_after_ms,
     detail: BTreeMap<String, String> => with_detail,
 });
+
+/// Build the string-only detail for a terminal `spend_limit_reached` failure.
+/// Submit and open refusals instead carry the nested `budget/v1` detail.
+pub fn spend_limit_failure_detail(
+    limit: &SpendLimit,
+    card_id: Option<&str>,
+) -> BTreeMap<String, String> {
+    let mut detail = BTreeMap::from([
+        ("scope".into(), limit.scope.as_str().into()),
+        ("period".into(), limit.period.as_str().into()),
+        ("limit_nanos".into(), limit.limit_nanos.to_string()),
+        ("spent_nanos".into(), limit.spent_nanos.to_string()),
+        ("resets_at_ms".into(), limit.resets_at_ms.to_string()),
+    ]);
+    if limit.scope != Scope::Overall {
+        if let Some(id) = &limit.id {
+            detail.insert("id".into(), id.clone());
+        }
+    }
+    if let Some(card_id) = card_id {
+        detail.insert("card_id".into(), card_id.into());
+    }
+    detail
+}
 
 /// The ERROR-frame detail keeps classification separate from code-specific facts.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]

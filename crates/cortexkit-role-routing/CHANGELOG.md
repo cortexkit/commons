@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.8.6
+
+- Account admission answers can carry a `budget_hold`. Account admission and
+  continuation report `spend_limit_reached` with the shared `budget/v1` detail
+  instead of a quota code.
+
 ## 0.8.5
 
 - Recognise `ability.use/v1`, the tool-provider tag for the tool that runs the

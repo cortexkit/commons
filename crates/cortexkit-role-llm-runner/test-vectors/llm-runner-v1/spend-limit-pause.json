@@ -1,0 +1,28 @@
+{
+  "status": {
+    "state": "paused",
+    "reason": "spend_limit",
+    "spend_limit": {
+      "limit": {"scope":"project","id":"example-project","period":"day","limit_nanos":200000000,"spent_nanos":199000000,"resets_at_ms":1900000300000},
+      "card_id": "example-card"
+    }
+  },
+  "result": {
+    "run_id": "example-run",
+    "state": "paused",
+    "reason": "spend_limit",
+    "spend_limit": {
+      "limit": {"scope":"project","id":"example-project","period":"day","limit_nanos":200000000,"spent_nanos":199000000,"resets_at_ms":1900000300000},
+      "card_id": "example-card"
+    }
+  },
+  "event": {
+    "type": "run_paused",
+    "run_id": "example-run",
+    "reason": "spend_limit",
+    "spend_limit": {
+      "limit": {"scope":"project","id":"example-project","period":"day","limit_nanos":200000000,"spent_nanos":199000000,"resets_at_ms":1900000300000},
+      "card_id": "example-card"
+    }
+  }
+}

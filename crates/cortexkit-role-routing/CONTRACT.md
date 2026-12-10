@@ -1368,7 +1368,8 @@ The answer (`account::AccountForAnswer`):
   pin: {id, generation, affinity_expires_at_ms, admission_valid_until_ms,
         lease_valid_until_ms, mode},
   reason: {code, decision_id, policy_version, quota_fetched_at_ms?, quota_age_band},
-  service_tier_chosen?: string
+  service_tier_chosen?: string,
+  budget_hold?: {hold_id, expires_at_ms}
 }
 ```
 
@@ -1399,6 +1400,22 @@ The answer (`account::AccountForAnswer`):
 - [pinned] `reason.code` is an open set, for logs; a reader never acts on
   it. This version names `affinity`, `decision`, `requested_account`,
   `headroom`, `renewed` and `reassigned`.
+- [pinned] **Spend limits (`budget/v1`).** When the offered sign-in is
+  pay-per-use, the router asks the budget owner (`budget.verdict`, kind
+  `model`, `request_id` = this `admission_id`, `decision_id` =
+  `reason.decision_id`, and `agent_id` or `on_behalf_of_agent` from the
+  request's route stamp) before it
+  answers, bounded and with the absent-owner rule of `budget/v1`. A
+  subscription sign-in is never checked. On `allow` with a hold, the answer
+  carries `budget_hold {hold_id, expires_at_ms}`: the runner records it with
+  the run and extends it with `hold_id` before each step on that sign-in. It
+  is absent when no hold was placed, and a runner never reads its absence as
+  "no limit". On `refuse` or `pending` the router refuses
+  `spend_limit_reached` with `budget/v1`'s detail `{limit, card_id?}`.
+  `card_id` means a card is open: the runner pauses the run (`spend_limit`,
+  llm-runner §6) and asks again with the same `admission_id`, which returns
+  the card's outcome; it never treats this refusal as final. The code is
+  never used for quota; quota stays `account_pool_exhausted`.
 - [pinned] Refusals: `invalid_request {field}`, `unknown_decision`,
   `account_not_authorized`, `auth_required`, `account_hold {until_ms}`
   (timed), `no_route {reason: "concurrency_full", reset_at_ms}` (§5.3.1)
@@ -1408,7 +1425,9 @@ The answer (`account::AccountForAnswer`):
   `account_pool_reserve_limited`, `account_selection_disabled` (not timed),
   `account_selection_unavailable` (transient, not timed),
   `account_unservable {reason, ...}` (permanent, not timed),
-  `admission_conflict`, `pin_generation_conflict`.
+  `admission_conflict`, `pin_generation_conflict`,
+  `spend_limit_reached {limit, card_id?}` (a spending limit the person set;
+  see the spend-limits bullet above).
 - [pinned] `account_selection_disabled` means account selection is off on
   this router; use your own credential. The switch is module-wide, never
   per provider or per pool. The refusal is untimed and carries no
@@ -1523,6 +1542,16 @@ The answer (`account::AccountForAnswer`):
   {"kind":"refuse","routing_code":"account_selection_disabled","detail":{}}
   ```
 
+- [pinned] A continuation onto a pay-per-use sign-in is checked against the
+  person's spend limits like `route.account_for`: the router extends the
+  run's existing hold (`hold_id` from the run's admission, the continuation's
+  own admission id as `request_id`, the new decision id as `decision_id`).
+  At a limit it answers `{"kind":"hold","routing_code":"spend_limit_reached",
+  "detail":{limit, card_id?},"until_ms":<limit.resets_at_ms>}`. The runner
+  pauses the run as `spend_limit` (llm-runner §6), not `account_limit`. Because
+  the first answer to a `selection_id` stands, the runner asks again with a
+  fresh `selection_id` to learn whether the limit was raised or the card
+  approved before `until_ms`.
 - [pinned] An `offer` authorizes switching only this run to that credential
   and account pair. It always has the same provider, auth method, model and
   owner scope and harness as the previous decision, including when that is

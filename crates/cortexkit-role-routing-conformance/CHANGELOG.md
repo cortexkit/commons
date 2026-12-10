@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.11.6
+
+- Pin routing 0.8.6 (budget holds and spend-limit refusals). No check changes.
+
 ## 0.11.5
 
 - Pin routing 0.8.5 (the `ability.use/v1` defined tool capability). No check

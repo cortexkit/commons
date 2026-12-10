@@ -192,6 +192,17 @@ impl ContinueHold {
         self.until_ms = Some(until_ms);
         self
     }
+
+    /// Hold a continuation at a user-set budget limit rather than account quota.
+    pub fn spend_limit(
+        detail: &cortexkit_role_budget::SpendLimitReached,
+    ) -> serde_json::Result<Self> {
+        Ok(Self::new(
+            crate::errors::SPEND_LIMIT_REACHED,
+            serde_json::to_value(detail)?,
+        )
+        .with_until_ms(detail.limit.resets_at_ms))
+    }
 }
 
 /// A terminal refusal to switch for this pause, not a transport failure. A

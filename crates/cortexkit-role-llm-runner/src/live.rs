@@ -112,6 +112,7 @@ pub mod run_reasons {
     pub const MAX_STEPS: &str = "max_steps";
     pub const ERROR: &str = "error";
     pub const BUDGET_EXHAUSTED: &str = "budget_exhausted";
+    pub const SPEND_LIMIT: &str = "spend_limit";
     pub const CONTEXT_CEILING: &str = "context_ceiling";
 }
 
@@ -417,6 +418,9 @@ pub struct RunEnded {
     pub awaits: Option<crate::awaits::RunAwaits>,
     /// Kept beside `awaits` until the next breaking release, once every reader reads it.
     pub reason: String,
+    /// The spending limit and optional open card on `run_paused` for `spend_limit`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spend_limit: Option<cortexkit_role_budget::SpendLimitReached>,
     /// Earliest automatic resume time, in Unix-epoch milliseconds, on a
     /// `run_paused` event for `account_limit`. Absent on `run_finished`.
     /// Kept beside `awaits` until the next breaking release, once every reader reads it.
@@ -430,12 +434,18 @@ impl RunEnded {
             run_id: run_id.into(),
             reason: reason.into(),
             awaits: None,
+            spend_limit: None,
             resume_not_before_ms: None,
         }
     }
 
     pub fn with_resume_not_before_ms(mut self, resume_not_before_ms: u64) -> Self {
         self.resume_not_before_ms = Some(resume_not_before_ms);
+        self
+    }
+
+    pub fn with_spend_limit(mut self, detail: cortexkit_role_budget::SpendLimitReached) -> Self {
+        self.spend_limit = Some(detail);
         self
     }
 

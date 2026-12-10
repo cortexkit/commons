@@ -1,0 +1,27 @@
+{
+  "request_refusal": {
+    "code": "spend_limit_reached",
+    "message": "The project spending limit was reached.",
+    "detail": {
+      "class": "transient",
+      "retry_after_ms": 30000,
+      "limit": {"scope":"project","id":"example-project","period":"day","limit_nanos":200000000,"spent_nanos":199000000,"resets_at_ms":1900000300000},
+      "card_id": "example-card"
+    }
+  },
+  "terminal_failure": {
+    "code": "spend_limit_reached",
+    "class": "transient",
+    "message": "The project spending limit was reached.",
+    "retry_after_ms": 30000,
+    "detail": {
+      "scope": "project",
+      "id": "example-project",
+      "period": "day",
+      "limit_nanos": "200000000",
+      "spent_nanos": "199000000",
+      "resets_at_ms": "1900000300000",
+      "card_id": "example-card"
+    }
+  }
+}
