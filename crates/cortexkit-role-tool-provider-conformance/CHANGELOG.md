@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.15.38
+
+- Build against `cortexkit-role-tool-provider` 0.15.34 (the `ability.use/v1`
+  defined tag).
+
 ## 0.15.37
 
 - Pin `cortexkit-role-tool-provider` 0.15.33 and accept `subc-protocol` 0.40 alongside the previously supported versions.

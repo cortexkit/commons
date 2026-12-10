@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.11.5
+
+- Pin routing 0.8.5 (the `ability.use/v1` defined tool capability). No check
+  changes.
+
 ## 0.11.4
 
 - Pins routing 0.8.4 (refusal `limit_window`); no check changes.

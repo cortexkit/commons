@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.15.34
+
+- Define the `ability.use/v1` unprefixed capability tag for the tool that runs
+  the abilities the person turned on for this Alfonso, so a person's
+  configuration can switch it on without naming a provider, like
+  `browser.use/v1` and `computer.use/v1`.
+
 ## 0.15.33
 
 - Accept `subc-protocol` 0.40 alongside the previously supported versions.

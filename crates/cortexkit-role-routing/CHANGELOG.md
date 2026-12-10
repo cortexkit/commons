@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.8.5
+
+- Recognise `ability.use/v1`, the tool-provider tag for the tool that runs the
+  abilities the person turned on for this Alfonso (tool-provider 0.15.34), as
+  a defined unprefixed capability name, so routing accepts it wherever it
+  accepts the other defined tool capabilities. No other change.
+
 ## 0.8.4
 
 - Contract: a quota refusal (`pin_unavailable` with `quota_exhausted`, `no_route` with `quota_or_cooldown` or `accounts_blocked`, a quota-caused `account_pool_exhausted`) may carry `detail.limit_window` naming the exhausted usage limit, display only. New `Refusal::with_limit_window` and `Refusal::limit_window`.

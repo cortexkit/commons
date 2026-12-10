@@ -62,6 +62,12 @@
       "kind": "activity"
     },
     {
+      "tag": "ability.use/v1",
+      "title": "Abilities",
+      "summary": "Runs the abilities you turned on for this Alfonso.",
+      "kind": "activity"
+    },
+    {
       "tag": "git.history/v1",
       "title": "Git history",
       "summary": "Reads commits, past file versions and diffs without changing the repository.",

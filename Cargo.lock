@@ -1108,7 +1108,7 @@ dependencies = [
 
 [[package]]
 name = "cortexkit-role-routing"
-version = "0.8.4"
+version = "0.8.5"
 dependencies = [
  "cortexkit-role-llm-runner 0.10.20",
  "cortexkit-role-media",
@@ -1121,7 +1121,7 @@ dependencies = [
 
 [[package]]
 name = "cortexkit-role-routing-conformance"
-version = "0.11.4"
+version = "0.11.5"
 dependencies = [
  "async-trait",
  "cortexkit-role-llm-runner 0.10.20",
@@ -1154,7 +1154,7 @@ dependencies = [
 
 [[package]]
 name = "cortexkit-role-tool-provider"
-version = "0.15.33"
+version = "0.15.34"
 dependencies = [
  "cortexkit-bus-naming",
  "cortexkit-role-tool-display",
@@ -1168,7 +1168,7 @@ dependencies = [
 
 [[package]]
 name = "cortexkit-role-tool-provider-conformance"
-version = "0.15.37"
+version = "0.15.38"
 dependencies = [
  "async-trait",
  "cortexkit-role-harness",

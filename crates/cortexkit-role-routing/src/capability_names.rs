@@ -13,6 +13,7 @@ const DEFINED_TOOL_CAPABILITIES: &[&str] = &[
     "code.diagnostics/v1",
     "browser.use/v1",
     "computer.use/v1",
+    "ability.use/v1",
     "git.history/v1",
     "web.search/v1",
     "github.read/v1",

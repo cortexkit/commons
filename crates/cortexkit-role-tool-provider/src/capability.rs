@@ -100,6 +100,12 @@ pub const CAPABILITY_INFO: &[CapabilityInfo] = &[
         Activity,
     ),
     entry(
+        "ability.use/v1",
+        "Abilities",
+        "Runs the abilities you turned on for this Alfonso.",
+        Activity,
+    ),
+    entry(
         "git.history/v1",
         "Git history",
         "Reads commits, past file versions and diffs without changing the repository.",

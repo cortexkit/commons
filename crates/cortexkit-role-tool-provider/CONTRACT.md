@@ -804,6 +804,7 @@ responsibilities, not behaviors checked by this provider kit.
     | `code.diagnostics/v1` | returns compiler or linter diagnostics | Code diagnostics | Returns compiler and linter errors and warnings. | activity |
     | `browser.use/v1` | drives a web browser session: navigates, reads the page and acts on it | Browser automation | Drives a web browser: opens pages, reads them and acts on them. | activity |
     | `computer.use/v1` | drives desktop applications: reads their state and acts on them | Computer use | Drives desktop apps: reads what they show and acts on them. | activity |
+    | `ability.use/v1` | runs the abilities the person turned on for this Alfonso | Abilities | Runs the abilities you turned on for this Alfonso. | activity |
     | `git.history/v1` | reads repository history: commits, file contents at a revision, and diffs between revisions, without changing the repository | Git history | Reads commits, past file versions and diffs without changing the repository. | activity |
     | `web.search/v1` | searches the general web and returns results | Web search | Searches the web and returns results. | activity |
     | `github.read/v1` | reads GitHub issues, pull requests and repository data, without changing anything on GitHub | GitHub reading | Reads GitHub issues, pull requests and repository data. | activity |
