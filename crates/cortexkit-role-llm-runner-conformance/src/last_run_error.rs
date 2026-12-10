@@ -124,6 +124,9 @@ fn check(name: &str, head: &HeadMeta, status: Option<(&str, &RunStatus)>) -> Res
                     .provider_code
                     .as_ref()
                     .is_some_and(|code| code != &expected.provider_code)
+                || error
+                    .limit_window()
+                    .is_some_and(|window| Some(window) != expected.limit_window.as_deref())
             {
                 return Err(format!(
                     "last_run_error {error:?} differs from run.status RunError {expected:?}"

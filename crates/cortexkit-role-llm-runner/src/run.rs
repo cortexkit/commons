@@ -393,6 +393,27 @@ pub struct RunError {
     /// [`RunError::media_limit_detail`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub detail: Option<serde_json::Value>,
+    /// Which usage limit stopped the run, when the runner knows it: an open
+    /// string, today `five_hour`, `seven_day`, `monthly` or `credit` (a
+    /// spending or credit wall). Absent means the window is unknown, never
+    /// "no limit". Apps use it to name the limit; `resets_at_ms` gives the
+    /// time left. See [`limit_windows`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limit_window: Option<String>,
+}
+
+/// Known `limit_window` values. The member is an open string: a reader keeps
+/// an unknown value and words it as a plain usage limit.
+pub mod limit_windows {
+    /// A rolling five-hour usage window.
+    pub const FIVE_HOUR: &str = "five_hour";
+    /// A rolling seven-day (weekly) usage window.
+    pub const SEVEN_DAY: &str = "seven_day";
+    /// A monthly usage window.
+    pub const MONTHLY: &str = "monthly";
+    /// A spending or credit wall that clears when credits renew or are topped
+    /// up, not on a fixed window.
+    pub const CREDIT: &str = "credit";
 }
 
 impl RunError {
@@ -415,7 +436,12 @@ impl RunError {
             routing_code: None,
             cause: None,
             detail: None,
+            limit_window: None,
         }
+    }
+    pub fn with_limit_window(mut self, window: impl Into<String>) -> Self {
+        self.limit_window = Some(window.into());
+        self
     }
     pub fn with_status(mut self, status: u16) -> Self {
         self.status = Some(status);

@@ -1862,6 +1862,11 @@ pub struct LastRunError {
     /// The run error's role code, when reported; identifies account waits.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub provider_code: Option<String>,
+    /// The run error's `limit_window`, when the runner knows which usage limit
+    /// stopped the run (see [`crate::run::limit_windows`]). Absent means
+    /// unknown.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limit_window: Option<String>,
 }
 
 impl LastRunError {
@@ -1871,7 +1876,17 @@ impl LastRunError {
             retry_after_secs: None,
             resets_at_ms: None,
             provider_code: None,
+            limit_window: None,
         }
+    }
+
+    pub fn with_limit_window(mut self, window: impl Into<String>) -> Self {
+        self.limit_window = Some(window.into());
+        self
+    }
+
+    pub fn limit_window(&self) -> Option<&str> {
+        self.limit_window.as_deref()
     }
 
     pub fn with_retry_after_secs(mut self, retry_after_secs: RetryAfterSecs) -> Self {
@@ -2258,6 +2273,37 @@ mod tests {
         assert_eq!(error.retry_after_secs(), None);
         assert_eq!(error.resets_at_ms(), None);
         assert_eq!(serde_json::to_string(&error).unwrap(), encoded);
+    }
+
+    #[test]
+    fn last_run_error_limit_window_round_trips_and_is_omitted_when_absent() {
+        // A usage-limit stop names its window; an unknown future value is kept.
+        for window in [crate::run::limit_windows::FIVE_HOUR, "future_window"] {
+            let error = LastRunError::new("transient")
+                .with_provider_code("account_limit_exhausted")
+                .with_resets_at_ms(1790000003000)
+                .with_limit_window(window);
+            let value = serde_json::to_value(&error).unwrap();
+            assert_eq!(value["limit_window"], window);
+            let decoded: LastRunError = serde_json::from_value(value).unwrap();
+            assert_eq!(decoded.limit_window(), Some(window));
+            assert_eq!(decoded, error);
+        }
+        // Absent stays absent on the wire: older bytes are unchanged.
+        let plain = LastRunError::new("transient");
+        assert_eq!(plain.limit_window(), None);
+        assert_eq!(
+            serde_json::to_string(&plain).unwrap(),
+            r#"{"class":"transient"}"#
+        );
+        // The run error carries the same member, omitted when absent.
+        let run_error = crate::run::RunError::new("transient", "limit", "account_limit_exhausted")
+            .with_limit_window(crate::run::limit_windows::SEVEN_DAY);
+        let value = serde_json::to_value(&run_error).unwrap();
+        assert_eq!(value["limit_window"], "seven_day");
+        let bare =
+            serde_json::to_value(crate::run::RunError::new("t", "m", "provider_error")).unwrap();
+        assert!(bare.get("limit_window").is_none());
     }
 
     #[test]

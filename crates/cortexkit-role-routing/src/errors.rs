@@ -337,6 +337,28 @@ impl Refusal {
         )
     }
 
+    /// Name the usage limit behind a quota refusal (`pin_unavailable`,
+    /// `no_route`, `account_pool_exhausted`) when routing knows it from the
+    /// account's observations: `five_hour`, `seven_day`, `monthly` or
+    /// `credit`, an open string. Stored as `detail.limit_window`; readers that
+    /// don't know the member ignore it. Never set it on other codes.
+    pub fn with_limit_window(mut self, window: impl Into<String>) -> Self {
+        self.detail
+            .insert("limit_window".into(), Value::String(window.into()));
+        self
+    }
+
+    /// The usage limit a quota refusal names, if any (see
+    /// [`Refusal::with_limit_window`]). Absent means unknown.
+    pub fn limit_window(&self) -> Option<&str> {
+        match self.code.as_str() {
+            "pin_unavailable" | "no_route" | "account_pool_exhausted" => {
+                self.detail.get("limit_window").and_then(Value::as_str)
+            }
+            _ => None,
+        }
+    }
+
     /// Decode the detail as `D`.
     pub fn detail_as<D: DeserializeOwned>(&self) -> Option<D> {
         serde_json::from_value(Value::Object(self.detail.clone())).ok()
@@ -536,6 +558,32 @@ pub struct RoutingAmbiguousDetail {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn limit_window_rides_only_on_quota_refusals_and_never_changes_the_wait() {
+        let pool =
+            Refusal::account_pool_exhausted(Some(1790000003000)).with_limit_window("five_hour");
+        assert_eq!(pool.limit_window(), Some("five_hour"));
+        assert_eq!(pool.wait_until_ms(), Some(1790000003000));
+        let decoded: Refusal = serde_json::from_value(serde_json::json!(pool)).unwrap();
+        assert_eq!(decoded.limit_window(), Some("five_hour"));
+        // The typed detail ignores the extra member.
+        let route =
+            Refusal::no_route(NoRouteReason::QuotaOrCooldown, None).with_limit_window("credit");
+        assert_eq!(
+            route.detail_as::<NoRouteDetail>().unwrap().reset_at_ms,
+            None
+        );
+        assert_eq!(route.limit_window(), Some("credit"));
+        // Absent stays absent, and other codes never report one.
+        assert_eq!(Refusal::account_pool_exhausted(None).limit_window(), None);
+        assert_eq!(
+            Refusal::account_hold(5)
+                .with_limit_window("seven_day")
+                .limit_window(),
+            None
+        );
+    }
 
     #[test]
     fn account_unservable_round_trips_open_reasons_and_bounded_ids() {

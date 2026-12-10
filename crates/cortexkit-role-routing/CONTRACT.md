@@ -748,6 +748,18 @@ Placement no longer reads these, but `route.account_for`, a runner's
   causes (a cooldown, a backoff, `concurrency_full`, a hold's `until_ms`) keep
   their own meaning. A reader that shows a person when an account's limit
   ends reads `route.account_status` (§11.4), not this value.
+- [pinned] A quota refusal (`pin_unavailable` with `reason: "quota_exhausted"`,
+  `no_route` with `quota_or_cooldown` or `accounts_blocked`, or a
+  quota-caused `account_pool_exhausted`) may carry `detail.limit_window`
+  (added in 0.8.4, `Refusal::with_limit_window`), naming which usage limit
+  is exhausted when the router knows it from the accounts' observations
+  (§9.3 `limit_window`): an open string, today `five_hour`, `seven_day`,
+  `monthly` or `credit`. When the exhausted accounts sit behind different
+  windows, it names the one with the earliest known reset. It is display
+  information only and never decides a wait: `reset_at_ms` keeps that role.
+  Absent means unknown. Other codes never carry it. A runner passing such a
+  refusal on as a run error copies it to `RunError.limit_window`
+  (`llm-runner/v1`). Readers ignore it until they adopt it.
 
 ### 5.3.1 Provider concurrency
 

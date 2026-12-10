@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.11.4
+
+- Pins routing 0.8.4 (refusal `limit_window`); no check changes.
+
 ## 0.11.3
 
 - Pin `cortexkit-role-routing` 0.8.3 (contract text for the reserved

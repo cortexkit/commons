@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.4
+
+- Contract: a quota refusal (`pin_unavailable` with `quota_exhausted`, `no_route` with `quota_or_cooldown` or `accounts_blocked`, a quota-caused `account_pool_exhausted`) may carry `detail.limit_window` naming the exhausted usage limit, display only. New `Refusal::with_limit_window` and `Refusal::limit_window`.
+
 ## 0.8.3
 
 - Contract: reserve the consumer selector `operator_app:<app>`, which admits a select

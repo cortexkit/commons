@@ -1196,13 +1196,14 @@ that a model meant as content; it does not tell decoration from content.
   carries `resume_not_before_ms`, the earliest automatic resume time as `u64`
   Unix-epoch milliseconds (§6.1). The head alone therefore tells an app that
   the run is waiting for the account and until when, without a status read.
-- [pinned] `last_run_error?: {class, retry_after_secs?, resets_at_ms?, provider_code?}`
+- [pinned] `last_run_error?: {class, retry_after_secs?, resets_at_ms?, provider_code?, limit_window?}`
   (`read::LastRunError`, added in 0.7.5) may be present only with
   `last_run_state` whose `state` is `"error"`, and describes that same run.
   A `paused` run (for example `account_changed`) or an `interrupted` run
   carries none: `reason` already explains why it stopped.
 - [pinned] Its values equal that run's `RunError.class`, `retry_after_secs`
-  and `resets_at_ms`, and, when present, `RunError.provider_code` as served by
+  and `resets_at_ms`, and, when present, `RunError.provider_code` and
+  `RunError.limit_window` as served by
   `run.status`, never a separate derivation.
   A runner should write both from the same terminal record.
   `retry_after_secs` is fractional (for example 1.5), absent when the provider
@@ -2361,7 +2362,8 @@ exclusion no longer applies. An id and an ordinal never derive from each other.
 
 - [pinned] A run error (`RunResult::error`) is `{class, message,
   provider_code, status?, retry_after_secs?, resets_at_ms?, account_ref?,
-  provider?, reason?, provider_detail_code?, routing_code?, cause?, detail?}`. `class`, `message` and
+  provider?, reason?, provider_detail_code?, routing_code?, cause?, detail?,
+  limit_window?}`. `class`, `message` and
   `provider_code` are required strings; `class` and `provider_code` are
   decoded open. `status` is an HTTP status when applicable;
   `retry_after_secs` is a number of seconds and may be fractional;
@@ -2379,6 +2381,21 @@ exclusion no longer applies. An id and an ordinal never derive from each other.
   member before adopting 0.8.41. Both new optional members (`routing_code`
   here and `last_run_error.provider_code` on the head) are omitted when
   absent; existing serialized bytes do not change.
+- [pinned] `limit_window` (added in 0.10.20) names which usage limit stopped
+  the run, for a run error that is an account usage limit
+  (`provider_code` `account_limit_exhausted`, §12.2). It is an open string (`run::limit_windows`): today
+  `five_hour`, `seven_day`, `monthly`, or `credit` for a spending or credit
+  wall that clears when credits renew or are topped up. A runner sends it
+  only when it knows the window, from the provider's own headers or refusal
+  body, or from routing's `detail.limit_window` on the refusal it is passing
+  on; absent means the window is unknown, never that no limit applied. It
+  never decides a wait or a retry: `resets_at_ms` and `retry_after_secs`
+  keep that role. The head's `last_run_error.limit_window` carries the same
+  value. Apps name the limit from it (for example "5-hour limit", "Weekly
+  limit", "Monthly limit", "Credits used up"), show the time left from
+  `resets_at_ms` when present, and word an unknown value or an absent member
+  as a plain usage limit. Readers ignore the member until they adopt it, so
+  runners may send it at once.
 - [pinned] `provider_code` is the code callers branch on.
   `errors::provider_codes` lists the ones this role names (§12.2).
 - [pinned] `provider_code` stays required on every run error. A runner with
