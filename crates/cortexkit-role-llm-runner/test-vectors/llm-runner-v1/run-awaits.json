@@ -41,6 +41,13 @@
       "result": {"run_id":"r5","state":"error","error":{"class":"transient","message":"Account limited.","provider_code":"account_limit_exhausted","retry_after_secs":30.0,"resets_at_ms":1790000060000},"awaits":{"party":"caller","since_ms":1790000000000,"next_ms":1790000030000}}
     },
     {
+      "name": "terminal_account_wait_five_hour",
+      "status": {"state":"error","error":{"class":"transient","message":"Account limited.","provider_code":"account_limit_exhausted","retry_after_secs":30.0,"resets_at_ms":1790000060000,"limit_window":"five_hour"},"awaits":{"party":"caller","since_ms":1790000000000,"next_ms":1790000030000}},
+      "head": {"run_id":"r10","state":"error","awaits":{"party":"caller","since_ms":1790000000000,"next_ms":1790000030000}},
+      "subscribe": {"kind":"control","cursor":{"seq":10},"run_id":"r10","state":"error","awaits":{"party":"caller","since_ms":1790000000000,"next_ms":1790000030000}},
+      "result": {"run_id":"r10","state":"error","error":{"class":"transient","message":"Account limited.","provider_code":"account_limit_exhausted","retry_after_secs":30.0,"resets_at_ms":1790000060000,"limit_window":"five_hour"},"awaits":{"party":"caller","since_ms":1790000000000,"next_ms":1790000030000}}
+    },
+    {
       "name": "terminal_retryable",
       "status": {"state":"error","error":{"class":"transient","message":"Try again.","provider_code":"transient"},"awaits":{"party":"caller","since_ms":1790000000000}},
       "head": {"run_id":"r6","state":"error","awaits":{"party":"caller","since_ms":1790000000000}},

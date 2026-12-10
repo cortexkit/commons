@@ -2330,11 +2330,25 @@ mod tests {
     fn last_run_error_vector_decodes_and_round_trips() {
         let file = vectors::load("head-last-run-error.json");
         for case in vectors::cases(&file, "answers") {
-            let head: HeadMeta =
-                vectors::round_trip(case["name"].as_str().unwrap(), &case["answer"]);
+            let name = case["name"].as_str().unwrap();
+            let head: HeadMeta = vectors::round_trip(name, &case["answer"]);
             assert!(head.snapshot_consistent());
             assert_eq!(head.last_run_state.as_ref().unwrap().state, "error");
             assert_eq!(head.last_run_error().unwrap().retry_after_secs(), Some(1.5));
+            // The seven-day and credit answers pin limit_window; the original
+            // answer predates the member, so absent still means unknown.
+            let expected = match name {
+                "last error run naming the seven-day usage limit" => {
+                    Some(crate::run::limit_windows::SEVEN_DAY)
+                }
+                "last error run naming the credit wall" => Some(crate::run::limit_windows::CREDIT),
+                _ => None,
+            };
+            assert_eq!(
+                head.last_run_error().unwrap().limit_window(),
+                expected,
+                "{name}"
+            );
         }
     }
 

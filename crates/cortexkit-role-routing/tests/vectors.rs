@@ -690,6 +690,13 @@ fn every_refusal_code_has_a_vector() {
         assert_eq!(read, refusal, "{name}");
         let expected_wait = case["wait_until_ms"].as_u64();
         assert_eq!(refusal.wait_until_ms(), expected_wait, "{name}");
+        // Only a quota case names a usage limit; the ignored-member case pins
+        // that a non-quota code carrying the member still reports none.
+        let expected_window = match name {
+            "pin_unavailable_quota_monthly" => Some("monthly"),
+            _ => None,
+        };
+        assert_eq!(refusal.limit_window(), expected_window, "{name}");
         let ops: Vec<&str> = case["ops"]
             .as_array()
             .unwrap()

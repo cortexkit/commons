@@ -311,6 +311,22 @@ mod tests {
         for case in vectors::cases(&file, "cases") {
             let name = case["name"].as_str().unwrap();
             let status: RunStatus = vectors::round_trip(name, &case["status"]);
+            // The five-hour case pins RunError.limit_window on a usage-limit
+            // stop; every other error here predates the member, so absent
+            // still means unknown and never changes the wait.
+            let expected_window = if name == "terminal_account_wait_five_hour" {
+                Some(crate::run::limit_windows::FIVE_HOUR)
+            } else {
+                None
+            };
+            assert_eq!(
+                status
+                    .error
+                    .as_ref()
+                    .and_then(|error| error.limit_window.as_deref()),
+                expected_window,
+                "{name}"
+            );
             let head: LastRunState = vectors::round_trip(name, &case["head"]);
             let event: SubscribeEvent = vectors::round_trip(name, &case["subscribe"]);
             assert_eq!(status.awaits, head.awaits, "{name}");
@@ -331,6 +347,14 @@ mod tests {
                 let result: RunResult = vectors::round_trip(name, &case["result"]);
                 assert_eq!(status.awaits, result.awaits);
                 assert!(result.awaits_consistent(), "{name}");
+                assert_eq!(
+                    result
+                        .error
+                        .as_ref()
+                        .and_then(|error| error.limit_window.as_deref()),
+                    expected_window,
+                    "{name}"
+                );
             }
             if case.get("run_paused").is_some() {
                 let paused: RunEnded = vectors::round_trip(name, &case["run_paused"]);

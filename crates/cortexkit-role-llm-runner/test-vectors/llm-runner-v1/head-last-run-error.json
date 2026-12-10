@@ -19,6 +19,48 @@
         "updated_at": 1790000001500,
         "incarnation": "log-1"
       }
+    },
+    {
+      "name": "last error run naming the seven-day usage limit",
+      "answer": {
+        "last_ordinal": 8,
+        "first_ordinal": 1,
+        "history_version": 1,
+        "last_run_state": {
+          "run_id": "invented-error-run-seven-day",
+          "state": "error",
+          "reason": "provider_error"
+        },
+        "last_run_error": {
+          "class": "transient",
+          "retry_after_secs": 1.5,
+          "resets_at_ms": 1790000003000,
+          "limit_window": "seven_day"
+        },
+        "updated_at": 1790000001500,
+        "incarnation": "log-1"
+      }
+    },
+    {
+      "name": "last error run naming the credit wall",
+      "answer": {
+        "last_ordinal": 8,
+        "first_ordinal": 1,
+        "history_version": 1,
+        "last_run_state": {
+          "run_id": "invented-error-run-credit",
+          "state": "error",
+          "reason": "provider_error"
+        },
+        "last_run_error": {
+          "class": "transient",
+          "retry_after_secs": 1.5,
+          "resets_at_ms": 1790000003000,
+          "limit_window": "credit"
+        },
+        "updated_at": 1790000001500,
+        "incarnation": "log-1"
+      }
     }
   ]
 }

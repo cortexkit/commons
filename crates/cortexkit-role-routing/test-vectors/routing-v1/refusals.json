@@ -35,6 +35,24 @@
       "wait_until_ms": null
     },
     {
+      "name": "invalid_request_limit_window_ignored",
+      "ops": [
+        "route.select",
+        "route.report",
+        "route.account_for",
+        "route.account_observe"
+      ],
+      "body": {
+        "code": "invalid_request",
+        "message": "decision_id is required",
+        "detail": {
+          "field": "decision_id",
+          "limit_window": "monthly"
+        }
+      },
+      "wait_until_ms": null
+    },
+    {
       "name": "invalid_requirements",
       "ops": [
         "route.select"
@@ -99,6 +117,23 @@
           "pin": "example-provider/model-a",
           "reason": "cooldown",
           "reset_at_ms": 1767226200000
+        }
+      },
+      "wait_until_ms": 1767226200000
+    },
+    {
+      "name": "pin_unavailable_quota_monthly",
+      "ops": [
+        "route.select"
+      ],
+      "body": {
+        "code": "pin_unavailable",
+        "message": "the pin \"example-provider/model-a\" cannot be served: quota_exhausted",
+        "detail": {
+          "pin": "example-provider/model-a",
+          "reason": "quota_exhausted",
+          "reset_at_ms": 1767226200000,
+          "limit_window": "monthly"
         }
       },
       "wait_until_ms": 1767226200000
