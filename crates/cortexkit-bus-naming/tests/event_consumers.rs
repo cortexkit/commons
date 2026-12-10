@@ -97,6 +97,27 @@ fn reviewed_readers_and_basal_share_the_bootstrap_pull_configuration() {
 }
 
 #[test]
+fn prefrontal_live_hints_cover_plugin_and_ability_access_changes() {
+    use cortexkit_bus_naming::live_hint_subscriptions;
+    let account = AccountNames::derive("box_hints").unwrap();
+    let subscriptions = live_hint_subscriptions(&account, "prefrontal").unwrap();
+    // Both owners publish one unqualified subject per change and carry the
+    // agent in the body, so the exact live subjects are the whole grant.
+    for subject in [
+        "ck.box_hints.live.cerebellum.ability_access_changed.v1",
+        "ck.box_hints.live.plexus.plugin_access_changed.v1",
+    ] {
+        assert!(
+            subscriptions.iter().any(|actual| actual == subject),
+            "{subject} missing from {subscriptions:?}"
+        );
+    }
+    assert!(!subscriptions.iter().any(
+        |actual| actual.starts_with("ck.box_hints.live.cerebellum.ability_access_changed.v1.")
+    ));
+}
+
+#[test]
 fn routing_live_hint_subscriptions_include_insula_and_exact_step_hints() {
     use cortexkit_bus_naming::{live_hint_subscriptions, LIVE_HINT_READERS};
     let account = AccountNames::derive("box_hints").unwrap();

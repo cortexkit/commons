@@ -258,11 +258,19 @@ pub const LIVE_HINT_READERS: &[LiveHintReader] = &[
         ],
     ),
     LiveHintReader::new("magic-context", &["event.astrocyte.steps_committed.v1"]),
-    // Service Connections publishes this best-effort when the person grants or
-    // revokes a plugin for one Alfonso; prefrontal refreshes that head's plan
-    // and also reads `plugin_access.get` when it composes a plan, so a missed
-    // hint costs nothing but freshness.
-    LiveHintReader::new("prefrontal", &["event.plexus.plugin_access_changed.v1"]),
+    // Service Connections publishes plugin_access_changed, and Browser and
+    // Computer Use publishes ability_access_changed, best-effort when the
+    // person grants or revokes a plugin or an ability for one Alfonso.
+    // Prefrontal refreshes that head's plan and also reads the owner's
+    // `plugin_access.get` / `ability_access.get` when it composes a plan, so a
+    // missed hint costs nothing but freshness.
+    LiveHintReader::new(
+        "prefrontal",
+        &[
+            "event.cerebellum.ability_access_changed.v1",
+            "event.plexus.plugin_access_changed.v1",
+        ],
+    ),
 ];
 
 /// Sorted, deduplicated live subscriptions from both reviewed reader tables.

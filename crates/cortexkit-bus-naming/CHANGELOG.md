@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.16
+
+- Let `prefrontal` read the live hint `event.cerebellum.ability_access_changed.v1`,
+  so it can refresh one agent's plan when the person turns an ability on or off
+  for it, the same way it reads Service Connections' `plugin_access_changed`.
+  Live hint only: no durable and no EVENT-stream read.
+
 ## 0.5.15
 
 - `m_prefrontal` also reads `event.basal.flow_copy_changed.v1`. The durable's filter
