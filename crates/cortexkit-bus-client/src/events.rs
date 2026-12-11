@@ -99,6 +99,23 @@ async fn terminate(message: &jetstream::Message) -> Result<()> {
         .map_err(|error| Error::Nats(error.to_string()))
 }
 
+/// A snapshot of the messages still owed to an EVENT durable.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct Pending {
+    /// Messages the durable has not delivered yet.
+    pub unread: u64,
+    /// Messages delivered by the durable but not yet acknowledged.
+    pub unacknowledged: u64,
+}
+
+impl Pending {
+    /// Whether both counts are zero.
+    pub fn is_drained(&self) -> bool {
+        self.unread == 0 && self.unacknowledged == 0
+    }
+}
+
 /// A one-at-a-time reader of an existing module-owned EVENT durable.
 /// The server owns its cursor. Re-issue rebinds the reader to the same durable;
 /// unacknowledged messages may redeliver. Keep the [`BusClient`] alive so its
@@ -185,6 +202,42 @@ impl EventReader {
     /// can reconnect the client or report degraded credential maintenance.
     pub async fn next(&mut self) -> Result<EventItem> {
         self.next_from(fetch_one).await
+    }
+
+    /// Queries JetStream for the bound durable's unread and unacknowledged counts.
+    ///
+    /// When draining a durable at startup, acknowledge the events you read
+    /// before checking whether the initial drain is complete. This is only a
+    /// snapshot: matching events published afterward are still delivered by
+    /// [`Self::next`].
+    pub async fn pending(&mut self) -> Result<Pending> {
+        loop {
+            if self.binding.has_changed() || self.bound.is_none() {
+                self.bind().await?;
+            }
+            let bound = self.bound.as_ref().expect("bound consumer");
+            let result = tokio::select! {
+                biased;
+                changed = self.binding.changed() => {
+                    changed?;
+                    self.bound = None;
+                    continue;
+                }
+                result = bound.consumer.get_info() => result,
+            };
+            match result {
+                Ok(info) => {
+                    return Ok(Pending {
+                        unread: info.num_pending,
+                        unacknowledged: info.num_ack_pending as u64,
+                    });
+                }
+                Err(error) => {
+                    self.binding.recover(Error::Nats(error.to_string())).await?;
+                    self.bound = None;
+                }
+            }
+        }
     }
 
     pub(crate) async fn next_from(

@@ -179,6 +179,31 @@ async fn delivery(reader: &mut EventReader) -> EventDelivery {
     }
 }
 
+#[tokio::test]
+async fn event_reader_pending_tracks_unread_and_unacknowledged() {
+    let Some(rig) = Rig::start().await else {
+        return;
+    };
+    let (names, context) = provision_events(&rig, "reader").await;
+    let (client, _manager, _issuer) = rig.client_via("reader", &rig.server.url).await;
+    let mut reader = client.event_reader("m_reader").await.unwrap();
+
+    assert!(reader.pending().await.unwrap().is_drained());
+
+    publish(&names, &context, "pending-event").await;
+    let pending = reader.pending().await.unwrap();
+    assert_eq!((pending.unread, pending.unacknowledged), (1, 0));
+    assert!(!pending.is_drained());
+
+    let message = delivery(&mut reader).await;
+    let pending = reader.pending().await.unwrap();
+    assert_eq!((pending.unread, pending.unacknowledged), (0, 1));
+    assert!(!pending.is_drained());
+
+    message.ack().await.unwrap();
+    assert!(reader.pending().await.unwrap().is_drained());
+}
+
 /// True once async-nats has ended the connection: its command channel is gone.
 async fn ended(connection: &cortexkit_bus_nats::NatsConnection) -> bool {
     matches!(

@@ -10,7 +10,9 @@ mod outage;
 
 pub use buckets::{Bucket, BucketEntry, BucketItem, BucketWatch};
 pub use credentials::HubRef;
-pub use events::{EventDelivery, EventItem, EventReader, MalformedDelivery, MalformedReason};
+pub use events::{
+    EventDelivery, EventItem, EventReader, MalformedDelivery, MalformedReason, Pending,
+};
 pub use hub::HubClient;
 pub use live::LiveHints;
 
