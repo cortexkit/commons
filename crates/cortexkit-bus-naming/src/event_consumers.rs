@@ -221,6 +221,46 @@ pub const EVENT_CONSUMERS: &[EventConsumer] = &[
         durable: "m_entorhinal",
         filter_subjects: &["event.callosum.device_removed.v1"],
     },
+    // Durable revokes (`grant-revoke/v1`): Cingulate publishes one revoke per
+    // grant, addressed to the module that holds it, and reads each holder's
+    // confirmation. One literal filter per holder keeps the set of modules that
+    // may confirm a revoke reviewed here; add a row pair for each new holder.
+    EventConsumer {
+        module_id: "cingulate",
+        durable: "m_cingulate_revokes",
+        filter_subjects: &[
+            "event.aft.grant_revoke_applied.v1.cingulate",
+            "event.broca.grant_revoke_applied.v1.cingulate",
+            "event.cerebellum.grant_revoke_applied.v1.cingulate",
+            "event.entorhinal.grant_revoke_applied.v1.cingulate",
+            "event.plexus.grant_revoke_applied.v1.cingulate",
+        ],
+    },
+    EventConsumer {
+        module_id: "aft",
+        durable: "m_aft_revokes",
+        filter_subjects: &["event.cingulate.grant_revoke.v1.aft"],
+    },
+    EventConsumer {
+        module_id: "broca",
+        durable: "m_broca_revokes",
+        filter_subjects: &["event.cingulate.grant_revoke.v1.broca"],
+    },
+    EventConsumer {
+        module_id: "cerebellum",
+        durable: "m_cerebellum_revokes",
+        filter_subjects: &["event.cingulate.grant_revoke.v1.cerebellum"],
+    },
+    EventConsumer {
+        module_id: "entorhinal",
+        durable: "m_entorhinal_revokes",
+        filter_subjects: &["event.cingulate.grant_revoke.v1.entorhinal"],
+    },
+    EventConsumer {
+        module_id: "plexus",
+        durable: "m_plexus_revokes",
+        filter_subjects: &["event.cingulate.grant_revoke.v1.plexus"],
+    },
 ];
 
 /// A module allowed to subscribe to exact live hints. Each row names live

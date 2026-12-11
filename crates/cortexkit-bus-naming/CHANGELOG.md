@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.5.18
+
+- Add the durable revoke readers (`grant-revoke/v1`): `cingulate` reads each
+  holder's `event.{module}.grant_revoke_applied.v1.cingulate` through
+  `m_cingulate_revokes`, and `aft`, `broca`, `cerebellum`, `entorhinal` and
+  `plexus` each read `event.cingulate.grant_revoke.v1.{module}` through their own
+  `m_{module}_revokes`. Each module already publishes its own events.
+
 ## 0.5.17
 
 - Add the `agent` memory kind (`MEMORY_KIND_AGENT`): an agent's own memories,
