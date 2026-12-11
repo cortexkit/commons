@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.19
+
+- `cerebellum` can read the `entorhinal` `changes` bucket, so it learns when the
+  computer's install set (`catalog.install`) changes. Read only.
+
 ## 0.5.18
 
 - Add the durable revoke readers (`grant-revoke/v1`): `cingulate` reads each

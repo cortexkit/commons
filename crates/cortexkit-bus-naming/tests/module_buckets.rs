@@ -71,7 +71,7 @@ fn declared_module_buckets_pin_readers_value_caps_and_retention() {
         ModuleBucket::new(
             "entorhinal",
             "changes",
-            &["prefrontal", "plexus", "magic-context"],
+            &["prefrontal", "plexus", "magic-context", "cerebellum"],
             512,
             1,
             None,
