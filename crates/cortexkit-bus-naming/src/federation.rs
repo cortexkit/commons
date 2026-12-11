@@ -21,12 +21,16 @@ pub const MEMORY_KIND_WORKSPACE: &str = "workspace";
 pub const MEMORY_KIND_GLOBAL: &str = "global";
 pub const MEMORY_KIND_OBSERVATION: &str = "observation";
 pub const MEMORY_KIND_PRIMER: &str = "primer";
-pub const MEMORY_KINDS: [&str; 5] = [
+/// Memories one agent owns itself, keyed by its durable agent ID, shared
+/// between the person's computers like the other kinds.
+pub const MEMORY_KIND_AGENT: &str = "agent";
+pub const MEMORY_KINDS: [&str; 6] = [
     MEMORY_KIND_PROJECT,
     MEMORY_KIND_WORKSPACE,
     MEMORY_KIND_GLOBAL,
     MEMORY_KIND_OBSERVATION,
     MEMORY_KIND_PRIMER,
+    MEMORY_KIND_AGENT,
 ];
 /// ck-bus's one durable on the box account's FEDSEND stream: it reads each
 /// outgoing hand-off frame once, seals it and stores it in FEDOUT.
@@ -197,7 +201,8 @@ pub fn hub_room_subject(room_id: &str) -> Result<String, NamingError> {
 
 /// Address a shared memory on the hub rather than on an individual computer.
 /// Project memories and primers use a project ID, workspace memories use a
-/// workspace ID, and global memories and observations use `all`.
+/// workspace ID, agent memories use the owning agent's durable ID, and global
+/// memories and observations use `all`.
 pub fn hub_memory_subject(kind: &str, owner: &str) -> Result<String, NamingError> {
     validate_token(TokenKind::MemoryKind, kind)?;
     validate_token(TokenKind::MemoryOwner, owner)?;

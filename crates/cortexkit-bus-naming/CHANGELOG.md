@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.17
+
+- Add the `agent` memory kind (`MEMORY_KIND_AGENT`): an agent's own memories,
+  addressed as `ck.fleet.memory.agent.<durable agent id>` on the existing hub
+  memory stream. `MEMORY_KINDS` now has six entries. Readers that predate the
+  kind should be updated before anything writes it.
+
 ## 0.5.16
 
 - Let `prefrontal` read the live hint `event.cerebellum.ability_access_changed.v1`,

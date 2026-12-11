@@ -753,6 +753,11 @@ fn federation_memory_subject_validates_kind_and_owner() {
             "pj-example",
             "ck.fleet.memory.primer.pj-example",
         ),
+        (
+            MEMORY_KIND_AGENT,
+            "agent_0123456789abcdef",
+            "ck.fleet.memory.agent.agent_0123456789abcdef",
+        ),
     ] {
         assert_eq!(hub_memory_subject(kind, owner).unwrap(), expected);
     }
@@ -765,6 +770,7 @@ fn federation_memory_subject_validates_kind_and_owner() {
         MEMORY_KIND_PROJECT,
         MEMORY_KIND_WORKSPACE,
         MEMORY_KIND_PRIMER,
+        MEMORY_KIND_AGENT,
     ] {
         for owner in ["", "fed", "owner.extra", "WithCaps", "owner ", "*", ">"] {
             let error = hub_memory_subject(kind, owner).unwrap_err();
