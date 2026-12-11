@@ -1,0 +1,103 @@
+use std::{error::Error, fmt};
+
+use serde::{de::DeserializeOwned, Deserialize, Deserializer};
+use serde_json::{Map, Value};
+
+use crate::{ReleaseReply, Verdict};
+
+/// Decode the raw body of a `budget.verdict` reply or owner refusal.
+/// A verdict of `refuse` is a successfully decoded [`Verdict::Refuse`].
+pub fn decode_verdict_reply(body: &[u8]) -> Result<Verdict, ReplyDecodeError> {
+    decode_reply(body)
+}
+
+/// Decode the raw body of a `budget.release` reply or owner refusal.
+pub fn decode_release_reply(body: &[u8]) -> Result<ReleaseReply, ReplyDecodeError> {
+    decode_reply(body)
+}
+
+/// The owner refused the request, or its reply body did not match the wire shape.
+#[derive(Debug)]
+#[non_exhaustive]
+pub enum ReplyDecodeError {
+    /// An owner refusal, distinct from a verdict about the spending limit.
+    #[non_exhaustive]
+    Refused {
+        /// Owner refusal code. Readers may receive codes they do not recognize.
+        code: String,
+        /// Human-readable text, not for matching on.
+        message: String,
+        detail: Option<Value>,
+    },
+    /// Invalid JSON, envelope, or reply fields.
+    Unreadable(serde_json::Error),
+}
+
+impl fmt::Display for ReplyDecodeError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Refused { code, message, .. } => write!(f, "{code}: {message}"),
+            Self::Unreadable(error) => write!(f, "unreadable budget reply: {error}"),
+        }
+    }
+}
+
+impl Error for ReplyDecodeError {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        match self {
+            Self::Unreadable(error) => Some(error),
+            Self::Refused { .. } => None,
+        }
+    }
+}
+
+#[derive(Deserialize)]
+struct ReplyBody {
+    #[serde(default, deserialize_with = "result_object")]
+    result: Option<Map<String, Value>>,
+    #[serde(flatten)]
+    other: Map<String, Value>,
+}
+
+fn result_object<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<Map<String, Value>>, D::Error> {
+    // Only an absent `result` can be a refusal; a present null is not an object.
+    Map::deserialize(deserializer).map(Some)
+}
+
+#[derive(Deserialize)]
+struct RefusalBody {
+    code: String,
+    message: String,
+    detail: Option<Value>,
+}
+
+fn decode_reply<T: DeserializeOwned>(body: &[u8]) -> Result<T, ReplyDecodeError> {
+    use ReplyDecodeError::{Refused, Unreadable};
+
+    let ReplyBody { result, other } = serde_json::from_slice(body).map_err(Unreadable)?;
+    match result {
+        Some(result) if other.is_empty() => {
+            serde_json::from_value(Value::Object(result)).map_err(Unreadable)
+        }
+        Some(_) => Err(Unreadable(serde::de::Error::custom(
+            "expected `result` to be the only top-level member",
+        ))),
+        None if other.contains_key("code") => {
+            let RefusalBody {
+                code,
+                message,
+                detail,
+            } = serde_json::from_value(Value::Object(other)).map_err(Unreadable)?;
+            Err(Refused {
+                code,
+                message,
+                detail,
+            })
+        }
+        None => Err(Unreadable(serde::de::Error::custom(
+            "expected a `result` envelope or an owner refusal",
+        ))),
+    }
+}

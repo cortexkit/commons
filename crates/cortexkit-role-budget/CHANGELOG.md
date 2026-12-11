@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.2
+
+- Add `decode_verdict_reply` and `decode_release_reply` to read the owner's
+  `result` envelope and distinguish typed owner refusals from unreadable
+  replies. Bare success replies are rejected.
+
 ## 0.1.1
 
 - Keep unknown `Scope` and `Period` wire values as an unknown value instead
