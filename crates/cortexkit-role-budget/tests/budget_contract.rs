@@ -1,8 +1,9 @@
 use std::{collections::BTreeSet, fs, path::Path};
 
 use cortexkit_role_budget::{
-    validate_verdict_request, Kind, ReleaseReply, ReleaseRequest, SpendLimit, SpendLimitReached,
-    Verdict, VerdictRequest, MALFORMED, MAX_NANOS, NOT_PERMITTED, SPEND_LIMIT_REACHED,
+    decode_release_reply, decode_verdict_reply, validate_verdict_request, Kind, ReleaseReply,
+    ReleaseRequest, ReplyDecodeError, SpendLimit, SpendLimitReached, Verdict, VerdictRequest,
+    MALFORMED, MAX_NANOS, NOT_PERMITTED, SPEND_LIMIT_REACHED,
 };
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -83,6 +84,109 @@ fn budget_samples_round_trip_exactly() {
         round_trip::<ErrorBody<Value>>(REFUSALS[2]).code,
         NOT_PERMITTED
     );
+}
+
+fn result_envelope(body: &[u8]) -> Vec<u8> {
+    [br#"{"result":"#.as_slice(), body, b"}"].concat()
+}
+
+#[test]
+fn budget_owner_reply_samples_decode_in_result_envelopes() {
+    for name in VERDICTS {
+        assert_eq!(
+            decode_verdict_reply(&result_envelope(&sample(name))).unwrap(),
+            round_trip::<Verdict>(name),
+            "{name}"
+        );
+    }
+    for name in &RELEASES[1..] {
+        assert_eq!(
+            decode_release_reply(&result_envelope(&sample(name))).unwrap(),
+            round_trip::<ReleaseReply>(name),
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn budget_owner_reply_decoders_reject_bare_success_bodies() {
+    assert!(matches!(
+        decode_verdict_reply(&sample("verdict-allow.json")),
+        Err(ReplyDecodeError::Unreadable(_))
+    ));
+    assert!(matches!(
+        decode_release_reply(&sample("release-released.json")),
+        Err(ReplyDecodeError::Unreadable(_))
+    ));
+}
+
+#[test]
+fn budget_owner_reply_refusals_preserve_code_message_and_detail() {
+    fn assert_refused(error: ReplyDecodeError, expected: &ErrorBody<Value>) {
+        let ReplyDecodeError::Refused {
+            code,
+            message,
+            detail,
+            ..
+        } = error
+        else {
+            panic!("expected a refusal for {}, got {error:?}", expected.code);
+        };
+        assert_eq!(code, expected.code);
+        assert_eq!(message, expected.message);
+        assert_eq!(detail, expected.detail);
+    }
+
+    for name in REFUSALS {
+        let body = sample(name);
+        let expected = serde_json::from_slice(&body).unwrap();
+        assert_refused(decode_verdict_reply(&body).unwrap_err(), &expected);
+        assert_refused(decode_release_reply(&body).unwrap_err(), &expected);
+    }
+
+    assert_refused(
+        decode_verdict_reply(br#"{"code":"new_code","message":"Reason","detail":[1]}"#)
+            .unwrap_err(),
+        &ErrorBody {
+            code: "new_code".into(),
+            message: "Reason".into(),
+            detail: Some(json!([1])),
+        },
+    );
+}
+
+#[test]
+fn budget_owner_reply_decoders_reject_unreadable_bodies() {
+    let bad_bodies = [
+        "not JSON",
+        "[]",
+        "{}",
+        r#"{"result":null}"#,
+        r#"{"result":[true]}"#,
+        r#"{"result":{"decision":"other","released":"true"}}"#,
+        r#"{"result":{"decision":"allow","released":true},"extra":true}"#,
+        r#"{"result":{"decision":"allow","released":true},"code":"malformed","message":"Reason"}"#,
+        r#"{"result":{"decision":"allow","released":true},"result":{"decision":"allow","released":true}}"#,
+        r#"{"result":null,"code":"malformed","message":"Reason"}"#,
+        r#"{"code":"malformed"}"#,
+        r#"{"code":400,"message":"Reason"}"#,
+    ];
+    for body in bad_bodies {
+        assert!(
+            matches!(
+                decode_verdict_reply(body.as_bytes()),
+                Err(ReplyDecodeError::Unreadable(_))
+            ),
+            "verdict: {body}"
+        );
+        assert!(
+            matches!(
+                decode_release_reply(body.as_bytes()),
+                Err(ReplyDecodeError::Unreadable(_))
+            ),
+            "release: {body}"
+        );
+    }
 }
 
 #[test]

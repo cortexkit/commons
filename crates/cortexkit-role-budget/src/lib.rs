@@ -1,10 +1,12 @@
-//! Wire types and pure request validation for spend limits (`budget/v1`).
+//! Wire types, request validation, and owner reply decoding for `budget/v1`.
 //! See CONTRACT.md for the budget owner's and spenders' duties.
 
 #![forbid(unsafe_code)]
 
+mod reply;
 mod request;
 
+pub use reply::{decode_release_reply, decode_verdict_reply, ReplyDecodeError};
 pub use request::{validate_verdict_request, Kind, ValidationError, VerdictRequest};
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};

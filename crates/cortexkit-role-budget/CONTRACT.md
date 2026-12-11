@@ -35,12 +35,19 @@ places a hold. The apps read limits and spend through the owner's own
 read surface, which is not part of this contract.
 
 Each operation is a request whose method is the operation name, with the
-params object below; the reply is the body below.
+params object below.
 
 | Method | Params | Reply |
 | --- | --- | --- |
 | `budget.verdict` | `VerdictRequest` | `Verdict` |
 | `budget.release` | `{hold_id}` | `{released: bool}` |
+
+Consumers use `decode_verdict_reply` and `decode_release_reply` on the raw
+reply body. The owner wraps a successful reply (including a verdict with
+`decision: "refuse"`) as `{"result": <reply>}`. Test fakes must use that
+envelope too; a bare reply is rejected. An owner refusal uses the standard
+ERROR body `{"code": ..., "message": ..., "detail": ...}`, with `detail`
+optional.
 
 ## `budget.verdict`
 
