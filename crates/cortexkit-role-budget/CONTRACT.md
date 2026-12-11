@@ -103,6 +103,8 @@ SpendLimit = {
 }
 ```
 
+Readers keep a scope or period they don't recognise as an unknown value and still decode the rest of the reply, so a later release can add values without every reader updating first.
+
 - **allow:** spend. When any limit applies, the owner places a **hold** and
   returns its `hold_id` and expiry. With no limit set it answers `allow` with
   no hold. **[pinned]** A spender never reads "no hold" as "no limit"; it only

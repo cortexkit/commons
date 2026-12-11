@@ -202,3 +202,59 @@ fn budget_limit_money_is_also_exact_on_the_wire() {
         }
     }
 }
+
+#[test]
+fn budget_unknown_scope_and_period_still_decode() {
+    use cortexkit_role_budget::{Period, Scope};
+
+    // Each changed enum keeps a value it does not recognise and writes it back unchanged.
+    let scope: Scope = serde_json::from_value(json!("workspace")).unwrap();
+    assert_eq!(scope, Scope::Other("workspace".into()));
+    assert_eq!(scope.as_str(), "workspace");
+    assert_eq!(serde_json::to_value(&scope).unwrap(), json!("workspace"));
+    let period: Period = serde_json::from_value(json!("week")).unwrap();
+    assert_eq!(period, Period::Other("week".into()));
+    assert_eq!(period.as_str(), "week");
+    assert_eq!(serde_json::to_value(&period).unwrap(), json!("week"));
+
+    // Known values still use the same wire strings as before.
+    assert_eq!(
+        serde_json::to_value(&Scope::SignIn).unwrap(),
+        json!("sign_in")
+    );
+    assert_eq!(serde_json::to_value(&Period::Day).unwrap(), json!("day"));
+
+    // An unknown value inside a spend limit does not fail the enclosing reply.
+    let raw = json!({
+        "scope": "workspace",
+        "id": "example-workspace",
+        "period": "week",
+        "limit_nanos": 1_000_000_000_u64,
+        "spent_nanos": 0_u64,
+        "resets_at_ms": 1_900_000_900_000_u64
+    });
+    let limit: SpendLimit = serde_json::from_value(raw.clone()).unwrap();
+    assert_eq!(limit.scope, Scope::Other("workspace".into()));
+    assert_eq!(limit.period, Period::Other("week".into()));
+    assert_eq!(serde_json::to_value(&limit).unwrap(), raw);
+
+    let envelope = json!({"limit": raw});
+    let decoded: SpendLimitReached = serde_json::from_value(envelope.clone()).unwrap();
+    assert_eq!(decoded.limit.scope.as_str(), "workspace");
+    assert_eq!(decoded.limit.period.as_str(), "week");
+    assert_eq!(
+        serde_json::to_value(&decoded).unwrap()["limit"],
+        envelope["limit"]
+    );
+
+    let verdict: Verdict = serde_json::from_value(json!({
+        "decision": "refuse",
+        "limit": raw
+    }))
+    .unwrap();
+    assert!(matches!(verdict, Verdict::Refuse { .. }));
+    assert_eq!(
+        serde_json::to_value(&verdict).unwrap()["limit"],
+        envelope["limit"]
+    );
+}

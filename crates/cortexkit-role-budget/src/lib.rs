@@ -19,40 +19,88 @@ pub const NOT_PERMITTED: &str = "not_permitted";
 /// Maximum wire amount in US nanodollars, exactly representable in JSON peers.
 pub const MAX_NANOS: u64 = (1 << 53) - 1;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
-#[serde(rename_all = "snake_case")]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(from = "String", into = "String")]
 #[non_exhaustive]
 pub enum Scope {
     Alfonso,
     Project,
     Overall,
     SignIn,
+    Other(String),
 }
 
 impl Scope {
-    pub const fn as_str(self) -> &'static str {
+    pub fn as_str(&self) -> &str {
         match self {
             Self::Alfonso => "alfonso",
             Self::Project => "project",
             Self::Overall => "overall",
             Self::SignIn => "sign_in",
+            Self::Other(value) => value.as_str(),
         }
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
-#[serde(rename_all = "snake_case")]
+impl From<String> for Scope {
+    fn from(value: String) -> Self {
+        match value.as_str() {
+            "alfonso" => Self::Alfonso,
+            "project" => Self::Project,
+            "overall" => Self::Overall,
+            "sign_in" => Self::SignIn,
+            _ => Self::Other(value),
+        }
+    }
+}
+
+impl From<Scope> for String {
+    fn from(value: Scope) -> Self {
+        match value {
+            Scope::Alfonso => "alfonso".into(),
+            Scope::Project => "project".into(),
+            Scope::Overall => "overall".into(),
+            Scope::SignIn => "sign_in".into(),
+            Scope::Other(value) => value,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(from = "String", into = "String")]
 #[non_exhaustive]
 pub enum Period {
     Day,
     Month,
+    Other(String),
 }
 
 impl Period {
-    pub const fn as_str(self) -> &'static str {
+    pub fn as_str(&self) -> &str {
         match self {
             Self::Day => "day",
             Self::Month => "month",
+            Self::Other(value) => value.as_str(),
+        }
+    }
+}
+
+impl From<String> for Period {
+    fn from(value: String) -> Self {
+        match value.as_str() {
+            "day" => Self::Day,
+            "month" => Self::Month,
+            _ => Self::Other(value),
+        }
+    }
+}
+
+impl From<Period> for String {
+    fn from(value: Period) -> Self {
+        match value {
+            Period::Day => "day".into(),
+            Period::Month => "month".into(),
+            Period::Other(value) => value,
         }
     }
 }
