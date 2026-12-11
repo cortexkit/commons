@@ -244,7 +244,10 @@ fn live_hint_subscriptions_preserve_event_only_readers_and_validate_modules() {
     );
     assert_eq!(
         live_hint_subscriptions(&account, "entorhinal").unwrap(),
-        ["ck.box_hints.live.callosum.device_removed.v1"]
+        [
+            "ck.box_hints.live.callosum.device_removed.v1",
+            "ck.box_hints.live.cingulate.grant_revoke.v1.entorhinal",
+        ]
     );
     for module in ["", "*", ">", "reader.module"] {
         assert_eq!(
@@ -431,10 +434,46 @@ fn new_reader_rows_pin_exact_subjects_and_explicit_durable_names() {
             "m_entorhinal",
             &["event.callosum.device_removed.v1"],
         ),
+        (
+            "cingulate",
+            "m_cingulate_revokes",
+            &[
+                "event.aft.grant_revoke_applied.v1.cingulate",
+                "event.broca.grant_revoke_applied.v1.cingulate",
+                "event.cerebellum.grant_revoke_applied.v1.cingulate",
+                "event.entorhinal.grant_revoke_applied.v1.cingulate",
+                "event.plexus.grant_revoke_applied.v1.cingulate",
+            ],
+        ),
+        (
+            "aft",
+            "m_aft_revokes",
+            &["event.cingulate.grant_revoke.v1.aft"],
+        ),
+        (
+            "broca",
+            "m_broca_revokes",
+            &["event.cingulate.grant_revoke.v1.broca"],
+        ),
+        (
+            "cerebellum",
+            "m_cerebellum_revokes",
+            &["event.cingulate.grant_revoke.v1.cerebellum"],
+        ),
+        (
+            "entorhinal",
+            "m_entorhinal_revokes",
+            &["event.cingulate.grant_revoke.v1.entorhinal"],
+        ),
+        (
+            "plexus",
+            "m_plexus_revokes",
+            &["event.cingulate.grant_revoke.v1.plexus"],
+        ),
     ];
     let names = AccountNames::derive("box_readers").unwrap();
     let specs = event_consumer_specs(&names).unwrap();
-    assert_eq!(EVENT_CONSUMERS.len(), 19);
+    assert_eq!(EVENT_CONSUMERS.len(), 25);
     for (module, durable, filters) in expected {
         let row = EVENT_CONSUMERS
             .iter()
