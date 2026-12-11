@@ -216,6 +216,10 @@ pub const FILES: &[(&str, &str)] = &[
         include_str!("../test-vectors/llm-runner-v1/head-last-run-error.json"),
     ),
     (
+        "head-last-run-spend-limit.json",
+        include_str!("../test-vectors/llm-runner-v1/head-last-run-spend-limit.json"),
+    ),
+    (
         "archive-prunes-reasoning.json",
         include_str!("../test-vectors/llm-runner-v1/archive-prunes-reasoning.json"),
     ),

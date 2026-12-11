@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.22
+
+- Add `last_run_spend_limit` on `session.head`, beside `last_run_state`: the `budget/v1` spend limit (and open card id) while the last run is paused for `spend_limit`, in the same shape `run.status` carries, so apps word the pause and its reset time from the head alone. `LastRunState` itself is unchanged.
+
 ## 0.10.21
 
 - Name `spend_limit` as a pause reason. Run status, result and paused stream

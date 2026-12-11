@@ -1,0 +1,23 @@
+{
+  "answers": [
+    {
+      "name": "last run paused for spend_limit with an open card",
+      "answer": {
+        "last_ordinal": 8,
+        "first_ordinal": 1,
+        "history_version": 1,
+        "last_run_state": {
+          "run_id": "spend-paused-run",
+          "state": "paused",
+          "reason": "spend_limit"
+        },
+        "last_run_spend_limit": {
+          "limit": {"scope":"project","id":"example-project","period":"day","limit_nanos":200000000,"spent_nanos":199000000,"resets_at_ms":1900000300000},
+          "card_id": "example-card"
+        },
+        "updated_at": 1790000001500,
+        "incarnation": "log-1"
+      }
+    }
+  ]
+}

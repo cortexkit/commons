@@ -1154,7 +1154,7 @@ that a model meant as content; it does not tell decoration from content.
 
 - [pinned] Head metadata without bodies: `{last_ordinal?, first_ordinal?,
   cut?, history_version, incarnation, head?, last_run_state?, last_run_error?,
-  last_run_rich_ui?, updated_at?, input?, model?, service_tier?, usage?, sender?, reasoning_pruned?, history_intake?, host?}`
+  last_run_rich_ui?, last_run_spend_limit?, updated_at?, input?, model?, service_tier?, usage?, sender?, reasoning_pruned?, history_intake?, host?}`
   (`HeadMeta`). The required cache identity follows §4.5.
 - [pinned] Under `restart_survival`, `host: "unknown"` (`read::HostState::Unknown`)
   is present while the host's liveness cannot be established (§14.4 R2).
@@ -1224,6 +1224,15 @@ that a model meant as content; it does not tell decoration from content.
   run removes it. It sits beside `last_run_state`, as `last_run_error`
   does, so code building `LastRunState` directly keeps compiling. A head
   carrying it without `last_run_state` is not `snapshot_consistent`.
+- [pinned] `last_run_spend_limit?: {limit, card_id?}`
+  (`read::HeadMeta::last_run_spend_limit`, added in 0.10.22) is the
+  `budget/v1` spend limit of the run `last_run_state` names, in the same
+  `SpendLimit` shape `run.status` carries (§6.1). It is present exactly
+  while that run is paused for `spend_limit` and describes that same run,
+  so a resumed run, a later run or an ended run removes it. It sits beside
+  `last_run_state`, as `last_run_rich_ui` does, so code building
+  `LastRunState` directly keeps compiling. A head carrying it without
+  `last_run_state` is not `snapshot_consistent`.
 - [pinned] An error state without `last_run_error` means "not reported"
   (for example a runner predating 0.7.5), never "permanent". No describe
   group is needed. `class` is an open string: known examples today are
@@ -2484,7 +2493,8 @@ state, polled without reading the transcript.
   - `spend_limit`: an object `{limit, card_id?}` in `budget/v1`'s
     `SpendLimit` shape, present while paused for `spend_limit`. `card_id` is
     present while the person's card is open. The same member is on
-    `run.result` and the stream's `paused` control event.
+    `run.result`, the stream's `paused` control event, and the head as
+    `last_run_spend_limit` (§4.3).
   - `resume_not_before_ms`: optional `u64` Unix-epoch milliseconds, present
     while paused for `account_limit`. It names the earliest time the runner
     resumes, and may lag the account's reset slightly for scheduling. It is

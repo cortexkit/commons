@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.19.22
+
+- Pin llm-runner 0.10.22 (head `last_run_spend_limit`). No check changes.
+
 ## 0.19.21
 
 - Pin llm-runner 0.10.21 (spend-limit pause detail). No check changes.

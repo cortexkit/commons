@@ -1330,6 +1330,14 @@ pub struct HeadMeta {
     /// compiling. Absent on a runner without the group says nothing.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_run_rich_ui: Option<crate::rich_ui::RichUiStamp>,
+    /// The `budget/v1` spend limit of the run `last_run_state` names,
+    /// present exactly while that run is paused for `spend_limit` (CONTRACT
+    /// §4.3, §6.1). It describes that same run, so a resumed run, a later
+    /// run or an ended run removes it. It sits beside `last_run_state`
+    /// rather than inside it, so code that builds [`LastRunState`] directly
+    /// keeps compiling.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_run_spend_limit: Option<cortexkit_role_budget::SpendLimitReached>,
     /// When the transcript last changed, in milliseconds since the Unix
     /// epoch. Present after the first transcript change.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1613,6 +1621,7 @@ impl HeadMeta {
             last_run_state: None,
             last_run_error: None,
             last_run_rich_ui: None,
+            last_run_spend_limit: None,
             updated_at: None,
             input: None,
             model: None,
@@ -1683,6 +1692,16 @@ impl HeadMeta {
         self
     }
 
+    /// Name the spend limit of the run `last_run_state` names, while that
+    /// run is paused for `spend_limit`.
+    pub fn with_last_run_spend_limit(
+        mut self,
+        spend_limit: cortexkit_role_budget::SpendLimitReached,
+    ) -> Self {
+        self.last_run_spend_limit = Some(spend_limit);
+        self
+    }
+
     pub fn with_input(mut self, input: HeadInput) -> Self {
         self.input = Some(input);
         self
@@ -1734,7 +1753,9 @@ impl HeadMeta {
         if !self.incarnation_valid() {
             return false;
         }
-        let stamp_has_run = self.last_run_rich_ui.is_none() || self.last_run_state.is_some();
+        let sidecar_has_run = (self.last_run_rich_ui.is_none()
+            && self.last_run_spend_limit.is_none())
+            || self.last_run_state.is_some();
         if self.updated_at.is_none() {
             return self.last_ordinal.is_none()
                 && self.first_ordinal.is_none()
@@ -1742,14 +1763,14 @@ impl HeadMeta {
                 && self.head.is_none()
                 && self.last_run_state.is_none()
                 && self.reasoning_pruned.is_none()
-                && stamp_has_run;
+                && sidecar_has_run;
         }
         let bounded = match (self.first_ordinal, self.last_ordinal) {
             (Some(first), Some(last)) => first >= 1 && last >= 1 && first <= last.saturating_add(1),
             (Some(first), None) => first == 1,
             _ => false,
         };
-        bounded && (self.cut.is_some() || self.first_ordinal == Some(1)) && stamp_has_run
+        bounded && (self.cut.is_some() || self.first_ordinal == Some(1)) && sidecar_has_run
     }
 }
 
@@ -2350,6 +2371,50 @@ mod tests {
                 "{name}"
             );
         }
+    }
+
+    #[test]
+    fn head_last_run_spend_limit_vector_decodes_and_round_trips() {
+        use cortexkit_role_budget::{Period, Scope, SpendLimit, SpendLimitReached};
+        use serde_json::json;
+
+        let detail = SpendLimitReached::new(
+            SpendLimit::new(
+                Scope::Project,
+                Period::Day,
+                200_000_000,
+                199_000_000,
+                1_900_000_300_000,
+            )
+            .with_id("example-project"),
+        )
+        .with_card_id("example-card");
+        let file = vectors::load("head-last-run-spend-limit.json");
+        for case in vectors::cases(&file, "answers") {
+            let name = case["name"].as_str().unwrap();
+            let head: HeadMeta = vectors::round_trip(name, &case["answer"]);
+            assert!(head.snapshot_consistent(), "{name}");
+            let last = head.last_run_state.as_ref().unwrap();
+            assert_eq!(last.state, "paused", "{name}");
+            assert_eq!(last.reason.as_deref(), Some("spend_limit"), "{name}");
+            assert_eq!(head.last_run_spend_limit.as_ref(), Some(&detail), "{name}");
+        }
+        let bare = HeadMeta::empty(1, "log-1");
+        assert!(bare.last_run_spend_limit.is_none());
+        assert_eq!(
+            bare.with_last_run_spend_limit(detail.clone())
+                .last_run_spend_limit,
+            Some(detail.clone())
+        );
+        let mut future = file["answers"][0]["answer"].clone();
+        future["future"] = json!(true);
+        future["last_run_spend_limit"]["future"] = json!(true);
+        assert_eq!(
+            serde_json::from_value::<HeadMeta>(future)
+                .unwrap()
+                .last_run_spend_limit,
+            Some(detail)
+        );
     }
 
     #[test]
