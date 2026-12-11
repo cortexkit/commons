@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.15
+
+- Pin media `=0.1.15` (budget request ids on usage and terminal failures on
+  realtime call end). No check changes.
+
 ## 0.2.14
 
 - Pin media `=0.1.14` (spend-limit refusals and failures). No check changes.

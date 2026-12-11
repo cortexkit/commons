@@ -22,6 +22,24 @@ fn round_trip<T: DeserializeOwned + Serialize>(value: &Value) -> T {
     typed
 }
 
+#[test]
+fn media_contract_paid_usage_keeps_budget_request_id() {
+    let record: UsageRecord = round_trip(&vector("budget-usage.json"));
+    check_usage_record(&record).unwrap();
+}
+
+#[test]
+fn media_contract_paid_call_ended_event_keeps_failure() {
+    let event: WatchEvent = round_trip(&vector("realtime-spend-limit.json")["ended_event"]);
+    check_watch_event(&event).unwrap();
+    round_trip::<WatchEvent>(&json!({"type":"ended","call_id":"call-1","at_ms":1}));
+}
+
+#[test]
+fn media_contract_paid_call_ended_answer_keeps_failure() {
+    round_trip::<CallEndedAnswer>(&vector("realtime-spend-limit.json")["ended_answer"]);
+}
+
 fn describe() -> Value {
     json!({"groups":["jobs","usage_feed"],"jobs_survive_restart":false,"engines":[{
         "kind":"transcribe","provider":"local","model":"speech","local":true,

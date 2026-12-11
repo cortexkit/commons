@@ -63,6 +63,12 @@ bias packs and realtime calls. Bounds in characters count Unicode scalar values.
   string-only detail rule and carries the limit as code members: `scope`, `id`
   (absent for overall), `period`, `limit_nanos`, `spent_nanos` and
   `resets_at_ms` as decimal strings, and `card_id` when a card is open.
+  The provider mints the `budget/v1` `request_id` for each paid job, stream or
+  call itself: printable ASCII, at most 100 bytes (room for an extension
+  suffix such as `:minute-<n>`), unique on the computer, for example its module
+  id plus a random UUID. It never uses a caller-chosen id. Every usage record
+  for that job, stream or call carries the same value as `budget_request_id`,
+  so the budget owner matches priced spend to the hold without reading caller ids.
 - [pinned] `media.wire.extension`: Groups, engine kind, latency class, bias unit,
   job status, refusal class, charge basis, authentication method, measurement
   unit and role, realtime watch type and tool, and front-unavailable reason are
@@ -318,12 +324,14 @@ bias packs and realtime calls. Bounds in characters count Unicode scalar values.
   Refused/unstarted work, repeats, unattached tokens and released never-started
   admissions write none.
 - [pinned] `media.usage.record`: A record is `{record_id, principal, job_id |
-  stream_id | call_id, decision_id?, caller?, provider, model, charge_basis,
-  credential_ref?, auth_method?, vendor_request_id?, started_at_ms,
-  finished_at_ms, status, failure?, selectors, measurements}` with exactly one
-  work id. Optional caller is `{agent_id: string|null, device: {class,
-  fingerprint, pairing_id, name}|null}`; both caller members are present and may
-  be null. Absent caller means the owner is unknown, never "nobody". Caller is
+  stream_id | call_id, decision_id?, budget_request_id?, caller?, provider,
+  model, charge_basis, credential_ref?, auth_method?, vendor_request_id?,
+  started_at_ms, finished_at_ms, status, failure?, selectors, measurements}`
+  with exactly one work id. `budget_request_id` is present on a record whose
+  spend was allowed by `budget.verdict` and absent otherwise. Optional caller
+  is `{agent_id: string|null, device: {class, fingerprint, pairing_id,
+  name}|null}`; both caller members are present and may be null. Absent caller
+  means the owner is unknown, never "nobody". Caller is
   part of the record's immutable content: a redelivered record carries the same
   caller, and reusing its record_id with a different caller is a contradiction
   that readers quarantine like any other content change.
@@ -544,16 +552,20 @@ bias packs and realtime calls. Bounds in characters count Unicode scalar values.
   nothing. Success records principal, answer and token admission, sends started
   on that admission and renews it. Unattached admissions lapse without renewals.
 - [pinned] `media.realtime.end`: call_ended `{call_id}` returns `{call_id,
-  status: "ended"}` idempotently. Unknown calls answer equally, write/release
-  nothing and mark ended for at least 3,600 seconds, preventing later attach or
-  token. Silence timeout also ends recorded calls. Every end path writes ended
-  records according to `media.usage.attempt` and releases once. Recorded/ended
-  calls, admission, vendor
-  session, recorded answer and authentication key survive restart and remain
-  at least 3,600 seconds after end. Restart ends live calls; unrecorded attaches
-  opened none. One principal cannot answer, refuse or end another's call.
+  status: "ended", failure?}` idempotently. When the provider ends a call itself
+  (for example `spend_limit_reached`, see `media.refusal.spend_limit`), the
+  call's `ended` event and its ended answer carry `failure` with that terminal
+  failure; a call ended by the caller carries none. Unknown calls return an
+  ended answer without `failure`, write/release nothing and mark ended for at
+  least 3,600 seconds, preventing later attach or token. Silence timeout also
+  ends recorded calls.
+  Every end path writes ended records according to `media.usage.attempt` and
+  releases once. Recorded/ended calls, admission, vendor session, recorded
+  answer and authentication key survive restart and remain at least 3,600
+  seconds after end. Restart ends live calls; unrecorded attaches opened none.
+  One principal cannot answer, refuse or end another's call.
 - [pinned] `media.realtime.watch`: `realtime.watch` `{call_id}` pushes `{type, call_id,
-  at_ms, tool?}` with open type started/tool_call/ended. The optional open string
+  at_ms, tool?, failure?}` with open type started/tool_call/ended. The optional open string
   tool is present only when type is tool_call: `ask` is a question forked to the
   head; `hand_off` is a labelled message passed to the head. Unknown tool values
   are kept. `tool_call` events occur only on `voice_front` calls; providers never

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.15
+
+- Use a provider-minted budget request id to match paid media usage to its
+  hold. Usage records carry it in optional `budget_request_id`, not in a
+  caller-chosen work id.
+- Add optional `failure` to realtime ended events and answers so provider-ended
+  calls can report a terminal failure such as `spend_limit_reached`.
+
 ## 0.1.14
 
 - Name `spend_limit_reached` for paid media. Request refusals carry the shared

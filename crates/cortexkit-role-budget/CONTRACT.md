@@ -66,8 +66,8 @@ apply.
 **[pinned]** `request_id` is the hold's **match key** (below), so it is unique
 on the computer, not only per spender: each spender takes it from its own id
 space. Routing uses its admission id (for a run, the runner's run id); a media
-provider uses its job, call or stream id; a pushed usage report uses its own
-request id.
+provider uses the request id it mints itself, which its usage records carry
+as `budget_request_id`; a pushed usage report uses its own request id.
 
 **[pinned]** Asking again with the same `request_id` depends on the earlier
 answer:
@@ -134,14 +134,13 @@ If the owner no longer knows a hold it is asked to extend (after a restart),
 it places it again under that id rather than refusing.
 
 **[pinned]** The owner matches priced spend to a hold by the hold's match key,
-the `request_id` it was placed under. Usage records already carry that id, so
-no new field is needed: a runner's spend facts carry the run id (routing's
-admission id for the run, across account moves), a media provider's usage
-records carry the job, call or stream id, and a pushed usage report carries
-the `request_id` it was allowed under. The hold may have been placed by a
-different module than the one reporting the usage (routing places a run's
-hold; the runner reports its spend), which is why the key is unique on the
-computer.
+the `request_id` it was placed under. A runner's spend facts carry the run id
+(routing's admission id for the run, across account moves), a media provider's
+usage records carry the request id it mints itself as `budget_request_id`,
+and a pushed usage report carries the `request_id` it was allowed under.
+The hold may have been placed by a different module than the one reporting the
+usage (routing places a run's hold; the runner reports its spend), which is why
+the key is unique on the computer.
 
 **[pinned]** An unmatched hold expires at `hold_expires_at_ms`. A reservation
 still open at expiry (a paid call the owner cannot price) is recorded as

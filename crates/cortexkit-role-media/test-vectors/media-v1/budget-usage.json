@@ -1,0 +1,16 @@
+{
+  "record_id": "usage-budgeted-call",
+  "principal": "person-a",
+  "call_id": "budgeted-call-1",
+  "budget_request_id": "example-media:92d115b5-1bc7-4af6-bfd7-9f2d578025ac",
+  "provider": "example",
+  "model": "live",
+  "charge_basis": "vendor",
+  "started_at_ms": 1900000210000,
+  "finished_at_ms": 1900000270000,
+  "status": "ended",
+  "selectors": {},
+  "measurements": [
+    {"role":"output_audio","unit":"second","quantity":"18.75","measure":"billed","source":"vendor_reply"}
+  ]
+}

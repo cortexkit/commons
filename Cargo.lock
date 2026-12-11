@@ -1094,7 +1094,7 @@ dependencies = [
 
 [[package]]
 name = "cortexkit-role-media"
-version = "0.1.14"
+version = "0.1.15"
 dependencies = [
  "base64 0.22.1",
  "cortexkit-role-budget",
@@ -1106,7 +1106,7 @@ dependencies = [
 
 [[package]]
 name = "cortexkit-role-media-conformance"
-version = "0.2.14"
+version = "0.2.15"
 dependencies = [
  "async-trait",
  "base64 0.22.1",

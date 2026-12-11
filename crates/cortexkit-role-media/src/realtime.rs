@@ -1,3 +1,5 @@
+use crate::errors::Failure;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
 #[non_exhaustive]
@@ -111,6 +113,8 @@ pub enum CallStatus {
 wire_struct!(CallEndedAnswer {
     call_id: String,
     status: CallStatus
+} optional {
+    failure: Failure => with_failure
 });
 wire_struct!(
     #[serde(deny_unknown_fields)]
@@ -127,6 +131,8 @@ pub struct WatchEvent {
     pub at_ms: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool: Option<WatchTool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub failure: Option<Failure>,
 }
 impl WatchEvent {
     pub fn new(event_type: WatchType, call_id: String, at_ms: u64) -> Self {
@@ -135,10 +141,15 @@ impl WatchEvent {
             call_id,
             at_ms,
             tool: None,
+            failure: None,
         }
     }
     pub fn with_tool(mut self, tool: WatchTool) -> Self {
         self.tool = Some(tool);
+        self
+    }
+    pub fn with_failure(mut self, failure: Failure) -> Self {
+        self.failure = Some(failure);
         self
     }
 }
