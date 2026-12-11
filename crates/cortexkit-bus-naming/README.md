@@ -110,8 +110,9 @@ HUB_IDLOG's read and consumer APIs and permit neither stream purge nor delete.
 `HUB_MEMORY` stores memory changes on `ck.fleet.memory.{kind}.{owner}`. Publishers
 encrypt each change before sending it so the hub cannot read its contents.
 Use `federation::hub_memory_subject` to validate the kind and owner. `project` and
-`primer` use a project ID, `workspace` uses a workspace ID, and `global` and
-`observation` use `all`. The owner is one token and cannot be `fed`. The hub
+`primer` use a project ID, `workspace` uses a workspace ID, `agent` uses the owning
+agent's durable ID, and `global` and `observation` use `all`. The owner is one
+token and cannot be `fed`. The hub
 binding and leaf publish grant accept exactly those two token positions.
 
 Each computer reads changes in stream order with its own durable consumer.
