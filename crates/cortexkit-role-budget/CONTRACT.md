@@ -63,14 +63,29 @@ daemon's stamp on the route it was called on (`agent_id`, or
 knows no agent omits it; then only the overall, project and sign-in limits
 apply.
 
-**[pinned]** `request_id` makes the call idempotent: the same `request_id`
-returns the same decision for the same hold and never places a second hold.
-It is also the hold's **match key** (below), so it is unique on the computer,
-not only per spender: each spender takes it from its own id space. Routing uses
-its admission id (for a run, the runner's run id); a media provider uses its
-job, call or stream id; a pushed usage report uses its own request id. A
-spender learns how a `pending` card ended by asking again with the same
-`request_id`.
+**[pinned]** `request_id` is the hold's **match key** (below), so it is unique
+on the computer, not only per spender: each spender takes it from its own id
+space. Routing uses its admission id (for a run, the runner's run id); a media
+provider uses its job, call or stream id; a pushed usage report uses its own
+request id.
+
+**[pinned]** Asking again with the same `request_id` depends on the earlier
+answer:
+
+- After an `allow` that placed a hold, a repeat returns the same `hold_id` and
+  `hold_expires_at_ms` and adds nothing. A spender that lost the hold id (a
+  restart) gets it back this way.
+- After a `refuse`, or an `allow` with no hold, a repeat is checked fresh, so a
+  raised or newly set limit takes effect. A fresh `allow` may place a hold under
+  that `request_id`.
+- After a `pending`, a repeat returns the card's state: `pending` with the same
+  `card_id` while it is open, then `allow` with a hold or `refuse` once it is
+  answered. A repeat never files a second card.
+
+An extension (`hold_id` set) carries its own `request_id`, for example
+`<run id>:step-<n>`; a repeat of that extension adds nothing and returns the
+hold. Priced spend still matches the hold by the `request_id` it was placed
+under, never by an extension's.
 
 ```
 Verdict =
