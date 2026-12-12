@@ -765,6 +765,7 @@ dependencies = [
  "base64 0.22.1",
  "ed25519-dalek",
  "p256",
+ "rand 0.8.8",
  "rsa",
  "serde",
  "serde_jcs",

@@ -17,6 +17,7 @@ struct Fixtures {
     now_ms: u64,
     registered_at_ms: u64,
     keys: Keys,
+    result_binding: ResultBinding,
     wire: Vec<WireCase>,
     effective: Vec<EffectiveCase>,
     settings: Vec<SettingCase>,
@@ -26,6 +27,12 @@ struct Fixtures {
 struct Keys {
     devices: BTreeMap<String, String>,
     computers: BTreeMap<String, String>,
+}
+
+#[derive(Deserialize)]
+struct ResultBinding {
+    record_id: String,
+    record_digest: String,
 }
 
 struct Book<'a>(&'a Keys, u64);
@@ -89,7 +96,8 @@ struct SettingCase {
     settings: Vec<Record>,
     subject: SettingSubject,
     winner: String,
-    conflicts: BTreeMap<u64, BTreeSet<String>>,
+    winner_digest: String,
+    conflicts: BTreeMap<u64, Vec<(String, String)>>,
 }
 
 fn fixtures() -> Fixtures {
@@ -122,8 +130,14 @@ fn fleet_vectors_wire_cases() {
                     fleet_id: &data.fleet_id,
                     now_ms,
                     keys: &keys,
-                    record_id: config.record_id.as_deref(),
-                    record_digest: config.record_digest.as_deref(),
+                    record_id: config
+                        .record_id
+                        .as_deref()
+                        .unwrap_or(&data.result_binding.record_id),
+                    record_digest: config
+                        .record_digest
+                        .as_deref()
+                        .unwrap_or(&data.result_binding.record_digest),
                 },
             )
             .map(|record| (Record::Result(record), None))
@@ -229,13 +243,24 @@ fn fleet_vectors_setting_cases() {
             .collect();
         for _ in 0..2 {
             let selected = select_setting(&settings, &case.subject).unwrap();
-            assert_eq!(selected.current.id, case.winner, "{}", case.name);
-            let conflicts: BTreeMap<_, _> = case
+            let identity = |setting: &cortexkit_fleet_records::Setting| {
+                let bytes = Record::Setting(setting.clone()).canonical_bytes().unwrap();
+                (setting.id.clone(), fingerprint(&bytes))
+            };
+            assert_eq!(
+                identity(selected.current),
+                (case.winner.clone(), case.winner_digest.clone()),
+                "{}",
+                case.name
+            );
+            let conflicts: BTreeMap<_, _> = selected
                 .conflicts
-                .iter()
-                .map(|(generation, ids)| (*generation, ids.iter().map(String::as_str).collect()))
+                .into_iter()
+                .map(|(generation, records)| {
+                    (generation, records.into_iter().map(identity).collect())
+                })
                 .collect();
-            assert_eq!(selected.conflicts, conflicts, "{}", case.name);
+            assert_eq!(conflicts, case.conflicts, "{}", case.name);
             settings.reverse();
         }
     }

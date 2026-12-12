@@ -4,4 +4,31 @@ pub const DIR: &str = "fleet-records-v1";
 pub const VECTORS_JSON: &str = include_str!("../test-vectors/fleet-records-v1/vectors.json");
 pub const README: &str = include_str!("../test-vectors/fleet-records-v1/README.md");
 pub const SHA256SUMS: &str = include_str!("../test-vectors/fleet-records-v1/SHA256SUMS");
-pub const FILES: &[(&str, &str)] = &[("vectors.json", VECTORS_JSON), ("README.md", README)];
+
+macro_rules! reference_file {
+    ($path:literal) => {
+        (
+            concat!("rfc8785/", $path),
+            include_str!(concat!("../test-vectors/fleet-records-v1/rfc8785/", $path)),
+        )
+    };
+}
+
+pub const FILES: &[(&str, &str)] = &[
+    ("vectors.json", VECTORS_JSON),
+    ("README.md", README),
+    reference_file!("LICENSE"),
+    reference_file!("LICENSE-APACHE-2.0"),
+    reference_file!("input/arrays.json"),
+    reference_file!("output/arrays.json"),
+    reference_file!("input/french.json"),
+    reference_file!("output/french.json"),
+    reference_file!("input/structures.json"),
+    reference_file!("output/structures.json"),
+    reference_file!("input/unicode.json"),
+    reference_file!("output/unicode.json"),
+    reference_file!("input/values.json"),
+    reference_file!("output/values.json"),
+    reference_file!("input/weird.json"),
+    reference_file!("output/weird.json"),
+];

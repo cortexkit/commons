@@ -80,13 +80,13 @@ impl ResultRecord {
     }
 }
 
-/// Expected fleet and optional binding to the record the caller is asking about.
+/// Expected fleet and binding to the record the caller is asking about.
 pub struct ResultContext<'a> {
     pub fleet_id: &'a str,
     pub now_ms: u64,
     pub keys: &'a dyn KeyBook,
-    pub record_id: Option<&'a str>,
-    pub record_digest: Option<&'a str>,
+    pub record_id: &'a str,
+    pub record_digest: &'a str,
 }
 
 /// Signs a result using the vault's Ed25519 signer callback.
@@ -125,18 +125,14 @@ pub fn verify(container: &[u8], context: &ResultContext<'_>) -> Result<ResultRec
     if result.at_ms > context.now_ms.saturating_add(CLOCK_SKEW_MS) {
         return Err(Refusal::IssuedInFuture);
     }
-    if context.record_id.is_some_and(|id| id != result.record_id)
-        || context
-            .record_digest
-            .is_some_and(|digest| digest != result.record_digest)
-    {
+    if context.record_id != result.record_id || context.record_digest != result.record_digest {
         return Err(Refusal::ResultMismatch);
     }
     Ok(result)
 }
 
 /// Retains the highest verified revision per `(record_id, machine_id)`.
-/// Equal revisions leave the existing answer in place.
+/// At equal revisions the greater SHA-256 of the canonical result bytes wins.
 pub fn latest(
     results: impl IntoIterator<Item = ResultRecord>,
 ) -> BTreeMap<(String, String), ResultRecord> {
@@ -148,6 +144,13 @@ pub fn latest(
             }
             Entry::Occupied(mut entry) if result.revision > entry.get().revision => {
                 entry.insert(result);
+            }
+            Entry::Occupied(mut entry) if result.revision == entry.get().revision => {
+                let incoming = Record::Result(result.clone()).canonical_digest().ok();
+                let existing = Record::Result(entry.get().clone()).canonical_digest().ok();
+                if incoming > existing {
+                    entry.insert(result);
+                }
             }
             Entry::Occupied(_) => {}
         }

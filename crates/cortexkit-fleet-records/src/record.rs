@@ -205,13 +205,19 @@ pub(crate) fn machine_id(value: &str) -> bool {
 }
 
 pub(crate) fn canonical_json(bytes: &[u8]) -> bool {
+    canonicalize_json(bytes).is_ok_and(|canonical| canonical == bytes)
+}
+
+fn canonicalize_json(bytes: &[u8]) -> serde_json::Result<Vec<u8>> {
     // Keep serde_json's default depth limit: the wire format allows at most 127 nested containers.
-    serde_json::from_slice::<Value>(bytes)
-        .and_then(|value| serde_jcs::to_vec(&value))
-        .is_ok_and(|canonical| canonical == bytes)
+    serde_jcs::to_vec(&serde_json::from_slice::<Value>(bytes)?)
 }
 
 impl Record {
+    pub(crate) fn canonical_digest(&self) -> Result<String, Refusal> {
+        Ok(crate::crypto::sha256_hex(&self.canonical_bytes()?))
+    }
+
     pub fn kind(&self) -> Kind {
         match self {
             Self::Grant(_) => Kind::Grant,
@@ -268,6 +274,7 @@ impl Record {
                     && grant.signer.valid()
                     && grant.issued_at_ms <= MAX_SIGNED_INTEGER
                     && grant.deliver_until_ms <= MAX_SIGNED_INTEGER
+                    && grant.deliver_until_ms >= grant.issued_at_ms
             }
             Self::Revoke(revoke) => {
                 hex(&revoke.id, 32)
@@ -280,7 +287,7 @@ impl Record {
             Self::Setting(setting) => {
                 let chain = match &setting.supersedes {
                     None => setting.generation == 1,
-                    Some(id) => hex(id, 32) && setting.generation > 1,
+                    Some(id) => hex(id, 32) && id != &setting.id && setting.generation > 1,
                 };
                 hex(&setting.id, 32)
                     && chain
@@ -312,5 +319,69 @@ impl Revoke {
         }
         let signature = signer(&canonical).map_err(SignError::Signer)?;
         crate::verify::wrap(&canonical, &signature, None).map_err(SignError::Record)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{canonical_json, canonicalize_json, Value};
+
+    #[test]
+    fn fleet_jcs_matches_reference_input_output_pairs() {
+        macro_rules! reference {
+            ($name:literal) => {{
+                let input = include_bytes!(concat!(
+                    "../test-vectors/fleet-records-v1/rfc8785/input/",
+                    $name,
+                    ".json"
+                ));
+                let output = include_bytes!(concat!(
+                    "../test-vectors/fleet-records-v1/rfc8785/output/",
+                    $name,
+                    ".json"
+                ));
+                assert_eq!(canonicalize_json(input).unwrap().as_slice(), output, $name);
+                assert!(canonical_json(output), $name);
+                assert!(!canonical_json(input), $name);
+            }};
+        }
+        reference!("arrays");
+        reference!("french");
+        reference!("structures");
+        reference!("unicode");
+        reference!("values");
+        reference!("weird");
+    }
+
+    #[test]
+    fn fleet_jcs_ecmascript_numbers_and_utf16_keys() {
+        let input =
+            b"[1.0,-0,1e21,1e-7,1e-6,1e20,9007199254740993,1152921504606846976,333333333.33333329]";
+        let canonical = b"[1,0,1e+21,1e-7,0.000001,100000000000000000000,9007199254740992,1152921504606847000,333333333.3333333]";
+        assert_eq!(canonicalize_json(input).unwrap(), canonical);
+        assert!(canonical_json(canonical));
+        assert!(!canonical_json(input));
+
+        let utf8_order = "{\"\u{e000}\":1,\"\u{ffff}\":2,\"\u{10000}\":3,\"😀\":4}";
+        let utf16_order = "{\"\u{10000}\":3,\"😀\":4,\"\u{e000}\":1,\"\u{ffff}\":2}";
+        assert_eq!(
+            canonicalize_json(utf8_order.as_bytes()).unwrap(),
+            utf16_order.as_bytes()
+        );
+        assert!(!canonical_json(utf8_order.as_bytes()));
+        assert!(canonical_json(utf16_order.as_bytes()));
+    }
+
+    #[test]
+    fn fleet_jcs_parser_features_do_not_change_under_workspace_unification() {
+        // arbitrary_precision would accept the overflowing exponent as a stored token.
+        assert!(serde_json::from_str::<Value>("1e9999").is_err());
+        // Float parsing must round-trip at the smallest positive IEEE 754 value.
+        let value: Value = serde_json::from_str("4.9406564584124654e-324").unwrap();
+        assert_eq!(value.as_f64().unwrap().to_bits(), 1);
+        assert_eq!(
+            canonicalize_json(b"4.9406564584124654e-324").unwrap(),
+            b"5e-324"
+        );
     }
 }

@@ -10,17 +10,21 @@ or how a person approves or revokes a permission.
 The container is a JSON object `{record, signature, payload?}`. `record` is
 the record object, not a quoted string. Its UTF-8 bytes must be RFC 8785 JSON
 Canonicalization Scheme (JCS) and at most 16 KiB. The consumer re-encodes the
-parsed record and refuses differing bytes. JCS applies to the record, not the
-outer container. `signature` and, when present, `payload` are unpadded
-base64url. There is no payload on a revoke or result.
+parsed record and refuses differing bytes. JCS uses ECMAScript number
+spellings and sorts object keys by UTF-16 code units. The outer container
+need not be canonical, but its entire input is at most 104,790 bytes
+(16 KiB + 87,382 + 1,024). `signature` and, when present, `payload` are
+unpadded base64url. The signature text is at most 512 characters. Size
+violations are `record_invalid` at check 1, before decoding the fields.
+There is no payload on a revoke or result.
 
 A grant's payload or setting's value is a detached, JCS-encoded JSON value
 of at most 64 KiB after base64url decoding. Records and detached values allow
 at most 127 nested JSON objects or arrays, counting the root object or array
 as depth one. Exceeding the limit is `record_invalid` for a record and
 `payload_not_canonical` for a detached value. The detached value's digest is
-lowercase SHA-256 hex of its exact bytes. The verifier checks canonical form without
-interpreting the schema. Unknown members are refused at every level of the
+lowercase SHA-256 hex of its exact bytes. The verifier checks canonical form
+without interpreting the schema. Unknown members are refused at every level of the
 container and record; the detached payload's own schema is not checked here.
 
 Record ids and references to them are exactly 32 lowercase hex characters
@@ -50,7 +54,9 @@ it. A grant must list machines. A revoke may use either a list or the literal
 string `"fleet"`. A setting applies to the entire fleet and has no
 `computers` member. Its `subject` is `{guard, key}`. The first generation is
 `1` with `supersedes: null`; a successor names the preceding setting id and
-uses the preceding generation plus one.
+uses the preceding generation plus one. A setting cannot supersede its own
+id. A grant's `deliver_until_ms` cannot precede `issued_at_ms`. Either case
+is `record_invalid` at check 1.
 
 A revoke's `cancels` list contains 1–64 objects. Each contains either
 `grant_id` or `subject` (a `<kind>:<id>` string), and may narrow that cancel
@@ -75,7 +81,7 @@ with `{`; verifiers check its signed `kind` before looking up or using a key.
 Select the device algorithm from the registered key's length:
 
 - **65 bytes**: uncompressed P-256 SEC1 point starting `04`; ASN.1 DER ECDSA
-  signature over SHA-256.
+  signature over SHA-256. Valid signatures with either high or low S are accepted.
 - **294 bytes**: exact RSA SubjectPublicKeyInfo DER with a 2048-bit modulus
   (top modulus bit set) and exponent 65537; 256-byte RSASSA-PKCS1-v1_5
   signature over SHA-256.
@@ -111,11 +117,13 @@ effects from its own vocabulary; the wire verifier does not do those checks.
 
 `result::verify` checks the result shape, canonical bytes, and kind; fleet
 match; key lookup by `machine_id`; Ed25519 signature; `at_ms` no more than
-five minutes ahead; and each optional record id or digest binding the caller
-supplied. An incorrect record binding gives `result_mismatch`. The guard
+five minutes ahead; and equality to both the expected record id and digest
+supplied by the caller. Both bindings are required; a mismatch gives
+`result_mismatch`. The guard
 answers the same state on redelivery of the same record id and digest. Its
 revision rises by one when the answer changes. Readers keep the highest
-verified revision per `(record_id, machine_id)`.
+verified revision per `(record_id, machine_id)`. At equal revisions the
+greater SHA-256 of the canonical result bytes wins.
 
 ## Effective grants and settings
 
@@ -123,16 +131,24 @@ Feed `effective` the accumulated grants and removals applied on this machine,
 including expired or revoked grants that replaced others. A grant stops giving
 permissions at its payload's `expires_at_ms`; absent expiry means until
 revoked. Each cancel removes only matching row/actions from the matching
-grant. A grant-id cancel matches that exact grant; a subject cancel matches
-that subject only on grants issued **strictly before** the removal. A
-`row_key` or `action_id` restriction must also match if supplied. `replaces`
-removes the named grants in full on this machine, and later expiry or removal
-of the replacement does not undo that removal. Each remaining row and action
-maps to the set of grant ids still giving it. Input order does not matter.
+grant. A grant-id cancel always matches that exact grant. It also matches
+its direct and indirect replacements issued **strictly before** the removal.
+A replacement issued at or after the removal is not covered by that inherited
+cancel. A subject cancel matches that subject only on grants issued strictly
+before the removal. Any `row_key` or `action_id` restriction still applies,
+including to inherited cancels. The guard derives `subject` and `row_key`
+from the same payload row. `replaces` removes the named grants in full on
+this machine, and later expiry or removal of the replacement does not undo
+that removal. Each remaining row and action maps to the set of grant ids
+still giving it. Input order does not matter. Guard-local denials and one-time
+approvals are not fleet grants or removals.
 
 To mint a setting, read the current setting for the subject and write with
 compare-and-set. If another setting landed first, the write fails and the
 person reviews again. A receiver chooses the highest verified generation for
 the subject even if it missed earlier generations. At equal generations the
-greater id wins; report the losing setting as `superseded` with reason
-`generation_conflict`. A replay of the same id is not a generation conflict.
+greater id wins. At equal generations and ids, the greater SHA-256 of the
+canonical setting bytes wins. All distinct records in a conflicting
+generation are reported, even when they share an id. Report the losing
+setting as `superseded` with reason `generation_conflict`. A byte-identical
+replay is not a generation conflict.

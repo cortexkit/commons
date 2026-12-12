@@ -1,6 +1,10 @@
 use std::collections::BTreeSet;
 
-use cortexkit_fleet_records::{effective, Cancel, GrantFacts, RemovalFacts, RowFacts};
+use cortexkit_fleet_records::{
+    effective, select_setting, Cancel, GrantFacts, Record, RemovalFacts, RowFacts, Setting,
+    SettingSubject, Signer,
+};
+use sha2::{Digest, Sha256};
 
 struct Cases(u64);
 
@@ -176,5 +180,124 @@ fn fleet_property_subject_cutoff_is_strict_and_scoped() {
             out.0["holder|test:0|*"]["read"],
             BTreeSet::from([id(at - 1), id(at), id(at + 1)])
         );
+    }
+}
+
+#[test]
+fn fleet_property_replacement_inherits_only_preexisting_grant_cancel() {
+    let mut cases = Cases(0x55abe);
+    for seed in 0..250 {
+        let length = 1 + cases.next(7);
+        let removal_at = 100 + cases.next(1000);
+        let row_key = "holder|test:1|*";
+        let removal = RemovalFacts {
+            id: id(99),
+            issued_at_ms: removal_at,
+            cancels: vec![Cancel::Grant {
+                grant_id: id(0),
+                row_key: Some(row_key.into()),
+                action_id: Some("read".into()),
+            }],
+        };
+        for (replacement_at, may_read) in [
+            (removal_at - 1, false),
+            (removal_at, true),
+            (removal_at + 1, true),
+        ] {
+            let mut grants: Vec<_> = (0..=length)
+                .map(|i| GrantFacts {
+                    grant_id: id(i),
+                    issued_at_ms: if i == length { replacement_at } else { i },
+                    expires_at_ms: (i == 1 && i != length).then_some(20),
+                    replaces: if i == 0 { vec![] } else { vec![id(i - 1)] },
+                    rows: rows(),
+                })
+                .collect();
+            let winner = id(length);
+            for _ in 0..4 {
+                cases.shuffle(&mut grants);
+                let result = effective(&grants, std::slice::from_ref(&removal), removal_at + 2);
+                assert_eq!(
+                    result.0[row_key].get("read"),
+                    may_read.then(|| BTreeSet::from([winner.clone()])).as_ref(),
+                    "case {seed}, chain length {length}"
+                );
+                assert_eq!(result.0[row_key]["write"], BTreeSet::from([winner.clone()]));
+                assert_eq!(
+                    result.0["holder|test:0|*"]["read"],
+                    BTreeSet::from([winner.clone()])
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn fleet_property_settings_resolve_same_id_conflicts_in_every_arrival_order() {
+    let mut cases = Cases(0x6eda7);
+    let subject = SettingSubject {
+        guard: "fixture-guard".into(),
+        key: "/limit".into(),
+    };
+    let base = Setting {
+        id: id(7),
+        fleet_id: "fixture-fleet".into(),
+        issuer: "fixture-guard".into(),
+        subject: subject.clone(),
+        value_digest: format!("{:064x}", 0),
+        supersedes: Some(id(3)),
+        generation: 3,
+        issued_at_ms: 10,
+        signer: Signer::Device {
+            fingerprint: format!("{:064x}", 7),
+        },
+    };
+    let digest = |setting: &Setting| {
+        // Use the canonical wire document, not the value digest or the order of the fields.
+        Sha256::digest(serde_jcs::to_vec(&Record::Setting(setting.clone())).unwrap())
+    };
+    for iteration in 0..250 {
+        let changed = Setting {
+            value_digest: format!("{:064x}", iteration + 1),
+            ..base.clone()
+        };
+        let (loser, winner) = if digest(&base) > digest(&changed) {
+            (&changed, &base)
+        } else {
+            (&base, &changed)
+        };
+        let low_id = Setting {
+            id: id(6),
+            ..base.clone()
+        };
+        let old = Setting {
+            id: id(9),
+            generation: 1,
+            supersedes: None,
+            ..base.clone()
+        };
+        let unrelated = Setting {
+            subject: SettingSubject {
+                key: "/other".into(),
+                ..subject.clone()
+            },
+            generation: 99,
+            ..base.clone()
+        };
+        let mut settings = [
+            base.clone(),
+            base.clone(),
+            changed.clone(),
+            old,
+            low_id.clone(),
+            unrelated,
+        ];
+        for _ in 0..8 {
+            cases.shuffle(&mut settings);
+            let picked = select_setting(&settings, &subject).unwrap();
+            assert_eq!(picked.current, winner, "iteration {iteration}");
+            assert_eq!(picked.conflicts.len(), 1);
+            assert_eq!(picked.conflicts[&3], [&low_id, loser, winner]);
+        }
     }
 }

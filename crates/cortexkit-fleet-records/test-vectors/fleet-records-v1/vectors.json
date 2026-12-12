@@ -21,6 +21,15 @@
       "context": {},
       "expected": "verified",
       "kind": "fleet-grant/v1",
+      "container": "{\"record\":{\"computers\":[\"test-machine!a\",\"test-machine!b\"],\"deliver_until_ms\":1100000,\"fleet_id\":\"fixture-fleet\",\"id\":\"00000000000000000000000000000001\",\"issued_at_ms\":900000,\"issuer\":\"test-guard\",\"kind\":\"fleet-grant/v1\",\"payload_digest\":\"e2f8c9ff7a95cc1affa5873acb44e8d48c8bea3336c5ccbbf9eb629de6cf762d\",\"signer\":{\"fingerprint\":\"b4d816b8fdf26f2470ee974049bb1c11a93f538cafec244823ece94d3919d1aa\",\"key\":\"device\"}},\"signature\":\"MEUCIQCs7ZUBtA9x55JBabxg8En0cbBea0_w1HDh214Jd01EYgIgaYFBB84Tc77dOtUpNL0TpzkYZXi_ZNkiSUDIJPRS2Vw\",\"payload\":\"eyJkZWNpc2lvbiI6InRlc3Qtb25seSIsImdyYW50X2lkIjoiMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDEifQ\"}",
+      "canonical_record": "{\"computers\":[\"test-machine!a\",\"test-machine!b\"],\"deliver_until_ms\":1100000,\"fleet_id\":\"fixture-fleet\",\"id\":\"00000000000000000000000000000001\",\"issued_at_ms\":900000,\"issuer\":\"test-guard\",\"kind\":\"fleet-grant/v1\",\"payload_digest\":\"e2f8c9ff7a95cc1affa5873acb44e8d48c8bea3336c5ccbbf9eb629de6cf762d\",\"signer\":{\"fingerprint\":\"b4d816b8fdf26f2470ee974049bb1c11a93f538cafec244823ece94d3919d1aa\",\"key\":\"device\"}}",
+      "canonical_payload": "{\"decision\":\"test-only\",\"grant_id\":\"00000000000000000000000000000001\"}"
+    },
+    {
+      "name": "grant_p256_high_s",
+      "context": {},
+      "expected": "verified",
+      "kind": "fleet-grant/v1",
       "container": "{\"record\":{\"computers\":[\"test-machine!a\",\"test-machine!b\"],\"deliver_until_ms\":1100000,\"fleet_id\":\"fixture-fleet\",\"id\":\"00000000000000000000000000000001\",\"issued_at_ms\":900000,\"issuer\":\"test-guard\",\"kind\":\"fleet-grant/v1\",\"payload_digest\":\"e2f8c9ff7a95cc1affa5873acb44e8d48c8bea3336c5ccbbf9eb629de6cf762d\",\"signer\":{\"fingerprint\":\"b4d816b8fdf26f2470ee974049bb1c11a93f538cafec244823ece94d3919d1aa\",\"key\":\"device\"}},\"signature\":\"MEYCIQCs7ZUBtA9x55JBabxg8En0cbBea0_w1HDh214Jd01EYgIhAJZ-vvcx7IxCIsUq1stC7FiDzpU057LFYqp5Ap4IEEv1\",\"payload\":\"eyJkZWNpc2lvbiI6InRlc3Qtb25seSIsImdyYW50X2lkIjoiMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDEifQ\"}",
       "canonical_record": "{\"computers\":[\"test-machine!a\",\"test-machine!b\"],\"deliver_until_ms\":1100000,\"fleet_id\":\"fixture-fleet\",\"id\":\"00000000000000000000000000000001\",\"issued_at_ms\":900000,\"issuer\":\"test-guard\",\"kind\":\"fleet-grant/v1\",\"payload_digest\":\"e2f8c9ff7a95cc1affa5873acb44e8d48c8bea3336c5ccbbf9eb629de6cf762d\",\"signer\":{\"fingerprint\":\"b4d816b8fdf26f2470ee974049bb1c11a93f538cafec244823ece94d3919d1aa\",\"key\":\"device\"}}",
       "canonical_payload": "{\"decision\":\"test-only\",\"grant_id\":\"00000000000000000000000000000001\"}"
@@ -501,6 +510,27 @@
       "expected": "record_invalid",
       "kind": "fleet-record-result/v1",
       "container": "{\"record\":{\"at_ms\":900000,\"fleet_id\":\"fixture-fleet\",\"guard\":\"test-guard\",\"kind\":\"fleet-record-result/v1\",\"machine_id\":\"test-machine!a\",\"reason\":\"test_guard_code\",\"record_digest\":\"f5a89b4e43e54edf17332ee206d2c48dbc2b90d6586c3abbfe3e9be3ff93d510\",\"record_id\":\"00000000000000000000000000000001\",\"revision\":1,\"state\":\"superseded\"},\"signature\":\"2vAJFFpzgn_CQTGzWA-ciSxIQ48onGj_MLCT1-PfetdCEK8G3xARgL2-xsxDqmD5xNtPERz2kP1WUB83X3NgBA\"}"
+    },
+    {
+      "name": "negative_window",
+      "context": {},
+      "expected": "record_invalid",
+      "kind": "fleet-grant/v1",
+      "container": "{\"record\":{\"computers\":[\"test-machine!a\",\"test-machine!b\"],\"deliver_until_ms\":899999,\"fleet_id\":\"fixture-fleet\",\"id\":\"00000000000000000000000000000001\",\"issued_at_ms\":900000,\"issuer\":\"test-guard\",\"kind\":\"fleet-grant/v1\",\"payload_digest\":\"e2f8c9ff7a95cc1affa5873acb44e8d48c8bea3336c5ccbbf9eb629de6cf762d\",\"signer\":{\"fingerprint\":\"b4d816b8fdf26f2470ee974049bb1c11a93f538cafec244823ece94d3919d1aa\",\"key\":\"device\"}},\"signature\":\"MEUCIQCs7ZUBtA9x55JBabxg8En0cbBea0_w1HDh214Jd01EYgIgaYFBB84Tc77dOtUpNL0TpzkYZXi_ZNkiSUDIJPRS2Vw\",\"payload\":\"eyJkZWNpc2lvbiI6InRlc3Qtb25seSIsImdyYW50X2lkIjoiMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDEifQ\"}"
+    },
+    {
+      "name": "self_supersedes",
+      "context": {},
+      "expected": "record_invalid",
+      "kind": "fleet-setting/v1",
+      "container": "{\"record\":{\"fleet_id\":\"fixture-fleet\",\"generation\":2,\"id\":\"00000000000000000000000000000003\",\"issued_at_ms\":900000,\"issuer\":\"test-guard\",\"kind\":\"fleet-setting/v1\",\"signer\":{\"fingerprint\":\"bfd3aa740a0e29367ed676969774a5b2258449018d65ca057268b10c7ee92c17\",\"key\":\"device\"},\"subject\":{\"guard\":\"test-guard\",\"key\":\"/example\"},\"supersedes\":\"00000000000000000000000000000003\",\"value_digest\":\"b67a1347e5c54fc5fd135d2d5d59a2a563a52965a9953bd4d49c32ce92be0793\"},\"signature\":\"0TvnXEe-b8SUykYChx3wNZgDfoXdkat25a--zJTCIIIrp52ggqTgDGDyjPky_KzLfOID_ViyZpZ0ODNXalO9YkvZkl1A3xf437zj-5WP3lqwTP1NPacKh3qxuZ0SOd69Huz6kDXWRB_LcgjWFxHXdh76p4yUFo-FCql2nYd5gBI761vDIg4gAQ4Vh4fgFcMOJ6mO9Qk4Zx1tdZbyKdLyEzvPaJHA06yEwIY6YI8KCRFolqP1XWpu7VTYdJmve7AwIsfmj_iWJAzAw-iSw8c6RLrwRvAuqdmlg6v8x5IoqzLa9Z44jG6i49HXK6MFHxgfYrfKRjrXo4-6jZTk-ZT2vQ\",\"payload\":\"eyJudW1iZXJzIjpbMzMzMzMzMzMzLjMzMzMzMzMsMWUrMzAsNC41LDAuMDAyLDFlLTI3XSwi8J-YgCI6MSwi7oCAIjoyfQ\"}"
+    },
+    {
+      "name": "oversized_signature_text",
+      "context": {},
+      "expected": "record_invalid",
+      "kind": "fleet-grant/v1",
+      "container": "{\"record\":{\"computers\":[\"test-machine!a\",\"test-machine!b\"],\"deliver_until_ms\":1100000,\"fleet_id\":\"fixture-fleet\",\"id\":\"00000000000000000000000000000001\",\"issued_at_ms\":900000,\"issuer\":\"test-guard\",\"kind\":\"fleet-grant/v1\",\"payload_digest\":\"e2f8c9ff7a95cc1affa5873acb44e8d48c8bea3336c5ccbbf9eb629de6cf762d\",\"signer\":{\"fingerprint\":\"b4d816b8fdf26f2470ee974049bb1c11a93f538cafec244823ece94d3919d1aa\",\"key\":\"device\"}},\"signature\":\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\",\"payload\":\"eyJkZWNpc2lvbiI6InRlc3Qtb25seSIsImdyYW50X2lkIjoiMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDEifQ\"}"
     }
   ],
   "effective": [
@@ -1278,6 +1308,145 @@
           ]
         }
       }
+    },
+    {
+      "name": "update_cannot_restore_revoked_grant_id_before_removal",
+      "grants": [
+        {
+          "grant_id": "00000000000000000000000000000001",
+          "issued_at_ms": 1000,
+          "expires_at_ms": null,
+          "replaces": [],
+          "rows": [
+            {
+              "row_key": "holder|test:subject|one",
+              "subject": "test:subject",
+              "actions": [
+                "read",
+                "write"
+              ]
+            },
+            {
+              "row_key": "holder|test:subject|two",
+              "subject": "test:subject",
+              "actions": [
+                "read",
+                "write"
+              ]
+            }
+          ]
+        },
+        {
+          "grant_id": "00000000000000000000000000000004",
+          "issued_at_ms": 1300,
+          "expires_at_ms": null,
+          "replaces": [
+            "00000000000000000000000000000001"
+          ],
+          "rows": [
+            {
+              "row_key": "holder|test:subject|one",
+              "subject": "test:subject",
+              "actions": [
+                "read",
+                "write"
+              ]
+            }
+          ]
+        }
+      ],
+      "removals": [
+        {
+          "id": "00000000000000000000000000000002",
+          "issued_at_ms": 1400,
+          "cancels": [
+            {
+              "grant_id": "00000000000000000000000000000001",
+              "row_key": "holder|test:subject|one",
+              "action_id": "write"
+            }
+          ]
+        }
+      ],
+      "now_ms": 1600,
+      "expected": {
+        "holder|test:subject|one": {
+          "read": [
+            "00000000000000000000000000000004"
+          ]
+        }
+      }
+    },
+    {
+      "name": "update_after_grant_id_revoke_stands",
+      "grants": [
+        {
+          "grant_id": "00000000000000000000000000000001",
+          "issued_at_ms": 1000,
+          "expires_at_ms": null,
+          "replaces": [],
+          "rows": [
+            {
+              "row_key": "holder|test:subject|one",
+              "subject": "test:subject",
+              "actions": [
+                "read",
+                "write"
+              ]
+            },
+            {
+              "row_key": "holder|test:subject|two",
+              "subject": "test:subject",
+              "actions": [
+                "read",
+                "write"
+              ]
+            }
+          ]
+        },
+        {
+          "grant_id": "00000000000000000000000000000004",
+          "issued_at_ms": 1300,
+          "expires_at_ms": null,
+          "replaces": [
+            "00000000000000000000000000000001"
+          ],
+          "rows": [
+            {
+              "row_key": "holder|test:subject|one",
+              "subject": "test:subject",
+              "actions": [
+                "read",
+                "write"
+              ]
+            }
+          ]
+        }
+      ],
+      "removals": [
+        {
+          "id": "00000000000000000000000000000002",
+          "issued_at_ms": 1250,
+          "cancels": [
+            {
+              "grant_id": "00000000000000000000000000000001",
+              "row_key": "holder|test:subject|one",
+              "action_id": "write"
+            }
+          ]
+        }
+      ],
+      "now_ms": 1600,
+      "expected": {
+        "holder|test:subject|one": {
+          "read": [
+            "00000000000000000000000000000004"
+          ],
+          "write": [
+            "00000000000000000000000000000004"
+          ]
+        }
+      }
     }
   ],
   "settings": [
@@ -1326,7 +1495,8 @@
         "key": "/example"
       },
       "winner": "00000000000000000000000000000001",
-      "conflicts": {}
+      "conflicts": {},
+      "winner_digest": "6599ac395afbe94046e9e8c0d5db69c057d453bbd51318ec74a022b8d6be39a6"
     },
     {
       "name": "same_generation_conflict",
@@ -1393,10 +1563,17 @@
       "winner": "00000000000000000000000000000004",
       "conflicts": {
         "3": [
-          "00000000000000000000000000000001",
-          "00000000000000000000000000000004"
+          [
+            "00000000000000000000000000000001",
+            "6599ac395afbe94046e9e8c0d5db69c057d453bbd51318ec74a022b8d6be39a6"
+          ],
+          [
+            "00000000000000000000000000000004",
+            "276b807df6f7fb3ef2e3735610a1a9e5f2c33f020167167c577010ad0a7c5671"
+          ]
         ]
-      }
+      },
+      "winner_digest": "276b807df6f7fb3ef2e3735610a1a9e5f2c33f020167167c577010ad0a7c5671"
     },
     {
       "name": "same_generation_replay_is_not_a_conflict",
@@ -1443,7 +1620,129 @@
         "key": "/example"
       },
       "winner": "00000000000000000000000000000002",
-      "conflicts": {}
+      "conflicts": {},
+      "winner_digest": "37fb859178e8d0e4dfcb79a8f40a95453816956eb8df94f2966ba885f3c9c8fb"
+    },
+    {
+      "name": "same_generation_same_id_conflict",
+      "settings": [
+        {
+          "kind": "fleet-setting/v1",
+          "id": "00000000000000000000000000000004",
+          "fleet_id": "fixture-fleet",
+          "issuer": "test-guard",
+          "subject": {
+            "guard": "test-guard",
+            "key": "/example"
+          },
+          "value_digest": "b67a1347e5c54fc5fd135d2d5d59a2a563a52965a9953bd4d49c32ce92be0793",
+          "supersedes": "00000000000000000000000000000002",
+          "generation": 3,
+          "issued_at_ms": 900000,
+          "signer": {
+            "key": "device",
+            "fingerprint": "bfd3aa740a0e29367ed676969774a5b2258449018d65ca057268b10c7ee92c17"
+          }
+        },
+        {
+          "kind": "fleet-setting/v1",
+          "id": "00000000000000000000000000000003",
+          "fleet_id": "fixture-fleet",
+          "issuer": "test-guard",
+          "subject": {
+            "guard": "test-guard",
+            "key": "/example"
+          },
+          "value_digest": "b67a1347e5c54fc5fd135d2d5d59a2a563a52965a9953bd4d49c32ce92be0793",
+          "supersedes": null,
+          "generation": 1,
+          "issued_at_ms": 900000,
+          "signer": {
+            "key": "device",
+            "fingerprint": "bfd3aa740a0e29367ed676969774a5b2258449018d65ca057268b10c7ee92c17"
+          }
+        },
+        {
+          "kind": "fleet-setting/v1",
+          "id": "00000000000000000000000000000001",
+          "fleet_id": "fixture-fleet",
+          "issuer": "test-guard",
+          "subject": {
+            "guard": "test-guard",
+            "key": "/example"
+          },
+          "value_digest": "b67a1347e5c54fc5fd135d2d5d59a2a563a52965a9953bd4d49c32ce92be0793",
+          "supersedes": "00000000000000000000000000000002",
+          "generation": 3,
+          "issued_at_ms": 900000,
+          "signer": {
+            "key": "device",
+            "fingerprint": "bfd3aa740a0e29367ed676969774a5b2258449018d65ca057268b10c7ee92c17"
+          }
+        },
+        {
+          "kind": "fleet-setting/v1",
+          "id": "00000000000000000000000000000004",
+          "fleet_id": "fixture-fleet",
+          "issuer": "test-guard",
+          "subject": {
+            "guard": "test-guard",
+            "key": "/example"
+          },
+          "value_digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "supersedes": "00000000000000000000000000000002",
+          "generation": 3,
+          "issued_at_ms": 900000,
+          "signer": {
+            "key": "device",
+            "fingerprint": "bfd3aa740a0e29367ed676969774a5b2258449018d65ca057268b10c7ee92c17"
+          }
+        },
+        {
+          "kind": "fleet-setting/v1",
+          "id": "00000000000000000000000000000004",
+          "fleet_id": "fixture-fleet",
+          "issuer": "test-guard",
+          "subject": {
+            "guard": "test-guard",
+            "key": "/example"
+          },
+          "value_digest": "b67a1347e5c54fc5fd135d2d5d59a2a563a52965a9953bd4d49c32ce92be0793",
+          "supersedes": "00000000000000000000000000000002",
+          "generation": 3,
+          "issued_at_ms": 900000,
+          "signer": {
+            "key": "device",
+            "fingerprint": "bfd3aa740a0e29367ed676969774a5b2258449018d65ca057268b10c7ee92c17"
+          }
+        }
+      ],
+      "subject": {
+        "guard": "test-guard",
+        "key": "/example"
+      },
+      "winner": "00000000000000000000000000000004",
+      "conflicts": {
+        "3": [
+          [
+            "00000000000000000000000000000001",
+            "6599ac395afbe94046e9e8c0d5db69c057d453bbd51318ec74a022b8d6be39a6"
+          ],
+          [
+            "00000000000000000000000000000004",
+            "276b807df6f7fb3ef2e3735610a1a9e5f2c33f020167167c577010ad0a7c5671"
+          ],
+          [
+            "00000000000000000000000000000004",
+            "3da19cc174b73063fa2a93e5cfe2f37a9a494554d2fffe3a6c6295a92d688336"
+          ]
+        ]
+      },
+      "winner_digest": "3da19cc174b73063fa2a93e5cfe2f37a9a494554d2fffe3a6c6295a92d688336"
     }
-  ]
+  ],
+  "result_binding": {
+    "record_id": "00000000000000000000000000000001",
+    "record_digest": "f5a89b4e43e54edf17332ee206d2c48dbc2b90d6586c3abbfe3e9be3ff93d510"
+  }
 }

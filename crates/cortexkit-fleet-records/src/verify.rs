@@ -6,11 +6,14 @@ use serde_json::value::RawValue;
 
 use crate::{
     crypto,
-    record::{canonical_json, MAX_PAYLOAD},
+    record::{canonical_json, MAX_PAYLOAD, MAX_RECORD},
     Computers, KeyBook, Kind, Record, Signer,
 };
 
 const DAY_MS: u64 = 24 * 60 * 60 * 1_000;
+const MAX_PAYLOAD_TEXT: usize = (MAX_PAYLOAD * 4).div_ceil(3);
+const MAX_CONTAINER: usize = MAX_RECORD + MAX_PAYLOAD_TEXT + 1_024;
+const MAX_SIGNATURE_TEXT: usize = 512;
 pub(crate) const CLOCK_SKEW_MS: u64 = 5 * 60 * 1_000;
 
 macro_rules! refusals {
@@ -121,22 +124,24 @@ pub(crate) struct Decoded<'a> {
 
 impl<'a> Decoded<'a> {
     pub fn from_bytes(container: &'a [u8]) -> Result<Self, Refusal> {
+        if container.len() > MAX_CONTAINER {
+            return Err(Refusal::RecordInvalid);
+        }
         let Envelope {
             record,
             signature,
             payload,
         } = serde_json::from_slice(container).map_err(|_| Refusal::RecordInvalid)?;
+        if signature.len() > MAX_SIGNATURE_TEXT
+            || payload
+                .as_ref()
+                .is_some_and(|text| text.len() > MAX_PAYLOAD_TEXT)
+        {
+            return Err(Refusal::RecordInvalid);
+        }
         let bytes = record.get().as_bytes();
         let signature = decode_base64(&signature)?;
-        let payload = payload
-            .as_deref()
-            .map(|text| {
-                if text.len() > (MAX_PAYLOAD * 4).div_ceil(3) {
-                    return Err(Refusal::RecordInvalid);
-                }
-                decode_base64(text)
-            })
-            .transpose()?;
+        let payload = payload.as_deref().map(decode_base64).transpose()?;
         let record = Record::decode(bytes)?;
         if payload.is_some() && !matches!(record, Record::Grant(_) | Record::Setting(_)) {
             return Err(Refusal::RecordInvalid);
@@ -175,6 +180,9 @@ pub(crate) fn wrap(
     signature: &[u8],
     payload: Option<&[u8]>,
 ) -> Result<Vec<u8>, Refusal> {
+    if signature.len() > MAX_SIGNATURE_TEXT / 4 * 3 {
+        return Err(Refusal::RecordInvalid);
+    }
     #[derive(Serialize)]
     struct Wire<'a> {
         record: &'a RawValue,
