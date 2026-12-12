@@ -1,0 +1,316 @@
+use serde::{Deserialize, Deserializer, Serialize};
+use serde_json::Value;
+
+use crate::{result::ResultRecord, Refusal, SignError};
+
+pub(crate) const MAX_RECORD: usize = 16 * 1024;
+pub(crate) const MAX_PAYLOAD: usize = 64 * 1024;
+pub(crate) const MAX_SIGNED_INTEGER: u64 = (1 << 53) - 1;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
+pub enum Kind {
+    #[serde(rename = "fleet-grant/v1")]
+    Grant,
+    #[serde(rename = "fleet-revoke/v1")]
+    Revoke,
+    #[serde(rename = "fleet-setting/v1")]
+    Setting,
+    #[serde(rename = "fleet-record-result/v1")]
+    Result,
+}
+
+/// A parsed record, not proof that its signature or policy checks passed.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind")]
+#[non_exhaustive]
+pub enum Record {
+    #[serde(rename = "fleet-grant/v1")]
+    Grant(Grant),
+    #[serde(rename = "fleet-revoke/v1")]
+    Revoke(Revoke),
+    #[serde(rename = "fleet-setting/v1")]
+    Setting(Setting),
+    #[serde(rename = "fleet-record-result/v1")]
+    Result(ResultRecord),
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Grant {
+    pub id: String,
+    pub fleet_id: String,
+    pub issuer: String,
+    pub computers: Computers,
+    pub payload_digest: String,
+    pub issued_at_ms: u64,
+    pub deliver_until_ms: u64,
+    pub signer: Signer,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Revoke {
+    pub id: String,
+    pub fleet_id: String,
+    pub issuer: String,
+    pub computers: Computers,
+    pub cancels: Vec<Cancel>,
+    pub issued_at_ms: u64,
+    pub signer: Signer,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Setting {
+    pub id: String,
+    pub fleet_id: String,
+    pub issuer: String,
+    pub subject: SettingSubject,
+    pub value_digest: String,
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub supersedes: Option<String>,
+    pub generation: u64,
+    pub issued_at_ms: u64,
+    pub signer: Signer,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SettingSubject {
+    pub guard: String,
+    pub key: String,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum Computers {
+    Listed(Vec<String>),
+    Fleet,
+}
+
+impl Serialize for Computers {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        match self {
+            Self::Fleet => serializer.serialize_str("fleet"),
+            Self::Listed(ids) => ids.serialize(serializer),
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for Computers {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(untagged)]
+        enum Wire {
+            Listed(Vec<String>),
+            Word(String),
+        }
+        match Wire::deserialize(deserializer)? {
+            Wire::Listed(ids) => Ok(Self::Listed(ids)),
+            Wire::Word(scope) if scope == "fleet" => Ok(Self::Fleet),
+            Wire::Word(_) => Err(serde::de::Error::custom("unknown computer scope")),
+        }
+    }
+}
+
+impl Computers {
+    fn valid(&self) -> bool {
+        match self {
+            Self::Listed(ids) => {
+                (1..=64).contains(&ids.len())
+                    && ids.iter().all(|id| machine_id(id))
+                    && ids.windows(2).all(|pair| pair[0] < pair[1])
+            }
+            Self::Fleet => true,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "key", rename_all = "snake_case", deny_unknown_fields)]
+#[non_exhaustive]
+pub enum Signer {
+    Device { fingerprint: String },
+    Computer { box_id: String },
+}
+
+impl Signer {
+    fn valid(&self) -> bool {
+        match self {
+            Self::Device { fingerprint } => hex(fingerprint, 64),
+            Self::Computer { box_id } => machine_id(box_id),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(untagged, deny_unknown_fields)]
+pub enum Cancel {
+    Grant {
+        grant_id: String,
+        #[serde(
+            default,
+            deserialize_with = "present",
+            skip_serializing_if = "Option::is_none"
+        )]
+        row_key: Option<String>,
+        #[serde(
+            default,
+            deserialize_with = "present",
+            skip_serializing_if = "Option::is_none"
+        )]
+        action_id: Option<String>,
+    },
+    Subject {
+        subject: String,
+        #[serde(
+            default,
+            deserialize_with = "present",
+            skip_serializing_if = "Option::is_none"
+        )]
+        row_key: Option<String>,
+        #[serde(
+            default,
+            deserialize_with = "present",
+            skip_serializing_if = "Option::is_none"
+        )]
+        action_id: Option<String>,
+    },
+}
+
+impl Cancel {
+    fn valid(&self) -> bool {
+        match self {
+            Self::Grant { grant_id, .. } => hex(grant_id, 32),
+            Self::Subject { subject, .. } => subject
+                .split_once(':')
+                .is_some_and(|(kind, id)| !kind.is_empty() && !id.is_empty()),
+        }
+    }
+}
+
+pub(crate) fn present<'de, D: Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
+    String::deserialize(d).map(Some)
+}
+
+pub(crate) fn hex(value: &str, len: usize) -> bool {
+    value.len() == len
+        && value
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+
+pub(crate) fn machine_id(value: &str) -> bool {
+    (1..=128).contains(&value.len()) && value.bytes().all(|b| b.is_ascii_graphic())
+}
+
+pub(crate) fn canonical_json(bytes: &[u8]) -> bool {
+    // Keep serde_json's default depth limit: the wire format allows at most 127 nested containers.
+    serde_json::from_slice::<Value>(bytes)
+        .and_then(|value| serde_jcs::to_vec(&value))
+        .is_ok_and(|canonical| canonical == bytes)
+}
+
+impl Record {
+    pub fn kind(&self) -> Kind {
+        match self {
+            Self::Grant(_) => Kind::Grant,
+            Self::Revoke(_) => Kind::Revoke,
+            Self::Setting(_) => Kind::Setting,
+            Self::Result(_) => Kind::Result,
+        }
+    }
+
+    /// Validates the shape and emits the bytes covered by the signature.
+    pub fn canonical_bytes(&self) -> Result<Vec<u8>, Refusal> {
+        self.validate()?;
+        let bytes = serde_jcs::to_vec(self).map_err(|_| Refusal::RecordInvalid)?;
+        if bytes.len() > MAX_RECORD {
+            return Err(Refusal::RecordInvalid);
+        }
+        Ok(bytes)
+    }
+
+    /// Decodes a bare record, without making any claims about who signed it.
+    pub fn decode(bytes: &[u8]) -> Result<Self, Refusal> {
+        if bytes.len() > MAX_RECORD {
+            return Err(Refusal::RecordInvalid);
+        }
+        let value: Value = serde_json::from_slice(bytes).map_err(|_| Refusal::RecordInvalid)?;
+        let kind = value
+            .get("kind")
+            .and_then(Value::as_str)
+            .ok_or(Refusal::RecordInvalid)?;
+        if !matches!(
+            kind,
+            "fleet-grant/v1" | "fleet-revoke/v1" | "fleet-setting/v1" | "fleet-record-result/v1"
+        ) {
+            return Err(if canonical_json(bytes) {
+                Refusal::KindUnexpected
+            } else {
+                Refusal::RecordNotCanonical
+            });
+        }
+        // Deserialize from the original bytes so duplicate typed fields are rejected.
+        let record: Self = serde_json::from_slice(bytes).map_err(|_| Refusal::RecordInvalid)?;
+        if record.canonical_bytes()? != bytes {
+            return Err(Refusal::RecordNotCanonical);
+        }
+        Ok(record)
+    }
+
+    fn validate(&self) -> Result<(), Refusal> {
+        let valid = match self {
+            Self::Grant(grant) => {
+                hex(&grant.id, 32)
+                    && grant.computers.valid()
+                    && hex(&grant.payload_digest, 64)
+                    && grant.signer.valid()
+                    && grant.issued_at_ms <= MAX_SIGNED_INTEGER
+                    && grant.deliver_until_ms <= MAX_SIGNED_INTEGER
+            }
+            Self::Revoke(revoke) => {
+                hex(&revoke.id, 32)
+                    && revoke.computers.valid()
+                    && (1..=64).contains(&revoke.cancels.len())
+                    && revoke.cancels.iter().all(Cancel::valid)
+                    && revoke.signer.valid()
+                    && revoke.issued_at_ms <= MAX_SIGNED_INTEGER
+            }
+            Self::Setting(setting) => {
+                let chain = match &setting.supersedes {
+                    None => setting.generation == 1,
+                    Some(id) => hex(id, 32) && setting.generation > 1,
+                };
+                hex(&setting.id, 32)
+                    && chain
+                    && hex(&setting.value_digest, 64)
+                    && setting.signer.valid()
+                    && setting.issued_at_ms <= MAX_SIGNED_INTEGER
+                    && setting.generation <= MAX_SIGNED_INTEGER
+            }
+            Self::Result(result) => result.valid(),
+        };
+        if valid {
+            Ok(())
+        } else {
+            Err(Refusal::RecordInvalid)
+        }
+    }
+}
+
+impl Revoke {
+    /// Signs a computer revoke with a callback that holds the Ed25519 key.
+    pub fn sign_with<E>(
+        &self,
+        signer: impl FnOnce(&[u8]) -> Result<[u8; 64], E>,
+    ) -> Result<Vec<u8>, SignError<E>> {
+        let record = Record::Revoke(self.clone());
+        let canonical = record.canonical_bytes().map_err(SignError::Record)?;
+        if !matches!(self.signer, Signer::Computer { .. }) {
+            return Err(SignError::Record(Refusal::SignerFormRefused));
+        }
+        let signature = signer(&canonical).map_err(SignError::Signer)?;
+        crate::verify::wrap(&canonical, &signature, None).map_err(SignError::Record)
+    }
+}
