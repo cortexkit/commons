@@ -9461,9 +9461,15 @@ to the session's whole length.
   - A step that ended before the provider began its reply (a refused or
     failed request, or a stop before the first stream event) carries only
     what the provider reported, and no estimate.
-  - The runner's durable step record carries the same counters and the same
-    `estimated` list, so a reader of the durable record and a reader of the
-    event price the step alike.
+  - A step cut by a runner crash, where the runner can't tell afterwards
+    whether the provider had begun its reply and kept nothing that streamed,
+    records an input estimate from the request it sent, named in `estimated`,
+    with every output counter absent. The request was sent, so its input was
+    most likely billed. If the runner no longer has the request either, it
+    records no counters.
+  - The runner's durable step record, and every durable record a spend
+    tracker prices the step from, carry the same counters and the same
+    `estimated` list, so every reader prices the step alike.
   `estimated` appears only on a stopped step. `StepFinished::check` refuses
   an `estimated` that is empty, names an unknown counter, names a counter
   that is absent, or appears on a step whose `terminal_status` is
