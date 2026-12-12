@@ -8881,7 +8881,7 @@ The provider codes this role names:
 | `context_overflow` | the provider refused the request as exceeding the model's context window. Not the ceiling: a stop the runner decides itself before sending is the `context_ceiling` run state or refusal (§6, §12.1), never this code |
 | `output_ceiling` | the provider's output-token ceiling prevents a complete response |
 | `output_limit` | three consecutive model steps ended at the output limit with an unfinished tool call (§14.7); `class: "permanent"` |
-| `tool_loop` | the runner stopped a loop of identical calls with identical results (§14.7); `class: "permanent"` |
+| `tool_loop` | the runner stopped a loop of identical calls, or a short cycle of calls, with identical results (§14.7); `class: "permanent"` |
 | `response_deadline` | the provider's response deadline ended the request |
 | `account_limit_exhausted` | the provider account's usage limit is exhausted |
 | `concurrency_full` | routing's in-flight capacity is occupied; wait, never fail the work (§12.1) |
@@ -9651,6 +9651,12 @@ tool's outcome (§14.6). Added in 0.10.1.
   previous one resets the count, so a poll whose answer changes never trips
   the stop. The threshold is the runner's own and it documents it. A runner
   that does not stop loops never sends `tool_loop`.
+- [pinned] **A runner may stop a short cycle the same way.** When the last 19
+  repetitions of a cycle of up to 8 calls are identical (the same calls with
+  the same canonical arguments, in the same order, with byte-identical
+  results), it may decline the call that would start the 20th repetition and
+  end the run with `tool_loop` as above. Text added after 0.10.22; no type
+  changed.
 
 ## 15. Conformance suite
 
