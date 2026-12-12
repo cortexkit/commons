@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.19.24
+
+- Pin llm-runner 0.10.24 and add `block_order` checks for announcement and delta
+  order, agreement with stored parts, and reset and attach replay.
+
 ## 0.19.23
 
 - Pin llm-runner 0.10.23 and recognize `persistent_reasoning` in the existing

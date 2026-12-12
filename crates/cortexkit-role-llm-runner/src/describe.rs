@@ -111,6 +111,9 @@ pub mod problem_names {
     pub const RUN_CAUSE_WITHOUT_LIVE_EVENTS: &str = "run_cause_without_live_events";
     /// The answer declares provisional display ids without live events.
     pub const LIVE_IDS_WITHOUT_LIVE_EVENTS: &str = "live_ids_without_live_events";
+    pub const BLOCK_ORDER_WITHOUT_LIVE_EVENTS: &str = "block_order_without_live_events";
+    pub const BLOCK_ORDER_WITHOUT_READ_DISPLAY_FACTS: &str =
+        "block_order_without_read_display_facts";
     pub const MESSAGE_SENDERS_WITHOUT_HISTORY_DISPLAY: &str =
         "message_senders_without_history_display";
     pub const MESSAGE_SENDERS_WITHOUT_LIVE_EVENTS: &str = "message_senders_without_live_events";
@@ -869,6 +872,16 @@ pub fn check_describe(raw: &Value) -> Result<RoleDescribe, Vec<DescribeProblem>>
             capabilities::TAG_READ,
             capabilities::READ_DISPLAY_FACTS,
             problem_names::TAG_READ_WITHOUT_READ_DISPLAY_FACTS,
+        ),
+        (
+            capabilities::BLOCK_ORDER,
+            capabilities::LIVE_EVENTS,
+            problem_names::BLOCK_ORDER_WITHOUT_LIVE_EVENTS,
+        ),
+        (
+            capabilities::BLOCK_ORDER,
+            capabilities::READ_DISPLAY_FACTS,
+            problem_names::BLOCK_ORDER_WITHOUT_READ_DISPLAY_FACTS,
         ),
         (
             capabilities::NOTICE_KEEP,

@@ -427,6 +427,7 @@ fn host_frame_read_message_wire_round_trips_all_fields() {
             "notices": [{"part":0,"call_key":"c","send_id":"send-2","sender":"chat-app","text":"notice","delivered_as":"tool_result"}],
             "tool_times": [{"tool_call_id":"call-1","started_at":7}],
             "host_parts": [{"part":"k","host_code":"host_note"}],
+            "part_orders": [{"part":"k","order":2}],
             "model_fallback": {"requested":"model-1","answered":"model-2"},
             "runner_entry": {"code":"host_stored_no_reply"}
         }).as_object().unwrap().clone(),

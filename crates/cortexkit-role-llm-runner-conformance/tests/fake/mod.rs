@@ -72,6 +72,7 @@ mod call_yield;
 mod plan_view;
 pub use call_yield::Mode as CallYieldFixture;
 pub type CallYieldSnapshot = call_yield::Snapshot;
+pub mod block_order;
 mod display;
 mod fork_answer;
 mod held_calls;
@@ -254,6 +255,7 @@ pub struct Defects {
     pub message_senders_no_client_id: bool,
     pub message_senders_join_only: bool,
     pub live_ids_without_opt_in: bool,
+    pub block_order: Option<block_order::Defect>,
     pub live_ids_started_before_storage: bool,
     pub live_ids_rekey_mismatch: bool,
     pub live_ids_after_storage: bool,
@@ -7342,6 +7344,18 @@ impl LlmRunnerSubject for FakeSubject {
     {
         Ok((!self.defects.live_ids_no_fixture)
             .then(|| live_ids::observe(request, store, &self.defects)))
+    }
+
+    async fn block_order_observation(
+        &self,
+        _handle: &FakeHandle,
+        request: cortexkit_role_llm_runner::live::LiveSubscribeRequest,
+    ) -> Result<Option<cortexkit_role_llm_runner_conformance::block_order::Observation>, HarnessError>
+    {
+        Ok(Some(block_order::observe(
+            request,
+            self.defects.block_order,
+        )))
     }
 
     async fn route_decision_id_fixture(&self, _session: &str) -> Result<String, HarnessError> {

@@ -26,6 +26,7 @@ mod adopt;
 mod archive_pruning;
 mod attachments;
 mod attribution;
+pub mod block_order;
 mod cache_policy;
 pub mod call_identity;
 mod call_yield;

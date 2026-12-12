@@ -84,11 +84,47 @@ pub mod event_types {
     pub const RUN_FINISHED: &str = "run_finished";
     pub const RUN_PAUSED: &str = "run_paused";
     pub const RUN_STATUS: &str = "run_status";
+    pub const BLOCK_STARTED: &str = "block_started";
     pub const TEXT_DELTA: &str = "text_delta";
     pub const REASONING_DELTA: &str = "reasoning_delta";
     pub const TOOL_INPUT_DELTA: &str = "tool_input_delta";
     pub const DISPLAY_GAP: &str = "display_gap";
     pub const DISPLAY_RESET: &str = "display_reset";
+}
+
+/// Types a block can have in the stored display row.
+pub mod block_kinds {
+    pub const TEXT: &str = "text";
+    pub const REASONING: &str = "reasoning";
+    pub const TOOL_CALL: &str = "tool_call";
+    pub const TOOL_RESULT: &str = "tool_result";
+    pub const FILE: &str = "file";
+    pub const OTHER: &str = "other";
+
+    /// Interpret an unknown kind as an undrawn block.
+    pub fn normalize(kind: &str) -> &'static str {
+        match kind {
+            TEXT => TEXT,
+            REASONING => REASONING,
+            TOOL_CALL => TOOL_CALL,
+            TOOL_RESULT => TOOL_RESULT,
+            FILE => FILE,
+            _ => OTHER,
+        }
+    }
+
+    /// Whether a reader draws this block, including when its kind is unknown.
+    pub fn is_drawn(kind: &str) -> bool {
+        normalize(kind) != OTHER
+    }
+
+    pub(super) fn deserialize<'de, D: serde::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<String, D::Error> {
+        use serde::Deserialize;
+
+        String::deserialize(deserializer).map(|kind| normalize(&kind).into())
+    }
 }
 
 /// Known `tool_finished.outcome` values. The member is an open string.
@@ -118,15 +154,15 @@ pub mod run_reasons {
 
 /// The `session.subscribe` request a runner declaring `live_events` reads:
 /// [`SubscribeRequest`]'s `from`, plus the optional `limits` that bound
-/// `tool_started.arguments` as they bound a display row, and, under the
-/// separate `live_ids` group, the provisional-id opt-in (false by default).
+/// `tool_started.arguments` as they bound a display row, and the separate
+/// `live_ids` and `block_order` opt-ins (both false by default).
 /// Strict, like [`SubscribeRequest`]: a runner without the matching group
-/// refuses `limits` or `live_ids` as an unknown field, so a caller sends each
+/// refuses an extension field it does not know, so a caller sends each
 /// only to a runner declaring that group.
 ///
 /// Non-exhaustive: build one with [`LiveSubscribeRequest::new`],
-/// [`LiveSubscribeRequest::with_limits`] and
-/// [`LiveSubscribeRequest::with_live_ids`], or decode one.
+/// [`LiveSubscribeRequest::with_limits`], [`LiveSubscribeRequest::with_live_ids`]
+/// and [`LiveSubscribeRequest::with_block_order`], or decode one.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 #[non_exhaustive]
@@ -141,6 +177,10 @@ pub struct LiveSubscribeRequest {
     /// declaring `live_ids`: older runners refuse the unknown request field.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub live_ids: bool,
+    /// Opt in to block announcements and orders. Send `true` only to a
+    /// runner declaring `block_order`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub block_order: bool,
 }
 
 impl LiveSubscribeRequest {
@@ -149,6 +189,7 @@ impl LiveSubscribeRequest {
             from: Some(from),
             limits: None,
             live_ids: false,
+            block_order: false,
         }
     }
 
@@ -162,13 +203,17 @@ impl LiveSubscribeRequest {
         self
     }
 
+    pub fn with_block_order(mut self, block_order: bool) -> Self {
+        self.block_order = block_order;
+        self
+    }
+
     /// The attach point the request selects.
     pub fn attach_point(&self) -> SubscribeFrom {
         self.from.clone().unwrap_or(SubscribeFrom::Live)
     }
 
-    /// The base [`SubscribeRequest`]: only `from`, without either extension
-    /// field.
+    /// The base [`SubscribeRequest`]: only `from`, without extension fields.
     pub fn base(&self) -> SubscribeRequest {
         SubscribeRequest {
             from: self.from.clone(),
@@ -240,6 +285,10 @@ pub struct ToolStarted {
     /// on a runner declaring `call_identity`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub schema_pin: Option<String>,
+    /// The order announced for the matching `tool_call` block, only for an
+    /// opted-in subscriber and an ordered message.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub order: Option<u32>,
 }
 
 impl ToolStarted {
@@ -274,6 +323,7 @@ impl ToolStarted {
             call_key: None,
             call_carrier: None,
             schema_pin: None,
+            order: None,
         }
     }
 
@@ -286,6 +336,11 @@ impl ToolStarted {
     /// Name the pin of the definition the call was dispatched against.
     pub fn with_schema_pin(mut self, schema_pin: impl Into<String>) -> Self {
         self.schema_pin = Some(schema_pin.into());
+        self
+    }
+
+    pub fn with_order(mut self, order: u32) -> Self {
+        self.order = Some(order);
         self
     }
 }
@@ -455,6 +510,56 @@ impl RunEnded {
     }
 }
 
+/// `block_started`: announce a block's stored position and display kind
+/// before its deltas. Exactly one of `mid` and `live_id` identifies the message.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[non_exhaustive]
+pub struct BlockStarted {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mid: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub live_id: Option<String>,
+    pub order: u32,
+    #[serde(deserialize_with = "block_kinds::deserialize")]
+    pub kind: String,
+    /// The stored tool call id, if known when the call block is announced.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool_call_id: Option<String>,
+    /// The stored tool name, if known when the call block is announced.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+}
+
+impl BlockStarted {
+    pub fn new(mid: impl Into<String>, order: u32, kind: impl Into<String>) -> Self {
+        Self {
+            mid: Some(mid.into()),
+            live_id: None,
+            order,
+            kind: kind.into(),
+            tool_call_id: None,
+            name: None,
+        }
+    }
+
+    /// Announce under a provisional id, instead of under `mid`.
+    pub fn with_live_id(mut self, live_id: impl Into<String>) -> Self {
+        self.mid = None;
+        self.live_id = Some(live_id.into());
+        self
+    }
+
+    pub fn with_tool_call_id(mut self, tool_call_id: impl Into<String>) -> Self {
+        self.tool_call_id = Some(tool_call_id.into());
+        self
+    }
+
+    pub fn with_name(mut self, name: impl Into<String>) -> Self {
+        self.name = Some(name.into());
+        self
+    }
+}
+
 /// `text_delta` and `reasoning_delta`: a coalesced chunk of a text or
 /// reasoning part of the step in flight. `message_id` is the model
 /// provider's id and may be empty. A `live_events` runner sends exactly one
@@ -476,6 +581,9 @@ pub struct TextDelta {
     pub live_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub part: Option<String>,
+    /// The block's announced order, only with the opt-in on an ordered message.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub order: Option<u32>,
 }
 
 impl TextDelta {
@@ -492,7 +600,13 @@ impl TextDelta {
             mid: Some(mid.into()),
             live_id: None,
             part: Some(part.into()),
+            order: None,
         }
+    }
+
+    pub fn with_order(mut self, order: u32) -> Self {
+        self.order = Some(order);
+        self
     }
 }
 
@@ -512,6 +626,9 @@ pub struct ToolInputDelta {
     pub live_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub part: Option<String>,
+    /// The block's announced order, only with the opt-in on an ordered message.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub order: Option<u32>,
 }
 
 impl ToolInputDelta {
@@ -528,12 +645,18 @@ impl ToolInputDelta {
             mid: Some(mid.into()),
             live_id: None,
             part: Some(part.into()),
+            order: None,
         }
     }
 
     /// Name the tool on the first chunk of the call's arguments text.
     pub fn with_tool_name(mut self, tool_name: impl Into<String>) -> Self {
         self.tool_name = Some(tool_name.into());
+        self
+    }
+
+    pub fn with_order(mut self, order: u32) -> Self {
+        self.order = Some(order);
         self
     }
 }
@@ -587,12 +710,13 @@ pub enum LiveEvent {
     RunFinished(RunEnded),
     RunPaused(RunEnded),
     RunStatus(RunStatus),
+    BlockStarted(BlockStarted),
     TextDelta(TextDelta),
     ReasoningDelta(TextDelta),
     ToolInputDelta(ToolInputDelta),
     DisplayGap(DisplayGap),
-    /// Drop only live words, reasoning and tool-input deltas. Applied durable
-    /// state (stored messages, running and finished calls, and the run in
+    /// Drop live words, reasoning, tool-input deltas and unstored block
+    /// announcements. Applied durable state (stored messages, calls and the run in
     /// flight) survives. If the step continues or is rebuilt, its current
     /// deltas stream again; after an unstored message is abandoned, none follow.
     DisplayReset,
@@ -612,6 +736,17 @@ impl LiveEvent {
                 (delta.mid.as_deref(), delta.live_id.as_deref())
             }
             Self::ToolInputDelta(delta) => (delta.mid.as_deref(), delta.live_id.as_deref()),
+            Self::BlockStarted(block) => {
+                if block.mid.is_none() && block.live_id.is_none() {
+                    return Err("block_started: missing mid or live_id".into());
+                }
+                if block.kind != block_kinds::TOOL_CALL
+                    && (block.tool_call_id.is_some() || block.name.is_some())
+                {
+                    return Err("block_started: only tool_call carries tool_call_id or name".into());
+                }
+                (block.mid.as_deref(), block.live_id.as_deref())
+            }
             _ => (None, None),
         };
         if let Some(live_id) = live_id {
@@ -648,6 +783,7 @@ impl LiveEvent {
             t::RUN_FINISHED => Self::RunFinished(typed(kind, value)?),
             t::RUN_PAUSED => Self::RunPaused(typed(kind, value)?),
             t::RUN_STATUS => Self::RunStatus(typed(kind, value)?),
+            t::BLOCK_STARTED => Self::BlockStarted(typed(kind, value)?),
             t::TEXT_DELTA => Self::TextDelta(typed(kind, value)?),
             t::REASONING_DELTA => Self::ReasoningDelta(typed(kind, value)?),
             t::TOOL_INPUT_DELTA => Self::ToolInputDelta(typed(kind, value)?),
@@ -673,6 +809,7 @@ impl LiveEvent {
             Self::RunFinished(_) => t::RUN_FINISHED,
             Self::RunPaused(_) => t::RUN_PAUSED,
             Self::RunStatus(_) => t::RUN_STATUS,
+            Self::BlockStarted(_) => t::BLOCK_STARTED,
             Self::TextDelta(_) => t::TEXT_DELTA,
             Self::ReasoningDelta(_) => t::REASONING_DELTA,
             Self::ToolInputDelta(_) => t::TOOL_INPUT_DELTA,

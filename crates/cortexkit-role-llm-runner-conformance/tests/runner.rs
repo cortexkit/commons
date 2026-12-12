@@ -1910,6 +1910,12 @@ fn assert_passed(report: &SuiteReport, case: &str) {
     {
         return;
     }
+    if BLOCK_ORDER_CASES.contains(&case)
+        && matches!(report.outcome(case), Some(CaseOutcome::Inapplicable { reason })
+            if reason == "block_order is not declared")
+    {
+        return;
+    }
     if SERVICE_TIER_CASES.contains(&case)
         && matches!(report.outcome(case), Some(CaseOutcome::Inapplicable { reason })
             if reason == "role.describe does not declare service_tier"
@@ -2418,6 +2424,15 @@ async fn a_subject_declaring_nothing_is_skipped_or_inapplicable_and_never_passes
                 report.outcome(spec.name),
                 Some(&CaseOutcome::Inapplicable {
                     reason: "head_selection is not declared".into(),
+                })
+            );
+            continue;
+        }
+        if BLOCK_ORDER_CASES.contains(&spec.name) {
+            assert_eq!(
+                report.outcome(spec.name),
+                Some(&CaseOutcome::Inapplicable {
+                    reason: "block_order is not declared".into(),
                 })
             );
             continue;
@@ -7135,6 +7150,167 @@ const LIVE_IDS_CASES: &[&str] = &[
     "live_ids_not_sent_without_opt_in",
     "live_ids_never_stored_resets",
 ];
+
+const BLOCK_ORDER_CASES: &[&str] = &[
+    "block_order_announcements",
+    "block_order_storage",
+    "block_order_reset_and_attach",
+];
+
+async fn block_order_report(defect: Option<fake::block_order::Defect>) -> SuiteReport {
+    let mut subject = FakeSubject::new(Defects {
+        block_order: defect,
+        ..Defects::default()
+    });
+    subject.capabilities = [
+        Capability::BlockOrder,
+        Capability::LiveEvents,
+        Capability::ReadDisplayFacts,
+    ]
+    .into();
+    subject.kill_points.clear();
+    run(&subject).await
+}
+
+#[tokio::test]
+async fn block_order_correct_runner_passes_all_three_cases() {
+    let report = block_order_report(None).await;
+    for name in BLOCK_ORDER_CASES {
+        assert_eq!(
+            report.outcome(name),
+            Some(&CaseOutcome::Passed),
+            "{name}: {}",
+            report.render()
+        );
+    }
+}
+
+#[tokio::test]
+async fn block_order_cases_are_inapplicable_without_the_group() {
+    let mut subject = FakeSubject::new(Defects::default());
+    subject.capabilities = [Capability::LiveEvents, Capability::ReadDisplayFacts].into();
+    subject.kill_points.clear();
+    let report = run(&subject).await;
+    for name in BLOCK_ORDER_CASES {
+        assert_eq!(
+            report.outcome(name),
+            Some(&CaseOutcome::Inapplicable {
+                reason: "block_order is not declared".into(),
+            }),
+            "{name}: {}",
+            report.render()
+        );
+    }
+}
+
+#[tokio::test]
+async fn block_order_bad_announcements_and_deltas_fail_by_name() {
+    use fake::block_order::Defect as D;
+
+    for (defect, error) in [
+        (D::SkipOrder, "rule 5: announcement order"),
+        (D::RepeatOrder, "rule 5: announcement order"),
+        (D::DeltaBeforeAnnouncement, "delta before announcement"),
+        (D::DeltaWithNoOrder, "ordered and unordered deltas mixed"),
+        (
+            D::AnnounceAfterUnorderedDelta,
+            "block_started mixed with unordered deltas",
+        ),
+        (
+            D::ToolBeforeAnnouncement,
+            "rule 6: live tool_started before announcement",
+        ),
+        (
+            D::UnorderedToolBeforeAnnouncement,
+            "rule 6: live tool_started preceded the ordered message's announcements without an order",
+        ),
+    ] {
+        let report = block_order_report(Some(defect)).await;
+        let why = failed(&report, "block_order_announcements");
+        assert!(why.contains(error), "{defect:?}: {why}");
+    }
+}
+
+#[tokio::test]
+async fn block_order_bad_storage_join_fails_by_name() {
+    use fake::block_order::Defect as D;
+
+    for (defect, error) in [
+        (
+            D::UnannouncedStoredOrder,
+            "stored order 3 was not announced before message_finished",
+        ),
+        (D::StoredKind, "different kind in the display row"),
+        (D::StoredOrderReversed, "strictly ascending orders"),
+        (
+            D::WrongAnnouncedToolName,
+            "different tool_call_id or name in the display row",
+        ),
+    ] {
+        let report = block_order_report(Some(defect)).await;
+        let why = failed(&report, "block_order_storage");
+        assert!(
+            why.starts_with("rule 7:") && why.contains(error),
+            "{defect:?}: {why}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn block_order_bad_reset_or_attach_fails_by_name() {
+    use fake::block_order::Defect as D;
+
+    for (defect, error) in [
+        (
+            D::LateAttachAnnouncement,
+            "delta before all block announcements",
+        ),
+        (
+            D::MissingAttachAnnouncement,
+            "attach snapshot changed or omitted earlier announcements",
+        ),
+        (
+            D::StoredResetDroppedBlock,
+            "did not announce exactly the stored orders",
+        ),
+        (
+            D::StoredResetChangedKind,
+            "different kind in the display row",
+        ),
+        (
+            D::StoredResetWrongDelta,
+            "used a stored order for the wrong part's delta",
+        ),
+        (
+            D::RenumberingReset,
+            "display_reset did not withdraw the ordered message's earlier words",
+        ),
+    ] {
+        let report = block_order_report(Some(defect)).await;
+        let why = failed(&report, "block_order_reset_and_attach");
+        assert!(
+            why.starts_with("rule 8:") && why.contains(error),
+            "{defect:?}: {why}"
+        );
+    }
+}
+
+#[test]
+fn block_order_recorded_rekey_and_cursor_replay_keep_message_state() {
+    use cortexkit_role_llm_runner_conformance::block_order::check_announcement_order;
+    use serde_json::json;
+
+    let recording = [
+        json!({"kind":"control","event":{"type":"tool_started","mid":"earlier","order":5,"tool_call_id":"previous","name":"echo","arguments":"{}"}}),
+        json!({"kind":"display","event":{"type":"block_started","live_id":"live-2","order":0,"kind":"text"}}),
+        json!({"kind":"control","event":{"type":"message_started","mid":"m2","live_id":"live-2"}}),
+        json!({"kind":"display","event":{"type":"text_delta","mid":"m2","part":"p2","delta":"second","order":0}}),
+    ];
+    check_announcement_order(&recording, 1).unwrap();
+    assert!(check_announcement_order(&recording, 0)
+        .unwrap_err()
+        .contains("live tool_started before announcement"));
+}
 
 async fn live_ids_report(defects: Defects) -> SuiteReport {
     let mut subject = FakeSubject::new(defects);

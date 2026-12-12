@@ -408,6 +408,7 @@ format stays between the catalog and the runner.
 | `tag_read` | `session.read` with a call-fixed part tag; requires `message_senders`, `message_marks`, `client_message_id` and `read_display_facts` | §9.6.1 |
 | `live_events` | `session.subscribe` with typed events, `seq` and the attach replay | §7.1 |
 | `live_ids` | `session.subscribe` with opt-in provisional display ids (requires `live_events`; added in 0.7.46) | §7.1 |
+| `block_order` | `session.subscribe` with opt-in block announcements and `order` on live frames, and `session.read`'s `part_orders` (requires `live_events` and `read_display_facts`; added in 0.10.24) | §7.1, §4.2 |
 | `message_senders` | `session.history`, `session.subscribe`; sender binding on display rows by `message_started`, and raw entries with `read_display_facts` (requires `history_display` and `live_events`; added in 0.7.47) | §4.7, §7.1 |
 | `step_events` | No added op; plain bus hints after native step recording | §14.3 |
 | `routed_accounts` | No added op; sign-in methods whose accounts the runner routes itself | §2, §9.3.3 |
@@ -546,6 +547,13 @@ format stays between the catalog and the runner.
   on this crate's 0.7.45 or older request shape rejects the unknown field and
   refuses the whole subscribe. Subscribers gate on the declaration, never on
   a runner's implementation version.
+- [pinned] `block_order` is a group of its own (added in 0.10.24), declared
+  only beside `live_events` and `read_display_facts`. `check_describe`
+  refuses it without either by name (`block_order_without_live_events`,
+  `block_order_without_read_display_facts`) and checks it for
+  `session.subscribe` and `session.read`. A subscriber MUST NOT send
+  `block_order: true` unless the runner declares `block_order`: an older
+  runner rejects the unknown request field and refuses the whole subscribe.
 - [pinned] `message_senders` (added in 0.7.47) requires both
   `history_display` and `live_events`. `check_describe` reports each missing
   dependency by name (`message_senders_without_history_display`,
@@ -863,6 +871,18 @@ pruned_reasoning?, reasoning_pruned?}` (`ReadPage`).
   `ReadMessage::with_host_parts`; `ReadMessage::check_host_parts` validates
   role, membership, uniqueness and order against the entry's known part keys,
   since its opaque body cannot be interpreted without a serializer profile.
+- [pinned] `part_orders?: [{part: string, order: u32}]` (`read::PartOrder`,
+  added in 0.10.24) gives each stored part the order a runner announced for
+  it (§7.1, **Block order**). It is served only with `include_display_facts`,
+  only by a runner declaring `block_order`, and only on an `assistant` entry
+  stored from an ordered message. It lists every top-level part of the entry
+  exactly once, in stored part order, with `part` the stored part key and
+  `order` strictly ascending. A gap between two orders is a block that was
+  announced and then dropped when the message was stored. Every other entry
+  carries none: absent, not `null`, and an empty list decodes as none. A
+  reader joins it to display rows by `part`.
+  `ReadMessage::check_part_orders` validates role, membership, that every
+  known part is listed once, and ascending order.
 - [pinned] `model_fallback?: {requested: string, answered: string, by?, category?,
   cause?}` (added in
   0.8.46; `by`, `category` and `cause` added in 0.9.6 with the meanings of
@@ -3443,6 +3463,95 @@ new members.
      or tool control event is emitted for it.
   7. A host that names messages at creation never sends `live_id`; its streams
      are unchanged.
+- [pinned] **Block order (`block_order`, added in 0.10.24).** A runner
+  announces each block of an assistant message before the block streams, in
+  the order the stored message will hold them. A reader then places each
+  block once, when it is announced, and never moves it.
+  1. **Opt-in.** Opt-in is per subscriber, as for `live_ids`:
+     `LiveSubscribeRequest.block_order` is a boolean, default false and
+     omitted when false. A runner sends `block_started` and the `order`
+     member only to a subscriber that set it. Every other subscriber's
+     frames are unchanged.
+  2. **Ordered messages.** A runner decides for each assistant message,
+     before its first display frame, whether the message is ordered, and
+     never changes that decision. It may order some messages and not others,
+     for example when one host path keeps the rules below and another cannot
+     yet. To an opted-in subscriber, an ordered message's first display frame
+     is a `block_started`, and every `text_delta`, `reasoning_delta` and
+     `tool_input_delta` of the message carries `order`. No delta of an
+     unordered message carries `order`. A reader treats a message whose
+     deltas carry no `order` as unordered and places its blocks when the
+     message is stored.
+  3. **The event.** `block_started {mid | live_id, order, kind,
+     tool_call_id?, name?}` (`live::BlockStarted`) is a display event. `mid` and `live_id` follow
+     the delta rules above: exactly one is present, `live_id` only with the
+     `live_ids` opt-in, and a subscriber without that opt-in gets the
+     message's frames once `mid` is known. `order` is a u32. `kind` is the
+     `type` the block's part will have in the stored display row (§4.6):
+     `text`, `reasoning`, `tool_call`, `tool_result` (a provider-executed
+     result inside the message), `file`, or `other` for a part the projection
+     does not show (`live::block_kinds`). The vocabulary is open, and a
+     reader decodes a kind it does not know as `other`. Apps draw every kind
+     except `other`, so a reader knows from the event alone whether the block
+     will be drawn. A `tool_call` announcement carries `tool_call_id` and
+     `name` whenever the runner knows them when it announces the block (for
+     example from the provider's block or item start), equal to the stored
+     part's. It leaves out each one it doesn't know yet. No other kind
+     carries them.
+  4. **Every block is announced.** Every top-level part the stored message
+     will hold is announced, including parts that never stream: hidden or
+     encrypted reasoning, a call whose arguments arrive whole, kept empty
+     text and provider items. A part the runner or host adds when it stores
+     the message is announced too. By the frame that carries the message's
+     `message_finished`, every order in the stored entry's `part_orders`
+     (§4.2) has been announced on the stream.
+  5. **Announcement order.** Within an unstored message, orders are
+     announced as 0, 1, 2 and so on, each once, so a reader knows no block is
+     missing before an announced one. A runner whose provider starts blocks
+     out of stored order holds a later block's announcement, and that
+     block's deltas, until every earlier block is announced. Once a message
+     is stored, its announcements (rule 8) are exactly the orders in its
+     `part_orders`, ascending, holes included.
+  6. **Order on live frames.** Each delta of an ordered message carries the
+     `order` of its block and comes after that block's `block_started`.
+     `tool_started` carries `order` too for an opted-in subscriber: the
+     order of the stored `tool_call` part with that `tool_call_id`. It ties
+     the call to a block whose arguments a reader may already show. A
+     `tool_started` replayed from a cursor carries the same `order`. On the
+     live stream after the attach point, a runner sends `tool_started` only
+     after the `block_started` of its order. Replayed control events can
+     come first: on a `"live"` attach the step's control replay precedes the
+     snapshot's announcements, and a cursor replay of an earlier step is
+     never announced again. A reader holds such a `tool_started` until its
+     order is announced, or places it by the stored `part_orders`.
+  7. **Order agrees with storage.** The stored entry's `part_orders` gives
+     each stored part the order announced for it, ascending in stored part
+     order. A block announced and then dropped at storage leaves a hole: no
+     part carries its order, and no other part's order changes. Holes are
+     allowed. A stored part never carries an order other than the one
+     announced for its block, and stored parts never appear out of ascending
+     order.
+  8. **Reset and attach.** `display_reset` withdraws an unstored message's
+     announcements with its words. If the step continues, the runner
+     announces the message again from order 0 before any later delta, and
+     the new orders may name different blocks than before. A runner sends
+     `display_reset` for an ordered message only when it withdraws the
+     message's words (a provider retry, a restart, a rewrite of the text),
+     never only to change its orders: it holds announcements instead (rule
+     5). A stored message's orders never change: after a reset, its stored
+     parts are announced again with the orders and kinds `part_orders` and
+     the display row give them, and a block dropped at storage is not
+     announced again. On a `"live"` attach while a step
+     is in flight, the display snapshot (**Attach replay** below) sends,
+     after its `display_reset` and before any delta, the announcements a
+     reset would send: every block announced so far for an unstored message,
+     and the stored parts of a stored one, in order.
+  9. **Rekey.** `message_started {mid, live_id}` rekeys announcements held
+     under that `live_id` to `mid`, as it does words (rule 4 of `live_ids`).
+     Later frames for the message carry `mid`.
+- [informative] Readers first: an older lenient live decoder reads an
+  unknown display event as `display_reset`, so an event reader must accept
+  `block_started` before its subscriber sets the opt-in.
 - [pinned] A display `run_status` means the live run's state changed; re-read
   the head. It carries the run's current `awaits` when there is one; no
   `awaits` means the wait ended. It carries no durable record and no cursor,
@@ -3492,7 +3601,9 @@ new members.
   opted-in subscriber), then live events, all in the stream's `seq`
   order. A subscriber that did not opt in, attaching while the message
   is unstored, gets those snapshot and live deltas only once `mid` is
-  known, never under a `live_id`. With no step in flight, `"live"` is
+  known, never under a `live_id`. A `block_order` subscriber gets
+  the step's announcements before the snapshot's deltas (**Block order**,
+  rule 8). With no step in flight, `"live"` is
   unchanged: it replays no control events and there is no display snapshot.
   The snapshot is the only recovery for display-lane state.
 - [pinned] Every `streaming` runner implements current-step control replay

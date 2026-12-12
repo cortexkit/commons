@@ -322,6 +322,8 @@ pub mod capabilities {
     /// Opt-in provisional display ids for hosts that name a message only
     /// when storing it. Requires [`LIVE_EVENTS`]; see [`crate::live::LiveSubscribeRequest`].
     pub const LIVE_IDS: &str = "live_ids";
+    /// Opt-in block announcements and `order` on live frames, with stored `part_orders`.
+    pub const BLOCK_ORDER: &str = "block_order";
     /// Module-principal sends have their attested sender and any supplied
     /// client message id on the display row before `message_started`.
     /// Requires both [`HISTORY_DISPLAY`] and [`LIVE_EVENTS`].
@@ -599,6 +601,7 @@ pub mod capabilities {
         ),
         (LIVE_EVENTS, &[ops::SESSION_SUBSCRIBE]),
         (LIVE_IDS, &[ops::SESSION_SUBSCRIBE]),
+        (BLOCK_ORDER, &[ops::SESSION_SUBSCRIBE, ops::SESSION_READ]),
         (
             MESSAGE_SENDERS,
             &[ops::SESSION_HISTORY, ops::SESSION_SUBSCRIBE],
