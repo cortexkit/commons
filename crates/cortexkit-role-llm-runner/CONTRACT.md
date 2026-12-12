@@ -2920,11 +2920,14 @@ whichever runner served it.
   members the same way, and they sum to the top-level ones. `steps` still
   counts completed steps only. A run with no stopped step omits both
   members, so existing usage bytes are unchanged; decoding is lenient, so
-  older readers ignore them and see the totals as before.
-- [pinned] A run with no completed step reports `{"steps": 0,
+  older readers ignore them and see the totals as before. A totals member
+  may come from stopped steps alone: a run whose only step was stopped has
+  `steps: 0` and its stopped step's counters in the totals, and a `by_model`
+  entry exists for every selection with a completed or a stopped step.
+- [pinned] A run with no completed step and no stopped step reports `{"steps": 0,
   "unreported_steps": 0}`, with every total absent and `by_model` empty or
   absent. A decoder reads an absent `by_model` as empty; a usage with
-  `steps > 0` MUST carry it. `RunUsage` always encodes it.
+  `steps > 0` or `stopped_steps > 0` MUST carry it. `RunUsage` always encodes it.
 - [pinned] `input_tokens` counts only input that was neither read from nor
   written to the prompt cache; it never includes `cached_input_tokens` or
   `cache_write_tokens`. Total input consumed is `input_tokens +
