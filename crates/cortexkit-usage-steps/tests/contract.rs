@@ -238,6 +238,7 @@ fn published_member_lists_match_what_the_row_encodes() {
     full.system_digest = Some("system-a".into());
     full.signed_floor = Some("entry-a".into());
     full.cause = Some(cortexkit_usage_steps::Cause::Unexplained);
+    full.estimated = vec!["output".to_owned()];
     assert_eq!(keys(&serde_json::to_value(&full).unwrap()), every);
 
     let mut required: Vec<String> = StepRow::REQUIRED_MEMBERS

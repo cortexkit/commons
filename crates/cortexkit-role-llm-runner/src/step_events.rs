@@ -176,6 +176,13 @@ pub struct StepFinished {
     pub cache_write_5m_tokens: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cache_write_1h_tokens: Option<u64>,
+    /// Names of present token counters estimated for a stopped step.
+    #[serde(
+        default,
+        deserialize_with = "deserialize_estimated",
+        skip_serializing_if = "no_estimated"
+    )]
+    pub estimated: Option<Vec<String>>,
     /// Actual cache lifetime and session warming state; absent means unknown.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cache: Option<crate::cache::Report>,
@@ -202,6 +209,17 @@ pub struct StepFinished {
     pub fallback: Option<Fallback>,
     pub started_at_ms: u64,
     pub finished_at_ms: u64,
+}
+
+fn deserialize_estimated<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<Vec<String>>, D::Error> {
+    // Keep an explicit empty array distinct from omission so the check can refuse it.
+    Vec::deserialize(deserializer).map(Some)
+}
+
+fn no_estimated(estimated: &Option<Vec<String>>) -> bool {
+    estimated.as_ref().is_none_or(Vec::is_empty)
 }
 
 impl StepFinished {
@@ -254,6 +272,7 @@ impl StepFinished {
             reasoning_tokens: None,
             cache_write_5m_tokens: None,
             cache_write_1h_tokens: None,
+            estimated: None,
             cache: None,
             reasoning_included_in_output: None,
             request_body_bytes: None,
@@ -343,10 +362,29 @@ impl StepFinished {
         if let Some(fallback) = &self.fallback {
             fallback.check(&self.model)?;
         }
+        if let Some(estimated) = &self.estimated {
+            if self.terminal_status == "completed"
+                || crate::usage::estimated_flags(
+                    Some(estimated),
+                    [
+                        self.input_tokens,
+                        self.cached_input_tokens,
+                        self.cache_write_tokens,
+                        self.output_tokens,
+                        self.reasoning_tokens,
+                        self.cache_write_5m_tokens,
+                        self.cache_write_1h_tokens,
+                    ],
+                )
+                .is_none()
+            {
+                return Err("estimated");
+            }
+        }
         Ok(())
     }
 
-    /// Check identity, fallback, cache consistency and timing before publication:
+    /// Check identity, fallback, estimated usage, cache consistency and timing before publication:
     /// `first_to_last_content_ms` must not exceed
     /// `sent_to_last_content_ms` when both are present. Uniqueness and
     /// equality with the durable record are the runner's to enforce.
@@ -568,6 +606,51 @@ mod tests {
         zero["input_tokens"] = json!(0);
         let zero: StepFinished = serde_json::from_value(zero).unwrap();
         assert_eq!(zero.input_tokens, Some(0));
+    }
+
+    #[test]
+    fn stopped_step_estimates_round_trip_including_crash_without_output() {
+        let vectors = vectors();
+        for (name, counter, output) in [
+            ("stopped_estimated", "output_tokens", Some(12)),
+            ("stopped_crash_input_estimated", "input_tokens", None),
+        ] {
+            let body = &vectors[name];
+            let event = decode_step_finished(SUBJECT, &serde_json::to_vec(body).unwrap()).unwrap();
+            assert_eq!(event.check(), Ok(()), "{name}");
+            assert_eq!(event.estimated, Some(vec![counter.to_owned()]), "{name}");
+            assert_eq!(event.output_tokens, output, "{name}");
+            assert_eq!(event.reasoning_tokens, None, "{name}");
+            assert_eq!(serde_json::to_value(event).unwrap(), *body, "{name}");
+        }
+    }
+
+    #[test]
+    fn stopped_step_rejects_malformed_estimates() {
+        let vectors = vectors();
+        for case in vectors["refused_estimated"].as_array().unwrap() {
+            let mut body = vectors["stopped_estimated"].clone();
+            body.as_object_mut()
+                .unwrap()
+                .extend(case["members"].as_object().unwrap().clone());
+            let event: StepFinished = serde_json::from_value(body.clone()).unwrap();
+            if case["name"] == "empty" {
+                assert_eq!(event.estimated, Some(vec![]));
+                assert!(serde_json::to_value(&event)
+                    .unwrap()
+                    .get("estimated")
+                    .is_none());
+            }
+            assert_eq!(event.check(), Err("estimated"), "{}", case["name"]);
+            assert!(
+                matches!(
+                    decode_step_finished(SUBJECT, &serde_json::to_vec(&body).unwrap()),
+                    Err(StepEventDecodeError::InvalidField("estimated"))
+                ),
+                "{}",
+                case["name"]
+            );
+        }
     }
 
     #[test]

@@ -102,6 +102,9 @@ where
     S: LlmRunnerSubject,
     S::Route: RunnerRoute,
 {
+    if name == "step_events_stopped_step_estimated" {
+        return stopped_step_estimated(case).await;
+    }
     let mut session = case
         .open(
             "step-events",
@@ -235,4 +238,39 @@ where
         _ => return Err(format!("unknown step-event case {name}")),
     }
     Ok(Ending::Passed)
+}
+
+async fn stopped_step_estimated<S: LlmRunnerSubject>(case: &Case<'_, S>) -> Result<Ending, String>
+where
+    S::Route: RunnerRoute,
+{
+    let Some((session, result)) = crate::cancel::stop_streaming_step(case).await? else {
+        return Ok(Ending::Inapplicable(crate::cancel::NO_HELD_STREAM.into()));
+    };
+    let observed = case
+        .subject
+        .step_event_observation(case.handle.inner(), &session.name)
+        .await
+        .map_err(|e| format!("step event evidence unavailable: {e}"))?;
+    for publication in &observed.published {
+        let event = decode_step_finished(
+            &publication.subject,
+            &serde_json::to_vec(&publication.body).expect("a captured JSON body serializes"),
+        )
+        .map_err(|e| format!("step.finished.v1: {e}"))?;
+        if event.run_id == result.run_id
+            && matches!(
+                event.terminal_status.as_str(),
+                "cancelled" | "interrupted" | "failed"
+            )
+            && event.output_tokens.is_some_and(|tokens| tokens > 0)
+            && event
+                .estimated
+                .as_ref()
+                .is_some_and(|names| names.iter().any(|name| name == "output_tokens"))
+        {
+            return Ok(Ending::Passed);
+        }
+    }
+    Err("no stopped step event marked the streamed output as estimated".into())
 }

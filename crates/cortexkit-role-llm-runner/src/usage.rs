@@ -89,7 +89,10 @@ pub struct RunUsage {
     pub steps: u64,
     /// Steps whose provider reported no usage field at all.
     pub unreported_steps: u64,
-    /// The sum over the steps that reported it; absent until one did.
+    /// Steps stopped after the provider began its reply, not counted in `steps`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stopped_steps: Option<u32>,
+    /// The sum over steps that reported or estimated it; absent until one did.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub input_tokens: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -108,6 +111,9 @@ pub struct RunUsage {
     pub output_tokens: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reasoning_tokens: Option<u64>,
+    /// Names of present totals that include an estimate from a stopped step.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub estimated: Option<Vec<String>>,
     /// One entry per distinct (provider, model, variant), in order of first
     /// use. Decoded as empty when absent, which a zero-step usage may be;
     /// always encoded.
@@ -214,6 +220,9 @@ pub struct ModelUsage {
     pub variant: Option<String>,
     pub steps: u64,
     pub unreported_steps: u64,
+    /// Steps stopped after the provider began its reply, not counted in `steps`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stopped_steps: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub input_tokens: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -232,6 +241,9 @@ pub struct ModelUsage {
     pub output_tokens: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reasoning_tokens: Option<u64>,
+    /// Names of present totals that include an estimate from a stopped step.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub estimated: Option<Vec<String>>,
 }
 
 impl ModelUsage {
@@ -256,6 +268,7 @@ impl ModelUsage {
             variant: None,
             steps: 0,
             unreported_steps: 0,
+            stopped_steps: None,
             input_tokens: None,
             cached_input_tokens: None,
             cache_write_tokens: None,
@@ -263,6 +276,7 @@ impl ModelUsage {
             cache_write_1h_tokens: None,
             output_tokens: None,
             reasoning_tokens: None,
+            estimated: None,
         }
     }
 
@@ -368,7 +382,7 @@ impl RunUsage {
         self.service_tier_served = metadata.service_tier_served;
         Ok(())
     }
-    /// The usage of a run with no completed step:
+    /// The usage of a run with no completed or stopped step:
     /// `{"steps":0,"unreported_steps":0,"by_model":[]}`.
     pub fn new() -> Self {
         Self::default()
@@ -425,11 +439,13 @@ impl RunUsage {
 
     /// Whether the usage agrees with itself as §6.4 requires: no more
     /// unreported steps than steps, at most one `by_model` entry per
-    /// (provider, model, variant), every entry with at least one step, the
-    /// entries' step counts and totals summing to the top-level ones (a
-    /// total absent from every entry is absent at the top), and every total
-    /// absent wherever every step was unreported. It also checks that each cache-write
-    /// split is either absent or complete and sums to its cache-write total.
+    /// (provider, model, variant), every entry with a completed or stopped
+    /// step, and the entries' counts and totals summing to the top-level ones.
+    /// Totals must be absent when every completed step was unreported and no
+    /// step was stopped. Estimates name only present totals. A run-level total
+    /// is marked if any model marks it, but a lifetime total omitted from the
+    /// run's cache-write split cannot be marked, even if a model marks it.
+    /// Each cache-write split is absent or complete and sums to its total.
     /// Without the provider's reports, it cannot verify split completeness
     /// over steps or tell an absent total written as
     /// `0` from a reported zero. A malformed split makes this false for
@@ -448,12 +464,22 @@ impl RunUsage {
         if self.unreported_steps > self.steps {
             return false;
         }
-        if self.unreported_steps == self.steps && self.totals().iter().any(Option::is_some) {
+        let run_stopped = self.stopped_steps.unwrap_or(0);
+        if run_stopped == 0
+            && self.unreported_steps == self.steps
+            && self.totals().iter().any(Option::is_some)
+        {
             return false;
         }
+        let run_totals = all_totals(self.totals(), self.cache_write_split());
+        let Some(run_estimated) = estimated_flags(self.estimated.as_deref(), run_totals) else {
+            return false;
+        };
         let mut steps = 0u64;
         let mut unreported = 0u64;
+        let mut stopped = 0u32;
         let mut sums: [Option<u64>; 5] = [None; 5];
+        let mut estimated = [false; 7];
         for (index, entry) in self.by_model.iter().enumerate() {
             if check_cache_write_split(
                 entry.cache_write_tokens,
@@ -464,11 +490,27 @@ impl RunUsage {
             {
                 return false;
             }
-            if entry.steps == 0 || entry.unreported_steps > entry.steps {
+            let entry_stopped = entry.stopped_steps.unwrap_or(0);
+            if (entry.steps == 0 && entry_stopped == 0) || entry.unreported_steps > entry.steps {
                 return false;
             }
-            if entry.unreported_steps == entry.steps && entry.totals().iter().any(Option::is_some) {
+            if entry_stopped == 0
+                && (entry.estimated.is_some()
+                    || (entry.unreported_steps == entry.steps
+                        && entry.totals().iter().any(Option::is_some)))
+            {
                 return false;
+            }
+            let Some(entry_estimated) = estimated_flags(
+                entry.estimated.as_deref(),
+                all_totals(entry.totals(), entry.cache_write_split()),
+            ) else {
+                return false;
+            };
+            for ((marked, model_marked), run_total) in
+                estimated.iter_mut().zip(entry_estimated).zip(run_totals)
+            {
+                *marked |= model_marked && run_total.is_some();
             }
             let duplicate = self.by_model[..index].iter().any(|earlier| {
                 earlier.provider == entry.provider
@@ -480,12 +522,64 @@ impl RunUsage {
             }
             steps = steps.saturating_add(entry.steps);
             unreported = unreported.saturating_add(entry.unreported_steps);
+            let Some(count) = stopped.checked_add(entry_stopped) else {
+                return false;
+            };
+            stopped = count;
             for (sum, total) in sums.iter_mut().zip(entry.totals()) {
                 add(sum, total);
             }
         }
-        steps == self.steps && unreported == self.unreported_steps && sums == self.totals()
+        steps == self.steps
+            && unreported == self.unreported_steps
+            && stopped == run_stopped
+            && sums == self.totals()
+            && estimated == run_estimated
     }
+}
+
+fn all_totals(core: [Option<u64>; 5], split: Option<(u64, u64)>) -> [Option<u64>; 7] {
+    let [input, cached, writes, output, reasoning] = core;
+    [
+        input,
+        cached,
+        writes,
+        output,
+        reasoning,
+        split.map(|pair| pair.0),
+        split.map(|pair| pair.1),
+    ]
+}
+
+/// Return a flag per counter so estimates can be compared without depending on list order.
+pub(crate) fn estimated_flags(
+    names: Option<&[String]>,
+    counters: [Option<u64>; 7],
+) -> Option<[bool; 7]> {
+    let mut flags = [false; 7];
+    let Some(names) = names else {
+        return Some(flags);
+    };
+    if names.is_empty() {
+        return None;
+    }
+    for name in names {
+        let index = [
+            "input_tokens",
+            "cached_input_tokens",
+            "cache_write_tokens",
+            "output_tokens",
+            "reasoning_tokens",
+            "cache_write_5m_tokens",
+            "cache_write_1h_tokens",
+        ]
+        .iter()
+        .position(|counter| *counter == name)?;
+        if counters[index].is_none() || std::mem::replace(&mut flags[index], true) {
+            return None;
+        }
+    }
+    Some(flags)
 }
 
 #[cfg(test)]
@@ -633,7 +727,7 @@ mod tests {
         assert_eq!(status.usage.as_ref(), Some(&usage), "{name}");
         let mut typed = body;
         let members = typed.as_object_mut().unwrap();
-        members.remove("final_step_finish_reason").unwrap();
+        members.remove("final_step_finish_reason");
         members.remove("retries_used").unwrap();
         assert_eq!(serde_json::to_value(&status).unwrap(), typed, "{name}");
         let again: RunStatus =
@@ -644,6 +738,74 @@ mod tests {
 
     fn totals_of(usage: &RunUsage) -> [Option<u64>; 5] {
         usage.totals()
+    }
+
+    #[test]
+    fn stopped_step_only_usage_round_trips_and_requires_consistent_models() {
+        let usage = decode_vector("run_status.usage_stopped.json");
+        assert_eq!(usage.steps, 0);
+        assert_eq!(usage.unreported_steps, 0);
+        assert_eq!(usage.stopped_steps, Some(1));
+        assert_eq!(usage.by_model[0].stopped_steps, Some(1));
+        assert_eq!(usage.output_tokens, Some(12));
+        assert_eq!(usage.estimated, Some(vec!["output_tokens".to_owned()]));
+        assert_by_model_sums("stopped only", &usage);
+
+        let mut with_unreported = usage.clone();
+        with_unreported.record_step("provider_a", "model_a", None, StepUsage::default());
+        assert_eq!(with_unreported.steps, 1);
+        assert_eq!(with_unreported.unreported_steps, 1);
+        assert!(with_unreported.consistent());
+
+        for (remove_from, member) in [
+            ("run", "by_model"),
+            ("run", "stopped_steps"),
+            ("model", "stopped_steps"),
+            ("run", "estimated"),
+            ("model", "estimated"),
+        ] {
+            let mut wire = serde_json::to_value(&usage).unwrap();
+            let target = if remove_from == "model" {
+                &mut wire["by_model"][0]
+            } else {
+                &mut wire
+            };
+            target.as_object_mut().unwrap().remove(member).unwrap();
+            let inconsistent: RunUsage = serde_json::from_value(wire).unwrap();
+            assert!(!inconsistent.consistent(), "{remove_from} missing {member}");
+        }
+    }
+
+    #[test]
+    fn stopped_step_estimates_mark_only_present_run_lifetime_totals() {
+        let mut usage: RunUsage = serde_json::from_value(serde_json::json!({
+            "steps": 1,
+            "unreported_steps": 0,
+            "stopped_steps": 1,
+            "cache_write_tokens": 9,
+            "estimated": ["cache_write_tokens"],
+            "by_model": [
+                {
+                    "provider": "p", "model": "a", "steps": 0, "unreported_steps": 0,
+                    "stopped_steps": 1, "cache_write_tokens": 5,
+                    "cache_write_5m_tokens": 2, "cache_write_1h_tokens": 3,
+                    "estimated": ["cache_write_tokens", "cache_write_5m_tokens", "cache_write_1h_tokens"]
+                },
+                {"provider": "p", "model": "b", "steps": 1, "unreported_steps": 0, "cache_write_tokens": 4}
+            ]
+        })).unwrap();
+        assert!(usage.consistent());
+        usage
+            .estimated
+            .as_mut()
+            .unwrap()
+            .push("cache_write_5m_tokens".to_owned());
+        assert!(!usage.consistent());
+        usage.estimated = None;
+        assert!(
+            !usage.consistent(),
+            "the present cache total still includes an estimate"
+        );
     }
 
     /// The entries' counts and totals, summed field by field here rather

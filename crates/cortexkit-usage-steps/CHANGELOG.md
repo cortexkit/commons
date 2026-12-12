@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.11
+
+- Carry estimated token counters on usage rows and map their names from
+  runner step events to the usage feed's counter names.
+
 ## 0.2.10
 
 - State in the contract that a producer never reuses a `step_ref` within its

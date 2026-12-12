@@ -3,7 +3,7 @@
 use cortexkit_role_llm_runner::{
     describe::check_describe,
     errors, ops,
-    run::{cancel_at, states, RunCancelReply, RunCancelRequest},
+    run::{cancel_at, states, RunCancelReply, RunCancelRequest, RunResult},
     send::SendReply,
 };
 use serde_json::json;
@@ -90,6 +90,28 @@ where
         .hold_next_model_step(&session.name)
         .await
         .map_err(|e| e.to_string())?;
+    let (reply, run_id) = send_to_held_model(case, session).await?;
+    let count = case
+        .subject
+        .model_invocations(&session.name)
+        .await
+        .map_err(|e| e.to_string())?;
+    if count != before + 1 {
+        return Err(format!(
+            "the held model received {} new requests, not one",
+            count.saturating_sub(before)
+        ));
+    }
+    Ok((reply, run_id))
+}
+
+async fn send_to_held_model<S: LlmRunnerSubject>(
+    case: &Case<'_, S>,
+    session: &Session<S::Route>,
+) -> Result<(SendReply, String), String>
+where
+    S::Route: RunnerRoute,
+{
     let send = case.mint.next("cancel-send");
     let reply: SendReply = decode(
         "session.send",
@@ -124,18 +146,58 @@ where
     {
         return Err("the model hold did not keep the run non-terminal".into());
     }
-    let count = case
-        .subject
-        .model_invocations(&session.name)
-        .await
-        .map_err(|e| e.to_string())?;
-    if count != before + 1 {
-        return Err(format!(
-            "the held model received {} new requests, not one",
-            count.saturating_sub(before)
-        ));
-    }
     Ok((reply, run_id))
+}
+
+pub(crate) const NO_HELD_STREAM: &str = "the adapter cannot hold a model answer mid-stream";
+
+/// Stop the only step after visible output streamed but before the model
+/// finished or supplied usage. None means the adapter has no stream hold.
+pub(crate) async fn stop_streaming_step<S: LlmRunnerSubject>(
+    case: &Case<'_, S>,
+) -> Result<Option<(Session<S::Route>, RunResult)>, String>
+where
+    S::Route: RunnerRoute,
+{
+    let session = case
+        .open(
+            "stopped-step",
+            Script {
+                turns: vec![ScriptedTurn::new(vec![
+                    case.mint.text("visible-output-before-cancellation").0,
+                    case.mint.text("held-until-cancellation").0,
+                ])],
+            },
+        )
+        .await?;
+    if case
+        .subject
+        .hold_next_model_stream(&session.name, 1)
+        .await
+        .is_err()
+    {
+        return Ok(None);
+    }
+    let result = async {
+        let (reply, run_id) = send_to_held_model(case, &session).await?;
+        cancel(&session.route, &run_id, cancel_at::NOW).await?;
+        wait_run_end(case.subject, &session.route, case.declared, None, &reply).await?;
+        let result = run_result(&session.route, &run_id).await?;
+        if result.state != states::CANCELLED {
+            return Err(format!(
+                "the held stream did not end cancelled: {}",
+                result.state
+            ));
+        }
+        Ok(result)
+    }
+    .await;
+    // Keep the hold in place until the run ends; letting the answer finish
+    // earlier could accidentally exercise a completed step instead.
+    let released = case.subject.release_model_step(&session.name).await;
+    let result = result?;
+    released.map_err(|e| format!("releasing the held stream: {e}"))?;
+    Ok(Some((session, result)))
 }
 
 pub(crate) async fn by_interrupt<S: LlmRunnerSubject>(

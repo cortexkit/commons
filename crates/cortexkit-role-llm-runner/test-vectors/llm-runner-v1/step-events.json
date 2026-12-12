@@ -164,6 +164,52 @@
       "project_root": "/private/example"
     }
   ],
+  "stopped_estimated": {
+    "runner": "runner_a",
+    "session_ref": "runner_session_a",
+    "log_incarnation": "log_a",
+    "seq": 46,
+    "run_id": "run_b",
+    "step_id": "step_e",
+    "attempt": 1,
+    "terminal_status": "cancelled",
+    "attempt_id": "attempt_invented_e",
+    "harness": "host_a",
+    "session": "session_a",
+    "provider": "provider_a",
+    "model": "model_a",
+    "input_tokens": 84,
+    "output_tokens": 12,
+    "estimated": ["output_tokens"],
+    "started_at_ms": 1790000004001,
+    "finished_at_ms": 1790000005000
+  },
+  "stopped_crash_input_estimated": {
+    "runner": "runner_a",
+    "session_ref": "runner_session_a",
+    "log_incarnation": "log_a",
+    "seq": 47,
+    "run_id": "run_c",
+    "step_id": "step_f",
+    "attempt": 1,
+    "terminal_status": "interrupted",
+    "attempt_id": "attempt_invented_f",
+    "harness": "host_a",
+    "session": "session_a",
+    "provider": "provider_a",
+    "model": "model_a",
+    "input_tokens": 64,
+    "estimated": ["input_tokens"],
+    "started_at_ms": 1790000005001,
+    "finished_at_ms": 1790000006000
+  },
+  "refused_estimated": [
+    {"name": "empty", "members": {"estimated": []}},
+    {"name": "unknown_counter", "members": {"estimated": ["prompt_tokens"]}},
+    {"name": "absent_counter", "members": {"estimated": ["reasoning_tokens"]}},
+    {"name": "duplicate_counter", "members": {"estimated": ["output_tokens", "output_tokens"]}},
+    {"name": "completed", "members": {"terminal_status": "completed"}}
+  ],
   "valid_policies": [
     {
       "granularity": "per_attempt",

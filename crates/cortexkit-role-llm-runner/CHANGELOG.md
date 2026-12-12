@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.10.25
+
+- Record estimated counters on stopped `step.finished.v1` events. Run usage
+  can include stopped steps with output and identify totals that include an
+  estimate. The new members are omitted when not used.
+
 ## 0.10.24
 
 - Add the `block_order` capability and subscription opt-in: ordered assistant

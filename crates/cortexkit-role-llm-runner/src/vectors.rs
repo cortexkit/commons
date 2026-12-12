@@ -526,6 +526,10 @@ pub const FILES: &[(&str, &str)] = &[
         include_str!("../test-vectors/llm-runner-v1/run_status.usage_reasoning.json"),
     ),
     (
+        "run_status.usage_stopped.json",
+        include_str!("../test-vectors/llm-runner-v1/run_status.usage_stopped.json"),
+    ),
+    (
         "run_status.usage_unreported_step.json",
         include_str!("../test-vectors/llm-runner-v1/run_status.usage_unreported_step.json"),
     ),

@@ -9,7 +9,9 @@
 use std::collections::BTreeSet;
 
 use cortexkit_role_llm_runner::step_events::StepFinished;
-use cortexkit_usage_steps::{feed_host_for_harness, live_row_identity, StepRow, FEED_HOSTS};
+use cortexkit_usage_steps::{
+    feed_host_for_harness, live_row_estimated, live_row_identity, StepRow, FEED_HOSTS,
+};
 
 /// An event with every member present, optional ones included.
 fn full_event() -> StepFinished {
@@ -22,7 +24,7 @@ fn full_event() -> StepFinished {
         "step_id": "step_ex",
         "attempt": 1,
         "attempt_id": "att_ex",
-        "terminal_status": "completed",
+        "terminal_status": "cancelled",
         "harness_step_ref": "hstep_ex",
         "provider_request_id": "preq_ex",
         "harness": "codex",
@@ -43,6 +45,10 @@ fn full_event() -> StepFinished {
         "reasoning_tokens": 10,
         "cache_write_5m_tokens": 16,
         "cache_write_1h_tokens": 17,
+        "estimated": [
+            "input_tokens", "cached_input_tokens", "cache_write_tokens", "cache_write_5m_tokens",
+            "cache_write_1h_tokens", "output_tokens", "reasoning_tokens"
+        ],
         "reasoning_included_in_output": true,
         "request_body_bytes": 18,
         "context_limit": 19,
@@ -73,6 +79,7 @@ const EVENT_MEMBERS: &[&str] = &[
     "cache_write_tokens",
     "cached_input_tokens",
     "context_limit",
+    "estimated",
     "finish_reason",
     "finished_at_ms",
     "harness",
@@ -115,11 +122,9 @@ const SAME_NAME: &[&str] = &[
     "signed_floor",
 ];
 
-/// Members both shapes carry under the same name but not always with the same
-/// meaning. With a host record the row's `harness` is the feed host mapped
-/// from the event's `harness`; otherwise it is the event's `runner`. See
-/// `live_row_identity`.
-const SAME_NAME_NOT_ALWAYS_SAME_MEANING: &[&str] = &["harness"];
+/// Same-name members mapped by `live_row_identity` or `live_row_estimated`
+/// instead of copied as-is.
+const SAME_NAME_MAPPED: &[&str] = &["harness", "estimated"];
 
 /// Row member and the event member whose value it carries under another name.
 const RENAMED: &[(&str, &str)] = &[
@@ -179,14 +184,13 @@ fn shared_member_names_match_the_runner_step_event() {
     full_row.system_digest = Some("system-a".into());
     full_row.signed_floor = Some("entry-a".into());
     full_row.cause = Some(cortexkit_usage_steps::Cause::Unexplained);
+    full_row.estimated = vec!["output".to_owned()];
     assert_eq!(member_names(serde_json::to_value(full_row).unwrap()), row);
 
     let shared: BTreeSet<String> = event.intersection(&row).cloned().collect();
     let same_meaning: BTreeSet<String> = SAME_NAME.iter().map(|m| m.to_string()).collect();
-    let different_meaning: BTreeSet<String> = SAME_NAME_NOT_ALWAYS_SAME_MEANING
-        .iter()
-        .map(|m| m.to_string())
-        .collect();
+    let different_meaning: BTreeSet<String> =
+        SAME_NAME_MAPPED.iter().map(|m| m.to_string()).collect();
     assert!(
         same_meaning.is_disjoint(&different_meaning),
         "a member is listed both as carried unchanged and as meaning something else: {:?}",
@@ -203,9 +207,43 @@ fn shared_member_names_match_the_runner_step_event() {
     for member in &different_meaning {
         assert!(
             !RENAMED.iter().any(|(row_member, _)| row_member == member),
-            "{member} comes from the identity rule, not from one event member"
+            "{member} is mapped, not copied from an event member under another name"
         );
     }
+}
+
+#[test]
+fn stopped_step_estimates_map_to_closed_row_counter_names() {
+    let event = full_event();
+    event.check().unwrap();
+    let mut row: StepRow = serde_json::from_str(include_str!(
+        "../test-vectors/usage-steps-v1/read/row-every-member.json"
+    ))
+    .unwrap();
+    assert!(!serde_json::to_value(&row)
+        .unwrap()
+        .as_object()
+        .unwrap()
+        .contains_key("estimated"));
+    row.estimated = live_row_estimated(event.estimated.as_deref().unwrap());
+    let value = serde_json::to_value(&row).unwrap();
+    assert_eq!(
+        value["estimated"],
+        serde_json::json!([
+            "input",
+            "cache_read",
+            "cache_write",
+            "cache_write_5m",
+            "cache_write_1h",
+            "output",
+            "reasoning"
+        ])
+    );
+    assert!(StepRow::check_closed(&value).is_ok());
+    assert_eq!(
+        serde_json::from_value::<StepRow>(value).unwrap().estimated,
+        row.estimated
+    );
 }
 
 fn identity_of(event: &StepFinished) -> Option<(String, String)> {
