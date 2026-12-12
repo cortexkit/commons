@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.3
+
+- Add `RefuseReason` and an optional `SpendLimit.reason` so a refusal can say
+  that spending totals could not be checked. The Rust change is additive:
+  `SpendLimit` is non-exhaustive. The wire change is additive too: older
+  decoders ignore the new member, and an omitted reason means `limit_reached`.
+
 ## 0.1.2
 
 - Add `decode_verdict_reply` and `decode_release_reply` to read the owner's

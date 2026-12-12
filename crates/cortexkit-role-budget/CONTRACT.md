@@ -106,30 +106,39 @@ SpendLimit = {
   period:       "day" | "month",
   limit_nanos:  integer,
   spent_nanos:  integer,   // counted spend plus open reservations this period, before this request
-  resets_at_ms: integer    // when this period ends
+  resets_at_ms: integer,   // when this period ends
+  reason?:      "limit_reached" | "totals_unsynced"
 }
 ```
 
-Readers keep a scope or period they don't recognise as an unknown value and still decode the rest of the reply, so a later release can add values without every reader updating first.
+Readers keep a scope, period or reason they don't recognise as an unknown
+value and still decode the rest of the reply, so a later release can add
+values without every reader updating first.
 
 - **allow:** spend. When any limit applies, the owner places a **hold** and
   returns its `hold_id` and expiry. With no limit set it answers `allow` with
   no hold. **[pinned]** A spender never reads "no hold" as "no limit"; it only
   records an id when one is present.
-- **refuse:** do not spend. `limit` is the first limit the request would
-  cross.
+- **refuse:** do not spend. `limit.reason` says why the owner refused with
+  this limit. Only these values are defined:
+  - `limit_reached` (the default when `reason` is absent): `limit` is the
+    first limit the request would cross. The owner omits `reason` in this case.
+  - `totals_unsynced`: the owner could not check the other computers' spending
+    totals for `limit` and is set to stop limited spend when that happens.
 - **pending:** a card asks the person, because the at-limit setting is "card"
   (the preset of the strictest safety level, Locked). Do not spend yet. "Allow this once" on the card
   allows that one `request_id` beyond the limit.
 
-**[pinned]** A `pending` answer is never final. A run pauses and asks again
-with the same `request_id`; a single request is refused to its caller with
-`spend_limit_reached` carrying `card_id`, and the caller may retry it.
+**[pinned]** `limit.reason` is set only on a `refuse` verdict and its relayed
+`spend_limit_reached` detail, never on a `pending` verdict. A `pending` answer
+is never final. A run pauses and asks again with the same `request_id`; a
+single request is refused to its caller with `spend_limit_reached` carrying
+`card_id`, and the caller may retry it.
 
 **[pinned]** Work that cannot pause (a live call, live dictation) ends
-cleanly at a refusal or a pending card instead: the call says in one sentence
-that the spending limit was reached and hangs up, with its usage recorded and
-its transcript delivered; dictation ends keeping its text.
+cleanly at a refusal or a pending card instead: the call explains in one
+sentence why spending stopped and hangs up, with its usage recorded and its
+transcript delivered; dictation ends keeping its text.
 
 ### Holds
 
@@ -183,6 +192,11 @@ with the code `spend_limit_reached` and this `detail`:
 ```
 { limit: SpendLimit, card_id?: string }
 ```
+
+**[pinned]** A spender relays the owner's `limit` unchanged, including any
+`reason` it doesn't recognise. An omitted reason means `limit_reached`. For
+`totals_unsynced`, the spender must not say "limit reached": the limit may
+not have been reached; the totals could not be checked.
 
 `card_id` is present while a card is open. The code means "a spending limit
 the person set", never "out of quota", and is never mixed with

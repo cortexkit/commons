@@ -1,19 +1,24 @@
 use std::{collections::BTreeSet, fs, path::Path};
 
 use cortexkit_role_budget::{
-    decode_release_reply, decode_verdict_reply, validate_verdict_request, Kind, ReleaseReply,
-    ReleaseRequest, ReplyDecodeError, SpendLimit, SpendLimitReached, Verdict, VerdictRequest,
-    MALFORMED, MAX_NANOS, NOT_PERMITTED, SPEND_LIMIT_REACHED,
+    decode_release_reply, decode_verdict_reply, validate_verdict_request, Kind, RefuseReason,
+    ReleaseReply, ReleaseRequest, ReplyDecodeError, SpendLimit, SpendLimitReached, Verdict,
+    VerdictRequest, MALFORMED, MAX_NANOS, NOT_PERMITTED, SPEND_LIMIT_REACHED,
 };
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
 const REQUESTS: &[&str] = &["verdict-request.json", "verdict-extension-request.json"];
+const UNSYNCED_VERDICT: &str = "verdict-refuse-totals-unsynced.json";
+const UNKNOWN_REASON_VERDICT: &str = "verdict-refuse-unknown-reason.json";
+const UNSYNCED_REFUSAL: &str = "refusal-spend-limit-reached-totals-unsynced.json";
 const VERDICTS: &[&str] = &[
     "verdict-allow-with-hold.json",
     "verdict-allow.json",
     "verdict-refuse.json",
+    UNSYNCED_VERDICT,
+    UNKNOWN_REASON_VERDICT,
     "verdict-pending.json",
 ];
 const RELEASES: &[&str] = &[
@@ -25,6 +30,7 @@ const REFUSALS: &[&str] = &[
     "refusal-spend-limit-reached.json",
     "refusal-malformed.json",
     "refusal-not-permitted.json",
+    UNSYNCED_REFUSAL,
 ];
 
 fn vectors() -> &'static Path {
@@ -84,6 +90,60 @@ fn budget_samples_round_trip_exactly() {
         round_trip::<ErrorBody<Value>>(REFUSALS[2]).code,
         NOT_PERMITTED
     );
+}
+
+#[test]
+fn budget_refusal_reason_defaults_to_limit_reached() {
+    let Verdict::Refuse { limit } = round_trip("verdict-refuse.json") else {
+        panic!("expected a refusal");
+    };
+    assert_eq!(limit.reason, None);
+    assert_eq!(limit.effective_reason(), &RefuseReason::LimitReached);
+
+    let explicit = limit.with_reason(RefuseReason::LimitReached);
+    let encoded = serde_json::to_value(&explicit).unwrap();
+    assert_eq!(encoded["reason"], "limit_reached");
+    assert_eq!(
+        serde_json::from_value::<SpendLimit>(encoded).unwrap(),
+        explicit
+    );
+}
+
+#[test]
+fn budget_refusal_reason_is_relayed_in_the_limit() {
+    let refusal: ErrorBody<SpendLimitReached> = round_trip(UNSYNCED_REFUSAL);
+    assert_eq!(refusal.code, SPEND_LIMIT_REACHED);
+    for (name, reason) in [
+        (UNSYNCED_VERDICT, RefuseReason::TotalsUnsynced),
+        (
+            UNKNOWN_REASON_VERDICT,
+            RefuseReason::Other("future_reason".into()),
+        ),
+    ] {
+        let body = sample(name);
+        let Verdict::Refuse { limit } = decode_verdict_reply(&result_envelope(&body)).unwrap()
+        else {
+            panic!("expected a refusal in {name}");
+        };
+        assert_eq!(limit.reason.as_ref(), Some(&reason), "{name}");
+        assert_eq!(limit.effective_reason(), &reason, "{name}");
+
+        let detail = SpendLimitReached::new(limit);
+        let expected: Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(
+            reason.as_str(),
+            expected["limit"]["reason"].as_str().unwrap(),
+            "{name}"
+        );
+        assert_eq!(
+            serde_json::to_value(&detail).unwrap()["limit"],
+            expected["limit"],
+            "{name}"
+        );
+        if reason == RefuseReason::TotalsUnsynced {
+            assert_eq!(refusal.detail.as_ref(), Some(&detail));
+        }
+    }
 }
 
 fn result_envelope(body: &[u8]) -> Vec<u8> {

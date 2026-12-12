@@ -107,6 +107,46 @@ impl From<Period> for String {
     }
 }
 
+/// Why the budget owner refused a request with this limit.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(from = "String", into = "String")]
+#[non_exhaustive]
+pub enum RefuseReason {
+    LimitReached,
+    TotalsUnsynced,
+    Other(String),
+}
+
+impl RefuseReason {
+    pub fn as_str(&self) -> &str {
+        match self {
+            Self::LimitReached => "limit_reached",
+            Self::TotalsUnsynced => "totals_unsynced",
+            Self::Other(value) => value.as_str(),
+        }
+    }
+}
+
+impl From<String> for RefuseReason {
+    fn from(value: String) -> Self {
+        match value.as_str() {
+            "limit_reached" => Self::LimitReached,
+            "totals_unsynced" => Self::TotalsUnsynced,
+            _ => Self::Other(value),
+        }
+    }
+}
+
+impl From<RefuseReason> for String {
+    fn from(value: RefuseReason) -> Self {
+        match value {
+            RefuseReason::LimitReached => "limit_reached".into(),
+            RefuseReason::TotalsUnsynced => "totals_unsynced".into(),
+            RefuseReason::Other(value) => value,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[non_exhaustive]
 pub struct SpendLimit {
@@ -121,6 +161,9 @@ pub struct SpendLimit {
     #[serde(with = "nanos")]
     pub spent_nanos: u64,
     pub resets_at_ms: u64,
+    /// Only set on a refusal and its relayed detail, never on a pending verdict.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<RefuseReason>,
 }
 
 impl SpendLimit {
@@ -138,12 +181,24 @@ impl SpendLimit {
             limit_nanos,
             spent_nanos,
             resets_at_ms,
+            reason: None,
         }
     }
 
     pub fn with_id(mut self, id: impl Into<String>) -> Self {
         self.id = Some(id.into());
         self
+    }
+
+    pub fn with_reason(mut self, reason: RefuseReason) -> Self {
+        self.reason = Some(reason);
+        self
+    }
+
+    /// On a refusal, an omitted reason means the limit was reached.
+    pub fn effective_reason(&self) -> &RefuseReason {
+        static DEFAULT_REASON: RefuseReason = RefuseReason::LimitReached;
+        self.reason.as_ref().unwrap_or(&DEFAULT_REASON)
     }
 }
 
