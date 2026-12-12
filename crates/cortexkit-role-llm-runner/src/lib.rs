@@ -239,6 +239,8 @@ pub mod capabilities {
     pub const TOOL_ROUTES: &str = "tool_routes";
     /// Provider service levels, route support and truthful served-tier usage.
     pub const SERVICE_TIER: &str = "service_tier";
+    /// The runner serves explicit persistent reasoning on supported models and planes.
+    pub const PERSISTENT_REASONING: &str = "persistent_reasoning";
     /// Durable owner-selected model and default tier for subsequent runs.
     /// Requires `plans`; refreshing the choice also requires `session_change`.
     pub const HEAD_SELECTION: &str = "head_selection";
@@ -534,6 +536,7 @@ pub mod capabilities {
         (TOOL_UPFRONT, &[ops::SESSION_SEND]),
         (PLAN_FACTS, &[ops::SESSION_SEND, ops::SESSION_REFRESH]),
         (SERVICE_TIER, &[ops::SESSION_SEND]),
+        (PERSISTENT_REASONING, &[ops::SESSION_SEND]),
         (HEAD_SELECTION, &[ops::SESSION_SEND, ops::SESSION_HEAD]),
         (
             SESSION_RETENTION,

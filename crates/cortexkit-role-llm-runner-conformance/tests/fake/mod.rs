@@ -406,9 +406,8 @@ pub struct Defects {
     pub structured_output_host_unsupported: bool,
     pub structured_output_claims_host_unsupported: bool,
     pub structured_output_hides_host_unsupported: bool,
-    /// role.describe declares `interrupt`, which the runner does not serve
-    /// and the subject does not declare.
-    pub claim_unserved_group: bool,
+    /// Add a group to `role.describe` but not to the subject's capabilities.
+    pub claim_unserved_group: Option<&'static str>,
     /// A guaranteed runner falsely answers pending for a steer send.
     pub guaranteed_steer_pending: bool,
     /// Answer `pending` to a steer sent into a running turn held by a tool
@@ -3684,8 +3683,8 @@ impl Module {
 
     fn describe(&self, params: &Value) -> Reply {
         let mut capabilities = self.world.groups.clone();
-        if self.world.defects.claim_unserved_group {
-            capabilities.push(groups::INTERRUPT.to_owned());
+        if let Some(group) = self.world.defects.claim_unserved_group {
+            capabilities.push(group.to_owned());
         }
         let mut served: Vec<String> = vec![ops::ROLE_DESCRIBE.into(), ops::SESSION_BASELINE.into()];
         if self.world.serves(groups::RETENTION) {

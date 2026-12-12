@@ -670,6 +670,10 @@ pub const FILES: &[(&str, &str)] = &[
         include_str!("../test-vectors/llm-runner-v1/spend-limit-pause.json"),
     ),
     (
+        "persistent-reasoning.json",
+        include_str!("../test-vectors/llm-runner-v1/persistent-reasoning.json"),
+    ),
+    (
         "steer-frame-claude-code-v1/README.md",
         include_str!("../test-vectors/llm-runner-v1/steer-frame-claude-code-v1/README.md"),
     ),
@@ -906,6 +910,131 @@ mod tests {
 
     fn dir() -> String {
         format!("{}/test-vectors/{DIR}", env!("CARGO_MANIFEST_DIR"))
+    }
+
+    #[test]
+    fn persistent_reasoning_send_modes_round_trip() {
+        use crate::send::{ReasoningMode, SendRequest};
+
+        let file = load("persistent-reasoning.json");
+        for (name, mode) in [
+            ("send", None),
+            ("persistent", Some(ReasoningMode::Persistent)),
+            ("future", Some(ReasoningMode::Other("future-mode".into()))),
+        ] {
+            let request: SendRequest = round_trip(name, &file[name]);
+            assert_eq!(request.reasoning_mode, mode);
+            assert!(!request.runner_params.contains_key("reasoning_mode"));
+        }
+        let send = SendRequest::new("Check later.", "ordinary");
+        assert_eq!(serde_json::to_value(send).unwrap(), file["send"]);
+        let send = SendRequest::new("Check later.", "persistent")
+            .with_reasoning_mode(ReasoningMode::Persistent);
+        assert_eq!(serde_json::to_value(send).unwrap(), file["persistent"]);
+    }
+
+    #[test]
+    fn persistent_reasoning_checks_effort_tools_and_model_support() {
+        use crate::{errors, send::SendRequest};
+        let file = load("persistent-reasoning.json");
+        for (name, effort, declared, supported, disabled, refusal) in [
+            ("send", true, false, false, false, None),
+            ("persistent", false, true, true, false, None),
+            ("with_tools_disabled", false, true, true, false, None),
+            (
+                "with_tools_disabled",
+                false,
+                true,
+                true,
+                true,
+                Some("invalid_params"),
+            ),
+            (
+                "with_effort",
+                true,
+                true,
+                true,
+                false,
+                Some("invalid_params"),
+            ),
+            (
+                "persistent",
+                false,
+                false,
+                true,
+                false,
+                Some("unsupported_mode"),
+            ),
+            (
+                "persistent",
+                false,
+                true,
+                false,
+                false,
+                Some("unsupported_mode"),
+            ),
+            (
+                "future",
+                false,
+                true,
+                true,
+                false,
+                Some("unsupported_future_mode"),
+            ),
+        ] {
+            let request: SendRequest = round_trip(name, &file[name]);
+            let result = request.check_reasoning_mode(effort, declared, supported, disabled);
+            if let Some(refusal) = refusal {
+                let problem = result.unwrap_err();
+                assert_eq!(problem.code(), file[refusal]["code"], "{name}");
+                assert_eq!(problem.detail(), file[refusal]["detail"], "{name}");
+            } else {
+                assert_eq!(result, Ok(()), "{name}");
+            }
+        }
+        assert!(errors::CODES.contains(&errors::REASONING_MODE_UNSUPPORTED));
+        assert!(!errors::is_retryable(errors::REASONING_MODE_UNSUPPORTED));
+        assert!(!errors::is_wait(errors::REASONING_MODE_UNSUPPORTED));
+    }
+
+    #[test]
+    fn persistent_reasoning_describe_requires_session_send() {
+        use crate::{
+            capabilities,
+            describe::{check_describe, DescribeProblem},
+            ops,
+        };
+
+        let file = load("persistent-reasoning.json");
+        let mut describe = file["describe"].clone();
+        assert_eq!(capabilities::PERSISTENT_REASONING, "persistent_reasoning");
+        assert!(check_describe(&describe)
+            .unwrap()
+            .declares(capabilities::PERSISTENT_REASONING));
+        describe["majors"][0]["ops"].as_array_mut().unwrap().pop();
+        assert_eq!(
+            check_describe(&describe),
+            Err(vec![DescribeProblem::GroupIncomplete {
+                capability: capabilities::PERSISTENT_REASONING,
+                op: ops::SESSION_SEND,
+            }])
+        );
+    }
+
+    #[test]
+    fn persistent_reasoning_deadline_error_round_trips() {
+        use crate::{
+            errors::provider_codes,
+            run::{states, RunResult},
+        };
+
+        let file = load("persistent-reasoning.json");
+        let result: RunResult = round_trip("deadline_result", &file["deadline_result"]);
+        assert_eq!(result.state, states::ERROR);
+        let error = result.error.unwrap();
+        assert_eq!(error.class, "permanent");
+        assert_eq!(error.provider_code, provider_codes::REASONING_DEADLINE);
+        assert!(provider_codes::CODES.contains(&provider_codes::REASONING_DEADLINE));
     }
 
     #[test]

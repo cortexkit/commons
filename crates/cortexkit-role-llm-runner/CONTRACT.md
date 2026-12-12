@@ -414,6 +414,7 @@ format stays between the catalog and the runner.
 | `admission_reports` | No added op or describe prerequisite; runner-held admissions and runner-sent blocking observations | §9.3.3 |
 | `account_route` | `session.send` account admission names; requires `routed_accounts` | §9.3.3 |
 | `service_tier` | `session.send`; supported levels in discovery, fixed per-run sends and applied/served usage | §9.3.2 |
+| `persistent_reasoning` | `session.send` with `reasoning_mode: "persistent"`; no added op or discovery metadata | §9.3.7 |
 | `head_selection` | `session.send`, `session.head`; requires `plans`; selection through `session.refresh` additionally requires `session_change` | §9.3.4 |
 | `cache_policy` | `session.send`; flag accepting `cache`, no discovery metadata | §9.3.5 |
 | `cache_tool_waits` | `session.send`; requires `cache_policy`; flag accepting `keep_warm: tool_waits`, no discovery metadata | §9.3.5 |
@@ -1793,6 +1794,10 @@ display-ready row for an app's reader on a runner declaring
   text parts as `run.result` does (§6). Media is described by the
   `media_ref` descriptors mode serves (§4.2), never inlined; a URL stays a
   URL.
+- [pinned] A runner's own tools for persistent reasoning (§9.3.7) appear in
+  transcripts as ordinary tool calls and results from a namespace no plan
+  names. Readers render them generically, not as unknown plan tools or plan
+  violations.
 - [pinned] **Host-written parts (added in 0.8.32, widened
   in 0.8.46 and 0.8.48).** Any display part of a `user`, `assistant` or native
   `synthetic` entry may carry `host: true`: the host wrote that part, not the
@@ -3010,6 +3015,10 @@ whichever runner served it.
   an unknown normalized value is likewise not proof of completeness. A
   consumer publishing model output must not pass an output-cap truncation
   off as a complete reply.
+- [pinned] If the provider cuts a persistent run's reply at the persistent
+  reasoning deadline (§9.3.7), the run ends `error` with
+  `provider_code: "reasoning_deadline"` and `class: "permanent"` (§12.2),
+  keeping the partial reply in the transcript rather than treating it as complete.
 - [pinned] `finish` is absent, never guessed, if no model step ran or the
   last model step's provider or host reported no reason. Do not infer it
   from token counts, the run state, an earlier step, or an earlier run. A
@@ -4591,6 +4600,39 @@ it lets waiting plan changes apply.
 - [pinned] No rollout gate is needed: a compaction provider that predates
   `effort_change` decodes it as an unknown cause and counts it as a lost cache
   (W1.5).
+
+### 9.3.7 `persistent_reasoning`: explicit per-run reasoning mode
+
+- [pinned] `session.send` accepts the optional top-level string
+  `reasoning_mode` (`SendRequest::reasoning_mode`). The defined value is
+  `"persistent"`; omission leaves ordinary reasoning unchanged. Routing
+  selects persistent reasoning only from an explicit `<model>:persistent`
+  pin. The runner never enables it on its own.
+- [pinned] A runner that serves `"persistent"` declares
+  `persistent_reasoning` in `role.describe.capabilities`. It admits the mode
+  only when `capability.persistent_reasoning` is true in the model catalog
+  for the served model and plane. A runner without the group, or serving a
+  model or plane without that support, refuses the send before any run record
+  as `reasoning_mode_unsupported` (§12.1), naming the requested mode. Readers
+  preserve unknown mode strings on decode and encode; a runner refuses them
+  with the same code, never falling back to ordinary reasoning.
+- [pinned] Reasoning effort remains runner-defined. A runner that serves the
+  mode documents which `runner_params` keys set reasoning effort (the model's
+  `variant` in §9.3.6 or a runner-specific effort key). A send setting both
+  `reasoning_mode` and an effort parameter is refused before any run record
+  as `invalid_params` with `detail.field: "reasoning_mode"`.
+- [pinned] On a persistent run the runner may offer tools of its own from a
+  namespace no plan names, such as `clock.curr_time` and `clock.sleep` on
+  ChatGPT sign-ins. Only tools the runner owns for the persistent loop are
+  exempt from the plan offered-set gate (§10.2), never plan tools. They appear
+  in the transcript as ordinary tools (§4.7). A run sleeping in such a tool
+  stays `active`; there is no new pause state.
+- [pinned] `tools: []` still means no tools at all, including host built-ins
+  (§9.3.1). A runner whose persistent mode requires one of its own tools or a
+  provider-hosted tool such as a clock refuses a persistent send to which
+  `tools: []` applies as `invalid_params` with `detail.field: "reasoning_mode"`,
+  before any run record. It does not silently run persistent mode without
+  those tools.
 
 ### 9.4 `structured_output`: schema-shaped run output
 
@@ -8170,7 +8212,9 @@ every request, answer and refusal.
   unless the host refuses it first: a host that checks each call against the
   tools of the request that produced it refuses a call to a tool that request
   didn't list before the runner sees it, and that refusal, in the host's own
-  words, stands. The same holds after an apply at a run's first request.
+  words, stands. The same holds after an apply at a run's first request. The
+  only exception is a tool the runner itself owns and offers for the persistent
+  reasoning loop (§9.3.7), not a plan tool.
 - [pinned] **Scope.** A mid-run apply changes only the `tools` and
   `system_text` surfaces (`session_change::surfaces`), `upfront` lists
   included (§9.18). Every other part of a change keeps its own rule: senders
@@ -8588,6 +8632,8 @@ treats it as a terminal refusal of that one request.
 | `unsupported` | `session.promote` without `send_promote`, or on a harness without `steer` (§9.24) | — | no |
 | `send_retracted` | a re-send of a send whose submission `session.retract` withdrew (§9.2) | — | no |
 | `delivery_unsupported` | a send whose legacy delivery mode is undeclared, or a `delivery_order` list with no declared member (§9.7) | `delivery`: the mode string or the ordered list as sent | no |
+| `reasoning_mode_unsupported` | a send names an unknown mode, or the runner, served model or plane does not support the requested mode (§9.3.7); no run record | `class: "permanent"`, `reasoning_mode`: the mode string as sent | no |
+| `invalid_params` | a send combines `reasoning_mode` with explicitly set effort, or requests a persistent mode that needs tools with `tools: []` (§9.3.7); no run record | `field: "reasoning_mode"` | no |
 | `run_paused` | a send behind a paused run that the runner refuses rather than queues (§9) | `{run_id, reason}` | no |
 | `scope_owner_mismatch` | a scoped session-creating send disallowed by §9's creation policy: a plain-scope non-owner, a run-scope owner, or an opener rejected by the runner's optional flow or run policy; or an owner-only call from anyone but the owner: `session.send` (except an admitted unkeyed non-owner send, §9, or, on a `delivery_order` runner, a send from a sender the plan names, §9.7; all subject to §9's frozen-send checks), `session.baseline`, `run.cancel` (except `now` from that session's current interrupt-granted plan sender on a `run_cancel_by_interrupt` runner, §6.2), `session.retract` (except that submission's recorded daemon-attested sender on a `retract_own_send` runner, §9.2), `session.adopt` (§9.5), `session.user_command` or `session.user_command_status` (§9.10), or a `retention_policy` replacing a runner-sourced policy from anyone but the session's owner (§9.14) | the accepted identity | no |
 | `scope_sender_mismatch` | a later send's attested opener differs from the frozen sender (§9); checked before flow, run and agent | `{field: "sender"}` | no |
@@ -8882,6 +8928,7 @@ The provider codes this role names:
 | `output_ceiling` | the provider's output-token ceiling prevents a complete response |
 | `output_limit` | three consecutive model steps ended at the output limit with an unfinished tool call (§14.7); `class: "permanent"` |
 | `tool_loop` | the runner stopped a loop of identical calls, or a short cycle of calls, with identical results (§14.7); `class: "permanent"` |
+| `reasoning_deadline` | the provider cut the reply at the persistent reasoning deadline (§6.6); `class: "permanent"`, partial reply kept |
 | `response_deadline` | the provider's response deadline ended the request |
 | `account_limit_exhausted` | the provider account's usage limit is exhausted |
 | `concurrency_full` | routing's in-flight capacity is occupied; wait, never fail the work (§12.1) |
@@ -9655,12 +9702,12 @@ tool's outcome (§14.6). Added in 0.10.1.
   repetitions of a cycle of up to 8 calls are identical (the same calls with
   the same canonical arguments, in the same order, with byte-identical
   results), it may decline the call that would start the 20th repetition and
-  end the run with `tool_loop` as above. Text added after 0.10.22; no type
-  changed.
+  end the run with `tool_loop` as above. Added in 0.10.23; no type changed.
 
 ## 15. Conformance suite
 
-`cortexkit-role-llm-runner-conformance` 0.18.2 pins this 0.10.2 contract.
+`cortexkit-role-llm-runner-conformance` 0.19.23 pins this 0.10.23 contract.
+The existing describe-group check includes `persistent_reasoning`.
 The opt-in `restart_survival_*` cases run crash and orderly experiments when
 an adapter declares `host_survives_restart: true`; otherwise they are not
 applicable, and the existing crash cases remain unchanged.

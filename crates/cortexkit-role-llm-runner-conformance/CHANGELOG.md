@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.19.23
+
+- Pin llm-runner 0.10.23 and recognize `persistent_reasoning` in the existing
+  describe-group check. No new cases.
+
 ## 0.19.22
 
 - Pin llm-runner 0.10.22 (head `last_run_spend_limit`). No check changes.

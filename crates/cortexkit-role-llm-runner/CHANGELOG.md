@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.10.23
+
+- Add the explicit per-run `session.send` member `reasoning_mode: "persistent"`
+  and the `persistent_reasoning` capability. A send cannot combine a mode with
+  explicit reasoning effort, and a runner refuses unsupported or unknown modes
+  as `reasoning_mode_unsupported` before recording a run.
+- A persistent reasoning deadline ends the run with `reasoning_deadline`, a
+  permanent error that keeps the partial reply. Runner-owned persistent tools
+  appear as ordinary transcript calls and do not pause the run.
+- A runner may also end a run with `tool_loop` when the last 19 repetitions of a
+  short cycle (up to 8 calls, the same arguments in the same order, byte-identical
+  results) are identical (§14.7). Text only.
+
 ## 0.10.22
 
 - Add `last_run_spend_limit` on `session.head`, beside `last_run_state`: the `budget/v1` spend limit (and open card id) while the last run is paused for `spend_limit`, in the same shape `run.status` carries, so apps word the pause and its reset time from the head alone. `LastRunState` itself is unchanged.

@@ -1,0 +1,40 @@
+{
+  "describe": {
+    "majors": [{"version": "llm-runner/v1", "ops": ["role.describe", "session.baseline", "session.send"], "stability": "alpha"}],
+    "implementation_version": "1.0.0",
+    "capabilities": ["persistent_reasoning"],
+    "session_capabilities_from": "baseline"
+  },
+  "send": {"prompt": "Check later.", "send_id": "ordinary"},
+  "persistent": {"prompt": "Check later.", "send_id": "persistent", "reasoning_mode": "persistent"},
+  "with_effort": {"prompt": "Check later.", "send_id": "with-effort", "reasoning_mode": "persistent", "variant": "high"},
+  "with_tools_disabled": {"prompt": "Check later.", "send_id": "without-tools", "reasoning_mode": "persistent", "tools": []},
+  "future": {"prompt": "Check later.", "send_id": "future", "reasoning_mode": "future-mode"},
+  "invalid_params": {
+    "code": "invalid_params",
+    "message": "The requested reasoning mode conflicts with a send setting.",
+    "detail": {"field": "reasoning_mode"}
+  },
+  "unsupported_mode": {
+    "code": "reasoning_mode_unsupported",
+    "message": "Persistent reasoning is not supported on this route.",
+    "detail": {"class": "permanent", "reasoning_mode": "persistent"}
+  },
+  "unsupported_future_mode": {
+    "code": "reasoning_mode_unsupported",
+    "message": "The runner does not recognize this reasoning mode.",
+    "detail": {"class": "permanent", "reasoning_mode": "future-mode"}
+  },
+  "codes": [
+    {"code": "reasoning_mode_unsupported", "retryable": false}
+  ],
+  "deadline_result": {
+    "run_id": "example-run",
+    "state": "error",
+    "error": {
+      "class": "permanent",
+      "message": "The provider cut the reply at the persistent reasoning deadline.",
+      "provider_code": "reasoning_deadline"
+    }
+  }
+}

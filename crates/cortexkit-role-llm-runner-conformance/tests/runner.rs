@@ -2351,16 +2351,18 @@ async fn step_recorded_dispatch_twice_fails() {
 
 #[tokio::test]
 async fn a_group_claimed_on_the_wire_but_skipped_by_the_suite_fails_the_groups_case() {
-    let report = run(&FakeSubject::new(Defects {
-        claim_unserved_group: true,
-        ..Defects::default()
-    }))
-    .await;
-    let reason = failed(&report, "role_describe_groups_complete");
-    assert!(
-        reason.contains("declares interrupt, which the subject does not"),
-        "{reason}"
-    );
+    for group in ["interrupt", "persistent_reasoning"] {
+        let report = run(&FakeSubject::new(Defects {
+            claim_unserved_group: Some(group),
+            ..Defects::default()
+        }))
+        .await;
+        let reason = failed(&report, "role_describe_groups_complete");
+        assert!(
+            reason.contains(&format!("declares {group}, which the subject does not")),
+            "{reason}"
+        );
+    }
 }
 
 #[tokio::test]

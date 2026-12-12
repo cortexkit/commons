@@ -81,6 +81,8 @@ pub enum Capability {
     PlanView,
     /// Provider service levels; the kit checks omitted served metadata on unknown wires.
     ServiceTier,
+    /// Explicit persistent reasoning on supported models and planes.
+    PersistentReasoning,
     /// Durable plan-selected model and next-run tier.
     HeadSelection,
     /// In-place pruning of archived reasoning, with the native fixture hooks.
@@ -277,6 +279,7 @@ impl Capability {
         Self::SessionClass,
         Self::PlanView,
         Self::ServiceTier,
+        Self::PersistentReasoning,
         Self::HeadSelection,
         Self::ArchivePrunesReasoning,
         Self::SystemTextDefault,
@@ -371,6 +374,7 @@ impl Capability {
             Self::SessionClass => groups::SESSION_CLASS,
             Self::PlanView => groups::PLAN_VIEW,
             Self::ServiceTier => groups::SERVICE_TIER,
+            Self::PersistentReasoning => groups::PERSISTENT_REASONING,
             Self::HeadSelection => groups::HEAD_SELECTION,
             Self::ArchivePrunesReasoning => groups::ARCHIVE_PRUNES_REASONING,
             Self::SystemTextDefault => groups::SYSTEM_TEXT_DEFAULT,

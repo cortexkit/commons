@@ -315,6 +315,8 @@ struct WireSendRequest {
     )]
     service_tier: Option<crate::service_tier::ServiceTier>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    reasoning_mode: Option<ReasoningMode>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     route_decision_id: Option<String>,
     #[serde(
         default,
@@ -345,6 +347,7 @@ impl From<WireSendRequest> for SendRequest {
             retention: wire.retention,
             retention_policy: wire.retention_policy,
             service_tier: wire.service_tier,
+            reasoning_mode: wire.reasoning_mode,
             route_decision_id: wire.route_decision_id,
             account_route: wire.account_route,
             runner_params: wire.runner_params,
@@ -378,6 +381,7 @@ impl From<SendRequest> for WireSendRequest {
             retention: request.retention,
             retention_policy: request.retention_policy,
             service_tier: request.service_tier,
+            reasoning_mode: request.reasoning_mode,
             route_decision_id: request.route_decision_id,
             account_route: request.account_route,
             runner_params: request.runner_params,
@@ -487,6 +491,73 @@ impl Budget {
     }
 }
 
+/// A per-run reasoning mode. Unknown wire strings are preserved for readers,
+/// but a runner cannot admit a mode it does not serve.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(from = "String", into = "String")]
+#[non_exhaustive]
+pub enum ReasoningMode {
+    Persistent,
+    Other(String),
+}
+
+impl ReasoningMode {
+    pub fn as_str(&self) -> &str {
+        match self {
+            Self::Persistent => "persistent",
+            Self::Other(mode) => mode,
+        }
+    }
+}
+
+impl From<String> for ReasoningMode {
+    fn from(mode: String) -> Self {
+        match mode.as_str() {
+            "persistent" => Self::Persistent,
+            _ => Self::Other(mode),
+        }
+    }
+}
+
+impl From<ReasoningMode> for String {
+    fn from(mode: ReasoningMode) -> Self {
+        match mode {
+            ReasoningMode::Persistent => "persistent".into(),
+            ReasoningMode::Other(mode) => mode,
+        }
+    }
+}
+
+/// A send-time reasoning mode refusal. Use [`Self::detail`] inside the
+/// error body, not beside its `code`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum ReasoningModeProblem {
+    WithEffort,
+    ToolsDisabled,
+    Unsupported(ReasoningMode),
+}
+
+impl ReasoningModeProblem {
+    pub fn code(&self) -> &'static str {
+        match self {
+            Self::WithEffort | Self::ToolsDisabled => crate::errors::INVALID_PARAMS,
+            Self::Unsupported(_) => crate::errors::REASONING_MODE_UNSUPPORTED,
+        }
+    }
+
+    pub fn detail(&self) -> Value {
+        match self {
+            Self::WithEffort | Self::ToolsDisabled => {
+                serde_json::json!({"field": "reasoning_mode"})
+            }
+            Self::Unsupported(mode) => {
+                serde_json::json!({"class": "permanent", "reasoning_mode": mode.as_str()})
+            }
+        }
+    }
+}
+
 /// The role's fields of a `session.send` request.
 ///
 /// Lenient on unknown fields: a runner's own send parameters (model,
@@ -543,6 +614,9 @@ pub struct SendRequest {
     /// Fixed by the send starting a run. Absent means standard for a new run,
     /// and inherits the run's level when steering or queueing into that run.
     pub service_tier: Option<crate::service_tier::ServiceTier>,
+    /// Explicit per-run mode, absent for ordinary reasoning. The runner's
+    /// own reasoning effort parameters remain in [`Self::runner_params`].
+    pub reasoning_mode: Option<ReasoningMode>,
     /// A caller's routing decision, fixed for the run. Runners obtaining
     /// accounts from routing forward it as `route.account_for.decision_id`
     /// with the account route's names, or this run's own names when absent.
@@ -738,6 +812,38 @@ impl SendRequest {
     ) -> Result<crate::service_tier::ServiceTier, crate::service_tier::TierProblem> {
         crate::service_tier::check_send(self.service_tier, running, wire, declared)
     }
+
+    pub fn with_reasoning_mode(mut self, mode: ReasoningMode) -> Self {
+        self.reasoning_mode = Some(mode);
+        self
+    }
+
+    /// Validate before writing a run record. `effort_requested` means the send
+    /// explicitly sets a runner-defined effort parameter, not a runner default.
+    /// Pass the runner's `persistent_reasoning` declaration and the catalog fact
+    /// for the served model and plane. `required_tools_disabled` means the
+    /// effective `tools: []` setting disables tools needed by persistent mode.
+    pub fn check_reasoning_mode(
+        &self,
+        effort_requested: bool,
+        declared: bool,
+        model_and_plane_support: bool,
+        required_tools_disabled: bool,
+    ) -> Result<(), ReasoningModeProblem> {
+        match &self.reasoning_mode {
+            None => Ok(()),
+            Some(_) if effort_requested => Err(ReasoningModeProblem::WithEffort),
+            Some(ReasoningMode::Persistent) if declared && model_and_plane_support => {
+                if required_tools_disabled {
+                    Err(ReasoningModeProblem::ToolsDisabled)
+                } else {
+                    Ok(())
+                }
+            }
+            Some(mode) => Err(ReasoningModeProblem::Unsupported(mode.clone())),
+        }
+    }
+
     /// Validate the plan's output-reference opt-in before any durable write.
     pub fn check_output_refs(&self, advertised: bool) -> Result<(), &'static str> {
         match &self.plan {
@@ -768,6 +874,7 @@ impl SendRequest {
             retention: None,
             retention_policy: None,
             service_tier: None,
+            reasoning_mode: None,
             route_decision_id: None,
             account_route: None,
             runner_params: Map::new(),

@@ -404,6 +404,10 @@ pub const SEND_RETRACTED: &str = "send_retracted";
 /// was written, and the send is never delivered in another mode instead.
 pub const DELIVERY_UNSUPPORTED: &str = "delivery_unsupported";
 
+/// A send requests a reasoning mode the runner does not serve. A permanent
+/// refusal before any run record, naming the mode in `detail.reasoning_mode`.
+pub const REASONING_MODE_UNSUPPORTED: &str = "reasoning_mode_unsupported";
+
 /// A send into a session whose last run is paused, other than the paused
 /// run's own retry or an interrupt. Nothing was written.
 pub const RUN_PAUSED: &str = "run_paused";
@@ -669,6 +673,7 @@ pub const CODES: &[&str] = &[
     UNSUPPORTED,
     SEND_RETRACTED,
     DELIVERY_UNSUPPORTED,
+    REASONING_MODE_UNSUPPORTED,
     RUN_PAUSED,
     SCOPE_OWNER_MISMATCH,
     SCOPE_SENDER_MISMATCH,
@@ -896,6 +901,9 @@ pub mod provider_codes {
     pub const OUTPUT_LIMIT: &str = "output_limit";
     /// The runner stopped a loop of identical calls with identical results.
     pub const TOOL_LOOP: &str = "tool_loop";
+    /// The provider cut the reply at the persistent-reasoning deadline.
+    /// A permanent run error that keeps the partial reply.
+    pub const REASONING_DEADLINE: &str = "reasoning_deadline";
     /// The provider's response deadline ended the request.
     pub const RESPONSE_DEADLINE: &str = "response_deadline";
     /// The account's usage limit is exhausted.
@@ -943,6 +951,7 @@ pub mod provider_codes {
         OUTPUT_CEILING,
         OUTPUT_LIMIT,
         TOOL_LOOP,
+        REASONING_DEADLINE,
         RESPONSE_DEADLINE,
         ACCOUNT_LIMIT_EXHAUSTED,
         ACCOUNT_SELECTION_REFUSED,
@@ -1184,12 +1193,14 @@ mod tests {
         let system_text_default = vectors::load("system-text-default.json");
         let session_retention = vectors::load("session-retention.json");
         let tag_read = vectors::load("tag-read.json");
+        let persistent_reasoning = vectors::load("persistent-reasoning.json");
         let cases: Vec<_> = vectors::cases(&file, "codes")
             .iter()
             .chain(vectors::cases(&output_refs, "codes"))
             .chain(vectors::cases(&system_text_default, "codes"))
             .chain(vectors::cases(&session_retention, "codes"))
             .chain(vectors::cases(&tag_read, "codes"))
+            .chain(vectors::cases(&persistent_reasoning, "codes"))
             .collect();
         let listed: Vec<&str> = cases
             .iter()
