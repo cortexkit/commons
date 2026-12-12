@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.6
+
+- Accept `subc-client-rs` 0.50 (`>=0.47.1, <0.51`), so consumers on 0.50.x can use the bus client. Tests use
+  `cortexkit-bus-testkit` 0.14.
+
 ## 0.5.5
 
 - Add `EventReader::pending()` to tell when a durable has no unread or
