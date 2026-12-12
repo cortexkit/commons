@@ -46,6 +46,7 @@ pub enum StreamKind {
     KvVaultSharedLogins,
     KvVaultManifestActive,
     KvVaultRecoveryKey,
+    KvSpendTotals,
     ObjCuts,
 }
 

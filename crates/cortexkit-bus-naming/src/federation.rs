@@ -46,6 +46,8 @@ pub const VAULT_MANIFEST_ACTIVE_BUCKET: &str = "vault-manifest-active";
 pub const VAULT_MANIFEST_ACTIVE_STREAM: &str = "KV_vault-manifest-active";
 pub const VAULT_RECOVERY_KEY_BUCKET: &str = "vault-recovery-key";
 pub const VAULT_RECOVERY_KEY_STREAM: &str = "KV_vault-recovery-key";
+pub const SPEND_TOTALS_BUCKET: &str = "astrocyte-spend-totals";
+pub const SPEND_TOTALS_STREAM: &str = "KV_astrocyte-spend-totals";
 pub const CUTS_BUCKET: &str = "cuts";
 pub const CUTS_STREAM: &str = "OBJ_cuts";
 
@@ -61,17 +63,20 @@ const HUB_IDLOG_MODULE: &str = "entorhinal";
 const HUB_CUTS_MODULE: &str = "engram";
 const HUB_VAULT_MODULE: &str = "claustrum";
 const HUB_MANIFEST_READER_MODULE: &str = "plexus";
+const HUB_SPEND_MODULE: &str = "astrocyte";
 
 /// Module IDs with direct hub access.
 /// The vault module uses [`VAULT_SHARED_LOGINS_STREAM`], [`VAULT_MANIFEST_ACTIVE_STREAM`],
-/// and [`VAULT_RECOVERY_KEY_STREAM`]; the manifest reader uses only [`VAULT_MANIFEST_ACTIVE_STREAM`].
-pub const HUB_MODULES: [&str; 6] = [
+/// and [`VAULT_RECOVERY_KEY_STREAM`]; the manifest reader uses only [`VAULT_MANIFEST_ACTIVE_STREAM`];
+/// the spending tracker uses only [`SPEND_TOTALS_STREAM`].
+pub const HUB_MODULES: [&str; 7] = [
     HUB_MEMORY_MODULE,
     HUB_ROOMS_MODULE,
     HUB_IDLOG_MODULE,
     HUB_CUTS_MODULE,
     HUB_VAULT_MODULE,
     HUB_MANIFEST_READER_MODULE,
+    HUB_SPEND_MODULE,
 ];
 
 /// Whether the caller's module ID is eligible for a hub credential.
@@ -394,6 +399,19 @@ pub fn vault_recovery_key_bucket(hub: HubKind) -> KvBucketSpec {
     )
 }
 
+/// Stores each computer's latest spending totals under its canonical [`BoxId`],
+/// so every computer can count the others' spend against shared limits.
+pub fn spend_totals_bucket(hub: HubKind) -> KvBucketSpec {
+    hub_kv_bucket(
+        hub,
+        StreamKind::KvSpendTotals,
+        SPEND_TOTALS_BUCKET,
+        SPEND_TOTALS_STREAM,
+        64 * 1024,
+        MIB,
+    )
+}
+
 fn hub_kv_bucket(
     hub: HubKind,
     kind: StreamKind,
@@ -451,6 +469,7 @@ pub fn hub_streams(box_id: &BoxId, hub_name: &HubName, hub: HubKind) -> Vec<HubS
         vault_shared_logins_bucket(hub).backing_stream,
         vault_manifest_active_bucket(hub).backing_stream,
         vault_recovery_key_bucket(hub).backing_stream,
+        spend_totals_bucket(hub).backing_stream,
     ]
 }
 
@@ -493,6 +512,7 @@ pub fn leaf_user_grant(box_id: &BoxId, hub_name: &HubName) -> LeafUserGrant {
         format!("{HUB_API_PREFIX}.$KV.{VAULT_SHARED_LOGINS_BUCKET}.{box_id}.>"),
         format!("{HUB_API_PREFIX}.$KV.{VAULT_MANIFEST_ACTIVE_BUCKET}.{box_id}"),
         format!("{HUB_API_PREFIX}.$KV.{VAULT_RECOVERY_KEY_BUCKET}.{box_id}"),
+        format!("{HUB_API_PREFIX}.$KV.{SPEND_TOTALS_BUCKET}.{box_id}"),
         format!("$O.{CUTS_BUCKET}.>"),
         IDLOG_SUBJECT.to_owned(),
         HUB_ROOMS_SUBJECT.to_owned(),
@@ -507,12 +527,13 @@ pub fn leaf_user_grant(box_id: &BoxId, hub_name: &HubName) -> LeafUserGrant {
         VAULT_SHARED_LOGINS_STREAM,
         VAULT_MANIFEST_ACTIVE_STREAM,
         VAULT_RECOVERY_KEY_STREAM,
+        SPEND_TOTALS_STREAM,
     ] {
         publish.push(format!("{HUB_API_PREFIX}.STREAM.INFO.{stream}"));
-        // Active manifests and recovery key IDs are read with direct gets, not STREAM.MSG.GET.
+        // Per-computer records are read with direct gets, not STREAM.MSG.GET.
         if !matches!(
             stream,
-            VAULT_MANIFEST_ACTIVE_STREAM | VAULT_RECOVERY_KEY_STREAM
+            VAULT_MANIFEST_ACTIVE_STREAM | VAULT_RECOVERY_KEY_STREAM | SPEND_TOTALS_STREAM
         ) {
             publish.push(format!("{HUB_API_PREFIX}.STREAM.MSG.GET.{stream}"));
         }
@@ -621,6 +642,13 @@ pub fn hub_module_grant(box_id: &BoxId, module_id: &str) -> Option<HubUserGrant>
         HUB_MANIFEST_READER_MODULE => (
             &[VAULT_MANIFEST_ACTIVE_STREAM],
             vec![format!("$JS.FC.{VAULT_MANIFEST_ACTIVE_STREAM}.*.*")],
+        ),
+        HUB_SPEND_MODULE => (
+            &[SPEND_TOTALS_STREAM],
+            vec![
+                format!("{HUB_API_PREFIX}.$KV.{SPEND_TOTALS_BUCKET}.{box_id}"),
+                format!("$JS.FC.{SPEND_TOTALS_STREAM}.*.*"),
+            ],
         ),
         _ => return None,
     };
@@ -836,6 +864,50 @@ mod tests {
                 "{module}"
             );
         }
+    }
+
+    #[test]
+    fn federation_only_spend_module_can_access_spend_totals() {
+        let box_id = BoxId::parse(SAMPLE_BOX).unwrap();
+        let bucket = SPEND_TOTALS_BUCKET;
+        let stream = SPEND_TOTALS_STREAM;
+        let read_foreign = format!("$JS.hub.API.DIRECT.GET.{stream}.$KV.{bucket}.{OTHER_BOX}");
+        let own_key = format!("$JS.hub.API.$KV.{bucket}.{box_id}");
+        for module in HUB_MODULES {
+            let grant = hub_module_grant(&box_id, module).unwrap();
+            let may_publish = |subject: &str| {
+                grant
+                    .publish
+                    .iter()
+                    .any(|allow| subject_filters_overlap(allow, subject).unwrap())
+            };
+            for subject in [
+                read_foreign.clone(),
+                own_key.clone(),
+                format!("$JS.hub.API.STREAM.INFO.{stream}"),
+                format!("$JS.hub.API.CONSUMER.CREATE.{stream}"),
+                format!("$JS.FC.{stream}.watch.reply"),
+            ] {
+                assert_eq!(
+                    may_publish(&subject),
+                    module == HUB_SPEND_MODULE,
+                    "{module}: {subject}"
+                );
+            }
+            for subject in [
+                format!("$JS.hub.API.STREAM.MSG.GET.{stream}"),
+                format!("$JS.hub.API.$KV.{bucket}.{OTHER_BOX}"),
+                format!("{own_key}.extra"),
+                format!("$JS.hub.API.STREAM.PURGE.{stream}"),
+            ] {
+                assert!(!may_publish(&subject), "{module}: {subject}");
+            }
+        }
+        let spec = spend_totals_bucket(HubKind::SelfHosted);
+        assert_eq!(spec.backing_stream.stream.max_message_size, Some(64 * 1024));
+        assert_eq!(spec.backing_stream.stream.max_bytes, MIB);
+        assert_eq!(spec.backing_stream.stream.max_msgs_per_subject, Some(1));
+        assert!(spec.backing_stream.deny_delete && spec.backing_stream.allow_direct);
     }
 
     #[test]

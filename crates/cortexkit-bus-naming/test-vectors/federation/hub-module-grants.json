@@ -1,6 +1,48 @@
 {
   "box_id": "0123456789abcdef0123456789abcdef",
   "grants": {
+    "astrocyte": {
+      "denies": [
+        {
+          "operation": "publish",
+          "subject": "fedlocal.>"
+        },
+        {
+          "operation": "publish",
+          "subject": "fedout.>"
+        },
+        {
+          "operation": "publish",
+          "subject": "fedsend.>"
+        },
+        {
+          "operation": "subscribe",
+          "subject": "fedlocal.>"
+        },
+        {
+          "operation": "subscribe",
+          "subject": "fedout.>"
+        },
+        {
+          "operation": "subscribe",
+          "subject": "fedsend.>"
+        }
+      ],
+      "publish": [
+        "$JS.hub.API.STREAM.INFO.KV_astrocyte-spend-totals",
+        "$JS.hub.API.DIRECT.GET.KV_astrocyte-spend-totals",
+        "$JS.hub.API.DIRECT.GET.KV_astrocyte-spend-totals.>",
+        "$JS.hub.API.CONSUMER.CREATE.KV_astrocyte-spend-totals",
+        "$JS.hub.API.CONSUMER.CREATE.KV_astrocyte-spend-totals.>",
+        "$JS.hub.API.CONSUMER.INFO.KV_astrocyte-spend-totals.>",
+        "$JS.hub.API.CONSUMER.DELETE.KV_astrocyte-spend-totals.>",
+        "$JS.hub.API.$KV.astrocyte-spend-totals.0123456789abcdef0123456789abcdef",
+        "$JS.FC.KV_astrocyte-spend-totals.*.*"
+      ],
+      "subscribe": [
+        "ckdel.0123456789abcdef0123456789abcdef.astrocyte.>"
+      ]
+    },
     "claustrum": {
       "denies": [
         {

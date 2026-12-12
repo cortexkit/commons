@@ -17,8 +17,9 @@ These hub streams must not be provisioned on a machine's local server.
 | `vault-shared-logins` | `KV_vault-shared-logins` | Sealed shared logins, keyed by `{home}.{member}` | 1 | 256 KiB | 64 MiB |
 | `vault-manifest-active` | `KV_vault-manifest-active` | Active vault manifests, keyed by `{computer}` | 1 | 16 KiB | 16 MiB |
 | `vault-recovery-key` | `KV_vault-recovery-key` | Vault recovery key public IDs, keyed by `{computer}` | 1 | 4 KiB | 1 MiB |
+| `astrocyte-spend-totals` | `KV_astrocyte-spend-totals` | Each computer's latest spending totals, keyed by `{computer}` | 1 | 64 KiB | 1 MiB |
 
-Each vault key component is a canonical 32-character lowercase hexadecimal box ID.
+Each vault and spending key component is a canonical 32-character lowercase hexadecimal box ID.
 
 `HUB_ROOMS` is account-wide: `ck.fleet.room.<room_id>` keeps 100,000 messages
 per room, evicting that room's oldest message first, with no age limit and a
@@ -30,7 +31,7 @@ with no purge or delete authority. `fleet` is not a canonical box id.
 age or per-subject message limit, caps messages at 64 KiB, and refuses new
 publishes when it reaches 1 GiB. Its leaf read and consumer APIs match HUB_ROOMS.
 
-`hub-module-grants.json` pins the six modules' federation-account
+`hub-module-grants.json` pins the seven modules' federation-account
 hub user grants for the same sample box. Each entry has publish and subscribe
 allow lists and explicit denies keyed by operation and subject.
 The vault module reads and watches all three vault buckets and can put or delete only
@@ -39,7 +40,9 @@ is sealed to its recipient even though every vault can read the ciphertext.
 The manifest reader can read only `vault-manifest-active` and cannot write to
 any vault bucket. For `vault-recovery-key`, machine leaves and the vault module
 can write only their exact box ID key and read any box's record by direct get
-or consumer, not `STREAM.MSG.GET`.
+or consumer, not `STREAM.MSG.GET`. The spending tracker (`astrocyte`) gets the
+same shape for `astrocyte-spend-totals` and nothing else: it writes only its own
+box ID key and reads every computer's record by direct get or consumer.
 
 `local.json` pins the box-account handoff streams, inbound/outbound subjects,
 universal publish deny, the delivery authority's outbound grants and module

@@ -131,13 +131,14 @@ fn federation_hub_streams_keep_their_bounds_and_do_not_enter_local_rows() {
         let specs = hub_streams(&box_id, &hub_name, hub);
         let streams: Vec<_> = specs.iter().map(|spec| spec.stream.clone()).collect();
         validate_streams(&streams).unwrap();
-        assert_eq!(specs.len(), 9);
+        assert_eq!(specs.len(), 10);
         assert!(specs.contains(&hub_inbox_stream(&box_id, &hub_name)));
         assert!(specs.contains(&hub_memory_stream()));
         assert!(specs.contains(&vault_shared_logins_bucket(hub).backing_stream));
         assert!(specs.ends_with(&[
             vault_manifest_active_bucket(hub).backing_stream,
             vault_recovery_key_bucket(hub).backing_stream,
+            spend_totals_bucket(hub).backing_stream,
         ]));
         for spec in &specs {
             assert!(!local
@@ -157,6 +158,7 @@ fn federation_hub_streams_keep_their_bounds_and_do_not_enter_local_rows() {
             | StreamKind::KvVaultSharedLogins
             | StreamKind::KvVaultManifestActive
             | StreamKind::KvVaultRecoveryKey
+            | StreamKind::KvSpendTotals
             | StreamKind::ObjCuts
             | StreamKind::Fedout
     )));
@@ -351,7 +353,7 @@ fn federation_leaf_grant_is_unique_scoped_and_has_no_effect_subject() {
     for box_text in [SAMPLE_BOX, "fedcba9876543210fedcba9876543210"] {
         let box_id = BoxId::parse(box_text).unwrap();
         let grant = leaf_user_grant(&box_id, &hub_name);
-        assert_eq!(grant.publish.len(), 84);
+        assert_eq!(grant.publish.len(), 92);
         assert_eq!(grant.subscribe.len(), 5);
         let inbox_suffix = format!("{box_text}_{hub_name}");
         for entries in [&grant.publish, &grant.subscribe] {
@@ -504,6 +506,7 @@ fn base_stream_json(stream: &StreamSpec) -> Value {
             StreamKind::KvVaultSharedLogins => "kv_vault_shared_logins",
             StreamKind::KvVaultManifestActive => "kv_vault_manifest_active",
             StreamKind::KvVaultRecoveryKey => "kv_vault_recovery_key",
+            StreamKind::KvSpendTotals => "kv_spend_totals",
             StreamKind::ObjCuts => "obj_cuts",
             _ => panic!("not a hub stream"),
         },

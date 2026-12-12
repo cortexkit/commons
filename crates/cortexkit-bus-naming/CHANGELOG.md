@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.5.20
+
+- Add the hub KV bucket `astrocyte-spend-totals` (backing stream
+  `KV_astrocyte-spend-totals`): one record per computer, keyed by its box ID,
+  history 1, 64 KiB per record, 1 MiB in total, deletes refused, read by direct
+  get. The spending tracker (`astrocyte`) gets a hub credential that writes
+  only its own computer's key and reads every computer's record; machine leaves
+  carry the same rows. ck-bus provisions the bucket on the hub.
+
 ## 0.5.19
 
 - `cerebellum` can read the `entorhinal` `changes` bucket, so it learns when the
