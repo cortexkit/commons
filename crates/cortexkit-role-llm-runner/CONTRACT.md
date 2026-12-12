@@ -2911,6 +2911,16 @@ whichever runner served it.
   total sum to the top-level ones; a total absent from every entry is absent
   at the top (`RunUsage::consistent`). A consumer treats a usage that breaks
   this as malformed.
+- [pinned] **Stopped steps (added in 0.10.25).** `stopped_steps?` counts the
+  run's steps that were stopped after the provider began its reply (§14.3,
+  **Usage of a stopped step**). Their counters, reported or
+  estimated, are included in the totals, so a cancelled run's usage shows
+  what it cost. `estimated?` lists the totals that include at least one
+  estimate; it is absent when none does. `by_model` entries carry both
+  members the same way, and they sum to the top-level ones. `steps` still
+  counts completed steps only. A run with no stopped step omits both
+  members, so existing usage bytes are unchanged; decoding is lenient, so
+  older readers ignore them and see the totals as before.
 - [pinned] A run with no completed step reports `{"steps": 0,
   "unreported_steps": 0}`, with every total absent and `by_model` empty or
   absent. A decoder reads an absent `by_model` as empty; a usage with
@@ -9386,6 +9396,7 @@ to the session's whole length.
   | `signed_floor?` | Optional stable entry id of the session's newest signed floor (§11.1.1), using the same grammar as `message_id`: 1–256 bytes of visible ASCII (`0x21`–`0x7E`). Sent on every step once the session has a floor |
   | `input_tokens?`, `cached_input_tokens?`, `cache_write_tokens?`, `output_tokens?`, `reasoning_tokens?` | Optional unsigned 64-bit per-step counters; the three input counters are disjoint as in §6.4 |
   | `cache_write_5m_tokens?`, `cache_write_1h_tokens?` | Optional unsigned 64-bit cache-write counters split by TTL; absent is not zero and a partial split need not add up to the total |
+  | `estimated?` | Optional non-empty array of the counter names above whose values are the runner's estimates, not provider-reported, for a stopped step only (**Usage of a stopped step** below). Absent when every present counter was reported |
   | `reasoning_included_in_output?` | Optional boolean stating whether reasoning tokens are included in output tokens; absence does not imply either convention |
   | `request_body_bytes?`, `context_limit?`, `finish_reason?` | Optional unsigned 64-bit request-byte count and context-token limit, and optional open finish-reason string |
   | `sent_to_last_content_ms?`, `first_to_last_content_ms?` | Optional unsigned 64-bit milliseconds from sending the model request to its last content, and from its first to last content |
@@ -9426,6 +9437,44 @@ to the session's whole length.
   `cause`. It copies `category` only when present on the step. The token
   counters, `credited` and `round` stay on the step only. Apps show that the
   fallback model answered without inventing a category when none was given.
+- [pinned] **Usage of a stopped step (added in 0.10.25).** A provider bills
+  the tokens it produced before a step was stopped, so a stopped step's
+  spend is recorded, not dropped. A step whose `terminal_status` is
+  `cancelled`, `interrupted` or `failed` after the provider began its reply
+  (its first stream event arrived) carries the same counters as a completed
+  step:
+  - Each counter the provider reported before the stop, as reported.
+  - Every other counter the runner can estimate, as an estimate, named in
+    `estimated`. Input counters are estimated from the request the runner
+    sent. The runner splits that estimate between `input_tokens`,
+    `cached_input_tokens` and `cache_write_tokens` by what it knows (for
+    example the prefix shared with the session's previous request, when that
+    step reported a cache read); without such knowledge it reports the whole
+    estimate as `input_tokens`. `output_tokens` is estimated from what
+    streamed: visible text, visible reasoning and tool-call arguments, counted
+    with the model's tokenizer when the runner has it and at four characters
+    per token otherwise. `reasoning_tokens` is estimated only from reasoning
+    text that streamed.
+  - Reasoning that never streamed (hidden or encrypted) is not counted, so an
+    estimated `output_tokens` is a lower bound. A counter the runner can
+    neither read nor estimate stays absent, never `0`.
+  - A step that ended before the provider began its reply (a refused or
+    failed request, or a stop before the first stream event) carries only
+    what the provider reported, and no estimate.
+  - The runner's durable step record carries the same counters and the same
+    `estimated` list, so a reader of the durable record and a reader of the
+    event price the step alike.
+  `estimated` appears only on a stopped step. `StepFinished::check` refuses
+  an `estimated` that is empty, names an unknown counter, names a counter
+  that is absent, or appears on a step whose `terminal_status` is
+  `completed`.
+- [pinned] **Readers first for 0.10.25:** every reader of `step.finished.v1`
+  must run runner contract 0.10.25 or later before any runner emits
+  `estimated`. Today's readers are the event durables and live-hint readers
+  listed in `cortexkit-bus-naming`'s `EVENT_CONSUMERS` and
+  `LIVE_HINT_READERS`. `StepFinished` refuses unknown members, so older
+  readers reject the new member. When it is absent, existing bodies remain
+  unchanged.
 - [pinned] **Readers first for 0.9.6:** every reader of `step.finished.v1`
   must run runner contract 0.9.6 or later before any runner emits
   `fallback`. Today's readers are the event durables and live-hint readers

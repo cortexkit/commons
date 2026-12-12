@@ -19,6 +19,13 @@ gateways, prepaid credit, paid media, paid searches). A call on a subscription
 counts as $0 and is never checked. A spender asks only when the spend it is
 about to make is real.
 
+**[pinned]** A model step stopped mid-reply is real spend: the provider bills
+what it produced before the stop. The runner reports its usage, partly
+estimated where the provider sent no final numbers (runner contract §14.3),
+and the owner prices and counts it like any other usage, marking the price as
+estimated in its own records. A runner never releases a hold as unspent for a
+stopped step whose provider had begun its reply.
+
 **[pinned]** Money on the wire is an integer number of US nanodollars
 (1 USD = 1,000,000,000), a JSON integer from 0 to 2^53 - 1, in members named
 `*_nanos`. No float carries money. Apps format dollars from it.

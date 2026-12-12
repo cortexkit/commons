@@ -200,6 +200,7 @@ Optional members, omitted when unknown and never zero for unknown:
 | `cache_write_1h` | integer | Present only when the source split cache writes by lifetime. |
 | `output` | integer | Output tokens, reasoning included. |
 | `reasoning` | integer | The part of `output` the provider reports as reasoning; present only when the source reports it. |
+| `estimated` | array of strings | For a stopped step only: the counter members of this row (`input`, `cache_read`, `cache_write`, `cache_write_5m`, `cache_write_1h`, `output`, `reasoning`) that are the producer's estimates, copied from the runner's `estimated` (runner contract §14.3, **Usage of a stopped step**). Absent when every present counter was reported. |
 | `finish` | string | The producer's finish or stop reason. |
 | `context_limit` | integer | The model's context limit, where the producer reports it. |
 | `request_body_len` | integer | Request body length, where the producer reports it. |
@@ -239,6 +240,11 @@ output the provider reports as reasoning, and that output is already inside
 computing cost charges `output` once and never adds `reasoning` on top. A
 missing `reasoning` means not reported, not zero. This is the same rule the
 runner contract pins for `reasoning_tokens` and `output_tokens`.
+
+A row with `estimated` is a stopped step's usage: the provider billed it,
+and part of it is the runner's estimate. A reader prices it like any other row
+and may show its cost as estimated. An estimated `output` is a lower bound,
+because reasoning that never streamed is not counted.
 
 `cache_write` is the sum of every cache lifetime.
 
