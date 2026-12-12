@@ -613,6 +613,11 @@ pub struct ReadMessage {
     /// Validate against the entry's role and keys with [`Self::check_host_parts`].
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub host_parts: Vec<HostPart>,
+    /// Announced orders for every part of an ordered assistant message, in
+    /// stored part order. Served only with `include_display_facts` and
+    /// `block_order`. Validate against the stored keys with [`Self::check_part_orders`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub part_orders: Vec<PartOrder>,
     /// Exactly recorded replacement of the requested model, only on assistant
     /// entries and only with `include_display_facts`. Absent means no claim.
     /// Outside stored bytes and digests; validate with [`Self::check_model_fallback`].
@@ -693,6 +698,8 @@ struct ReadMessageFields {
     tool_times: Vec<ToolTime>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     host_parts: Vec<HostPart>,
+    #[serde(default)]
+    part_orders: Vec<PartOrder>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     model_fallback: Option<crate::display::ModelFallback>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -739,6 +746,23 @@ impl HostPart {
     pub fn with_host_code(mut self, code: impl Into<String>) -> Self {
         self.host_code = Some(code.into());
         self
+    }
+}
+
+/// A stored top-level part key and the order announced for it on the live stream.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[non_exhaustive]
+pub struct PartOrder {
+    pub part: String,
+    pub order: u32,
+}
+
+impl PartOrder {
+    pub fn new(part: impl Into<String>, order: u32) -> Self {
+        Self {
+            part: part.into(),
+            order,
+        }
     }
 }
 
@@ -976,6 +1000,12 @@ impl ReadMessage {
         self
     }
 
+    /// Attach live order facts beside the raw body, in stored part order.
+    pub fn with_part_orders(mut self, part_orders: Vec<PartOrder>) -> Self {
+        self.part_orders = part_orders;
+        self
+    }
+
     pub fn with_model_fallback(mut self, fallback: crate::display::ModelFallback) -> Self {
         self.model_fallback = Some(fallback);
         self
@@ -1027,6 +1057,32 @@ impl ReadMessage {
                 return Err("host_parts must be unique and in stored part order");
             }
             previous = Some(index);
+        }
+        Ok(())
+    }
+
+    /// Validate order facts against the entry's known role and stored part keys.
+    /// Empty facts make no claim. The opaque body cannot supply the keys.
+    pub fn check_part_orders(&self, role: &str, part_keys: &[&str]) -> Result<(), &'static str> {
+        if self.part_orders.is_empty() {
+            return Ok(());
+        }
+        if role != "assistant" || self.role.as_deref().is_some_and(|role| role != "assistant") {
+            return Err("part_orders are allowed only on an assistant entry");
+        }
+        if self.part_orders.len() != part_keys.len() {
+            return Err("part_orders must list every entry key exactly once");
+        }
+        let mut seen = std::collections::HashSet::new();
+        let mut previous = None;
+        for (fact, &key) in self.part_orders.iter().zip(part_keys) {
+            if fact.part != key || !seen.insert(key) {
+                return Err("part_orders must list every entry key once in stored part order");
+            }
+            if previous.is_some_and(|previous| previous >= fact.order) {
+                return Err("part_orders must have strictly ascending orders");
+            }
+            previous = Some(fact.order);
         }
         Ok(())
     }
@@ -1127,6 +1183,7 @@ impl ReadMessage {
             host_frames: None,
             tool_times: Vec::new(),
             host_parts: Vec::new(),
+            part_orders: Vec::new(),
             model_fallback: None,
             runner_entry: None,
         }

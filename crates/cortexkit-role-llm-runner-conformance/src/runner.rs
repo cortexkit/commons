@@ -483,6 +483,11 @@ fn gate(spec: &CaseSpec, declared: &BTreeSet<Capability>) -> Option<CaseOutcome>
             reason: "archive_prunes_reasoning is not declared".into(),
         });
     }
+    if spec.name.starts_with("block_order_") && !declared.contains(&Capability::BlockOrder) {
+        return Some(CaseOutcome::Inapplicable {
+            reason: "block_order is not declared".into(),
+        });
+    }
     if matches!(
         spec.name,
         "session_retention_floor_describe"

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.10.24
+
+- Add the `block_order` capability and subscription opt-in: ordered assistant
+  messages announce each block before streaming it. `session.read` exposes
+  `part_orders` so display readers can keep the same positions after storage.
+
 ## 0.10.23
 
 - Add the explicit per-run `session.send` member `reasoning_mode: "persistent"`

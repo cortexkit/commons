@@ -210,6 +210,8 @@ pub enum Capability {
     LiveEvents,
     /// Opt-in provisional display ids until the host stores a message.
     LiveIds,
+    /// Ordered live block announcements and stored part-order facts.
+    BlockOrder,
     /// The `client_message_id` group: `client_message_id` on
     /// `session.send`, shown on the user message's display row.
     ClientMessageId,
@@ -336,6 +338,7 @@ impl Capability {
         Self::HistoryDisplay,
         Self::LiveEvents,
         Self::LiveIds,
+        Self::BlockOrder,
         Self::ClientMessageId,
         Self::RunCause,
         Self::StepEvents,
@@ -431,6 +434,7 @@ impl Capability {
             Self::HistoryDisplay => groups::HISTORY_DISPLAY,
             Self::LiveEvents => groups::LIVE_EVENTS,
             Self::LiveIds => groups::LIVE_IDS,
+            Self::BlockOrder => groups::BLOCK_ORDER,
             Self::ClientMessageId => groups::CLIENT_MESSAGE_ID,
             Self::RunCause => groups::RUN_CAUSE,
             Self::StepEvents => groups::STEP_EVENTS,
@@ -1226,6 +1230,22 @@ pub trait LlmRunnerSubject: Harness {
         _request: cortexkit_role_llm_runner::live::LiveSubscribeRequest,
         _store: bool,
     ) -> Result<Option<LiveIdsObservation>, HarnessError> {
+        Ok(None)
+    }
+
+    /// Record the real opted-in stream from before the first block through
+    /// `message_finished`, including live `tool_started` if a call runs. Collect
+    /// the opted-in read, display row and independently known stored part keys.
+    /// Also capture the display snapshots for an unstored reset, a stored reset,
+    /// and a live attach. Use a single ordered message per snapshot and record
+    /// only through the coalesced deltas, before normal streaming resumes.
+    /// Return loss-free captures without synthesizing wire frames. `None`
+    /// means the adapter cannot drive the block-order fixture.
+    async fn block_order_observation(
+        &self,
+        _handle: &Self::Handle,
+        _request: cortexkit_role_llm_runner::live::LiveSubscribeRequest,
+    ) -> Result<Option<crate::block_order::Observation>, HarnessError> {
         Ok(None)
     }
 
