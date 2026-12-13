@@ -32,11 +32,29 @@ wire_struct!(Engine {
     voices: Vec<String> => with_voices,
     sizes: Vec<String> => with_sizes,
     resolutions: Vec<String> => with_resolutions,
+    aspect_ratios: Vec<String> => with_aspect_ratios,
+    audio: bool => with_audio,
     qualities: Vec<String> => with_qualities,
     max_input_bytes: u64 => with_max_input_bytes,
     max_duration_ms: u64 => with_max_duration_ms,
     bias_limit: BiasLimit => with_bias_limit,
 });
+
+impl Engine {
+    /// An omitted ratio imposes no requirement. A stated ratio needs an exact list entry.
+    pub fn matches_aspect_ratio(&self, requested: Option<&str>) -> bool {
+        requested.is_none_or(|ratio| {
+            self.aspect_ratios
+                .as_ref()
+                .is_some_and(|ratios| ratios.iter().any(|fact| fact == ratio))
+        })
+    }
+
+    /// Every engine meets a request for no soundtrack; only capable engines meet `true`.
+    pub fn matches_audio(&self, requested: Option<bool>) -> bool {
+        requested != Some(true) || self.audio == Some(true)
+    }
+}
 
 wire_struct!(Describe { groups: Vec<Group>, engines: Vec<Engine> } optional {
     jobs_survive_restart: bool => with_jobs_survive_restart,
@@ -98,6 +116,23 @@ pub fn check_describe_value(value: &serde_json::Value) -> CheckResult {
     {
         return Err(CheckError::new("bias_limit_invalid"));
     }
+    if value
+        .get("engines")
+        .and_then(|v| v.as_array())
+        .is_some_and(|engines| {
+            engines.iter().any(|engine| {
+                engine.get("aspect_ratios").is_some_and(|ratios| {
+                    !ratios.as_array().is_some_and(|ratios| {
+                        ratios
+                            .iter()
+                            .all(|ratio| ratio.as_str().is_some_and(aspect_ratio_is_valid))
+                    })
+                })
+            })
+        })
+    {
+        return Err(CheckError::new("aspect_ratios_invalid"));
+    }
     let describe: Describe =
         serde_json::from_value(value.clone()).map_err(|_| CheckError::new("invalid_params"))?;
     let mut keys = BTreeSet::new();
@@ -119,6 +154,7 @@ pub fn check_describe_value(value: &serde_json::Value) -> CheckResult {
             &engine.voices,
             &engine.sizes,
             &engine.resolutions,
+            &engine.aspect_ratios,
             &engine.qualities,
         ];
         if std::iter::once(&engine.provider)
@@ -144,6 +180,15 @@ pub fn check_describe_value(value: &serde_json::Value) -> CheckResult {
         }
     }
     Ok(())
+}
+
+pub(crate) fn aspect_ratio_is_valid(value: &str) -> bool {
+    fn positive_integer(part: &str) -> bool {
+        part.bytes().all(|digit| digit.is_ascii_digit()) && part.bytes().any(|digit| digit != b'0')
+    }
+    value
+        .split_once(':')
+        .is_some_and(|(width, height)| positive_integer(width) && positive_integer(height))
 }
 
 pub fn language_matches(declared: &str, requested: &str) -> bool {

@@ -1,0 +1,12 @@
+[
+  {"name":"image_size","request":{"client_job_id":"image-size","kind":"image","model":"image","input":{"prompt":"a shape","size":"small"}}},
+  {"name":"image_ratio_resolution","request":{"client_job_id":"image-ratio-resolution","kind":"image","model":"image","input":{"prompt":"a shape","aspect_ratio":"16:9","resolution":"1.5k"}}},
+  {"name":"image_ratio_only","request":{"client_job_id":"image-ratio","kind":"image","model":"image","input":{"prompt":"a shape","aspect_ratio":"1:1"}}},
+  {"name":"image_neither","request":{"client_job_id":"image-neither","kind":"image","model":"image","input":{"prompt":"a shape"}},"refusal":{"code":"invalid_params","field":"input.size"}},
+  {"name":"image_both","request":{"client_job_id":"image-both","kind":"image","model":"image","input":{"prompt":"a shape","size":"small","aspect_ratio":"16:9"}},"refusal":{"code":"invalid_params","field":"input.size"}},
+  {"name":"image_resolution_with_size","request":{"client_job_id":"image-resolution-size","kind":"image","model":"image","input":{"prompt":"a shape","size":"small","resolution":"1.5k"}},"refusal":{"code":"invalid_params","field":"input.resolution"}},
+  {"name":"image_bad_ratio","request":{"client_job_id":"image-bad-ratio","kind":"image","model":"image","input":{"prompt":"a shape","aspect_ratio":"0:9"}},"refusal":{"code":"invalid_params","field":"input.aspect_ratio"}},
+  {"name":"video_ratio_soundtrack","request":{"client_job_id":"video-audio","kind":"video","model":"video","input":{"prompt":"a shape","duration_s":1,"aspect_ratio":"16:9","audio":true}}},
+  {"name":"video_ratio_silent","request":{"client_job_id":"video-silent","kind":"video","model":"video","input":{"prompt":"a shape","duration_s":1,"aspect_ratio":"16:9","audio":false}}},
+  {"name":"video_bad_ratio","request":{"client_job_id":"video-bad-ratio","kind":"video","model":"video","input":{"prompt":"a shape","duration_s":1,"aspect_ratio":"16: 9"}},"refusal":{"code":"invalid_params","field":"input.aspect_ratio"}}
+]

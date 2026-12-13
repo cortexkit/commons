@@ -211,6 +211,46 @@ fn media_contract_describe_bias_limit_invalid() {
     }
 }
 #[test]
+fn media_contract_describe_aspect_ratios() {
+    let vectors = vector("describe.json");
+    for case in &vectors.as_array().unwrap()[2..] {
+        if case["valid"] == true {
+            let typed: Describe = round_trip(&case["describe"]);
+            check_describe(&typed).unwrap();
+        } else {
+            describe_code(case["describe"].clone(), case["code"].as_str().unwrap());
+        }
+    }
+    for ratio in [json!(false), json!("0:1"), json!("1: 1"), json!("1:1:1")] {
+        let mut d = describe();
+        d["engines"][0]["aspect_ratios"] = json!(["16:9", ratio]);
+        describe_code(d, "aspect_ratios_invalid");
+    }
+    let mut d = describe();
+    d["engines"][0]["aspect_ratios"] = json!([format!("{}:1", "1".repeat(255))]);
+    describe_code(d, "fact_too_long");
+}
+
+#[test]
+fn media_contract_aspect_ratio_and_audio_match_engine_facts() {
+    let bare: Engine = decode(&describe()["engines"][0]);
+    let engine = bare.clone().with_aspect_ratios(vec!["16:9".into()]);
+    assert!(engine.matches_aspect_ratio(Some("16:9")));
+    assert!(!engine.matches_aspect_ratio(Some("32:18")));
+    assert!(engine.matches_aspect_ratio(None));
+    assert!(!bare.matches_aspect_ratio(Some("16:9")));
+    for fact in [
+        bare,
+        engine.clone().with_audio(false),
+        engine.with_audio(true),
+    ] {
+        assert!(fact.matches_audio(None));
+        assert!(fact.matches_audio(Some(false)));
+        assert_eq!(fact.matches_audio(Some(true)), fact.audio == Some(true));
+    }
+}
+
+#[test]
 fn media_contract_describe_formats_empty() {
     let mut d = describe();
     d["engines"][0]["formats"] = json!([]);
@@ -342,6 +382,42 @@ fn media_contract_kind_vectors() {
             "{}",
             case["name"]
         );
+    }
+}
+
+#[test]
+fn media_contract_image_and_video_job_shape_vectors() {
+    for case in vector("job-shapes.json").as_array().unwrap() {
+        let req: SubmitRequest = round_trip(&case["request"]);
+        assert!(matches!(
+            (&req.kind, &req.input),
+            (Kind::Image, JobInput::Image(_)) | (Kind::Video, JobInput::Video(_))
+        ));
+        let checked = check_input(&req.input);
+        match case.get("refusal") {
+            None => checked.unwrap(),
+            Some(refusal) => {
+                let error = checked.expect_err(case["name"].as_str().unwrap());
+                assert_eq!(error.code, refusal["code"]);
+                assert_eq!(error.field.as_deref(), refusal["field"].as_str());
+            }
+        }
+    }
+}
+
+#[test]
+fn media_contract_image_and_video_aspect_ratio_syntax() {
+    for ratio in [
+        "", "16", "16:", ":9", "16:00", "+16:9", "-16:9", "16:9 ", "16:９",
+    ] {
+        for input in [
+            JobInput::Image(ImageInput::new("shape".into()).with_aspect_ratio(ratio.into())),
+            JobInput::Video(VideoInput::new("shape".into(), 1).with_aspect_ratio(ratio.into())),
+        ] {
+            let err = check_input(&input).expect_err(ratio);
+            assert_eq!(err.code, "invalid_params");
+            assert_eq!(err.field.as_deref(), Some("input.aspect_ratio"));
+        }
     }
 }
 

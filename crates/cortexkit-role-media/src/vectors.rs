@@ -34,6 +34,10 @@ pub const FILES: &[(&str, &str)] = &[
         include_str!("../test-vectors/media-v1/hand-off.json"),
     ),
     (
+        "job-shapes.json",
+        include_str!("../test-vectors/media-v1/job-shapes.json"),
+    ),
+    (
         "kinds.json",
         include_str!("../test-vectors/media-v1/kinds.json"),
     ),

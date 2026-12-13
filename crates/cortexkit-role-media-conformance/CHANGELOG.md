@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.16
+
+- Pin media `=0.2.0`. Check both image request forms, malformed image and
+  video shapes, exact matching against declared aspect ratios and resolutions,
+  and video audio requirements.
+
 ## 0.2.15
 
 - Pin media `=0.1.15` (budget request ids on usage and terminal failures on

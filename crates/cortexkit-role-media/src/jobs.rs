@@ -1,6 +1,6 @@
 use crate::{
     bias::{Bias, BiasApplied},
-    describe::Kind,
+    describe::{aspect_ratio_is_valid, Kind},
     errors::{check_failure, Failure},
     objects::{check_media, MediaValue},
     CheckError, CheckResult,
@@ -36,10 +36,12 @@ wire_struct!(
         format: String
     }
 );
-wire_struct!(#[serde(deny_unknown_fields)] ImageInput { prompt: String, size: String } optional {
+wire_struct!(#[serde(deny_unknown_fields)] ImageInput { prompt: String } optional {
+    size: String => with_size, aspect_ratio: String => with_aspect_ratio, resolution: String => with_resolution,
     quality: String => with_quality, format: String => with_format, references: Vec<MediaValue> => with_references,
 });
 wire_struct!(#[serde(deny_unknown_fields)] VideoInput { prompt: String, duration_s: u64 } optional {
+    aspect_ratio: String => with_aspect_ratio, audio: bool => with_audio,
     resolution: String => with_resolution, format: String => with_format, references: Vec<MediaValue> => with_references,
 });
 wire_struct!(Word { text: String, start_ms: u64, end_ms: u64 } optional { confidence: f64 => with_confidence });
@@ -58,6 +60,27 @@ pub enum JobInput {
     Synthesize(SynthesizeInput),
     Image(ImageInput),
     Video(VideoInput),
+}
+
+/// Check image and video shape constraints before matching engine capabilities.
+pub fn check_input(input: &JobInput) -> CheckResult {
+    let ratio = match input {
+        JobInput::Image(image) => {
+            if image.size.is_some() == image.aspect_ratio.is_some() {
+                return Err(CheckError::new("invalid_params").with_field("input.size"));
+            }
+            if image.size.is_some() && image.resolution.is_some() {
+                return Err(CheckError::new("invalid_params").with_field("input.resolution"));
+            }
+            image.aspect_ratio.as_deref()
+        }
+        JobInput::Video(video) => video.aspect_ratio.as_deref(),
+        _ => None,
+    };
+    if ratio.is_some_and(|ratio| !aspect_ratio_is_valid(ratio)) {
+        return Err(CheckError::new("invalid_params").with_field("input.aspect_ratio"));
+    }
+    Ok(())
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
