@@ -186,9 +186,18 @@ its credential reply does not name the hub.
 `HubClient::jetstream()` returns a JetStream context in domain `hub`;
 `HubClient::client()` returns a raw NATS client for core publishes. Both are
 snapshots; watch `connection_changes()` and get fresh handles after a replacement.
-`hub.watch_bucket(name).await?` instead returns a `BucketWatch` for a named
-bucket in that domain. It follows credential replacements, checks every delivery
-against its own consumer and bucket, and reports bucket resets as described below.
+`hub.bucket(name)` returns a KV handle that uses the current connection for
+each operation. `get` returns the value and revision, `put` writes unconditionally,
+`create` refuses an existing value with `Error::KeyExists`, and `update` refuses
+a stale revision with `Error::WrongLastRevision`. `create_or_same` treats a
+deleted key as absent and compares bytes when the key already exists, reporting
+a conflict without overwriting. The hub grants still determine which operations
+are allowed.
+
+`hub.bucket(name).watch(Some("grant")).await?` watches the `grant.` namespace;
+use `watch(None)` or `hub.watch_bucket(name).await?` to watch the entire bucket.
+The watch follows credential replacements, checks every delivery against its
+consumer and key filter, and reports bucket resets as described below.
 The hub connection renews independently, with the same bounded NATS reconnect
 behavior as the box connection.
 
@@ -200,8 +209,8 @@ or issue credentials now, and `Moving` means a hub move is in progress. A missin
 or unrecognized reason is treated as `Unreachable`.
 
 An established client recovers in the background. While it recovers, `client()`,
-`jetstream()`, and `watch_bucket()` return `Error::HubUnavailable` with the latest
-reason. An open bucket watch that loses its connection waits for the replacement
+`jetstream()`, and hub bucket operations return `Error::HubUnavailable` with the
+latest reason. An open bucket watch that loses its connection waits for the replacement
 and resumes on it. `Error::HubNotGranted` is terminal and stops maintenance,
 closing the connection change watch.
 

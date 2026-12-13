@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.6.0
+
+- Add `HubClient::bucket` for hub KV gets, puts, conditional creates and updates,
+  and watches. `create_or_same` compares existing bytes without overwriting
+  them. `watch` can filter to a dotted key namespace and resumes after the last
+  delivered revision.
+
 ## 0.5.6
 
 - Accept `subc-client-rs` 0.50 (`>=0.47.1, <0.51`), so consumers on 0.50.x can use the bus client. Tests use

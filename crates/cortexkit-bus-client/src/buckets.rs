@@ -95,17 +95,7 @@ impl Bucket {
 
     /// Gets the latest value; absent and deleted keys both return None.
     pub async fn get(&self, key: &str) -> Result<Option<BucketEntry>> {
-        Ok(self
-            .store()
-            .await?
-            .entry(key)
-            .await
-            .map_err(|error| Error::Nats(error.to_string()))?
-            .filter(|entry| entry.operation == kv::Operation::Put)
-            .map(|entry| BucketEntry {
-                value: entry.value,
-                revision: entry.revision,
-            }))
+        get_entry(&self.store().await?, key).await
     }
 
     /// Writes as the declared owner, refusing oversized values before any request.
@@ -161,8 +151,20 @@ impl Bucket {
     /// Keep the BusClient alive; terminal renewal ends next() with Error::Transport,
     /// just as EventReader does.
     pub async fn watch(&self) -> Result<BucketWatch> {
-        BucketWatch::open(self.binding.clone(), self.name.clone(), None).await
+        BucketWatch::open(self.binding.clone(), self.name.clone(), None, None).await
     }
+}
+
+pub(crate) async fn get_entry(store: &kv::Store, key: &str) -> Result<Option<BucketEntry>> {
+    Ok(store
+        .entry(key)
+        .await
+        .map_err(|error| Error::Nats(error.to_string()))?
+        .filter(|entry| entry.operation == kv::Operation::Put)
+        .map(|entry| BucketEntry {
+            value: entry.value,
+            revision: entry.revision,
+        }))
 }
 
 // Match async-nats KV's key grammar when publishing delete markers directly.
@@ -205,6 +207,7 @@ pub struct BucketWatch {
     binding: ConnectionBinding,
     name: String,
     domain: Option<&'static str>,
+    prefix: Option<String>,
     subscription: Option<WatchSubscription>,
     stream_created_at: Option<i128>,
     consumer_sequence: u64,
@@ -220,11 +223,23 @@ impl BucketWatch {
         binding: ConnectionBinding,
         name: String,
         domain: Option<&'static str>,
+        prefix: Option<&str>,
     ) -> Result<Self> {
+        let prefix = if let Some(prefix) = prefix {
+            let prefix = prefix.strip_suffix('.').unwrap_or(prefix);
+            validate_key(prefix)?;
+            if prefix.contains("..") {
+                return Err(Error::Nats("invalid KV watch prefix".into()));
+            }
+            Some(format!("{prefix}."))
+        } else {
+            None
+        };
         let mut watch = Self {
             binding,
             name,
             domain,
+            prefix,
             subscription: None,
             stream_created_at: None,
             consumer_sequence: 0,
@@ -243,6 +258,7 @@ impl BucketWatch {
         // not include consumer deletion; the server reaps inactive consumers.
         self.subscription = None;
         let name = self.name.as_str();
+        let prefix = self.prefix.as_deref();
         let (domain, created_at, revision) = (self.domain, self.stream_created_at, self.revision);
         let opened = created_at.is_some();
         let bound = loop {
@@ -254,7 +270,7 @@ impl BucketWatch {
                 }
             }
             let bound = bind_watch(&mut self.binding, name, opened, |connection| {
-                open_bucket_subscription(connection, name, domain, created_at, revision)
+                open_bucket_subscription(connection, name, domain, prefix, created_at, revision)
             })
             .await?;
             if let Some(bound) = bound {
@@ -333,6 +349,9 @@ impl BucketWatch {
                     };
                     let verified = message.info().ok().and_then(|info| {
                         let key = watch_key(message.subject.as_str(), &self.name)?;
+                        if self.prefix.as_ref().is_some_and(|prefix| !key.starts_with(prefix)) {
+                            return None;
+                        }
                         let subscription = self.subscription.as_ref().expect("bound watch");
                         if info.stream != subscription.stream || info.consumer != subscription.consumer {
                             return None;
@@ -342,7 +361,7 @@ impl BucketWatch {
                     let Some((info, key)) = verified else {
                         self.binding.drop_forged(
                             &mut self.forged_warning_logged,
-                            &format!("$KV.{}.<valid-key>", self.name),
+                            &format!("$KV.{}.{prefix}<valid-key>", self.name, prefix = self.prefix.as_deref().unwrap_or("")),
                             message.subject.as_str(),
                         );
                         continue;
@@ -370,6 +389,7 @@ async fn open_bucket_subscription(
     connection: NatsConnection,
     name: &str,
     domain: Option<&str>,
+    prefix: Option<&str>,
     previous_created_at: Option<i128>,
     revision: u64,
 ) -> Result<Option<BoundWatch>> {
@@ -399,7 +419,7 @@ async fn open_bucket_subscription(
         .create_consumer_on_stream(
             push::Config {
                 deliver_subject: client.new_inbox(),
-                filter_subject: format!("$KV.{name}.>"),
+                filter_subject: format!("$KV.{name}.{}>", prefix.unwrap_or("")),
                 deliver_policy: if reset || revision == 0 {
                     DeliverPolicy::LastPerSubject
                 } else {
