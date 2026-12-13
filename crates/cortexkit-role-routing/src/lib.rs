@@ -58,6 +58,7 @@ pub mod engine_measurements;
 pub mod errors;
 pub mod explain;
 pub mod head_choices;
+pub mod limits;
 pub mod observe;
 pub mod panel;
 pub mod placement;
@@ -241,6 +242,8 @@ pub mod capabilities {
     pub const SELECT_PREFER_PROMPT_CACHE: &str = "select_prefer_prompt_cache";
     /// Project and service-tier settings lookup in selection.
     pub const SELECT_SETTINGS: &str = "select_settings";
+    /// Resolved context and output limits on select and account admission answers.
+    pub const RESOLVED_LIMITS: &str = "resolved_limits";
     /// Account-local backoff observations and decision-owner authorization.
     pub const OBSERVE_BACKOFF: &str = "observe_backoff";
     /// Credential-wide refusal observations. Requires `OBSERVE_BACKOFF`.
@@ -306,6 +309,7 @@ pub mod capabilities {
         SELECT_AVAILABLE_ROUTES,
         SELECT_PREFER_PROMPT_CACHE,
         SELECT_SETTINGS,
+        RESOLVED_LIMITS,
         OBSERVE_BACKOFF,
         OBSERVE_CREDENTIAL_REFUSED,
         REPORT_OUTCOMES,

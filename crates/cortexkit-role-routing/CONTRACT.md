@@ -428,6 +428,8 @@ Placement no longer reads these, but `route.account_for`, a runner's
   - `select_available_routes`: caller-reachable route restriction (§5.6).
   - `select_prefer_prompt_cache`: prompt-cache tie-breaking (§5.6).
   - `select_settings`: project and service-tier settings lookup (§5.6).
+  - `resolved_limits`: resolved context and output limits on selection,
+    account admission and continuation offers (§9.1.2).
   - `observe_backoff`: account-local backoff, three observation members and
     decision-owner authorization (§9.2).
   - `observe_credential_refused`: credential-wide refusal observations (§9.2);
@@ -664,7 +666,8 @@ Placement no longer reads these, but `route.account_for`, a runner's
   decision_id,
   route: {provider, model, variant?},
   runner: {module, model: {provider, model, variant?}, auth?: {pool?, credential_id?}, harness?},
-  context_window, max_output_tokens,   // tokens, from the provider's own catalog read
+  context_window, max_output_tokens,   // tokens, the resolved limits (§9.1.2), clamped to the catalog
+  limits?,                             // §9.1.2, the same numbers with their sources
   expires_at_ms,
   explanation,                         // one sentence, at most 200 characters
   detail?,                             // the explanation object, when asked for and supported;
@@ -697,8 +700,10 @@ Placement no longer reads these, but `route.account_for`, a runner's
   on an answer without it. A runner declaring `starts_sessions: false` is
   never answered, regardless of harness.
 - [pinned] `context_window` and `max_output_tokens` are the answered model's
-  figures from the provider's own catalog read, so a consumer sizes its
-  work without a second lookup.
+  resolved limits for the priced sign-in plane (§9.1.2): the person's
+  `model_limits` rules for this consumer, project and Alfonso, clamped to the
+  provider's own catalog read, so a consumer sizes its work without a second
+  lookup. A router that declares `resolved_limits` also sends `limits`.
 - [pinned] `expires_at_ms` is in the future when the answer is given (§6).
 - [pinned] `explanation` is one sentence of at most 200 characters.
 - [pinned] `detail` is non-normative; a consumer never acts on it, except that
@@ -1369,7 +1374,8 @@ The answer (`account::AccountForAnswer`):
         lease_valid_until_ms, mode},
   reason: {code, decision_id, policy_version, quota_fetched_at_ms?, quota_age_band},
   service_tier_chosen?: string,
-  budget_hold?: {hold_id, expires_at_ms}
+  budget_hold?: {hold_id, expires_at_ms},
+  limits?: {context_tokens?, output_tokens?, source}   // §9.1.2
 }
 ```
 
@@ -1542,6 +1548,8 @@ The answer (`account::AccountForAnswer`):
   {"kind":"refuse","routing_code":"account_selection_disabled","detail":{}}
   ```
 
+  The `offer` shape also has `limits?: {context_tokens?, output_tokens?, source}` (§9.1.2).
+
 - [pinned] A continuation onto a pay-per-use sign-in is checked against the
   person's spend limits like `route.account_for`: the router extends the
   run's existing hold (`hold_id` from the run's admission, the continuation's
@@ -1619,6 +1627,52 @@ The answer (`account::AccountForAnswer`):
   invariant failure, or the legacy `no_eligible_account` condition. These
   causes do not start a sign-in pause. `account_selection_unavailable` is only
   for temporary conditions that a later retry can fix, never these causes.
+
+### 9.1.2 `limits`: resolved context and output limits
+
+A router that declares the `resolved_limits` capability group answers every
+admitted `route.account_for` (every mode, including `continue`, §9.1.1) and
+every `route.select` with the context window and output cap the run must use,
+resolved from the person's limit rules and clamped to the catalog. Readers
+come first: a router declares the group only after the runners that freeze
+`limits` are placed.
+
+- [pinned] `limits` is `{context_tokens?, output_tokens?, source}`
+  (`limits::ResolvedLimits`). Both numbers are `u64` tokens for the admitted
+  model on the admitted account's sign-in plane (for `route.select`, the
+  priced plane). A number is absent only when the catalog has no figure and
+  no rule sets one; a reader then keeps its catalog behaviour.
+- [pinned] `source` is `{context_tokens?: Source, output_tokens?: Source}`,
+  one entry per present number, where `Source` is `{from, level?, key?,
+  workload?}`: `from` is `catalog`, `rule` or `fallback`; for a rule, `level`
+  is `alfonso`, `project`, `workspace`, `computer` or `all_computers`, `key`
+  the rule's `<provider>` or `<provider>/<model>` key and `workload` the
+  consumer prefix that matched. All are open strings; unknown values are
+  ignored. `source` is for display only: a reader never branches on it.
+- [pinned] **Resolution belongs to the router alone.** The most specific
+  matching rule wins (Alfonso, then project, workspace, this computer, all
+  computers; within a level a model key beats a provider key, and the longest
+  workload prefix beats the key's own values), and the result is clamped to
+  the catalog: a rule can only lower a limit. An Alfonso rule applies only to
+  a call with a daemon-attributed Alfonso. The catalog's `limit.output` counts
+  as unknown when it is null or at or above the context window; the router
+  then answers `output_tokens: 32000` with `from: "fallback"`. Runners never
+  re-derive any of this.
+- [pinned] **Runners freeze it.** A runner freezes `limits` into the run when
+  the run is admitted, requests exactly `output_tokens` from the provider, and
+  sends the same number as the run's output reserve wherever it reports one.
+  On an account move within a run (`continue` or a switch) it takes, per
+  number, the lower of the frozen value and the move's `limits`, recorded
+  before the next request. A run with no routing answer uses the catalog. A
+  caller's own `context_limit` or `max_output_tokens` only lowers further.
+- [pinned] **Fit.** When a `route.select` request states a `context_window` or
+  `max_output_tokens` floor (§5), a candidate whose resolved limit is below
+  it is not eligible, exactly as a smaller catalog figure would make it.
+  Requests without a floor are unaffected.
+- [pinned] Vectors: `limits.json` in `test-vectors/routing-v1/` (an admitted
+  answer where a project rule wins, a placeholder fallback, a `continue` that
+  lowers on a plane change, and a select), recorded from a router's real
+  handlers.
 
 ### 9.2 `route.account_observe`
 

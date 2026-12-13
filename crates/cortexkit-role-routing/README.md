@@ -127,7 +127,7 @@ What the crate holds:
   `select_exclude_providers`, `select_task_ref`, `service_tier`,
   `account_continue`, `select_panel`, `budget_quote`, `explain`,
   `account_status`, `head_choices`, `select_pin_slot`, `select_available_routes`,
-  `select_prefer_prompt_cache`, `select_settings`, `observe_backoff`,
+  `select_prefer_prompt_cache`, `select_settings`, `resolved_limits`, `observe_backoff`,
   `observe_credential_refused`, `select_workload`, `select_harness_capabilities`,
    `report_outcomes`, `select_engine`, `engine_reports`, `engine_evals`);
 - `select`: the `route.select` request, `parse_select_request` and
@@ -137,6 +137,8 @@ What the crate holds:
   answer;
 - `account`: the `route.account_for` request, `parse_account_for_request`
   and the answer;
+- `limits`: resolved token limits and their sources on selection, account
+  admission and continuation offers;
 - `observe`: the `route.account_observe` request,
   `parse_account_observe_request` and the answer;
 - `errors`: the refusal body, every refusal code, and each code's detail;
