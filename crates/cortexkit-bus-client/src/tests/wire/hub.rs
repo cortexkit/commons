@@ -6,6 +6,7 @@ use std::{
     time::Duration,
 };
 
+use async_nats::jetstream::{self, kv};
 use async_trait::async_trait;
 use base64::{engine::general_purpose::STANDARD, Engine};
 use serde_json::{json, Value};
@@ -150,11 +151,27 @@ async fn wait_for_refused_reissues(
     .expect("maintenance retries the refused hub credential");
 }
 
-#[tokio::test]
-async fn hub_bucket_watch_live_history_origin_and_reset() {
-    use async_nats::jetstream::{self, consumer::push, kv};
-    use futures_util::StreamExt;
-    use std::process::{Child, Command, Stdio};
+struct HubBucketRig {
+    _broker: Broker,
+    _directory: tempfile::TempDir,
+    admin: async_nats::Client,
+    context: jetstream::Context,
+    hub: HubClient,
+    manager: Arc<CredentialManager>,
+    issuer: Arc<HubIssuer>,
+}
+
+struct Broker(std::process::Child);
+
+impl Drop for Broker {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+async fn hub_bucket_rig() -> Option<HubBucketRig> {
+    use std::process::{Command, Stdio};
 
     let Some(binary) = std::env::var_os("CK_NATS_SERVER_BIN") else {
         assert_ne!(
@@ -163,15 +180,8 @@ async fn hub_bucket_watch_live_history_origin_and_reset() {
             "NATS binary required"
         );
         eprintln!("nats-server-absent: hub bucket live test skipped");
-        return;
+        return None;
     };
-    struct Broker(Child);
-    impl Drop for Broker {
-        fn drop(&mut self) {
-            let _ = self.0.kill();
-            let _ = self.0.wait();
-        }
-    }
     let directory = tempfile::tempdir().unwrap();
     let config = directory.path().join("hub.conf");
     // The live module rig does not configure a domain. This local server
@@ -223,22 +233,64 @@ async fn hub_bucket_watch_live_history_origin_and_reset() {
         .unwrap();
     let admin = async_nats::connect(url).await.unwrap();
     let context = jetstream::with_domain(admin.clone(), "hub");
+    Some(HubBucketRig {
+        _broker: broker,
+        _directory: directory,
+        admin,
+        context,
+        hub,
+        manager,
+        issuer,
+    })
+}
+
+#[tokio::test]
+async fn hub_bucket_watch_live_history_origin_and_reset() {
+    use async_nats::jetstream::consumer::push;
+    use futures_util::StreamExt;
+
+    let Some(rig) = hub_bucket_rig().await else {
+        return;
+    };
+    let HubBucketRig {
+        admin,
+        context,
+        hub,
+        issuer,
+        manager,
+        ..
+    } = &rig;
     let config = kv::Config {
         bucket: "hub-fixture".into(),
         history: 1,
         ..Default::default()
     };
     let bucket = context.create_key_value(config.clone()).await.unwrap();
-    bucket.put("old", "overwritten".into()).await.unwrap();
-    assert_eq!(bucket.put("old", "latest old".into()).await.unwrap(), 2);
-    let mut watch = hub.watch_bucket(&config.bucket).await.unwrap();
+    bucket
+        .put("record.old", "overwritten".into())
+        .await
+        .unwrap();
+    assert_eq!(
+        bucket.put("record.old", "latest old".into()).await.unwrap(),
+        2
+    );
+    bucket
+        .put("record", "not a descendant".into())
+        .await
+        .unwrap();
+    bucket
+        .put("records.old", "different namespace".into())
+        .await
+        .unwrap();
+    let hub_bucket = hub.bucket(&config.bucket);
+    let mut watch = hub_bucket.watch(Some("record.")).await.unwrap();
     assert_eq!(
         tokio::time::timeout(TIMEOUT, watch.next())
             .await
             .unwrap()
             .unwrap(),
         crate::BucketItem::Put {
-            key: "old".into(),
+            key: "record.old".into(),
             revision: 2,
             value: "latest old".into(),
         }
@@ -268,11 +320,13 @@ async fn hub_bucket_watch_live_history_origin_and_reset() {
         .await
         .unwrap();
     foreign
-        .put("unrelated", "foreign value".into())
+        .put("record.unrelated", "foreign value".into())
         .await
         .unwrap();
     tokio::time::timeout(TIMEOUT, async {
-        while observed.next().await.unwrap().subject.as_str() != "$KV.foreign-fixture.unrelated" {}
+        while observed.next().await.unwrap().subject.as_str()
+            != "$KV.foreign-fixture.record.unrelated"
+        {}
     })
     .await
     .expect("expected a foreign delivery on the watch inbox");
@@ -286,10 +340,19 @@ async fn hub_bucket_watch_live_history_origin_and_reset() {
     context.delete_key_value(&config.bucket).await.unwrap();
     let name = config.bucket.clone();
     let new_bucket = context.create_key_value(config).await.unwrap();
-    new_bucket.put("new", "overwritten".into()).await.unwrap();
+    new_bucket
+        .put("record.new", "overwritten".into())
+        .await
+        .unwrap();
     // The replacement reaches the same revision, so only the creation time
     // distinguishes it from the original stream.
-    assert_eq!(new_bucket.put("new", "latest new".into()).await.unwrap(), 2);
+    assert_eq!(
+        new_bucket
+            .put("record.new", "latest new".into())
+            .await
+            .unwrap(),
+        2
+    );
     let reset = tokio::time::timeout(Duration::from_secs(20), watch.next())
         .await
         .expect("hub watch should signal the bucket reset");
@@ -303,7 +366,7 @@ async fn hub_bucket_watch_live_history_origin_and_reset() {
             .unwrap()
             .unwrap(),
         crate::BucketItem::Put {
-            key: "new".into(),
+            key: "record.new".into(),
             revision: 2,
             value: "latest new".into(),
         }
@@ -335,12 +398,16 @@ async fn hub_bucket_watch_live_history_origin_and_reset() {
         "the open watch must wait for the replacement"
     );
 
+    new_bucket
+        .put("other.during_outage", "ignored".into())
+        .await
+        .unwrap();
     assert_eq!(
         new_bucket
-            .put("during_outage", "third".into())
+            .put("record.during_outage", "latest".into())
             .await
             .unwrap(),
-        3
+        4
     );
     *issuer.reissue_refusal.lock().unwrap() = None;
     tokio::time::timeout(TIMEOUT, changes.changed())
@@ -348,16 +415,110 @@ async fn hub_bucket_watch_live_history_origin_and_reset() {
         .unwrap()
         .unwrap();
     assert!(hub.watch_bucket(&name).await.is_ok());
+    let mut no_match = hub_bucket.watch(Some("missing")).await.unwrap();
+    assert_eq!(
+        tokio::time::timeout(TIMEOUT, no_match.next())
+            .await
+            .unwrap()
+            .unwrap(),
+        crate::BucketItem::CaughtUp
+    );
+    let mut no_trailing_dot = hub_bucket.watch(Some("record")).await.unwrap();
+    assert!(matches!(
+        tokio::time::timeout(TIMEOUT, no_trailing_dot.next()).await.unwrap().unwrap(),
+        crate::BucketItem::Put { key, .. } if key == "record.new"
+    ));
     assert_eq!(
         tokio::time::timeout(TIMEOUT, watch.next())
             .await
             .unwrap()
             .unwrap(),
         crate::BucketItem::Put {
-            key: "during_outage".into(),
-            revision: 3,
-            value: "third".into(),
+            key: "record.during_outage".into(),
+            revision: 4,
+            value: "latest".into(),
         }
+    );
+}
+
+#[tokio::test]
+async fn hub_bucket_live_creates_compares_updates_and_republishes() {
+    use crate::{BucketEntry, CreateOutcome};
+
+    let Some(rig) = hub_bucket_rig().await else {
+        return;
+    };
+    let config = kv::Config {
+        bucket: "hub-records-fixture".into(),
+        history: 1,
+        ..Default::default()
+    };
+    let admin = rig.context.create_key_value(config.clone()).await.unwrap();
+    let bucket = rig.hub.bucket(&config.bucket);
+    let key = "record.id";
+    assert_eq!(bucket.get(key).await.unwrap(), None);
+
+    let revision = bucket.create(key, "first").await.unwrap();
+    assert!(matches!(
+        bucket.create(key, "second").await,
+        Err(Error::KeyExists)
+    ));
+    assert_eq!(
+        bucket.create_or_same(key, "first").await.unwrap(),
+        CreateOutcome::AlreadyPresent { revision }
+    );
+    assert_eq!(
+        bucket.create_or_same(key, "second").await.unwrap(),
+        CreateOutcome::Conflict {
+            stored_revision: revision
+        }
+    );
+    assert_eq!(
+        bucket.get(key).await.unwrap(),
+        Some(BucketEntry {
+            value: "first".into(),
+            revision
+        })
+    );
+
+    let updated = bucket.update(key, "second", revision).await.unwrap();
+    assert!(updated > revision);
+    assert!(matches!(
+        bucket.update(key, "stale", revision).await,
+        Err(Error::WrongLastRevision)
+    ));
+    assert_eq!(
+        bucket.get(key).await.unwrap(),
+        Some(BucketEntry {
+            value: "second".into(),
+            revision: updated
+        })
+    );
+
+    let put = bucket.put(key, "latest").await.unwrap();
+    assert!(put > updated);
+    assert_eq!(
+        bucket.get(key).await.unwrap(),
+        Some(BucketEntry {
+            value: "latest".into(),
+            revision: put
+        })
+    );
+
+    admin.delete(key).await.unwrap();
+    assert_eq!(bucket.get(key).await.unwrap(), None);
+    let CreateOutcome::Created { revision: restored } =
+        bucket.create_or_same(key, "restored").await.unwrap()
+    else {
+        panic!("a delete marker must not prevent republishing");
+    };
+    assert!(restored > put);
+    assert_eq!(
+        bucket.get(key).await.unwrap(),
+        Some(BucketEntry {
+            value: "restored".into(),
+            revision: restored
+        })
     );
 }
 

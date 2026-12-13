@@ -303,13 +303,6 @@ impl LiveHintReader {
 /// subscribe on `ck.{acct}.live.{module}.{name}.v{N}` only: no durable and no
 /// stream read. These are live hints, not EVENT reader rows.
 pub const LIVE_HINT_READERS: &[LiveHintReader] = &[
-    LiveHintReader::new(
-        "striatum",
-        &[
-            "event.broca.step.finished.v1",
-            "event.thalamus-harness.step.finished.v1",
-        ],
-    ),
     LiveHintReader::new("magic-context", &["event.astrocyte.steps_committed.v1"]),
     // Service Connections publishes plugin_access_changed, and Browser and
     // Computer Use publishes ability_access_changed, best-effort when the
@@ -330,6 +323,39 @@ pub const LIVE_HINT_READERS: &[LiveHintReader] = &[
 /// EVENT filters retain their wildcard scope under `ck.{account}.live.`; the
 /// live-only table adds exact hints without changing any durable or EVENT grant.
 /// A valid module absent from both tables has no live subscriptions.
+/// Whether `module_id` may fetch the body of the event stored on `event_subject`
+/// by its id. The one rule: a module that [`EVENT_CONSUMERS`] already lists as a
+/// reader of that event kind may also fetch that event's body, and nothing more.
+///
+/// `event_subject` is the account-relative subject the event was published on,
+/// for example `event.broca.run.started.v1` or a reader-qualified
+/// `event.aft.late_result_ready.v1.prefrontal`. `module_id` must be the
+/// daemon-stamped caller module (`reserved:<module>`), never a value the caller
+/// supplied. Filters match with NATS token rules (`*` one token, `>` the rest).
+pub fn may_fetch_event_body(module_id: &str, event_subject: &str) -> bool {
+    EVENT_CONSUMERS
+        .iter()
+        .filter(|consumer| consumer.module_id == module_id)
+        .flat_map(|consumer| consumer.filter_subjects.iter())
+        .any(|filter| subject_filter_matches(filter, event_subject))
+}
+
+fn subject_filter_matches(filter: &str, subject: &str) -> bool {
+    let mut tokens = subject.split('.');
+    for filter_token in filter.split('.') {
+        let Some(token) = tokens.next().filter(|token| !token.is_empty()) else {
+            return false;
+        };
+        match filter_token {
+            ">" => return tokens.all(|token| !token.is_empty()),
+            "*" => {}
+            expected if expected == token => {}
+            _ => return false,
+        }
+    }
+    tokens.next().is_none()
+}
+
 pub fn live_hint_subscriptions(
     account: &AccountNames,
     module_id: &str,

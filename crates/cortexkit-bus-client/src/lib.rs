@@ -13,7 +13,7 @@ pub use credentials::HubRef;
 pub use events::{
     EventDelivery, EventItem, EventReader, MalformedDelivery, MalformedReason, Pending,
 };
-pub use hub::HubClient;
+pub use hub::{CreateOutcome, HubBucket, HubClient};
 pub use live::LiveHints;
 
 use std::{
@@ -120,6 +120,13 @@ pub enum Error {
     BucketNotOwned { module: String, bucket: String },
     #[error("bucket value is {size} bytes; the maximum is {cap} bytes")]
     BucketValueTooLarge { size: usize, cap: u32 },
+    /// A hub KV create refused to replace an existing value.
+    #[error("bucket key already exists")]
+    KeyExists,
+    /// A hub KV update's expected revision did not match. Read the key to get
+    /// its latest revision; the server does not return it as a structured field.
+    #[error("bucket key has a different revision")]
+    WrongLastRevision,
     #[error("bucket {bucket} has no watch consumer slots available")]
     WatchCapacity { bucket: String },
     /// The watch has switched to a replacement bucket. Clear the old entries

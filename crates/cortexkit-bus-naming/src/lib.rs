@@ -10,8 +10,8 @@ mod token;
 
 pub use event_consumers::{
     delivery_consumer_specs, event_consumer_specs, federation_consumer_specs,
-    flow_engine_consumer_spec, live_hint_subscriptions, AckPolicy, DeliverPolicy,
-    DeliveryConsumerSpec, EventConsumer, EventConsumerError, LiveHintReader,
+    flow_engine_consumer_spec, live_hint_subscriptions, may_fetch_event_body, AckPolicy,
+    DeliverPolicy, DeliveryConsumerSpec, EventConsumer, EventConsumerError, LiveHintReader,
     ModuleEventConsumerSpec, EVENT_CONSUMERS, LIVE_HINT_READERS,
 };
 pub use grants::{

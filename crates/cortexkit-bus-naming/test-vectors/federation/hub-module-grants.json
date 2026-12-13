@@ -43,6 +43,100 @@
         "ckdel.0123456789abcdef0123456789abcdef.astrocyte.>"
       ]
     },
+    "callosum": {
+      "denies": [
+        {
+          "operation": "publish",
+          "subject": "fedlocal.>"
+        },
+        {
+          "operation": "publish",
+          "subject": "fedout.>"
+        },
+        {
+          "operation": "publish",
+          "subject": "fedsend.>"
+        },
+        {
+          "operation": "subscribe",
+          "subject": "fedlocal.>"
+        },
+        {
+          "operation": "subscribe",
+          "subject": "fedout.>"
+        },
+        {
+          "operation": "subscribe",
+          "subject": "fedsend.>"
+        }
+      ],
+      "publish": [
+        "$JS.hub.API.STREAM.INFO.KV_fleet-records",
+        "$JS.hub.API.DIRECT.GET.KV_fleet-records",
+        "$JS.hub.API.DIRECT.GET.KV_fleet-records.>",
+        "$JS.hub.API.CONSUMER.CREATE.KV_fleet-records",
+        "$JS.hub.API.CONSUMER.CREATE.KV_fleet-records.>",
+        "$JS.hub.API.CONSUMER.INFO.KV_fleet-records.>",
+        "$JS.hub.API.CONSUMER.DELETE.KV_fleet-records.>",
+        "$JS.hub.API.STREAM.INFO.KV_fleet-record-results",
+        "$JS.hub.API.DIRECT.GET.KV_fleet-record-results",
+        "$JS.hub.API.DIRECT.GET.KV_fleet-record-results.>",
+        "$JS.hub.API.CONSUMER.CREATE.KV_fleet-record-results",
+        "$JS.hub.API.CONSUMER.CREATE.KV_fleet-record-results.>",
+        "$JS.hub.API.CONSUMER.INFO.KV_fleet-record-results.>",
+        "$JS.hub.API.CONSUMER.DELETE.KV_fleet-record-results.>",
+        "$JS.hub.API.$KV.fleet-records.grant.*",
+        "$JS.hub.API.$KV.fleet-records.revoke.*",
+        "$JS.hub.API.$KV.fleet-records.setting.*",
+        "$JS.hub.API.$KV.fleet-record-results.*.0123456789abcdef0123456789abcdef",
+        "$JS.FC.KV_fleet-records.*.*",
+        "$JS.FC.KV_fleet-record-results.*.*"
+      ],
+      "subscribe": [
+        "ckdel.0123456789abcdef0123456789abcdef.callosum.>"
+      ]
+    },
+    "cingulate": {
+      "denies": [
+        {
+          "operation": "publish",
+          "subject": "fedlocal.>"
+        },
+        {
+          "operation": "publish",
+          "subject": "fedout.>"
+        },
+        {
+          "operation": "publish",
+          "subject": "fedsend.>"
+        },
+        {
+          "operation": "subscribe",
+          "subject": "fedlocal.>"
+        },
+        {
+          "operation": "subscribe",
+          "subject": "fedout.>"
+        },
+        {
+          "operation": "subscribe",
+          "subject": "fedsend.>"
+        }
+      ],
+      "publish": [
+        "$JS.hub.API.STREAM.INFO.KV_fleet-records",
+        "$JS.hub.API.DIRECT.GET.KV_fleet-records",
+        "$JS.hub.API.DIRECT.GET.KV_fleet-records.>",
+        "$JS.hub.API.STREAM.INFO.KV_fleet-record-results",
+        "$JS.hub.API.DIRECT.GET.KV_fleet-record-results",
+        "$JS.hub.API.DIRECT.GET.KV_fleet-record-results.>",
+        "$JS.hub.API.$KV.fleet-records.grant.*",
+        "$JS.hub.API.$KV.fleet-records.setting.*"
+      ],
+      "subscribe": [
+        "ckdel.0123456789abcdef0123456789abcdef.cingulate.>"
+      ]
+    },
     "claustrum": {
       "denies": [
         {

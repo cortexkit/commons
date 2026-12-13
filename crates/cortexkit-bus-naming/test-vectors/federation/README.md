@@ -18,6 +18,8 @@ These hub streams must not be provisioned on a machine's local server.
 | `vault-manifest-active` | `KV_vault-manifest-active` | Active vault manifests, keyed by `{computer}` | 1 | 16 KiB | 16 MiB |
 | `vault-recovery-key` | `KV_vault-recovery-key` | Vault recovery key public IDs, keyed by `{computer}` | 1 | 4 KiB | 1 MiB |
 | `astrocyte-spend-totals` | `KV_astrocyte-spend-totals` | Each computer's latest spending totals, keyed by `{computer}` | 1 | 64 KiB | 1 MiB |
+| `fleet-records` | `KV_fleet-records` | Signed records keyed by `grant.<id>`, `revoke.<id>`, or `setting.<subject_key>` | 1 | 128 KiB | 256 MiB |
+| `fleet-record-results` | `KV_fleet-record-results` | Signed results keyed by `<id>.<computer>` | 1 | 8 KiB | 64 MiB |
 
 Each vault and spending key component is a canonical 32-character lowercase hexadecimal box ID.
 
@@ -31,7 +33,7 @@ with no purge or delete authority. `fleet` is not a canonical box id.
 age or per-subject message limit, caps messages at 64 KiB, and refuses new
 publishes when it reaches 1 GiB. Its leaf read and consumer APIs match HUB_ROOMS.
 
-`hub-module-grants.json` pins the seven modules' federation-account
+`hub-module-grants.json` pins the nine modules' federation-account
 hub user grants for the same sample box. Each entry has publish and subscribe
 allow lists and explicit denies keyed by operation and subject.
 The vault module reads and watches all three vault buckets and can put or delete only
@@ -43,6 +45,13 @@ can write only their exact box ID key and read any box's record by direct get
 or consumer, not `STREAM.MSG.GET`. The spending tracker (`astrocyte`) gets the
 same shape for `astrocyte-spend-totals` and nothing else: it writes only its own
 box ID key and reads every computer's record by direct get or consumer.
+The fleet carrier can watch and direct-get both fleet buckets. It can write any
+grant, revoke, or setting key and only results ending in its own box ID. The
+fleet outbox can direct-get both buckets and write grant and setting keys, but
+cannot watch either bucket. Neither the modules nor machine leaves have stream
+delete or purge grants for these buckets. Rollups are disabled. NATS subject
+grants cannot distinguish a KV delete marker from a put on the same key; the
+carrier can republish a record whose latest entry is a marker.
 
 `local.json` pins the box-account handoff streams, inbound/outbound subjects,
 universal publish deny, the delivery authority's outbound grants and module
