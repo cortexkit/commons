@@ -752,6 +752,99 @@ async fn service_tier_without_group_is_not_applicable_by_name() {
 use cortexkit_role_routing_conformance::{run_suite, CheckOutcome, SuiteVerdict, CHECKS};
 use fake::{Defects, FakeSubject};
 
+#[tokio::test]
+async fn media_choices_checks_only_run_for_declared_group() {
+    for (subject, declared) in [
+        (FakeSubject::new(Defects::default()), true),
+        (FakeSubject::without_extensions(Defects::default()), false),
+    ] {
+        let report = run_suite(&subject).await;
+        assert!(report.failing().is_empty(), "{}", report.render());
+        for name in [
+            "media_choices_valid",
+            "media_choices_unknown_member_refused",
+        ] {
+            match report.outcome(name) {
+                Some(CheckOutcome::Passed) if declared => {}
+                Some(CheckOutcome::NotApplicable { reason }) if !declared => {
+                    assert!(reason.contains("does not declare media_choices"));
+                }
+                other => panic!("{name} with declared={declared}: {other:?}"),
+            }
+        }
+    }
+}
+
+#[tokio::test]
+async fn media_choices_faulty_routers_fail_by_check_name() {
+    for (fault, case, reason) in [
+        (
+            "media_choices_wrong_consumer",
+            "media_choices_valid",
+            "consumer does not echo",
+        ),
+        (
+            "media_choices_wrong_kind",
+            "media_choices_valid",
+            "kind does not echo",
+        ),
+        (
+            "media_choices_unsorted",
+            "media_choices_valid",
+            "bytewise sorted",
+        ),
+        (
+            "media_choices_duplicate",
+            "media_choices_valid",
+            "unique by provider/model",
+        ),
+        (
+            "media_choices_bad_billing",
+            "media_choices_valid",
+            "unknown variant `per_token`",
+        ),
+        (
+            "media_choices_unknown_member_refused",
+            "media_choices_unknown_member_refused",
+            "not refused invalid_request",
+        ),
+    ] {
+        breaks(
+            Defects {
+                extension: Some(fault),
+                ..Defects::default()
+            },
+            case,
+            reason,
+        )
+        .await;
+    }
+}
+
+#[test]
+fn media_choices_rule_map_names_registered_checks() {
+    use std::collections::BTreeSet;
+    let map: Vec<serde_json::Value> =
+        serde_json::from_str(include_str!("../rule-map.json")).unwrap();
+    let mapped: BTreeSet<_> = map
+        .iter()
+        .filter(|rule| rule["id"].as_str().unwrap().starts_with("media_choices."))
+        .flat_map(|rule| {
+            rule["cases"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|case| case.as_str().unwrap())
+        })
+        .collect();
+    let registered: BTreeSet<_> = CHECKS
+        .iter()
+        .filter(|spec| spec.name.starts_with("media_choices_"))
+        .map(|spec| spec.name)
+        .collect();
+    assert_eq!(mapped, registered);
+}
+
 /// Run the fake with `defects`, and check that exactly the check `red`
 /// fails, for a reason containing `because`.
 async fn breaks(defects: Defects, red: &str, because: &str) {

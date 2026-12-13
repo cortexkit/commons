@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.12.1
+
+- Pin routing 0.9.1. Check that `route.media_choices` echoes its request, lists
+  sorted and unique engine pairs with valid billing, and refuses unknown request
+  members by name when a router declares `media_choices`.
+- `budget_quote_output_placeholder` expects the placeholder output (32,000) from a
+  router that declares `resolved_limits`, as CONTRACT §9.1.2 requires, and the
+  catalog capacity from one that does not.
+
 ## 0.12.0
 
 - Pin routing 0.9.0. Check that the router accepts media 0.2 engine facts,

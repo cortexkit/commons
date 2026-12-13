@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.1
+
+- Add the optional `media_choices` group (`route.media_choices`): request and
+  answer types, a strict request parser, an answer checker, and vectors for
+  listing a consumer's usable media engines and their catalog prices and facts.
+
 ## 0.9.0
 
 - Breaking: the media dependency moves to 0.2.0, and routing re-exports its

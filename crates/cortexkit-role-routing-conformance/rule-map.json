@@ -161,5 +161,9 @@
       "select_engine_explain"
     ],
     "bug_shaped": false
-  }
+  },
+  {"id":"media_choices.request","cases":["media_choices_unknown_member_refused"],"bug_shaped":false},
+  {"id":"media_choices.echo","cases":["media_choices_valid"],"bug_shaped":false},
+  {"id":"media_choices.engine_order_and_uniqueness","cases":["media_choices_valid"],"bug_shaped":false},
+  {"id":"media_choices.billing","cases":["media_choices_valid"],"bug_shaped":false}
 ]

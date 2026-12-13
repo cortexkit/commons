@@ -1,0 +1,154 @@
+{
+  "group": "media_choices",
+  "unknown": [],
+  "describes": [
+    {
+      "name": "legacy",
+      "answer": {
+        "role": "routing",
+        "version": 1,
+        "ops": ["role.describe", "route.select", "route.report", "route.account_for", "route.account_observe"],
+        "consumers": [{"id": "example_media", "priced_only": false}],
+        "requirement_fields": ["iq", "eq", "context_window", "max_output_tokens", "tools", "tool_capabilities", "modalities", "structured_output"],
+        "detail_supported": true
+      }
+    },
+    {
+      "name": "declared",
+      "answer": {
+        "role": "routing",
+        "version": 1,
+        "ops": ["role.describe", "route.select", "route.report", "route.account_for", "route.account_observe", "route.media_choices"],
+        "consumers": [{"id": "example_media", "priced_only": false}],
+        "requirement_fields": ["iq", "eq", "context_window", "max_output_tokens", "tools", "tool_capabilities", "modalities", "structured_output"],
+        "detail_supported": true,
+        "capabilities": ["media_choices"]
+      }
+    },
+    {
+      "name": "op_without_group",
+      "answer": {
+        "role": "routing",
+        "version": 1,
+        "ops": ["role.describe", "route.select", "route.report", "route.account_for", "route.account_observe", "route.media_choices"],
+        "consumers": [{"id": "example_media", "priced_only": false}],
+        "requirement_fields": ["iq", "eq", "context_window", "max_output_tokens", "tools", "tool_capabilities", "modalities", "structured_output"],
+        "detail_supported": true
+      },
+      "problem": {"kind": "OpGroupMismatch", "group": "media_choices"}
+    },
+    {
+      "name": "group_without_op",
+      "answer": {
+        "role": "routing",
+        "version": 1,
+        "ops": ["role.describe", "route.select", "route.report", "route.account_for", "route.account_observe"],
+        "consumers": [{"id": "example_media", "priced_only": false}],
+        "requirement_fields": ["iq", "eq", "context_window", "max_output_tokens", "tools", "tool_capabilities", "modalities", "structured_output"],
+        "detail_supported": true,
+        "capabilities": ["media_choices"]
+      },
+      "problem": {"kind": "OpGroupMismatch", "group": "media_choices"}
+    }
+  ],
+  "requests": [
+    {"name": "image", "params": {"consumer": "example_media", "kind": "image"}},
+    {"name": "video", "params": {"consumer": "example_media", "kind": "video"}},
+    {"name": "unknown_kind", "params": {"consumer": "example_media", "kind": "hologram"}}
+  ],
+  "answers": [
+    {
+      "name": "image_engines",
+      "request": "image",
+      "answer": {
+        "catalog_version": "catalog-1",
+        "consumer": "example_media",
+        "kind": "image",
+        "engines": [
+          {
+            "provider": "example-hosted",
+            "model": "image-1",
+            "name": "Example Image",
+            "local": false,
+            "billing": "per_use",
+            "prices": {"rate.output_image.per_image.resolution.1k": 0.04},
+            "facts": {"capability.aspect_ratios": ["1:1", "3:2", "2:3"]}
+          },
+          {
+            "provider": "example-local",
+            "model": "image-local",
+            "local": true,
+            "billing": "free",
+            "prices": {},
+            "facts": {}
+          }
+        ]
+      }
+    },
+    {
+      "name": "video_engines",
+      "request": "video",
+      "answer": {
+        "catalog_version": "catalog-1",
+        "consumer": "example_media",
+        "kind": "video",
+        "engines": [
+          {
+            "provider": "example-hosted",
+            "model": "video-1",
+            "name": "Example Video",
+            "local": false,
+            "billing": "per_use",
+            "prices": {"rate.output_video.per_second.audio.on": 0.25, "rate.output_video.per_second.audio.off": 0.15},
+            "facts": {"limit.output_duration_ms": 8000, "capability.aspect_ratios": ["16:9", "9:16"]}
+          }
+        ]
+      }
+    },
+    {
+      "name": "empty_for_unknown_kind",
+      "request": "unknown_kind",
+      "answer": {
+        "catalog_version": "catalog-1",
+        "consumer": "example_media",
+        "kind": "hologram",
+        "engines": []
+      }
+    }
+  ],
+  "refused": [
+    {
+      "name": "unknown_member",
+      "params": {"consumer": "example_media", "kind": "image", "extra": true},
+      "refusal": {"code": "invalid_request", "detail": {"field": "extra"}, "message": "Invalid request member"}
+    }
+  ],
+  "admission_refusals": [
+    {
+      "name": "unknown_consumer",
+      "params": {"consumer": "missing", "kind": "image"},
+      "refusal": {"code": "unknown_consumer", "detail": {"consumer": "missing"}, "message": "The consumer is unknown"}
+    },
+    {
+      "name": "consumer_not_owned",
+      "params": {"consumer": "example_media", "kind": "image"},
+      "caller_module": "other",
+      "owner_module": "owner",
+      "refusal": {"code": "consumer_not_owned", "detail": {"consumer": "example_media"}, "message": "The caller does not own this consumer"}
+    }
+  ],
+  "invalid_answers": [
+    {
+      "name": "per_token_billing",
+      "decode_error": true,
+      "answer": {
+        "catalog_version": "catalog-1",
+        "consumer": "example_media",
+        "kind": "image",
+        "engines": [
+          {"provider": "example-local", "model": "image-local", "local": true, "billing": "per_token", "prices": {}, "facts": {}}
+        ]
+      }
+    }
+  ]
+}

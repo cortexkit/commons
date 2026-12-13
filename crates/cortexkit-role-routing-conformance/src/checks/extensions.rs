@@ -5,6 +5,7 @@ use crate::wire::{
     consumer_models::{check_consumer_models, ConsumerModelsAnswer, ConsumerModelsRequest},
     explain::{check_explain, ExplainAnswer, ExplainRequest},
     head_choices::{check_head_choices, HeadChoicesAnswer, HeadChoicesRequest},
+    media_choices::{check_media_choices, MediaChoicesAnswer, MediaChoicesRequest},
     panel::{
         check_panel_answer, check_panel_replacement, PanelReplacement, PanelReplacementRequest,
         PanelState, SelectPanelAnswer, SelectPanelRequest,
@@ -39,6 +40,12 @@ pub(super) const CASES: &[(&str, &str, bool)] = &[
     ("head_choices_billing_valid", "head_choices", false),
     ("consumer_models_valid", "consumer_models", false),
     ("consumer_models_unknown_consumer", "consumer_models", false),
+    ("media_choices_valid", capabilities::MEDIA_CHOICES, false),
+    (
+        "media_choices_unknown_member_refused",
+        capabilities::MEDIA_CHOICES,
+        false,
+    ),
     (
         "report_usage_run_id_repeat_accepted",
         "report_usage_run_id",
@@ -151,7 +158,8 @@ impl<S: RoutingSubject> Suite<'_, S> {
         } else if name.starts_with("panel_") {
             self.panel_check(name, &route).await?;
         } else if name == "budget_quote_output_placeholder" {
-            self.budget_quote_output_placeholder(&route).await?;
+            self.budget_quote_output_placeholder(&route, &describe)
+                .await?;
         } else if name.starts_with("budget_quote_") || name.starts_with("explain_") {
             let selected = select(&route, &base(), "decision fixture").await?;
             let mut decisions = vec![selected.clone()];
@@ -257,6 +265,17 @@ impl<S: RoutingSubject> Suite<'_, S> {
                 .await?;
                 check_consumer_models(&request, &models).map_err(|e| e.to_string())?;
             }
+        } else if name.starts_with("media_choices_") {
+            let request = MediaChoicesRequest::new(SUMMARY, "image");
+            let mut params = serde_json::to_value(&request).unwrap();
+            if name == "media_choices_unknown_member_refused" {
+                params["extra"] = json!(true);
+                Self::invalid_field(&route, ops::ROUTE_MEDIA_CHOICES, &params, "extra").await?;
+            } else {
+                let choices: MediaChoicesAnswer =
+                    answer(&route, ops::ROUTE_MEDIA_CHOICES, &params, "media choices").await?;
+                check_media_choices(&request, &choices).map_err(|e| e.to_string())?;
+            }
         } else if name.starts_with("report_usage_run_id_") {
             let selected = select(&route, &base(), "usage decision").await?;
             let mut params = json!({"decision_id":selected.decision_id,"outcome":"completed","usage":{"run_id":"run-1","input_tokens":10}});
@@ -284,8 +303,20 @@ impl<S: RoutingSubject> Suite<'_, S> {
         Ok(Ending::Passed)
     }
 
-    async fn budget_quote_output_placeholder(&self, route: &S::Route) -> Check {
+    async fn budget_quote_output_placeholder(
+        &self,
+        route: &S::Route,
+        describe: &RoleDescribe,
+    ) -> Check {
         const CAPACITY: u64 = 65_536;
+        // A router declaring resolved_limits turns a window-sized catalog
+        // output into the placeholder output (CONTRACT §9.1.2); others keep the
+        // catalog capacity.
+        let output = if describe.serves(cortexkit_role_routing::capabilities::RESOLVED_LIMITS) {
+            cortexkit_role_routing::limits::PLACEHOLDER_OUTPUT_TOKENS
+        } else {
+            CAPACITY
+        };
         let mut catalog = fixture::catalog();
         let model = &mut catalog.models[0];
         model.context_window = CAPACITY;
@@ -300,8 +331,11 @@ impl<S: RoutingSubject> Suite<'_, S> {
         )
         .await?;
         let seat = BudgetSeat::from_select_answer(&selected);
-        if (seat.context_window, seat.max_output_tokens) != (CAPACITY, CAPACITY) {
-            return Err("selection did not retain the placeholder output capacity".into());
+        if (seat.context_window, seat.max_output_tokens) != (CAPACITY, output) {
+            return Err(format!(
+                "selection did not keep the expected output capacity: expected {output}, got {}",
+                seat.max_output_tokens
+            ));
         }
         let quote: BudgetQuote = answer(
             route,

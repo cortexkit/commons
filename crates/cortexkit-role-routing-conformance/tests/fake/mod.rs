@@ -1044,7 +1044,8 @@ impl RoutingRoute for FakeRoute {
                 | ops::ROUTE_EXPLAIN
                 | ops::ROUTE_ACCOUNT_STATUS
                 | ops::ROUTE_HEAD_CHOICES
-                | ops::ROUTE_CONSUMER_MODELS => self.extension_op(&mut state, method, params),
+                | ops::ROUTE_CONSUMER_MODELS
+                | ops::ROUTE_MEDIA_CHOICES => self.extension_op(&mut state, method, params),
                 ops::ROUTE_REPORT => self.report(&mut state, params),
                 ops::ROUTE_ACCOUNT_FOR if params.get("mode") == Some(&json!("continue")) => {
                     self.account_continue(&mut state, params)

@@ -1,7 +1,7 @@
 use super::*;
 use cortexkit_role_routing::{
-    account_status, budget, consumer_models, describe, explain, head_choices, observe, panel,
-    report, select,
+    account_status, budget, consumer_models, describe, explain, head_choices, media_choices,
+    observe, panel, report, select,
 };
 
 const GROUP_FILES: &[&str] = &[
@@ -11,6 +11,7 @@ const GROUP_FILES: &[&str] = &[
     "route-account-status.json",
     "route-head-choices.json",
     "route-consumer-models.json",
+    "route-media-choices.json",
     "route-report-usage-run-id.json",
     "route-select-pin-slot.json",
     "route-select-available-routes.json",
@@ -49,7 +50,7 @@ fn new_group_vectors_describe_pairs() {
             }
         }
     }
-    assert_eq!(GROUP_FILES.len(), 14);
+    assert_eq!(GROUP_FILES.len(), 15);
 }
 
 fn check_refusal(case: &Value, refusal: Refusal) {
@@ -306,6 +307,47 @@ fn new_group_vectors_consumer_models() {
             "{}",
             name(case)
         );
+    }
+}
+
+#[test]
+fn new_group_vectors_media_choices() {
+    use media_choices::*;
+    let file = load("route-media-choices.json");
+    let requests: std::collections::BTreeMap<_, _> = cases(&file, "requests")
+        .iter()
+        .map(|case| {
+            let params = &case["params"];
+            let request = parse_media_choices_request(params).unwrap();
+            assert_eq!(serde_json::to_value(&request).unwrap(), *params);
+            (name(case), request)
+        })
+        .collect();
+    for case in cases(&file, "answers") {
+        let request = &requests[case["request"].as_str().unwrap()];
+        let answer: MediaChoicesAnswer = round_trip(name(case), &case["answer"], &case["answer"]);
+        assert_eq!(check_media_choices(request, &answer), Ok(()));
+        assert_eq!(
+            answer.engines.is_empty(),
+            name(case) == "empty_for_unknown_kind"
+        );
+    }
+    for case in cases(&file, "refused") {
+        check_refusal(
+            case,
+            parse_media_choices_request(&case["params"]).unwrap_err(),
+        );
+        assert!(serde_json::from_value::<MediaChoicesRequest>(case["params"].clone()).is_err());
+    }
+    for case in cases(&file, "admission_refusals") {
+        let refusal: Refusal = round_trip(name(case), &case["refusal"], &case["refusal"]);
+        let request = parse_media_choices_request(&case["params"]).unwrap();
+        assert_eq!(refusal.code.as_str(), name(case));
+        assert_eq!(refusal.detail["consumer"], request.consumer);
+    }
+    for case in cases(&file, "invalid_answers") {
+        assert_eq!(case["decode_error"], true);
+        assert!(serde_json::from_value::<MediaChoicesAnswer>(case["answer"].clone()).is_err());
     }
 }
 

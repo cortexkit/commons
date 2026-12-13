@@ -18,10 +18,9 @@
 //! - [`report`]: the `route.report` request, its validator, and its answer;
 //! - [`account`]: the `route.account_for` request, validator and answer;
 //! - [`observe`]: the `route.account_observe` request, validator and answer;
-//! - [`panel`], [`budget`], [`explain`], [`account_status`], [`head_choices`]
-//!   and [`consumer_models`]: the optional panel selection and replacement,
-//!   budget quote, decision explanation, account status and model-choice operations,
-//!   each with its request, validator and answer;
+//! - [`panel`], [`budget`], [`explain`], [`account_status`], [`head_choices`],
+//!   [`consumer_models`] and [`media_choices`]: optional placement, account and
+//!   choice operations, each with its request, validator and answer;
 //! - [`declarations`]: consumer defaults and runner matching inputs from the catalog;
 //! - [`errors`]: refusal codes, the refusal body and each code's detail;
 //! - [`refusals`]: the shared pure retry classification for answered refusals;
@@ -35,7 +34,8 @@
 //! string it was sent as. Optional members are omitted when absent, and a
 //! member sent as `null` decodes the same as one left out.
 //! Continuation answers are instead a closed tagged union of three outcomes;
-//! model-choice [`billing::Billing`] values and [`select::PinOrigin`] are also closed.
+//! [`billing::Billing`], [`media_choices::MediaBilling`] and [`select::PinOrigin`]
+//! are also closed.
 
 #![forbid(unsafe_code)]
 
@@ -59,6 +59,7 @@ pub mod errors;
 pub mod explain;
 pub mod head_choices;
 pub mod limits;
+pub mod media_choices;
 pub mod observe;
 pub mod panel;
 pub mod placement;
@@ -127,6 +128,8 @@ pub mod ops {
     pub const ROUTE_HEAD_CHOICES: &str = "route.head_choices";
     /// Read the router's stored judgments for a consumer's models.
     pub const ROUTE_CONSUMER_MODELS: &str = "route.consumer_models";
+    /// List the available media engines for a consumer and catalog kind.
+    pub const ROUTE_MEDIA_CHOICES: &str = "route.media_choices";
     /// Tell the provider how running on a decision went.
     pub const ROUTE_REPORT: &str = "route.report";
     /// A runner asks which account to use for a model call.
@@ -234,6 +237,8 @@ pub mod capabilities {
     pub const HEAD_CHOICES: &str = "head_choices";
     /// Stored scores and exclusions for a consumer's models.
     pub const CONSUMER_MODELS: &str = "consumer_models";
+    /// Available media engines for a consumer and catalog kind.
+    pub const MEDIA_CHOICES: &str = "media_choices";
     /// Operator-policy slot pins in selection.
     pub const SELECT_PIN_SLOT: &str = "select_pin_slot";
     /// Selection restricted to caller-reachable routes.
@@ -266,6 +271,7 @@ pub mod capabilities {
         (super::ops::ROUTE_ACCOUNT_STATUS, ACCOUNT_STATUS),
         (super::ops::ROUTE_HEAD_CHOICES, HEAD_CHOICES),
         (super::ops::ROUTE_CONSUMER_MODELS, CONSUMER_MODELS),
+        (super::ops::ROUTE_MEDIA_CHOICES, MEDIA_CHOICES),
     ];
 
     /// Every group this version defines.
@@ -305,6 +311,7 @@ pub mod capabilities {
         ACCOUNT_STATUS,
         HEAD_CHOICES,
         CONSUMER_MODELS,
+        MEDIA_CHOICES,
         SELECT_PIN_SLOT,
         SELECT_AVAILABLE_ROUTES,
         SELECT_PREFER_PROMPT_CACHE,

@@ -415,6 +415,7 @@ Placement no longer reads these, but `route.account_for`, a runner's
   - `account_status`: `route.account_status` (§11.4).
   - `head_choices`: `route.head_choices` (§11.5).
   - `consumer_models`: `route.consumer_models` (§11.6).
+  - `media_choices`: `route.media_choices` (§11.7).
   - `select_engine`: `route.select_engine` (§13).
   - `engine_reports`: `route.engine_report` (§14); requires `select_engine`.
   - `engine_evals`: `route.engine_eval` (§15); requires `select_engine`.
@@ -2274,6 +2275,49 @@ Replacement params and answer:
 - [pinned] This read carries the router's own judgments only. Prices, context
   windows, modalities and model lifecycle come from the model catalog, and a
   caller reads them there.
+
+### 11.7 `route.media_choices` — group `media_choices`
+
+| Body | Members |
+|---|---|
+| Request (`MediaChoicesRequest`) | `{consumer, kind}` |
+| Answer (`MediaChoicesAnswer`) | `{catalog_version, consumer, kind, engines: [{provider, model, name?, local, billing, prices, facts}]}` |
+
+This is the list an Alfonso picks a media engine from. The Alfonso chooses;
+the router only says what this computer can use.
+
+- [pinned] The request refuses unknown members as `invalid_request {field}`.
+  `consumer` is admitted exactly as in §11.6 (`unknown_consumer`,
+  `consumer_not_owned`). `kind` is a non-empty open string naming the
+  catalog's media model type: `image`, `video`, `speech`, `transcription` or
+  `music`. A kind the router doesn't know answers empty `engines`, not a
+  refusal.
+- [pinned] An engine is listed only when this computer can use it for that
+  consumer now: a running, nonce-verified media provider declares it for that
+  kind (§13's declaration slot), a credential this computer holds can pay for
+  it, the person's settings for that consumer don't exclude it, and the
+  catalog doesn't mark it withdrawn or decommissioned. Engines are bytewise
+  sorted by `(provider, model)`, each pair unique, unranked. An empty list is
+  valid.
+- [pinned] The caller submits its choice to `route.select` for the same
+  consumer as a pin. The router serves an engine from this list when that
+  consumer pins it. Things can change between the list and the pin; a pin
+  that can no longer be served is refused `pin_unavailable` with its reason,
+  never replaced by another engine.
+- [pinned] `name` is the catalog's display name, absent when the catalog has
+  none. `local` is true when the engine runs on this computer. `billing` is
+  the closed set `per_use`, `subscription` or `free`; any other value makes
+  the answer malformed.
+- [pinned] `prices` and `facts` are copied verbatim from the catalog row, the
+  router doesn't interpret them. `prices` holds the row's `rate.*` keys with
+  their values; `facts` holds its `limit.*` and `capability.*` keys with their
+  values. Either is an empty object when the row has none. A caller builds its
+  estimate from `prices` with the same keys the Spending Tracker prices
+  against, and treats a missing rate as unpriced, never as free.
+- [pinned] `catalog_version` identifies the catalog the answer used.
+  `check_media_choices(request, answer)` checks the consumer and kind echo,
+  sorting and uniqueness; decoding enforces the billing set. Unknown answer
+  members are tolerated.
 
 ## 12. Vectors and conformance
 

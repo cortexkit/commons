@@ -104,6 +104,9 @@ pub const ROUTE_HEAD_CHOICES_JSON: &str =
 /// Consumer-specific scores, exclusions, admission refusals and invalid answers.
 pub const ROUTE_CONSUMER_MODELS_JSON: &str =
     include_str!("../test-vectors/routing-v1/route-consumer-models.json");
+/// Available media engines, request and admission refusals, and malformed billing.
+pub const ROUTE_MEDIA_CHOICES_JSON: &str =
+    include_str!("../test-vectors/routing-v1/route-media-choices.json");
 /// Run-attributed usage and field-path validation with and without discovery.
 pub const ROUTE_REPORT_USAGE_RUN_ID_JSON: &str =
     include_str!("../test-vectors/routing-v1/route-report-usage-run-id.json");
@@ -162,6 +165,7 @@ pub const FILES: &[(&str, &str)] = &[
     ("route-engine-report.json", ROUTE_ENGINE_REPORT_JSON),
     ("route-explain.json", ROUTE_EXPLAIN_JSON),
     ("route-head-choices.json", ROUTE_HEAD_CHOICES_JSON),
+    ("route-media-choices.json", ROUTE_MEDIA_CHOICES_JSON),
     ("route-observe-backoff.json", ROUTE_OBSERVE_BACKOFF_JSON),
     (
         "route-observe-credential-refused.json",

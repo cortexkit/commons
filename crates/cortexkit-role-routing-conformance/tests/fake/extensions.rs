@@ -1,6 +1,8 @@
 use super::*;
 use cortexkit_role_routing_conformance::wire::{
     budget::{self, BudgetSeat},
+    capabilities::MEDIA_CHOICES,
+    media_choices::parse_media_choices_request,
     observe::parse_account_observe_request_serving,
     panel::{
         self, PanelPolicy, PanelReplacement, PanelReplacementRequest, PanelSeat, PanelShortfall,
@@ -25,6 +27,7 @@ pub(super) const GROUPS: &[&str] = &[
     "report_outcomes",
     "report_usage_run_id",
     "consumer_models",
+    MEDIA_CHOICES,
 ];
 pub(super) const OPS: &[&str] = &[
     ops::ROUTE_SELECT_PANEL,
@@ -33,6 +36,7 @@ pub(super) const OPS: &[&str] = &[
     ops::ROUTE_ACCOUNT_STATUS,
     ops::ROUTE_HEAD_CHOICES,
     ops::ROUTE_CONSUMER_MODELS,
+    ops::ROUTE_MEDIA_CHOICES,
 ];
 
 impl FakeRoute {
@@ -364,6 +368,50 @@ impl FakeRoute {
         Ok(answer)
     }
 
+    fn media_choices(&self, state: &State, params: &Value) -> Result<Value, Refusal> {
+        let mut params = params.clone();
+        if self.fault("media_choices_unknown_member_refused") {
+            params.as_object_mut().unwrap().remove("extra");
+        }
+        let request = parse_media_choices_request(&params)?;
+        if let Some((owner, _)) = state.declarations.get(&request.consumer) {
+            let scope_owner = self.stamp.scope.as_ref().map(|scope| scope.owner.as_str());
+            if !owner
+                .as_deref()
+                .is_some_and(|owner| self.principal() == owner || scope_owner == Some(owner))
+            {
+                return Err(Refusal::consumer_not_owned(request.consumer));
+            }
+        } else if !state.consumers.iter().any(|c| c.id == request.consumer) {
+            return Err(Refusal::unknown_consumer(request.consumer));
+        }
+        let mut choices = json!({
+            "catalog_version":"fixture-v1", "consumer":request.consumer,
+            "kind":request.kind, "engines":[]
+        });
+        if choices["kind"] == "image" {
+            choices["engines"] = json!([
+                {"provider":"a","model":"image-1","local":false,"billing":"per_use","prices":{},"facts":{}},
+                {"provider":"a","model":"image-2","local":false,"billing":"subscription","prices":{},"facts":{}}
+            ]);
+        }
+        match self.defects.extension {
+            Some("media_choices_wrong_consumer") => choices["consumer"] = json!("other"),
+            Some("media_choices_wrong_kind") => choices["kind"] = json!("video"),
+            Some("media_choices_unsorted") => {
+                choices["engines"].as_array_mut().unwrap().reverse();
+            }
+            Some("media_choices_duplicate") => {
+                choices["engines"][1]["model"] = choices["engines"][0]["model"].clone();
+            }
+            Some("media_choices_bad_billing") => {
+                choices["engines"][0]["billing"] = json!("per_token")
+            }
+            _ => {}
+        }
+        Ok(choices)
+    }
+
     pub(super) fn extension_op(
         &self,
         state: &mut State,
@@ -371,6 +419,7 @@ impl FakeRoute {
         params: &Value,
     ) -> Result<Value, Refusal> {
         match op {
+            ops::ROUTE_MEDIA_CHOICES => self.media_choices(state, params),
             ops::ROUTE_ACCOUNT_STATUS => {
                 let account = params["account_id"].as_str().unwrap();
                 let blocked = state.blocks.get(account);
