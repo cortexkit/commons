@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.8.7
+
+- Add `resolved_limits` for context and output limits with their sources on
+  selection, account admission and continuation offers. Select answer checks
+  verify the resolved limits agree with the top-level numbers.
+
 ## 0.8.6
 
 - Account admission answers can carry a `budget_hold`. Account admission and

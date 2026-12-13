@@ -11,7 +11,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::{errors::Refusal, members::Members};
+use crate::{errors::Refusal, limits::ResolvedLimits, members::Members};
 
 /// The longest `conversation_key`, in characters.
 pub const CONVERSATION_KEY_MAX_CHARS: usize = 256;
@@ -420,6 +420,10 @@ pub struct AccountForAnswer {
     /// Absent when no hold was placed, not evidence that no limit applies.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub budget_hold: Option<BudgetHold>,
+    /// Context and output limits for the admitted account's sign-in method,
+    /// sent with `resolved_limits`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limits: Option<ResolvedLimits>,
 }
 
 impl AccountForAnswer {
@@ -436,6 +440,7 @@ impl AccountForAnswer {
             reason,
             service_tier_chosen: None,
             budget_hold: None,
+            limits: None,
         }
     }
 
@@ -446,6 +451,11 @@ impl AccountForAnswer {
 
     pub fn with_budget_hold(mut self, hold: BudgetHold) -> Self {
         self.budget_hold = Some(hold);
+        self
+    }
+
+    pub fn with_limits(mut self, limits: ResolvedLimits) -> Self {
+        self.limits = Some(limits);
         self
     }
 }

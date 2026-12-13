@@ -6,8 +6,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Number, Value};
 
 use crate::{
-    capabilities::SELECT_HOLD_CONTROL,
+    capabilities::{RESOLVED_LIMITS, SELECT_HOLD_CONTROL},
     errors::{PinUnavailableReason, Refusal},
+    limits::ResolvedLimits,
     members::Members,
 };
 /// Every requirement member this version defines, in contract order.
@@ -667,9 +668,9 @@ pub struct SelectAnswer {
     pub decision_id: String,
     pub route: RouteRef,
     pub runner: RunnerRef,
-    /// From the provider's own catalog read, in tokens.
+    /// Resolved context window, in tokens, for the model's priced sign-in method.
     pub context_window: u64,
-    /// From the provider's own catalog read, in tokens.
+    /// Resolved output cap, in tokens, for the model's priced sign-in method.
     pub max_output_tokens: u64,
     pub expires_at_ms: u64,
     /// One sentence, at most [`EXPLANATION_MAX_CHARS`] characters.
@@ -687,6 +688,9 @@ pub struct SelectAnswer {
     /// unresolved project never refuses selection; it has no project settings.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub project_settings: Option<ProjectSettings>,
+    /// The resolved numbers with their sources, sent with `resolved_limits`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limits: Option<ResolvedLimits>,
 }
 
 impl SelectAnswer {
@@ -717,6 +721,7 @@ impl SelectAnswer {
             detail: None,
             pin_outcome: None,
             project_settings: None,
+            limits: None,
         }
     }
 
@@ -739,6 +744,11 @@ impl SelectAnswer {
 
     pub fn with_project_settings(mut self, project_settings: ProjectSettings) -> Self {
         self.project_settings = Some(project_settings);
+        self
+    }
+
+    pub fn with_limits(mut self, limits: ResolvedLimits) -> Self {
+        self.limits = Some(limits);
         self
     }
 }
@@ -1250,6 +1260,10 @@ pub enum AnswerProblem {
     MissingProjectSettings,
     /// No `settings.project_id` was sent but the answer carries a result.
     UnexpectedProjectSettings,
+    /// The resolved numbers and their sources do not satisfy the wire rules.
+    InvalidLimits,
+    /// A top-level limit differs from its counterpart in `limits`.
+    LimitMismatch { field: &'static str },
 }
 
 impl std::fmt::Display for AnswerProblem {
@@ -1304,6 +1318,8 @@ impl std::fmt::Display for AnswerProblem {
                     "project_settings was answered without settings.project_id"
                 )
             }
+            Self::InvalidLimits => write!(f, "limits is not well formed"),
+            Self::LimitMismatch { field } => write!(f, "{field} disagrees with limits"),
         }
     }
 }
@@ -1318,6 +1334,8 @@ impl std::fmt::Display for AnswerProblem {
 /// The route must also be in `available_routes` when sent, and
 /// `project_settings` must be present exactly when `settings.project_id` was sent.
 /// Pin rules apply to `pin_slot` just as to `pin`.
+/// If `limits` is present, validate its shape and check each resolved number
+/// against the corresponding top-level field.
 pub fn check_answer(request: &SelectRequest, answer: &SelectAnswer) -> Result<(), AnswerProblem> {
     if request
         .eligible_routes
@@ -1387,6 +1405,27 @@ pub fn check_answer(request: &SelectRequest, answer: &SelectAnswer) -> Result<()
         (false, true) => return Err(AnswerProblem::UnexpectedProjectSettings),
         _ => {}
     }
+    if let Some(limits) = &answer.limits {
+        if !limits.well_formed() {
+            return Err(AnswerProblem::InvalidLimits);
+        }
+        if limits
+            .context_tokens
+            .is_some_and(|tokens| tokens != answer.context_window)
+        {
+            return Err(AnswerProblem::LimitMismatch {
+                field: "context_window",
+            });
+        }
+        if limits
+            .output_tokens
+            .is_some_and(|tokens| tokens != answer.max_output_tokens)
+        {
+            return Err(AnswerProblem::LimitMismatch {
+                field: "max_output_tokens",
+            });
+        }
+    }
     Ok(())
 }
 
@@ -1432,7 +1471,8 @@ pub fn parse_select_request_with_defaults<C: AsRef<str>>(
     parse_select_request_serving(&params, capabilities)
 }
 
-/// Compatibility check for request constraints and capability-gated prices.
+/// Compatibility check for request constraints, capability-gated prices,
+/// and the `limits` member required when `resolved_limits` is declared.
 ///
 /// Retained for one release with its existing signature. This function does
 /// **not** check harness presence, token grammar or declaration membership:
@@ -1446,6 +1486,13 @@ pub fn check_answer_serving<C: AsRef<str>>(
     capabilities: &[C],
 ) -> Result<(), String> {
     check_answer(request, answer).map_err(|problem| problem.to_string())?;
+    if answer.limits.is_none()
+        && capabilities
+            .iter()
+            .any(|cap| cap.as_ref() == RESOLVED_LIMITS)
+    {
+        return Err("resolved_limits requires limits".into());
+    }
     if let Some(price) = &answer.price {
         if !capabilities
             .iter()

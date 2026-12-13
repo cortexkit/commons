@@ -520,9 +520,16 @@ fn consumer_and_placement_samples_roundtrip() {
     assert_eq!(harnesses["alpha"].capabilities.as_ref().unwrap().len(), 3);
     let request = parse_select_request_serving(&samples["request"], capabilities::KNOWN).unwrap();
     assert_eq!(serde_json::to_value(&request).unwrap(), samples["request"]);
+    // These answers come from a router that predates `resolved_limits`, so
+    // they are checked against every other known group.
+    let groups: Vec<&str> = capabilities::KNOWN
+        .iter()
+        .copied()
+        .filter(|group| *group != capabilities::RESOLVED_LIMITS)
+        .collect();
     for answer in samples["answers"].as_array().unwrap() {
         let parsed: SelectAnswer = serde_json::from_value(answer.clone()).unwrap();
-        check_answer_serving(&request, &parsed, capabilities::KNOWN).unwrap();
+        check_answer_serving(&request, &parsed, &groups).unwrap();
         assert_eq!(serde_json::to_value(parsed).unwrap(), *answer);
     }
     for report in samples["reports"].as_array().unwrap() {

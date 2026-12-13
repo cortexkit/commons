@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.11.7
+
+- Pin routing 0.8.7 (resolved context and output limits on routing answers).
+
 ## 0.11.6
 
 - Pin routing 0.8.6 (budget holds and spend-limit refusals). No check changes.

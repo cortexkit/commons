@@ -10,6 +10,7 @@ use crate::{
     capabilities,
     describe::RoleDescribe,
     errors::Refusal,
+    limits::ResolvedLimits,
     members::Members,
 };
 
@@ -151,6 +152,10 @@ pub struct ContinueOffer {
     pub account: String,
     pub decision_id: String,
     pub valid_until_ms: u64,
+    /// Context and output limits for the offered account's sign-in method,
+    /// sent with `resolved_limits`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limits: Option<Box<ResolvedLimits>>,
 }
 
 impl ContinueOffer {
@@ -165,7 +170,13 @@ impl ContinueOffer {
             account: account.into(),
             decision_id: decision_id.into(),
             valid_until_ms,
+            limits: None,
         }
+    }
+
+    pub fn with_limits(mut self, limits: ResolvedLimits) -> Self {
+        self.limits = Some(Box::new(limits));
+        self
     }
 }
 
