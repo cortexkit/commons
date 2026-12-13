@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.19.27
+
+- Pin llm-runner 0.10.27. The shutdown/restart cases validate optional
+  `send_awaits` on pending sends and check that `session.send_status`, when
+  supported, no longer reports the wait once the run has started.
+
 ## 0.19.26
 
 - Pin llm-runner 0.10.26. Let adapters declare that their runner never resets

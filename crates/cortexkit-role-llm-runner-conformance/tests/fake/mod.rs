@@ -39,6 +39,7 @@ use cortexkit_role_llm_runner_conformance::{
     },
     wire::{
         adopt::{check_drift, AdoptReply, AdoptRequest, PLAN_FIELD},
+        awaits::{AwaitParty, RunAwaits},
         baseline::{Baseline, BaselineItem, BaselineReply},
         capabilities as groups,
         delivery_order::{self as order, DeliveryOrder, Mode},
@@ -540,6 +541,7 @@ pub struct Defects {
     /// A planned-stop seal deliberately omits its durable reason.
     pub interrupt_shutdown_reason_missing: bool,
     pub interrupt_after_draining: bool,
+    pub shutdown_send_awaits: Option<&'static str>,
     /// Sibling call positions are reversed without changing the listed calls.
     pub run_tool_calls_positions_swapped: bool,
     /// An open call falsely claims a stored result location.
@@ -4797,6 +4799,20 @@ impl Module {
         }
         self.drive(session, &run_id)?;
         self.deliver_idle(session)?;
+        if admitted && request.send_id.starts_with("cf-shutdown-send-") {
+            if let Some(wait) = self.world.defects.shutdown_send_awaits {
+                let mut awaits = RunAwaits::runner_restart(1_000, 61_000);
+                if wait == "wrong_party" {
+                    awaits.party = AwaitParty::Caller;
+                }
+                return Ok(respond(
+                    SendReply::new(send_states::PENDING)
+                        .with_submission_id(&request.send_id)
+                        .with_run_id(&run_id)
+                        .with_send_awaits(awaits),
+                ));
+            }
+        }
         if admitted && self.world.pending_opening_send {
             // Only the first reply is pending; status and retries see the run.
             return Ok(respond(
@@ -6048,6 +6064,17 @@ impl Module {
             );
         }
         match sess.sends.get(&request.send_id) {
+            Some(send)
+                if request.send_id.starts_with("cf-shutdown-send-")
+                    && self.world.defects.shutdown_send_awaits == Some("retained") =>
+            {
+                respond(
+                    SendReply::new(send_states::PENDING)
+                        .with_submission_id(&request.send_id)
+                        .with_run_id(&send.run_id)
+                        .with_send_awaits(RunAwaits::runner_restart(1_000, 61_000)),
+                )
+            }
             Some(send) => self.send_reply(session, send),
             None => refuse(errors::UNKNOWN_SEND, None),
         }

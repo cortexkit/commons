@@ -6170,6 +6170,47 @@ async fn shutdown_cases_follow_a_pending_send() {
 }
 
 #[tokio::test]
+async fn shutdown_cases_check_send_awaits_by_name() {
+    let cases = [
+        "interrupt_reason_shutdown_durable",
+        "restart_resumes_drained_call",
+    ];
+    for (wait, expected_failure) in [
+        ("valid", None),
+        (
+            "wrong_party",
+            Some("session.send send_awaits with reason runner_restart"),
+        ),
+        (
+            "retained",
+            Some("session.send_status still reports send_awaits after the send's run started"),
+        ),
+    ] {
+        let mut subject = declaring(
+            Capability::InterruptReason,
+            Defects {
+                shutdown_send_awaits: Some(wait),
+                ..Defects::default()
+            },
+        );
+        subject.capabilities.insert(Capability::SendStatus);
+        let report = run(&subject).await;
+        if let Some(expected_failure) = expected_failure {
+            for case in cases {
+                let reason = failed(&report, case);
+                assert!(reason.contains(expected_failure), "{case}: {reason}");
+            }
+            assert_none_failed_but(&report, &cases);
+        } else {
+            for case in cases {
+                assert_passed(&report, case);
+            }
+            assert_none_failed_but(&report, &[]);
+        }
+    }
+}
+
+#[tokio::test]
 async fn restart_resumes_drained_call_rejects_sealing_after_drain() {
     let report = run(&declaring(
         Capability::InterruptReason,

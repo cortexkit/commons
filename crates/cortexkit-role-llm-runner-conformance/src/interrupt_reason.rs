@@ -2,14 +2,16 @@
 
 use crate::{
     drive::{
-        call, decode, expect_ok, head, run_result, send_params, wait_run_end, wait_send_run, Mint,
+        call, decode, expect_ok, head, run_result, send_params, send_status, wait_run_end,
+        wait_send_run, Mint, MAX_POLLS,
     },
     route::RunnerRoute,
     subject::{Capability, LlmRunnerSubject, Script, ScriptedPart, ScriptedTurn},
 };
 use cortexkit_role_llm_runner::{
+    awaits::RunAwaits,
     capabilities as groups, ops,
-    run::{interrupt_reasons, RunState, RunStatus},
+    run::{interrupt_reasons, RunReason, RunState, RunStatus},
     send::SendReply,
 };
 use serde_json::json;
@@ -19,6 +21,58 @@ use std::{collections::BTreeSet, path::Path};
 pub enum Drain {
     Zero,
     Ordinary,
+}
+
+fn check_send_awaits(operation: &str, reply: &SendReply, run_started: bool) -> Result<(), String> {
+    let Some(wait) = &reply.send_awaits else {
+        return Ok(());
+    };
+    if !wait.well_formed() {
+        return Err(format!("{operation} returned malformed send_awaits"));
+    }
+    if wait.reason == Some(RunReason::RunnerRestart)
+        && !wait
+            .deadline_ms
+            .is_some_and(|deadline| *wait == RunAwaits::runner_restart(wait.since_ms, deadline))
+    {
+        return Err(format!(
+            "{operation} send_awaits with reason runner_restart must have party runner, since_ms and deadline_ms, with no next_ms or other wait fields"
+        ));
+    }
+    if run_started {
+        return Err(format!(
+            "{operation} still reports send_awaits after the send's run started"
+        ));
+    }
+    Ok(())
+}
+
+async fn find_started_run<S: LlmRunnerSubject>(
+    subject: &S,
+    route: &S::Route,
+    declared: &BTreeSet<Capability>,
+    send_id: &str,
+    reply: &SendReply,
+) -> Result<String, String>
+where
+    S::Route: RunnerRoute,
+{
+    if !declared.contains(&Capability::SendStatus) {
+        return wait_send_run(subject, route, declared, send_id, reply).await;
+    }
+    // The held tool call proves the run started. Read status even if the
+    // first reply already named the run: that id does not show the wait cleared.
+    for _ in 0..MAX_POLLS {
+        let status = send_status(route, send_id).await?;
+        check_send_awaits("session.send_status", &status, true)?;
+        if let Some(run_id) = reply.run_id.as_ref().or(status.run_id.as_ref()) {
+            return Ok(run_id.clone());
+        }
+        subject.pause().await;
+    }
+    Err(format!(
+        "no run found for send {send_id} within {MAX_POLLS} polls"
+    ))
 }
 
 pub async fn shutdown<S: LlmRunnerSubject>(
@@ -70,11 +124,12 @@ where
             call(&route, ops::SESSION_SEND, params).await?,
         )?,
     )?;
+    check_send_awaits("session.send", &reply, false)?;
     subject
         .await_tool_call(&held.arguments)
         .await
         .map_err(|e| e.to_string())?;
-    let run = wait_send_run(subject, &route, declared, &send_id, &reply).await?;
+    let run = find_started_run(subject, &route, declared, &send_id, &reply).await?;
     if run_result(&route, &run).await?.state != "active" {
         return Err("shutdown control run is not active".into());
     }
