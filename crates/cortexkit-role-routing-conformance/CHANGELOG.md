@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.12.0
+
+- Pin routing 0.9.0. Check that the router accepts media 0.2 engine facts,
+  rejects malformed declarations atomically, and still refuses the new facts
+  as selection requirements.
+
 ## 0.11.7
 
 - Pin routing 0.8.7 (resolved context and output limits on routing answers).

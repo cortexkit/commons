@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.9
+
+- Pin `cortexkit-role-classifier` 0.6.9.
+
 ## 0.8.8
 
 - Pin `cortexkit-role-classifier` 0.6.8 and accept `subc-protocol` 0.40 alongside the previously supported versions.

@@ -2320,7 +2320,7 @@ breaking release, after callers have migrated to `route.select`.
   to the `routing/v1` declaration slot.
 - [pinned] `select_engine.declarations`: Engines are learned only from the
   daemon catalog's `role_declarations["media-provider/v1"]` slot, using
-  `cortexkit-role-media` 0.1's per-engine type. The slot is an object whose
+  `cortexkit-role-media` 0.2's per-engine type. The slot is an object whose
   `engines` member is required and lists the engines; a provider may also
   carry describe's other members, and readers use `engines` and ignore any
   other member. Only nonce-verified entries count. The daemon relays slots
@@ -2334,8 +2334,15 @@ breaking release, after callers have migrated to `route.select`.
   checks: `duplicate_engine` for repeated `(kind, provider, model)`, `fact_too_long` for
   provider, model or list entries over 256 Unicode scalar values,
   `local_realtime_engine`, `bias_limit_invalid` for a max below 1, and
-  `formats_empty`. Group-level
-  describe checks do not apply to a slot.
+  `formats_empty`. `aspect_ratios` entries that aren't `W:H` with positive
+  integers refuse the slot as `aspect_ratios_invalid`, and a non-boolean
+  `audio` as `invalid_params`. Group-level describe checks do not apply to a slot.
+- [pinned] `select_engine.declarations_readers_first`: Routers before
+  `cortexkit-role-routing` 0.9.0 refuse an engine carrying `aspect_ratios` or
+  `audio` as `unknown_member`, rejecting the whole slot. A provider must not
+  declare either fact until the router it relies on runs routing 0.9.0 or
+  later. Neither fact is matched by `route.select_engine` requirements in this
+  version.
 - [pinned] `select_engine.request`: Params are `{consumer, kind, requirements,
   privacy, caller_local?}`. `consumer` follows §5.1's ownership rules:
   `unknown_consumer` and `consumer_not_owned` apply. No consumer `priced_only`,

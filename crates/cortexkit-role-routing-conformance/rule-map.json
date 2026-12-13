@@ -57,7 +57,16 @@
     "cases": [
       "select_engine_slot_malformed",
       "select_engine_slot_duplicate",
-      "select_engine_slot_empty_formats"
+      "select_engine_slot_empty_formats",
+      "select_engine_slot_media_02_facts"
+    ],
+    "bug_shaped": false
+  },
+  {
+    "id": "select_engine.declarations_readers_first",
+    "cases": [
+      "select_engine_slot_media_02_facts",
+      "select_engine_requirements_valid"
     ],
     "bug_shaped": false
   },

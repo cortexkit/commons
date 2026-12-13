@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.9.0
+
+- Breaking: the media dependency moves to 0.2.0, and routing re-exports its
+  `Engine`, `Kind` and `LatencyClass`, so this is a new minor line. Routing accepts and validates the
+  `aspect_ratios` and `audio` engine facts; neither is a selection requirement.
+  Upgrade routers before providers declare either fact: older routers reject
+  the whole slot when they encounter either member.
+
 ## 0.8.7
 
 - Add `resolved_limits` for context and output limits with their sources on

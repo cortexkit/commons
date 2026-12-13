@@ -26,6 +26,15 @@ impl EngineState {
             let Some(raw) = module.role_declarations.get(engine::ROLE_DECLARATIONS_KEY) else {
                 continue;
             };
+            if fault == "select_engine_slot_media_02_facts"
+                && raw["engines"].as_array().is_some_and(|engines| {
+                    engines
+                        .iter()
+                        .any(|e| e.get("aspect_ratios").is_some() || e.get("audio").is_some())
+                })
+            {
+                continue;
+            }
             let parsed = cortexkit_role_routing_conformance::wire::engine_declarations::parse_engine_declarations(raw);
             let engines = match parsed {
                 Ok(slot) => slot.engines,
@@ -35,6 +44,7 @@ impl EngineState {
                         "select_engine_slot_malformed"
                             | "select_engine_slot_duplicate"
                             | "select_engine_slot_empty_formats"
+                            | "accept_slot_with_invalid_media_facts"
                     ) =>
                 {
                     raw["engines"]

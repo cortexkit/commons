@@ -192,6 +192,37 @@ impl<S: RoutingSubject> Suite<'_, S> {
                     no_engine(&route, &request(), "kind").await?;
                 }
             }
+            "select_engine_slot_media_02_facts" => {
+                let clip = json!({"kind":"video", "provider":fixture::SUBSCRIPTION_PROVIDER,
+                    "model":"clip", "local":false, "formats":["video/mp4"],
+                    "latency_class":"interactive", "aspect_ratios":["16:9","1:1"], "audio":true});
+                self.subject
+                    .configure_catalog_declarations(&[module(
+                        MEDIA,
+                        vec![remote.clone(), clip.clone()],
+                    )])
+                    .await?;
+                let mut video = request();
+                video["kind"] = json!("video");
+                expect_engine(&route, &video, "clip", Some(MEDIA), None).await?;
+
+                for (field, value) in [
+                    ("aspect_ratios", json!(["16:9", "16:0"])),
+                    ("audio", json!("true")),
+                ] {
+                    let mut malformed = clip.clone();
+                    malformed[field] = value;
+                    self.subject
+                        .configure_catalog_declarations(&[module(
+                            MEDIA,
+                            vec![remote.clone(), malformed],
+                        )])
+                        .await?;
+                    no_engine(&route, &request(), "kind")
+                        .await
+                        .map_err(|why| format!("malformed {field}: {why}"))?;
+                }
+            }
             "select_engine_request" => {
                 let mut params = request();
                 params["consumer"] = json!(fixture::UNCONFIGURED);
@@ -233,6 +264,8 @@ impl<S: RoutingSubject> Suite<'_, S> {
             "select_engine_requirements_valid" => {
                 for (kind, requirements, field) in [
                     ("transcribe", json!({"unknown":true}), "unknown"),
+                    ("video", json!({"aspect_ratio":"16:9"}), "aspect_ratio"),
+                    ("video", json!({"audio":true}), "audio"),
                     ("realtime", json!({"format":"audio/wav"}), "format"),
                     (
                         "transcribe",
@@ -896,6 +929,23 @@ mod tests {
         // The map currently marks every rule as general coverage. A bug-shaped
         // entry needs a dedicated isolated faulty implementation.
         assert!(rules.iter().all(|rule| !rule.bug_shaped));
+    }
+
+    #[tokio::test]
+    async fn select_engine_media_02_slot_rejects_partially_applied_declarations() {
+        let subject = FakeSubject::new(Defects {
+            engine_fault: "accept_slot_with_invalid_media_facts",
+            ..Defects::default()
+        });
+        let name = "select_engine_slot_media_02_facts";
+        let spec = crate::CHECKS.iter().find(|spec| spec.name == name).unwrap();
+        let report = crate::runner::run_check(&Suite::new(&subject), spec).await;
+        assert_eq!(report.check, name);
+        assert!(
+            matches!(report.outcome, crate::CheckOutcome::Failed { ref reason }
+            if reason.contains("malformed aspect_ratios")),
+            "{report:?}"
+        );
     }
 
     #[tokio::test]
