@@ -146,6 +146,9 @@ pub struct StepRow {
     /// never an addition. Absent means not reported, not zero.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reasoning: Option<u64>,
+    /// Row counter names whose values were estimated for a stopped step.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub estimated: Vec<String>,
     /// The producer's finish or stop reason, as a classification string.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub finish: Option<String>,
@@ -293,6 +296,28 @@ pub fn live_row_identity(
     }
 }
 
+/// Translate a runner step's `estimated` list into usage row counter names.
+/// Pass the names from a checked step event, or an empty slice if omitted.
+/// Names with no row counter are ignored.
+pub fn live_row_estimated(estimated: &[String]) -> Vec<String> {
+    estimated
+        .iter()
+        .filter_map(|name| {
+            let member = match name.as_str() {
+                "input_tokens" => "input",
+                "cached_input_tokens" => "cache_read",
+                "cache_write_tokens" => "cache_write",
+                "cache_write_5m_tokens" => "cache_write_5m",
+                "cache_write_1h_tokens" => "cache_write_1h",
+                "output_tokens" => "output",
+                "reasoning_tokens" => "reasoning",
+                _ => return None,
+            };
+            Some(member.to_owned())
+        })
+        .collect()
+}
+
 /// A producer's JSON value outside a published member list or applied-tier set.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
@@ -391,6 +416,7 @@ impl StepRow {
         "cache_write_1h",
         "output",
         "reasoning",
+        "estimated",
         "finish",
         "context_limit",
         "request_body_len",
@@ -445,6 +471,7 @@ impl StepRow {
             cache_write_1h: None,
             output: None,
             reasoning: None,
+            estimated: Vec::new(),
             finish: None,
             context_limit: None,
             request_body_len: None,

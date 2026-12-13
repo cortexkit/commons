@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.19.25
+
+- Pin llm-runner 0.10.25. When the adapter can hold a model stream, cancel
+  it mid-reply and check the stopped step's estimates and run usage.
+
 ## 0.19.24
 
 - Pin llm-runner 0.10.24 and add `block_order` checks for announcement and delta

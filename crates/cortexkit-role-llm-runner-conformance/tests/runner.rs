@@ -1916,6 +1916,22 @@ fn assert_passed(report: &SuiteReport, case: &str) {
     {
         return;
     }
+    if let Some(CaseOutcome::Inapplicable { reason }) = report.outcome(case) {
+        if matches!(
+            (case, reason.as_str()),
+            (STOPPED_STEP_EVENT_CASE, "step_events is not declared")
+                | (STOPPED_RUN_USAGE_CASE, "run_usage is not declared")
+                | (
+                    STOPPED_STEP_EVENT_CASE | STOPPED_RUN_USAGE_CASE,
+                    "queue is not declared"
+                        | "run_ops is not declared"
+                        | "run_cancel is not declared"
+                        | "the adapter cannot hold a model answer mid-stream"
+                )
+        ) {
+            return;
+        }
+    }
     if SERVICE_TIER_CASES.contains(&case)
         && matches!(report.outcome(case), Some(CaseOutcome::Inapplicable { reason })
             if reason == "role.describe does not declare service_tier"
@@ -2033,6 +2049,8 @@ fn assert_only_session_retention_skipped(report: &SuiteReport) {
 
 /// The opt-in cost case: a subject without the seeding hook cannot run it.
 const COST_CASE: &str = "per_step_cost_scales_with_new_messages";
+const STOPPED_STEP_EVENT_CASE: &str = "step_events_stopped_step_estimated";
+const STOPPED_RUN_USAGE_CASE: &str = "run_usage_stopped_step_consistent";
 
 const NEW_RETENTION_CASES: &[&str] = &[
     "session_retention_floor_describe",
@@ -2401,6 +2419,20 @@ async fn a_subject_declaring_nothing_is_skipped_or_inapplicable_and_never_passes
                 report.outcome(spec.name),
                 Some(&CaseOutcome::Inapplicable {
                     reason: "finish_reason is not declared".into(),
+                })
+            );
+            continue;
+        }
+        let stopped_step_group = match spec.name {
+            STOPPED_STEP_EVENT_CASE => Some("step_events"),
+            STOPPED_RUN_USAGE_CASE => Some("run_usage"),
+            _ => None,
+        };
+        if let Some(group) = stopped_step_group {
+            assert_eq!(
+                report.outcome(spec.name),
+                Some(&CaseOutcome::Inapplicable {
+                    reason: format!("{group} is not declared")
                 })
             );
             continue;
@@ -4977,6 +5009,66 @@ async fn a_faithful_usage_runner_passes_the_usage_cases() {
     .await;
 }
 
+#[tokio::test]
+async fn run_usage_stopped_step_case_rejects_missing_model_estimate_by_name() {
+    let name = STOPPED_RUN_USAGE_CASE;
+    for broken in [false, true] {
+        let mut subject = declaring(
+            Capability::RunUsage,
+            Defects {
+                stopped_usage_model_omits_estimated: broken,
+                ..Defects::default()
+            },
+        );
+        subject.capabilities.insert(Capability::RunStatus);
+        subject.advertise_status = true;
+        let report = run(&subject).await;
+        if broken {
+            assert!(failed(&report, name).contains("not consistent with one stopped step"));
+        } else {
+            assert_eq!(
+                report.outcome(name),
+                Some(&CaseOutcome::Passed),
+                "{}",
+                report.render()
+            );
+        }
+    }
+}
+
+#[tokio::test]
+async fn stopped_step_cases_are_inapplicable_without_cancellation_or_a_stream_hold() {
+    let mut subject = declaring(
+        Capability::RunUsage,
+        Defects {
+            no_model_stream_hold: true,
+            ..Defects::default()
+        },
+    );
+    subject.capabilities.insert(Capability::StepEvents);
+    let no_hold = run(&subject).await;
+    subject.capabilities.remove(&Capability::RunCancel);
+    let no_cancel = run(&subject).await;
+    for (report, reason) in [
+        (
+            &no_hold,
+            "the adapter cannot hold a model answer mid-stream",
+        ),
+        (&no_cancel, "run_cancel is not declared"),
+    ] {
+        for name in [STOPPED_STEP_EVENT_CASE, STOPPED_RUN_USAGE_CASE] {
+            assert_eq!(
+                report.outcome(name),
+                Some(&CaseOutcome::Inapplicable {
+                    reason: reason.into()
+                }),
+                "{name}\n{}",
+                report.render()
+            );
+        }
+    }
+}
+
 /// A runner that writes `reasoning_tokens: 0` where no step reported any: the
 /// usage case must say the total is absent, never 0.
 #[tokio::test]
@@ -5385,6 +5477,15 @@ async fn without_the_new_groups_their_cases_skip_by_name() {
                 "delivery_order_list_refused_without_group" | "delivery_order_datetime_samples"
             )
         }) {
+            if name == STOPPED_RUN_USAGE_CASE {
+                assert_eq!(
+                    report.outcome(name),
+                    Some(&CaseOutcome::Inapplicable {
+                        reason: "run_usage is not declared".into()
+                    })
+                );
+                continue;
+            }
             assert!(
                 matches!(report.outcome(name), Some(CaseOutcome::Skipped { missing }) if missing.contains(&capability)),
                 "{name}: {:?}",
@@ -9131,6 +9232,22 @@ async fn step_events_faithful_runner_passes_both_granularities_and_history_keys(
 }
 
 #[tokio::test]
+async fn step_events_stopped_step_case_rejects_duplicate_estimate_by_name() {
+    let report = run(&step_event_subject(
+        Defects {
+            stopped_event_duplicates_estimate: true,
+            ..Defects::default()
+        },
+        "per_attempt",
+        "step_ref",
+    ))
+    .await;
+    let reason = failed(&report, STOPPED_STEP_EVENT_CASE);
+    assert!(reason.contains("invalid or missing estimated"), "{reason}");
+    assert_none_failed_but(&report, &[STOPPED_STEP_EVENT_CASE]);
+}
+
+#[tokio::test]
 async fn step_events_accept_refusal_fallback_without_category() {
     let report = run(&step_event_subject(
         Defects {
@@ -9169,11 +9286,23 @@ async fn step_events_reject_invalid_refusal_fallback_category_by_name() {
             "step_ref",
         ))
         .await;
-        let names = cases_of(&["step_events_"]);
+        // The fake puts this refusal fallback on its completed step events,
+        // not on the separately recorded stopped step.
+        let names = [
+            "step_events_one_per_recorded_step",
+            "step_events_match_durable_position",
+            "step_events_after_durability",
+        ];
         for name in &names {
             let reason = failed(&report, name);
             assert!(reason.contains("fallback.category"), "{name}: {reason}");
         }
+        assert_eq!(
+            report.outcome(STOPPED_STEP_EVENT_CASE),
+            Some(&CaseOutcome::Passed),
+            "{}",
+            report.render()
+        );
         assert_none_failed_but(&report, &names);
     }
 }
@@ -9254,9 +9383,18 @@ async fn step_events_missing_adapter_evidence_fails_by_name() {
 }
 
 #[tokio::test]
-async fn step_events_undeclared_skips_all_cases_by_name() {
+async fn step_events_undeclared_reports_each_case_by_name() {
     let report = run(&FakeSubject::new(Defects::default())).await;
     for name in cases_of(&["step_events_"]) {
+        if name == STOPPED_STEP_EVENT_CASE {
+            assert_eq!(
+                report.outcome(name),
+                Some(&CaseOutcome::Inapplicable {
+                    reason: "step_events is not declared".into()
+                })
+            );
+            continue;
+        }
         assert!(
             matches!(report.outcome(name), Some(CaseOutcome::Skipped { missing }) if missing.contains(&Capability::StepEvents)),
             "{name}: {:?}",

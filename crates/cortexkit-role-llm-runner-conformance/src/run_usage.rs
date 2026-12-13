@@ -9,7 +9,7 @@ use cortexkit_role_llm_runner::{
 use serde_json::json;
 
 use crate::{
-    cases::Case,
+    cases::{Case, Ending},
     drive::{call, decode, expect_ok, run_result, send_params, wait_run_end},
     route::RunnerRoute,
     subject::{Capability, LlmRunnerSubject, Script, ScriptedPart, ScriptedTurn, ScriptedUsage},
@@ -26,6 +26,52 @@ where
         "run_usage_counts_reported_steps" => counts_reported_steps(case).await,
         other => Err(format!("unknown run_usage case {other}")),
     }
+}
+
+pub(crate) async fn stopped_step<S: LlmRunnerSubject>(case: &Case<'_, S>) -> Result<Ending, String>
+where
+    S::Route: RunnerRoute,
+{
+    let Some((session, result)) = crate::cancel::stop_streaming_step(case).await? else {
+        return Ok(Ending::Inapplicable(crate::cancel::NO_HELD_STREAM.into()));
+    };
+    let usage = result
+        .usage
+        .as_ref()
+        .ok_or("run.result omitted usage for the stopped step")?;
+    if usage.steps != 0
+        || usage.unreported_steps != 0
+        || usage.stopped_steps != Some(1)
+        || !usage.output_tokens.is_some_and(|tokens| tokens > 0)
+        || !usage
+            .estimated
+            .as_ref()
+            .is_some_and(|names| names.iter().any(|name| name == "output_tokens"))
+        || !usage.consistent()
+    {
+        return Err(format!("run.result usage is not consistent with one stopped step and estimated output: {usage:?}"));
+    }
+    if case.declared.contains(&Capability::RunStatus) {
+        let status: RunStatus = decode(
+            "run.status",
+            expect_ok(
+                "run.status",
+                call(
+                    &session.route,
+                    ops::RUN_STATUS,
+                    json!({"run_id": result.run_id}),
+                )
+                .await?,
+            )?,
+        )?;
+        if status.usage.as_ref() != Some(usage) {
+            return Err(format!(
+                "run.status stopped-step usage {:?} differs from run.result: {usage:?}",
+                status.usage
+            ));
+        }
+    }
+    Ok(Ending::Passed)
 }
 
 /// The five totals of `usage`, named, in wire order.

@@ -1,0 +1,1 @@
+{"state":"cancelled","undelivered_steers":[],"usage":{"steps":0,"unreported_steps":0,"stopped_steps":1,"input_tokens":84,"output_tokens":12,"estimated":["output_tokens"],"by_model":[{"provider":"provider_a","model":"model_a","steps":0,"unreported_steps":0,"stopped_steps":1,"input_tokens":84,"output_tokens":12,"estimated":["output_tokens"]}]},"retries_used":0}

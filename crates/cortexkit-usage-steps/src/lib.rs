@@ -31,7 +31,8 @@ pub use open_set::{Cause, RequestSize, StepSource, Verdict};
 pub use ops::{Notice, ReadReply, ReadRequest, Refusal, SubscribeRequest};
 pub use pi::{pi_step_ref, PiEntry};
 pub use row::{
-    feed_host_for_harness, live_row_identity, BadCounts, NotClosed, StepRow, FEED_HOSTS,
+    feed_host_for_harness, live_row_estimated, live_row_identity, BadCounts, NotClosed, StepRow,
+    FEED_HOSTS,
 };
 
 /// The version of this contract. Changing a member's meaning or type, removing

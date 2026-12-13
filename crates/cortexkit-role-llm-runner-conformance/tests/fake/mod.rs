@@ -93,6 +93,7 @@ mod send_identity;
 mod service_tier;
 mod session_change;
 mod step_events;
+mod stopped_usage;
 mod system_text_default;
 mod tag_read;
 mod tool_routes;
@@ -513,6 +514,9 @@ pub struct Defects {
     /// reported any, at the top and in every `by_model` entry, instead of
     /// leaving the total absent.
     pub usage_absent_reasoning_as_zero: bool,
+    pub stopped_usage_model_omits_estimated: bool,
+    pub stopped_event_duplicates_estimate: bool,
+    pub no_model_stream_hold: bool,
     /// Bill reasoning as extra output by adding it to the step's output
     /// count, as a runner that reads it as an addition rather than a
     /// breakdown would.
@@ -2483,6 +2487,9 @@ impl Module {
                 sess.ceiling_wait = None;
                 if let Some(run) = sess.run_mut(&run_id) {
                     run.state = text("state");
+                    if let Some(usage) = record.get("stopped_usage") {
+                        stopped_usage::add_to_run(&mut run.usage, usage);
+                    }
                     run.awaits = serde_json::from_value(
                         record.get("awaits").cloned().unwrap_or(Value::Null),
                     )
@@ -3553,10 +3560,14 @@ impl Module {
         )?;
         let held_model = self.world.held_models.lock().unwrap().contains_key(session);
         if held_model && at != "step_boundary" {
-            self.commit(
-                session,
-                json!({"kind":"terminal", "run_id":request.run_id, "state":"cancelled"}),
-            )?;
+            let mut terminal =
+                json!({"kind":"terminal", "run_id":request.run_id, "state":"cancelled"});
+            if self.world.serves(groups::STEP_EVENTS) || self.world.serves(groups::RUN_USAGE) {
+                if let Some(usage) = stopped_usage::estimate(self, session) {
+                    terminal["stopped_usage"] = usage;
+                }
+            }
+            self.commit(session, terminal)?;
         }
         self.drive(session, &request.run_id)?;
         Ok(respond("ack"))
@@ -5860,14 +5871,22 @@ impl Module {
         {
             let mut usage = run.usage.clone();
             self.tier_usage(session, &mut usage);
+            if self.world.defects.stopped_usage_model_omits_estimated
+                && usage.stopped_steps.is_some()
+            {
+                for entry in &mut usage.by_model {
+                    entry.estimated = None;
+                }
+            }
             if self.world.defects.usage_absent_reasoning_as_zero {
                 usage.reasoning_tokens.get_or_insert(0);
                 for entry in &mut usage.by_model {
                     entry.reasoning_tokens.get_or_insert(0);
                 }
             }
-            if self.world.defects.usage_partial_cache_write_split
-                || self.world.defects.usage_non_summing_cache_write_split
+            if usage.cache_write_tokens.is_some()
+                && (self.world.defects.usage_partial_cache_write_split
+                    || self.world.defects.usage_non_summing_cache_write_split)
             {
                 if self.world.defects.usage_model_cache_write_split {
                     for entry in &mut usage.by_model {
@@ -8755,6 +8774,9 @@ impl LlmRunnerSubject for FakeSubject {
         parts: usize,
     ) -> Result<(), HarnessError> {
         let world = self.world();
+        if world.defects.no_model_stream_hold {
+            return Err(HarnessError::new("no model stream hold"));
+        }
         world
             .stream_holds
             .lock()

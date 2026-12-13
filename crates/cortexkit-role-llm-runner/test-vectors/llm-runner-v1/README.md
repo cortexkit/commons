@@ -1,5 +1,9 @@
 # llm-runner/v1 vectors for runner 0.8.58
 
+`step-events.json` includes estimated usage after a stop, an input-only
+estimate after a crash, and refused estimate lists. `run_status.usage_stopped.json`
+shows a cancelled run whose only model step was stopped.
+
 `send.json` and `send-status.json` sample a proven never-sent `host_refused`
 send without a delivery receipt. `run-result.json` samples unreadable
 attachments, invalid host configuration, unsupported host versions and

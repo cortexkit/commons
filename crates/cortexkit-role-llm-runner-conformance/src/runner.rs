@@ -490,6 +490,20 @@ fn gate(spec: &CaseSpec, declared: &BTreeSet<Capability>) -> Option<CaseOutcome>
     }
     if matches!(
         spec.name,
+        "step_events_stopped_step_estimated" | "run_usage_stopped_step_consistent"
+    ) {
+        if let Some(missing) = spec
+            .requires
+            .iter()
+            .find(|required| !declared.contains(required))
+        {
+            return Some(CaseOutcome::Inapplicable {
+                reason: format!("{} is not declared", missing.name()),
+            });
+        }
+    }
+    if matches!(
+        spec.name,
         "session_retention_floor_describe"
             | "session_retention_floor"
             | "session_retention_release_hold"

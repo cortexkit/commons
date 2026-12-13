@@ -301,6 +301,7 @@ where
                     .await
                     .map(|()| Ending::Passed)
             }
+            "run_usage_stopped_step_consistent" => crate::run_usage::stopped_step(self).await,
             name if name.starts_with("run_usage_") => crate::run_usage::run(self, name)
                 .await
                 .map(|()| Ending::Passed),

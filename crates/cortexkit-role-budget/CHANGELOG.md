@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.4
+
+- Count stopped model steps as spend, mark prices based on estimated usage,
+  and forbid releasing reserved spend as unused once the provider has started
+  replying.
+
 ## 0.1.3
 
 - Add `RefuseReason` and an optional `SpendLimit.reason` so a refusal can say

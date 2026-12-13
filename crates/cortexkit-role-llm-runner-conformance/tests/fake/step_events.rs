@@ -11,6 +11,7 @@ const STEP_EVENT_DEFECTS_ENABLED: bool = true;
 
 fn is_step(record: &Value) -> bool {
     matches!(record["kind"].as_str(), Some("step" | "step_retry"))
+        || record.get("stopped_usage").is_some()
 }
 
 pub(super) fn prepare(module: &Module, session: &str, record: &mut Value) -> Result<(), Killed> {
@@ -28,6 +29,14 @@ pub(super) fn prepare(module: &Module, session: &str, record: &mut Value) -> Res
         // the fake's transcript or aggregate usage.
         module.commit(session, json!({"kind": "step_retry", "run_id": record["run_id"], "native_step_id": record["native_step_id"], "native_attempt": 1}))?;
         record["native_attempt"] = json!(2);
+    } else if record.get("stopped_usage").is_some() {
+        let step = module.sessions.lock().unwrap()[session]
+            .run(record["run_id"].as_str().unwrap())
+            .unwrap()
+            .usage
+            .steps;
+        record["native_step_id"] = json!(format!("step-{step}"));
+        record["native_attempt"] = json!(1);
     }
     record["native_seq"] = json!(std::fs::metadata(&module.log).map(|m| m.len()).unwrap_or(0));
     let mut identity = [0; 16];
@@ -78,10 +87,10 @@ pub(super) fn publish(module: &Module, session: &str, record: &Value, durable: b
         record["run_id"].as_str().unwrap(),
         record["native_step_id"].as_str().unwrap(),
         std::num::NonZeroU64::new(record["native_attempt"].as_u64().unwrap()).unwrap(),
-        if record["kind"] == "step_retry" {
-            "failed"
-        } else {
-            "completed"
+        match record["kind"].as_str() {
+            Some("step_retry") => "failed",
+            Some("terminal") => "cancelled",
+            _ => "completed",
         },
         FAKE_HARNESS,
         session,
@@ -100,6 +109,12 @@ pub(super) fn publish(module: &Module, session: &str, record: &Value, durable: b
     event.tools_digest = Some("tools-a".into());
     event.system_digest = Some("system-a".into());
     event.signed_floor = Some("entry-a".into());
+    if let Some(usage) = record.get("stopped_usage") {
+        event.input_tokens = usage["input_tokens"].as_u64();
+        event.output_tokens = usage["output_tokens"].as_u64();
+        event.reasoning_tokens = usage["reasoning_tokens"].as_u64();
+        event.estimated = serde_json::from_value(usage["estimated"].clone()).unwrap();
+    }
     if module.world.step_event_policy.history_key == "harness" && record["kind"] == "step" {
         event = event.with_harness_step_ref(format!(
             "host-{}",
@@ -110,6 +125,10 @@ pub(super) fn publish(module: &Module, session: &str, record: &Value, durable: b
         .check()
         .expect("faithful event passes producer checks");
     let mut body = serde_json::to_value(event).unwrap();
+    if defects.stopped_event_duplicates_estimate && record.get("stopped_usage").is_some() {
+        let names = body["estimated"].as_array_mut().unwrap();
+        names.push(names[0].clone());
+    }
     if module.world.serves(groups::CACHE_POLICY) && defects.cache_policy != Some("missing_report") {
         body["cache"] = json!({"implicit":true,"warming":{"on":false,"stop_reason":"unsupported"}});
     }
@@ -175,7 +194,7 @@ pub(super) fn observe(
                 record["run_id"].as_str().unwrap(),
                 record["native_step_id"].as_str().unwrap(),
                 std::num::NonZeroU64::new(record["native_attempt"].as_u64().unwrap()).unwrap(),
-                record["kind"] == "step",
+                record["kind"] != "step_retry",
             )
             .with_attempt_id(record["attempt_id"].as_str().unwrap());
             if record["kind"] == "step" {
