@@ -257,6 +257,8 @@ pub struct Defects {
     pub message_senders_join_only: bool,
     pub live_ids_without_opt_in: bool,
     pub block_order: Option<block_order::Defect>,
+    pub block_order_declares_no_stored_resets: bool,
+    pub block_order_omits_stored_reset: bool,
     pub live_ids_started_before_storage: bool,
     pub live_ids_rekey_mismatch: bool,
     pub live_ids_after_storage: bool,
@@ -7374,7 +7376,12 @@ impl LlmRunnerSubject for FakeSubject {
         Ok(Some(block_order::observe(
             request,
             self.defects.block_order,
+            !self.defects.block_order_omits_stored_reset,
         )))
+    }
+
+    fn resets_stored_messages(&self) -> bool {
+        !self.defects.block_order_declares_no_stored_resets
     }
 
     async fn route_decision_id_fixture(&self, _session: &str) -> Result<String, HarnessError> {

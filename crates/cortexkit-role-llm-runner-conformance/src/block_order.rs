@@ -1,6 +1,6 @@
 //! Checks for loss-free recordings from a subscriber that opted in to block order.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{hash_map::Entry, BTreeMap, HashMap};
 
 use cortexkit_role_llm_runner::{
     display::{DisplayEntry, DisplayPart, ToolCallPart},
@@ -131,6 +131,10 @@ where
             for replay in &observed.replays {
                 check_replay(replay)?;
             }
+            let resets_stored_messages = case.subject.resets_stored_messages();
+            let recorded_stored_reset = observed.replays.iter().any(|replay| {
+                matches!(replay.source, ReplaySource::Reset { .. }) && replay.stored.is_some()
+            });
             for (recorded, kind) in [
                 (
                     observed.replays.iter().any(|replay| {
@@ -140,10 +144,7 @@ where
                     "unstored reset",
                 ),
                 (
-                    observed.replays.iter().any(|replay| {
-                        matches!(replay.source, ReplaySource::Reset { .. })
-                            && replay.stored.is_some()
-                    }),
+                    recorded_stored_reset || !resets_stored_messages,
                     "stored reset",
                 ),
                 (
@@ -157,6 +158,14 @@ where
                 if !recorded {
                     return Err(format!("rule 8: no {kind} snapshot was recorded"));
                 }
+            }
+            if !resets_stored_messages {
+                if recorded_stored_reset {
+                    return Err("rule 8: recorded a stored reset despite the adapter declaring that the runner never resets a stored message".into());
+                }
+                return Ok(Ending::PassedWithInapplicableRule(
+                    "rule 8: stored-reset leg: the adapter declares that the runner never resets a stored message".into(),
+                ));
             }
         }
         _ => return Err(format!("unknown block order check {name}")),
@@ -384,8 +393,33 @@ impl StoredMessage {
             .check_part_orders(&self.display.row.role, &keys)?;
         let mut projected = HashMap::new();
         for part in &self.display.row.parts {
-            if keys.contains(&part.part()) && projected.insert(part.part(), part).is_some() {
-                return Err("the display row repeats a stored part key".into());
+            let key = part.part();
+            if !keys.contains(&key) {
+                continue;
+            }
+            match projected.entry(key) {
+                Entry::Vacant(slot) => {
+                    slot.insert(part);
+                }
+                // The first display part represents the block. The inline
+                // result carries its files rather than projecting them separately.
+                Entry::Occupied(slot) => match (*slot.get(), part) {
+                    (DisplayPart::ToolCall(call), DisplayPart::ToolResult(result)) => {
+                        if call.tool_call_id != result.tool_call_id {
+                            return Err(format!(
+                                "inline tool result for stored part {key:?} has tool_call_id {:?}, expected {:?}",
+                                result.tool_call_id, call.tool_call_id
+                            ));
+                        }
+                    }
+                    (first, _) => {
+                        return Err(format!(
+                            "the display row repeats stored part key {key:?} with {} after {}; only a tool call's inline result may reuse its key",
+                            part_kind(Some(part)),
+                            part_kind(Some(first))
+                        ));
+                    }
+                },
             }
         }
         Ok(self.entry.part_orders.iter().map(move |fact| {

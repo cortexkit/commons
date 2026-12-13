@@ -7259,10 +7259,15 @@ const BLOCK_ORDER_CASES: &[&str] = &[
 ];
 
 async fn block_order_report(defect: Option<fake::block_order::Defect>) -> SuiteReport {
-    let mut subject = FakeSubject::new(Defects {
+    block_order_report_with(Defects {
         block_order: defect,
         ..Defects::default()
-    });
+    })
+    .await
+}
+
+async fn block_order_report_with(defects: Defects) -> SuiteReport {
+    let mut subject = FakeSubject::new(defects);
     subject.capabilities = [
         Capability::BlockOrder,
         Capability::LiveEvents,
@@ -7283,6 +7288,128 @@ async fn block_order_correct_runner_passes_all_three_cases() {
             "{name}: {}",
             report.render()
         );
+    }
+}
+
+#[test]
+fn block_order_storage_accepts_projected_inline_tool_result() {
+    use cortexkit_role_llm_runner::display::{opencode_v2, DisplayEntry, DisplayPart};
+    use cortexkit_role_llm_runner_conformance::block_order::{check_storage, StoredMessage};
+    use serde_json::json;
+
+    let body = json!({
+        "type":"assistant",
+        "content":[{"type":"tool","id":"call-1","name":"echo","state":{
+            "status":"completed","input":{},"content":[
+                {"type":"text","text":"answer"},
+                {"type":"file","mime":"text/plain","uri":"https://example.test/output.txt"}
+            ]
+        }}]
+    });
+    let row = opencode_v2(&body, None).unwrap();
+    let [DisplayPart::ToolCall(call), DisplayPart::ToolResult(result)] = row.parts.as_slice()
+    else {
+        panic!("expected a call and inline result, got {:?}", row.parts);
+    };
+    assert_eq!(call.part, result.part);
+    assert_eq!(result.files.len(), 1);
+
+    let stored = StoredMessage::new(
+        serde_json::from_value(json!({
+            "ordinal":1,"mid":"m1","message":body,"role":"assistant",
+            "part_orders":[{"part":"0","order":0}]
+        }))
+        .unwrap(),
+        DisplayEntry::new(1, "m1", 10, row),
+        vec!["0".into()],
+    );
+    let recording = [
+        json!({"kind":"control","seq":1,"cursor":{"wal_seq":1,"sub_index":0},
+            "event":{"type":"message_started","mid":"m1"}}),
+        json!({"kind":"display","seq":2,"event":{
+            "type":"block_started","mid":"m1","order":0,"kind":"tool_call",
+            "tool_call_id":"call-1","name":"echo"}}),
+        json!({"kind":"control","seq":3,"cursor":{"wal_seq":2,"sub_index":0},
+            "event":{"type":"message_finished","mid":"m1"}}),
+    ];
+    check_storage(&recording, &stored).unwrap();
+}
+
+#[tokio::test]
+async fn block_order_declared_no_stored_resets_reports_only_that_leg_inapplicable() {
+    let report = block_order_report_with(Defects {
+        block_order_declares_no_stored_resets: true,
+        block_order_omits_stored_reset: true,
+        ..Defects::default()
+    })
+    .await;
+    assert_eq!(
+        report.outcome("block_order_announcements"),
+        Some(&CaseOutcome::Passed)
+    );
+    assert_eq!(
+        report.outcome("block_order_storage"),
+        Some(&CaseOutcome::Passed)
+    );
+    let reason = "rule 8: stored-reset leg: the adapter declares that the runner never resets a stored message";
+    assert_eq!(
+        report.outcome("block_order_reset_and_attach"),
+        Some(&CaseOutcome::PassedWithInapplicableRule {
+            reason: reason.into()
+        })
+    );
+    let rendered = report.render();
+    assert!(rendered.lines().any(|line| line
+        == format!(
+            "PASS block_order_reset_and_attach (one rule not applicable by declaration: {reason})"
+        )));
+}
+
+#[tokio::test]
+async fn block_order_declared_no_stored_resets_still_checks_unstored_reset_and_attach() {
+    use fake::block_order::Defect as D;
+
+    for (defect, error) in [
+        (
+            D::RenumberingReset,
+            "display_reset did not withdraw the ordered message's earlier words",
+        ),
+        (
+            D::MissingAttachAnnouncement,
+            "attach snapshot changed or omitted earlier announcements",
+        ),
+        (
+            D::StoredResetDroppedBlock,
+            "snapshot did not announce exactly the stored orders",
+        ),
+    ] {
+        let report = block_order_report_with(Defects {
+            block_order: Some(defect),
+            block_order_declares_no_stored_resets: true,
+            block_order_omits_stored_reset: true,
+            ..Defects::default()
+        })
+        .await;
+        assert_eq!(
+            failed(&report, "block_order_reset_and_attach"),
+            format!("rule 8: {error}")
+        );
+    }
+}
+
+#[tokio::test]
+async fn block_order_stored_reset_evidence_must_match_the_declaration() {
+    for (declares_no_stored_resets, omits_stored_reset, error) in [
+        (false, true, "rule 8: no stored reset snapshot was recorded"),
+        (true, false, "rule 8: recorded a stored reset despite the adapter declaring that the runner never resets a stored message"),
+    ] {
+        let report = block_order_report_with(Defects {
+            block_order_declares_no_stored_resets: declares_no_stored_resets,
+            block_order_omits_stored_reset: omits_stored_reset,
+            ..Defects::default()
+        })
+        .await;
+        assert_eq!(failed(&report, "block_order_reset_and_attach"), error);
     }
 }
 
@@ -7346,6 +7473,18 @@ async fn block_order_bad_storage_join_fails_by_name() {
         (
             D::WrongAnnouncedToolName,
             "different tool_call_id or name in the display row",
+        ),
+        (
+            D::DuplicateStoredText,
+            r#"the display row repeats stored part key "text" with text after text"#,
+        ),
+        (
+            D::TopLevelInlineFile,
+            r#"the display row repeats stored part key "tool" with file after tool_call"#,
+        ),
+        (
+            D::WrongInlineResultCallId,
+            r#"inline tool result for stored part "tool" has tool_call_id "call-2", expected "call-1""#,
         ),
     ] {
         let report = block_order_report(Some(defect)).await;

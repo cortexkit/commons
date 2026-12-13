@@ -1,4 +1,7 @@
-use cortexkit_role_llm_runner::live::LiveSubscribeRequest;
+use cortexkit_role_llm_runner::{
+    display::{DisplayPart, FilePart},
+    live::LiveSubscribeRequest,
+};
 use cortexkit_role_llm_runner_conformance::block_order::{
     Observation, Replay, ReplaySource, StoredMessage,
 };
@@ -17,6 +20,9 @@ pub enum Defect {
     StoredKind,
     StoredOrderReversed,
     WrongAnnouncedToolName,
+    DuplicateStoredText,
+    TopLevelInlineFile,
+    WrongInlineResultCallId,
     LateAttachAnnouncement,
     MissingAttachAnnouncement,
     StoredResetDroppedBlock,
@@ -63,14 +69,19 @@ fn stored(order: u32, first_kind: &str, first_order: u32) -> StoredMessage {
         serde_json::from_value(json!({
             "ordinal":1,"mid":"m1","written_at":10,
             "row":{"role":"assistant","text":"answer","parts":[{"type":first_kind,"part":"text","text":"answer"},
-                {"type":"tool_call","part":"tool","tool_call_id":"call-1","name":"echo","arguments":"{}"}]
+                {"type":"tool_call","part":"tool","tool_call_id":"call-1","name":"echo","arguments":"{}"},
+                {"type":"tool_result","part":"tool","tool_call_id":"call-1","content":"answer"}]
             }
         })).unwrap(),
         vec!["text".into(), "tool".into()],
     )
 }
 
-pub(super) fn observe(request: LiveSubscribeRequest, defect: Option<Defect>) -> Observation {
+pub(super) fn observe(
+    request: LiveSubscribeRequest,
+    defect: Option<Defect>,
+    record_stored_reset: bool,
+) -> Observation {
     use Defect as D;
 
     let start = json!({"type":"message_started","mid":"m1"});
@@ -134,7 +145,13 @@ pub(super) fn observe(request: LiveSubscribeRequest, defect: Option<Defect>) -> 
         Some(D::StoredResetDroppedBlock) => stored_snapshot.insert(2, block(1, "reasoning")),
         Some(D::StoredResetChangedKind) => stored_snapshot[1]["kind"] = "reasoning".into(),
         Some(D::StoredResetWrongDelta) => stored_snapshot[3]["order"] = json!(2),
-        Some(D::RenumberingReset) | None => {}
+        Some(
+            D::RenumberingReset
+            | D::DuplicateStoredText
+            | D::TopLevelInlineFile
+            | D::WrongInlineResultCallId,
+        )
+        | None => {}
     }
 
     if !request.block_order {
@@ -144,29 +161,29 @@ pub(super) fn observe(request: LiveSubscribeRequest, defect: Option<Defect>) -> 
         }
     }
 
-    Observation::new(
-        frames(initial),
-        stored(stored_order, stored_kind, stored_first_order),
-        vec![
-            Replay::new(
-                before_storage.clone(),
-                frames(vec![
-                    reset(),
-                    block(0, "reasoning"),
-                    block(1, "text"),
-                    text(1),
-                ]),
-                ReplaySource::Reset {
-                    words_withdrawn: defect != Some(D::RenumberingReset),
-                },
-            ),
-            Replay::new(
-                before_storage,
-                frames(attach_snapshot),
-                ReplaySource::LiveAttach {
-                    replayed_control: 1,
-                },
-            ),
+    let mut replays = vec![
+        Replay::new(
+            before_storage.clone(),
+            frames(vec![
+                reset(),
+                block(0, "reasoning"),
+                block(1, "text"),
+                text(1),
+            ]),
+            ReplaySource::Reset {
+                words_withdrawn: defect != Some(D::RenumberingReset),
+            },
+        ),
+        Replay::new(
+            before_storage,
+            frames(attach_snapshot),
+            ReplaySource::LiveAttach {
+                replayed_control: 1,
+            },
+        ),
+    ];
+    if record_stored_reset {
+        replays.push(
             Replay::new(
                 before_stored_reset.clone(),
                 frames(stored_snapshot.clone()),
@@ -175,14 +192,35 @@ pub(super) fn observe(request: LiveSubscribeRequest, defect: Option<Defect>) -> 
                 },
             )
             .with_stored(stored(2, "text", 0)),
-            Replay::new(
-                before_stored_reset,
-                frames([vec![start, finish, tool], stored_snapshot].concat()),
-                ReplaySource::LiveAttach {
-                    replayed_control: 3,
-                },
-            )
-            .with_stored(stored(2, "text", 0)),
-        ],
-    )
+        );
+    }
+    replays.push(
+        Replay::new(
+            before_stored_reset,
+            frames([vec![start, finish, tool], stored_snapshot].concat()),
+            ReplaySource::LiveAttach {
+                replayed_control: 3,
+            },
+        )
+        .with_stored(stored(2, "text", 0)),
+    );
+
+    let mut stored = stored(stored_order, stored_kind, stored_first_order);
+    let parts = &mut stored.display.row.parts;
+    match defect {
+        Some(D::DuplicateStoredText) => parts.insert(1, parts[0].clone()),
+        Some(D::TopLevelInlineFile) => parts.push(DisplayPart::File(FilePart::url(
+            "tool",
+            "https://example.test/output.txt",
+            None,
+        ))),
+        Some(D::WrongInlineResultCallId) => {
+            let Some(DisplayPart::ToolResult(result)) = parts.last_mut() else {
+                panic!("the fake tool call should have an inline result");
+            };
+            result.tool_call_id = "call-2".into();
+        }
+        _ => {}
+    }
+    Observation::new(frames(initial), stored, replays)
 }

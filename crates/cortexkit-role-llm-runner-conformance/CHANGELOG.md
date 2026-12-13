@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.19.26
+
+- Pin llm-runner 0.10.26. Let adapters declare that their runner never resets
+  a stored message; still check unstored reset and live attach replay.
+- Count a stored tool call and its inline result as one block in the block-order checks.
+
 ## 0.19.25
 
 - Pin llm-runner 0.10.25. When the adapter can hold a model stream, cancel
