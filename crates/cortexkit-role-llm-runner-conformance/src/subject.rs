@@ -1236,8 +1236,9 @@ pub trait LlmRunnerSubject: Harness {
     /// Record the real opted-in stream from before the first block through
     /// `message_finished`, including live `tool_started` if a call runs. Collect
     /// the opted-in read, display row and independently known stored part keys.
-    /// Also capture the display snapshots for an unstored reset, a stored reset,
-    /// and a live attach. Use a single ordered message per snapshot and record
+    /// Also capture the display snapshots for an unstored reset and a live
+    /// attach, plus a stored reset unless [`Self::resets_stored_messages`]
+    /// returns `false`. Use a single ordered message per snapshot and record
     /// only through the coalesced deltas, before normal streaming resumes.
     /// Return loss-free captures without synthesizing wire frames. `None`
     /// means the adapter cannot drive the block-order fixture.
@@ -1247,6 +1248,14 @@ pub trait LlmRunnerSubject: Harness {
         _request: cortexkit_role_llm_runner::live::LiveSubscribeRequest,
     ) -> Result<Option<crate::block_order::Observation>, HarnessError> {
         Ok(None)
+    }
+
+    /// Return `false` only if the runner never resets an already stored
+    /// message on an existing subscription. Only the stored-reset leg of
+    /// `block_order_reset_and_attach` becomes inapplicable. Live attach
+    /// snapshots, including any that replay stored parts, are still checked.
+    fn resets_stored_messages(&self) -> bool {
+        true
     }
 
     /// The scripted provider or host's finish-reason source, using a spelling

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.10.26
+
+- Contract clarification only: a runner re-announces stored block orders
+  after a reset only if it resets a stored message.
+- Clarify that a stored tool call and its inline result form one ordered block.
+
 ## 0.10.25
 
 - Record estimated counters on stopped `step.finished.v1` events. Run usage

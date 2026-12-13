@@ -3543,7 +3543,8 @@ new members.
      part carries its order, and no other part's order changes. Holes are
      allowed. A stored part never carries an order other than the one
      announced for its block, and stored parts never appear out of ascending
-     order.
+     order. A stored part that the display projects as a tool call followed
+     by its inline result is one block with the tool call's order and kind.
   8. **Reset and attach.** `display_reset` withdraws an unstored message's
      announcements with its words. If the step continues, the runner
      announces the message again from order 0 before any later delta, and
@@ -3554,7 +3555,9 @@ new members.
      5). A stored message's orders never change: after a reset, its stored
      parts are announced again with the orders and kinds `part_orders` and
      the display row give them, and a block dropped at storage is not
-     announced again. On a `"live"` attach while a step
+     announced again. A runner that never resets a stored message has
+     nothing to announce again under this reset rule, and the conformance
+     kit asks its adapter to declare that. On a `"live"` attach while a step
      is in flight, the display snapshot (**Attach replay** below) sends,
      after its `display_reset` and before any delta, the announcements a
      reset would send: every block announced so far for an unstored message,
