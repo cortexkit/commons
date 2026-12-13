@@ -1,5 +1,8 @@
 # Fleet records v1
 
+This contract describes `cortexkit-fleet-records` 0.2.0. Its permission
+record containers and signatures are incompatible with 0.1.0.
+
 Fleet records carry signed permission decisions and settings across machines.
 Computer-signed results report what a guard did with a record. This contract
 does not govern transport, local admission or storage, the grant payload schema,
@@ -7,8 +10,10 @@ or how a person approves or revokes a permission.
 
 ## Encoding and signed container
 
-The container is a JSON object `{record, signature, payload?}`. `record` is
-the record object, not a quoted string. Its UTF-8 bytes must be RFC 8785 JSON
+Grants, revokes and settings use a JSON container
+`{record, signer, signature, payload?}`. Results use `{record, signature}`;
+a result must not carry a container signer. `record` is the record object,
+not a quoted string. Its UTF-8 bytes must be RFC 8785 JSON
 Canonicalization Scheme (JCS) and at most 16 KiB. The consumer re-encodes the
 parsed record and refuses differing bytes. JCS uses ECMAScript number
 spellings and sorts object keys by UTF-16 code units. The outer container
@@ -31,24 +36,27 @@ Record ids and references to them are exactly 32 lowercase hex characters
 (128 random bits for a new id). Digests and key fingerprints are exactly 64
 lowercase hex characters. All signed integers must be in `0..=2^53−1`
 inclusive so they round-trip losslessly in RFC 8785. Times are unsigned
-milliseconds since the Unix epoch. A machine id is an opaque string of 1–128
-visible ASCII bytes (`0x21`–`0x7e`), compared byte for byte. A `computers` list
+milliseconds since the Unix epoch. Machine ids, including `box_id` and
+`machine_id`, are exactly 32 lowercase hex characters. A `computers` list
 contains 1–64 machine ids, sorted bytewise and unique.
 
 ## Record members
 
-The record's `kind` is signed. A verifier refuses a kind it wasn't asked for.
+The signature binds the record's `kind`, through the record digest for grants,
+revokes and settings and directly for results. A verifier refuses a kind it
+wasn't asked for.
 All members in the following tables are required unless marked optional.
 
 | Kind | Members in addition to `kind` |
 | --- | --- |
-| `fleet-grant/v1` | `id`, `fleet_id`, `issuer`, `computers`, `payload_digest`, `issued_at_ms`, `deliver_until_ms`, `signer` |
-| `fleet-revoke/v1` | `id`, `fleet_id`, `issuer`, `computers`, `cancels`, `issued_at_ms`, `signer` |
-| `fleet-setting/v1` | `id`, `fleet_id`, `issuer`, `subject`, `value_digest`, `supersedes`, `generation`, `issued_at_ms`, `signer` |
+| `fleet-grant/v1` | `id`, `fleet_id`, `issuer`, `computers`, `payload_digest`, `issued_at_ms`, `deliver_until_ms` |
+| `fleet-revoke/v1` | `id`, `fleet_id`, `issuer`, `computers`, `cancels`, `issued_at_ms` |
+| `fleet-setting/v1` | `id`, `fleet_id`, `issuer`, `subject`, `value_digest`, `supersedes`, `generation`, `issued_at_ms` |
 | `fleet-record-result/v1` | `fleet_id`, `record_id`, `record_digest`, `machine_id`, `guard`, `state`, `reason?`, `superseded_by?`, `revision`, `at_ms` |
 
-A grant or setting uses `signer: {key: "device", fingerprint}`. A revoke
-may also use `{key: "computer", box_id}`. `fleet_id` identifies the fleet;
+The grant or setting container uses `signer: {key: "device", fingerprint}`.
+A revoke container may also use `{key: "computer", box_id}`. The signer is
+not a record member and does not change the id. `fleet_id` identifies the fleet;
 `issuer` identifies the guard that minted the permission record and enforces
 it. A grant must list machines. A revoke may use either a list or the literal
 string `"fleet"`. A setting applies to the entire fleet and has no
@@ -66,18 +74,30 @@ The guard derives it from the payload row as
 
 A result's `record_digest` is the SHA-256 digest of the reported record's
 canonical bytes. `guard` names the reporter. Allowed states are `applied`,
-`applied_overridden`, `refused`, `expired`, `removed`, and `superseded`.
-`reason` may be a refusal code or guard code with `refused`, or
-`generation_conflict` with `superseded`; other states omit it.
+`applied_overridden`, `waiting`, `refused`, `expired`, `removed`, and `superseded`.
+`waiting` means this computer can't yet resolve the record and requires a
+`reason` of `signer_unknown` or `guard_unavailable`. These reasons are
+retryable, not terminal. With `refused`, `reason` is optional and may be a
+refusal code or a guard-defined string that the library does not enumerate.
+With `superseded`, `reason` may be `generation_conflict`.
+Other states omit `reason`.
 `superseded_by`, when present with `superseded`, names the winning setting.
-`at_ms` is the report timestamp. Delivery and pairing states are not signed
-results. A result has no `signer` member: its signing key is bound to the
+`at_ms` is the report timestamp. Local delivery states such as `queued`,
+`pending` and `unconfirmed` are not signed results. A result has no
+`signer` member: its signing key is bound to the
 `machine_id` in the result.
 
 ## Keys and signatures
 
-Sign exactly the canonical record bytes, without a prefix. A JSON record starts
-with `{`; verifiers check its signed `kind` before looking up or using a key.
+For a grant, revoke or setting, sign the RFC 8785 bytes of
+`{"kind":"fleet-signature/v1","record_digest":"<sha256>","signer":<signer object>}`.
+`record_digest` is exactly 64 lowercase hex characters of SHA-256 of the JCS
+record bytes. `signing_input(record, signer)` builds this envelope. The
+verifier reconstructs it from the canonical record bytes and the container
+signer. A signature made with a different envelope kind, digest or signer
+does not verify. A result instead signs its JCS record bytes directly, with
+the distinct signed kind `fleet-record-result/v1`. There is no prefix in
+either signing input.
 Select the device algorithm from the registered key's length:
 
 - **65 bytes**: uncompressed P-256 SEC1 point starting `04`; ASN.1 DER ECDSA
@@ -88,9 +108,13 @@ Select the device algorithm from the registered key's length:
 
 The device fingerprint is lowercase SHA-256 hex of the exact key bytes.
 Computer keys are Ed25519: a 32-byte public key bound to the computer and a
-64-byte signature. `KeyBook` supplies device registrations trusted on this
-computer and the trusted bindings for computer keys. Do not trust a key
-provided by a record or add a device key based on another computer's claim.
+64-byte signature. `KeyBook::device` supplies locally trusted keys with
+their latest registration time and latest removal, if any. Retain removed
+keys and their removal timestamps so revokes can verify and re-registration
+does not undo a removal. `KeyBook::computer` supplies all trusted Ed25519
+key versions for the box (empty means unknown). Any listed version can
+verify a signature, including one made before key rotation. Do not trust a
+key provided by a record or add a device key based on another computer's claim.
 
 ## Verification order
 
@@ -98,32 +122,56 @@ provided by a record or add a device key based on another computer's claim.
 
 | # | Check | Refusals |
 |---|---|---|
-| 1 | Decode and validate the shape and sizes; require canonical record bytes and an expected kind. Results are not accepted here. | `record_invalid`, `record_not_canonical`, `kind_unexpected` |
+| 1 | Decode and validate the shape (including the container signer) and sizes; require canonical record bytes and an expected kind. Results are not accepted here. | `record_invalid`, `record_not_canonical`, `kind_unexpected` |
 | 2 | The fleet matches. | `fleet_mismatch` |
 | 3 | The record addresses this machine. A grant scoped to `"fleet"` is always refused. | `not_addressed`, `fleet_scope_refused` |
 | 4 | The signer form is allowed for the kind. | `signer_form_refused` |
 | 5 | The signing key is known. | `signer_unknown` |
-| 6 | A device's active registration began at or before `issued_at_ms`. | `signer_removed` |
-| 7 | The signature verifies against the registered key. | `signature_invalid` |
+| 6 | For grants and settings, check the device's removal history and current registration. Revokes skip this check. | `signer_removed`, `signer_unknown` |
+| 7 | The envelope signature verifies against the registered key. | `signature_invalid` |
 | 8 | `issued_at_ms` is no more than five minutes ahead of the receiver's current time. | `issued_in_future` |
 | 9 | A grant's delivery deadline is at most seven days after `issued_at_ms`. When the caller says this is the first apply, refuse if the current time is strictly after the deadline. | `window_too_long`, `expired` |
 | 10 | For a grant or setting, the detached value is present, JCS-canonical, and matches its signed digest, in that order. | `payload_missing`, `payload_not_canonical`, `payload_digest_mismatch` |
 
-A reconnect keeps a device registration's original timestamp. Unpairing
-invalidates records from that registration that had not been applied. The
-guard checks the decoded payload's identity, issuer, and machines against the
+A reconnect keeps a device registration's original timestamp. A removal at
+or after the latest registration means the device is unpaired. The table
+shows checks 5 and 6 for device signatures; **Continue** means the signature
+and later checks must still pass. First registration may be after signing.
+
+| Device key state | `issued_at_ms` relative to removal | Grant | Setting | Revoke |
+|---|---|---|---|---|
+| Unknown | No known removal | `signer_unknown` | `signer_unknown` | `signer_unknown` |
+| Registered, never removed | No removal | Continue | Continue | Continue |
+| Removed, still unpaired | Before removal | `signer_removed` | `signer_removed` | Continue |
+| Removed, still unpaired | At or after removal | `signer_unknown` | `signer_unknown` | Continue |
+| Re-registered | Before latest removal | `signer_removed` | `signer_removed` | Continue |
+| Re-registered | At or after latest removal | Continue | Continue | Continue |
+
+The guard checks the decoded payload's identity, issuer, and machines against the
 record, validates payload data such as `replaces`, and derives labels and
 effects from its own vocabulary; the wire verifier does not do those checks.
 
 `result::verify` checks the result shape, canonical bytes, and kind; fleet
-match; key lookup by `machine_id`; Ed25519 signature; `at_ms` no more than
-five minutes ahead; and equality to both the expected record id and digest
-supplied by the caller. Both bindings are required; a mismatch gives
-`result_mismatch`. The guard
+match; key lookup by `machine_id`; Ed25519 signature against the trusted key
+versions; `at_ms` no more than five minutes ahead; and the caller's expected
+record id, digest, machine id, and issuer (`expected_guard`, checked against
+the signed `guard`). All four bindings must match or the result is refused
+as `result_mismatch`. The guard
 answers the same state on redelivery of the same record id and digest. Its
 revision rises by one when the answer changes. Readers keep the highest
 verified revision per `(record_id, machine_id)`. At equal revisions the
-greater SHA-256 of the canonical result bytes wins.
+greater SHA-256 of the canonical result bytes wins. There is no separate
+state rank: a newer `waiting` can replace an older result, and a newer
+resolution replaces `waiting`.
+
+## Bucket keys
+
+`bucket_key` returns `grant.<id>`, `revoke.<id>`, or `setting.<subject_key>`
+for permission records. `setting_subject_key` is the first 32 lowercase hex
+digits of SHA-256 of the JCS `SettingSubject` object `{guard, key}`. For
+results, `bucket_key` delegates to `result_key(id, machine_id)`, which returns
+`<id>.<machine_id>`. These ID-taking helpers return a `KeyError` for a
+malformed ID. Changing the signer or signature does not change the key.
 
 ## Effective grants and settings
 

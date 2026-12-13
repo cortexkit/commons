@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 
 use cortexkit_fleet_records::{
     effective, select_setting, Cancel, GrantFacts, Record, RemovalFacts, RowFacts, Setting,
-    SettingSubject, Signer,
+    SettingSubject,
 };
 use sha2::{Digest, Sha256};
 
@@ -248,9 +248,6 @@ fn fleet_property_settings_resolve_same_id_conflicts_in_every_arrival_order() {
         supersedes: Some(id(3)),
         generation: 3,
         issued_at_ms: 10,
-        signer: Signer::Device {
-            fingerprint: format!("{:064x}", 7),
-        },
     };
     let digest = |setting: &Setting| {
         // Use the canonical wire document, not the value digest or the order of the fields.
