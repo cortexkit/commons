@@ -7,6 +7,9 @@
 `budget/v1` wire types and pure request validation for spend limits. This
 crate does not place holds, track spending, or decide whether work may spend.
 See [CONTRACT.md](CONTRACT.md) for what budget owners and spenders must do.
+Owners advertising `budget-media/v1` can also evaluate media spend against
+media rules. These rules and their card verdicts are separate from ordinary
+spend limits.
 
 ```rust
 use cortexkit_role_budget::{validate_verdict_request, Kind};

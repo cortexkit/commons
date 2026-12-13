@@ -3,20 +3,30 @@
 
 #![forbid(unsafe_code)]
 
+mod media;
 mod reply;
 mod request;
 
+pub use media::{
+    Covers, MediaKind, MediaPeriod, MediaRule, MediaScope, MediaSpend, MediaUse, Mode,
+};
 pub use reply::{decode_release_reply, decode_verdict_reply, ReplyDecodeError};
 pub use request::{validate_verdict_request, Kind, ValidationError, VerdictRequest};
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 pub const CONTRACT: &str = "budget/v1";
+/// Listed by owners that evaluate the media facts and rules in `budget/v1`.
+pub const BUDGET_MEDIA_CAPABILITY: &str = "budget-media/v1";
 pub const VERDICT: &str = "budget.verdict";
 pub const RELEASE: &str = "budget.release";
 pub const SPEND_LIMIT_REACHED: &str = "spend_limit_reached";
+/// Retryable spender refusal when a request with `media.use: "alfonso"` cannot get a verdict.
+pub const SPEND_CHECK_UNAVAILABLE: &str = "spend_check_unavailable";
 pub const MALFORMED: &str = "malformed";
 pub const NOT_PERMITTED: &str = "not_permitted";
+/// Retryable owner refusal when a required approval card cannot be filed.
+pub const UNAVAILABLE: &str = "unavailable";
 
 /// Maximum wire amount in US nanodollars, exactly representable in JSON peers.
 pub const MAX_NANOS: u64 = (1 << 53) - 1;
@@ -219,6 +229,14 @@ pub enum Verdict {
         limit: SpendLimit,
         card_id: String,
     },
+    Ask {
+        rule: MediaRule,
+        card_id: String,
+    },
+    Declined {
+        rule: MediaRule,
+        card_id: String,
+    },
 }
 
 impl Verdict {
@@ -288,6 +306,12 @@ impl ReleaseReply {
     }
 }
 
+fn present<'de, T: Deserialize<'de>, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<T>, D::Error> {
+    T::deserialize(deserializer).map(Some)
+}
+
 mod nanos {
     use super::*;
 
@@ -308,5 +332,22 @@ mod nanos {
             ));
         }
         Ok(value)
+    }
+}
+
+mod optional_nanos {
+    use super::*;
+
+    pub fn serialize<S: Serializer>(value: &Option<u64>, serializer: S) -> Result<S::Ok, S::Error> {
+        match value {
+            Some(value) => nanos::serialize(value, serializer),
+            None => serializer.serialize_none(),
+        }
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Option<u64>, D::Error> {
+        nanos::deserialize(deserializer).map(Some)
     }
 }

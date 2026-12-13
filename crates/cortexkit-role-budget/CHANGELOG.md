@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.5
+
+- Add a maximum cost and media spend facts to verdict requests, with owner-side
+  validation and a helper to compare the spend facts on a repeat request.
+- Add `budget-media/v1`, media rules and their `ask` and `declined` verdicts,
+  and retryable refusals when an approval card or verdict cannot be obtained.
+  Ordinary `SpendLimit` replies and their Rust types are unchanged.
+
 ## 0.1.4
 
 - Count stopped model steps as spend, mark prices based on estimated usage,

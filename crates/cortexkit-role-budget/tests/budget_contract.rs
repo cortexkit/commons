@@ -1,15 +1,31 @@
 use std::{collections::BTreeSet, fs, path::Path};
 
 use cortexkit_role_budget::{
-    decode_release_reply, decode_verdict_reply, validate_verdict_request, Kind, RefuseReason,
-    ReleaseReply, ReleaseRequest, ReplyDecodeError, SpendLimit, SpendLimitReached, Verdict,
-    VerdictRequest, MALFORMED, MAX_NANOS, NOT_PERMITTED, SPEND_LIMIT_REACHED,
+    decode_release_reply, decode_verdict_reply, validate_verdict_request, Covers, Kind, MediaKind,
+    MediaPeriod, MediaRule, MediaScope, MediaSpend, MediaUse, Mode, RefuseReason, ReleaseReply,
+    ReleaseRequest, ReplyDecodeError, SpendLimit, SpendLimitReached, Verdict, VerdictRequest,
+    MALFORMED, MAX_NANOS, NOT_PERMITTED, SPEND_LIMIT_REACHED, UNAVAILABLE,
 };
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
-const REQUESTS: &[&str] = &["verdict-request.json", "verdict-extension-request.json"];
+const MEDIA_REQUEST: &str = "verdict-media-request.json";
+const STACK_MEDIA_REQUEST: &str = "verdict-stack-media-request.json";
+const DEFAULT_MEDIA_ASK: &str = "verdict-ask-default-media.json";
+const WORKSPACE_VIDEO_ASK: &str = "verdict-ask-workspace-video.json";
+const ONCE_LIMIT_ASK: &str = "verdict-ask-once-limit.json";
+const MEDIA_DECLINED: &str = "verdict-declined-media.json";
+const MALFORMED_MEDIA_ON_MODEL: &str = "refusal-malformed-media-on-model.json";
+const MALFORMED_MEDIA_AGENT: &str = "refusal-malformed-media-agent-id.json";
+const MALFORMED_MEDIA_HOLD: &str = "refusal-malformed-media-hold-id.json";
+const UNAVAILABLE_REFUSAL: &str = "refusal-unavailable.json";
+const REQUESTS: &[&str] = &[
+    "verdict-request.json",
+    "verdict-extension-request.json",
+    MEDIA_REQUEST,
+    STACK_MEDIA_REQUEST,
+];
 const UNSYNCED_VERDICT: &str = "verdict-refuse-totals-unsynced.json";
 const UNKNOWN_REASON_VERDICT: &str = "verdict-refuse-unknown-reason.json";
 const UNSYNCED_REFUSAL: &str = "refusal-spend-limit-reached-totals-unsynced.json";
@@ -20,6 +36,10 @@ const VERDICTS: &[&str] = &[
     UNSYNCED_VERDICT,
     UNKNOWN_REASON_VERDICT,
     "verdict-pending.json",
+    DEFAULT_MEDIA_ASK,
+    WORKSPACE_VIDEO_ASK,
+    ONCE_LIMIT_ASK,
+    MEDIA_DECLINED,
 ];
 const RELEASES: &[&str] = &[
     "release-request.json",
@@ -31,6 +51,10 @@ const REFUSALS: &[&str] = &[
     "refusal-malformed.json",
     "refusal-not-permitted.json",
     UNSYNCED_REFUSAL,
+    MALFORMED_MEDIA_ON_MODEL,
+    MALFORMED_MEDIA_AGENT,
+    MALFORMED_MEDIA_HOLD,
+    UNAVAILABLE_REFUSAL,
 ];
 
 fn vectors() -> &'static Path {
@@ -90,6 +114,106 @@ fn budget_samples_round_trip_exactly() {
         round_trip::<ErrorBody<Value>>(REFUSALS[2]).code,
         NOT_PERMITTED
     );
+    assert_eq!(
+        round_trip::<ErrorBody<Value>>(UNAVAILABLE_REFUSAL).code,
+        UNAVAILABLE
+    );
+}
+
+fn media_request() -> Value {
+    serde_json::from_slice(&sample(MEDIA_REQUEST)).unwrap()
+}
+
+#[test]
+fn budget_media_request_builders_match_samples() {
+    let request = VerdictRequest::new("example-video", Kind::Media, 300_000_000)
+        .with_max_cost_nanos(350_000_000)
+        .with_agent_id("example-agent")
+        .with_project_id("example-project")
+        .with_media(MediaSpend::new(
+            MediaKind::Video,
+            MediaUse::Alfonso,
+            "example-media",
+            "example-video-model",
+            "one 8-second video",
+        ));
+    assert_eq!(round_trip::<VerdictRequest>(MEDIA_REQUEST), request);
+
+    let stack = round_trip::<VerdictRequest>(STACK_MEDIA_REQUEST);
+    assert_eq!(stack.media.unwrap().media_use, MediaUse::Stack);
+    assert_eq!(stack.agent_id, None);
+    assert_eq!(stack.max_cost_nanos, None);
+}
+
+#[test]
+fn budget_media_ask_and_declined_keep_distinct_rules_and_card_ids() {
+    let default = MediaRule::new_ask(MediaScope::Overall, Covers::Media).with_default();
+    assert_eq!(
+        round_trip::<Verdict>(DEFAULT_MEDIA_ASK),
+        Verdict::Ask {
+            rule: default,
+            card_id: "example-default-media-card".into(),
+        }
+    );
+
+    let workspace_video = MediaRule::new_ask(MediaScope::Workspace, Covers::Kind(MediaKind::Video))
+        .with_id("example-workspace");
+    let card_id = String::from("example-workspace-video-card");
+    assert_eq!(
+        round_trip::<Verdict>(WORKSPACE_VIDEO_ASK),
+        Verdict::Ask {
+            rule: workspace_video.clone(),
+            card_id: card_id.clone(),
+        }
+    );
+    assert_eq!(
+        round_trip::<Verdict>(MEDIA_DECLINED),
+        Verdict::Declined {
+            rule: workspace_video,
+            card_id,
+        }
+    );
+
+    let one_off = MediaRule::new_limit(
+        MediaScope::Project,
+        Covers::Kind(MediaKind::Video),
+        MediaPeriod::Once,
+        500_000_000,
+        200_000_000,
+    )
+    .with_id("example-project");
+    assert_eq!(
+        round_trip::<Verdict>(ONCE_LIMIT_ASK),
+        Verdict::Ask {
+            rule: one_off,
+            card_id: "example-once-limit-card".into(),
+        }
+    );
+}
+
+#[test]
+fn budget_media_malformed_samples_name_the_rejected_members() {
+    for (name, field, value) in [
+        (MALFORMED_MEDIA_ON_MODEL, "kind", Some(json!("model"))),
+        (MALFORMED_MEDIA_AGENT, "agent_id", None),
+        (MALFORMED_MEDIA_HOLD, "hold_id", Some(json!("example-hold"))),
+    ] {
+        let mut request = media_request();
+        let members = request.as_object_mut().unwrap();
+        if let Some(value) = value {
+            members.insert(field.into(), value);
+        } else {
+            members.remove(field);
+        }
+        let expected: ErrorBody<Value> = round_trip(name);
+        let error = validate_verdict_request(&request).unwrap_err();
+        assert_eq!(expected.code, error.code, "{name}");
+        assert_eq!(
+            expected.detail,
+            Some(json!({"field": error.field})),
+            "{name}"
+        );
+    }
 }
 
 #[test]
@@ -332,6 +456,108 @@ fn budget_verdict_checks_request_id_and_exact_money_range() {
 }
 
 #[test]
+fn budget_max_cost_is_an_optional_exact_amount_at_least_the_estimate() {
+    let mut raw = request(json!("r"), json!(1));
+    let legacy_media = json!({"request_id": "voice", "kind": "media", "est_cost_nanos": 0});
+    assert_eq!(validate_verdict_request(&legacy_media).unwrap().media, None);
+    for max in [1, 9_007_199_254_740_991_u64] {
+        raw["max_cost_nanos"] = json!(max);
+        assert_eq!(
+            validate_verdict_request(&raw).unwrap().max_cost_nanos,
+            Some(max)
+        );
+    }
+    for max in [
+        json!(0),
+        json!(-1),
+        json!(1.0),
+        json!("1"),
+        Value::Null,
+        json!(MAX_NANOS + 1),
+    ] {
+        raw["max_cost_nanos"] = max;
+        assert_malformed(&raw, "max_cost_nanos");
+    }
+    let too_large = VerdictRequest::new("r", Kind::Model, 1).with_max_cost_nanos(MAX_NANOS + 1);
+    assert!(serde_json::to_value(too_large).is_err());
+}
+
+#[test]
+fn budget_media_text_bounds_count_unicode_scalars_and_output_is_one_line() {
+    for (field, max) in [("provider", 256), ("model", 256), ("output", 200)] {
+        let mut raw = media_request();
+        for value in ["🎬".to_owned(), "🎬".repeat(max)] {
+            raw["media"][field] = json!(value);
+            validate_verdict_request(&raw).unwrap();
+        }
+        for value in [String::new(), "🎬".repeat(max + 1)] {
+            raw["media"][field] = json!(value);
+            assert_malformed(&raw, &format!("media.{field}"));
+        }
+    }
+    for line_break in ['\n', '\r', '\x0b', '\x0c', '\u{85}', '\u{2028}', '\u{2029}'] {
+        let mut raw = media_request();
+        raw["media"]["output"] = json!(format!("first{line_break}second"));
+        assert_malformed(&raw, "media.output");
+    }
+}
+
+#[test]
+fn budget_media_values_are_open_to_readers_but_not_to_owner_validation() {
+    let mut raw = media_request();
+    raw["media"]["kind"] = json!("future_kind");
+    assert_malformed(&raw, "media.kind");
+    raw["media"]["kind"] = json!("video");
+    raw["media"]["use"] = json!("future_use");
+    assert_malformed(&raw, "media.use");
+
+    raw["media"]["kind"] = json!("future_kind");
+    let decoded: VerdictRequest = serde_json::from_value(raw.clone()).unwrap();
+    let media = decoded.media.as_ref().unwrap();
+    assert_eq!(media.kind, MediaKind::Unknown("future_kind".into()));
+    assert_eq!(media.media_use, MediaUse::Unknown("future_use".into()));
+    assert_eq!(serde_json::to_value(decoded).unwrap(), raw);
+}
+
+#[test]
+fn budget_media_shape_errors_name_the_bad_member() {
+    let mut raw = media_request();
+    raw["media"] = Value::Null;
+    assert_malformed(&raw, "media");
+    assert!(serde_json::from_value::<VerdictRequest>(raw).is_err());
+    for field in ["kind", "use", "provider", "model", "output"] {
+        let mut raw = media_request();
+        raw["media"].as_object_mut().unwrap().remove(field);
+        assert_malformed(&raw, &format!("media.{field}"));
+        raw["media"][field] = json!(7);
+        assert_malformed(&raw, &format!("media.{field}"));
+    }
+    let mut raw = media_request();
+    raw["media"]["future"] = json!(true);
+    assert_malformed(&raw, "media.future");
+}
+
+#[test]
+fn budget_media_repeat_difference_checks_the_bound_facts_in_order() {
+    let original = validate_verdict_request(&media_request()).unwrap();
+    let mut repeat = original.clone().with_decision_id("different-attribution");
+    assert_eq!(repeat.first_repeat_difference(&original), None);
+
+    repeat.max_cost_nanos = None;
+    assert_eq!(
+        repeat.first_repeat_difference(&original),
+        Some("max_cost_nanos")
+    );
+    repeat.est_cost_nanos -= 1;
+    assert_eq!(
+        repeat.first_repeat_difference(&original),
+        Some("est_cost_nanos")
+    );
+    repeat.media.as_mut().unwrap().output = "one 4-second video".into();
+    assert_eq!(repeat.first_repeat_difference(&original), Some("media"));
+}
+
+#[test]
 fn budget_verdict_rejects_bad_members_by_name() {
     assert_malformed(&json!([]), "params");
     for field in ["request_id", "kind", "est_cost_nanos"] {
@@ -365,6 +591,68 @@ fn budget_limit_money_is_also_exact_on_the_wire() {
             assert!(serde_json::from_value::<SpendLimit>(out_of_range).is_err());
         }
     }
+}
+
+#[test]
+fn budget_media_rule_unknown_strings_survive_a_verdict_round_trip() {
+    let raw = br#"{"decision":"ask","rule":{"scope":"future_scope","covers":"future_kind","mode":"future_mode","period":"future_period"},"card_id":"example-card"}"#;
+    let verdict = decode_verdict_reply(&result_envelope(raw)).unwrap();
+    let Verdict::Ask { rule, .. } = &verdict else {
+        panic!("expected a media ask");
+    };
+    assert_eq!(rule.scope, MediaScope::Unknown("future_scope".into()));
+    assert_eq!(rule.covers, Covers::Unknown("future_kind".into()));
+    assert_eq!(rule.mode, Mode::Unknown("future_mode".into()));
+    assert_eq!(
+        rule.period,
+        Some(MediaPeriod::Unknown("future_period".into()))
+    );
+    assert_eq!(serde_json::to_vec(&verdict).unwrap(), raw);
+}
+
+#[test]
+fn budget_media_rule_default_only_writes_true_and_reads_false_as_absent() {
+    let mut raw = json!({"scope": "overall", "covers": "media", "mode": "ask", "default": false});
+    let mut rule: MediaRule = serde_json::from_value(raw.clone()).unwrap();
+    assert_eq!(rule.default, None);
+    rule.default = Some(false);
+    raw.as_object_mut().unwrap().remove("default");
+    assert_eq!(serde_json::to_value(rule).unwrap(), raw);
+
+    for bad in [Value::Null, json!("true"), json!(1)] {
+        raw["default"] = bad;
+        assert!(serde_json::from_value::<MediaRule>(raw.clone()).is_err());
+    }
+}
+
+#[test]
+fn budget_media_rule_money_is_optional_but_exact_on_the_wire() {
+    let rule = MediaRule::new_limit(
+        MediaScope::Overall,
+        Covers::Media,
+        MediaPeriod::Day,
+        MAX_NANOS,
+        0,
+    )
+    .with_resets_at_ms(1_900_000_900_000);
+    let raw = json!({"scope": "overall", "covers": "media", "mode": "limit", "period": "day",
+        "limit_nanos": 9_007_199_254_740_991_u64, "spent_nanos": 0, "resets_at_ms": 1_900_000_900_000_u64});
+    assert_eq!(serde_json::to_value(&rule).unwrap(), raw);
+    assert_eq!(
+        serde_json::from_value::<MediaRule>(raw.clone()).unwrap(),
+        rule
+    );
+
+    for field in ["limit_nanos", "spent_nanos"] {
+        for bad in [json!(-1), json!(1.0), json!(MAX_NANOS + 1), Value::Null] {
+            let mut raw = raw.clone();
+            raw[field] = bad;
+            assert!(serde_json::from_value::<MediaRule>(raw).is_err());
+        }
+    }
+    let mut out_of_range = rule;
+    out_of_range.limit_nanos = Some(MAX_NANOS + 1);
+    assert!(serde_json::to_value(out_of_range).is_err());
 }
 
 #[test]

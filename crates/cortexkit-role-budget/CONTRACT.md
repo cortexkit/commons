@@ -63,11 +63,13 @@ VerdictRequest = {
   request_id:     string,   // 1-128 printable ASCII (0x21-0x7E); unique per spender and spend
   kind:           "model" | "media" | "search" | "connector" | "embedding",
   est_cost_nanos: integer,  // what the spender is about to spend (or add to the hold)
+  max_cost_nanos?: integer, // the most it can cost, when est_cost_nanos isn't a ceiling
   agent_id?:      string,   // the agent the spend is for, from the spender's route stamp
   project_id?:    string,   // the project, when the spender knows it
   credential_id?: string,   // the sign-in that will pay
   decision_id?:   string,   // routing's account decision id, for the record only
-  hold_id?:       string    // extend this hold instead of placing a new one
+  hold_id?:       string,   // extend this hold instead of placing a new one
+  media?:         MediaSpend // only with kind "media"; see "Media spend"
 }
 ```
 
@@ -103,9 +105,11 @@ under, never by an extension's.
 
 ```
 Verdict =
-  | { decision: "allow",   hold_id?: string, hold_expires_at_ms?: integer }
-  | { decision: "refuse",  limit: SpendLimit }
-  | { decision: "pending", limit: SpendLimit, card_id: string }
+  | { decision: "allow",    hold_id?: string, hold_expires_at_ms?: integer }
+  | { decision: "refuse",   limit: SpendLimit }
+  | { decision: "pending",  limit: SpendLimit, card_id: string }
+  | { decision: "ask",      rule: MediaRule, card_id: string }  // see "Media spend"
+  | { decision: "declined", rule: MediaRule, card_id: string }  // see "Media spend"
 
 SpendLimit = {
   scope:        "alfonso" | "project" | "overall" | "sign_in",
@@ -182,6 +186,101 @@ pricing lags the call. Releasing an unknown hold answers `released: false`.
 local time zone, daylight-saving correct, and reports them as `resets_at_ms`.
 A spender never computes a period.
 
+## Media spend
+
+Media that an Alfonso asks for (an image, a video, speech, a transcript,
+music) is spend the person controls per rule: ask every time, or an
+allowance, for one Alfonso, a project, a workspace or everyone, covering all
+generated media or one kind. The CortexKit stack's own media use (voice
+messages, dictation, calls) never meets those rules.
+
+```
+MediaSpend = {
+  kind:     MediaKind,          // what is made
+  use:      "alfonso" | "stack", // an Alfonso's tool call, or the stack's own use
+  provider: string,             // routing provider name, 1-256 Unicode scalar values
+  model:    string,             // 1-256 Unicode scalar values
+  output:   string              // what is made, for the card: "one 8-second video";
+                                // 1-200 Unicode scalar values, one line
+}
+MediaKind = "image" | "video" | "speech" | "transcription" | "music"
+```
+
+**[pinned]** `media` is allowed only with `kind: "media"`; elsewhere the owner
+refuses `malformed` with `detail.field` `media`. A `kind: "media"` request
+without `media` is the stack's own use, as before. `MediaKind` and `use` are
+open on read: the owner refuses a value it doesn't know as `malformed`, and
+other readers keep it as an unknown value.
+
+**[pinned]** `max_cost_nanos`, when present, is at least `est_cost_nanos`.
+The owner checks every limit and sizes the hold with `max_cost_nanos` when it
+is present, otherwise with `est_cost_nanos`, so an allowance is never
+exceeded by a request whose estimate was low.
+
+**[pinned]** A request with `media.use: "alfonso"` carries `agent_id`; the
+owner refuses it `malformed` (`detail.field` `agent_id`) otherwise, because
+the card names the Alfonso. Asking again with the same `request_id` must
+carry the same `media`, `est_cost_nanos` and `max_cost_nanos`; any difference
+is refused `malformed` naming the first differing member. A changed provider,
+model, output or price is a new request with a new `request_id`, so "Approve
+once" on a card covers exactly what it showed.
+
+**[pinned]** An Alfonso media hold is never extended. A request with
+`media.use: "alfonso"` and `hold_id` is refused `malformed` (`detail.field`
+`hold_id`), and so is any request whose `hold_id` names a hold placed for an
+Alfonso media request. Each Alfonso media job is one request sized by its
+`max_cost_nanos`, so no other spend can join a media rule's hold and no
+Alfonso media can hide inside an ordinary hold.
+
+**[pinned]** The person's media rules apply only to requests with
+`media.use: "alfonso"`; the ordinary limits (`SpendLimit`) apply to all real
+spend as before, media included. A media rule never appears as a
+`SpendLimit`, and an ordinary limit is never answered with `ask` or
+`declined`. Which media rules apply and in what order is the owner's
+decision; it answers one verdict per request:
+
+```
+MediaRule = {
+  scope:         "alfonso" | "project" | "workspace" | "overall",
+  id?:           string,              // agent, project or workspace id; absent for overall
+  covers:        "media" | MediaKind, // every kind, or one
+  mode:          "ask" | "limit",     // ask every time, or an amount
+  default?:      true,                // the person set no rule; the owner asks
+  period?:       "day" | "month" | "once", // with mode "limit"
+  limit_nanos?:  integer,             // with mode "limit"
+  spent_nanos?:  integer,             // with mode "limit": counted spend plus open
+                                      // reservations this period, before this request
+  resets_at_ms?: integer              // with period "day" or "month"
+}
+```
+
+- **ask:** the person decides this one request on a card. Do not spend yet.
+  The owner answers `ask` when the deciding rule has `mode: "ask"`, when no
+  rule covers the request (then `rule` is `{scope: "overall", covers:
+  "media", mode: "ask", default: true}`), and when the request would cross a
+  `mode: "limit"` rule (then `rule` is that rule). When several rules ask, the
+  owner files one card and names one rule.
+- **declined:** the person declined that card. Do not spend.
+
+**[pinned]** `ask` and `declined` follow `pending`'s repeat rule: asking again
+with the same `request_id` returns `ask` with the same `card_id` while the card
+is open, then `allow` with a hold once approved, or `declined`. A repeat never
+files a second card. Approving allows that request beyond the rule that asked;
+its spend still counts toward every rule and limit that applies. Period
+`once` is a one-off amount: it counts from when the person made the rule and
+never resets, so it has no `resets_at_ms`. `MediaRule`'s scope, covers, mode
+and period are open on read.
+
+**[pinned]** `ask` and `declined` are only ever sent in answer to a request
+carrying `media.use: "alfonso"`. Only spenders on this release send that
+member, so older readers never meet those decisions.
+
+**[pinned]** The owner lists `budget-media/v1` in its manifest's capability
+`provides` beside `budget/v1` once it evaluates `media` and the media rules.
+A spender sends `media` only to an owner that lists it; an owner without it
+refuses the member as `malformed`. A spender offers Alfonso media only while
+such an owner is running.
+
 ## When the owner is absent or slow
 
 **[pinned]** A spender bounds its `budget.verdict` call (routing uses about
@@ -190,6 +289,13 @@ call fails or the bound passes, the spender **proceeds and logs one WARN per
 outage**, not one per call. Limits are off until the person sets one, an
 owner restart is seconds, and holds already bound a burst; this is the one
 window where a set limit is not enforced.
+
+**[pinned]** Alfonso media is the exception: with no rule set, it asks the
+person every time, so proceeding without the owner would skip that ask. A
+request with `media.use: "alfonso"` never proceeds without a verdict. When the
+owner (listing `budget-media/v1`) is absent, its route can't be opened, the
+call fails or the bound passes, the spender refuses its caller with
+`spend_check_unavailable` (retryable), spending nothing.
 
 ## `spend_limit_reached`
 
@@ -215,4 +321,7 @@ llm-runner contract); media and search providers return it as their refusal.
 
 `budget.verdict` and `budget.release` refuse with `malformed` (a bad member,
 named in `detail.field`) and `not_permitted` (a caller other than a reserved
-module principal).
+module principal). `budget.verdict` also refuses `unavailable` (retryable) when its answer
+needs a card and the approvals service can't file one; it places no hold and
+files no card. A spender treats it like a failed call: for Alfonso media, it
+refuses its caller `spend_check_unavailable`, never "limit reached".

@@ -1,0 +1,1 @@
+{"request_id":"example-voice-message","kind":"media","est_cost_nanos":2000000,"media":{"kind":"speech","use":"stack","provider":"example-media","model":"example-speech-model","output":"one voice message"}}

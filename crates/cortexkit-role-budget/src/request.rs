@@ -1,7 +1,7 @@
-use serde::{de::DeserializeOwned, Deserialize, Deserializer, Serialize};
+use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-use crate::{MALFORMED, MAX_NANOS};
+use crate::{present, MediaKind, MediaSpend, MediaUse, MALFORMED, MAX_NANOS};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -22,6 +22,12 @@ pub struct VerdictRequest {
     pub kind: Kind,
     #[serde(with = "crate::nanos")]
     pub est_cost_nanos: u64,
+    #[serde(
+        default,
+        with = "crate::optional_nanos",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub max_cost_nanos: Option<u64>,
     #[serde(
         default,
         deserialize_with = "present",
@@ -52,6 +58,12 @@ pub struct VerdictRequest {
         skip_serializing_if = "Option::is_none"
     )]
     pub hold_id: Option<String>,
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub media: Option<MediaSpend>,
 }
 
 impl VerdictRequest {
@@ -60,12 +72,19 @@ impl VerdictRequest {
             request_id: request_id.into(),
             kind,
             est_cost_nanos,
+            max_cost_nanos: None,
             agent_id: None,
             project_id: None,
             credential_id: None,
             decision_id: None,
             hold_id: None,
+            media: None,
         }
+    }
+
+    pub fn with_max_cost_nanos(mut self, max_cost_nanos: u64) -> Self {
+        self.max_cost_nanos = Some(max_cost_nanos);
+        self
     }
 
     /// Attribution from the daemon-supplied route information, not the incoming body.
@@ -94,6 +113,25 @@ impl VerdictRequest {
         self
     }
 
+    pub fn with_media(mut self, media: MediaSpend) -> Self {
+        self.media = Some(media);
+        self
+    }
+
+    /// After looking up a prior request by id, the owner can use this member
+    /// name in a `malformed` refusal if the spend facts have changed.
+    pub fn first_repeat_difference(&self, prior: &Self) -> Option<&'static str> {
+        if self.media != prior.media {
+            Some("media")
+        } else if self.est_cost_nanos != prior.est_cost_nanos {
+            Some("est_cost_nanos")
+        } else if self.max_cost_nanos != prior.max_cost_nanos {
+            Some("max_cost_nanos")
+        } else {
+            None
+        }
+    }
+
     /// Check the bounds of a constructed or decoded request.
     pub fn validate(&self) -> Result<(), ValidationError> {
         if !(1..=128).contains(&self.request_id.len())
@@ -106,6 +144,46 @@ impl VerdictRequest {
         }
         if self.est_cost_nanos > MAX_NANOS {
             return Err(ValidationError::new("est_cost_nanos"));
+        }
+        if self
+            .max_cost_nanos
+            .is_some_and(|max| !(self.est_cost_nanos..=MAX_NANOS).contains(&max))
+        {
+            return Err(ValidationError::new("max_cost_nanos"));
+        }
+        if let Some(media) = &self.media {
+            if self.kind != Kind::Media {
+                return Err(ValidationError::new("media"));
+            }
+            if matches!(media.kind, MediaKind::Unknown(_)) {
+                return Err(ValidationError::new("media.kind"));
+            }
+            if matches!(media.media_use, MediaUse::Unknown(_)) {
+                return Err(ValidationError::new("media.use"));
+            }
+            if media.media_use == MediaUse::Alfonso {
+                if self.agent_id.is_none() {
+                    return Err(ValidationError::new("agent_id"));
+                }
+                if self.hold_id.is_some() {
+                    return Err(ValidationError::new("hold_id"));
+                }
+            }
+            for (field, text, max) in [
+                ("media.provider", &media.provider, 256),
+                ("media.model", &media.model, 256),
+                ("media.output", &media.output, 200),
+            ] {
+                if text.is_empty() || text.chars().take(max + 1).count() > max {
+                    return Err(ValidationError::new(field));
+                }
+            }
+            if media
+                .output
+                .contains(['\n', '\r', '\x0b', '\x0c', '\u{85}', '\u{2028}', '\u{2029}'])
+            {
+                return Err(ValidationError::new("media.output"));
+            }
         }
         Ok(())
     }
@@ -138,30 +216,66 @@ impl std::error::Error for ValidationError {}
 
 /// Decode and validate the closed `budget.verdict` params object.
 /// The budget owner separately checks the caller's principal and looks up
-/// prior verdicts by request id.
+/// prior verdicts by request id. Only the owner can tell whether a `hold_id`
+/// refers to a hold originally placed for a request with `media.use: "alfonso"`.
 pub fn validate_verdict_request(params: &Value) -> Result<VerdictRequest, ValidationError> {
     let members = params
         .as_object()
         .ok_or_else(|| ValidationError::new("params"))?;
     for field in members.keys() {
         match field.as_str() {
-            "request_id" | "kind" | "est_cost_nanos" | "agent_id" | "project_id"
-            | "credential_id" | "decision_id" | "hold_id" => {}
+            "request_id" | "kind" | "est_cost_nanos" | "max_cost_nanos" | "agent_id"
+            | "project_id" | "credential_id" | "decision_id" | "hold_id" | "media" => {}
             _ => return Err(ValidationError::new(field)),
         }
     }
+    let request_id = required(members, "request_id")?;
+    let kind = required(members, "kind")?;
+    let est_cost_nanos = required(members, "est_cost_nanos")?;
+    let max_cost_nanos = optional(members, "max_cost_nanos")?;
+    let media = members
+        .get("media")
+        .map(|value| parse_media(kind, value))
+        .transpose()?;
     let request = VerdictRequest {
-        request_id: required(members, "request_id")?,
-        kind: required(members, "kind")?,
-        est_cost_nanos: required(members, "est_cost_nanos")?,
+        request_id,
+        kind,
+        est_cost_nanos,
+        max_cost_nanos,
         agent_id: optional(members, "agent_id")?,
         project_id: optional(members, "project_id")?,
         credential_id: optional(members, "credential_id")?,
         decision_id: optional(members, "decision_id")?,
         hold_id: optional(members, "hold_id")?,
+        media,
     };
     request.validate()?;
     Ok(request)
+}
+
+fn parse_media(kind: Kind, value: &Value) -> Result<MediaSpend, ValidationError> {
+    if kind != Kind::Media {
+        return Err(ValidationError::new("media"));
+    }
+    let members = value
+        .as_object()
+        .ok_or_else(|| ValidationError::new("media"))?;
+    let parse = || {
+        for field in members.keys() {
+            match field.as_str() {
+                "kind" | "use" | "provider" | "model" | "output" => {}
+                _ => return Err(ValidationError::new(field)),
+            }
+        }
+        Ok(MediaSpend {
+            kind: required(members, "kind")?,
+            media_use: required(members, "use")?,
+            provider: required(members, "provider")?,
+            model: required(members, "model")?,
+            output: required(members, "output")?,
+        })
+    };
+    parse().map_err(|error| ValidationError::new(format!("media.{}", error.field)))
 }
 
 fn required<T: DeserializeOwned>(
@@ -179,8 +293,4 @@ fn optional<T: DeserializeOwned>(
         .get(field)
         .map(|value| T::deserialize(value).map_err(|_| ValidationError::new(field)))
         .transpose()
-}
-
-fn present<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<String>, D::Error> {
-    String::deserialize(deserializer).map(Some)
 }

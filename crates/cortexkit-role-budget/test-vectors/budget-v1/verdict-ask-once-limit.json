@@ -1,0 +1,1 @@
+{"decision":"ask","rule":{"scope":"project","id":"example-project","covers":"video","mode":"limit","period":"once","limit_nanos":500000000,"spent_nanos":200000000},"card_id":"example-once-limit-card"}

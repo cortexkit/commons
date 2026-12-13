@@ -1,0 +1,1 @@
+{"request_id":"example-video","kind":"media","est_cost_nanos":300000000,"max_cost_nanos":350000000,"agent_id":"example-agent","project_id":"example-project","media":{"kind":"video","use":"alfonso","provider":"example-media","model":"example-video-model","output":"one 8-second video"}}
