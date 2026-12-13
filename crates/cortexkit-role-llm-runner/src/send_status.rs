@@ -85,8 +85,8 @@ mod tests {
 
     /// Each pinned answer is a `SendReply`. A delivered queued send names
     /// the run that carried it beside its receipt; a pending one names its
-    /// submission and no run. A proven host refusal or expired host wait
-    /// names its reason and carries no delivery receipt.
+    /// submission and can name an allocated run. A host refusal or
+    /// expired host wait names its reason and carries no delivery receipt.
     #[test]
     fn send_status_replies_are_send_replies() {
         let file = vectors::load("send-status.json");
@@ -122,10 +122,20 @@ mod tests {
                         "{name}: the sample names its own run"
                     );
                 }
+                None if name == "same send active after runner restart" => {
+                    assert_eq!(reply.send_state(), SendState::Active, "{name}");
+                    assert_eq!(reply.run_id.as_deref(), Some("run-restart-1"), "{name}");
+                    assert!(reply.send_awaits.is_none(), "{name}");
+                }
                 None => {
                     assert_eq!(reply.send_state(), SendState::Pending, "{name}");
                     assert!(reply.submission_id.is_some(), "{name}");
-                    assert!(reply.run_id.is_none(), "{name}");
+                    if name == "send pending during runner restart" {
+                        assert_eq!(reply.run_id.as_deref(), Some("run-restart-1"), "{name}");
+                        assert!(reply.send_awaits.is_some(), "{name}");
+                    } else {
+                        assert!(reply.run_id.is_none(), "{name}");
+                    }
                 }
                 Some(other) => panic!("{name}: unexpected receipt {other}"),
             }
@@ -144,6 +154,13 @@ mod tests {
             delivered_as::UNKNOWN,
         ] {
             assert!(seen.contains(wanted), "no send.status vector for {wanted}");
+        }
+        for case in vectors::cases(&file, "malformed_replies") {
+            let name = case["name"].as_str().unwrap();
+            let field = case["field"].as_str().unwrap();
+            let error =
+                serde_json::from_value::<SendStatusReply>(case["reply"].clone()).expect_err(name);
+            assert!(error.to_string().contains(field), "{name}: {error}");
         }
     }
 

@@ -79,6 +79,16 @@ impl RunAwaits {
         }
     }
 
+    /// A pending send held during a runner restart. `deadline_ms` is the latest
+    /// the runner expects to start the send's run, not a scheduled start time.
+    pub fn runner_restart(since_ms: u64, deadline_ms: u64) -> Self {
+        Self {
+            reason: Some(RunReason::RunnerRestart),
+            deadline_ms: Some(deadline_ms),
+            ..Self::new(AwaitParty::Runner, since_ms)
+        }
+    }
+
     /// A false answer means malformed data, not a refusal. Also checks values
     /// constructed in memory; decoding refuses the same bounded-field violations.
     pub fn well_formed(&self) -> bool {

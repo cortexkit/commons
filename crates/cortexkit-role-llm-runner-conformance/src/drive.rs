@@ -325,6 +325,16 @@ where
     wait_send_run_after(subject, route, declared, send_id, reply, None).await
 }
 
+pub async fn send_status<R: RunnerRoute>(route: &R, send_id: &str) -> Result<SendReply, String> {
+    let params = serde_json::to_value(SendStatusRequest::new(send_id)).expect("serializes");
+    let operation = format!("session.send_status of {send_id}");
+    let body = expect_ok(
+        &operation,
+        call(route, ops::SESSION_SEND_STATUS, params).await?,
+    )?;
+    decode(&operation, body)
+}
+
 /// [`wait_send_run`] for a session that already ran: `before` is its
 /// previous run. A send answered `pending` (a queued send, §9) is followed
 /// with `session.send_status` when declared; otherwise the run is read from
@@ -346,12 +356,7 @@ where
     }
     for _ in 0..MAX_POLLS {
         let run_id = if declared.contains(&Capability::SendStatus) {
-            let params = serde_json::to_value(SendStatusRequest::new(send_id)).expect("serializes");
-            let body = expect_ok(
-                &format!("session.send_status of {send_id}"),
-                call(route, ops::SESSION_SEND_STATUS, params).await?,
-            )?;
-            decode::<SendReply>("session.send_status", body)?.run_id
+            send_status(route, send_id).await?.run_id
         } else if declared.contains(&Capability::TranscriptReads) {
             head(route)
                 .await?

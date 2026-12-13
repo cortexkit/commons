@@ -3845,7 +3845,7 @@ Model-view reads and replacement-entry pages are not part of this contract.
   settings differ MUST be refused `invalid_params`, naming the first
   differing field.
 - [pinned] The reply is `{state, run_id?, submission_id?, reason?,
-  pause_reason?, baseline?, delivered?}` (`SendReply`), `state` decoded open
+  pause_reason?, baseline?, delivered?, send_awaits?}` (`SendReply`), `state` decoded open
   (`send::states`: `active`, `finished`, `pending`, `paused`, `not_delivered`,
   and the terminal delivery-order states in §9.7). A paused
   reply may carry `pause_reason`; it is not renamed to `reason`.
@@ -3855,6 +3855,26 @@ Model-view reads and replacement-entry pages are not part of this contract.
   `run.status` and the event stream, and never infer a running turn from it.
   Nothing requires a runner to attempt hand-over before answering: the reply
   follows the durable sync, as above.
+- [pinned] **`send_awaits`: what a queued send waits for.** A `pending` reply,
+  to `session.send` or to `session.send_status` (§9.8), may carry
+  `send_awaits`, the §6.1.1 `RunAwaits` shape, saying what holds the send
+  before its run can start. It is never present on any other state; a
+  non-`pending` reply that carries it is malformed. Absent means no
+  information, as for `awaits`. Its one defined reason is `runner_restart`
+  (`RunReason::RunnerRestart`): the runner is restarting (a drain for an
+  update or a restart, or recovery after one) and holds the send until its
+  new process starts the send's run. It is exactly
+  `{party: "runner", reason: "runner_restart", since_ms, deadline_ms}`:
+  `since_ms` is when the hold began, and `deadline_ms` the latest the runner
+  expects to start the run, after which a caller may treat the wait as
+  stuck, as §6.1.1's runner party allows. It carries no `next_ms`, because
+  when a restart finishes is not known in advance. The runner writes it in
+  the send's durable record, so it survives the restart it describes, and
+  clears it in the same write that starts the run or gives the send any
+  other state. Adding or clearing it changes what `session.send_status`
+  answers, so §9.8.1 publishes a send-state notice. Readers that don't know
+  a reason keep the §6.1.1 fallback: a `runner` party is left alone until
+  `deadline_ms`.
 - [pinned] `not_delivered` (`send::states::NOT_DELIVERED`) means the send's
   words never ran and can no longer run, so the owner may deliver them again as
   a new send, subject to the reason below. The runner proves this from its own
@@ -6132,7 +6152,7 @@ re-send their bodies.
   body it was accepted with, would answer at that moment, **except that
   `session.send_status` never acts**: a `SendReply`
   (`send_status::SendStatusReply`), with §9's `state`, `run_id`,
-  `submission_id` and `delivered` rules. In particular, a delivered steer's
+  `submission_id`, `delivered` and `send_awaits` rules. In particular, a delivered steer's
   `step` receipt has `run_id` exactly when the runner declares `run_ops`, and
   otherwise omits it while still requiring `ref`; `step` is never a
   `SendReply::state`. A queued send's final `step`, `turn` or `unknown`

@@ -19,7 +19,7 @@
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Map, Value};
 
-use crate::baseline::Baseline;
+use crate::{awaits::RunAwaits, baseline::Baseline};
 
 /// Steer delivery receipt states.
 pub mod delivered_as {
@@ -1591,6 +1591,10 @@ pub struct SendReply {
     /// absent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub delivered: Option<Delivered>,
+    /// What holds a `pending` send before its run starts. Absent means no
+    /// information. It must not be present on any other send state.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub send_awaits: Option<RunAwaits>,
     /// On a `template_part_gone` reply: the template slot whose part the
     /// carrying request did not show.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1608,6 +1612,7 @@ impl<'de> Deserialize<'de> for SendReply {
             pause_reason: Option<String>,
             baseline: Option<Baseline>,
             delivered: Option<Delivered>,
+            send_awaits: Option<RunAwaits>,
             slot: Option<String>,
         }
         let wire = Wire::deserialize(deserializer)?;
@@ -1621,6 +1626,11 @@ impl<'de> Deserialize<'de> for SendReply {
                 ));
             }
         }
+        if wire.state != states::PENDING && wire.send_awaits.is_some() {
+            return Err(serde::de::Error::custom(
+                "send_awaits is only allowed on a pending reply",
+            ));
+        }
         Ok(Self {
             state: wire.state,
             run_id: wire.run_id,
@@ -1629,6 +1639,7 @@ impl<'de> Deserialize<'de> for SendReply {
             pause_reason: wire.pause_reason,
             baseline: wire.baseline,
             delivered: wire.delivered,
+            send_awaits: wire.send_awaits,
             slot: wire.slot,
         })
     }
@@ -1644,6 +1655,7 @@ impl SendReply {
             pause_reason: None,
             baseline: None,
             delivered: None,
+            send_awaits: None,
             slot: None,
         }
     }
@@ -1679,6 +1691,12 @@ impl SendReply {
 
     pub fn with_delivered(mut self, delivered: Delivered) -> Self {
         self.delivered = Some(delivered);
+        self
+    }
+
+    /// Records a wait on a `pending` reply.
+    pub fn with_send_awaits(mut self, send_awaits: RunAwaits) -> Self {
+        self.send_awaits = Some(send_awaits);
         self
     }
 
@@ -1762,6 +1780,12 @@ mod tests {
                 assert_eq!(delivered.r#ref.as_deref(), Some("row-43"), "{name}");
             }
         }
+        for case in vectors::cases(&file, "malformed_replies") {
+            let name = case["name"].as_str().unwrap();
+            let field = case["field"].as_str().unwrap();
+            let error = serde_json::from_value::<SendReply>(case["reply"].clone()).expect_err(name);
+            assert!(error.to_string().contains(field), "{name}: {error}");
+        }
         for case in vectors::cases(&file, "refusals") {
             let name = case["name"].as_str().unwrap();
             let code = case["refusal"]["code"].as_str().unwrap();
@@ -1778,6 +1802,27 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn send_awaits_runner_restart_constructor_matches_vector() {
+        let file = vectors::load("send.json");
+        let case = vectors::cases(&file, "replies")
+            .iter()
+            .find(|case| case["name"] == "send pending during runner restart")
+            .unwrap();
+        let reply = SendReply::new(states::PENDING)
+            .with_run_id("run-restart-1")
+            .with_submission_id("sub-restart-1")
+            .with_send_awaits(RunAwaits::runner_restart(
+                1_700_000_000_000,
+                1_700_000_060_000,
+            ));
+        assert_eq!(serde_json::to_value(&reply).unwrap(), case["reply"]);
+        assert_eq!(
+            serde_json::from_value::<SendReply>(case["reply"].clone()).unwrap(),
+            reply
+        );
     }
 
     #[test]

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.10.27
+
+- `session.send` and `session.send_status` replies can describe a pending
+  send's restart wait with `send_awaits` and the `runner_restart` reason.
+  Other send states reject the field. Added wire examples for the wait and
+  its clearing when the send's run starts.
+
 ## 0.10.26
 
 - Contract clarification only: a runner re-announces stored block orders

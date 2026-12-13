@@ -114,6 +114,29 @@
       }
     },
     {
+      "name": "send pending during runner restart",
+      "admitted": false,
+      "reply": {
+        "state": "pending",
+        "run_id": "run-restart-1",
+        "submission_id": "sub-restart-1",
+        "send_awaits": {
+          "party": "runner",
+          "reason": "runner_restart",
+          "since_ms": 1700000000000,
+          "deadline_ms": 1700000060000
+        }
+      }
+    },
+    {
+      "name": "same send active after runner restart",
+      "admitted": false,
+      "reply": {
+        "state": "active",
+        "run_id": "run-restart-1"
+      }
+    },
+    {
       "name": "own run ended before hand-over with durable proof the prompt was never handed to a host",
       "admitted": false,
       "reply": {
@@ -311,6 +334,22 @@
           "ref": "opaque-future-id"
         }
       }
+    }
+  ],
+  "malformed_replies": [
+    {
+      "name": "active send still carries a restart wait",
+      "reply": {
+        "state": "active",
+        "run_id": "run-restart-1",
+        "send_awaits": {
+          "party": "runner",
+          "reason": "runner_restart",
+          "since_ms": 1700000000000,
+          "deadline_ms": 1700000060000
+        }
+      },
+      "field": "send_awaits"
     }
   ],
   "refusals": [

@@ -540,6 +540,10 @@ pub const RUN_REASON_CONTEXT_CEILING_WAIT: &str = "context_ceiling_wait";
 /// the reason and deadline go with it.
 pub const RUN_REASON_COMPACTION_WAIT: &str = "compaction_wait";
 
+/// The `send_awaits` reason for a pending send held until the runner restarts
+/// and starts the send's run.
+pub const RUN_REASON_RUNNER_RESTART: &str = "runner_restart";
+
 /// How long a rewrite ride's answer is pending before the runner reports the
 /// wait as `compaction_wait`, in milliseconds. A ride answered sooner is
 /// never reported, so a quick `nothing` never shows.
@@ -547,6 +551,7 @@ pub const COMPACTION_WAIT_REPORT_AFTER_MS: u64 = 1_000;
 
 /// Known reasons a run names on `run.status`, `session.head` and stream
 /// events: why a paused run is paused, or why an active run is waiting.
+/// Also used by `send_awaits` to explain why a pending send is held.
 /// Other reasons survive decoding unchanged.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(from = "String", into = "String")]
@@ -581,6 +586,8 @@ pub enum RunReason {
     /// An `active` run whose step waits on a rewrite ride until
     /// `deadline_ms`.
     CompactionWait,
+    /// A pending send held during a runner restart, before its run starts.
+    RunnerRestart,
     Unknown(String),
 }
 impl From<String> for RunReason {
@@ -600,6 +607,7 @@ impl From<String> for RunReason {
             "routing_hold" => Self::RoutingHold,
             RUN_REASON_CONTEXT_CEILING_WAIT => Self::ContextCeilingWait,
             RUN_REASON_COMPACTION_WAIT => Self::CompactionWait,
+            RUN_REASON_RUNNER_RESTART => Self::RunnerRestart,
             _ => Self::Unknown(value),
         }
     }
@@ -621,6 +629,7 @@ impl From<RunReason> for String {
             RunReason::RoutingHold => "routing_hold".into(),
             RunReason::ContextCeilingWait => RUN_REASON_CONTEXT_CEILING_WAIT.into(),
             RunReason::CompactionWait => RUN_REASON_COMPACTION_WAIT.into(),
+            RunReason::RunnerRestart => RUN_REASON_RUNNER_RESTART.into(),
             RunReason::Unknown(s) => s,
         }
     }
