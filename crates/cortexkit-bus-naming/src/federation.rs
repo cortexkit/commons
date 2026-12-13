@@ -48,6 +48,10 @@ pub const VAULT_RECOVERY_KEY_BUCKET: &str = "vault-recovery-key";
 pub const VAULT_RECOVERY_KEY_STREAM: &str = "KV_vault-recovery-key";
 pub const SPEND_TOTALS_BUCKET: &str = "astrocyte-spend-totals";
 pub const SPEND_TOTALS_STREAM: &str = "KV_astrocyte-spend-totals";
+pub const FLEET_RECORDS_BUCKET: &str = "fleet-records";
+pub const FLEET_RECORDS_STREAM: &str = "KV_fleet-records";
+pub const FLEET_RECORD_RESULTS_BUCKET: &str = "fleet-record-results";
+pub const FLEET_RECORD_RESULTS_STREAM: &str = "KV_fleet-record-results";
 pub const CUTS_BUCKET: &str = "cuts";
 pub const CUTS_STREAM: &str = "OBJ_cuts";
 
@@ -64,12 +68,15 @@ const HUB_CUTS_MODULE: &str = "engram";
 const HUB_VAULT_MODULE: &str = "claustrum";
 const HUB_MANIFEST_READER_MODULE: &str = "plexus";
 const HUB_SPEND_MODULE: &str = "astrocyte";
+const HUB_FLEET_CARRIER_MODULE: &str = "callosum";
+const HUB_FLEET_OUTBOX_MODULE: &str = "cingulate";
 
 /// Module IDs with direct hub access.
 /// The vault module uses [`VAULT_SHARED_LOGINS_STREAM`], [`VAULT_MANIFEST_ACTIVE_STREAM`],
 /// and [`VAULT_RECOVERY_KEY_STREAM`]; the manifest reader uses only [`VAULT_MANIFEST_ACTIVE_STREAM`];
-/// the spending tracker uses only [`SPEND_TOTALS_STREAM`].
-pub const HUB_MODULES: [&str; 7] = [
+/// the spending tracker uses only [`SPEND_TOTALS_STREAM`]. The fleet carrier
+/// and outbox use [`FLEET_RECORDS_STREAM`] and [`FLEET_RECORD_RESULTS_STREAM`].
+pub const HUB_MODULES: [&str; 9] = [
     HUB_MEMORY_MODULE,
     HUB_ROOMS_MODULE,
     HUB_IDLOG_MODULE,
@@ -77,6 +84,8 @@ pub const HUB_MODULES: [&str; 7] = [
     HUB_VAULT_MODULE,
     HUB_MANIFEST_READER_MODULE,
     HUB_SPEND_MODULE,
+    HUB_FLEET_CARRIER_MODULE,
+    HUB_FLEET_OUTBOX_MODULE,
 ];
 
 /// Whether the caller's module ID is eligible for a hub credential.
@@ -412,6 +421,30 @@ pub fn spend_totals_bucket(hub: HubKind) -> KvBucketSpec {
     )
 }
 
+/// Stores signed fleet grants, revokes, and the current value of each setting.
+pub fn fleet_records_bucket(hub: HubKind) -> KvBucketSpec {
+    hub_kv_bucket(
+        hub,
+        StreamKind::KvFleetRecords,
+        FLEET_RECORDS_BUCKET,
+        FLEET_RECORDS_STREAM,
+        128 * 1024,
+        256 * MIB,
+    )
+}
+
+/// Stores each computer's latest signed result under `<record id>.<box id>`.
+pub fn fleet_record_results_bucket(hub: HubKind) -> KvBucketSpec {
+    hub_kv_bucket(
+        hub,
+        StreamKind::KvFleetRecordResults,
+        FLEET_RECORD_RESULTS_BUCKET,
+        FLEET_RECORD_RESULTS_STREAM,
+        8 * 1024,
+        64 * MIB,
+    )
+}
+
 fn hub_kv_bucket(
     hub: HubKind,
     kind: StreamKind,
@@ -470,6 +503,8 @@ pub fn hub_streams(box_id: &BoxId, hub_name: &HubName, hub: HubKind) -> Vec<HubS
         vault_manifest_active_bucket(hub).backing_stream,
         vault_recovery_key_bucket(hub).backing_stream,
         spend_totals_bucket(hub).backing_stream,
+        fleet_records_bucket(hub).backing_stream,
+        fleet_record_results_bucket(hub).backing_stream,
     ]
 }
 
@@ -513,6 +548,10 @@ pub fn leaf_user_grant(box_id: &BoxId, hub_name: &HubName) -> LeafUserGrant {
         format!("{HUB_API_PREFIX}.$KV.{VAULT_MANIFEST_ACTIVE_BUCKET}.{box_id}"),
         format!("{HUB_API_PREFIX}.$KV.{VAULT_RECOVERY_KEY_BUCKET}.{box_id}"),
         format!("{HUB_API_PREFIX}.$KV.{SPEND_TOTALS_BUCKET}.{box_id}"),
+        format!("{HUB_API_PREFIX}.$KV.{FLEET_RECORDS_BUCKET}.grant.*"),
+        format!("{HUB_API_PREFIX}.$KV.{FLEET_RECORDS_BUCKET}.revoke.*"),
+        format!("{HUB_API_PREFIX}.$KV.{FLEET_RECORDS_BUCKET}.setting.*"),
+        format!("{HUB_API_PREFIX}.$KV.{FLEET_RECORD_RESULTS_BUCKET}.*.{box_id}"),
         format!("$O.{CUTS_BUCKET}.>"),
         IDLOG_SUBJECT.to_owned(),
         HUB_ROOMS_SUBJECT.to_owned(),
@@ -528,12 +567,18 @@ pub fn leaf_user_grant(box_id: &BoxId, hub_name: &HubName) -> LeafUserGrant {
         VAULT_MANIFEST_ACTIVE_STREAM,
         VAULT_RECOVERY_KEY_STREAM,
         SPEND_TOTALS_STREAM,
+        FLEET_RECORDS_STREAM,
+        FLEET_RECORD_RESULTS_STREAM,
     ] {
         publish.push(format!("{HUB_API_PREFIX}.STREAM.INFO.{stream}"));
-        // Per-computer records are read with direct gets, not STREAM.MSG.GET.
+        // These buckets use direct gets instead of STREAM.MSG.GET.
         if !matches!(
             stream,
-            VAULT_MANIFEST_ACTIVE_STREAM | VAULT_RECOVERY_KEY_STREAM | SPEND_TOTALS_STREAM
+            VAULT_MANIFEST_ACTIVE_STREAM
+                | VAULT_RECOVERY_KEY_STREAM
+                | SPEND_TOTALS_STREAM
+                | FLEET_RECORDS_STREAM
+                | FLEET_RECORD_RESULTS_STREAM
         ) {
             publish.push(format!("{HUB_API_PREFIX}.STREAM.MSG.GET.{stream}"));
         }
@@ -650,6 +695,26 @@ pub fn hub_module_grant(box_id: &BoxId, module_id: &str) -> Option<HubUserGrant>
                 format!("$JS.FC.{SPEND_TOTALS_STREAM}.*.*"),
             ],
         ),
+        // KV create and update publish to the same $KV key subject as put;
+        // expected-sequence headers (not subject grants) make them conditional.
+        HUB_FLEET_CARRIER_MODULE => (
+            &[FLEET_RECORDS_STREAM, FLEET_RECORD_RESULTS_STREAM],
+            vec![
+                format!("{HUB_API_PREFIX}.$KV.{FLEET_RECORDS_BUCKET}.grant.*"),
+                format!("{HUB_API_PREFIX}.$KV.{FLEET_RECORDS_BUCKET}.revoke.*"),
+                format!("{HUB_API_PREFIX}.$KV.{FLEET_RECORDS_BUCKET}.setting.*"),
+                format!("{HUB_API_PREFIX}.$KV.{FLEET_RECORD_RESULTS_BUCKET}.*.{box_id}"),
+                format!("$JS.FC.{FLEET_RECORDS_STREAM}.*.*"),
+                format!("$JS.FC.{FLEET_RECORD_RESULTS_STREAM}.*.*"),
+            ],
+        ),
+        HUB_FLEET_OUTBOX_MODULE => (
+            &[FLEET_RECORDS_STREAM, FLEET_RECORD_RESULTS_STREAM],
+            vec![
+                format!("{HUB_API_PREFIX}.$KV.{FLEET_RECORDS_BUCKET}.grant.*"),
+                format!("{HUB_API_PREFIX}.$KV.{FLEET_RECORDS_BUCKET}.setting.*"),
+            ],
+        ),
         _ => return None,
     };
     let mut publish = Vec::new();
@@ -659,11 +724,15 @@ pub fn hub_module_grant(box_id: &BoxId, module_id: &str) -> Option<HubUserGrant>
             format!("{HUB_API_PREFIX}.STREAM.INFO.{stream}"),
             format!("{HUB_API_PREFIX}.DIRECT.GET.{stream}"),
             format!("{HUB_API_PREFIX}.DIRECT.GET.{stream}.>"),
-            format!("{HUB_API_PREFIX}.CONSUMER.CREATE.{stream}"),
-            format!("{HUB_API_PREFIX}.CONSUMER.CREATE.{stream}.>"),
-            format!("{HUB_API_PREFIX}.CONSUMER.INFO.{stream}.>"),
-            format!("{HUB_API_PREFIX}.CONSUMER.DELETE.{stream}.>"),
         ]);
+        if module_id != HUB_FLEET_OUTBOX_MODULE {
+            publish.extend([
+                format!("{HUB_API_PREFIX}.CONSUMER.CREATE.{stream}"),
+                format!("{HUB_API_PREFIX}.CONSUMER.CREATE.{stream}.>"),
+                format!("{HUB_API_PREFIX}.CONSUMER.INFO.{stream}.>"),
+                format!("{HUB_API_PREFIX}.CONSUMER.DELETE.{stream}.>"),
+            ]);
+        }
     }
     publish.extend(extra_publish);
 
@@ -718,7 +787,7 @@ mod tests {
     }
 
     #[test]
-    fn federation_hub_module_grants_overlap_only_for_shared_manifest_reads() {
+    fn federation_hub_module_grants_overlap_only_on_shared_subjects() {
         // The two manifest readers share read APIs and flow control, not KV writes or inboxes.
         let shared = [
             "$JS.hub.API.STREAM.INFO.KV_vault-manifest-active",
@@ -730,16 +799,30 @@ mod tests {
             "$JS.hub.API.CONSUMER.DELETE.KV_vault-manifest-active.>",
             "$JS.FC.KV_vault-manifest-active.*.*",
         ];
+        // The fleet carrier and outbox both read both buckets and write grants and settings.
+        let fleet_shared = [
+            "$JS.hub.API.STREAM.INFO.KV_fleet-records",
+            "$JS.hub.API.DIRECT.GET.KV_fleet-records",
+            "$JS.hub.API.DIRECT.GET.KV_fleet-records.>",
+            "$JS.hub.API.STREAM.INFO.KV_fleet-record-results",
+            "$JS.hub.API.DIRECT.GET.KV_fleet-record-results",
+            "$JS.hub.API.DIRECT.GET.KV_fleet-record-results.>",
+            "$JS.hub.API.$KV.fleet-records.grant.*",
+            "$JS.hub.API.$KV.fleet-records.setting.*",
+        ];
         let box_id = BoxId::parse(SAMPLE_BOX).unwrap();
         let grants = HUB_MODULES.map(|module| (module, hub_module_grant(&box_id, module).unwrap()));
         for (i, (module, grant)) in grants.iter().enumerate() {
             for subject in grant.publish.iter().chain(&grant.subscribe) {
                 for (other, foreign) in &grants[i + 1..] {
                     for foreign_subject in foreign.publish.iter().chain(&foreign.subscribe) {
-                        if [HUB_VAULT_MODULE, HUB_MANIFEST_READER_MODULE].contains(module)
-                            && [HUB_VAULT_MODULE, HUB_MANIFEST_READER_MODULE].contains(other)
-                            && subject == foreign_subject
-                            && shared.contains(&subject.as_str())
+                        if subject == foreign_subject
+                            && (([*module, *other]
+                                == [HUB_VAULT_MODULE, HUB_MANIFEST_READER_MODULE]
+                                && shared.contains(&subject.as_str()))
+                                || ([*module, *other]
+                                    == [HUB_FLEET_CARRIER_MODULE, HUB_FLEET_OUTBOX_MODULE]
+                                    && fleet_shared.contains(&subject.as_str())))
                         {
                             continue;
                         }
@@ -755,6 +838,67 @@ mod tests {
                         "{module}: {subject} overlaps denied subject {}",
                         deny.subject
                     );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn federation_fleet_bucket_grants_limit_writes_and_watchers() {
+        let box_id = BoxId::parse(SAMPLE_BOX).unwrap();
+        let record = "$JS.hub.API.$KV.fleet-records";
+        let result = "$JS.hub.API.$KV.fleet-record-results";
+        for module in HUB_MODULES {
+            let grant = hub_module_grant(&box_id, module).unwrap();
+            let carrier = module == HUB_FLEET_CARRIER_MODULE;
+            let outbox = module == HUB_FLEET_OUTBOX_MODULE;
+            let check = |subject: &str, expected| {
+                assert_eq!(
+                    grant
+                        .publish
+                        .iter()
+                        .any(|allow| subject_filters_overlap(allow, subject).unwrap()),
+                    expected,
+                    "{module}: {subject}"
+                );
+            };
+            for prefix in ["grant", "revoke", "setting"] {
+                check(
+                    &format!("{record}.{prefix}.{OTHER_BOX}"),
+                    carrier || (outbox && prefix != "revoke"),
+                );
+                check(&format!("{record}.{prefix}.{OTHER_BOX}.extra"), false);
+            }
+            check(&format!("{record}.unknown.{OTHER_BOX}"), false);
+            check(&format!("{result}.{OTHER_BOX}.{box_id}"), carrier);
+            check(&format!("{result}.{box_id}.{OTHER_BOX}"), false);
+            check(&format!("{result}.{box_id}"), false);
+            check(&format!("{result}.{OTHER_BOX}.{box_id}.extra"), false);
+            for (bucket, key) in [
+                ("fleet-records", format!("revoke.{OTHER_BOX}")),
+                ("fleet-record-results", format!("{SAMPLE_BOX}.{OTHER_BOX}")),
+            ] {
+                let stream = format!("KV_{bucket}");
+                check(
+                    &format!("$JS.hub.API.STREAM.INFO.{stream}"),
+                    carrier || outbox,
+                );
+                check(
+                    &format!("$JS.hub.API.DIRECT.GET.{stream}"),
+                    carrier || outbox,
+                );
+                check(
+                    &format!("$JS.hub.API.DIRECT.GET.{stream}.$KV.{bucket}.{key}"),
+                    carrier || outbox,
+                );
+                check(&format!("$JS.hub.API.CONSUMER.CREATE.{stream}"), carrier);
+                check(
+                    &format!("$JS.hub.API.CONSUMER.CREATE.{stream}.watch.$KV.{bucket}.{key}"),
+                    carrier,
+                );
+                check(&format!("$JS.FC.{stream}.watch.reply"), carrier);
+                for api in ["STREAM.MSG.GET", "STREAM.MSG.DELETE", "STREAM.PURGE"] {
+                    check(&format!("$JS.hub.API.{api}.{stream}"), false);
                 }
             }
         }

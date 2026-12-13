@@ -118,33 +118,24 @@ fn prefrontal_live_hints_cover_plugin_and_ability_access_changes() {
 }
 
 #[test]
-fn routing_live_hint_subscriptions_include_insula_and_exact_step_hints() {
+fn routing_live_hint_subscriptions_are_its_event_filters_only() {
     use cortexkit_bus_naming::{live_hint_subscriptions, LIVE_HINT_READERS};
     let account = AccountNames::derive("box_hints").unwrap();
     let subscriptions = live_hint_subscriptions(&account, "striatum").unwrap();
-    for subject in [
-        "ck.box_hints.live.broca.step.finished.v1",
-        "ck.box_hints.live.insula.>",
-        "ck.box_hints.live.thalamus-harness.step.finished.v1",
-    ] {
-        assert!(subscriptions.iter().any(|actual| actual == subject));
-    }
-    assert_eq!(subscriptions.len(), 9);
-    let routing = LIVE_HINT_READERS
+    assert!(subscriptions
         .iter()
-        .find(|reader| reader.module_id == "striatum")
-        .unwrap();
-    assert_eq!(
-        routing.subjects,
-        [
-            "event.broca.step.finished.v1",
-            "event.thalamus-harness.step.finished.v1"
-        ]
-    );
+        .any(|actual| actual == "ck.box_hints.live.insula.>"));
+    assert!(!subscriptions
+        .iter()
+        .any(|actual| actual.contains(".step.finished.")));
+    assert_eq!(subscriptions.len(), 7);
+    assert!(!LIVE_HINT_READERS
+        .iter()
+        .any(|reader| reader.module_id == "striatum"));
 }
 
 #[test]
-fn striatum_preserves_insula_and_live_hints_while_adding_route_facts_and_catalog() {
+fn striatum_reads_insula_route_facts_and_catalog_with_no_live_hints() {
     use cortexkit_bus_naming::LIVE_HINT_READERS;
     let striatum_events = EVENT_CONSUMERS
         .iter()
@@ -163,17 +154,9 @@ fn striatum_preserves_insula_and_live_hints_while_adding_route_facts_and_catalog
             "event.fusiform.catalog_changed.v1",
         ]
     );
-    let striatum_hints = LIVE_HINT_READERS
+    assert!(!LIVE_HINT_READERS
         .iter()
-        .find(|reader| reader.module_id == "striatum")
-        .unwrap();
-    assert_eq!(
-        striatum_hints.subjects,
-        [
-            "event.broca.step.finished.v1",
-            "event.thalamus-harness.step.finished.v1"
-        ]
-    );
+        .any(|reader| reader.module_id == "striatum"));
 }
 
 #[test]
@@ -542,4 +525,62 @@ fn steps_committed_is_a_versioned_live_only_hint() {
         .filter(|row| row.module_id == "magic-context")
         .flat_map(|row| row.filter_subjects)
         .any(|subject| subject.contains("steps_committed")));
+}
+
+#[test]
+fn event_body_fetch_is_allowed_only_to_listed_readers_of_that_event() {
+    use cortexkit_bus_naming::may_fetch_event_body;
+    for subject in [
+        "event.broca.run.started.v1",
+        "event.broca.run.ended.v1",
+        "event.thalamus-harness.turn_started.v1",
+        "event.thalamus-harness.turn_ended.v1",
+    ] {
+        assert!(may_fetch_event_body("astrocyte", subject), "{subject}");
+        assert!(!may_fetch_event_body("striatum", subject), "{subject}");
+    }
+    // Magic Context reads run and turn ends, not starts.
+    assert!(may_fetch_event_body(
+        "magic-context",
+        "event.broca.run.ended.v1"
+    ));
+    assert!(may_fetch_event_body(
+        "magic-context",
+        "event.thalamus-harness.turn_ended.v1"
+    ));
+    assert!(!may_fetch_event_body(
+        "magic-context",
+        "event.broca.run.started.v1"
+    ));
+    // `>` covers deeper subjects; reader-qualified filters match only their reader.
+    assert!(may_fetch_event_body(
+        "prefrontal",
+        "event.broca.anything.v1"
+    ));
+    assert!(may_fetch_event_body(
+        "prefrontal",
+        "event.aft.late_result_ready.v1.prefrontal"
+    ));
+    assert!(!may_fetch_event_body(
+        "prefrontal",
+        "event.aft.late_result_ready.v1.broca"
+    ));
+    assert!(!may_fetch_event_body(
+        "prefrontal",
+        "event.aft.late_result_ready.v1"
+    ));
+    // Unknown modules, empty tokens and partial matches are refused.
+    assert!(!may_fetch_event_body(
+        "nobody",
+        "event.broca.run.started.v1"
+    ));
+    assert!(!may_fetch_event_body(
+        "astrocyte",
+        "event.broca..run.started.v1"
+    ));
+    assert!(!may_fetch_event_body(
+        "astrocyte",
+        "event.broca.run.started"
+    ));
+    assert!(!may_fetch_event_body("astrocyte", ""));
 }

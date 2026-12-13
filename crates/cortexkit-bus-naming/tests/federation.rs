@@ -131,7 +131,7 @@ fn federation_hub_streams_keep_their_bounds_and_do_not_enter_local_rows() {
         let specs = hub_streams(&box_id, &hub_name, hub);
         let streams: Vec<_> = specs.iter().map(|spec| spec.stream.clone()).collect();
         validate_streams(&streams).unwrap();
-        assert_eq!(specs.len(), 10);
+        assert_eq!(specs.len(), 12);
         assert!(specs.contains(&hub_inbox_stream(&box_id, &hub_name)));
         assert!(specs.contains(&hub_memory_stream()));
         assert!(specs.contains(&vault_shared_logins_bucket(hub).backing_stream));
@@ -139,6 +139,8 @@ fn federation_hub_streams_keep_their_bounds_and_do_not_enter_local_rows() {
             vault_manifest_active_bucket(hub).backing_stream,
             vault_recovery_key_bucket(hub).backing_stream,
             spend_totals_bucket(hub).backing_stream,
+            fleet_records_bucket(hub).backing_stream,
+            fleet_record_results_bucket(hub).backing_stream,
         ]));
         for spec in &specs {
             assert!(!local
@@ -159,6 +161,8 @@ fn federation_hub_streams_keep_their_bounds_and_do_not_enter_local_rows() {
             | StreamKind::KvVaultManifestActive
             | StreamKind::KvVaultRecoveryKey
             | StreamKind::KvSpendTotals
+            | StreamKind::KvFleetRecords
+            | StreamKind::KvFleetRecordResults
             | StreamKind::ObjCuts
             | StreamKind::Fedout
     )));
@@ -205,6 +209,22 @@ fn federation_hub_streams_keep_their_bounds_and_do_not_enter_local_rows() {
                 "KV_vault-recovery-key",
                 4 * 1024,
                 MIB,
+                false,
+            ),
+            (
+                fleet_records_bucket(hub),
+                "fleet-records",
+                "KV_fleet-records",
+                128 * 1024,
+                256 * MIB,
+                false,
+            ),
+            (
+                fleet_record_results_bucket(hub),
+                "fleet-record-results",
+                "KV_fleet-record-results",
+                8 * 1024,
+                64 * MIB,
                 false,
             ),
         ] {
@@ -353,7 +373,7 @@ fn federation_leaf_grant_is_unique_scoped_and_has_no_effect_subject() {
     for box_text in [SAMPLE_BOX, "fedcba9876543210fedcba9876543210"] {
         let box_id = BoxId::parse(box_text).unwrap();
         let grant = leaf_user_grant(&box_id, &hub_name);
-        assert_eq!(grant.publish.len(), 92);
+        assert_eq!(grant.publish.len(), 110);
         assert_eq!(grant.subscribe.len(), 5);
         let inbox_suffix = format!("{box_text}_{hub_name}");
         for entries in [&grant.publish, &grant.subscribe] {
@@ -507,6 +527,8 @@ fn base_stream_json(stream: &StreamSpec) -> Value {
             StreamKind::KvVaultManifestActive => "kv_vault_manifest_active",
             StreamKind::KvVaultRecoveryKey => "kv_vault_recovery_key",
             StreamKind::KvSpendTotals => "kv_spend_totals",
+            StreamKind::KvFleetRecords => "kv_fleet_records",
+            StreamKind::KvFleetRecordResults => "kv_fleet_record_results",
             StreamKind::ObjCuts => "obj_cuts",
             _ => panic!("not a hub stream"),
         },
@@ -578,6 +600,10 @@ fn federation_golden_matches_bytes() {
             "vault_manifest_active_hosted": bucket_json(vault_manifest_active_bucket(HubKind::Hosted)),
             "vault_recovery_key_self_hosted": bucket_json(vault_recovery_key_bucket(HubKind::SelfHosted)),
             "vault_recovery_key_hosted": bucket_json(vault_recovery_key_bucket(HubKind::Hosted)),
+            "fleet_records_self_hosted": bucket_json(fleet_records_bucket(HubKind::SelfHosted)),
+            "fleet_records_hosted": bucket_json(fleet_records_bucket(HubKind::Hosted)),
+            "fleet_record_results_self_hosted": bucket_json(fleet_record_results_bucket(HubKind::SelfHosted)),
+            "fleet_record_results_hosted": bucket_json(fleet_record_results_bucket(HubKind::Hosted)),
         },
     });
     assert_golden(

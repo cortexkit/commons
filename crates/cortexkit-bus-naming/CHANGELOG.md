@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.5.22
+
+- Add the `fleet-records` and `fleet-record-results` hub KV buckets for signed
+  fleet records and per-computer results. The fleet carrier can watch both
+  buckets and write its own computer's results. The fleet outbox can direct-get
+  from both buckets and write grants and settings, but not revokes or results.
+- Add `may_fetch_event_body(module, subject)`: a module that `EVENT_CONSUMERS`
+  lists as a reader of an event kind may also fetch that event's body by id, and
+  nothing more. Publishers that serve body reads share this one check.
+- Remove routing's live-hint row (`broca` and `thalamus-harness` step hints).
+  Routing never read them, and every listed reader must be waited on when a step
+  event gains a field.
+
 ## 0.5.21
 
 - Add the durable reader `m_astrocyte_runs` for the spending tracker

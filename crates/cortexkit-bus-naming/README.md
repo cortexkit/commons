@@ -50,6 +50,12 @@ after the version. `AccountNames::parse_event_subject` parses both forms for
 the account and returns the publisher, event path, version and optional reader.
 Readers must not assume the version is the last token.
 
+`may_fetch_event_body(module, subject)` is the one rule for fetching a stored
+event's body by id: a module that `EVENT_CONSUMERS` lists as a reader of that
+event kind may also fetch that event's body, and nothing more. Publishers that
+serve body reads call it with the daemon-stamped caller module and the
+account-relative subject the event was published on.
+
 ## Declared module KV buckets
 
 `MODULE_BUCKETS` declares owner-only writers, explicit readers, value caps,
