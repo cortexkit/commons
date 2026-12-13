@@ -17,3 +17,7 @@ crates/cortexkit-role-tool-provider/test-vectors/late-result-ready-v1/** -text
 
 # Send-state notices and their checksum-pinned companions are exact bytes.
 crates/cortexkit-role-llm-runner/test-vectors/send-state-v1/** -text
+
+# The RFC 8785 reference samples are vendored byte for byte.
+crates/cortexkit-fleet-records/test-vectors/fleet-records-v1/rfc8785/** -text
+crates/cortexkit-fleet-records/test-vectors/fleet-records-v1/rfc8785/LICENSE whitespace=cr-at-eol

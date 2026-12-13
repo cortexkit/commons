@@ -1,0 +1,159 @@
+//! Computer-signed answers to fleet records. Results aren't permission records.
+
+use std::collections::{btree_map::Entry, BTreeMap};
+
+use serde::{Deserialize, Serialize};
+
+use crate::{
+    crypto,
+    record::{hex, machine_id, present, MAX_SIGNED_INTEGER},
+    verify::{wrap, Decoded, CLOCK_SKEW_MS},
+    KeyBook, Record, Refusal, SignError,
+};
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum State {
+    Applied,
+    AppliedOverridden,
+    Refused,
+    Expired,
+    Removed,
+    Superseded,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ResultRecord {
+    pub fleet_id: String,
+    pub record_id: String,
+    pub record_digest: String,
+    pub machine_id: String,
+    pub guard: String,
+    pub state: State,
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub reason: Option<String>,
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub superseded_by: Option<String>,
+    pub revision: u64,
+    pub at_ms: u64,
+}
+
+impl ResultRecord {
+    /// Signs the result with a callback that holds the Ed25519 key.
+    pub fn sign_with<E>(
+        &self,
+        signer: impl FnOnce(&[u8]) -> Result<[u8; 64], E>,
+    ) -> Result<Vec<u8>, SignError<E>> {
+        sign(self, signer)
+    }
+
+    pub(crate) fn valid(&self) -> bool {
+        let reason = match self.state {
+            State::Refused => true,
+            State::Superseded => self
+                .reason
+                .as_deref()
+                .is_none_or(|code| code == "generation_conflict"),
+            _ => self.reason.is_none(),
+        };
+        let superseded_by = self
+            .superseded_by
+            .as_ref()
+            .is_none_or(|id| self.state == State::Superseded && hex(id, 32));
+        reason
+            && superseded_by
+            && hex(&self.record_id, 32)
+            && hex(&self.record_digest, 64)
+            && machine_id(&self.machine_id)
+            && self.at_ms <= MAX_SIGNED_INTEGER
+            && self.revision <= MAX_SIGNED_INTEGER
+    }
+}
+
+/// Expected fleet and binding to the record the caller is asking about.
+pub struct ResultContext<'a> {
+    pub fleet_id: &'a str,
+    pub now_ms: u64,
+    pub keys: &'a dyn KeyBook,
+    pub record_id: &'a str,
+    pub record_digest: &'a str,
+}
+
+/// Signs a result using the vault's Ed25519 signer callback.
+pub fn sign<E>(
+    result: &ResultRecord,
+    signer: impl FnOnce(&[u8]) -> Result<[u8; 64], E>,
+) -> Result<Vec<u8>, SignError<E>> {
+    let canonical = Record::Result(result.clone())
+        .canonical_bytes()
+        .map_err(SignError::Record)?;
+    let signature = signer(&canonical).map_err(SignError::Signer)?;
+    wrap(&canonical, &signature, None).map_err(SignError::Record)
+}
+
+/// Verifies a result from the key bound to its reporting machine.
+pub fn verify(container: &[u8], context: &ResultContext<'_>) -> Result<ResultRecord, Refusal> {
+    let Decoded {
+        record,
+        bytes,
+        signature,
+        ..
+    } = Decoded::from_bytes(container)?;
+    let Record::Result(result) = record else {
+        return Err(Refusal::KindUnexpected);
+    };
+    if result.fleet_id != context.fleet_id {
+        return Err(Refusal::FleetMismatch);
+    }
+    let key = context
+        .keys
+        .computer(&result.machine_id)
+        .ok_or(Refusal::SignerUnknown)?;
+    if !crypto::verify_computer(&key, bytes, &signature) {
+        return Err(Refusal::SignatureInvalid);
+    }
+    if result.at_ms > context.now_ms.saturating_add(CLOCK_SKEW_MS) {
+        return Err(Refusal::IssuedInFuture);
+    }
+    if context.record_id != result.record_id || context.record_digest != result.record_digest {
+        return Err(Refusal::ResultMismatch);
+    }
+    Ok(result)
+}
+
+/// Retains the highest verified revision per `(record_id, machine_id)`.
+/// At equal revisions the greater SHA-256 of the canonical result bytes wins.
+pub fn latest(
+    results: impl IntoIterator<Item = ResultRecord>,
+) -> BTreeMap<(String, String), ResultRecord> {
+    let mut latest = BTreeMap::<_, ResultRecord>::new();
+    for result in results {
+        match latest.entry((result.record_id.clone(), result.machine_id.clone())) {
+            Entry::Vacant(entry) => {
+                entry.insert(result);
+            }
+            Entry::Occupied(mut entry) if result.revision > entry.get().revision => {
+                entry.insert(result);
+            }
+            Entry::Occupied(mut entry) if result.revision == entry.get().revision => {
+                let incoming = Record::Result(result.clone()).canonical_digest().ok();
+                let existing = Record::Result(entry.get().clone()).canonical_digest().ok();
+                if incoming > existing {
+                    entry.insert(result);
+                }
+            }
+            Entry::Occupied(_) => {}
+        }
+    }
+    latest
+}
