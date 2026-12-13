@@ -4,8 +4,9 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use cortexkit_fleet_records::{
-    effective, fingerprint, result, select_setting, vectors, verify, Context, DeviceKey,
-    EffectiveSet, GrantFacts, KeyBook, Kind, Record, Refusal, RemovalFacts, SettingSubject,
+    bucket_key, effective, fingerprint, result, select_setting, signing_input, vectors, verify,
+    Context, DeviceKey, EffectiveSet, GrantFacts, KeyBook, Kind, Record, Refusal, RemovalFacts,
+    SettingSubject, Signer,
 };
 use serde::Deserialize;
 
@@ -26,35 +27,45 @@ struct Fixtures {
 #[derive(Deserialize)]
 struct Keys {
     devices: BTreeMap<String, String>,
-    computers: BTreeMap<String, String>,
+    computers: BTreeMap<String, Vec<String>>,
 }
 
 #[derive(Deserialize)]
 struct ResultBinding {
     record_id: String,
     record_digest: String,
+    expected_guard: String,
 }
 
-struct Book<'a>(&'a Keys, u64);
+struct Book<'a> {
+    keys: &'a Keys,
+    registered_at_ms: u64,
+    removed_after: Option<u64>,
+    hide_device_keys: bool,
+}
 
 impl KeyBook for Book<'_> {
     fn device(&self, fingerprint: &str) -> Option<DeviceKey> {
+        if self.hide_device_keys {
+            return None;
+        }
         Some(DeviceKey {
             public_key: URL_SAFE_NO_PAD
-                .decode(self.0.devices.get(fingerprint)?)
+                .decode(self.keys.devices.get(fingerprint)?)
                 .unwrap(),
-            registered_at_ms: self.1,
+            registered_at_ms: self.registered_at_ms,
+            removed_after: self.removed_after,
         })
     }
 
-    fn computer(&self, id: &str) -> Option<[u8; 32]> {
-        Some(
-            URL_SAFE_NO_PAD
-                .decode(self.0.computers.get(id)?)
-                .unwrap()
-                .try_into()
-                .unwrap(),
-        )
+    fn computer(&self, id: &str) -> Vec<[u8; 32]> {
+        self.keys
+            .computers
+            .get(id)
+            .into_iter()
+            .flatten()
+            .map(|key| URL_SAFE_NO_PAD.decode(key).unwrap().try_into().unwrap())
+            .collect()
     }
 }
 
@@ -67,6 +78,9 @@ struct WireCase {
     container: String,
     canonical_record: Option<String>,
     canonical_payload: Option<String>,
+    signing_input: Option<String>,
+    bucket_key: Option<String>,
+    signer: Option<Signer>,
 }
 
 #[derive(Deserialize)]
@@ -75,10 +89,15 @@ struct Overrides {
     now_ms: Option<u64>,
     first_apply: Option<bool>,
     registered_at_ms: Option<u64>,
+    removed_after: Option<u64>,
+    #[serde(default)]
+    hide_device_keys: bool,
     #[serde(default)]
     common_verifier: bool,
     record_id: Option<String>,
     record_digest: Option<String>,
+    machine_id: Option<String>,
+    expected_guard: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -118,16 +137,23 @@ fn fleet_vectors_wire_cases() {
     for case in &data.wire {
         assert!(names.insert(&case.name), "duplicate fixture: {}", case.name);
         let config = &case.context;
-        let keys = Book(
-            &data.keys,
-            config.registered_at_ms.unwrap_or(data.registered_at_ms),
-        );
+        let keys = Book {
+            keys: &data.keys,
+            registered_at_ms: config.registered_at_ms.unwrap_or(data.registered_at_ms),
+            removed_after: config.removed_after,
+            hide_device_keys: config.hide_device_keys,
+        };
         let now_ms = config.now_ms.unwrap_or(data.now_ms);
         let checked = if case.kind == Kind::Result && !config.common_verifier {
             result::verify(
                 case.container.as_bytes(),
                 &result::ResultContext {
                     fleet_id: &data.fleet_id,
+                    machine_id: config.machine_id.as_deref().unwrap_or(&data.machine_id),
+                    expected_guard: config
+                        .expected_guard
+                        .as_deref()
+                        .unwrap_or(&data.result_binding.expected_guard),
                     now_ms,
                     keys: &keys,
                     record_id: config
@@ -140,7 +166,7 @@ fn fleet_vectors_wire_cases() {
                         .unwrap_or(&data.result_binding.record_digest),
                 },
             )
-            .map(|record| (Record::Result(record), None))
+            .map(|record| (Record::Result(record), None, None))
         } else {
             verify(
                 case.container.as_bytes(),
@@ -153,10 +179,10 @@ fn fleet_vectors_wire_cases() {
                     first_apply: config.first_apply.unwrap_or(true),
                 },
             )
-            .map(|record| (record.record, record.payload))
+            .map(|record| (record.record, record.payload, Some(record.signer)))
         };
         match checked {
-            Ok((record, payload)) => {
+            Ok((record, payload, signer)) => {
                 assert_eq!(case.expected, "verified", "{}", case.name);
                 assert_eq!(
                     record.canonical_bytes().unwrap(),
@@ -167,6 +193,23 @@ fn fleet_vectors_wire_cases() {
                 assert_eq!(
                     payload.as_deref(),
                     case.canonical_payload.as_ref().map(String::as_bytes),
+                    "{}",
+                    case.name
+                );
+                assert_eq!(signer, case.signer, "{}", case.name);
+                let input = match signer {
+                    Some(signer) => signing_input(&record, &signer),
+                    None => record.canonical_bytes().unwrap(),
+                };
+                assert_eq!(
+                    input,
+                    case.signing_input.as_ref().unwrap().as_bytes(),
+                    "{}",
+                    case.name
+                );
+                assert_eq!(
+                    bucket_key(&record).unwrap(),
+                    *case.bucket_key.as_ref().unwrap(),
                     "{}",
                     case.name
                 );
@@ -216,6 +259,34 @@ fn fleet_vectors_wire_cases() {
             "result_mismatch",
         ])
     );
+}
+
+#[test]
+fn fleet_vectors_distinct_devices_verify_the_same_grant_and_bucket_key() {
+    let data = fixtures();
+    let keys = Book {
+        keys: &data.keys,
+        registered_at_ms: data.registered_at_ms,
+        removed_after: None,
+        hide_device_keys: false,
+    };
+    let context = Context {
+        expected_kinds: &[Kind::Grant],
+        fleet_id: &data.fleet_id,
+        machine_id: &data.machine_id,
+        now_ms: data.now_ms,
+        keys: &keys,
+        first_apply: true,
+    };
+    let load = |name| {
+        let case = data.wire.iter().find(|case| case.name == name).unwrap();
+        verify(case.container.as_bytes(), &context).unwrap()
+    };
+    let p256 = load("grant_p256");
+    let rsa = load("grant_rsa_same_record");
+    assert_ne!(p256.signer, rsa.signer);
+    assert_eq!(p256.record, rsa.record);
+    assert_eq!(bucket_key(&p256.record), bucket_key(&rsa.record));
 }
 
 #[test]

@@ -1,10 +1,11 @@
 use std::{convert::Infallible, sync::OnceLock};
 
 use cortexkit_fleet_records::{
-    encode_container, fingerprint,
+    bucket_key, encode_container, fingerprint,
     result::{self, ResultContext, ResultRecord, State},
-    verify, Cancel, Computers, Context, DeviceKey, Grant, KeyBook, Kind, Record, Refusal, Revoke,
-    Setting, SettingSubject, SignError, Signer,
+    result_key, setting_subject_key, signing_input, verify, Cancel, Computers, Context, DeviceKey,
+    Grant, KeyBook, KeyError, Kind, Record, Refusal, Revoke, Setting, SettingSubject, SignError,
+    Signer,
 };
 use ed25519_dalek::{Signer as _, SigningKey};
 use p256::ecdsa::{Signature as P256Signature, SigningKey as P256Key};
@@ -15,6 +16,8 @@ use sha2::{Digest, Sha256};
 
 const ID: &str = "00000000000000000000000000000001";
 const ID2: &str = "00000000000000000000000000000002";
+const MACHINE: &str = "0000000000000000000000000000000a";
+const OTHER_MACHINE: &str = "0000000000000000000000000000000b";
 const DIGEST: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 const MAX_INTEGER: u64 = (1 << 53) - 1;
 
@@ -24,8 +27,12 @@ impl KeyBook for Book {
     fn device(&self, _: &str) -> Option<DeviceKey> {
         None
     }
-    fn computer(&self, id: &str) -> Option<[u8; 32]> {
-        (id == "fixture-a").then_some(self.0)
+    fn computer(&self, id: &str) -> Vec<[u8; 32]> {
+        if id == MACHINE {
+            vec![self.0]
+        } else {
+            Vec::new()
+        }
     }
 }
 
@@ -33,6 +40,7 @@ struct DeviceBook<'a> {
     registered_as: &'a str,
     public_key: &'a [u8],
     registration: u64,
+    removed_after: Option<u64>,
 }
 
 impl KeyBook for DeviceBook<'_> {
@@ -40,11 +48,12 @@ impl KeyBook for DeviceBook<'_> {
         (self.registered_as == fingerprint).then(|| DeviceKey {
             public_key: self.public_key.to_vec(),
             registered_at_ms: self.registration,
+            removed_after: self.removed_after,
         })
     }
 
-    fn computer(&self, _: &str) -> Option<[u8; 32]> {
-        None
+    fn computer(&self, _: &str) -> Vec<[u8; 32]> {
+        Vec::new()
     }
 }
 
@@ -52,7 +61,7 @@ fn context<'a>(keys: &'a dyn KeyBook, expected_kinds: &'a [Kind]) -> Context<'a>
     Context {
         expected_kinds,
         fleet_id: "test-fleet",
-        machine_id: "fixture-a",
+        machine_id: MACHINE,
         now_ms: 20,
         keys,
         first_apply: true,
@@ -68,19 +77,29 @@ fn p256_fixture(payload: &[u8]) -> (P256Key, Vec<u8>, String, Grant) {
         .to_vec();
     let id = fingerprint(&public);
     let grant = Grant {
-        signer: Signer::Device {
-            fingerprint: id.clone(),
-        },
         payload_digest: fingerprint(payload),
         ..grant()
     };
     (key, public, id, grant)
 }
 
-fn sign_p256(grant: Grant, key: &P256Key, payload: Option<&[u8]>) -> Vec<u8> {
+fn device_signer(id: &str) -> Signer {
+    Signer::Device {
+        fingerprint: id.into(),
+    }
+}
+
+fn computer_signer(machine: &str) -> Signer {
+    Signer::Computer {
+        box_id: machine.into(),
+    }
+}
+
+fn sign_p256(grant: Grant, signer: &Signer, key: &P256Key, payload: Option<&[u8]>) -> Vec<u8> {
     let record = Record::Grant(grant);
-    let signature: P256Signature = key.sign(&record.canonical_bytes().unwrap());
-    encode_container(&record, signature.to_der().as_bytes(), payload).unwrap()
+    let signature: P256Signature = key.sign(&signing_input(&record, signer));
+    let low = signature.normalize_s().unwrap_or(signature);
+    encode_container(&record, signer, low.to_der().as_bytes(), payload).unwrap()
 }
 
 fn grant() -> Grant {
@@ -88,13 +107,10 @@ fn grant() -> Grant {
         id: ID.into(),
         fleet_id: "test-fleet".into(),
         issuer: "test-guard".into(),
-        computers: Computers::Listed(vec!["fixture-a".into()]),
+        computers: Computers::Listed(vec![MACHINE.into()]),
         payload_digest: DIGEST.into(),
         issued_at_ms: 10,
         deliver_until_ms: 100,
-        signer: Signer::Device {
-            fingerprint: DIGEST.into(),
-        },
     }
 }
 
@@ -110,9 +126,6 @@ fn revoke() -> Revoke {
             action_id: None,
         }],
         issued_at_ms: 30,
-        signer: Signer::Computer {
-            box_id: "fixture-a".into(),
-        },
     }
 }
 
@@ -121,7 +134,7 @@ fn answer() -> ResultRecord {
         fleet_id: "test-fleet".into(),
         record_id: ID.into(),
         record_digest: DIGEST.into(),
-        machine_id: "fixture-a".into(),
+        machine_id: MACHINE.into(),
         guard: "test-guard".into(),
         state: State::Applied,
         reason: None,
@@ -154,16 +167,17 @@ fn fleet_bounds_record_sizes_and_payload_sizes() {
     let context = Context {
         expected_kinds: &[Kind::Grant],
         fleet_id: "test-fleet",
-        machine_id: "fixture-a",
+        machine_id: MACHINE,
         now_ms: 20,
         keys: &no_key,
         first_apply: true,
     };
     let legal_bytes = vec![b'x'; 64 * 1024];
-    let legal = encode_container(&record, &[], Some(&legal_bytes)).unwrap();
+    let signer = device_signer(DIGEST);
+    let legal = encode_container(&record, &signer, &[], Some(&legal_bytes)).unwrap();
     assert_eq!(verify(&legal, &context), Err(Refusal::SignerUnknown));
     assert_eq!(
-        encode_container(&record, &[], Some(&[b'x'; 64 * 1024 + 1])),
+        encode_container(&record, &signer, &[], Some(&[b'x'; 64 * 1024 + 1])),
         Err(Refusal::RecordInvalid)
     );
     // The limit also holds for input assembled without the builder.
@@ -187,13 +201,15 @@ fn fleet_bounds_computers_and_cancels() {
     let mut grant = grant();
     for ids in [
         vec![],
-        vec!["b".into(), "a".into()],
-        vec!["a".into(), "a".into()],
+        vec![OTHER_MACHINE.into(), MACHINE.into()],
+        vec![MACHINE.into(), MACHINE.into()],
         vec!["".into()],
         vec!["a b".into()],
         vec!["a\u{7f}".into()],
         vec!["é".into()],
-        vec!["x".repeat(129)],
+        vec!["a".repeat(31)],
+        vec!["a".repeat(33)],
+        vec!["A".repeat(32)],
     ] {
         grant.computers = Computers::Listed(ids);
         assert_eq!(
@@ -201,16 +217,12 @@ fn fleet_bounds_computers_and_cancels() {
             Err(Refusal::RecordInvalid)
         );
     }
-    grant.computers = Computers::Listed(
-        (0..64)
-            .map(|i| format!("~{i:02}{}", "!".repeat(125)))
-            .collect(),
-    );
+    grant.computers = Computers::Listed((0..64).map(|i| format!("{i:032x}")).collect());
     assert!(Record::Grant(grant.clone()).canonical_bytes().is_ok());
     let Computers::Listed(ids) = &mut grant.computers else {
         panic!("expected a list")
     };
-    ids.push("~~".into());
+    ids.push("f".repeat(32));
     assert_eq!(
         Record::Grant(grant).canonical_bytes(),
         Err(Refusal::RecordInvalid)
@@ -264,7 +276,7 @@ fn fleet_bounds_fields_and_nested_unknown_members() {
     }
     let mut setting = json!({"kind": "fleet-setting/v1", "id":ID, "fleet_id":"test-fleet", "issuer":"test-guard",
         "subject": {"guard":"test-guard", "key":"/setting"}, "value_digest":DIGEST, "supersedes":null,
-        "generation":1, "issued_at_ms":10, "signer": {"key":"device", "fingerprint":DIGEST}});
+         "generation":1, "issued_at_ms":10});
     assert!(raw_record(setting.clone()).is_ok());
     setting["subject"]["extra"] = json!(1);
     assert_eq!(raw_record(setting.clone()), Err(Refusal::RecordInvalid));
@@ -278,17 +290,28 @@ fn fleet_bounds_fields_and_nested_unknown_members() {
         Record::decode(duplicate.as_bytes()),
         Err(Refusal::RecordInvalid)
     );
-    let extra_member = format!(r#"{{"record":{bytes},"signature":"","extra":1}}"#);
-    let null_payload = format!(r#"{{"record":{bytes},"signature":"","payload":null}}"#);
+    let signer = serde_json::to_string(&device_signer(DIGEST)).unwrap();
     let context = Context {
         expected_kinds: &[Kind::Grant],
         fleet_id: "test-fleet",
-        machine_id: "fixture-a",
+        machine_id: MACHINE,
         now_ms: 1,
         keys: &Book([0; 32]),
         first_apply: true,
     };
-    for wire in [extra_member, null_payload] {
+    for wire in [
+        format!(r#"{{"record":{bytes},"signer":{signer},"signature":"","extra":1}}"#),
+        format!(r#"{{"record":{bytes},"signer":{signer},"signature":"","payload":null}}"#),
+        format!(r#"{{"record":{bytes},"signature":""}}"#),
+        format!(r#"{{"record":{bytes},"signer":null,"signature":""}}"#),
+        format!(r#"{{"record":{bytes},"signer":{signer},"signer":{signer},"signature":""}}"#),
+        format!(
+            r#"{{"record":{bytes},"signer":{{"key":"computer","box_id":"fixture-a"}},"signature":""}}"#
+        ),
+        format!(
+            r#"{{"record":{bytes},"signer":{{"key":"device","fingerprint":"{DIGEST}","extra":1}},"signature":""}}"#
+        ),
+    ] {
         assert_eq!(
             verify(wire.as_bytes(), &context),
             Err(Refusal::RecordInvalid)
@@ -301,9 +324,11 @@ fn fleet_sign_computer_revoke_round_trips() {
     let key = SigningKey::from_bytes(&[0x5a; 32]);
     let keys = Book(key.verifying_key().to_bytes());
     let revoke = revoke();
+    let signer = computer_signer(MACHINE);
+    let record = Record::Revoke(revoke.clone());
     let signed = revoke
-        .sign_with(|message| {
-            assert_eq!(Record::decode(message), Ok(Record::Revoke(revoke.clone())));
+        .sign_with(&signer, |message| {
+            assert_eq!(message, signing_input(&record, &signer));
             Ok::<_, Infallible>(key.sign(message).to_bytes())
         })
         .unwrap();
@@ -312,32 +337,31 @@ fn fleet_sign_computer_revoke_round_trips() {
         &Context {
             expected_kinds: &[Kind::Revoke],
             fleet_id: "test-fleet",
-            machine_id: "fixture-b",
+            machine_id: OTHER_MACHINE,
             now_ms: 30,
             keys: &keys,
             first_apply: true,
         },
     )
     .unwrap();
-    assert_eq!(result.record, Record::Revoke(revoke.clone()));
+    assert_eq!(result.record, record);
+    assert_eq!(result.signer, signer);
     assert_eq!(result.payload, None);
     assert_eq!(
-        revoke.sign_with(|_| Err::<_, &str>("key unavailable")),
+        revoke.sign_with(&signer, |_| Err::<_, &str>("key unavailable")),
         Err(SignError::Signer("key unavailable"))
     );
 
     let mut bad = revoke.clone();
     bad.issued_at_ms = MAX_INTEGER + 1;
     assert_eq!(
-        bad.sign_with::<Infallible>(|_| panic!("must not sign an unsafe integer")),
+        bad.sign_with::<Infallible>(&signer, |_| panic!("must not sign an unsafe integer")),
         Err(SignError::Record(Refusal::RecordInvalid))
     );
-    bad = revoke;
-    bad.signer = Signer::Device {
-        fingerprint: DIGEST.into(),
-    };
     assert_eq!(
-        bad.sign_with::<Infallible>(|_| panic!("must not sign as a device")),
+        revoke.sign_with::<Infallible>(&device_signer(DIGEST), |_| panic!(
+            "must not sign as a device"
+        )),
         Err(SignError::Record(Refusal::SignerFormRefused))
     );
 }
@@ -348,6 +372,8 @@ fn fleet_sign_result_round_trips_and_keeps_latest_revision() {
     let keys = Book(key.verifying_key().to_bytes());
     let context = ResultContext {
         fleet_id: "test-fleet",
+        machine_id: MACHINE,
+        expected_guard: "test-guard",
         now_ms: 30,
         keys: &keys,
         record_id: ID,
@@ -363,7 +389,7 @@ fn fleet_sign_result_round_trips_and_keeps_latest_revision() {
     updated.revision = 2;
     updated.state = State::Removed;
     let mut other_machine = answer.clone();
-    other_machine.machine_id = "fixture-b".into();
+    other_machine.machine_id = OTHER_MACHINE.into();
     let mut other_record = answer.clone();
     other_record.record_id = ID2.into();
     for pair in [
@@ -375,9 +401,9 @@ fn fleet_sign_result_round_trips_and_keeps_latest_revision() {
                 .chain([other_machine.clone(), other_record.clone()]),
         );
         assert_eq!(latest.len(), 3);
-        assert_eq!(latest[&(ID.into(), "fixture-a".into())], updated);
-        assert_eq!(latest[&(ID.into(), "fixture-b".into())], other_machine);
-        assert_eq!(latest[&(ID2.into(), "fixture-a".into())], other_record);
+        assert_eq!(latest[&(ID.into(), MACHINE.into())], updated);
+        assert_eq!(latest[&(ID.into(), OTHER_MACHINE.into())], other_machine);
+        assert_eq!(latest[&(ID2.into(), MACHINE.into())], other_record);
     }
 
     for invalid in [
@@ -398,11 +424,128 @@ fn fleet_sign_result_round_trips_and_keeps_latest_revision() {
 }
 
 #[test]
+fn fleet_waiting_requires_a_listed_reason_and_is_selected_by_revision() {
+    let key = SigningKey::from_bytes(&[0x5a; 32]);
+    let keys = Book(key.verifying_key().to_bytes());
+    let base = answer();
+    let context = ResultContext {
+        fleet_id: &base.fleet_id,
+        machine_id: MACHINE,
+        expected_guard: "test-guard",
+        now_ms: 20,
+        keys: &keys,
+        record_id: ID,
+        record_digest: DIGEST,
+    };
+    let check = |result: &ResultRecord| {
+        let container = result
+            .sign_with(|input| Ok::<_, Infallible>(key.sign(input).to_bytes()))
+            .unwrap();
+        result::verify(&container, &context).unwrap()
+    };
+    for reason in ["signer_unknown", "guard_unavailable"] {
+        let waiting = ResultRecord {
+            state: State::Waiting,
+            reason: Some(reason.into()),
+            revision: 2,
+            ..base.clone()
+        };
+        let resolved = ResultRecord {
+            revision: 3,
+            ..base.clone()
+        };
+        assert_eq!(check(&waiting), waiting);
+        assert_eq!(
+            result::latest([check(&waiting), check(&base)])
+                .into_values()
+                .next(),
+            Some(waiting.clone())
+        );
+        assert_eq!(
+            result::latest([check(&resolved), check(&waiting)])
+                .into_values()
+                .next(),
+            Some(resolved)
+        );
+    }
+    for reason in [
+        None,
+        Some(""),
+        Some("future_reason"),
+        Some("needs_setup"),
+        Some("signer_not_paired"),
+        Some("guard_not_installed"),
+    ] {
+        let invalid = ResultRecord {
+            state: State::Waiting,
+            reason: reason.map(str::to_owned),
+            ..base.clone()
+        };
+        assert_eq!(
+            invalid.sign_with::<Infallible>(|_| panic!("must not sign malformed waiting results")),
+            Err(SignError::Record(Refusal::RecordInvalid))
+        );
+    }
+}
+
+#[test]
+fn fleet_bucket_keys_validate_ids_and_reuse_a_settings_subject() {
+    assert_eq!(
+        bucket_key(&Record::Grant(grant())).unwrap(),
+        format!("grant.{ID}")
+    );
+    assert_eq!(
+        bucket_key(&Record::Revoke(revoke())).unwrap(),
+        format!("revoke.{ID2}")
+    );
+    assert_eq!(
+        bucket_key(&Record::Result(answer())).unwrap(),
+        format!("{ID}.{MACHINE}")
+    );
+    let mut setting = setting(b"[]");
+    let subject_key = "b5c37a566aecba71122709a56f5027c6";
+    assert_eq!(setting_subject_key(&setting.subject), subject_key);
+    let expected = format!("setting.{subject_key}");
+    assert_eq!(
+        bucket_key(&Record::Setting(setting.clone())).unwrap(),
+        expected
+    );
+    setting.id = ID2.into();
+    setting.supersedes = Some(ID.into());
+    setting.generation = 2;
+    assert_eq!(
+        bucket_key(&Record::Setting(setting.clone())).unwrap(),
+        expected
+    );
+    setting.id = "invalid".into();
+    assert_eq!(
+        bucket_key(&Record::Setting(setting)),
+        Err(KeyError::InvalidId)
+    );
+    for bad in [
+        "",
+        "0000000000000000000000000000000A",
+        "0000000000000000000000000000000g",
+        "000000000000000.000000000000000a",
+    ] {
+        assert_eq!(result_key(bad, MACHINE), Err(KeyError::InvalidId));
+        assert_eq!(result_key(ID, bad), Err(KeyError::InvalidMachineId));
+        let bad_result = Record::Result(ResultRecord {
+            machine_id: bad.into(),
+            ..answer()
+        });
+        assert_eq!(bucket_key(&bad_result), Err(KeyError::InvalidMachineId));
+        assert_eq!(bad_result.canonical_bytes(), Err(Refusal::RecordInvalid));
+    }
+}
+
+#[test]
 fn fleet_verify_p256_accepts_high_s_and_binds_the_device_key() {
     let payload = br#"{"test":true}"#;
     let (key, public, id, grant) = p256_fixture(payload);
     let record = Record::Grant(grant.clone());
-    let original: P256Signature = key.sign(&record.canonical_bytes().unwrap());
+    let signer = device_signer(&id);
+    let original: P256Signature = key.sign(&signing_input(&record, &signer));
     let low = original.normalize_s().unwrap_or(original);
     let (r, s) = low.split_scalars();
     let high = P256Signature::from_scalars(r.to_bytes(), (-s).to_bytes()).unwrap();
@@ -411,25 +554,28 @@ fn fleet_verify_p256_accepts_high_s_and_binds_the_device_key() {
         registered_as: &id,
         public_key: &public,
         registration: grant.issued_at_ms,
+        removed_after: None,
     };
     for signature in [low, high] {
-        let container =
-            encode_container(&record, signature.to_der().as_bytes(), Some(payload)).unwrap();
+        let container = encode_container(
+            &record,
+            &signer,
+            signature.to_der().as_bytes(),
+            Some(payload),
+        )
+        .unwrap();
         let verified = verify(&container, &context(&book, &[Kind::Grant])).unwrap();
         assert_eq!(verified.record, record);
+        assert_eq!(verified.signer, signer);
         assert_eq!(verified.payload.as_deref(), Some(payload.as_slice()));
     }
 
-    let mut unbound = grant;
-    unbound.signer = Signer::Device {
-        fingerprint: DIGEST.into(),
-    };
     let aliased_book = DeviceBook {
         registered_as: DIGEST,
         ..book
     };
-    // The returned key really did sign this record, but its SHA-256 is not the signed fingerprint.
-    let container = sign_p256(unbound, &key, Some(payload));
+    // The returned key made the signature, but its SHA-256 is not the signed fingerprint.
+    let container = sign_p256(grant, &device_signer(DIGEST), &key, Some(payload));
     assert_eq!(
         verify(&container, &context(&aliased_book, &[Kind::Grant])),
         Err(Refusal::SignatureInvalid)
@@ -441,7 +587,7 @@ fn rsa_key() -> &'static RsaPrivateKey {
     KEY.get_or_init(|| RsaPrivateKey::new(&mut StdRng::seed_from_u64(0xf1ee7), 2048).unwrap())
 }
 
-fn setting(public: &[u8], payload: &[u8]) -> Setting {
+fn setting(payload: &[u8]) -> Setting {
     Setting {
         id: ID.into(),
         fleet_id: "test-fleet".into(),
@@ -454,27 +600,26 @@ fn setting(public: &[u8], payload: &[u8]) -> Setting {
         supersedes: None,
         generation: 1,
         issued_at_ms: 10,
-        signer: Signer::Device {
-            fingerprint: fingerprint(public),
-        },
     }
 }
 
 fn rsa_fixture(key: &RsaPrivateKey, public: &[u8]) -> Result<Record, Refusal> {
     let payload = b"[]";
-    let record = Record::Setting(setting(public, payload));
+    let record = Record::Setting(setting(payload));
+    let id = fingerprint(public);
+    let signer = device_signer(&id);
     let signature = key
         .sign(
             Pkcs1v15Sign::new::<Sha256>(),
-            &Sha256::digest(record.canonical_bytes().unwrap()),
+            &Sha256::digest(signing_input(&record, &signer)),
         )
         .unwrap();
-    let container = encode_container(&record, &signature, Some(payload)).unwrap();
-    let id = fingerprint(public);
+    let container = encode_container(&record, &signer, &signature, Some(payload)).unwrap();
     let book = DeviceBook {
         registered_as: &id,
         public_key: public,
         registration: 10,
+        removed_after: None,
     };
     verify(&container, &context(&book, &[Kind::Setting])).map(|verified| verified.record)
 }
@@ -486,7 +631,7 @@ fn fleet_verify_rsa_requires_exact_spki_modulus_and_exponent() {
     assert_eq!(public.as_bytes().len(), 294);
     assert_eq!(
         rsa_fixture(good, public.as_bytes()),
-        Ok(Record::Setting(setting(public.as_bytes(), b"[]")))
+        Ok(Record::Setting(setting(b"[]")))
     );
 
     let mut trailing = public.as_bytes().to_vec();
@@ -525,10 +670,12 @@ fn fleet_verify_rsa_requires_exact_spki_modulus_and_exponent() {
 fn fleet_verify_refuses_in_check_order_when_multiple_checks_fail() {
     let payload = b"{}";
     let (key, public, id, grant) = p256_fixture(payload);
+    let signer = device_signer(&id);
     let book = DeviceBook {
         registered_as: &id,
         public_key: &public,
         registration: grant.issued_at_ms,
+        removed_after: None,
     };
     let base = context(&book, &[Kind::Grant]);
 
@@ -537,7 +684,7 @@ fn fleet_verify_refuses_in_check_order_when_multiple_checks_fail() {
         computers: Computers::Fleet,
         ..grant.clone()
     };
-    let envelope = sign_p256(wrong_fleet, &key, None);
+    let envelope = sign_p256(wrong_fleet, &signer, &key, None);
     assert_eq!(
         verify(
             &envelope,
@@ -551,19 +698,18 @@ fn fleet_verify_refuses_in_check_order_when_multiple_checks_fail() {
     assert_eq!(verify(&envelope, &base), Err(Refusal::FleetMismatch));
 
     let wrong_signer = Grant {
-        computers: Computers::Listed(vec!["fixture-b".into()]),
-        signer: Signer::Computer {
-            box_id: "not-registered".into(),
-        },
+        computers: Computers::Listed(vec![OTHER_MACHINE.into()]),
         ..grant.clone()
     };
-    let envelope = sign_p256(wrong_signer.clone(), &key, None);
+    let wrong_form = computer_signer(OTHER_MACHINE);
+    let envelope = sign_p256(wrong_signer.clone(), &wrong_form, &key, None);
     assert_eq!(verify(&envelope, &base), Err(Refusal::NotAddressed));
     let envelope = sign_p256(
         Grant {
             computers: Computers::Fleet,
             ..wrong_signer.clone()
         },
+        &wrong_form,
         &key,
         None,
     );
@@ -573,6 +719,7 @@ fn fleet_verify_refuses_in_check_order_when_multiple_checks_fail() {
             computers: grant.computers.clone(),
             ..wrong_signer
         },
+        &wrong_form,
         &key,
         None,
     );
@@ -586,6 +733,7 @@ fn fleet_verify_refuses_in_check_order_when_multiple_checks_fail() {
     };
     let bad_signature = encode_container(
         &Record::Grant(late.clone()),
+        &signer,
         b"not an ECDSA signature",
         None,
     )
@@ -605,7 +753,7 @@ fn fleet_verify_refuses_in_check_order_when_multiple_checks_fail() {
         Err(Refusal::SignerUnknown)
     );
     let removed = DeviceBook {
-        registration: issued_at_ms + 1,
+        removed_after: Some(issued_at_ms + 1),
         ..book
     };
     assert_eq!(
@@ -622,7 +770,7 @@ fn fleet_verify_refuses_in_check_order_when_multiple_checks_fail() {
         verify(&bad_signature, &base),
         Err(Refusal::SignatureInvalid)
     );
-    let future = sign_p256(late, &key, None);
+    let future = sign_p256(late, &signer, &key, None);
     assert_eq!(verify(&future, &base), Err(Refusal::IssuedInFuture));
     assert_eq!(
         verify(
@@ -635,7 +783,7 @@ fn fleet_verify_refuses_in_check_order_when_multiple_checks_fail() {
         Err(Refusal::WindowTooLong)
     );
 
-    let expired = sign_p256(grant.clone(), &key, None);
+    let expired = sign_p256(grant.clone(), &signer, &key, None);
     assert_eq!(
         verify(
             &expired,
@@ -652,7 +800,7 @@ fn fleet_verify_refuses_in_check_order_when_multiple_checks_fail() {
         (Some(b"[]".as_slice()), Refusal::PayloadDigestMismatch),
     ] {
         assert_eq!(
-            verify(&sign_p256(grant.clone(), &key, payload), &base),
+            verify(&sign_p256(grant.clone(), &signer, &key, payload), &base),
             Err(refusal)
         );
     }
@@ -662,14 +810,16 @@ fn fleet_verify_refuses_in_check_order_when_multiple_checks_fail() {
 fn fleet_verify_bounds_container_signature_and_payload_depth() {
     let payload = b"[]";
     let (key, public, id, grant) = p256_fixture(payload);
+    let signer = device_signer(&id);
     let book = DeviceBook {
         registered_as: &id,
         public_key: &public,
         registration: grant.issued_at_ms,
+        removed_after: None,
     };
     let context = context(&book, &[Kind::Grant]);
 
-    let mut envelope = sign_p256(grant.clone(), &key, Some(payload));
+    let mut envelope = sign_p256(grant.clone(), &signer, &key, Some(payload));
     envelope.resize(16 * 1024 + 87_382 + 1_024, b' ');
     assert!(
         verify(&envelope, &context).is_ok(),
@@ -679,10 +829,10 @@ fn fleet_verify_bounds_container_signature_and_payload_depth() {
     assert_eq!(verify(&envelope, &context), Err(Refusal::RecordInvalid));
 
     let record = Record::Grant(grant.clone());
-    let max_sig = encode_container(&record, &[0; 384], Some(payload)).unwrap();
+    let max_sig = encode_container(&record, &signer, &[0; 384], Some(payload)).unwrap();
     assert_eq!(verify(&max_sig, &context), Err(Refusal::SignatureInvalid));
     assert_eq!(
-        encode_container(&record, &[0; 385], Some(payload)),
+        encode_container(&record, &signer, &[0; 385], Some(payload)),
         Err(Refusal::RecordInvalid)
     );
     let mut oversized: Value = serde_json::from_slice(&max_sig).unwrap();
@@ -698,7 +848,7 @@ fn fleet_verify_bounds_container_signature_and_payload_depth() {
             payload_digest: fingerprint(payload.as_bytes()),
             ..grant.clone()
         };
-        let container = sign_p256(grant, &key, Some(payload.as_bytes()));
+        let container = sign_p256(grant, &signer, &key, Some(payload.as_bytes()));
         assert_eq!(verify(&container, &context).map(|_| ()), expected);
     }
     let deep_record = format!(
@@ -714,15 +864,16 @@ fn fleet_verify_bounds_container_signature_and_payload_depth() {
 
 #[test]
 fn fleet_verify_invalid_window_and_self_supersedes_are_check_one() {
-    let (_, public, _, mut grant) = p256_fixture(b"{}");
+    let mut grant = grant();
     grant.deliver_until_ms = grant.issued_at_ms - 1;
-    let mut setting = setting(&public, b"[]");
+    let mut setting = setting(b"[]");
     setting.generation = 2;
     setting.supersedes = Some(setting.id.clone());
     for record in [Record::Grant(grant), Record::Setting(setting)] {
         assert_eq!(record.canonical_bytes(), Err(Refusal::RecordInvalid));
         let bytes = serde_jcs::to_string(&record).unwrap();
-        let envelope = format!(r#"{{"record":{bytes},"signature":""}}"#);
+        let signer = serde_json::to_string(&device_signer(DIGEST)).unwrap();
+        let envelope = format!(r#"{{"record":{bytes},"signer":{signer},"signature":""}}"#);
         // Even a replay to the wrong fleet with the wrong expected kind is a shape error.
         let keys = Book([0; 32]);
         let base = context(&keys, &[Kind::Revoke]);
@@ -741,11 +892,13 @@ fn fleet_verify_invalid_window_and_self_supersedes_are_check_one() {
 }
 
 #[test]
-fn fleet_verify_result_requires_both_bindings_and_digest_breaks_ties() {
+fn fleet_verify_result_requires_all_bindings_and_digest_breaks_ties() {
     let key = SigningKey::from_bytes(&[0x5a; 32]);
     let book = Book(key.verifying_key().to_bytes());
     let context = ResultContext {
         fleet_id: "test-fleet",
+        machine_id: MACHINE,
+        expected_guard: "test-guard",
         now_ms: 20,
         keys: &book,
         record_id: ID,
@@ -765,6 +918,22 @@ fn fleet_verify_result_requires_both_bindings_and_digest_breaks_ties() {
         ),
         Err(Refusal::ResultMismatch)
     );
+
+    for wrong_slot in [
+        ResultContext {
+            machine_id: OTHER_MACHINE,
+            ..context
+        },
+        ResultContext {
+            expected_guard: "other-guard",
+            ..context
+        },
+    ] {
+        assert_eq!(
+            result::verify(&signed, &wrong_slot),
+            Err(Refusal::ResultMismatch)
+        );
+    }
     assert_eq!(
         result::verify(
             &signed,
@@ -784,16 +953,16 @@ fn fleet_verify_result_requires_both_bindings_and_digest_breaks_ties() {
         state: State::Refused,
         ..result
     };
-    // The independently computed SHA-256 prefixes are 6fa07d for expired and 6660d8 for refused.
+    // The independently computed SHA-256 prefixes are a47ee3 for expired and c9c8db for refused.
     for permutation in [
         [expired.clone(), refused.clone()],
-        [refused, expired.clone()],
+        [refused.clone(), expired],
     ] {
         assert_eq!(
             result::latest(permutation)
                 .into_values()
                 .collect::<Vec<_>>(),
-            vec![expired.clone()]
+            vec![refused.clone()]
         );
     }
 }

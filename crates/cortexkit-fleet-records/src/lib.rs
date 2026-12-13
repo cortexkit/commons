@@ -3,6 +3,7 @@
 
 mod crypto;
 mod evaluate;
+mod keys;
 mod record;
 pub mod result;
 mod verify;
@@ -14,5 +15,6 @@ pub use crypto::{fingerprint, DeviceKey, KeyBook};
 pub use evaluate::{
     effective, select_setting, EffectiveSet, GrantFacts, RemovalFacts, RowFacts, SettingSelection,
 };
+pub use keys::{bucket_key, result_key, setting_subject_key, KeyError};
 pub use record::{Cancel, Computers, Grant, Kind, Record, Revoke, Setting, SettingSubject, Signer};
-pub use verify::{encode_container, verify, Context, Refusal, SignError, Verified};
+pub use verify::{encode_container, signing_input, verify, Context, Refusal, SignError, Verified};

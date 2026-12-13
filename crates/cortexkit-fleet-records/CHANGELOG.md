@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.2.0
+
+- **Breaking:** Move the signer out of grants, revokes and settings into the
+  container. Sign the canonical `fleet-signature/v1` envelope, which binds
+  the record digest and signer. Computer results keep direct record signatures.
+- **Breaking:** Require 32 lowercase hex digits for machine IDs. Add helpers
+  for signer-independent record, setting subject and result bucket keys.
+- Treat a first device registration after signing as valid. Track the latest
+  device removal across re-registration; it blocks older grants and settings.
+  An unpaired key cannot authorize new grants or settings, but known device
+  keys can still sign revokes after removal.
+- **Breaking:** `KeyBook::computer` returns trusted key versions so signatures
+  made before a computer key rotation still verify. Bind result verification
+  to the expected machine and the record issuer, in addition to id and digest.
+- Add the `waiting` result state with required `signer_unknown` or
+  `guard_unavailable` reason for retryable reports.
+- Regenerate the signature and canonical record vectors for the new format.
+
 ## 0.1.0
 
 - Add canonical fleet grants, revokes, settings, and results with ordered

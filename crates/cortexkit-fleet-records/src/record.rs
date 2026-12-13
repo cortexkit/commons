@@ -1,7 +1,7 @@
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 
-use crate::{result::ResultRecord, Refusal, SignError};
+use crate::{result::ResultRecord, verify::signing_envelope, Refusal, SignError};
 
 pub(crate) const MAX_RECORD: usize = 16 * 1024;
 pub(crate) const MAX_PAYLOAD: usize = 64 * 1024;
@@ -45,7 +45,6 @@ pub struct Grant {
     pub payload_digest: String,
     pub issued_at_ms: u64,
     pub deliver_until_ms: u64,
-    pub signer: Signer,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -57,7 +56,6 @@ pub struct Revoke {
     pub computers: Computers,
     pub cancels: Vec<Cancel>,
     pub issued_at_ms: u64,
-    pub signer: Signer,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -72,7 +70,6 @@ pub struct Setting {
     pub supersedes: Option<String>,
     pub generation: u64,
     pub issued_at_ms: u64,
-    pub signer: Signer,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -135,7 +132,7 @@ pub enum Signer {
 }
 
 impl Signer {
-    fn valid(&self) -> bool {
+    pub(crate) fn valid(&self) -> bool {
         match self {
             Self::Device { fingerprint } => hex(fingerprint, 64),
             Self::Computer { box_id } => machine_id(box_id),
@@ -201,7 +198,7 @@ pub(crate) fn hex(value: &str, len: usize) -> bool {
 }
 
 pub(crate) fn machine_id(value: &str) -> bool {
-    (1..=128).contains(&value.len()) && value.bytes().all(|b| b.is_ascii_graphic())
+    hex(value, 32)
 }
 
 pub(crate) fn canonical_json(bytes: &[u8]) -> bool {
@@ -227,7 +224,7 @@ impl Record {
         }
     }
 
-    /// Validates the shape and emits the bytes covered by the signature.
+    /// Validates the shape and emits the canonical record bytes.
     pub fn canonical_bytes(&self) -> Result<Vec<u8>, Refusal> {
         self.validate()?;
         let bytes = serde_jcs::to_vec(self).map_err(|_| Refusal::RecordInvalid)?;
@@ -271,7 +268,6 @@ impl Record {
                 hex(&grant.id, 32)
                     && grant.computers.valid()
                     && hex(&grant.payload_digest, 64)
-                    && grant.signer.valid()
                     && grant.issued_at_ms <= MAX_SIGNED_INTEGER
                     && grant.deliver_until_ms <= MAX_SIGNED_INTEGER
                     && grant.deliver_until_ms >= grant.issued_at_ms
@@ -281,7 +277,6 @@ impl Record {
                     && revoke.computers.valid()
                     && (1..=64).contains(&revoke.cancels.len())
                     && revoke.cancels.iter().all(Cancel::valid)
-                    && revoke.signer.valid()
                     && revoke.issued_at_ms <= MAX_SIGNED_INTEGER
             }
             Self::Setting(setting) => {
@@ -292,7 +287,6 @@ impl Record {
                 hex(&setting.id, 32)
                     && chain
                     && hex(&setting.value_digest, 64)
-                    && setting.signer.valid()
                     && setting.issued_at_ms <= MAX_SIGNED_INTEGER
                     && setting.generation <= MAX_SIGNED_INTEGER
             }
@@ -310,15 +304,19 @@ impl Revoke {
     /// Signs a computer revoke with a callback that holds the Ed25519 key.
     pub fn sign_with<E>(
         &self,
-        signer: impl FnOnce(&[u8]) -> Result<[u8; 64], E>,
+        signer: &Signer,
+        sign: impl FnOnce(&[u8]) -> Result<[u8; 64], E>,
     ) -> Result<Vec<u8>, SignError<E>> {
         let record = Record::Revoke(self.clone());
         let canonical = record.canonical_bytes().map_err(SignError::Record)?;
-        if !matches!(self.signer, Signer::Computer { .. }) {
+        if !signer.valid() {
+            return Err(SignError::Record(Refusal::RecordInvalid));
+        }
+        if !matches!(signer, Signer::Computer { .. }) {
             return Err(SignError::Record(Refusal::SignerFormRefused));
         }
-        let signature = signer(&canonical).map_err(SignError::Signer)?;
-        crate::verify::wrap(&canonical, &signature, None).map_err(SignError::Record)
+        let signature = sign(&signing_envelope(&canonical, signer)).map_err(SignError::Signer)?;
+        crate::verify::wrap(&canonical, Some(signer), &signature, None).map_err(SignError::Record)
     }
 }
 

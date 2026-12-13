@@ -6,17 +6,22 @@ use rsa::{
 };
 use sha2::{Digest, Sha256};
 
-/// A device key currently registered on the machine doing the verification.
+/// A device key known to the machine doing the verification.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct DeviceKey {
     pub public_key: Vec<u8>,
+    /// Timestamp of the latest registration; a removal at or after it means unpaired.
     pub registered_at_ms: u64,
+    /// Timestamp of the latest removal, retained even after re-registration.
+    pub removed_after: Option<u64>,
 }
 
 /// Supplies trusted bindings, not keys carried by a record or vouched for by a peer.
 pub trait KeyBook {
+    /// Returns trusted registration and removal history, including removed keys.
     fn device(&self, fingerprint: &str) -> Option<DeviceKey>;
-    fn computer(&self, box_id: &str) -> Option<[u8; 32]>;
+    /// Returns trusted key versions for the box, or an empty vector if unknown.
+    fn computer(&self, box_id: &str) -> Vec<[u8; 32]>;
 }
 
 /// Lowercase SHA-256 hex of the exact registered key bytes.
@@ -60,12 +65,11 @@ pub(crate) fn verify_device(key: &[u8], record: &[u8], signature: &[u8]) -> bool
     }
 }
 
-pub(crate) fn verify_computer(key: &[u8; 32], record: &[u8], signature: &[u8]) -> bool {
-    let (Ok(key), Ok(signature)) = (
-        ed25519_dalek::VerifyingKey::from_bytes(key),
-        ed25519_dalek::Signature::from_slice(signature),
-    ) else {
+pub(crate) fn verify_computer(keys: &[[u8; 32]], input: &[u8], signature: &[u8]) -> bool {
+    let Ok(signature) = ed25519_dalek::Signature::from_slice(signature) else {
         return false;
     };
-    key.verify_strict(record, &signature).is_ok()
+    keys.iter()
+        .filter_map(|key| ed25519_dalek::VerifyingKey::from_bytes(key).ok())
+        .any(|key| key.verify_strict(input, &signature).is_ok())
 }

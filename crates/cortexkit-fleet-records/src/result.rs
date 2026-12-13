@@ -17,6 +17,7 @@ use crate::{
 pub enum State {
     Applied,
     AppliedOverridden,
+    Waiting,
     Refused,
     Expired,
     Removed,
@@ -60,6 +61,10 @@ impl ResultRecord {
     pub(crate) fn valid(&self) -> bool {
         let reason = match self.state {
             State::Refused => true,
+            State::Waiting => matches!(
+                self.reason.as_deref(),
+                Some("signer_unknown" | "guard_unavailable")
+            ),
             State::Superseded => self
                 .reason
                 .as_deref()
@@ -80,9 +85,12 @@ impl ResultRecord {
     }
 }
 
-/// Expected fleet and binding to the record the caller is asking about.
+/// Expected fleet, reporting slot and record binding for a result.
 pub struct ResultContext<'a> {
     pub fleet_id: &'a str,
+    pub machine_id: &'a str,
+    /// The record's issuer module, reported in the signed result as `guard`.
+    pub expected_guard: &'a str,
     pub now_ms: u64,
     pub keys: &'a dyn KeyBook,
     pub record_id: &'a str,
@@ -98,7 +106,7 @@ pub fn sign<E>(
         .canonical_bytes()
         .map_err(SignError::Record)?;
     let signature = signer(&canonical).map_err(SignError::Signer)?;
-    wrap(&canonical, &signature, None).map_err(SignError::Record)
+    wrap(&canonical, None, &signature, None).map_err(SignError::Record)
 }
 
 /// Verifies a result from the key bound to its reporting machine.
@@ -115,17 +123,21 @@ pub fn verify(container: &[u8], context: &ResultContext<'_>) -> Result<ResultRec
     if result.fleet_id != context.fleet_id {
         return Err(Refusal::FleetMismatch);
     }
-    let key = context
-        .keys
-        .computer(&result.machine_id)
-        .ok_or(Refusal::SignerUnknown)?;
-    if !crypto::verify_computer(&key, bytes, &signature) {
+    let keys = context.keys.computer(&result.machine_id);
+    if keys.is_empty() {
+        return Err(Refusal::SignerUnknown);
+    }
+    if !crypto::verify_computer(&keys, bytes, &signature) {
         return Err(Refusal::SignatureInvalid);
     }
     if result.at_ms > context.now_ms.saturating_add(CLOCK_SKEW_MS) {
         return Err(Refusal::IssuedInFuture);
     }
-    if context.record_id != result.record_id || context.record_digest != result.record_digest {
+    if context.record_id != result.record_id
+        || context.record_digest != result.record_digest
+        || context.machine_id != result.machine_id
+        || context.expected_guard != result.guard
+    {
         return Err(Refusal::ResultMismatch);
     }
     Ok(result)

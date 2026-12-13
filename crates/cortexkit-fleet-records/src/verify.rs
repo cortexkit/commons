@@ -97,27 +97,35 @@ pub struct Context<'a> {
     pub first_apply: bool,
 }
 
-/// The verified record and detached bytes. The guard still checks the payload schema.
+/// The verified record, signer and detached bytes. The guard still checks the payload schema.
 #[derive(Clone, Debug, Eq, PartialEq)]
 #[non_exhaustive]
 pub struct Verified {
     pub record: Record,
+    pub signer: Signer,
     pub payload: Option<Vec<u8>>,
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Envelope<'a> {
+struct Container<'a> {
     #[serde(borrow)]
     record: &'a RawValue,
+    #[serde(default, deserialize_with = "present_signer")]
+    signer: Option<Signer>,
     signature: String,
     #[serde(default, deserialize_with = "crate::record::present")]
     payload: Option<String>,
 }
 
+fn present_signer<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Signer>, D::Error> {
+    Signer::deserialize(d).map(Some)
+}
+
 pub(crate) struct Decoded<'a> {
     pub record: Record,
     pub bytes: &'a [u8],
+    pub signer: Option<Signer>,
     pub signature: Vec<u8>,
     pub payload: Option<Vec<u8>>,
 }
@@ -127,12 +135,14 @@ impl<'a> Decoded<'a> {
         if container.len() > MAX_CONTAINER {
             return Err(Refusal::RecordInvalid);
         }
-        let Envelope {
+        let Container {
             record,
+            signer,
             signature,
             payload,
         } = serde_json::from_slice(container).map_err(|_| Refusal::RecordInvalid)?;
-        if signature.len() > MAX_SIGNATURE_TEXT
+        if signer.as_ref().is_some_and(|signer| !signer.valid())
+            || signature.len() > MAX_SIGNATURE_TEXT
             || payload
                 .as_ref()
                 .is_some_and(|text| text.len() > MAX_PAYLOAD_TEXT)
@@ -143,12 +153,15 @@ impl<'a> Decoded<'a> {
         let signature = decode_base64(&signature)?;
         let payload = payload.as_deref().map(decode_base64).transpose()?;
         let record = Record::decode(bytes)?;
-        if payload.is_some() && !matches!(record, Record::Grant(_) | Record::Setting(_)) {
+        if (signer.is_none() != matches!(record, Record::Result(_)))
+            || (payload.is_some() && !matches!(record, Record::Grant(_) | Record::Setting(_)))
+        {
             return Err(Refusal::RecordInvalid);
         }
         Ok(Self {
             record,
             bytes,
+            signer,
             signature,
             payload,
         })
@@ -161,22 +174,50 @@ fn decode_base64(text: &str) -> Result<Vec<u8>, Refusal> {
         .map_err(|_| Refusal::RecordInvalid)
 }
 
-/// Packages externally signed bytes. Does not sign or verify the record.
+/// Builds the RFC 8785 signing input for a grant, revoke or setting.
+///
+/// Pass a decoded or otherwise validated record and a well-formed signer.
+/// Computer results use [`crate::result::sign`] instead.
+pub fn signing_input(record: &Record, signer: &Signer) -> Vec<u8> {
+    let canonical = serde_jcs::to_vec(record).expect("records are JSON-serializable");
+    signing_envelope(&canonical, signer)
+}
+
+pub(crate) fn signing_envelope(canonical_record: &[u8], signer: &Signer) -> Vec<u8> {
+    #[derive(Serialize)]
+    struct SigningEnvelope<'a> {
+        kind: &'static str,
+        record_digest: String,
+        signer: &'a Signer,
+    }
+    serde_jcs::to_vec(&SigningEnvelope {
+        kind: "fleet-signature/v1",
+        record_digest: crypto::sha256_hex(canonical_record),
+        signer,
+    })
+    .expect("signing envelopes are JSON-serializable")
+}
+
+/// Packages an externally signed grant, revoke or setting. Does not verify the signature.
 pub fn encode_container(
     record: &Record,
+    signer: &Signer,
     signature: &[u8],
     payload: Option<&[u8]>,
 ) -> Result<Vec<u8>, Refusal> {
-    if payload.is_some_and(|bytes| bytes.len() > MAX_PAYLOAD)
+    if matches!(record, Record::Result(_))
+        || !signer.valid()
+        || payload.is_some_and(|bytes| bytes.len() > MAX_PAYLOAD)
         || (payload.is_some() && !matches!(record, Record::Grant(_) | Record::Setting(_)))
     {
         return Err(Refusal::RecordInvalid);
     }
-    wrap(&record.canonical_bytes()?, signature, payload)
+    wrap(&record.canonical_bytes()?, Some(signer), signature, payload)
 }
 
 pub(crate) fn wrap(
     canonical: &[u8],
+    signer: Option<&Signer>,
     signature: &[u8],
     payload: Option<&[u8]>,
 ) -> Result<Vec<u8>, Refusal> {
@@ -186,6 +227,8 @@ pub(crate) fn wrap(
     #[derive(Serialize)]
     struct Wire<'a> {
         record: &'a RawValue,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        signer: Option<&'a Signer>,
         signature: String,
         #[serde(skip_serializing_if = "Option::is_none")]
         payload: Option<String>,
@@ -193,45 +236,35 @@ pub(crate) fn wrap(
     let record = serde_json::from_slice(canonical).map_err(|_| Refusal::RecordInvalid)?;
     serde_json::to_vec(&Wire {
         record,
+        signer,
         signature: URL_SAFE_NO_PAD.encode(signature),
         payload: payload.map(|bytes| URL_SAFE_NO_PAD.encode(bytes)),
     })
     .map_err(|_| Refusal::RecordInvalid)
 }
 
-/// Verify an envelope in refusal order. No guard payload fields are interpreted.
+/// Verifies a signed container in refusal order. No guard payload fields are interpreted.
 pub fn verify(container: &[u8], context: &Context<'_>) -> Result<Verified, Refusal> {
     let Decoded {
         record,
         bytes,
+        signer,
         signature,
         payload,
     } = Decoded::from_bytes(container)?;
     if !context.expected_kinds.contains(&record.kind()) {
         return Err(Refusal::KindUnexpected);
     }
-    let (fleet_id, computers, signer, issued_at, expected_digest) = match &record {
+    let signer = signer.ok_or(Refusal::KindUnexpected)?;
+    let (fleet_id, computers, issued_at, expected_digest) = match &record {
         Record::Grant(g) => (
             &g.fleet_id,
             Some(&g.computers),
-            &g.signer,
             g.issued_at_ms,
             Some(&g.payload_digest),
         ),
-        Record::Revoke(r) => (
-            &r.fleet_id,
-            Some(&r.computers),
-            &r.signer,
-            r.issued_at_ms,
-            None,
-        ),
-        Record::Setting(s) => (
-            &s.fleet_id,
-            None,
-            &s.signer,
-            s.issued_at_ms,
-            Some(&s.value_digest),
-        ),
+        Record::Revoke(r) => (&r.fleet_id, Some(&r.computers), r.issued_at_ms, None),
+        Record::Setting(s) => (&s.fleet_id, None, s.issued_at_ms, Some(&s.value_digest)),
         Record::Result(_) => return Err(Refusal::KindUnexpected),
     };
 
@@ -252,27 +285,36 @@ pub fn verify(container: &[u8], context: &Context<'_>) -> Result<Verified, Refus
         _ => {}
     }
 
-    let valid_signature = match signer {
+    let valid_signature = match &signer {
         Signer::Computer { box_id } => {
             if record.kind() != Kind::Revoke {
                 return Err(Refusal::SignerFormRefused);
             }
-            let key = context
-                .keys
-                .computer(box_id)
-                .ok_or(Refusal::SignerUnknown)?;
-            crypto::verify_computer(&key, bytes, &signature)
+            let keys = context.keys.computer(box_id);
+            if keys.is_empty() {
+                return Err(Refusal::SignerUnknown);
+            }
+            crypto::verify_computer(&keys, &signing_envelope(bytes, &signer), &signature)
         }
         Signer::Device { fingerprint } => {
             let key = context
                 .keys
                 .device(fingerprint)
                 .ok_or(Refusal::SignerUnknown)?;
-            if key.registered_at_ms > issued_at {
-                return Err(Refusal::SignerRemoved);
+            if let Some(removed) = key.removed_after.filter(|_| record.kind() != Kind::Revoke) {
+                if removed > issued_at {
+                    return Err(Refusal::SignerRemoved);
+                }
+                if removed >= key.registered_at_ms {
+                    return Err(Refusal::SignerUnknown);
+                }
             }
             crypto::fingerprint(&key.public_key) == *fingerprint
-                && crypto::verify_device(&key.public_key, bytes, &signature)
+                && crypto::verify_device(
+                    &key.public_key,
+                    &signing_envelope(bytes, &signer),
+                    &signature,
+                )
         }
     };
     if !valid_signature {
@@ -300,5 +342,9 @@ pub fn verify(container: &[u8], context: &Context<'_>) -> Result<Verified, Refus
             return Err(Refusal::PayloadDigestMismatch);
         }
     }
-    Ok(Verified { record, payload })
+    Ok(Verified {
+        record,
+        signer,
+        payload,
+    })
 }
