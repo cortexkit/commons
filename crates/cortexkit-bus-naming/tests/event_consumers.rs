@@ -231,6 +231,8 @@ fn live_hint_subscriptions_preserve_event_only_readers_and_validate_modules() {
         live_hint_subscriptions(&account, "astrocyte").unwrap(),
         [
             "ck.box_hints.live.basal.attribution_fact.v1",
+            "ck.box_hints.live.broca.run.ended.v1",
+            "ck.box_hints.live.broca.run.started.v1",
             "ck.box_hints.live.broca.step.finished.v1",
             "ck.box_hints.live.colliculus.usage_recorded.v1",
             "ck.box_hints.live.entorhinal.placement_fact.v1",
@@ -239,6 +241,8 @@ fn live_hint_subscriptions_preserve_event_only_readers_and_validate_modules() {
             "ck.box_hints.live.magic-context.attribution_fact.v1",
             "ck.box_hints.live.prefrontal.attribution_fact.v1",
             "ck.box_hints.live.thalamus-harness.step.finished.v1",
+            "ck.box_hints.live.thalamus-harness.turn_ended.v1",
+            "ck.box_hints.live.thalamus-harness.turn_started.v1",
             "ck.box_hints.live.thalamus.step.finished.v1",
         ]
     );
@@ -361,6 +365,16 @@ fn new_reader_rows_pin_exact_subjects_and_explicit_durable_names() {
             ],
         ),
         (
+            "astrocyte",
+            "m_astrocyte_runs",
+            &[
+                "event.broca.run.started.v1",
+                "event.broca.run.ended.v1",
+                "event.thalamus-harness.turn_started.v1",
+                "event.thalamus-harness.turn_ended.v1",
+            ],
+        ),
+        (
             "aft",
             "m_aft_sendstate",
             &[
@@ -473,7 +487,7 @@ fn new_reader_rows_pin_exact_subjects_and_explicit_durable_names() {
     ];
     let names = AccountNames::derive("box_readers").unwrap();
     let specs = event_consumer_specs(&names).unwrap();
-    assert_eq!(EVENT_CONSUMERS.len(), 25);
+    assert_eq!(EVENT_CONSUMERS.len(), 26);
     for (module, durable, filters) in expected {
         let row = EVENT_CONSUMERS
             .iter()

@@ -179,6 +179,19 @@ pub const EVENT_CONSUMERS: &[EventConsumer] = &[
             "event.basal.attribution_fact.v1",
         ],
     },
+    // The Spending Tracker's run ledger: each run or turn's start and end.
+    // It acknowledges an event only after committing it, and reads a gap back
+    // through the publisher's own event history.
+    EventConsumer {
+        module_id: "astrocyte",
+        durable: "m_astrocyte_runs",
+        filter_subjects: &[
+            "event.broca.run.started.v1",
+            "event.broca.run.ended.v1",
+            "event.thalamus-harness.turn_started.v1",
+            "event.thalamus-harness.turn_ended.v1",
+        ],
+    },
     EventConsumer {
         module_id: "aft",
         durable: "m_aft_sendstate",

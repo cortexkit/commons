@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.5.21
+
+- Add the durable reader `m_astrocyte_runs` for the spending tracker
+  (`astrocyte`): Model Runner's `event.broca.run.started.v1` and
+  `run.ended.v1`, and Third-Party Harnesses' `turn_started.v1` and
+  `turn_ended.v1`. It builds the run ledger and has its own position, so the
+  existing `m_astrocyte` reader is unchanged.
+
 ## 0.5.20
 
 - Add the hub KV bucket `astrocyte-spend-totals` (backing stream
