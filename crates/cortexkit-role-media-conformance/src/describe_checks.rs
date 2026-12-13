@@ -21,6 +21,7 @@ pub(crate) fn checker_codes() -> Result<(), String> {
         "duplicate_engine",
         "fact_too_long",
         "bias_limit_invalid",
+        "aspect_ratios_invalid",
         "formats_empty",
         "local_realtime_engine",
         "describe_too_large",
@@ -39,6 +40,9 @@ pub(crate) fn checker_codes() -> Result<(), String> {
             "fact_too_long" => bad["engines"][0]["model"] = json!("é".repeat(257)),
             "bias_limit_invalid" => {
                 bad["engines"][0]["bias_limit"] = json!({"unit":"phrase","max":0})
+            }
+            "aspect_ratios_invalid" => {
+                bad["engines"][0]["aspect_ratios"] = json!(["16:9", "0:9"]);
             }
             "formats_empty" => bad["engines"][0]["formats"] = json!([]),
             "local_realtime_engine" => {

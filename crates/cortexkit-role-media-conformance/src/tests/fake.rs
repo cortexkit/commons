@@ -5,7 +5,10 @@ use crate::{
 };
 use async_trait::async_trait;
 use base64::{engine::general_purpose::STANDARD, Engine as _};
-use cortexkit_role_media::describe::Engine;
+use cortexkit_role_media::{
+    describe::Engine,
+    jobs::{check_input, JobInput},
+};
 use serde_json::{json, Value};
 use std::{
     collections::{BTreeMap, BTreeSet, VecDeque},
@@ -502,6 +505,28 @@ impl State {
             return Err(refuse("invalid_params", Some("client_job_id")));
         }
         let kind = req["kind"].as_str().unwrap_or("");
+        if matches!(kind, "image" | "video") {
+            let raw = req["input"].clone();
+            let input = match kind {
+                "image" => serde_json::from_value(raw).map(JobInput::Image),
+                _ => serde_json::from_value(raw).map(JobInput::Video),
+            }
+            .map_err(|_| refuse("invalid_params", Some("input")))?;
+            if let Err(error) = check_input(&input) {
+                if self.fault("accept_invalid_visual_shape") {
+                    return Ok(json!({"job_id":"invalid-shape-job"}));
+                }
+                return Err(refuse(&error.code, error.field.as_deref()));
+            }
+            let rejected_form = match &input {
+                JobInput::Image(image) if image.size.is_some() => "reject_size_image",
+                JobInput::Image(_) => "reject_aspect_ratio_image",
+                _ => "reject_aspect_ratio_video",
+            };
+            if self.fault(rejected_form) {
+                return Err(refuse("invalid_params", Some("input")));
+            }
+        }
         if !self.fault("submit_refuses_outside_declared_facts") {
             if !matches!(kind, "transcribe" | "synthesize" | "image" | "video") {
                 return Err(refuse("unsupported", Some("kind")));
@@ -525,6 +550,16 @@ impl State {
                 .iter()
                 .find(|e| e.kind.as_str() == kind && req["model"] == e.model)
                 .ok_or_else(|| refuse("unsupported", Some("model")))?;
+            if !engine.matches_aspect_ratio(req["input"]["aspect_ratio"].as_str())
+                && !self.fault("accept_undeclared_aspect_ratio")
+            {
+                return Err(refuse("unsupported", Some("input.aspect_ratio")));
+            }
+            if !engine.matches_audio(req["input"]["audio"].as_bool())
+                && !self.fault("accept_undeclared_audio")
+            {
+                return Err(refuse("unsupported", Some("input.audio")));
+            }
             for (field, value, allowed) in [
                 (
                     "input.audio.mime",
@@ -562,6 +597,12 @@ impl State {
                     engine.qualities.as_ref(),
                 ),
             ] {
+                if kind == "image"
+                    && field == "input.resolution"
+                    && self.fault("accept_undeclared_image_resolution")
+                {
+                    continue;
+                }
                 if value.is_some_and(|v| {
                     !allowed.is_some_and(|a| {
                         a.iter().any(|s| match field {

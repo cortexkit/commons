@@ -82,8 +82,12 @@ bias packs and realtime calls. Bounds in characters count Unicode scalar values.
 - [pinned] `media.describe.facts`: Describe lists groups `jobs`, `usage_feed`,
   `stream_transcribe`, `realtime`, `bias_packs`, `voice-front/v1` and engines
   `{kind, provider, model, local, formats, reference_formats?, languages?,
-  voices?, sizes?, resolutions?, qualities?, max_input_bytes?, max_duration_ms?,
-  latency_class, bias_limit?}`. Optional lists hold strings. Provider is the
+  voices?, sizes?, resolutions?, aspect_ratios?, audio?, qualities?, max_input_bytes?,
+  max_duration_ms?, latency_class, bias_limit?}`. Optional lists hold strings.
+  `aspect_ratios` entries are `W:H` with positive integers (`16:9`, `1:1`).
+  `audio: true` says a video engine can generate a soundtrack and honours a
+  request's `audio` either way; absent or false means it never produces one.
+  Provider is the
   routing provider name (`local` for local engines). Formats is non-empty:
   input audio for transcription, output for synthesis/image/video, call audio
   for realtime. An absent output format selects the first entry. References
@@ -98,7 +102,8 @@ bias packs and realtime calls. Bounds in characters count Unicode scalar values.
   `jobs_survive_restart` (boolean with jobs), `token_max_ttl_ms` or
   `call_silence_timeout_s` (integer from 1 with realtime); `duplicate_engine`
   for repeated `(kind, provider, model)`; `fact_too_long`; `bias_limit_invalid`;
-  `formats_empty`; `local_realtime_engine`; `describe_too_large`.
+  `aspect_ratios_invalid` for a malformed ratio fact; `formats_empty`;
+  `local_realtime_engine`; `describe_too_large`.
 - [pinned] `media.describe.declaration`: The manifest slot
   `role_declarations["media-provider/v1"]` is an object whose `engines` member
   is required and lists the engines. A provider may also carry describe's other
@@ -130,8 +135,10 @@ bias packs and realtime calls. Bounds in characters count Unicode scalar values.
   case and every declared parameter must equal the request's parameter. PCM
   declares parameters, for example `audio/L16;rate=16000;channels=1`.
   Languages match ignoring case, equal or extending a declared tag at a subtag
-  boundary (`en` serves `en-GB`, not conversely). Voice, size, resolution and
-  quality require equal list entries. A stated requirement with no corresponding
+  boundary (`en` serves `en-GB`, not conversely). Voice, size, resolution,
+  aspect ratio and quality require equal list entries. A request's `audio: true`
+  requires the engine's `audio: true`; `audio: false` is met by every engine. A
+  stated requirement with no corresponding
   fact or limit is unmet. Realtime formats are informative, never matched.
 - [pinned] `media.input.limits`: Count decoded audio bytes, UTF-8 synthesis text
   bytes, or summed reference bytes against max_input_bytes; streams count all
@@ -194,7 +201,8 @@ bias packs and realtime calls. Bounds in characters count Unicode scalar values.
   models give model_not_installed; serving work never downloads a model.
   Submit refusals write and start nothing: unsupported kind/model or facts
   names kind, model, input.audio.mime, input.format, input.language,
-  input.voice, input.size, input.resolution, input.quality,
+  input.voice, input.size, input.resolution, input.aspect_ratio, input.audio,
+  input.quality,
   input.references[i] or input.bias; limits, objects, missing decisions and
   first routing admission use their own refusals.
 - [pinned] `media.jobs.idempotent`: Compare decoded JSON requests. Same
@@ -229,9 +237,17 @@ bias packs and realtime calls. Bounds in characters count Unicode scalar values.
 - [pinned] `media.jobs.shapes`: transcribe `{audio, language?, bias?}` returns
   `{text, words: [{text, start_ms, end_ms, confidence?}], language?, no_speech,
   bias_applied?}`; confidence is 0–1. synthesize `{text, voice, format}` returns
-  `{audio}`; image `{prompt, size, quality?, format?, references?}` returns
-  `{images}` with each width/height; video `{prompt, duration_s, resolution?,
-  format?, references?}` returns `{video}` with width/height/duration_ms.
+  `{audio}`; image `{prompt, size?, aspect_ratio?, resolution?, quality?,
+  format?, references?}` returns `{images}` with each width/height; video
+  `{prompt, duration_s, resolution?, aspect_ratio?, audio?, format?,
+  references?}` returns `{video}` with width/height/duration_ms.
+- [pinned] `media.jobs.image_shape`: An image request carries exactly one of
+  `size` or `aspect_ratio`; `resolution` appears only beside `aspect_ratio`.
+  Neither, both, or `resolution` with `size` refuses `invalid_params` naming
+  `input.size` (or `input.resolution` for the last case). `aspect_ratio` is
+  `W:H` with positive integers; `resolution` is the engine's own label (for
+  example `1k`, `1.5k`), compared as an exact string. Readers first: a provider
+  takes media 0.2.0 before any caller sends `aspect_ratio` without `size`.
 - [pinned] `media.output.nonempty`: Whitespace-only transcripts succeed only
   with no_speech true from the provider's speech check, requiring empty text
   and words. Providers without a check fail every empty transcript. Zero-byte

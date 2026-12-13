@@ -91,13 +91,20 @@ pub(crate) fn parse_engines(
             "voices",
             "sizes",
             "resolutions",
+            "aspect_ratios",
             "qualities",
         ];
         if let Some(key) = object.keys().find(|key| {
             !STRINGS.contains(&key.as_str())
                 && !LISTS.contains(&key.as_str())
-                && !["local", "max_input_bytes", "max_duration_ms", "bias_limit"]
-                    .contains(&key.as_str())
+                && ![
+                    "local",
+                    "max_input_bytes",
+                    "max_duration_ms",
+                    "bias_limit",
+                    "audio",
+                ]
+                .contains(&key.as_str())
         }) {
             return Err(error("unknown_member", key));
         }
@@ -119,18 +126,30 @@ pub(crate) fn parse_engines(
         {
             return Err(error("invalid_params", "local"));
         }
+        if object.get("audio").is_some_and(|audio| !audio.is_boolean()) {
+            return Err(error("invalid_params", "audio"));
+        }
         for field in LISTS {
             match object.get(*field) {
                 None if *field != "formats" => continue,
                 Some(Value::Null) if *field != "formats" => continue,
                 Some(Value::Array(list)) => {
                     for (i, entry) in list.iter().enumerate() {
-                        let field = format!("{field}[{i}]");
-                        let text = entry
-                            .as_str()
-                            .ok_or_else(|| error("invalid_params", &field))?;
+                        let item_path = format!("{field}[{i}]");
+                        let aspect_ratio = *field == "aspect_ratios";
+                        let text = entry.as_str().ok_or_else(|| {
+                            let code = if aspect_ratio {
+                                "aspect_ratios_invalid"
+                            } else {
+                                "invalid_params"
+                            };
+                            error(code, &item_path)
+                        })?;
                         if text.chars().count() > 256 {
-                            return Err(error("fact_too_long", &field));
+                            return Err(error("fact_too_long", &item_path));
+                        }
+                        if aspect_ratio && !aspect_ratio_is_valid(text) {
+                            return Err(error("aspect_ratios_invalid", &item_path));
                         }
                     }
                     if *field == "formats" && list.is_empty() {
@@ -184,4 +203,13 @@ pub(crate) fn parse_engines(
         engines.push(engine);
     }
     Ok(engines)
+}
+
+fn aspect_ratio_is_valid(value: &str) -> bool {
+    fn positive_integer(part: &str) -> bool {
+        part.bytes().all(|digit| digit.is_ascii_digit()) && part.bytes().any(|digit| digit != b'0')
+    }
+    value
+        .split_once(':')
+        .is_some_and(|(width, height)| positive_integer(width) && positive_integer(height))
 }

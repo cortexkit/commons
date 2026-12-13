@@ -80,6 +80,7 @@ pub const CHECKS: &[CheckSpec] = &[
     check("select_engine_slot_malformed", "select_engine: reject the whole malformed slot"),
     check("select_engine_slot_duplicate", "select_engine: reject a duplicate kind/model atomically"),
     check("select_engine_slot_empty_formats", "select_engine: reject empty formats atomically"),
+    check("select_engine_slot_media_02_facts", "select_engine: accept media 0.2 facts and reject malformed facts atomically"),
     check("select_engine_slot_unverified", "select_engine: ignore nonce-unverified slots"),
     check("select_engine_request", "select_engine: validate ownership and params without priced_only restricting local engines"),
     check("select_engine_requirements_valid", "select_engine: refuse unknown or malformed requirements by path"),

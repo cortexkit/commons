@@ -184,12 +184,76 @@ fn describe_shaped_media_slot_decodes_every_engine() {
 }
 
 #[test]
+fn select_engine_media_02_declaration_facts_are_validated_atomically() {
+    let slot = json!({"engines":[
+        engine(),
+        {"kind":"video", "provider":"studio", "model":"clip", "local":false,
+         "formats":["video/mp4"], "latency_class":"batch", "aspect_ratios":["16:9","1:1"],
+         "audio":true}
+    ]});
+    let parsed = parse_engine_declarations(&slot).unwrap();
+    assert_eq!(parsed.engines[0], engine());
+    let clip = &parsed.engines[1];
+    assert_eq!(clip.aspect_ratios, Some(vec!["16:9".into(), "1:1".into()]));
+    assert_eq!(clip.audio, Some(true));
+    let mut silent = slot.clone();
+    silent["engines"][1]["audio"] = json!(false);
+    assert_eq!(
+        parse_engine_declarations(&silent).unwrap().engines[1].audio,
+        Some(false)
+    );
+
+    for (field, value, code, path) in [
+        (
+            "aspect_ratios",
+            json!(["16:9", "16:0"]),
+            "aspect_ratios_invalid",
+            "engines[1].aspect_ratios[1]",
+        ),
+        (
+            "aspect_ratios",
+            json!(["16: 9"]),
+            "aspect_ratios_invalid",
+            "engines[1].aspect_ratios[0]",
+        ),
+        (
+            "aspect_ratios",
+            json!([false]),
+            "aspect_ratios_invalid",
+            "engines[1].aspect_ratios[0]",
+        ),
+        (
+            "aspect_ratios",
+            json!([format!("{}:1", "1".repeat(255))]),
+            "fact_too_long",
+            "engines[1].aspect_ratios[0]",
+        ),
+        (
+            "aspect_ratios",
+            json!("16:9"),
+            "invalid_params",
+            "engines[1].aspect_ratios",
+        ),
+        ("audio", json!("true"), "invalid_params", "engines[1].audio"),
+        ("audio", Value::Null, "invalid_params", "engines[1].audio"),
+        ("other", json!(true), "unknown_member", "engines[1].other"),
+    ] {
+        let mut bad = slot.clone();
+        bad["engines"][1][field] = value;
+        let error = parse_engine_declarations(&bad).unwrap_err();
+        assert_eq!((error.code.as_str(), error.field.as_str()), (code, path));
+    }
+}
+
+#[test]
 fn select_engine_rejects_every_malformed_requirement_and_unknown_member() {
     for (field, value) in [
         ("language", json!(1)),
         ("voice", json!(false)),
         ("format", json!([])),
         ("duration_ms", json!(-1)),
+        ("aspect_ratio", json!("16:9")),
+        ("audio", json!(true)),
         ("input_bytes", json!(1.5)),
         ("reference_formats", json!([1])),
         ("bias", json!("true")),

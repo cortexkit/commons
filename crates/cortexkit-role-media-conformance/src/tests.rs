@@ -25,7 +25,7 @@ async fn media_kit_full_featured_case_count_unchanged() {
         );
         passed += 1;
     }
-    assert_eq!(passed, 92, "full-featured case count from 0.2.13");
+    assert_eq!(passed, 100, "full-featured case count from 0.2.16");
 }
 
 #[tokio::test]
@@ -64,8 +64,8 @@ async fn media_kit_fixed_catalog_non_stream_cases() {
         assert_eq!(engines[0].kind.as_str(), "transcribe", "{case}");
         assert!(engines[0].local, "{case}");
     }
-    assert_eq!((passed, not_applicable), (21, 27));
-    assert_eq!(passed + not_applicable, 48);
+    assert_eq!((passed, not_applicable), (21, 35));
+    assert_eq!(passed + not_applicable, 56);
 }
 
 #[tokio::test]
@@ -156,11 +156,81 @@ async fn media_kit_declared_facts_languages_inapplicable() {
                 "input.format",
                 "input.voice",
                 "input.size",
+                "input.aspect_ratio",
                 "input.resolution",
+                "input.resolution",
+                "input.aspect_ratio",
+                "input.audio",
                 "input.quality",
                 "input.references[0]",
                 "input.bias",
             ]
+        );
+    }
+}
+
+#[tokio::test]
+async fn media_kit_visual_jobs_reject_faulty_providers_by_case_name() {
+    for (case, fault) in [
+        ("submit_image_with_size", "reject_size_image"),
+        (
+            "submit_image_with_aspect_ratio",
+            "reject_aspect_ratio_image",
+        ),
+        (
+            "submit_video_with_aspect_ratio_and_audio",
+            "reject_aspect_ratio_video",
+        ),
+        (
+            "submit_image_refuses_neither_size_nor_aspect_ratio",
+            "accept_invalid_visual_shape",
+        ),
+        (
+            "submit_image_refuses_size_and_aspect_ratio",
+            "accept_invalid_visual_shape",
+        ),
+        (
+            "submit_image_refuses_resolution_with_size",
+            "accept_invalid_visual_shape",
+        ),
+        (
+            "submit_image_refuses_bad_aspect_ratio",
+            "accept_invalid_visual_shape",
+        ),
+        (
+            "submit_video_refuses_bad_aspect_ratio",
+            "accept_invalid_visual_shape",
+        ),
+    ] {
+        assert_eq!(
+            run_case(&Fake::new(None, true, true), case).await,
+            Outcome::Passed,
+            "{case}"
+        );
+        let bad = run_case(&Fake::new(Some(fault), true, true), case).await;
+        assert!(
+            matches!(bad, Outcome::Failed(ref why) if why.starts_with(&format!("{case}: media.submit"))),
+            "{case}: {bad:?}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn media_kit_visual_jobs_only_accept_declared_facts() {
+    let case = "submit_refuses_outside_declared_facts";
+    assert_eq!(
+        run_case(&Fake::new(None, true, true), case).await,
+        Outcome::Passed
+    );
+    for (fault, field) in [
+        ("accept_undeclared_aspect_ratio", "input.aspect_ratio"),
+        ("accept_undeclared_image_resolution", "input.resolution"),
+        ("accept_undeclared_audio", "input.audio"),
+    ] {
+        let bad = run_case(&Fake::new(Some(fault), true, true), case).await;
+        assert!(
+            matches!(bad, Outcome::Failed(ref why) if why.starts_with(&format!("{case}: {field}:")) && why.contains("accepted instead of unsupported")),
+            "{fault}: {bad:?}"
         );
     }
 }

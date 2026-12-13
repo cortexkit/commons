@@ -1,6 +1,6 @@
 use base64::{engine::general_purpose::STANDARD, Engine as _};
 use cortexkit_role_media::{
-    describe::{check_describe, language_matches, mime_matches, Describe, Engine, Group, Kind},
+    describe::{language_matches, mime_matches, Describe, Engine, Group, Kind},
     jobs::{check_status, StatusAnswer},
     usage::{
         check_call_usage_records, check_usage_answer, check_usage_record, UsageReadAnswer,
@@ -11,6 +11,7 @@ use serde_json::{json, Value};
 use std::time::{Duration, Instant};
 
 mod stream_realtime;
+mod visual_jobs;
 mod wire;
 pub use stream_realtime::CASES as STREAM_REALTIME_CASES;
 
@@ -35,6 +36,14 @@ pub const CASES: &[&str] = &[
     "submit_refuses_client_job_id_reuse",
     "refused_submit_not_remembered",
     "submit_refuses_outside_declared_facts",
+    "submit_image_with_size",
+    "submit_image_with_aspect_ratio",
+    "submit_image_refuses_neither_size_nor_aspect_ratio",
+    "submit_image_refuses_size_and_aspect_ratio",
+    "submit_image_refuses_resolution_with_size",
+    "submit_image_refuses_bad_aspect_ratio",
+    "submit_video_with_aspect_ratio_and_audio",
+    "submit_video_refuses_bad_aspect_ratio",
     "input_too_large",
     "remote_submit_requires_decision",
     "client_job_id_bounds",
@@ -189,6 +198,11 @@ pub async fn run_case<S: MediaSubject>(subject: &S, name: &str) -> Outcome {
             require(describe["engines"].is_array(), "describe omitted engines")
         } else if name == "wire_extension" {
             wire::run(subject).await
+        } else if name.starts_with("submit_image_") || name.starts_with("submit_video_") {
+            if let Some(reason) = visual_jobs::run(subject, &routing, name).await? {
+                return Ok(Some(reason));
+            }
+            Ok(())
         } else if STREAM_REALTIME_CASES.contains(&name) {
             stream_realtime::run(subject, &routing, &vendor, name).await
         } else {
@@ -283,7 +297,11 @@ fn outside_fact_probes(declared: &Describe) -> Result<Vec<(&'static str, Value)>
         ("transcribe", "input.language"),
         ("synthesize", "input.voice"),
         ("image", "input.size"),
+        ("image", "input.aspect_ratio"),
+        ("image", "input.resolution"),
         ("video", "input.resolution"),
+        ("video", "input.aspect_ratio"),
+        ("video", "input.audio"),
         ("image", "input.quality"),
         ("image", "input.references[0]"),
         ("transcribe", "input.bias"),
@@ -291,10 +309,21 @@ fn outside_fact_probes(declared: &Describe) -> Result<Vec<(&'static str, Value)>
         let selected = if kind == "transcribe" {
             transcription_engine(declared).ok()
         } else {
-            declared
-                .engines
-                .iter()
-                .find(|engine| engine.kind.as_str() == kind)
+            declared.engines.iter().find(|engine| {
+                engine.kind.as_str() == kind
+                    && match (kind, field) {
+                        ("image", "input.resolution") => engine
+                            .aspect_ratios
+                            .as_ref()
+                            .is_some_and(|ratios| !ratios.is_empty()),
+                        ("video", "input.audio") => declared.engines.iter().all(|other| {
+                            other.kind != engine.kind
+                                || other.model != engine.model
+                                || other.audio != Some(true)
+                        }),
+                        _ => true,
+                    }
+            })
         };
         let Some(engine) = selected else { continue };
         let format = engine
@@ -313,8 +342,16 @@ fn outside_fact_probes(declared: &Describe) -> Result<Vec<(&'static str, Value)>
             }
             "image" => {
                 req["input"]["format"] = json!(format);
-                if let Some(size) = engine.sizes.as_ref().and_then(|v| v.first()) {
+                let size = engine.sizes.as_ref().and_then(|v| v.first());
+                let ratio = engine.aspect_ratios.as_ref().and_then(|v| v.first());
+                if field == "input.aspect_ratio" {
+                    req["input"].as_object_mut().unwrap().remove("size");
+                } else if let Some(size) = size.filter(|_| field != "input.resolution") {
                     req["input"]["size"] = json!(size);
+                } else if field != "input.size" {
+                    let Some(ratio) = ratio else { continue };
+                    req["input"].as_object_mut().unwrap().remove("size");
+                    req["input"]["aspect_ratio"] = json!(ratio);
                 }
             }
             "video" => {
@@ -370,6 +407,11 @@ fn outside_fact_probes(declared: &Describe) -> Result<Vec<(&'static str, Value)>
             "input.size" => {
                 candidate(&["huge", "other-size"], &|e, v| exact(&e.sizes, v)).map(|v| json!(v))
             }
+            "input.aspect_ratio" => candidate(&["32:18", "9:16", "4:3"], &|e, v| {
+                exact(&e.aspect_ratios, v)
+            })
+            .map(|v| json!(v)),
+            "input.audio" => Some(json!(true)),
             "input.resolution" => candidate(&["8k", "other-resolution"], &|e, v| {
                 exact(&e.resolutions, v)
             })
@@ -488,14 +530,24 @@ pub(crate) fn engines() -> Vec<Engine> {
             vec!["audio/wav", "audio/L16;rate=16000;channels=1"],
         ),
     ] {
-        engines.push(
+        let mut engine: Engine =
             serde_json::from_value(json!({"kind":kind, "model":model, "local":local,
             "provider":if local { "local" } else { "fixture" }, "formats":formats,
             "reference_formats":["image/png"], "languages":["en"], "voices":["voice"],
             "sizes":["small"], "resolutions":["720p"], "qualities":["standard"],
             "max_input_bytes":if kind == "transcribe" {65_536} else {4_194_304}, "max_duration_ms":2_000, "latency_class":"batch"}))
-            .unwrap(),
-        );
+            .unwrap();
+        if matches!(kind, "image" | "video") {
+            engine = engine.with_aspect_ratios(vec!["16:9".into(), "1:1".into()]);
+        }
+        if kind == "video" {
+            let mut silent = engine.clone().with_audio(false);
+            silent.model = "video-silent".into();
+            engines.push(engine.with_audio(true));
+            engines.push(silent);
+        } else {
+            engines.push(engine);
+        }
     }
     engines
 }
@@ -861,7 +913,9 @@ async fn run<S: MediaSubject>(s: &S, r: &RecordingRoutingPeer, name: &str) -> Re
         "submit_refuses_outside_declared_facts" => {
             let declared = describe(s).await?;
             for (field, req) in outside_fact_probes(&declared)? {
-                refusal(s, "alice", "media.submit", req, "unsupported", Some(field)).await?;
+                refusal(s, "alice", "media.submit", req, "unsupported", Some(field))
+                    .await
+                    .map_err(|why| format!("{field}: {why}"))?;
             }
             require(records(s).await?.is_empty(), "unsupported work wrote usage")?;
             require(
@@ -980,8 +1034,8 @@ async fn run<S: MediaSubject>(s: &S, r: &RecordingRoutingPeer, name: &str) -> Re
         }
         "describe_matches_engine_declaration" | "describe_checker_codes" => {
             let v = call(s, "alice", "role.describe", json!({})).await?;
+            cortexkit_role_media::describe::check_describe_value(&v).map_err(err)?;
             let d: Describe = serde_json::from_value(v).map_err(err)?;
-            check_describe(&d).map_err(err)?;
             let mut actual = d.engines.clone();
             let mut manifest = s.engine_declaration().await.map_err(err)?;
             let key = |e: &Engine| (e.kind.clone(), e.provider.clone(), e.model.clone());

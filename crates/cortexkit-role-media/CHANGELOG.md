@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.2.0
+
+- Image requests carry either `size` or `aspect_ratio`, with optional
+  `resolution` only on the ratio form. In Rust, use `ImageInput::new(prompt)`
+  with `with_size` or `with_aspect_ratio` instead of passing size to `new`.
+- Add optional `aspect_ratio` and `audio` to video requests, and
+  `aspect_ratios` and `audio` to engine declarations. Ratios match exactly;
+  only `audio: true` requires soundtrack support.
+- Add job input and engine fact checks. Upgrade providers before sending
+  requests with the new members; requests using only `size` stay unchanged.
+
 ## 0.1.15
 
 - Use a provider-minted budget request id to match paid media usage to its
