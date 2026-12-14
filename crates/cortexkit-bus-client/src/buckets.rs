@@ -25,7 +25,7 @@ pub struct BucketEntry {
     pub revision: u64,
 }
 
-/// A snapshot/live change, or the boundary after a snapshot.
+/// A snapshot/live change, a snapshot boundary, or a bucket availability notice.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum BucketItem {
@@ -39,6 +39,11 @@ pub enum BucketItem {
         revision: u64,
     },
     CaughtUp,
+    /// An open watch found the bucket stream missing while rebinding.
+    /// Only returned with [`BucketWatch::report_missing`], once per disappearance.
+    /// Call [`BucketWatch::next`] again to wait for the bucket to return; a
+    /// replacement stream still yields [`Error::BucketReset`] before its snapshot.
+    Missing,
 }
 
 /// A declared module bucket. Keep its BusClient alive for credential upkeep.
@@ -215,6 +220,7 @@ pub struct BucketWatch {
     caught_up: bool,
     marker_pending: bool,
     forged_warning_logged: bool,
+    report_missing: bool,
     missing_retry: Option<(tokio::time::Instant, Duration)>,
 }
 
@@ -247,13 +253,28 @@ impl BucketWatch {
             caught_up: false,
             marker_pending: false,
             forged_warning_logged: false,
+            report_missing: false,
             missing_retry: None,
         };
-        watch.bind().await?;
+        let _ = watch.bind().await?;
         Ok(watch)
     }
 
-    async fn bind(&mut self) -> Result<()> {
+    /// Opt in to one [`BucketItem::Missing`] when a rebind first finds the
+    /// bucket stream missing. By default an open watch waits without yielding
+    /// an item, and opening a watch on a missing bucket still fails.
+    ///
+    /// After `Missing`, [`Self::next`] keeps retrying with backoff and can
+    /// rebind sooner if the connection changes. A replacement stream still
+    /// yields [`Error::BucketReset`], then its entries and [`BucketItem::CaughtUp`].
+    /// Once the watch rebinds, a later disappearance can report `Missing` again.
+    /// This also applies to watches opened through the hub.
+    pub fn report_missing(mut self) -> Self {
+        self.report_missing = true;
+        self
+    }
+
+    async fn bind(&mut self) -> Result<Option<BucketItem>> {
         // Drop the old inbox before opening another consumer. Module grants do
         // not include consumer deletion; the server reaps inactive consumers.
         self.subscription = None;
@@ -276,6 +297,7 @@ impl BucketWatch {
             if let Some(bound) = bound {
                 break bound;
             }
+            let first_missing = self.missing_retry.is_none();
             let delay = if let Some((_, delay)) = self.missing_retry {
                 (delay * 2).min(Duration::from_secs(5))
             } else {
@@ -286,6 +308,11 @@ impl BucketWatch {
                 Duration::from_secs(1)
             };
             self.missing_retry = Some((tokio::time::Instant::now() + delay, delay));
+            // Return the notice in the same poll that starts the backoff so
+            // cancellation cannot consume the transition without delivering it.
+            if first_missing && self.report_missing {
+                return Ok(Some(BucketItem::Missing));
+            }
         };
         self.missing_retry = None;
         self.stream_created_at = Some(bound.created_at);
@@ -301,10 +328,11 @@ impl BucketWatch {
                 bucket: name.into(),
             });
         }
-        Ok(())
+        Ok(None)
     }
 
-    /// Returns one change or a snapshot boundary, never acknowledging writes.
+    /// Returns one change, snapshot boundary, or opt-in [`BucketItem::Missing`]
+    /// notice, never acknowledging writes.
     /// On [`Error::BucketReset`], clear the old state and call `next` again.
     /// Current entries from the replacement bucket come before a fresh
     /// [`BucketItem::CaughtUp`], even when the new bucket is empty.
@@ -314,7 +342,9 @@ impl BucketWatch {
     pub async fn next(&mut self) -> Result<BucketItem> {
         loop {
             if self.binding.has_changed() || self.subscription.is_none() {
-                self.bind().await?;
+                if let Some(item) = self.bind().await? {
+                    return Ok(item);
+                }
             }
             tokio::select! {
                 biased;

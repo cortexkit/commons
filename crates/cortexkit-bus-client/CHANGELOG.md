@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.6.1
+
+- Add `BucketWatch::report_missing()` so module and hub watches can opt in to
+  one `BucketItem::Missing` per disappearance while waiting for the bucket to
+  return.
+
 ## 0.6.0
 
 - Add `HubClient::bucket` for hub KV gets, puts, conditional creates and updates,

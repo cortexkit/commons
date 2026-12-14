@@ -709,6 +709,72 @@ async fn inbox_prefix_live_deliver_request_and_kv_watch() {
 }
 
 #[tokio::test]
+async fn bucket_live_reports_missing_once_per_disappearance() {
+    let Some(rig) = Rig::start().await else {
+        return;
+    };
+    let (owner, _) = rig.client("aft").await;
+    let bucket = owner.bucket("aft", "views").unwrap();
+    let name = AccountNames::derive(rig.acct)
+        .unwrap()
+        .module_bucket_name("aft", "views")
+        .unwrap();
+    let mut watch = bucket.watch().await.unwrap().report_missing();
+    assert_eq!(next(&mut watch).await, BucketItem::CaughtUp);
+
+    let context = async_nats::jetstream::new(rig.admin.clone());
+    context.delete_key_value(&name).await.unwrap();
+    assert_eq!(
+        tokio::time::timeout(Duration::from_secs(20), watch.next())
+            .await
+            .expect("watch did not report the missing bucket")
+            .unwrap(),
+        BucketItem::Missing
+    );
+    assert!(
+        tokio::time::timeout(Duration::from_secs(2), watch.next())
+            .await
+            .is_err(),
+        "watch must not report the same disappearance again"
+    );
+
+    context
+        .create_key_value(async_nats::jetstream::kv::Config {
+            bucket: name.clone(),
+            history: 1,
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    assert_eq!(bucket.put("new", "replacement").await.unwrap(), 1);
+    let reset = tokio::time::timeout(Duration::from_secs(20), watch.next())
+        .await
+        .expect("watch should signal bucket reset before delivering its entries");
+    assert!(
+        matches!(&reset, Err(Error::BucketReset { bucket }) if bucket == &name),
+        "{reset:?}"
+    );
+    assert_eq!(
+        next(&mut watch).await,
+        BucketItem::Put {
+            key: "new".into(),
+            revision: 1,
+            value: "replacement".into(),
+        }
+    );
+    assert_eq!(next(&mut watch).await, BucketItem::CaughtUp);
+
+    context.delete_key_value(&name).await.unwrap();
+    assert_eq!(
+        tokio::time::timeout(Duration::from_secs(20), watch.next())
+            .await
+            .expect("watch did not report the second disappearance")
+            .unwrap(),
+        BucketItem::Missing
+    );
+}
+
+#[tokio::test]
 async fn bucket_live_reset_replays_only_the_replacement_snapshot() {
     let Some(rig) = Rig::start().await else {
         return;
@@ -742,15 +808,25 @@ async fn bucket_live_reset_replays_only_the_replacement_snapshot() {
         .unwrap();
     rig.admin.flush().await.unwrap();
     context.delete_key_value(&name).await.unwrap();
-    tokio::select! {
-        biased;
-        change = watch.next() => panic!("missing bucket must wait, got {change:?}"),
-        () = async {
-            tokio::time::timeout(Duration::from_secs(20), attempts.next())
-                .await.expect("watch did not check for the missing bucket").unwrap();
-            assert!(tokio::time::timeout(Duration::from_millis(250), attempts.next()).await.is_err(),
-                "watch sent another request without backing off");
-        } => {}
+    {
+        let pending = watch.next();
+        tokio::pin!(pending);
+        tokio::select! {
+            biased;
+            change = &mut pending => panic!("missing bucket must wait, got {change:?}"),
+            () = async {
+                tokio::time::timeout(Duration::from_secs(20), attempts.next())
+                    .await.expect("watch did not check for the missing bucket").unwrap();
+                assert!(tokio::time::timeout(Duration::from_millis(250), attempts.next()).await.is_err(),
+                    "watch sent another request without backing off");
+            } => {}
+        }
+        assert!(
+            tokio::time::timeout(Duration::from_secs(2), pending)
+                .await
+                .is_err(),
+            "a watch without missing reports must keep waiting"
+        );
     }
     context
         .create_key_value(async_nats::jetstream::kv::Config {
