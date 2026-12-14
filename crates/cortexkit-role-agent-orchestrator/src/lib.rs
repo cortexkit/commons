@@ -20,6 +20,11 @@ pub const ROLE: &str = "agent-orchestrator";
 pub const VERSION: &str = "v1";
 pub const AWAITED_WORK: &str = "awaited-work/v1";
 
+/// Describe tag an implementer lists alongside [`AWAITED_WORK`] when it
+/// accepts `card_id` on `awaited_work.open`, `awaited_work.progress` and the
+/// item it answers.
+pub const AWAITED_WORK_CARD: &str = "awaited-work-card/v1";
+
 pub mod ops {
     pub const AWAITED_WORK_OPEN: &str = "awaited_work.open";
     pub const AWAITED_WORK_FINISH: &str = "awaited_work.finish";

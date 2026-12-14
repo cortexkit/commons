@@ -6,7 +6,7 @@ use cortexkit_role_agent_orchestrator::{
     ops,
     replies::{Item, ItemReply, ItemState, ListReply, SyncReply},
     request::Request,
-    vectors, AWAITED_WORK, REQUIRED_OPS, ROLE, VERSION,
+    vectors, AWAITED_WORK, AWAITED_WORK_CARD, REQUIRED_OPS, ROLE, VERSION,
 };
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -58,6 +58,7 @@ fn all_methods_have_valid_closed_envelopes() {
         (ROLE, VERSION, AWAITED_WORK),
         ("agent-orchestrator", "v1", "awaited-work/v1")
     );
+    assert_eq!(AWAITED_WORK_CARD, "awaited-work-card/v1");
     let requests = fixture("requests.json");
     let methods: Vec<_> = requests["valid"]
         .as_array()
@@ -126,6 +127,38 @@ fn notice_record_vectors_round_trip() {
     }
 }
 
+#[test]
+fn card_id_vectors_round_trip() {
+    let requests = fixture("requests.json");
+    for name in ["open_card_id", "progress_card_id"] {
+        let value = &requests[name];
+        let request: Request = serde_json::from_value(value.clone()).unwrap();
+        request.validate().unwrap();
+        assert_eq!(&serde_json::to_value(&request).unwrap(), value);
+    }
+
+    for method in [ops::AWAITED_WORK_OPEN, ops::AWAITED_WORK_PROGRESS] {
+        let value = requests["valid"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|value| value["method"] == method)
+            .unwrap();
+        assert!(value["params"].get("card_id").is_none());
+        let request: Request = serde_json::from_value(value.clone()).unwrap();
+        assert_eq!(&serde_json::to_value(&request).unwrap(), value);
+    }
+
+    let null: Request = serde_json::from_str(
+        r#"{"method":"awaited_work.open","params":{"instance":"demo_1-A","key":"work!42~","label":"Check the demo files","card_id":null}}"#,
+    )
+    .unwrap();
+    let Request::Open(params) = &null else {
+        panic!("expected open request");
+    };
+    assert_eq!(params.card_id, None);
+}
+
 fn assert_invalid(result: Result<(), Refusal>, field: &str, case: &str) {
     let refusal = result.expect_err(case);
     assert_eq!(refusal.code, Code::InvalidParams, "{case}");
@@ -173,6 +206,12 @@ fn shared_fields_are_validated_in_every_operation_that_carries_them() {
             invalid["params"]["key"] = json!("not a key");
             let request: Request = serde_json::from_value(invalid).unwrap();
             assert_invalid(request.validate(), "key", method);
+        }
+        if method == ops::AWAITED_WORK_OPEN || method == ops::AWAITED_WORK_PROGRESS {
+            let mut invalid = value.clone();
+            invalid["params"]["card_id"] = json!("not a card");
+            let request: Request = serde_json::from_value(invalid).unwrap();
+            assert_invalid(request.validate(), "card_id", method);
         }
     }
 }
@@ -223,7 +262,7 @@ fn replies_ignore_future_members_and_keep_future_states() {
         ItemState::Other("future_state".into()),
     ];
     let items = file["item"].as_array().unwrap();
-    assert_eq!(items.len(), states.len());
+    assert_eq!(items.len(), states.len() + 1);
     for (value, state) in items.iter().zip(states) {
         let reply: ItemReply = serde_json::from_value(value.clone()).unwrap();
         let mut item = Item::new("work!42~", "Check the demo files", state, 1795700000000);
@@ -246,6 +285,23 @@ fn replies_ignore_future_members_and_keep_future_states() {
             .remove("future_item_member");
         assert_eq!(serde_json::to_value(reply).unwrap(), expected);
     }
+
+    // The card-carrying open item follows the state cases.
+    let card_value = &items[7];
+    let card: ItemReply = serde_json::from_value(card_value.clone()).unwrap();
+    assert_eq!(
+        card,
+        ItemReply::new(
+            Item::new(
+                "work!42~",
+                "Check the demo files",
+                ItemState::Open,
+                1795700000000
+            )
+            .with_card_id("card!7~")
+        )
+    );
+    assert_eq!(&serde_json::to_value(&card).unwrap(), card_value);
 
     let syncs = file["sync"].as_array().unwrap();
     assert_eq!(syncs.len(), 1);

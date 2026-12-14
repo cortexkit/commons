@@ -84,6 +84,24 @@
       }
     }
   },
+  "open_card_id": {
+    "method": "awaited_work.open",
+    "params": {
+      "instance": "demo_1-A",
+      "key": "work!42~",
+      "label": "Check the demo files",
+      "card_id": "card!7~"
+    }
+  },
+  "progress_card_id": {
+    "method": "awaited_work.progress",
+    "params": {
+      "instance": "demo_1-A",
+      "key": "work!42~",
+      "text": "First file checked.\nOne remaining.",
+      "card_id": "card!7~"
+    }
+  },
   "malformed": [
     {
       "name": "awaited_work.open extra param",

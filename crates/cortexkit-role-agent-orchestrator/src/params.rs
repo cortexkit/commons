@@ -88,14 +88,38 @@ fn is_line_break(c: char) -> bool {
 }
 
 closed_params! {
+    #[non_exhaustive]
     OpenParams {
         instance: String,
         key: String,
         label: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        card_id: Option<String>,
     }
 }
 
 impl OpenParams {
+    /// Required params; `card_id` starts absent. Use
+    /// [`Self::with_card_id`] when the work waits on an approval card.
+    pub fn new(
+        instance: impl Into<String>,
+        key: impl Into<String>,
+        label: impl Into<String>,
+    ) -> Self {
+        Self {
+            instance: instance.into(),
+            key: key.into(),
+            label: label.into(),
+            card_id: None,
+        }
+    }
+
+    /// Record the approval card this work waits on. Display data only.
+    pub fn with_card_id(mut self, card_id: impl Into<String>) -> Self {
+        self.card_id = Some(card_id.into());
+        self
+    }
+
     pub fn validate(&self) -> Result<(), Refusal> {
         validate_instance(&self.instance)?;
         validate_key("key", &self.key)?;
@@ -110,6 +134,9 @@ impl OpenParams {
                 "must be 1 to 200 characters on one line without control characters",
             ));
         }
+        if let Some(card_id) = &self.card_id {
+            validate_key("card_id", card_id)?;
+        }
         Ok(())
     }
 }
@@ -123,6 +150,7 @@ pub enum Outcome {
 
 closed_params! {
     /// A display-only reference to a record stored by the calling module.
+    #[non_exhaustive]
     NoticeRecord {
         writer: String,
         id: String,
@@ -130,6 +158,13 @@ closed_params! {
 }
 
 impl NoticeRecord {
+    pub fn new(writer: impl Into<String>, id: impl Into<String>) -> Self {
+        Self {
+            writer: writer.into(),
+            id: id.into(),
+        }
+    }
+
     pub fn validate(&self) -> Result<(), Refusal> {
         validate_module_id("notice_record.writer", &self.writer)?;
         validate_opaque_id("notice_record.id", &self.id, 256)
@@ -137,6 +172,7 @@ impl NoticeRecord {
 }
 
 closed_params! {
+    #[non_exhaustive]
     FinishParams {
         instance: String,
         key: String,
@@ -150,6 +186,35 @@ closed_params! {
 }
 
 impl FinishParams {
+    /// Required params; `more` and `notice_record` start absent.
+    pub fn new(
+        instance: impl Into<String>,
+        key: impl Into<String>,
+        outcome: Outcome,
+        summary: impl Into<String>,
+    ) -> Self {
+        Self {
+            instance: instance.into(),
+            key: key.into(),
+            outcome,
+            summary: summary.into(),
+            more: None,
+            notice_record: None,
+        }
+    }
+
+    /// Hint at where the full result is, shown on one line.
+    pub fn with_more(mut self, more: impl Into<String>) -> Self {
+        self.more = Some(more.into());
+        self
+    }
+
+    /// Display-only reference to a record stored by the calling module.
+    pub fn with_notice_record(mut self, notice_record: NoticeRecord) -> Self {
+        self.notice_record = Some(notice_record);
+        self
+    }
+
     pub fn validate(&self) -> Result<(), Refusal> {
         validate_instance(&self.instance)?;
         validate_key("key", &self.key)?;
@@ -169,16 +234,47 @@ impl FinishParams {
 }
 
 closed_params! {
+    #[non_exhaustive]
     ProgressParams {
         instance: String,
         key: String,
         text: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         notice_record: Option<NoticeRecord>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        card_id: Option<String>,
     }
 }
 
 impl ProgressParams {
+    /// Required params; `notice_record` and `card_id` start absent. Sending
+    /// a `progress` without `card_id` clears the item's card.
+    pub fn new(
+        instance: impl Into<String>,
+        key: impl Into<String>,
+        text: impl Into<String>,
+    ) -> Self {
+        Self {
+            instance: instance.into(),
+            key: key.into(),
+            text: text.into(),
+            notice_record: None,
+            card_id: None,
+        }
+    }
+
+    /// Display-only reference to a record stored by the calling module.
+    pub fn with_notice_record(mut self, notice_record: NoticeRecord) -> Self {
+        self.notice_record = Some(notice_record);
+        self
+    }
+
+    /// Set the item's approval card. Display data only.
+    pub fn with_card_id(mut self, card_id: impl Into<String>) -> Self {
+        self.card_id = Some(card_id.into());
+        self
+    }
+
     pub fn validate(&self) -> Result<(), Refusal> {
         validate_instance(&self.instance)?;
         validate_key("key", &self.key)?;
@@ -188,11 +284,15 @@ impl ProgressParams {
         if let Some(notice_record) = &self.notice_record {
             notice_record.validate()?;
         }
+        if let Some(card_id) = &self.card_id {
+            validate_key("card_id", card_id)?;
+        }
         Ok(())
     }
 }
 
 closed_params! {
+    #[non_exhaustive]
     CancelParams {
         instance: String,
         key: String,
@@ -200,6 +300,13 @@ closed_params! {
 }
 
 impl CancelParams {
+    pub fn new(instance: impl Into<String>, key: impl Into<String>) -> Self {
+        Self {
+            instance: instance.into(),
+            key: key.into(),
+        }
+    }
+
     pub fn validate(&self) -> Result<(), Refusal> {
         validate_instance(&self.instance)?;
         validate_key("key", &self.key)
@@ -207,6 +314,7 @@ impl CancelParams {
 }
 
 closed_params! {
+    #[non_exhaustive]
     SyncParams {
         instance: String,
         open: Vec<String>,
@@ -214,6 +322,14 @@ closed_params! {
 }
 
 impl SyncParams {
+    /// `open` names every item of this module that is still running.
+    pub fn new(instance: impl Into<String>, open: Vec<String>) -> Self {
+        Self {
+            instance: instance.into(),
+            open,
+        }
+    }
+
     pub fn validate(&self) -> Result<(), Refusal> {
         validate_instance(&self.instance)?;
         if self.open.len() > 4096 {
@@ -232,10 +348,15 @@ impl SyncParams {
 
 closed_params! {
     #[derive(Default)]
+    #[non_exhaustive]
     ListParams {}
 }
 
 impl ListParams {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
     pub fn validate(&self) -> Result<(), Refusal> {
         Ok(())
     }
@@ -255,11 +376,7 @@ mod tests {
 
     #[test]
     fn open_label_upper_bound_counts_unicode_scalars() {
-        let mut params = OpenParams {
-            instance: "demo-1".into(),
-            key: "work-1".into(),
-            label: "é".repeat(200),
-        };
+        let mut params = OpenParams::new("demo-1", "work-1", "é".repeat(200));
         params.validate().expect("200 scalars are allowed");
         params.label.push('é');
         let refusal = params.validate().expect_err("201 scalars must be refused");

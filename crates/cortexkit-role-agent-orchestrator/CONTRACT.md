@@ -32,7 +32,10 @@ No item ever ends because of a timer.
 
 The implementer lists `awaited-work/v1` (`PROVIDES`) in its `role.describe`
 for `agent-orchestrator/v1`. A provider module finds it by that tag; when it
-is absent, the provider module uses its own older path (section 8).
+is absent, the provider module uses its own older path (section 8). An
+implementer that accepts `card_id` (sections 4.1, 4.3 and 5) also lists
+`awaited-work-card/v1`; a provider module sends `card_id` only to an
+implementer listing it, because an older one refuses the member.
 
 The operations are `awaited_work.open`, `awaited_work.finish`,
 `awaited_work.progress`, `awaited_work.cancel`, `awaited_work.sync` and
@@ -74,12 +77,16 @@ items end as `lost`.
 
 ### 4.1 `awaited_work.open` (pinned)
 
-Params: `{instance, key, label}`.
+Params: `{instance, key, label, card_id?}`.
 
 - `key`: the provider module's own id for the work, 1 to 128 ASCII printable
   characters without spaces (for example a background task id).
 - `label`: one line that the agent and the person see, 1 to 200 characters,
   with no line breaks or other control characters.
+- `card_id`: optional. The work waits on the person's answer to this approval
+  card (for example a spending card); 1 to 128 ASCII printable characters
+  without spaces. Display data only: the apps open the card from the item.
+  Nothing about admission, delivery or settlement depends on it.
 
 `open` is sent on a route **scoped to the agent's session**. The provider module
 opens that route under the scope of the tool call it is serving, naming that
@@ -90,7 +97,7 @@ head or worker session it runs is refused `not_orchestrator_session`. A session
 that has ended is refused `session_ended`.
 
 Opening an item that is already open for the same session with the same key is
-idempotent: it answers the existing item and does not change its label. Opening
+idempotent: it answers the existing item and does not change its label or `card_id`. Opening
 a key the module already used for a different session, or a key whose item
 has ended, is refused `key_reused`. Each key names one piece of work, once.
 
@@ -139,7 +146,7 @@ Reply: `{item}`.
 
 ### 4.3 `awaited_work.progress` (pinned)
 
-Params: `{instance, key, text, notice_record?}`.
+Params: `{instance, key, text, notice_record?, card_id?}`.
 
 - `text`: 1 to 2,000 characters.
 - `notice_record`: an optional `{writer, id}` reference to a display record
@@ -156,6 +163,8 @@ Params: `{instance, key, text, notice_record?}`.
   `notice_record.writer`. A module cannot point at another module's records.
 - `notice_record` is part of the request for any idempotency or replay compare
   of `progress`: a retry sends the same value.
+- `card_id`: optional, as in `open`. It sets the item's `card_id`, and a
+  `progress` without it clears it: the work no longer waits on a card.
 
 Something the agent asked to hear about while the work runs, such as a pattern
 it is watching for appearing in a command's output. The item stays open. At
@@ -207,8 +216,9 @@ reconciling after a restart.
 {"item": {"key": "bash-7f3a", "label": "cargo test -p example", "state": "open", "opened_at_ms": 1795700000000}}
 ```
 
-`item` members: `key`, `label`, `state`, `opened_at_ms`, and `ended_at_ms`
-once the item has ended. Times are the implementer's wall clock in Unix
+`item` members: `key`, `label`, `state`, `opened_at_ms`, `ended_at_ms` once
+the item has ended, and `card_id` while the work waits on an approval card
+(sections 4.1 and 4.3). The implementer clears `card_id` when the item ends. Times are the implementer's wall clock in Unix
 milliseconds.
 
 `state` is an open string. v1 values:

@@ -1658,4 +1658,43 @@
     },
     "invalid_field": "open"
   }
+,
+  {
+    "name": "card_id minimum",
+    "request": {
+      "method": "awaited_work.open",
+      "params": {
+        "instance": "demo_1-A",
+        "key": "work!42~",
+        "label": "Check the demo files",
+        "card_id": "!"
+      }
+    }
+  },
+  {
+    "name": "card_id empty",
+    "request": {
+      "method": "awaited_work.open",
+      "params": {
+        "instance": "demo_1-A",
+        "key": "work!42~",
+        "label": "Check the demo files",
+        "card_id": ""
+      }
+    },
+    "invalid_field": "card_id"
+  },
+  {
+    "name": "card_id space",
+    "request": {
+      "method": "awaited_work.progress",
+      "params": {
+        "instance": "demo_1-A",
+        "key": "work!42~",
+        "text": "Match found",
+        "card_id": "card 7"
+      }
+    },
+    "invalid_field": "card_id"
+  }
 ]

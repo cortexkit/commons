@@ -27,6 +27,10 @@ pub struct Item {
     pub opened_at_ms: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ended_at_ms: Option<u64>,
+    /// Approval card the work waits on, present only while it waits.
+    /// Display data only: readers open the card from the item.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub card_id: Option<String>,
 }
 
 impl Item {
@@ -42,11 +46,18 @@ impl Item {
             state,
             opened_at_ms,
             ended_at_ms: None,
+            card_id: None,
         }
     }
 
     pub fn with_ended_at_ms(mut self, ended_at_ms: u64) -> Self {
         self.ended_at_ms = Some(ended_at_ms);
+        self
+    }
+
+    /// Name the approval card this work waits on. Display data only.
+    pub fn with_card_id(mut self, card_id: impl Into<String>) -> Self {
+        self.card_id = Some(card_id.into());
         self
     }
 }

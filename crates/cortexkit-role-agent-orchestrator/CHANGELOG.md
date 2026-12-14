@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.3.0
+
+- Add optional `card_id` to `awaited_work.open` and `awaited_work.progress`
+  params and to the item they answer, with the same bounds as `key` and an
+  `invalid_params` refusal naming `card_id`. An implementer that accepts it
+  lists `awaited-work-card/v1` (`AWAITED_WORK_CARD`). Omission keeps the old
+  request and reply bytes.
+- Mark every closed params struct `#[non_exhaustive]` and add `new`
+  constructors (plus `with_*` builders for the optional members), so later
+  optional members stay additive. Struct literals outside the crate no longer
+  compile.
+
 ## 0.2.0
 
 - Add optional `notice_record: {writer, id}` display-record references to
