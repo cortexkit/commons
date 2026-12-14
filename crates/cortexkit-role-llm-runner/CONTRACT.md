@@ -8080,8 +8080,8 @@ every request, answer and refusal.
   `on_system_rebuild` and `on_history_rebuild` at the first run that starts
   with the prefix, the system text or the history rebuilt (a compaction
   fold, a model switch, an effort change that rides `effort_change`, a
-  `session.flush_prefix`). An effort change that keeps the cache (§9.3.6) is
-  not a rebuild. Applying it moves
+  `session.flush_prefix`); `on_next_view` at its view point (below). An
+  effort change that keeps the cache (§9.3.6) is not a rebuild. Applying it moves
   `applied_generation` to its generation and sets `effective`, and clears
   `pending` (§10).
 - [pinned] A pending change whose fetched tools and system text are
@@ -8392,9 +8392,68 @@ every request, answer and refusal.
   exactly when the first difference is the request's first message after the
   system text and tools.
 - [pinned] A riding point is a reconcile point for `notes_until_rebuild` and
-  meets the `on_history_rebuild` rung. It meets `on_system_rebuild` or
-  `on_prefix_rebuild` only when the request also rebuilds the system text or
-  the whole prefix, as those rungs already require.
+  meets the `on_history_rebuild` and `on_next_view` rungs. It meets
+  `on_system_rebuild` or `on_prefix_rebuild` only when the request also
+  rebuilds the system text or the whole prefix, as those rungs already
+  require.
+
+**The `on_next_view` rung.**
+
+An owner uses this rung when a change has waited long enough that it
+accepts one rewrite of the tools, the system text and the first history
+message, but wants that rewrite to ride a request that rewrites part of the
+history anyway. The compaction view already changes the request from its
+first changed message on, so applying there costs the prefix before that
+message, not a second rewrite of everything after it.
+
+- [pinned] `on_next_view` sits between `on_history_rebuild` and
+  `immediately` in `rungs::ALL`. A runner lists it in `rungs` only for a
+  surface on a session where it implements this section; an owner sends it
+  (in `session.refresh` or `session.refresh_policy`) only when the session
+  lists it for every surface the change touches. Otherwise the runner
+  refuses it `rung_unsupported {surface, rung}` and writes nothing.
+- [pinned] **View point.** A model request is a view point for a pending
+  change when it is the first request the session sends that renders a
+  compaction view newer than the view the session's last request before the
+  change's acceptance rendered. Any kind of view counts: a fold, a history
+  refresh and a drop-only view alike. "Newer" means a higher `view_version`
+  (`compaction-provider` §6). A view the runner refuses or defers is not
+  rendered, so it makes no view point until a request renders it. A view
+  that was already applied when the change was accepted never makes a view
+  point for it.
+- [pinned] A request that re-sends the same step after a provider refusal
+  (for example after riding `over_limit` for a context-length refusal) is
+  not a view point, even when it is the first request to render a newer
+  view: applying a change inside a re-sent step would break that step's
+  replay and attribution. The view point moves to the session's next
+  request that begins a step or a run.
+- [pinned] A change accepted after a step durably began waits for the
+  session's next eligible boundary. This holds when that step resumes after
+  a restart, even if the resumed step renders a newer view: the cutoff is
+  the moment the step first began, not the moment its request is sent or
+  re-sent.
+- [pinned] `on_next_view` is also met wherever `on_history_rebuild` is met:
+  at a riding point, and at the first run that starts with the history
+  rebuilt.
+- [pinned] **Where it applies.** On a session declaring `mid_run_apply`, the
+  runner applies the change at the view point itself, in that step, before
+  it sends the request, also inside a run. On any other session it applies
+  at the start of the first run that begins at or after the view point: a
+  view landing inside a run marks the point, and the change applies at the
+  next run's first request.
+- [pinned] A mid-run apply at a view point follows the **Order**,
+  **Calls in flight**, **Scope** and **Signed reasoning** rules of a mid-run
+  riding point (below), with one addition to Order: the view the request
+  renders is the newest view the runner holds after the `compaction.ride`
+  with cause `surface_change`, so a fold the ride triggers lands in the same
+  rewrite. The same requests never apply it mid-run: a fork's request, a
+  code-mode program's request and a change that needs a host relaunch
+  (`refresh_relaunch`) wait for a run's first request at or after the view
+  point.
+- [pinned] A runner decides a view point from durable session state only:
+  the `view_version` its last sent request rendered and the one the change
+  was accepted under, both recorded. After a restart it reaches the same
+  answer for the same request.
 
 **Session-level `mid_run_apply`.**
 

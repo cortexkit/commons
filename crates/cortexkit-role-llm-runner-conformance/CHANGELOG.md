@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.19.31
+
+- Build against `cortexkit-role-llm-runner` 0.10.30 (the `on_next_view`
+  rung). No new cases yet; the rung's case follows in a later release.
+
 ## 0.19.30
 
 - Pin llm-runner 0.10.29. Validate `session.head.fallback` when present,

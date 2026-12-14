@@ -728,11 +728,17 @@ pub mod rungs {
     pub const ON_PREFIX_REBUILD: &str = "on_prefix_rebuild";
     pub const ON_SYSTEM_REBUILD: &str = "on_system_rebuild";
     pub const ON_HISTORY_REBUILD: &str = "on_history_rebuild";
+    /// Applies at the next request that renders a newer compaction view of
+    /// any kind, mid-run on `mid_run_apply` sessions (CONTRACT §10.2, "The
+    /// `on_next_view` rung"). Dearer than `on_history_rebuild` because a
+    /// history refresh or drop-only view keeps the first history message.
+    pub const ON_NEXT_VIEW: &str = "on_next_view";
     pub const IMMEDIATELY: &str = "immediately";
     pub const ALL: &[&str] = &[
         ON_PREFIX_REBUILD,
         ON_SYSTEM_REBUILD,
         ON_HISTORY_REBUILD,
+        ON_NEXT_VIEW,
         IMMEDIATELY,
     ];
 }

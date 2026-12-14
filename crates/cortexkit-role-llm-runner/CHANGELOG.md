@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.10.30
+
+- Add the `on_next_view` change-policy rung (§10.2, "The `on_next_view`
+  rung"), between `on_history_rebuild` and `immediately` in `rungs::ALL`. A
+  pending change under it applies at the first request that renders a newer
+  compaction view of any kind (fold, history refresh or drop-only), or
+  wherever `on_history_rebuild` is met: mid-run on `mid_run_apply` sessions
+  with the riding-point order and exclusions, otherwise at the next run's
+  first request. Runners list it in `rungs` only where they implement it;
+  owners send it only to sessions that list it.
+
 ## 0.10.29
 
 - Add `head_fallback` and the optional `session.head` member `fallback`: the
