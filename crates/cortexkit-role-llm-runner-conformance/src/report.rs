@@ -47,6 +47,13 @@ const TAG_READ: &[Capability] = &[
     Queue,
     TranscriptReads,
 ];
+const TAG_READ_HISTORY: &[Capability] = &[
+    Capability::TagReadHistory,
+    Capability::TagRead,
+    Capability::RunToolCalls,
+    Queue,
+    TranscriptReads,
+];
 const CACHE: &[Capability] = &[Capability::CachePolicy, Queue, TranscriptReads];
 const SESSION_CLASS: &[Capability] = &[Capability::SessionClass, Queue, TranscriptReads];
 const PLAN_VIEW: &[Capability] = &[Capability::PlanView, Queue, TranscriptReads];
@@ -308,6 +315,8 @@ pub const CASES: &[CaseSpec] = &[
     case("tag_read_unknown_tag", TAG_READ, "a number not shown in the call's model request is refused unknown_tag"),
     case("tag_read_non_owner", TAG_READ, "a non-owner route is refused scope_owner_mismatch before lookup"),
     CaseSpec { name: "tag_read_undeclared", requires: READS, requires_any: &[], requires_undeclared_any: &[Capability::TagRead], checks: "a runner without tag_read refuses the selector naming tag" },
+    case("tag_read_history_below_cut", TAG_READ_HISTORY, "a tag below the citing request's window resolves only with window: history; inapplicable without a cut fixture"),
+    CaseSpec { name: "tag_read_history_undeclared", requires: &[Capability::TagRead, TranscriptReads], requires_any: &[], requires_undeclared_any: &[Capability::TagReadHistory], checks: "a runner with tag_read but without tag_read_history refuses either explicit window naming window" },
     case("notice_keep_owner_served", &[Capability::NoticeKeep, Capability::MessageMarks, Capability::HostHistory, Queue, TranscriptReads], "an owner's kept notice is accepted and survives opted-in reads, raw history and display without changing bodies or history versions"),
     case("notice_keep_requires_notice", &[Capability::NoticeKeep, Queue, TranscriptReads], "keep without notice refuses invalid_params naming keep before any write"),
     case("notice_keep_owner_only", &[Capability::NoticeKeep, Queue, TranscriptReads], "a non-owner carrier cannot keep a notice; refusal names keep before any write"),

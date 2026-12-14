@@ -24,7 +24,7 @@
 //!
 use serde::{Deserialize, Deserializer, Serialize};
 
-pub use crate::tag_read::{TagReadAnswer, TagReadRequest};
+pub use crate::tag_read::{TagReadAnswer, TagReadRequest, TagWindow};
 use serde_json::{Map, Value};
 
 pub mod descriptors;

@@ -1,12 +1,12 @@
 use cortexkit_role_llm_runner::{
     errors, ops,
-    read::{ReadRequest, TagReadAnswer, TagReadRequest},
+    read::{ReadRequest, TagReadAnswer, TagReadRequest, TagWindow},
     tool_calls::ToolCallsPage,
 };
 use serde_json::json;
 
 use crate::{
-    cases::{Case, Ending},
+    cases::{Case, Ending, Session},
     drive::{call, decode, expect_error, expect_field, expect_ok, head, read, read_all},
     route::RunnerRoute,
     subject::{LlmRunnerSubject, Script, ScriptedPart, ScriptedTurn},
@@ -20,19 +20,17 @@ where
     S::Route: RunnerRoute,
 {
     let scripted_call = case.mint.call("tag-citation");
-    let mut session = case
-        .open(
-            name,
-            Script {
-                turns: vec![
-                    ScriptedTurn::new(vec![case.mint.text("ready").0]),
-                    ScriptedTurn::new(vec![ScriptedPart::ToolCall(scripted_call.clone())]),
-                    ScriptedTurn::new(vec![case.mint.text("done").0]),
-                    ScriptedTurn::new(vec![case.mint.text("after-undo").0]),
-                ],
-            },
-        )
-        .await?;
+    let history = name == "tag_read_history_below_cut";
+    let mut turns = vec![
+        ScriptedTurn::new(vec![case.mint.text("ready").0]),
+        ScriptedTurn::new(vec![ScriptedPart::ToolCall(scripted_call.clone())]),
+        ScriptedTurn::new(vec![case.mint.text("done").0]),
+        ScriptedTurn::new(vec![case.mint.text("after-undo").0]),
+    ];
+    if history {
+        turns.insert(1, ScriptedTurn::new(vec![case.mint.text("seen").0]));
+    }
+    let mut session = case.open(name, Script { turns }).await?;
     if name == "tag_read_undeclared" {
         let before = head(&session.route).await?;
         let error = expect_error(
@@ -50,14 +48,30 @@ where
         }
         return Ok(Ending::Passed);
     }
+    if name == "tag_read_history_undeclared" {
+        let before = head(&session.route).await?;
+        for window in [TagWindow::Request, TagWindow::History] {
+            let request = TagReadRequest::new(1, "no-call").with_window(window);
+            let error = expect_error(
+                name,
+                call(&session.route, ops::SESSION_READ, json!(request)).await?,
+            )?;
+            expect_field(name, &error, errors::INVALID_PARAMS, "window")?;
+        }
+        if head(&session.route).await? != before {
+            return Err("undeclared tag read window wrote session state".into());
+        }
+        return Ok(Ending::Passed);
+    }
 
     case.run_prompt(&mut session, "establish the session")
         .await?;
     let marker = case.mint.next("person-words");
-    let resolution = matches!(
-        name,
-        "tag_read_person" | "tag_read_before_cut" | "tag_read_before_undo"
-    );
+    let resolution = history
+        || matches!(
+            name,
+            "tag_read_person" | "tag_read_before_cut" | "tag_read_before_undo"
+        );
     let target = if resolution {
         let Some((mid, part)) = case
             .subject
@@ -98,6 +112,25 @@ where
     } else {
         None
     };
+    let before_cut_tag = if let Some((entry, _, key)) = target.as_ref().filter(|_| history) {
+        // Show the entry so we can capture its tag before the cut hides it.
+        case.run_prompt(&mut session, "show the earlier entry")
+            .await?;
+        let Some(tag) = case
+            .subject
+            .shown_part_number(&session.name, &entry.mid, key)
+        else {
+            return Ok(Ending::Inapplicable(
+                "adapter cannot observe model-visible part numbers".into(),
+            ));
+        };
+        if let Some(reason) = cut_fixture_problem(case, &session, entry.ordinal).await? {
+            return Ok(Ending::Inapplicable(reason));
+        }
+        Some(tag)
+    } else {
+        None
+    };
     let (_, end) = case
         .run_prompt(&mut session, "make the citing call")
         .await?;
@@ -121,29 +154,17 @@ where
         .ok_or("scripted call has no call_key")?;
 
     if let Some((entry, part, key)) = target {
-        let Some(tag) = case
-            .subject
-            .shown_part_number(&session.name, &entry.mid, &key)
-        else {
+        let Some(tag) = before_cut_tag.or_else(|| {
+            case.subject
+                .shown_part_number(&session.name, &entry.mid, &key)
+        }) else {
             return Ok(Ending::Inapplicable(
                 "adapter cannot observe model-visible part numbers".into(),
             ));
         };
         if name == "tag_read_before_cut" {
-            if let Err(error) = case
-                .subject
-                .compact_in_host(case.handle.inner(), &session.name)
-                .await
-            {
-                return Ok(Ending::Inapplicable(format!(
-                    "adapter cannot produce a cut: {error}"
-                )));
-            }
-            let cut = head(&session.route).await?;
-            if cut.cut.is_none() || !cut.first_ordinal.is_some_and(|first| first > entry.ordinal) {
-                return Ok(Ending::Inapplicable(
-                    "compaction fixture did not cut the target entry".into(),
-                ));
+            if let Some(reason) = cut_fixture_problem(case, &session, entry.ordinal).await? {
+                return Ok(Ending::Inapplicable(reason));
             }
         }
         if name == "tag_read_before_undo" {
@@ -169,7 +190,25 @@ where
                 )));
             }
         }
-        let request = TagReadRequest::new(tag, call_key.clone());
+        let mut request = TagReadRequest::new(tag, call_key.clone());
+        if history {
+            for selector in [
+                request.clone(),
+                request.clone().with_window(TagWindow::Request),
+            ] {
+                let error = expect_error(
+                    name,
+                    call(&session.route, ops::SESSION_READ, json!(selector)).await?,
+                )?;
+                if error.code != errors::UNKNOWN_TAG {
+                    return Err(format!(
+                        "request window refused {}, not unknown_tag",
+                        error.code
+                    ));
+                }
+            }
+            request = request.with_window(TagWindow::History);
+        }
         let answer: TagReadAnswer = decode(
             name,
             expect_ok(
@@ -357,4 +396,28 @@ where
         }
     }
     Ok(Ending::Passed)
+}
+
+async fn cut_fixture_problem<S: LlmRunnerSubject>(
+    case: &Case<'_, S>,
+    session: &Session<S::Route>,
+    ordinal: u64,
+) -> Result<Option<String>, String>
+where
+    S::Route: RunnerRoute,
+{
+    if let Err(error) = case
+        .subject
+        .compact_in_host(case.handle.inner(), &session.name)
+        .await
+    {
+        return Ok(Some(format!("adapter cannot produce a cut: {error}")));
+    }
+    let cut = head(&session.route).await?;
+    if cut.cut.is_none() || cut.first_ordinal.is_none_or(|first| first <= ordinal) {
+        return Ok(Some(
+            "compaction fixture did not cut the target entry".into(),
+        ));
+    }
+    Ok(None)
 }

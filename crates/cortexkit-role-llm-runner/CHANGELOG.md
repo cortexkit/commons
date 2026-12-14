@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.10.28
+
+- Add `tag_read_history` and the optional `session.read` tag selector `window`.
+  History lookup can link a display reply to an entry below the citing request's
+  compaction window. Omitting the window keeps the existing lookup; either
+  explicit value requires the capability, which in turn requires `tag_read`.
+
 ## 0.10.27
 
 - `session.send` and `session.send_status` replies can describe a pending

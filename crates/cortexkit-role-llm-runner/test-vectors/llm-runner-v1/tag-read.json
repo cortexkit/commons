@@ -27,5 +27,19 @@
     {"request":{"tag":7,"call_key":"call-before-undo","max_bytes":100},"field":"max_bytes"},
     {"request":{"tag":7,"call_key":"call-before-undo","include_display_facts":false},"field":"include_display_facts"},
     {"request":{"tag":7,"call_key":"call-before-undo","session":"other"},"field":"session"}
+  ],
+  "window_requests": [
+    {"tag":7,"call_key":"call-after-cut","window":"request"},
+    {"tag":7,"call_key":"call-after-cut","window":"history"}
+  ],
+  "window_invalid": [
+    {"request":{"tag":7,"call_key":"call-after-cut","window":"current"},"field":"window"},
+    {"request":{"tag":7,"call_key":"call-after-cut","window":null},"field":"window"},
+    {"request":{"tag":7,"call_key":"call-after-cut","window":7},"field":"window"},
+    {"request":{"tag":7,"call_key":"call-after-cut","window":{"request":null}},"field":"window"}
+  ],
+  "window_refusals": [
+    {"request":{"tag":7,"call_key":"call-after-cut","window":"request"},"tag_read_history":false,"code":"invalid_params","field":"window"},
+    {"request":{"tag":7,"call_key":"call-after-cut","window":"history"},"tag_read_history":false,"code":"invalid_params","field":"window"}
   ]
 }

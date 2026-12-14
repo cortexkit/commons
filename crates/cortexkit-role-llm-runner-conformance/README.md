@@ -297,6 +297,13 @@ The unseen-tag probe checks both an unassigned number and a number assigned
 only after the citing call. Cases use `run.tool_calls` to obtain real keys.
 Only the undeclared probe applies without `tag_read`.
 
+The history case captures a tag before a compaction cut hides its entry from
+the citing request. The runner must resolve the tag with `window: "history"`
+and return `unknown_tag` with `window: "request"` or no window. The case is
+inapplicable unless the adapter can observe the tag and produce the cut.
+Without `tag_read_history`, the runner must refuse either explicit value with
+`invalid_params` naming `window`.
+
 `seed_tag_read_person` seeds a host-typed entry, not a module send, and defaults
 to unsupported. `shown_part_number` observes actual model-visible numbers,
 never numbers reconstructed from ordinals. Cut and undo probes use the existing

@@ -406,6 +406,7 @@ format stays between the catalog and the runner.
 | `notice_with_speaks_for` | `session.send`, `session.read`, `session.history`; requires `message_marks`; combined notice/agent marks and optional agent display names | §9.7.3a |
 | `notice_keep` | `session.send`, `session.read`, `session.history`; requires `message_marks` | §9.7.4 |
 | `tag_read` | `session.read` with a call-fixed part tag; requires `message_senders`, `message_marks`, `client_message_id` and `read_display_facts` | §9.6.1 |
+| `tag_read_history` | the tag selector's `window: "history"`, looking a number up below the citing request's window; requires `tag_read` | §9.6.1 |
 | `live_events` | `session.subscribe` with typed events, `seq` and the attach replay | §7.1 |
 | `live_ids` | `session.subscribe` with opt-in provisional display ids (requires `live_events`; added in 0.7.46) | §7.1 |
 | `block_order` | `session.subscribe` with opt-in block announcements and `order` on live frames, and `session.read`'s `part_orders` (requires `live_events` and `read_display_facts`; added in 0.10.24) | §7.1, §4.2 |
@@ -5224,13 +5225,18 @@ Opaque per-part identities are carried by `part_digests` or, for an
   `message_marks`, `client_message_id` and `read_display_facts`. `check_describe`
   refuses missing prerequisites as `tag_read_without_message_senders`,
   `tag_read_without_message_marks`, `tag_read_without_client_message_id` and
-  `tag_read_without_read_display_facts`.
+  `tag_read_without_read_display_facts`. A runner declaring `tag_read_history`
+  also declares `tag_read`; `check_describe` refuses it without as
+  `tag_read_history_without_tag_read`.
 - [pinned] A `session.read` body carrying `tag` is parsed as the tag selector,
-  not a page request: `{tag: u64, call_key: string}`
-  (`read::TagReadRequest`). Any other member, including position, paging,
-  formatting or session-identity fields, refuses `invalid_params` naming that
-  member. A missing or malformed required member names `tag` or `call_key`.
-  A runner without `tag_read` refuses the selector naming `tag`.
+  not a page request: `{tag: u64, call_key: string, window?: "request" |
+  "history"}` (`read::TagReadRequest`, `read::TagWindow`). Any other member,
+  including position, paging, formatting or session-identity fields, refuses
+  `invalid_params` naming that member. A missing or malformed required member
+  names `tag` or `call_key`. A runner without `tag_read` refuses the selector
+  naming `tag`. A runner without `tag_read_history` refuses any `window`
+  member naming `window`, and every runner refuses another `window` value the
+  same way. `"request"` means exactly what an absent `window` means.
 - [pinned] Only the session's owner on its own plain session route is admitted;
   take the session from the route, never the body. Listed readers and flow- or
   run-scoped routes are not owners (§10.1). Refuse all other callers with
@@ -5285,6 +5291,27 @@ Opaque per-part identities are carried by `part_digests` or, for an
   to a later call. Numbers assigned before history was transferred into the
   session from another runner, or imported, belong to the source, not the
   serving runner, and refuse `unknown_tag`.
+- [pinned] With `window: "history"`, the runner does not require the citing
+  request to have shown the tag. It looks `tag` up in the session's active
+  path as that path stood when the model request that produced `call_key` was
+  rendered, including parts below every compaction cut. A number names at most
+  one part on the active path at any moment (compaction contract T4), so this
+  is well defined even after a revert gave a removed number to a new part: the
+  answer is the part holding the number at that render. A runner whose numbers
+  are never given to another part (no revert removes stored parts) may resolve
+  against the current history, since the result is the same. Everything else
+  in this section stays: the owner-only route, `call_key` naming one of this
+  session's own surviving calls (`unknown_call`), the answer shape, its display
+  facts and `host`. The read still refuses `unknown_tag` for a number above the
+  highest one assigned at that render, for a number in a `numbers_unknown`
+  stretch (with `detail.cause: "numbers_unknown"`), for a number assigned
+  before history was transferred into the session or imported, and for a part
+  a later undo removed.
+- [pinned] Readers send `window: "history"` only to link a display reply to
+  an earlier message. A citation of words, such as a quote or a verified-word
+  check, keeps the default rule: its tag must have been shown to the citing
+  call. The answer does not say which window answered it; the reader knows
+  what it asked. All the citation rules above still apply to a history answer.
 - The application coordinating agents resolves when the citing call reaches it
   and stores the answer, so readers never resolve a tag twice.
 

@@ -26,7 +26,7 @@ fn subject(defect: Option<&'static str>, enabled: bool) -> FakeSubject {
 async fn tag_read_faithful_runner_passes() {
     let report = run(&subject(None, true)).await;
     for name in cases_of(&["tag_read_"]) {
-        if name == "tag_read_undeclared" {
+        if matches!(name, "tag_read_undeclared" | "tag_read_history_below_cut") {
             assert!(
                 matches!(report.outcome(name), Some(CaseOutcome::Inapplicable { .. })),
                 "{}",
@@ -63,10 +63,15 @@ async fn tag_read_undeclared_runs_only_undeclared_case() {
 #[tokio::test]
 async fn tag_read_missing_cut_or_undo_hook_is_honestly_inapplicable() {
     let mut subject = subject(None, true);
+    subject.capabilities.insert(Capability::TagReadHistory);
     subject.cannot_compact_in_host = true;
     subject.cannot_revert = true;
     let report = run(&subject).await;
-    for name in ["tag_read_before_cut", "tag_read_before_undo"] {
+    for name in [
+        "tag_read_before_cut",
+        "tag_read_before_undo",
+        "tag_read_history_below_cut",
+    ] {
         assert!(
             matches!(report.outcome(name), Some(CaseOutcome::Inapplicable { .. })),
             "{}",
@@ -88,7 +93,10 @@ async fn rejects(defect: &'static str, name: &str, reason: &str) {
     assert!(failure.contains(reason), "{name}: {failure}");
     println!("FAIL {name}: {failure}");
     for other in cases_of(&["tag_read_"]) {
-        if other != name && other != "tag_read_undeclared" && name != "tag_read_undeclared" {
+        if other != name
+            && !matches!(other, "tag_read_undeclared" | "tag_read_history_below_cut")
+            && name != "tag_read_undeclared"
+        {
             assert_eq!(
                 report.outcome(other),
                 Some(&CaseOutcome::Passed),
@@ -142,4 +150,38 @@ async fn tag_read_faulty_runner_admits_non_owner() {
 #[tokio::test]
 async fn tag_read_faulty_runner_accepts_undeclared_selector() {
     rejects("undeclared", "tag_read_undeclared", "not invalid_params").await;
+}
+
+#[tokio::test]
+async fn tag_read_history_faithful_runner_passes() {
+    let mut subject = subject(None, true);
+    subject.capabilities.insert(Capability::TagReadHistory);
+    let report = run(&subject).await;
+    assert_passed(&report, "tag_read_history_below_cut");
+    assert!(matches!(
+        report.outcome("tag_read_history_undeclared"),
+        Some(CaseOutcome::Inapplicable { .. })
+    ));
+    assert_none_failed_but(&report, &[]);
+}
+
+#[tokio::test]
+async fn tag_read_history_faulty_runner_uses_request_window() {
+    let name = "tag_read_history_below_cut";
+    let mut subject = subject(Some("history_window"), true);
+    subject.capabilities.insert(Capability::TagReadHistory);
+    let report = run(&subject).await;
+    let failure = failed(&report, name);
+    assert!(failure.contains("unknown_tag"), "{name}: {failure}");
+    assert_none_failed_but(&report, &[name]);
+}
+
+#[tokio::test]
+async fn tag_read_history_faulty_runner_accepts_undeclared_window() {
+    rejects(
+        "history_undeclared",
+        "tag_read_history_undeclared",
+        "not invalid_params",
+    )
+    .await;
 }

@@ -1,21 +1,60 @@
-//! Resolve a model-visible part number in the request that produced a call.
+//! Resolve a model-visible part number as of the request that produced a call.
 //!
 //! The call fixes the meaning: present-day numbering may name another message
-//! after an undo. Runners retain the request's mapping, not a current tag index.
+//! after an undo.
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 
 use crate::{errors, read::ReadMessage, scope_admission::ScopeKind};
 
+/// Where to find a part number as of the call's model request.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+#[non_exhaustive]
+pub enum TagWindow {
+    /// Only parts shown in the request. This is also the meaning of omission.
+    #[default]
+    Request,
+    /// The active path at render time, including parts below compaction cuts.
+    History,
+}
+
+impl<'de> Deserialize<'de> for TagWindow {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        match String::deserialize(deserializer)?.as_str() {
+            "request" => Ok(Self::Request),
+            "history" => Ok(Self::History),
+            value => Err(serde::de::Error::unknown_variant(
+                value,
+                &["request", "history"],
+            )),
+        }
+    }
+}
+
 /// A flat `session.read` selector, parsed instead of a page request when `tag`
-/// is present. Display facts are always included; no other members are legal.
+/// is present. Display facts are always included; paging and formatting flags
+/// are not allowed.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 #[non_exhaustive]
 pub struct TagReadRequest {
     pub tag: u64,
     pub call_key: String,
+    /// Omit for request-window lookup without requiring `tag_read_history`.
+    #[serde(
+        default,
+        deserialize_with = "deserialize_window",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub window: Option<TagWindow>,
+}
+
+fn deserialize_window<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<TagWindow>, D::Error> {
+    TagWindow::deserialize(deserializer).map(Some)
 }
 
 impl TagReadRequest {
@@ -23,7 +62,13 @@ impl TagReadRequest {
         Self {
             tag,
             call_key: call_key.into(),
+            window: None,
         }
+    }
+
+    pub fn with_window(mut self, window: TagWindow) -> Self {
+        self.window = Some(window);
+        self
     }
 
     /// Decode a selector, returning the exact `invalid_params` field on error.
@@ -32,7 +77,7 @@ impl TagReadRequest {
         let object = params.as_object().ok_or("tag")?;
         if let Some(field) = object
             .keys()
-            .find(|key| *key != "tag" && *key != "call_key")
+            .find(|key| !matches!(key.as_str(), "tag" | "call_key" | "window"))
         {
             return Err(field.clone());
         }
@@ -41,12 +86,28 @@ impl TagReadRequest {
             .get("call_key")
             .and_then(Value::as_str)
             .ok_or("call_key")?;
-        Ok(Self::new(tag, call_key))
+        let window = object
+            .get("window")
+            .map(TagWindow::deserialize)
+            .transpose()
+            .map_err(|_| "window")?;
+        Ok(Self {
+            window,
+            ..Self::new(tag, call_key)
+        })
     }
 
     /// A runner without `tag_read` refuses the selector naming `tag`.
     pub fn check_declared(&self, declared: bool) -> Result<(), &'static str> {
         declared.then_some(()).ok_or("tag")
+    }
+
+    /// After checking `tag_read`, check whether `tag_read_history` was declared.
+    /// Even an explicit request window requires the capability.
+    pub fn check_window_declared(&self, declared: bool) -> Result<(), &'static str> {
+        (self.window.is_none() || declared)
+            .then_some(())
+            .ok_or("window")
     }
 
     /// Only the session owner's plain session route may resolve a tag. All
@@ -66,8 +127,8 @@ impl TagReadRequest {
     }
 }
 
-/// The entry as shown in the call's model request, with ordinary read display
-/// facts, and the zero-based stored top-level part index the tag names.
+/// The entry and zero-based stored top-level part index named by the tag at
+/// render time. The entry includes ordinary read display facts.
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
 #[serde(try_from = "AnswerWire")]
 #[non_exhaustive]

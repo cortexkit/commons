@@ -191,6 +191,8 @@ pub enum Capability {
     NoticeKeep,
     /// Resolve model-visible part numbers in the request that produced a call.
     TagRead,
+    /// Resolve a tag with `window: "history"` even when its entry was hidden by compaction.
+    TagReadHistory,
     /// Opt-in client ids, tool times, assistant completion times and reasoning
     /// summaries on raw read entries.
     ReadDisplayFacts,
@@ -331,6 +333,7 @@ impl Capability {
         Self::NoticeWithSpeaksFor,
         Self::NoticeKeep,
         Self::TagRead,
+        Self::TagReadHistory,
         Self::ReadDisplayFacts,
         Self::SendIds,
         Self::SendStatus,
@@ -428,6 +431,7 @@ impl Capability {
             Self::NoticeWithSpeaksFor => groups::NOTICE_WITH_SPEAKS_FOR,
             Self::NoticeKeep => groups::NOTICE_KEEP,
             Self::TagRead => groups::TAG_READ,
+            Self::TagReadHistory => groups::TAG_READ_HISTORY,
             Self::ReadDisplayFacts => groups::READ_DISPLAY_FACTS,
             Self::SendIds => groups::SEND_IDS,
             Self::SendStatus => groups::SEND_STATUS,

@@ -1082,8 +1082,7 @@ struct UserCommandRec {
 #[derive(Clone, Debug, Default)]
 struct Sess {
     pre_delivery: BTreeMap<String, Value>,
-    tag_read_requests:
-        BTreeMap<String, BTreeMap<u64, cortexkit_role_llm_runner::read::TagReadAnswer>>,
+    tag_read_requests: BTreeMap<String, tag_read::Snapshot>,
     opened_by_adopt: bool,
     frozen_opener: Option<String>,
     number_offset: u64,

@@ -1,16 +1,24 @@
 use super::*;
 use cortexkit_role_llm_runner::{
-    read::{TagReadAnswer, TagReadRequest},
+    read::{TagReadAnswer, TagReadRequest, TagWindow},
     scope_admission::ScopeKind,
 };
 
-pub(super) fn snapshot(module: &Module, sess: &Sess) -> BTreeMap<u64, TagReadAnswer> {
+#[derive(Clone, Debug)]
+pub(super) struct Snapshot {
+    first_ordinal: u64,
+    entries: BTreeMap<u64, TagReadAnswer>,
+}
+
+pub(super) fn snapshot(module: &Module, sess: &Sess) -> Snapshot {
     let numbers = part_numbers(sess);
+    let history = module.world.serves(groups::TAG_READ_HISTORY);
     let mut result = BTreeMap::new();
     for message in sess
-        .messages
+        .archive
         .iter()
-        .filter(|message| message.ordinal >= sess.first_ordinal)
+        .chain(&sess.messages)
+        .filter(|message| history || message.ordinal >= sess.first_ordinal)
     {
         let mut entry = module.read_message(sess, message);
         entry.client_message_id = message.client_message_id.clone();
@@ -29,7 +37,10 @@ pub(super) fn snapshot(module: &Module, sess: &Sess) -> BTreeMap<u64, TagReadAns
             }
         }
     }
-    result
+    Snapshot {
+        first_ordinal: sess.first_ordinal,
+        entries: result,
+    }
 }
 
 pub(super) fn read(module: &Module, stamp: &RouteStamp, session: &str, params: &Value) -> Reply {
@@ -45,6 +56,13 @@ pub(super) fn read(module: &Module, stamp: &RouteStamp, session: &str, params: &
         Ok(request) => request,
         Err(field) => return invalid(&field),
     };
+    if defect != Some("history_undeclared") {
+        if let Err(field) =
+            request.check_window_declared(module.world.serves(groups::TAG_READ_HISTORY))
+        {
+            return invalid(field);
+        }
+    }
     let kind = match stamp.scope.as_ref().map(|scope| scope.scope_ref.as_str()) {
         Some("flow-scope") => ScopeKind::Flow { flow_id: "flow" },
         Some("run-scope") => ScopeKind::Run { run_id: "run" },
@@ -88,7 +106,22 @@ pub(super) fn read(module: &Module, stamp: &RouteStamp, session: &str, params: &
     if defect == Some("cut") && session.contains("tag_read_before_cut") && !sess.cuts.is_empty() {
         return refuse(errors::UNKNOWN_TAG, None);
     }
-    let Some(mut answer) = saved.get(&request.tag).cloned() else {
+    let history = request.window == Some(TagWindow::History) && defect != Some("history_window");
+    let Some(mut answer) = saved
+        .entries
+        .get(&request.tag)
+        .filter(|answer| {
+            if history {
+                sess.archive
+                    .iter()
+                    .chain(&sess.messages)
+                    .any(|message| message.mid == answer.entry.mid)
+            } else {
+                answer.entry.ordinal >= saved.first_ordinal
+            }
+        })
+        .cloned()
+    else {
         return if defect == Some("unknown_tag") {
             Reply::Response(json!({}))
         } else {

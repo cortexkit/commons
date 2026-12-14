@@ -420,6 +420,12 @@ fn gate(spec: &CaseSpec, declared: &BTreeSet<Capability>) -> Option<CaseOutcome>
             reason: "tag_read is not declared".into(),
         });
     }
+    if spec.name == "tag_read_history_below_cut" && !declared.contains(&Capability::TagReadHistory)
+    {
+        return Some(CaseOutcome::Inapplicable {
+            reason: "tag_read_history is not declared".into(),
+        });
+    }
     if spec.name.starts_with("notice_keep_")
         && spec.name != "notice_keep_undeclared"
         && !declared.contains(&Capability::NoticeKeep)

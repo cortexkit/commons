@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.19.29
+
+- Pin llm-runner 0.10.28. Check that a tag hidden by compaction resolves only
+  with `window: "history"`, and that a runner without `tag_read_history` refuses
+  both `"request"` and `"history"` with `invalid_params` naming `window`.
+
 ## 0.19.28
 
 - Let adapters declare that their runner never resets an unstored message

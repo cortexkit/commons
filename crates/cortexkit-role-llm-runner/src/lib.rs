@@ -306,6 +306,9 @@ pub mod capabilities {
     /// Requires [`MESSAGE_SENDERS`], [`MESSAGE_MARKS`], [`CLIENT_MESSAGE_ID`]
     /// and [`READ_DISPLAY_FACTS`].
     pub const TAG_READ: &str = "tag_read";
+    /// Resolve a tag below the citing request's window with `window: "history"`.
+    /// Requires [`TAG_READ`].
+    pub const TAG_READ_HISTORY: &str = "tag_read_history";
     /// Opt-in trusted relay headers and verified, header-free display facts.
     pub const SENDER_ATTRIBUTION: &str = "sender_attribution";
     /// Notice display facts and live delivery events, without transcript entries.
@@ -587,6 +590,7 @@ pub mod capabilities {
             &[ops::SESSION_SEND, ops::SESSION_READ, ops::SESSION_HISTORY],
         ),
         (TAG_READ, &[ops::SESSION_READ]),
+        (TAG_READ_HISTORY, &[ops::SESSION_READ]),
         (
             NOTICES,
             &[

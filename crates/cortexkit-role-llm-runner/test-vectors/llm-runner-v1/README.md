@@ -53,6 +53,12 @@ a sender citation quotes only its resolved part, never its host neighbour.
 The `display::tests::host_parts_` and `host_parts_tag_read_` tests consume these
 cases; shared projections perform no marker detection.
 
+`tag-read.json` pins the call-fixed request, answer and named refusals. Its
+`window_requests` examples show both explicit selectors: `"request"` keeps the
+default request window, and `"history"` includes parts below compaction cuts.
+`window_invalid` names malformed values; `window_refusals` requires a runner
+without `tag_read_history` to refuse either explicit selector naming `window`.
+
 `display-synthetic-host-codes.json` pins an OpenCode 2 native `synthetic`
 continuation row, its read facts and its tag-read answer, all carrying
 `continued_after_interruption`. A system row with a code must be refused.
