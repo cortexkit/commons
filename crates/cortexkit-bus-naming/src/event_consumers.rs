@@ -245,6 +245,7 @@ pub const EVENT_CONSUMERS: &[EventConsumer] = &[
             "event.aft.grant_revoke_applied.v1.cingulate",
             "event.broca.grant_revoke_applied.v1.cingulate",
             "event.cerebellum.grant_revoke_applied.v1.cingulate",
+            "event.claustrum.grant_revoke_applied.v1.cingulate",
             "event.entorhinal.grant_revoke_applied.v1.cingulate",
             "event.plexus.grant_revoke_applied.v1.cingulate",
         ],
@@ -263,6 +264,11 @@ pub const EVENT_CONSUMERS: &[EventConsumer] = &[
         module_id: "cerebellum",
         durable: "m_cerebellum_revokes",
         filter_subjects: &["event.cingulate.grant_revoke.v1.cerebellum"],
+    },
+    EventConsumer {
+        module_id: "claustrum",
+        durable: "m_claustrum_revokes",
+        filter_subjects: &["event.cingulate.grant_revoke.v1.claustrum"],
     },
     EventConsumer {
         module_id: "entorhinal",

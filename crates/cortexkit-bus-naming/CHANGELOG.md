@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.5.24
+
+- Add the credential vault (`claustrum`) to the durable revoke readers
+  (`grant-revoke/v1`): it reads `event.cingulate.grant_revoke.v1.claustrum`
+  through `m_claustrum_revokes`, and `cingulate` reads its confirmation
+  `event.claustrum.grant_revoke_applied.v1.cingulate`. The existing own-event
+  publish grant covers `ck.{acct}.event.claustrum.>`.
+
 ## 0.5.23
 
 - Let Automations (`basal`) read the `entorhinal.changes` KV bucket, so it can watch the

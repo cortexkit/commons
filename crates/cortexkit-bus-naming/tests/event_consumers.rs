@@ -438,6 +438,7 @@ fn new_reader_rows_pin_exact_subjects_and_explicit_durable_names() {
                 "event.aft.grant_revoke_applied.v1.cingulate",
                 "event.broca.grant_revoke_applied.v1.cingulate",
                 "event.cerebellum.grant_revoke_applied.v1.cingulate",
+                "event.claustrum.grant_revoke_applied.v1.cingulate",
                 "event.entorhinal.grant_revoke_applied.v1.cingulate",
                 "event.plexus.grant_revoke_applied.v1.cingulate",
             ],
@@ -458,6 +459,11 @@ fn new_reader_rows_pin_exact_subjects_and_explicit_durable_names() {
             &["event.cingulate.grant_revoke.v1.cerebellum"],
         ),
         (
+            "claustrum",
+            "m_claustrum_revokes",
+            &["event.cingulate.grant_revoke.v1.claustrum"],
+        ),
+        (
             "entorhinal",
             "m_entorhinal_revokes",
             &["event.cingulate.grant_revoke.v1.entorhinal"],
@@ -470,7 +476,7 @@ fn new_reader_rows_pin_exact_subjects_and_explicit_durable_names() {
     ];
     let names = AccountNames::derive("box_readers").unwrap();
     let specs = event_consumer_specs(&names).unwrap();
-    assert_eq!(EVENT_CONSUMERS.len(), 26);
+    assert_eq!(EVENT_CONSUMERS.len(), 27);
     for (module, durable, filters) in expected {
         let row = EVENT_CONSUMERS
             .iter()
