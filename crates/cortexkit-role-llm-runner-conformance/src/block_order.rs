@@ -132,15 +132,18 @@ where
                 check_replay(replay)?;
             }
             let resets_stored_messages = case.subject.resets_stored_messages();
-            let recorded_stored_reset = observed.replays.iter().any(|replay| {
-                matches!(replay.source, ReplaySource::Reset { .. }) && replay.stored.is_some()
-            });
+            let resets_unstored_messages = case.subject.resets_unstored_messages();
+            let recorded_reset = |stored: bool| {
+                observed.replays.iter().any(|replay| {
+                    matches!(replay.source, ReplaySource::Reset { .. })
+                        && replay.stored.is_some() == stored
+                })
+            };
+            let recorded_stored_reset = recorded_reset(true);
+            let recorded_unstored_reset = recorded_reset(false);
             for (recorded, kind) in [
                 (
-                    observed.replays.iter().any(|replay| {
-                        matches!(replay.source, ReplaySource::Reset { .. })
-                            && replay.stored.is_none()
-                    }),
+                    recorded_unstored_reset || !resets_unstored_messages,
                     "unstored reset",
                 ),
                 (
@@ -159,13 +162,26 @@ where
                     return Err(format!("rule 8: no {kind} snapshot was recorded"));
                 }
             }
-            if !resets_stored_messages {
-                if recorded_stored_reset {
-                    return Err("rule 8: recorded a stored reset despite the adapter declaring that the runner never resets a stored message".into());
+            let mut inapplicable = Vec::new();
+            for (resets, recorded, kind, article) in [
+                (
+                    resets_unstored_messages,
+                    recorded_unstored_reset,
+                    "unstored",
+                    "an",
+                ),
+                (resets_stored_messages, recorded_stored_reset, "stored", "a"),
+            ] {
+                if resets {
+                    continue;
                 }
-                return Ok(Ending::PassedWithInapplicableRule(
-                    "rule 8: stored-reset leg: the adapter declares that the runner never resets a stored message".into(),
-                ));
+                if recorded {
+                    return Err(format!("rule 8: recorded {article} {kind} reset despite the adapter declaring that the runner never resets {article} {kind} message"));
+                }
+                inapplicable.push(format!("rule 8: {kind}-reset leg: the adapter declares that the runner never resets {article} {kind} message"));
+            }
+            if !inapplicable.is_empty() {
+                return Ok(Ending::PassedWithInapplicableRule(inapplicable.join("; ")));
             }
         }
         _ => return Err(format!("unknown block order check {name}")),
@@ -587,10 +603,12 @@ fn check_snapshot(replay: &Replay) -> Result<(), String> {
             | LiveEvent::ToolInputDelta(_) => {
                 saw_delta = true;
             }
-            _ => {
-                return Err(
-                    "snapshot contained something other than an announcement or delta".into(),
-                )
+            other => {
+                return Err(format!(
+                    "snapshot contained something other than an announcement or delta: {} on the {} lane after display_reset",
+                    other.type_name(),
+                    frame.get("kind").and_then(Value::as_str).unwrap_or("unnamed"),
+                ))
             }
         }
         frame_event(&mut messages, event, false)?;

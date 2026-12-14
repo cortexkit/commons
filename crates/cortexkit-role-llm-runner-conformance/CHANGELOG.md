@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.19.28
+
+- Let adapters declare that their runner never resets an unstored message
+  (`resets_unstored_messages`), the twin of `resets_stored_messages`; only that
+  leg of `block_order_reset_and_attach` becomes inapplicable, and a recorded
+  unstored reset then fails the case. When both are declared, the reason names
+  both legs.
+- A reset or attach snapshot that carries anything other than an announcement or
+  a delta after `display_reset` now names the event and its lane.
+
 ## 0.19.27
 
 - Pin llm-runner 0.10.27. The shutdown/restart cases validate optional

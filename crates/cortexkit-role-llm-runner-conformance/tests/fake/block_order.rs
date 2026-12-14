@@ -29,6 +29,7 @@ pub enum Defect {
     StoredResetChangedKind,
     StoredResetWrongDelta,
     RenumberingReset,
+    ControlAfterAttachReset,
 }
 
 fn frames(events: Vec<Value>) -> Vec<Value> {
@@ -81,6 +82,7 @@ pub(super) fn observe(
     request: LiveSubscribeRequest,
     defect: Option<Defect>,
     record_stored_reset: bool,
+    record_unstored_reset: bool,
 ) -> Observation {
     use Defect as D;
 
@@ -142,6 +144,7 @@ pub(super) fn observe(
         Some(D::MissingAttachAnnouncement) => {
             attach_snapshot.remove(3);
         }
+        Some(D::ControlAfterAttachReset) => attach_snapshot.push(tool.clone()),
         Some(D::StoredResetDroppedBlock) => stored_snapshot.insert(2, block(1, "reasoning")),
         Some(D::StoredResetChangedKind) => stored_snapshot[1]["kind"] = "reasoning".into(),
         Some(D::StoredResetWrongDelta) => stored_snapshot[3]["order"] = json!(2),
@@ -161,8 +164,9 @@ pub(super) fn observe(
         }
     }
 
-    let mut replays = vec![
-        Replay::new(
+    let mut replays = Vec::new();
+    if record_unstored_reset {
+        replays.push(Replay::new(
             before_storage.clone(),
             frames(vec![
                 reset(),
@@ -173,15 +177,15 @@ pub(super) fn observe(
             ReplaySource::Reset {
                 words_withdrawn: defect != Some(D::RenumberingReset),
             },
-        ),
-        Replay::new(
-            before_storage,
-            frames(attach_snapshot),
-            ReplaySource::LiveAttach {
-                replayed_control: 1,
-            },
-        ),
-    ];
+        ));
+    }
+    replays.push(Replay::new(
+        before_storage,
+        frames(attach_snapshot),
+        ReplaySource::LiveAttach {
+            replayed_control: 1,
+        },
+    ));
     if record_stored_reset {
         replays.push(
             Replay::new(

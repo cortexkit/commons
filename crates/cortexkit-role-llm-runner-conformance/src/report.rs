@@ -1189,7 +1189,7 @@ pub const CASES: &[CaseSpec] = &[
     case("block_order_storage", &[Capability::BlockOrder, Capability::LiveEvents, Capability::ReadDisplayFacts],
         "stored part_orders is an ascending subsequence of announced blocks with matching display kinds; inapplicable without block_order_observation"),
     case("block_order_reset_and_attach", &[Capability::BlockOrder, Capability::LiveEvents, Capability::ReadDisplayFacts],
-        "reset and attach snapshots announce before their deltas; stored orders and kinds survive, and an unstored reset withdraws the earlier words; only the stored-reset leg is inapplicable if the adapter declares that the runner never resets a stored message; the entire case is inapplicable without block_order_observation"),
+        "reset and attach snapshots announce before their deltas; stored orders and kinds survive, and an unstored reset withdraws the earlier words; the unstored-reset or stored-reset leg alone is inapplicable if the adapter declares that the runner never resets that kind of message; the entire case is inapplicable without block_order_observation"),
     case("live_run_events", LIVE,
         "a completed run has one run_started and, after it, one run_finished with reason completed; any run_paused lies between"),
     case("live_attach_replays_the_current_step", LIVE,

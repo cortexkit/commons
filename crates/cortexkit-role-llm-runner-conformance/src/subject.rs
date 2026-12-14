@@ -1236,9 +1236,9 @@ pub trait LlmRunnerSubject: Harness {
     /// Record the real opted-in stream from before the first block through
     /// `message_finished`, including live `tool_started` if a call runs. Collect
     /// the opted-in read, display row and independently known stored part keys.
-    /// Also capture the display snapshots for an unstored reset and a live
-    /// attach, plus a stored reset unless [`Self::resets_stored_messages`]
-    /// returns `false`. Use a single ordered message per snapshot and record
+    /// Also capture the display snapshot for a live attach, plus an unstored
+    /// reset unless [`Self::resets_unstored_messages`] returns `false` and a
+    /// stored reset unless [`Self::resets_stored_messages`] returns `false`. Use a single ordered message per snapshot and record
     /// only through the coalesced deltas, before normal streaming resumes.
     /// Return loss-free captures without synthesizing wire frames. `None`
     /// means the adapter cannot drive the block-order fixture.
@@ -1255,6 +1255,15 @@ pub trait LlmRunnerSubject: Harness {
     /// `block_order_reset_and_attach` becomes inapplicable. Live attach
     /// snapshots, including any that replay stored parts, are still checked.
     fn resets_stored_messages(&self) -> bool {
+        true
+    }
+
+    /// Return `false` only if the runner never withdraws an unstored message's
+    /// words with `display_reset` on an existing subscription, on any path its
+    /// host can take. A path the fixture cannot reach is not a reason: drive it
+    /// instead. Only the unstored-reset leg of `block_order_reset_and_attach`
+    /// becomes inapplicable; live attach snapshots are still checked.
+    fn resets_unstored_messages(&self) -> bool {
         true
     }
 

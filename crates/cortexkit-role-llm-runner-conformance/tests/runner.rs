@@ -7455,6 +7455,72 @@ async fn block_order_stored_reset_evidence_must_match_the_declaration() {
 }
 
 #[tokio::test]
+async fn block_order_declared_no_unstored_resets_reports_only_that_leg_inapplicable() {
+    let report = block_order_report_with(Defects {
+        block_order_declares_no_unstored_resets: true,
+        block_order_omits_unstored_reset: true,
+        ..Defects::default()
+    })
+    .await;
+    assert_eq!(
+        report.outcome("block_order_reset_and_attach"),
+        Some(&CaseOutcome::PassedWithInapplicableRule {
+            reason: "rule 8: unstored-reset leg: the adapter declares that the runner never resets an unstored message".into(),
+        })
+    );
+}
+
+#[tokio::test]
+async fn block_order_declared_no_resets_of_either_kind_names_both_legs() {
+    let report = block_order_report_with(Defects {
+        block_order_declares_no_unstored_resets: true,
+        block_order_omits_unstored_reset: true,
+        block_order_declares_no_stored_resets: true,
+        block_order_omits_stored_reset: true,
+        ..Defects::default()
+    })
+    .await;
+    let Some(CaseOutcome::PassedWithInapplicableRule { reason }) =
+        report.outcome("block_order_reset_and_attach")
+    else {
+        panic!("{}", report.render());
+    };
+    assert!(
+        reason.contains("unstored-reset leg") && reason.contains("; rule 8: stored-reset leg"),
+        "{reason}"
+    );
+}
+
+#[tokio::test]
+async fn block_order_unstored_reset_evidence_must_match_the_declaration() {
+    for (declares_no_unstored_resets, omits_unstored_reset, error) in [
+        (false, true, "rule 8: no unstored reset snapshot was recorded"),
+        (true, false, "rule 8: recorded an unstored reset despite the adapter declaring that the runner never resets an unstored message"),
+    ] {
+        let report = block_order_report_with(Defects {
+            block_order_declares_no_unstored_resets: declares_no_unstored_resets,
+            block_order_omits_unstored_reset: omits_unstored_reset,
+            ..Defects::default()
+        })
+        .await;
+        assert_eq!(failed(&report, "block_order_reset_and_attach"), error);
+    }
+}
+
+#[tokio::test]
+async fn block_order_attach_snapshot_names_an_event_that_is_not_an_announcement_or_delta() {
+    let report = block_order_report_with(Defects {
+        block_order: Some(fake::block_order::Defect::ControlAfterAttachReset),
+        ..Defects::default()
+    })
+    .await;
+    assert_eq!(
+        failed(&report, "block_order_reset_and_attach"),
+        "rule 8: snapshot contained something other than an announcement or delta: tool_started on the control lane after display_reset"
+    );
+}
+
+#[tokio::test]
 async fn block_order_cases_are_inapplicable_without_the_group() {
     let mut subject = FakeSubject::new(Defects::default());
     subject.capabilities = [Capability::LiveEvents, Capability::ReadDisplayFacts].into();
