@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.23
+
+- Let Automations (`basal`) read the `entorhinal.changes` KV bucket, so it can watch the
+  `catalog.install` marker instead of reading the install set only at start.
+
 ## 0.5.22
 
 - Add the `fleet-records` and `fleet-record-results` hub KV buckets for signed

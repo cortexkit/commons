@@ -86,7 +86,13 @@ pub const MODULE_BUCKETS: &[ModuleBucket] = &[
     ModuleBucket::new(
         "entorhinal",
         "changes",
-        &["prefrontal", "plexus", "magic-context", "cerebellum"],
+        &[
+            "prefrontal",
+            "plexus",
+            "magic-context",
+            "cerebellum",
+            "basal",
+        ],
         512,
         1,
         None,
