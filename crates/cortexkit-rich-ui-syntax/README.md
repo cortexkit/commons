@@ -114,7 +114,7 @@ repaired text's size, not the input's.
 ```rust
 use cortexkit_rich_ui_syntax::{parse, Display, Mode, StreamParser};
 
-let source = "Look at `<Chart/>` and $$tc(3).";
+let source = "<Callout title=\"Check your settings\" tone=\"warning\">\nSee $$tc(3).\n</Callout>\n";
 let mut stream = StreamParser::new(Mode::Reply);
 let mut drawn = None;
 for chunk in source.as_bytes().chunks(5) {
@@ -125,7 +125,11 @@ for chunk in source.as_bytes().chunks(5) {
     assert!(work.scanned <= chunk.len());
 }
 let last = drawn.unwrap();
-assert!(matches!(last.nodes[0].children[1].kind, Display::Code(_)));
+let Display::Tag { name, props, .. } = &last.nodes[0].kind else {
+    panic!("expected a complete tag");
+};
+assert_eq!(name, "Callout");
+assert_eq!(props.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(), ["title", "tone"]);
 assert_eq!(stream.finish(), parse(source, Mode::Reply));
 ```
 
@@ -145,11 +149,14 @@ Its rules:
   closing backtick or emphasis delimiter, a link destination, a table delimiter
   row under a drawn line, or the rest of a line after a tag. A caller drawing
   revisions replaces the drawn revision with each new one.
-- **Inert.** A revision carries display structure only. References are
+- **Display only.** A revision is not authorization to act. References are
   `Display::PendingReference` placeholders without their number, links and
-  images carry their label but no destination, and tags carry their name but
-  no props. Nothing in a revision names data to fetch or an action to take, and
-  a revision is never a storage-time reference decision.
+  images carry their label but no destination, and complete tags carry the
+  final parser's literal props in source order. References, handles, `Parse`
+  calls, and containers that include them are withheld. Tags rejected by the
+  parser are drawn as literals, not as tags with partial props. Consumers must
+  check props against their catalog and must not act on URL-valued props until
+  the reply is stored. A revision is never a storage-time reference decision.
 - **Linear work.** A provisional machine consumes each byte once into bounded
   block and inline state; it never reparses the received prefix. `work()`
   reports, for the last `feed`, the bytes `scanned` and the held bytes
@@ -202,7 +209,7 @@ tag's body, which the final parser classifies. Completed tags and links are clas
 the final parser over just their held text. Its picture is a preview: where it
 differs from the final tree, the final tree is authoritative.
 
-All display text replaces control characters other than line feed and tab with
+Display text (not prop values) replaces control characters other than line feed and tab with
 U+FFFD; carriage returns become line feeds. That is a floor, not a guarantee
 that the text is safe to display: a caller drawing it still applies its own
 display sanitizing. Display spans are byte offsets in

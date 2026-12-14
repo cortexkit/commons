@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.0
+
+- Complete provisional tags now carry the final parser's literal props, in
+  source order. Rejected tags are still drawn as literals. Reference numbers,
+  link destinations and non-literal props are still withheld.
+- `Display::Tag` adds `props: Vec<Prop>` and is now non-exhaustive. Match it
+  with `..` to ignore fields you do not need.
+
 ## 0.3.0
 
 - Move the exact `pulldown-cmark` pin from `=0.13.0` to `=0.13.5`.

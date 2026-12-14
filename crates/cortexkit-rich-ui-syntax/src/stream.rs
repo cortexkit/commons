@@ -16,8 +16,11 @@
 //! and links are classified by the same parser [`crate::parse`] uses, run once
 //! over just their buffered text.
 
+use crate::expression::literal;
 use crate::parser::{parse_bytes, source_cap, Engine};
-use crate::{parse, Document, Kind, Markdown, Mode, Node, Span, EMPHASIS_DEPTH, MARKDOWN_DEPTH};
+use crate::{
+    parse, Document, Kind, Markdown, Mode, Node, Prop, Span, EMPHASIS_DEPTH, MARKDOWN_DEPTH,
+};
 use std::collections::VecDeque;
 use std::sync::Arc;
 
@@ -69,10 +72,10 @@ pub struct Work {
 /// of a line), so a caller drawing revisions replaces the whole drawn
 /// revision with the next one. Text still held unresolved is not drawn at all.
 ///
-/// A revision is inert. It carries display structure only: no reference
-/// numbers (a reference is a [`Display::PendingReference`] placeholder), no
-/// link destinations, no tag props, and nothing that names data to fetch or
-/// an action to take. It is never a storage-time reference decision; use
+/// A revision is for display only. It carries no reference numbers (a
+/// reference is a [`Display::PendingReference`] placeholder) or link
+/// destinations. Complete tags carry literal props, not instructions to act
+/// on their values. A revision is never a storage-time reference decision; use
 /// [`StreamParser::finish`] or [`crate::scan_references`] for that.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 #[non_exhaustive]
@@ -131,10 +134,18 @@ pub enum Display {
     Literal(String),
     SoftBreak,
     HardBreak,
-    /// A complete tag, by name only: props are withheld.
+    /// A complete tag with the literal props the final parser reads, in source
+    /// order. References, handles, `Parse` calls, and any lists or records
+    /// containing them are withheld. A tag the parser rejects is drawn as
+    /// [`Display::Literal`] rather than as a tag with partial props.
+    ///
+    /// Consumers must check props against their catalog and must not act on
+    /// URL-valued props until the reply is stored.
+    #[non_exhaustive]
     Tag {
         name: String,
         block: bool,
+        props: Vec<Prop>,
     },
     /// Where a tool-output reference stands. Its number is withheld.
     PendingReference,
@@ -411,10 +422,21 @@ impl Builder {
     }
 }
 
+fn map_span(span: Span, map: &dyn Fn(usize) -> usize) -> Span {
+    Span::new(map(span.start), map(span.end))
+}
+
+fn map_literal_spans(node: &mut Node, map: &dyn Fn(usize) -> usize) {
+    node.span = map_span(node.span, map);
+    for child in &mut node.children {
+        map_literal_spans(child, map);
+    }
+}
+
 /// Converts a node from the final parser into inert display, mapping its
 /// offsets (relative to `source`) through `map`.
 fn convert(node: &Node, source: &str, map: &dyn Fn(usize) -> usize) -> DisplayNode {
-    let span = Span::new(map(node.span.start), map(node.span.end));
+    let span = map_span(node.span, map);
     let mut children: Vec<Arc<DisplayNode>> = node
         .children
         .iter()
@@ -454,9 +476,19 @@ fn convert(node: &Node, source: &str, map: &dyn Fn(usize) -> usize) -> DisplayNo
         Kind::Text(text) => Display::Text(sanitize_str(text)),
         Kind::Literal(text) => Display::Literal(sanitize_str(text)),
         Kind::Reference { .. } => Display::PendingReference,
-        Kind::Tag { name, block, .. } => Display::Tag {
+        Kind::Tag { name, block, props } => Display::Tag {
             name: name.clone(),
             block: *block,
+            props: props
+                .iter()
+                .filter(|prop| literal(&prop.value))
+                .cloned()
+                .map(|mut prop| {
+                    prop.span = map_span(prop.span, map);
+                    map_literal_spans(&mut prop.value, map);
+                    prop
+                })
+                .collect(),
         },
         // Reply children never hold these; if one appears, draw its source.
         Kind::Handle { .. }

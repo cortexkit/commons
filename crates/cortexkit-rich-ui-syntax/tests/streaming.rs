@@ -320,7 +320,7 @@ fn held_text_is_not_drawn_until_classified() {
     assert!(oneshot(b"<A>body").nodes.is_empty());
     assert!(has(
         &oneshot(b"x <A>body</A>"),
-        |k| matches!(k, Display::Tag { name, block: false } if name == "A")
+        |k| matches!(k, Display::Tag { name, block: false, .. } if name == "A")
     ));
 }
 
@@ -441,8 +441,120 @@ fn later_bytes_reclassify_earlier_provisional_text() {
 }
 
 #[test]
+fn tag_props_match_the_final_parse() {
+    let source = concat!(
+        "Résumé\n\n",
+        "<Callout title=\"Check your settings\" tone=\"warning\">\n",
+        "Your settings need attention.\n",
+        "</Callout>\n\n",
+        "<LinkCard url=\"https://example.test/settings\" pinned ",
+        "meta={{items: [-2.5, true, null, 'Settings']}} />\n",
+    );
+    let mut stream = StreamParser::new(Mode::Reply);
+    for chunk in source.as_bytes().chunks(5) {
+        stream.feed(chunk);
+    }
+    let revision = stream.revision().clone();
+    let final_doc = stream.finish();
+    for (i, expected_name, expected_props) in [
+        (1, "Callout", &["title", "tone"][..]),
+        (2, "LinkCard", &["url", "pinned", "meta"][..]),
+    ] {
+        let drawn = &revision.nodes[i];
+        let stored = &final_doc.nodes[i];
+        let Display::Tag {
+            name, block, props, ..
+        } = &drawn.kind
+        else {
+            panic!("expected a provisional {expected_name}, got {drawn:?}");
+        };
+        let Kind::Tag {
+            name: final_name,
+            block: final_block,
+            props: final_props,
+        } = &stored.kind
+        else {
+            panic!("expected a final {expected_name}, got {stored:?}");
+        };
+        assert_eq!(name, expected_name);
+        assert_eq!(
+            (name, block, drawn.span),
+            (final_name, final_block, stored.span)
+        );
+        assert_eq!(props, final_props, "{name}");
+        assert_eq!(
+            props.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(),
+            expected_props
+        );
+    }
+}
+
+#[test]
+fn tag_props_are_withheld_until_the_tag_closes() {
+    let mut stream = StreamParser::new(Mode::Reply);
+    assert!(stream.feed(b"<Callout title=\"still held").is_none());
+    assert!(stream.feed(b"\">\nbody\n").is_none());
+    assert!(stream.revision().nodes.is_empty());
+
+    let closed = stream.feed(b"</Callout>\n").expect("closing draws the tag");
+    assert!(has(&closed, |k| matches!(
+        k,
+        Display::Tag { name, props, .. }
+            if name == "Callout" && props.len() == 1 && props[0].name == "title"
+    )));
+}
+
+#[test]
+fn tag_props_rejection_preserves_the_final_literal_and_trailing_source() {
+    for rejected in [
+        r#"<Callout title="discarded" invalid=value>$$tc(41)</Callout>"#,
+        r#"<Callout title="discarded" invalid={name}>$$tc(41)</Callout>"#,
+        r#"<Callout title="discarded" children="explicit">$$tc(41)</Callout>"#,
+    ] {
+        let source = format!("Before {rejected} $$tc(42) <LinkCard title=\"Kept\" />");
+        let revision = oneshot(source.as_bytes());
+        let final_doc = parse(&source, Mode::Reply);
+        let drawn = &revision.nodes[0].children;
+        let stored = &final_doc.nodes[0].children;
+        let drawn_literals: Vec<_> = drawn
+            .iter()
+            .filter_map(|n| match &n.kind {
+                Display::Literal(text) => Some((n.span, text)),
+                _ => None,
+            })
+            .collect();
+        let stored_literals: Vec<_> = stored
+            .iter()
+            .filter_map(|n| match &n.kind {
+                Kind::Literal(text) => Some((n.span, text)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(stored_literals.len(), 1, "{rejected}");
+        assert_eq!(drawn_literals, stored_literals, "{rejected}");
+        let placeholders: Vec<_> = drawn
+            .iter()
+            .filter_map(|n| (n.kind == Display::PendingReference).then_some(n.span))
+            .collect();
+        let refs: Vec<_> = final_doc.references().iter().map(|r| r.span).collect();
+        assert_eq!(placeholders, refs, "{rejected}");
+        let tags: Vec<_> = drawn
+            .iter()
+            .filter_map(|n| match &n.kind {
+                Display::Tag { name, props, .. } => Some((name.as_str(), props.as_slice())),
+                _ => None,
+            })
+            .collect();
+        let Some(Kind::Tag { props, .. }) = stored.last().map(|n| &n.kind) else {
+            panic!("expected a trailing LinkCard in the final tree: {stored:?}");
+        };
+        assert_eq!(tags, [("LinkCard", props.as_slice())], "{rejected}");
+    }
+}
+
+#[test]
 fn provisional_output_is_inert() {
-    let source = "[click](https://dest.test/secret) <Button action={Parse($$tc(7), 'csv')} label=\"secret-prop\">Go $$tc(8)</Button> ![i](https://img.test/x.png) $$tc(9)\n";
+    let source = "[click](https://dest.test/secret) <Button action={Parse($$tc(7), 'csv')} data={{rows: [$$tc(10)]}} file={File('private-path')} label=\"Preview\">Go $$tc(8)</Button> ![i](https://img.test/x.png) $$tc(9)\n";
     let revision = oneshot(source.as_bytes());
     let all = kinds(&revision);
     let strings: Vec<&str> = all
@@ -457,11 +569,11 @@ fn provisional_output_is_inert() {
     for withheld in [
         "dest.test",
         "img.test",
-        "secret-prop",
         "action",
         "Parse",
         "$$tc",
         "csv",
+        "private-path",
     ] {
         assert!(
             strings.iter().all(|s| !s.contains(withheld)),
@@ -470,9 +582,12 @@ fn provisional_output_is_inert() {
     }
     assert!(all.contains(&Display::PendingReference));
     assert!(all.contains(&Display::Link { image: true }));
-    assert!(all
-        .iter()
-        .any(|k| matches!(k, Display::Tag { name, .. } if name == "Button")));
+    assert!(all.iter().any(|k| matches!(
+        k,
+        Display::Tag { name, props, .. }
+            if name == "Button" && props.len() == 1 && props[0].name == "label"
+                && matches!(&props[0].value.kind, Kind::Expression(Expression::String(s)) if s == "Preview")
+    )));
     // The final parse still has every reference.
     let mut stream = StreamParser::new(Mode::Reply);
     stream.feed(source.as_bytes());
@@ -482,7 +597,7 @@ fn provisional_output_is_inert() {
         .into_iter()
         .map(|r| r.n)
         .collect();
-    assert_eq!(refs, ["7", "8", "9"]);
+    assert_eq!(refs, ["7", "10", "8", "9"]);
 }
 
 /// A held context that overflows its cap is drawn as a sanitized literal,

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.19.32
+
+- Pin `cortexkit-role-llm-runner` 0.10.31 and use
+  `cortexkit-rich-ui-syntax` 0.4.0. No case changes.
+
 ## 0.19.31
 
 - Build against `cortexkit-role-llm-runner` 0.10.30 (the `on_next_view`

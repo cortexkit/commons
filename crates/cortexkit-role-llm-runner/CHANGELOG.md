@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.31
+
+- Use `cortexkit-rich-ui-syntax` 0.4.0. Reference scanning is unchanged.
+
 ## 0.10.30
 
 - Add the `on_next_view` change-policy rung (§10.2, "The `on_next_view`
