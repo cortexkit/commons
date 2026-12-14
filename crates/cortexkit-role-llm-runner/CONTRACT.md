@@ -1024,6 +1024,7 @@ pruned_reasoning?, reasoning_pruned?}` (`ReadPage`).
   | `owned-broca` | `content`: array length only; strings, missing content and whole-content `text_ref` are malformed. |
   | `pi` | Projected blocks of wrapped `message`, `custom_message` and `branch_summary` entries (§4.4): `/message/content`, top-level `content`, or rendered `summary`, respectively. Strings (even empty) and whole-content `text_ref` count one. Included shell execution is one text block plus any attached image blocks; excluded shell execution counts zero. Bare bodies and malformed containers are refused. |
   | `opencode-v2` | Native units of a decoded OpenCode 2 message (§4.4): user text/files/supplied skill text, notice text, foreground shell text, or assistant `content` slots. Model-switched and never-sent rows count zero. Compactions are uncounted controls. |
+  | `gemini-steps` | `parts`: array length. A step without `parts` (an `other` step) counts zero; a non-array `parts` is malformed. |
 
   Arrays count only their immediate elements, never nested media. No other
   member contributes parts, including `role`, `origin` or `tool_calls` for
@@ -1078,7 +1079,7 @@ pruned_reasoning?, reasoning_pruned?}` (`ReadPage`).
   | Profile | Left out of a served body |
   |---|---|
   | `opencode-aisdk` | `info.summary` on a message whose `info.role` is `user`: the file-change summary OpenCode writes after the turn. An assistant message's `info.summary` is the finished-summary flag (§4.8) and is kept. |
-  | `opencode-v2`, `pi`, `anthropic-messages`, `owned-broca` | nothing |
+  | `opencode-v2`, `pi`, `anthropic-messages`, `owned-broca`, `gemini-steps` | nothing |
 
 - [pinned] **Adoption.** A runner of a profile strips every message it
   ingests from the release in which it implements this section, and records
@@ -1126,6 +1127,7 @@ that a model meant as content; it does not tell decoration from content.
   | `opencode-v2` | the text of each assistant `content` slot of kind `text` (§4.4) |
   | `pi` | a string `/message/content`, or the `text` of each `/message/content[i]` with `type: "text"` |
   | `owned-broca` | the `text` of each `content[i]` with `type: "text"` or `type: "text_with_state"` (its `provider_state` is untouched) |
+  | `gemini-steps` | the string `text` of each `parts[i]` that is not `thought: true` (its `thoughtSignature` is untouched) |
 
   Reasoning, tool calls and their arguments, tool results, attachments and
   every other member are never cleaned. Cleaning changes only those strings:
@@ -1440,8 +1442,9 @@ that a model meant as content; it does not tell decoration from content.
   `opencode-aisdk`. This role names `anthropic-messages`
   (`serializer_profile::ANTHROPIC_MESSAGES`), `opencode-aisdk`
   (`serializer_profile::OPENCODE_AISDK`), `owned-broca`
-  (`serializer_profile::OWNED_BROCA`), `pi` (`serializer_profile::PI`) and
-  `opencode-v2` (`serializer_profile::OPENCODE_V2`).
+  (`serializer_profile::OWNED_BROCA`), `pi` (`serializer_profile::PI`),
+  `opencode-v2` (`serializer_profile::OPENCODE_V2`) and `gemini-steps`
+  (`serializer_profile::GEMINI_STEPS`).
 - [pinned] **`anthropic-messages`.** An entry's body is the message exactly
   as the client sent it in its Anthropic Messages request, with
   `cache_control` members removed in two places only: at the message's
@@ -1704,6 +1707,37 @@ that a model meant as content; it does not tell decoration from content.
   readable from the host store on either side of the marker. A revert
   removes markers and entries from the active path; W4.2 recounts what
   remains, with history_version raised before rewritten positions are served.
+- [pinned] **`gemini-steps`** (`serializer_profile::GEMINI_STEPS`, added in
+  0.10.32). A served body is one stored step of a Gemini-style agent host
+  (Google's Antigravity agent, hosted by Third-Party Harnesses): `{id, kind,
+  role, status, createdAt, finishedAt, parts, stepDigest, stopReason,
+  toolCallId, toolName, trajectoryId}`. `status` and `stopReason` are the
+  host's numbers, and `createdAt` and `finishedAt` are milliseconds; readers
+  don't interpret them. `kind` is one of `prompt` (a message sent to the
+  agent, `role: "user"`), `model` (the model's reply, `role: "model"`),
+  `tool` (one tool's result, `role: "user"`, Gemini's convention),
+  `checkpoint` (the host's own summary of the session so far, `role:
+  "system"`, one `text` part) and `other` (a step the host doesn't model,
+  `role: "system"`, no parts). The display row is chosen from `kind`, never
+  from `role`. `parts` holds Gemini parts in stored order:
+  - `{text, thought?, thoughtSignature?}`: text; with `thought: true`,
+    reasoning text. Today's host never serves reasoning text.
+  - `{functionCall: {id, name, args}, thoughtSignature?}`: a tool call on a
+    `model` step. `id` and `name` are always present: the host doesn't serve
+    a call without them.
+  - `{functionResponse: {id, name, response}}`: a tool's result on a `tool`
+    step, whose `toolCallId` equals `id`. `response` is `{output: <string>}`
+    (the tool's text) or `{error: <string>}` (the tool failed or its input
+    was refused). A `tool` step whose call id or name is unknown serves no
+    parts.
+  - `{inlineData: {mimeType, data}}`: a picture or file the sender attached,
+    `data` base64, only on `prompt` steps. It is byte-backed media for
+    descriptors and `media_refs` reads (§4.2): `data` is the payload, and
+    the part is `{inlineData: <media_ref>}` there.
+  `thoughtSignature` is opaque provider state: it is served as stored and is
+  never display text. Every other member of a part is kept as stored. Read
+  stability (§4.2) applies to the whole step. `display::gemini_steps` is
+  its decoder (§4.7).
 ### 4.5 Active path, markers and rewrite identity
 
 - [pinned] `session.read` serves the whole active path from ordinal 1,
@@ -2061,11 +2095,33 @@ display-ready row for an app's reader on a runner declaring
   user- or assistant-part `host` facts excluded from the projection comparison.
   The separately validated `model_fallback` is runner-owned metadata too. This applies
   to the profiles for which `display::projects(profile)` is true:
-  `anthropic-messages`, `opencode-aisdk`, `opencode-v2` and `pi`. For
+  `anthropic-messages`, `opencode-aisdk`, `opencode-v2`, `pi` and
+  `gemini-steps`. For
   another profile, such as the runner-owned profile, the runner supplies its
   own projection. This contract doesn't prescribe that profile's
   raw-body-to-row mapping, so the kit reports that one check not applicable;
   the other display-row requirements in this section still apply.
+- [pinned] **`gemini-steps` rows** (`display::gemini_steps`, added in
+  0.10.32). The row's `role` comes from the step's `kind` (§4.4): `prompt`
+  is `user`, `model` is `assistant`, `tool` is `tool`, and `checkpoint` and
+  `other` are `system`. A step of any other kind is refused
+  (`ProjectionError`), as an unknown Pi role is. Each display part's `part`
+  is its index in `parts`, as a string. Parts project as:
+
+  | Stored part | Display part |
+  | --- | --- |
+  | `text` without `thought: true` | `text {text}` |
+  | `text` with `thought: true` | `reasoning {text}` |
+  | `functionCall` | `tool_call {tool_call_id: id, name, arguments}`, `arguments` the compact JSON of `args`, cut by `limits` as on every profile |
+  | `functionResponse` | `tool_result {tool_call_id: id, content, is_error?}`: `{output: s}` gives `content` s; `{error: s}` gives `content` s and `is_error: true`; any other `response` gives its compact JSON, not an error |
+  | `inlineData` | `file` with `mime` from `mimeType`, the media by ref (§4.2) |
+  | anything else | `other {kind}`, `kind` the lexicographically smallest member name other than `thoughtSignature`, or `""` when there is none or the part isn't an object |
+
+  A `thoughtSignature` never shows. A `checkpoint` row is the host's own
+  summary of the session: readers draw it as a system note, never as the
+  person's or the model's words. An `other` row, and a `tool` row whose call
+  was unknown, have no parts. The projection sets no `host` facts and no
+  `model`; the runner fills `model` as on every profile.
 - [pinned] An assistant row carries `model` whenever the runner recorded
   which model wrote that message. A message written through the runner's
   own run always has a recorded model, so its row always carries it. Only
@@ -2189,6 +2245,8 @@ from 1 in host order over the entire active path, not only the model's tail:
 - Pi and Oh My Pi: active-branch message entries (every role, each toolResult
   its own entry), custom_message and branch_summary. Compaction is a marker;
   model_change, context_edit and other controls do not count.
+- Antigravity (`gemini-steps`): every served step in step order, each one
+  entry, as a native message log.
 - A native message log: every message in log order; its marker records never
   count. Claude Code's new sessions count the merged request messages, not
   summary requests, as W4.2 defines.

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.19.33
+
+- Pin `cortexkit-role-llm-runner` 0.10.32 and cover `gemini-steps` in display
+  projection and media reference tests.
+
 ## 0.19.32
 
 - Pin `cortexkit-role-llm-runner` 0.10.31 and use

@@ -24,7 +24,9 @@ use std::{borrow::Cow, collections::HashSet};
 
 use crate::attribution::{self, Attribution, HostFrame};
 use crate::read::descriptors::Reference;
-use crate::serializer_profile::{ANTHROPIC_MESSAGES, OPENCODE_AISDK, OPENCODE_V2, PI};
+use crate::serializer_profile::{
+    gemini_step_parts, ANTHROPIC_MESSAGES, GEMINI_STEPS, OPENCODE_AISDK, OPENCODE_V2, PI,
+};
 use crate::step_events::fallback::{valid_by, valid_category, valid_cause};
 
 /// Byte bounds on a display row's tool payloads, chosen by the caller of a
@@ -1148,7 +1150,7 @@ impl std::error::Error for ProjectionError {}
 pub fn projects(profile: &str) -> bool {
     matches!(
         profile,
-        ANTHROPIC_MESSAGES | OPENCODE_AISDK | OPENCODE_V2 | PI
+        ANTHROPIC_MESSAGES | GEMINI_STEPS | OPENCODE_AISDK | OPENCODE_V2 | PI
     )
 }
 
@@ -1161,6 +1163,7 @@ pub fn project(
 ) -> Result<DisplayRow, ProjectionError> {
     match profile {
         ANTHROPIC_MESSAGES => anthropic_messages(body, limits),
+        GEMINI_STEPS => gemini_steps(body, limits),
         OPENCODE_AISDK => opencode_aisdk(body, limits),
         OPENCODE_V2 => opencode_v2(body, limits),
         PI => pi(body, limits),
@@ -1304,7 +1307,7 @@ pub fn project_with_facts(
 fn stored_content<'a>(profile: &str, body: &'a Value) -> Option<Cow<'a, Value>> {
     match profile {
         ANTHROPIC_MESSAGES => Some(Cow::Borrowed(&body["content"])),
-        OPENCODE_AISDK => Some(Cow::Borrowed(&body["parts"])),
+        OPENCODE_AISDK | GEMINI_STEPS => Some(Cow::Borrowed(&body["parts"])),
         OPENCODE_V2 => Some(Cow::Owned(Value::Array(
             opencode_v2_display_content(body).ok()?,
         ))),
@@ -2162,6 +2165,99 @@ pub fn opencode_v2(body: &Value, limits: Option<&Limits>) -> Result<DisplayRow, 
     Ok(row)
 }
 
+fn gemini_inline_data(inline: &Value, part: String) -> Result<FilePart, ProjectionError> {
+    let reference = if inline["type"] == "media_ref" {
+        serde_json::from_value(inline.clone())
+            .map_err(|_| ProjectionError::new(projection_reasons::INVALID_MEDIA_REF))?
+    } else {
+        let bytes = inline["data"]
+            .as_str()
+            .and_then(base64_decode)
+            .ok_or_else(|| ProjectionError::new(projection_reasons::DATA_NOT_BASE64))?;
+        let mime = str_of(inline, "mimeType");
+        Reference::media(None, media_kind(mime), mime, &bytes, None)
+    };
+    let Reference::MediaRef { mime, .. } = &reference else {
+        return Err(ProjectionError::new(projection_reasons::INVALID_MEDIA_REF));
+    };
+    let mime = mime.clone();
+    let mut file = FilePart::media(part, reference);
+    file.mime = Some(mime);
+    Ok(file)
+}
+
+/// Project one served Gemini agent step. Its kind, not its stored role,
+/// determines the display role; the part index is the display key.
+pub fn gemini_steps(body: &Value, limits: Option<&Limits>) -> Result<DisplayRow, ProjectionError> {
+    let role = match str_of(body, "kind") {
+        "prompt" => "user",
+        "model" => "assistant",
+        "tool" => "tool",
+        "checkpoint" | "other" => "system",
+        _ => {
+            return Err(ProjectionError::new(
+                "a gemini-steps body has no supported step kind",
+            ))
+        }
+    };
+    let parts = gemini_step_parts(body)
+        .map_err(ProjectionError::new)?
+        .iter()
+        .enumerate()
+        .map(|(index, block)| {
+            let key = index.to_string();
+            if let Some(text) = block["text"].as_str() {
+                let part = TextPart::new(key, text);
+                if block["thought"] == true {
+                    DisplayPart::Reasoning(part)
+                } else {
+                    DisplayPart::Text(part)
+                }
+            } else if let Some(call) = block.get("functionCall") {
+                arguments_part(
+                    key,
+                    str_of(call, "id").to_owned(),
+                    str_of(call, "name").to_owned(),
+                    &call["args"],
+                    limits,
+                )
+            } else if let Some(result) = block.get("functionResponse") {
+                let response = &result["response"];
+                let single_member = response
+                    .as_object()
+                    .filter(|map| map.len() == 1)
+                    .and_then(|map| map.iter().next());
+                let (content, is_error) = match single_member {
+                    Some((name, Value::String(text))) if name == "output" => {
+                        (Cow::Borrowed(text.as_str()), false)
+                    }
+                    Some((name, Value::String(text))) if name == "error" => {
+                        (Cow::Borrowed(text.as_str()), true)
+                    }
+                    _ => (Cow::Owned(response.to_string()), false),
+                };
+                DisplayPart::ToolResult(ToolResultPart::new(
+                    key,
+                    str_of(result, "id"),
+                    is_error,
+                    &content,
+                    vec![],
+                    limits,
+                ))
+            } else if let Some(inline) = block.get("inlineData") {
+                projected_file(gemini_inline_data(inline, key.clone()), key, "inlineData")
+            } else {
+                let kind = block
+                    .as_object()
+                    .and_then(|map| map.keys().filter(|name| *name != "thoughtSignature").min())
+                    .map_or("", String::as_str);
+                other(key, kind)
+            }
+        })
+        .collect();
+    Ok(DisplayRow::new(role, parts))
+}
+
 /// A wrapped Pi journal row, using its runtime role, not the user role produced
 /// for model requests. `custom_message` is `custom`, `branch_summary` is
 /// `branchSummary`, and shell executions remain `bashExecution`. Shell text
@@ -2753,8 +2849,14 @@ mod tests {
     }
 
     #[test]
-    fn projects_is_true_for_the_four_profiles_and_project_refuses_others() {
-        for profile in [ANTHROPIC_MESSAGES, OPENCODE_AISDK, OPENCODE_V2, PI] {
+    fn projects_is_true_for_the_shared_profiles_and_project_refuses_others() {
+        for profile in [
+            ANTHROPIC_MESSAGES,
+            GEMINI_STEPS,
+            OPENCODE_AISDK,
+            OPENCODE_V2,
+            PI,
+        ] {
             assert!(projects(profile), "{profile}");
         }
         for profile in [crate::serializer_profile::OWNED_BROCA, "unknown"] {
@@ -2979,6 +3081,69 @@ mod tests {
     #[test]
     fn opencode_v2_vectors_project() {
         check_profile("display-opencode-v2.json", OPENCODE_V2);
+    }
+
+    #[test]
+    fn gemini_steps_vectors_project() {
+        check_profile("display-gemini-steps.json", GEMINI_STEPS);
+    }
+
+    #[test]
+    fn gemini_steps_counts_parts_and_preserves_served_bytes() {
+        let vectors = vectors::load("display-gemini-steps.json");
+        assert!(crate::served_bytes::strip_list(GEMINI_STEPS)
+            .unwrap()
+            .is_empty());
+        for case in vectors::cases(&vectors, "rows") {
+            let body = &case["body"];
+            let name = case["name"].as_str().unwrap();
+            assert_eq!(
+                crate::serializer_profile::top_level_part_count(GEMINI_STEPS, body).unwrap(),
+                case["row"]["parts"].as_array().unwrap().len(),
+                "{name}"
+            );
+            for stripped in [true, false] {
+                assert_eq!(
+                    &crate::served_bytes::served_body(GEMINI_STEPS, body, stripped).unwrap(),
+                    body,
+                    "{name}"
+                );
+            }
+        }
+        for parts in [
+            serde_json::json!(null),
+            serde_json::json!({}),
+            serde_json::json!(""),
+        ] {
+            let body = serde_json::json!({"kind": "other", "parts": parts});
+            assert!(
+                crate::serializer_profile::top_level_part_count(GEMINI_STEPS, &body)
+                    .unwrap_err()
+                    .contains(GEMINI_STEPS)
+            );
+        }
+    }
+
+    #[test]
+    fn gemini_steps_projects_reply_text_without_cleaning_it() {
+        let mut body = serde_json::json!({"kind":"model", "parts":[
+            {"text":"Answer \u{a7}42\u{a7}", "thoughtSignature":"opaque"},
+            {"text":"Reasoning \u{a7}43\u{a7}", "thought":true}
+        ]});
+        let row = gemini_steps(&body, None).unwrap();
+        assert_eq!(row.text, "Answer \u{a7}42\u{a7}");
+
+        // The runner supplies the already-cleaned reply body when cleaning applies.
+        body["parts"][0]["text"] = serde_json::json!("Answer");
+        let row = gemini_steps(&body, None).unwrap();
+        assert_eq!(row.text, "Answer");
+        assert_eq!(
+            row.parts,
+            vec![
+                DisplayPart::Text(TextPart::new("0", "Answer")),
+                DisplayPart::Reasoning(TextPart::new("1", "Reasoning \u{a7}43\u{a7}")),
+            ]
+        );
     }
 
     #[test]

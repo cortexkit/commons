@@ -53,6 +53,10 @@ pub const OPENCODE_AISDK: &str = "opencode-aisdk";
 /// `type`, without `seq`. See [`opencode_v2_session_projection`] for ordinals.
 pub const OPENCODE_V2: &str = "opencode-v2";
 
+/// A stored step from a Gemini-style agent host. Each step is one entry;
+/// its `parts` array holds the native Gemini parts in order.
+pub const GEMINI_STEPS: &str = "gemini-steps";
+
 /// The `owned-broca` profile: an entry body stores its parts in a `content`
 /// array. Descriptors replace payloads inside a part, never the whole array.
 pub const OWNED_BROCA: &str = "owned-broca";
@@ -140,6 +144,7 @@ mod entry_count_tests {
 /// `message`, `custom_message` and `branch_summary` entries, including shell text.
 /// `opencode-v2` counts native units of decoded messages, not expanded provider
 /// messages; model-switched and never-sent rows count zero.
+/// `gemini-steps` counts `parts`; a step without `parts` counts zero.
 /// Arrays count only their immediate elements. For `anthropic-messages` and
 /// `pi`, a string (even empty) or a whole-content `text_ref` is one part, except
 /// that a `pi` `branch_summary` with an empty `summary` projects nothing and
@@ -172,7 +177,18 @@ pub fn top_level_part_count(profile: &str, message: &Value) -> Result<usize, Str
         PI => pi::projected_content(message).and_then(|content| pi::content_count(&content)),
         OPENCODE_V2 => opencode_v2::projected_content(message)
             .map(|content| content.as_array().expect("projected native units").len()),
+        GEMINI_STEPS => gemini_step_parts(message)
+            .map(<[Value]>::len)
+            .map_err(str::to_owned),
         _ => Err(format!("unknown serializer profile: {profile}")),
+    }
+}
+
+pub(crate) fn gemini_step_parts(step: &Value) -> Result<&[Value], &'static str> {
+    match step.get("parts") {
+        None => Ok(&[]),
+        Some(Value::Array(parts)) => Ok(parts),
+        Some(_) => Err("gemini-steps message parts must be an array"),
     }
 }
 

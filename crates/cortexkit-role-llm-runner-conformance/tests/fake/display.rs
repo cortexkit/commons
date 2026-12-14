@@ -3,9 +3,8 @@
 //!
 //! Sessions the display and provider-descriptor cases mint
 //! (`cf-display` and `cf-descriptor-provider`)
-//! keep their bodies in the `anthropic-messages` profile, so their rows come
-//! from that profile's projection; every other session keeps the fake's own
-//! schema, so the fixtures of the other cases keep their bytes.
+//! default to `anthropic-messages` and can use other shared profiles to
+//! exercise their projections. Other sessions keep the fake's own schema.
 use super::*;
 use cortexkit_role_llm_runner::{
     display::{
@@ -20,7 +19,7 @@ use cortexkit_role_llm_runner::{
     subscribe::{kinds, SubscribeEvent},
 };
 
-/// Whether `session` keeps its bodies in the `anthropic-messages` profile.
+/// Whether `session` serves bodies in a shared profile.
 pub(super) fn profiled(session: &str) -> bool {
     session.starts_with("cf-display")
         || session.starts_with("cf-descriptor-provider")
@@ -372,6 +371,8 @@ impl Module {
                         "pi"
                     } else if defects.display_opencode_v2_profile {
                         "opencode-v2"
+                    } else if defects.display_gemini_steps_profile {
+                        cortexkit_role_llm_runner::serializer_profile::GEMINI_STEPS
                     } else {
                         "anthropic-messages"
                     },
@@ -431,6 +432,9 @@ impl Module {
             row.role = "user".into();
         }
         if defects.display_opencode_v2_wrong_role && row.role == "system" {
+            row.role = "user".into();
+        }
+        if defects.display_gemini_steps_wrong_role && row.role == "tool" {
             row.role = "user".into();
         }
         if let Some(bounds) =
@@ -836,6 +840,47 @@ pub(super) fn opencode_v2_body(id: &str, body: &Value) -> Value {
         } else { part }
     }).collect();
     json!({"id":id, "type":"assistant", "content":content})
+}
+
+/// Convert the fake's Anthropic bodies to Gemini agent steps for the same
+/// raw-history and display-history comparison.
+pub(super) fn gemini_steps_body(id: &str, body: &Value) -> Value {
+    let blocks = body["content"]
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or_default();
+    if let Some(result) = blocks.first().filter(|part| part["type"] == "tool_result") {
+        let output = result_text(&result["content"]);
+        let response = if result["is_error"] == true {
+            json!({"error": output})
+        } else {
+            json!({"output": output})
+        };
+        return json!({"id": id, "kind": "tool", "role": "user",
+            "toolCallId": result["tool_use_id"], "toolName": SCRIPTED_TOOL,
+            "parts": [{"functionResponse": {"id": result["tool_use_id"], "name": SCRIPTED_TOOL, "response": response}}]
+        });
+    }
+    let (kind, role) = if body["role"] == "assistant" {
+        ("model", "model")
+    } else {
+        ("prompt", "user")
+    };
+    let parts: Vec<_> = if let Some(text) = body["content"].as_str() {
+        vec![json!({"text": text})]
+    } else {
+        blocks
+            .iter()
+            .map(|part| match part["type"].as_str() {
+                Some("tool_use") => json!({"functionCall": {
+                    "id": part["id"], "name": part["name"], "args": part["input"]
+                }}),
+                Some("thinking") => json!({"text": part["thinking"], "thought": true}),
+                _ => json!({"text": part["text"]}),
+            })
+            .collect()
+    };
+    json!({"id": id, "kind": kind, "role": role, "parts": parts})
 }
 
 pub(super) fn fallback_fact(mode: &str) -> display_rows::ModelFallback {

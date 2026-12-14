@@ -19,7 +19,9 @@ use serde_json::Value;
 
 pub use crate::archive_prunes_reasoning::UnsupportedProfile;
 use crate::content_digest::content_digest;
-use crate::serializer_profile::{ANTHROPIC_MESSAGES, OPENCODE_AISDK, OPENCODE_V2, OWNED_BROCA, PI};
+use crate::serializer_profile::{
+    ANTHROPIC_MESSAGES, GEMINI_STEPS, OPENCODE_AISDK, OPENCODE_V2, OWNED_BROCA, PI,
+};
 
 /// One member a profile leaves out of a served body.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -61,7 +63,7 @@ const OPENCODE_AISDK_STRIP: &[StripMember] = &[StripMember {
 pub fn strip_list(profile: &str) -> Result<&'static [StripMember], UnsupportedProfile> {
     match profile {
         OPENCODE_AISDK => Ok(OPENCODE_AISDK_STRIP),
-        OPENCODE_V2 | PI | ANTHROPIC_MESSAGES | OWNED_BROCA => Ok(&[]),
+        OPENCODE_V2 | PI | ANTHROPIC_MESSAGES | OWNED_BROCA | GEMINI_STEPS => Ok(&[]),
         other => Err(UnsupportedProfile::new(other)),
     }
 }

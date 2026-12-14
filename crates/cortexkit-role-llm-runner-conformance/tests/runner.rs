@@ -8105,6 +8105,29 @@ async fn opencode_v2_display_projection_preserves_notices_and_rejects_user_relab
 }
 
 #[tokio::test]
+async fn gemini_steps_display_projection_accepts_tool_steps_and_rejects_user_relabeling() {
+    let report = run(&displaying(Defects {
+        display_gemini_steps_profile: true,
+        ..Defects::default()
+    }))
+    .await;
+    assert_eq!(
+        report.outcome("display_row_is_the_profile_projection"),
+        Some(&CaseOutcome::Passed),
+        "{}",
+        report.render()
+    );
+    let report = run(&displaying(Defects {
+        display_gemini_steps_profile: true,
+        display_gemini_steps_wrong_role: true,
+        ..Defects::default()
+    }))
+    .await;
+    assert!(failed(&report, "display_row_is_the_profile_projection")
+        .contains("gemini-steps's projection"));
+}
+
+#[tokio::test]
 async fn opencode_v2_display_withholds_unfinished_messages() {
     let report = run(&displaying(Defects {
         display_opencode_v2_profile: true,

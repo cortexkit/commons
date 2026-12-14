@@ -53,7 +53,32 @@ pub fn payloads(message: &Value) -> Vec<Payload> {
         }
     } else if let Some(parts) = message["parts"].as_array() {
         for (i, part) in parts.iter().enumerate() {
-            collect(part, &format!("/parts/{i}"), Some(i.to_string()), &mut out);
+            let path = format!("/parts/{i}");
+            if message["kind"] == "prompt" {
+                let inline = &part["inlineData"];
+                if let (Some(mime), Some(bytes)) = (
+                    inline["mimeType"].as_str(),
+                    inline["data"]
+                        .as_str()
+                        .and_then(|data| STANDARD.decode(data).ok()),
+                ) {
+                    let kind = if mime.starts_with("image/") {
+                        "image"
+                    } else if mime == "application/pdf" {
+                        "pdf"
+                    } else if mime.starts_with("audio/") {
+                        "audio"
+                    } else {
+                        "file"
+                    };
+                    out.push(Payload {
+                        pointer: format!("{path}/inlineData"),
+                        reference: Reference::media(None, kind, mime, &bytes, None),
+                        required: true,
+                    });
+                }
+            }
+            collect(part, &path, Some(i.to_string()), &mut out);
         }
     } else {
         collect(message, "", Some("0".into()), &mut out);
@@ -318,6 +343,40 @@ pub fn media_refs_message(
         message.message["content"]["metadata_media"]["mime"] = json!("image/jpeg");
     }
     Ok(message)
+}
+
+#[test]
+fn gemini_steps_inline_data_is_replaced_in_both_media_modes() {
+    use cortexkit_role_llm_runner::{display, serializer_profile::GEMINI_STEPS, vectors};
+
+    let vectors: Value =
+        serde_json::from_str(vectors::file("display-gemini-steps.json").unwrap()).unwrap();
+    let fixture = vectors["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["name"] == "constructed-prompt-inline-data")
+        .unwrap();
+    let mut body = fixture["body"].clone();
+    body["parts"][0]["thoughtSignature"] = json!("opaque");
+    let mut expected = body.clone();
+    expected["parts"][0]["inlineData"] = fixture["row"]["parts"][0]["media"].clone();
+
+    let defects = Defects::default();
+    let inline = ReadMessage::new(1, "inline-file", body.clone());
+    let described = describe_message(inline.clone(), usize::MAX, &defects).unwrap();
+    let referenced = media_refs_message(inline, &defects).unwrap();
+    for read in [described, referenced] {
+        assert_eq!(read.message, expected);
+        assert_eq!(read.digest, Some(content_digest(&body)));
+        assert_eq!(
+            read.part_digests,
+            Some(vec![PartDigest::new("0", &body["parts"][0])])
+        );
+        read.check_descriptor_rows(GEMINI_STEPS).unwrap();
+        let row = display::project(GEMINI_STEPS, &read.message, None).unwrap();
+        assert_eq!(serde_json::to_value(row).unwrap(), fixture["row"]);
+    }
 }
 
 fn flatten_tool_output(message: &mut Value, defects: &Defects, referenced: bool) {

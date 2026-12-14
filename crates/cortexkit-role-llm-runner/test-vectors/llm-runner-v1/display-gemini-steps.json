@@ -1,0 +1,277 @@
+{
+  "profile": "gemini-steps",
+  "rows": [
+    {
+      "name": "recorded-prompt",
+      "body": {
+        "createdAt": 1797287655384,
+        "finishedAt": null,
+        "id": "step-0",
+        "kind": "prompt",
+        "parts": [
+          {
+            "text": "ANTIGRAVITY_READER_SAMPLE: Please echo the sample text."
+          }
+        ],
+        "role": "user",
+        "status": 3,
+        "stepDigest": "fc257d466c0cdbb6b193356b1b8bb4298e5b1753b92d21a9c637ce73947d551e",
+        "stopReason": null,
+        "toolCallId": "",
+        "toolName": "",
+        "trajectoryId": ""
+      },
+      "row": {
+        "role": "user",
+        "text": "ANTIGRAVITY_READER_SAMPLE: Please echo the sample text.",
+        "parts": [
+          {
+            "type": "text",
+            "part": "0",
+            "text": "ANTIGRAVITY_READER_SAMPLE: Please echo the sample text."
+          }
+        ]
+      }
+    },
+    {
+      "name": "recorded-model-call",
+      "body": {
+        "createdAt": 1797287655399,
+        "finishedAt": 1797287655447,
+        "id": "step-1",
+        "kind": "model",
+        "parts": [
+          {
+            "text": "I will echo the sample text."
+          },
+          {
+            "functionCall": {
+              "args": {
+                "text": "sample text",
+                "toolSummary": "Echo text"
+              },
+              "id": "f4a61f17-5197-4a71-9cae-962d18a2c9e8",
+              "name": "mcp_sample_echo"
+            },
+            "thoughtSignature": "YWd5U2lnRWNobw=="
+          }
+        ],
+        "role": "model",
+        "status": 3,
+        "stepDigest": "d8425e69d176462ef28265b45c8533133f56df773415160ae306f52a12725ef1",
+        "stopReason": 2,
+        "toolCallId": "",
+        "toolName": "",
+        "trajectoryId": ""
+      },
+      "row": {
+        "role": "assistant",
+        "text": "I will echo the sample text.",
+        "parts": [
+          {
+            "type": "text",
+            "part": "0",
+            "text": "I will echo the sample text."
+          },
+          {
+            "type": "tool_call",
+            "part": "1",
+            "tool_call_id": "f4a61f17-5197-4a71-9cae-962d18a2c9e8",
+            "name": "mcp_sample_echo",
+            "arguments": "{\"text\":\"sample text\",\"toolSummary\":\"Echo text\"}"
+          }
+        ]
+      }
+    },
+    {
+      "name": "recorded-tool-output",
+      "body": {
+        "createdAt": 1797287655447,
+        "finishedAt": 1797287655466,
+        "id": "step-2",
+        "kind": "tool",
+        "parts": [
+          {
+            "functionResponse": {
+              "id": "f4a61f17-5197-4a71-9cae-962d18a2c9e8",
+              "name": "mcp_sample_echo",
+              "response": {
+                "output": "ECHO_RECOVERED"
+              }
+            }
+          }
+        ],
+        "role": "user",
+        "status": 3,
+        "stepDigest": "1b80ceaab437e18ee5fd903241fe11bb6f5c2181c9383d869a593ba92d77bb5d",
+        "stopReason": null,
+        "toolCallId": "f4a61f17-5197-4a71-9cae-962d18a2c9e8",
+        "toolName": "mcp_sample_echo",
+        "trajectoryId": "54a3cc2c-ee7e-4240-a10c-62085dd38286"
+      },
+      "row": {
+        "role": "tool",
+        "text": "",
+        "parts": [
+          {
+            "type": "tool_result",
+            "part": "0",
+            "tool_call_id": "f4a61f17-5197-4a71-9cae-962d18a2c9e8",
+            "content": "ECHO_RECOVERED"
+          }
+        ]
+      }
+    },
+    {
+      "name": "recorded-model-final",
+      "body": {
+        "createdAt": 1797287655469,
+        "finishedAt": 1797287655516,
+        "id": "step-3",
+        "kind": "model",
+        "parts": [
+          {
+            "text": "The echo is complete.",
+            "thoughtSignature": "YWd5U2lnRmluYWw="
+          }
+        ],
+        "role": "model",
+        "status": 3,
+        "stepDigest": "3691f029bc5c4e84fd42678de5bac08acd3ead2de576d2913ef714c5003f3f93",
+        "stopReason": 2,
+        "toolCallId": "",
+        "toolName": "",
+        "trajectoryId": ""
+      },
+      "row": {
+        "role": "assistant",
+        "text": "The echo is complete.",
+        "parts": [
+          {
+            "type": "text",
+            "part": "0",
+            "text": "The echo is complete."
+          }
+        ]
+      }
+    },
+    {
+      "name": "constructed-tool-error",
+      "synthetic": true,
+      "body": {
+        "kind": "tool", "role": "user", "toolCallId": "call-1",
+        "parts": [{"functionResponse": {"id": "call-1", "name": "sample", "response": {"error": "failed"}}}]
+      },
+      "limits": {"arguments_bytes": 32, "result_bytes": 2, "error_result_bytes": 5},
+      "row": {
+        "role": "tool", "text": "",
+        "parts": [{"type": "tool_result", "part": "0", "tool_call_id": "call-1", "content": "faile", "is_error": true, "truncated": true}]
+      }
+    },
+    {
+      "name": "constructed-tool-json-fallback",
+      "synthetic": true,
+      "body": {
+        "kind": "tool", "role": "user", "toolCallId": "call-1",
+        "parts": [{"functionResponse": {"id": "call-1", "name": "sample", "response": {"value": ["a", 1]}}}]
+      },
+      "row": {
+        "role": "tool", "text": "",
+        "parts": [{"type": "tool_result", "part": "0", "tool_call_id": "call-1", "content": "{\"value\":[\"a\",1]}"}]
+      }
+    },
+    {
+      "name": "constructed-checkpoint",
+      "synthetic": true,
+      "body": {"kind": "checkpoint", "role": "system", "parts": [{"text": "Session summary."}]},
+      "row": {
+        "role": "system", "text": "Session summary.",
+        "parts": [{"type": "text", "part": "0", "text": "Session summary."}]
+      }
+    },
+    {
+      "name": "constructed-other",
+      "synthetic": true,
+      "body": {"kind": "other", "role": "system"},
+      "row": {"role": "system", "text": "", "parts": []}
+    },
+    {
+      "name": "constructed-tool-without-parts",
+      "synthetic": true,
+      "body": {"kind": "tool", "role": "user", "toolCallId": "", "toolName": "", "parts": []},
+      "row": {"role": "tool", "text": "", "parts": []}
+    },
+    {
+      "name": "constructed-prompt-inline-data",
+      "synthetic": true,
+      "body": {"kind": "prompt", "role": "user", "parts": [{"inlineData": {"mimeType": "application/octet-stream", "data": "YWJj"}}]},
+      "row": {
+        "role": "user", "text": "",
+        "parts": [{
+          "type": "file", "part": "0", "mime": "application/octet-stream",
+          "media": {
+            "type": "media_ref", "kind": "file", "mime": "application/octet-stream", "byte_size": 3,
+            "sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+          }
+        }]
+      }
+    },
+    {
+      "name": "constructed-thought",
+      "synthetic": true,
+      "body": {
+        "kind": "model", "role": "model",
+        "parts": [{"text": "Private reasoning.", "thought": true, "thoughtSignature": "opaque"}, {"text": "Answer.", "thought": false}]
+      },
+      "row": {
+        "role": "assistant", "text": "Answer.",
+        "parts": [{"type": "reasoning", "part": "0", "text": "Private reasoning."}, {"type": "text", "part": "1", "text": "Answer."}]
+      }
+    },
+    {
+      "name": "constructed-unknown-parts",
+      "synthetic": true,
+      "body": {
+        "kind": "model", "role": "model",
+        "parts": [
+          {"zExtension": {}, "thoughtSignature": "opaque", "xExtension": {}},
+          {"thoughtSignature": "opaque"},
+          "not an object"
+        ]
+      },
+      "row": {
+        "role": "assistant", "text": "",
+        "parts": [
+          {"type": "other", "part": "0", "kind": "xExtension"},
+          {"type": "other", "part": "1", "kind": ""},
+          {"type": "other", "part": "2", "kind": ""}
+        ]
+      }
+    },
+    {
+      "name": "constructed-over-limit-args",
+      "synthetic": true,
+      "body": {
+        "kind": "model", "role": "model",
+        "parts": [{"functionCall": {"id": "call-1", "name": "sample", "args": {"x": "éé"}}}]
+      },
+      "limits": {"arguments_bytes": 7, "result_bytes": 32, "error_result_bytes": 32},
+      "row": {
+        "role": "assistant", "text": "",
+        "parts": [{"type": "tool_call", "part": "0", "tool_call_id": "call-1", "name": "sample", "arguments": "{\"x\":\"", "arguments_truncated": true}]
+      }
+    }
+  ],
+  "refused": [
+    {
+      "name": "constructed-unknown-kind",
+      "synthetic": true,
+      "body": {"kind": "future", "role": "user", "parts": []}
+    },
+    {
+      "name": "constructed-malformed-parts",
+      "synthetic": true,
+      "body": {"kind": "prompt", "role": "user", "parts": null}
+    }
+  ]
+}

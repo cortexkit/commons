@@ -616,6 +616,10 @@ pub struct Defects {
     pub display_opencode_v2_profile: bool,
     /// Incorrectly relabel OpenCode 2 system notices as user rows.
     pub display_opencode_v2_wrong_role: bool,
+    /// Exercise the projection check using Gemini agent steps.
+    pub display_gemini_steps_profile: bool,
+    /// Incorrectly use Gemini's native user role for a tool-result row.
+    pub display_gemini_steps_wrong_role: bool,
     /// Host marks/codes with matching read facts, or deliberately invalid marks,
     /// projection text, read-fact keys, roles or agreement between the two forms.
     pub display_host: Option<&'static str>,
@@ -5388,6 +5392,8 @@ impl Module {
                 body = display::pi_body(&m.mid, &body);
             } else if self.world.defects.display_opencode_v2_profile {
                 body = display::opencode_v2_body(&m.mid, &body);
+            } else if self.world.defects.display_gemini_steps_profile {
+                body = display::gemini_steps_body(&m.mid, &body);
             }
         }
         if self.world.defects.client_id_in_read {
@@ -8819,6 +8825,8 @@ impl LlmRunnerSubject for FakeSubject {
                 cortexkit_role_llm_runner::serializer_profile::PI
             } else if self.defects.display_opencode_v2_profile {
                 cortexkit_role_llm_runner::serializer_profile::OPENCODE_V2
+            } else if self.defects.display_gemini_steps_profile {
+                cortexkit_role_llm_runner::serializer_profile::GEMINI_STEPS
             } else {
                 cortexkit_role_llm_runner::serializer_profile::ANTHROPIC_MESSAGES
             }

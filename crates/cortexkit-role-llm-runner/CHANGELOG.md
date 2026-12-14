@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.10.32
+
+- Add the `gemini-steps` serializer profile (§4.4) for Gemini-style agent
+  hosts, first Google's Antigravity agent in Third-Party Harnesses: a served
+  body is one stored step (`prompt`, `model`, `tool`, `checkpoint` or
+  `other`) with Gemini parts. `display::gemini_steps` projects its rows
+  (§4.7): the row role comes from the step's kind, a `functionResponse`
+  becomes a `tool_result` (`{error}` sets `is_error`), `inlineData` is media
+  by ref, and `thoughtSignature` never shows. Its part count, cleaned-reply
+  payloads and served-body members are in the §4.2 and §4.2.2 tables, and
+  §4.8 counts each served step as one entry.
+
 ## 0.10.31
 
 - Use `cortexkit-rich-ui-syntax` 0.4.0. Reference scanning is unchanged.

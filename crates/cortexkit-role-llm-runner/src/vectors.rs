@@ -200,6 +200,14 @@ pub const FILES: &[(&str, &str)] = &[
         include_str!("../test-vectors/llm-runner-v1/README-pi.md"),
     ),
     (
+        "display-gemini-steps.json",
+        include_str!("../test-vectors/llm-runner-v1/display-gemini-steps.json"),
+    ),
+    (
+        "README-gemini-steps.md",
+        include_str!("../test-vectors/llm-runner-v1/README-gemini-steps.md"),
+    ),
+    (
         "refresh-relaunch-required.json",
         include_str!("../test-vectors/llm-runner-v1/refresh-relaunch-required.json"),
     ),
