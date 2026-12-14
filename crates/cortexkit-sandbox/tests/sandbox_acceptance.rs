@@ -4,7 +4,7 @@ use cortexkit_sandbox::{ReadPolicy, SandboxProfile};
 use std::fs::{self, File};
 use std::io::{self, BufRead, BufReader, PipeReader, Read, Write};
 use std::os::fd::AsRawFd;
-use std::os::unix::process::CommandExt;
+use std::os::unix::{fs::PermissionsExt, process::CommandExt};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::Duration;
@@ -147,13 +147,22 @@ fn process_io_contract(profile: &SandboxProfile) {
     assert_eq!(output.status.code(), Some(78), "{output:?}");
     assert_eq!(output.stdout, b"unchanged:stdin\n");
     assert!(output.stderr.ends_with(b"stderr\n"), "{output:?}");
+}
 
-    let (mut command, failure) = launcher(&bytes, None, &[], &["/nonexistent/sensitive-path"]);
-    let output = command.output().unwrap();
-    drop(command);
-    assert_eq!(output.status.code(), Some(78), "{output:?}");
-    assert_eq!(read_failure(failure), "rule_rejected\n");
-    assert!(!String::from_utf8_lossy(&output.stderr).contains("sensitive-path"));
+fn assert_target_exec_failures(profile: &SandboxProfile) {
+    let missing = profile.temp_dir.join("sensitive-missing-program");
+    let non_executable = profile.temp_dir.join("sensitive-non-executable-program");
+    fs::write(&non_executable, b"#!/bin/sh\necho unexpected exec\n").unwrap();
+    fs::set_permissions(&non_executable, fs::Permissions::from_mode(0o600)).unwrap();
+    let bytes = serde_json::to_vec(profile).unwrap();
+    for program in [&missing, &non_executable] {
+        expect_failure(
+            &bytes,
+            &[],
+            &[program.to_str().unwrap(), "sensitive-argument"],
+            "target_exec_failed",
+        );
+    }
 }
 
 fn is_readable(fd: &impl AsRawFd, timeout: Duration) -> bool {
@@ -585,4 +594,41 @@ fn landlock_fallback_is_opt_in_and_only_skips_mount_checks() {
         &["/bin/echo", "must not run"],
         "deny_check_failed",
     );
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+#[ignore = "requires native Seatbelt"]
+fn seatbelt_target_exec_failures() {
+    let root = tempfile::tempdir().unwrap();
+    assert_target_exec_failures(&profile(&root.path().canonicalize().unwrap()));
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+#[ignore = "requires active bubblewrap and Landlock"]
+fn bubblewrap_target_exec_failures() {
+    let root = tempfile::tempdir().unwrap();
+    let mut profile = profile(&root.path().canonicalize().unwrap());
+    profile.linux_mounts = Some(Default::default());
+    assert_target_exec_failures(&profile);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+#[ignore = "requires native Landlock ABI 3 or newer"]
+fn landlock_direct_target_exec_failures() {
+    let root = tempfile::tempdir().unwrap();
+    assert_target_exec_failures(&profile(&root.path().canonicalize().unwrap()));
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+#[ignore = "requires Landlock and absent or namespace-blocked bubblewrap"]
+fn landlock_fallback_target_exec_failures() {
+    let root = tempfile::tempdir().unwrap();
+    let mut profile = profile(&root.path().canonicalize().unwrap());
+    profile.linux_mounts = Some(Default::default());
+    profile.landlock_fallback = cortexkit_sandbox::LandlockFallback::Degrade;
+    assert_target_exec_failures(&profile);
 }

@@ -90,17 +90,31 @@ impl Handoff {
             exit_with_status(status);
         }
         let _ = child.wait();
-        let detail = bytes.strip_prefix(COMPLETE).unwrap_or(&bytes);
-        Err([
-            FailureReason::LandlockUnavailable,
-            FailureReason::ProfileInvalid,
-            FailureReason::ProfileVersionMismatch,
-            FailureReason::DenyCheckFailed,
-        ]
-        .into_iter()
-        .find(|reason| detail.strip_suffix(b"\n") == Some(reason.code().as_bytes()))
-        .unwrap_or(FailureReason::RuleRejected))
+        Err(decode_setup_failure(&bytes))
     }
+}
+
+fn decode_setup_failure(bytes: &[u8]) -> FailureReason {
+    let detail = bytes.strip_prefix(COMPLETE).unwrap_or(bytes);
+    [
+        FailureReason::LandlockUnavailable,
+        FailureReason::ProfileInvalid,
+        FailureReason::ProfileVersionMismatch,
+        FailureReason::DenyCheckFailed,
+        FailureReason::TargetExecFailed,
+    ]
+    .into_iter()
+    .find(|reason| detail.strip_suffix(b"\n") == Some(reason.code().as_bytes()))
+    .unwrap_or(FailureReason::RuleRejected)
+}
+
+#[cfg(test)]
+#[test]
+fn inner_exec_failure_keeps_its_reason_after_setup_ack() {
+    assert_eq!(
+        decode_setup_failure(b"Ctarget_exec_failed\n"),
+        FailureReason::TargetExecFailed
+    );
 }
 
 #[derive(Deserialize, Serialize)]

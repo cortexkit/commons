@@ -250,7 +250,7 @@ fn verify_denies(paths: &[PathBuf]) -> Result<(), FailureReason> {
 
 fn exec_target(command: &[OsString]) -> Result<(), FailureReason> {
     let _ = Command::new(&command[0]).args(&command[1..]).exec();
-    Err(FailureReason::RuleRejected)
+    Err(FailureReason::TargetExecFailed)
 }
 
 #[cfg(target_os = "linux")]

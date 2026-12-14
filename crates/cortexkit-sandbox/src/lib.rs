@@ -26,6 +26,8 @@ pub enum FailureReason {
     ProfileVersionMismatch,
     RuleRejected,
     DenyCheckFailed,
+    /// Confinement applied, but the OS could not execute the target program.
+    TargetExecFailed,
     NetworkOffUnenforceable,
     WindowsRunsAsYou,
 }
@@ -40,6 +42,7 @@ impl FailureReason {
             Self::ProfileVersionMismatch => "profile_version_mismatch",
             Self::RuleRejected => "rule_rejected",
             Self::DenyCheckFailed => "deny_check_failed",
+            Self::TargetExecFailed => "target_exec_failed",
             Self::NetworkOffUnenforceable => "network_off_unenforceable",
             Self::WindowsRunsAsYou => "windows_runs_as_you",
         }

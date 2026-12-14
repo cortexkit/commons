@@ -23,6 +23,17 @@ not itself a launch failure. The launcher does not log the command line or
 environment. `die_with_parent` opts into bubblewrap's corresponding flag;
 no backend creates a PID namespace or a new process group.
 
+The `--failure-fd` pipe reports these reason codes:
+
+- `profile_invalid` or `profile_version_mismatch`: the launcher could not
+  accept the supplied profile or launch arguments.
+- `bubblewrap_missing`, `user_namespaces_blocked`, or `landlock_unavailable`:
+  a required backend could not run.
+- `rule_rejected` or `deny_check_failed`: sandbox setup or verification failed.
+- `target_exec_failed`: confinement applied, but the OS could not execute the
+  target, for example because the program was missing or not executable. This
+  is a target launch error, not a sandbox application error.
+
 ## Profile and backends
 
 - `profile` exports the versioned model, its path canonicalization and
