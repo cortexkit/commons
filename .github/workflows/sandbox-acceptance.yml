@@ -1,0 +1,94 @@
+name: Sandbox acceptance
+
+on:
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_INCREMENTAL: '0'
+
+jobs:
+  bubblewrap:
+    name: Sandbox acceptance (Linux bubblewrap)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
+      - name: Install bubblewrap and namespace probe tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y -o Acquire::Retries=5 bubblewrap python3
+          test -x /usr/bin/python3
+      - name: Require working user namespaces
+        run: |
+          cd /
+          /usr/bin/bwrap --version
+          if ! LC_ALL=C /usr/bin/bwrap --unshare-user --disable-userns --dev-bind / / -- /usr/bin/true; then
+            # Only change the restriction on this disposable hosted VM.
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+            LC_ALL=C /usr/bin/bwrap --unshare-user --disable-userns --dev-bind / / -- /usr/bin/true
+          fi
+      - name: Run namespace and launch acceptance cases
+        run: >-
+          cargo test --locked -p cortexkit-sandbox --all-features
+          --test sandbox_acceptance bubblewrap_ -- --ignored --test-threads=1
+
+  landlock:
+    name: Sandbox acceptance (Linux direct Landlock fallback)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
+      - name: Require missing bubblewrap for the fallback case
+        run: |
+          if test -x /usr/bin/bwrap; then
+            sudo apt-get remove -y bubblewrap
+          fi
+          test ! -x /usr/bin/bwrap
+      - name: Run direct and fallback Landlock acceptance cases
+        run: >-
+          cargo test --locked -p cortexkit-sandbox --all-features
+          --test sandbox_acceptance landlock_ -- --ignored --test-threads=1
+      - name: Compare native Landlock rules with the reference profiles
+        run: >-
+          cargo test --locked -p cortexkit-sandbox --all-features
+          --lib landlock_rules_match_original_profiles -- --ignored
+
+  seatbelt:
+    name: Sandbox acceptance (macOS Seatbelt)
+    runs-on: macos-26
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
+      - name: Create and unlock a disposable keychain
+        shell: bash
+        run: |
+          keychain="$RUNNER_TEMP/ck-sandbox-acceptance.keychain-db"
+          password=$(openssl rand -hex 32)
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings -u -t 3600 "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          security add-generic-password -s ck-sandbox-fixture -a fixture -w 'disposable fixture' -T /usr/bin/security "$keychain"
+          printf 'CK_SANDBOX_TEST_KEYCHAIN=%s\n' "$keychain" >> "$GITHUB_ENV"
+      - name: Run Seatbelt launch and keychain acceptance cases
+        run: >-
+          cargo test --locked -p cortexkit-sandbox --all-features
+          --test sandbox_acceptance seatbelt_ -- --ignored --test-threads=1
+      - name: Remove the disposable keychain
+        if: always() && env.CK_SANDBOX_TEST_KEYCHAIN != ''
+        run: security delete-keychain "$CK_SANDBOX_TEST_KEYCHAIN"

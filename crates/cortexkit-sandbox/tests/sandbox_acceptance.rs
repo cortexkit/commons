@@ -1,0 +1,588 @@
+#![cfg(any(target_os = "macos", target_os = "linux"))]
+
+use cortexkit_sandbox::{ReadPolicy, SandboxProfile};
+use std::fs::{self, File};
+use std::io::{self, BufRead, BufReader, PipeReader, Read, Write};
+use std::os::fd::AsRawFd;
+use std::os::unix::process::CommandExt;
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::time::Duration;
+
+fn profile(root: &Path) -> SandboxProfile {
+    let write = root.join("writable");
+    fs::create_dir_all(&write).unwrap();
+    let read = [
+        "/bin",
+        "/usr/bin",
+        "/lib",
+        "/lib64",
+        "/usr/lib",
+        "/usr/lib64",
+        "/etc/ld.so.cache",
+        "/dev/null",
+    ]
+    .into_iter()
+    .map(PathBuf::from)
+    .filter(|path| path.exists())
+    .chain([write.clone()])
+    .collect();
+    SandboxProfile::build(
+        vec![write.clone()],
+        vec![],
+        vec![],
+        read,
+        vec![],
+        vec![],
+        vec![],
+        write,
+    )
+    .unwrap()
+}
+
+fn launcher(
+    bytes: &[u8],
+    extra: Option<&File>,
+    flags: &[&str],
+    command: &[&str],
+) -> (Command, PipeReader) {
+    // Keep both channels open through the launcher exec. All other inherited
+    // descriptors, including the optional leak, must close before target exec.
+    let mut profile = tempfile::tempfile().unwrap();
+    profile.write_all(bytes).unwrap();
+    std::io::Seek::rewind(&mut profile).unwrap();
+    let (reader, writer) = io::pipe().unwrap();
+    let fds = [
+        Some(profile.as_raw_fd()),
+        Some(writer.as_raw_fd()),
+        extra.map(AsRawFd::as_raw_fd),
+    ];
+    let mut child = Command::new(env!("CARGO_BIN_EXE_ck-sandbox-launch"));
+    child
+        .args(["--profile-fd", &fds[0].unwrap().to_string()])
+        .args(["--failure-fd", &fds[1].unwrap().to_string()])
+        .args(flags)
+        .arg("--")
+        .args(command);
+    unsafe {
+        child.pre_exec(move || {
+            // The closure keeps the channels alive until spawn forks the child.
+            std::hint::black_box((&profile, &writer));
+            for fd in fds.into_iter().flatten() {
+                if libc::fcntl(fd, libc::F_SETFD, 0) < 0 {
+                    return Err(io::Error::last_os_error());
+                }
+            }
+            Ok(())
+        });
+    }
+    (child, reader)
+}
+
+fn read_failure(mut failure: PipeReader) -> String {
+    let mut message = String::new();
+    failure.read_to_string(&mut message).unwrap();
+    message
+}
+
+fn expect_failure(bytes: &[u8], flags: &[&str], target: &[&str], reason: &str) {
+    let (mut child, failure) = launcher(bytes, None, flags, target);
+    let output = child.output().unwrap();
+    // Command owns a copy of the writer for its pre-exec closure.
+    drop(child);
+    assert_eq!(output.status.code(), Some(78), "{output:?}");
+    assert_eq!(read_failure(failure), format!("{reason}\n"));
+    assert!(output.stdout.is_empty(), "the target started: {output:?}");
+    let diagnostics = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        diagnostics.ends_with(&format!("ck-sandbox-launch: {reason}\n")),
+        "{diagnostics}"
+    );
+    assert!(!diagnostics.contains("sensitive-"));
+    assert!(!diagnostics.contains("/sensitive/"));
+}
+
+#[test]
+fn launcher_contract_rejects_bad_profile_data_without_leaking_arguments() {
+    let target = ["/bin/echo", "sensitive-argument"];
+    expect_failure(b"{invalid secret", &[], &target, "profile_invalid");
+    expect_failure(
+        b"{\"v\":99999,\"old_field\":42}",
+        &[],
+        &target,
+        "profile_version_mismatch",
+    );
+    expect_failure(
+        b"{}",
+        &["--profile-file", "/sensitive/path"],
+        &target,
+        "profile_invalid",
+    );
+}
+
+fn process_io_contract(profile: &SandboxProfile) {
+    let leak = File::open("/dev/null").unwrap();
+    let fd = leak.as_raw_fd().to_string();
+    let bytes = serde_json::to_vec(profile).unwrap();
+    let (mut command, failure) = launcher(&bytes, Some(&leak), &[], &[
+        "/bin/bash", "-c",
+        "if ( : <&\"$1\" ) 2>/dev/null; then exit 90; fi; read -r entry; printf '%s:%s\\n' \"$SANDBOX_FIXTURE\" \"$entry\"; printf 'stderr\\n' >&2; exit 78",
+        "stdio", &fd,
+    ]);
+    let mut child = command
+        .env_clear()
+        .env("SANDBOX_FIXTURE", "unchanged")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    drop(command);
+    // The target waits for stdin. EOF here proves the channel closed at exec,
+    // not when the launched command reached its own exit status 78.
+    assert!(is_readable(&failure, Duration::from_secs(10)));
+    assert_eq!(read_failure(failure), "");
+    child.stdin.take().unwrap().write_all(b"stdin\n").unwrap();
+    let output = child.wait_with_output().unwrap();
+    assert_eq!(output.status.code(), Some(78), "{output:?}");
+    assert_eq!(output.stdout, b"unchanged:stdin\n");
+    assert!(output.stderr.ends_with(b"stderr\n"), "{output:?}");
+
+    let (mut command, failure) = launcher(&bytes, None, &[], &["/nonexistent/sensitive-path"]);
+    let output = command.output().unwrap();
+    drop(command);
+    assert_eq!(output.status.code(), Some(78), "{output:?}");
+    assert_eq!(read_failure(failure), "rule_rejected\n");
+    assert!(!String::from_utf8_lossy(&output.stderr).contains("sensitive-path"));
+}
+
+fn is_readable(fd: &impl AsRawFd, timeout: Duration) -> bool {
+    let mut poll = libc::pollfd {
+        fd: fd.as_raw_fd(),
+        events: libc::POLLIN,
+        revents: 0,
+    };
+    unsafe { libc::poll(&mut poll, 1, timeout.as_millis().try_into().unwrap()) > 0 }
+}
+
+struct FreshGroup(Child);
+
+impl FreshGroup {
+    fn terminate(&self) {
+        let group = i32::try_from(self.0.id()).unwrap();
+        // This is the unreaped child we started with process_group(0), so
+        // its PID cannot have been reused. Never signal the runner's group.
+        if unsafe { libc::getpgid(group) } == group && group != unsafe { libc::getpgrp() } {
+            unsafe { libc::kill(-group, libc::SIGKILL) };
+        }
+    }
+}
+
+impl Drop for FreshGroup {
+    fn drop(&mut self) {
+        self.terminate();
+        let _ = self.0.wait();
+    }
+}
+
+fn termination_reach(profile: &SandboxProfile) {
+    let bytes = serde_json::to_vec(profile).unwrap();
+    let (mut command, failure) = launcher(
+        &bytes,
+        None,
+        &[],
+        &[
+            "/bin/sh",
+            "-c",
+            "/bin/sleep 15 & printf '%s %s\\n' \"$$\" \"$!\"; wait",
+        ],
+    );
+    let mut group = FreshGroup(
+        command
+            .process_group(0)
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap(),
+    );
+    drop(command);
+    assert!(is_readable(&failure, Duration::from_secs(10)));
+    assert_eq!(read_failure(failure), "");
+    let mut stdout = BufReader::new(group.0.stdout.take().unwrap());
+    assert!(is_readable(stdout.get_ref(), Duration::from_secs(10)));
+    let mut ready = String::new();
+    stdout.read_line(&mut ready).unwrap();
+    let pids: Vec<i32> = ready
+        .split_ascii_whitespace()
+        .map(|pid| pid.parse().unwrap())
+        .collect();
+    assert_eq!(
+        pids.len(),
+        2,
+        "target and grandchild must both start: {ready:?}"
+    );
+    let pgid = i32::try_from(group.0.id()).unwrap();
+    for pid in pids {
+        assert_eq!(
+            unsafe { libc::getpgid(pid) },
+            pgid,
+            "PID {pid} left the caller's group"
+        );
+    }
+    group.terminate();
+    assert!(
+        is_readable(stdout.get_ref(), Duration::from_secs(3)),
+        "target or grandchild still holds stdout after group termination"
+    );
+    assert_eq!(stdout.read_line(&mut ready).unwrap(), 0);
+}
+
+fn write_and_read_controls(profile: &SandboxProfile, root: &Path) {
+    let private = root.join("private");
+    let outside = root.join("outside");
+    fs::create_dir_all(&private).unwrap();
+    fs::write(private.join("input"), b"not readable").unwrap();
+    fs::write(&outside, b"original").unwrap();
+    let mut profile = profile.clone();
+    profile.read_deny.push(private.clone());
+    profile
+        .must_be_denied_after_apply
+        .push(private.join("input"));
+    let mut mount_case = false;
+    if let Some(mounts) = &mut profile.linux_mounts {
+        mounts.no_search_dirs.push(private);
+        mount_case = true;
+    }
+    let bytes = serde_json::to_vec(&profile).unwrap();
+    let (mut child, failure) = launcher(&bytes, None, &[], &[
+        "/bin/sh", "-c",
+        "printf changed > writable/out || exit 81; if (printf changed > outside); then exit 82; fi; if cat private/input; then exit 83; fi",
+    ]);
+    let output = child.current_dir(root).output().unwrap();
+    drop(child);
+    assert_eq!(read_failure(failure), "", "{output:?}");
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(fs::read(root.join("writable/out")).unwrap(), b"changed");
+    assert_eq!(fs::read(outside).unwrap(), b"original");
+    if mount_case {
+        assert!(String::from_utf8_lossy(&output.stderr).contains("backend=bwrap+landlock"));
+    }
+}
+
+fn readable_check_refuses(profile: &SandboxProfile) {
+    let mut profile = profile.clone();
+    let still_readable = profile.temp_dir.join("readable");
+    fs::write(&still_readable, b"fixture").unwrap();
+    profile
+        .must_be_denied_after_apply
+        .push(still_readable.clone());
+    expect_failure(
+        &serde_json::to_vec(&profile).unwrap(),
+        &[],
+        &["/bin/echo", "must not run"],
+        "deny_check_failed",
+    );
+    assert_eq!(fs::read(still_readable).unwrap(), b"fixture");
+}
+
+fn loopback_stays_available(profile: &SandboxProfile) {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let port = listener.local_addr().unwrap().port().to_string();
+    let bytes = serde_json::to_vec(profile).unwrap();
+    let (mut child, failure) = launcher(
+        &bytes,
+        None,
+        &[],
+        &[
+            "/bin/bash",
+            "-c",
+            "exec 3<>/dev/tcp/127.0.0.1/\"$1\"",
+            "connect",
+            &port,
+        ],
+    );
+    let output = child.output().unwrap();
+    drop(child);
+    assert_eq!(read_failure(failure), "", "{output:?}");
+    assert!(output.status.success(), "{output:?}");
+    assert!(listener.accept().is_ok(), "the target did not connect");
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+#[ignore = "requires native Seatbelt"]
+fn seatbelt_controls_and_handoff() {
+    let root = tempfile::tempdir().unwrap();
+    let root = root.path().canonicalize().unwrap();
+    let profile = profile(&root);
+    write_and_read_controls(&profile, &root);
+    process_io_contract(&profile);
+    readable_check_refuses(&profile);
+    loopback_stays_available(&profile);
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+#[ignore = "signals a fresh process group; run on the macOS acceptance runner only"]
+fn seatbelt_termination_reaches_target_and_grandchild() {
+    let root = tempfile::tempdir().unwrap();
+    let mut profile = profile(&root.path().canonicalize().unwrap());
+    profile.scope_signals = true;
+    termination_reach(&profile);
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+#[ignore = "requires the disposable keychain seeded by the Seatbelt CI lane"]
+fn seatbelt_denies_keychain_items_without_hiding_the_file() {
+    let path = std::env::var("CK_SANDBOX_TEST_KEYCHAIN").expect("disposable CI fixture required");
+    let query = [
+        "/usr/bin/security",
+        "find-generic-password",
+        "-s",
+        "ck-sandbox-fixture",
+        "-w",
+        &path,
+    ];
+    let output = Command::new(query[0]).args(&query[1..]).output().unwrap();
+    assert!(
+        output.status.success(),
+        "fixture is not readable before sandboxing: {output:?}"
+    );
+    assert_eq!(output.stdout, b"disposable fixture\n");
+
+    let root = tempfile::tempdir().unwrap();
+    let mut profile = profile(&root.path().canonicalize().unwrap());
+    profile.reads = ReadPolicy::DenyList;
+    let bytes = serde_json::to_vec(&profile).unwrap();
+    let (mut child, failure) = launcher(&bytes, None, &[], &query);
+    let output = child.output().unwrap();
+    drop(child);
+    assert_eq!(read_failure(failure), "", "{output:?}");
+    assert!(!output.status.success(), "{output:?}");
+    assert!(output.stdout.is_empty(), "{output:?}");
+
+    let (mut child, failure) = launcher(
+        &bytes,
+        None,
+        &[],
+        &["/bin/sh", "-c", "test -r \"$1\"", "readable", &path],
+    );
+    let output = child.output().unwrap();
+    drop(child);
+    assert_eq!(read_failure(failure), "", "{output:?}");
+    assert!(output.status.success(), "{output:?}");
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+#[ignore = "requires active bubblewrap and Landlock"]
+fn bubblewrap_controls_and_handoff() {
+    let root = tempfile::tempdir().unwrap();
+    let root = root.path().canonicalize().unwrap();
+    let mut profile = profile(&root);
+    profile.linux_mounts = Some(Default::default());
+    write_and_read_controls(&profile, &root);
+    process_io_contract(&profile);
+    readable_check_refuses(&profile);
+    loopback_stays_available(&profile);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+#[ignore = "signals a fresh process group; run on the bubblewrap acceptance runner only"]
+fn bubblewrap_termination_reaches_target_and_grandchild() {
+    let root = tempfile::tempdir().unwrap();
+    let mut profile = profile(&root.path().canonicalize().unwrap());
+    profile.linux_mounts = Some(Default::default());
+    profile.die_with_parent = true;
+    profile.scope_signals = true;
+    termination_reach(&profile);
+}
+
+#[test]
+#[ignore = "requires native mount or Seatbelt controls"]
+#[cfg(target_os = "macos")]
+fn seatbelt_controls_keep_link_target_and_missing_path_read_only() {
+    let root = tempfile::tempdir().unwrap();
+    let mut profile = profile(&root.path().canonicalize().unwrap());
+    let target = profile.temp_dir.join("editable");
+    let alias = profile.temp_dir.join("control-link");
+    let future = profile.temp_dir.join("future-control");
+    fs::write(&target, b"original").unwrap();
+    std::os::unix::fs::symlink(&target, &alias).unwrap();
+    profile.case_insensitive_nested_write_denies = true;
+    profile.write_deny_nested = vec![alias.clone(), future.clone()];
+    let bytes = serde_json::to_vec(&profile).unwrap();
+    let (mut child, failure) = launcher(&bytes, None, &[], &["/bin/sh", "-c",
+        "if (echo change > editable); then exit 81; fi; if (echo change > FUTURE-CONTROL); then exit 82; fi; if rm control-link; then exit 83; fi; echo allowed > ordinary"]);
+    let output = child.current_dir(&profile.temp_dir).output().unwrap();
+    drop(child);
+    assert_eq!(read_failure(failure), "", "{output:?}");
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(fs::read(target).unwrap(), b"original");
+    assert!(alias.is_symlink());
+    assert!(!future.exists());
+    assert!(!profile.temp_dir.join("FUTURE-CONTROL").exists());
+    assert!(profile.temp_dir.join("ordinary").exists());
+}
+
+#[test]
+#[ignore = "requires active bubblewrap"]
+#[cfg(target_os = "linux")]
+fn bubblewrap_refuses_replaceable_read_only_control_alias() {
+    use cortexkit_sandbox::LinuxMountPolicy;
+    let root = tempfile::tempdir().unwrap();
+    let mut profile = profile(&root.path().canonicalize().unwrap());
+    let target = profile.temp_dir.join("editable");
+    let alias = profile.temp_dir.join("control-link");
+    fs::write(&target, b"original").unwrap();
+    std::os::unix::fs::symlink(&target, &alias).unwrap();
+    profile.linux_mounts = Some(LinuxMountPolicy {
+        read_only: vec![alias],
+        ..Default::default()
+    });
+    expect_failure(
+        &serde_json::to_vec(&profile).unwrap(),
+        &[],
+        &["/bin/echo", "must not run"],
+        "rule_rejected",
+    );
+    assert_eq!(fs::read(target).unwrap(), b"original");
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+#[ignore = "requires native Landlock ABI 3 or newer"]
+fn landlock_direct_controls_and_handoff() {
+    let root = tempfile::tempdir().unwrap();
+    let root = root.path().canonicalize().unwrap();
+    let profile = profile(&root);
+    write_and_read_controls(&profile, &root);
+    process_io_contract(&profile);
+    readable_check_refuses(&profile);
+    loopback_stays_available(&profile);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+#[ignore = "requires native Landlock ABI 3 or newer"]
+fn landlock_direct_listing_does_not_grant_file_reads() {
+    let root = tempfile::tempdir().unwrap();
+    let root = root.path().canonicalize().unwrap();
+    let mut profile = profile(&root);
+    let directory = profile.temp_dir.clone();
+    let public = directory.join("public");
+    let private = directory.join("private");
+    fs::write(&public, "visible contents").unwrap();
+    fs::write(&private, "contents must stay hidden").unwrap();
+    profile.read_allow.retain(|path| path != &directory);
+    profile.read_allow.push(public);
+    profile.read_deny.push(private);
+    profile.list_directories.push(directory.clone());
+    let bytes = serde_json::to_vec(&profile).unwrap();
+    let (mut child, failure) = launcher(
+        &bytes,
+        None,
+        &[],
+        &[
+            "/bin/sh",
+            "-c",
+            "ls . && cat public || exit 81; if cat private; then exit 82; fi",
+        ],
+    );
+    let output = child.current_dir(directory).output().unwrap();
+    drop(child);
+    assert_eq!(read_failure(failure), "", "{output:?}");
+    assert!(output.status.success(), "{output:?}");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.lines().any(|line| line == "private"));
+    assert!(stdout.contains("visible contents"));
+    assert!(!stdout.contains("contents must stay hidden"));
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+#[ignore = "requires active bubblewrap and Python"]
+fn bubblewrap_mount_namespace_blocks_peer_metadata() {
+    let root = tempfile::tempdir().unwrap();
+    let mut profile = profile(&root.path().canonicalize().unwrap());
+    profile.reads = ReadPolicy::DenyList;
+    profile.linux_mounts = Some(Default::default());
+    let peer = std::process::id().to_string();
+    let code = r#"
+import errno, os, sys
+path = '/proc/' + sys.argv[1] + '/ns/mnt'
+assert os.readlink('/proc/self/ns/mnt').startswith('mnt:[')
+try:
+    os.readlink(path)
+except OSError as error:
+    assert error.errno in (errno.EACCES, errno.EPERM, errno.ENOENT), error
+else:
+    raise AssertionError('the parent mount namespace was readable')
+"#;
+    assert!(fs::read_link(format!("/proc/{peer}/ns/mnt")).is_ok());
+    let bytes = serde_json::to_vec(&profile).unwrap();
+    let (mut child, failure) = launcher(
+        &bytes,
+        None,
+        &[],
+        &["/usr/bin/python3", "-I", "-B", "-c", code, &peer],
+    );
+    let output = child.output().unwrap();
+    drop(child);
+    assert_eq!(read_failure(failure), "", "{output:?}");
+    assert!(output.status.success(), "{output:?}");
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+#[ignore = "requires Landlock and absent or namespace-blocked bubblewrap"]
+fn landlock_fallback_is_opt_in_and_only_skips_mount_checks() {
+    use cortexkit_sandbox::LandlockFallback;
+
+    let root = tempfile::tempdir().unwrap();
+    let root = root.path().canonicalize().unwrap();
+    let mut profile = profile(&root);
+    profile.linux_mounts = Some(Default::default());
+    let check = profile.temp_dir.join("mount-only-check");
+    fs::write(&check, b"fixture").unwrap();
+    profile.denied_when_mounts_apply.push(check.clone());
+
+    let bytes = serde_json::to_vec(&profile).unwrap();
+    let reason = if Path::new("/usr/bin/bwrap").exists() {
+        "user_namespaces_blocked"
+    } else {
+        "bubblewrap_missing"
+    };
+    expect_failure(&bytes, &[], &["/bin/echo", "must not run"], reason);
+
+    profile.landlock_fallback = LandlockFallback::Degrade;
+    profile.reads = ReadPolicy::DenyList;
+    let bytes = serde_json::to_vec(&profile).unwrap();
+    let (mut command, failure) =
+        launcher(&bytes, None, &[], &["/bin/cat", check.to_str().unwrap()]);
+    let output = command.output().unwrap();
+    drop(command);
+    assert_eq!(read_failure(failure), "", "{output:?}");
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(output.stdout, b"fixture");
+    let diagnostics = String::from_utf8_lossy(&output.stderr);
+    assert!(diagnostics.contains(reason), "{diagnostics}");
+    assert!(
+        diagnostics.contains("denied_when_mounts_apply:"),
+        "{diagnostics}"
+    );
+    assert!(
+        diagnostics.contains(check.to_str().unwrap()),
+        "{diagnostics}"
+    );
+
+    profile.must_be_denied_after_apply.push(check);
+    expect_failure(
+        &serde_json::to_vec(&profile).unwrap(),
+        &[],
+        &["/bin/echo", "must not run"],
+        "deny_check_failed",
+    );
+}

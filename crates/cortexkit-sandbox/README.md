@@ -1,0 +1,70 @@
+# cortexkit-sandbox
+
+Native process confinement for macOS (Seatbelt) and Linux (bubblewrap and
+Landlock). The library is usable from a dedicated launcher process; it is not
+an in-process sandbox for the application calling that launcher.
+
+```text
+ck-sandbox-launch --profile-fd <fd> [--failure-fd <fd>] -- <program> <args...>
+```
+
+Serialize a `SandboxProfile` as JSON and pass it in an inherited descriptor.
+The standalone program does not accept paths to profile files or inline JSON.
+Embedders can opt into a private `--profile-file` form with `run_launcher`,
+and supply the subcommand prefix used to re-enter their executable through
+bubblewrap. Both descriptors must be distinct from each other and from stdio.
+
+The target inherits the caller's stdio, environment, and process group, but
+not the profile, failure channel, or other inherited descriptors. On a launch
+failure, the launcher writes one `FailureReason` code and a newline to the
+failure channel if supplied, and exits 78. On successful exec the failure
+channel closes empty, before the target exits. A target exiting 78 is therefore
+not itself a launch failure. The launcher does not log the command line or
+environment. `die_with_parent` opts into bubblewrap's corresponding flag;
+no backend creates a PID namespace or a new process group.
+
+## Profile and backends
+
+- `profile` exports the versioned model, its path canonicalization and
+  validation helpers, and the Linux read-grant splitting utility. A profile
+  must use `SANDBOX_PROFILE_VERSION`; other versions are refused, not migrated.
+- `reads: allow_list` on Linux limits reads to `read_allow` and explicit
+  exceptions. On Seatbelt it limits **writes** to the write allowlist; reads
+  are open except where explicitly denied and `read_allow` is not used.
+- `reads: deny_list` leaves reads open outside the configured denies.
+  In a bubblewrap launch, put path controls into `linux_mounts`: the mount
+  policy supplies their enforcement, and Landlock adds signal scoping if
+  requested. Direct Landlock splits read grants around the deny paths. Its
+  Linux `list_directories` exception grants recursive directory listings for
+  the named writable roots without granting reads of their file contents.
+- `deny_writes_to_read_denied`, `deny_process_inspection`,
+  `deny_authorization_services`, `case_insensitive_nested_write_denies`, and
+  `socket_scope` are Seatbelt controls. `scope_signals` also applies on Landlock
+  kernels that support signal scope. `readable_names_in` is matched by name on
+  Seatbelt and snapshotted at launch on Linux.
+- `must_be_denied_after_apply` is an assertion, not a way to install denies.
+  A path that is still readable (or whose denial cannot be verified) prevents
+  exec with `deny_check_failed`. `denied_when_mounts_apply` is the same check
+  for paths protected specifically by bubblewrap. Mount masks such as
+  `no_search_dirs` belong in `linux_mounts` and must be requested separately.
+
+On Linux, omitting `linux_mounts` selects direct Landlock. If it is present,
+`landlock_fallback: refuse` (the default) rejects launch when bubblewrap is
+missing or user namespaces are refused. `landlock_fallback: degrade` opts into
+direct Landlock in those two cases. It reports mount-only rules not enforced:
+file and directory masks (including credential-prefix and no-search mounts),
+read-only binds and their writable exceptions, socket controls, and private
+store masks. Mount aliases and host socket restorations do not apply without
+mounts. Direct Landlock retains mandatory fallback write denies where possible,
+cannot subtract nested denies from existing broad grants, and does not mediate
+Unix socket connections. The downgrade reports and skips
+`denied_when_mounts_apply`, never `must_be_denied_after_apply`.
+
+On Linux the `landlock` module also exposes native application and secure
+path-opening helpers for embedders supplying their own policy. Applying native
+rules is irreversible in the launcher. Always stop on an application error.
+
+Windows callers can build the library, but cannot confine targets: `probe`
+reports `windows_runs_as_you` for both network choices. Release
+packaging should not ship the Cargo target's fail-closed platform stub. The
+Unix availability probe and internet-off enforcement are not implemented.

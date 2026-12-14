@@ -1,0 +1,972 @@
+//! Linux rule building and application for a dedicated launcher process.
+
+use crate::profile::read_split::{
+    paths_overlap, split_root_read_grants, SecureReadDirectoryLister,
+};
+use crate::{ReadPolicy, ReadableNames, SandboxProfile};
+use landlock::{
+    AccessFs, BitFlags, CompatLevel, Compatible, LandlockStatus, PathBeneath, Ruleset, RulesetAttr,
+    RulesetCreatedAttr, RulesetStatus, Scope, ABI,
+};
+use std::ffi::{CString, OsStr};
+use std::os::fd::{AsFd, AsRawFd, BorrowedFd, FromRawFd, OwnedFd};
+use std::os::unix::ffi::OsStrExt;
+use std::os::unix::fs::FileTypeExt;
+use std::path::{Component, Path, PathBuf};
+use std::{borrow::Cow, collections::BTreeMap};
+
+/// Highest ABI understood by the pinned landlock crate.
+pub const TARGET_ABI: ABI = ABI::V7;
+/// V2 is required so handled `Refer` rights prevent link-based access widening.
+pub const REQUIRED_REFER_ABI: ABI = ABI::V2;
+/// V3 closes the `truncate(2)` gap in the write allowlist.
+pub const REQUIRED_WRITE_ABI: ABI = ABI::V3;
+
+#[derive(Debug)]
+#[non_exhaustive]
+pub enum ApplyError {
+    Unavailable(String),
+    Rule(String),
+}
+
+impl From<String> for ApplyError {
+    fn from(error: String) -> Self {
+        Self::Rule(error)
+    }
+}
+
+impl std::fmt::Display for ApplyError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Unavailable(detail) | Self::Rule(detail) => f.write_str(detail),
+        }
+    }
+}
+
+impl std::error::Error for ApplyError {}
+
+#[derive(Debug)]
+pub struct AppliedLandlock {
+    pub effective_abi: ABI,
+    pub partially_enforced: bool,
+    pub yama_same_uid_exposed: bool,
+    pub signal_scope_enforced: bool,
+    pub unenforced_reads: Vec<PathBuf>,
+}
+
+/// Apply direct Landlock rules to the current thread. The caller must arrange
+/// descriptor hygiene and must not run a target if this returns an error.
+pub fn apply(
+    profile: &SandboxProfile,
+    exact_write_denies: &[PathBuf],
+) -> Result<AppliedLandlock, ApplyError> {
+    if profile.reads == ReadPolicy::DenyList {
+        return apply_split_root_reads(profile);
+    }
+    apply_with_opened_writes(profile, exact_write_denies, true, Vec::new())
+}
+
+pub(super) fn apply_inside_bubblewrap(
+    profile: &SandboxProfile,
+) -> Result<AppliedLandlock, ApplyError> {
+    if profile.reads == ReadPolicy::DenyList {
+        // The mounts enforce the path policy; Landlock only adds signal scoping.
+        return apply_signal_only(profile.scope_signals);
+    }
+    apply_with_opened_writes(profile, &[], true, Vec::new())
+}
+
+fn apply_split_root_reads(profile: &SandboxProfile) -> Result<AppliedLandlock, ApplyError> {
+    let (reads, listed) =
+        split_root_read_grants(&profile.read_deny, &mut SecureReadDirectoryLister)?;
+    let unenforced_reads = profile
+        .read_deny
+        .iter()
+        .filter(|deny| is_unix_socket(deny) || reads.iter().any(|grant| paths_overlap(deny, grant)))
+        .cloned()
+        .collect();
+    let root = Path::new("/");
+    let mut applied = apply_paths(
+        reads
+            .iter()
+            .map(|path| (path.as_path(), listed.binary_search(path).is_ok())),
+        [root],
+        SpecialReadGrants {
+            // Directory listings remain broad; file contents and execution do not.
+            listing_dirs: &[root.to_path_buf()],
+            ..Default::default()
+        },
+        false,
+        profile.scope_signals,
+        true,
+        Vec::new(),
+    )?;
+    applied.unenforced_reads = unenforced_reads;
+    Ok(applied)
+}
+
+pub(super) fn is_unix_socket(path: &Path) -> bool {
+    std::fs::metadata(path).is_ok_and(|metadata| metadata.file_type().is_socket())
+}
+
+/// Apply allow-list rules with additional, already opened write paths. This
+/// lets a caller pin an inventory before applying the rules. The caller must
+/// validate those write paths and close unrelated descriptors first.
+pub fn apply_with_opened_writes(
+    profile: &SandboxProfile,
+    exact_write_denies: &[PathBuf],
+    allow_refer: bool,
+    opened_writes: Vec<(PathBuf, OpenedRulePath)>,
+) -> Result<AppliedLandlock, ApplyError> {
+    // A changed symlink must not turn a mandatory deny into an additive grant.
+    for (grants, denies) in [
+        (
+            profile
+                .read_allow
+                .iter()
+                .map(PathBuf::as_path)
+                .collect::<Vec<_>>(),
+            &profile.read_deny,
+        ),
+        (
+            profile
+                .write_allow_roots()
+                .into_iter()
+                .chain(profile.writable_files.iter().map(PathBuf::as_path))
+                .collect(),
+            &profile.write_deny,
+        ),
+    ] {
+        for grant in grants {
+            for deny in denies {
+                if grant.starts_with(deny) || deny.starts_with(grant) {
+                    return Err(format!(
+                        "Landlock grant {} overlaps mandatory deny {}",
+                        grant.display(),
+                        deny.display()
+                    )
+                    .into());
+                }
+            }
+        }
+    }
+    profile
+        .data_policy
+        .validate_grants(
+            profile.read_allow.iter().map(PathBuf::as_path),
+            &profile.data_policy.read_allow,
+            &profile.writable_files,
+        )
+        .map_err(|error| error.to_string())?;
+    profile
+        .data_policy
+        .validate_grants(
+            profile
+                .write_allow_roots()
+                .into_iter()
+                .chain(profile.writable_files.iter().map(PathBuf::as_path)),
+            &profile.data_policy.write_allow,
+            &profile.writable_files,
+        )
+        .map_err(|error| error.to_string())?;
+    let yama_same_uid_exposed = yama_same_uid_exposed();
+    let mut session_reads = profile
+        .data_policy
+        .readable_names_in
+        .as_ref()
+        .map(named_read_paths)
+        .transpose()?
+        .unwrap_or_default();
+    session_reads.retain(|path| {
+        !profile
+            .read_deny
+            .iter()
+            .any(|deny| path.starts_with(deny) || deny.starts_with(path))
+    });
+    // Landlock can omit individual file rules without changing directory grants.
+    // A file must also exist because each rule is tied to an opened path.
+    let writable_files = profile
+        .writable_files
+        .iter()
+        .filter(|file| !exact_write_denies.contains(file) && file.is_file())
+        .map(PathBuf::as_path);
+    // Git and other standard tools open /dev/null read-write; granting only
+    // file rights on this sink does not make any persistent path writable.
+    apply_paths(
+        profile
+            .read_allow
+            .iter()
+            .map(|path| (path.as_path(), profile.read_allow_listed.contains(path))),
+        profile
+            .write_allow_roots()
+            .into_iter()
+            .chain(writable_files)
+            .chain([Path::new("/dev/null")]),
+        SpecialReadGrants {
+            session_files: &session_reads,
+            listing_dirs: &profile.list_directories,
+        },
+        yama_same_uid_exposed,
+        profile.scope_signals,
+        allow_refer,
+        opened_writes,
+    )
+}
+
+#[derive(Clone, Copy)]
+enum NameLayout {
+    Directory,
+    Flat,
+}
+
+#[cfg(test)]
+thread_local! {
+    static SESSION_READ_BUFFER_PEAK: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// Tracks, in tests, the most task candidates held at once while scanning.
+fn record_session_read_buffer(_buffered: usize) {
+    #[cfg(test)]
+    SESSION_READ_BUFFER_PEAK.with(|peak| peak.set(peak.get().max(_buffered)));
+}
+
+#[cfg(test)]
+fn reset_session_read_buffer_peak() {
+    SESSION_READ_BUFFER_PEAK.with(|peak| peak.set(0));
+}
+
+#[cfg(test)]
+fn session_read_buffer_peak() -> usize {
+    SESSION_READ_BUFFER_PEAK.with(std::cell::Cell::get)
+}
+
+pub(super) fn named_read_paths(names: &ReadableNames) -> Result<Vec<PathBuf>, String> {
+    let root = &names.dir;
+    let matches_id = |id: &str| {
+        id.strip_prefix(&names.prefix).is_some_and(|suffix| {
+            suffix.len() == names.hex_digits
+                && suffix
+                    .bytes()
+                    .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
+        })
+    };
+    let mut tasks = std::collections::HashMap::<String, (std::time::SystemTime, NameLayout)>::new();
+    let mut ranked =
+        std::collections::BTreeSet::<(std::cmp::Reverse<std::time::SystemTime>, String)>::new();
+    for entry in
+        std::fs::read_dir(root).map_err(|error| format!("cannot enumerate named reads: {error}"))?
+    {
+        let entry = entry.map_err(|error| format!("cannot enumerate named read entry: {error}"))?;
+        let name = entry.file_name();
+        let Some(name) = name.to_str() else {
+            continue;
+        };
+        let metadata = match entry.path().symlink_metadata() {
+            Ok(metadata) if !metadata.file_type().is_symlink() => metadata,
+            _ => continue,
+        };
+        let (task, layout) = if matches_id(name) && metadata.is_dir() {
+            (name, NameLayout::Directory)
+        } else if let Some((id, _)) = name.split_once('.') {
+            if !matches_id(id) || !metadata.is_file() {
+                continue;
+            }
+            (id, NameLayout::Flat)
+        } else {
+            continue;
+        };
+        let modified = metadata.modified().unwrap_or(std::time::UNIX_EPOCH);
+        // Keep only the best ids seen so far. An id's entries can arrive in any
+        // order, so a held id moves to its newest entry; an evicted id can
+        // return only with a newer entry that again ranks within the budget.
+        if let Some(held) = tasks.get_mut(task) {
+            if modified > held.0 {
+                ranked.remove(&(std::cmp::Reverse(held.0), task.to_string()));
+                ranked.insert((std::cmp::Reverse(modified), task.to_string()));
+                *held = (modified, layout);
+            }
+            continue;
+        }
+        let key = (std::cmp::Reverse(modified), task.to_string());
+        if ranked.len() >= names.max_entries {
+            if !ranked.last().is_some_and(|worst| key < *worst) {
+                continue;
+            }
+            if let Some((_, evicted)) = ranked.pop_last() {
+                tasks.remove(&evicted);
+            }
+        }
+        ranked.insert(key);
+        tasks.insert(task.to_string(), (modified, layout));
+        record_session_read_buffer(tasks.len());
+    }
+    // Newest first, ties by id. Old tasks beyond this snapshot stay unreadable;
+    // never substitute a parent directory grant when a session has more saved
+    // commands than the budget.
+    let tasks = ranked
+        .into_iter()
+        .filter_map(|(_, task)| tasks.remove(&task).map(|value| (task, value)))
+        .collect::<Vec<_>>();
+    let mut paths = Vec::new();
+    for (task, (_, layout)) in tasks {
+        let readable = match layout {
+            NameLayout::Directory => &names.directory_names,
+            NameLayout::Flat => &names.flat_names,
+        };
+        for name in readable {
+            let path = match layout {
+                NameLayout::Directory => root.join(&task).join(name),
+                NameLayout::Flat => root.join(format!("{task}.{name}")),
+            };
+            // Landlock opens every component without following symlinks. Skip
+            // replaced or missing files rather than resolving them to new grants.
+            if path
+                .symlink_metadata()
+                .is_ok_and(|metadata| metadata.is_file())
+                && path.canonicalize().is_ok_and(|canonical| canonical == path)
+            {
+                paths.push(path);
+            }
+        }
+    }
+    Ok(paths)
+}
+
+fn apply_signal_only(scope_signals: bool) -> Result<AppliedLandlock, ApplyError> {
+    apply_paths(
+        [(Path::new("/"), false)],
+        [Path::new("/")],
+        SpecialReadGrants::default(),
+        false,
+        scope_signals,
+        true,
+        Vec::new(),
+    )
+}
+
+#[derive(Default)]
+struct SpecialReadGrants<'a> {
+    session_files: &'a [PathBuf],
+    listing_dirs: &'a [PathBuf],
+}
+
+fn apply_paths<'a>(
+    read_paths: impl IntoIterator<Item = (&'a Path, bool)>,
+    write_paths: impl IntoIterator<Item = &'a Path>,
+    special_reads: SpecialReadGrants<'_>,
+    yama_same_uid_exposed: bool,
+    scope_signals: bool,
+    allow_refer: bool,
+    opened_writes: Vec<(PathBuf, OpenedRulePath)>,
+) -> Result<AppliedLandlock, ApplyError> {
+    let read_access = AccessFs::from_read(TARGET_ABI);
+    // Refer is a V2 write-class right. Granting it only with writable-root
+    // rules keeps in-root renames working without allowing access widening.
+    let mut write_access = AccessFs::from_write(TARGET_ABI) & !AccessFs::IoctlDev;
+    let handled_access = read_access | write_access;
+    if !allow_refer {
+        write_access &= !AccessFs::Refer;
+    }
+    let mut ruleset = Ruleset::default()
+        .set_compatibility(CompatLevel::BestEffort)
+        .handle_access(handled_access)
+        .map_err(|error| format!("failed to configure Landlock filesystem access: {error}"))?
+        .create()
+        .map_err(|error| format!("failed to create Landlock ruleset: {error}"))?;
+
+    let mut read_paths = read_paths.into_iter().collect::<BTreeMap<_, _>>();
+    let write_rules = write_paths
+        .into_iter()
+        .map(|path| {
+            open_rule_path(path)
+                .map(|opened| (Cow::Borrowed(path), opened))
+                .map_err(|error| error.to_string())
+        })
+        .chain(
+            opened_writes
+                .into_iter()
+                .map(|(path, opened)| Ok((Cow::Owned(path), opened))),
+        );
+    for rule in write_rules {
+        let (path, opened) = rule?;
+        let access = if read_paths.remove(path.as_ref()).is_some() {
+            read_access | write_access
+        } else if opened.is_dir
+            && special_reads
+                .listing_dirs
+                .iter()
+                .any(|dir| dir.as_path() == path.as_ref())
+        {
+            write_access | AccessFs::ReadDir
+        } else {
+            write_access
+        };
+        let access = access_for_opened_path(access, opened.is_dir);
+        #[cfg(test)]
+        super::parity::trace_rule(path.as_ref(), access);
+        ruleset = ruleset
+            .add_rule(PathBeneath::new(opened.fd, access))
+            .map_err(|error| {
+                format!(
+                    "failed to grant Landlock access beneath {}: {error}",
+                    path.display()
+                )
+            })?;
+    }
+
+    for (path, from_listing) in read_paths {
+        let Some(opened) = open_read_rule_path(path, from_listing)? else {
+            continue;
+        };
+        let access = access_for_opened_path(read_access, opened.is_dir);
+        #[cfg(test)]
+        super::parity::trace_rule(path, access);
+        ruleset = ruleset
+            .add_rule(PathBeneath::new(opened.fd, access))
+            .map_err(|error| {
+                format!(
+                    "failed to grant Landlock reads beneath {}: {error}",
+                    path.display()
+                )
+            })?;
+    }
+
+    for path in special_reads.session_files {
+        let Some(opened) = open_read_rule_path(path, true)? else {
+            continue;
+        };
+        if opened.is_dir {
+            return Err(format!("named read file became a directory: {}", path.display()).into());
+        }
+        #[cfg(test)]
+        super::parity::trace_rule(path, access_for_opened_path(read_access, false));
+        ruleset = ruleset
+            .add_rule(PathBeneath::new(
+                opened.fd,
+                access_for_opened_path(read_access, false),
+            ))
+            .map_err(|error| format!("failed to grant Landlock task output read: {error}"))?;
+    }
+
+    let status = ruleset
+        .restrict_self()
+        .map_err(|error| format!("failed to restrict process with Landlock: {error}"))?;
+    if status.ruleset == RulesetStatus::NotEnforced {
+        return Err(ApplyError::Unavailable(
+            "Landlock ruleset was not enforced".into(),
+        ));
+    }
+
+    let effective_abi = match status.landlock {
+        LandlockStatus::Available { effective_abi, .. } => effective_abi,
+        LandlockStatus::NotEnabled => {
+            return Err(ApplyError::Unavailable(
+                "Landlock is disabled by the kernel".into(),
+            ))
+        }
+        LandlockStatus::NotImplemented => {
+            return Err(ApplyError::Unavailable(
+                "Landlock is not implemented by this kernel".into(),
+            ));
+        }
+    };
+    validate_required_abi(effective_abi).map_err(ApplyError::Unavailable)?;
+    if status.ruleset == RulesetStatus::PartiallyEnforced {
+        return Err(ApplyError::Unavailable(
+            "Landlock did not fully enforce the mandatory read, write, and refer rights".into(),
+        ));
+    }
+
+    Ok(AppliedLandlock {
+        effective_abi,
+        partially_enforced: false,
+        yama_same_uid_exposed,
+        signal_scope_enforced: scope_signals && apply_signal_scope()?,
+        unenforced_reads: Vec::new(),
+    })
+}
+
+fn apply_signal_scope() -> Result<bool, String> {
+    #[cfg(test)]
+    super::parity::trace_scope();
+    // Keep optional ABI 6 signal scoping separate from mandatory filesystem
+    // rights: an older kernel must not downgrade the filesystem enforcement
+    // check merely because it cannot mediate signals.
+    let status = Ruleset::default()
+        .set_compatibility(CompatLevel::BestEffort)
+        .scope(Scope::Signal)
+        .map_err(|error| format!("failed to configure Landlock signal scope: {error}"))?
+        .create()
+        .map_err(|error| format!("failed to create Landlock signal scope: {error}"))?
+        .restrict_self()
+        .map_err(|error| format!("failed to restrict Landlock signals: {error}"))?;
+    Ok(status.ruleset == RulesetStatus::FullyEnforced)
+}
+
+fn access_for_opened_path(access: BitFlags<AccessFs>, is_dir: bool) -> BitFlags<AccessFs> {
+    if is_dir {
+        access
+    } else {
+        access & AccessFs::from_file(TARGET_ABI)
+    }
+}
+
+fn validate_required_abi(effective_abi: ABI) -> Result<(), String> {
+    if effective_abi < REQUIRED_REFER_ABI {
+        return Err(format!(
+            "Landlock {} cannot enforce refer rights; {} or newer is required",
+            abi_label(effective_abi),
+            abi_label(REQUIRED_REFER_ABI)
+        ));
+    }
+    if effective_abi < REQUIRED_WRITE_ABI {
+        return Err(format!(
+            "Landlock {} cannot enforce truncate rights; {} or newer is required",
+            abi_label(effective_abi),
+            abi_label(REQUIRED_WRITE_ABI)
+        ));
+    }
+    Ok(())
+}
+
+fn yama_same_uid_exposed() -> bool {
+    yama_value_same_uid_exposed(std::fs::read_to_string("/proc/sys/kernel/yama/ptrace_scope").ok())
+}
+
+fn yama_value_same_uid_exposed(value: Option<String>) -> bool {
+    value
+        .and_then(|value| value.trim().parse::<u32>().ok())
+        .is_none_or(|scope| scope == 0)
+}
+
+/// A pinned inode and its directory status for installing a Landlock rule.
+pub struct OpenedRulePath {
+    pub fd: OwnedFd,
+    pub is_dir: bool,
+}
+
+fn open_read_rule_path(path: &Path, from_listing: bool) -> Result<Option<OpenedRulePath>, String> {
+    match open_rule_path(path) {
+        Ok(opened) => Ok(Some(opened)),
+        // A child can disappear even after launcher validation. Removing this
+        // read rule cannot widen access; never substitute its parent directory.
+        Err(error) if from_listing && error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error.to_string()),
+    }
+}
+
+fn open_rule_path(path: &Path) -> std::io::Result<OpenedRulePath> {
+    if !path.is_absolute() {
+        return Err(std::io::Error::other(format!(
+            "Landlock rule path is not absolute: {}",
+            path.display()
+        )));
+    }
+    if path == Path::new("/") {
+        let fd = open_filesystem_root()?;
+        return Ok(OpenedRulePath { fd, is_dir: true });
+    }
+
+    let parent = path.parent().ok_or_else(|| {
+        std::io::Error::other(format!(
+            "Landlock rule path has no parent directory: {}",
+            path.display()
+        ))
+    })?;
+    let name = path.file_name().ok_or_else(|| {
+        std::io::Error::other(format!(
+            "Landlock rule path has no final component: {}",
+            path.display()
+        ))
+    })?;
+    let parent_fd = open_directory_no_symlinks(parent)?;
+    let fd = open_relative_no_symlinks(parent_fd.as_fd(), name, false).map_err(|error| {
+        std::io::Error::new(
+            error.kind(),
+            format!("failed to securely open {}: {error}", path.display()),
+        )
+    })?;
+    let metadata = fstat_fd(&fd).map_err(|error| {
+        std::io::Error::new(
+            error.kind(),
+            format!("failed to inspect opened path {}: {error}", path.display()),
+        )
+    })?;
+    if file_type(&metadata) == libc::S_IFLNK {
+        return Err(std::io::Error::other(format!(
+            "Landlock rule path resolved to a symlink: {}",
+            path.display()
+        )));
+    }
+    Ok(OpenedRulePath {
+        fd,
+        is_dir: file_type(&metadata) == libc::S_IFDIR,
+    })
+}
+
+fn open_filesystem_root() -> std::io::Result<OwnedFd> {
+    let fd = unsafe {
+        libc::open(
+            c"/".as_ptr(),
+            libc::O_PATH | libc::O_DIRECTORY | libc::O_CLOEXEC,
+        )
+    };
+    if fd < 0 {
+        let error = std::io::Error::last_os_error();
+        Err(std::io::Error::new(
+            error.kind(),
+            format!("failed to open filesystem root for Landlock: {}", error),
+        ))
+    } else {
+        Ok(unsafe { OwnedFd::from_raw_fd(fd) })
+    }
+}
+
+/// Pin a directory without following symlinks in any part of its absolute path.
+pub fn open_directory_no_symlinks(path: &Path) -> std::io::Result<OwnedFd> {
+    let components = normalized_relative_components(path).map_err(std::io::Error::other)?;
+    let root = open_filesystem_root()?;
+    if components.is_empty() {
+        return Ok(root);
+    }
+
+    let relative = components
+        .iter()
+        .fold(PathBuf::new(), |path, component| path.join(component));
+    let relative = CString::new(relative.as_os_str().as_bytes())
+        .map_err(|_| std::io::Error::other(format!("path contains NUL: {}", path.display())))?;
+    let how = OpenHow {
+        flags: (libc::O_PATH | libc::O_DIRECTORY | libc::O_CLOEXEC) as u64,
+        mode: 0,
+        resolve: RESOLVE_BENEATH | RESOLVE_NO_SYMLINKS,
+    };
+    let opened = unsafe {
+        libc::syscall(
+            libc::SYS_openat2,
+            root.as_raw_fd(),
+            relative.as_ptr(),
+            &how,
+            std::mem::size_of::<OpenHow>(),
+        ) as libc::c_int
+    };
+    if opened >= 0 {
+        return Ok(unsafe { OwnedFd::from_raw_fd(opened) });
+    }
+    let error = std::io::Error::last_os_error();
+    if error.raw_os_error() != Some(libc::ENOSYS) {
+        return Err(std::io::Error::new(
+            error.kind(),
+            format!("openat2 secure walk failed for {}: {error}", path.display()),
+        ));
+    }
+
+    let mut current = root;
+    for component in components {
+        current = open_relative_no_symlinks(current.as_fd(), component, true).map_err(|error| {
+            std::io::Error::new(
+                error.kind(),
+                format!(
+                    "component-wise secure walk failed for {}: {error}",
+                    path.display()
+                ),
+            )
+        })?;
+    }
+    Ok(current)
+}
+
+/// Open one child of a pinned directory without following a symlink.
+pub fn open_relative_no_symlinks(
+    parent: BorrowedFd<'_>,
+    name: &OsStr,
+    directory: bool,
+) -> Result<OwnedFd, std::io::Error> {
+    let bytes = name.as_bytes();
+    if matches!(bytes, b"" | b"." | b"..") || bytes.contains(&b'/') {
+        return Err(std::io::Error::from_raw_os_error(libc::EINVAL));
+    }
+    let parent_fd = parent.as_raw_fd();
+    let name = CString::new(name.as_bytes())
+        .map_err(|_| std::io::Error::from_raw_os_error(libc::EINVAL))?;
+    let flags = libc::O_PATH | libc::O_CLOEXEC | if directory { libc::O_DIRECTORY } else { 0 };
+    let how = OpenHow {
+        flags: flags as u64,
+        mode: 0,
+        resolve: RESOLVE_BENEATH | RESOLVE_NO_SYMLINKS,
+    };
+    let opened = unsafe {
+        libc::syscall(
+            libc::SYS_openat2,
+            parent_fd,
+            name.as_ptr(),
+            &how,
+            std::mem::size_of::<OpenHow>(),
+        ) as libc::c_int
+    };
+    if opened >= 0 {
+        return Ok(unsafe { OwnedFd::from_raw_fd(opened) });
+    }
+    let error = std::io::Error::last_os_error();
+    if error.raw_os_error() != Some(libc::ENOSYS) {
+        return Err(error);
+    }
+
+    let flags = libc::O_PATH
+        | libc::O_CLOEXEC
+        | libc::O_NOFOLLOW
+        | if directory { libc::O_DIRECTORY } else { 0 };
+    let opened = unsafe { libc::openat(parent_fd, name.as_ptr(), flags) };
+    if opened < 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    let opened = unsafe { OwnedFd::from_raw_fd(opened) };
+    let metadata = fstat_fd(&opened)?;
+    if file_type(&metadata) == libc::S_IFLNK {
+        return Err(std::io::Error::from_raw_os_error(libc::ELOOP));
+    }
+    Ok(opened)
+}
+
+pub fn fstat_fd(fd: &OwnedFd) -> Result<libc::stat, std::io::Error> {
+    let mut metadata = std::mem::MaybeUninit::<libc::stat>::uninit();
+    if unsafe { libc::fstat(fd.as_raw_fd(), metadata.as_mut_ptr()) } < 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    Ok(unsafe { metadata.assume_init() })
+}
+
+fn file_type(metadata: &libc::stat) -> libc::mode_t {
+    metadata.st_mode & libc::S_IFMT
+}
+
+fn normalized_relative_components(path: &Path) -> Result<Vec<&OsStr>, String> {
+    let mut components = Vec::new();
+    for component in path.components() {
+        match component {
+            Component::RootDir => {}
+            Component::Normal(component) => components.push(component),
+            _ => {
+                return Err(format!(
+                    "path is not normalized for secure open: {}",
+                    path.display()
+                ));
+            }
+        }
+    }
+    Ok(components)
+}
+
+#[repr(C)]
+struct OpenHow {
+    flags: u64,
+    mode: u64,
+    resolve: u64,
+}
+
+const RESOLVE_NO_SYMLINKS: u64 = 0x04;
+const RESOLVE_BENEATH: u64 = 0x08;
+
+pub fn abi_label(abi: ABI) -> String {
+    if abi == ABI::Unsupported {
+        "unsupported".to_string()
+    } else {
+        format!("V{abi}")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn secure_child_open_accepts_only_one_name() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().canonicalize().unwrap();
+        std::fs::write(path.join("entry"), "contents").unwrap();
+        let fd = open_directory_no_symlinks(&path).unwrap();
+        assert!(open_relative_no_symlinks(fd.as_fd(), OsStr::new("entry"), false).is_ok());
+        for name in ["", ".", "..", "./entry", "entry/nested"] {
+            let error = open_relative_no_symlinks(fd.as_fd(), OsStr::new(name), false).unwrap_err();
+            assert_eq!(error.raw_os_error(), Some(libc::EINVAL));
+        }
+    }
+
+    #[test]
+    fn split_root_reads_deny_the_target_of_a_symlinked_parent() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        let parent = root.join("actual");
+        let alias = root.join("alias");
+        std::fs::create_dir(&parent).unwrap();
+        std::os::unix::fs::symlink(&parent, &alias).unwrap();
+        let deny = parent.join("key");
+        let allowed = parent.join("unrelated");
+        std::fs::write(&deny, "secret").unwrap();
+        std::fs::write(&allowed, "public").unwrap();
+        let mut profile = SandboxProfile::build(
+            Vec::new(),
+            Vec::new(),
+            Vec::new(),
+            Vec::new(),
+            Vec::new(),
+            Vec::new(),
+            Vec::new(),
+            root,
+        )
+        .unwrap();
+        profile.reads = ReadPolicy::DenyList;
+        profile.read_deny = vec![alias.join("key")];
+        let profile = profile.canonicalize_for_launch().unwrap();
+        assert!(profile.read_deny.contains(&deny));
+        let (reads, _) =
+            split_root_read_grants(&profile.read_deny, &mut SecureReadDirectoryLister).unwrap();
+        assert!(reads.contains(&allowed));
+        assert!(reads
+            .iter()
+            .all(|grant| !paths_overlap(grant, &deny) && !grant.starts_with(&alias)));
+    }
+
+    #[test]
+    fn vanished_listed_read_rule_is_omitted_after_validation() {
+        let root = tempfile::tempdir().unwrap();
+        let root = root.path().canonicalize().unwrap();
+        let sibling = root.join("listed");
+        let readable = sibling.join("readable");
+        std::fs::create_dir(&sibling).unwrap();
+        std::fs::write(&readable, "listed file").unwrap();
+        let mut profile = SandboxProfile::build(
+            Vec::new(),
+            Vec::new(),
+            Vec::new(),
+            vec![readable.clone()],
+            Vec::new(),
+            Vec::new(),
+            Vec::new(),
+            root,
+        )
+        .unwrap();
+        profile.read_allow_listed = vec![readable.clone()];
+        let profile = profile.canonicalize_for_launch().unwrap();
+        assert!(open_read_rule_path(&profile.read_allow[0], true)
+            .unwrap()
+            .is_some());
+        std::fs::remove_file(&readable).unwrap();
+        assert!(open_read_rule_path(&profile.read_allow[0], true)
+            .unwrap()
+            .is_none());
+        std::fs::remove_dir(&sibling).unwrap();
+        assert!(open_read_rule_path(&profile.read_allow[0], true)
+            .unwrap()
+            .is_none());
+        assert!(open_read_rule_path(&profile.read_allow[0], false).is_err());
+        assert!(
+            open_rule_path(&profile.read_allow[0]).is_err(),
+            "writes remain required"
+        );
+    }
+
+    #[test]
+    fn listed_read_rule_non_missing_open_errors_still_refuse() {
+        let root = tempfile::tempdir().unwrap();
+        let root = root.path().canonicalize().unwrap();
+        let link = root.join("link");
+        std::os::unix::fs::symlink(&root, &link).unwrap();
+        assert!(open_read_rule_path(&link, true).is_err());
+        assert!(open_read_rule_path(&link.join("file"), true).is_err());
+        assert!(open_read_rule_path(Path::new("relative"), true).is_err());
+    }
+
+    #[test]
+    fn v1_and_v2_cannot_meet_the_mandatory_floor() {
+        let v1 = validate_required_abi(ABI::V1).expect_err("V1 must refuse");
+        assert!(v1.contains("refer rights"));
+        let v2 = validate_required_abi(ABI::V2).expect_err("V2 must refuse");
+        assert!(v2.contains("truncate rights"));
+        validate_required_abi(ABI::V3).expect("V3 meets mandatory floor");
+    }
+
+    #[test]
+    fn file_rules_drop_directory_only_access() {
+        let read = AccessFs::from_read(TARGET_ABI);
+        let file = access_for_opened_path(read, false);
+        assert!(file.contains(AccessFs::ReadFile));
+        assert!(!file.contains(AccessFs::ReadDir));
+    }
+
+    #[test]
+    fn yama_missing_unparseable_and_zero_values_warn_conservatively() {
+        assert!(yama_value_same_uid_exposed(None));
+        assert!(yama_value_same_uid_exposed(Some("invalid".to_string())));
+        assert!(yama_value_same_uid_exposed(Some("0\n".to_string())));
+        assert!(!yama_value_same_uid_exposed(Some("1\n".to_string())));
+    }
+}
+
+#[cfg(test)]
+mod named_read_tests {
+    use super::*;
+    use std::{
+        fs,
+        time::{Duration, UNIX_EPOCH},
+    };
+
+    #[test]
+    fn named_read_inventory_keeps_only_recent_exact_files() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().canonicalize().unwrap();
+        let names = ReadableNames {
+            dir: root.clone(),
+            prefix: "bash-".into(),
+            hex_digits: 16,
+            directory_names: vec!["io/stdout".into()],
+            flat_names: vec!["stdout".into()],
+            max_entries: 500,
+        };
+        let id = |index: usize| format!("bash-{index:016x}");
+        let time = |index: usize| UNIX_EPOCH + Duration::from_secs(1_000 + (index / 2) as u64);
+        let total = names.max_entries + 101;
+        for index in 0..total {
+            let set_time = |path, when| fs::File::open(path).unwrap().set_modified(when).unwrap();
+            if index % 3 != 1 {
+                let dir = root.join(id(index));
+                fs::create_dir_all(dir.join("io")).unwrap();
+                fs::write(dir.join("io/stdout"), "output").unwrap();
+                fs::write(dir.join("io/environment"), "private").unwrap();
+                set_time(
+                    dir,
+                    if index % 3 == 0 {
+                        time(index)
+                    } else {
+                        UNIX_EPOCH
+                    },
+                );
+            }
+            if index % 3 != 0 {
+                let stdout = root.join(format!("{}.stdout", id(index)));
+                fs::write(&stdout, "output").unwrap();
+                set_time(stdout, time(index));
+            }
+        }
+        // Ids 101 and 100 share the boundary timestamp; the lower id wins.
+        let mut indices = (102..total).chain([100]).collect::<Vec<_>>();
+        indices.sort_by(|a, b| time(*b).cmp(&time(*a)).then_with(|| a.cmp(b)));
+        let mut expected = indices
+            .into_iter()
+            .map(|index| {
+                if index % 3 == 0 {
+                    root.join(id(index)).join("io/stdout")
+                } else {
+                    root.join(format!("{}.stdout", id(index)))
+                }
+            })
+            .collect::<Vec<_>>();
+        reset_session_read_buffer_peak();
+        assert_eq!(named_read_paths(&names).unwrap(), expected);
+        assert!(session_read_buffer_peak() <= names.max_entries);
+
+        let prior = expected.remove(0);
+        fs::remove_file(&prior).unwrap();
+        std::os::unix::fs::symlink(root.join("private"), &prior).unwrap();
+        assert!(!named_read_paths(&names).unwrap().contains(&prior));
+    }
+}

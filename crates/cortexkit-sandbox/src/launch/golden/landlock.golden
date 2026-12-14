@@ -1,0 +1,26 @@
+=== caller bypass ===
+=== deny reads and matching writes ===
+-- bubblewrap inner --
+fs BitFlags<AccessFs>(0b111111111111111, Execute | WriteFile | ReadFile | ReadDir | RemoveDir | RemoveFile | MakeChar | MakeDir | MakeReg | MakeSock | MakeFifo | MakeBlock | MakeSym | Refer | Truncate) /
+scope Signal
+-- direct (no mount-only rules) --
+fs BitFlags<AccessFs>(0b111111111111111, Execute | WriteFile | ReadFile | ReadDir | RemoveDir | RemoveFile | MakeChar | MakeDir | MakeReg | MakeSock | MakeFifo | MakeBlock | MakeSym | Refer | Truncate) /
+scope Signal
+=== deny-list ===
+-- bubblewrap inner --
+fs BitFlags<AccessFs>(0b111111111111111, Execute | WriteFile | ReadFile | ReadDir | RemoveDir | RemoveFile | MakeChar | MakeDir | MakeReg | MakeSock | MakeFifo | MakeBlock | MakeSym | Refer | Truncate) /
+scope Signal
+-- direct (no mount-only rules) --
+fs BitFlags<AccessFs>(0b111111111111111, Execute | WriteFile | ReadFile | ReadDir | RemoveDir | RemoveFile | MakeChar | MakeDir | MakeReg | MakeSock | MakeFifo | MakeBlock | MakeSym | Refer | Truncate) /
+scope Signal
+=== allow-list ===
+-- bubblewrap inner --
+fs BitFlags<AccessFs>(0b111111111110010, WriteFile | RemoveDir | RemoveFile | MakeChar | MakeDir | MakeReg | MakeSock | MakeFifo | MakeBlock | MakeSym | Refer | Truncate) /fixture/project
+fs BitFlags<AccessFs>(0b111111111111111, Execute | WriteFile | ReadFile | ReadDir | RemoveDir | RemoveFile | MakeChar | MakeDir | MakeReg | MakeSock | MakeFifo | MakeBlock | MakeSym | Refer | Truncate) /fixture/temp
+fs BitFlags<AccessFs>(0b100000000000111, Execute | WriteFile | ReadFile | Truncate) /dev/null
+scope Signal
+-- direct (no mount-only rules) --
+fs BitFlags<AccessFs>(0b111111111110010, WriteFile | RemoveDir | RemoveFile | MakeChar | MakeDir | MakeReg | MakeSock | MakeFifo | MakeBlock | MakeSym | Refer | Truncate) /fixture/project
+fs BitFlags<AccessFs>(0b111111111111111, Execute | WriteFile | ReadFile | ReadDir | RemoveDir | RemoveFile | MakeChar | MakeDir | MakeReg | MakeSock | MakeFifo | MakeBlock | MakeSym | Refer | Truncate) /fixture/temp
+fs BitFlags<AccessFs>(0b100000000000111, Execute | WriteFile | ReadFile | Truncate) /dev/null
+scope Signal

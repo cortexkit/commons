@@ -17,6 +17,9 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  sandbox-acceptance:
+    uses: ./.github/workflows/sandbox-acceptance.yml
+
   # Cross-platform matrix is deliberate: cortexkit-paths carries cfg(windows)
   # canonicalization (verbatim \\?\ + UNC strip, drive-letter uppercasing) that
   # only compiles/runs on Windows. Running the matrix on every push validates
