@@ -1407,6 +1407,10 @@ pub struct HeadMeta {
     /// not the frozen plan's original selection. Absent means unknown.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<HeadModel>,
+    /// The refusal recovery round in force when the runner answers this read.
+    /// Absence means there is no round only with the `head_fallback` group.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fallback: Option<HeadFallback>,
     /// The tier a send naming none would use next. Values are open on read.
     /// Under `head_selection`, absence means standard; otherwise it is unknown.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1682,6 +1686,7 @@ impl HeadMeta {
             updated_at: None,
             input: None,
             model: None,
+            fallback: None,
             service_tier: None,
             usage: None,
             sender: None,
@@ -1769,6 +1774,11 @@ impl HeadMeta {
         self
     }
 
+    pub fn with_fallback(mut self, fallback: HeadFallback) -> Self {
+        self.fallback = Some(fallback);
+        self
+    }
+
     pub fn with_service_tier(mut self, service_tier: impl Into<String>) -> Self {
         self.service_tier = Some(service_tier.into());
         self
@@ -1851,6 +1861,91 @@ impl HeadCut {
             digest: digest.into(),
             written_at,
         }
+    }
+}
+
+/// The refusal recovery round that will route the next reply to another model.
+///
+/// Open for reading, like the rest of the head: readers decode the whole head
+/// as one [`HeadMeta`], so refusing an unknown member here would make the
+/// whole head unreadable for a reader that predates a later member. Producers
+/// send only the members below; the conformance kit refuses any other.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[non_exhaustive]
+pub struct HeadFallback {
+    pub requested: String,
+    pub answered: String,
+    /// When the refusal that started the round was recorded, in Unix-epoch milliseconds.
+    pub since_ms: u64,
+    /// What ends the round: `idle` for an idle deadline, `probe` for a reply
+    /// count. Readers accept unfamiliar values.
+    pub until: String,
+    /// The idle deadline in Unix-epoch milliseconds, present only for `idle`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub until_ms: Option<u64>,
+    /// The provider's refusal category, if given.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub category: Option<String>,
+    /// The number of replies left on the fallback model, if known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remaining_replies: Option<u32>,
+}
+
+impl HeadFallback {
+    pub fn new(
+        requested: impl Into<String>,
+        answered: impl Into<String>,
+        since_ms: u64,
+        until: impl Into<String>,
+    ) -> Self {
+        Self {
+            requested: requested.into(),
+            answered: answered.into(),
+            since_ms,
+            until: until.into(),
+            until_ms: None,
+            category: None,
+            remaining_replies: None,
+        }
+    }
+
+    pub fn with_until_ms(mut self, until_ms: u64) -> Self {
+        self.until_ms = Some(until_ms);
+        self
+    }
+
+    pub fn with_category(mut self, category: impl Into<String>) -> Self {
+        self.category = Some(category.into());
+        self
+    }
+
+    pub fn with_remaining_replies(mut self, remaining_replies: u32) -> Self {
+        self.remaining_replies = Some(remaining_replies);
+        self
+    }
+
+    /// Validate the round's fields, not whether the round is still in force.
+    pub fn check(&self) -> Result<(), &'static str> {
+        if self.requested.is_empty() || self.answered.is_empty() {
+            return Err("fallback requires two non-empty model ids");
+        }
+        if self.requested == self.answered {
+            return Err("fallback model ids must differ");
+        }
+        match (self.until.as_str(), self.until_ms) {
+            ("", _) => return Err("fallback.until must not be empty"),
+            ("idle", None) => return Err("idle fallback requires until_ms"),
+            ("idle", Some(_)) | (_, None) => {}
+            (_, Some(_)) => return Err("fallback.until_ms is only allowed with idle"),
+        }
+        if self
+            .category
+            .as_deref()
+            .is_some_and(|value| !crate::step_events::fallback::valid_category(value))
+        {
+            return Err("fallback.category");
+        }
+        Ok(())
     }
 }
 
@@ -2427,6 +2522,68 @@ mod tests {
                 expected,
                 "{name}"
             );
+        }
+    }
+
+    #[test]
+    fn head_fallback_vectors_decode_and_round_trip() {
+        use serde_json::json;
+
+        let file = vectors::load("head-fallback.json");
+        let idle = HeadFallback::new(
+            "example/requested",
+            "example/alternate",
+            1790000000000,
+            "idle",
+        )
+        .with_until_ms(1790000060000)
+        .with_category("refusal_1")
+        .with_remaining_replies(2);
+        let probe = HeadFallback::new(
+            "example/requested",
+            "example/alternate",
+            1790000000000,
+            "probe",
+        )
+        .with_remaining_replies(1);
+        let expected = [idle, probe].map(|fallback| {
+            HeadMeta::new(1, "log-1", 1, 1790000001500)
+                .with_last_ordinal(8)
+                .with_fallback(fallback)
+        });
+        let answers = vectors::cases(&file, "answers");
+        assert_eq!(answers.len(), expected.len());
+        for (case, expected) in answers.iter().zip(expected) {
+            let name = case["name"].as_str().unwrap();
+            let head: HeadMeta = vectors::round_trip(name, &case["answer"]);
+            assert!(head.snapshot_consistent(), "{name}");
+            assert_eq!(head, expected, "{name}");
+            assert_eq!(head.fallback.unwrap().check(), Ok(()), "{name}");
+        }
+
+        let mut future = answers[1]["answer"].clone();
+        future["extra_head_field"] = json!(true);
+        future["fallback"]["until"] = json!("future");
+        let fallback = serde_json::from_value::<HeadMeta>(future.clone())
+            .unwrap()
+            .fallback
+            .unwrap();
+        assert_eq!(fallback.until, "future");
+        assert_eq!(fallback.check(), Ok(()));
+
+        future["fallback"]["by"] = json!("provider");
+        let head = serde_json::from_value::<HeadMeta>(future).unwrap();
+        assert_eq!(head.fallback.unwrap().check(), Ok(()));
+    }
+
+    #[test]
+    fn head_fallback_vectors_refuse_invalid_fields() {
+        let file = vectors::load("head-fallback.json");
+        for case in vectors::cases(&file, "refusals") {
+            let name = case["name"].as_str().unwrap();
+            let fallback: HeadFallback = serde_json::from_value(case["fallback"].clone())
+                .unwrap_or_else(|error| panic!("{name} must reach check(): {error}"));
+            assert!(fallback.check().is_err(), "accepted {name}");
         }
     }
 

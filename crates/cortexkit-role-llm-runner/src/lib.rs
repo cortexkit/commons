@@ -489,6 +489,8 @@ pub mod capabilities {
     pub const SESSION_USAGE: &str = "session_usage";
     /// The caller's effective grant on `session.head`; absence means no grant.
     pub const HEAD_SENDER: &str = "head_sender";
+    /// The refusal recovery round in force on `session.head`; absence means no round.
+    pub const HEAD_FALLBACK: &str = "head_fallback";
     /// `session.send` with `delivery_order`: an ordered list of delivery
     /// modes, plan-named senders and plan templates for system-authority
     /// text.
@@ -663,6 +665,7 @@ pub mod capabilities {
         (STEP_LIVENESS, &[ops::RUN_STATUS]),
         (SESSION_USAGE, &[ops::SESSION_HEAD]),
         (HEAD_SENDER, &[ops::SESSION_HEAD]),
+        (HEAD_FALLBACK, &[ops::SESSION_HEAD]),
         (DELIVERY_ORDER, &[ops::SESSION_SEND]),
         (TEMPLATE_DATETIME, &[ops::SESSION_SEND]),
         (SENDER_SUCCESSION, &[ops::SESSION_SEND]),

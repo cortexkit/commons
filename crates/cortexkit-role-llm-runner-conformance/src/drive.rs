@@ -213,6 +213,32 @@ pub fn checked_head(body: Value) -> Result<HeadMeta, String> {
     }) {
         return Err("session.head.model includes both variant and default_variant".into());
     }
+    if let Some(fallback) = &head.fallback {
+        fallback
+            .check()
+            .map_err(|error| format!("invalid session.head.fallback: {error}"))?;
+        // Readers ignore unknown members, so only this check keeps a producer
+        // from sending members the contract doesn't define.
+        const MEMBERS: &[&str] = &[
+            "requested",
+            "answered",
+            "since_ms",
+            "until",
+            "until_ms",
+            "category",
+            "remaining_replies",
+        ];
+        if let Some(unknown) = body["fallback"]
+            .as_object()
+            .and_then(|members| members.keys().find(|key| !MEMBERS.contains(&key.as_str())))
+        {
+            return Err(format!(
+                "session.head.fallback has unknown member `{unknown}`"
+            ));
+        }
+    } else if body.get("fallback").is_some() {
+        return Err("session.head.fallback must be an object when present".into());
+    }
     Ok(head)
 }
 

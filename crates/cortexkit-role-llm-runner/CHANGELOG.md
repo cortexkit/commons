@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.10.29
+
+- Add `head_fallback` and the optional `session.head` member `fallback`: the
+  refusal recovery round in force now (requested and answering model, when it
+  started, what ends it, the idle deadline, the provider category and the
+  replies left), computed when the head is read so an ended round never shows.
+  Apps use it for their "answering on a fallback model" indicator.
+  `read::HeadFallback` decodes as an open object, like the rest of the head,
+  so a member added later never makes the whole head unreadable.
+
 ## 0.10.28
 
 - Add `tag_read_history` and the optional `session.read` tag selector `window`.

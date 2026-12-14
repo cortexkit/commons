@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.19.30
+
+- Pin llm-runner 0.10.29. Validate `session.head.fallback` when present,
+  refuse members the contract doesn't define, and reject it without the
+  `head_fallback` group. Each runner's own tests check
+  that a round in force is reported and an expired round is omitted; the kit
+  does not yet have a fixture that starts a round and advances its clock.
+
 ## 0.19.29
 
 - Pin llm-runner 0.10.28. Check that a tag hidden by compaction resolves only

@@ -473,6 +473,7 @@ format stays between the catalog and the runner.
 | `finish_reason` | `run.result` with `finish`, and ended `run.status` with it where served | §6.6 |
 | `session_usage` | `session.head` with durable, incremental session spend in `usage` | §4.3 |
 | `head_sender` | `session.head` with the attested caller's effective delivery grant in `sender`; absence means no grant | §4.3 |
+| `head_fallback` | `session.head` with `fallback` whenever a refusal recovery round is in force; absence means no round | §4.3 |
 | `delivery_order` | `session.send` with a list in `delivery`, plan-named senders and plan templates | §9.7 |
 | `template_datetime` | `session.send` with plan template `datetime` slots; no added op | §9.7 |
 | `app_readers` | Plan-named read admission; adds no operation of its own | §9.19 |
@@ -1238,6 +1239,47 @@ that a model meant as content; it does not tell decoration from content.
   before adopting 0.8.41. The head intentionally leaves out `message`,
   `status`, `account_ref` and provider diagnostics; a reader wanting the text
   calls `run.status` once.
+- [pinned] `fallback?: {requested, answered, since_ms, until, until_ms?,
+  category?, remaining_replies?}` (`read::HeadFallback`, added in 0.10.29) says
+  that a refusal recovery round (§14.3) is in force now: the session's next
+  reply will come from `answered`, not from the plan's `requested`. Apps show
+  their "answering on a fallback model" indicator from it. A runner declaring
+  `head_fallback` serves it whenever such a round is in force, so its absence
+  means no round; without the group, absence means unknown. Readers decode it
+  as an open object and ignore a member they don't know, so a later member
+  never makes the head unreadable. A producer sends only the members below;
+  the kit refuses any other.
+  - `requested` and `answered` are required, non-empty and different, in the
+    same form as `model`.
+  - `since_ms` is the `u64` Unix-epoch milliseconds when the refusal that
+    started the round was recorded.
+  - `until` is an open string naming what ends the round: `idle` when the
+    round ends at `until_ms` unless a reply starts before then, and `probe`
+    when the round ends after its remaining replies, with the next step sent
+    to the plan's model again. A reader that doesn't know the value still
+    shows the indicator.
+  - `until_ms?` is the `u64` Unix-epoch milliseconds of the idle deadline,
+    required with `until: "idle"` and absent otherwise.
+  - `category?` is the provider's refusal category of the step that started
+    the round, as on the step record (§14.3), absent when the provider gave
+    none. A producer never invents one or sends an empty string.
+  - `remaining_replies?` is the `u32` count of replies left on `answered` in
+    this round, absent when the runner doesn't know it (a provider's own
+    fallback that doesn't publish its length).
+  - The runner computes it when it answers the read, never from a stored
+    copy. It leaves it out when the idle deadline has passed, when the
+    round's account no longer matches the account the session would use
+    now, and when the round has used its replies so that the next step is a
+    probe on the plan's model. A reader therefore never sees a round that
+    has already ended.
+  - `by` and `cause` stay on the step record and the read entry's
+    `model_fallback` (§4.7); the head doesn't carry them. A fallback that
+    covers one request only, such as a host plugin retrying that request on
+    another model, never sets it, because nothing carries over to the next
+    reply.
+  - No event announces the end of a round. A step that ends it already
+    changes the session, which head readers follow, and an idle end is
+    covered by the read-time rule above.
 - [pinned] `last_run_rich_ui?: {dialect, catalog_digest}`
   (`read::HeadMeta::last_run_rich_ui`, added in 0.7.14) is the rich UI
   stamp of the run `last_run_state` names, on a runner declaring

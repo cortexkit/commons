@@ -4357,6 +4357,25 @@ async fn head_sender_correct_runner_passes() {
     head_sender_defect(Defects::default(), None).await;
 }
 
+#[tokio::test]
+async fn head_fallback_wire_defects_fail_the_named_case() {
+    let name = "head_fallback_valid_and_declared";
+    for (until, declares, reason) in [
+        ("idle", true, "idle fallback requires until_ms"),
+        ("probe", false, "fallback without declaring head_fallback"),
+    ] {
+        let report = run(&FakeSubject::new(Defects {
+            head_fallback_until: Some(until),
+            declare_head_fallback: declares,
+            ..Defects::default()
+        }))
+        .await;
+        let failure = failed(&report, name);
+        assert!(failure.contains(reason), "{name}: {failure}");
+        assert_none_failed_but(&report, &[name]);
+    }
+}
+
 fn head_sender_outcome(report: &SuiteReport) -> &CaseOutcome {
     report
         .outcome("head_sender_is_callers_effective_grant")

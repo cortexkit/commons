@@ -347,6 +347,8 @@ pub struct Defects {
     pub head_sender_owner_absent: bool,
     pub head_sender_omitted: bool,
     pub head_sender_a_idle_start: bool,
+    pub head_fallback_until: Option<&'static str>,
+    pub declare_head_fallback: bool,
     pub session_usage_sum_wrong: bool,
     pub session_usage_since_wrong: bool,
     pub session_usage_reset_on_rewind: bool,
@@ -5532,6 +5534,16 @@ impl Module {
                     cortexkit_role_llm_runner::read::LastRunError::new("transient"),
                 );
             }
+            if let Some(until) = self.world.defects.head_fallback_until {
+                if session.starts_with("cf-head-fallback-") {
+                    head = head.with_fallback(cortexkit_role_llm_runner::read::HeadFallback::new(
+                        "example/requested",
+                        "example/alternate",
+                        1,
+                        until,
+                    ));
+                }
+            }
             return respond(head);
         };
         if sess.expired_at.is_some() && self.world.retention_defect == RetentionDefect::Empty {
@@ -7006,8 +7018,14 @@ impl FakeSubject {
                                 .then(|| groups::REFRESH_RELAUNCH.to_owned()),
                         )
                         .chain(
-                            self.head_sender_group
-                                .then(|| groups::HEAD_SENDER.to_owned()),
+                            (self.head_sender_group
+                                && self.capabilities.contains(&Capability::TranscriptReads))
+                            .then(|| groups::HEAD_SENDER.to_owned()),
+                        )
+                        .chain(
+                            self.defects
+                                .declare_head_fallback
+                                .then(|| groups::HEAD_FALLBACK.to_owned()),
                         )
                         .chain(
                             self.output_refs_group

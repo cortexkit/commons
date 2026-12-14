@@ -1,0 +1,82 @@
+{
+  "answers": [
+    {
+      "name": "idle recovery round with a known deadline and reply count",
+      "answer": {
+        "last_ordinal": 8,
+        "first_ordinal": 1,
+        "history_version": 1,
+        "fallback": {
+          "requested": "example/requested",
+          "answered": "example/alternate",
+          "since_ms": 1790000000000,
+          "until": "idle",
+          "until_ms": 1790000060000,
+          "category": "refusal_1",
+          "remaining_replies": 2
+        },
+        "updated_at": 1790000001500,
+        "incarnation": "log-1"
+      }
+    },
+    {
+      "name": "recovery round that ends on a probe",
+      "answer": {
+        "last_ordinal": 8,
+        "first_ordinal": 1,
+        "history_version": 1,
+        "fallback": {
+          "requested": "example/requested",
+          "answered": "example/alternate",
+          "since_ms": 1790000000000,
+          "until": "probe",
+          "remaining_replies": 1
+        },
+        "updated_at": 1790000001500,
+        "incarnation": "log-1"
+      }
+    }
+  ],
+  "refusals": [
+    {
+      "name": "idle without until_ms",
+      "fallback": {"requested": "example/requested", "answered": "example/alternate", "since_ms": 1790000000000, "until": "idle"}
+    },
+    {
+      "name": "probe with until_ms",
+      "fallback": {"requested": "example/requested", "answered": "example/alternate", "since_ms": 1790000000000, "until": "probe", "until_ms": 1790000060000}
+    },
+    {
+      "name": "unknown end condition with until_ms",
+      "fallback": {"requested": "example/requested", "answered": "example/alternate", "since_ms": 1790000000000, "until": "future", "until_ms": 1790000060000}
+    },
+    {
+      "name": "empty end condition",
+      "fallback": {"requested": "example/requested", "answered": "example/alternate", "since_ms": 1790000000000, "until": ""}
+    },
+    {
+      "name": "empty requested model",
+      "fallback": {"requested": "", "answered": "example/alternate", "since_ms": 1790000000000, "until": "probe"}
+    },
+    {
+      "name": "empty answered model",
+      "fallback": {"requested": "example/requested", "answered": "", "since_ms": 1790000000000, "until": "probe"}
+    },
+    {
+      "name": "identical models",
+      "fallback": {"requested": "example/requested", "answered": "example/requested", "since_ms": 1790000000000, "until": "probe"}
+    },
+    {
+      "name": "empty category",
+      "fallback": {"requested": "example/requested", "answered": "example/alternate", "since_ms": 1790000000000, "until": "probe", "category": ""}
+    },
+    {
+      "name": "malformed category",
+      "fallback": {"requested": "example/requested", "answered": "example/alternate", "since_ms": 1790000000000, "until": "probe", "category": "Provider Refusal"}
+    },
+    {
+      "name": "category longer than 64 bytes",
+      "fallback": {"requested": "example/requested", "answered": "example/alternate", "since_ms": 1790000000000, "until": "probe", "category": "0123456789012345678901234567890123456789012345678901234567890123456"}
+    }
+  ]
+}

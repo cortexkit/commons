@@ -19,9 +19,9 @@ use serde_json::{json, Map, Value};
 
 use crate::{
     drive::{
-        call, call_key_well_formed, check_unique, decode, expect_code, expect_error, expect_field,
-        expect_ok, head, holding, read, read_all, read_refusal, run_result, send_params,
-        wait_run_end, Mint, RunEnd, MAX_POLLS,
+        call, call_key_well_formed, check_unique, checked_head, decode, expect_code, expect_error,
+        expect_field, expect_ok, head, holding, read, read_all, read_refusal, run_result,
+        send_params, wait_run_end, Mint, RunEnd, MAX_POLLS,
     },
     route::{RunnerRoute, SubscribeOutcome},
     subject::{Capability, LlmRunnerSubject, Script, ScriptedPart, ScriptedTurn},
@@ -236,6 +236,7 @@ where
             "never_written_session_empty_head" => passed(self.never_written_head().await),
             "head_has_no_bodies" => passed(self.head_has_no_bodies().await),
             "head_sender_is_callers_effective_grant" => crate::head_sender::run(self).await,
+            "head_fallback_valid_and_declared" => self.head_fallback().await,
             "message_senders_rows_name_their_sender" => crate::message_senders::run(self).await,
             "read_display_facts_send_id" | "read_display_facts_send_id_when_present" => {
                 crate::send_identity::run(self, name).await
@@ -1167,6 +1168,30 @@ where
             return Err(format!("session.head carries message bodies: {raw}"));
         }
         Ok(())
+    }
+
+    async fn head_fallback(&self) -> Result<Ending, String> {
+        let session = self.open("head-fallback", Script::default()).await?;
+        let raw = self.describe_on(&session.route).await?;
+        let describe = check_describe(&raw)
+            .map_err(|problems| format!("check_describe refused {raw}: {problems:?}"))?;
+        if !describe
+            .major(PROVIDES)
+            .is_some_and(|major| major.serves(ops::SESSION_HEAD))
+        {
+            return Ok(Ending::Inapplicable(
+                "runner does not serve session.head".into(),
+            ));
+        }
+        let body = expect_ok(
+            "session.head",
+            call(&session.route, ops::SESSION_HEAD, json!({})).await?,
+        )?;
+        if body.get("fallback").is_some() && !describe.declares(groups::HEAD_FALLBACK) {
+            return Err("session.head includes fallback without declaring head_fallback".into());
+        }
+        checked_head(body)?;
+        Ok(Ending::Passed)
     }
 
     // ---- run ops ----------------------------------------------------------
