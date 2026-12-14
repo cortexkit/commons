@@ -8,7 +8,8 @@ use cortexkit_role_tool_provider_conformance::{
     SuiteVerdict, CASES,
 };
 use fake::{
-    Defects, FakeSubject, LateCustodyDefect, SystemTextDefect, VersionDefect, REFUSED_LISTED_PRESET,
+    Defects, FakeSubject, LateCustodyDefect, SystemTextDefect, VersionDefect, ViewDefect,
+    REFUSED_LISTED_PRESET,
 };
 
 const VERSION_CASES: &[(VersionDefect, &str)] = &[
@@ -874,6 +875,46 @@ async fn catalog_direct_cases_are_skipped_without_the_live_token() {
         );
     }
     assert_passed(&report, "catalog_tools_narrowed");
+}
+
+#[tokio::test]
+async fn tool_views_valid_checks_served_summaries_and_reads() {
+    let faithful = run(&FakeSubject::new(Defects {
+        versioned: true,
+        ..Defects::default()
+    }))
+    .await;
+    assert_passed(&faithful, "tool_views_valid");
+    for (defect, expected) in [
+        (ViewDefect::MissingNow, "missing field `now`"),
+        (ViewDefect::UndeclaredField, "summary[0].what.field"),
+        (ViewDefect::MissingReadIds, "reads[0].ids"),
+    ] {
+        let report = run(&FakeSubject::new(Defects {
+            view_defect: Some(defect),
+            ..Defects::default()
+        }))
+        .await;
+        let reason = failed(&report, "tool_views_valid");
+        assert!(reason.contains(expected), "{reason}");
+        assert!(report.render().contains("tool_views_valid"));
+    }
+}
+
+#[tokio::test]
+async fn tool_views_valid_is_skipped_without_the_live_token() {
+    let mut subject = FakeSubject::new(Defects {
+        omit_tool_views: true,
+        ..Defects::default()
+    });
+    subject.capabilities.insert(Capability::ToolViews);
+    let report = run(&subject).await;
+    assert_eq!(
+        report.outcome("tool_views_valid"),
+        Some(&CaseOutcome::Skipped {
+            missing: vec![Capability::ToolViews],
+        })
+    );
 }
 
 #[tokio::test]

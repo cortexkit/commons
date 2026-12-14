@@ -7,6 +7,8 @@ pub const VIEWS_JSON: &str = include_str!("../test-vectors/tool-display-v1/views
 pub const VIEW_TOOLS_JSON: &str = include_str!("../test-vectors/tool-display-v1/view-tools.json");
 /// Notice writes, served records, fold pairs and refusals.
 pub const NOTICES_JSON: &str = include_str!("../test-vectors/tool-display-v1/notices.json");
+/// Start records, live output, served limits and declared-read requests.
+pub const RUNNING_JSON: &str = include_str!("../test-vectors/tool-display-v1/running.json");
 
 /// Every vector and its README, in checksum-manifest order.
 pub const FILES: &[(&str, &str)] = &[
@@ -45,6 +47,7 @@ pub const FILES: &[(&str, &str)] = &[
         include_str!("../test-vectors/tool-display-v1/messages.json"),
     ),
     ("notices.json", NOTICES_JSON),
+    ("running.json", RUNNING_JSON),
     (
         "README.md",
         include_str!("../test-vectors/tool-display-v1/README.md"),

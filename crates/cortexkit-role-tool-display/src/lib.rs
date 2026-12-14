@@ -21,6 +21,7 @@ use subc_protocol::{
 
 pub use message::*;
 pub use notice::*;
+pub use schema::{validate_live, validate_start};
 pub use schema::{FieldKind, RecordSchema};
 pub use subc_protocol::Principal;
 pub use wake::*;
@@ -39,11 +40,15 @@ pub const DESCRIBE_GROUP: &str = "tool_display";
 pub const MAX_RECORD_BYTES: u64 = 16 * 1024;
 pub const MAX_COMPLETION_BYTES: u64 = 16 * 1024;
 pub const MAX_DETAIL_BYTES: u64 = 3 * 1024 * 1024;
+pub const MAX_LIVE_BYTES: u64 = 64 * 1024;
+pub const MAX_LIVE_SEQ: u64 = (1 << 53) - 1;
+pub const MAX_VIEW_READ_IDS: usize = 50;
 pub const MAX_WRITE_FRAME_BYTES: u64 = 4 * 1024 * 1024;
 pub const INVALID_PARAMS: &str = "invalid_params";
 pub const DISPLAY_WRITE_CONFLICT: &str = "display_write_conflict";
 pub const DISPLAY_RECORD_CONFLICT: &str = "display_record_conflict";
 pub const DISPLAY_TOO_LARGE: &str = "display_too_large";
+pub const DISPLAY_KIND_UNSUPPORTED: &str = "display_kind_unsupported";
 pub const DISPLAY_WRITER_UNVERIFIED: &str = "display_writer_unverified";
 pub const DISPLAY_READ_DENIED: &str = "display_read_denied";
 pub const DISPLAY_RECORD_UNKNOWN: &str = "display_record_unknown";
@@ -55,7 +60,9 @@ pub const NOT_READY: &str = subc_protocol::error_codes::MODULE_WARMING;
 #[non_exhaustive]
 pub enum DisplayKind {
     Record,
+    Start,
     Detail,
+    Live,
     Completion,
     Message,
     Unknown(String),
@@ -65,7 +72,9 @@ impl DisplayKind {
     pub fn as_str(&self) -> &str {
         match self {
             Self::Record => "record",
+            Self::Start => "start",
             Self::Detail => "detail",
+            Self::Live => "live",
             Self::Completion => "completion",
             Self::Message => "message",
             Self::Unknown(value) => value,
@@ -83,7 +92,9 @@ impl<'de> Deserialize<'de> for DisplayKind {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         Ok(match String::deserialize(deserializer)?.as_str() {
             "record" => Self::Record,
+            "start" => Self::Start,
             "detail" => Self::Detail,
+            "live" => Self::Live,
             "completion" => Self::Completion,
             "message" => Self::Message,
             value => Self::Unknown(value.to_owned()),
@@ -132,17 +143,19 @@ impl DisplayWrite {
         Ok(())
     }
 
-    /// Compare canonical bytes at this write's storage key using its kind's refusal code.
-    /// The caller persists the first bytes atomically with returning `stored`.
+    /// Compare validated canonical bytes for a write-once kind. Calling this
+    /// byte comparator for `live` is a helper error, not a wire refusal. Use
+    /// [`live_write_outcome`] with the stored sequence and detail state instead.
+    /// The caller persists the accepted bytes atomically with returning `stored`.
     pub fn write_outcome(
         &self,
         previous: Option<&[u8]>,
         incoming: &[u8],
     ) -> Result<WriteReply, ErrorBody> {
-        if self.kind == DisplayKind::Message {
-            compare_body(previous, incoming, DISPLAY_RECORD_CONFLICT)
-        } else {
-            write_outcome(previous, incoming)
+        match self.kind {
+            DisplayKind::Live => Err(InvalidParams::new("kind").refusal()),
+            DisplayKind::Message => compare_body(previous, incoming, DISPLAY_RECORD_CONFLICT),
+            _ => write_outcome(previous, incoming),
         }
     }
 }
@@ -165,6 +178,59 @@ impl DisplayRead {
     pub fn validate(&self) -> Result<(), InvalidParams> {
         if !schema::validate_id(&self.record_id) {
             return Err(InvalidParams::new("record_id"));
+        }
+        Ok(())
+    }
+}
+
+/// Identifies the runner's stored call for a declared view read.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[non_exhaustive]
+pub struct ViewReadCall {
+    pub runner: Principal,
+    pub session: String,
+    pub call_key: String,
+}
+
+impl ViewReadCall {
+    pub fn new(runner: Principal, session: impl Into<String>, call_key: impl Into<String>) -> Self {
+        Self {
+            runner,
+            session: session.into(),
+            call_key: call_key.into(),
+        }
+    }
+}
+
+/// Params for a declared read whose ids come from the stored call, not the app.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[non_exhaustive]
+pub struct ViewReadRequest {
+    pub call: ViewReadCall,
+    pub ids: Vec<String>,
+}
+
+impl ViewReadRequest {
+    pub fn new(call: ViewReadCall, ids: Vec<String>) -> Self {
+        Self { call, ids }
+    }
+
+    pub fn validate(&self) -> Result<(), InvalidParams> {
+        for (field, value) in [
+            ("call.session", &self.call.session),
+            ("call.call_key", &self.call.call_key),
+        ] {
+            if !schema::validate_id(value) {
+                return Err(InvalidParams::new(field));
+            }
+        }
+        if !(1..=MAX_VIEW_READ_IDS).contains(&self.ids.len()) {
+            return Err(InvalidParams::new("ids"));
+        }
+        for (index, id) in self.ids.iter().enumerate() {
+            if !schema::validate_id(id) {
+                return Err(InvalidParams::new(format!("ids[{index}]")));
+            }
         }
         Ok(())
     }
@@ -201,6 +267,10 @@ pub struct DisplayLimits {
     pub max_detail_bytes: u64,
     pub max_completion_bytes: u64,
     pub loading_window_ms: u64,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub start: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_live_bytes: Option<u64>,
 }
 
 impl DisplayLimits {
@@ -215,6 +285,8 @@ impl DisplayLimits {
             max_detail_bytes,
             max_completion_bytes,
             loading_window_ms,
+            start: false,
+            max_live_bytes: None,
         }
     }
 
@@ -227,6 +299,11 @@ impl DisplayLimits {
                 self.max_completion_bytes,
                 MAX_COMPLETION_BYTES,
             ),
+            (
+                "max_live_bytes",
+                self.max_live_bytes.unwrap_or(0),
+                MAX_LIVE_BYTES,
+            ),
         ] {
             if value > ceiling {
                 return Err(InvalidParams::new(field));
@@ -238,9 +315,14 @@ impl DisplayLimits {
     pub fn max_bytes(&self, kind: &DisplayKind) -> Result<u64, InvalidParams> {
         match kind {
             DisplayKind::Record | DisplayKind::Message => Ok(self.max_record_bytes),
+            DisplayKind::Start if self.start => Ok(self.max_record_bytes),
             DisplayKind::Detail => Ok(self.max_detail_bytes),
+            DisplayKind::Live => self
+                .max_live_bytes
+                .filter(|bytes| *bytes != 0)
+                .ok_or_else(|| InvalidParams::new("kind")),
             DisplayKind::Completion => Ok(self.max_completion_bytes),
-            DisplayKind::Unknown(_) => Err(InvalidParams::new("kind")),
+            DisplayKind::Start | DisplayKind::Unknown(_) => Err(InvalidParams::new("kind")),
         }
     }
 }
@@ -302,13 +384,16 @@ pub fn idempotency_key(
 }
 
 /// Check routing-independent params and limits before storing anything.
-/// Return the bytes that must be stored. Record/completion schema validation is
+/// Return the bytes that must be stored. Record/start/completion schema validation is
 /// separate: views are fetched off the write path and checked when joining.
 pub fn validate_write(write: &DisplayWrite, limits: &DisplayLimits) -> Result<Vec<u8>, ErrorBody> {
     limits.validate().map_err(|error| error.refusal())?;
     let max_bytes = limits
         .max_bytes(&write.kind)
-        .map_err(|error| error.refusal())?;
+        .map_err(|error| match write.kind {
+            DisplayKind::Start | DisplayKind::Live => kind_unsupported(&write.kind),
+            _ => error.refusal(),
+        })?;
     validate_call_key(&write.call_key).map_err(|_| InvalidParams::new("call_key").refusal())?;
     validate_schema_pin(&write.schema_pin)
         .map_err(|_| InvalidParams::new("schema_pin").refusal())?;
@@ -319,6 +404,9 @@ pub fn validate_write(write: &DisplayWrite, limits: &DisplayLimits) -> Result<Ve
     match write.kind {
         DisplayKind::Detail => {
             schema::validate_detail(&write.body).map_err(|error| error.refusal())?;
+        }
+        DisplayKind::Live => {
+            validate_live(&write.body).map_err(|error| error.refusal())?;
         }
         DisplayKind::Message => {
             validate_message(&write.body).map_err(|error| error.refusal())?;
@@ -335,6 +423,20 @@ pub fn validate_write(write: &DisplayWrite, limits: &DisplayLimits) -> Result<Ve
 pub enum WriteReply {
     Stored,
     AlreadyStored,
+}
+
+/// Decide a validated live write. The caller must check and update the live
+/// sequence and detail state atomically at the call's storage key.
+pub fn live_write_outcome(
+    previous_seq: Option<u64>,
+    incoming_seq: u64,
+    detail_stored: bool,
+) -> WriteReply {
+    if detail_stored || previous_seq.is_some_and(|seq| incoming_seq <= seq) {
+        WriteReply::AlreadyStored
+    } else {
+        WriteReply::Stored
+    }
 }
 
 /// Compare canonical body bytes for an already selected idempotency key.
@@ -377,6 +479,11 @@ pub fn check_writer(writer: &Principal) -> Result<(), ErrorBody> {
 pub fn too_large(kind: &DisplayKind, max_bytes: u64) -> ErrorBody {
     ErrorBody::new(DISPLAY_TOO_LARGE, "display body exceeds the served limit")
         .with_detail(json!({"kind": kind, "max_bytes": max_bytes}))
+}
+
+pub fn kind_unsupported(kind: &DisplayKind) -> ErrorBody {
+    ErrorBody::new(DISPLAY_KIND_UNSUPPORTED, "display kind is not served")
+        .with_detail(json!({"kind": kind}))
 }
 
 pub fn not_ready() -> ErrorBody {

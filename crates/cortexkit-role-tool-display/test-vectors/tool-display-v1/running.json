@@ -1,0 +1,54 @@
+{
+  "describe": [
+    "{\"tool_display\":{\"max_record_bytes\":16384,\"max_detail_bytes\":3145728,\"max_completion_bytes\":16384,\"loading_window_ms\":1000}}",
+    "{\"tool_display\":{\"max_record_bytes\":16384,\"max_detail_bytes\":3145728,\"max_completion_bytes\":16384,\"loading_window_ms\":1000,\"start\":true,\"max_live_bytes\":65536}}"
+  ],
+  "schema": {"name":"command","revision":1,"fields":{"title":"label","paths":"project_path"},"completion_fields":{"finished":"label"}},
+  "start": {"runner":{"kind":"reserved","module_id":"runner"},"call_key":"call:1","kind":"start","schema_pin":"pin:1","body":{"title":"Read notes","paths":["notes/today.md"]}},
+  "start_refusals": [
+    {"body":{"durationMs":10},"field":"durationMs"},
+    {"body":{"outcome":"success"},"field":"outcome"},
+    {"body":{"reason":"timed_out"},"field":"reason"},
+    {"body":{"queuedMs":10},"field":"queuedMs"},
+    {"body":{"heldMs":10},"field":"heldMs"},
+    {"body":{"location":"outside_project"},"field":"location"},
+    {"body":{"finished":"Done"},"field":"finished"},
+    {"body":{"undeclared":true},"field":"undeclared"},
+    {"body":{"title":{"text":"Read notes"}},"field":"title"},
+    {"body":{"title":[]},"field":"title"},
+    {"body":{"paths":["notes/today.md","../other"]},"field":"paths"}
+  ],
+  "live_writes": [
+    {"body":{"seq":1,"output":{"head":"first line"}},"result":"stored"},
+    {"body":{"seq":2,"truncated":true,"omittedItems":0,"omittedBytes":13,"output":["first line","last line"]},"result":"stored"},
+    {"body":{"seq":2,"output":"a different body"},"result":"already_stored"},
+    {"body":{"seq":1,"output":"arrived late"},"result":"already_stored"},
+    {"body":{"seq":3,"output":"detail is already stored"},"detail_stored":true,"result":"already_stored"}
+  ],
+  "live_refusals": [
+    {"body":{},"field":"body.seq"},
+    {"body":{"seq":0},"field":"body.seq"},
+    {"body":{"seq":-1},"field":"body.seq"},
+    {"body":{"seq":1.0},"field":"body.seq"},
+    {"body":{"seq":"1"},"field":"body.seq"},
+    {"body":{"seq":9007199254740992},"field":"body.seq"},
+    {"body":{"seq":1,"truncated":false},"field":"truncated"},
+    {"body":{"seq":1,"omittedBytes":-1},"field":"omittedBytes"},
+    {"body":{"seq":1,"omittedItems":"0"},"field":"omittedItems"}
+  ],
+  "write_refusals": [
+    {"kind":"start","limits":{},"code":"display_kind_unsupported","detail":{"kind":"start"}},
+    {"kind":"live","limits":{},"code":"display_kind_unsupported","detail":{"kind":"live"}},
+    {"kind":"live","limits":{"max_live_bytes":0},"code":"display_kind_unsupported","detail":{"kind":"live"}},
+    {"kind":"start","limits":{"start":true,"max_record_bytes":1},"code":"display_too_large","detail":{"kind":"start","max_bytes":1}},
+    {"kind":"live","limits":{"max_live_bytes":1},"code":"display_too_large","detail":{"kind":"live","max_bytes":1}}
+  ],
+  "start_conflict": {"body":{"title":"Find notes"},"code":"display_write_conflict"},
+  "read": {"call":{"runner":{"kind":"reserved","module_id":"runner"},"session":"session:42","call_key":"call:1"},"ids":["wi_42","wi_43"]},
+  "read_refusals": [
+    {"path":"/call/session","value":"session 42","field":"call.session"},
+    {"path":"/call/call_key","value":"","field":"call.call_key"},
+    {"path":"/ids","value":[],"field":"ids"},
+    {"path":"/ids/1","value":"é","field":"ids[1]"}
+  ]
+}

@@ -5,12 +5,13 @@ use std::{
 };
 
 use cortexkit_role_tool_display::{
-    canonical_body, check_writer, idempotency_key, not_ready, schema::*, validate_message,
-    validate_write, write_outcome, DisplayKind, DisplayLimits, DisplayRead, DisplayRecordReady,
-    DisplayWrite, MessageRecord, Principal, RecordSchema, WriteReply, DISPLAY_READ,
-    DISPLAY_READ_DENIED, DISPLAY_RECORD_READY_EVENT, DISPLAY_RECORD_READY_VERSION,
-    DISPLAY_RECORD_UNKNOWN, DISPLAY_WRITE, DISPLAY_WRITER_UNVERIFIED, MAX_COMPLETION_BYTES,
-    MAX_DETAIL_BYTES, MAX_RECORD_BYTES, MAX_WRITE_FRAME_BYTES,
+    canonical_body, check_writer, idempotency_key, live_write_outcome, not_ready, schema::*,
+    validate_message, validate_write, write_outcome, DisplayKind, DisplayLimits, DisplayRead,
+    DisplayRecordReady, DisplayWrite, MessageRecord, Principal, RecordSchema, ViewReadRequest,
+    WriteReply, DISPLAY_READ, DISPLAY_READ_DENIED, DISPLAY_RECORD_READY_EVENT,
+    DISPLAY_RECORD_READY_VERSION, DISPLAY_RECORD_UNKNOWN, DISPLAY_WRITE, DISPLAY_WRITER_UNVERIFIED,
+    MAX_COMPLETION_BYTES, MAX_DETAIL_BYTES, MAX_LIVE_BYTES, MAX_RECORD_BYTES,
+    MAX_WRITE_FRAME_BYTES,
 };
 use serde_json::{json, Map, Value};
 
@@ -45,6 +46,7 @@ fn every_json_vector_is_exercised() {
         "wakes.json",
         "messages.json",
         "notices.json",
+        "running.json",
     ]
     .into_iter()
     .map(str::to_owned)
@@ -77,7 +79,212 @@ fn field_kind_vectors_validate_every_scalar_kind() {
         assert!(!kind.validate(&Value::Null));
         assert!(!kind.validate(&json!({"field":"value"})));
     }
-    assert_eq!(kinds.len(), 9);
+    assert_eq!(kinds.len(), 10);
+}
+
+#[test]
+fn label_counts_scalars_and_rejects_format_characters() {
+    let label = FieldKind::Label;
+    assert!(label.validate_scalar(&json!("🐈".repeat(200))));
+    assert!(!label.validate_scalar(&json!("🐈".repeat(201))));
+    for format in ['\u{00ad}', '\u{2069}', '\u{1343f}', '\u{e007f}'] {
+        assert!(!label.validate_scalar(&json!(format!("a{format}b"))));
+    }
+    assert!(label.validate_scalar(&json!("Cafe\u{0301} notes")));
+    assert!(label.validate_scalar(&json!("a\u{2065}b")));
+}
+
+#[test]
+fn start_records_are_declared_bounded_and_write_once() {
+    let fixture = vector("running.json");
+    let schema: RecordSchema = serde_json::from_value(fixture["schema"].clone()).unwrap();
+    let mut write: DisplayWrite = serde_json::from_value(fixture["start"].clone()).unwrap();
+    assert_eq!(write.kind, DisplayKind::Start);
+    assert_eq!(serde_json::to_value(&write).unwrap(), fixture["start"]);
+    validate_start(&write.body, &schema).unwrap();
+    validate_start(&Map::new(), &schema).unwrap();
+    validate_record(
+        object(&json!({"durationMs":2,"outcome":"success","title":"Read notes"})),
+        &schema,
+    )
+    .unwrap();
+    validate_completion(
+        object(&json!({"outcome":"success","finished":"Done"})),
+        &schema,
+    )
+    .unwrap();
+    for case in fixture["start_refusals"].as_array().unwrap() {
+        assert_eq!(
+            validate_start(object(&case["body"]), &schema)
+                .unwrap_err()
+                .field,
+            case["field"]
+        );
+    }
+    let writer = Principal::Reserved {
+        module_id: "provider".into(),
+    };
+    let key = idempotency_key(&writer, &write).unwrap();
+    assert_eq!(key, br#"[{"kind":"reserved","module_id":"provider"},{"kind":"reserved","module_id":"runner"},"call:1","start"]"#);
+    let mut limits = DisplayLimits::new(
+        MAX_RECORD_BYTES,
+        MAX_DETAIL_BYTES,
+        MAX_COMPLETION_BYTES,
+        1000,
+    );
+    limits.start = true;
+    let first = validate_write(&write, &limits).unwrap();
+    assert_eq!(
+        write.write_outcome(None, &first).unwrap(),
+        WriteReply::Stored
+    );
+    assert_eq!(
+        write.write_outcome(Some(&first), &first).unwrap(),
+        WriteReply::AlreadyStored
+    );
+    write.body = object(&fixture["start_conflict"]["body"]).clone();
+    let changed = validate_write(&write, &limits).unwrap();
+    assert_eq!(
+        write
+            .write_outcome(Some(&first), &changed)
+            .unwrap_err()
+            .code,
+        fixture["start_conflict"]["code"]
+    );
+    write.kind = DisplayKind::Record;
+    assert_ne!(idempotency_key(&writer, &write).unwrap(), key);
+}
+
+#[test]
+fn live_writes_follow_sequences_until_detail_is_stored() {
+    let fixture = vector("running.json");
+    let mut write: DisplayWrite = serde_json::from_value(fixture["start"].clone()).unwrap();
+    let mut limits = DisplayLimits::new(
+        MAX_RECORD_BYTES,
+        MAX_DETAIL_BYTES,
+        MAX_COMPLETION_BYTES,
+        1000,
+    );
+    limits.max_live_bytes = Some(MAX_LIVE_BYTES);
+    write.kind = serde_json::from_value(json!("live")).unwrap();
+    assert_eq!(write.kind, DisplayKind::Live);
+    let writer = Principal::Reserved {
+        module_id: "provider".into(),
+    };
+    assert_eq!(idempotency_key(&writer, &write).unwrap(), br#"[{"kind":"reserved","module_id":"provider"},{"kind":"reserved","module_id":"runner"},"call:1","live"]"#);
+    let mut previous_seq = None;
+    for case in fixture["live_writes"].as_array().unwrap() {
+        write.body = object(&case["body"]).clone();
+        validate_write(&write, &limits).unwrap();
+        let seq = write.body["seq"].as_u64().unwrap();
+        assert_eq!(validate_live(&write.body).unwrap(), seq);
+        let detail = case["detail_stored"].as_bool().unwrap_or(false);
+        let expected: WriteReply =
+            serde_json::from_value(json!({"result":case["result"]})).unwrap();
+        if detail {
+            previous_seq = None;
+        }
+        assert_eq!(live_write_outcome(previous_seq, seq, detail), expected);
+        if expected == WriteReply::Stored {
+            previous_seq = Some(seq);
+        }
+    }
+    for case in fixture["live_refusals"].as_array().unwrap() {
+        write.body = object(&case["body"]).clone();
+        let error = validate_write(&write, &limits).unwrap_err();
+        assert_eq!(error.code, "invalid_params");
+        assert_eq!(error.detail.unwrap()["field"], case["field"]);
+    }
+
+    write.body = object(&json!({"seq":9_007_199_254_740_991u64})).clone();
+    let incoming = validate_write(&write, &limits).unwrap();
+    assert_eq!(incoming, br#"{"seq":9007199254740991}"#);
+    assert_eq!(
+        live_write_outcome(
+            Some(9_007_199_254_740_990),
+            validate_live(&write.body).unwrap(),
+            false
+        ),
+        WriteReply::Stored
+    );
+    assert_eq!(
+        write
+            .write_outcome(None, &incoming)
+            .unwrap_err()
+            .detail
+            .unwrap(),
+        json!({"field":"kind"})
+    );
+}
+
+#[test]
+fn running_describe_bytes_and_optional_kind_refusals() {
+    #[derive(serde::Deserialize, serde::Serialize)]
+    struct Describe {
+        tool_display: DisplayLimits,
+    }
+
+    let fixture = vector("running.json");
+    for sample in fixture["describe"].as_array().unwrap() {
+        let wire = sample.as_str().unwrap();
+        let describe: Describe = serde_json::from_str(wire).unwrap();
+        describe.tool_display.validate().unwrap();
+        assert_eq!(serde_json::to_string(&describe).unwrap(), wire);
+    }
+    let legacy: Value = serde_json::from_str(fixture["describe"][0].as_str().unwrap()).unwrap();
+    let mut explicit_false = legacy["tool_display"].clone();
+    explicit_false["start"] = json!(false);
+    let limits: DisplayLimits = serde_json::from_value(explicit_false).unwrap();
+    assert_eq!(
+        serde_json::to_value(&limits).unwrap(),
+        legacy["tool_display"]
+    );
+    let mut invalid_limits = limits.clone();
+    invalid_limits.max_live_bytes = Some(MAX_LIVE_BYTES + 1);
+    assert_eq!(
+        invalid_limits.validate().unwrap_err().field,
+        "max_live_bytes"
+    );
+    for case in fixture["write_refusals"].as_array().unwrap() {
+        let mut wire = legacy["tool_display"].clone();
+        wire.as_object_mut()
+            .unwrap()
+            .extend(object(&case["limits"]).clone());
+        let limits = serde_json::from_value(wire).unwrap();
+        let mut write: DisplayWrite = serde_json::from_value(fixture["start"].clone()).unwrap();
+        write.kind = serde_json::from_value(case["kind"].clone()).unwrap();
+        if write.kind == DisplayKind::Live {
+            write.body = object(&fixture["live_writes"][0]["body"]).clone();
+        }
+        let error = validate_write(&write, &limits).unwrap_err();
+        assert_eq!(error.code, case["code"]);
+        assert_eq!(error.detail.unwrap(), case["detail"]);
+    }
+}
+
+#[test]
+fn declared_view_read_requests_use_the_opaque_field_rule() {
+    let fixture = vector("running.json");
+    let mut read: ViewReadRequest = serde_json::from_value(fixture["read"].clone()).unwrap();
+    read.validate().unwrap();
+    assert_eq!(serde_json::to_value(&read).unwrap(), fixture["read"]);
+    for case in fixture["read_refusals"].as_array().unwrap() {
+        let mut wire = fixture["read"].clone();
+        *wire.pointer_mut(case["path"].as_str().unwrap()).unwrap() = case["value"].clone();
+        let read: ViewReadRequest = serde_json::from_value(wire).unwrap();
+        let error = read.validate().unwrap_err().refusal();
+        assert_eq!(error.code, "invalid_params");
+        assert_eq!(error.detail.unwrap()["field"], case["field"]);
+    }
+    read.ids = vec!["!".repeat(256); 50];
+    read.validate().unwrap();
+    read.ids.push("id".into());
+    assert_eq!(read.validate().unwrap_err().field, "ids");
+    read.ids = vec!["~".repeat(257)];
+    assert_eq!(read.validate().unwrap_err().field, "ids[0]");
+    let mut malformed = fixture["read"].clone();
+    malformed["call"]["runner"] = json!("reserved:runner");
+    assert!(serde_json::from_value::<ViewReadRequest>(malformed).is_err());
 }
 
 #[test]

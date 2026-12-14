@@ -181,6 +181,9 @@ pub const VIEW_REVISIONS_JSON: &str =
     include_str!("../test-vectors/tool-provider-v1/view-revisions.json");
 /// Pinned tool definitions that match, mismatch, or are absent on legacy views.
 pub const VIEW_TOOLS_JSON: &str = include_str!("../test-vectors/tool-provider-v1/view-tools.json");
+/// Summary words and named read declarations, including reader and writer refusals.
+pub const VIEW_SUMMARY_JSON: &str =
+    include_str!("../test-vectors/tool-provider-v1/view-summary.json");
 /// Mixed tool and notice views, bucket keys and invalid notice entries.
 pub const NOTICE_VIEWS_JSON: &str =
     include_str!("../test-vectors/tool-provider-v1/notice-views.json");
@@ -252,6 +255,7 @@ pub const FILES: &[(&str, &str)] = &[
     ("README.md", README),
     ("reply-custody.json", REPLY_CUSTODY_JSON),
     ("tool-versions.json", TOOL_VERSIONS_JSON),
+    ("view-summary.json", VIEW_SUMMARY_JSON),
 ];
 
 /// `sha256sum` output for every file in [`FILES`].

@@ -22,9 +22,10 @@ use cortexkit_role_tool_provider::{
     late_results::{kinds, LateResultsReply, CURSOR_INCARNATION_CHANGED},
     lint_input_schema, ops, points,
     result::{validate, ResultFormat, ToolResult, MAX_RESULT_BYTES},
+    views::{ViewsReply, ViewsRequest, MAX_PINS},
     withdraw::{WithdrawAnswer, TARGET_CALL_KEY_FIELD},
     CallMode, CATALOG_DIRECT, CATALOG_MODEL, CATALOG_TEXT_OVERRIDE, CATALOG_TOOLS, HELD_REPLY_V1,
-    PROVIDES, TOOL_RESULT_V1_CAPABILITY,
+    PROVIDES, TOOL_RESULT_V1_CAPABILITY, TOOL_VIEWS_CAPABILITY,
 };
 use futures_util::future::join;
 use serde_json::{json, Value};
@@ -118,6 +119,7 @@ where
     capabilities.remove(&Capability::CatalogTools);
     capabilities.remove(&Capability::CatalogDirect);
     capabilities.remove(&Capability::CatalogTextOverride);
+    capabilities.remove(&Capability::ToolViews);
     capabilities.remove(&Capability::SessionNotices);
     // A provider may serve every known mode on every tool. Without a
     // restricted probe there is no refusal to exercise, so report a skip.
@@ -132,7 +134,7 @@ where
         .map_err(|e| format!("spawning the provider failed: {e}"));
 
     // The live role.describe answer, not a subject flag, decides whether the
-    // catalog model, tool narrowing, text override and session-notice cases run.
+    // catalog model, tool narrowing, text override, display view and session-notice cases run.
     let catalog_capabilities = match &main {
         Ok(handle) => {
             let case = Case {
@@ -159,6 +161,7 @@ where
         (CATALOG_TOOLS, Capability::CatalogTools),
         (CATALOG_DIRECT, Capability::CatalogDirect),
         (CATALOG_TEXT_OVERRIDE, Capability::CatalogTextOverride),
+        (TOOL_VIEWS_CAPABILITY, Capability::ToolViews),
         (
             cortexkit_role_tool_provider::SESSION_NOTICES_V1,
             Capability::SessionNotices,
@@ -498,6 +501,7 @@ where
             }
             "role_describe_shape" => self.role_describe_shape().await,
             "role_describe_cacheable" => self.role_describe_cacheable().await,
+            "tool_views_valid" => self.tool_views_valid().await,
             "catalog_schemas_flat" => self.catalog_schemas_flat().await,
             "catalog_schemas_portable" => self.catalog_schemas_portable().await,
             "catalog_reply_valid" => self.catalog_reply_valid().await,
@@ -739,6 +743,37 @@ where
 
     async fn catalog(&self, route: &S::Route) -> Result<CatalogAnswer, String> {
         self.catalog_with(route, false).await
+    }
+
+    async fn tool_views_valid(&self) -> CaseResult {
+        let route = self.plain_route().await?;
+        let pins = self
+            .catalog(&route)
+            .await?
+            .tools
+            .iter()
+            .map(|tool| {
+                tool.schema_pin()
+                    .encode()
+                    .map_err(|error| error.to_string())
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        for pins in pins.chunks(MAX_PINS) {
+            let query = ViewsRequest::new(pins.to_vec());
+            let response = expect_response(
+                ops::TOOL_VIEWS,
+                request(&route, op_body(ops::TOOL_VIEWS, json!(query))).await?,
+            )?;
+            let reply: ViewsReply = serde_json::from_value(response)
+                .map_err(|error| format!("tool.views answer does not decode: {error}"))?;
+            reply.validate_writer_for(&query).map_err(|error| {
+                format!(
+                    "tool.views answer is invalid: {} {:?}",
+                    error.message, error.detail
+                )
+            })?;
+        }
+        Ok(())
     }
 
     async fn tool_result_v1_valid(&self) -> CaseResult {

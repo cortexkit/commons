@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.18
+
+- Add `label` to declared field kinds and validate optional start records and
+  sequence-replaced live output. Advertise the optional kinds through
+  `role.describe.tool_display`; old limits retain their wire shape.
+- Add the declared-read request with a call identity and opaque ids.
+
 ## 0.1.17
 
 - Accept `subc-protocol` 0.40 alongside the previously supported versions.

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.15.35
+
+- Add typed named reads and summary words to tool views. Reads may append and
+  summaries may change only at a higher template revision. Display servers may
+  drop a malformed or invalid summary without discarding the view.
+- Require `cortexkit-role-tool-display` 0.1.18 for the `label` field kind.
+
 ## 0.15.34
 
 - Define the `ability.use/v1` unprefixed capability tag for the tool that runs

@@ -109,6 +109,8 @@ pub enum Capability {
     /// The module manifest declares `held-release/v1` in `capabilities.provides`.
     /// The adapter supplies this fact for the restart-yielded held-release case.
     HeldReleaseV1,
+    /// The provider advertises `tool-views/v1` in its live `role.describe`.
+    ToolViews,
 }
 
 impl Capability {
@@ -146,6 +148,7 @@ impl Capability {
             Self::SystemTextDefault => cortexkit_role_tool_provider::SYSTEM_TEXT_DEFAULT,
             Self::SessionNotices => cortexkit_role_tool_provider::SESSION_NOTICES_V1,
             Self::HeldReleaseV1 => cortexkit_role_tool_provider::HELD_RELEASE_V1,
+            Self::ToolViews => cortexkit_role_tool_provider::TOOL_VIEWS_CAPABILITY,
         }
     }
 }

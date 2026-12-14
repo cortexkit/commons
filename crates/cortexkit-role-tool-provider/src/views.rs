@@ -1,17 +1,20 @@
 //! Optional display views, fetched by the display server off the write path.
-//! Under a tool pin, reads stay fixed and the record schema can only grow.
+//! Under a tool pin, reads and the record schema can only grow.
 //! Updates require a higher `template_revision` (CONTRACT §2.1).
 
 mod notice;
+mod summary;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
+use cortexkit_role_tool_display::schema::validate_code;
 use serde::{ser::SerializeStruct, Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::{Map, Value};
 use subc_protocol::ErrorBody;
 
 pub use cortexkit_role_tool_display::{FieldKind, RecordSchema};
 pub use notice::{NoticeView, NoticeViewDefinition, NoticeViewTemplates};
+pub use summary::{Summary, SummaryCase, SummaryForm, SummaryWhat, SummaryWhen};
 
 use crate::{
     call::{
@@ -54,6 +57,18 @@ impl ViewsRequest {
 #[non_exhaustive]
 pub struct ViewRead {
     pub op: String,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_present"
+    )]
+    pub name: Option<String>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_present"
+    )]
+    pub ids: Option<ViewReadIds>,
     #[serde(flatten)]
     pub extensions: Map<String, Value>,
 }
@@ -62,9 +77,71 @@ impl ViewRead {
     pub fn new(op: impl Into<String>) -> Self {
         Self {
             op: op.into(),
+            name: None,
+            ids: None,
             extensions: Map::new(),
         }
     }
+}
+
+impl ViewRead {
+    pub fn with_ids(mut self, name: impl Into<String>, ids: ViewReadIds) -> Self {
+        self.name = Some(name.into());
+        self.ids = Some(ids);
+        self
+    }
+
+    fn check(&self) -> Result<(), (&'static str, &'static str)> {
+        for field in ["name", "ids"] {
+            if self.extensions.contains_key(field) {
+                return Err((field, "use the typed read member"));
+            }
+        }
+        match (&self.name, &self.ids) {
+            (None, None) => Ok(()),
+            (None, Some(_)) => Err(("name", "required with ids")),
+            (Some(_), None) => Err(("ids", "required with name")),
+            (Some(name), Some(_)) if !validate_code(name) => Err(("name", "invalid read name")),
+            (Some(_), Some(ids)) if ids.field.split('.').any(str::is_empty) => {
+                Err(("ids.field", "expected a dotted field path"))
+            }
+            _ => Ok(()),
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[non_exhaustive]
+pub struct ViewReadIds {
+    pub from: ViewReadFrom,
+    pub field: String,
+}
+
+impl ViewReadIds {
+    pub fn new(from: ViewReadFrom, field: impl Into<String>) -> Self {
+        Self {
+            from,
+            field: field.into(),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum ViewReadFrom {
+    Input,
+    Record,
+    Completion,
+    Detail,
+}
+
+fn deserialize_present<'de, D, T>(deserializer: D) -> Result<Option<T>, D::Error>
+where
+    D: Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    T::deserialize(deserializer).map(Some)
 }
 
 /// The catalog definition needed to recover a pin's input schema after the
@@ -203,11 +280,11 @@ impl ViewHalfOf {
     }
 }
 
-/// Provider schema, the detail reads the app server may call, and a template
+/// Provider schema, reads the display server may call, and a template
 /// that only the app server interprets.
 ///
-/// For one pin, `reads` never change. A higher `template_revision` can replace
-/// the template, refresh description text, or extend `record_schema` (§2.1).
+/// A higher `template_revision` can update the template or summary, refresh
+/// description text, extend the record schema or append reads (§2.1).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct ViewManifest {
@@ -226,6 +303,13 @@ pub struct ViewManifest {
     /// The paired wake record. An absent marker means an ordinary row.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub half_of: Option<Box<ViewHalfOf>>,
+    /// Words for a collapsed stretch of work or a running call.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_present"
+    )]
+    pub summary: Option<Summary>,
 }
 
 fn is_zero(value: &u64) -> bool {
@@ -237,11 +321,11 @@ fn is_zero(value: &u64) -> bool {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum ViewChange {
-    /// Same schema, reads, template revision and template as the kept view,
+    /// Same schema, reads, template revision, template and summary as the kept view,
     /// with no change to a previously pinned tool definition.
     Same,
-    /// Higher template revision with unchanged reads and an unchanged or
-    /// grown record schema: replace the kept view.
+    /// Higher template revision with unchanged or grown reads and record schema:
+    /// replace the kept view.
     NewerTemplate,
     /// Lower template revision with an unchanged or older record schema.
     Stale,
@@ -258,6 +342,7 @@ impl ViewManifest {
             template_revision: 0,
             tool: None,
             half_of: None,
+            summary: None,
         }
     }
 
@@ -273,6 +358,11 @@ impl ViewManifest {
 
     pub fn with_half_of(mut self, half_of: ViewHalfOf) -> Self {
         self.half_of = Some(Box::new(half_of));
+        self
+    }
+
+    pub fn with_summary(mut self, summary: Summary) -> Self {
+        self.summary = Some(summary);
         self
     }
 
@@ -305,9 +395,6 @@ impl ViewManifest {
     /// Compare this freshly fetched view with the one kept for the same pin.
     pub fn compare_with_kept(&self, kept: &ViewManifest) -> ViewChange {
         let same_schema = self.record_schema == kept.record_schema;
-        if self.reads != kept.reads {
-            return ViewChange::Conflict;
-        }
         let same_tool = match (&self.tool, &kept.tool) {
             (Some(fetched), Some(held)) => {
                 let (Ok(fetched_pin), Ok(held_pin)) = (fetched.schema_pin(), held.schema_pin())
@@ -332,17 +419,23 @@ impl ViewManifest {
         };
         match self.template_revision.cmp(&kept.template_revision) {
             std::cmp::Ordering::Greater
-                if same_schema || self.record_schema.is_growth_of(&kept.record_schema) =>
+                if self.reads.starts_with(&kept.reads)
+                    && (same_schema || self.record_schema.is_growth_of(&kept.record_schema)) =>
             {
                 ViewChange::NewerTemplate
             }
             std::cmp::Ordering::Less
-                if same_schema || kept.record_schema.is_growth_of(&self.record_schema) =>
+                if kept.reads.starts_with(&self.reads)
+                    && (same_schema || kept.record_schema.is_growth_of(&self.record_schema)) =>
             {
                 ViewChange::Stale
             }
             std::cmp::Ordering::Equal
-                if same_schema && same_tool && self.template == kept.template =>
+                if same_schema
+                    && same_tool
+                    && self.template == kept.template
+                    && self.reads == kept.reads
+                    && self.summary == kept.summary =>
             {
                 ViewChange::Same
             }
@@ -376,7 +469,12 @@ impl Serialize for ViewEntry {
 
 impl<'de> Deserialize<'de> for ViewEntry {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let value = Value::deserialize(deserializer)?;
+        Self::decode(Value::deserialize(deserializer)?, false).map_err(serde::de::Error::custom)
+    }
+}
+
+impl ViewEntry {
+    fn decode(mut value: Value, for_display: bool) -> serde_json::Result<Self> {
         if value.as_str() == Some("unknown") {
             return Ok(Self::Unknown);
         }
@@ -385,13 +483,19 @@ impl<'de> Deserialize<'de> for ViewEntry {
         if value.get("notice").is_some()
             && !(value.get("record_schema").is_some() && value.get("reads").is_some())
         {
-            return serde_json::from_value(value)
-                .map(Self::Notice)
-                .map_err(serde::de::Error::custom);
+            return serde_json::from_value(value).map(Self::Notice);
         }
-        serde_json::from_value(value)
-            .map(Self::Manifest)
-            .map_err(serde::de::Error::custom)
+        if !for_display {
+            return serde_json::from_value(value).map(Self::Manifest);
+        }
+        let summary = value
+            .as_object_mut()
+            .and_then(|view| view.remove("summary"));
+        let mut view: ViewManifest = serde_json::from_value(value)?;
+        view.summary = summary
+            .and_then(|value| serde_json::from_value::<Summary>(value).ok())
+            .filter(|summary| summary.check_reader(&view.record_schema).is_ok());
+        Ok(Self::Manifest(view))
     }
 }
 
@@ -407,24 +511,40 @@ impl ViewsReply {
         Self { views }
     }
 
-    /// Check pin coverage, schemas and paired wake markers, accepting unknown
-    /// wake kinds. Check notice entries against their pins; use
+    /// Decode a fetched reply, dropping each malformed or invalid summary
+    /// without dropping its view. Unknown summary kinds remain intact.
+    /// Pin binding and other view validation still apply after decoding.
+    pub fn decode_for_display(bytes: &[u8]) -> serde_json::Result<Self> {
+        #[derive(Deserialize)]
+        struct Wire {
+            views: BTreeMap<String, Value>,
+        }
+
+        let wire: Wire = serde_json::from_slice(bytes)?;
+        let views = wire
+            .views
+            .into_iter()
+            .map(|(pin, value)| Ok((pin, ViewEntry::decode(value, true)?)))
+            .collect::<serde_json::Result<_>>()?;
+        Ok(Self::new(views))
+    }
+
+    /// Check pin coverage, schemas, reads and paired wake markers, accepting unknown
+    /// wake kinds. Use [`Self::decode_for_display`] when receiving summaries.
+    /// Check notice entries against their pins; use
     /// [`NoticeView::check_pin`] to also verify the publisher's attested id.
     pub fn validate_for(&self, request: &ViewsRequest) -> Result<(), ErrorBody> {
-        self.validate_with(request, ViewHalfOf::check)
+        self.validate_with(request, false)
     }
 
     /// Check a provider's reply before sending it. Writers use only known wake
     /// kinds and must omit the family for every kind other than `notice`.
+    /// A summary must satisfy the writer's checks.
     pub fn validate_writer_for(&self, request: &ViewsRequest) -> Result<(), ErrorBody> {
-        self.validate_with(request, ViewHalfOf::check_writer)
+        self.validate_with(request, true)
     }
 
-    fn validate_with(
-        &self,
-        request: &ViewsRequest,
-        check_half_of: fn(&ViewHalfOf) -> Result<(), (&'static str, &'static str)>,
-    ) -> Result<(), ErrorBody> {
+    fn validate_with(&self, request: &ViewsRequest, writer: bool) -> Result<(), ErrorBody> {
         request.validate()?;
         if request.pins.iter().any(|pin| !self.views.contains_key(pin))
             || self.views.keys().any(|pin| !request.pins.contains(pin))
@@ -454,10 +574,42 @@ impl ViewsReply {
                         "invalid record schema",
                     )
                 })?;
+                let mut names = BTreeSet::new();
+                for (index, read) in view.reads.iter().enumerate() {
+                    read.check().map_err(|(field, reason)| {
+                        errors::invalid_request(
+                            &format!("views.{pin}.reads[{index}].{field}"),
+                            reason,
+                        )
+                    })?;
+                    if read.name.as_deref().is_some_and(|name| !names.insert(name)) {
+                        return Err(errors::invalid_request(
+                            &format!("views.{pin}.reads[{index}].name"),
+                            "duplicate read name",
+                        ));
+                    }
+                }
                 if let Some(half_of) = &view.half_of {
-                    check_half_of(half_of).map_err(|(field, reason)| {
+                    let checked = if writer {
+                        half_of.check_writer()
+                    } else {
+                        half_of.check()
+                    };
+                    checked.map_err(|(field, reason)| {
                         errors::invalid_request(&format!("views.{pin}.half_of.{field}"), reason)
                     })?;
+                }
+                if writer {
+                    if let Some(summary) = &view.summary {
+                        summary
+                            .validate_for(&view.record_schema)
+                            .map_err(|problem| {
+                                errors::invalid_request(
+                                    &format!("views.{pin}.{}", problem.field),
+                                    "invalid summary",
+                                )
+                            })?;
+                    }
                 }
             }
         }

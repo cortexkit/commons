@@ -103,6 +103,11 @@ pub const CASES: &[CaseSpec] = &[
         checks: "two role.describe answers from one module are identical",
     },
     CaseSpec {
+        name: "tool_views_valid",
+        requires: &[Capability::ToolViews],
+        checks: "every view served for a current catalog pin has valid declared reads and any summary passes the writer's validation against its record schema",
+    },
+    CaseSpec {
         name: "catalog_schemas_flat",
         requires: &[],
         checks: "every catalog tool has a schema_digest, a flat input_schema and only defined or namespaced capability tags, no role op is listed as a tool, and the quick call's tool is listed",

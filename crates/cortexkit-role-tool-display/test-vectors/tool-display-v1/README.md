@@ -11,7 +11,7 @@ existing spelling. Lookup examples describe server behavior, not an app read op.
 
 - `canonical.json`: equivalent bodies with differing spacing, key order and
   number spelling, with the exact RFC 8785 JCS bytes.
-- `field-kinds.json`: valid and invalid scalars for all nine scalar field kinds,
+- `field-kinds.json`: valid and invalid scalars for all ten scalar field kinds,
   including traversal, drive/UNC paths, uppercase or suffixed origins and app paths.
 - `records.json`: required and fixed fields, held reasons, location, declared
   scalars and arrays, forbidden nested and undeclared fields, and completions
@@ -42,6 +42,9 @@ existing spelling. Lookup examples describe server behavior, not an app read op.
   name, version, key, send id and body limits. Refusals modify the first write
   unless they name the capped write; an `append` adds bytes to the string at the
   given JSON pointer. `malformed` cases fail structural decoding.
+- `running.json`: exact old and new describe bytes, start record validation and
+  conflicts, sequence-ordered live output, limit refusals, and declared-read
+  requests with opaque call identities and ids.
 
 `SHA256SUMS` covers every JSON file and this README. Tests read every JSON file;
 `scripts/gate.sh fast` at the repository root verifies every checksum.

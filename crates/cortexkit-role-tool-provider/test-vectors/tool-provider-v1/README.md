@@ -81,6 +81,11 @@ semantics, and a legacy view without `tool`, including its exact serialized
 bytes. It uses the digest of `{"type":"object"}` from `schema-digest.json`.
 The provider owns these bytes; tool-display carries an identical copy.
 
+`view-summary.json` gives a view with ordered summary cases and named reads.
+Each refusal edits the view at a JSON pointer: replace the member when `replace`
+is present, otherwise remove it. Unknown summary kinds survive display decoding
+but fail the provider's writer check.
+
 `notice-views.json` pins notice entries alongside tool views, plus their
 views-bucket keys and a one-pin `tool.views` reply as a bucket value, version
 boundaries and invalid entries. Its `notice_cases`
@@ -90,8 +95,8 @@ not renderable templates.
 
 `view-revisions.json` pins how a refetched view compares with the view kept
 for the same pin (`ViewManifest::compare_with_kept`): identical, a higher
-template revision, a lower one, and the three conflicts (same revision with a
-different template, changed record schema, changed reads). Each case
+template revision with a template change or appended read, a lower revision,
+and conflicts for a changed template or record schema. Each case
 compares its `fetched` view with the shared `kept` view; a case's optional
 `kept_revision` (default 0) is the kept view's `template_revision` for that
 case.

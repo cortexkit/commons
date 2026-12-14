@@ -130,14 +130,28 @@ with exactly the requested keys (repeated pins share one key).
 #### Tool views
 
 A known tool view is
-`{record_schema: {name, revision, fields}, reads: [{op, ...}], template, tool?, half_of?}`.
+`{record_schema: {name, revision, fields}, reads: [{op, ...}], template, tool?, half_of?, summary?}`.
 `revision` is a u64 integer. `fields` declares provider extension fields only,
 using the kinds in [`tool-display/v1`](../cortexkit-role-tool-display/CONTRACT.md).
 Standard display fields retain their fixed validators. `reads` declares the
-provider operations the app server may call to page through a call's details;
-they aren't offered to the model as tools, and their shapes are the
-provider's own. `template` is opaque JSON that only the app server interprets;
-neither contract defines a template format, and this crate never interprets it. An unsupported pin is the string `"unknown"`, not a guessed view.
+provider operations the display server may call for a call's page (tool-display
+§7); they aren't offered to the model as tools. A read is `{op, name?, ids?,
+...}` (`views::ViewRead`):
+
+- `op` is the provider operation, never a model tool.
+- `name` names the read for the page template: a code
+  (`^[a-z][a-z0-9_]{0,63}$`), unique within the view.
+- `ids: {from, field}` says where the display server takes the ids it sends:
+  `from` is `input`, `record`, `completion` or `detail`, and `field` is a
+  dotted path in that object to a string or a list of 1–50 strings. The
+  display server takes the ids from the call, never from an app.
+- Other members are the provider's own and are passed through unchanged.
+
+A read with `name` must also carry `ids`, and the reverse; a read with
+neither keeps its provider-defined shape. The request and reply of a read are
+in tool-display §7. `template` is opaque JSON that only the app server
+interprets; neither contract defines a template format, and this crate never
+interprets it. An unsupported pin is the string `"unknown"`, not a guessed view.
 
 `tool` (`views::ViewTool`) is `{name, input_schema, semantics}` for `tp1` and
 `{name, input_schema, version}` for `tp2`, with the same member types as
@@ -175,12 +189,77 @@ kinds; apps treat those rows as ordinary. A provider that adds or changes
 `half_of` on an existing view bumps that view's `template_revision` so display
 servers replace the cached copy under the refetch rules below.
 
+#### Summary words
+
+A known view may carry `summary` (`views::Summary`): the words the apps use
+for a call of this tool when they shut a stretch of work to one line ("Read 3
+files, Ran 12 commands") and for the line that says what a running call does
+now ("Reading display.rs"). The provider supplies the words and names the
+facts; how a phrase is formed from them is the apps' rule.
+
+- `summary` is a list of 1–32 cases. The apps use the first case whose `when`
+  holds, and a case without `when` always holds. A call that no case holds
+  for has no words from its provider.
+- A case is `{when?, verb, now, one?, many?, same?, kind?, what?}`:
+  - `when: {field, is}` holds when the call's record field `field` equals
+    `is`, or one of its values when `is` is a list of 1–16 values. Each value
+    is valid for the field's kind (tool-display §3.1). For a field that holds
+    a list, `when` holds when any of its values matches.
+  - `verb` is what was done, in the past tense, as it starts the phrase
+    ("Read"). `now` is the same words for a call that still runs, in the
+    present tense ("Reading"). Every case has both: the apps can't derive one
+    from the other.
+  - `one` and `many` name the thing acted on ("file", "files"). A case has
+    both or neither; with neither, the phrase is the verb alone ("Updated the
+    board").
+  - `same` names the record field that identifies the thing. Calls with the
+    same value there count once, and a list counts each of its values once.
+    Without `same`, each call counts once, and so does a call whose record
+    has no value in that field yet.
+  - `kind` is the kind of work the call counts as: `command`, `edit`, `read`,
+    `worker`, `message` (a message the agent sends another agent),
+    `housekeeping` or `other`, and `other` when absent. These are the call
+    kinds of the apps' approved level table. It is on the
+    case, not the view, because one tool can do work of two kinds. A provider
+    sends only these seven. Readers keep an unknown kind as a string and treat
+    it as `other`.
+  - `what: {field, form?}` names the record field that says what the running
+    call acts on, in words a person can read. `form` is `file_name` (only the
+    part of the value after its last `/`) or `text` (the value as written),
+    and `text` when absent. `file_name` requires a `project_path` field. For a
+    list the apps show its first value and how many others there are; with no
+    value yet, they show the words alone.
+- `verb`, `now`, `one` and `many` are 1–40 Unicode scalar values each, with no
+  control character (`char::is_control`) and no format character (Unicode
+  general category Cf).
+- `when.field`, `same` and `what.field` name an extension field declared in
+  `record_schema.fields`: not a standard field and not a completion-only field.
+  `what.field` has a text kind (`code`, `id`, `agent_id`, `project_path`,
+  `web_origin`, `app_id` or `label`). `when.field` never names a `label`
+  field: words are not a condition. Only these declared fields are checked and never
+  shortened, which a call's input isn't once it reaches an app. A provider
+  that needs another field adds it to the record schema first, by schema
+  growth.
+- A running call is counted from its start record (tool-display §3.2). A
+  provider whose cases should hold while a call runs writes those fields in
+  the start record; the record written after the reply carries them too.
+- `Summary::validate_for(&RecordSchema)` checks all of the above. A provider
+  never serves a view whose summary fails it. A display server that receives
+  one keeps the view without `summary`.
+- The words belong to a view revision. A provider changes `summary` only with
+  a higher `template_revision`, like the template, so a call keeps the words
+  its pin had and new words never mint a new pin. A reader that doesn't know
+  the member ignores it.
+
 A known view may also carry `template_revision`, a u64 that defaults to 0 and
 is omitted when 0. Under a pin, `record_schema` may only grow, with a higher
 `template_revision`: its name stays the same, its revision increases, every
 existing field stays in the same declaration map with the same kind, and it
-adds optional fields. `reads` never changes; it bounds which detail
-operations the app server may call on a route it carries. `template` may
+adds optional fields. `reads` may only grow the same way: with a higher
+`template_revision`, every kept read stays first, unchanged and in the same
+order, and new reads follow. A provider never removes or changes a read it
+served under a pin, because the reads bound which operations the display
+server may call for that pin's calls. `template` may
 change, but only together with a higher `template_revision`, and one revision
 always carries one template. A template fix can therefore reach rows recorded
 earlier under that pin without minting a new pin, once the display server
@@ -188,7 +267,7 @@ fetches and accepts the revised view. The refetch rules are below; this
 contract sets no deadline for a revision to reach existing rows.
 
 A provider that has ever served a view for a pin MUST keep serving a view for
-it, subject to the growth rule and with the same `reads`, for as long as it declares
+it, subject to the growth rules, for as long as it declares
 `tool-views/v1`, even after the tool's definition changes. It answers
 `"unknown"` only for a pin it never served. A change to a tool's name, schema
 digest or pinned `semantics` or major mints a new pin (§4); it never retires the old pin's
@@ -196,7 +275,8 @@ view. The pinned `tool` lets the display server first fetch and check an old
 pin even after the tool has left the writer's current catalog (tool-display
 §6). One way to meet this obligation is a committed table of every
 view the provider has shipped, with a test that fails if an entry is removed,
-its schema changes other than by growth, or its reads change.
+its schema changes other than by growth, or its reads change other than by
+growth.
 
 The display server (tool-display §6) keeps each view with the writer's
 `module_version` from its `catalog.list` entry and, when the entry also carries
@@ -213,9 +293,10 @@ age the server chooses. The display server checks a freshly fetched view's pin
 binding before comparing it with the kept view using
 `ViewManifest::compare_with_kept`. An older view may gain a checked `tool`
 without changing revision. A higher `template_revision` replaces the kept
-view only with unchanged reads, a tool definition that still matches the pin,
-and an unchanged or grown record schema. The same revision cannot change
-the template, tool definition or record schema. A stale or conflicting view
+view only with every kept read kept (first, unchanged, in order), a tool
+definition that still matches the pin, and an unchanged or grown record
+schema. The same revision cannot change the template, tool definition, record
+schema, reads or `summary`. A stale or conflicting view
 is ignored, keeping the kept one; after a rollback this keeps the larger
 record schema. View decoders on
 tool-provider 0.14.1, the first release with views, ignore
@@ -227,17 +308,17 @@ A tool provider discovers display storage by `tool-display/v1`, never by
 module name; it writes records only when exactly one live module declares
 that capability, otherwise writing nothing without failing the call. This
 capability is independent of the `app-server/v1` reader capability.
-A tool provider writes display data only after its handler has produced the
-call's reply (a held reply included), asynchronously and off the reply path:
-it never waits for the write, never delays the reply for it, and never fails a
-call because of it. Starting the write once the handler returns the reply is
-enough (tool-display §7). It writes
+A tool provider writes a call's record, detail and completion only after its
+handler has produced the call's reply (a held reply included); a start record
+and live output are written while the call runs (tool-display §3.2, §4.1).
+Every display write is asynchronous and off the call's path:
+it never waits for the write, never delays the call or its reply for it, and
+never fails a call because of it. Starting the write once the handler returns
+the reply is enough (tool-display §7). It writes
 only for calls carrying `call_key` (or `origin.call_key` for a relayed call).
 Retries are allowed, never required, and resend the first canonical body bytes
-exactly. A scope carrier is a route opener carrying a daemon-stamped scope on
-behalf of its owner, never a scope taken from request arguments. On a route
-the app server opened as a scope carrier, the provider
-admits only the reads its views declare. The full identity, field, limit,
+exactly. The provider admits its views' declared reads only from the display
+server, as tool-display §7 says. The full identity, field, limit,
 idempotency and join requirements are in
 [`tool-display/v1`](../cortexkit-role-tool-display/CONTRACT.md).
 

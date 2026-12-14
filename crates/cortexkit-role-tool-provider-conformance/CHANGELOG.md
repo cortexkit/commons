@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.15.39
+
+- Pin `cortexkit-role-tool-provider` to 0.15.35 and check the summaries and
+  declared reads that `tool-views/v1` providers serve for current catalog pins.
+
 ## 0.15.38
 
 - Build against `cortexkit-role-tool-provider` 0.15.34 (the `ability.use/v1`

@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use subc_protocol::tool_call::validate_call_key;
 
-use crate::InvalidParams;
+use crate::{InvalidParams, MAX_LIVE_SEQ};
 
 /// A provider-declared extension field's type.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -24,6 +24,7 @@ pub enum FieldKind {
     AppId,
     /// A bounded array of line objects, allowed only in completion fields.
     TextLines,
+    Label,
 }
 
 /// Schema for provider extensions; standard fields always have fixed validators.
@@ -163,6 +164,28 @@ pub fn validate_app_id(value: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
 }
 
+/// Bound plain text by Unicode scalar count and forbid control and format characters.
+pub fn validate_plain_text(value: &str, max_scalars: usize) -> bool {
+    !value.is_empty()
+        && value
+            .chars()
+            .enumerate()
+            .all(|(i, c)| i < max_scalars && !c.is_control() && !is_format_character(c))
+}
+
+fn is_format_character(c: char) -> bool {
+    // Unicode 17.0 General_Category=Format (Cf). Rust's is_control covers Cc only.
+    matches!(
+        c,
+        '\u{00AD}' | '\u{0600}'..='\u{0605}' | '\u{061C}' | '\u{06DD}' | '\u{070F}'
+            | '\u{0890}'..='\u{0891}' | '\u{08E2}' | '\u{180E}' | '\u{200B}'..='\u{200F}'
+            | '\u{202A}'..='\u{202E}' | '\u{2060}'..='\u{2064}' | '\u{2066}'..='\u{206F}'
+            | '\u{FEFF}' | '\u{FFF9}'..='\u{FFFB}' | '\u{110BD}' | '\u{110CD}'
+            | '\u{13430}'..='\u{1343F}' | '\u{1BCA0}'..='\u{1BCA3}' | '\u{1D173}'..='\u{1D17A}'
+            | '\u{E0001}' | '\u{E0020}'..='\u{E007F}'
+    )
+}
+
 impl FieldKind {
     /// Validate one scalar without JSON coercions. `TextLines` has no scalar form.
     pub fn validate_scalar(self, value: &Value) -> bool {
@@ -177,6 +200,7 @@ impl FieldKind {
                 Self::ProjectPath => validate_project_path(value),
                 Self::WebOrigin => validate_web_origin(value),
                 Self::AppId => validate_app_id(value),
+                Self::Label => value.trim() == value && validate_plain_text(value, 200),
                 _ => false,
             }),
         }
@@ -239,6 +263,24 @@ fn is_standard(field: &str) -> bool {
         field,
         "durationMs" | "outcome" | "reason" | "queuedMs" | "heldMs" | "location"
     )
+}
+
+/// A start record carries only optional fields declared for records.
+pub fn validate_start(
+    body: &Map<String, Value>,
+    schema: &RecordSchema,
+) -> Result<(), InvalidParams> {
+    schema.validate()?;
+    for (field, value) in body {
+        if !schema
+            .fields
+            .get(field)
+            .is_some_and(|kind| kind.validate(value))
+        {
+            return Err(InvalidParams::new(field));
+        }
+    }
+    Ok(())
 }
 
 /// Check required record fields and every declared extension, including arrays.
@@ -344,4 +386,15 @@ pub fn validate_detail(body: &Map<String, Value>) -> Result<(), InvalidParams> {
         }
     }
     Ok(())
+}
+
+/// Live output uses detail cut metadata and a positive JCS-safe sequence number.
+pub fn validate_live(body: &Map<String, Value>) -> Result<u64, InvalidParams> {
+    let seq = body
+        .get("seq")
+        .and_then(Value::as_u64)
+        .filter(|seq| (1..=MAX_LIVE_SEQ).contains(seq))
+        .ok_or_else(|| InvalidParams::new("body.seq"))?;
+    validate_detail(body)?;
+    Ok(seq)
 }

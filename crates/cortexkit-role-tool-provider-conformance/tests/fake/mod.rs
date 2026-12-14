@@ -51,18 +51,26 @@ use cortexkit_role_tool_provider_conformance::{
         },
         ops, points,
         scope::ScopeIdentity,
+        views::{ViewTool, ViewsRequest},
         withdraw::{
             check_record_scope, parse_withdraw_request, resolve_carrier, CallerProblem,
             CarrierResolution, CompletedResult, StartedOutcome, WithdrawAnswer,
         },
         CallMode, CATALOG_DIRECT, CATALOG_MODEL, CATALOG_TEXT_OVERRIDE, CATALOG_TOOLS,
-        OVERRIDE_INVALID, REQUIRED_OPS, UNKNOWN_OVERRIDE,
+        OVERRIDE_INVALID, REQUIRED_OPS, TOOL_VIEWS_CAPABILITY, UNKNOWN_OVERRIDE,
     },
     CallModeProbe, CallSpec, Capability, CatalogTextOverrideProbe, Exchange, MinorVersionProbe,
     ObservedFrame, RouteFailure, ScopedPrincipals, ToolProviderSubject, ToolRoute,
     ToolVersionFixture,
 };
 use serde_json::{json, Map, Value};
+
+#[derive(Clone, Copy, Debug)]
+pub enum ViewDefect {
+    MissingNow,
+    UndeclaredField,
+    MissingReadIds,
+}
 use subc_protocol::ErrorBody;
 
 pub const QUICK: &str = "echo";
@@ -236,6 +244,8 @@ pub struct Defects {
     pub ignore_consumer_capabilities: bool,
     /// Do not advertise the optional catalog model selector.
     pub omit_catalog_model: bool,
+    pub omit_tool_views: bool,
+    pub view_defect: Option<ViewDefect>,
     /// Accept malformed model selectors instead of checking their shape.
     pub accept_malformed_model: bool,
     /// Do not advertise or accept the optional catalog tool list.
@@ -537,6 +547,10 @@ impl Module {
         if !self.defects.omit_catalog_model {
             role.capabilities.push(CATALOG_MODEL.into());
         }
+        if !self.defects.omit_tool_views {
+            role.capabilities.push(TOOL_VIEWS_CAPABILITY.into());
+            role.majors[0].ops.push(ops::TOOL_VIEWS.into());
+        }
         if !self.defects.omit_catalog_tools {
             role.capabilities.push(CATALOG_TOOLS.into());
             if !self.defects.omit_catalog_direct {
@@ -554,6 +568,51 @@ impl Module {
             raw["capabilities"].as_array_mut().unwrap().push(json!(7));
         }
         raw
+    }
+
+    fn views(&self, arguments: Value) -> Result<Value, ErrorBody> {
+        let query: ViewsRequest = serde_json::from_value(arguments)
+            .map_err(|error| errors::invalid_request("pins", error.to_string()))?;
+        query.validate()?;
+        let quick = self
+            .tools()
+            .into_iter()
+            .find(|tool| tool["name"] == QUICK)
+            .unwrap();
+        let quick: CatalogTool = serde_json::from_value(quick).unwrap();
+        let pin = quick.schema_pin().encode().unwrap();
+        let mut view = json!({
+            "record_schema": {"name": "echo", "revision": 1, "fields": {"title": "label"}},
+            "tool": ViewTool::from(&quick),
+            "reads": [{"op": "echo.details", "name": "details", "ids": {"from": "input", "field": "item.id"}}],
+            "template": {},
+            "summary": [{"verb": "Echoed", "now": "Echoing", "what": {"field": "title"}}]
+        });
+        match self.defects.view_defect {
+            Some(ViewDefect::MissingNow) => {
+                view["summary"][0].as_object_mut().unwrap().remove("now");
+            }
+            Some(ViewDefect::UndeclaredField) => {
+                view["summary"][0]["what"]["field"] = json!("missing")
+            }
+            Some(ViewDefect::MissingReadIds) => {
+                view["reads"][0].as_object_mut().unwrap().remove("ids");
+            }
+            None => {}
+        }
+        let views: Map<_, _> = query
+            .pins
+            .into_iter()
+            .map(|requested| {
+                let entry = if requested == pin {
+                    view.clone()
+                } else {
+                    json!("unknown")
+                };
+                (requested, entry)
+            })
+            .collect();
+        Ok(json!({"views": views}))
     }
 
     /// The served tools, each with its schema digest computed from its schema.
@@ -1053,6 +1112,9 @@ impl Module {
         Ok(match name {
             ops::ROLE_DESCRIBE => vec![ObservedFrame::Response(self.describe())],
             ops::TOOL_CATALOG => reply(self.catalog(&request.arguments)),
+            ops::TOOL_VIEWS if !self.defects.omit_tool_views => {
+                reply(self.views(request.arguments))
+            }
             QUICK if request.arguments.get("hold_for_person") == Some(&Value::Bool(true)) => {
                 let frames = self.hold(stamp, &request);
                 if !self.defects.opaque_result

@@ -3,8 +3,9 @@ use cortexkit_role_tool_provider::{
     describe::{check_describe, Major, RoleDescribe},
     ops,
     views::{
-        ViewChange, ViewEntry, ViewHalfOf, ViewManifest, ViewRead, ViewTool, ViewsReply,
-        ViewsRequest,
+        FieldKind, RecordSchema, Summary, SummaryCase, SummaryForm, SummaryWhat, SummaryWhen,
+        ViewChange, ViewEntry, ViewHalfOf, ViewManifest, ViewRead, ViewReadFrom, ViewReadIds,
+        ViewTool, ViewsReply, ViewsRequest,
     },
     PROVIDES, TOOL_VIEWS_CAPABILITY,
 };
@@ -14,6 +15,227 @@ const VIEW_TOOLS_JSON: &str = include_str!("../test-vectors/tool-provider-v1/vie
 
 fn fixture() -> Value {
     serde_json::from_str(include_str!("../test-vectors/tool-provider-v1/views.json")).unwrap()
+}
+
+fn summary_fixture() -> Value {
+    serde_json::from_str(include_str!(
+        "../test-vectors/tool-provider-v1/view-summary.json"
+    ))
+    .unwrap()
+}
+
+fn edited_view(fixture: &Value, edit: &Value) -> Value {
+    let mut view = fixture["view"].clone();
+    let path = edit["path"].as_str().unwrap();
+    if let Some(replacement) = edit.get("replace") {
+        *view.pointer_mut(path).unwrap() = replacement.clone();
+    } else {
+        let (parent, member) = path.rsplit_once('/').unwrap();
+        view.pointer_mut(parent)
+            .unwrap()
+            .as_object_mut()
+            .unwrap()
+            .remove(member)
+            .unwrap();
+    }
+    view
+}
+
+#[test]
+fn legacy_views_keep_their_exact_json_bytes() {
+    let wire = r#"{"views":{"pin:command:1":{"record_schema":{"name":"command","revision":1,"fields":{"exit_code":"integer","paths":"project_path","ready":"boolean"}},"reads":[{"op":"command.output","max_items":100}],"template":{"registry":"command-row","revision":1}},"pin:missing":"unknown"}}"#;
+    let reply: ViewsReply = serde_json::from_str(wire).unwrap();
+    assert_eq!(serde_json::to_string(&reply).unwrap(), wire);
+    let display = ViewsReply::decode_for_display(wire.as_bytes()).unwrap();
+    assert_eq!(serde_json::to_string(&display).unwrap(), wire);
+}
+
+#[test]
+fn summary_words_keep_the_valid_view_and_drop_only_invalid_summaries() {
+    let fixture = summary_fixture();
+    let pin = fixture["pin"].as_str().unwrap();
+    let request = ViewsRequest::new(vec![pin.into()]);
+    let wire = json!({"views": {pin: fixture["view"]}});
+    let valid: ViewsReply = serde_json::from_value(wire.clone()).unwrap();
+    valid.validate_writer_for(&request).unwrap();
+    assert_eq!(serde_json::to_value(&valid).unwrap(), wire);
+    assert_eq!(
+        ViewsReply::decode_for_display(&serde_json::to_vec(&wire).unwrap()).unwrap(),
+        valid
+    );
+
+    for edit in fixture["summary_refusals"].as_array().unwrap() {
+        let mut view = edited_view(&fixture, edit);
+        let wire = json!({"views": {pin: view}});
+        let strict = serde_json::from_value::<ViewsReply>(wire.clone());
+        if edit["decode_error"] == true {
+            assert!(strict.is_err(), "{edit}");
+        } else {
+            let error = strict.unwrap().validate_writer_for(&request).unwrap_err();
+            assert_eq!(error.code, "invalid_request");
+            assert_eq!(
+                error.detail.unwrap()["field"],
+                format!("views.{pin}.{}", edit["field"].as_str().unwrap())
+            );
+        }
+        let kept = ViewsReply::decode_for_display(&serde_json::to_vec(&wire).unwrap()).unwrap();
+        kept.validate_for(&request).unwrap();
+        if edit["reader_keeps"] == true {
+            let ViewEntry::Manifest(kept_view) = &kept.views[pin] else {
+                panic!("expected a view")
+            };
+            let case = &kept_view.summary.as_ref().unwrap().cases[0];
+            assert_eq!(case.kind.as_deref(), Some("future_kind"));
+            assert_eq!(case.display_kind(), "other");
+        } else {
+            view.as_object_mut().unwrap().remove("summary");
+        }
+        assert_eq!(
+            serde_json::to_value(&kept).unwrap(),
+            json!({"views": {pin: view}}),
+            "{edit}"
+        );
+    }
+}
+
+#[test]
+fn summary_words_check_scalar_and_case_count_boundaries() {
+    let schema = RecordSchema::new(
+        "command",
+        1,
+        [
+            ("action".into(), FieldKind::Code),
+            ("path".into(), FieldKind::ProjectPath),
+        ]
+        .into(),
+    );
+    let mut case = SummaryCase::new("猫".repeat(40), " Reading ");
+    case.when = Some(SummaryWhen::new("action", json!(vec!["read"; 16])));
+    case.what = Some(SummaryWhat::new("path", Some(SummaryForm::FileName)));
+    let mut summary = Summary::new(vec![case; 32]);
+    assert_eq!(summary.cases[0].display_kind(), "other");
+    for kind in [
+        "command",
+        "edit",
+        "read",
+        "worker",
+        "message",
+        "housekeeping",
+        "other",
+    ] {
+        summary.cases[0].kind = Some(kind.into());
+        summary.validate_for(&schema).unwrap();
+        assert_eq!(summary.cases[0].display_kind(), kind);
+    }
+    summary.cases.push(summary.cases[0].clone());
+    assert_eq!(summary.validate_for(&schema).unwrap_err().field, "summary");
+    summary.cases.pop();
+    summary.cases[0].verb.push('猫');
+    assert_eq!(
+        summary.validate_for(&schema).unwrap_err().field,
+        "summary[0].verb"
+    );
+    summary.cases[0].verb = "Read".into();
+    summary.cases[0].when = Some(SummaryWhen::new("action", json!(vec!["read"; 17])));
+    assert_eq!(
+        summary.validate_for(&schema).unwrap_err().field,
+        "summary[0].when.is"
+    );
+    summary.cases[0].when = Some(SummaryWhen::new("action", json!("read")));
+    summary.cases[0].what = Some(SummaryWhat::new("action", Some(SummaryForm::Text)));
+    summary.validate_for(&schema).unwrap();
+}
+
+#[test]
+fn named_view_reads_validate_shape_and_preserve_extensions() {
+    let fixture = summary_fixture();
+    let pin = fixture["pin"].as_str().unwrap();
+    let request = ViewsRequest::new(vec![pin.into()]);
+    for edit in fixture["read_refusals"].as_array().unwrap() {
+        let view = edited_view(&fixture, edit);
+        let wire = json!({"views": {pin: view}});
+        let strict = serde_json::from_value::<ViewsReply>(wire.clone());
+        if edit["decode_error"] == true {
+            assert!(strict.is_err(), "{edit}");
+            assert!(ViewsReply::decode_for_display(&serde_json::to_vec(&wire).unwrap()).is_err());
+        } else {
+            let reply = strict.unwrap();
+            for result in [
+                reply.validate_for(&request),
+                reply.validate_writer_for(&request),
+            ] {
+                let error = result.unwrap_err();
+                assert_eq!(error.code, "invalid_request");
+                assert_eq!(
+                    error.detail.unwrap()["field"],
+                    format!("views.{pin}.{}", edit["field"].as_str().unwrap())
+                );
+            }
+        }
+    }
+    for (source, token) in [
+        (ViewReadFrom::Input, "input"),
+        (ViewReadFrom::Record, "record"),
+        (ViewReadFrom::Completion, "completion"),
+        (ViewReadFrom::Detail, "detail"),
+    ] {
+        let name = "a".repeat(64);
+        let mut read =
+            ViewRead::new("fetch_items").with_ids(&name, ViewReadIds::new(source, "ids"));
+        read.extensions
+            .insert("future".into(), json!({"opaque":true}));
+        let wire = json!({"op":"fetch_items","name":name,"ids":{"from":token,"field":"ids"},"future":{"opaque":true}});
+        assert_eq!(serde_json::to_value(&read).unwrap(), wire);
+        assert_eq!(serde_json::from_value::<ViewRead>(wire).unwrap(), read);
+        let mut view: ViewManifest = serde_json::from_value(fixture["view"].clone()).unwrap();
+        view.reads = vec![read];
+        let mut reply = ViewsReply::new([(pin.into(), ViewEntry::Manifest(view))].into());
+        reply.validate_writer_for(&request).unwrap();
+        let Some(ViewEntry::Manifest(view)) = reply.views.get_mut(pin) else {
+            panic!("expected a view")
+        };
+        view.reads[0].name.as_mut().unwrap().push('a');
+        assert!(reply.validate_writer_for(&request).is_err());
+    }
+}
+
+#[test]
+fn view_revisions_allow_only_read_prefix_growth_and_revisioned_summaries() {
+    let fixture = summary_fixture();
+    let kept: ViewManifest = serde_json::from_value(fixture["view"].clone()).unwrap();
+    let mut appended = kept.clone();
+    appended.reads.push(ViewRead::new("extra.read"));
+    assert_eq!(appended.compare_with_kept(&kept), ViewChange::Conflict);
+    let appended = appended.with_template_revision(3);
+    assert_eq!(appended.compare_with_kept(&kept), ViewChange::NewerTemplate);
+    assert_eq!(kept.compare_with_kept(&appended), ViewChange::Stale);
+
+    let mut reordered = appended.clone();
+    reordered.reads.swap(0, 1);
+    let mut removed = appended.clone();
+    removed.reads.remove(0);
+    let mut changed = appended.clone();
+    changed.reads[0]
+        .extensions
+        .insert("max_items".into(), json!(101));
+    let mut inserted_first = appended.clone();
+    inserted_first.reads.rotate_right(1);
+    for incompatible in [reordered, removed, changed, inserted_first] {
+        assert_eq!(incompatible.compare_with_kept(&kept), ViewChange::Conflict);
+        assert_eq!(kept.compare_with_kept(&incompatible), ViewChange::Conflict);
+    }
+
+    let mut revised = kept.clone();
+    revised.summary.as_mut().unwrap().cases[0].now = "Opening".into();
+    assert_eq!(revised.compare_with_kept(&kept), ViewChange::Conflict);
+    assert_eq!(
+        revised.with_template_revision(3).compare_with_kept(&kept),
+        ViewChange::NewerTemplate
+    );
+    let mut absent = kept.clone();
+    absent.summary = None;
+    assert_eq!(absent.compare_with_kept(&kept), ViewChange::Conflict);
+    assert_eq!(kept.compare_with_kept(&absent), ViewChange::Conflict);
 }
 
 #[test]
@@ -156,7 +378,7 @@ fn constructors_preserve_read_extensions_and_opaque_templates() {
 }
 
 #[test]
-fn template_revisions_replace_only_the_template() {
+fn views_compare_changes_against_the_kept_revision() {
     let fixture: Value = serde_json::from_str(include_str!(
         "../test-vectors/tool-provider-v1/view-revisions.json"
     ))

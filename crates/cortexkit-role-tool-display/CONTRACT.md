@@ -27,14 +27,16 @@ With none or more than one, the provider writes nothing and never fails the
 call because of the missing or ambiguous display server. A module may declare
 either capability without the other; neither declaration implies the other.
 
-The provider supplies display data after it has produced a call's reply. The display
+The provider supplies a call's record, detail and completion after it has
+produced the call's reply, and may supply a start record and live output while
+the call runs (§3.2, §4.1). The display
 server stores it; the app server joins it to the call when an app reads the
 transcript.
 How the two roles share stored data is outside this contract. They may be
 served by the same module. Neither the tool
 result shown to a model nor model-authored content supplies this display data.
 The provider also supplies the row's schema-pinned view, whose record schema
-and reads never change for that pin (tool-provider §2.1).
+and reads only grow under that pin (tool-provider §2.1).
 
 ## 2. `display.write`
 
@@ -49,7 +51,8 @@ ASCII (`0x21`–`0x7e`); values are compared byte for byte, without interpretati
   the route's attested principal. For a relayed call it is `origin.carrier`.
 - `call_key` is the runner's key, obeying subc-protocol's opaque-field rule.
   For a relayed call it is `origin.call_key`.
-- `kind` is `record`, `detail`, `completion` or `message` for these params.
+- `kind` is `record`, `start`, `detail`, `live`, `completion` or `message`
+  for these params.
   The same operation accepts `wake` and `notice` with separate envelopes (§8
   and §10). Readers preserve an unknown kind as a string; the server refuses it as
   `invalid_params {field: "kind"}`.
@@ -60,7 +63,8 @@ ASCII (`0x21`–`0x7e`); values are compared byte for byte, without interpretati
   A provider reads those fields from the call itself.
 - `body` is a JSON object, never null, an array or a scalar.
 
-The display server MUST store every record, detail, completion and message with
+The display server MUST store every record, start record, detail, live output,
+completion and message with
 the writer as the daemon attested it on that `display.write` route: the route's
 **attested opener**, never a writer claimed in the body or params. Only a
 daemon-verified module (`Principal::Reserved`) may write. A route opened
@@ -80,14 +84,18 @@ The same bytes again answer `{"result":"already_stored"}`. Different bytes
 are refused as `display_write_conflict` (`display_record_conflict` for
 `message`); they never replace the first write. The check and insertion must
 be atomic. `DisplayWrite::write_outcome` classifies a comparison for the kind
-but performs no persistence or concurrency control.
+but performs no persistence or concurrency control. `live` is the one kind
+stored by replacement instead (§4.1).
 
 Refusals use subc-protocol's `ErrorBody` (`code`, `message`, optional `detail`):
 
 - `display_too_large`, detail `{kind, max_bytes}`, before anything is stored;
 - `invalid_params`, detail `{field}`, for an invalid parameter;
 - `display_write_conflict`, for different bytes at the same key for `record`,
-  `detail` or `completion`;
+  `start`, `detail` or `completion`;
+- `display_kind_unsupported`, detail `{kind}`, for `start` or `live` sent to a
+  display server that doesn't serve that kind (§5), before anything is
+  stored;
 - `display_record_conflict`, for a different `message` body at the same key;
 - `display_writer_unverified`, for a write whose route opener isn't a
   daemon-verified module or isn't the authorized writer for `message`;
@@ -227,6 +235,7 @@ that is neither standard nor declared for that body by the held schema.
 | `project_path` | nonempty project-relative string, at most 1,024 UTF-8 bytes; `/` separators; not absolute, a drive path or UNC path; no `..` segment or NUL |
 | `web_origin` | lowercase `scheme://host[:port]`, with no userinfo, path (even `/`), query or fragment |
 | `app_id` | nonempty reverse-DNS id or executable base name, at most 255 bytes, matching `[A-Za-z0-9._-]+`, with no path separator |
+| `label` | short text a person reads, such as a command's description or a work item's title: 1–200 Unicode scalar values, with no control character (`char::is_control`), no format character (Unicode general category Cf) and no whitespace at either end |
 | `text_lines` | only in `completion_fields`: JSON array of zero to three line objects |
 
 A `text_lines` line object requires `text`, a string of 1–200 Unicode scalar
@@ -240,6 +249,11 @@ an invalid schema, naming the field.
 Writers strip ANSI escape sequences and cut a long line with a trailing `…`,
 which counts toward the 200-scalar limit. Providers are responsible for limiting
 the content to text the chat's step log already shows for the same call.
+The same holds for `label`: it carries only the provider's own words or the
+caller's request (a command's description, a work item's title, a query),
+never content read from the person's screen, pages or files, command output or
+a secret. A writer cuts a longer value with a trailing `…`. Display servers
+adopt the crate release that has `label` before any provider declares it.
 Upgrade display servers to 0.1.12 before any provider declares `text_lines`.
 Readers before 0.1.12 ignore `completion_fields` and refused a completion
 carrying an undeclared field. New field kinds still need readers first.
@@ -256,6 +270,33 @@ already holds or stays plain text, never a web page. The crate supplies
 field values, and `validate_record` / `validate_completion` to check required
 fields, fixed fields and provider declarations together.
 
+### 3.2 Start records
+
+A **start record** (`kind: "start"`) holds the facts a provider knows when a
+call starts, so a running call can be counted and described before its reply
+(tool-provider §2.1, summary words). It is optional.
+
+- Its body is a flat object of extension fields declared in the view's
+  `record_schema.fields`, under §3.1's rules. It carries no standard field:
+  no `durationMs`, `outcome`, `reason`, `queuedMs`, `heldMs` or `location`.
+  A path outside the project is left out, without `location`.
+  `validate_start` checks a body against a schema.
+- A provider writes it at most once per call, once it has admitted the call
+  and before or while it runs, off the call's path (§7). It never delays or
+  fails the call for it. A call that ends before the write is started gets
+  no start record.
+- Every field the start record carries appears in the call's record, when one
+  is written, with the same value. A record may add fields.
+- The display server stores it under its own kind, once, like a record (§2).
+  The app server joins it under the same view rules as a record (§6) and
+  drops undeclared fields the same way. While a call has no record, readers
+  take its declared fields from the start record. Once the record is joined,
+  they use the record alone, and a start record stored later changes nothing
+  they show.
+- `max_record_bytes` bounds it (§5). A display server accepts it only when
+  it serves `start: true` (§5); a provider writes none to a server that
+  doesn't.
+
 ## 4. Details
 
 A detail is any JSON object, with optional standard cut metadata:
@@ -264,6 +305,35 @@ Other members are free-form, including nested objects. A provider whose detail
 would exceed the **served** limit cuts it itself and sets the cut metadata,
 rather than sending an oversized write and being refused. `validate_detail`
 checks the standard metadata without interpreting provider content.
+
+### 4.1 Live output
+
+**Live output** (`kind: "live"`) is what a running call has produced so
+far, for a page that shows it while the call runs: for example the start and
+end of a command's output. It is optional, and is the one kind a writer
+replaces.
+
+- Its body is a JSON object with a required `seq`, a JSON integer from 1 to
+  2^53 − 1 (the RFC 8785 safe-integer range) that increases with each write
+  for the call. Its other members are
+  the provider's own, as in a detail, including §4's cut metadata.
+  `validate_live` checks `seq` and the cut metadata.
+- The display server keeps one live body per `(attested writer, runner,
+  call_key)`: a write with a higher `seq` replaces it and answers
+  `{"result":"stored"}`. A write with an equal or lower `seq` changes nothing
+  and answers `{"result":"already_stored"}`, whatever its bytes: a late or
+  repeated write is never a conflict.
+- It drops the live body when the call's detail is stored, and answers any
+  later live write `{"result":"already_stored"}` without storing it. A call
+  whose provider writes no detail keeps its last live body under the
+  server's retention for display data.
+- A provider writes live output only while the call runs, at most once a
+  second per call, and stops when the call ends. It holds each body to
+  `max_live_bytes` itself, cutting the middle and setting the cut metadata.
+- Live output is display data only. It never reaches the model, and the
+  record and detail keep their write-once guarantee.
+- A display server accepts it only when it serves a nonzero `max_live_bytes`
+  (§5); a provider writes none to a server that doesn't.
 
 ## 5. Served limits
 
@@ -275,20 +345,29 @@ The display server includes the `tool_display` (`DESCRIBE_GROUP`) group in
 ```
 
 The four fields are u64 JSON integers (`DisplayLimits`). Byte counts measure
-the body's JCS bytes. Pinned ceilings are 16 KiB for a record, completion or
-message, and 3 MiB for a detail. Messages use `max_record_bytes`. A server may
+the body's JCS bytes. Pinned ceilings are 16 KiB for a record, start record,
+completion or message, and 3 MiB for a detail. Messages and start records use
+`max_record_bytes`. A server may
 serve less (including zero); clients read the served values rather than assuming
 the ceilings. `loading_window_ms` is
 how long a reader may show a call as loading its display data, counted from
 when the runner's transcript records the call's answer. After it, a reader
-shows the call without display data until any arrives. Every complete write frame, including envelope and params,
+shows the call without display data until any arrives.
+
+Two optional members say which optional kinds the server accepts:
+`start: true` for start records (§3.2), and `max_live_bytes`, a u64 with a
+pinned ceiling of 64 KiB, for live output (§4.1). Absent means the server
+doesn't accept that kind, and a provider then writes none of it. A server
+advertises a kind only once its app server can join it.
+
+Every complete write frame, including envelope and params,
 must stay **under** the daemon's 4 MiB limit. Providers must account for framing
 and identity overhead as well as the body; a body ceiling is not a frame limit.
 
 ## 6. Join and view authorization: app-server obligations
 
-For `record`, `detail` and `completion`, the display server stores a write
-first; the app server checks it when joining
+For `record`, `start`, `detail`, `live` and `completion`, the display server
+stores a write first; the app server checks it when joining
 a transcript. The app server uses a write only when the **runner's own stored
 call pin** has a view that the write's attested writer (§2) served. The runner
 pin comes from the runner's stored call, never from the write's `schema_pin`,
@@ -349,8 +428,9 @@ refresh the tool's description only with a higher `template_revision`. If
 the record schema differs, the fetched view replaces the kept view only with
 a higher `template_revision`, the same schema name, a higher record schema
 revision, every kept field still declared in the same map with the same kind,
-and unchanged reads. New declarations are optional. After a rollback a lower
-revision keeps the larger view. Reads and all other pinned properties stay
+and every kept read kept first, unchanged and in order. New declarations and
+reads are optional. After a rollback a lower
+revision keeps the larger view. All other pinned properties stay
 unchanged (tool-provider §2.1). A `tp2` view's minor and patch are metadata
 for display or logs, not join criteria.
 
@@ -358,8 +438,9 @@ for display or logs, not join criteria.
 
 For `record`, `detail` and `completion`, a provider writes only **after its
 handler has produced the call's reply** (a held reply included), asynchronously,
-off the reply path. It never waits on
-the write, never delays the reply for it, and never fails a call because of
+off the reply path. A `start` record and `live` output are written while the
+call runs (§3.2, §4.1). The provider never waits on a write, never delays
+the call or its reply for it, and never fails a call because of
 it. The rule doesn't require proof that the reply frame was flushed first:
 starting the write once the handler has returned the reply is enough. Records
 are keyed by the call and joined when an app reads, so the order of the write
@@ -374,13 +455,31 @@ It discovers the display server by `tool-display/v1`, never by module name,
 and writes nothing unless exactly one live module declares that capability.
 Retries are allowed, never required. A retry resends the **first canonical
 body bytes exactly**, not freshly measured durations or recomputed facts.
-Here a scope carrier is the route opener carrying a daemon-stamped scope on
-behalf of that scope's owner; the scope is not taken from request arguments.
-On a route that the app server opened as a scope carrier, the provider admits
-only the reads its views declare. A declared read is a provider operation that
-is not offered to the model as a tool, which the app server calls to page
-through a call's details; its request and reply shapes are the provider's own. A view declaration grants no broader route
-authority and does not turn a read into a model tool.
+
+**Declared reads.** A declared read (tool-provider §2.1) is a provider
+operation that is not offered to the model as a tool. The display server calls
+it to show a call's page, with the text the person should read now.
+
+- **Caller.** The provider admits a declared read only from the single live
+  module declaring `tool-display/v1` under §1's discovery rule, matched by the
+  route's attested `Principal::Reserved`, as for `display.read` (§2.1). It
+  refuses every other caller `display_read_denied` (final), and with zero or
+  several declaring modules it answers nobody. An operation that is not one
+  of its views' declared reads is never admitted this way.
+- **Request.** For a read with `name` and `ids`, the arguments are
+  `{call: {runner, session, call_key}, ids: [string]}` (`ViewReadRequest`).
+  `runner` and `call_key` follow §2; `session` is the runner's session
+  name for the call, under the same opaque-field rule. `ids` holds 1–50
+  opaque ids, which the display server took from the call where the read's
+  `ids` declaration points, never from an app.
+- **Answer.** The provider answers only ids that belong to the named call:
+  to its session, or to its agent or project under the provider's own rules.
+  It answers any other id as not found, in its own reply shape. The reply
+  shape is the provider's own, and its encoded reply stays under 256 KiB.
+- The display server checks that the app may read the chat before it calls,
+  and keeps no answer: each opening of a page reads again.
+- A view declaration grants no broader route authority and does not turn a
+  read into a model tool.
 
 ## 8. Wake records
 

@@ -41,5 +41,12 @@
   {"kind":"app_id","value":"org.example.editor","valid":true},
   {"kind":"app_id","value":"Editor_2.exe","valid":true},
   {"kind":"app_id","value":"bin/editor","valid":false},
-  {"kind":"app_id","value":"","valid":false}
+  {"kind":"app_id","value":"","valid":false},
+  {"kind":"label","value":"Find café notes…","valid":true},
+  {"kind":"label","value":"","valid":false},
+  {"kind":"label","value":" starts with space","valid":false},
+  {"kind":"label","value":"ends with space ","valid":false},
+  {"kind":"label","value":"line\nbreak","valid":false},
+  {"kind":"label","value":"hidden\u200dformat","valid":false},
+  {"kind":"label","value":17,"valid":false}
 ]

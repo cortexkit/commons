@@ -1176,7 +1176,7 @@ dependencies = [
 
 [[package]]
 name = "cortexkit-role-tool-display"
-version = "0.1.17"
+version = "0.1.18"
 dependencies = [
  "serde",
  "serde_jcs",
@@ -1187,7 +1187,7 @@ dependencies = [
 
 [[package]]
 name = "cortexkit-role-tool-provider"
-version = "0.15.34"
+version = "0.15.35"
 dependencies = [
  "cortexkit-bus-naming",
  "cortexkit-role-tool-display",
@@ -1201,7 +1201,7 @@ dependencies = [
 
 [[package]]
 name = "cortexkit-role-tool-provider-conformance"
-version = "0.15.38"
+version = "0.15.39"
 dependencies = [
  "async-trait",
  "cortexkit-role-harness",
