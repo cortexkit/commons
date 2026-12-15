@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.7
+
+- Add `ApprovalCard`, `VerdictReply` and `decode_verdict_reply_with_approval`
+  so a `pending`, `ask` or `declined` verdict can name the card filed with
+  Approvals. A spender uses `approval.elicitation_id` to link to the person's
+  card, not the budget owner's `card_id`, and sends no link until the owner
+  returns `approval`. `Verdict` and its existing decoder are unchanged.
+
 ## 0.1.6
 
 - A single request that its caller waits on, such as a search, now waits on

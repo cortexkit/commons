@@ -1,11 +1,12 @@
 use std::{collections::BTreeSet, fs, path::Path};
 
 use cortexkit_role_budget::{
-    decode_release_reply, decode_verdict_reply, decode_withdraw_reply, is_wire_id,
-    validate_verdict_request, Covers, Kind, MediaKind, MediaPeriod, MediaRule, MediaScope,
-    MediaSpend, MediaUse, Mode, RefuseReason, ReleaseReply, ReleaseRequest, ReplyDecodeError,
-    Scope, SpendApprovalPending, SpendLimit, SpendLimitReached, Verdict, VerdictRequest,
-    WithdrawReply, WithdrawRequest, MALFORMED, MAX_NANOS, NOT_PERMITTED, SPEND_APPROVAL_PENDING,
+    decode_release_reply, decode_verdict_reply, decode_verdict_reply_with_approval,
+    decode_withdraw_reply, is_wire_id, validate_verdict_request, ApprovalCard, Covers, Kind,
+    MediaKind, MediaPeriod, MediaRule, MediaScope, MediaSpend, MediaUse, Mode, Period,
+    RefuseReason, ReleaseReply, ReleaseRequest, ReplyDecodeError, Scope, SpendApprovalPending,
+    SpendLimit, SpendLimitReached, Verdict, VerdictReply, VerdictRequest, WithdrawReply,
+    WithdrawRequest, MALFORMED, MAX_NANOS, NOT_PERMITTED, SPEND_APPROVAL_PENDING,
     SPEND_LIMIT_REACHED, UNAVAILABLE,
 };
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
@@ -43,6 +44,19 @@ const VERDICTS: &[&str] = &[
     ONCE_LIMIT_ASK,
     MEDIA_DECLINED,
 ];
+const PENDING_BEFORE_FILING: &str = "verdict-pending-before-filing.json";
+const PENDING_FILED: &str = "verdict-pending-filed.json";
+const ASK_FILED: &str = "verdict-ask-filed.json";
+const DECLINED_FILED: &str = "verdict-declined-filed.json";
+const APPROVAL_VERDICTS: &[&str] = &[
+    PENDING_BEFORE_FILING,
+    PENDING_FILED,
+    ASK_FILED,
+    DECLINED_FILED,
+];
+const APPROVAL_ON_ALLOW: &str = "verdict-invalid-approval-on-allow.json";
+const INVALID_ELICITATION_ID: &str = "verdict-invalid-elicitation-id.json";
+const INVALID_APPROVAL_VERDICTS: &[&str] = &[APPROVAL_ON_ALLOW, INVALID_ELICITATION_ID];
 const RELEASES: &[&str] = &[
     "release-request.json",
     "release-released.json",
@@ -303,11 +317,16 @@ fn result_envelope(body: &[u8]) -> Vec<u8> {
 #[test]
 fn budget_owner_reply_samples_decode_in_result_envelopes() {
     for name in VERDICTS {
+        let body = result_envelope(&sample(name));
+        let verdict = round_trip::<Verdict>(name);
+        assert_eq!(decode_verdict_reply(&body).unwrap(), verdict, "{name}");
+        let reply = VerdictReply::new(verdict);
         assert_eq!(
-            decode_verdict_reply(&result_envelope(&sample(name))).unwrap(),
-            round_trip::<Verdict>(name),
+            decode_verdict_reply_with_approval(&body).unwrap(),
+            reply,
             "{name}"
         );
+        assert_eq!(round_trip::<VerdictReply>(name), reply, "{name}");
     }
     for name in &RELEASES[1..] {
         assert_eq!(
@@ -319,9 +338,112 @@ fn budget_owner_reply_samples_decode_in_result_envelopes() {
 }
 
 #[test]
+fn budget_verdict_approval_samples_keep_both_card_ids() {
+    let pending = Verdict::Pending {
+        limit: SpendLimit::new(
+            Scope::Project,
+            Period::Day,
+            200_000_000,
+            199_000_000,
+            1_900_000_300_000,
+        )
+        .with_id("example-project"),
+        card_id: "budget-71".into(),
+    };
+    let rule = MediaRule::new_ask(MediaScope::Workspace, Covers::Kind(MediaKind::Video))
+        .with_id("example-workspace");
+    let ask = Verdict::Ask {
+        rule: rule.clone(),
+        card_id: "budget-72".into(),
+    };
+    let declined = Verdict::Declined {
+        rule,
+        card_id: "budget-72".into(),
+    };
+
+    for (name, expected) in [
+        (PENDING_BEFORE_FILING, VerdictReply::new(pending.clone())),
+        (
+            PENDING_FILED,
+            VerdictReply::new(pending).with_approval(ApprovalCard::new("el_2842")),
+        ),
+        (
+            ASK_FILED,
+            VerdictReply::new(ask).with_approval(ApprovalCard::new("el_2843")),
+        ),
+        (
+            DECLINED_FILED,
+            VerdictReply::new(declined).with_approval(ApprovalCard::new("el_2843")),
+        ),
+    ] {
+        let body = result_envelope(&sample(name));
+        assert_eq!(
+            decode_verdict_reply(&body).unwrap(),
+            expected.verdict,
+            "{name}"
+        );
+        assert_eq!(
+            decode_verdict_reply_with_approval(&body).unwrap(),
+            expected,
+            "{name}"
+        );
+        assert_eq!(round_trip::<VerdictReply>(name), expected, "{name}");
+    }
+}
+
+#[test]
+fn budget_verdict_approval_rejects_invalid_samples() {
+    for (name, legacy_sample, id) in [
+        (APPROVAL_ON_ALLOW, "verdict-allow.json", "el_2842"),
+        (INVALID_ELICITATION_ID, PENDING_BEFORE_FILING, "el 2842"),
+    ] {
+        let body = result_envelope(&sample(name));
+        let verdict = round_trip::<Verdict>(legacy_sample);
+        assert_eq!(decode_verdict_reply(&body).unwrap(), verdict, "{name}");
+        assert!(
+            matches!(
+                decode_verdict_reply_with_approval(&body),
+                Err(ReplyDecodeError::Unreadable(_))
+            ),
+            "{name}"
+        );
+        assert_eq!(
+            round_trip::<VerdictReply>(name),
+            VerdictReply::new(verdict).with_approval(ApprovalCard::new(id)),
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn budget_verdict_approval_rejects_refuse_and_bad_approval_shapes() {
+    for (name, approval) in [
+        ("verdict-refuse.json", json!({"elicitation_id": "el_2842"})),
+        (PENDING_BEFORE_FILING, Value::Null),
+        (PENDING_BEFORE_FILING, json!(["el_2842"])),
+        (PENDING_BEFORE_FILING, json!({})),
+    ] {
+        let mut result: Value = serde_json::from_slice(&sample(name)).unwrap();
+        result["approval"] = approval;
+        let body = serde_json::to_vec(&json!({"result": result})).unwrap();
+        assert!(
+            matches!(
+                decode_verdict_reply_with_approval(&body),
+                Err(ReplyDecodeError::Unreadable(_))
+            ),
+            "{name}: {result}"
+        );
+    }
+}
+
+#[test]
 fn budget_owner_reply_decoders_reject_bare_success_bodies() {
     assert!(matches!(
         decode_verdict_reply(&sample("verdict-allow.json")),
+        Err(ReplyDecodeError::Unreadable(_))
+    ));
+    assert!(matches!(
+        decode_verdict_reply_with_approval(&sample(PENDING_FILED)),
         Err(ReplyDecodeError::Unreadable(_))
     ));
     assert!(matches!(
@@ -351,6 +473,10 @@ fn budget_owner_reply_refusals_preserve_code_message_and_detail() {
         let body = sample(name);
         let expected = serde_json::from_slice(&body).unwrap();
         assert_refused(decode_verdict_reply(&body).unwrap_err(), &expected);
+        assert_refused(
+            decode_verdict_reply_with_approval(&body).unwrap_err(),
+            &expected,
+        );
         assert_refused(decode_release_reply(&body).unwrap_err(), &expected);
     }
 
@@ -401,12 +527,20 @@ fn budget_owner_reply_decoders_reject_unreadable_bodies() {
 
 #[test]
 fn budget_sample_checksums_cover_every_file() {
-    let expected: BTreeSet<_> = [REQUESTS, VERDICTS, RELEASES, WITHDRAWS, REFUSALS]
-        .into_iter()
-        .flatten()
-        .copied()
-        .chain(["README.md"])
-        .collect();
+    let expected: BTreeSet<_> = [
+        REQUESTS,
+        VERDICTS,
+        APPROVAL_VERDICTS,
+        INVALID_APPROVAL_VERDICTS,
+        RELEASES,
+        WITHDRAWS,
+        REFUSALS,
+    ]
+    .into_iter()
+    .flatten()
+    .copied()
+    .chain(["README.md"])
+    .collect();
     let disk: BTreeSet<_> = fs::read_dir(vectors())
         .unwrap()
         .map(|entry| entry.unwrap().file_name().into_string().unwrap())
@@ -683,8 +817,6 @@ fn budget_media_rule_money_is_optional_but_exact_on_the_wire() {
 
 #[test]
 fn budget_unknown_scope_and_period_still_decode() {
-    use cortexkit_role_budget::{Period, Scope};
-
     // Each changed enum keeps a value it does not recognise and writes it back unchanged.
     let scope: Scope = serde_json::from_value(json!("workspace")).unwrap();
     assert_eq!(scope, Scope::Other("workspace".into()));

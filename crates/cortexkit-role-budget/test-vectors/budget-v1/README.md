@@ -16,10 +16,16 @@ with one final newline; `SHA256SUMS` pins their exact bytes.
 | `verdict-refuse-totals-unsynced.json` | The totals could not be checked for a limit |
 | `verdict-refuse-unknown-reason.json` | The owner sent a reason the reader does not recognise |
 | `verdict-pending.json` | A card is open; do not spend yet |
+| `verdict-pending-before-filing.json` | The owner has assigned a `card_id` but has not filed the card |
+| `verdict-pending-filed.json` | The same pending card after Approvals assigned its `elicitation_id` |
 | `verdict-ask-default-media.json` | The default card when no media rule covers the request |
 | `verdict-ask-workspace-video.json` | A workspace rule that asks for each video |
 | `verdict-ask-once-limit.json` | A card for a request that would cross a one-off amount rule |
+| `verdict-ask-filed.json` | An `ask` whose card has been filed with Approvals |
 | `verdict-declined-media.json` | The person declined the workspace rule's card |
+| `verdict-declined-filed.json` | The person declined the filed card from `verdict-ask-filed.json` |
+| `verdict-invalid-approval-on-allow.json` | Invalid verdict: `allow` must not name an Approvals card |
+| `verdict-invalid-elicitation-id.json` | Invalid verdict: the Approvals card id contains a space |
 | `release-request.json` | `budget.release` for a hold |
 | `release-released.json` | The hold was released |
 | `release-unknown.json` | The owner did not know the hold |

@@ -101,7 +101,8 @@ answer:
   that `request_id`.
 - After a `pending`, a repeat returns the card's state: `pending` with the same
   `card_id` while it is open, then `allow` with a hold or `refuse` once it is
-  answered. A repeat never files a second card.
+  answered. A repeat never files a second card. Once the card has been filed
+  with Approvals, the repeat also names it in `approval` (below).
 
 An extension (`hold_id` set) carries its own `request_id`, for example
 `<run id>:step-<n>`; a repeat of that extension adds nothing and returns the
@@ -112,9 +113,13 @@ under, never by an extension's.
 Verdict =
   | { decision: "allow",    hold_id?: string, hold_expires_at_ms?: integer }
   | { decision: "refuse",   limit: SpendLimit }
-  | { decision: "pending",  limit: SpendLimit, card_id: string }
-  | { decision: "ask",      rule: MediaRule, card_id: string }  // see "Media spend"
-  | { decision: "declined", rule: MediaRule, card_id: string }  // see "Media spend"
+  | { decision: "pending",  limit: SpendLimit, card_id: string, approval?: ApprovalCard }
+  | { decision: "ask",      rule: MediaRule, card_id: string, approval?: ApprovalCard }  // see "Media spend"
+  | { decision: "declined", rule: MediaRule, card_id: string, approval?: ApprovalCard }  // see "Media spend"
+
+ApprovalCard = {
+  elicitation_id: string   // the Approvals card on this computer, e.g. "el_2842"
+}
 
 SpendLimit = {
   scope:        "alfonso" | "project" | "overall" | "sign_in",
@@ -152,6 +157,22 @@ single request that its caller waits on, such as a search or a connector call
 made as a tool call, waits on its card in that same call (below). An approval
 binds only to its card's `request_id`, and an approval nobody asks for again
 expires with the card.
+
+### The Approvals card
+
+**[pinned]** `card_id` is the owner's own name for the card. It is not the
+Approvals card, and it keeps its sameness rule: the same `card_id` while the
+card is open. The owner files the card with Approvals after it answers, so the
+first `pending` or `ask` has no Approvals card yet. Once Approvals has accepted
+the filing, the owner adds `approval: {elicitation_id}` to every later answer
+for that card, `declined` included; before that, `approval` is absent. A
+spender that shows or forwards a link to the person's card (for example
+`awaited_work.approvals[].cardId`) uses `approval.elicitation_id`, never
+`card_id`, and sends no link while `approval` is absent. To learn it, the spender
+asks again with the same `request_id`, no more than once every 2 seconds while
+it waits. A changed request gets a new card, so both ids change. `approval` is
+never present on `allow` or `refuse`. Readers ignore it until they need it, so
+owners may send it before every spender reads it.
 
 ### A single request waits on its card
 

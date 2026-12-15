@@ -3,12 +3,36 @@ use std::{error::Error, fmt};
 use serde::{de::DeserializeOwned, Deserialize, Deserializer};
 use serde_json::{Map, Value};
 
-use crate::{ReleaseReply, Verdict, WithdrawReply};
+use crate::{is_wire_id, ApprovalCard, ReleaseReply, Verdict, VerdictReply, WithdrawReply};
 
 /// Decode the raw body of a `budget.verdict` reply or owner refusal.
 /// A verdict of `refuse` is a successfully decoded [`Verdict::Refuse`].
 pub fn decode_verdict_reply(body: &[u8]) -> Result<Verdict, ReplyDecodeError> {
     decode_reply(body)
+}
+
+/// Decode a `budget.verdict` reply or owner refusal, reading a filed Approvals card.
+/// An `approval` on `allow` or `refuse`, or with an invalid id, is unreadable.
+pub fn decode_verdict_reply_with_approval(body: &[u8]) -> Result<VerdictReply, ReplyDecodeError> {
+    use ReplyDecodeError::Unreadable;
+
+    let reply: VerdictReply = decode_reply(body)?;
+    if let Some(approval) = &reply.approval {
+        if matches!(
+            reply.verdict,
+            Verdict::Allow { .. } | Verdict::Refuse { .. }
+        ) {
+            return Err(Unreadable(serde::de::Error::custom(
+                "`approval` is not allowed on an `allow` or `refuse` verdict",
+            )));
+        }
+        if !is_wire_id(&approval.elicitation_id) {
+            return Err(Unreadable(serde::de::Error::custom(
+                "`approval.elicitation_id` must be 1-128 printable ASCII characters (0x21-0x7E)",
+            )));
+        }
+    }
+    Ok(reply)
 }
 
 /// Decode the raw body of a `budget.release` reply or owner refusal.
@@ -69,6 +93,16 @@ fn result_object<'de, D: Deserializer<'de>>(
 ) -> Result<Option<Map<String, Value>>, D::Error> {
     // Only an absent `result` can be a refusal; a present null is not an object.
     Map::deserialize(deserializer).map(Some)
+}
+
+pub(super) fn approval_object<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<ApprovalCard>, D::Error> {
+    // An absent approval is valid; a present approval must be an object, not null or an array.
+    let members = Map::deserialize(deserializer)?;
+    serde_json::from_value(Value::Object(members))
+        .map(Some)
+        .map_err(serde::de::Error::custom)
 }
 
 #[derive(Deserialize)]

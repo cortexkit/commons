@@ -11,7 +11,8 @@ pub use media::{
     Covers, MediaKind, MediaPeriod, MediaRule, MediaScope, MediaSpend, MediaUse, Mode,
 };
 pub use reply::{
-    decode_release_reply, decode_verdict_reply, decode_withdraw_reply, ReplyDecodeError,
+    decode_release_reply, decode_verdict_reply, decode_verdict_reply_with_approval,
+    decode_withdraw_reply, ReplyDecodeError,
 };
 pub use request::{validate_verdict_request, Kind, ValidationError, VerdictRequest};
 
@@ -265,6 +266,51 @@ impl Verdict {
     }
 }
 
+/// A card filed with Approvals, distinct from the budget owner's `card_id`.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[non_exhaustive]
+pub struct ApprovalCard {
+    /// The id a spender uses to link to the person's card.
+    pub elicitation_id: String,
+}
+
+impl ApprovalCard {
+    pub fn new(elicitation_id: impl Into<String>) -> Self {
+        Self {
+            elicitation_id: elicitation_id.into(),
+        }
+    }
+}
+
+/// A verdict with the optional Approvals card in the same wire object.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[non_exhaustive]
+pub struct VerdictReply {
+    #[serde(flatten)]
+    pub verdict: Verdict,
+    /// Present only on `pending`, `ask` or `declined` after the card is filed.
+    #[serde(
+        default,
+        deserialize_with = "reply::approval_object",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub approval: Option<ApprovalCard>,
+}
+
+impl VerdictReply {
+    pub fn new(verdict: Verdict) -> Self {
+        Self {
+            verdict,
+            approval: None,
+        }
+    }
+
+    pub fn with_approval(mut self, approval: ApprovalCard) -> Self {
+        self.approval = Some(approval);
+        self
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[non_exhaustive]
 pub struct SpendLimitReached {
@@ -379,7 +425,7 @@ impl SpendApprovalPending {
     }
 }
 
-/// Whether `id` fits the wire grammar for a `request_id` or `resume_id`:
+/// Whether `id` fits the wire grammar for a `request_id`, `resume_id` or `elicitation_id`:
 /// 1-128 printable ASCII characters (0x21-0x7E).
 pub fn is_wire_id(id: &str) -> bool {
     (1..=128).contains(&id.len()) && id.bytes().all(|byte| (0x21..=0x7e).contains(&byte))
