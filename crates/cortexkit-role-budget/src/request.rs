@@ -134,12 +134,7 @@ impl VerdictRequest {
 
     /// Check the bounds of a constructed or decoded request.
     pub fn validate(&self) -> Result<(), ValidationError> {
-        if !(1..=128).contains(&self.request_id.len())
-            || !self
-                .request_id
-                .bytes()
-                .all(|byte| (0x21..=0x7e).contains(&byte))
-        {
+        if !crate::is_wire_id(&self.request_id) {
             return Err(ValidationError::new("request_id"));
         }
         if self.est_cost_nanos > MAX_NANOS {
@@ -203,6 +198,10 @@ impl ValidationError {
             code: MALFORMED,
             field: field.into(),
         }
+    }
+
+    pub(crate) fn field(field: impl Into<String>) -> Self {
+        Self::new(field)
     }
 }
 

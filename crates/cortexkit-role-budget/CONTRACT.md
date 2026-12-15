@@ -34,7 +34,10 @@ stopped step whose provider had begun its reply.
 
 **[pinned]** The budget owner lists `budget/v1` in its manifest's capability
 `provides`. One running module provides it on a computer. A spender finds it
-through the daemon catalog and asks only while it is listed as running.
+through the daemon catalog and asks only while it is listed as running. An
+owner that serves `budget.withdraw` also lists `budget-card-wait/v1`; a
+spender holds single requests on a card only while the owner lists it, and
+otherwise refuses them with `spend_limit_reached` as before.
 
 **[pinned]** The owner admits reserved module principals only; any other
 caller (a local app, a flow) is refused `not_permitted`, because a verdict
@@ -48,8 +51,10 @@ params object below.
 | --- | --- | --- |
 | `budget.verdict` | `VerdictRequest` | `Verdict` |
 | `budget.release` | `{hold_id}` | `{released: bool}` |
+| `budget.withdraw` | `{request_id}` | `{withdrawn: bool}` |
 
-Consumers use `decode_verdict_reply` and `decode_release_reply` on the raw
+Consumers use `decode_verdict_reply`, `decode_release_reply` and
+`decode_withdraw_reply` on the raw
 reply body. The owner wraps a successful reply (including a verdict with
 `decision: "refuse"`) as `{"result": <reply>}`. Test fakes must use that
 envelope too; a bare reply is rejected. An owner refusal uses the standard
@@ -142,9 +147,50 @@ values without every reader updating first.
 
 **[pinned]** `limit.reason` is set only on a `refuse` verdict and its relayed
 `spend_limit_reached` detail, never on a `pending` verdict. A `pending` answer
-is never final. A run pauses and asks again with the same `request_id`; a
-single request is refused to its caller with `spend_limit_reached` carrying
-`card_id`, and the caller may retry it.
+is never final. A run pauses and asks again with the same `request_id`. A
+single request that its caller waits on, such as a search or a connector call
+made as a tool call, waits on its card in that same call (below). An approval
+binds only to its card's `request_id`, and an approval nobody asks for again
+expires with the card.
+
+### A single request waits on its card
+
+**[pinned]** On `pending`, the spender keeps exactly the request the verdict
+priced: its arguments, the provider it was routed to and the estimate. It asks
+again with the same `request_id` about every 2 seconds, for at most 180
+seconds from the first `pending`, and keeps the call alive meanwhile. The
+tool declares a reply deadline that covers the wait, so a runner does not end
+the call first.
+
+- `allow` runs the stored request once. `refuse` refuses the call at once with
+  `spend_limit_reached`, and nothing stays resumable.
+- When 180 seconds pass with the card still open, the spender ends the call
+  with `spend_approval_pending` (below) and keeps the stored request. Ending
+  the wait is not a withdrawal: the card stays open until the person answers
+  or it expires.
+- The caller resumes by calling the same tool again with only `resume_id`. The
+  spender accepts a resume only for the same agent, arriving through the same
+  runner principal (the daemon's stamp on the route the call came in on), and
+  asks again with the original `request_id`: `allow` runs the
+  stored request once and forgets it; `pending` waits again for at most 180
+  seconds; `refuse` or an expired card refuses the call and forgets the
+  request. A resume never runs a new request, a new request never consumes a
+  stored one, and two resumes of one id run the request at most once.
+- A resumed request goes to the provider the person approved. If that
+  provider can no longer serve it, the resume refuses and releases the hold. It
+  never re-routes to a different price.
+- The stored request survives a spender restart and lives until it runs, is
+  refused, or its card expires.
+- When the caller cancels a waiting call, the spender withdraws the card with
+  `budget.withdraw` and forgets the request, because the person stopped the
+  work.
+- The owner files one card whose wording covers both moments, for example:
+  "Allow once runs this search. If the agent has stopped waiting, it runs
+  when the agent resumes it." The card's content never changes while it is
+  open, because changing it would re-file it and lose its tie to the
+  `request_id`. Approving never runs a different request.
+- `budget.withdraw` loses to an answer that settled first: the reply is
+  `withdrawn: false` and the answer stands.
 
 **[pinned]** Work that cannot pause (a live call, live dictation) ends
 cleanly at a refusal or a pending card instead: the call explains in one
@@ -179,6 +225,20 @@ counted spend for its period, so unpriced paid spend counts at its estimate.
 calls it when it ends without spending its estimate. The reservation stays
 until matched priced spend covers it or two minutes pass, then drops, because
 pricing lags the call. Releasing an unknown hold answers `released: false`.
+
+## `budget.withdraw`
+
+```
+WithdrawRequest = { request_id: string }
+WithdrawReply   = { withdrawn: boolean }
+```
+
+**[pinned]** Withdraws the open card the calling spender's request filed under
+`request_id`. The approvals service withdraws the card, and a later ask with
+that `request_id` is checked fresh, as after a `refuse`. `withdrawn: false`
+means no open card exists for that id from this spender: it was already
+answered, expired or withdrawn, or never filed. Asking again is safe. Only the
+spender whose ask filed the card can withdraw it.
 
 ### Periods
 
@@ -316,10 +376,27 @@ the person set", never "out of quota", and is never mixed with
 `account_pool_exhausted`. Routing returns it on `route.account_for` and on a
 `mode: continue` request; a runner turns it into the `spend_limit` pause (the
 llm-runner contract); media and search providers return it as their refusal.
+A single request that waited on its card ends with `spend_approval_pending`
+instead while the card is still open.
+
+## `spend_approval_pending`
+
+**[pinned]** A spender ends a call that waited 180 seconds on a still-open card
+with the retryable code `spend_approval_pending` and this `detail`:
+
+```
+{ limit: SpendLimit, card_id: string, resume_id: string }
+```
+
+It means the person may still approve. `resume_id` is the spender's own id for
+the stored request (1-128 printable ASCII, 0x21-0x7E), never its
+`request_id`. The message tells the model the person was asked
+and that, once they allow it, calling the same tool with only `resume_id` runs
+the reviewed request.
 
 ## Refusals of the owner itself
 
-`budget.verdict` and `budget.release` refuse with `malformed` (a bad member,
+`budget.verdict`, `budget.release` and `budget.withdraw` refuse with `malformed` (a bad member,
 named in `detail.field`) and `not_permitted` (a caller other than a reserved
 module principal). `budget.verdict` also refuses `unavailable` (retryable) when its answer
 needs a card and the approvals service can't file one; it places no hold and

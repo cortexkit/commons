@@ -23,7 +23,11 @@ with one final newline; `SHA256SUMS` pins their exact bytes.
 | `release-request.json` | `budget.release` for a hold |
 | `release-released.json` | The hold was released |
 | `release-unknown.json` | The owner did not know the hold |
+| `withdraw-request.json` | `budget.withdraw` for a request whose card is open |
+| `withdraw-withdrawn.json` | The open card was withdrawn |
+| `withdraw-unknown.json` | No open card existed for that request |
 | `refusal-spend-limit-reached.json` | A spender's refusal with a limit and open card |
+| `refusal-spend-approval-pending.json` | A spender's refusal after a call waited on a still-open card, with its resume id |
 | `refusal-spend-limit-reached-totals-unsynced.json` | A spender's refusal relaying `limit.reason` |
 | `refusal-malformed.json` | The owner's refusal naming a malformed request member |
 | `refusal-malformed-media-on-model.json` | The owner rejected `media` on a model request |

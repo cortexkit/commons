@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.1.6
+
+- A single request that its caller waits on, such as a search, now waits on
+  its spending card in the same call. The spender asks again with the same
+  `request_id` for up to 180 seconds: an approval runs exactly that request, a
+  denial refuses it. When the wait ends with the card still open, the call
+  ends with the new retryable `spend_approval_pending` refusal
+  (`SpendApprovalPending`, with a `resume_id`), and the card stays open.
+  Calling the same tool with only `resume_id` later runs the reviewed request
+  once after approval. A cancelled wait withdraws the card.
+- Add `budget.withdraw` (`WithdrawRequest`, `WithdrawReply`,
+  `decode_withdraw_reply`) and the `budget-card-wait/v1` capability an owner
+  lists when it serves it. Add `is_wire_id` for the id grammar.
+
 ## 0.1.5
 
 - Add a maximum cost and media spend facts to verdict requests, with owner-side

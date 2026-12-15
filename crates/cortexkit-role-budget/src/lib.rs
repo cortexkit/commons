@@ -10,7 +10,9 @@ mod request;
 pub use media::{
     Covers, MediaKind, MediaPeriod, MediaRule, MediaScope, MediaSpend, MediaUse, Mode,
 };
-pub use reply::{decode_release_reply, decode_verdict_reply, ReplyDecodeError};
+pub use reply::{
+    decode_release_reply, decode_verdict_reply, decode_withdraw_reply, ReplyDecodeError,
+};
 pub use request::{validate_verdict_request, Kind, ValidationError, VerdictRequest};
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
@@ -18,9 +20,16 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 pub const CONTRACT: &str = "budget/v1";
 /// Listed by owners that evaluate the media facts and rules in `budget/v1`.
 pub const BUDGET_MEDIA_CAPABILITY: &str = "budget-media/v1";
+/// Listed by owners that serve `budget.withdraw`; a spender holds single
+/// requests on a card only while the owner lists it.
+pub const BUDGET_CARD_WAIT_CAPABILITY: &str = "budget-card-wait/v1";
 pub const VERDICT: &str = "budget.verdict";
 pub const RELEASE: &str = "budget.release";
+pub const WITHDRAW: &str = "budget.withdraw";
 pub const SPEND_LIMIT_REACHED: &str = "spend_limit_reached";
+/// Retryable spender refusal for a request that waited on a still-open card;
+/// its detail is [`SpendApprovalPending`].
+pub const SPEND_APPROVAL_PENDING: &str = "spend_approval_pending";
 /// Retryable spender refusal when a request with `media.use: "alfonso"` cannot get a verdict.
 pub const SPEND_CHECK_UNAVAILABLE: &str = "spend_check_unavailable";
 pub const MALFORMED: &str = "malformed";
@@ -304,6 +313,76 @@ impl ReleaseReply {
     pub fn new(released: bool) -> Self {
         Self { released }
     }
+}
+
+/// Params of `budget.withdraw`: the request whose open card to withdraw.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+#[non_exhaustive]
+pub struct WithdrawRequest {
+    pub request_id: String,
+}
+
+impl WithdrawRequest {
+    pub fn new(request_id: impl Into<String>) -> Self {
+        Self {
+            request_id: request_id.into(),
+        }
+    }
+
+    /// Check the `request_id` grammar; a failure names the member.
+    pub fn validate(&self) -> Result<(), ValidationError> {
+        if is_wire_id(&self.request_id) {
+            Ok(())
+        } else {
+            Err(ValidationError::field("request_id"))
+        }
+    }
+}
+
+/// `withdrawn: false` means no open card existed for that id from this spender.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[non_exhaustive]
+pub struct WithdrawReply {
+    pub withdrawn: bool,
+}
+
+impl WithdrawReply {
+    pub fn new(withdrawn: bool) -> Self {
+        Self { withdrawn }
+    }
+}
+
+/// Detail of a [`SPEND_APPROVAL_PENDING`] refusal: the call waited on a card
+/// that is still open. Calling the same tool with only `resume_id` runs the
+/// reviewed request once the person allows it.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[non_exhaustive]
+pub struct SpendApprovalPending {
+    pub limit: SpendLimit,
+    pub card_id: String,
+    /// The spender's own id for the stored request, never its `request_id`.
+    pub resume_id: String,
+}
+
+impl SpendApprovalPending {
+    pub fn new(
+        limit: SpendLimit,
+        card_id: impl Into<String>,
+        resume_id: impl Into<String>,
+    ) -> Self {
+        Self {
+            limit,
+            card_id: card_id.into(),
+            resume_id: resume_id.into(),
+        }
+    }
+}
+
+/// Whether `id` fits the wire grammar for a `request_id` or `resume_id`:
+/// 1-128 printable ASCII characters (0x21-0x7E).
+pub fn is_wire_id(id: &str) -> bool {
+    (1..=128).contains(&id.len()) && id.bytes().all(|byte| (0x21..=0x7e).contains(&byte))
 }
 
 fn present<'de, T: Deserialize<'de>, D: Deserializer<'de>>(

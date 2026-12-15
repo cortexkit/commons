@@ -1,0 +1,1 @@
+{"code":"spend_approval_pending","message":"The person has not answered the spending card yet. Once they allow it, call this tool again with only resume_id to run the reviewed search.","detail":{"limit":{"scope":"alfonso","id":"example-agent","period":"day","limit_nanos":0,"spent_nanos":216000,"resets_at_ms":1900000300000},"card_id":"example-card","resume_id":"example-resume"}}

@@ -1,10 +1,12 @@
 use std::{collections::BTreeSet, fs, path::Path};
 
 use cortexkit_role_budget::{
-    decode_release_reply, decode_verdict_reply, validate_verdict_request, Covers, Kind, MediaKind,
-    MediaPeriod, MediaRule, MediaScope, MediaSpend, MediaUse, Mode, RefuseReason, ReleaseReply,
-    ReleaseRequest, ReplyDecodeError, SpendLimit, SpendLimitReached, Verdict, VerdictRequest,
-    MALFORMED, MAX_NANOS, NOT_PERMITTED, SPEND_LIMIT_REACHED, UNAVAILABLE,
+    decode_release_reply, decode_verdict_reply, decode_withdraw_reply, is_wire_id,
+    validate_verdict_request, Covers, Kind, MediaKind, MediaPeriod, MediaRule, MediaScope,
+    MediaSpend, MediaUse, Mode, RefuseReason, ReleaseReply, ReleaseRequest, ReplyDecodeError,
+    Scope, SpendApprovalPending, SpendLimit, SpendLimitReached, Verdict, VerdictRequest,
+    WithdrawReply, WithdrawRequest, MALFORMED, MAX_NANOS, NOT_PERMITTED, SPEND_APPROVAL_PENDING,
+    SPEND_LIMIT_REACHED, UNAVAILABLE,
 };
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -46,6 +48,12 @@ const RELEASES: &[&str] = &[
     "release-released.json",
     "release-unknown.json",
 ];
+const WITHDRAWS: &[&str] = &[
+    "withdraw-request.json",
+    "withdraw-withdrawn.json",
+    "withdraw-unknown.json",
+];
+const APPROVAL_PENDING_REFUSAL: &str = "refusal-spend-approval-pending.json";
 const REFUSALS: &[&str] = &[
     "refusal-spend-limit-reached.json",
     "refusal-malformed.json",
@@ -55,6 +63,7 @@ const REFUSALS: &[&str] = &[
     MALFORMED_MEDIA_AGENT,
     MALFORMED_MEDIA_HOLD,
     UNAVAILABLE_REFUSAL,
+    APPROVAL_PENDING_REFUSAL,
 ];
 
 fn vectors() -> &'static Path {
@@ -99,6 +108,23 @@ fn budget_samples_round_trip_exactly() {
     assert_eq!(release.hold_id, "example-hold");
     assert!(round_trip::<ReleaseReply>(RELEASES[1]).released);
     assert!(!round_trip::<ReleaseReply>(RELEASES[2]).released);
+    let withdraw: WithdrawRequest = round_trip(WITHDRAWS[0]);
+    assert_eq!(withdraw.request_id, "example-search-request");
+    assert_eq!(withdraw.validate(), Ok(()));
+    assert!(round_trip::<WithdrawReply>(WITHDRAWS[1]).withdrawn);
+    assert!(!round_trip::<WithdrawReply>(WITHDRAWS[2]).withdrawn);
+    let pending: ErrorBody<SpendApprovalPending> = round_trip(APPROVAL_PENDING_REFUSAL);
+    assert_eq!(pending.code, SPEND_APPROVAL_PENDING);
+    let detail = pending.detail.unwrap();
+    assert_eq!(detail.limit.scope, Scope::Alfonso);
+    assert_eq!(
+        (detail.card_id.as_str(), detail.resume_id.as_str()),
+        ("example-card", "example-resume")
+    );
+    assert_eq!(
+        detail,
+        SpendApprovalPending::new(detail.limit.clone(), "example-card", "example-resume")
+    );
 
     let reached: ErrorBody<SpendLimitReached> = round_trip(REFUSALS[0]);
     assert_eq!(reached.code, SPEND_LIMIT_REACHED);
@@ -375,7 +401,7 @@ fn budget_owner_reply_decoders_reject_unreadable_bodies() {
 
 #[test]
 fn budget_sample_checksums_cover_every_file() {
-    let expected: BTreeSet<_> = [REQUESTS, VERDICTS, RELEASES, REFUSALS]
+    let expected: BTreeSet<_> = [REQUESTS, VERDICTS, RELEASES, WITHDRAWS, REFUSALS]
         .into_iter()
         .flatten()
         .copied()
@@ -709,4 +735,21 @@ fn budget_unknown_scope_and_period_still_decode() {
         serde_json::to_value(&verdict).unwrap()["limit"],
         envelope["limit"]
     );
+}
+
+#[test]
+fn budget_withdraw_checks_the_request_id_grammar_and_its_reply() {
+    assert!(is_wire_id("r") && is_wire_id(&"x".repeat(128)));
+    assert!(!is_wire_id("") && !is_wire_id(&"x".repeat(129)) && !is_wire_id("a b"));
+    let error = WithdrawRequest::new("a b").validate().unwrap_err();
+    assert_eq!(
+        (error.code, error.field.as_str()),
+        (MALFORMED, "request_id")
+    );
+    assert!(
+        serde_json::from_value::<WithdrawRequest>(json!({"request_id": "r", "extra": 1})).is_err()
+    );
+    let reply = decode_withdraw_reply(&result_envelope(&sample(WITHDRAWS[1]))).unwrap();
+    assert_eq!(reply, WithdrawReply::new(true));
+    assert!(decode_withdraw_reply(&sample(WITHDRAWS[1])).is_err());
 }

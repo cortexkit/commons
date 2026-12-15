@@ -3,7 +3,7 @@ use std::{error::Error, fmt};
 use serde::{de::DeserializeOwned, Deserialize, Deserializer};
 use serde_json::{Map, Value};
 
-use crate::{ReleaseReply, Verdict};
+use crate::{ReleaseReply, Verdict, WithdrawReply};
 
 /// Decode the raw body of a `budget.verdict` reply or owner refusal.
 /// A verdict of `refuse` is a successfully decoded [`Verdict::Refuse`].
@@ -13,6 +13,11 @@ pub fn decode_verdict_reply(body: &[u8]) -> Result<Verdict, ReplyDecodeError> {
 
 /// Decode the raw body of a `budget.release` reply or owner refusal.
 pub fn decode_release_reply(body: &[u8]) -> Result<ReleaseReply, ReplyDecodeError> {
+    decode_reply(body)
+}
+
+/// Decode the raw body of a `budget.withdraw` reply or owner refusal.
+pub fn decode_withdraw_reply(body: &[u8]) -> Result<WithdrawReply, ReplyDecodeError> {
     decode_reply(body)
 }
 
