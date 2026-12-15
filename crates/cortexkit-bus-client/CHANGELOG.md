@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.6.2
+
+- Accept `subc-client-rs` 0.51 and 0.52 (the fleet-settings and
+  `config.show` `through: "fleet"` releases) alongside the earlier supported
+  versions. No API change.
+
 ## 0.6.1
 
 - Add `BucketWatch::report_missing()` so module and hub watches can opt in to
