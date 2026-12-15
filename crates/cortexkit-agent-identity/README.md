@@ -17,11 +17,12 @@ types refuse unknown members, as the handler does; ID syntax, `agentIds` count
 and duplicates are still checked only by the handler. It uses workspace
 `cortexkit-project-identity` with version requirement `0.1.4` (retained for
 publication), and reuses its `Request`, `Outcome`, `Success`,
-`Refusal`, `RefusalCode`, `Via`, and `Presence` types. These replies contain no
-full project/workspace records to duplicate: the context document is only
-metadata, not a workspace document. Fleet project/workspace summaries use `id`,
-not `projectId`/`workspaceId`, and have different fields and presence rules from
-the shared crate's full records, so they have separate types here.
+`Refusal`, `RefusalCode`, `Via`, and `Presence` types. The registry no longer has
+workspace documents, and new `context.project` replies omit `document`. These
+replies contain no full project/workspace records. Fleet project/workspace
+summaries use `id`, not `projectId`/`workspaceId`, and have different fields and
+presence rules from the shared crate's full records, so they have separate types
+here.
 Runtime dependencies are serde, serde_json, and the shared project crate.
 
 ```rust
@@ -44,14 +45,14 @@ spellings as `Other(String)` without assigning meaning.
 Never infer write or activation permission from an unfamiliar state.
 
 `R` below means writer-required, non-null; `R+N` means writer-required, nullable;
-`O` means omitted when unavailable. Nullable fields use `Option<T>`: as in the
+`O` means omitted when unavailable. Most nullable fields use `Option<T>`: as in the
 project crate, readers generally also accept omission and serialize `None` as null.
 The harness lookup reply's `runner`, the `status` field on a recorded project
 pack, and the hub move status reply's `installed_hub_id` accept null but refuse
 omission.
 Optional members can use `Presence<T>` with omission preserved.
-JSON-valued `Presence<Value>`
-also preserves a present null separately from a missing member. The types do not
+`Presence<Option<T>>` and JSON-valued `Presence<Value>`
+also preserve a present null separately from a missing member. The types do not
 validate the handler's presence/ordering/reachability invariants.
 
 Requests use `Request<Params>` (`method`, `params`); successful replies use
@@ -74,7 +75,7 @@ Reply: `ContextProjectReply`.
 | `workspace_id` | string, R+N | Workspace ID, null when unplaced. |
 | `domain` | string, R+N | Stored project domain, null if absent/unpersisted. |
 | `via` | `Via`, R | `root`, `containment`, `worktree`, `implicit`, `walk`, or future string. |
-| `document` | `ContextDocument`, R+N | Latest accepted document metadata, null without a workspace/document. |
+| `document` | `Presence<Option<ContextDocument>>` | Omitted in new replies. Older registries sent accepted document metadata or null; reading both forms is supported until a later release. |
 | `document.revision` | i64, R | Accepted revision. |
 | `document.sha256` | string, R | Stored lowercase document digest. |
 | `document.charter_bytes` | i64, R | UTF-8 charter byte length, not characters. |
@@ -85,9 +86,11 @@ Reply: `ContextProjectReply`.
 | `stamp.generation` | i64, R | Machine-local journal head, not an identity version/shared position. |
 | `stamp.logPosition` | i64, R | Last applied shared position, zero with logging disabled. Exact camelCase wire spelling. |
 
-Published coverage: five records in `memory-context-v1/context-project.json`.
-No reply field or document child is wholly unpopulated. Value gaps are nonzero
-`stamp.logPosition` and `via` values `containment`/`walk`.
+Published coverage includes five captures in `memory-context-v1/context-project.json`.
+The regression fixture `memory-context-v1/context-project-no-document.json` is
+derived from the first record in that capture by deleting only the `document`
+member; it is not a separate registry capture. None of these records has a
+nonzero `stamp.logPosition` or a `via` value of `containment` or `walk`.
 
 ## `context.session`
 

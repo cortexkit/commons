@@ -117,6 +117,10 @@ wire_struct!(
 );
 wire_struct!(
     /// Accepted workspace document metadata, not its charter or document text.
+    ///
+    /// The registry no longer has workspace documents, and new replies omit this
+    /// metadata. It remains readable in replies from older registries and will be
+    /// removed in a later release.
     ContextDocument {
         revision: i64,
         sha256: String,
@@ -124,15 +128,52 @@ wire_struct!(
         document_bytes: i64,
     }
 );
-wire_struct!(ContextProjectReply {
-    project_id: Option<String>, workspace_id: Option<String>, domain: Option<String>,
-    via: Via, document: Option<ContextDocument>, members_digest: Option<String>, stamp: ContextStamp,
-    ;
+
+// Serde emits fields in declaration order. Keep the optional document between
+// via and members_digest, where older replies serialized it.
+#[non_exhaustive]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ContextProjectReply {
+    pub project_id: Option<String>,
+    pub workspace_id: Option<String>,
+    pub domain: Option<String>,
+    pub via: Via,
+    /// Legacy metadata from when the registry had workspace documents.
+    /// New replies omit this member. It remains readable as null or an object
+    /// in replies from older registries and will be removed in a later release.
+    #[serde(default, skip_serializing_if = "Presence::is_missing")]
+    pub document: Presence<Option<ContextDocument>>,
+    pub members_digest: Option<String>,
+    pub stamp: ContextStamp,
     /// The project's memory pack, in the same shape as on `context.session`.
     /// Absent from replies of registries that predate the member.
     #[serde(default, skip_serializing_if = "Presence::is_missing")]
-    project_pack: Presence<ProjectPack>
-});
+    pub project_pack: Presence<ProjectPack>,
+}
+
+impl ContextProjectReply {
+    /// Constructs a reply without validating relationships between fields.
+    /// The document and project pack are omitted by default.
+    pub fn new(
+        project_id: Option<String>,
+        workspace_id: Option<String>,
+        domain: Option<String>,
+        via: Via,
+        members_digest: Option<String>,
+        stamp: ContextStamp,
+    ) -> Self {
+        Self {
+            project_id,
+            workspace_id,
+            domain,
+            via,
+            document: Presence::Missing,
+            members_digest,
+            stamp,
+            project_pack: Presence::Missing,
+        }
+    }
+}
 
 open_string!(AgentStatus {
     Unknown => "unknown", Live => "live", Retired => "retired", Merged => "merged",

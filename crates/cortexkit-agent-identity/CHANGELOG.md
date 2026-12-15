@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.0
+
+- Preserve an absent `document` member in `context.project` replies without
+  changing replies that still send null or document metadata.
+- **Breaking:** `ContextProjectReply::document` is now
+  `Presence<Option<ContextDocument>>`. `ContextProjectReply::new` no longer
+  takes a document argument and omits the member by default.
+
 ## 0.1.9
 
 - Add `project_pack` to `context.project` replies, in the same shape as on

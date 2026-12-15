@@ -219,6 +219,36 @@ fn unknown_enum_spellings() {
 }
 
 #[test]
+fn project_document_presence_and_field_order() {
+    let missing = concat!(
+        r#"{"project_id":null,"workspace_id":null,"domain":null,"via":"implicit","#,
+        r#""members_digest":null,"stamp":{"incarnation":"i","generation":1,"logPosition":0}}"#,
+    );
+    let null = concat!(
+        r#"{"project_id":null,"workspace_id":null,"domain":null,"via":"implicit","document":null,"#,
+        r#""members_digest":null,"stamp":{"incarnation":"i","generation":1,"logPosition":0}}"#,
+    );
+    let constructed = ContextProjectReply::new(
+        None,
+        None,
+        None,
+        Via::Implicit,
+        None,
+        ContextStamp::new("i".into(), 1, 0),
+    );
+    assert_eq!(constructed.document, Presence::Missing);
+    assert!(constructed.project_pack.is_missing());
+
+    let decoded: ContextProjectReply = serde_json::from_str(missing).unwrap();
+    assert_eq!(decoded, constructed);
+    assert_eq!(serde_json::to_string(&decoded).unwrap(), missing);
+
+    let decoded: ContextProjectReply = serde_json::from_str(null).unwrap();
+    assert_eq!(decoded.document, Presence::Present(None));
+    assert_eq!(serde_json::to_string(&decoded).unwrap(), null);
+}
+
+#[test]
 fn memory_pack_pin_keeps_unknown_role_but_refuses_null() {
     let mut value = json!({
         "name": "@example/memory", "version": "1.0.0", "kind": "memory-profile",

@@ -4,6 +4,8 @@ use serde_json::{value::RawValue, Value};
 use sha2::{Digest, Sha256};
 
 const PROJECT: &str = include_str!("../test-vectors/memory-context-v1/context-project.json");
+const PROJECT_NO_DOCUMENT: &str =
+    include_str!("../test-vectors/memory-context-v1/context-project-no-document.json");
 const SESSION: &str = include_str!("../test-vectors/memory-context-v1/context-session.json");
 const POPULATED: &str =
     include_str!("../test-vectors/memory-context-v1/context-session-populated.json");
@@ -150,14 +152,21 @@ fn whereabouts(bytes: &str, index: usize) -> AgentWhere {
 fn project_before_document() {
     let reply = project(0);
     assert_eq!(reply.via, Via::Root);
-    assert!(reply.document.is_none());
+    assert_eq!(reply.document, Presence::Present(None));
     assert_eq!(reply.domain.as_deref(), Some("@example/software"));
+}
+
+#[test]
+fn project_without_document_member() {
+    project_sample(PROJECT_NO_DOCUMENT);
 }
 
 #[test]
 fn project_with_document() {
     let reply = project(1);
-    let document = reply.document.unwrap();
+    let Presence::Present(Some(document)) = reply.document else {
+        panic!("expected a document object");
+    };
     assert_eq!(document.revision, 2);
     assert_eq!(document.charter_bytes, 17);
     assert_eq!(document.document_bytes, 16);
@@ -184,7 +193,10 @@ fn project_implicit() {
 fn project_worktree() {
     let reply = project(4);
     assert_eq!(reply.via, Via::Worktree);
-    assert_eq!(reply.document.unwrap().revision, 2);
+    assert!(matches!(
+        reply.document,
+        Presence::Present(Some(document)) if document.revision == 2
+    ));
 }
 
 #[test]
@@ -1182,6 +1194,7 @@ fn vector_checksums() {
         (
             include_str!("../test-vectors/memory-context-v1/SHA256SUMS"),
             &[
+                ("context-project-no-document.json", PROJECT_NO_DOCUMENT),
                 (
                     "context-project-pack-set-certified.json",
                     PROJECT_PACK_CERTIFIED,
