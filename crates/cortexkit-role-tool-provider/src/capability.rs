@@ -89,13 +89,13 @@ pub const CAPABILITY_INFO: &[CapabilityInfo] = &[
     ),
     entry(
         "browser.use/v1",
-        "Browser automation",
+        "Browser Use",
         "Drives a web browser: opens pages, reads them and acts on them.",
         Activity,
     ),
     entry(
         "computer.use/v1",
-        "Computer use",
+        "Computer Use",
         "Drives desktop apps: reads what they show and acts on them.",
         Activity,
     ),

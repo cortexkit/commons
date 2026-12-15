@@ -51,13 +51,13 @@
     },
     {
       "tag": "browser.use/v1",
-      "title": "Browser automation",
+      "title": "Browser Use",
       "summary": "Drives a web browser: opens pages, reads them and acts on them.",
       "kind": "activity"
     },
     {
       "tag": "computer.use/v1",
-      "title": "Computer use",
+      "title": "Computer Use",
       "summary": "Drives desktop apps: reads what they show and acts on them.",
       "kind": "activity"
     },

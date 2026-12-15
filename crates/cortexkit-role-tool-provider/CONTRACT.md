@@ -883,8 +883,8 @@ responsibilities, not behaviors checked by this provider kit.
     | `code.outline/v1` | returns the structure of a file or directory (symbols, headings) | Code outline | Shows the structure of a file or folder: symbols and headings. | activity |
     | `code.callgraph/v1` | answers caller, callee and impact questions about code | Call graph | Answers who calls what, and what a change affects. | activity |
     | `code.diagnostics/v1` | returns compiler or linter diagnostics | Code diagnostics | Returns compiler and linter errors and warnings. | activity |
-    | `browser.use/v1` | drives a web browser session: navigates, reads the page and acts on it | Browser automation | Drives a web browser: opens pages, reads them and acts on them. | activity |
-    | `computer.use/v1` | drives desktop applications: reads their state and acts on them | Computer use | Drives desktop apps: reads what they show and acts on them. | activity |
+    | `browser.use/v1` | drives a web browser session: navigates, reads the page and acts on it | Browser Use | Drives a web browser: opens pages, reads them and acts on them. | activity |
+    | `computer.use/v1` | drives desktop applications: reads their state and acts on them | Computer Use | Drives desktop apps: reads what they show and acts on them. | activity |
     | `ability.use/v1` | runs the abilities the person turned on for this Alfonso | Abilities | Runs the abilities you turned on for this Alfonso. | activity |
     | `git.history/v1` | reads repository history: commits, file contents at a revision, and diffs between revisions, without changing the repository | Git history | Reads commits, past file versions and diffs without changing the repository. | activity |
     | `web.search/v1` | searches the general web and returns results | Web search | Searches the web and returns results. | activity |

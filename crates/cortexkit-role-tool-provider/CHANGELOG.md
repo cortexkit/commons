@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.15.36
+
+- Rename the shared capability titles: `browser.use/v1` is "Browser Use" and
+  `computer.use/v1` is "Computer Use" (they were "Browser automation" and
+  "Computer use"). Tags, summaries and kinds are unchanged.
+
 ## 0.15.35
 
 - Add typed named reads and summary words to tool views. Reads may append and
