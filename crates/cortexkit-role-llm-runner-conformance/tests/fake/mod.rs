@@ -206,6 +206,7 @@ pub struct Defects {
     pub cache_policy: Option<&'static str>,
     pub session_class: Option<(&'static str, &'static str)>,
     pub plan_view: Option<(&'static str, &'static str)>,
+    pub turn_end_word: Option<(&'static str, &'static str)>,
     pub keep_warm: Option<(&'static str, &'static str)>,
     pub fork: ForkDefect,
     pub history_intake_fixture: bool,
@@ -2874,12 +2875,15 @@ impl Module {
                 });
                 self.tier_model_ingress(session, &mut observation);
                 keep_warm::real_request(self, session, &observation, turn.usage.as_ref());
-                if self.world.serves(groups::FORK_ANSWER) {
-                    fork_answer::capture_head(
-                        self,
-                        session,
-                        json!({"messages":observation.rendered,"tools":observation.tools,"model":FAKE_MODEL,"tool_choice":"auto","service_tier":observation.service_tier_applied}),
-                    );
+                let fork = self.world.serves(groups::FORK_ANSWER);
+                if fork || self.world.serves(groups::TURN_END_WORD) {
+                    let mut body = json!({"messages":observation.rendered,"tools":observation.tools,"model":FAKE_MODEL,"tool_choice":"auto","service_tier":observation.service_tier_applied});
+                    plan_view::leak_turn_end_word(self, &sess, &mut body);
+                    if fork {
+                        fork_answer::capture_head(self, session, body);
+                    } else {
+                        fork_answer::capture_raw_request(self, session, &body);
+                    }
                 }
                 self.world
                     .model_requests
@@ -4727,6 +4731,7 @@ impl Module {
                         "compaction_item": request.plan.as_ref().and_then(|plan|plan.get("compaction_item")),
                         "senders": request.plan.as_ref().and_then(|plan| plan.get(order::PLAN_SENDERS)),
                         "readers": request.plan.as_ref().and_then(|plan| plan.get("readers")),
+                        "turn_end_word": request.plan.as_ref().and_then(|plan| plan.get("turn_end_word")),
                         "rich_ui_plan": rich_ui_plan, "rich_ui": rich_ui,
                         "plan_digest": request.plan.as_ref().map(plan_digest) }),
             )?;
@@ -7293,6 +7298,9 @@ impl LlmRunnerSubject for FakeSubject {
         session: &str,
     ) -> Result<Vec<cortexkit_role_llm_runner_conformance::RawModelRequestObservation>, HarnessError>
     {
+        if self.defects.turn_end_word == Some(("turn_end_word_not_model_input", "no_raw_capture")) {
+            return Err(HarnessError::new("raw model capture unavailable"));
+        }
         Ok(self
             .world()
             .fork_ingress

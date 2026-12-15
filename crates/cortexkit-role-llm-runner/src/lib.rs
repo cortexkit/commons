@@ -77,6 +77,7 @@ pub mod tag_read;
 pub mod tool_calls;
 pub mod tool_result_limit;
 pub mod tool_routes;
+pub mod turn_end_word;
 pub mod upfront;
 pub mod usage;
 pub mod user_commands;
@@ -339,6 +340,8 @@ pub mod capabilities {
     pub const SESSION_CLASS: &str = "session_class";
     /// Read the system text and tools exactly as the session's plan built them.
     pub const PLAN_VIEW: &str = "plan_view";
+    /// Display-only end-of-turn word on the plan and its applied view.
+    pub const TURN_END_WORD: &str = "turn_end_word";
     /// `send_id` on the live `run_started` event: the send that started the
     /// run, left out only for a turn the host started with no send. On a
     /// runner declaring it, an absent `send_id` means no send started the
@@ -615,6 +618,7 @@ pub mod capabilities {
         (CLIENT_MESSAGE_ID, &[ops::SESSION_SEND]),
         (SESSION_CLASS, &[ops::SESSION_SEND]),
         (PLAN_VIEW, &[ops::SESSION_PLAN_VIEW]),
+        (TURN_END_WORD, &[ops::SESSION_SEND, ops::SESSION_PLAN_VIEW]),
         (RUN_CAUSE, &[ops::SESSION_SUBSCRIBE]),
         (STEP_EVENTS, &[]),
         (ROUTED_ACCOUNTS, &[]),

@@ -422,6 +422,7 @@ format stays between the catalog and the runner.
 | `cache_tool_waits` | `session.send`; requires `cache_policy`; flag accepting `keep_warm: tool_waits`, no discovery metadata | §9.3.5 |
 | `session_class` | `session.send` with `session_class`; declares `backup_classes`, the labels the runner backs up | §9 |
 | `plan_view` | `session.plan_view`, the applied plan's system text and offered tools | §4.9 |
+| `turn_end_word` | `session.send` with `plan.turn_end_word`; `session.plan_view` serves it (requires `plans` and `plan_view`) | §9.27 |
 | `call_identity` | No added op; `call_key`, `schema_pin` and `call_carrier` on reader call facts (it requires `history_display` or `live_events`) | §9.16 |
 | `read_display_facts` | `session.read` (`include_display_facts`, entry client ids, module senders, creation times, tool times, assistant completion times and reasoning summaries) | §4.2, §4.7.1 |
 | `sender_succession` | `session.send` (plan sender predecessors and keyed retry lookup); extends `session.send_status` where served | §9.7 |
@@ -2266,7 +2267,8 @@ exclusion no longer applies. An id and an ordinal never derive from each other.
   calling runners directly.
 - [pinned] The closed reply (`plan_view::PlanView`) is
   `{generation, applied_at_ms?, newest_step?, system, tools, pending?,
-  as_planned: true}`. `generation` is the `u64` plan generation in force.
+  turn_end_word?, as_planned: true}`. `turn_end_word` is the plan in force's
+  word that ends a turn (§9.27), absent when that plan carries none. `generation` is the `u64` plan generation in force.
   `applied_at_ms` is the recorded application time as `u64` epoch milliseconds;
   it is absent when no time was recorded, such as for a session converted
   from older storage. The runner never invents a time.
@@ -7962,6 +7964,44 @@ send receipt rather than sending its words again blindly.
 - [pinned] The person's steer, or the urgent message, is stored as usual. It
   joins the continued run at its first step boundary and is never deferred to
   the run's end. Stop is unchanged.
+
+### 9.27 `turn_end_word`: the word that only ends a turn
+
+An agent that has already said everything through a tool (such as a `say` tool)
+must still end its turn with some text, and its persona tells it to end with
+one fixed word. Apps hide a final text that is exactly that word. The plan
+carries the word, so no app or display server keeps its own copy.
+
+- [pinned] `turn_end_word` is an opt-in describe group; it requires `plans`
+  and `plan_view`. A plan composer sends the plan member
+  `turn_end_word: string` only to a runner declaring it, and only when the
+  plan's guidance tells the model to end such a turn with exactly that word.
+  A runner without the group refuses any plan carrying the member as
+  `invalid_params {field: "plan.turn_end_word"}`, writing nothing. A runner
+  without `plans` refuses the whole plan as `plan` first (§10.1) and never
+  looks at the member.
+- [pinned] The word is 1 to 32 bytes of UTF-8, has no leading or trailing
+  whitespace, and contains no control character and no line break. Anything
+  else is refused at admission with the same error.
+- [pinned] The member is display data, never model input. The runner never
+  sends the member to the model, never matches it against a reply, and never
+  changes a run, a stored message or a read because of it. The plan's own
+  guidance names the same word in its system text; that text reaches the
+  model as any other system text does. It changes the plan's
+  identity like any other plan member.
+- [pinned] It applies with the rest of the plan under the next-run rule
+  (§10.2), not at acceptance, so it always describes the system text in
+  force. `session.plan_view` serves the word of the plan in force as
+  `turn_end_word` (§4.9) and leaves it out when that plan carries none; a
+  pending plan's word is not served until that plan applies.
+- [pinned] Readers first: `PlanView` is a closed reply, so every
+  `session.plan_view` reader decodes `turn_end_word` before any composer
+  sends it. A composer starts sending it only after those readers have
+  passed the samples.
+- [pinned] Using the word is a reader's choice. A display reader may mark or
+  hide a turn's final text when that whole text, trimmed, equals the word.
+  Any other final text, including one that has the word among other text, is
+  ordinary text.
 
 ## 10. `session.baseline` and the admission reply
 

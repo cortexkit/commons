@@ -14,12 +14,40 @@ pub(super) fn admit(module: &Module, params: &Value) -> Option<Reply> {
             _ => {}
         }
     }
-    None
+    admit_turn_end_word(module, params.get("plan")?.as_object()?)
+}
+
+fn turn_end_word_fault(module: &Module) -> Option<&'static str> {
+    module
+        .world
+        .defects
+        .turn_end_word
+        .and_then(|(case, fault)| {
+            (*module.world.current_case.lock().unwrap() == Some(case)).then_some(fault)
+        })
+}
+
+pub(super) fn admit_turn_end_word(module: &Module, plan: &Map<String, Value>) -> Option<Reply> {
+    if matches!(
+        turn_end_word_fault(module),
+        Some("accept_undeclared" | "accept_invalid")
+    ) {
+        return None;
+    }
+    cortexkit_role_llm_runner::turn_end_word::check_plan(plan, &module.world.groups)
+        .err()
+        .map(invalid)
+}
+
+pub(super) fn leak_turn_end_word(module: &Module, sess: &Sess, body: &mut Value) {
+    if turn_end_word_fault(module) == Some("model_leak") {
+        body["turn_end_word"] = json!(sess.change.applied_turn_end_word);
+    }
 }
 
 pub(super) fn read(module: &Module, session: &str, params: &Value) -> Reply {
     use cortexkit_role_llm_runner::plan_view::{
-        Pending, PlanView, PlanViewRequest, System, SystemItem, Tool,
+        PlanView, PlanViewRequest, System, SystemItem, Tool,
     };
 
     if serde_json::from_value::<PlanViewRequest>(params.clone()).is_err() {
@@ -33,28 +61,40 @@ pub(super) fn read(module: &Module, session: &str, params: &Value) -> Reply {
         return refuse(errors::NO_PLAN, None);
     }
     let view = PlanView::new(
-        0,
-        System::new("é\nplan").with_items(vec![
-            SystemItem::new("first", 0, 2),
-            SystemItem::new("second", 3, 7),
-        ]),
+        session.change.applied,
+        match session.change.applied_system_text.as_deref() {
+            Some(system) => System::new(system),
+            None => System::new("é\nplan").with_items(vec![
+                SystemItem::new("first", 0, 2),
+                SystemItem::new("second", 3, 7),
+            ]),
+        },
         session
             .tools
             .iter()
             .map(|name| Tool::new(name, "fixture tool", json!({}), "fixture-tools"))
             .collect(),
-    )
-    .with_pending(
-        Pending::new(1)
-            .with_notes(vec!["owner note".into(), "tool removed".into()])
-            .unwrap(),
     );
+    let view = match session.change.plan_view_pending() {
+        Some(pending) => view.with_pending(pending),
+        None => view,
+    };
+    let applied = session.change.applied_turn_end_word.as_deref();
+    let word = match turn_end_word_fault(module) {
+        Some("serve_pending_early") => session.change.pending_turn_end_word().or(applied),
+        Some("omit_applied") => None,
+        _ => applied,
+    };
+    let view = match word {
+        Some(word) => view.with_turn_end_word(word).unwrap(),
+        None => view,
+    };
     let mut value = serde_json::to_value(view).unwrap();
     match fault(module) {
         Some("not_planned") => value["as_planned"] = json!(false),
-        Some("null_notes") => value["pending"]["notes"] = json!(null),
-        Some("empty_notes") => value["pending"]["notes"] = json!([]),
-        Some("empty_note") => value["pending"]["notes"] = json!(["ok", ""]),
+        Some("null_notes") => value["pending"] = json!({"generation": 1, "notes": null}),
+        Some("empty_notes") => value["pending"] = json!({"generation": 1, "notes": []}),
+        Some("empty_note") => value["pending"] = json!({"generation": 1, "notes": ["ok", ""]}),
         Some("legacy_note") => value["pending"] = json!({"generation": 1, "note": "old"}),
         Some("empty_range") => value["system"]["items"][0]["end"] = json!(0),
         Some("split_utf8") => value["system"]["items"][0]["end"] = json!(1),

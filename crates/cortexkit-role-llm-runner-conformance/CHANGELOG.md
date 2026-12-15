@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.19.34
+
+- Pin `cortexkit-role-llm-runner` 0.10.33 and check that `turn_end_word` is
+  validated at admission, served only for the applied plan, and not sent to
+  the model.
+
 ## 0.19.33
 
 - Pin `cortexkit-role-llm-runner` 0.10.32 and cover `gemini-steps` in display

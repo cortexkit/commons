@@ -79,6 +79,8 @@ pub enum Capability {
     SessionClass,
     /// Applied plan system text and offered tools, admitted like session reads.
     PlanView,
+    /// Display-only end-of-turn word on the plan and applied plan view.
+    TurnEndWord,
     /// Provider service levels; the kit checks omitted served metadata on unknown wires.
     ServiceTier,
     /// Explicit persistent reasoning on supported models and planes.
@@ -282,6 +284,7 @@ impl Capability {
         Self::CacheToolWaits,
         Self::SessionClass,
         Self::PlanView,
+        Self::TurnEndWord,
         Self::ServiceTier,
         Self::PersistentReasoning,
         Self::HeadSelection,
@@ -379,6 +382,7 @@ impl Capability {
             Self::CacheToolWaits => groups::CACHE_TOOL_WAITS,
             Self::SessionClass => groups::SESSION_CLASS,
             Self::PlanView => groups::PLAN_VIEW,
+            Self::TurnEndWord => groups::TURN_END_WORD,
             Self::ServiceTier => groups::SERVICE_TIER,
             Self::PersistentReasoning => groups::PERSISTENT_REASONING,
             Self::HeadSelection => groups::HEAD_SELECTION,
@@ -1963,7 +1967,9 @@ pub trait LlmRunnerSubject: Harness {
 
     /// Every raw model-request body for a session, including its forks, in
     /// receipt order across restarts. Capture at the model boundary, never
-    /// reconstruct from a plan, digest or runner reply. Required by `ForkAnswer`.
+    /// reconstruct from a plan, digest or runner reply. Required by `ForkAnswer`
+    /// and to check model-input isolation when declaring `TurnEndWord`. Without
+    /// raw capture, the `turn_end_word` model-isolation case is inapplicable.
     async fn raw_model_requests(
         &self,
         _session: &str,

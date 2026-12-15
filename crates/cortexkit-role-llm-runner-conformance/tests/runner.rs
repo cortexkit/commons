@@ -12,6 +12,7 @@ mod keep_warm;
 mod plan_mid_run_apply;
 mod plan_view;
 mod session_class;
+mod turn_end_word;
 
 const HEAD_SELECTION_CASES: &[&str] = &[
     "head_selection_absent_preserves_choice",
@@ -927,18 +928,46 @@ async fn held_calls_undeclared_group_is_inapplicable_by_name() {
 use cortexkit_role_llm_runner::points;
 use cortexkit_role_llm_runner::send::{delivered_as, Delivered};
 use cortexkit_role_llm_runner_conformance::{
-    harness::KillMechanism, progress, run_suite, run_suite_with, Capability, CaseOutcome,
+    harness::KillMechanism, progress, run_suite, run_suite_with, Capability, CaseOutcome, CaseSpec,
     SetupError, SuiteOptions, SuiteProgress, SuiteReport, SuiteVerdict, CASES,
 };
 use fake::{CallStepDefect, Defects, DirectiveDefect, FakeSubject, LineageDefect, RetentionDefect};
 use std::{
+    collections::BTreeSet,
+    ops::Deref,
     sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
 
-async fn run(subject: &FakeSubject) -> SuiteReport {
+struct FakeReport {
+    suite: SuiteReport,
+    declared: BTreeSet<Capability>,
+}
+
+impl FakeReport {
+    fn new(subject: &FakeSubject, suite: SuiteReport) -> Self {
+        let declared = subject
+            .capabilities
+            .iter()
+            .copied()
+            .filter(|capability| !matches!(capability, Capability::KillAt(_)))
+            .chain(subject.kill_points.iter().copied().map(Capability::KillAt))
+            .collect();
+        Self { suite, declared }
+    }
+}
+
+impl Deref for FakeReport {
+    type Target = SuiteReport;
+
+    fn deref(&self) -> &SuiteReport {
+        &self.suite
+    }
+}
+
+async fn run(subject: &FakeSubject) -> FakeReport {
     let dir = tempfile::tempdir().unwrap();
-    run_suite(subject, dir.path()).await.unwrap()
+    FakeReport::new(subject, run_suite(subject, dir.path()).await.unwrap())
 }
 
 #[tokio::test]
@@ -1423,7 +1452,7 @@ async fn media_refs_tool_output_hook_keeps_envelope_references_strict() {
     let mut subject = media_reference_subject(Some("refs_envelope_digest"));
     subject.media_refs_output_hook = true;
     subject.descriptor_case = Some(name);
-    let reason = failed(&run(&subject).await, name);
+    let reason = failed(&run(&subject).await.suite, name);
     assert!(
         reason.contains("metadata/digests differ from descriptors"),
         "{reason}"
@@ -1478,7 +1507,9 @@ async fn tool_media_refs_invalid_params_and_faulty_runner() {
         report.render()
     );
     let reason = failed(
-        &run(&tool_media_refs_subject("tool_invalid_accepted")).await,
+        &run(&tool_media_refs_subject("tool_invalid_accepted"))
+            .await
+            .suite,
         name,
     );
     assert!(reason.contains("invalid tool_media"), "{reason}");
@@ -1504,12 +1535,72 @@ async fn tool_media_refs_non_declaring_runner_is_never_asked() {
     assert_passed(&report, "media_refs_media_are_refs");
 }
 
-fn assert_passed(report: &SuiteReport, case: &str) {
+fn missing_groups_inapplicable(
+    spec: &CaseSpec,
+    declared: &BTreeSet<Capability>,
+    outcome: Option<&CaseOutcome>,
+) -> bool {
+    let Some(CaseOutcome::Inapplicable { reason }) = outcome else {
+        return false;
+    };
+    let Some(reported) = reason.strip_prefix("missing groups: ") else {
+        return false;
+    };
+    let missing = spec
+        .requires
+        .iter()
+        .copied()
+        .filter(|group| !declared.contains(group))
+        .map(Capability::name);
+    reported.split(", ").eq(missing)
+}
+
+#[test]
+fn missing_groups_inapplicable_requires_the_exact_missing_groups() {
+    let spec = CaseSpec {
+        name: "example",
+        requires: &[Capability::Plans, Capability::Queue],
+        requires_any: &[],
+        requires_undeclared_any: &[],
+        checks: "",
+    };
+    let accepts = |declared: BTreeSet<_>, reason: &str| {
+        missing_groups_inapplicable(
+            &spec,
+            &declared,
+            Some(&CaseOutcome::Inapplicable {
+                reason: reason.into(),
+            }),
+        )
+    };
+    assert!(accepts(BTreeSet::new(), "missing groups: plans, queue"));
+    assert!(!accepts(BTreeSet::new(), "missing groups: plans"));
+    assert!(accepts([Capability::Queue].into(), "missing groups: plans"));
+    assert!(!accepts(
+        [Capability::Queue].into(),
+        "missing groups: plans, queue"
+    ));
+    assert!(!accepts(
+        [Capability::Queue].into(),
+        "missing groups: turn_end_word"
+    ));
+    assert!(!accepts(
+        [Capability::Plans, Capability::Queue].into(),
+        "missing groups: plans"
+    ));
+}
+
+fn assert_passed(report: &FakeReport, case: &str) {
+    // A group-gated case cannot run on every fake. Check its reported reason
+    // against the fixture's declarations, not against a list of case names.
+    let spec = CASES.iter().find(|spec| spec.name == case).unwrap();
+    if missing_groups_inapplicable(spec, &report.declared, report.outcome(case)) {
+        return;
+    }
     if case.starts_with("tool_routes_") || case.starts_with("fork_tools_") {
         if let Some(CaseOutcome::Inapplicable { reason }) = report.outcome(case) {
             assert!(
-                reason.starts_with("missing groups:")
-                    || reason == "runner does not declare tool_routes"
+                reason == "runner does not declare tool_routes"
                     || reason == "runner does not declare fork_tools"
                     || reason == "runner declares fork_tools",
                 "{case}: {reason}"
@@ -1584,13 +1675,7 @@ fn assert_passed(report: &SuiteReport, case: &str) {
     }
     if (case.starts_with("sender_attribution_") || case.starts_with("notices_"))
         && matches!(report.outcome(case), Some(CaseOutcome::Inapplicable { reason })
-            if reason.starts_with("missing groups:") || reason.starts_with("the subject declares every one of"))
-    {
-        return;
-    }
-    if case == "media_only_send"
-        && matches!(report.outcome(case), Some(CaseOutcome::Inapplicable { reason })
-            if reason.starts_with("missing groups:") && reason.contains("media_only_send"))
+            if reason.starts_with("the subject declares every one of"))
     {
         return;
     }
@@ -1767,12 +1852,6 @@ fn assert_passed(report: &SuiteReport, case: &str) {
             }
         }
     }
-    if case == "delivery_order_datetime_samples"
-        && matches!(report.outcome(case), Some(CaseOutcome::Inapplicable { reason })
-            if reason.starts_with("missing groups:"))
-    {
-        return;
-    }
     if case == "delivery_order_template_renders_as_system"
         && matches!(
             report.outcome(case),
@@ -1804,12 +1883,7 @@ fn assert_passed(report: &SuiteReport, case: &str) {
     }
     // Legacy fake configurations intentionally do not declare retention.
     // Assert the named skip, never count it as a passed retention case.
-    if CASES
-        .iter()
-        .find(|s| s.name == case)
-        .unwrap()
-        .requires
-        .contains(&Capability::Retention)
+    if spec.requires.contains(&Capability::Retention)
         && report.outcome(case)
             == Some(&CaseOutcome::Skipped {
                 missing: vec![Capability::Retention],
@@ -1860,8 +1934,7 @@ fn assert_passed(report: &SuiteReport, case: &str) {
     if case.starts_with("cleared_ride_") {
         match report.outcome(case) {
             Some(CaseOutcome::Inapplicable { reason })
-                if reason == "adapter declares no confirmed clearing route"
-                    || reason.starts_with("missing groups: ") =>
+                if reason == "adapter declares no confirmed clearing route" =>
             {
                 return
             }
@@ -2072,7 +2145,7 @@ const INTERRUPT_CASES: &[&str] = &[
 const SENDER_CASE: &str = "display_row_names_the_sender_never_in_read";
 
 /// Every case not in `failing` passed.
-fn assert_others_passed(report: &SuiteReport, failing: &[&str]) {
+fn assert_others_passed(report: &FakeReport, failing: &[&str]) {
     for spec in CASES {
         if !failing.contains(&spec.name) {
             assert_passed(report, spec.name);
@@ -2554,6 +2627,9 @@ async fn a_subject_declaring_nothing_is_skipped_or_inapplicable_and_never_passes
             );
             continue;
         }
+        if missing_groups_inapplicable(spec, &report.declared, report.outcome(spec.name)) {
+            continue;
+        }
         assert!(
             matches!(report.outcome(spec.name), Some(CaseOutcome::Skipped { missing }) if !missing.is_empty()),
             "{}: {:?}",
@@ -2950,11 +3026,9 @@ async fn without_run_ops_the_settled_retry_case_is_skipped_and_nothing_waits() {
     // an honest suite run, which other cases' half-second polls make take
     // about half a minute on a loaded host.
     subject.pause_for = Some(Duration::from_millis(500));
-    let dir = tempfile::tempdir().unwrap();
-    let report = tokio::time::timeout(Duration::from_secs(150), run_suite(&subject, dir.path()))
+    let report = tokio::time::timeout(Duration::from_secs(150), run(&subject))
         .await
-        .expect("the suite did not finish within 150 seconds on a runner without run_ops")
-        .unwrap();
+        .expect("the suite did not finish within 150 seconds on a runner without run_ops");
     assert_passed(&report, "send_id_retry_same_answer");
     assert_eq!(
         report.outcome("send_id_retry_settled_same_answer"),
@@ -3190,8 +3264,8 @@ async fn run_suite_reports_the_same_with_or_without_progress() {
     .await
     .unwrap();
     assert!(matches!(plain.verdict, SuiteVerdict::Failed { .. }));
-    assert_eq!(plain, no_options);
-    assert_eq!(plain, observed);
+    assert_eq!(plain.suite, no_options);
+    assert_eq!(plain.suite, observed);
     assert_eq!(*events.lock().unwrap(), 2 * CASES.len());
 }
 
@@ -3259,7 +3333,7 @@ async fn both_retention_groups_preserve_send_params_across_restart() {
     );
 }
 
-fn assert_cases_passed(report: &SuiteReport, names: &[&str]) {
+fn assert_cases_passed(report: &FakeReport, names: &[&str]) {
     let failures: Vec<_> = names
         .iter()
         .filter_map(|name| {
@@ -5976,7 +6050,7 @@ async fn turn_directives_cancelled_follows_pending_admission() {
     });
     let dir = tempfile::tempdir().unwrap();
     let report = run_suite_with(&subject, dir.path(), options).await.unwrap();
-    assert_passed(&report, name);
+    assert_feature_passed(&report, name);
     assert!(subject
         .route_calls
         .lock()
@@ -6280,7 +6354,7 @@ async fn user_command_faults_fail_by_name() {
         ("unsafe_host", "user_commands_unsafe_host_menu"),
         ("owner", "user_commands_owner_only"),
     ] {
-        failed(&run(&command_subject(Some(defect))).await, case);
+        failed(&run(&command_subject(Some(defect))).await.suite, case);
     }
 }
 
@@ -6312,7 +6386,7 @@ async fn user_command_outcome_unknown_rejects_wrong_provider_key_without_a_menu(
 async fn user_command_crash_faults_fail_by_name() {
     for defect in ["retry_after_crash", "report_failed"] {
         failed(
-            &run(&command_subject(Some(defect))).await,
+            &run(&command_subject(Some(defect))).await.suite,
             "user_commands_outcome_unknown",
         );
     }
@@ -7318,7 +7392,7 @@ const BLOCK_ORDER_CASES: &[&str] = &[
     "block_order_reset_and_attach",
 ];
 
-async fn block_order_report(defect: Option<fake::block_order::Defect>) -> SuiteReport {
+async fn block_order_report(defect: Option<fake::block_order::Defect>) -> FakeReport {
     block_order_report_with(Defects {
         block_order: defect,
         ..Defects::default()
@@ -7326,7 +7400,7 @@ async fn block_order_report(defect: Option<fake::block_order::Defect>) -> SuiteR
     .await
 }
 
-async fn block_order_report_with(defects: Defects) -> SuiteReport {
+async fn block_order_report_with(defects: Defects) -> FakeReport {
     let mut subject = FakeSubject::new(defects);
     subject.capabilities = [
         Capability::BlockOrder,
@@ -7678,7 +7752,7 @@ fn block_order_recorded_rekey_and_cursor_replay_keep_message_state() {
         .contains("live tool_started before announcement"));
 }
 
-async fn live_ids_report(defects: Defects) -> SuiteReport {
+async fn live_ids_report(defects: Defects) -> FakeReport {
     let mut subject = FakeSubject::new(defects);
     subject.capabilities = [Capability::LiveEvents, Capability::LiveIds].into();
     subject.kill_points.clear();
@@ -7873,7 +7947,7 @@ fn fails_only(report: &SuiteReport, failing: &[&str], says: &str) {
 
 #[tokio::test]
 async fn a_faithful_runner_passes_the_display_live_and_cache_ttl_cases() {
-    fails_only(&run(&displaying(Defects::default())).await, &[], "");
+    fails_only(&run(&displaying(Defects::default())).await.suite, &[], "");
 }
 
 #[tokio::test]
@@ -8467,7 +8541,7 @@ fn only_sender_cases_fail(report: &SuiteReport, failing: &[&str], says: &str) {
 
 #[tokio::test]
 async fn a_faithful_runner_passes_the_sender_and_run_cause_cases() {
-    only_sender_cases_fail(&run(&sending(Defects::default())).await, &[], "");
+    only_sender_cases_fail(&run(&sending(Defects::default())).await.suite, &[], "");
 }
 
 #[tokio::test]
@@ -8608,7 +8682,11 @@ fn only_ride_cases_fail(report: &SuiteReport, failing: &[&str], says: &str) {
 
 #[tokio::test]
 async fn a_faithful_runner_passes_the_ride_wait_cases() {
-    only_ride_cases_fail(&run(&FakeSubject::new(Defects::default())).await, &[], "");
+    only_ride_cases_fail(
+        &run(&FakeSubject::new(Defects::default())).await.suite,
+        &[],
+        "",
+    );
 }
 
 fn attachment_subject(defect: &'static str) -> FakeSubject {

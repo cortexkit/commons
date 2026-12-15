@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.10.33
+
+- Add the opt-in `turn_end_word` group (§9.27). A plan composer may send
+  `plan.turn_end_word`, the one word the plan's guidance tells the model to
+  end a turn with when it has already said everything through a tool. The
+  word is display data: the runner never sends it to the model or acts on
+  it. It applies with the plan under the next-run rule, and
+  `session.plan_view` serves the word of the plan in force as
+  `turn_end_word`. `PlanView` is closed, so readers decode the member before
+  any composer sends it.
+
 ## 0.10.32
 
 - Add the `gemini-steps` serializer profile (§4.4) for Gemini-style agent

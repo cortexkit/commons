@@ -79,6 +79,8 @@ pub mod problem_names {
     pub const SENDER_ATTRIBUTION_WITHOUT_HISTORY_DISPLAY: &str =
         "sender_attribution_without_history_display";
     pub const HEAD_SELECTION_WITHOUT_PLANS: &str = "head_selection_without_plans";
+    pub const TURN_END_WORD_WITHOUT_PLANS: &str = "turn_end_word_without_plans";
+    pub const TURN_END_WORD_WITHOUT_PLAN_VIEW: &str = "turn_end_word_without_plan_view";
     pub const MEDIA_ONLY_SEND_WITHOUT_ATTACHMENTS: &str = "media_only_send_without_attachments";
     pub const MEDIA_REFS_WITHOUT_ATTACHMENTS: &str = "media_refs_without_attachments";
     pub const MEDIA_REFS_WITHOUT_TRANSCRIPT_READS: &str = "media_refs_without_transcript_reads";
@@ -983,6 +985,16 @@ pub fn check_describe(raw: &Value) -> Result<RoleDescribe, Vec<DescribeProblem>>
             capabilities::HEAD_SELECTION,
             capabilities::PLANS,
             problem_names::HEAD_SELECTION_WITHOUT_PLANS,
+        ),
+        (
+            capabilities::TURN_END_WORD,
+            capabilities::PLANS,
+            problem_names::TURN_END_WORD_WITHOUT_PLANS,
+        ),
+        (
+            capabilities::TURN_END_WORD,
+            capabilities::PLAN_VIEW,
+            problem_names::TURN_END_WORD_WITHOUT_PLAN_VIEW,
         ),
         (
             capabilities::MEDIA_ONLY_SEND,

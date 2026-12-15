@@ -101,6 +101,13 @@ pub(super) fn capture_head(module: &Module, session: &str, mut body: Value) {
             *value = message(value.clone(), true);
         }
     }
+    capture_raw_request(module, session, &body);
+    let mut store = module.forks.lock().unwrap();
+    store.sessions.entry(session.into()).or_default().head = Some(body);
+    store.save(module);
+}
+
+pub(super) fn capture_raw_request(module: &Module, session: &str, body: &Value) {
     module
         .world
         .fork_ingress
@@ -111,11 +118,8 @@ pub(super) fn capture_head(module: &Module, session: &str, mut body: Value) {
         .or_default()
         .push(RawModelRequestObservation::new(
             None,
-            serde_json::to_vec(&body).unwrap(),
+            serde_json::to_vec(body).unwrap(),
         ));
-    let mut store = module.forks.lock().unwrap();
-    store.sessions.entry(session.into()).or_default().head = Some(body);
-    store.save(module);
 }
 
 pub(super) fn advance(module: &Module, session: &str, ms: u64) {

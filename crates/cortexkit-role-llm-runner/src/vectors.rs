@@ -626,6 +626,10 @@ pub const FILES: &[(&str, &str)] = &[
         include_str!("../test-vectors/llm-runner-v1/turn-system-rendering.json"),
     ),
     (
+        "turn-end-word.json",
+        include_str!("../test-vectors/llm-runner-v1/turn-end-word.json"),
+    ),
+    (
         "README.md",
         include_str!("../test-vectors/llm-runner-v1/README.md"),
     ),

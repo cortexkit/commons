@@ -1,0 +1,25 @@
+{
+  "admission": [
+    {"name": "declared", "declared": ["plans", "plan_view", "turn_end_word"], "plan": {"turn_end_word": "sent"}, "accepted": true},
+    {"name": "undeclared", "declared": ["plans", "plan_view"], "plan": {"turn_end_word": "sent"}, "refusal": {"code": "invalid_params", "detail": {"field": "plan.turn_end_word"}}},
+    {"name": "empty", "declared": ["plans", "plan_view", "turn_end_word"], "plan": {"turn_end_word": ""}, "refusal": {"code": "invalid_params", "detail": {"field": "plan.turn_end_word"}}},
+    {"name": "trailing_space", "declared": ["plans", "plan_view", "turn_end_word"], "plan": {"turn_end_word": "sent "}, "refusal": {"code": "invalid_params", "detail": {"field": "plan.turn_end_word"}}},
+    {"name": "33_bytes", "declared": ["plans", "plan_view", "turn_end_word"], "plan": {"turn_end_word": "123456789012345678901234567890123"}, "refusal": {"code": "invalid_params", "detail": {"field": "plan.turn_end_word"}}},
+    {"name": "newline", "declared": ["plans", "plan_view", "turn_end_word"], "plan": {"turn_end_word": "se\nnt"}, "refusal": {"code": "invalid_params", "detail": {"field": "plan.turn_end_word"}}}
+  ],
+  "plan_view": [
+    {
+      "name": "applied_word",
+      "reply": {"generation": 2, "system": {"text": "When you have already answered through a tool, end your turn with exactly sent."}, "tools": [], "turn_end_word": "sent", "as_planned": true}
+    },
+    {
+      "name": "no_word",
+      "reply": {"generation": 1, "system": {"text": "Answer the user."}, "tools": [], "as_planned": true}
+    },
+    {
+      "name": "pending_word_not_served",
+      "pending_plan": {"turn_end_word": "sent"},
+      "reply": {"generation": 1, "system": {"text": "Answer the user."}, "tools": [], "pending": {"generation": 2}, "as_planned": true}
+    }
+  ]
+}

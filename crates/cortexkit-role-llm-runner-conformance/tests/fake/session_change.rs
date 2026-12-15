@@ -96,6 +96,7 @@ pub struct PendingRec {
     tools: Vec<String>,
     senders: Vec<super::order::PlanSender>,
     system_text: Option<String>,
+    turn_end_word: Option<String>,
     system_note: Option<String>,
     surface_unchanged: bool,
     notes_delivered: bool,
@@ -106,12 +107,13 @@ pub struct PendingRec {
 #[derive(Clone, Debug, Default)]
 pub struct ChangeState {
     accepted: u64,
-    applied: u64,
+    pub(super) applied: u64,
     /// Every accepted refresh by generation: its plan identity, policy and
     /// answer, which an identical repeat replays.
     refreshes: BTreeMap<u64, (String, String, Value)>,
     pending: Option<PendingRec>,
-    applied_system_text: Option<String>,
+    pub(super) applied_system_text: Option<String>,
+    pub(super) applied_turn_end_word: Option<String>,
     noted_system_text: Option<String>,
     noted_tools: Option<Vec<String>>,
     delivered_notes: Vec<String>,
@@ -124,12 +126,32 @@ pub struct ChangeState {
     policies: BTreeMap<String, (Value, Value)>,
 }
 
+impl ChangeState {
+    pub(super) fn plan_view_pending(
+        &self,
+    ) -> Option<cortexkit_role_llm_runner::plan_view::Pending> {
+        use cortexkit_role_llm_runner::plan_view::Pending;
+
+        let pending = Pending::new(self.pending.as_ref()?.generation);
+        Some(if self.delivered_notes.is_empty() {
+            pending
+        } else {
+            pending.with_notes(self.delivered_notes.clone()).unwrap()
+        })
+    }
+
+    pub(super) fn pending_turn_end_word(&self) -> Option<&str> {
+        self.pending.as_ref()?.turn_end_word.as_deref()
+    }
+}
+
 /// Apply one of the group's durable records to the session it names.
 pub fn apply(sess: &mut Sess, kind: &str, record: &Value) {
     let change = &mut sess.change;
     match kind {
         "start" => {
             change.applied_system_text = record["system_text"].as_str().map(str::to_owned);
+            change.applied_turn_end_word = record["turn_end_word"].as_str().map(str::to_owned);
             change.noted_system_text = change.applied_system_text.clone();
         }
         "refresh" => {
@@ -148,6 +170,7 @@ pub fn apply(sess: &mut Sess, kind: &str, record: &Value) {
                 tools: serde_json::from_value(record["tools"].clone()).unwrap_or_default(),
                 senders: serde_json::from_value(record["senders"].clone()).unwrap_or_default(),
                 system_text: record["system_text"].as_str().map(str::to_owned),
+                turn_end_word: record["turn_end_word"].as_str().map(str::to_owned),
                 system_note: record["system_note"].as_str().map(str::to_owned),
                 surface_unchanged: record["surface_unchanged"] == true,
                 notes_delivered: false,
@@ -219,6 +242,7 @@ pub fn apply(sess: &mut Sess, kind: &str, record: &Value) {
                 sess.has_compaction_item = pending.compaction_item.is_some();
                 sess.compaction_item = pending.compaction_item;
                 change.applied_system_text = pending.system_text;
+                change.applied_turn_end_word = pending.turn_end_word;
                 change.noted_system_text = change.applied_system_text.clone();
                 change.noted_tools = None;
                 change.delivered_notes.clear();
@@ -335,6 +359,9 @@ impl Module {
         request: RefreshRequest,
         system_note: Option<String>,
     ) -> Result<Reply, Killed> {
+        if let Some(reply) = super::plan_view::admit_turn_end_word(self, &request.plan) {
+            return Ok(reply);
+        }
         if let Err(field) = super::check_sender_modules(&request.plan) {
             return Ok(invalid(&field));
         }
@@ -488,6 +515,7 @@ impl Module {
                     "senders": request.plan.get("senders").cloned().unwrap_or_else(|| json!([])),
                     "defer_senders": defects.refreshed_senders_wait_for_next_run,
                     "readers": request.plan.get("readers"),
+                    "turn_end_word": request.plan.get("turn_end_word"),
                     "system_text": system_text, "surface_unchanged": surface_unchanged,
                     "system_note": system_note,
                     "store_note": notes && defects.plan_notes == Some("stored_entry"),

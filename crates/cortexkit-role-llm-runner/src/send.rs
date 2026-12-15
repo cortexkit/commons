@@ -1292,10 +1292,12 @@ impl SendRequest {
                 .iter()
                 .any(|name| name.as_ref() == crate::capabilities::PLANS)
         {
-            Err("plan")
-        } else {
-            self.check_fork_callers(declared)
+            return Err("plan");
         }
+        if let Some(plan) = &self.plan {
+            crate::turn_end_word::check_plan(plan, declared)?;
+        }
+        self.check_fork_callers(declared)
     }
 
     /// Validate fork admission policy before fetching or storing the plan.

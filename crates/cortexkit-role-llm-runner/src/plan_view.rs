@@ -16,7 +16,8 @@ impl PlanViewRequest {
 }
 
 /// A closed `session.plan_view` reply. Decoding validates item ranges,
-/// a newer pending generation and its notes, and the required `as_planned: true` marker.
+/// a newer pending generation and its notes, the turn-end word, and the
+/// required `as_planned: true` marker.
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
 #[serde(try_from = "WirePlanView")]
 #[non_exhaustive]
@@ -32,6 +33,9 @@ pub struct PlanView {
     pub tools: Vec<Tool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pending: Option<Pending>,
+    /// Display-only word from the plan in force, never from the pending plan.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub turn_end_word: Option<String>,
     /// Always true: a login plugin or gateway may prepend other text later.
     pub as_planned: bool,
 }
@@ -48,8 +52,17 @@ struct WirePlanView {
     tools: Vec<Tool>,
     #[serde(default)]
     pending: Option<Pending>,
+    #[serde(default, deserialize_with = "deserialize_turn_end_word")]
+    turn_end_word: Option<String>,
     #[serde(deserialize_with = "deserialize_as_planned")]
     as_planned: bool,
+}
+
+fn deserialize_turn_end_word<'de, D>(deserializer: D) -> Result<Option<String>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    String::deserialize(deserializer).map(Some)
 }
 
 fn deserialize_as_planned<'de, D>(deserializer: D) -> Result<bool, D::Error>
@@ -73,6 +86,7 @@ impl TryFrom<WirePlanView> for PlanView {
             system: wire.system,
             tools: wire.tools,
             pending: wire.pending,
+            turn_end_word: wire.turn_end_word,
             as_planned: wire.as_planned,
         };
         view.check()?;
@@ -89,6 +103,7 @@ impl PlanView {
             system,
             tools,
             pending: None,
+            turn_end_word: None,
             as_planned: true,
         }
     }
@@ -108,6 +123,15 @@ impl PlanView {
         self
     }
 
+    pub fn with_turn_end_word(mut self, word: impl Into<String>) -> Result<Self, &'static str> {
+        let word = word.into();
+        if !crate::turn_end_word::valid(&word) {
+            return Err("turn_end_word");
+        }
+        self.turn_end_word = Some(word);
+        Ok(self)
+    }
+
     /// Check a constructed reply before serving it; errors name the invalid member.
     pub fn check(&self) -> Result<(), &'static str> {
         if !self.as_planned {
@@ -123,6 +147,13 @@ impl PlanView {
         }
         if let Some(pending) = &self.pending {
             pending.check()?;
+        }
+        if self
+            .turn_end_word
+            .as_deref()
+            .is_some_and(|word| !crate::turn_end_word::valid(word))
+        {
+            return Err("turn_end_word");
         }
         Ok(())
     }

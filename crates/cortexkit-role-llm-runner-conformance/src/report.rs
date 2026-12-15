@@ -57,6 +57,7 @@ const TAG_READ_HISTORY: &[Capability] = &[
 const CACHE: &[Capability] = &[Capability::CachePolicy, Queue, TranscriptReads];
 const SESSION_CLASS: &[Capability] = &[Capability::SessionClass, Queue, TranscriptReads];
 const PLAN_VIEW: &[Capability] = &[Capability::PlanView, Queue, TranscriptReads];
+const TURN_END_WORD: &[Capability] = &[Capability::TurnEndWord, Queue, TranscriptReads];
 const CACHE_TOOL_WAITS: &[Capability] = &[
     Capability::CachePolicy,
     Capability::CacheToolWaits,
@@ -454,6 +455,10 @@ pub const CASES: &[CaseSpec] = &[
     case("plan_view_reply", PLAN_VIEW, "the applied plan view decodes and validates as a closed as_planned reply"),
     case("plan_view_items", PLAN_VIEW, "optional provider-item UTF-8 ranges are nonempty, bounded, ordered and non-overlapping"),
     case("plan_view_no_plan", PLAN_VIEW, "a planless session refuses no_plan when planless admission is supported"),
+    CaseSpec { name: "turn_end_word_undeclared_refused", requires: &[Capability::Plans, Queue], requires_any: &[], requires_undeclared_any: &[Capability::TurnEndWord], checks: "a runner with plans but without turn_end_word refuses plan.turn_end_word and does not admit the session" },
+    case("turn_end_word_invalid_refused", TURN_END_WORD, "malformed words are refused naming plan.turn_end_word and do not admit the session"),
+    case("turn_end_word_applies_next_run", &[Capability::TurnEndWord, Capability::SessionChange, Queue, TranscriptReads], "plan_view omits the pending word until its generation applies on the next run"),
+    case("turn_end_word_not_model_input", TURN_END_WORD, "the applied word is served by plan_view but never added to raw model input"),
     case("session_retention_floor", SESSION_RETAINED, "content survives the declared floor and expires at max(policy, floor), never their sum"),
     case("session_retention_release_hold", SESSION_RETAINED, "release stays visible and readable, refuses sends with its deadline and answers pending twice"),
     case("session_retention_release_after_idle", SESSION_RETAINED, "release after an idle gap anchors a keep-none session's floor and actual deletion to the later release time"),
