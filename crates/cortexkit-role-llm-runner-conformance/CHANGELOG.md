@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.19.36
+
+- Pin `cortexkit-role-llm-runner` 0.10.35. The service tier case checks
+  `run_tier_fixed` on a steer and verifies that a queued send starts a run at
+  its own tier.
+
 ## 0.19.35
 
 - Pin `cortexkit-role-llm-runner` 0.10.34 (the moved form of the plan-note

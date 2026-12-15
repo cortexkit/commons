@@ -806,7 +806,7 @@ struct World {
     structured_output_support: Mutex<BTreeMap<String, Option<bool>>>,
     /// Every model request the scripted model received, per session.
     model_requests: Mutex<BTreeMap<String, Vec<ModelRequestObservation>>>,
-    service_tiers: Mutex<BTreeMap<String, service_tier::State>>,
+    service_tier_sessions: Mutex<BTreeSet<String>>,
     pending_model_holds: Mutex<BTreeSet<String>>,
     capless_models: Mutex<BTreeSet<String>>,
     held_models: Mutex<BTreeMap<String, String>>,
@@ -1037,6 +1037,7 @@ struct RunRec {
     max_output_tokens: Option<u64>,
     consecutive_cuts: usize,
     temperature: Option<f64>,
+    service_tier: Option<cortexkit_role_llm_runner::service_tier::ServiceTier>,
     finish: Option<cortexkit_role_llm_runner::finish::Finish>,
     no_tools: bool,
     run_id: String,
@@ -2253,6 +2254,8 @@ impl Module {
                         max_steps: record["max_steps"].as_u64(),
                         max_output_tokens: record["max_output_tokens"].as_u64(),
                         temperature: record["temperature"].as_f64(),
+                        service_tier: serde_json::from_value(record["service_tier"].clone())
+                            .unwrap(),
                         finish: None,
                         no_tools: record["no_tools"] == true,
                         run_id,
@@ -2873,7 +2876,8 @@ impl Module {
                         !self.world.defects.temperature_ignored
                     }
                 });
-                self.tier_model_ingress(session, &mut observation);
+                observation.service_tier_applied =
+                    run.service_tier.map(|tier| tier.as_str().into());
                 keep_warm::real_request(self, session, &observation, turn.usage.as_ref());
                 let fork = self.world.serves(groups::FORK_ANSWER);
                 if fork || self.world.serves(groups::TURN_END_WORD) {
@@ -3313,14 +3317,16 @@ impl Module {
             )?;
             // The run is keyed internally by the queue entry, but its cause
             // is the send's own `send_id`, as `run_started` names it.
+            let queued = &sess.ordered[&id];
             self.commit(
                 session,
                 json!({ "kind": "send", "send_id": format!("order:{id}"), "prompt": text,
-                        "attribution": sess.ordered[&id].attribution,
-                        "attachment_parts": attachments::queued_parts(self, session, &sess.ordered[&id].request),
+                        "attribution": queued.attribution,
+                        "attachment_parts": attachments::queued_parts(self, session, &queued.request),
                         "delivery": groups::QUEUE, "run_id": run_id, "admitted": false,
                         "cause": cause, "sender": sender,
-                        "client_message_id": sess.ordered[&id].request["client_message_id"],
+                        "client_message_id": queued.request["client_message_id"],
+                        "service_tier": self.queued_starting_tier(session, &sess, queued),
                         "delivered_as": { "mode": order::modes::IDLE_START } }),
             )?;
             if self.world.early_idle_turn_receipt {
@@ -4066,9 +4072,10 @@ impl Module {
         } else {
             None
         };
-        if let Some(reply) = self.tier_send(session, &params) {
-            return Ok(reply);
-        }
+        let service_tier = match self.tier_send(session, &params) {
+            Ok(tier) => tier,
+            Err(reply) => return Ok(reply),
+        };
         if let Some(reply) = self.admit_system_text_default(session, &params) {
             return Ok(reply);
         }
@@ -4590,6 +4597,23 @@ impl Module {
             {
                 return Ok(invalid("tools"));
             }
+            // The tier fixture uses the durable idle queue for sends that must
+            // wait for the held run, including retries after delivery.
+            if service_tier.is_some()
+                && request.delivery() == Delivery::Queue
+                && self.world.serves(groups::QUEUE)
+                && (sess.runs.iter().any(|run| run.state == "active")
+                    || sess
+                        .ordered
+                        .contains_key(&format!("{} {}", stamp.principal, request.send_id)))
+            {
+                return self.ordered_send(
+                    stamp,
+                    session,
+                    &request,
+                    DeliveryOrder::new(vec![Mode::IdleStart]),
+                );
+            }
             if let Some(run) = sess.runs.iter().find(|run| {
                 run.state == "active"
                     && !(delivery == groups::INTERRUPT && self.world.serves(groups::INTERRUPT))
@@ -4791,7 +4815,7 @@ impl Module {
                     "input_cap": budget.as_ref().and_then(|b| b.max_input_tokens),
                     "directives":directives,
                     "max_steps":max_steps, "max_output_tokens":max_output_tokens,
-                    "temperature":temperature,
+                    "temperature":temperature, "service_tier": service_tier,
                     "no_tools":no_tools == Some(true),
                     "structured_output": frozen,
                     "session_structured_output_jcs": session_structured_output_jcs,
@@ -5912,7 +5936,7 @@ impl Module {
             && (RunState::parse(&result.state).is_terminal() || run.usage.steps > 0)
         {
             let mut usage = run.usage.clone();
-            self.tier_usage(session, &mut usage);
+            self.tier_usage(run, &mut usage);
             if self.world.defects.stopped_usage_model_omits_estimated
                 && usage.stopped_steps.is_some()
             {
@@ -7084,7 +7108,7 @@ impl FakeSubject {
                     model_calls: Mutex::new(BTreeSet::new()),
                     structured_output_support: Mutex::new(BTreeMap::new()),
                     model_requests: Mutex::new(BTreeMap::new()),
-                    service_tiers: Mutex::new(BTreeMap::new()),
+                    service_tier_sessions: Mutex::new(BTreeSet::new()),
                     user_commands: Mutex::new(user_commands::Commands::default()),
                     system_text_default: Mutex::new(BTreeMap::new()),
                     pending_model_holds: Mutex::new(BTreeSet::new()),
@@ -7526,10 +7550,10 @@ impl LlmRunnerSubject for FakeSubject {
             return Ok(false);
         }
         self.world()
-            .service_tiers
+            .service_tier_sessions
             .lock()
             .unwrap()
-            .insert(session.into(), service_tier::State::default());
+            .insert(session.into());
         Ok(true)
     }
     fn model_finish_reason_source(&self) -> Option<&'static str> {
@@ -8973,6 +8997,11 @@ impl LlmRunnerSubject for FakeSubject {
                 module
                     .drive(session, &run_id)
                     .map_err(|_| HarnessError::new("runner was killed"))?;
+                if module.has_tier_fixture(session) {
+                    module
+                        .deliver_idle(session)
+                        .map_err(|_| HarnessError::new("runner was killed"))?;
+                }
             }
         }
         Ok(())

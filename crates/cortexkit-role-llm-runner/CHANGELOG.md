@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.10.35
+
+- Clarify that only a steer joins a running run and inherits its service tier.
+  Queued and interrupt sends start their own runs with their own tiers.
+
 ## 0.10.34
 
 - Add the moved form of the plan-note removal string (§10.2). When a plan

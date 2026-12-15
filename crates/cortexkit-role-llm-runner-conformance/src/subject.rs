@@ -1370,8 +1370,9 @@ pub trait LlmRunnerSubject: Harness {
 
     /// Arrange a current route supporting fast but not ultrafast, with served
     /// unknown, and a scripted model that does not state a served tier. The
-    /// refusal scenario changes the tier on another send while the first model
-    /// response is held; the active run's setting must remain fixed. Implement
+    /// fixed-tier scenario sends a steer (when declared) and a queued send
+    /// requesting standard while the first model response is held. The active
+    /// run stays fast and the queued send starts a standard run. Implement
     /// hold_next_model_step, await_model_step and release_model_step so
     /// that the run remains active. Do not synthesize refusals, usage or request
     /// observations. Return false when this fixture is unsupported; each affected

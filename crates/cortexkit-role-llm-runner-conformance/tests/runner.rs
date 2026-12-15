@@ -5684,12 +5684,65 @@ async fn service_tier_faulty_runner_dispatches_before_refusal_fails_by_name() {
 }
 
 #[tokio::test]
-async fn service_tier_faulty_runner_changes_running_tier_fails_by_name() {
+async fn service_tier_faulty_runner_accepts_conflicting_steer_fails_by_name() {
     tier_fault(
-        fake::ServiceTierDefect::ChangeRunTier,
+        fake::ServiceTierDefect::AcceptConflictingSteer,
         SERVICE_TIER_CASES[1],
     )
     .await;
+}
+
+#[tokio::test]
+async fn service_tier_queue_keeps_its_tier_without_steer() {
+    let mut subject = tier_subject(fake::ServiceTierDefect::None);
+    subject.capabilities.remove(&Capability::Steer);
+    subject.capabilities.insert(Capability::SendStatus);
+    let report = run(&subject).await;
+    let outcome = report.outcome("service_tier_run_fixed");
+    assert!(
+        matches!(outcome, Some(CaseOutcome::PassedWithInapplicableRule { reason })
+            if reason == "run_tier_fixed steer refusal: role.describe does not declare steer"),
+        "service_tier_run_fixed: {outcome:?}"
+    );
+
+    let mut subject = tier_subject(fake::ServiceTierDefect::RejectConflictingQueue);
+    subject.capabilities.remove(&Capability::Steer);
+    let report = run(&subject).await;
+    let reason = failed(&report, "service_tier_run_fixed");
+    assert!(
+        reason.contains("queued standard tier") && reason.contains("run_tier_fixed"),
+        "{reason}"
+    );
+}
+
+#[tokio::test]
+async fn service_tier_queue_without_run_usage_skips_only_tier_observation() {
+    let mut subject = tier_subject(fake::ServiceTierDefect::None);
+    subject.capabilities.remove(&Capability::RunUsage);
+    let report = run(&subject).await;
+    let outcome = report.outcome("service_tier_run_fixed");
+    assert!(
+        matches!(outcome, Some(CaseOutcome::PassedWithInapplicableRule { reason })
+            if reason == "applied tier observation: role.describe does not declare run_usage"),
+        "service_tier_run_fixed: {outcome:?}"
+    );
+
+    for (defect, expected) in [
+        (
+            fake::ServiceTierDefect::AcceptConflictingSteer,
+            "tier steer",
+        ),
+        (
+            fake::ServiceTierDefect::RejectConflictingQueue,
+            "queued standard tier",
+        ),
+    ] {
+        let mut subject = tier_subject(defect);
+        subject.capabilities.remove(&Capability::RunUsage);
+        let report = run(&subject).await;
+        let reason = failed(&report, "service_tier_run_fixed");
+        assert!(reason.contains(expected), "{reason}");
+    }
 }
 
 #[tokio::test]

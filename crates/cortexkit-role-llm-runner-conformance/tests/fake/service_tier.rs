@@ -1,6 +1,6 @@
 use super::*;
 use cortexkit_role_llm_runner::service_tier::{
-    check_send, Served, ServiceTier, ServiceTiers, Support,
+    check_send, parse_request, Served, ServiceTier, Support,
 };
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -8,15 +8,10 @@ pub enum ServiceTierDefect {
     #[default]
     None,
     CallBeforeUnsupportedRefusal,
-    ChangeRunTier,
+    AcceptConflictingSteer,
+    RejectConflictingQueue,
     EchoServed,
     NoFixture,
-}
-
-#[derive(Default)]
-pub(super) struct State {
-    applied: ServiceTier,
-    previous: Option<ServiceTier>,
 }
 
 pub(super) fn support() -> cortexkit_role_llm_runner::service_tier::ServiceTiers {
@@ -28,27 +23,22 @@ pub(super) fn support() -> cortexkit_role_llm_runner::service_tier::ServiceTiers
 }
 
 impl Module {
-    pub(super) fn tier_send(&self, session: &str, params: &Value) -> Option<Reply> {
-        let active = self
-            .sessions
+    pub(super) fn has_tier_fixture(&self, session: &str) -> bool {
+        self.world
+            .service_tier_sessions
             .lock()
             .unwrap()
-            .get(session)
-            .is_some_and(|sess| sess.runs.iter().any(|run| run.state == "active"));
-        let mut states = self.world.service_tiers.lock().unwrap();
-        let state = states.get_mut(session)?;
-        let mut requested = match cortexkit_role_llm_runner::service_tier::parse_request(
-            params.get("service_tier"),
-        ) {
-            Ok(tier) => tier,
-            Err(problem) => return Some(refuse(errors::INVALID_PARAMS, Some(problem.detail()))),
-        };
-        if !active && self.world.serves(groups::HEAD_SELECTION) {
-            let plan_tier = self
-                .sessions
-                .lock()
-                .unwrap()
-                .get(session)
+            .contains(session)
+    }
+
+    fn starting_tier(
+        &self,
+        sess: Option<&Sess>,
+        params: &Value,
+        requested: Option<ServiceTier>,
+    ) -> Option<ServiceTier> {
+        if self.world.serves(groups::HEAD_SELECTION) {
+            let plan_tier = sess
                 .and_then(|sess| sess.plan_model.as_ref())
                 .and_then(|model| model.service_tier)
                 .or_else(|| {
@@ -60,19 +50,44 @@ impl Module {
                         .and_then(ServiceTier::parse)
                 });
             if self.world.defects.head_selection == Some("plan_wins") {
-                requested = plan_tier.or(requested);
-            } else if self.world.defects.head_selection != Some("ignore_tier") {
-                requested = requested.or(plan_tier);
+                return plan_tier.or(requested);
+            }
+            if self.world.defects.head_selection != Some("ignore_tier") {
+                return requested.or(plan_tier);
             }
         }
-        let declared: ServiceTiers = support();
-        match check_send(
-            requested,
-            active.then_some(state.applied),
-            "openai.responses",
-            Some(&declared),
-        ) {
-            Ok(applied) => state.applied = applied,
+        requested
+    }
+
+    pub(super) fn tier_send(
+        &self,
+        session: &str,
+        params: &Value,
+    ) -> Result<Option<ServiceTier>, Reply> {
+        if !self.has_tier_fixture(session) {
+            return Ok(None);
+        }
+        let requested = parse_request(params.get("service_tier"))
+            .map_err(|problem| refuse(errors::INVALID_PARAMS, Some(problem.detail())))?;
+        let sessions = self.sessions.lock().unwrap();
+        let sess = sessions.get(session);
+        let delivery = params.get(DELIVERY_FIELD).and_then(Value::as_str);
+        let reject_queue = self.world.defects.service_tier
+            == ServiceTierDefect::RejectConflictingQueue
+            && (params.get(DELIVERY_FIELD).is_none() || delivery == Some(groups::QUEUE));
+        let joining = if delivery == Some(groups::STEER) || reject_queue {
+            sess.and_then(|sess| sess.runs.iter().find(|run| run.state == "active"))
+                .and_then(|run| run.service_tier)
+        } else {
+            None
+        };
+        let requested = if joining.is_some() {
+            requested
+        } else {
+            self.starting_tier(sess, params, requested)
+        };
+        match check_send(requested, joining, "openai.responses", Some(&support())) {
+            Ok(applied) => Ok(Some(applied)),
             Err(problem) => {
                 let defect = self.world.defects.service_tier;
                 if problem.reason() == "unsupported_tier"
@@ -84,36 +99,35 @@ impl Module {
                         0,
                     ));
                 }
-                let ignore = problem.reason() == "run_tier_fixed"
-                    && defect == ServiceTierDefect::ChangeRunTier;
-                if !ignore {
-                    return Some(refuse(errors::INVALID_PARAMS, Some(problem.detail())));
+                if problem.reason() == "run_tier_fixed"
+                    && defect == ServiceTierDefect::AcceptConflictingSteer
+                {
+                    return Ok(requested);
                 }
-                state.applied = requested.unwrap_or_default();
+                Err(refuse(errors::INVALID_PARAMS, Some(problem.detail())))
             }
         }
-        None
     }
 
-    pub(super) fn tier_model_ingress(
+    pub(super) fn queued_starting_tier(
         &self,
         session: &str,
-        observation: &mut ModelRequestObservation,
-    ) {
-        let mut states = self.world.service_tiers.lock().unwrap();
-        let Some(state) = states.get_mut(session) else {
-            return;
-        };
-        observation.service_tier_applied = Some(state.applied.as_str().into());
-        state.previous = Some(state.applied);
+        sess: &Sess,
+        queued: &Queued,
+    ) -> Option<ServiceTier> {
+        self.has_tier_fixture(session).then(|| {
+            let requested = parse_request(queued.request.get("service_tier"))
+                .expect("a queued send has an accepted service tier");
+            self.starting_tier(Some(sess), &queued.request, requested)
+                .unwrap_or_default()
+        })
     }
 
-    pub(super) fn tier_usage(&self, session: &str, usage: &mut RunUsage) {
-        if let Some(state) = self.world.service_tiers.lock().unwrap().get(session) {
-            usage.service_tier_applied =
-                (!state.applied.is_standard()).then(|| state.applied.as_str().into());
+    pub(super) fn tier_usage(&self, run: &RunRec, usage: &mut RunUsage) {
+        if let Some(tier) = run.service_tier {
+            usage.service_tier_applied = (!tier.is_standard()).then(|| tier.as_str().into());
             if self.world.defects.service_tier == ServiceTierDefect::EchoServed {
-                usage.service_tier_served = Some(state.applied.as_str().into());
+                usage.service_tier_served = Some(tier.as_str().into());
             }
         }
     }

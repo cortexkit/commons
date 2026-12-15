@@ -1,13 +1,21 @@
 //! Tier refusals, fixed run settings and truthful served-tier usage.
 
 use cortexkit_role_llm_runner::{
-    capabilities, describe::RoleDescribe, ops, send::SendReply, service_tier::ServiceTier,
+    capabilities,
+    describe::RoleDescribe,
+    ops,
+    run::RunState,
+    send::{SendReply, SendState},
+    service_tier::ServiceTier,
 };
 use serde_json::json;
 
 use crate::{
     cases::{Case, Ending, Session},
-    drive::{call, decode, expect_error, expect_ok, run_result, wait_run_end},
+    drive::{
+        call, decode, expect_error, expect_ok, run_result, wait_run_end, wait_send_run,
+        wait_send_run_after,
+    },
     route::RunnerRoute,
     subject::{LlmRunnerSubject, Script, ScriptedPart, ScriptedTurn},
 };
@@ -16,7 +24,7 @@ async fn send<S: LlmRunnerSubject>(
     case: &Case<'_, S>,
     session: &mut Session<S::Route>,
     tier: ServiceTier,
-) -> Result<SendReply, String>
+) -> Result<(String, SendReply), String>
 where
     S::Route: RunnerRoute,
 {
@@ -30,13 +38,16 @@ where
             call(&session.route, ops::SESSION_SEND, params).await?,
         )?,
     )?;
-    session.first.get_or_insert((id, "answer briefly".into()));
-    Ok(reply)
+    session
+        .first
+        .get_or_insert_with(|| (id.clone(), "answer briefly".into()));
+    Ok((id, reply))
 }
 
 async fn refusal<S: LlmRunnerSubject>(
     case: &Case<'_, S>,
     session: &Session<S::Route>,
+    delivery: Option<&str>,
     tier: &str,
     reason: &str,
 ) -> Result<(), String>
@@ -47,7 +58,7 @@ where
         session,
         "answer briefly",
         &case.mint.next("tier-refused"),
-        None,
+        delivery,
     );
     params["service_tier"] = json!(tier);
     let error = expect_error(
@@ -111,7 +122,7 @@ where
                 .await
                 .map_err(|e| e.to_string())?;
             for tier in [ServiceTier::Ultrafast.as_str(), "future-tier"] {
-                refusal(case, &session, tier, "unsupported_tier").await?;
+                refusal(case, &session, None, tier, "unsupported_tier").await?;
             }
             let after = case
                 .subject
@@ -129,53 +140,103 @@ where
                 .hold_next_model_step(&session.name)
                 .await
                 .map_err(|e| e.to_string())?;
-            let reply = send(case, &mut session, ServiceTier::Fast).await?;
-            case.subject
-                .await_model_step(&session.name)
-                .await
-                .map_err(|e| e.to_string())?;
-            let mut result = refusal(
-                case,
-                &session,
-                ServiceTier::Standard.as_str(),
-                "run_tier_fixed",
-            )
-            .await;
-            if result.is_ok() && describe.declares(capabilities::STEER) {
-                let mut params = case.params(
-                    &session,
-                    "steer",
-                    &case.mint.next("tier-steer"),
-                    Some("steer"),
-                );
-                params["service_tier"] = json!("standard");
-                result = match expect_error(
-                    "tier steer",
-                    call(&session.route, ops::SESSION_SEND, params).await?,
-                ) {
-                    Ok(error)
-                        if error.code == "invalid_params"
-                            && error.detail
-                                == Some(
-                                    json!({"field":"service_tier","reason":"run_tier_fixed"}),
-                                ) =>
-                    {
-                        Ok(())
-                    }
-                    other => Err(format!(
-                        "tier steer did not refuse run_tier_fixed: {other:?}"
-                    )),
-                };
+            let can_steer = describe.declares(capabilities::STEER);
+            let can_observe_tier = describe.declares(capabilities::RUN_USAGE);
+            let held = async {
+                let (id, reply) = send(case, &mut session, ServiceTier::Fast).await?;
+                case.subject
+                    .await_model_step(&session.name)
+                    .await
+                    .map_err(|e| e.to_string())?;
+                // Once the hold is released, session.head may already point
+                // at the queued run, so find the opening run while held.
+                let fast_run =
+                    wait_send_run(case.subject, &session.route, case.declared, &id, &reply).await?;
+                if can_steer {
+                    refusal(
+                        case,
+                        &session,
+                        Some("steer"),
+                        ServiceTier::Standard.as_str(),
+                        "run_tier_fixed",
+                    )
+                    .await
+                    .map_err(|error| format!("tier steer: {error}"))?;
+                }
+                let (queued_id, queued) = send(case, &mut session, ServiceTier::Standard)
+                    .await
+                    .map_err(|error| format!("queued standard tier: {error}"))?;
+                if SendState::parse(&queued.state) != SendState::Pending {
+                    return Err(format!(
+                        "standard send did not stay queued behind the held fast run: {queued:?}"
+                    ));
+                }
+                Ok((fast_run, queued_id, queued))
             }
-            case.subject
+            .await;
+            let released = case
+                .subject
                 .release_model_step(&session.name)
                 .await
-                .map_err(|e| e.to_string())?;
-            result?;
-            wait_run_end(case.subject, &session.route, case.declared, None, &reply).await?;
+                .map_err(|e| e.to_string());
+            let (fast_run, queued_id, queued) = held?;
+            released?;
+            let queued_run = wait_send_run_after(
+                case.subject,
+                &session.route,
+                case.declared,
+                &queued_id,
+                &queued,
+                Some(&fast_run),
+            )
+            .await?;
+            if queued_run == fast_run {
+                return Err(
+                    "standard send joined the held fast run instead of starting its own".into(),
+                );
+            }
+            let queued = queued.with_run_id(queued_run);
+            let end = wait_run_end(
+                case.subject,
+                &session.route,
+                case.declared,
+                Some(&fast_run),
+                &queued,
+            )
+            .await?;
+            for (run_id, tier) in [
+                (&fast_run, ServiceTier::Fast),
+                (&end.run_id, ServiceTier::Standard),
+            ] {
+                let result = run_result(&session.route, run_id).await?;
+                if result.run_state() != RunState::Completed {
+                    return Err(format!("{tier:?} run did not complete: {result:?}"));
+                }
+                if can_observe_tier {
+                    let usage = result
+                        .usage
+                        .ok_or_else(|| format!("{tier:?} run omitted usage"))?;
+                    let applied = (!tier.is_standard()).then_some(tier.as_str());
+                    if usage.service_tier_applied.as_deref() != applied {
+                        return Err(format!("run did not apply {tier:?}: {usage:?}"));
+                    }
+                }
+            }
+            let mut inapplicable = Vec::new();
+            if !can_steer {
+                inapplicable
+                    .push("run_tier_fixed steer refusal: role.describe does not declare steer");
+            }
+            if !can_observe_tier {
+                inapplicable
+                    .push("applied tier observation: role.describe does not declare run_usage");
+            }
+            if !inapplicable.is_empty() {
+                return Ok(Ending::PassedWithInapplicableRule(inapplicable.join("; ")));
+            }
         }
         "service_tier_unknown_never_echoed" => {
-            let reply = send(case, &mut session, ServiceTier::Fast).await?;
+            let (_, reply) = send(case, &mut session, ServiceTier::Fast).await?;
             let end =
                 wait_run_end(case.subject, &session.route, case.declared, None, &reply).await?;
             let result = run_result(&session.route, &end.run_id).await?;

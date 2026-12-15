@@ -4460,7 +4460,7 @@ A runner that declares `retract` serves `session.retract`.
 
 - [pinned] The abstract levels are `standard`, `fast` and `ultrafast`.
   Absence means `standard` for a send that starts a run unless `head_selection`
-  supplies a plan default (§9.3.4); a send into a running
+  supplies a plan default (§9.3.4); a send that joins a running
   run inherits its tier. A runner maps these levels to its provider's
   request fields; the mapping is not a contract value. For example, a runner
   might map `fast` to OpenAI's `service_tier: "priority"`. It never silently
@@ -4477,9 +4477,23 @@ A runner that declares `retract` serves `session.retract`.
   invalid levels or an invalid served policy. Shared types and validators
   live in `service_tier`.
 - [pinned] Optional `session.send.service_tier` fixes the tier for the run
-  that send starts. A send steering or queueing into that running run
-  inherits its tier when absent. A different explicit tier is refused
+  that send starts. Only a `steer` joins a running run: it inherits that
+  run's tier when absent, and a different explicit tier is refused
   `invalid_params`, detail `{field: "service_tier", reason: "run_tier_fixed"}`.
+  A `queue` send (including an absent `delivery`) and an `interrupt` each
+  start their own run, so their tier follows the rule for a send that starts
+  a run: their explicit level, or `standard` or the plan default when
+  absent. They never inherit the running run's tier and are never refused
+  `run_tier_fixed`. A tier is never silently changed to fit a run.
+  A `delivery` list (§9.7) may either join a run or start one. While a run
+  is active and the list names a joining mode, a different explicit tier is
+  refused `run_tier_fixed` when the send is accepted. An absent tier stays
+  unresolved until the send lands: it inherits the run's tier if it joins
+  that run, and follows the rule for a send that starts a run if it lands as
+  `idle_start`. A list of `idle_start` alone follows that rule only. A
+  waiting send with an explicit tier never joins a run of a different tier:
+  for that run, its joining modes count as not possible, and it stays
+  queued under §9.7.
   A level the runner cannot apply on the session's current route is refused
   before any model call, `invalid_params`, detail
   `{field: "service_tier", reason: "unsupported_tier"}`. A runner not declaring
