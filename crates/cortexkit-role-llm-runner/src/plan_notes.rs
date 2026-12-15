@@ -28,6 +28,31 @@ pub fn tool_removal(name: &str) -> String {
     format!("Tool \"{name}\" is no longer available. Do not call it.")
 }
 
+/// Fixed text for a removed tool that moved into code programs, replacing
+/// the removal text as both note and per-call refusal message. `name` is the
+/// tool's name as offered, `program_name` its bare name in `params.tools`,
+/// and `codemode` the offered name of the code-program tool.
+pub fn tool_moved_to_programs(name: &str, program_name: &str, codemode: &str) -> String {
+    format!(
+        "Tool \"{name}\" is now available only inside code programs. \
+         Call it as tools.{program_name} from {codemode}, not directly."
+    )
+}
+
+/// Whether a tool item's `params` keep `bare_name` for code programs only:
+/// listed in `params.tools` and absent from a present `params.direct`.
+/// Without `params.direct` every selected tool is direct. The caller also
+/// checks that the plan still offers the `codemode` tool.
+pub fn program_only(params: &Map<String, Value>, bare_name: &str) -> bool {
+    let lists = |key: &str| {
+        params
+            .get(key)
+            .and_then(Value::as_array)
+            .map(|names| names.iter().any(|value| value.as_str() == Some(bare_name)))
+    };
+    lists("tools") == Some(true) && lists("direct") == Some(false)
+}
+
 fn declares<S: AsRef<str>>(groups: &[S], group: &str) -> bool {
     groups.iter().any(|value| value.as_ref() == group)
 }
@@ -214,5 +239,27 @@ mod tests {
             tool_removal("lookup"),
             "Tool \"lookup\" is no longer available. Do not call it."
         );
+        assert_eq!(
+            tool_moved_to_programs("browser_use", "browser_use", "codemode"),
+            "Tool \"browser_use\" is now available only inside code programs. \
+             Call it as tools.browser_use from codemode, not directly."
+        );
+    }
+
+    #[test]
+    fn program_only_needs_the_tool_selected_and_not_direct() {
+        let params = |value: Value| value.as_object().unwrap().clone();
+        let moved = params(serde_json::json!({
+            "tools": ["browser_use", "computer_use", "ability_use"],
+            "direct": ["ability_use"],
+        }));
+        assert!(program_only(&moved, "browser_use"));
+        assert!(!program_only(&moved, "ability_use"));
+        assert!(!program_only(&moved, "web_search"));
+        let no_direct = params(serde_json::json!({"tools": ["browser_use"]}));
+        assert!(!program_only(&no_direct, "browser_use"));
+        let empty_direct = params(serde_json::json!({"tools": ["browser_use"], "direct": []}));
+        assert!(program_only(&empty_direct, "browser_use"));
+        assert!(!program_only(&Map::new(), "browser_use"));
     }
 }

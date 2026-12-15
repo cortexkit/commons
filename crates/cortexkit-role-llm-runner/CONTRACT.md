@@ -8375,6 +8375,28 @@ every request, answer and refusal.
   A changed definition is not permission to call the new definition through
   the old one: it waits for the full apply unless a supported callable
   native tool-addition form can carry the replacement definition.
+- [pinned] **Moved into code programs.** A removed tool has moved into code
+  programs when both hold in the new plan: its tool item with the same
+  `provider` and `preset`, if that item arrived, still lists the tool's bare name in
+  `params.tools` but not in `params.direct` (the tool-provider contract's
+  catalog selection), and the plan still offers the model a tool whose bare
+  name is `codemode`. For such a tool, this string replaces the removal
+  string everywhere this section uses it, both as the note and as the
+  offered-set gate's refusal message:
+  - moved: `Tool "{name}" is now available only inside code programs. Call it as tools.{program_name} from codemode, not directly.`
+  `{name}` is the tool's exact name as offered, as in the removal string.
+  `{program_name}` is its bare name as listed in `params.tools`, which is
+  the name code programs call it by. When the offered `codemode` tool's name
+  differs from its bare name (a host-qualified alias), that offered name
+  replaces the word `codemode`. Otherwise the plain removal string applies,
+  including when either condition fails. `plan_notes::program_only` checks
+  the first condition against an item's `params`, and
+  `plan_notes::tool_moved_to_programs` builds the string.
+  The noted state records which string was delivered. A later change that
+  ends the code-program reach (the name leaves the item's `params.tools`, the
+  item goes, or `codemode` is no longer offered) differs from the noted
+  state, so the runner delivers the plain removal note as a correction.
+  A tool that becomes direct again is an addition.
 - [pinned] Plan notes are durable runner records like the §9.7 notices,
   never transcript entries, never exposed as stored entries by reads or
   history, and never counted as the head's steps. Their form is chosen once
@@ -8581,7 +8603,8 @@ message, not a second rewrite of everything after it.
   results are delivered: held and yielded calls included, and calls to a
   tool the change removes. A call the model issues after the apply to a tool
   the applied plan doesn't offer never runs. It is refused at the offered-set
-  gate (`tool_not_selected`), with the removal string for a removed tool,
+  gate (`tool_not_selected`), with the removal string for a removed tool
+  (its moved form when the tool moved into code programs),
   unless the host refuses it first: a host that checks each call against the
   tools of the request that produced it refuses a call to a tool that request
   didn't list before the runner sees it, and that refusal, in the host's own

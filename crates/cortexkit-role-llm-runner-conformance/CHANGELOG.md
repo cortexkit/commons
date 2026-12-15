@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.19.35
+
+- Pin `cortexkit-role-llm-runner` 0.10.34 (the moved form of the plan-note
+  removal string). No case changes.
+
 ## 0.19.34
 
 - Pin `cortexkit-role-llm-runner` 0.10.33 and check that `turn_end_word` is

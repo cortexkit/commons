@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.10.34
+
+- Add the moved form of the plan-note removal string (§10.2). When a plan
+  keeps a removed tool for code programs (its bare name stays in the same
+  item's `params.tools` but leaves `params.direct`) and still offers
+  `codemode`, the note and the offered-set gate's refusal say
+  `Tool "{name}" is now available only inside code programs. Call it as
+  tools.{program_name} from codemode, not directly.` instead of telling the
+  model the tool is gone. A later change that ends the code-program reach is
+  corrected with the plain removal note. `plan_notes::tool_moved_to_programs`
+  builds the string and `plan_notes::program_only` checks an item's params.
+
 ## 0.10.33
 
 - Add the opt-in `turn_end_word` group (§9.27). A plan composer may send
