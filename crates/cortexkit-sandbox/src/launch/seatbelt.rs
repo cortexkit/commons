@@ -4,7 +4,7 @@
 //! NUL-free profile, passes stable pointers to `sandbox_init`, and frees only
 //! error buffers allocated by that API.
 
-use crate::{ReadPolicy, ReadableNames, SandboxProfile};
+use crate::{NetworkPolicy, ReadPolicy, ReadableNames, SandboxProfile};
 #[cfg(target_os = "macos")]
 use std::ffi::{CStr, CString};
 #[cfg(target_os = "macos")]
@@ -49,9 +49,18 @@ pub(super) fn apply(profile: &SandboxProfile) -> Result<(), String> {
 }
 
 pub(super) fn render_profile(profile: &SandboxProfile) -> Result<String, String> {
-    if profile.reads == ReadPolicy::DenyList {
-        return render_relaxed_profile(profile);
+    let mut source = match profile.reads {
+        ReadPolicy::AllowList => render_allow_list_profile(profile)?,
+        ReadPolicy::DenyList => render_relaxed_profile(profile)?,
+    };
+    if profile.network == NetworkPolicy::Off {
+        // Seatbelt uses the last matching rule. Keep this after every scoped rule.
+        source.push_str("(deny network*)\n");
     }
+    Ok(source)
+}
+
+fn render_allow_list_profile(profile: &SandboxProfile) -> Result<String, String> {
     let mut source = String::from(
         "(version 1)\n(allow default)\n(deny file-write*)\n(allow file-write* (literal \"/dev/null\"))\n",
     );

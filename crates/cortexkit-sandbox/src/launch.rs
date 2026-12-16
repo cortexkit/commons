@@ -1,6 +1,6 @@
-#[cfg(target_os = "linux")]
-use crate::ReadPolicy;
 use crate::{FailureReason, SandboxProfile, SANDBOX_PROFILE_VERSION};
+#[cfg(target_os = "linux")]
+use crate::{NetworkPolicy, ReadPolicy};
 use std::ffi::OsString;
 use std::fs::File;
 use std::io::{self, Read, Write};
@@ -92,6 +92,9 @@ fn launch(args: &LaunchArgs, reentry_prefix: &[OsString]) -> Result<(), FailureR
     }
     #[cfg(target_os = "linux")]
     {
+        if profile.network == NetworkPolicy::Off {
+            return Err(FailureReason::NetworkOffUnenforceable);
+        }
         apply_linux_sandbox(&profile, &[])?;
     }
     exec_target(&args.command)

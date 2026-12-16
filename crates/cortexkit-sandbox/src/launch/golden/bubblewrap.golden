@@ -1,5 +1,10 @@
 === caller bypass ===
 === deny reads and matching writes ===
+--unshare-user
+--disable-userns
+--dev-bind
+/
+/
 --dev-bind
 /fixture
 /fixture
@@ -9,6 +14,11 @@
 <data-fd>
 /fixture/credential
 === deny-list ===
+--unshare-user
+--disable-userns
+--dev-bind
+/
+/
 --dev-bind
 /fixture
 /fixture
@@ -36,6 +46,11 @@
 --remount-ro
 /fixture/stored
 === allow-list ===
+--unshare-user
+--disable-userns
+--dev-bind
+/
+/
 --dev-bind
 /fixture
 /fixture

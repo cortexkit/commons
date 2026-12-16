@@ -1,6 +1,6 @@
 [package]
 name = "cortexkit-sandbox"
-version = "0.1.0"
+version = "0.2.0"
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
@@ -15,6 +15,7 @@ serde = { version = "1", features = ["derive"] }
 [target.'cfg(any(target_os = "macos", target_os = "linux"))'.dependencies]
 libc = "0.2"
 serde_json = "1"
+tempfile = "3"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 regex = "1"

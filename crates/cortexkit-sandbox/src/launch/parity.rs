@@ -1,5 +1,5 @@
 use super::seatbelt;
-use crate::{ReadPolicy, ReadableNames, SandboxProfile, SocketScope};
+use crate::{NetworkPolicy, ReadPolicy, ReadableNames, SandboxProfile, SocketScope};
 use std::fmt::Write;
 #[cfg(target_os = "linux")]
 use std::path::Path;
@@ -90,10 +90,26 @@ fn seatbelt_fixture(fixture: ProfileFixture) -> SandboxProfile {
 fn seatbelt_rules_match_original_profiles() {
     let mut rendered = BYPASS.to_owned();
     for fixture in ProfileFixture::ALL {
+        let profile = seatbelt_fixture(fixture);
+        assert!(serde_json::to_value(&profile)
+            .unwrap()
+            .get("network")
+            .is_none());
         writeln!(rendered, "=== {} ===", fixture.label()).unwrap();
-        rendered.push_str(&seatbelt::render_profile(&seatbelt_fixture(fixture)).unwrap());
+        rendered.push_str(&seatbelt::render_profile(&profile).unwrap());
     }
     assert_eq!(rendered, include_str!("golden/seatbelt.golden"));
+}
+
+#[test]
+fn seatbelt_network_off_is_the_final_rule_for_every_profile() {
+    for fixture in ProfileFixture::ALL {
+        let mut profile = seatbelt_fixture(fixture);
+        let inherited = seatbelt::render_profile(&profile).unwrap();
+        profile.network = NetworkPolicy::Off;
+        let isolated = seatbelt::render_profile(&profile).unwrap();
+        assert_eq!(isolated, format!("{inherited}(deny network*)\n"));
+    }
 }
 
 #[cfg(target_os = "linux")]
@@ -153,7 +169,13 @@ fn bubblewrap_rules_match_original_profiles() {
         let root = root.path().canonicalize().unwrap();
         let profile = linux_fixture(&root, fixture);
         writeln!(rendered, "=== {} ===", fixture.label()).unwrap();
-        rendered.push_str(&super::bubblewrap::golden_mount_args(&profile, &root));
+        let inherited = super::bubblewrap::golden_mount_args(&profile, &root);
+        rendered.push_str(&inherited);
+        let mut profile = profile;
+        profile.network = NetworkPolicy::Off;
+        let isolated = super::bubblewrap::golden_mount_args(&profile, &root);
+        let (base, mounts) = inherited.split_once("/\n/\n").unwrap();
+        assert_eq!(isolated, format!("{base}/\n/\n--unshare-net\n{mounts}"));
     }
     assert_eq!(rendered, include_str!("golden/bubblewrap.golden"));
 }

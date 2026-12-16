@@ -1,8 +1,9 @@
 #![cfg(any(target_os = "macos", target_os = "linux"))]
 
-use cortexkit_sandbox::{ReadPolicy, SandboxProfile};
+use cortexkit_sandbox::{probe, FailureReason, NetworkPolicy, ReadPolicy, SandboxProfile};
 use std::fs::{self, File};
 use std::io::{self, BufRead, BufReader, PipeReader, Read, Write};
+use std::net::{Ipv4Addr, TcpListener, UdpSocket};
 use std::os::fd::AsRawFd;
 use std::os::unix::{fs::PermissionsExt, process::CommandExt};
 use std::path::{Path, PathBuf};
@@ -317,6 +318,78 @@ fn loopback_stays_available(profile: &SandboxProfile) {
     assert!(listener.accept().is_ok(), "the target did not connect");
 }
 
+fn assert_network_off(mut profile: SandboxProfile, udp_host: Ipv4Addr) {
+    let tcp = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    tcp.set_nonblocking(true).unwrap();
+    let udp = UdpSocket::bind((udp_host, 0)).unwrap();
+    udp.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+
+    let tcp_port = tcp.local_addr().unwrap().port().to_string();
+    let udp_port = udp.local_addr().unwrap().port().to_string();
+    let udp_host = udp_host.to_string();
+    let command = [
+        "/bin/bash",
+        "-c",
+        r#"
+        if (exec 3<>/dev/tcp/127.0.0.1/"$1"); then echo tcp-connected; else echo tcp-denied; fi
+        if printf fixture >/dev/udp/"$2"/"$3"; then echo udp-sent; else echo udp-denied; fi
+        "#,
+        "network-fixture",
+        &tcp_port,
+        &udp_host,
+        &udp_port,
+    ];
+    let run = |profile: &SandboxProfile| {
+        let bytes = serde_json::to_vec(profile).unwrap();
+        let (mut child, failure) = launcher(&bytes, None, &[], &command);
+        let output = child.output().unwrap();
+        drop(child);
+        assert_eq!(read_failure(failure), "", "{output:?}");
+        assert!(output.status.success(), "{output:?}");
+        output.stdout
+    };
+
+    // Both operations must work through the same launcher when network access
+    // is inherited, so a missing tool or broken host network cannot pass.
+    assert_eq!(run(&profile), b"tcp-connected\nudp-sent\n");
+    assert!(tcp.accept().is_ok(), "the target did not connect");
+    let mut packet = [0; 32];
+    let size = udp.recv(&mut packet).unwrap();
+    assert_eq!(&packet[..size], b"fixture");
+
+    profile.network = NetworkPolicy::Off;
+    assert_eq!(
+        String::from_utf8(run(&profile)).unwrap(),
+        "tcp-denied\nudp-denied\n",
+    );
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn seatbelt_network_off_blocks_tcp_and_udp() {
+    let root = tempfile::tempdir().unwrap();
+    let mut profile = profile(&root.path().canonicalize().unwrap());
+    assert_network_off(profile.clone(), Ipv4Addr::LOCALHOST);
+    profile.network = NetworkPolicy::Off;
+    process_io_contract(&profile);
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn seatbelt_availability_reports_network_off() {
+    let availability = probe(Path::new(env!("CARGO_BIN_EXE_ck-sandbox-launch")));
+    assert_eq!(availability.network_on, Ok(()));
+    assert_eq!(availability.network_off, Ok(()));
+}
+
+#[test]
+fn availability_probe_requires_the_supplied_launcher() {
+    let root = tempfile::tempdir().unwrap();
+    let availability = probe(&root.path().join("missing-launcher"));
+    assert_eq!(availability.network_on, Err(FailureReason::RuleRejected));
+    assert_eq!(availability.network_off, Err(FailureReason::RuleRejected));
+}
+
 #[cfg(target_os = "macos")]
 #[test]
 #[ignore = "requires native Seatbelt"]
@@ -399,6 +472,53 @@ fn bubblewrap_controls_and_handoff() {
 
 #[cfg(target_os = "linux")]
 #[test]
+fn bubblewrap_network_off_blocks_tcp_and_udp() {
+    // Check user namespaces independently of the network-off code. Only a
+    // kernel refusal to create a user namespace skips the TCP/UDP assertions.
+    let preflight = Command::new("/usr/bin/bwrap")
+        .env("LC_ALL", "C")
+        .current_dir("/")
+        .args([
+            "--unshare-user",
+            "--disable-userns",
+            "--dev-bind",
+            "/",
+            "/",
+            "--",
+            "/usr/bin/true",
+        ])
+        .output()
+        .expect("network-off acceptance requires /usr/bin/bwrap");
+    if preflight.status.code() == Some(1)
+        && preflight.stderr.starts_with(b"bwrap: No permissions to create a new namespace, likely because the kernel does not allow non-privileged user namespaces.")
+    {
+        writeln!(io::stderr(), "Skipping the TCP/UDP assertions: unprivileged user namespaces are unavailable. Testing fail-closed launch instead.").unwrap();
+        assert_network_off_refuses_unavailable_bubblewrap();
+        return;
+    }
+    assert!(preflight.status.success(), "{preflight:?}");
+
+    // Connecting a UDP socket selects the host's address without sending
+    // packets. The actual datagram is sent only to a listener on this host.
+    let route = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0)).unwrap();
+    route.connect((Ipv4Addr::new(192, 0, 2, 1), 9)).unwrap();
+    let std::net::SocketAddr::V4(local) = route.local_addr().unwrap() else {
+        panic!("expected an IPv4 address");
+    };
+    assert!(!local.ip().is_loopback());
+
+    let root = tempfile::tempdir().unwrap();
+    let mut profile = profile(&root.path().canonicalize().unwrap());
+    profile.linux_mounts = Some(Default::default());
+    assert_network_off(profile, *local.ip());
+
+    let availability = probe(Path::new(env!("CARGO_BIN_EXE_ck-sandbox-launch")));
+    assert_eq!(availability.network_on, Ok(()));
+    assert_eq!(availability.network_off, Ok(()));
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 #[ignore = "signals a fresh process group; run on the bubblewrap acceptance runner only"]
 fn bubblewrap_termination_reaches_target_and_grandchild() {
     let root = tempfile::tempdir().unwrap();
@@ -471,6 +591,47 @@ fn landlock_direct_controls_and_handoff() {
     process_io_contract(&profile);
     readable_check_refuses(&profile);
     loopback_stays_available(&profile);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn landlock_network_off_refuses_direct_launch() {
+    let root = tempfile::tempdir().unwrap();
+    let mut profile = profile(&root.path().canonicalize().unwrap());
+    profile.network = NetworkPolicy::Off;
+    expect_failure(
+        &serde_json::to_vec(&profile).unwrap(),
+        &[],
+        &["/bin/echo", "must not run"],
+        "network_off_unenforceable",
+    );
+}
+
+#[cfg(target_os = "linux")]
+fn assert_network_off_refuses_unavailable_bubblewrap() {
+    let root = tempfile::tempdir().unwrap();
+    let mut profile = profile(&root.path().canonicalize().unwrap());
+    profile.network = NetworkPolicy::Off;
+    profile.linux_mounts = Some(Default::default());
+    for fallback in [
+        cortexkit_sandbox::LandlockFallback::Refuse,
+        cortexkit_sandbox::LandlockFallback::Degrade,
+    ] {
+        profile.landlock_fallback = fallback;
+        expect_failure(
+            &serde_json::to_vec(&profile).unwrap(),
+            &[],
+            &["/bin/echo", "must not run"],
+            "network_off_unenforceable",
+        );
+    }
+
+    let availability = probe(Path::new(env!("CARGO_BIN_EXE_ck-sandbox-launch")));
+    assert_eq!(availability.network_on, Ok(()));
+    assert_eq!(
+        availability.network_off,
+        Err(FailureReason::NetworkOffUnenforceable)
+    );
 }
 
 #[cfg(target_os = "linux")]
@@ -550,6 +711,7 @@ else:
 fn landlock_fallback_is_opt_in_and_only_skips_mount_checks() {
     use cortexkit_sandbox::LandlockFallback;
 
+    assert_network_off_refuses_unavailable_bubblewrap();
     let root = tempfile::tempdir().unwrap();
     let root = root.path().canonicalize().unwrap();
     let mut profile = profile(&root);

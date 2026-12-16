@@ -2,8 +2,8 @@
 
 pub mod profile;
 pub use profile::{
-    LandlockFallback, LinuxMountPolicy, ReadPolicy, ReadableNames, SandboxDataPolicy,
-    SandboxProfile, SandboxProfileError, SocketScope, SANDBOX_PROFILE_VERSION,
+    LandlockFallback, LinuxMountPolicy, NetworkPolicy, ReadPolicy, ReadableNames,
+    SandboxDataPolicy, SandboxProfile, SandboxProfileError, SocketScope, SANDBOX_PROFILE_VERSION,
 };
 
 #[cfg(any(target_os = "macos", target_os = "linux"))]
@@ -12,6 +12,10 @@ mod launch;
 pub use launch::landlock_backend as landlock;
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 pub use launch::run_launcher;
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+mod probe;
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+pub use probe::probe;
 
 pub const SANDBOX_UNAVAILABLE_EXIT_CODE: i32 = 78;
 
@@ -57,8 +61,8 @@ impl std::fmt::Display for FailureReason {
 
 impl std::error::Error for FailureReason {}
 
-/// Sandbox availability with either network setting on Windows.
-#[cfg(windows)]
+/// Sandbox availability with either network setting.
+#[cfg(any(windows, target_os = "macos", target_os = "linux"))]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Availability {
     pub network_on: Result<(), FailureReason>,

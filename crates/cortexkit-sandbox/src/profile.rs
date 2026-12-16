@@ -29,6 +29,23 @@ impl fmt::Display for ReadPolicy {
     }
 }
 
+/// Whether the target keeps the caller's network access.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[non_exhaustive]
+#[serde(rename_all = "snake_case")]
+pub enum NetworkPolicy {
+    #[default]
+    Inherit,
+    /// Deny network operations on macOS, or require a private network namespace on Linux.
+    Off,
+}
+
+impl NetworkPolicy {
+    fn is_inherited(&self) -> bool {
+        *self == Self::Inherit
+    }
+}
+
 /// Whether mount-backed enforcement may be degraded to direct Landlock.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -227,6 +244,9 @@ pub struct SandboxProfile {
     pub v: u32,
     #[serde(default)]
     pub reads: ReadPolicy,
+    /// Inherit networking unless isolation is explicitly requested.
+    #[serde(default, skip_serializing_if = "NetworkPolicy::is_inherited")]
+    pub network: NetworkPolicy,
     /// Limit signals to the sandbox domain on Seatbelt and supported Landlock ABIs.
     #[serde(default)]
     pub scope_signals: bool,
@@ -388,6 +408,7 @@ impl SandboxProfile {
             deny_process_inspection: false,
             v: SANDBOX_PROFILE_VERSION,
             reads: ReadPolicy::AllowList,
+            network: NetworkPolicy::Inherit,
             scope_signals: false,
             case_insensitive_nested_write_denies: false,
             deny_authorization_services: false,
@@ -456,6 +477,7 @@ impl SandboxProfile {
             linux_mounts,
             v: self.v,
             reads: self.reads,
+            network: self.network,
             scope_signals: self.scope_signals,
             case_insensitive_nested_write_denies: self.case_insensitive_nested_write_denies,
             deny_authorization_services: self.deny_authorization_services,

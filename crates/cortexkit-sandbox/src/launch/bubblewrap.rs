@@ -3,7 +3,7 @@ use super::{
     read_profile_fd, verify_denies, LaunchArgs,
 };
 use crate::{
-    FailureReason, LandlockFallback, LinuxMountPolicy, ReadPolicy, SandboxProfile,
+    FailureReason, LandlockFallback, LinuxMountPolicy, NetworkPolicy, ReadPolicy, SandboxProfile,
     SANDBOX_PROFILE_VERSION,
 };
 use serde::{Deserialize, Serialize};
@@ -26,16 +26,22 @@ pub(super) fn launch(
     profile: SandboxProfile,
     reentry_prefix: &[OsString],
 ) -> Result<(), FailureReason> {
-    launch_with_probe(args, profile, reentry_prefix, probe)
+    launch_with_probe(args, profile, reentry_prefix, |network| {
+        probe_at(Path::new(BWRAP), network)
+    })
 }
 
 fn launch_with_probe(
     args: &LaunchArgs,
     profile: SandboxProfile,
     reentry_prefix: &[OsString],
-    probe: impl FnOnce() -> Result<Option<FailureReason>, FailureReason>,
+    probe: impl FnOnce(NetworkPolicy) -> Result<Option<FailureReason>, FailureReason>,
 ) -> Result<(), FailureReason> {
-    if let Some(reason) = probe()? {
+    let availability = probe(profile.network);
+    if profile.network == NetworkPolicy::Off && availability != Ok(None) {
+        return Err(FailureReason::NetworkOffUnenforceable);
+    }
+    if let Some(reason) = availability? {
         let profile = fallback_profile(profile, reason)?;
         apply_linux_sandbox(&profile, fallback_exact_write_denies(&profile))?;
         return exec_target(&args.command);
@@ -43,19 +49,18 @@ fn launch_with_probe(
     exec_bwrap(args, profile, reentry_prefix)
 }
 
-fn bwrap_command(path: &Path) -> Command {
+fn bwrap_command(path: &Path, network: NetworkPolicy) -> Command {
     let mut command = Command::new(path);
-    // Keep the network, PID namespace, devices and terminal the command had
-    // before launch. Prevent the payload from creating a user namespace of its own.
+    // Keep the PID namespace, devices and terminal the command had before
+    // launch. Prevent the payload from creating a user namespace of its own.
     command.args(["--unshare-user", "--disable-userns", "--dev-bind", "/", "/"]);
+    if network == NetworkPolicy::Off {
+        command.arg("--unshare-net");
+    }
     command
 }
 
-fn probe() -> Result<Option<FailureReason>, FailureReason> {
-    probe_at(Path::new(BWRAP))
-}
-
-fn probe_at(path: &Path) -> Result<Option<FailureReason>, FailureReason> {
+fn probe_at(path: &Path, network: NetworkPolicy) -> Result<Option<FailureReason>, FailureReason> {
     match std::fs::metadata(path) {
         Err(error) if error.kind() == io::ErrorKind::NotFound => {
             return Ok(Some(FailureReason::BubblewrapMissing))
@@ -63,7 +68,7 @@ fn probe_at(path: &Path) -> Result<Option<FailureReason>, FailureReason> {
         Err(_) => return Err(FailureReason::RuleRejected),
         Ok(_) => {}
     }
-    let output = bwrap_command(path)
+    let output = bwrap_command(path, network)
         .current_dir("/")
         .env("LC_ALL", "C")
         .args(["--", "/usr/bin/true"])
@@ -229,10 +234,11 @@ fn exec_bwrap(
     let snapshot =
         Snapshot::take(&profile, &executable).map_err(|_| FailureReason::RuleRejected)?;
     let die_with_parent = profile.die_with_parent;
+    let network = profile.network;
     let inner = prepare_inner(profile, &snapshot);
     let handoff = handoff::Handoff::new().map_err(rejected)?;
     let profile_fd = write_inner_launch(inner, handoff.payload_signals())?;
-    let mut command = bwrap_command(Path::new(BWRAP));
+    let mut command = bwrap_command(Path::new(BWRAP), network);
     if die_with_parent {
         command.arg("--die-with-parent");
     }
@@ -247,7 +253,7 @@ fn exec_bwrap(
         .arg(handoff::INNER_FD.to_string())
         .arg("--")
         .args(&args.command);
-    handoff.supervise(&mut command, args.failure_fd)
+    handoff.supervise(&mut command, args.failure_fd, network)
 }
 
 fn write_inner_launch(
@@ -331,7 +337,8 @@ pub(super) fn golden_mount_args(profile: &SandboxProfile, root: &Path) -> String
     use std::io::Read;
     let exe = std::env::current_exe().unwrap();
     let snapshot = Snapshot::take(profile, &exe).unwrap();
-    let (mut file, _data) = append_mounts(&mut Command::new(BWRAP), snapshot).unwrap();
+    let mut command = bwrap_command(Path::new(BWRAP), profile.network);
+    let (mut file, _data) = append_mounts(&mut command, snapshot).unwrap();
     let mut args = Vec::new();
     file.read_to_end(&mut args).unwrap();
     let root = root.to_str().unwrap();
@@ -343,7 +350,13 @@ pub(super) fn golden_mount_args(profile: &SandboxProfile, root: &Path) -> String
     // Drop the host temp directory's ancestor guards, not the fixture's guard.
     let start = fields.iter().position(|&arg| arg == root).unwrap() - 1;
     let mut redact = false;
-    fields[start..]
+    // Arguments before --args are not in the file holding the mount arguments.
+    let base = command
+        .get_args()
+        .take_while(|arg| *arg != "--args")
+        .map(|arg| format!("{}\n", arg.to_str().unwrap()))
+        .collect::<String>();
+    base + &fields[start..]
         .iter()
         .map(|arg| {
             let value = if redact {
@@ -354,7 +367,7 @@ pub(super) fn golden_mount_args(profile: &SandboxProfile, root: &Path) -> String
             redact = *arg == "--ro-bind-data";
             value + "\n"
         })
-        .collect()
+        .collect::<String>()
 }
 
 fn memfd(name: &std::ffi::CStr) -> io::Result<File> {

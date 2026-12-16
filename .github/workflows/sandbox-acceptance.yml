@@ -30,15 +30,19 @@ jobs:
         run: |
           cd /
           /usr/bin/bwrap --version
-          if ! LC_ALL=C /usr/bin/bwrap --unshare-user --disable-userns --dev-bind / / -- /usr/bin/true; then
+          if ! LC_ALL=C /usr/bin/bwrap --unshare-user --disable-userns --unshare-net --dev-bind / / -- /usr/bin/true; then
             # Only change the restriction on this disposable hosted VM.
             sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-            LC_ALL=C /usr/bin/bwrap --unshare-user --disable-userns --dev-bind / / -- /usr/bin/true
+            LC_ALL=C /usr/bin/bwrap --unshare-user --disable-userns --unshare-net --dev-bind / / -- /usr/bin/true
           fi
       - name: Run namespace and launch acceptance cases
         run: >-
           cargo test --locked -p cortexkit-sandbox --all-features
           --test sandbox_acceptance bubblewrap_ -- --ignored --test-threads=1
+      - name: Verify the private network namespace
+        run: >-
+          cargo test --locked -p cortexkit-sandbox --all-features
+          --test sandbox_acceptance bubblewrap_network_off_blocks_tcp_and_udp -- --exact --nocapture
 
   landlock:
     name: Sandbox acceptance (Linux direct Landlock fallback)

@@ -29,6 +29,8 @@ The `--failure-fd` pipe reports these reason codes:
   accept the supplied profile or launch arguments.
 - `bubblewrap_missing`, `user_namespaces_blocked`, or `landlock_unavailable`:
   a required backend could not run.
+- `network_off_unenforceable`: the Linux backend cannot provide the requested
+  network isolation. The target did not start.
 - `rule_rejected` or `deny_check_failed`: sandbox setup or verification failed.
 - `target_exec_failed`: confinement applied, but the OS could not execute the
   target, for example because the program was missing or not executable. This
@@ -48,6 +50,15 @@ The `--failure-fd` pipe reports these reason codes:
   requested. Direct Landlock splits read grants around the deny paths. Its
   Linux `list_directories` exception grants recursive directory listings for
   the named writable roots without granting reads of their file contents.
+- `network: off` opts into network isolation. Seatbelt denies network
+  operations, including connects and binds. On macOS that also covers local
+  Unix-domain sockets, such as the system log and the DNS resolver, so a target
+  that needs a local service socket cannot use `off`; descriptors it inherits
+  (stdio, pipes, a socketpair) keep working. On Linux, bubblewrap isolates the
+  target in a network namespace with only its own loopback; filesystem Unix
+  sockets still follow the mount policy. Omitting `network` (or setting it to
+  `inherit`) keeps the caller's network access, subject to the rest of the
+  profile.
 - `deny_writes_to_read_denied`, `deny_process_inspection`,
   `deny_authorization_services`, `case_insensitive_nested_write_denies`, and
   `socket_scope` are Seatbelt controls. `scope_signals` also applies on Landlock
@@ -70,12 +81,17 @@ mounts. Direct Landlock retains mandatory fallback write denies where possible,
 cannot subtract nested denies from existing broad grants, and does not mediate
 Unix socket connections. The downgrade reports and skips
 `denied_when_mounts_apply`, never `must_be_denied_after_apply`.
+`network: off` requires `linux_mounts` and working bubblewrap; it never falls
+back to direct Landlock, even when `landlock_fallback: degrade` is requested.
 
 On Linux the `landlock` module also exposes native application and secure
 path-opening helpers for embedders supplying their own policy. Applying native
 rules is irreversible in the launcher. Always stop on an application error.
 
+On macOS and Linux, `probe` runs the supplied launcher with minimal profiles
+and reports availability for both network choices. It does not cache results
+or validate the caller's actual profile.
+
 Windows callers can build the library, but cannot confine targets: `probe`
-reports `windows_runs_as_you` for both network choices. Release
-packaging should not ship the Cargo target's fail-closed platform stub. The
-Unix availability probe and internet-off enforcement are not implemented.
+reports `windows_runs_as_you` for both network choices. Release packaging
+should not ship the Cargo target's fail-closed platform stub.

@@ -1,4 +1,4 @@
-use crate::{FailureReason, SANDBOX_UNAVAILABLE_EXIT_CODE};
+use crate::{FailureReason, NetworkPolicy, SANDBOX_UNAVAILABLE_EXIT_CODE};
 use serde::{Deserialize, Serialize};
 use std::fs::File;
 use std::io::{self, Read};
@@ -45,6 +45,7 @@ impl Handoff {
         self,
         command: &mut Command,
         failure_fd: Option<RawFd>,
+        network: NetworkPolicy,
     ) -> Result<(), FailureReason> {
         let Self { reader, writer, .. } = self;
         let fd = writer.as_raw_fd();
@@ -67,7 +68,9 @@ impl Handoff {
         // Inherit stdio, the process group and the controlling terminal. The
         // caller's process-group signals still reach the payload.
         let mut child = command.spawn().map_err(|error| {
-            if error.kind() == io::ErrorKind::NotFound {
+            if network == NetworkPolicy::Off {
+                FailureReason::NetworkOffUnenforceable
+            } else if error.kind() == io::ErrorKind::NotFound {
                 FailureReason::BubblewrapMissing
             } else {
                 FailureReason::RuleRejected
@@ -90,22 +93,29 @@ impl Handoff {
             exit_with_status(status);
         }
         let _ = child.wait();
-        Err(decode_setup_failure(&bytes))
+        let early_failure = if network == NetworkPolicy::Off {
+            // Bubblewrap did not reach the inner launcher. It may have failed
+            // to create the requested network namespace after the preflight.
+            FailureReason::NetworkOffUnenforceable
+        } else {
+            FailureReason::RuleRejected
+        };
+        Err(decode_setup_failure(&bytes).unwrap_or(early_failure))
     }
 }
 
-fn decode_setup_failure(bytes: &[u8]) -> FailureReason {
+fn decode_setup_failure(bytes: &[u8]) -> Option<FailureReason> {
     let detail = bytes.strip_prefix(COMPLETE).unwrap_or(bytes);
     [
         FailureReason::LandlockUnavailable,
         FailureReason::ProfileInvalid,
         FailureReason::ProfileVersionMismatch,
+        FailureReason::RuleRejected,
         FailureReason::DenyCheckFailed,
         FailureReason::TargetExecFailed,
     ]
     .into_iter()
     .find(|reason| detail.strip_suffix(b"\n") == Some(reason.code().as_bytes()))
-    .unwrap_or(FailureReason::RuleRejected)
 }
 
 #[cfg(test)]
@@ -113,7 +123,7 @@ fn decode_setup_failure(bytes: &[u8]) -> FailureReason {
 fn inner_exec_failure_keeps_its_reason_after_setup_ack() {
     assert_eq!(
         decode_setup_failure(b"Ctarget_exec_failed\n"),
-        FailureReason::TargetExecFailed
+        Some(FailureReason::TargetExecFailed)
     );
 }
 
