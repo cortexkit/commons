@@ -3,7 +3,7 @@
   "op_additions": [
     {"op": "prepare", "codes": ["agent_data_waiting"]},
     {"op": "export", "codes": ["agent_data_waiting"]},
-    {"op": "diverged", "codes": ["carried_stream_invalid"]},
+    {"op": "diverged", "codes": ["carried_stream_invalid", "floor_unsupported"]},
     {"op": "import", "codes": ["carried_stream_invalid", "floor_unsupported", "not_waiting"]},
     {"op": "activate", "codes": ["carried_changed", "not_waiting"]}
   ],
@@ -125,6 +125,12 @@
       "op": "import",
       "driver": "abort",
       "body": {"code": "floor_unsupported", "message": "This format requires the untrimmed stream."}
+    },
+    {
+      "name": "comparison requires a whole stream",
+      "op": "diverged",
+      "driver": "abort",
+      "body": {"code": "floor_unsupported", "message": "Comparing stream 89abcdef0123456789abcdef01234567 requires its trimmed prefix."}
     },
     {
       "name": "activate changed or omitted carried and holds as a fork",

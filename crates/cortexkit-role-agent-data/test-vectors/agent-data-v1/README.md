@@ -55,10 +55,10 @@ samples without these members are unchanged.
 
 `carried-streams.json` shows a late import, a move import with matching
 `activate` and `diverged` requests, a `describe` reply advertising
-`carried_import`, and the five carried-stream refusals with their driver
-actions and per-op additions. The `agent.waiting_for` request and both
-replies (waiting or not) belong to the Agents and Projects read, not the
-ten participant ops.
+`carried_import`, and the six carried-stream refusals with their driver
+actions and additions to each op's allowed refusal codes. The
+`agent.waiting_for` request and both replies (waiting or not) belong to the
+Agents and Projects read, not the ten participant ops.
 The ids and digests are synthetic.
 
 `SHA256SUMS` pins every file in this directory, this README included, in

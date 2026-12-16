@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.1
+
+- Allow `diverged` to refuse `floor_unsupported` when comparing a trimmed
+  carried stream in a format that needs whole streams. Drivers must accept
+  this refusal on `diverged` and abort without retrying, as on `import`,
+  before participants emit it.
+
 ## 0.5.0
 
 - Type the streams that travel with an agent even when a computer does not

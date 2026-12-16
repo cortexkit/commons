@@ -353,7 +353,7 @@ code outside the closed set is in no row.
 | status | `caller_forbidden`, `invalid_request`, `unavailable` |
 | prepare | `caller_forbidden`, `invalid_request`, `unavailable`, `id_reused`, `unknown_ref`, `invalid_state`, `busy`, `not_exportable`, `participant_failed`, `agent_data_waiting` |
 | export | `caller_forbidden`, `invalid_request`, `unavailable`, `id_reused`, `unknown_ref`, `invalid_state`, `cut_unknown`, `participant_failed`, `agent_data_waiting` |
-| diverged | `caller_forbidden`, `invalid_request`, `unavailable`, `external_not_present`, `cut_not_ready`, `incompatible_version`, `carried_stream_invalid` |
+| diverged | `caller_forbidden`, `invalid_request`, `unavailable`, `external_not_present`, `cut_not_ready`, `incompatible_version`, `carried_stream_invalid`, `floor_unsupported` |
 | import | `caller_forbidden`, `invalid_request`, `unavailable`, `id_reused`, `invalid_state`, `cut_not_ready`, `incompatible_version`, `digest_mismatch`, `busy`, `local_advanced`, `participant_failed`, `carried_stream_invalid`, `floor_unsupported`, `not_waiting` |
 | activate | `caller_forbidden`, `invalid_request`, `unavailable`, `id_reused`, `invalid_state`, `cut_unknown`, `external_not_present`, `busy`, `local_advanced`, `digest_mismatch`, `participant_failed`, `carried_changed`, `not_waiting` |
 | abort | `caller_forbidden`, `invalid_request`, `unavailable`, `id_reused`, `invalid_state`, `digest_mismatch` |
@@ -554,6 +554,10 @@ On the receiver, before import: compare this Mac's copy with the cut.
   the receiving Mac must be upgraded first. A participant whose `diverged`
   reads the incoming cut answers `incompatible_version` instead of
   `unknown` when it can't parse the cut's items.
+- A participant whose `diverged` must compare a carried stream with
+  `floor > 0` and whose format needs whole streams refuses
+  `floor_unsupported`; the refusal is terminal and never retried, and the
+  driver aborts as on `import`.
 - A read. No step change.
 
 ### 7.7 `agent_data.import {refs, cutId, sourceCutId?}`
@@ -770,7 +774,8 @@ the module was installed.
   resumes the hash and compares. A mismatch, `digest_unindexed`,
   `below_floor`, or `offset_out_of_range` from the door refuses
   `carried_stream_invalid` with `detail: {sessionRef, reason}`. A format that
-  needs whole streams refuses `floor_unsupported` when `floor > 0`.
+  needs whole streams refuses `floor_unsupported` on `import` or `diverged`
+  when it must read or compare a carried stream with `floor > 0`.
 - **After reading**, the participant's normal import path applies unchanged:
   the same checks, staging, approvals and per-computer rules.
 - **Activate** carries the same `carried` value as the `import` for that

@@ -525,7 +525,7 @@ fn carried_request_and_reply_vectors_round_trip() {
 fn carried_refusal_vectors_round_trip_and_pin_actions() {
     let file = load("carried-streams.json");
     let refusals = cases(&file, "refusals");
-    assert_eq!(refusals.len(), 5);
+    assert_eq!(refusals.len(), 6);
     for case in refusals {
         let name = name(case);
         let body: ErrorBody = round_trip(name, &case["body"]);

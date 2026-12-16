@@ -729,6 +729,7 @@ pub fn allowed_refusals(op: Op) -> &'static [RefusalCode] {
             C::CutNotReady,
             C::IncompatibleVersion,
             C::CarriedStreamInvalid,
+            C::FloorUnsupported,
         ],
         Op::Prepare => &[
             C::CallerForbidden,
@@ -1109,6 +1110,17 @@ mod tests {
             RefusalCode::CutNotReady.driver_action(),
             DriverAction::RetryWithinStep
         );
+    }
+
+    #[test]
+    fn diverged_may_refuse_floor_unsupported() {
+        let code = RefusalCode::FloorUnsupported;
+        for op in [Op::Diverged, Op::Import] {
+            assert!(may_refuse(op, &code), "{op:?}");
+            assert_eq!(driver_action_for(op, &code), DriverAction::Abort, "{op:?}");
+        }
+        assert!(!code.retryable());
+        assert!(!may_refuse(Op::Diverged, &RefusalCode::NotWaiting));
     }
 
     #[test]
