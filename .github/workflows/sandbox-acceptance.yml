@@ -53,6 +53,12 @@ jobs:
           if grep -q 'Skipping the bubblewrap descriptor handoff' kept-fds.log; then
             echo 'the payload branch was skipped'; exit 1
           fi
+      - name: Require caller-owned hooks on bubblewrap
+        # With CK_HOOK_REQUIRE_BACKEND set, the case fails instead of skipping
+        # when it can't reach the bubblewrap backend.
+        run: >-
+          CK_HOOK_REQUIRE_BACKEND=bubblewrap cargo test --locked -p cortexkit-sandbox --all-features
+          --test launch_hooks caller_bubblewrap_distinguishes_setup_and_target_outcomes -- --exact
 
   landlock:
     name: Sandbox acceptance (Linux direct Landlock fallback)

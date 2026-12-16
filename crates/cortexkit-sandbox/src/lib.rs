@@ -11,11 +11,28 @@ mod launch;
 #[cfg(target_os = "linux")]
 pub use launch::landlock_backend as landlock;
 #[cfg(any(target_os = "macos", target_os = "linux"))]
-pub use launch::run_launcher;
+pub use launch::{
+    run_launcher, run_launcher_with, AppliedChecks, DenyChecks, HookError, InnerFailure,
+    LaunchError, LaunchEvent, LaunchFailure, LaunchHooks, LaunchPhase, MountPlan, ReasonDelivery,
+};
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 mod probe;
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 pub use probe::probe;
+
+mod native;
+pub use native::{probe_native, NativeBackend, NativeSupport, SignalScope};
+
+/// Render and inspect launch plans without applying confinement.
+#[cfg(all(
+    feature = "test-support",
+    any(target_os = "macos", target_os = "linux")
+))]
+pub mod test_support {
+    #[cfg(target_os = "linux")]
+    pub use crate::launch::test_support::*;
+    pub use crate::launch::{render_seatbelt, render_seatbelt_with_exec};
+}
 
 pub const SANDBOX_UNAVAILABLE_EXIT_CODE: i32 = 78;
 
@@ -90,4 +107,9 @@ fn windows_probe_refuses_both_network_choices() {
         availability.network_off,
         Err(FailureReason::WindowsRunsAsYou)
     );
+    let native = probe_native();
+    assert_eq!(native.backend, Err(FailureReason::WindowsRunsAsYou));
+    assert_eq!(native.effective_landlock_abi, None);
+    assert_eq!(native.required_landlock_abi, None);
+    assert_eq!(native.signal_scope, SignalScope::NotEnforced);
 }

@@ -4,6 +4,10 @@
 //! NUL-free profile, passes stable pointers to `sandbox_init`, and frees only
 //! error buffers allocated by that API.
 
+#[cfg(any(target_os = "macos", test))]
+use super::{after_apply, check_denies, AppliedChecks, LaunchEvent, LaunchHooks, Rejected};
+#[cfg(any(target_os = "macos", test))]
+use crate::{NativeBackend, SignalScope};
 use crate::{NetworkPolicy, ReadPolicy, ReadableNames, SandboxProfile};
 use std::collections::BTreeSet;
 #[cfg(target_os = "macos")]
@@ -26,8 +30,7 @@ unsafe extern "C" {
 }
 
 #[cfg(target_os = "macos")]
-pub(super) fn apply(profile: &SandboxProfile, exec_reads: &[PathBuf]) -> Result<(), String> {
-    let source = render_profile_with_exec(profile, exec_reads)?;
+pub(super) fn apply_native(source: String) -> Result<(), String> {
     let source = CString::new(source)
         .map_err(|_| "generated Seatbelt profile contains a NUL byte".to_string())?;
     let mut error_buffer = ptr::null_mut();
@@ -54,12 +57,36 @@ pub(super) fn apply(profile: &SandboxProfile, exec_reads: &[PathBuf]) -> Result<
     Err(message)
 }
 
-#[cfg(test)]
-pub(super) fn render_profile(profile: &SandboxProfile) -> Result<String, String> {
+#[cfg(any(target_os = "macos", test))]
+pub(super) fn apply_with(
+    profile: &SandboxProfile,
+    exec_reads: &[PathBuf],
+    hooks: &mut dyn LaunchHooks,
+    install: impl FnOnce(String) -> Result<(), String>,
+) -> Result<(), Rejected> {
+    render_profile_with_exec(profile, exec_reads)
+        .and_then(install)
+        .map_err(|error| Rejected::rule(format!("failed to apply Seatbelt profile: {error}")))?;
+    if profile.scope_signals {
+        hooks.report(&LaunchEvent::SignalScope {
+            backend: NativeBackend::Seatbelt,
+            scope: SignalScope::SameCommand,
+        });
+    }
+    let checks = AppliedChecks::new(profile, false);
+    check_denies(hooks, &checks)?;
+    after_apply(hooks, &checks)
+}
+
+/// Render the launch profile without applying it or adding target-specific
+/// read grants. Use [`render_profile_with_exec`] to include those grants.
+#[cfg(any(test, feature = "test-support"))]
+pub fn render_profile(profile: &SandboxProfile) -> Result<String, String> {
     render_profile_with_exec(profile, &[])
 }
 
-fn render_profile_with_exec(
+/// Render the launch profile with the specified executable/interpreter reads.
+pub fn render_profile_with_exec(
     profile: &SandboxProfile,
     exec_reads: &[PathBuf],
 ) -> Result<String, String> {

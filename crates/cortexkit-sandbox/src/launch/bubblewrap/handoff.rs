@@ -1,13 +1,14 @@
-use super::super::fds;
-use crate::{FailureReason, NetworkPolicy, SANDBOX_UNAVAILABLE_EXIT_CODE};
+use super::super::{fds, Fault, LaunchFailure, Rejected};
+use crate::{FailureReason, InnerFailure, LaunchHooks, NetworkPolicy, ReasonDelivery};
 use serde::{Deserialize, Serialize};
 use std::fs::File;
 use std::io::{self, Read};
 use std::os::fd::{AsRawFd, FromRawFd, RawFd};
 use std::os::unix::process::{CommandExt, ExitStatusExt};
-use std::process::{self, Command, ExitStatus};
+use std::process::{self, Child, Command, ExitStatus};
 
 pub(super) const COMPLETE: &[u8; 1] = b"C";
+pub(super) const FAILED: &[u8; 1] = b"F";
 
 pub(super) struct Handoff {
     reader: File,
@@ -22,9 +23,16 @@ impl Handoff {
         if unsafe { libc::pipe2(fds.as_mut_ptr(), libc::O_CLOEXEC) } < 0 {
             return Err(io::Error::last_os_error());
         }
+        // SAFETY: pipe2 returned two newly owned descriptors.
+        let (reader, writer) = unsafe { (File::from_raw_fd(fds[0]), File::from_raw_fd(fds[1])) };
+        // SAFETY: this changes only the status flags of the live read end;
+        // the independently opened write end remains blocking.
+        if unsafe { libc::fcntl(reader.as_raw_fd(), libc::F_SETFL, libc::O_NONBLOCK) } < 0 {
+            return Err(io::Error::last_os_error());
+        }
         Ok(Self {
-            reader: unsafe { File::from_raw_fd(fds[0]) },
-            writer: unsafe { File::from_raw_fd(fds[1]) },
+            reader,
+            writer,
             // Both the supervisor and bwrap's monitor are in the terminal's
             // foreground group. Install the ignores before spawn so the
             // monitor inherits them and waits for the payload's real status.
@@ -50,12 +58,18 @@ impl Handoff {
         failure_fd: Option<RawFd>,
         network: NetworkPolicy,
         keep_fds: &[RawFd],
-    ) -> Result<(), FailureReason> {
-        let Self { reader, writer, .. } = self;
+        reasons: ReasonDelivery,
+        hooks: &mut dyn LaunchHooks,
+    ) -> Result<(), Fault> {
+        let Self {
+            mut reader, writer, ..
+        } = self;
         let fd = writer.as_raw_fd();
         let payload_fds = keep_fds.to_vec();
         // Keep the fresh pipe's own descriptor number. A fixed slot could
         // replace a descriptor the caller asked to pass through unchanged.
+        // SAFETY: the writer and kept descriptors are live at spawn, and
+        // the child changes their flags using only async-signal-safe fcntl.
         unsafe {
             command.pre_exec(move || {
                 fds::set_cloexec(fd, false)?;
@@ -65,48 +79,133 @@ impl Handoff {
         // Inherit stdio, the process group and the controlling terminal. The
         // caller's process-group signals still reach the payload.
         let mut child = command.spawn().map_err(|error| {
-            if network == NetworkPolicy::Off {
+            let reason = if network == NetworkPolicy::Off {
                 FailureReason::NetworkOffUnenforceable
             } else if error.kind() == io::ErrorKind::NotFound {
                 FailureReason::BubblewrapMissing
             } else {
                 FailureReason::RuleRejected
-            }
+            };
+            Rejected::new(
+                reason,
+                format!(
+                    "cannot execute {}: {error}",
+                    command.get_program().to_string_lossy()
+                ),
+            )
         })?;
         drop(writer);
         // The supervisor must not keep an extra copy after bwrap takes over.
         for &fd in keep_fds {
             unsafe { libc::close(fd) };
         }
-        // Bubblewrap closes extra descriptors in its monitor. The inner
-        // launcher then holds the writer until exec (or until it reports an
-        // error). Read before waiting: a successful target can be long-lived.
-        let mut bytes = Vec::new();
-        let read = reader.take(128).read_to_end(&mut bytes);
-        if read.is_ok() && bytes == COMPLETE {
-            if let Some(fd) = failure_fd {
-                // The caller must receive EOF before the target exits.
-                unsafe { libc::close(fd) };
-            }
-            let status = child
-                .wait()
-                .unwrap_or_else(|_| process::exit(SANDBOX_UNAVAILABLE_EXIT_CODE));
-            exit_with_status(status);
-        }
-        let _ = child.wait();
-        let early_failure = if network == NetworkPolicy::Off {
-            // Bubblewrap did not reach the inner launcher. It may have failed
-            // to create the requested network namespace after the preflight.
+        let early_reason = if network == NetworkPolicy::Off {
+            // Namespace setup can fail even after the initial probe succeeded.
             FailureReason::NetworkOffUnenforceable
         } else {
             FailureReason::RuleRejected
         };
-        Err(decode_setup_failure(&bytes).unwrap_or(early_failure))
+        let (bytes, exited) = watch_setup(&mut reader, &mut child, early_reason)?;
+        drop(reader);
+        if bytes == COMPLETE {
+            if let Some(fd) = failure_fd {
+                // The caller must receive EOF before the target exits.
+                unsafe { libc::close(fd) };
+            }
+            let status = exited.map_or_else(|| child.wait(), Ok).map_err(|error| {
+                Fault::AfterPipeClosed(Rejected::rule(format!(
+                    "cannot wait for bubblewrap: {error}"
+                )))
+            })?;
+            exit_with_status(status);
+        }
+        let status = exited.map_or_else(|| child.wait(), Ok).map_err(|error| {
+            Rejected::new(early_reason, format!("cannot wait for bubblewrap: {error}"))
+        })?;
+        let code = (reasons == ReasonDelivery::FailureFd)
+            .then(|| decode_setup_failure(&bytes))
+            .flatten();
+        let failure = InnerFailure {
+            reason: code.unwrap_or(early_reason),
+            status,
+            reported: match reasons {
+                ReasonDelivery::FailureFd => code.is_some(),
+                ReasonDelivery::Caller => bytes == FAILED,
+            },
+        };
+        Err(Fault::Inner(LaunchFailure {
+            reason: failure.reason,
+            exit_code: hooks.on_inner_failure(&failure),
+        }))
     }
 }
 
+fn watch_setup(
+    reader: &mut File,
+    child: &mut Child,
+    early_reason: FailureReason,
+) -> Result<(Vec<u8>, Option<ExitStatus>), Rejected> {
+    let read = |reader: &mut File, bytes: &mut Vec<u8>| {
+        drain_setup(reader, bytes).map_err(|error| {
+            Rejected::new(
+                early_reason,
+                format!("cannot read bubblewrap setup descriptor: {error}"),
+            )
+        })
+    };
+    let mut bytes = Vec::new();
+    loop {
+        if read(reader, &mut bytes)? {
+            // EOF can arrive as soon as the target execs. Do not wait for a
+            // long-lived target before closing the supervisor's failure pipe.
+            return Ok((bytes, None));
+        }
+        if let Some(status) = child.try_wait().map_err(|error| {
+            Rejected::new(early_reason, format!("cannot wait for bubblewrap: {error}"))
+        })? {
+            // A surviving writer can keep the descriptor open, but the child
+            // cannot write anything else. Drain what is ready without waiting.
+            read(reader, &mut bytes)?;
+            return Ok((bytes, Some(status)));
+        }
+        let mut fd = libc::pollfd {
+            fd: reader.as_raw_fd(),
+            events: libc::POLLIN,
+            revents: 0,
+        };
+        // SAFETY: fd is an initialized pollfd for the live setup pipe. A
+        // finite timeout lets the loop notice child exit even without pipe EOF.
+        if unsafe { libc::poll(&mut fd, 1, 25) } < 0 {
+            let error = io::Error::last_os_error();
+            if error.kind() != io::ErrorKind::Interrupted {
+                return Err(Rejected::new(
+                    early_reason,
+                    format!("cannot poll bubblewrap setup descriptor: {error}"),
+                ));
+            }
+        }
+    }
+}
+
+fn drain_setup(reader: &mut File, bytes: &mut Vec<u8>) -> io::Result<bool> {
+    let mut buffer = [0; 128];
+    while bytes.len() < buffer.len() {
+        let remaining = buffer.len() - bytes.len();
+        match reader.read(&mut buffer[..remaining]) {
+            Ok(0) => return Ok(true),
+            Ok(n) => bytes.extend_from_slice(&buffer[..n]),
+            Err(error) if error.kind() == io::ErrorKind::WouldBlock => return Ok(false),
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+            Err(error) => return Err(error),
+        }
+    }
+    // A valid setup message is shorter than the cap. Stop reading and let the
+    // caller close the read end instead of waiting for an overlong message.
+    Ok(true)
+}
+
 fn decode_setup_failure(bytes: &[u8]) -> Option<FailureReason> {
-    let detail = bytes.strip_prefix(COMPLETE).unwrap_or(bytes);
+    let reason_bytes = bytes.strip_prefix(COMPLETE).unwrap_or(bytes);
     [
         FailureReason::LandlockUnavailable,
         FailureReason::ProfileInvalid,
@@ -116,7 +215,7 @@ fn decode_setup_failure(bytes: &[u8]) -> Option<FailureReason> {
         FailureReason::TargetExecFailed,
     ]
     .into_iter()
-    .find(|reason| detail.strip_suffix(b"\n") == Some(reason.code().as_bytes()))
+    .find(|reason| reason_bytes.strip_suffix(b"\n") == Some(reason.code().as_bytes()))
 }
 
 #[cfg(test)]
@@ -131,13 +230,129 @@ fn inner_exec_failure_keeps_its_reason_after_setup_ack() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::launch::hooks::DefaultHooks;
     use std::os::unix::net::UnixStream;
-    use std::time::Duration;
+    use std::process::ExitCode;
+    use std::time::{Duration, Instant};
 
     #[test]
     #[ignore]
     fn handoff_child() {
-        if std::env::var_os("CK_HANDOFF_CHILD").is_none() {
+        let Some(mode) = std::env::var_os("CK_HANDOFF_CHILD") else {
+            return;
+        };
+        if mode == "refuse" {
+            let handoff = Handoff::new().unwrap();
+            let mut child = Command::new("/bin/bash");
+            child.args([
+                "-c",
+                "printf 'Ctarget_exec_failed\\n' >&\"$1\"; exit 43",
+                "handoff",
+                &handoff.writer_fd().to_string(),
+            ]);
+            let failure = handoff
+                .supervise(
+                    &mut child,
+                    None,
+                    NetworkPolicy::Inherit,
+                    &[],
+                    ReasonDelivery::FailureFd,
+                    &mut DefaultHooks,
+                )
+                .unwrap_err();
+            let Fault::Inner(failure) = failure else {
+                panic!("expected a forwarded failure")
+            };
+            assert_eq!(failure.reason, FailureReason::TargetExecFailed);
+            assert_eq!(failure.exit_code, ExitCode::from(43));
+            return;
+        }
+        if mode == "caller" {
+            struct Hooks(bool);
+            impl LaunchHooks for Hooks {
+                fn on_inner_failure(&mut self, failure: &InnerFailure) -> ExitCode {
+                    assert_eq!(failure.status.code(), Some(43));
+                    assert_eq!(failure.reason, FailureReason::RuleRejected);
+                    assert_eq!(failure.reported, self.0);
+                    ExitCode::from(52)
+                }
+            }
+            for (script, reported) in [("printf F >&\"$1\"; exit 43", true), ("exit 43", false)] {
+                let handoff = Handoff::new().unwrap();
+                let mut child = Command::new("/bin/bash");
+                child.args(["-c", script, "handoff", &handoff.writer_fd().to_string()]);
+                let failure = handoff
+                    .supervise(
+                        &mut child,
+                        None,
+                        NetworkPolicy::Inherit,
+                        &[],
+                        ReasonDelivery::Caller,
+                        &mut Hooks(reported),
+                    )
+                    .unwrap_err();
+                let Fault::Inner(failure) = failure else {
+                    panic!("expected a forwarded failure");
+                };
+                assert_eq!(failure.exit_code, ExitCode::from(52));
+            }
+            return;
+        }
+        if mode == "signal" || mode == "linger" {
+            let handoff = Handoff::new().unwrap();
+            let mut child = Command::new("/bin/bash");
+            let script = if mode == "signal" {
+                "kill -TERM \"$$\""
+            } else {
+                r#"
+                ( : >"$2/holding"; while [ -d "$2" ] && [ ! -e "$2/release" ]; do sleep 0.02; done ) </dev/null >/dev/null 2>&1 &
+                while [ ! -e "$2/holding" ]; do sleep 0.02; done
+                printf 'deny_check_failed\n' >&"$1"
+                exit 43
+                "#
+            };
+            child.args(["-c", script, "handoff", &handoff.writer_fd().to_string()]);
+            if let Some(directory) = std::env::var_os("CK_HANDOFF_LINGER_DIR") {
+                child.arg(directory);
+            }
+            struct Hooks {
+                signaled: bool,
+                called: bool,
+            }
+            impl LaunchHooks for Hooks {
+                fn on_inner_failure(&mut self, failure: &InnerFailure) -> ExitCode {
+                    self.called = true;
+                    if self.signaled {
+                        assert_eq!(failure.status.signal(), Some(libc::SIGTERM));
+                        assert_eq!(failure.reason, FailureReason::RuleRejected);
+                        assert!(!failure.reported);
+                    } else {
+                        assert_eq!(failure.status.code(), Some(43));
+                        assert_eq!(failure.reason, FailureReason::DenyCheckFailed);
+                        assert!(failure.reported);
+                    }
+                    ExitCode::from(52)
+                }
+            }
+            let mut hooks = Hooks {
+                signaled: mode == "signal",
+                called: false,
+            };
+            let failure = handoff
+                .supervise(
+                    &mut child,
+                    None,
+                    NetworkPolicy::Inherit,
+                    &[],
+                    ReasonDelivery::FailureFd,
+                    &mut hooks,
+                )
+                .unwrap_err();
+            let Fault::Inner(failure) = failure else {
+                panic!("expected a forwarded failure")
+            };
+            assert!(hooks.called);
+            assert_eq!(failure.exit_code, ExitCode::from(52));
             return;
         }
         fds::set_cloexec(4, true).unwrap();
@@ -150,8 +365,73 @@ mod tests {
             &handoff.writer_fd().to_string(),
         ]);
         handoff
-            .supervise(&mut inner, None, NetworkPolicy::Off, &[4])
+            .supervise(
+                &mut inner,
+                None,
+                NetworkPolicy::Off,
+                &[4],
+                ReasonDelivery::FailureFd,
+                &mut DefaultHooks,
+            )
             .unwrap();
+    }
+
+    fn supervisor(mode: &str) -> Command {
+        let mut command = Command::new(std::env::current_exe().unwrap());
+        command
+            .args([
+                "--exact",
+                "launch::bubblewrap::handoff::tests::handoff_child",
+                "--ignored",
+            ])
+            .env("CK_HANDOFF_CHILD", mode);
+        command
+    }
+
+    #[test]
+    fn bubblewrap_handoff_forwards_inner_selected_exit_code() {
+        let output = supervisor("refuse").output().unwrap();
+        assert!(output.status.success(), "{output:?}");
+    }
+
+    #[test]
+    fn bubblewrap_handoff_classifies_caller_refusal_without_a_reason_code() {
+        let output = supervisor("caller").output().unwrap();
+        assert!(output.status.success(), "{output:?}");
+    }
+
+    #[test]
+    fn bubblewrap_handoff_reports_signal_before_acknowledgement() {
+        let output = supervisor("signal").output().unwrap();
+        assert!(output.status.success(), "{output:?}");
+    }
+
+    #[test]
+    fn bubblewrap_handoff_finishes_with_a_lingering_setup_writer() {
+        let fixture = tempfile::tempdir().unwrap();
+        let directory = fixture.path();
+        let mut child = supervisor("linger")
+            .env("CK_HANDOFF_LINGER_DIR", directory)
+            .stdout(process::Stdio::piped())
+            .stderr(process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let exited = loop {
+            if child.try_wait().unwrap().is_some() {
+                break true;
+            }
+            if Instant::now() >= deadline {
+                break false;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        };
+        // Release the writer even if the supervisor did not finish in time.
+        std::fs::write(directory.join("release"), b"").unwrap();
+        let output = child.wait_with_output().unwrap();
+        assert!(directory.join("holding").exists(), "{output:?}");
+        assert!(exited, "supervisor waited for a surviving setup writer");
+        assert!(output.status.success(), "{output:?}");
     }
 
     #[test]
@@ -160,14 +440,7 @@ mod tests {
         reader
             .set_read_timeout(Some(Duration::from_secs(2)))
             .unwrap();
-        let mut supervisor = Command::new(std::env::current_exe().unwrap());
-        supervisor
-            .args([
-                "--exact",
-                "launch::bubblewrap::handoff::tests::handoff_child",
-                "--ignored",
-            ])
-            .env("CK_HANDOFF_CHILD", "1");
+        let mut supervisor = supervisor("1");
         let fd = writer.as_raw_fd();
         unsafe {
             supervisor.pre_exec(move || {

@@ -1,6 +1,6 @@
-use crate::{FailureReason, SandboxProfile, SANDBOX_PROFILE_VERSION};
+use crate::{FailureReason, NativeBackend, SandboxProfile, SANDBOX_PROFILE_VERSION};
 #[cfg(target_os = "linux")]
-use crate::{NetworkPolicy, ReadPolicy};
+use crate::{NetworkPolicy, ReadPolicy, SignalScope};
 use std::ffi::OsString;
 use std::fs::File;
 use std::io::{self, Read, Write};
@@ -12,12 +12,51 @@ use std::process::Command;
 #[cfg(target_os = "linux")]
 mod bubblewrap;
 mod fds;
+mod hooks;
+use hooks::DefaultHooks;
+pub use hooks::{
+    AppliedChecks, DenyChecks, HookError, InnerFailure, LaunchError, LaunchEvent, LaunchFailure,
+    LaunchHooks, LaunchPhase, MountPlan, ReasonDelivery,
+};
 #[cfg(target_os = "linux")]
 pub mod landlock_backend;
 #[cfg(test)]
 mod parity;
-#[cfg(any(target_os = "macos", test))]
+#[cfg(any(target_os = "macos", test, feature = "test-support"))]
 mod seatbelt;
+#[cfg(all(target_os = "linux", any(test, feature = "test-support")))]
+pub mod test_support;
+
+#[cfg(feature = "test-support")]
+pub use seatbelt::{
+    render_profile as render_seatbelt, render_profile_with_exec as render_seatbelt_with_exec,
+};
+
+#[cfg(target_os = "linux")]
+pub(super) fn probe_native() -> crate::NativeSupport {
+    let abi = landlock_backend::native_abi();
+    let required = landlock_backend::REQUIRED_WRITE_ABI as u32;
+    let backend = bubblewrap::probe_native().and_then(|fallback| {
+        if abi.is_none_or(|abi| abi < required) {
+            return Err(FailureReason::LandlockUnavailable);
+        }
+        Ok(if fallback.is_some() {
+            NativeBackend::Landlock
+        } else {
+            NativeBackend::Bubblewrap
+        })
+    });
+    crate::NativeSupport {
+        backend,
+        effective_landlock_abi: abi,
+        required_landlock_abi: Some(required),
+        signal_scope: if abi.is_some_and(|abi| abi >= landlock_backend::SIGNAL_ABI as u32) {
+            SignalScope::SameCommand
+        } else {
+            SignalScope::NotEnforced
+        },
+    }
+}
 
 /// Apply a profile and replace this process with the target. Bubblewrap runs
 /// the same executable again, inserting `reentry_prefix` before its options.
@@ -38,34 +77,224 @@ pub unsafe fn run_launcher(
     reentry_prefix: &[OsString],
     allow_profile_file: bool,
 ) -> Result<(), FailureReason> {
-    let (args, valid) = LaunchArgs::parse(args, allow_profile_file);
-    let result = if valid {
-        launch(&args, reentry_prefix)
-    } else {
-        Err(FailureReason::ProfileInvalid)
-    };
-    if let Err(reason) = result {
-        if let Some(fd) = args.failure_fd {
-            let _ = write_reason(fd, reason);
-        }
-    }
-    result
+    run(
+        LaunchArgs::parse(args, allow_profile_file, false),
+        reentry_prefix,
+        None,
+        &[],
+        &mut DefaultHooks,
+    )
+    .map_err(|error| error.reason)
 }
 
-fn launch(args: &LaunchArgs, reentry_prefix: &[OsString]) -> Result<(), FailureReason> {
+/// Apply confinement and exec with caller-supplied hooks. Start with `Outer`;
+/// the same executable is called again with the re-entry prefix followed by
+/// `--bwrap-inner` and must opt into `Inner` with its own hooks. An explicit
+/// phase that does not match the arguments is refused.
+///
+/// On failure, return the exit code in [`LaunchFailure`] and never retry in
+/// this process. Outer calls `on_inner_failure` for a reported Inner failure
+/// or an exit before the setup acknowledgement. Only the failing process's
+/// `on_failure` sees its local diagnostic.
+///
+/// `reasons` explicitly selects whether `--failure-fd` is required or forbidden.
+/// Start the re-entered launcher with the same reason delivery mode. In `Caller`
+/// mode its private `--setup-fd` signals setup success or refusal, never a
+/// reason code. Open `caller_fds` (all at least 3) stay available in the
+/// current launcher and are marked close-on-exec. They must be distinct from
+/// the profile, failure, setup and kept descriptors; they never reach another
+/// launcher or the target.
+///
+/// # Safety
+/// Use only in a dedicated, single-threaded launcher. The process must own all
+/// inherited descriptors, and no Rust object may still own one of the raw
+/// descriptors passed in the arguments or closed by the sweep. The arguments
+/// (including reserved internal flags) and hooks must come from the trusted caller.
+/// Ownership of `caller_fds` remains with the caller; keep them open while the
+/// launcher may use them, and do not clear their close-on-exec flag in a hook.
+pub unsafe fn run_launcher_with(
+    args: impl IntoIterator<Item = OsString>,
+    reentry_prefix: &[OsString],
+    allow_profile_file: bool,
+    phase: LaunchPhase,
+    reasons: ReasonDelivery,
+    caller_fds: &[RawFd],
+    hooks: &mut dyn LaunchHooks,
+) -> Result<(), LaunchFailure> {
+    run(
+        LaunchArgs::parse(
+            args,
+            allow_profile_file,
+            phase == LaunchPhase::Inner && reasons == ReasonDelivery::Caller,
+        ),
+        reentry_prefix,
+        Some((phase, reasons)),
+        caller_fds,
+        hooks,
+    )
+}
+
+fn run(
+    (args, validation): (LaunchArgs, Result<(), Rejected>),
+    reentry_prefix: &[OsString],
+    requested: Option<(LaunchPhase, ReasonDelivery)>,
+    caller_fds: &[RawFd],
+    hooks: &mut dyn LaunchHooks,
+) -> Result<(), LaunchFailure> {
+    let argv_phase = args.phase();
+    let (phase, reasons) = requested.unwrap_or((argv_phase, ReasonDelivery::FailureFd));
+    let result = validation
+        .and_then(|()| {
+            if phase != argv_phase {
+                return Err(Rejected::invalid(
+                    "launcher phase does not match the re-entry arguments",
+                ));
+            }
+            if requested.is_some() {
+                args.validate_reason_delivery(phase, reasons)?;
+            }
+            args.validate_caller_fds(caller_fds)
+        })
+        .map_err(Fault::from)
+        .and_then(|()| {
+            launch(
+                &args,
+                reentry_prefix,
+                hooks,
+                requested.is_some(),
+                reasons,
+                caller_fds,
+            )
+        });
+    result.map_err(|fault| {
+        let report = |rejection: Rejected, hooks: &mut dyn LaunchHooks| {
+            let error = LaunchError {
+                reason: rejection.reason,
+                phase,
+                detail: rejection.detail,
+            };
+            LaunchFailure {
+                reason: error.reason,
+                exit_code: hooks.on_failure(&error),
+            }
+        };
+        let failure = match fault {
+            Fault::Local(rejection) => report(rejection, hooks),
+            #[cfg(target_os = "linux")]
+            Fault::Inner(failure) => failure,
+            #[cfg(target_os = "linux")]
+            Fault::AfterPipeClosed(rejection) => {
+                let failure = report(rejection, hooks);
+                if requested.is_none() {
+                    // The legacy supervisor exits silently if waiting fails
+                    // after it has already signaled successful setup by EOF.
+                    std::process::exit(crate::SANDBOX_UNAVAILABLE_EXIT_CODE);
+                }
+                return failure;
+            }
+        };
+        if let Some(fd) = args
+            .failure_fd
+            .filter(|fd| reasons == ReasonDelivery::FailureFd && !caller_fds.contains(fd))
+        {
+            let _ = write_reason(fd, failure.reason);
+        }
+        #[cfg(target_os = "linux")]
+        if reasons == ReasonDelivery::Caller
+            && phase == LaunchPhase::Inner
+            && failure.reason != FailureReason::TargetExecFailed
+        {
+            if let Some(fd) = args.setup_fd.filter(|fd| {
+                args.failure_fd.is_none()
+                    && Some(*fd) != args.profile_fd
+                    && !args.keep_fds.contains(fd)
+                    && !caller_fds.contains(fd)
+            }) {
+                bubblewrap::mark_setup_failure(fd);
+            }
+        }
+        failure
+    })
+}
+
+#[derive(Debug)]
+struct Rejected {
+    reason: FailureReason,
+    detail: String,
+}
+
+impl Rejected {
+    fn new(reason: FailureReason, detail: impl std::fmt::Display) -> Self {
+        Self {
+            reason,
+            detail: detail.to_string(),
+        }
+    }
+
+    fn invalid(detail: impl std::fmt::Display) -> Self {
+        Self::new(FailureReason::ProfileInvalid, detail)
+    }
+
+    fn rule(detail: impl std::fmt::Display) -> Self {
+        Self::new(FailureReason::RuleRejected, detail)
+    }
+}
+
+#[derive(Debug)]
+enum Fault {
+    Local(Rejected),
+    #[cfg(target_os = "linux")]
+    Inner(LaunchFailure),
+    #[cfg(target_os = "linux")]
+    AfterPipeClosed(Rejected),
+}
+
+impl From<Rejected> for Fault {
+    fn from(error: Rejected) -> Self {
+        Self::Local(error)
+    }
+}
+
+fn launch(
+    args: &LaunchArgs,
+    reentry_prefix: &[OsString],
+    hooks: &mut dyn LaunchHooks,
+    defer_mount_assertions: bool,
+    reasons: ReasonDelivery,
+    caller_fds: &[RawFd],
+) -> Result<(), Fault> {
+    for &fd in caller_fds {
+        fds::set_cloexec(fd, true).map_err(|error| {
+            Rejected::invalid(format!("cannot seal caller descriptor {fd}: {error}"))
+        })?;
+    }
     for &fd in &args.keep_fds {
-        fds::set_cloexec(fd, true).map_err(|_| FailureReason::ProfileInvalid)?;
+        fds::set_cloexec(fd, true).map_err(|error| {
+            Rejected::invalid(format!("cannot seal kept descriptor {fd}: {error}"))
+        })?;
     }
-    if let Some(fd) = args.failure_fd {
-        fds::set_cloexec(fd, true).map_err(|_| FailureReason::ProfileInvalid)?;
+    if let Some(fd) = args.channel_fd() {
+        fds::set_cloexec(fd, true).map_err(|error| {
+            let channel = if args.setup_fd.is_some() {
+                "setup"
+            } else {
+                "failure"
+            };
+            Rejected::invalid(format!("cannot seal {channel} descriptor: {error}"))
+        })?;
     }
-    fds::close_inherited(args.profile_fd, args.failure_fd, &args.keep_fds)
-        .map_err(|_| FailureReason::RuleRejected)?;
+    fds::close_inherited(
+        args.profile_fd,
+        args.channel_fd(),
+        &args.keep_fds,
+        caller_fds,
+    )
+    .map_err(|error| Rejected::rule(format!("cannot close inherited descriptors: {error}")))?;
 
     #[cfg(target_os = "linux")]
     if args.bwrap_inner {
-        bubblewrap::apply_inner(args)?;
-        return exec_target(args, args.target_command());
+        bubblewrap::apply_inner(args, hooks)?;
+        return exec_target(args, args.target_command()).map_err(Into::into);
     }
 
     let bytes = if let Some(fd) = args.profile_fd {
@@ -74,40 +303,89 @@ fn launch(args: &LaunchArgs, reentry_prefix: &[OsString]) -> Result<(), FailureR
         read_profile_file(
             args.profile_file
                 .as_deref()
-                .ok_or(FailureReason::ProfileInvalid)?,
+                .expect("validated profile source"),
         )
     }?;
     let profile = decode_profile(&bytes)?;
-    let profile = profile
-        .canonicalize_for_launch()
-        .map_err(|_| FailureReason::ProfileInvalid)?;
-
     #[cfg(target_os = "linux")]
     if profile.linux_mounts.is_some() {
-        return bubblewrap::launch(args, profile, reentry_prefix);
+        let profile = canonicalize_mount_profile(profile, defer_mount_assertions)?;
+        return bubblewrap::launch(
+            args,
+            profile,
+            reentry_prefix,
+            hooks,
+            defer_mount_assertions,
+            reasons,
+        );
     }
 
-    let _ = reentry_prefix;
+    let profile = profile
+        .canonicalize_for_launch()
+        .map_err(Rejected::invalid)?;
+    let _ = (reentry_prefix, defer_mount_assertions, reasons);
     #[cfg(target_os = "macos")]
     let command = {
+        hooks.report(&LaunchEvent::BackendSelected {
+            backend: NativeBackend::Seatbelt,
+        });
         let (command, exec_reads) = if profile.enforce_macos_read_allow_list {
-            seatbelt::prepare_target(&args.command)?
+            seatbelt::prepare_target(&args.command)
+                .map_err(|error| target_exec_error(&args.command[0], error))?
         } else {
             (args.target_command(), Vec::new())
         };
-        seatbelt::apply(&profile, &exec_reads).map_err(|_| FailureReason::RuleRejected)?;
-        verify_denies(&profile.must_be_denied_after_apply)?;
+        seatbelt::apply_with(&profile, &exec_reads, hooks, seatbelt::apply_native)?;
         command
     };
     #[cfg(target_os = "linux")]
     let command = {
         if profile.network == NetworkPolicy::Off {
-            return Err(FailureReason::NetworkOffUnenforceable);
+            return Err(Rejected::new(
+                FailureReason::NetworkOffUnenforceable,
+                "direct Landlock cannot isolate the network",
+            )
+            .into());
         }
-        apply_linux_sandbox(&profile, &[])?;
+        hooks.report(&LaunchEvent::BackendSelected {
+            backend: NativeBackend::Landlock,
+        });
+        apply_linux_sandbox(&profile, &[], hooks)?;
         args.target_command()
     };
-    exec_target(args, command)
+    exec_target(args, command).map_err(Into::into)
+}
+
+#[cfg(target_os = "linux")]
+fn canonicalize_mount_profile(
+    mut profile: SandboxProfile,
+    defer_mount_assertions: bool,
+) -> Result<SandboxProfile, Rejected> {
+    let pending =
+        defer_mount_assertions.then(|| std::mem::take(&mut profile.denied_when_mounts_apply));
+    let mut profile = profile
+        .canonicalize_for_launch()
+        .map_err(Rejected::invalid)?;
+    if let Some(paths) = pending {
+        profile.denied_when_mounts_apply = paths;
+    }
+    Ok(profile)
+}
+
+fn check_denies(hooks: &dyn LaunchHooks, checks: &AppliedChecks<'_>) -> Result<(), Rejected> {
+    if hooks.deny_checks() == DenyChecks::Library {
+        verify_denies(checks.must_be_denied)?;
+        if let Some(paths) = checks.denied_when_mounts_apply {
+            verify_denies(paths)?;
+        }
+    }
+    Ok(())
+}
+
+fn after_apply(hooks: &mut dyn LaunchHooks, checks: &AppliedChecks<'_>) -> Result<(), Rejected> {
+    hooks
+        .after_apply(checks)
+        .map_err(|error| Rejected::new(FailureReason::DenyCheckFailed, error))
 }
 
 #[derive(Debug, Default)]
@@ -117,15 +395,69 @@ struct LaunchArgs {
     profile_fd: Option<RawFd>,
     profile_file: Option<PathBuf>,
     failure_fd: Option<RawFd>,
+    setup_fd: Option<RawFd>,
     keep_fds: Vec<RawFd>,
     command: Vec<OsString>,
 }
 
 impl LaunchArgs {
-    fn parse(args: impl IntoIterator<Item = OsString>, allow_profile_file: bool) -> (Self, bool) {
+    fn channel_fd(&self) -> Option<RawFd> {
+        self.failure_fd.or(self.setup_fd)
+    }
+
+    fn validate_reason_delivery(
+        &self,
+        phase: LaunchPhase,
+        reasons: ReasonDelivery,
+    ) -> Result<(), Rejected> {
+        match reasons {
+            ReasonDelivery::FailureFd if self.failure_fd.is_none() => {
+                Err(Rejected::invalid("reason delivery requires --failure-fd"))
+            }
+            ReasonDelivery::Caller if self.failure_fd.is_some() => Err(Rejected::invalid(
+                "--failure-fd is forbidden with caller-owned reason delivery",
+            )),
+            ReasonDelivery::Caller if phase == LaunchPhase::Inner && self.setup_fd.is_none() => {
+                Err(Rejected::invalid(
+                    "bubblewrap re-entry requires --setup-fd with caller-owned reason delivery",
+                ))
+            }
+            _ => Ok(()),
+        }
+    }
+
+    fn validate_caller_fds(&self, caller_fds: &[RawFd]) -> Result<(), Rejected> {
+        for &fd in caller_fds {
+            if fd < 3
+                || Some(fd) == self.profile_fd
+                || Some(fd) == self.failure_fd
+                || Some(fd) == self.setup_fd
+                || self.keep_fds.contains(&fd)
+            {
+                return Err(Rejected::invalid(format!(
+                    "caller descriptor {fd} conflicts with a launcher, kept or stdio descriptor"
+                )));
+            }
+        }
+        Ok(())
+    }
+
+    fn phase(&self) -> LaunchPhase {
+        #[cfg(target_os = "linux")]
+        if self.bwrap_inner {
+            return LaunchPhase::Inner;
+        }
+        LaunchPhase::Outer
+    }
+
+    fn parse(
+        args: impl IntoIterator<Item = OsString>,
+        allow_profile_file: bool,
+        allow_setup_fd: bool,
+    ) -> (Self, Result<(), Rejected>) {
         let mut parsed = Self::default();
         let mut args = args.into_iter().peekable();
-        let mut valid = true;
+        let mut error = None;
         while let Some(arg) = args.next() {
             if arg == "--" {
                 parsed.command.extend(args);
@@ -153,44 +485,98 @@ impl LaunchArgs {
             match flag {
                 "--profile-fd" if parsed.profile_fd.is_none() => {
                     parsed.profile_fd = parse_fd(value());
-                    valid &= parsed.profile_fd.is_some();
+                    if parsed.profile_fd.is_none() {
+                        error.get_or_insert_with(|| {
+                            Rejected::invalid(
+                                "--profile-fd requires an open descriptor number (at least 3)",
+                            )
+                        });
+                    }
                 }
                 "--failure-fd" if parsed.failure_fd.is_none() => {
                     parsed.failure_fd = parse_fd(value());
-                    valid &= parsed.failure_fd.is_some();
+                    if parsed.failure_fd.is_none() {
+                        error.get_or_insert_with(|| {
+                            Rejected::invalid(
+                                "--failure-fd requires an open descriptor number (at least 3)",
+                            )
+                        });
+                    }
+                }
+                "--setup-fd"
+                    if cfg!(target_os = "linux") && allow_setup_fd && parsed.setup_fd.is_none() =>
+                {
+                    parsed.setup_fd = parse_fd(value());
+                    if parsed.setup_fd.is_none() {
+                        error.get_or_insert_with(|| {
+                            Rejected::invalid(
+                                "--setup-fd requires an open descriptor number (at least 3)",
+                            )
+                        });
+                    }
                 }
                 "--keep-fd" => match parse_fd(value()) {
                     Some(fd) => parsed.keep_fds.push(fd),
-                    None => valid = false,
+                    None => {
+                        error.get_or_insert_with(|| {
+                            Rejected::invalid(
+                                "--keep-fd requires an open descriptor number (at least 3)",
+                            )
+                        });
+                    }
                 },
                 "--profile-file" if allow_profile_file && parsed.profile_file.is_none() => {
                     parsed.profile_file = value().map(PathBuf::from);
-                    valid &= parsed.profile_file.is_some();
+                    if parsed.profile_file.is_none() {
+                        error.get_or_insert_with(|| {
+                            Rejected::invalid("--profile-file requires a path")
+                        });
+                    }
                 }
                 #[cfg(target_os = "linux")]
                 "--bwrap-inner" if !parsed.bwrap_inner && arg == "--bwrap-inner" => {
                     parsed.bwrap_inner = true;
                 }
-                _ => valid = false,
+                _ => {
+                    error.get_or_insert_with(|| {
+                        Rejected::invalid(format!("unexpected launcher option: {arg:?}"))
+                    });
+                }
             }
         }
         if parsed.profile_fd.is_some() && parsed.profile_fd == parsed.failure_fd {
             // Do not write to the profile input if it was also named as output.
             parsed.failure_fd = None;
-            valid = false;
+            error.get_or_insert_with(|| {
+                Rejected::invalid("profile and failure descriptors must be distinct")
+            });
+        }
+        if parsed.setup_fd.is_some()
+            && (parsed.setup_fd == parsed.profile_fd || parsed.failure_fd.is_some())
+        {
+            error.get_or_insert_with(|| Rejected::invalid("setup descriptor must be distinct from the profile descriptor and may not accompany a failure descriptor"));
         }
         parsed.keep_fds.sort_unstable();
-        valid &= !parsed.keep_fds.windows(2).any(|pair| pair[0] == pair[1]);
-        valid &= parsed
-            .keep_fds
-            .iter()
-            .all(|&fd| Some(fd) != parsed.profile_fd && Some(fd) != parsed.failure_fd);
-        valid &= parsed.profile_fd.is_some() ^ parsed.profile_file.is_some();
-        valid &= parsed
+        if parsed.keep_fds.windows(2).any(|pair| pair[0] == pair[1])
+            || parsed
+                .keep_fds
+                .iter()
+                .any(|&fd| Some(fd) == parsed.profile_fd || Some(fd) == parsed.channel_fd())
+        {
+            error.get_or_insert_with(|| Rejected::invalid("kept descriptors must be distinct from each other and the profile and failure descriptors"));
+        }
+        if parsed.profile_fd.is_some() == parsed.profile_file.is_some() {
+            error
+                .get_or_insert_with(|| Rejected::invalid("exactly one profile source is required"));
+        }
+        if parsed
             .command
             .first()
-            .is_some_and(|command| !command.is_empty());
-        (parsed, valid)
+            .is_none_or(|command| command.is_empty())
+        {
+            error.get_or_insert_with(|| Rejected::invalid("missing target command after --"));
+        }
+        (parsed, error.map_or(Ok(()), Err))
     }
 
     fn target_command(&self) -> Command {
@@ -206,40 +592,61 @@ fn parse_fd(value: Option<OsString>) -> Option<RawFd> {
         .filter(|&fd| fd >= 3)
 }
 
-fn read_profile_fd(fd: RawFd) -> Result<Vec<u8>, FailureReason> {
+fn read_profile_fd(fd: RawFd) -> Result<Vec<u8>, Rejected> {
     if unsafe { libc::fcntl(fd, libc::F_GETFD) } < 0 {
-        return Err(FailureReason::ProfileInvalid);
+        return Err(Rejected::invalid(format!(
+            "sandbox profile fd {fd} is not open: {}",
+            io::Error::last_os_error()
+        )));
     }
     // The launcher owns the descriptor, which closes before the target starts.
     let mut file = unsafe { File::from_raw_fd(fd) };
     let mut bytes = Vec::new();
-    file.read_to_end(&mut bytes)
-        .map_err(|_| FailureReason::ProfileInvalid)?;
+    file.read_to_end(&mut bytes).map_err(|error| {
+        Rejected::invalid(format!("failed to read sandbox profile fd {fd}: {error}"))
+    })?;
     Ok(bytes)
 }
 
-fn read_profile_file(path: &Path) -> Result<Vec<u8>, FailureReason> {
-    let bytes = std::fs::read(path).map_err(|_| FailureReason::ProfileInvalid)?;
+fn read_profile_file(path: &Path) -> Result<Vec<u8>, Rejected> {
+    let bytes = std::fs::read(path).map_err(|error| {
+        Rejected::invalid(format!(
+            "failed to read sandbox profile file {}: {error}",
+            path.display()
+        ))
+    })?;
     let _ = std::fs::remove_file(path);
     Ok(bytes)
 }
 
-fn check_version(bytes: &[u8]) -> Result<(), FailureReason> {
+fn check_version(bytes: &[u8]) -> Result<(), Rejected> {
     #[derive(serde::Deserialize)]
     struct Version {
         v: u32,
     }
-    let version: Version =
-        serde_json::from_slice(bytes).map_err(|_| FailureReason::ProfileInvalid)?;
+    let version: Version = serde_json::from_slice(bytes).map_err(profile_json_error)?;
     if version.v != SANDBOX_PROFILE_VERSION {
-        return Err(FailureReason::ProfileVersionMismatch);
+        return Err(version_mismatch(version.v));
     }
     Ok(())
 }
 
-fn decode_profile(bytes: &[u8]) -> Result<SandboxProfile, FailureReason> {
+fn version_mismatch(version: u32) -> Rejected {
+    Rejected::new(
+        FailureReason::ProfileVersionMismatch,
+        format!(
+            "unsupported sandbox profile version {version}; expected {SANDBOX_PROFILE_VERSION}"
+        ),
+    )
+}
+
+fn profile_json_error(error: serde_json::Error) -> Rejected {
+    Rejected::invalid(format!("invalid sandbox profile JSON: {error}"))
+}
+
+fn decode_profile(bytes: &[u8]) -> Result<SandboxProfile, Rejected> {
     check_version(bytes)?;
-    serde_json::from_slice(bytes).map_err(|_| FailureReason::ProfileInvalid)
+    serde_json::from_slice(bytes).map_err(profile_json_error)
 }
 
 fn write_reason(fd: RawFd, reason: FailureReason) -> io::Result<()> {
@@ -255,56 +662,86 @@ fn write_marker_fd(fd: RawFd, bytes: &[u8]) -> io::Result<()> {
     file.write_all(bytes)
 }
 
-fn verify_denies(paths: &[PathBuf]) -> Result<(), FailureReason> {
+fn verify_denies(paths: &[PathBuf]) -> Result<(), Rejected> {
     for path in paths {
         // A missing file, or an unexpected error, does not prove a deny.
-        if !File::options()
+        let result = File::options()
             .read(true)
             .custom_flags(libc::O_NONBLOCK | libc::O_NOFOLLOW)
-            .open(path)
-            .is_err_and(|error| error.kind() == io::ErrorKind::PermissionDenied)
-        {
-            return Err(FailureReason::DenyCheckFailed);
-        }
+            .open(path);
+        let detail = match result {
+            Err(error) if error.kind() == io::ErrorKind::PermissionDenied => continue,
+            Err(error) => error.to_string(),
+            Ok(_) => "read open succeeded".into(),
+        };
+        return Err(Rejected::new(
+            FailureReason::DenyCheckFailed,
+            format!("deny check for {} failed: {detail}", path.display()),
+        ));
     }
     Ok(())
 }
 
-fn exec_target(args: &LaunchArgs, mut command: Command) -> Result<(), FailureReason> {
+fn target_exec_error(program: &std::ffi::OsStr, error: impl std::fmt::Display) -> Rejected {
+    Rejected::new(
+        FailureReason::TargetExecFailed,
+        format!(
+            "failed to exec target {}: {error}",
+            program.to_string_lossy()
+        ),
+    )
+}
+
+fn exec_target(args: &LaunchArgs, mut command: Command) -> Result<(), Rejected> {
     use std::os::unix::process::CommandExt;
 
-    fds::inherit_on_exec(&args.keep_fds).map_err(|_| FailureReason::RuleRejected)?;
-    let _ = command.exec();
-    Err(FailureReason::TargetExecFailed)
+    fds::inherit_on_exec(&args.keep_fds)
+        .map_err(|error| Rejected::rule(format!("cannot inherit kept descriptors: {error}")))?;
+    #[cfg(target_os = "linux")]
+    if args.bwrap_inner {
+        bubblewrap::acknowledge_setup(args)?;
+    }
+    Err(target_exec_error(&args.command[0], command.exec()))
 }
 
 #[cfg(target_os = "linux")]
-fn landlock_error(error: landlock_backend::ApplyError) -> FailureReason {
-    match error {
+fn landlock_error(error: landlock_backend::ApplyError) -> Rejected {
+    let reason = match &error {
         landlock_backend::ApplyError::Unavailable(_) => FailureReason::LandlockUnavailable,
         landlock_backend::ApplyError::Rule(_) => FailureReason::RuleRejected,
-    }
+    };
+    Rejected::new(reason, format!("failed to apply Landlock ruleset: {error}"))
 }
 
 #[cfg(target_os = "linux")]
 fn apply_linux_sandbox(
     profile: &SandboxProfile,
     exact_write_denies: &[PathBuf],
-) -> Result<(), FailureReason> {
+    hooks: &mut dyn LaunchHooks,
+) -> Result<(), Rejected> {
     let applied = landlock_backend::apply(profile, exact_write_denies).map_err(landlock_error)?;
-    emit_linux_warning(profile, &applied);
-    verify_denies(&profile.must_be_denied_after_apply)
+    report_landlock(profile, &applied, hooks);
+    let checks = AppliedChecks::new(profile, false);
+    check_denies(hooks, &checks)?;
+    after_apply(hooks, &checks)
 }
 
 #[cfg(target_os = "linux")]
-fn emit_linux_warning(profile: &SandboxProfile, applied: &landlock_backend::AppliedLandlock) {
+fn report_landlock(
+    profile: &SandboxProfile,
+    applied: &landlock_backend::AppliedLandlock,
+    hooks: &mut dyn LaunchHooks,
+) {
     if profile.scope_signals {
         let scope = if applied.signal_scope_enforced {
-            "same_command"
+            SignalScope::SameCommand
         } else {
-            "not_enforced"
+            SignalScope::NotEnforced
         };
-        eprintln!("sandbox-launch: signal_scope={scope}");
+        hooks.report(&LaunchEvent::SignalScope {
+            backend: NativeBackend::Landlock,
+            scope,
+        });
     }
     let mut unenforced = Vec::new();
     if profile.reads == ReadPolicy::DenyList {
@@ -344,11 +781,27 @@ fn emit_linux_warning(profile: &SandboxProfile, applied: &landlock_backend::Appl
     if applied.yama_same_uid_exposed {
         unenforced.push("proc_same_uid_exposure".into());
     }
-    if !unenforced.is_empty() {
-        eprintln!(
-            "sandbox-launch: reads={} backend=landlock unenforced=[{}]",
-            profile.reads,
-            unenforced.join(",")
-        );
+    hooks.report(&LaunchEvent::LandlockReport {
+        profile,
+        effective_abi: applied.effective_abi as u32,
+        required_abi: landlock_backend::REQUIRED_WRITE_ABI as u32,
+        unenforced: &unenforced,
+    });
+}
+
+#[cfg(test)]
+#[test]
+fn caller_descriptors_cannot_alias_any_other_launcher_channel() {
+    let args = LaunchArgs {
+        profile_fd: Some(3),
+        failure_fd: Some(4),
+        setup_fd: Some(5),
+        keep_fds: vec![6],
+        ..Default::default()
+    };
+    for fd in [-1, 0, 1, 2, 3, 4, 5, 6] {
+        let error = args.validate_caller_fds(&[fd]).unwrap_err();
+        assert_eq!(error.reason, FailureReason::ProfileInvalid, "fd {fd}");
     }
+    args.validate_caller_fds(&[7]).unwrap();
 }

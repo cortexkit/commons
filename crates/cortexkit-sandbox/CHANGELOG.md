@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.3.1
+
+- Add phase-aware launcher hooks for status reports, pre-snapshot preparation,
+  post-apply checks, and process-local failure diagnostics and exit codes.
+  The launcher refuses noncanonical mount-only assertions prepared by a hook
+  instead of rewriting them to a different path.
+  The existing launcher CLI and reason-only failure pipe are unchanged.
+- Let callers own failure reporting and deny checks, retain close-on-exec
+  launcher descriptors, and handle an inner failure with its raw wait status.
+  Caller-owned reporting distinguishes a setup refusal from an early
+  bubblewrap exit without sending a reason code.
+- Monitor bubblewrap exit alongside setup acknowledgement, so a descriptor
+  left open by a descendant does not stall the supervisor after the child exits.
+- Apply no-search mounts at the outermost hard-masked ancestor when an existing
+  mask would otherwise hide the requested no-search directory.
+- Add `probe_native` for native backend, Landlock ABI, and signal-scope support.
+- Add an opt-in `test-support` feature to render Seatbelt and bubblewrap plans
+  and trace Landlock rules without applying confinement.
+
 ## 0.3.0
 
 - Add `enforce_macos_read_allow_list` for Seatbelt profiles that opt into

@@ -45,6 +45,40 @@ The `--failure-fd` pipe reports these reason codes:
   target, for example because the program was missing or not executable. This
   is a target launch error, not a sandbox application error.
 
+## Embedding the launcher
+
+`run_launcher_with` accepts the same descriptor-backed arguments as
+`run_launcher`, plus a `LaunchPhase` and `LaunchHooks`. Call it with `Outer`
+initially and with `Inner` when bubblewrap re-enters the executable. The
+re-entered process constructs its own hooks; no callback state is carried across.
+
+- `report` receives ordered backend, fallback, mount, Landlock, and signal-scope
+  events instead of the standalone launcher's stderr reports.
+- `before_bubblewrap` sees the canonical mount policy after a successful
+  bubblewrap probe and before the mount snapshot. It can prepare files, but
+  cannot edit the selected policy.
+- `after_apply` runs in the confined process after the library's deny checks,
+  if enabled, and before target exec. Callers that select `DenyChecks::Caller`
+  must verify every applicable path listed in `AppliedChecks` themselves; all
+  native rules are still applied. The default `after_apply` does nothing, so
+  overriding only `deny_checks` with `DenyChecks::Caller` leaves the assertions
+  unchecked. A refusal never causes an unconfined launch or fallback.
+- `on_failure` receives the original diagnostic only in the failing process
+  and chooses the exit code to return. On an inner failure or early exit, Outer
+  instead calls `on_inner_failure` with the raw child status and whether Inner
+  reported a refusal, with or without a reason code depending on the delivery
+  mode. The public failure pipe still carries only reason codes.
+
+Select `ReasonDelivery::FailureFd` to require `--failure-fd`, or
+`ReasonDelivery::Caller` to forbid it and report failures through hooks. Use
+the same mode on re-entry. `caller_fds` stay open for the current launcher's
+hooks only and close on exec, unlike `--keep-fd` descriptors for the target.
+
+Enable the off-by-default `test-support` feature to render Seatbelt policies
+on macOS or Linux and, on Linux, inspect bubblewrap argument plans and Landlock
+rule traces. These use the launcher renderers without starting a target. The
+Landlock trace takes a directory inventory for the direct deny-list read split.
+
 ## Profile and backends
 
 - `profile` exports the versioned model, its path canonicalization and
@@ -116,6 +150,8 @@ rules is irreversible in the launcher. Always stop on an application error.
 On macOS and Linux, `probe` runs the supplied launcher with minimal profiles
 and reports availability for both network choices. It does not cache results
 or validate the caller's actual profile.
+`probe_native` instead reports the preferred native backend, applicable
+Landlock ABI versions, and signal-scope support without running a caller target.
 
 Windows callers can build the library, but cannot confine targets: `probe`
 reports `windows_runs_as_you` for both network choices. Release packaging

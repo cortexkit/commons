@@ -1,6 +1,6 @@
 [package]
 name = "cortexkit-sandbox"
-version = "0.3.0"
+version = "0.3.1"
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
@@ -12,6 +12,9 @@ include = ["Cargo.toml", "README.md", "CHANGELOG.md", "src/**", "tests/**"]
 [dependencies]
 serde = { version = "1", features = ["derive"] }
 
+[features]
+test-support = ["dep:regex"]
+
 [target.'cfg(any(target_os = "macos", target_os = "linux"))'.dependencies]
 libc = "0.2"
 serde_json = "1"
@@ -22,9 +25,14 @@ regex = "1"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 landlock = "=0.4.5"
+regex = { version = "1", optional = true }
 
 [dev-dependencies]
 # The Seatbelt renderer is also compiled for tests on Linux, so its goldens run there.
 regex = "1"
 serde_json = "1"
 tempfile = "3"
+
+[[test]]
+name = "launch_hooks"
+harness = false

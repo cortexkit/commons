@@ -1,12 +1,12 @@
 //! Linux rule building and application for a dedicated launcher process.
 
 use crate::profile::read_split::{
-    paths_overlap, split_root_read_grants, SecureReadDirectoryLister,
+    paths_overlap, split_root_read_grants, ReadDirectoryLister, SecureReadDirectoryLister,
 };
 use crate::{ReadPolicy, ReadableNames, SandboxProfile};
 use landlock::{
     AccessFs, BitFlags, CompatLevel, Compatible, LandlockStatus, PathBeneath, Ruleset, RulesetAttr,
-    RulesetCreatedAttr, RulesetStatus, Scope, ABI,
+    RulesetCreated, RulesetCreatedAttr, RulesetStatus, Scope, ABI,
 };
 use std::ffi::{CString, OsStr};
 use std::os::fd::{AsFd, AsRawFd, BorrowedFd, FromRawFd, OwnedFd};
@@ -21,6 +21,21 @@ pub const TARGET_ABI: ABI = ABI::V7;
 pub const REQUIRED_REFER_ABI: ABI = ABI::V2;
 /// V3 closes the `truncate(2)` gap in the write allowlist.
 pub const REQUIRED_WRITE_ABI: ABI = ABI::V3;
+pub(super) const SIGNAL_ABI: ABI = ABI::V6;
+
+pub(super) fn native_abi() -> Option<u32> {
+    // SAFETY: LANDLOCK_CREATE_RULESET_VERSION accepts a null attributes pointer
+    // and zero size and queries the ABI without creating a ruleset.
+    let version = unsafe {
+        libc::syscall(
+            libc::SYS_landlock_create_ruleset,
+            std::ptr::null::<libc::c_void>(),
+            0usize,
+            1u32,
+        )
+    };
+    (version > 0).then(|| (version as u32).min(TARGET_ABI as u32))
+}
 
 #[derive(Debug)]
 #[non_exhaustive]
@@ -60,25 +75,39 @@ pub fn apply(
     profile: &SandboxProfile,
     exact_write_denies: &[PathBuf],
 ) -> Result<AppliedLandlock, ApplyError> {
+    apply_direct::<KernelRules>(profile, exact_write_denies, &mut SecureReadDirectoryLister)
+}
+
+fn apply_direct<R: RuleSink>(
+    profile: &SandboxProfile,
+    exact_write_denies: &[PathBuf],
+    inventory: &mut impl ReadDirectoryLister,
+) -> Result<R::Output, ApplyError> {
     if profile.reads == ReadPolicy::DenyList {
-        return apply_split_root_reads(profile);
+        return apply_split_root_reads::<R>(profile, inventory);
     }
-    apply_with_opened_writes(profile, exact_write_denies, true, Vec::new())
+    apply_allow_list::<R>(profile, exact_write_denies, true, Vec::new())
 }
 
 pub(super) fn apply_inside_bubblewrap(
     profile: &SandboxProfile,
 ) -> Result<AppliedLandlock, ApplyError> {
-    if profile.reads == ReadPolicy::DenyList {
-        // The mounts enforce the path policy; Landlock only adds signal scoping.
-        return apply_signal_only(profile.scope_signals);
-    }
-    apply_with_opened_writes(profile, &[], true, Vec::new())
+    apply_inner::<KernelRules>(profile)
 }
 
-fn apply_split_root_reads(profile: &SandboxProfile) -> Result<AppliedLandlock, ApplyError> {
-    let (reads, listed) =
-        split_root_read_grants(&profile.read_deny, &mut SecureReadDirectoryLister)?;
+fn apply_inner<R: RuleSink>(profile: &SandboxProfile) -> Result<R::Output, ApplyError> {
+    if profile.reads == ReadPolicy::DenyList {
+        // The mounts enforce the path policy; Landlock only adds signal scoping.
+        return apply_signal_only::<R>(profile.scope_signals);
+    }
+    apply_allow_list::<R>(profile, &[], true, Vec::new())
+}
+
+fn apply_split_root_reads<R: RuleSink>(
+    profile: &SandboxProfile,
+    inventory: &mut impl ReadDirectoryLister,
+) -> Result<R::Output, ApplyError> {
+    let (reads, listed) = split_root_read_grants(&profile.read_deny, inventory)?;
     let unenforced_reads = profile
         .read_deny
         .iter()
@@ -86,7 +115,7 @@ fn apply_split_root_reads(profile: &SandboxProfile) -> Result<AppliedLandlock, A
         .cloned()
         .collect();
     let root = Path::new("/");
-    let mut applied = apply_paths(
+    apply_paths::<R>(
         reads
             .iter()
             .map(|path| (path.as_path(), listed.binary_search(path).is_ok())),
@@ -96,13 +125,14 @@ fn apply_split_root_reads(profile: &SandboxProfile) -> Result<AppliedLandlock, A
             listing_dirs: &[root.to_path_buf()],
             ..Default::default()
         },
-        false,
-        profile.scope_signals,
-        true,
+        RuleOptions {
+            scope_signals: profile.scope_signals,
+            allow_refer: true,
+            unenforced_reads,
+            yama_same_uid_exposed: false,
+        },
         Vec::new(),
-    )?;
-    applied.unenforced_reads = unenforced_reads;
-    Ok(applied)
+    )
 }
 
 pub(super) fn is_unix_socket(path: &Path) -> bool {
@@ -118,6 +148,15 @@ pub fn apply_with_opened_writes(
     allow_refer: bool,
     opened_writes: Vec<(PathBuf, OpenedRulePath)>,
 ) -> Result<AppliedLandlock, ApplyError> {
+    apply_allow_list::<KernelRules>(profile, exact_write_denies, allow_refer, opened_writes)
+}
+
+fn apply_allow_list<R: RuleSink>(
+    profile: &SandboxProfile,
+    exact_write_denies: &[PathBuf],
+    allow_refer: bool,
+    opened_writes: Vec<(PathBuf, OpenedRulePath)>,
+) -> Result<R::Output, ApplyError> {
     // A changed symlink must not turn a mandatory deny into an additive grant.
     for (grants, denies) in [
         (
@@ -169,7 +208,6 @@ pub fn apply_with_opened_writes(
             &profile.writable_files,
         )
         .map_err(|error| error.to_string())?;
-    let yama_same_uid_exposed = yama_same_uid_exposed();
     let mut session_reads = profile
         .data_policy
         .readable_names_in
@@ -192,7 +230,7 @@ pub fn apply_with_opened_writes(
         .map(PathBuf::as_path);
     // Git and other standard tools open /dev/null read-write; granting only
     // file rights on this sink does not make any persistent path writable.
-    apply_paths(
+    apply_paths::<R>(
         profile
             .read_allow
             .iter()
@@ -206,9 +244,12 @@ pub fn apply_with_opened_writes(
             session_files: &session_reads,
             listing_dirs: &profile.list_directories,
         },
-        yama_same_uid_exposed,
-        profile.scope_signals,
-        allow_refer,
+        RuleOptions {
+            yama_same_uid_exposed: yama_same_uid_exposed(),
+            scope_signals: profile.scope_signals,
+            allow_refer,
+            unenforced_reads: Vec::new(),
+        },
         opened_writes,
     )
 }
@@ -332,14 +373,17 @@ pub(super) fn named_read_paths(names: &ReadableNames) -> Result<Vec<PathBuf>, St
     Ok(paths)
 }
 
-fn apply_signal_only(scope_signals: bool) -> Result<AppliedLandlock, ApplyError> {
-    apply_paths(
+fn apply_signal_only<R: RuleSink>(scope_signals: bool) -> Result<R::Output, ApplyError> {
+    apply_paths::<R>(
         [(Path::new("/"), false)],
         [Path::new("/")],
         SpecialReadGrants::default(),
-        false,
-        scope_signals,
-        true,
+        RuleOptions {
+            yama_same_uid_exposed: false,
+            scope_signals,
+            allow_refer: true,
+            unenforced_reads: Vec::new(),
+        },
         Vec::new(),
     )
 }
@@ -350,29 +394,42 @@ struct SpecialReadGrants<'a> {
     listing_dirs: &'a [PathBuf],
 }
 
-fn apply_paths<'a>(
-    read_paths: impl IntoIterator<Item = (&'a Path, bool)>,
-    write_paths: impl IntoIterator<Item = &'a Path>,
-    special_reads: SpecialReadGrants<'_>,
+struct RuleOptions {
     yama_same_uid_exposed: bool,
     scope_signals: bool,
     allow_refer: bool,
+    unenforced_reads: Vec<PathBuf>,
+}
+
+trait RuleSink: Sized {
+    type Output;
+    fn start(handled_access: BitFlags<AccessFs>) -> Result<Self, ApplyError>;
+    fn add(
+        &mut self,
+        path: &Path,
+        opened: OpenedRulePath,
+        access: BitFlags<AccessFs>,
+        purpose: &str,
+    ) -> Result<(), ApplyError>;
+    fn finish(self, options: RuleOptions) -> Result<Self::Output, ApplyError>;
+}
+
+fn apply_paths<'a, R: RuleSink>(
+    read_paths: impl IntoIterator<Item = (&'a Path, bool)>,
+    write_paths: impl IntoIterator<Item = &'a Path>,
+    special_reads: SpecialReadGrants<'_>,
+    options: RuleOptions,
     opened_writes: Vec<(PathBuf, OpenedRulePath)>,
-) -> Result<AppliedLandlock, ApplyError> {
+) -> Result<R::Output, ApplyError> {
     let read_access = AccessFs::from_read(TARGET_ABI);
     // Refer is a V2 write-class right. Granting it only with writable-root
     // rules keeps in-root renames working without allowing access widening.
     let mut write_access = AccessFs::from_write(TARGET_ABI) & !AccessFs::IoctlDev;
     let handled_access = read_access | write_access;
-    if !allow_refer {
+    if !options.allow_refer {
         write_access &= !AccessFs::Refer;
     }
-    let mut ruleset = Ruleset::default()
-        .set_compatibility(CompatLevel::BestEffort)
-        .handle_access(handled_access)
-        .map_err(|error| format!("failed to configure Landlock filesystem access: {error}"))?
-        .create()
-        .map_err(|error| format!("failed to create Landlock ruleset: {error}"))?;
+    let mut rules = R::start(handled_access)?;
 
     let mut read_paths = read_paths.into_iter().collect::<BTreeMap<_, _>>();
     let write_rules = write_paths
@@ -402,16 +459,7 @@ fn apply_paths<'a>(
             write_access
         };
         let access = access_for_opened_path(access, opened.is_dir);
-        #[cfg(test)]
-        super::parity::trace_rule(path.as_ref(), access);
-        ruleset = ruleset
-            .add_rule(PathBeneath::new(opened.fd, access))
-            .map_err(|error| {
-                format!(
-                    "failed to grant Landlock access beneath {}: {error}",
-                    path.display()
-                )
-            })?;
+        rules.add(path.as_ref(), opened, access, "access")?;
     }
 
     for (path, from_listing) in read_paths {
@@ -419,16 +467,7 @@ fn apply_paths<'a>(
             continue;
         };
         let access = access_for_opened_path(read_access, opened.is_dir);
-        #[cfg(test)]
-        super::parity::trace_rule(path, access);
-        ruleset = ruleset
-            .add_rule(PathBeneath::new(opened.fd, access))
-            .map_err(|error| {
-                format!(
-                    "failed to grant Landlock reads beneath {}: {error}",
-                    path.display()
-                )
-            })?;
+        rules.add(path, opened, access, "reads")?;
     }
 
     for path in special_reads.session_files {
@@ -438,16 +477,62 @@ fn apply_paths<'a>(
         if opened.is_dir {
             return Err(format!("named read file became a directory: {}", path.display()).into());
         }
-        #[cfg(test)]
-        super::parity::trace_rule(path, access_for_opened_path(read_access, false));
-        ruleset = ruleset
-            .add_rule(PathBeneath::new(
-                opened.fd,
-                access_for_opened_path(read_access, false),
-            ))
-            .map_err(|error| format!("failed to grant Landlock task output read: {error}"))?;
+        rules.add(
+            path,
+            opened,
+            access_for_opened_path(read_access, false),
+            "named reads",
+        )?;
+    }
+    rules.finish(options)
+}
+
+struct KernelRules(Option<RulesetCreated>);
+
+impl RuleSink for KernelRules {
+    type Output = AppliedLandlock;
+
+    fn start(handled_access: BitFlags<AccessFs>) -> Result<Self, ApplyError> {
+        let ruleset = Ruleset::default()
+            .set_compatibility(CompatLevel::BestEffort)
+            .handle_access(handled_access)
+            .map_err(|error| format!("failed to configure Landlock filesystem access: {error}"))?
+            .create()
+            .map_err(|error| format!("failed to create Landlock ruleset: {error}"))?;
+        Ok(Self(Some(ruleset)))
     }
 
+    fn add(
+        &mut self,
+        path: &Path,
+        opened: OpenedRulePath,
+        access: BitFlags<AccessFs>,
+        purpose: &str,
+    ) -> Result<(), ApplyError> {
+        self.0 = Some(
+            self.0
+                .take()
+                .expect("ruleset under construction")
+                .add_rule(PathBeneath::new(opened.fd, access))
+                .map_err(|error| {
+                    format!(
+                        "failed to grant Landlock {purpose} beneath {}: {error}",
+                        path.display()
+                    )
+                })?,
+        );
+        Ok(())
+    }
+
+    fn finish(self, options: RuleOptions) -> Result<AppliedLandlock, ApplyError> {
+        apply_filesystem(self.0.expect("ruleset under construction"), options)
+    }
+}
+
+fn apply_filesystem(
+    ruleset: RulesetCreated,
+    options: RuleOptions,
+) -> Result<AppliedLandlock, ApplyError> {
     let status = ruleset
         .restrict_self()
         .map_err(|error| format!("failed to restrict process with Landlock: {error}"))?;
@@ -480,27 +565,86 @@ fn apply_paths<'a>(
     Ok(AppliedLandlock {
         effective_abi,
         partially_enforced: false,
-        yama_same_uid_exposed,
-        signal_scope_enforced: scope_signals && apply_signal_scope()?,
-        unenforced_reads: Vec::new(),
+        yama_same_uid_exposed: options.yama_same_uid_exposed,
+        signal_scope_enforced: requested_scope(options.scope_signals)
+            .map(apply_signal_scope)
+            .transpose()?
+            .unwrap_or(false),
+        unenforced_reads: options.unenforced_reads,
     })
 }
 
-fn apply_signal_scope() -> Result<bool, String> {
-    #[cfg(test)]
-    super::parity::trace_scope();
+fn requested_scope(scope_signals: bool) -> Option<Scope> {
+    scope_signals.then_some(Scope::Signal)
+}
+
+fn apply_signal_scope(scope: Scope) -> Result<bool, String> {
     // Keep optional ABI 6 signal scoping separate from mandatory filesystem
     // rights: an older kernel must not downgrade the filesystem enforcement
     // check merely because it cannot mediate signals.
     let status = Ruleset::default()
         .set_compatibility(CompatLevel::BestEffort)
-        .scope(Scope::Signal)
+        .scope(scope)
         .map_err(|error| format!("failed to configure Landlock signal scope: {error}"))?
         .create()
         .map_err(|error| format!("failed to create Landlock signal scope: {error}"))?
         .restrict_self()
         .map_err(|error| format!("failed to restrict Landlock signals: {error}"))?;
     Ok(status.ruleset == RulesetStatus::FullyEnforced)
+}
+
+/// A pre-kernel Landlock rule trace. Access bits are those passed to Landlock
+/// after masking by opened file type, before kernel ABI compatibility filtering.
+#[cfg(any(test, feature = "test-support"))]
+#[derive(Debug)]
+#[non_exhaustive]
+pub struct LandlockTrace {
+    pub handled_access: BitFlags<AccessFs>,
+    pub rules: Vec<(PathBuf, BitFlags<AccessFs>)>,
+    pub signal_scope: Option<Scope>,
+}
+
+#[cfg(any(test, feature = "test-support"))]
+impl RuleSink for LandlockTrace {
+    type Output = Self;
+
+    fn start(handled_access: BitFlags<AccessFs>) -> Result<Self, ApplyError> {
+        Ok(Self {
+            handled_access,
+            rules: Vec::new(),
+            signal_scope: None,
+        })
+    }
+
+    fn add(
+        &mut self,
+        path: &Path,
+        _opened: OpenedRulePath,
+        access: BitFlags<AccessFs>,
+        _purpose: &str,
+    ) -> Result<(), ApplyError> {
+        self.rules.push((path.to_owned(), access));
+        Ok(())
+    }
+
+    fn finish(mut self, options: RuleOptions) -> Result<Self, ApplyError> {
+        self.signal_scope = requested_scope(options.scope_signals);
+        Ok(self)
+    }
+}
+
+#[cfg(any(test, feature = "test-support"))]
+pub(super) fn trace_inner(profile: &SandboxProfile) -> Result<LandlockTrace, ApplyError> {
+    apply_inner::<LandlockTrace>(profile)
+}
+
+#[cfg(any(test, feature = "test-support"))]
+pub(super) fn trace_direct(
+    profile: &SandboxProfile,
+    exact_write_denies: &[PathBuf],
+    inventory: &mut impl ReadDirectoryLister,
+) -> Result<LandlockTrace, ApplyError> {
+    apply_direct::<LandlockTrace>(profile, exact_write_denies, inventory)
 }
 
 fn access_for_opened_path(access: BitFlags<AccessFs>, is_dir: bool) -> BitFlags<AccessFs> {
