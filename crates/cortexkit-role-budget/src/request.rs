@@ -14,6 +14,14 @@ pub enum Kind {
     Embedding,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum CardPolicy {
+    /// Ask the owner to refuse instead of opening an approval card.
+    Never,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 #[non_exhaustive]
@@ -64,6 +72,12 @@ pub struct VerdictRequest {
         skip_serializing_if = "Option::is_none"
     )]
     pub media: Option<MediaSpend>,
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub card: Option<CardPolicy>,
 }
 
 impl VerdictRequest {
@@ -79,6 +93,7 @@ impl VerdictRequest {
             decision_id: None,
             hold_id: None,
             media: None,
+            card: None,
         }
     }
 
@@ -118,6 +133,11 @@ impl VerdictRequest {
         self
     }
 
+    pub fn with_card(mut self, card: CardPolicy) -> Self {
+        self.card = Some(card);
+        self
+    }
+
     /// After looking up a prior request by id, the owner can use this member
     /// name in a `malformed` refusal if the spend facts have changed.
     pub fn first_repeat_difference(&self, prior: &Self) -> Option<&'static str> {
@@ -145,6 +165,9 @@ impl VerdictRequest {
             .is_some_and(|max| !(self.est_cost_nanos..=MAX_NANOS).contains(&max))
         {
             return Err(ValidationError::new("max_cost_nanos"));
+        }
+        if self.kind == Kind::Media && self.card.is_some() {
+            return Err(ValidationError::new("card"));
         }
         if let Some(media) = &self.media {
             if self.kind != Kind::Media {
@@ -224,7 +247,7 @@ pub fn validate_verdict_request(params: &Value) -> Result<VerdictRequest, Valida
     for field in members.keys() {
         match field.as_str() {
             "request_id" | "kind" | "est_cost_nanos" | "max_cost_nanos" | "agent_id"
-            | "project_id" | "credential_id" | "decision_id" | "hold_id" | "media" => {}
+            | "project_id" | "credential_id" | "decision_id" | "hold_id" | "media" | "card" => {}
             _ => return Err(ValidationError::new(field)),
         }
     }
@@ -247,6 +270,7 @@ pub fn validate_verdict_request(params: &Value) -> Result<VerdictRequest, Valida
         decision_id: optional(members, "decision_id")?,
         hold_id: optional(members, "hold_id")?,
         media,
+        card: optional(members, "card")?,
     };
     request.validate()?;
     Ok(request)

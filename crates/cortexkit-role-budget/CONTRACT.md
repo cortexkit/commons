@@ -74,7 +74,8 @@ VerdictRequest = {
   credential_id?: string,   // the sign-in that will pay
   decision_id?:   string,   // routing's account decision id, for the record only
   hold_id?:       string,   // extend this hold instead of placing a new one
-  media?:         MediaSpend // only with kind "media"; see "Media spend"
+  media?:         MediaSpend, // only with kind "media"; see "Media spend"
+  card?:          "never"   // file no card for this request; see "No card"
 }
 ```
 
@@ -157,6 +158,30 @@ single request that its caller waits on, such as a search or a connector call
 made as a tool call, waits on its card in that same call (below). An approval
 binds only to its card's `request_id`, and an approval nobody asks for again
 expires with the card.
+
+### No card
+
+**[pinned]** `card: "never"` asks the owner to file no card for this request.
+Where the owner would answer `pending`, it answers `refuse` with the same
+`limit` instead and places no hold. Every other answer is unchanged: `allow`
+and its hold, `refuse`, `budget.release`, and priced spend matching the hold
+by `request_id`. A repeat with the same `request_id` is checked fresh, as
+after any `refuse`. Without `card`, the owner's at-limit setting decides, as
+before.
+
+A spender sends it when nobody waits on the answer, or when it has a cheaper
+fallback, so a card would only interrupt the person: background indexing, or a
+memory search that falls back to keyword search. Embedding and rerank calls
+both use `kind: "embedding"`.
+
+- **[pinned]** `card` is an open string with one defined value, `"never"`. An
+  owner refuses any other value as `malformed`, so a later value is added
+  deliberately, readers first.
+- **[pinned]** `card` with `kind: "media"` is refused as `malformed`. Media
+  spend has its own rule and ask flow ("Media spend").
+- **[pinned]** Readers first: `VerdictRequest` is a closed object, so an owner
+  decodes `card` before any spender sends it. A spender sends it only after
+  the owner on its computer runs a build that decodes it.
 
 ### The Approvals card
 

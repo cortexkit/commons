@@ -2,8 +2,8 @@ use std::{collections::BTreeSet, fs, path::Path};
 
 use cortexkit_role_budget::{
     decode_release_reply, decode_verdict_reply, decode_verdict_reply_with_approval,
-    decode_withdraw_reply, is_wire_id, validate_verdict_request, ApprovalCard, Covers, Kind,
-    MediaKind, MediaPeriod, MediaRule, MediaScope, MediaSpend, MediaUse, Mode, Period,
+    decode_withdraw_reply, is_wire_id, validate_verdict_request, ApprovalCard, CardPolicy, Covers,
+    Kind, MediaKind, MediaPeriod, MediaRule, MediaScope, MediaSpend, MediaUse, Mode, Period,
     RefuseReason, ReleaseReply, ReleaseRequest, ReplyDecodeError, Scope, SpendApprovalPending,
     SpendLimit, SpendLimitReached, Verdict, VerdictReply, VerdictRequest, WithdrawReply,
     WithdrawRequest, MALFORMED, MAX_NANOS, NOT_PERMITTED, SPEND_APPROVAL_PENDING,
@@ -23,8 +23,11 @@ const MALFORMED_MEDIA_ON_MODEL: &str = "refusal-malformed-media-on-model.json";
 const MALFORMED_MEDIA_AGENT: &str = "refusal-malformed-media-agent-id.json";
 const MALFORMED_MEDIA_HOLD: &str = "refusal-malformed-media-hold-id.json";
 const UNAVAILABLE_REFUSAL: &str = "refusal-unavailable.json";
+const CARD_NEVER_REQUEST: &str = "verdict-request-card-never.json";
+const CARD_NEVER_REFUSAL: &str = "verdict-refuse-card-never.json";
 const REQUESTS: &[&str] = &[
     "verdict-request.json",
+    CARD_NEVER_REQUEST,
     "verdict-extension-request.json",
     MEDIA_REQUEST,
     STACK_MEDIA_REQUEST,
@@ -36,6 +39,7 @@ const VERDICTS: &[&str] = &[
     "verdict-allow-with-hold.json",
     "verdict-allow.json",
     "verdict-refuse.json",
+    CARD_NEVER_REFUSAL,
     UNSYNCED_VERDICT,
     UNKNOWN_REASON_VERDICT,
     "verdict-pending.json",
@@ -157,6 +161,32 @@ fn budget_samples_round_trip_exactly() {
     assert_eq!(
         round_trip::<ErrorBody<Value>>(UNAVAILABLE_REFUSAL).code,
         UNAVAILABLE
+    );
+}
+
+#[test]
+fn budget_card_never_samples_show_an_embedding_request_and_a_project_refusal() {
+    let request = VerdictRequest::new("example-embedding-search", Kind::Embedding, 1_500_000)
+        .with_project_id("example-project")
+        .with_credential_id("example-sign-in");
+    assert_eq!(request.card, None);
+    assert_eq!(
+        round_trip::<VerdictRequest>(CARD_NEVER_REQUEST),
+        request.with_card(CardPolicy::Never)
+    );
+
+    assert_eq!(
+        round_trip::<VerdictReply>(CARD_NEVER_REFUSAL),
+        VerdictReply::new(Verdict::Refuse {
+            limit: SpendLimit::new(
+                Scope::Project,
+                Period::Day,
+                200_000_000,
+                199_000_000,
+                1_900_000_300_000,
+            )
+            .with_id("example-project"),
+        })
     );
 }
 
@@ -578,6 +608,15 @@ fn assert_malformed(params: &Value, field: &str) {
 }
 
 #[test]
+fn budget_verdict_rejects_card_never_on_media() {
+    let legacy_media = json!({"request_id": "voice", "kind": "media", "est_cost_nanos": 0});
+    for mut body in [legacy_media, media_request()] {
+        body["card"] = json!("never");
+        assert_malformed(&body, "card");
+    }
+}
+
+#[test]
 fn budget_verdict_checks_request_id_and_exact_money_range() {
     for (id, nanos) in [
         ("!".into(), 0),
@@ -730,6 +769,8 @@ fn budget_verdict_rejects_bad_members_by_name() {
         ("kind", json!("future")),
         ("agent_id", json!(null)),
         ("hold_id", json!(6)),
+        ("card", json!("always")),
+        ("card", Value::Null),
     ] {
         let mut body = request(json!("r"), json!(0));
         body[field] = value;

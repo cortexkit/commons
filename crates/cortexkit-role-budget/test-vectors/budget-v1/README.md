@@ -7,12 +7,14 @@ with one final newline; `SHA256SUMS` pins their exact bytes.
 | File | Meaning |
 | --- | --- |
 | `verdict-request.json` | `budget.verdict` with all attribution and hold members |
+| `verdict-request-card-never.json` | An embedding request with project and sign-in attribution that asks for no card |
 | `verdict-extension-request.json` | `budget.verdict` extending a hold under a new request id |
 | `verdict-media-request.json` | A video request with `media.use: "alfonso"`, an estimate and a maximum cost |
 | `verdict-stack-media-request.json` | A stack speech request that ordinary limits still cover |
 | `verdict-allow-with-hold.json` | Permission with a hold id and expiry |
 | `verdict-allow.json` | Permission with no recorded hold |
 | `verdict-refuse.json` | The request would cross a limit |
+| `verdict-refuse-card-never.json` | The project limit would have prompted a card, so the owner refuses without filing one |
 | `verdict-refuse-totals-unsynced.json` | The totals could not be checked for a limit |
 | `verdict-refuse-unknown-reason.json` | The owner sent a reason the reader does not recognise |
 | `verdict-pending.json` | A card is open; do not spend yet |

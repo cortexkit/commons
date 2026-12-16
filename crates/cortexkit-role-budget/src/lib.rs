@@ -14,7 +14,7 @@ pub use reply::{
     decode_release_reply, decode_verdict_reply, decode_verdict_reply_with_approval,
     decode_withdraw_reply, ReplyDecodeError,
 };
-pub use request::{validate_verdict_request, Kind, ValidationError, VerdictRequest};
+pub use request::{validate_verdict_request, CardPolicy, Kind, ValidationError, VerdictRequest};
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 

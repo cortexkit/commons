@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.8
+
+- Add `CardPolicy::Never` for `budget.verdict` requests that need a `refuse`
+  instead of `pending`, without filing a card or placing a hold. Media requests
+  cannot set this policy.
+
 ## 0.1.7
 
 - Add `ApprovalCard`, `VerdictReply` and `decode_verdict_reply_with_approval`
