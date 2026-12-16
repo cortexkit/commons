@@ -120,7 +120,10 @@ jobs:
     runs-on: ubuntu-latest
     services:
       postgres:
-        image: postgres:16
+        # The official image through Amazon ECR Public's mirror of Docker Hub's
+        # library: anonymous pulls from Docker Hub are rate limited per runner IP,
+        # and a refused token fails this job before any test runs.
+        image: public.ecr.aws/docker/library/postgres:16
         env:
           POSTGRES_USER: ck
           POSTGRES_PASSWORD: ckpw
