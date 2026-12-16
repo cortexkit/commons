@@ -301,6 +301,155 @@ fn wake_ask_answer_validates_text_and_form_boundaries() {
 }
 
 #[test]
+fn wake_chat_source_is_refused_on_another_family() {
+    let mut item = chat_notice();
+    item.check().unwrap();
+    for family in [Some(json!("module_notice")), Some(Value::Null), None] {
+        if let Some(family) = family {
+            item.refs.insert("family".into(), family);
+        } else {
+            item.refs.remove("family");
+        }
+        assert_eq!(item.check().unwrap_err().field, "refs.source");
+    }
+}
+
+fn chat_notice() -> WakeItem {
+    WakeItem::new(
+        "notice",
+        json!({
+            "family": "chat_message",
+            "title": "Chat message",
+            "source": {
+                "platform": "example-chat",
+                "place": {"kind": "example-place-kind", "id": "place_example_0001"},
+                "sender": {"account_id": "acct_example_0001"},
+                "turn_id": "turn_example_0001"
+            }
+        })
+        .as_object()
+        .unwrap()
+        .clone(),
+        0,
+        "The sample is ready.",
+    )
+}
+
+#[test]
+fn wake_chat_source_is_refused_on_other_kinds_but_other_refs_stay_open() {
+    let mut item = chat_notice();
+    item.refs.insert("id".into(), json!("answer-example"));
+    item.refs.insert("future".into(), json!([1, 2]));
+    item.check().unwrap();
+    for kind in ["sidekick_answer", "future_kind"] {
+        item.kind = kind.into();
+        assert_eq!(item.check().unwrap_err().field, "refs.source");
+    }
+    item.kind = "notice".into();
+    item.refs.remove("source");
+    item.check_writer().unwrap();
+    let value = serde_json::to_value(&item).unwrap();
+    assert_eq!(value["refs"]["future"], json!([1, 2]));
+}
+
+#[test]
+fn wake_chat_source_checks_required_members_and_exact_objects() {
+    let valid = chat_notice();
+    valid.check_writer().unwrap();
+    for (object, key, field) in [
+        ("", "platform", "refs.source.platform"),
+        ("", "place", "refs.source.place"),
+        ("/place", "kind", "refs.source.place.kind"),
+        ("/place", "id", "refs.source.place.id"),
+        ("", "sender", "refs.source.sender"),
+        ("/sender", "account_id", "refs.source.sender.account_id"),
+        ("", "turn_id", "refs.source.turn_id"),
+    ] {
+        let mut item = valid.clone();
+        let source = item.refs.get_mut("source").unwrap();
+        let members = source.pointer_mut(object).unwrap().as_object_mut().unwrap();
+        members.remove(key);
+        assert_eq!(item.check().unwrap_err().field, field);
+    }
+    for (pointer, path) in [
+        ("", "refs.source"),
+        ("/place", "refs.source.place"),
+        ("/sender", "refs.source.sender"),
+    ] {
+        let mut item = valid.clone();
+        let source = item.refs.get_mut("source").unwrap();
+        source.pointer_mut(pointer).unwrap()["extra"] = json!(true);
+        assert_eq!(item.check().unwrap_err().field, format!("{path}.extra"));
+        for value in [Value::Null, json!([]), json!("object")] {
+            let source = item.refs.get_mut("source").unwrap();
+            *source.pointer_mut(pointer).unwrap() = value;
+            assert_eq!(item.check().unwrap_err().field, path);
+        }
+    }
+}
+
+#[test]
+fn wake_chat_source_checks_opaque_field_boundaries() {
+    for (object, key, field) in [
+        ("", "platform", "refs.source.platform"),
+        ("/place", "kind", "refs.source.place.kind"),
+        ("/place", "id", "refs.source.place.id"),
+        ("", "thread_id", "refs.source.thread_id"),
+        ("/sender", "account_id", "refs.source.sender.account_id"),
+        ("", "turn_id", "refs.source.turn_id"),
+    ] {
+        let mut item = chat_notice();
+        for (value, valid) in [
+            (json!("~"), true),
+            (json!("!".repeat(256)), true),
+            (json!("!".repeat(257)), false),
+            (json!(""), false),
+            (json!("a b"), false),
+            (json!("a\t"), false),
+            (json!("a\u{7f}"), false),
+            (json!("é"), false),
+            (json!(42), false),
+            (Value::Null, false),
+        ] {
+            let source = item.refs.get_mut("source").unwrap();
+            source.pointer_mut(object).unwrap()[key] = value;
+            if valid {
+                item.check().unwrap();
+            } else {
+                assert_eq!(item.check().unwrap_err().field, field);
+            }
+        }
+    }
+}
+
+#[test]
+fn wake_chat_source_checks_display_text_in_unicode_scalars() {
+    let mut item = chat_notice();
+    for (object, key, field) in [
+        ("/place", "name", "refs.source.place.name"),
+        ("/sender", "name", "refs.source.sender.name"),
+        ("/sender", "handle", "refs.source.sender.handle"),
+    ] {
+        for (value, valid) in [
+            (json!(""), false),
+            (json!("🪶".repeat(81)), false),
+            (json!(false), false),
+            (Value::Null, false),
+            (json!("🪶".repeat(80)), true),
+            (json!("*Sample* @name"), true),
+        ] {
+            let source = item.refs.get_mut("source").unwrap();
+            source.pointer_mut(object).unwrap()[key] = value;
+            if valid {
+                item.check().unwrap();
+            } else {
+                assert_eq!(item.check().unwrap_err().field, field);
+            }
+        }
+    }
+}
+
+#[test]
 fn wake_limits_count_characters_and_canonical_bytes_without_truncating() {
     let mut record: WakeRecord =
         serde_json::from_value(fixture()["writes"][1]["write"]["body"].clone()).unwrap();

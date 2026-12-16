@@ -806,6 +806,82 @@
         "send_id": "record-background-01",
         "record_key_only": true
       }
+    },
+    {
+      "tag": "chat_message_full_source",
+      "write": {
+        "kind": "wake",
+        "runner": {
+          "kind": "reserved",
+          "module_id": "runner"
+        },
+        "session": "session-example",
+        "send_id": "send-chat-full",
+        "body": {
+          "items": [
+            {
+              "kind": "notice",
+              "refs": {
+                "family": "chat_message",
+                "title": "Chat message",
+                "source": {
+                  "platform": "example-chat",
+                  "place": {
+                    "kind": "channel",
+                    "id": "place_example_0001",
+                    "name": "Paper Lanterns"
+                  },
+                  "thread_id": "thread_example_0001",
+                  "sender": {
+                    "account_id": "acct_example_0001",
+                    "name": "Indigo Finch",
+                    "handle": "@indigo-example"
+                  },
+                  "turn_id": "turn_example_0001"
+                }
+              },
+              "at": 1700000000000,
+              "excerpt": "The sample is ready for review."
+            }
+          ]
+        }
+      }
+    },
+    {
+      "tag": "chat_message_required_source_members",
+      "write": {
+        "kind": "wake",
+        "runner": {
+          "kind": "reserved",
+          "module_id": "runner"
+        },
+        "session": "session-example",
+        "send_id": "send-chat-required",
+        "body": {
+          "items": [
+            {
+              "kind": "notice",
+              "refs": {
+                "family": "chat_message",
+                "title": "Chat message",
+                "source": {
+                  "platform": "example-chat",
+                  "place": {
+                    "kind": "direct_message",
+                    "id": "place_example_0002"
+                  },
+                  "sender": {
+                    "account_id": "acct_example_0002"
+                  },
+                  "turn_id": "turn_example_0002"
+                }
+              },
+              "at": 1700000000000,
+              "excerpt": "Thank you for the sample."
+            }
+          ]
+        }
+      }
     }
   ],
   "refusals": [
@@ -2497,6 +2573,159 @@
       },
       "code": "invalid_params",
       "field": "refs.round"
+    },
+    {
+      "tag": "chat_source_on_another_family",
+      "write": {
+        "kind": "wake",
+        "runner": {
+          "kind": "reserved",
+          "module_id": "runner"
+        },
+        "session": "session-example",
+        "send_id": "send-chat-other-family",
+        "body": {
+          "items": [
+            {
+              "kind": "notice",
+              "refs": {
+                "family": "module_notice",
+                "title": "Background progress",
+                "source": {
+                  "platform": "example-chat",
+                  "place": {"kind": "channel", "id": "place_example_0001"},
+                  "sender": {"account_id": "acct_example_0001"},
+                  "turn_id": "turn_example_0001"
+                }
+              },
+              "at": 1700000000000,
+              "excerpt": "A background step finished."
+            }
+          ]
+        }
+      },
+      "writer": {
+        "kind": "reserved",
+        "module_id": "wake-writer"
+      },
+      "code": "invalid_params",
+      "field": "refs.source"
+    },
+    {
+      "tag": "chat_source_unknown_member",
+      "write": {
+        "kind": "wake",
+        "runner": {
+          "kind": "reserved",
+          "module_id": "runner"
+        },
+        "session": "session-example",
+        "send_id": "send-chat-extra-member",
+        "body": {
+          "items": [
+            {
+              "kind": "notice",
+              "refs": {
+                "family": "chat_message",
+                "title": "Chat message",
+                "source": {
+                  "platform": "example-chat",
+                  "place": {"kind": "channel", "id": "place_example_0001"},
+                  "sender": {"account_id": "acct_example_0001"},
+                  "turn_id": "turn_example_0001",
+                  "extra": true
+                }
+              },
+              "at": 1700000000000,
+              "excerpt": "The sample is ready for review."
+            }
+          ]
+        }
+      },
+      "writer": {
+        "kind": "reserved",
+        "module_id": "wake-writer"
+      },
+      "code": "invalid_params",
+      "field": "refs.source.extra"
+    },
+    {
+      "tag": "chat_source_empty_sender_name",
+      "write": {
+        "kind": "wake",
+        "runner": {
+          "kind": "reserved",
+          "module_id": "runner"
+        },
+        "session": "session-example",
+        "send_id": "send-chat-empty-sender-name",
+        "body": {
+          "items": [
+            {
+              "kind": "notice",
+              "refs": {
+                "family": "chat_message",
+                "title": "Chat message",
+                "source": {
+                  "platform": "example-chat",
+                  "place": {"kind": "channel", "id": "place_example_0001"},
+                  "sender": {"account_id": "acct_example_0001", "name": ""},
+                  "turn_id": "turn_example_0001"
+                }
+              },
+              "at": 1700000000000,
+              "excerpt": "The sample is ready for review."
+            }
+          ]
+        }
+      },
+      "writer": {
+        "kind": "reserved",
+        "module_id": "wake-writer"
+      },
+      "code": "invalid_params",
+      "field": "refs.source.sender.name"
+    },
+    {
+      "tag": "chat_source_overlong_place_name",
+      "write": {
+        "kind": "wake",
+        "runner": {
+          "kind": "reserved",
+          "module_id": "runner"
+        },
+        "session": "session-example",
+        "send_id": "send-chat-overlong-place-name",
+        "body": {
+          "items": [
+            {
+              "kind": "notice",
+              "refs": {
+                "family": "chat_message",
+                "title": "Chat message",
+                "source": {
+                  "platform": "example-chat",
+                  "place": {
+                    "kind": "channel",
+                    "id": "place_example_0001",
+                    "name": "012345678901234567890123456789012345678901234567890123456789012345678901234567890"
+                  },
+                  "sender": {"account_id": "acct_example_0001"},
+                  "turn_id": "turn_example_0001"
+                }
+              },
+              "at": 1700000000000,
+              "excerpt": "The sample is ready for review."
+            }
+          ]
+        }
+      },
+      "writer": {
+        "kind": "reserved",
+        "module_id": "wake-writer"
+      },
+      "code": "invalid_params",
+      "field": "refs.source.place.name"
     }
   ],
   "lookups": [

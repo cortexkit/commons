@@ -14,6 +14,7 @@ pub const WAKE_RETENTION_DAYS: u64 = 180;
 
 const MAX_ASK_TEXT_CHARS: usize = 200;
 const MAX_ASK_OPTION_CHARS: usize = 80;
+const MAX_CHAT_SOURCE_TEXT_CHARS: usize = 80;
 
 /// Registry identity and optional fallback name, using the fleet's agent_id/display_name concepts.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -86,6 +87,14 @@ impl WakeItem {
             if let Some(agent) = agent {
                 agent.check().map_err(|_| InvalidParams::new(field))?;
             }
+        }
+        if let Some(source) = self.refs.get("source") {
+            if self.kind != "notice"
+                || self.refs.get("family").and_then(Value::as_str) != Some("chat_message")
+            {
+                return Err(InvalidParams::new("refs.source"));
+            }
+            check_chat_source(source)?;
         }
         match self.kind.as_str() {
             "peer_message" => {
@@ -163,7 +172,7 @@ impl WakeItem {
         if !self.id("ask")?.starts_with("ask_") {
             return Err(InvalidParams::new("refs.ask"));
         }
-        check_ask_text(
+        check_plain_text(
             self.refs.get("question"),
             "refs.question",
             1,
@@ -186,19 +195,17 @@ impl WakeItem {
             .and_then(|answer| answer.iter().next())
             .ok_or_else(|| InvalidParams::new("refs.answer"))?;
         match kind.as_str() {
-            "option" => check_ask_text(Some(value), "refs.answer.option", 1, MAX_ASK_OPTION_CHARS),
-            "text" => check_ask_text(Some(value), "refs.answer.text", 0, MAX_ASK_TEXT_CHARS),
+            "option" => {
+                check_plain_text(Some(value), "refs.answer.option", 1, MAX_ASK_OPTION_CHARS)
+            }
+            "text" => check_plain_text(Some(value), "refs.answer.text", 0, MAX_ASK_TEXT_CHARS),
             "form" => check_ask_form(value),
             _ => Err(InvalidParams::new("refs.answer")),
         }
     }
 
     fn id(&self, field: &str) -> Result<&str, InvalidParams> {
-        self.refs
-            .get(field)
-            .and_then(Value::as_str)
-            .filter(|id| validate_id(id))
-            .ok_or_else(|| InvalidParams::new(format!("refs.{field}")))
+        opaque_id(self.refs.get(field)).ok_or_else(|| InvalidParams::new(format!("refs.{field}")))
     }
 
     fn sequence(&self, field: &str) -> Result<u64, InvalidParams> {
@@ -209,7 +216,11 @@ impl WakeItem {
     }
 }
 
-fn check_ask_text(
+fn opaque_id(value: Option<&Value>) -> Option<&str> {
+    value.and_then(Value::as_str).filter(|id| validate_id(id))
+}
+
+fn check_plain_text(
     value: Option<&Value>,
     field: &str,
     min: usize,
@@ -240,6 +251,66 @@ fn check_ask_form(value: &Value) -> Result<(), InvalidParams> {
         .filter(|answered| *answered <= total)
         .ok_or_else(|| InvalidParams::new("refs.answer.form.answered"))?;
     Ok(())
+}
+
+fn check_chat_source(value: &Value) -> Result<(), InvalidParams> {
+    let source = check_source_object(
+        Some(value),
+        "refs.source",
+        &["platform", "place", "thread_id", "sender", "turn_id"],
+    )?;
+    let place = check_source_object(
+        source.get("place"),
+        "refs.source.place",
+        &["kind", "id", "name"],
+    )?;
+    let sender = check_source_object(
+        source.get("sender"),
+        "refs.source.sender",
+        &["account_id", "name", "handle"],
+    )?;
+
+    for (field, value) in [
+        ("refs.source.platform", source.get("platform")),
+        ("refs.source.place.kind", place.get("kind")),
+        ("refs.source.place.id", place.get("id")),
+        ("refs.source.sender.account_id", sender.get("account_id")),
+        ("refs.source.turn_id", source.get("turn_id")),
+    ] {
+        if opaque_id(value).is_none() {
+            return Err(InvalidParams::new(field));
+        }
+    }
+    if source
+        .get("thread_id")
+        .is_some_and(|id| opaque_id(Some(id)).is_none())
+    {
+        return Err(InvalidParams::new("refs.source.thread_id"));
+    }
+    for (field, value) in [
+        ("refs.source.place.name", place.get("name")),
+        ("refs.source.sender.name", sender.get("name")),
+        ("refs.source.sender.handle", sender.get("handle")),
+    ] {
+        if value.is_some() {
+            check_plain_text(value, field, 1, MAX_CHAT_SOURCE_TEXT_CHARS)?;
+        }
+    }
+    Ok(())
+}
+
+fn check_source_object<'a>(
+    value: Option<&'a Value>,
+    field: &str,
+    allowed: &[&str],
+) -> Result<&'a Map<String, Value>, InvalidParams> {
+    let object = value
+        .and_then(Value::as_object)
+        .ok_or_else(|| InvalidParams::new(field))?;
+    if let Some(key) = object.keys().find(|key| !allowed.contains(&key.as_str())) {
+        return Err(InvalidParams::new(format!("{field}.{key}")));
+    }
+    Ok(object)
 }
 
 /// Display-only pointer to a notice record under `(session, writer, id)`.

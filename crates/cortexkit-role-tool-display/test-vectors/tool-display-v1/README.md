@@ -8,6 +8,8 @@ cases, and same-session, moved-row and ambiguous lookups. All agents and names
 are invented.
 Wake refs and identities use snake_case; `omittedItems` keeps the display marker's
 existing spelling. Lookup examples describe server behavior, not an app read op.
+The chat message samples use invented gateway place ids and invented linked
+CortexKit account ids from the gateway's account linkage, not platform user ids.
 
 - `canonical.json`: equivalent bodies with differing spacing, key order and
   number spelling, with the exact RFC 8785 JCS bytes.

@@ -577,7 +577,7 @@ by readers; required strings obey the opaque-field rule unless stated below.
 | `sidekick_answer` | `{id}` | required |
 | `approval_card` | `{id}` | starts `acc_` or `el_` |
 | `ask_answer` | `{ask, question, answer, by, round?}` | `ask` is an opaque ask id starting with `ask_`; other refs are described below |
-| `notice` | `{family, title}` | `family` is an opaque identifier; `title` is nonempty plain text |
+| `notice` | `{family, title, source?}` | `family` is an opaque identifier; `title` is nonempty plain text; `source` only with `family: "chat_message"` (below) |
 
 For `ask_answer`, `question` is nonempty plain text of at most 200 Unicode
 scalar values. For a form it is the form's title. `answer` is an object with
@@ -597,6 +597,43 @@ of at least 2 indicating a form's follow-up round.
 Display servers must adopt 0.1.11 or later before any writer emits `ask_answer`:
 older servers refuse the new kind on write. Older readers still preserve the
 record and draw a plain card for the unfamiliar kind.
+
+**Chat messages.** A notice with `family: "chat_message"` is a message that a
+chat gateway delivered to the agent from an outside chat platform. Its writer
+may add `refs.source` so an app can draw it as a chat message in the
+transcript:
+
+```
+source: {platform, place: {kind, id, name?}, thread_id?,
+         sender: {account_id, name?, handle?}, turn_id}
+```
+
+- `platform`, `place.kind`, `place.id`, `thread_id`, `sender.account_id` and
+  `turn_id` obey the opaque-field rule. `platform` names the chat service and
+  `place.kind` the kind of place on it (for example a channel or a direct
+  message); both are open sets. `place.id` is the gateway's opaque id for the
+  place, never the platform's raw id where that would name a person (for a
+  direct chat it may be a hash). `turn_id` is the gateway's id for this
+  delivered message.
+- `sender.account_id` is the sender's linked CortexKit account id, as the
+  account service's linkage answered it to the gateway. The gateway never puts
+  a platform user id here or anywhere in `source`. It is opaque to apps: they
+  don't resolve it or match it against anything. It is not a registry agent
+  id or module principal, and it grants nothing.
+- `sender.handle` is the only platform-visible name, present only when the
+  platform shows one. `place.name`, `sender.name` and `sender.handle` are
+  nonempty plain text of at most 80 Unicode scalar values.
+- Every string in `source` comes from the outside platform and from people
+  outside CortexKit. Apps show it as plain text only: never as Markdown, a
+  link, a mention or a command, and never as anything the person or CortexKit
+  said or approved.
+- `source` is display-only. It changes no delivery, wake, reply or
+  permission; the agent's reply does not travel in the wake record.
+- `WakeItem::check` validates `source` when present, refuses it on any other
+  family or kind, and refuses unknown members inside it. Readers before 0.1.19
+  keep it as an extra ref and draw the plain notice card from `family` and
+  `title`, so writers need no reader-first window. An app that doesn't draw
+  chat messages does the same.
 
 `notice` covers every bundle member outside the other kinds, including consult
 results, flow digests, stall alerts, worker notices and module notices, so a

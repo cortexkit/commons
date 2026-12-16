@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.19
+
+- Add optional `refs.source` to `notice` wake items with `family:
+  "chat_message"`: the outside chat platform, place, thread, sender (by linked CortexKit account) and the
+  gateway's message id, so apps can draw a delivered chat message in the
+  transcript. All of it is third-party plain text or opaque ids, display-only.
+  Older readers keep it as an extra ref and draw the plain notice card.
+
 ## 0.1.18
 
 - Add `label` to declared field kinds and validate optional start records and
