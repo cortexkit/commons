@@ -1284,7 +1284,9 @@ impl SendRequest {
     }
 
     /// Refuse a plan-bearing send with `invalid_params {field: "plan"}`
-    /// unless the runner's module-level capabilities declare `plans`.
+    /// unless the runner's module-level capabilities declare `plans`; only
+    /// then are plan members such as `reply_method` and `turn_end_word`
+    /// checked against their own groups.
     /// A request without a plan passes, regardless of the declaration.
     pub fn check_plan<S: AsRef<str>>(&self, declared: &[S]) -> Result<(), &'static str> {
         if self.plan.is_some()
@@ -1295,6 +1297,7 @@ impl SendRequest {
             return Err("plan");
         }
         if let Some(plan) = &self.plan {
+            crate::reply_method::check_plan(plan, declared)?;
             crate::turn_end_word::check_plan(plan, declared)?;
         }
         self.check_fork_callers(declared)

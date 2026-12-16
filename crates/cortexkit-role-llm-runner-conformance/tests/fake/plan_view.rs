@@ -89,6 +89,13 @@ pub(super) fn read(module: &Module, session: &str, params: &Value) -> Reply {
         Some(word) => view.with_turn_end_word(word).unwrap(),
         None => view,
     };
+    let view = if super::reply_method::fault(module) == Some("omit_plan_view") {
+        view
+    } else if let Some(method) = session.change.applied_reply_method {
+        view.with_reply_method(method)
+    } else {
+        view
+    };
     let mut value = serde_json::to_value(view).unwrap();
     match fault(module) {
         Some("not_planned") => value["as_planned"] = json!(false),

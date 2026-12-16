@@ -104,6 +104,8 @@ pub mod fields {
     /// The `session.read` opt-in to each assistant entry's rich UI stamp,
     /// served only by a runner declaring `rich_ui_stamp`.
     pub const INCLUDE_RICH_UI: &str = "include_rich_ui";
+    /// The `session.read` opt-in to each assistant entry's reply method.
+    pub const INCLUDE_REPLY_METHOD: &str = "include_reply_method";
     pub const INCLUDE_DISPLAY_FACTS: &str = "include_display_facts";
 }
 
@@ -212,6 +214,10 @@ pub struct ReadRequest {
     /// `false`, and a read without it is answered exactly as before.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub include_rich_ui: bool,
+    /// Add each stamped assistant entry's reply method. Only served by a
+    /// runner declaring `reply_method`; absent means `false`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub include_reply_method: bool,
     /// Add client ids, creation/completion times, reasoning summaries and per-call times
     /// beside message bodies. Only served by a runner declaring
     /// `read_display_facts`; absent means false.
@@ -307,6 +313,13 @@ impl ReadRequest {
         self
     }
 
+    /// Ask for each stamped assistant entry's reply method. Send it only to
+    /// a runner whose `role.describe` declares `reply_method`.
+    pub fn with_include_reply_method(mut self, include_reply_method: bool) -> Self {
+        self.include_reply_method = include_reply_method;
+        self
+    }
+
     /// The field an `invalid_params` refusal names when the request asks
     /// for display facts without the declared group.
     pub fn check_display_facts<S: AsRef<str>>(&self, groups: &[S]) -> Result<(), &'static str> {
@@ -334,6 +347,19 @@ impl ReadRequest {
             .any(|group| group.as_ref() == crate::capabilities::RICH_UI_STAMP);
         if self.include_rich_ui && !declared {
             return Err(fields::INCLUDE_RICH_UI);
+        }
+        Ok(())
+    }
+
+    /// The field an `invalid_params` refusal names when the request asks for
+    /// reply methods without the declared group.
+    pub fn check_reply_method<S: AsRef<str>>(&self, groups: &[S]) -> Result<(), &'static str> {
+        if self.include_reply_method
+            && !groups
+                .iter()
+                .any(|group| group.as_ref() == crate::capabilities::REPLY_METHOD)
+        {
+            return Err(fields::INCLUDE_REPLY_METHOD);
         }
         Ok(())
     }
@@ -538,6 +564,10 @@ pub struct ReadMessage {
     /// imported or adopted entry, and never without the opt-in.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rich_ui: Option<crate::rich_ui::RichUiStamp>,
+    /// The assistant message's stored reply method (CONTRACT §9.28). Served
+    /// beside `mid`, never inside `message`, only with `include_reply_method`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reply_method: Option<crate::reply_method::ReplyMethod>,
     /// The sent user message's client id, exactly as on its display row.
     /// Present only with `include_display_facts`, never inside `message`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -662,6 +692,11 @@ struct ReadMessageFields {
     delivered_as: Option<crate::delivery_order::EntryDelivery>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     rich_ui: Option<crate::rich_ui::RichUiStamp>,
+    #[serde(
+        default,
+        deserialize_with = "crate::reply_method::deserialize_optional"
+    )]
+    reply_method: Option<crate::reply_method::ReplyMethod>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     client_message_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1168,6 +1203,7 @@ impl ReadMessage {
             written_at: None,
             delivered_as: None,
             rich_ui: None,
+            reply_method: None,
             client_message_id: None,
             sender: None,
             send_id: None,
@@ -1193,6 +1229,12 @@ impl ReadMessage {
     /// that set `include_rich_ui`.
     pub fn with_rich_ui(mut self, rich_ui: crate::rich_ui::RichUiStamp) -> Self {
         self.rich_ui = Some(rich_ui);
+        self
+    }
+
+    /// Serve this assistant entry's stored method when the read opted in.
+    pub fn with_reply_method(mut self, reply_method: crate::reply_method::ReplyMethod) -> Self {
+        self.reply_method = Some(reply_method);
         self
     }
 
@@ -1387,6 +1429,14 @@ pub struct HeadMeta {
     /// compiling. Absent on a runner without the group says nothing.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_run_rich_ui: Option<crate::rich_ui::RichUiStamp>,
+    /// The method of the plan in force at the newest model step of the run
+    /// `last_run_state` names, absent when that plan carries none.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::reply_method::deserialize_optional"
+    )]
+    pub last_run_reply_method: Option<crate::reply_method::ReplyMethod>,
     /// The `budget/v1` spend limit of the run `last_run_state` names,
     /// present exactly while that run is paused for `spend_limit` (CONTRACT
     /// §4.3, §6.1). It describes that same run, so a resumed run, a later
@@ -1682,6 +1732,7 @@ impl HeadMeta {
             last_run_state: None,
             last_run_error: None,
             last_run_rich_ui: None,
+            last_run_reply_method: None,
             last_run_spend_limit: None,
             updated_at: None,
             input: None,
@@ -1754,6 +1805,15 @@ impl HeadMeta {
         self
     }
 
+    /// Record the method of the newest model step of `last_run_state`.
+    pub fn with_last_run_reply_method(
+        mut self,
+        reply_method: crate::reply_method::ReplyMethod,
+    ) -> Self {
+        self.last_run_reply_method = Some(reply_method);
+        self
+    }
+
     /// Name the spend limit of the run `last_run_state` names, while that
     /// run is paused for `spend_limit`.
     pub fn with_last_run_spend_limit(
@@ -1821,6 +1881,7 @@ impl HeadMeta {
             return false;
         }
         let sidecar_has_run = (self.last_run_rich_ui.is_none()
+            && self.last_run_reply_method.is_none()
             && self.last_run_spend_limit.is_none())
             || self.last_run_state.is_some();
         if self.updated_at.is_none() {

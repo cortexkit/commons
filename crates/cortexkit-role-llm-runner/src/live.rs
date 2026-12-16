@@ -73,6 +73,7 @@ pub mod event_types {
     pub const SESSION_REFRESH_FAILED: &str = "session_refresh_failed";
     pub const TOOL_CHANGED: &str = "tool_changed";
     pub const RICH_UI_CHANGED: &str = "rich_ui_changed";
+    pub const REPLY_METHOD_CHANGED: &str = "reply_method_changed";
     pub const MESSAGE_STARTED: &str = "message_started";
     pub const MESSAGE_FINISHED: &str = "message_finished";
     pub const TOOL_STARTED: &str = "tool_started";
@@ -438,6 +439,14 @@ pub struct RunStarted {
     /// other runner absence says nothing.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rich_ui: Option<crate::rich_ui::RichUiStamp>,
+    /// The method of the plan the run started with, absent when that plan
+    /// carries none (CONTRACT §9.28).
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::reply_method::deserialize_optional"
+    )]
+    pub reply_method: Option<crate::reply_method::ReplyMethod>,
 }
 
 impl RunStarted {
@@ -446,12 +455,19 @@ impl RunStarted {
             run_id: run_id.into(),
             send_id: None,
             rich_ui: None,
+            reply_method: None,
         }
     }
 
     /// Name the rich UI stamp the run's frozen plan carries.
     pub fn with_rich_ui(mut self, rich_ui: crate::rich_ui::RichUiStamp) -> Self {
         self.rich_ui = Some(rich_ui);
+        self
+    }
+
+    /// Name the method of the plan the run started with.
+    pub fn with_reply_method(mut self, reply_method: crate::reply_method::ReplyMethod) -> Self {
+        self.reply_method = Some(reply_method);
         self
     }
 
@@ -701,6 +717,7 @@ pub enum LiveEvent {
     SessionRefreshFailed(SessionRefreshFailed),
     ToolChanged(ToolChanged),
     RichUiChanged(RichUiChanged),
+    ReplyMethodChanged(ReplyMethodChanged),
     MessageStarted(MessageEvent),
     MessageFinished(MessageEvent),
     ToolStarted(ToolStarted),
@@ -774,6 +791,7 @@ impl LiveEvent {
             t::SESSION_REFRESH_FAILED => Self::SessionRefreshFailed(typed(kind, value)?),
             t::TOOL_CHANGED => Self::ToolChanged(typed(kind, value)?),
             t::RICH_UI_CHANGED => Self::RichUiChanged(typed(kind, value)?),
+            t::REPLY_METHOD_CHANGED => Self::ReplyMethodChanged(typed(kind, value)?),
             t::MESSAGE_STARTED => Self::MessageStarted(typed(kind, value)?),
             t::MESSAGE_FINISHED => Self::MessageFinished(typed(kind, value)?),
             t::TOOL_STARTED => Self::ToolStarted(typed(kind, value)?),
@@ -800,6 +818,7 @@ impl LiveEvent {
             Self::SessionRefreshFailed(_) => t::SESSION_REFRESH_FAILED,
             Self::ToolChanged(_) => t::TOOL_CHANGED,
             Self::RichUiChanged(_) => t::RICH_UI_CHANGED,
+            Self::ReplyMethodChanged(_) => t::REPLY_METHOD_CHANGED,
             Self::MessageStarted(_) => t::MESSAGE_STARTED,
             Self::MessageFinished(_) => t::MESSAGE_FINISHED,
             Self::ToolStarted(_) => t::TOOL_STARTED,
@@ -861,6 +880,22 @@ pub struct RichUiChanged {
 impl RichUiChanged {
     pub fn new(rich_ui: Option<crate::rich_ui::RichUiStamp>) -> Self {
         Self { rich_ui }
+    }
+}
+
+/// A mid-run plan apply changed the method for the run's later live words.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[non_exhaustive]
+pub struct ReplyMethodChanged {
+    /// The required new method. `null` clears it; readers also treat an
+    /// unrecognized method as unknown.
+    #[serde(deserialize_with = "crate::reply_method::deserialize_optional")]
+    pub reply_method: Option<crate::reply_method::ReplyMethod>,
+}
+
+impl ReplyMethodChanged {
+    pub fn new(reply_method: Option<crate::reply_method::ReplyMethod>) -> Self {
+        Self { reply_method }
     }
 }
 

@@ -81,6 +81,8 @@ pub mod problem_names {
     pub const HEAD_SELECTION_WITHOUT_PLANS: &str = "head_selection_without_plans";
     pub const TURN_END_WORD_WITHOUT_PLANS: &str = "turn_end_word_without_plans";
     pub const TURN_END_WORD_WITHOUT_PLAN_VIEW: &str = "turn_end_word_without_plan_view";
+    pub const REPLY_METHOD_WITHOUT_PLANS: &str = "reply_method_without_plans";
+    pub const REPLY_METHOD_WITHOUT_PLAN_VIEW: &str = "reply_method_without_plan_view";
     pub const MEDIA_ONLY_SEND_WITHOUT_ATTACHMENTS: &str = "media_only_send_without_attachments";
     pub const MEDIA_REFS_WITHOUT_ATTACHMENTS: &str = "media_refs_without_attachments";
     pub const MEDIA_REFS_WITHOUT_TRANSCRIPT_READS: &str = "media_refs_without_transcript_reads";
@@ -995,6 +997,16 @@ pub fn check_describe(raw: &Value) -> Result<RoleDescribe, Vec<DescribeProblem>>
             capabilities::TURN_END_WORD,
             capabilities::PLAN_VIEW,
             problem_names::TURN_END_WORD_WITHOUT_PLAN_VIEW,
+        ),
+        (
+            capabilities::REPLY_METHOD,
+            capabilities::PLANS,
+            problem_names::REPLY_METHOD_WITHOUT_PLANS,
+        ),
+        (
+            capabilities::REPLY_METHOD,
+            capabilities::PLAN_VIEW,
+            problem_names::REPLY_METHOD_WITHOUT_PLAN_VIEW,
         ),
         (
             capabilities::MEDIA_ONLY_SEND,

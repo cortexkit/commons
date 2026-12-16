@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.19.40
+
+- Pin `cortexkit-role-llm-runner` 0.10.38 and add `reply_method` cases for
+  admission, assistant stamps and their absence, run start, plan view, the
+  read opt-in, and live changes at a mid-run apply.
+
 ## 0.19.39
 
 - Pin `cortexkit-role-llm-runner` 0.10.37 (`tool_changed` also for `tool_schema_changed`; no case for it yet).

@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.10.38
+
+- `reply_method` (§9.28), an opt-in group: the plan names how the agent
+  reaches the person (`"say"`: plain text is work notes; `"text"`: the final
+  plain text is the answer), and the runner stamps that method on every
+  assistant message it writes, from the plan in force for the step. The stamp
+  is served on display rows, `run_started`, `session.head`
+  (`last_run_reply_method`), `session.plan_view` and, behind
+  `include_reply_method`, on `session.read` entries; a mid-run apply that
+  changes it sends `reply_method_changed`. Imports carry a source's stamp
+  and never invent one. Readers accept the members and the event first; the
+  composer sends the plan member last.
+
 ## 0.10.37
 
 - `tool_changed` (§7.1, §10.2): a runner with `tool_versions` now also emits it

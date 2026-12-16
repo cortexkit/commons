@@ -190,8 +190,17 @@ pub(super) fn live_events(
                 if let Some(stamp) = super::rich_ui::run_stamp(defects, sess, run_id) {
                     started = started.with_rich_ui(stamp);
                 }
+                if defects.reply_method != Some(("reply_method_run_started", "omit_run_started")) {
+                    started.reply_method = sess.change.applied_reply_method;
+                }
                 out.push(event(LiveEvent::RunStarted(started)));
             }
+        }
+        "change_applied" if record["reply_method_changed"] == true => {
+            let method = serde_json::from_value(record["reply_method"].clone()).unwrap();
+            out.push(event(LiveEvent::ReplyMethodChanged(
+                live::ReplyMethodChanged::new(method),
+            )));
         }
         "intent" => {
             let key = record["call_key"].as_str().unwrap_or_default();
@@ -522,6 +531,17 @@ impl Module {
             row.keep = entry.keep;
         }
         self.stamp_row(sess, &entry.mid, &mut row);
+        row.reply_method = match super::reply_method::fault(self) {
+            Some("omit_display") => None,
+            Some("guess_method") if row.role == "assistant" => {
+                Some(super::reply_method::ReplyMethod::Text)
+            }
+            _ => sess
+                .messages
+                .iter()
+                .find(|m| m.mid == entry.mid)
+                .and_then(|m| m.reply_method),
+        };
         if self.world.serves(groups::CALL_IDENTITY) {
             if let Some(message) = sess.messages.iter().find(|m| m.mid == entry.mid) {
                 for call in row.tool_calls_mut() {

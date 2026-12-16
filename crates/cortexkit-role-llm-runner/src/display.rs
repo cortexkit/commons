@@ -163,6 +163,11 @@ pub struct DisplayRow {
     /// runner declares the group.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rich_ui: Option<crate::rich_ui::RichUiStamp>,
+    /// The method of the plan in force at the step that wrote this assistant
+    /// message (CONTRACT §9.28). Imported messages keep a source stamp, if
+    /// any. Never on a user, steered, tool or adopted row.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reply_method: Option<crate::reply_method::ReplyMethod>,
 }
 
 // Match DisplayRow's wire fields while ignoring unknown members. The
@@ -205,6 +210,11 @@ struct DisplayRowFields {
     keep: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     rich_ui: Option<crate::rich_ui::RichUiStamp>,
+    #[serde(
+        default,
+        deserialize_with = "crate::reply_method::deserialize_optional"
+    )]
+    reply_method: Option<crate::reply_method::ReplyMethod>,
 }
 
 #[derive(Deserialize)]
@@ -274,12 +284,19 @@ impl DisplayRow {
             notice: false,
             keep: false,
             rich_ui: None,
+            reply_method: None,
         }
     }
 
     /// Stamp this assistant row with its run's rich UI stamp.
     pub fn with_rich_ui(mut self, rich_ui: crate::rich_ui::RichUiStamp) -> Self {
         self.rich_ui = Some(rich_ui);
+        self
+    }
+
+    /// Stamp this assistant row with the method of the plan that wrote it.
+    pub fn with_reply_method(mut self, reply_method: crate::reply_method::ReplyMethod) -> Self {
+        self.reply_method = Some(reply_method);
         self
     }
 

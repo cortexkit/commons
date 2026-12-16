@@ -102,6 +102,7 @@ mod session_retention;
 mod session_usage;
 mod signed_tool_change;
 pub use signed_tool_change::{SignedToolChange, SignedToolChangeObservation};
+mod reply_method;
 pub mod step_events;
 mod structured_output;
 mod subject;

@@ -1,0 +1,81 @@
+{
+  "description": "The reply_method group (CONTRACT §9.28). Readers omit an absent stamp and read a future method as unknown. The change event must carry the member, even when it clears the method.",
+  "describe": {
+    "accept": {
+      "majors": [{"version": "llm-runner/v1", "ops": ["role.describe", "session.baseline", "session.send", "session.read", "session.head", "session.plan_view"], "stability": "alpha"}],
+      "implementation_version": "0.10.38",
+      "capabilities": ["plans", "plan_view", "reply_method"],
+      "session_capabilities_from": "baseline"
+    },
+    "without_group": {
+      "majors": [{"version": "llm-runner/v1", "ops": ["role.describe", "session.baseline", "session.send", "session.read", "session.head", "session.plan_view"], "stability": "alpha"}],
+      "implementation_version": "0.10.38",
+      "capabilities": ["plans", "plan_view"],
+      "session_capabilities_from": "baseline"
+    },
+    "without_plans": {
+      "answer": {
+        "majors": [{"version": "llm-runner/v1", "ops": ["role.describe", "session.baseline", "session.send", "session.read", "session.head", "session.plan_view"], "stability": "alpha"}],
+        "implementation_version": "0.10.38",
+        "capabilities": ["plan_view", "reply_method"],
+        "session_capabilities_from": "baseline"
+      },
+      "problem": "reply_method_without_plans"
+    },
+    "without_plan_view": {
+      "answer": {
+        "majors": [{"version": "llm-runner/v1", "ops": ["role.describe", "session.baseline", "session.send", "session.read", "session.head", "session.plan_view"], "stability": "alpha"}],
+        "implementation_version": "0.10.38",
+        "capabilities": ["plans", "reply_method"],
+        "session_capabilities_from": "baseline"
+      },
+      "problem": "reply_method_without_plan_view"
+    }
+  },
+  "plans": [
+    {"name": "say", "declared": ["plans", "plan_view", "reply_method"], "plan": {"reply_method": "say"}, "accepted": true},
+    {"name": "text", "declared": ["plans", "plan_view", "reply_method"], "plan": {"reply_method": "text"}, "accepted": true},
+    {"name": "absent", "declared": ["plans"], "plan": {}, "accepted": true},
+    {"name": "undeclared", "declared": ["plans"], "plan": {"reply_method": "say"}, "refusal": {"code": "invalid_params", "detail": {"field": "plan.reply_method"}}},
+    {"name": "no plans or group", "declared": [], "plan": {"reply_method": "say"}, "refusal": {"code": "invalid_params", "detail": {"field": "plan"}}},
+    {"name": "unknown method", "declared": ["plans", "plan_view", "reply_method"], "plan": {"reply_method": "other"}, "refusal": {"code": "invalid_params", "detail": {"field": "plan.reply_method"}}},
+    {"name": "not a string", "declared": ["plans", "plan_view", "reply_method"], "plan": {"reply_method": 1}, "refusal": {"code": "invalid_params", "detail": {"field": "plan.reply_method"}}},
+    {"name": "null", "declared": ["plans", "plan_view", "reply_method"], "plan": {"reply_method": null}, "refusal": {"code": "invalid_params", "detail": {"field": "plan.reply_method"}}},
+    {"name": "map form", "declared": ["plans", "plan_view", "reply_method"], "plan": {"reply_method": {"say": null}}, "refusal": {"code": "invalid_params", "detail": {"field": "plan.reply_method"}}}
+  ],
+  "display_rows": [
+    {"name": "assistant work notes", "row": {"role": "assistant", "text": "Checking the forecast.", "parts": [], "reply_method": "say"}},
+    {"name": "assistant answer", "row": {"role": "assistant", "text": "Sunny tomorrow.", "parts": [], "reply_method": "text"}},
+    {"name": "unstamped assistant", "row": {"role": "assistant", "text": "No method supplied.", "parts": []}},
+    {"name": "unknown method", "row": {"role": "assistant", "text": "Future method.", "parts": [], "reply_method": "other"}, "encoded": {"role": "assistant", "text": "Future method.", "parts": []}}
+  ],
+  "run_started": [
+    {"name": "stamped start", "event": {"type": "run_started", "run_id": "run-7", "reply_method": "say"}},
+    {"name": "unstamped start", "event": {"type": "run_started", "run_id": "run-8"}}
+  ],
+  "reply_method_changed": [
+    {"name": "change to text", "event": {"type": "reply_method_changed", "reply_method": "text"}},
+    {"name": "clear method", "event": {"type": "reply_method_changed", "reply_method": null}},
+    {"name": "change to unknown", "event": {"type": "reply_method_changed", "reply_method": "other"}, "encoded": {"type": "reply_method_changed", "reply_method": null}}
+  ],
+  "heads": [
+    {"name": "latest step uses text", "answer": {"first_ordinal": 1, "last_ordinal": 3, "history_version": 1, "incarnation": "log-1", "updated_at": 1790000000000, "last_run_state": {"run_id": "run-7", "state": "completed"}, "last_run_reply_method": "text"}},
+    {"name": "latest step is unstamped", "answer": {"first_ordinal": 1, "last_ordinal": 5, "history_version": 1, "incarnation": "log-1", "updated_at": 1790000001000, "last_run_state": {"run_id": "run-8", "state": "completed"}}}
+  ],
+  "inconsistent_heads": [
+    {"name": "method without a last run", "answer": {"first_ordinal": 1, "last_ordinal": 1, "history_version": 1, "incarnation": "log-1", "updated_at": 1790000000000, "last_run_reply_method": "say"}}
+  ],
+  "read_requests": [
+    {"name": "opted in", "request": {"include_reply_method": true}, "include_reply_method": true, "undeclared_refusal": {"code": "invalid_params", "detail": {"field": "include_reply_method"}}},
+    {"name": "no opt-in", "request": {}, "include_reply_method": false},
+    {"name": "explicit false encodes as absence", "request": {"include_reply_method": false}, "encoded": {}, "include_reply_method": false}
+  ],
+  "read_entries": [
+    {"name": "with the opt-in", "entry": {"ordinal": 2, "mid": "m1", "message": {"role": "assistant", "text": "Checking the forecast."}, "role": "assistant", "reply_method": "say"}},
+    {"name": "same entry without the opt-in", "entry": {"ordinal": 2, "mid": "m1", "message": {"role": "assistant", "text": "Checking the forecast."}, "role": "assistant"}}
+  ],
+  "plan_view": [
+    {"name": "applied method", "reply": {"generation": 2, "system": {"text": "Answer in plain text."}, "tools": [], "reply_method": "text", "as_planned": true}},
+    {"name": "pending method not served", "pending_plan": {"reply_method": "say"}, "reply": {"generation": 1, "system": {"text": "Answer in plain text."}, "tools": [], "pending": {"generation": 2}, "as_planned": true}}
+  ]
+}

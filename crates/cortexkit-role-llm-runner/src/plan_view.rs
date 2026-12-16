@@ -36,6 +36,9 @@ pub struct PlanView {
     /// Display-only word from the plan in force, never from the pending plan.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub turn_end_word: Option<String>,
+    /// Reply method from the plan in force, never from the pending plan.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reply_method: Option<crate::reply_method::ReplyMethod>,
     /// Always true: a login plugin or gateway may prepend other text later.
     pub as_planned: bool,
 }
@@ -54,6 +57,11 @@ struct WirePlanView {
     pending: Option<Pending>,
     #[serde(default, deserialize_with = "deserialize_turn_end_word")]
     turn_end_word: Option<String>,
+    #[serde(
+        default,
+        deserialize_with = "crate::reply_method::deserialize_optional"
+    )]
+    reply_method: Option<crate::reply_method::ReplyMethod>,
     #[serde(deserialize_with = "deserialize_as_planned")]
     as_planned: bool,
 }
@@ -87,6 +95,7 @@ impl TryFrom<WirePlanView> for PlanView {
             tools: wire.tools,
             pending: wire.pending,
             turn_end_word: wire.turn_end_word,
+            reply_method: wire.reply_method,
             as_planned: wire.as_planned,
         };
         view.check()?;
@@ -104,6 +113,7 @@ impl PlanView {
             tools,
             pending: None,
             turn_end_word: None,
+            reply_method: None,
             as_planned: true,
         }
     }
@@ -130,6 +140,11 @@ impl PlanView {
         }
         self.turn_end_word = Some(word);
         Ok(self)
+    }
+
+    pub fn with_reply_method(mut self, reply_method: crate::reply_method::ReplyMethod) -> Self {
+        self.reply_method = Some(reply_method);
+        self
     }
 
     /// Check a constructed reply before serving it; errors name the invalid member.

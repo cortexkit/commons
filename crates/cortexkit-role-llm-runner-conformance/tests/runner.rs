@@ -11,6 +11,7 @@ mod host_start;
 mod keep_warm;
 mod plan_mid_run_apply;
 mod plan_view;
+mod reply_method;
 mod session_class;
 mod turn_end_word;
 

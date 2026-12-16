@@ -97,6 +97,7 @@ pub struct PendingRec {
     senders: Vec<super::order::PlanSender>,
     system_text: Option<String>,
     turn_end_word: Option<String>,
+    reply_method: Option<super::reply_method::ReplyMethod>,
     system_note: Option<String>,
     surface_unchanged: bool,
     notes_delivered: bool,
@@ -114,6 +115,8 @@ pub struct ChangeState {
     pending: Option<PendingRec>,
     pub(super) applied_system_text: Option<String>,
     pub(super) applied_turn_end_word: Option<String>,
+    pub(super) applied_reply_method: Option<super::reply_method::ReplyMethod>,
+    mid_run_apply: bool,
     noted_system_text: Option<String>,
     noted_tools: Option<Vec<String>>,
     delivered_notes: Vec<String>,
@@ -152,6 +155,9 @@ pub fn apply(sess: &mut Sess, kind: &str, record: &Value) {
         "start" => {
             change.applied_system_text = record["system_text"].as_str().map(str::to_owned);
             change.applied_turn_end_word = record["turn_end_word"].as_str().map(str::to_owned);
+            change.applied_reply_method =
+                serde_json::from_value(record["reply_method"].clone()).unwrap_or_default();
+            change.mid_run_apply = record["mid_run_apply"] == true;
             change.noted_system_text = change.applied_system_text.clone();
         }
         "refresh" => {
@@ -171,6 +177,8 @@ pub fn apply(sess: &mut Sess, kind: &str, record: &Value) {
                 senders: serde_json::from_value(record["senders"].clone()).unwrap_or_default(),
                 system_text: record["system_text"].as_str().map(str::to_owned),
                 turn_end_word: record["turn_end_word"].as_str().map(str::to_owned),
+                reply_method: serde_json::from_value(record["reply_method"].clone())
+                    .unwrap_or_default(),
                 system_note: record["system_note"].as_str().map(str::to_owned),
                 surface_unchanged: record["surface_unchanged"] == true,
                 notes_delivered: false,
@@ -243,6 +251,7 @@ pub fn apply(sess: &mut Sess, kind: &str, record: &Value) {
                 sess.compaction_item = pending.compaction_item;
                 change.applied_system_text = pending.system_text;
                 change.applied_turn_end_word = pending.turn_end_word;
+                change.applied_reply_method = pending.reply_method;
                 change.noted_system_text = change.applied_system_text.clone();
                 change.noted_tools = None;
                 change.delivered_notes.clear();
@@ -252,6 +261,10 @@ pub fn apply(sess: &mut Sess, kind: &str, record: &Value) {
                 if let Some(message) = sess.messages.first_mut() {
                     message.body = json!({"text":"rewritten by host relaunch"});
                 }
+            }
+            if let Some(run) = record["mid_run"].as_str().and_then(|id| sess.run_mut(id)) {
+                run.last_reply_method =
+                    serde_json::from_value(record["reply_method"].clone()).unwrap_or_default();
             }
         }
         _ => {}
@@ -360,6 +373,9 @@ impl Module {
         system_note: Option<String>,
     ) -> Result<Reply, Killed> {
         if let Some(reply) = super::plan_view::admit_turn_end_word(self, &request.plan) {
+            return Ok(reply);
+        }
+        if let Some(reply) = super::reply_method::admit(self, &request.plan) {
             return Ok(reply);
         }
         if let Err(field) = super::check_sender_modules(&request.plan) {
@@ -516,6 +532,7 @@ impl Module {
                     "defer_senders": defects.refreshed_senders_wait_for_next_run,
                     "readers": request.plan.get("readers"),
                     "turn_end_word": request.plan.get("turn_end_word"),
+                    "reply_method": request.plan.get("reply_method"),
                     "system_text": system_text, "surface_unchanged": surface_unchanged,
                     "system_note": system_note,
                     "store_note": notes && defects.plan_notes == Some("stored_entry"),
@@ -733,6 +750,36 @@ impl Module {
         )
     }
 
+    /// Record the mid-run apply before sending the model request that follows
+    /// the held tool result, so the record controls later steps on replay.
+    pub(super) fn apply_reply_method_change(
+        &self,
+        sess: &Sess,
+        run_id: &str,
+    ) -> Result<bool, Killed> {
+        if super::reply_method::fault(self) == Some("no_riding_point") {
+            return Ok(false);
+        }
+        let change = &sess.change;
+        let Some(pending) = change
+            .pending
+            .as_ref()
+            .filter(|pending| change.mid_run_apply && pending.policy == rungs::IMMEDIATELY)
+        else {
+            return Ok(false);
+        };
+        self.commit(
+            &sess.name,
+            json!({
+                "kind": "change_applied", "applied_by": "append", "mid_run": run_id,
+                "reply_method": pending.reply_method,
+                "reply_method_changed": pending.reply_method != change.applied_reply_method
+                    && super::reply_method::fault(self) != Some("omit_change"),
+            }),
+        )?;
+        Ok(true)
+    }
+
     /// `base` with the session's change state: the rungs it supports, the
     /// accepted and applied generations, the pending change and the
     /// effective one. Unchanged on a runner without the group.
@@ -746,6 +793,11 @@ impl Module {
             return baseline;
         };
         let change = &sess.change;
+        if change.mid_run_apply {
+            baseline
+                .session_capabilities
+                .insert(groups::session::MID_RUN_APPLY.into(), json!(true));
+        }
         baseline = baseline.with_generations(change.accepted, change.applied);
         if let Some(pending) = &change.pending {
             baseline = baseline.with_pending(PendingChange {

@@ -71,6 +71,7 @@ mod attribution;
 mod cache_policy;
 mod call_yield;
 mod plan_view;
+mod reply_method;
 pub use call_yield::Mode as CallYieldFixture;
 pub type CallYieldSnapshot = call_yield::Snapshot;
 pub mod block_order;
@@ -177,6 +178,7 @@ fn new_incarnation() -> String {
 const READ_FIELDS: &[&str] = &[
     "include_display_facts",
     "include_rich_ui",
+    "include_reply_method",
     "media",
     "tool_media",
     "from_ordinal",
@@ -219,6 +221,7 @@ pub struct Defects {
     pub session_class: Option<(&'static str, &'static str)>,
     pub plan_view: Option<(&'static str, &'static str)>,
     pub turn_end_word: Option<(&'static str, &'static str)>,
+    pub reply_method: Option<(&'static str, &'static str)>,
     pub keep_warm: Option<(&'static str, &'static str)>,
     pub fork: ForkDefect,
     pub history_intake_fixture: bool,
@@ -969,6 +972,7 @@ struct Killed;
 
 #[derive(Clone, Debug)]
 struct Msg {
+    reply_method: Option<reply_method::ReplyMethod>,
     marks: cortexkit_role_llm_runner::message_marks::MessageMarks,
     notices: Vec<cortexkit_role_llm_runner::read::NoticeFact>,
     attribution: Option<String>,
@@ -1074,6 +1078,7 @@ struct RunRec {
     usage: RunUsage,
     /// The rich UI stamp the plan carried when the run started, or `None`.
     rich_ui: Option<Value>,
+    last_reply_method: Option<reply_method::ReplyMethod>,
 }
 
 #[derive(Clone, Debug)]
@@ -1217,6 +1222,7 @@ impl Sess {
     fn push(&mut self, body: Value, run_id: &str, calls: Vec<String>) -> u64 {
         let ordinal = self.base + self.messages.len() as u64;
         self.messages.push(Msg {
+            reply_method: None,
             marks: Default::default(),
             notices: Vec::new(),
             attribution: None,
@@ -2288,6 +2294,7 @@ impl Module {
                         ceiling: None,
                         usage: RunUsage::new(),
                         rich_ui: sess.rich_ui.clone(),
+                        last_reply_method: sess.change.applied_reply_method,
                     });
                 }
             }
@@ -2380,7 +2387,8 @@ impl Module {
                 } else {
                     json!({ "role": "assistant", "parts": record["parts"] })
                 };
-                sess.push(body, &run_id, keys);
+                let ordinal = sess.push(body, &run_id, keys);
+                sess.at_mut(ordinal).reply_method = sess.change.applied_reply_method;
             }
             "intent" => {
                 if let Some(call) = sess.calls.get_mut(&text("call_key")) {
@@ -2758,6 +2766,9 @@ impl Module {
                 run_id.into(),
                 turn_index,
             ));
+            if !model_started && self.apply_reply_method_change(&sess, run_id)? {
+                continue;
+            }
             if !model_started
                 && sess.run(run_id).is_some_and(|run| {
                     run.cancel_requested
@@ -4068,6 +4079,11 @@ impl Module {
         if let Some(reply) = plan_view::admit(self, &params) {
             return Ok(reply);
         }
+        if let Some(plan) = params.get("plan").and_then(Value::as_object) {
+            if let Some(reply) = reply_method::admit(self, plan) {
+                return Ok(reply);
+            }
+        }
         // This fixture freezes tools at creation, including tools nested in a plan.
         if self.world.defects.attachments == "media_only_send_frozen_tools"
             && self.sessions.lock().unwrap().contains_key(session)
@@ -4790,7 +4806,9 @@ impl Module {
                         "compaction_item": request.plan.as_ref().and_then(|plan|plan.get("compaction_item")),
                         "senders": request.plan.as_ref().and_then(|plan| plan.get(order::PLAN_SENDERS)),
                         "readers": request.plan.as_ref().and_then(|plan| plan.get("readers")),
-                        "turn_end_word": request.plan.as_ref().and_then(|plan| plan.get("turn_end_word")),
+                         "turn_end_word": request.plan.as_ref().and_then(|plan| plan.get("turn_end_word")),
+                         "reply_method": request.plan.as_ref().and_then(|plan| plan.get("reply_method")),
+                         "mid_run_apply": self.world.serves(groups::REPLY_METHOD) && session.contains("reply-method-mid-run"),
                         "rich_ui_plan": rich_ui_plan, "rich_ui": rich_ui,
                         "plan_digest": request.plan.as_ref().map(plan_digest) }),
             )?;
@@ -5152,6 +5170,11 @@ impl Module {
         if let Err(field) = request.check_rich_ui(&self.world.groups) {
             return invalid(field);
         }
+        if reply_method::fault(self) != Some("accept_read") {
+            if let Err(field) = request.check_reply_method(&self.world.groups) {
+                return invalid(field);
+            }
+        }
         let mut checked_media = request.clone();
         if self.world.defects.media == Some("tool_invalid_accepted") {
             checked_media.tool_media = None;
@@ -5266,6 +5289,9 @@ impl Module {
                 entry.keep = false;
                 entry.attribution = None;
                 entry.rich_ui = self.read_stamp(sess, m, request.include_rich_ui);
+                if request.include_reply_method && reply_method::fault(self) != Some("omit_read") {
+                    entry.reply_method = m.reply_method;
+                }
                 if (request.include_display_facts
                     && self.world.defects.read_display_facts != Some("missing"))
                     || self.world.defects.read_display_facts == Some("default_leak")
@@ -5770,6 +5796,7 @@ impl Module {
             if let Some(stamp) = self.head_stamp(sess) {
                 head = head.with_last_run_rich_ui(stamp);
             }
+            head.last_run_reply_method = run.last_reply_method;
             if run.state == "error" && !self.world.defects.head_error_omitted {
                 if let Some(error) = &run.error {
                     let mut summary = cortexkit_role_llm_runner::read::LastRunError::new(
@@ -6802,6 +6829,7 @@ pub struct FakeSubject {
     pub call_identity_group: bool,
     /// Declare `rich_ui_stamp`: runs carry their plan's rich UI stamp.
     pub rich_ui_stamp_group: bool,
+    pub reply_method_group: bool,
     pub upfront_group: bool,
     pub plan_facts_group: bool,
     pub upfront_plan_fixture: bool,
@@ -6975,6 +7003,7 @@ impl FakeSubject {
             without_compaction_item: false,
             call_identity_group: false,
             rich_ui_stamp_group: false,
+            reply_method_group: false,
             upfront_group: false,
             plan_facts_group: false,
             upfront_plan_fixture: true,
@@ -7126,6 +7155,10 @@ impl FakeSubject {
                         .chain(
                             self.rich_ui_stamp_group
                                 .then(|| groups::RICH_UI_STAMP.to_owned()),
+                        )
+                        .chain(
+                            self.reply_method_group
+                                .then(|| groups::REPLY_METHOD.to_owned()),
                         )
                         .chain(self.upfront_group.then(|| groups::TOOL_UPFRONT.to_owned()))
                         .chain(self.plan_facts_group.then(|| groups::PLAN_FACTS.to_owned()))

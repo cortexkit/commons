@@ -178,6 +178,7 @@ where
             name if name.starts_with("turn_end_word_") => {
                 crate::turn_end_word::run(self, name).await
             }
+            name if name.starts_with("reply_method_") => crate::reply_method::run(self, name).await,
             name if name.starts_with("step_events_") => crate::step_events::run(self, name).await,
             name if name.starts_with("routed_accounts_") => {
                 crate::routed_accounts::run(self, name).await

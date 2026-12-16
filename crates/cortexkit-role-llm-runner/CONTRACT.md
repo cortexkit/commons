@@ -427,6 +427,7 @@ format stays between the catalog and the runner.
 | `read_display_facts` | `session.read` (`include_display_facts`, entry client ids, module senders, creation times, tool times, assistant completion times and reasoning summaries) | §4.2, §4.7.1 |
 | `sender_succession` | `session.send` (plan sender predecessors and keyed retry lookup); extends `session.send_status` where served | §9.7 |
 | `rich_ui_stamp` | `session.read` (the `include_rich_ui` opt-in), `session.head` (`last_run_rich_ui`); also the rich UI stamp on assistant display rows and `run_started` where those are served | §9.17 |
+| `reply_method` | `session.send` with `plan.reply_method`; `session.read` (the `include_reply_method` opt-in), `session.head` (`last_run_reply_method`), `session.plan_view`; the stamp on assistant display rows and `run_started`, and `reply_method_changed`, where those are served (requires `plans` and `plan_view`) | §9.28 |
 | `client_message_id` | `session.send` with `client_message_id` | §9.11 |
 | `run_cause` | `session.subscribe` with `send_id` on `run_started` (it requires `live_events`) | §7.1 |
 | `attachments` | `session.upload_begin`, `session.upload_append`, `session.upload_status`, `session.upload_commit`, `session.media_read`, `session.send`, `session.read` | §9.12 |
@@ -645,7 +646,7 @@ Read admission follows §9.19 when the plan carries `readers`; without that
 member it keeps that runner's current read admission.
 
 `{from_ordinal?, after_mid?, history_version?, lineage_id?, limit?, max_bytes?,
-include_originals?, view?, media?, tool_media?, include_rich_ui?, include_display_facts?}` (`ReadRequest`).
+include_originals?, view?, media?, tool_media?, include_rich_ui?, include_reply_method?, include_display_facts?}` (`ReadRequest`).
 
 - [pinned] **Tail.** No cursor means the newest page of the active path.
 - [pinned] **Range.** `from_ordinal` reads forward from that ordinal. 0 and 1
@@ -680,6 +681,11 @@ include_originals?, view?, media?, tool_media?, include_rich_ui?, include_displa
   other runner refuses it as an unknown field (below), `invalid_params`
   naming `include_rich_ui` (`ReadRequest::check_rich_ui`), so a caller
   sends it only to a runner declaring the group.
+- [pinned] `include_reply_method: true` adds `reply_method` to each
+  stamped assistant entry (§9.28), on the same terms as `include_rich_ui`:
+  absent means `false`, encoders omit `false`, and a runner not declaring
+  `reply_method` refuses it as `invalid_params` naming
+  `include_reply_method` before read work.
 - [pinned] `include_display_facts: true` adds the entry facts in §4.2. Absent
   means false, and encoders omit false. A caller sends it only to a runner
   declaring `read_display_facts`; any other runner refuses `invalid_params
@@ -1042,6 +1048,10 @@ pruned_reasoning?, reasoning_pruned?}` (`ReadPage`).
   carries `rich_ui: {dialect, catalog_digest}` (`ReadMessage::rich_ui`)
   beside `mid`, never inside `message` (§9.17). Without the opt-in no entry
   carries it, so a page is byte for byte what it was before the group.
+- [pinned] With `include_reply_method`, a stamped assistant entry carries
+  `reply_method: "say" | "text"` (`ReadMessage::reply_method`) beside `mid`,
+  never inside `message` (§9.28), and no entry carries it without the
+  opt-in.
 - [pinned] `head` is the last durable event covered by the same snapshot as
   the page (§7). It is a JSON object, opaque to consumers, and absent on a
   session with no events.
@@ -1180,7 +1190,7 @@ that a model meant as content; it does not tell decoration from content.
 
 - [pinned] Head metadata without bodies: `{last_ordinal?, first_ordinal?,
   cut?, history_version, incarnation, head?, last_run_state?, last_run_error?,
-  last_run_rich_ui?, last_run_spend_limit?, updated_at?, input?, model?, service_tier?, usage?, sender?, reasoning_pruned?, history_intake?, host?}`
+  last_run_rich_ui?, last_run_reply_method?, last_run_spend_limit?, updated_at?, input?, model?, service_tier?, usage?, sender?, reasoning_pruned?, history_intake?, host?}`
   (`HeadMeta`). The required cache identity follows §4.5.
 - [pinned] Under `restart_survival`, `host: "unknown"` (`read::HostState::Unknown`)
   is present while the host's liveness cannot be established (§14.4 R2).
@@ -1291,6 +1301,13 @@ that a model meant as content; it does not tell decoration from content.
   run removes it. It sits beside `last_run_state`, as `last_run_error`
   does, so code building `LastRunState` directly keeps compiling. A head
   carrying it without `last_run_state` is not `snapshot_consistent`.
+- [pinned] `last_run_reply_method?: "say" | "text"`
+  (`read::HeadMeta::last_run_reply_method`, added in 0.10.38) is the
+  method of the plan in force at the newest model step of the run
+  `last_run_state` names, on a runner declaring `reply_method` (§9.28). It
+  is absent when that plan has no method, sits beside `last_run_state` as
+  `last_run_rich_ui` does, and a head carrying it without `last_run_state`
+  is not `snapshot_consistent`.
 - [pinned] `last_run_spend_limit?: {limit, card_id?}`
   (`read::HeadMeta::last_run_spend_limit`, added in 0.10.22) is the
   `budget/v1` spend limit of the run `last_run_state` names, in the same
@@ -2267,8 +2284,10 @@ exclusion no longer applies. An id and an ordinal never derive from each other.
   calling runners directly.
 - [pinned] The closed reply (`plan_view::PlanView`) is
   `{generation, applied_at_ms?, newest_step?, system, tools, pending?,
-  turn_end_word?, as_planned: true}`. `turn_end_word` is the plan in force's
-  word that ends a turn (§9.27), absent when that plan carries none. `generation` is the `u64` plan generation in force.
+  turn_end_word?, reply_method?, as_planned: true}`. `turn_end_word` is the plan in force's
+  word that ends a turn (§9.27), absent when that plan carries none.
+  `reply_method` is the plan in force's reply method (§9.28), absent when
+  that plan carries none. `generation` is the `u64` plan generation in force.
   `applied_at_ms` is the recorded application time as `u64` epoch milliseconds;
   it is absent when no time was recorded, such as for a session converted
   from older storage. The runner never invents a time.
@@ -3445,6 +3464,17 @@ new members.
     event does not reset the display lane. An older lenient live decoder reads
     it as `display_reset`; an older strict decoder refuses the unknown type.
     Event readers must accept it before any runner declares `mid_run_apply`.
+  - [pinned] `reply_method_changed {reply_method}` (`live::ReplyMethodChanged`,
+    added in 0.10.38) is sent only on a session declaring both
+    `mid_run_apply` and `reply_method`, and only when a mid-run apply changes
+    the method in force (§10.2), after the apply's durable write and before
+    any live frame of the next model step. Never at a run's first request
+    (`run_started` carries that method) or when the method is unchanged.
+    `reply_method` is required: `"say"`, `"text"`, or `null` when the applied
+    plan has none (§9.28). Recognizing the event does not reset the display
+    lane. An older lenient live decoder reads it as `display_reset`; an older
+    strict decoder refuses the unknown type, so event readers accept it
+    before any runner declares `reply_method`.
   - `message_started {mid, live_id?}` and `message_finished {mid}` for every stored
     message, started first. `message_finished` rides the control frame that
     carries the stored message's unit, so a consumer gets the re-read signal
@@ -3463,7 +3493,7 @@ new members.
     cut the call and it was never sent again, `denied` when an approval or a
     hook refused it); `output_bytes` is the byte length of the result's
     content uncut, as a display row's `tool_result.content` holds it.
-  - `run_started {run_id, send_id?}`, `run_finished {run_id, reason}` with `reason` an
+  - `run_started {run_id, send_id?, rich_ui?, reply_method?}`, `run_finished {run_id, reason}` with `reason` an
     open string (`live::run_reasons`: `completed`, `cancelled`,
     `interrupted`, `max_steps`, `error`, `budget_exhausted`,
     `context_ceiling`, ...), and `run_paused {run_id, reason, resume_not_before_ms?, awaits?}` for a run
@@ -8027,6 +8057,103 @@ the word, so no app or display server keeps its own copy.
   non-reasoning block follows. Hiding is display only: the stored text and the
   model's history keep the line.
 
+### 9.28 `reply_method`: how each reply reached the person
+
+An agent answers the person either through a message tool (prefrontal's
+`say`), so its plain text is work notes, or with its final plain text. A plan
+can change this from one step to the next, and the person's apps must show
+each stored reply by the method in force when it was written, never by
+today's plan. The plan names the method, and the runner stamps it on every
+assistant message it writes.
+
+- [pinned] `reply_method` is an opt-in describe group (added in 0.10.38);
+  it requires `plans` and `plan_view`. A plan composer sends the plan member
+  `reply_method: "say" | "text"` only to a runner declaring it. `"say"`
+  means the plan's guidance tells the model to reach the person through a
+  message tool, so the model's plain text is work notes. `"text"` means the
+  final plain text of a turn is the answer. The composer sets the member
+  from the guidance it composed, and omits it when it can't say. A runner
+  without the group refuses any plan carrying the member as
+  `invalid_params {field: "plan.reply_method"}`, writing nothing, and so
+  does a declaring runner for any other value (`reply_method::ReplyMethod`).
+  A runner without `plans` refuses the whole plan as `plan` first (§10.1)
+  and never looks at the member.
+- [pinned] The member is display data, never model input. The runner never
+  sends it to the model and never infers a method from the offered tools,
+  from a tool named `say` or from a reply. It changes the plan's identity
+  like any other plan member, and applies with the rest of the plan under
+  the next-run rule (§10.2), or at a mid-run apply on a session declaring
+  `mid_run_apply`.
+- [pinned] **Stamp.** Each assistant message a run writes carries the method
+  of the plan in force when the model step that wrote it was sent, or none
+  when that plan carries no member. A mid-run apply falls between two steps,
+  and the first step after it starts a new message, so no message carries
+  two methods. The stamp is stored with the message and never rewritten: a
+  later plan, refresh or restart doesn't change an earlier message's stamp,
+  and a restart replays the applied plan, so recovery stamps the same way.
+- [pinned] **Imports and moves.** An agent moved to another computer keeps
+  its messages' stamps. A runner importing history from another source
+  (`session.import`, a harness import) carries a message's stamp through
+  only when the source recorded one for that message, and leaves it absent
+  otherwise. It never stamps an imported message from its own plan.
+- [pinned] **Where it is served**, each optional and omitted when absent:
+  - `reply_method` on every display row (`display::DisplayRow`, §4.7) of an
+    assistant message that carries a stamp, on `session.history` with
+    `form: "display"` and on the live surface;
+  - `reply_method` on `run_started` (`live::RunStarted`, §7.1): the method
+    of the plan the run started with;
+  - `last_run_reply_method` on `session.head` (§4.3): the method in force
+    at the newest model step of the run `last_run_state` names;
+  - `reply_method` on stamped assistant `session.read` entries
+    (`read::ReadMessage`), beside `mid` and never inside `message`, only
+    when the request sets `include_reply_method` (§4.1). Without the opt-in,
+    read replies are byte for byte what they were before the group;
+  - `reply_method` on `session.plan_view` (§4.9): the method of the plan in
+    force, absent when it carries none. A pending plan's method is not
+    served until that plan applies.
+- [pinned] **Live changes.** On a session declaring both `mid_run_apply`
+  and `reply_method`, the runner sends `reply_method_changed
+  {reply_method}` (§7.1) when a mid-run apply changes the method in force,
+  after the apply's durable write and before any live frame of the next
+  model step. A reader uses it for the run's later live words until another
+  change or `run_finished`. A reader attaching mid-run seeds from
+  `last_run_reply_method`; a reader starting with the run uses
+  `run_started`. Stored rows always use their own stamp.
+- [pinned] **Absent, `null` and unchanged.** `reply_method` on
+  `run_started` is absent exactly when the run started under a plan with no
+  method, which reads as unknown from its start. `reply_method_changed`
+  always carries the member: a value, or `null` when the newly applied plan
+  has no method, which clears the run's later live words to unknown. The
+  event is sent only on a change, so no frame means "unchanged".
+  `last_run_reply_method` is the method of the plan in force at the newest
+  model step of that run, which can differ from `run_started`'s after a
+  mid-run apply. It equals the stamp of the newest message the run wrote
+  once that step has written one. It is absent when that plan has no method.
+- [pinned] **Never** on a user, steered, tool or adopted row or entry, and
+  never on an imported message whose source recorded none.
+- [pinned] **Absence.** From a runner declaring the group, an absent stamp
+  means the plan in force carried no method, so the method is unknown. A
+  reader then decides by its own rule for unknown turns and never infers a
+  method from the offered tools, another turn or today's plan. From a runner
+  without the group, absence says nothing.
+- [pinned] **Order.** Readers of display rows, `run_started`,
+  `session.head`, read entries, `session.plan_view` and live events accept
+  the members and the event before any runner declares the group; the
+  members are optional on every type here, and an older strict live decoder
+  refuses the unknown event type. Then runners declare the group and write
+  stamps; then a composer starts sending the plan member, only to declaring
+  runners. Until the composer sends it, a declaring runner stamps nothing.
+- [pinned] **Unknown values.** A reader decodes a reply method it doesn't
+  know (a string other than `"say"` or `"text"`) as unknown, the same as
+  absent, on every served member and on `reply_method_changed`, so a later
+  method never breaks a reader. A value that isn't a string or `null` is
+  refused. A runner's admission stays strict: it refuses an unknown plan
+  member value as above.
+- [pinned] `reply-method.json` pins the discovery answers, the plan member
+  and its refusals, stamped and unstamped display rows, `run_started`,
+  heads, the read opt-in and stamped entries, plan views and the live
+  change event, including `null`.
+
 ## 10. `session.baseline` and the admission reply
 
 - [pinned] `session.baseline` is required of every runner and answered only
@@ -8678,6 +8805,11 @@ message, not a second rewrite of everything after it.
   starts a new assistant message, so no message carries two stamps.
   On a session also declaring `rich_ui_stamp`, the runner announces a stamp
   change for the new step with `rich_ui_changed` (§7.1).
+- [pinned] **Reply methods.** On a session also declaring `reply_method`,
+  the same holds for the reply method (§9.28): a row takes the method of the
+  plan in force when its step was sent, earlier rows keep theirs, and the
+  runner announces a change for the new step with `reply_method_changed`
+  (§7.1).
 - [pinned] The kit case `plan_mid_run_apply_restart` runs on a declaring
   session whose test route makes a later step of a run a riding point: a
   pending change applies at that step, the runner restarts after the step's

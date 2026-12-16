@@ -52,6 +52,7 @@ pub mod plan_view;
 pub mod points;
 pub mod promote;
 pub mod read;
+pub mod reply_method;
 pub mod retract;
 pub mod rich_ui;
 pub mod rides;
@@ -342,6 +343,9 @@ pub mod capabilities {
     pub const PLAN_VIEW: &str = "plan_view";
     /// Display-only end-of-turn word on the plan and its applied view.
     pub const TURN_END_WORD: &str = "turn_end_word";
+    /// A display-only reply method on the plan and the assistant messages it writes.
+    /// Requires [`PLANS`] and [`PLAN_VIEW`].
+    pub const REPLY_METHOD: &str = "reply_method";
     /// `send_id` on the live `run_started` event: the send that started the
     /// run, left out only for a turn the host started with no send. On a
     /// runner declaring it, an absent `send_id` means no send started the
@@ -632,6 +636,15 @@ pub mod capabilities {
         // (the last run's stamp); the display and live surfaces carry it
         // where the runner serves them.
         (RICH_UI_STAMP, &[ops::SESSION_READ, ops::SESSION_HEAD]),
+        (
+            REPLY_METHOD,
+            &[
+                ops::SESSION_SEND,
+                ops::SESSION_READ,
+                ops::SESSION_HEAD,
+                ops::SESSION_PLAN_VIEW,
+            ],
+        ),
         (RUN_OPS, &[ops::RUN_RESULT, ops::SESSION_READ]),
         (RUN_STATUS, &[ops::RUN_STATUS]),
         (RUN_AWAITS, &[]),
