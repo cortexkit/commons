@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.10.36
+
+- `turn_end_word` (§9.27): a display reader may hide a closing line, the last
+  line of a turn's final text with no tool call after it, also after prose.
+  The line matches the word without letter case, with an optional message
+  number before it and one optional period after it. While a reply streams, a
+  reader may hold back a possible closing line and must release it once it
+  can't be one. Runners are unchanged.
+
 ## 0.10.35
 
 - Clarify that only a steer joins a running run and inherits its service tier.

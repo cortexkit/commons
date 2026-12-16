@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.19.38
+
+- Pin `cortexkit-role-llm-runner` 0.10.36 (contract text only; no case changes).
+
 ## 0.19.37
 
 - Check that `delivery: ["steer", "idle_start"]` refuses a conflicting tier

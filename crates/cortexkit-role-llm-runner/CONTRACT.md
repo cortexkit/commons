@@ -7983,8 +7983,8 @@ send receipt rather than sending its words again blindly.
 
 An agent that has already said everything through a tool (such as a `say` tool)
 must still end its turn with some text, and its persona tells it to end with
-one fixed word. Apps hide a final text that is exactly that word. The plan
-carries the word, so no app or display server keeps its own copy.
+one fixed word. Apps hide a closing line that is that word. The plan carries
+the word, so no app or display server keeps its own copy.
 
 - [pinned] `turn_end_word` is an opt-in describe group; it requires `plans`
   and `plan_view`. A plan composer sends the plan member
@@ -8013,9 +8013,18 @@ carries the word, so no app or display server keeps its own copy.
   sends it. A composer starts sending it only after those readers have
   passed the samples.
 - [pinned] Using the word is a reader's choice. A display reader may mark or
-  hide a turn's final text when that whole text, trimmed, equals the word.
-  Any other final text, including one that has the word among other text, is
-  ordinary text.
+  hide a **closing line**: the last line of a turn's final text, when no tool
+  call follows it in the same message. That line, trimmed, must equal the word
+  compared without letter case, optionally preceded by a message number (`§`,
+  digits, `§`, then any spaces) and optionally followed by one period. The
+  text before the closing line stays ordinary text. A line that holds the word
+  among other words (such as "I sent it.") is ordinary text, and so is any
+  final text that is not a closing line.
+- [pinned] While a reply streams, a display reader may briefly hold back a
+  trailing line that could still become a closing line. It releases the line
+  as soon as the line can no longer be one, or a tool call or another
+  non-reasoning block follows. Hiding is display only: the stored text and the
+  model's history keep the line.
 
 ## 10. `session.baseline` and the admission reply
 
