@@ -2274,6 +2274,8 @@ pub struct Progress {
     waiting_on: Option<ProgressWaitingOn>,
     #[serde(skip_serializing_if = "Option::is_none")]
     blocker_job_id: Option<Uuid>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    jobs_ahead: Option<u32>,
 }
 
 #[derive(Deserialize)]
@@ -2287,6 +2289,8 @@ struct ProgressInput {
     waiting_on: Option<ProgressWaitingOn>,
     #[serde(default)]
     blocker_job_id: Option<Uuid>,
+    #[serde(default)]
+    jobs_ahead: Option<u32>,
 }
 
 impl<'de> Deserialize<'de> for Progress {
@@ -2297,6 +2301,7 @@ impl<'de> Deserialize<'de> for Progress {
         progress.job_id = input.job_id;
         progress.waiting_on = input.waiting_on;
         progress.blocker_job_id = input.blocker_job_id;
+        progress.jobs_ahead = input.jobs_ahead;
         Ok(progress)
     }
 }
@@ -2327,6 +2332,7 @@ impl Progress {
             job_id: None,
             waiting_on: None,
             blocker_job_id: None,
+            jobs_ahead: None,
         })
     }
 
@@ -2369,6 +2375,28 @@ impl Progress {
     /// cancellation, or routing.
     pub fn blocker_job_id(&self) -> Option<Uuid> {
         self.blocker_job_id
+    }
+
+    /// Set how many jobs the runner will start before this one, from the
+    /// runner's own dispatch order. Producers include `jobs_ahead` only in
+    /// `queue_wait` and only when reported; unknown is absent, never zero.
+    /// Zero means this job starts next. Like `waiting_on` and `blocker_job_id`,
+    /// it is display-only. Readers ignore it on other phases and never use it
+    /// for retry, cancellation, routing, timers or ordering. Older readers
+    /// ignore it, and older producers never send it.
+    pub fn with_jobs_ahead(mut self, n: u32) -> Self {
+        self.jobs_ahead = Some(n);
+        self
+    }
+
+    /// How many jobs the runner will start before this one, from its own
+    /// dispatch order. Present only in `queue_wait` when reported; absent means
+    /// unknown, while zero means this job starts next. Display-only like
+    /// `waiting_on` and `blocker_job_id`: readers ignore it on other phases and
+    /// never use it for retry, cancellation, routing, timers or ordering. Older
+    /// readers ignore it, and older producers never send it.
+    pub fn jobs_ahead(&self) -> Option<u32> {
+        self.jobs_ahead
     }
 
     /// The current phase; show unknown phases generically.

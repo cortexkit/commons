@@ -365,7 +365,7 @@ display-only progress opt-in differs.
 
 ## Progress
 
-`progress/` contains thirteen invented-value cases, each with canonical JSON in
+`progress/` contains fifteen invented-value cases, each with canonical JSON in
 `.jcs` and its SHA-256 digest in `.sha256`.
 `request-progress` is a `RunRequest`; all other files are individual stream
 records, not whole streams:
@@ -378,6 +378,8 @@ records, not whole streams:
   `Accepted.job_id` and usable for an independently decided cancellation.
 - `queue-wait`: a checkout blocker and same-account job ID after acceptance.
 - `queue-wait-unknown-reason`: an unknown queue-wait reason is preserved.
+- `queue-wait-jobs-ahead-zero` and `queue-wait-jobs-ahead-positive`: reported
+  dispatch-order counts of zero and seven jobs ahead, respectively.
 - `detail-120-bytes`: valid detail at exactly the 120-byte UTF-8 limit.
 - `request-progress`: an opt-in request with `progress: true`.
 - `malformed-detail-too-long`: 121-byte detail, refused on decode.

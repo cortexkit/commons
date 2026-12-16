@@ -748,7 +748,7 @@ dependencies = [
 
 [[package]]
 name = "cortexkit-exec-remote-types"
-version = "0.2.24"
+version = "0.2.25"
 dependencies = [
  "base64 0.22.1",
  "serde",

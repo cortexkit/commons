@@ -192,6 +192,15 @@ another account's job. Both fields are present only with `queue_wait`; readers
 ignore them on other phases. The phase and these fields are display-only, never
 inputs to retry, cancellation, or routing. Older readers ignore the new members.
 
+`jobs_ahead` is an optional `u32` with wire name `jobs_ahead`: how many jobs the
+runner will start before this one, taken from the runner's own dispatch order.
+It is present only in the `queue_wait` phase, and only when the runner reported
+the count. It is absent in every other phase and whenever the count is unknown.
+It is never sent as 0 in place of unknown: 0 means this job starts next. Like
+`waiting_on` and `blocker_job_id`, it is display-only. Readers ignore it on other
+phases and never use it for retry, cancellation, routing, timers or ordering.
+Older readers ignore it, and older producers never send it.
+
 `job_id` is optional: it is the runner's ID for this job, assigned at submit,
 and the same ID that `Accepted` later carries. When the runner has one, it is
 present on every progress record. Absent means the runner has none to give;

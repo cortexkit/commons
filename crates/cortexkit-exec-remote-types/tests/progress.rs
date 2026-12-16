@@ -12,6 +12,8 @@ const VALID_RECORDS: &[&str] = &[
     "with-job-id",
     "queue-wait",
     "queue-wait-unknown-reason",
+    "queue-wait-jobs-ahead-zero",
+    "queue-wait-jobs-ahead-positive",
     "detail-120-bytes",
 ];
 const INVALID_RECORDS: &[&str] = &[
@@ -163,6 +165,40 @@ fn progress_queue_wait_optional_fields_and_legacy_bytes() {
         unknown.phase(),
         &ProgressPhase::Unknown("future_phase".into())
     );
+}
+
+#[test]
+fn progress_jobs_ahead_optional_round_trip_and_other_phase() {
+    let old = json!({"phase":"queue_wait", "phase_elapsed_ms":42});
+    let absent: Progress = serde_json::from_value(old.clone()).unwrap();
+    assert_eq!(absent.jobs_ahead(), None);
+    assert_eq!(serde_json::to_value(&absent).unwrap(), old);
+    assert_eq!(serde_json::from_value::<Progress>(old).unwrap(), absent);
+
+    for (count, name) in [
+        (0, "queue-wait-jobs-ahead-zero"),
+        (7, "queue-wait-jobs-ahead-positive"),
+    ] {
+        let progress = absent.clone().with_jobs_ahead(count);
+        assert_eq!(progress.jobs_ahead(), Some(count));
+        let record = StreamRecord::Progress(progress);
+        let expected = json!({"type":"progress", "phase":"queue_wait", "phase_elapsed_ms":42, "jobs_ahead":count});
+        assert_eq!(serde_json::to_value(&record).unwrap(), expected);
+        assert_eq!(
+            serde_json::from_value::<StreamRecord>(expected).unwrap(),
+            record
+        );
+        assert_eq!(
+            serde_json::from_slice::<StreamRecord>(&vector(name)).unwrap(),
+            record
+        );
+    }
+
+    let other = json!({"phase":"upload", "phase_elapsed_ms":1, "jobs_ahead":3});
+    let decoded: Progress = serde_json::from_value(other.clone()).unwrap();
+    assert_eq!(decoded.phase(), &ProgressPhase::Upload);
+    assert_eq!(decoded.jobs_ahead(), Some(3));
+    assert_eq!(serde_json::to_value(decoded).unwrap(), other);
 }
 
 #[test]

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.25
+
+- Add optional display-only `Progress.jobs_ahead`, the runner's dispatch-order
+  count of jobs starting before this job in `queue_wait`. Zero means next;
+  absent means unknown. Older readers ignore the field.
+
 ## 0.2.24
 
 - Add capability-gated `RunRequest.ignored_files`, shared count and byte caps,
