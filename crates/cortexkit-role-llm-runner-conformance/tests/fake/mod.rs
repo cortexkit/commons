@@ -188,6 +188,18 @@ const READ_FIELDS: &[&str] = &[
     "view",
 ];
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SendTurnReceipt {
+    ImmediateCorrect,
+    ImmediateWrongRun,
+    ResendEarlierRun,
+    StatusEarlierRun,
+}
+
+fn queues_plain_sends(session: &str) -> bool {
+    session.starts_with("cf-queued-send-turn-receipt-")
+}
+
 /// Fixture configuration and deliberate defects. Defect fields make the
 /// fake violate a rule a case must catch; declaration fields advertise groups.
 #[derive(Clone, Copy, Debug, Default)]
@@ -439,17 +451,18 @@ pub struct Defects {
     pub held_steer_after_release_unstable: bool,
     /// A re-send of a delivered steer changes its receipt.
     pub resend_steer_unstable: bool,
+    pub send_turn_receipt: Option<SendTurnReceipt>,
     /// Answer a steer into a running turn with `state: "step"` instead of
     /// the turn's `active` or `finished` state.
     pub steer_reply_state_step: bool,
     /// Every answer to a send names a submission_id of its own, so a retry
     /// names another one than the send was answered with.
     pub retry_new_submission_id: bool,
-    /// A queued send is answered `delivered: step`, and its retries
-    /// `pending`: a receipt moving backward.
+    /// In the retry reply cases, answer the send with `delivered: step` and
+    /// its retries with `pending`: a receipt moving backward.
     pub retry_delivered_step_then_pending: bool,
-    /// A queued send is answered `delivered: unknown`, and its retries
-    /// `step`: a final receipt changing.
+    /// In the retry reply cases, answer the send with `delivered: unknown`
+    /// and its retries with `step`: a final receipt changing.
     pub retry_delivered_unknown_then_step: bool,
     /// A send_id reused with another prompt or delivery mode is answered as
     /// a retry of the first send, writing nothing, instead of refused
@@ -2909,12 +2922,15 @@ impl Module {
                     json!({"kind":"terminal", "run_id":run_id, "state":"cancelled"}),
                 );
             }
-            if self
-                .world
-                .pending_model_holds
-                .lock()
-                .unwrap()
-                .remove(session)
+            // Releasing an answer drives the same request again. A new hold
+            // belongs to the next request, not the one being released.
+            if !model_started
+                && self
+                    .world
+                    .pending_model_holds
+                    .lock()
+                    .unwrap()
+                    .remove(session)
             {
                 self.world
                     .held_models
@@ -3876,24 +3892,43 @@ impl Module {
             reply = reply.with_submission_id(format!("sub-{}-{}", run.run_id, send.resend_count));
         }
         if send.delivery == groups::QUEUE {
-            // The send itself is answered with the first receipt, every
-            // retry with the second.
-            let receipts = if defects.retry_delivered_step_then_pending {
-                Some((delivered_as::STEP, delivered_as::PENDING))
-            } else if defects.retry_delivered_unknown_then_step {
-                Some((delivered_as::UNKNOWN, delivered_as::STEP))
-            } else if self.world.queue_receipt_pending_then_unknown {
-                Some((delivered_as::PENDING, delivered_as::UNKNOWN))
-            } else {
-                None
-            };
-            if let Some((sent, retried)) = receipts {
-                let r#as = if send.resend_count == 0 {
-                    sent
+            if session.starts_with("cf-immediate-send-turn-receipt-") {
+                match defects.send_turn_receipt {
+                    Some(SendTurnReceipt::ImmediateCorrect) => {
+                        reply = reply.with_delivered(
+                            Delivered::new(delivered_as::TURN).with_ref(&run.run_id),
+                        );
+                    }
+                    Some(SendTurnReceipt::ImmediateWrongRun) => {
+                        reply = reply.with_delivered(
+                            Delivered::new(delivered_as::TURN).with_ref("another-run"),
+                        );
+                    }
+                    _ => {}
+                }
+            } else if matches!(
+                session.rsplit_once('-'),
+                Some(("cf-retry" | "cf-retry-settled", _))
+            ) {
+                // Only the retry reply cases compare these synthetic transitions.
+                // An immediate send must keep its own receipt even if it uses queue mode.
+                let receipts = if defects.retry_delivered_step_then_pending {
+                    Some((delivered_as::STEP, delivered_as::PENDING))
+                } else if defects.retry_delivered_unknown_then_step {
+                    Some((delivered_as::UNKNOWN, delivered_as::STEP))
+                } else if self.world.queue_receipt_pending_then_unknown {
+                    Some((delivered_as::PENDING, delivered_as::UNKNOWN))
                 } else {
-                    retried
+                    None
                 };
-                reply = reply.with_delivered(Delivered::new(r#as));
+                if let Some((sent, retried)) = receipts {
+                    let r#as = if send.resend_count == 0 {
+                        sent
+                    } else {
+                        retried
+                    };
+                    reply = reply.with_delivered(Delivered::new(r#as));
+                }
             }
         }
         // The tags cases' own steers into held turns (on sessions rendering
@@ -4597,9 +4632,9 @@ impl Module {
             {
                 return Ok(invalid("tools"));
             }
-            // The tier fixture uses the durable idle queue for sends that must
-            // wait for the held run, including retries after delivery.
-            if service_tier.is_some()
+            // These fixtures use the durable idle queue for plain queue sends
+            // behind a held run, including retries after delivery.
+            if (service_tier.is_some() || queues_plain_sends(session))
                 && request.delivery() == Delivery::Queue
                 && self.world.serves(groups::QUEUE)
                 && (sess.runs.iter().any(|run| run.state == "active")
@@ -4966,6 +5001,9 @@ impl Module {
                 self.world.serves(groups::RUN_OPS),
                 &sess,
                 queued,
+                queues_plain_sends(session)
+                    && self.world.defects.send_turn_receipt
+                        == Some(SendTurnReceipt::ResendEarlierRun),
             ));
         }
         let (text, system) = match &wanted.template {
@@ -5057,6 +5095,7 @@ impl Module {
             self.world.serves(groups::RUN_OPS),
             &sess,
             &sess.ordered[&id],
+            false,
         ))
     }
 
@@ -6109,6 +6148,9 @@ impl Module {
                 self.world.serves(groups::RUN_OPS),
                 &sess,
                 queued,
+                queues_plain_sends(session)
+                    && self.world.defects.send_turn_receipt
+                        == Some(SendTurnReceipt::StatusEarlierRun),
             );
         }
         match sess.sends.get(&request.send_id) {
@@ -6449,7 +6491,13 @@ fn validate(schema: &Value, value: &Value, path: &str, errors: &mut Vec<String>)
 /// `Defects::delivered_steer_without_run_id` set while the runner declares
 /// `run_ops`, a steer's answer leaves the run out. Without `run_ops`, a `step`
 /// receipt also omits `run_id` by design.
-fn ordered_reply(defects: &Defects, run_ops: bool, sess: &Sess, queued: &Queued) -> Reply {
+fn ordered_reply(
+    defects: &Defects,
+    run_ops: bool,
+    sess: &Sess,
+    queued: &Queued,
+    earlier_turn_ref: bool,
+) -> Reply {
     match (queued.state.as_str(), &queued.delivery) {
         ("pending", _) => respond(SendReply::new("pending").with_submission_id(&queued.send_id)),
         ("delivered", Some(delivery)) => {
@@ -6465,7 +6513,12 @@ fn ordered_reply(defects: &Defects, run_ops: bool, sess: &Sess, queued: &Queued)
             } else {
                 reply.with_run_id(&delivery.run_id)
             };
-            let mut delivered = Delivered::new(delivery.r#as).with_ref(&delivery.r#ref);
+            let reference = if earlier_turn_ref && delivery.r#as == delivered_as::TURN {
+                &sess.runs[0].run_id
+            } else {
+                &delivery.r#ref
+            };
+            let mut delivered = Delivered::new(delivery.r#as).with_ref(reference);
             if let Some(message) = sess.messages.iter().find(|message| {
                 message
                     .notices
@@ -6786,8 +6839,8 @@ pub struct FakeSubject {
     /// Report every kill as a real process kill, which this in-process fake
     /// cannot make. Only for tests of the verdict.
     pub claim_process_kill: bool,
-    /// Answer a queued send `delivered: pending` and its retries
-    /// `delivered: unknown`: a receipt moving forward, which is allowed.
+    /// In the retry reply cases, answer the send with `delivered: pending`
+    /// and its retries with `unknown`: a legal forward move.
     pub queue_receipt_pending_then_unknown: bool,
     /// Answer every send's first request right after its durable write:
     /// `pending` with the allocated `run_id` and a `submission_id`, as a
@@ -8997,7 +9050,7 @@ impl LlmRunnerSubject for FakeSubject {
                 module
                     .drive(session, &run_id)
                     .map_err(|_| HarnessError::new("runner was killed"))?;
-                if module.has_tier_fixture(session) {
+                if module.has_tier_fixture(session) || queues_plain_sends(session) {
                     module
                         .deliver_idle(session)
                         .map_err(|_| HarnessError::new("runner was killed"))?;

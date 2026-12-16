@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.10.37
+
+- `tool_changed` (§7.1, §10.2): a runner with `tool_versions` now also emits it
+  when a dispatched call is refused `tool_schema_changed`, with the refusal's
+  `expected` and `current` pins, one event per refused call. The owner can then
+  refresh the session's tools instead of the session failing every call to
+  that tool until its next plan refresh. Readers already decode the event.
+
 ## 0.10.36
 
 - `turn_end_word` (§9.27): a display reader may hide a closing line, the last

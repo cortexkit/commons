@@ -3419,7 +3419,8 @@ new members.
 - [pinned] **Control events** are durable: each maps onto a record the
   runner already writes, so a replay from a cursor serves them again.
   - `tool_changed {provider, tool, expected, current}` when a dispatched call
-    is refused `tool_major_changed`, only with `tool_versions` (§10.2). Both
+    is refused `tool_major_changed` or `tool_schema_changed`, only with
+    `tool_versions` (§10.2). Both
     pins are copied from the refusal, and `provider` is the plan's provider
     id. `session.subscribe` is its only surface: a worker run's owner holds a
     subscription on the worker's session too, and the lifecycle events a run
@@ -8362,6 +8363,23 @@ every request, answer and refusal.
   result, never re-dispatches it, and emits `tool_changed` on
   `session.subscribe` (§7.1). The owner can then
   request a refresh. Recovery always restores the recorded surface first.
+- [pinned] The same holds when a dispatched call receives
+  `tool_schema_changed` (a provider that can no longer honour the call's
+  digest pin without a new major): the runner records the call's error
+  result, never re-dispatches it, and emits `tool_changed` with the
+  refusal's `expected` and `current` copied as the provider spelled them (a
+  raw schema digest or a full pin; the runner never converts or invents
+  one), so the owner can refresh the
+  session's tool surface instead of the session keeping the old definition
+  until its next plan refresh. The runner emits one `tool_changed` per
+  refused call and doesn't deduplicate: deduplication would depend on what a
+  replay from a cursor has already seen, and the owner coalesces refreshes
+  per session, provider, tool and pin. Before emitting, the runner checks
+  that the refusal's `tool` is the dispatched call's tool and that
+  `expected` matches the pin or digest the call carried; a refusal that
+  fails the check is recorded as the call's error result and raises no
+  `tool_changed`. Readers already decode the event, so
+  this needs no reader upgrade.
 
 **Opt-in `plan_notes`.**
 

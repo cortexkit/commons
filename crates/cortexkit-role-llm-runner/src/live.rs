@@ -819,7 +819,9 @@ impl LiveEvent {
     }
 }
 
-/// A dispatched call was refused because the provider now serves a different major.
+/// A dispatched call was refused because the provider now serves a different
+/// major (`tool_major_changed`) or can no longer honour the call's digest pin
+/// (`tool_schema_changed`).
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[non_exhaustive]
 pub struct ToolChanged {
@@ -827,7 +829,7 @@ pub struct ToolChanged {
     pub tool: String,
     /// The pin the refused call carried.
     pub expected: String,
-    /// The provider's current `tp2` pin.
+    /// The provider's current pin, as the refusal named it.
     pub current: String,
 }
 

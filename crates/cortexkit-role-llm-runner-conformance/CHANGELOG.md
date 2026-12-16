@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.19.39
+
+- Pin `cortexkit-role-llm-runner` 0.10.37 (`tool_changed` also for `tool_schema_changed`; no case for it yet).
+- Check that retrying a queued send or looking up its status names the run it
+  started, and that an immediate send can omit the receipt but names its own
+  run if it includes one.
+
 ## 0.19.38
 
 - Pin `cortexkit-role-llm-runner` 0.10.36 (contract text only; no case changes).

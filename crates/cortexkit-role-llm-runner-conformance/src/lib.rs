@@ -81,6 +81,7 @@ mod report;
 mod restart_survival;
 mod retention;
 mod send_identity;
+mod send_receipt;
 mod tag_read;
 pub use plan_mid_run_apply::{PlanMidRunApplyObservation, PlanMidRunModelRequest};
 pub use restart_survival::{RestartMode, RestartPoint, RestartSurvivalObservation};

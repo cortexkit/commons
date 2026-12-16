@@ -553,6 +553,10 @@ fn gate(spec: &CaseSpec, declared: &BTreeSet<Capability>) -> Option<CaseOutcome>
             || spec.name.starts_with("read_display_facts_")
             || spec.name.starts_with("tool_routes_")
             || spec.name.starts_with("fork_tools_")
+            || matches!(
+                spec.name,
+                "queued_send_turn_receipt" | "immediate_send_turn_receipt"
+            )
             || spec.name == "delivery_order_datetime_samples"
             || spec.name == "delivery_deadline_retry_keeps_original_expiry"
         {

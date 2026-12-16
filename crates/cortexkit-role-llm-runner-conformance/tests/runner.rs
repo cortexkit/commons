@@ -4906,6 +4906,130 @@ async fn head_default_variant_alongside_explicit_variant_fails_by_name() {
 
 const SEND_STATUS_PREFIXES: &[&str] = &["send_status_"];
 
+const QUEUED_TURN_RECEIPT: &str = "queued_send_turn_receipt";
+const IMMEDIATE_TURN_RECEIPT: &str = "immediate_send_turn_receipt";
+
+#[tokio::test]
+async fn send_turn_receipt_accepts_queued_and_optional_immediate_receipts() {
+    for mode in [None, Some(fake::SendTurnReceipt::ImmediateCorrect)] {
+        let report = run(&declaring(
+            Capability::SendStatus,
+            Defects {
+                send_turn_receipt: mode,
+                ..Defects::default()
+            },
+        ))
+        .await;
+        for case in [QUEUED_TURN_RECEIPT, IMMEDIATE_TURN_RECEIPT] {
+            assert_eq!(
+                report.outcome(case),
+                Some(&CaseOutcome::Passed),
+                "{}",
+                report.render()
+            );
+        }
+        assert_none_failed_but(&report, &[]);
+    }
+}
+
+#[tokio::test]
+async fn send_turn_receipt_is_inapplicable_without_required_groups() {
+    let report = run(&FakeSubject::new(Defects::default())).await;
+    assert_eq!(
+        report.outcome(QUEUED_TURN_RECEIPT),
+        Some(&CaseOutcome::Inapplicable {
+            reason: "missing groups: send_status".into()
+        }),
+    );
+    assert_eq!(
+        report.outcome(IMMEDIATE_TURN_RECEIPT),
+        Some(&CaseOutcome::Passed)
+    );
+
+    let mut subject = declaring(Capability::SendStatus, Defects::default());
+    subject.capabilities.remove(&Capability::Retract);
+    subject.capabilities.remove(&Capability::TranscriptReads);
+    let report = run(&subject).await;
+    assert_eq!(
+        report.outcome(QUEUED_TURN_RECEIPT),
+        Some(&CaseOutcome::Inapplicable {
+            reason: "missing groups: retract, transcript_reads".into()
+        }),
+    );
+    assert_eq!(
+        report.outcome(IMMEDIATE_TURN_RECEIPT),
+        Some(&CaseOutcome::Inapplicable {
+            reason: "missing groups: transcript_reads".into()
+        }),
+    );
+}
+
+#[tokio::test]
+async fn send_turn_receipt_rejects_earlier_run_in_resend() {
+    wrong_turn_receipt(
+        fake::SendTurnReceipt::ResendEarlierRun,
+        QUEUED_TURN_RECEIPT,
+        "exact re-send",
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn send_turn_receipt_rejects_earlier_run_in_status() {
+    wrong_turn_receipt(
+        fake::SendTurnReceipt::StatusEarlierRun,
+        QUEUED_TURN_RECEIPT,
+        "session.send_status",
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn send_turn_receipt_rejects_wrong_immediate_run() {
+    wrong_turn_receipt(
+        fake::SendTurnReceipt::ImmediateWrongRun,
+        IMMEDIATE_TURN_RECEIPT,
+        "immediate send",
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn retry_receipt_fixture_does_not_replace_the_immediate_turn_receipt() {
+    let report = run(&FakeSubject::new(Defects {
+        retry_delivered_unknown_then_step: true,
+        send_turn_receipt: Some(fake::SendTurnReceipt::ImmediateWrongRun),
+        ..Defects::default()
+    }))
+    .await;
+    for case in RETRY_REPLY_CASES {
+        let reason = failed(&report, case);
+        assert!(
+            reason.contains("delivered changed from unknown to step"),
+            "{case}: {reason}"
+        );
+    }
+    let reason = failed(&report, IMMEDIATE_TURN_RECEIPT);
+    assert!(reason.contains("another-run"), "{reason}");
+}
+
+async fn wrong_turn_receipt(mode: fake::SendTurnReceipt, case: &str, operation: &str) {
+    let report = run(&declaring(
+        Capability::SendStatus,
+        Defects {
+            send_turn_receipt: Some(mode),
+            ..Defects::default()
+        },
+    ))
+    .await;
+    let reason = failed(&report, case);
+    assert!(
+        reason.starts_with(&format!("{operation} answered delivered")),
+        "{reason}"
+    );
+    assert_none_failed_but(&report, &[case]);
+}
+
 /// The steer-receipt case that follows a delivered steer by re-sending it.
 const RESEND_CASE: &str = "delivery_order_steer_receipt_durable_across_restart";
 /// The same steer followed through `send.status`.

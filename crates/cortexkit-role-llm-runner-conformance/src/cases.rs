@@ -295,6 +295,8 @@ where
                 self.steer_without_run_ops_reports_state_and_step().await
             }
             "resend_steer_delivered_stable" => self.resend_steer_delivered_stable().await,
+            "queued_send_turn_receipt" => crate::send_receipt::queued(self).await,
+            "immediate_send_turn_receipt" => crate::send_receipt::immediate(self).await,
             name if name.starts_with("run_cancel_") => crate::cancel::run(self, name).await,
             name if name.starts_with("adopt_") => crate::adopt::run(self, name).await,
             name if name.starts_with("host_start_") => crate::host_start::run(self, name).await,

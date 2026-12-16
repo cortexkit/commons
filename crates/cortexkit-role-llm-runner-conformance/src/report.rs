@@ -1142,6 +1142,16 @@ pub const CASES: &[CaseSpec] = &[
         "a steer re-sent twice with the same send_id carries a delivered receipt that moves only forward: absent or pending to step, turn or unknown, which are final, ref included",
     ),
     case(
+        "queued_send_turn_receipt",
+        &[Queue, Retract, TranscriptReads, Capability::SendStatus],
+        "a send behind a running turn answers pending; while its own turn runs, session.send_status and an exact re-send both name that run in run_id and delivered: {as: turn, ref}",
+    ),
+    case(
+        "immediate_send_turn_receipt",
+        SENDS,
+        "a send that starts a turn from idle may omit delivered; a turn receipt, if present, names the run it started",
+    ),
+    case(
         "crash_at_Admitted",
         &[Queue, TranscriptReads, KillAt(points::ADMITTED)],
         "killed at Admitted and restarted: another session's messages keep their ordinals, mids and bodies; the retried first send is answered and its prompt written once; the run is not cancelled",
