@@ -1206,6 +1206,13 @@ responsibilities, not behaviors checked by this provider kit.
   longer be honoured. A provider without `version` keeps legacy admission
   unchanged, including keeping argument changes additive so old schemas stay
   servable.
+- A provider may admit `tp2` before its catalog declares `version`, so a
+  rollback from its first versioned release keeps sessions working. It then
+  uses, for each tool, the major that its first versioned release declares for
+  these same definitions: a `tp2` call with that major follows the same-major
+  rule, any other major is refused `tool_major_changed` with `current` set to
+  the `tp2` pin it would serve, and `tp1` admission does not change. No runner
+  sends it `tp2` until a versioned catalog has been served.
 - `test-vectors/tool-provider-v1/tool-versions.json` shows a versioned catalog,
   its view tool, and both pin forms in admission and refusal examples.
 - Every request gets exactly one terminal frame (`RESPONSE`, `STREAM_END` or

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.15.41
+
+- Pin cortexkit-role-tool-provider 0.15.37 (contract text only).
+
 ## 0.15.40
 
 - Pin `cortexkit-role-tool-provider` 0.15.36 (renamed capability titles). No case changes.

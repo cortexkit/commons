@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.15.37
+
+- Contract (doc only): a provider may admit `tp2` pins before its catalog
+  declares `version`, using the major its first versioned release declares
+  for the same definitions, so a rollback from that release keeps sessions
+  working. `tp1` admission is unchanged.
+
 ## 0.15.36
 
 - Rename the shared capability titles: `browser.use/v1` is "Browser Use" and
