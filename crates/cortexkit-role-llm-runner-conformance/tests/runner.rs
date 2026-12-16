@@ -5644,7 +5644,8 @@ fn tier_subject(defect: fake::ServiceTierDefect) -> FakeSubject {
 async fn service_tier_contract_and_named_not_applicable_outcomes() {
     let report = run(&tier_subject(fake::ServiceTierDefect::None)).await;
     for name in SERVICE_TIER_CASES {
-        assert_passed(&report, name);
+        let outcome = report.outcome(name);
+        assert_eq!(outcome, Some(&CaseOutcome::Passed), "{name}: {outcome:?}");
     }
     assert_none_failed_but(&report, &[]);
     for subject in [
@@ -5690,6 +5691,20 @@ async fn service_tier_faulty_runner_accepts_conflicting_steer_fails_by_name() {
         SERVICE_TIER_CASES[1],
     )
     .await;
+}
+
+#[tokio::test]
+async fn service_tier_faulty_runner_accepts_conflicting_list_steer_fails_by_name() {
+    let report = run(&tier_subject(
+        fake::ServiceTierDefect::AcceptConflictingListSteer,
+    ))
+    .await;
+    let reason = failed(&report, "service_tier_run_fixed");
+    assert!(
+        reason.starts_with("list-form tier steer: ") && reason.ends_with(", not refused"),
+        "{reason}"
+    );
+    assert_none_failed_but(&report, &["service_tier_run_fixed"]);
 }
 
 #[tokio::test]

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.19.37
+
+- Check that `delivery: ["steer", "idle_start"]` refuses a conflicting tier
+  while active, accepts a matching tier, and applies its requested tier when
+  starting a run from idle.
+
 ## 0.19.36
 
 - Pin `cortexkit-role-llm-runner` 0.10.35. The service tier case checks

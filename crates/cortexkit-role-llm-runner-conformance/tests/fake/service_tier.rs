@@ -9,6 +9,7 @@ pub enum ServiceTierDefect {
     None,
     CallBeforeUnsupportedRefusal,
     AcceptConflictingSteer,
+    AcceptConflictingListSteer,
     RejectConflictingQueue,
     EchoServed,
     NoFixture,
@@ -71,11 +72,19 @@ impl Module {
             .map_err(|problem| refuse(errors::INVALID_PARAMS, Some(problem.detail())))?;
         let sessions = self.sessions.lock().unwrap();
         let sess = sessions.get(session);
-        let delivery = params.get(DELIVERY_FIELD).and_then(Value::as_str);
+        let delivery = params.get(DELIVERY_FIELD);
+        let literal_steer = delivery.and_then(Value::as_str) == Some(groups::STEER);
+        let list_steer = self.world.serves(groups::DELIVERY_ORDER)
+            && self.world.declares_mode(Mode::Steer)
+            && delivery.and_then(Value::as_array).is_some_and(|modes| {
+                modes
+                    .iter()
+                    .any(|mode| mode.as_str() == Some(Mode::Steer.as_str()))
+            });
         let reject_queue = self.world.defects.service_tier
             == ServiceTierDefect::RejectConflictingQueue
-            && (params.get(DELIVERY_FIELD).is_none() || delivery == Some(groups::QUEUE));
-        let joining = if delivery == Some(groups::STEER) || reject_queue {
+            && (delivery.is_none() || delivery.and_then(Value::as_str) == Some(groups::QUEUE));
+        let joining = if literal_steer || list_steer || reject_queue {
             sess.and_then(|sess| sess.runs.iter().find(|run| run.state == "active"))
                 .and_then(|run| run.service_tier)
         } else {
@@ -99,9 +108,12 @@ impl Module {
                         0,
                     ));
                 }
-                if problem.reason() == "run_tier_fixed"
-                    && defect == ServiceTierDefect::AcceptConflictingSteer
-                {
+                let accepts_conflict = match defect {
+                    ServiceTierDefect::AcceptConflictingSteer => literal_steer,
+                    ServiceTierDefect::AcceptConflictingListSteer => list_steer,
+                    _ => false,
+                };
+                if problem.reason() == "run_tier_fixed" && accepts_conflict {
                     return Ok(requested);
                 }
                 Err(refuse(errors::INVALID_PARAMS, Some(problem.detail())))

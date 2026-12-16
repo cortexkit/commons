@@ -430,7 +430,7 @@ pub const CASES: &[CaseSpec] = &[
     case("service_tier_unsupported_before_model", &[Queue, RunOps],
         "an unsupported level is refused with unsupported_tier before any model call"),
     case("service_tier_run_fixed", &[Queue, RunOps],
-        "a steer changing the active run's tier is refused run_tier_fixed; a queued send starts its own run at its requested tier"),
+        "a steer, including a delivery list, is refused run_tier_fixed for a conflicting tier; a queued send or idle list starts a run at its own tier"),
     case("service_tier_unknown_never_echoed", &[Queue, RunOps],
         "an unknown-served wire reports applied but never copies it into served"),
     case("archive_pruning_history_cursor", &[Capability::ArchivePrunesReasoning, TranscriptReads, Capability::HostHistory], "A pre-prune cursor stays valid and its later page lists the pruned parts."),

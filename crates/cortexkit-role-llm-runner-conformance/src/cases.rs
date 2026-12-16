@@ -1849,10 +1849,10 @@ where
     }
 
     /// Wait, without reading the transcript, until run `run_id` has a
-    /// terminal state, through `run.result`. Only the case that requires
-    /// `run_ops` calls this, so a runner without it is never asked. Bounded
+    /// terminal state, through `run.result`. Only cases requiring
+    /// `run_ops` call this, so a runner without it is never asked. Bounded
     /// by [`MAX_POLLS`], so a run that never ends fails by name.
-    async fn settle_unread(&self, route: &S::Route, run_id: &str) -> Check {
+    pub(crate) async fn settle_unread(&self, route: &S::Route, run_id: &str) -> Check {
         for _ in 0..MAX_POLLS {
             if run_result(route, run_id).await?.run_state().is_terminal() {
                 return Ok(());
