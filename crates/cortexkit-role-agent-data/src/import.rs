@@ -1,4 +1,4 @@
-//! `agent_data.import {refs, cutId}`: on the receiver, read the cut
+//! `agent_data.import`: on the receiver, read the cut
 //! through the door (`cut.read`, then `session.read` with the `cutId`,
 //! which needs no lease) into staging, and check every digest.
 //!
@@ -32,7 +32,7 @@ pub const DROPPED_REASON_MAX_BYTES: usize = 64;
 /// Largest drop count exactly representable as a JSON safe integer (2^53 - 1).
 pub const DROPPED_MAX_COUNT: u64 = (1 << 53) - 1;
 
-/// The `import` request: `{refs, cutId, sourceCutId?}`.
+/// The `import` request: `{refs, cutId, sourceCutId?, carried?}`.
 pub type ImportRequest = crate::request::CutRequest;
 
 /// The `import` reply: `{items: [{sessionRef, endOffset, digest, dropped?}]}`.

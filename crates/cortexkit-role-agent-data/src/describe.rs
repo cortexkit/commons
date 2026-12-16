@@ -6,10 +6,13 @@
 //! of an agent's data is a file another program owns and ships itself. A
 //! read.
 
-use std::{collections::BTreeMap, fmt};
+use std::{
+    collections::{BTreeMap, HashSet},
+    fmt,
+};
 
 use serde::{
-    de::{value::MapAccessDeserializer, MapAccess, Visitor},
+    de::{value::MapAccessDeserializer, Error as _, MapAccess, Visitor},
     Deserialize, Deserializer, Serialize,
 };
 use serde_json::Value;
@@ -26,7 +29,10 @@ impl DescribeRequest {
     }
 }
 
-/// The `describe` reply: `{ref_kinds, stores, external, optional?, archive?, detail?, formats?}`.
+/// Feature name for a participant that can import and activate carried streams.
+pub const CARRIED_IMPORT: &str = "carried_import";
+
+/// The `describe` reply: `{ref_kinds, stores, external, optional?, archive?, detail?, formats?, features?}`.
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 #[non_exhaustive]
@@ -62,6 +68,13 @@ pub struct DescribeReply {
         skip_serializing_if = "Option::is_none"
     )]
     pub formats: Option<Formats>,
+    /// Feature names supported by this participant. Unknown names are kept.
+    #[serde(
+        default,
+        deserialize_with = "deserialize_features",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub features: Option<Vec<String>>,
 }
 
 impl DescribeReply {
@@ -74,6 +87,7 @@ impl DescribeReply {
             archive: false,
             detail: None,
             formats: None,
+            features: None,
         }
     }
 
@@ -99,6 +113,17 @@ impl DescribeReply {
         self
     }
 
+    /// List supported features, omitting the member when there are none.
+    pub fn with_features(mut self, features: Vec<String>) -> Result<Self, &'static str> {
+        if features.is_empty() {
+            self.features = None;
+        } else {
+            validate_features(&features)?;
+            self.features = Some(features);
+        }
+        Ok(self)
+    }
+
     /// Whether this participant lists `ref_kind` in its `ref_kinds`.
     pub fn holds_kind(&self, ref_kind: &str) -> bool {
         self.ref_kinds.iter().any(|kind| kind == ref_kind)
@@ -107,6 +132,33 @@ impl DescribeReply {
 
 fn is_false(value: &bool) -> bool {
     !value
+}
+
+fn validate_features(features: &[String]) -> Result<(), &'static str> {
+    if features.is_empty() {
+        return Err("omit features when listing none");
+    }
+    let mut seen = HashSet::with_capacity(features.len());
+    for feature in features {
+        if !(1..=64).contains(&feature.len())
+            || !feature.as_bytes()[0].is_ascii_lowercase()
+            || !feature
+                .bytes()
+                .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_')
+        {
+            return Err("feature names must match [a-z][a-z0-9_]{0,63}");
+        }
+        if !seen.insert(feature) {
+            return Err("feature names must be unique");
+        }
+    }
+    Ok(())
+}
+
+fn deserialize_features<'de, D: Deserializer<'de>>(de: D) -> Result<Option<Vec<String>>, D::Error> {
+    let features = Vec::<String>::deserialize(de)?;
+    validate_features(&features).map_err(D::Error::custom)?;
+    Ok(Some(features))
 }
 
 fn deserialize_formats<'de, D: Deserializer<'de>>(de: D) -> Result<Option<Formats>, D::Error> {

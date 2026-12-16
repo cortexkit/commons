@@ -1,0 +1,142 @@
+{
+  "description": "Late and move imports of carried streams, their capability and refusals, and the waiting read that authorizes a late import. The ids and digests are synthetic.",
+  "op_additions": [
+    {"op": "prepare", "codes": ["agent_data_waiting"]},
+    {"op": "export", "codes": ["agent_data_waiting"]},
+    {"op": "diverged", "codes": ["carried_stream_invalid"]},
+    {"op": "import", "codes": ["carried_stream_invalid", "floor_unsupported", "not_waiting"]},
+    {"op": "activate", "codes": ["carried_changed", "not_waiting"]}
+  ],
+  "requests": [
+    {
+      "name": "late import after the module arrives",
+      "method": "agent_data.import",
+      "params": {
+        "refs": [{"ref_kind": "sample.stream", "ref": "stream-1"}],
+        "cutId": "0123456789abcdef0123456789abcdef",
+        "carried": {
+          "kind": "late",
+          "agent_id": "agent-example",
+          "streams": [{
+            "sessionRef": "89abcdef0123456789abcdef01234567",
+            "floor": 0,
+            "end": 64,
+            "digest": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+          }]
+        }
+      }
+    },
+    {
+      "name": "import a trimmed stream during the next move",
+      "method": "agent_data.import",
+      "params": {
+        "refs": [{"ref_kind": "sample.stream", "ref": "stream-1"}],
+        "cutId": "fedcba9876543210fedcba9876543210",
+        "carried": {
+          "kind": "move",
+          "agent_id": "agent-example",
+          "streams": [{
+            "sessionRef": "89abcdef0123456789abcdef01234567",
+            "floor": 16,
+            "end": 64,
+            "digest": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+          }]
+        }
+      }
+    },
+    {
+      "name": "activate with the identical carried value",
+      "method": "agent_data.activate",
+      "params": {
+        "refs": [{"ref_kind": "sample.stream", "ref": "stream-1"}],
+        "cutId": "fedcba9876543210fedcba9876543210",
+        "carried": {
+          "kind": "move",
+          "agent_id": "agent-example",
+          "streams": [{
+            "sessionRef": "89abcdef0123456789abcdef01234567",
+            "floor": 16,
+            "end": 64,
+            "digest": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+          }]
+        }
+      }
+    },
+    {
+      "name": "compare local data with the exact carried streams",
+      "method": "agent_data.diverged",
+      "params": {
+        "refs": [{"ref_kind": "sample.stream", "ref": "stream-1"}],
+        "cutId": "fedcba9876543210fedcba9876543210",
+        "carried": {
+          "kind": "move",
+          "agent_id": "agent-example",
+          "streams": [{
+            "sessionRef": "89abcdef0123456789abcdef01234567",
+            "floor": 16,
+            "end": 64,
+            "digest": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+          }]
+        }
+      }
+    },
+    {
+      "name": "check what cut is waiting before a late import",
+      "method": "agent.waiting_for",
+      "params": {"agent_id": "agent-example"}
+    }
+  ],
+  "replies": [
+    {
+      "name": "participant supports carried import",
+      "method": "agent_data.describe",
+      "result": {"ref_kinds": ["sample.stream"], "stores": [], "external": false, "features": ["carried_import"]}
+    },
+    {
+      "name": "a cut is waiting for this module",
+      "method": "agent.waiting_for",
+      "result": {"agent_id": "agent-example", "waiting": true, "since_ms": 1700000000000, "cut_id": "0123456789abcdef0123456789abcdef"}
+    },
+    {
+      "name": "no cut is waiting for this module",
+      "method": "agent.waiting_for",
+      "result": {"agent_id": "agent-example", "waiting": false}
+    }
+  ],
+  "refusals": [
+    {
+      "name": "source cannot prepare data it only carries",
+      "op": "prepare",
+      "driver": "abort",
+      "body": {"code": "agent_data_waiting", "message": "The source only carries this agent's data."}
+    },
+    {
+      "name": "carried stream is missing or shorter than expected",
+      "op": "diverged",
+      "driver": "abort",
+      "body": {
+        "code": "carried_stream_invalid",
+        "message": "The carried stream is missing or incomplete.",
+        "detail": {"sessionRef": "89abcdef0123456789abcdef01234567", "reason": "offset_out_of_range"}
+      }
+    },
+    {
+      "name": "the format requires a whole stream",
+      "op": "import",
+      "driver": "abort",
+      "body": {"code": "floor_unsupported", "message": "This format requires the untrimmed stream."}
+    },
+    {
+      "name": "activate changed or omitted carried and holds as a fork",
+      "op": "activate",
+      "driver": "terminal_for_step",
+      "body": {"code": "carried_changed", "message": "Activate did not name the same carried streams as import."}
+    },
+    {
+      "name": "the late import's cut is no longer waiting",
+      "op": "import",
+      "driver": "abort",
+      "body": {"code": "not_waiting", "message": "The cut is not waiting for this module."}
+    }
+  ]
+}

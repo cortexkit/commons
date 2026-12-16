@@ -21,6 +21,7 @@ use cortexkit_role_agent_data::{
     request::Request,
     status::StatusReply,
     step::{advance, check_ref_set, Step, StepRefusal},
+    waiting_for::{WaitingForReply, WaitingForRequest, METHOD as WAITING_FOR},
     Op,
 };
 use serde::{de::DeserializeOwned, Serialize};
@@ -43,6 +44,7 @@ const FILES: &[&str] = &[
     "diverged-reasons.json",
     "import-drops.json",
     "participant-failed.json",
+    "carried-streams.json",
 ];
 
 fn dir() -> String {
@@ -465,15 +467,82 @@ fn every_refusal_code_round_trips_with_its_driver_action() {
             assert_eq!(body.code, RefusalCode::Unknown(body.code.as_str().into()));
         }
     }
-    for case in cases(&load("participant-failed.json"), "refusals") {
-        let body: ErrorBody = round_trip(name(case), &case["body"]);
-        known.insert(body.code.as_str().to_owned());
+    for file in ["participant-failed.json", "carried-streams.json"] {
+        for case in cases(&load(file), "refusals") {
+            let body: ErrorBody = round_trip(name(case), &case["body"]);
+            known.insert(body.code.as_str().to_owned());
+        }
     }
     let all: BTreeSet<String> = RefusalCode::KNOWN
         .iter()
         .map(|code| code.as_str().to_owned())
         .collect();
     assert_eq!(known, all, "every refusal code has a vector");
+}
+
+#[test]
+fn carried_request_and_reply_vectors_round_trip() {
+    let file = load("carried-streams.json");
+    let requests = cases(&file, "requests");
+    assert_eq!(requests.len(), 5);
+    for case in requests {
+        let name = name(case);
+        let method = case["method"].as_str().unwrap();
+        let params = &case["params"];
+        if method == WAITING_FOR {
+            round_trip::<WaitingForRequest>(name, params);
+            assert!(Op::from_method(method).is_none());
+        } else {
+            let request = Request::decode(method, params).unwrap();
+            assert_eq!(request.op().method(), method, "{name}");
+            assert_eq!(jcs(&request.params()), jcs(params), "{name}");
+        }
+    }
+    let (Request::Import(import), Request::Activate(activate), Request::Diverged(diverged)) = (
+        Request::decode("agent_data.import", &requests[1]["params"]).unwrap(),
+        Request::decode("agent_data.activate", &requests[2]["params"]).unwrap(),
+        Request::decode("agent_data.diverged", &requests[3]["params"]).unwrap(),
+    ) else {
+        panic!("expected import, activate and diverged for the carried move");
+    };
+    assert!(import.carried.is_some());
+    assert_eq!(import, activate);
+    assert_eq!(import, diverged);
+
+    let replies = cases(&file, "replies");
+    assert_eq!(replies.len(), 3);
+    for case in replies {
+        let method = case["method"].as_str().unwrap();
+        if method == WAITING_FOR {
+            round_trip::<WaitingForReply>(name(case), &case["result"]);
+        } else {
+            reply_round_trip(name(case), method, &case["result"]);
+        }
+    }
+}
+
+#[test]
+fn carried_refusal_vectors_round_trip_and_pin_actions() {
+    let file = load("carried-streams.json");
+    let refusals = cases(&file, "refusals");
+    assert_eq!(refusals.len(), 5);
+    for case in refusals {
+        let name = name(case);
+        let body: ErrorBody = round_trip(name, &case["body"]);
+        let op = Op::from_method(&format!("agent_data.{}", case["op"].as_str().unwrap())).unwrap();
+        assert!(may_refuse(op, &body.code), "{name}");
+        assert_eq!(
+            driver_action_for(op, &body.code),
+            driver(case["driver"].as_str().unwrap()),
+            "{name}"
+        );
+        let typed = body.typed_detail().unwrap().map(|detail| {
+            let (code, value) = detail.into_parts();
+            assert_eq!(code, body.code, "{name}");
+            value
+        });
+        assert_eq!(typed, body.detail, "{name}");
+    }
 }
 
 #[test]
@@ -561,6 +630,7 @@ fn legacy_detail_enum_still_supports_exhaustive_matches() {
         Detail::UnknownRef(_) => RefusalCode::UnknownRef,
         Detail::IncompatibleVersion(_) => RefusalCode::IncompatibleVersion,
         Detail::ExternalNotPresent(_) => RefusalCode::ExternalNotPresent,
+        Detail::CarriedStreamInvalid(_) => RefusalCode::CarriedStreamInvalid,
     };
     assert_eq!(code, RefusalCode::Busy);
 }
@@ -651,11 +721,13 @@ fn per_op_refusals_match_every_case() {
     let file = load("op-refusals.json");
     let amendments = load("digest-mismatch.json");
     let participant_amendments = load("participant-failed.json");
+    let carried_amendments = load("carried-streams.json");
     let additions: Vec<_> = cases(&amendments, "op_additions")
         .iter()
         .chain(cases(&participant_amendments, "op_additions"))
+        .chain(cases(&carried_amendments, "op_additions"))
         .collect();
-    assert_eq!(additions.len(), 6);
+    assert_eq!(additions.len(), 11);
     let mut amended = BTreeSet::new();
     let rows = cases(&file, "ops");
     assert_eq!(rows.len(), Op::ALL.len());

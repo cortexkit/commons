@@ -1,4 +1,4 @@
-//! `agent_data.diverged {refs, cutId}`: on the receiver, before import,
+//! `agent_data.diverged`: on the receiver, before import,
 //! compare this Mac's copy with the cut.
 //!
 //! `at_cut` means this Mac has nothing for these refs that the cut doesn't
@@ -21,7 +21,7 @@ use serde::{de::Error as _, Deserialize, Deserializer, Serialize};
 /// Maximum UTF-8 byte length of a diverged-entry reason.
 pub const REASON_MAX_BYTES: usize = 256;
 
-/// The `diverged` request: `{refs, cutId}`.
+/// The `diverged` request: `{refs, cutId, carried?}`.
 pub type DivergedRequest = crate::request::CutRequest;
 
 /// The `diverged` reply: `{refs: [{state, reason?}]}`, one entry per request

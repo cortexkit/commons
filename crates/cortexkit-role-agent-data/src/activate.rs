@@ -1,4 +1,4 @@
-//! `agent_data.activate {refs, cutId}`: on the receiver, make the staged
+//! `agent_data.activate`: on the receiver, make the staged
 //! data live. Refused `external_not_present` until the host program's own
 //! data on this Mac matches the `check` the source's `prepare` gave for it
 //! (`prepare::ExternalItem::check`), and refused `busy` while the
@@ -19,7 +19,7 @@
 //! The contract terms used here (source, receiver, cut, the door, driver
 //! and the rest) are defined in the "Terms" section of `CONTRACT.md`.
 
-/// The `activate` request: `{refs, cutId, sourceCutId?}`.
+/// The `activate` request: `{refs, cutId, sourceCutId?, carried?}`.
 pub type ActivateRequest = crate::request::CutRequest;
 
 /// The `activate` reply: `{}`.

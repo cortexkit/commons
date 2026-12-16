@@ -64,6 +64,10 @@ pub const FILES: &[(&str, &str)] = &[
         "participant-failed.json",
         include_str!("../test-vectors/agent-data-v1/participant-failed.json"),
     ),
+    (
+        "carried-streams.json",
+        include_str!("../test-vectors/agent-data-v1/carried-streams.json"),
+    ),
 ];
 
 /// `sha256sum` output over [`FILES`]: one `<hex>  <name>` line per file.

@@ -44,8 +44,33 @@ pub mod status;
 pub mod step;
 #[cfg(feature = "test-vectors")]
 pub mod vectors;
+pub mod waiting_for;
 
-use serde::{Deserialize, Serialize};
+use serde::{
+    de::{value::MapAccessDeserializer, MapAccess, Visitor},
+    Deserialize, Deserializer, Serialize,
+};
+
+fn deserialize_object<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
+    de: D,
+) -> Result<T, D::Error> {
+    struct Object<T>(std::marker::PhantomData<T>);
+
+    impl<'de, T: Deserialize<'de>> Visitor<'de> for Object<T> {
+        type Value = T;
+
+        fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            formatter.write_str("an object with named members")
+        }
+
+        fn visit_map<A: MapAccess<'de>>(self, map: A) -> Result<T, A::Error> {
+            T::deserialize(MapAccessDeserializer::new(map))
+        }
+    }
+
+    // Serde structs otherwise also accept an array of positional fields.
+    de.deserialize_map(Object(std::marker::PhantomData))
+}
 
 /// The capability name.
 pub const ROLE: &str = "agent-data";

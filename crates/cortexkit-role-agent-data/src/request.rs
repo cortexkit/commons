@@ -1,23 +1,25 @@
 //! The request shape seven ops share, and [`Request`], one value for any of
 //! the ten ops, decoded from a method name and its params.
 
+use std::collections::HashSet;
+
 use serde::{de::Error as _, Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 
 use crate::{
     busy::BusyRequest,
     describe::DescribeRequest,
+    deserialize_object,
     errors::{decode_request, ErrorBody, RefusalCode},
-    refs::{CutId, Refs},
+    refs::{is_digest, CutId, Refs},
     release::ReleaseRequest,
     Op,
 };
 
 /// `{refs, cutId}`: the request of `status`, `prepare`, `export`,
-/// `diverged`, `import`, `activate` and `abort`. The last three can also
-/// carry `sourceCutId` during a restore from an archive file.
-#[derive(Clone, Debug, PartialEq, Eq, Hash, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
+/// `diverged`, `import`, `activate` and `abort`. [`Request::decode`]
+/// checks which ops allow `sourceCutId` or `carried`.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize)]
 #[non_exhaustive]
 pub struct CutRequest {
     pub refs: Refs,
@@ -27,13 +29,12 @@ pub struct CutRequest {
     /// Only `import`, `activate` and `abort` during a restore from an
     /// archive file carry this member. [`Request::decode`] refuses it on
     /// every other op.
-    #[serde(
-        rename = "sourceCutId",
-        default,
-        deserialize_with = "deserialize_source_cut_id",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(rename = "sourceCutId", skip_serializing_if = "Option::is_none")]
     pub source_cut_id: Option<CutId>,
+    /// Exact streams carried for a participant that did not export them on
+    /// this move. Only `diverged`, `import` and `activate` accept this member.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub carried: Option<Carried>,
 }
 
 impl CutRequest {
@@ -42,6 +43,7 @@ impl CutRequest {
             refs,
             cut_id,
             source_cut_id: None,
+            carried: None,
         }
     }
 
@@ -50,12 +52,171 @@ impl CutRequest {
         self.source_cut_id = Some(source_cut_id);
         self
     }
+
+    pub fn with_carried(mut self, carried: Carried) -> Self {
+        self.carried = Some(carried);
+        self
+    }
+}
+
+impl<'de> Deserialize<'de> for CutRequest {
+    fn deserialize<D: Deserializer<'de>>(de: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Wire {
+            refs: Refs,
+            #[serde(rename = "cutId")]
+            cut_id: CutId,
+            #[serde(
+                rename = "sourceCutId",
+                default,
+                deserialize_with = "deserialize_source_cut_id"
+            )]
+            source_cut_id: Option<CutId>,
+            #[serde(default, deserialize_with = "deserialize_carried")]
+            carried: Option<Carried>,
+        }
+
+        let wire: Wire = deserialize_object(de)?;
+        if wire.carried.is_some() && wire.source_cut_id.is_some() {
+            return Err(D::Error::custom(
+                "carried and sourceCutId cannot be combined",
+            ));
+        }
+        Ok(Self {
+            refs: wire.refs,
+            cut_id: wire.cut_id,
+            source_cut_id: wire.source_cut_id,
+            carried: wire.carried,
+        })
+    }
 }
 
 fn deserialize_source_cut_id<'de, D: Deserializer<'de>>(de: D) -> Result<Option<CutId>, D::Error> {
     CutId::deserialize(de)
         .map(Some)
         .map_err(|error| D::Error::custom(format_args!("sourceCutId: {error}")))
+}
+
+fn deserialize_carried<'de, D: Deserializer<'de>>(de: D) -> Result<Option<Carried>, D::Error> {
+    Carried::deserialize(de).map(Some)
+}
+
+/// Why the driver is sending carried streams (CONTRACT.md §7.11).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+#[non_exhaustive]
+pub enum CarriedKind {
+    /// The module was installed after the agent arrived.
+    Late,
+    /// The agent moved on before the module was installed.
+    Move,
+}
+
+/// The streams a participant must check and read under their original names.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize)]
+#[non_exhaustive]
+pub struct Carried {
+    pub kind: CarriedKind,
+    pub agent_id: String,
+    pub streams: Vec<CarriedStream>,
+}
+
+impl Carried {
+    pub fn new(
+        kind: CarriedKind,
+        agent_id: impl Into<String>,
+        streams: Vec<CarriedStream>,
+    ) -> Result<Self, &'static str> {
+        let mut names = HashSet::with_capacity(streams.len());
+        for stream in &streams {
+            stream.validate()?;
+            if !names.insert(&stream.session_ref) {
+                return Err("carried streams must have unique sessionRef values");
+            }
+        }
+        Ok(Self {
+            kind,
+            agent_id: agent_id.into(),
+            streams,
+        })
+    }
+}
+
+impl<'de> Deserialize<'de> for Carried {
+    fn deserialize<D: Deserializer<'de>>(de: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Wire {
+            kind: CarriedKind,
+            agent_id: String,
+            streams: Vec<CarriedStream>,
+        }
+
+        let wire: Wire = deserialize_object(de)?;
+        Self::new(wire.kind, wire.agent_id, wire.streams).map_err(D::Error::custom)
+    }
+}
+
+/// One carried stream, with its trim floor, end and SHA-256 over `[0, end)`.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize)]
+#[non_exhaustive]
+pub struct CarriedStream {
+    #[serde(rename = "sessionRef")]
+    pub session_ref: String,
+    pub floor: u64,
+    pub end: u64,
+    pub digest: String,
+}
+
+impl CarriedStream {
+    pub fn new(
+        session_ref: impl Into<String>,
+        floor: u64,
+        end: u64,
+        digest: impl Into<String>,
+    ) -> Result<Self, &'static str> {
+        let stream = Self {
+            session_ref: session_ref.into(),
+            floor,
+            end,
+            digest: digest.into(),
+        };
+        stream.validate()?;
+        Ok(stream)
+    }
+
+    fn validate(&self) -> Result<(), &'static str> {
+        const MAX_SAFE_INTEGER: u64 = (1 << 53) - 1;
+
+        if self.floor > self.end {
+            return Err("carried stream floor must be at most end");
+        }
+        if self.end > MAX_SAFE_INTEGER {
+            return Err("carried stream floor and end must be JSON safe integers");
+        }
+        if !is_digest(&self.digest) {
+            return Err("carried stream digest must be 64 lowercase hex characters");
+        }
+        Ok(())
+    }
+}
+
+impl<'de> Deserialize<'de> for CarriedStream {
+    fn deserialize<D: Deserializer<'de>>(de: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Wire {
+            #[serde(rename = "sessionRef")]
+            session_ref: String,
+            floor: u64,
+            end: u64,
+            digest: String,
+        }
+
+        let wire: Wire = deserialize_object(de)?;
+        Self::new(wire.session_ref, wire.floor, wire.end, wire.digest).map_err(D::Error::custom)
+    }
 }
 
 /// Any of the ten requests, tagged by its op.
@@ -89,6 +250,14 @@ impl Request {
             return Err(ErrorBody::new(
                 RefusalCode::InvalidRequest,
                 format!("sourceCutId is not allowed on {method}"),
+            ));
+        }
+        if !matches!(op, Op::Diverged | Op::Import | Op::Activate)
+            && params.get("carried").is_some()
+        {
+            return Err(ErrorBody::new(
+                RefusalCode::InvalidRequest,
+                format!("carried is not allowed on {method}"),
             ));
         }
         Ok(match op {

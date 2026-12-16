@@ -8,10 +8,10 @@
 //! code never makes the whole body undecodable, and the driver never retries
 //! it: it aborts the move and shows the code.
 //!
-//! Five codes require a typed `detail` ([`Detail`]); `digest_mismatch` may
+//! Six codes require a typed `detail` ([`Detail`]); `digest_mismatch` may
 //! carry an optional [`DigestMismatchDetail`], and `participant_failed` an
-//! optional [`ParticipantFailedDetail`], decoded separately so the
-//! existing exhaustive `Detail` enum stays source-compatible.
+//! optional [`ParticipantFailedDetail`]. Decode those optional details
+//! separately from `Detail`, which is only for required details.
 //!
 //! The contract terms used here (source, receiver, cut, the door, driver
 //! and the rest) are defined in the "Terms" section of `CONTRACT.md`.
@@ -19,7 +19,7 @@
 use serde::{de::DeserializeOwned, Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::Value;
 
-use crate::{refs::Ref, step::Step, Op};
+use crate::{deserialize_object, refs::Ref, step::Step, Op};
 
 /// The spellings of the closed refusal set: the codes in the table
 /// of CONTRACT.md §6, in its order. No participant may answer with any
@@ -85,6 +85,16 @@ pub mod codes {
     /// data) isn't on this Mac yet, or doesn't match the `check` the source
     /// gave in `prepare`.
     pub const EXTERNAL_NOT_PRESENT: &str = "external_not_present";
+    /// `prepare` or `export` was asked for data still waiting on the source.
+    pub const AGENT_DATA_WAITING: &str = "agent_data_waiting";
+    /// A carried stream cannot be read or verified as described in `carried`.
+    pub const CARRIED_STREAM_INVALID: &str = "carried_stream_invalid";
+    /// The format needs whole streams, but a carried stream was trimmed.
+    pub const FLOOR_UNSUPPORTED: &str = "floor_unsupported";
+    /// `activate` did not carry the same `carried` value as `import`.
+    pub const CARRIED_CHANGED: &str = "carried_changed";
+    /// The cut does not match the waiting row for this late import.
+    pub const NOT_WAITING: &str = "not_waiting";
     /// The participant answering failed for a reason that may clear by
     /// itself (its store is locked, it is restarting).
     pub const UNAVAILABLE: &str = "unavailable";
@@ -105,6 +115,11 @@ pub mod codes {
         PARTICIPANT_FAILED,
         LOCAL_ADVANCED,
         EXTERNAL_NOT_PRESENT,
+        AGENT_DATA_WAITING,
+        CARRIED_STREAM_INVALID,
+        FLOOR_UNSUPPORTED,
+        CARRIED_CHANGED,
+        NOT_WAITING,
         UNAVAILABLE,
     ];
 }
@@ -168,6 +183,11 @@ pub enum RefusalCode {
     ParticipantFailed,
     LocalAdvanced,
     ExternalNotPresent,
+    AgentDataWaiting,
+    CarriedStreamInvalid,
+    FloorUnsupported,
+    CarriedChanged,
+    NotWaiting,
     Unavailable,
     /// A code outside the closed set. Never retried: the driver aborts the
     /// move and shows the code.
@@ -191,6 +211,11 @@ impl RefusalCode {
         Self::ParticipantFailed,
         Self::LocalAdvanced,
         Self::ExternalNotPresent,
+        Self::AgentDataWaiting,
+        Self::CarriedStreamInvalid,
+        Self::FloorUnsupported,
+        Self::CarriedChanged,
+        Self::NotWaiting,
         Self::Unavailable,
     ];
 
@@ -210,6 +235,11 @@ impl RefusalCode {
             Self::ParticipantFailed => codes::PARTICIPANT_FAILED,
             Self::LocalAdvanced => codes::LOCAL_ADVANCED,
             Self::ExternalNotPresent => codes::EXTERNAL_NOT_PRESENT,
+            Self::AgentDataWaiting => codes::AGENT_DATA_WAITING,
+            Self::CarriedStreamInvalid => codes::CARRIED_STREAM_INVALID,
+            Self::FloorUnsupported => codes::FLOOR_UNSUPPORTED,
+            Self::CarriedChanged => codes::CARRIED_CHANGED,
+            Self::NotWaiting => codes::NOT_WAITING,
             Self::Unavailable => codes::UNAVAILABLE,
             Self::Unknown(code) => code,
         }
@@ -226,7 +256,7 @@ impl RefusalCode {
     }
 
     /// The code-only driver action, retained for existing callers. Use
-    /// [`driver_action_for`] when the op is known: `digest_mismatch` needs a
+    /// [`driver_action_for`] when the op is known: `digest_mismatch` needs
     /// different actions on `activate` and `abort`, and `participant_failed`
     /// needs a different action on `activate` (CONTRACT.md §6).
     pub fn driver_action(&self) -> DriverAction {
@@ -245,8 +275,12 @@ impl RefusalCode {
             | Self::IncompatibleVersion
             | Self::DigestMismatch
             | Self::ParticipantFailed
+            | Self::AgentDataWaiting
+            | Self::CarriedStreamInvalid
+            | Self::FloorUnsupported
+            | Self::NotWaiting
             | Self::Unknown(_) => DriverAction::Abort,
-            Self::LocalAdvanced => DriverAction::TerminalForStep,
+            Self::LocalAdvanced | Self::CarriedChanged => DriverAction::TerminalForStep,
         }
     }
 
@@ -384,7 +418,7 @@ impl ErrorBody {
             .transpose()
     }
 
-    /// The required typed detail for the five codes represented by [`Detail`].
+    /// The required typed detail for the six codes represented by [`Detail`].
     /// `Ok(None)` for other codes, including `digest_mismatch` (use
     /// [`Self::digest_mismatch_detail`]); an error when a required detail is
     /// absent or does not decode.
@@ -401,12 +435,13 @@ impl ErrorBody {
             RefusalCode::UnknownRef => Detail::UnknownRef(take(&self.detail)?),
             RefusalCode::IncompatibleVersion => Detail::IncompatibleVersion(take(&self.detail)?),
             RefusalCode::ExternalNotPresent => Detail::ExternalNotPresent(take(&self.detail)?),
+            RefusalCode::CarriedStreamInvalid => Detail::CarriedStreamInvalid(take(&self.detail)?),
             _ => return Ok(None),
         }))
     }
 }
 
-/// The typed `detail` of the five codes that carry one.
+/// The typed `detail` of the six codes that require one.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Detail {
     InvalidState(InvalidStateDetail),
@@ -414,6 +449,7 @@ pub enum Detail {
     UnknownRef(UnknownRefDetail),
     IncompatibleVersion(IncompatibleVersionDetail),
     ExternalNotPresent(ExternalNotPresentDetail),
+    CarriedStreamInvalid(CarriedStreamInvalidDetail),
 }
 
 impl Detail {
@@ -428,6 +464,7 @@ impl Detail {
             Self::UnknownRef(d) => (RefusalCode::UnknownRef, json(d)),
             Self::IncompatibleVersion(d) => (RefusalCode::IncompatibleVersion, json(d)),
             Self::ExternalNotPresent(d) => (RefusalCode::ExternalNotPresent, json(d)),
+            Self::CarriedStreamInvalid(d) => (RefusalCode::CarriedStreamInvalid, json(d)),
         }
     }
 }
@@ -565,6 +602,48 @@ impl ExternalNotPresentDetail {
     }
 }
 
+/// Known reasons for `carried_stream_invalid`. Readers retain other reasons as text.
+pub mod carried_stream_invalid_reason {
+    pub const DIGEST_MISMATCH: &str = "digest_mismatch";
+    pub const DIGEST_UNINDEXED: &str = "digest_unindexed";
+    pub const BELOW_FLOOR: &str = "below_floor";
+    pub const OFFSET_OUT_OF_RANGE: &str = "offset_out_of_range";
+}
+
+/// `carried_stream_invalid`: `{sessionRef, reason}`, naming the stream and
+/// why it could not be checked. `reason` is an open string.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[non_exhaustive]
+pub struct CarriedStreamInvalidDetail {
+    #[serde(rename = "sessionRef")]
+    pub session_ref: String,
+    pub reason: String,
+}
+
+impl CarriedStreamInvalidDetail {
+    pub fn new(session_ref: impl Into<String>, reason: impl Into<String>) -> Self {
+        Self {
+            session_ref: session_ref.into(),
+            reason: reason.into(),
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for CarriedStreamInvalidDetail {
+    fn deserialize<D: Deserializer<'de>>(de: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Wire {
+            #[serde(rename = "sessionRef")]
+            session_ref: String,
+            reason: String,
+        }
+
+        let wire: Wire = deserialize_object(de)?;
+        Ok(Self::new(wire.session_ref, wire.reason))
+    }
+}
+
 /// Known reasons for `digest_mismatch`. The wire remains an open string so a
 /// participant can describe a more specific digest failure without a new code.
 pub mod digest_mismatch_reason {
@@ -575,7 +654,7 @@ pub mod digest_mismatch_reason {
 }
 
 /// Optional `digest_mismatch` detail. Kept outside [`Detail`] to preserve
-/// existing callers' exhaustive matches on its five required-detail variants.
+/// `Detail` for refusals that require a detail.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 #[non_exhaustive]
@@ -649,6 +728,7 @@ pub fn allowed_refusals(op: Op) -> &'static [RefusalCode] {
             C::ExternalNotPresent,
             C::CutNotReady,
             C::IncompatibleVersion,
+            C::CarriedStreamInvalid,
         ],
         Op::Prepare => &[
             C::CallerForbidden,
@@ -660,6 +740,7 @@ pub fn allowed_refusals(op: Op) -> &'static [RefusalCode] {
             C::Busy,
             C::NotExportable,
             C::ParticipantFailed,
+            C::AgentDataWaiting,
         ],
         Op::Export => &[
             C::CallerForbidden,
@@ -670,6 +751,7 @@ pub fn allowed_refusals(op: Op) -> &'static [RefusalCode] {
             C::InvalidState,
             C::CutUnknown,
             C::ParticipantFailed,
+            C::AgentDataWaiting,
         ],
         Op::Release => &[
             C::CallerForbidden,
@@ -692,6 +774,9 @@ pub fn allowed_refusals(op: Op) -> &'static [RefusalCode] {
             C::Busy,
             C::LocalAdvanced,
             C::ParticipantFailed,
+            C::CarriedStreamInvalid,
+            C::FloorUnsupported,
+            C::NotWaiting,
         ],
         Op::Activate => &[
             C::CallerForbidden,
@@ -705,6 +790,8 @@ pub fn allowed_refusals(op: Op) -> &'static [RefusalCode] {
             C::LocalAdvanced,
             C::DigestMismatch,
             C::ParticipantFailed,
+            C::CarriedChanged,
+            C::NotWaiting,
         ],
         Op::Abort => &[
             C::CallerForbidden,
@@ -896,7 +983,7 @@ mod tests {
                 checked += 1;
             }
         }
-        assert_eq!(checked, 160, "all ten ops and fifteen codes plus unknown");
+        assert_eq!(checked, 210, "all ten ops and twenty codes plus unknown");
         assert_eq!(
             RefusalCode::DigestMismatch.driver_action(),
             DriverAction::Abort

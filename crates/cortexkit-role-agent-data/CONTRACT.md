@@ -287,6 +287,11 @@ existing callers; it returns Abort for `digest_mismatch` and `participant_failed
 | `participant_failed` | This participant hit a permanent fault in its own data or storage that retrying the same request cannot overcome. `message` describes it for the operator; optional `detail.reason` names the cause for logs (§6.2). | Abort on `prepare`, `export`, and `import`; Terminal for the step on `activate`, never retry or return the claim, hold as a fork for the operator (§7.8) |
 | `local_advanced` | Receiver side: this Mac's copy of these refs gained data after `diverged` answered `at_cut`. | Terminal for the step, never retried. After `import` the driver aborts the move and offers the fork choice; after `activate` the move holds as a fork for the operator (§7.7, §7.8) |
 | `external_not_present` | The host's own data for a ref isn't on this Mac yet, or doesn't match the cut's check. `detail.note` repeats the `note` of that ref's `prepare.external` entry. | Retry after the operator copies it |
+| `agent_data_waiting` | On the source: this participant was asked to `prepare` or `export` data for the agent that it only carries (§7.11). | Abort |
+| `carried_stream_invalid` | A carried stream (§7.11) is missing, shorter than `end`, below its trim floor, or doesn't hash to its `digest`. `detail` names the stream and why. Missing never means "no data". | Abort, never retry the same request |
+| `floor_unsupported` | A carried stream has `floor > 0` and this participant's format needs whole streams. | Abort |
+| `carried_changed` | An `activate` whose `carried` differs from the one `import` used for the same `cutId`, or that omits it after a carried import. Nothing changed. | Terminal for the step, held as a fork for the operator like `local_advanced` (§7.8) |
+| `not_waiting` | A late import (`carried.kind: "late"`) whose `cutId` isn't the one Agents and Projects records as waiting for this agent (§7.11). Nothing changed. | Abort |
 | `unavailable` | Temporary failure. | Retry |
 
 "Retry" always means the same request again; idempotency (§5) makes that
@@ -310,7 +315,7 @@ safe.
 - A refusal is the daemon's ERROR body, `{code, message, detail?}`
   (`errors::ErrorBody`). `message` is short operator text and is never
   parsed.
-- Five codes carry a typed `detail` (`errors::Detail`), and it is required
+- Six codes carry a typed `detail` (`errors::Detail`), and it is required
   for them:
 
   | Code | `detail` |
@@ -320,6 +325,7 @@ safe.
   | `busy` | `{refs: [{ref_kind, ref, reason_code?, reason}]}`: the refs that are in use, each with operator text and optionally a `reason_code` from the same set the `busy` op's reply uses (§7.2). |
   | `incompatible_version` | `{found, required}`: the version the cut carries and the one this store needs, both opaque text. |
   | `external_not_present` | `{note}`: the operator note `prepare` gave for the host's data. |
+  | `carried_stream_invalid` | `{sessionRef, reason}`: the carried stream and why, one of `digest_mismatch`, `digest_unindexed`, `below_floor`, `offset_out_of_range` (the door's answer for a missing stream or a read past its end). |
 
 - `digest_mismatch` may optionally carry `{reason?}`
   (`errors::DigestMismatchDetail`). `reason` is an open string; known values
@@ -345,11 +351,11 @@ code outside the closed set is in no row.
 | describe | `caller_forbidden`, `invalid_request`, `unavailable` |
 | busy | `caller_forbidden`, `invalid_request`, `unavailable`, `unknown_ref` |
 | status | `caller_forbidden`, `invalid_request`, `unavailable` |
-| prepare | `caller_forbidden`, `invalid_request`, `unavailable`, `id_reused`, `unknown_ref`, `invalid_state`, `busy`, `not_exportable`, `participant_failed` |
-| export | `caller_forbidden`, `invalid_request`, `unavailable`, `id_reused`, `unknown_ref`, `invalid_state`, `cut_unknown`, `participant_failed` |
-| diverged | `caller_forbidden`, `invalid_request`, `unavailable`, `external_not_present`, `cut_not_ready`, `incompatible_version` |
-| import | `caller_forbidden`, `invalid_request`, `unavailable`, `id_reused`, `invalid_state`, `cut_not_ready`, `incompatible_version`, `digest_mismatch`, `busy`, `local_advanced`, `participant_failed` |
-| activate | `caller_forbidden`, `invalid_request`, `unavailable`, `id_reused`, `invalid_state`, `cut_unknown`, `external_not_present`, `busy`, `local_advanced`, `digest_mismatch`, `participant_failed` |
+| prepare | `caller_forbidden`, `invalid_request`, `unavailable`, `id_reused`, `unknown_ref`, `invalid_state`, `busy`, `not_exportable`, `participant_failed`, `agent_data_waiting` |
+| export | `caller_forbidden`, `invalid_request`, `unavailable`, `id_reused`, `unknown_ref`, `invalid_state`, `cut_unknown`, `participant_failed`, `agent_data_waiting` |
+| diverged | `caller_forbidden`, `invalid_request`, `unavailable`, `external_not_present`, `cut_not_ready`, `incompatible_version`, `carried_stream_invalid` |
+| import | `caller_forbidden`, `invalid_request`, `unavailable`, `id_reused`, `invalid_state`, `cut_not_ready`, `incompatible_version`, `digest_mismatch`, `busy`, `local_advanced`, `participant_failed`, `carried_stream_invalid`, `floor_unsupported`, `not_waiting` |
+| activate | `caller_forbidden`, `invalid_request`, `unavailable`, `id_reused`, `invalid_state`, `cut_unknown`, `external_not_present`, `busy`, `local_advanced`, `digest_mismatch`, `participant_failed`, `carried_changed`, `not_waiting` |
 | abort | `caller_forbidden`, `invalid_request`, `unavailable`, `id_reused`, `invalid_state`, `digest_mismatch` |
 | release | `caller_forbidden`, `invalid_request`, `unavailable`, `id_reused`, `unknown_ref`, `invalid_state`, `cut_unknown` |
 
@@ -412,6 +418,13 @@ code outside the closed set is in no row.
     `formats` when not declaring it; do not send `null`.
     **Readers first:** upgrade entorhinal on every computer to read
     agent-data 0.4.2 before participants send `formats`. Older strict
+    readers reject the unknown member.
+  - `features`: optional, a list of feature names this participant
+    supports, unique, each matching `[a-z][a-z0-9_]{0,63}`. The one defined
+    name is `carried_import` (§7.11). Unknown names are kept and ignored.
+    Omit the member when listing none; do not send `null` or `[]`.
+    **Readers first:** upgrade entorhinal on every computer to read
+    agent-data 0.5.0 before a participant sends `features`. Older strict
     readers reject the unknown member.
 - A read. No step change.
 
@@ -508,7 +521,9 @@ through the door (`session.admit` on engram's `session-door` service).
 
 On the receiver, before import: compare this Mac's copy with the cut.
 
-- Request: `{refs, cutId}`.
+- Request: `{refs, cutId, carried?}`. `carried` only as §7.11 says: when
+  this participant's data in the move is carried, so it compares its local
+  state with the exact carried streams.
 - Reply: `{refs: [{state, reason?}]}`, in request order (`diverged::DivergedReply`).
   - `at_cut`: this Mac has nothing for these refs that the cut doesn't
     contain. For an append-only stream that is the byte-prefix rule: this
@@ -552,9 +567,10 @@ once the stream has been trimmed. A cut that isn't published answers
 Participants do not call `cut.read`: the door answers `cut.*` only for the
 driver.
 
-- Request: `{refs, cutId, sourceCutId?}`. Include `sourceCutId` only on a
-  restore from an archive file (§9). Refs this participant doesn't hold
-  yet are accepted (a first-time import).
+- Request: `{refs, cutId, sourceCutId?, carried?}`. Include `sourceCutId`
+  only on a restore from an archive file (§9), and `carried` only as §7.11
+  says; never both. Refs this participant doesn't hold yet are accepted (a
+  first-time import).
 - Reply: `{items: [{sessionRef, endOffset, digest, dropped?}]}`
   (`import::ImportReply`).
 - Each item may carry `dropped`, a map from participant-defined reasons to
@@ -605,8 +621,9 @@ driver.
 
 On the receiver: make the staged data live.
 
-- Request: `{refs, cutId, sourceCutId?}`. Include `sourceCutId` only on a
-  restore from an archive file (§9).
+- Request: `{refs, cutId, sourceCutId?, carried?}`. Include `sourceCutId`
+  only on a restore from an archive file (§9), and `carried` only as §7.11
+  says: after a carried import, `activate` carries the same value.
 - Reply: `{}` (`EmptyReply`).
 - Refuses `external_not_present` until the host data matches its `check`,
   and `busy` while the participant's own data for these refs is in use and
@@ -695,6 +712,103 @@ copy is hidden.
   `invalid_state` (another ref set than `prepare`'s, §8.1).
 - **Step:** `exported` → `released`, for both targets.
 
+### 7.11 Carried streams: data for a module the computer didn't run
+
+When an agent moves to a computer that lacks one of its modules, that
+module's data travels anyway and waits on the destination until the module
+is installed (Agents and Projects records the module as waiting). `carried`
+is how a participant later reads that waiting data: in a late import once
+the module arrives, or in a carried import when the agent moves on before
+the module was installed.
+
+- **Shape** (`request::Carried`, optional on `diverged`, `import` and
+  `activate`):
+
+  ```
+  "carried": { "kind": "late" | "move", "agent_id": "<agent id>",
+               "streams": [ { "sessionRef": "<exact stream name>", "floor": <u64>,
+                              "end": <u64>, "digest": "<64 lowercase hex>" } ] }
+  ```
+
+  `kind` and `agent_id` are required. `kind: "late"` is the late import
+  after the module arrives; `kind: "move"` is a carried import inside a
+  move. `floor <= end`, both safe integers (at most 2^53 - 1). An unknown
+  `kind` or member is `invalid_request`.
+- **Who gets it.** The driver sends `carried` only to a participant whose own
+  streams are carried in this move and whose `describe` lists
+  `carried_import` (§7.1). Until the destination's participant lists it,
+  the move shows that data as unreadable there and sends nothing. Modules
+  that never wait (Model Runner, Third-Party Harnesses, Magic Context) never
+  get `carried` and need not accept it; their streams travel by normal
+  export, and a destination without them refuses the move before it starts.
+- **When it is sent.** (a) Late import: the destination recorded the module
+  as waiting, the module is now installed, the move that left the data
+  there is `activated` and its cut released. (b) Carried import: a later
+  move or archive restore carries data that was still waiting at its source.
+  On an archive restore, a carried participant gets `carried` *instead of*
+  `sourceCutId`: its streams are named exactly, so the sealed cut's id
+  isn't needed to find them. If the destination runs the module, its normal
+  `import` and `activate` get `carried` instead of the module exporting
+  anything. Both use the rules below.
+- **At the source**, a participant whose data for the agent is still
+  waiting there is not asked to `prepare` or `export`; the plan names it
+  only as a carried participant. Asked anyway (a driver bug), it refuses
+  `agent_data_waiting`.
+- **Exact stream names.** `streams` names every stream of that participant
+  in the moved set, with the exact `sessionRef` it was written under. A
+  participant given `carried` never derives stream names from `cutId`: after
+  several moves the names still come from the cut that first exported them.
+- **One descriptor per expected stream.** No duplicates and no extras. A ref
+  with no descriptor means the participant exported nothing for it, not
+  that something is missing. `streams: []` is valid: nothing to read, and
+  `activate` still runs so the participant records the cut.
+- **Reading and checking.** `digest` is SHA-256 of the stream's bytes over
+  `[0, end)`, as the cut manifest records it. The participant gets the hash
+  midstate at `floor` from `session.digest {sessionRef, end: floor}` (or
+  calls it with `end` and compares directly), reads `session.read` from
+  `floor` to `end` on its own stream by plain session read (no `cutId`),
+  resumes the hash and compares. A mismatch, `digest_unindexed`,
+  `below_floor`, or `offset_out_of_range` from the door refuses
+  `carried_stream_invalid` with `detail: {sessionRef, reason}`. A format that
+  needs whole streams refuses `floor_unsupported` when `floor > 0`.
+- **After reading**, the participant's normal import path applies unchanged:
+  the same checks, staging, approvals and per-computer rules.
+- **Activate** carries the same `carried` value as the `import` for that
+  `cutId`. An `activate` whose `carried` differs from the import's for the
+  same `cutId`, or an `activate` without `carried` after a carried import,
+  refuses `carried_changed` and changes nothing. A repeated `import` with
+  a different `carried` is `id_reused` (§5). An exact repeat returns the
+  saved outcome.
+- **Late import check.** Cut ids are opaque and unordered; participants
+  never compare them. For `kind: "late"` only, before `import` and again
+  before `activate`, the participant reads
+  `agent.waiting_for {agent_id}` from Agents and Projects and proceeds only
+  if it answers `waiting: true` with `cut_id` equal to the request's
+  `cutId`. Otherwise it refuses `not_waiting` and changes nothing. That read
+  is authoritative: Agents and Projects holds the agent's move slot for the
+  whole late import, and a later move, archive or retire removes or moves
+  the waiting row before it starts. `kind: "move"` needs no extra check; it
+  is a normal move import.
+- `carried` and `sourceCutId` never appear together; a request with both is
+  `invalid_request`.
+- **`agent.waiting_for {agent_id}`** is served by Agents and Projects, not
+  by participants. It is admitted only for the asking participant's own
+  module and answers from the committed table:
+  `{agent_id, waiting: bool, since_ms?, cut_id?}`, with `cut_id` present
+  whenever `waiting` is true. A participant treats a refused read as
+  waiting.
+- **While waiting.** A participant running on the destination before its
+  late import completes treats the agent as not here yet in its own
+  operations for its local callers, and refuses the move-related ones on
+  its own wire (§10) with a not-yet-here answer, never as moved away. It
+  need not refuse ordinary reads that don't depend on the waiting data.
+  Within this contract, `agent_data_waiting` is used only by `prepare` and
+  `export`, as §6.3 lists.
+- **Readers first.** Upgrade entorhinal on every computer to agent-data
+  0.5.0 before any participant lists `features`. A participant lists
+  `carried_import` only once its `diverged`, `import` and `activate` decode
+  `carried` and enforce the rules above.
+
 ## 8. The step machine
 
 A participant keeps per-`cutId` state, the step (`step::Step`), and refuses
@@ -761,8 +875,10 @@ that wrote the archive, the archive's `cutId` is `released`, so an `import`
 under it would be refused `invalid_state`.
 
 On a restore from a file, `import`, `activate` and `abort` carry
-`sourceCutId` alongside `cutId`. The participant uses `sourceCutId` to find
-its own data in the restored file. The step and idempotency key still use
+`sourceCutId` alongside `cutId`. A participant whose data in the archive
+is carried (§7.11) gets `carried` instead on `import` and `activate`, never
+both. The participant uses `sourceCutId` to find its own data in the
+restored file. The step and idempotency key still use
 the restore's `cutId`. Omit `sourceCutId` on every other restore, and never
 send `null`. No other op, including `diverged`, accepts `sourceCutId`.
 **Readers first:** upgrade the participants to read agent-data 0.4.2

@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.5.0
+
+- Type the streams that travel with an agent even when a computer does not
+  run the module that wrote them. `diverged`, `import` and `activate` can
+  name the carried streams and their trim floors, ends and digests. A
+  request cannot name both `carried` and `sourceCutId`.
+- Add `agent.waiting_for` request and reply types so a late import can check
+  which cut is still waiting. Add five refusals for waiting data, bad or
+  trimmed streams, a changed carried value, and a cut that is no longer waiting.
+  Rust callers matching every `errors::Detail` variant must handle the new
+  `CarriedStreamInvalid` detail.
+- Readers first: upgrade entorhinal on every computer to read agent-data
+  0.5.0 before participants list `features`. A participant lists
+  `carried_import` only when it can accept and check carried streams.
+  Existing messages keep their bytes when the new members are omitted.
+  The wire stays `agent-data/v1`.
+
 ## 0.4.2
 
 - Add optional `formats` to `describe`: each participant names what it
