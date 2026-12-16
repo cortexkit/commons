@@ -196,6 +196,10 @@ pub fn check_describe(describe: &RoleDescribe) -> Result<(), DescribeProblem> {
             crate::capabilities::OBSERVE_BACKOFF,
         ),
         (
+            crate::capabilities::OBSERVE_MODEL_RETIRED,
+            crate::capabilities::OBSERVE_BACKOFF,
+        ),
+        (
             crate::capabilities::ACCOUNT_CONTINUE_SIGNED_OUT,
             crate::capabilities::ACCOUNT_CONTINUE,
         ),
@@ -319,6 +323,24 @@ mod tests {
             check_describe(&RoleDescribe::new(vec![], false).with_capability(OBSERVE_BACKOFF)),
             Ok(())
         );
+    }
+
+    #[test]
+    fn observe_model_retired_requires_backoff_by_name() {
+        use crate::capabilities::{OBSERVE_BACKOFF, OBSERVE_MODEL_RETIRED};
+        let describe = RoleDescribe::new(vec![], false).with_capability(OBSERVE_MODEL_RETIRED);
+        assert_eq!(
+            check_describe(&describe),
+            Err(DescribeProblem::MissingCapabilityDependency {
+                group: OBSERVE_MODEL_RETIRED,
+                requires: OBSERVE_BACKOFF,
+            })
+        );
+        assert_eq!(
+            check_describe(&describe.with_capability(OBSERVE_BACKOFF)),
+            Ok(())
+        );
+        assert!(crate::capabilities::KNOWN.contains(&OBSERVE_MODEL_RETIRED));
     }
 
     #[test]

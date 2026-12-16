@@ -20,6 +20,7 @@ mod extensions;
 mod fork_of;
 #[cfg(test)]
 mod gateway_catalog;
+mod model_retired;
 mod observe_success;
 mod pin_origin;
 mod placement;
@@ -362,6 +363,7 @@ struct State {
     warm_rejections: Vec<String>,
     /// (runner, event id) to its observation.
     observations: HashMap<(String, String), Observation>,
+    retired_routes: BTreeSet<String>,
     /// Consumer to its ladder entries; a consumer not listed is routed by
     /// demand.
     ladders: HashMap<String, Vec<String>>,
@@ -1778,6 +1780,9 @@ impl FakeRoute {
                 let Some(model) = catalog.models.iter().find(|m| m.route_key() == key) else {
                     return Err((PinUnavailableReason::UnknownModel, None));
                 };
+                if state.retired_routes.contains(&key) {
+                    return Err((PinUnavailableReason::DeprecatedUpstream, None));
+                }
                 if excluded(model) {
                     return Err((PinUnavailableReason::Excluded, None));
                 }
@@ -1802,7 +1807,7 @@ impl FakeRoute {
                     let mut fallback: Option<(CatalogModel, Option<String>, String)> = None;
                     for model in catalog.models.iter().filter(|m| eligible(m)) {
                         let key = model.route_key();
-                        if excluded(model) {
+                        if excluded(model) || state.retired_routes.contains(&key) {
                             continue;
                         }
                         if cooled(&key).is_some() {
@@ -1842,6 +1847,11 @@ impl FakeRoute {
             let mut provider_excluded = Vec::new();
             for model in ordered.iter().filter(|m| eligible(m)) {
                 let key = model.route_key();
+                if state.retired_routes.contains(&key)
+                    && !self.fault("model_retired_unpinned_places")
+                {
+                    continue;
+                }
                 if excluded(model) {
                     if defects.answers_excluded_provider_when_nothing_else
                         && !exclude.contains(&key)

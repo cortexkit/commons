@@ -435,6 +435,8 @@ Placement no longer reads these, but `route.account_for`, a runner's
     decision-owner authorization (§9.2).
   - `observe_credential_refused`: credential-wide refusal observations (§9.2);
     requires `observe_backoff`.
+  - `observe_model_retired`: provider-reported model retirement observations
+    (§9.2); requires `observe_backoff`.
   - `report_outcomes`: additional report outcomes and their effects (§8).
   - `report_usage_run_id`: run-attributed report usage (§8).
   - `route_fact_stream`: the whole-router route fact bus reader (§8.1).
@@ -449,7 +451,8 @@ Placement no longer reads these, but `route.account_for`, a runner's
   before routing anything to the provider.
 - [pinned] Declaring `observe_credential_refused` without `observe_backoff` is
   `DescribeProblem::MissingCapabilityDependency {group: "observe_credential_refused",
-  requires: "observe_backoff"}`.
+  requires: "observe_backoff"}`. Declaring `observe_model_retired` without
+  `observe_backoff` is the same problem with `group: "observe_model_retired"`.
 - [pinned] Declaring `engine_reports` or `engine_evals` without `select_engine`
   is `DescribeProblem::MissingCapabilityDependency {group, requires: "select_engine"}`.
 
@@ -724,8 +727,9 @@ Placement no longer reads these, but `route.account_for`, a runner's
   open set: `invalid`, `unknown_provider`, `unknown_model`,
   `invalid_variant`, `excluded`, `not_available`, `credential_unentitled`,
   `credential_billing_exhausted`, `cooldown`, `quota_exhausted`, `backoff`,
-  `unknown_slot` (§5.6). For exhausted quota, `reset_at_ms` follows the recheck
-  rule below, not a promise of capacity at that time.
+  `unknown_slot` (§5.6), `deprecated_upstream` (§9.2). For exhausted quota,
+  `reset_at_ms` follows the recheck rule below, not a promise of capacity at
+  that time.
 - [pinned] `pin_unavailable`'s optional `detail.cause` is informative. Its only
   defined value is `"subscription_reserve"`, set when every eligible subscription
   account of the pinned model is inside the operator's keep-free reserve (§9.1).
@@ -1793,6 +1797,49 @@ What a runner saw on an account, so the provider's headroom stays current.
   limit. A subscription's spending or credit wall, which renews on the same
   credential, uses `account_limit_exhausted` with `limit_window: "credit"`
   instead (§9.3).
+- [pinned] `observe_model_retired` adds `kind: "model_retired"`: the provider
+  said explicitly that the model a run attempted is retired. It adds the
+  members `provider` and `model` (required for this kind: the attempted
+  target in this contract's route spelling, after the runner's own provider
+  mapping, never an alias or the provider's own model name), `status`
+  (optional, the HTTP status, 100 to 599) and `replacement` (optional, a model
+  id in the same spelling). `admission_id` and `provider_code` are required
+  for this kind; each missing one is `invalid_request` naming it.
+  `retry_at_ms` is refused by that field. There is no member for the
+  provider's message text: it can quote a user's input, so it never leaves
+  the runner.
+- [pinned] A runner sends `model_retired` only from the provider's structured
+  error that names retirement (a code or type, sent as `provider_code`), or
+  from a fixed retirement message under one structured type and status,
+  matched as §9.3's credential rule allows (the whole message, an exact
+  string or a fixed template, never a substring). Never on a bare 404 or 410,
+  an unknown-model error, or a region, plan or entitlement refusal.
+  `provider` and `model` name the target the failing attempt actually used:
+  when the runner fell back to another model inside the admission, it names
+  the fallback, never the decision's first choice. When no admission it holds
+  matches that exact target, it sends nothing. It sends `replacement` only
+  when the same strict match names a successor that is a valid model id.
+  Each observation has its own `event_id`, distinct from the attempt's own
+  `attempt` observation.
+- [pinned] The serving parser keeps `model_retired` as advisory
+  `ObserveKind::Other` without the group and refuses `provider`, `model`,
+  `status` and `replacement` by name; the legacy parser supplies no groups.
+  Callers send the kind and its members only to a declaring router.
+- [pinned] A bound `model_retired` whose `provider` and `model` equal the
+  admission's route blocks that route for every account and runner. The
+  block is stored and survives a restart. A select pinned to that route
+  refuses `pin_unavailable` with reason `deprecated_upstream` (§5.3), and an
+  unpinned select never places the route. With `select_panel`, the panel
+  candidate cause is `deprecated_upstream` (§11.1), the same as for the model
+  store's deprecated status. The block ends when the model store marks the
+  route deprecated or absent (the store then excludes it on its own), or
+  when an operator clears it. Another report for a blocked route changes
+  nothing. `replacement` is diagnostic only and never changes routing. An
+  unbound observation, or one whose `provider` and `model` don't match the
+  admission's route, applies nothing, answers empty `effects`, and the
+  router logs it. The router shows each block in its diagnostics with the
+  route, the observation time, `provider_code`, `status` and `replacement`,
+  so the model store's owner can mark the row.
 - [pinned] `account_observe_success` adds optional
   `attempt_outcome: {status}` to `kind: "attempt"`, reusing §16.6's status
   vocabulary. A router holding an account or credential behind a block lets
@@ -1836,7 +1883,9 @@ What a runner saw on an account, so the provider's headroom stays current.
     (`account_limit_exhausted`,
     `transient_backoff`, `credential_refused`) are allowed, only naming D and
     that admission, and only if the admission's `account_for` carried D. A
-    decision owner cannot finish the run or reshape a runner's pin.
+    decision owner cannot finish the run or reshape a runner's pin, and
+    cannot send `model_retired`, which only the runner holding the attempt
+    can see.
   - `Other`: neither arm, including foreign or non-select decisions from a
     non-runner; refused.
   Every authorization refusal is `account_not_authorized`, never
@@ -1859,6 +1908,7 @@ What a runner saw on an account, so the provider's headroom stays current.
   | renew (optional) | `route.account_for`, `mode: "renew"`, with `expected_pin` |
   | finish | `route.account_observe`, `kind: "run_finished"` |
   | block (stop allocating an account or credential) | `route.account_observe`, `account_limit_exhausted` or, with their groups, `transient_backoff` or `credential_refused` |
+  | block a retired model (every account) | `route.account_observe`, `model_retired`, with its group |
 
 - [pinned] `account_limit_exhausted` with `limit_window: "credit"` reports
   a subscription account's spending or credit wall with no known reset. It

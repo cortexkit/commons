@@ -253,6 +253,8 @@ pub mod capabilities {
     pub const OBSERVE_BACKOFF: &str = "observe_backoff";
     /// Credential-wide refusal observations. Requires `OBSERVE_BACKOFF`.
     pub const OBSERVE_CREDENTIAL_REFUSED: &str = "observe_credential_refused";
+    /// Provider-reported model retirement observations. Requires `OBSERVE_BACKOFF`.
+    pub const OBSERVE_MODEL_RETIRED: &str = "observe_model_retired";
     /// Report outcomes that distinguish failures before a provider send.
     pub const REPORT_OUTCOMES: &str = "report_outcomes";
     /// Attribute report usage to individual runs of a decision.
@@ -319,6 +321,7 @@ pub mod capabilities {
         RESOLVED_LIMITS,
         OBSERVE_BACKOFF,
         OBSERVE_CREDENTIAL_REFUSED,
+        OBSERVE_MODEL_RETIRED,
         REPORT_OUTCOMES,
         REPORT_USAGE_RUN_ID,
         ROUTE_FACT_STREAM,

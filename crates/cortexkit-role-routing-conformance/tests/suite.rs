@@ -13,6 +13,8 @@ mod fake;
 mod fork_of_contract;
 #[path = "suite/head_turn.rs"]
 mod head_turn_contract;
+#[path = "suite/model_retired.rs"]
+mod model_retired_contract;
 #[path = "suite/observe_success.rs"]
 mod observe_success_contract;
 #[path = "suite/pin_origin.rs"]

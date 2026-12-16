@@ -120,6 +120,8 @@ open_set! {
         QuotaExhausted => "quota_exhausted",
         /// Timed: carries `reset_at_ms`.
         Backoff => "backoff",
+        /// The provider explicitly retired the route's model.
+        DeprecatedUpstream => "deprecated_upstream",
     }
 }
 

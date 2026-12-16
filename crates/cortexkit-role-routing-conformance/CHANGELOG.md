@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.12.2
+
+- Pin routing 0.9.2. Check that only a runner's report matching its admission
+  blocks a retired route, that replay has no effect, and that malformed reports
+  name the field they refuse. These checks run only with `observe_model_retired`.
+
 ## 0.12.1
 
 - Pin routing 0.9.1. Check that `route.media_choices` echoes its request, lists

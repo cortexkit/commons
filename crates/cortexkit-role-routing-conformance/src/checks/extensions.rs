@@ -105,6 +105,56 @@ pub(super) const CASES: &[(&str, &str, bool)] = &[
         false,
     ),
     (
+        "model_retired_blocks_route",
+        capabilities::OBSERVE_MODEL_RETIRED,
+        false,
+    ),
+    (
+        "model_retired_mismatched_route",
+        capabilities::OBSERVE_MODEL_RETIRED,
+        false,
+    ),
+    (
+        "model_retired_unbound",
+        capabilities::OBSERVE_MODEL_RETIRED,
+        false,
+    ),
+    (
+        "model_retired_duplicate",
+        capabilities::OBSERVE_MODEL_RETIRED,
+        false,
+    ),
+    (
+        "model_retired_missing_admission_id",
+        capabilities::OBSERVE_MODEL_RETIRED,
+        false,
+    ),
+    (
+        "model_retired_missing_provider",
+        capabilities::OBSERVE_MODEL_RETIRED,
+        false,
+    ),
+    (
+        "model_retired_missing_model",
+        capabilities::OBSERVE_MODEL_RETIRED,
+        false,
+    ),
+    (
+        "model_retired_missing_provider_code",
+        capabilities::OBSERVE_MODEL_RETIRED,
+        false,
+    ),
+    (
+        "model_retired_retry_at_ms_refused",
+        capabilities::OBSERVE_MODEL_RETIRED,
+        false,
+    ),
+    (
+        "model_retired_decision_owner_refused",
+        capabilities::OBSERVE_MODEL_RETIRED,
+        false,
+    ),
+    (
         "undeclared_observe_decision_id_refused",
         "observe_backoff",
         true,
@@ -155,6 +205,8 @@ impl<S: RoutingSubject> Suite<'_, S> {
                 .map_err(|problem| format!("role.describe: {problem}"))?;
         } else if name.starts_with("credential_refused_") {
             self.credential_refused_check(name).await?;
+        } else if name.starts_with("model_retired_") {
+            self.model_retired_check(name, &route, &describe).await?;
         } else if name.starts_with("panel_") {
             self.panel_check(name, &route).await?;
         } else if name == "budget_quote_output_placeholder" {

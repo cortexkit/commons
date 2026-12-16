@@ -1,12 +1,13 @@
 use super::*;
 use cortexkit_role_routing_conformance::wire::{
     budget::{self, BudgetSeat},
-    capabilities::MEDIA_CHOICES,
+    capabilities::{MEDIA_CHOICES, OBSERVE_MODEL_RETIRED},
     media_choices::parse_media_choices_request,
     observe::parse_account_observe_request_serving,
     panel::{
-        self, PanelPolicy, PanelReplacement, PanelReplacementRequest, PanelSeat, PanelShortfall,
-        PanelState, SelectPanelAnswer, SelectPanelRequest,
+        self, PanelPolicy, PanelRejectedCandidate, PanelReplacement, PanelReplacementRequest,
+        PanelSeat, PanelShortfall, PanelShortfallDetail, PanelState, SelectPanelAnswer,
+        SelectPanelRequest,
     },
 };
 
@@ -22,6 +23,7 @@ pub(super) const GROUPS: &[&str] = &[
     "select_settings",
     "observe_backoff",
     "observe_credential_refused",
+    OBSERVE_MODEL_RETIRED,
     "account_observe_success",
     "account_head_turn",
     "report_outcomes",
@@ -144,9 +146,22 @@ impl FakeRoute {
         }
         let mut families = Vec::new();
         let mut seats = Vec::<PanelSeat>::new();
+        let mut retired = Vec::new();
         for model in &catalog.models {
             if seats.len() == size as usize {
                 break;
+            }
+            let key = model.route_key();
+            if state.retired_routes.contains(&key) {
+                retired.push(PanelRejectedCandidate::new(
+                    key,
+                    if self.fault("model_retired_wrong_panel_cause") {
+                        "unavailable"
+                    } else {
+                        PinUnavailableReason::DeprecatedUpstream.as_str()
+                    },
+                ));
+                continue;
             }
             if families.contains(&model.family) {
                 continue;
@@ -168,18 +183,29 @@ impl FakeRoute {
         if self.fault("panel_family_and_route_unique") && seats.len() > 1 {
             seats[1].family = seats[0].family.clone();
         }
-        if self.fault("panel_temperatures_by_slot") {
-            seats[0].temperature = Some(1.9);
+        if let Some(first) = seats
+            .first_mut()
+            .filter(|_| self.fault("panel_temperatures_by_slot"))
+        {
+            first.temperature = Some(1.9);
         }
         let mut answer = SelectPanelAnswer::new(
             state.next("panel"),
             PanelPolicy::new(size.into(), top.into(), extra.into()),
             seats,
         );
-        if answer.seats.len() < size as usize && !self.fault("panel_shortfall") {
-            answer.shortfall = Some(PanelShortfall::new(panel::ShortfallCode::parse(
-                "diversity_unmeetable",
-            )));
+        // The diversity fault drops a shortfall for a small catalog, not the
+        // evidence of a candidate rejected after a retirement report.
+        let drop_shortfall = self.fault("panel_shortfall") && retired.is_empty();
+        if answer.seats.len() < size as usize && !drop_shortfall {
+            let mut shortfall =
+                PanelShortfall::new(panel::ShortfallCode::parse("diversity_unmeetable"));
+            if !retired.is_empty() {
+                let mut detail = PanelShortfallDetail::new("Retired models cannot be seated");
+                detail.causes = retired;
+                shortfall = shortfall.with_typed_detail(detail);
+            }
+            answer.shortfall = Some(shortfall);
         }
         state.panels.insert(
             answer.panel_id.clone(),
@@ -310,6 +336,9 @@ impl FakeRoute {
         state: &mut State,
         params: &Value,
     ) -> Result<Value, Refusal> {
+        if self.extensions && params["kind"] == "model_retired" {
+            return self.observe_model_retired(state, params);
+        }
         if params
             .get("attempt_outcome")
             .is_some_and(|value| !value.is_null())

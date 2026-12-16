@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.2
+
+- Add `observe_model_retired` so a runner can report when a provider explicitly
+  retires a model. A matching admission blocks the route for every account;
+  a selection pinned to that route is refused with `deprecated_upstream`.
+
 ## 0.9.1
 
 - Add the optional `media_choices` group (`route.media_choices`): request and

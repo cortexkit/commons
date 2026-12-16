@@ -26,6 +26,7 @@ use serde_json::Value;
 
 use crate::{
     attempt::{AttemptOutcome, AttemptStatus},
+    capabilities::{OBSERVE_BACKOFF, OBSERVE_CREDENTIAL_REFUSED, OBSERVE_MODEL_RETIRED},
     errors::{Refusal, RefusalCode},
     members::Members,
 };
@@ -42,6 +43,8 @@ open_set! {
         TransientBackoff => "transient_backoff",
         /// A credential refused for every use, not a resettable usage limit.
         CredentialRefused => "credential_refused",
+        /// The provider explicitly retired the attempted model.
+        ModelRetired => "model_retired",
     }
 }
 
@@ -149,18 +152,30 @@ pub struct AccountObserveRequest {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub decision_id: Option<String>,
     /// Unix ms; required with `transient_backoff`, allowed with
-    /// `account_limit_exhausted`, and refused with other kinds, including
-    /// `credential_refused`.
+    /// `account_limit_exhausted`, and refused with other kinds.
     /// Requires `observe_backoff`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub retry_at_ms: Option<u64>,
-    /// Verbatim provider code, 1–128 characters. Requires `observe_backoff`.
+    /// Verbatim provider code, 1–128 characters. Requires `observe_backoff`
+    /// and is required for `model_retired`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub provider_code: Option<String>,
     /// A successful provider attempt on an admission, without a select decision.
     /// Requires `account_observe_success`; only served statuses have effects.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub attempt_outcome: Option<AttemptOutcome>,
+    /// Attempted route's provider, required for `model_retired` only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub provider: Option<String>,
+    /// Attempted route's model, required for `model_retired` only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    /// The HTTP status (100–599), allowed only for `model_retired`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub status: Option<u16>,
+    /// The provider's suggested successor model, for `model_retired` diagnostics only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub replacement: Option<String>,
 }
 
 impl AccountObserveRequest {
@@ -184,6 +199,10 @@ impl AccountObserveRequest {
             retry_at_ms: None,
             provider_code: None,
             attempt_outcome: None,
+            provider: None,
+            model: None,
+            status: None,
+            replacement: None,
         }
     }
 
@@ -278,6 +297,26 @@ impl AccountObserveRequest {
         self.attempt_outcome = Some(attempt_outcome);
         self
     }
+
+    pub fn with_provider(mut self, provider: impl Into<String>) -> Self {
+        self.provider = Some(provider.into());
+        self
+    }
+
+    pub fn with_model(mut self, model: impl Into<String>) -> Self {
+        self.model = Some(model.into());
+        self
+    }
+
+    pub fn with_status(mut self, status: u16) -> Self {
+        self.status = Some(status);
+        self
+    }
+
+    pub fn with_replacement(mut self, replacement: impl Into<String>) -> Self {
+        self.replacement = Some(replacement.into());
+        self
+    }
 }
 
 /// Authorization evidence resolved by the router from its own state.
@@ -331,8 +370,8 @@ impl<'a> ObserveArm<'a> {
 /// foreign decision or an `account_continue` offer the admission never carried.
 /// Decision owners may send only the kinds that stop the router allocating an
 /// account or credential: `account_limit_exhausted`, `transient_backoff` or
-/// `credential_refused`. They can never release or reshape the runner's
-/// account pin.
+/// `credential_refused`. They cannot report `model_retired` or release or
+/// reshape the runner's account pin.
 /// Every denial is `account_not_authorized`, not `unknown_decision`.
 pub fn check_observe_authorization(
     arm: ObserveArm<'_>,
@@ -374,9 +413,8 @@ pub struct Observation {
     pub duplicate: bool,
     /// The observation matched an admission.
     pub bound: bool,
-    /// The changes the provider applied, in its own words: an account it
-    /// stopped allocating for now, or a change to an account's remaining
-    /// headroom.
+    /// The changes the provider applied, in its own words: a blocked account
+    /// or route, for example, or a change to an account's remaining headroom.
     pub effects: Vec<String>,
 }
 
@@ -397,6 +435,8 @@ pub fn parse_account_observe_request(params: &Value) -> Result<AccountObserveReq
 /// Without `observe_backoff`, the added members are refused by name and
 /// `transient_backoff` remains an advisory unknown kind with no retry rule.
 /// Without `observe_credential_refused`, `credential_refused` is advisory too.
+/// Without `observe_model_retired`, `model_retired` is advisory and its four
+/// additional members are refused by name.
 /// Without `account_observe_success`, `attempt_outcome` is refused by name.
 /// Null optional members are treated as absent.
 pub fn parse_account_observe_request_serving<C: AsRef<str>>(
@@ -405,12 +445,8 @@ pub fn parse_account_observe_request_serving<C: AsRef<str>>(
 ) -> Result<AccountObserveRequest, Refusal> {
     let members = Members::of(params)?;
     let attempt_outcome = parse_observe_attempt_outcome(&members, capabilities)?;
-    let backoff = capabilities
-        .iter()
-        .any(|cap| cap.as_ref() == "observe_backoff");
-    let credential_refused = capabilities
-        .iter()
-        .any(|cap| cap.as_ref() == "observe_credential_refused");
+    let serves = |group| capabilities.iter().any(|cap| cap.as_ref() == group);
+    let backoff = serves(OBSERVE_BACKOFF);
     if !backoff {
         for field in ["decision_id", "retry_at_ms", "provider_code"] {
             if members
@@ -426,8 +462,24 @@ pub fn parse_account_observe_request_serving<C: AsRef<str>>(
     if !backoff && kind == ObserveKind::TransientBackoff {
         kind = ObserveKind::Other("transient_backoff".into());
     }
-    if !credential_refused && kind == ObserveKind::CredentialRefused {
+    if !serves(OBSERVE_CREDENTIAL_REFUSED) && kind == ObserveKind::CredentialRefused {
         kind = ObserveKind::Other("credential_refused".into());
+    }
+    let model_retired = serves(OBSERVE_MODEL_RETIRED);
+    if !model_retired && kind == ObserveKind::ModelRetired {
+        kind = ObserveKind::Other("model_retired".into());
+    }
+    if kind != ObserveKind::ModelRetired {
+        for field in ["provider", "model", "status", "replacement"] {
+            if members.object.get(field).is_some_and(|v| !v.is_null()) {
+                let reason = if model_retired {
+                    "member requires kind model_retired"
+                } else {
+                    "member requires observe_model_retired"
+                };
+                return Err(members.refuse(field, reason));
+            }
+        }
     }
     let headers: Option<BTreeMap<String, String>> = members.optional("headers")?;
     if let Some(name) = headers
@@ -456,6 +508,10 @@ pub fn parse_account_observe_request_serving<C: AsRef<str>>(
         retry_at_ms: members.optional("retry_at_ms")?,
         provider_code: members.optional_text("provider_code", Some(128))?,
         attempt_outcome,
+        provider: members.optional_text("provider", None)?,
+        model: members.optional_text("model", None)?,
+        status: members.optional("status")?,
+        replacement: members.optional_text("replacement", None)?,
     };
     if request.attempt_outcome.is_some() {
         for (field, value) in [
@@ -476,6 +532,24 @@ pub fn parse_account_observe_request_serving<C: AsRef<str>>(
             "admission_id",
             "credential_refused requires a credential or admission",
         ));
+    }
+    if request.kind == ObserveKind::ModelRetired {
+        for (field, value) in [
+            ("admission_id", &request.admission_id),
+            ("provider", &request.provider),
+            ("model", &request.model),
+            ("provider_code", &request.provider_code),
+        ] {
+            if value.is_none() {
+                return Err(members.refuse(field, "model_retired requires this member"));
+            }
+        }
+        if request
+            .status
+            .is_some_and(|status| !(100..=599).contains(&status))
+        {
+            return Err(members.refuse("status", "status must be between 100 and 599"));
+        }
     }
     if backoff {
         match request.kind {
@@ -569,6 +643,115 @@ mod tests {
         let refusal = result.unwrap_err();
         assert_eq!(refusal.code, RefusalCode::InvalidRequest);
         assert_eq!(refusal.detail["field"], field);
+    }
+
+    fn model_retired() -> Value {
+        json!({"event_id":"retired", "kind":"model_retired", "admission_id":"a",
+            "provider":"openrouter", "model":"anthropic/claude-old", "provider_code":"ModelDeprecated"})
+    }
+
+    fn parse_model_retired(params: &Value) -> Result<AccountObserveRequest, Refusal> {
+        parse_account_observe_request_serving(params, &[OBSERVE_BACKOFF, OBSERVE_MODEL_RETIRED])
+    }
+
+    #[test]
+    fn model_retired_round_trips_required_and_optional_fields() {
+        let mut params = model_retired();
+        let request = AccountObserveRequest::new("retired", ObserveKind::ModelRetired)
+            .with_admission_id("a")
+            .with_provider("openrouter")
+            .with_model("anthropic/claude-old")
+            .with_provider_code("ModelDeprecated");
+        assert_eq!(parse_model_retired(&params).unwrap(), request);
+        for status in [100, 410, 599] {
+            params["status"] = json!(status);
+            params["replacement"] = json!("anthropic/claude-new");
+            let request = request
+                .clone()
+                .with_status(status)
+                .with_replacement("anthropic/claude-new");
+            assert_eq!(parse_model_retired(&params).unwrap(), request);
+            assert_eq!(serde_json::to_value(&request).unwrap(), params);
+        }
+    }
+
+    #[test]
+    fn model_retired_requires_each_binding_and_code_member() {
+        for field in ["admission_id", "provider", "model", "provider_code"] {
+            let mut params = model_retired();
+            params.as_object_mut().unwrap().remove(field);
+            assert_invalid(parse_model_retired(&params), field);
+            for value in [Value::Null, json!(""), json!(42)] {
+                params[field] = value;
+                assert_invalid(parse_model_retired(&params), field);
+            }
+        }
+        let mut params = model_retired();
+        params["provider_code"] = json!("x".repeat(129));
+        assert_invalid(parse_model_retired(&params), "provider_code");
+    }
+
+    #[test]
+    fn model_retired_refuses_invalid_optional_values_and_retry_at_ms() {
+        let mut params = model_retired();
+        for status in [json!(99), json!(600), json!(-1), json!(410.5), json!("410")] {
+            params["status"] = status;
+            assert_invalid(parse_model_retired(&params), "status");
+        }
+        params["status"] = Value::Null;
+        params["replacement"] = json!("");
+        assert_invalid(parse_model_retired(&params), "replacement");
+        params["replacement"] = Value::Null;
+        assert!(parse_model_retired(&params).is_ok());
+        params["retry_at_ms"] = json!(42);
+        assert_invalid(parse_model_retired(&params), "retry_at_ms");
+    }
+
+    #[test]
+    fn model_retired_is_advisory_without_group_and_members_are_group_and_kind_gated() {
+        let advisory = json!({"event_id":"retired", "kind":"model_retired"});
+        for result in [
+            parse_account_observe_request(&advisory),
+            parse_backoff(&advisory),
+        ] {
+            assert_eq!(
+                result.unwrap().kind,
+                ObserveKind::Other("model_retired".into())
+            );
+        }
+        for (field, value) in [
+            ("provider", json!("p")),
+            ("model", json!("m")),
+            ("status", json!(410)),
+            ("replacement", json!("m2")),
+        ] {
+            let mut params = advisory.clone();
+            params[field] = value;
+            assert_invalid(parse_account_observe_request(&params), field);
+            assert_invalid(parse_backoff(&params), field);
+            for kind in ["attempt", "credential_refused", "future_kind"] {
+                params["kind"] = json!(kind);
+                assert_invalid(parse_model_retired(&params), field);
+            }
+        }
+    }
+
+    #[test]
+    fn model_retired_is_authorized_only_for_the_runner() {
+        let mut params = model_retired();
+        params["decision_id"] = json!("d");
+        let request = parse_model_retired(&params).unwrap();
+        assert_eq!(
+            check_observe_authorization(ObserveArm::runner(), &request),
+            Ok(())
+        );
+        for arm in [
+            ObserveArm::decision_owner("d", "a", Some("d")),
+            ObserveArm::other(),
+        ] {
+            let refusal = check_observe_authorization(arm, &request).unwrap_err();
+            assert_eq!(refusal.code, RefusalCode::AccountNotAuthorized);
+        }
     }
 
     fn success() -> Value {
