@@ -5,13 +5,19 @@
 //! error buffers allocated by that API.
 
 use crate::{NetworkPolicy, ReadPolicy, ReadableNames, SandboxProfile};
+use std::collections::BTreeSet;
 #[cfg(target_os = "macos")]
 use std::ffi::{CStr, CString};
 #[cfg(target_os = "macos")]
 use std::os::raw::c_char;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 #[cfg(target_os = "macos")]
 use std::ptr;
+
+#[cfg(target_os = "macos")]
+mod target;
+#[cfg(target_os = "macos")]
+pub(super) use target::prepare_target;
 
 #[cfg(target_os = "macos")]
 unsafe extern "C" {
@@ -20,8 +26,8 @@ unsafe extern "C" {
 }
 
 #[cfg(target_os = "macos")]
-pub(super) fn apply(profile: &SandboxProfile) -> Result<(), String> {
-    let source = render_profile(profile)?;
+pub(super) fn apply(profile: &SandboxProfile, exec_reads: &[PathBuf]) -> Result<(), String> {
+    let source = render_profile_with_exec(profile, exec_reads)?;
     let source = CString::new(source)
         .map_err(|_| "generated Seatbelt profile contains a NUL byte".to_string())?;
     let mut error_buffer = ptr::null_mut();
@@ -48,9 +54,17 @@ pub(super) fn apply(profile: &SandboxProfile) -> Result<(), String> {
     Err(message)
 }
 
+#[cfg(test)]
 pub(super) fn render_profile(profile: &SandboxProfile) -> Result<String, String> {
+    render_profile_with_exec(profile, &[])
+}
+
+fn render_profile_with_exec(
+    profile: &SandboxProfile,
+    exec_reads: &[PathBuf],
+) -> Result<String, String> {
     let mut source = match profile.reads {
-        ReadPolicy::AllowList => render_allow_list_profile(profile)?,
+        ReadPolicy::AllowList => render_allow_list_profile(profile, exec_reads)?,
         ReadPolicy::DenyList => render_relaxed_profile(profile)?,
     };
     if profile.network == NetworkPolicy::Off {
@@ -60,7 +74,10 @@ pub(super) fn render_profile(profile: &SandboxProfile) -> Result<String, String>
     Ok(source)
 }
 
-fn render_allow_list_profile(profile: &SandboxProfile) -> Result<String, String> {
+fn render_allow_list_profile(
+    profile: &SandboxProfile,
+    exec_reads: &[PathBuf],
+) -> Result<String, String> {
     let mut source = String::from(
         "(version 1)\n(allow default)\n(deny file-write*)\n(allow file-write* (literal \"/dev/null\"))\n",
     );
@@ -102,6 +119,9 @@ fn render_allow_list_profile(profile: &SandboxProfile) -> Result<String, String>
         &profile.data_policy.write_allow,
         &profile.writable_files,
     )?;
+    if profile.enforce_macos_read_allow_list {
+        render_read_grants(&mut source, profile, exec_reads)?;
+    }
     let reads = profile
         .data_policy
         .read_allow
@@ -175,6 +195,103 @@ fn render_allow_list_profile(profile: &SandboxProfile) -> Result<String, String>
 
     render_keychain_denies(&mut source, profile)?;
     Ok(source)
+}
+
+fn render_read_grants(
+    source: &mut String,
+    profile: &SandboxProfile,
+    exec_reads: &[PathBuf],
+) -> Result<(), String> {
+    source.push_str("(deny file-read*)\n");
+
+    let shared_caches = [
+        "/System/Library/dyld",
+        "/System/Cryptexes/OS/System/Library/dyld",
+        "/System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld",
+    ];
+    // Apple's dyld-support.sb lets dyld open directories above the cryptex
+    // mount points. libignition also opens / as its openat root. Permit only
+    // exact directory reads rather than granting the system or preboot trees.
+    let cache_ancestors: BTreeSet<_> = shared_caches
+        .iter()
+        .flat_map(|path| Path::new(path).ancestors().skip(1))
+        .collect();
+    for path in cache_ancestors {
+        source.push_str(&format!(
+            "(allow file-read* (literal \"{}\"))\n",
+            escape_path(path)?
+        ));
+    }
+
+    // From system.sb: system libraries (including dyld and libSystem),
+    // framework roots, timezone data, and the standard device nodes. Use
+    // bsd.sb's catalog path instead of allowing all of /usr/share.
+    for path in shared_caches.into_iter().chain([
+        "/usr/lib",
+        "/System/Library/Frameworks",
+        "/System/Library/PrivateFrameworks",
+        "/System/Library/SubFrameworks",
+        "/usr/share/locale",
+        "/usr/share/nls",
+        "/usr/share/zoneinfo",
+        "/usr/share/zoneinfo.default",
+        "/private/var/db/timezone",
+    ]) {
+        source.push_str(&format!("(allow file-read* (subpath \"{path}\"))\n"));
+    }
+    for path in ["/dev/null", "/dev/random", "/dev/urandom", "/dev/zero"] {
+        source.push_str(&format!("(allow file-read* (literal \"{path}\"))\n"));
+    }
+    // system.sb allows metadata on these system symlinks so they can be resolved.
+    for path in ["/etc", "/tmp", "/var", "/private/etc/localtime"] {
+        source.push_str(&format!(
+            "(allow file-read-metadata (literal \"{path}\"))\n"
+        ));
+    }
+    for path in exec_reads.iter().chain(&profile.data_policy.read_files) {
+        source.push_str(&format!(
+            "(allow file-read* (literal \"{}\"))\n",
+            escape_path(path)?
+        ));
+    }
+    for path in profile
+        .read_allow
+        .iter()
+        .chain(&profile.data_policy.read_allow)
+    {
+        let filter = if profile.writable_files.contains(path) {
+            // Exact-file exceptions can be absent, but never grant descendants.
+            "literal"
+        } else {
+            match path.metadata() {
+                Ok(metadata) if metadata.is_dir() => "subpath",
+                Ok(_) => "literal",
+                Err(error)
+                    if error.kind() == std::io::ErrorKind::NotFound
+                        && profile.read_allow_listed.contains(path) =>
+                {
+                    continue;
+                }
+                Err(error) => {
+                    return Err(format!(
+                        "cannot inspect read grant {}: {error}",
+                        path.display()
+                    ))
+                }
+            }
+        };
+        source.push_str(&format!(
+            "(allow file-read* ({filter} \"{}\"))\n",
+            escape_path(path)?
+        ));
+    }
+    for path in &profile.data_policy.read_metadata_allow {
+        source.push_str(&format!(
+            "(allow file-read-metadata (literal \"{}\"))\n",
+            escape_path(path)?
+        ));
+    }
+    Ok(())
 }
 
 fn render_relaxed_profile(profile: &SandboxProfile) -> Result<String, String> {
@@ -655,6 +772,67 @@ fn escape_path(path: &Path) -> Result<String, String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn seatbelt_read_allow_list_renders_narrow_grants_before_denies() {
+        use super::*;
+
+        let root = tempfile::tempdir().unwrap();
+        let root = root.path().canonicalize().unwrap();
+        let dir = root.join("readable");
+        std::fs::create_dir(&dir).unwrap();
+        let file = root.join("exact-read");
+        let listed = root.join("vanishing-read");
+        std::fs::write(&file, "readable").unwrap();
+        std::fs::write(&listed, "readable until removed").unwrap();
+        let deniable = dir.join("denied");
+        let mut profile = SandboxProfile::build(
+            Vec::new(),
+            Vec::new(),
+            Vec::new(),
+            vec![dir.clone(), file.clone(), listed.clone()],
+            vec![deniable],
+            Vec::new(),
+            Vec::new(),
+            root,
+        )
+        .unwrap();
+        profile.read_allow_listed = vec![listed.clone()];
+        std::fs::remove_file(listed).unwrap();
+        profile.enforce_macos_read_allow_list = true;
+        profile.network = NetworkPolicy::Off;
+
+        let exec = PathBuf::from("/apps/target");
+        let interpreter = PathBuf::from("/interpreters/sh");
+        let rendered = render_profile_with_exec(&profile, &[exec, interpreter]).unwrap();
+        let deny_default = rendered.find("(deny file-read*)\n").unwrap();
+        let grant = |filter, path: &Path| {
+            rendered
+                .find(&format!(
+                    "(allow file-read* ({filter} \"{}\"))",
+                    escape_path(path).unwrap()
+                ))
+                .unwrap()
+        };
+        let dir_grant = grant("subpath", &dir);
+        assert!(deny_default < dir_grant);
+        assert!(deny_default < grant("literal", &file));
+        assert!(deny_default < grant("literal", Path::new("/apps/target")));
+        assert!(deny_default < grant("literal", Path::new("/interpreters/sh")));
+        assert!(deny_default < grant("literal", Path::new("/")));
+        let cryptex = Path::new("/System/Volumes/Preboot/Cryptexes/OS");
+        assert!(deny_default < grant("literal", cryptex));
+        assert!(deny_default < grant("subpath", &cryptex.join("System/Library/dyld")));
+        assert!(!rendered.contains(&format!(
+            "(allow file-read* (subpath \"{}\"))",
+            cryptex.display()
+        )));
+        assert!(dir_grant < rendered.find("(deny file-read* (subpath").unwrap());
+        assert!(!rendered.contains("vanishing-read"));
+        assert!(!rendered.contains("(allow file-read* (subpath \"/System\"))"));
+        assert!(!rendered.contains("(allow file-read* (subpath \"/usr\"))"));
+        assert!(rendered.ends_with("(deny network*)\n"));
+    }
+
     use super::*;
     #[test]
     fn relaxed_regex_literal_escapes_dot_once() {

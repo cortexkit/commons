@@ -5,7 +5,7 @@ Landlock). The library is usable from a dedicated launcher process; it is not
 an in-process sandbox for the application calling that launcher.
 
 ```text
-ck-sandbox-launch --profile-fd <fd> [--failure-fd <fd>] -- <program> <args...>
+ck-sandbox-launch --profile-fd <fd> [--failure-fd <fd>] [--keep-fd <fd>]... -- <program> <args...>
 ```
 
 Serialize a `SandboxProfile` as JSON and pass it in an inherited descriptor.
@@ -15,7 +15,16 @@ and supply the subcommand prefix used to re-enter their executable through
 bubblewrap. Both descriptors must be distinct from each other and from stdio.
 
 The target inherits the caller's stdio, environment, and process group, but
-not the profile, failure channel, or other inherited descriptors. On a launch
+not the profile, failure channel, or other inherited descriptors by default.
+Repeat `--keep-fd N` (or `--keep-fd=N`) before `--` to pass open descriptors
+to the target at their original numbers on macOS or Linux. The caller must
+make those descriptors inheritable into the launcher. Duplicate, closed,
+stdio, profile, and failure descriptors are refused with `profile_invalid`.
+Only pass descriptors the target is trusted to use: a preopened file or
+connected socket can provide access the sandbox otherwise denies. Launchers
+older than 0.3.0 reject `--keep-fd` as an unknown argument.
+
+On a launch
 failure, the launcher writes one `FailureReason` code and a newline to the
 failure channel if supplied, and exits 78. On successful exec the failure
 channel closes empty, before the target exits. A target exiting 78 is therefore
@@ -43,7 +52,23 @@ The `--failure-fd` pipe reports these reason codes:
   must use `SANDBOX_PROFILE_VERSION`; other versions are refused, not migrated.
 - `reads: allow_list` on Linux limits reads to `read_allow` and explicit
   exceptions. On Seatbelt it limits **writes** to the write allowlist; reads
-  are open except where explicitly denied and `read_allow` is not used.
+  remain open except where explicitly denied unless the profile sets
+  `"enforce_macos_read_allow_list": true`. The option requires
+  `reads: allow_list`. It changes behavior only on macOS; Windows validation
+  rejects it, and older launchers reject the unknown field. When enabled,
+  Seatbelt grants `read_allow` directories recursively and files by exact
+  path. A vanished `read_allow_listed` entry never widens the grant to a parent.
+  The launcher also grants named system startup paths, the target executable,
+  and its shebang interpreter, if any. Other executables, libraries and files
+  the target uses must be granted by the profile if they fall outside those
+  paths. Only the first word of the shebang line is granted: a script starting
+  `#!/usr/bin/env python3` gets `env` but not `python3`, so the exec fails
+  inside the sandbox; name the real interpreter in the shebang or add it to
+  `read_allow`. Libraries outside `/usr/lib` and `/System`, such as Homebrew
+  libraries or a bundle's `@rpath` frameworks, need read grants too.
+  A target may not be able to resolve its current working directory (`getcwd`)
+  if it is outside the read allowlist. Set the working directory inside a
+  readable root if the target needs to resolve it.
 - `reads: deny_list` leaves reads open outside the configured denies.
   In a bubblewrap launch, put path controls into `linux_mounts`: the mount
   policy supplies their enforcement, and Landlock adds signal scoping if

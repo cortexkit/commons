@@ -1,3 +1,4 @@
+use super::super::fds;
 use crate::{FailureReason, NetworkPolicy, SANDBOX_UNAVAILABLE_EXIT_CODE};
 use serde::{Deserialize, Serialize};
 use std::fs::File;
@@ -6,8 +7,6 @@ use std::os::fd::{AsRawFd, FromRawFd, RawFd};
 use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::process::{self, Command, ExitStatus};
 
-// Reserved only for the parent-to-inner setup channel in the bubblewrap child.
-pub(super) const INNER_FD: RawFd = 4;
 pub(super) const COMPLETE: &[u8; 1] = b"C";
 
 pub(super) struct Handoff {
@@ -41,28 +40,26 @@ impl Handoff {
         }
     }
 
+    pub(super) fn writer_fd(&self) -> RawFd {
+        self.writer.as_raw_fd()
+    }
+
     pub(super) fn supervise(
         self,
         command: &mut Command,
         failure_fd: Option<RawFd>,
         network: NetworkPolicy,
+        keep_fds: &[RawFd],
     ) -> Result<(), FailureReason> {
         let Self { reader, writer, .. } = self;
         let fd = writer.as_raw_fd();
-        // Remap only in the bwrap child: slot 4 in this process may still
-        // belong to the caller. The pipe was created before the mount inputs,
-        // so its reserved slot cannot overwrite any of those inputs.
+        let payload_fds = keep_fds.to_vec();
+        // Keep the fresh pipe's own descriptor number. A fixed slot could
+        // replace a descriptor the caller asked to pass through unchanged.
         unsafe {
             command.pre_exec(move || {
-                let result = if fd == INNER_FD {
-                    libc::fcntl(fd, libc::F_SETFD, 0)
-                } else {
-                    libc::dup2(fd, INNER_FD)
-                };
-                if result < 0 {
-                    return Err(io::Error::last_os_error());
-                }
-                Ok(())
+                fds::set_cloexec(fd, false)?;
+                fds::inherit_on_exec(&payload_fds)
             });
         }
         // Inherit stdio, the process group and the controlling terminal. The
@@ -77,6 +74,10 @@ impl Handoff {
             }
         })?;
         drop(writer);
+        // The supervisor must not keep an extra copy after bwrap takes over.
+        for &fd in keep_fds {
+            unsafe { libc::close(fd) };
+        }
         // Bubblewrap closes extra descriptors in its monitor. The inner
         // launcher then holds the writer until exec (or until it reports an
         // error). Read before waiting: a successful target can be long-lived.
@@ -125,6 +126,64 @@ fn inner_exec_failure_keeps_its_reason_after_setup_ack() {
         decode_setup_failure(b"Ctarget_exec_failed\n"),
         Some(FailureReason::TargetExecFailed)
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::os::unix::net::UnixStream;
+    use std::time::Duration;
+
+    #[test]
+    #[ignore]
+    fn handoff_child() {
+        if std::env::var_os("CK_HANDOFF_CHILD").is_none() {
+            return;
+        }
+        fds::set_cloexec(4, true).unwrap();
+        let handoff = Handoff::new().unwrap();
+        let mut inner = Command::new("/bin/bash");
+        inner.args([
+            "-c",
+            "printf C >&\"$1\" && printf payload >&4",
+            "handoff",
+            &handoff.writer_fd().to_string(),
+        ]);
+        handoff
+            .supervise(&mut inner, None, NetworkPolicy::Off, &[4])
+            .unwrap();
+    }
+
+    #[test]
+    fn bubblewrap_handoff_kept_fds_do_not_collide_with_setup_pipe() {
+        let (mut reader, writer) = UnixStream::pair().unwrap();
+        reader
+            .set_read_timeout(Some(Duration::from_secs(2)))
+            .unwrap();
+        let mut supervisor = Command::new(std::env::current_exe().unwrap());
+        supervisor
+            .args([
+                "--exact",
+                "launch::bubblewrap::handoff::tests::handoff_child",
+                "--ignored",
+            ])
+            .env("CK_HANDOFF_CHILD", "1");
+        let fd = writer.as_raw_fd();
+        unsafe {
+            supervisor.pre_exec(move || {
+                if libc::dup2(fd, 4) < 0 {
+                    return Err(io::Error::last_os_error());
+                }
+                fds::set_cloexec(4, false)
+            });
+        }
+        let output = supervisor.output().unwrap();
+        drop(writer);
+        assert!(output.status.success(), "{output:?}");
+        let mut message = String::new();
+        reader.read_to_string(&mut message).unwrap();
+        assert_eq!(message, "payload");
+    }
 }
 
 #[derive(Deserialize, Serialize)]

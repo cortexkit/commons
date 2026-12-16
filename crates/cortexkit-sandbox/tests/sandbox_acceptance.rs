@@ -4,8 +4,8 @@ use cortexkit_sandbox::{probe, FailureReason, NetworkPolicy, ReadPolicy, Sandbox
 use std::fs::{self, File};
 use std::io::{self, BufRead, BufReader, PipeReader, Read, Write};
 use std::net::{Ipv4Addr, TcpListener, UdpSocket};
-use std::os::fd::AsRawFd;
-use std::os::unix::{fs::PermissionsExt, process::CommandExt};
+use std::os::fd::{AsRawFd, RawFd};
+use std::os::unix::{fs::PermissionsExt, net::UnixStream, process::CommandExt};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::Duration;
@@ -47,29 +47,38 @@ fn launcher(
     flags: &[&str],
     command: &[&str],
 ) -> (Command, PipeReader) {
+    let extra: Vec<_> = extra.into_iter().map(AsRawFd::as_raw_fd).collect();
+    launcher_with_fds(bytes, &extra, command, |child, _| {
+        child.args(flags);
+    })
+}
+
+fn launcher_with_fds(
+    bytes: &[u8],
+    extra: &[RawFd],
+    command: &[&str],
+    flags: impl FnOnce(&mut Command, [RawFd; 2]),
+) -> (Command, PipeReader) {
     // Keep both channels open through the launcher exec. All other inherited
     // descriptors, including the optional leak, must close before target exec.
     let mut profile = tempfile::tempfile().unwrap();
     profile.write_all(bytes).unwrap();
     std::io::Seek::rewind(&mut profile).unwrap();
     let (reader, writer) = io::pipe().unwrap();
-    let fds = [
-        Some(profile.as_raw_fd()),
-        Some(writer.as_raw_fd()),
-        extra.map(AsRawFd::as_raw_fd),
-    ];
+    let channels = [profile.as_raw_fd(), writer.as_raw_fd()];
+    let mut fds = channels.to_vec();
+    fds.extend_from_slice(extra);
     let mut child = Command::new(env!("CARGO_BIN_EXE_ck-sandbox-launch"));
     child
-        .args(["--profile-fd", &fds[0].unwrap().to_string()])
-        .args(["--failure-fd", &fds[1].unwrap().to_string()])
-        .args(flags)
-        .arg("--")
-        .args(command);
+        .args(["--profile-fd", &channels[0].to_string()])
+        .args(["--failure-fd", &channels[1].to_string()]);
+    flags(&mut child, channels);
+    child.arg("--").args(command);
     unsafe {
         child.pre_exec(move || {
             // The closure keeps the channels alive until spawn forks the child.
             std::hint::black_box((&profile, &writer));
-            for fd in fds.into_iter().flatten() {
+            for &fd in &fds {
                 if libc::fcntl(fd, libc::F_SETFD, 0) < 0 {
                     return Err(io::Error::last_os_error());
                 }
@@ -119,6 +128,90 @@ fn launcher_contract_rejects_bad_profile_data_without_leaking_arguments() {
         &target,
         "profile_invalid",
     );
+}
+
+#[test]
+fn launcher_rejects_invalid_kept_fds_before_starting_target() {
+    let root = tempfile::tempdir().unwrap();
+    let bytes = serde_json::to_vec(&profile(root.path())).unwrap();
+    let target = ["/bin/echo", "must not run"];
+    let open = File::open("/dev/null").unwrap();
+    let fd = open.as_raw_fd().to_string();
+    for flags in [
+        vec!["--keep-fd"],
+        vec!["--keep-fd=invalid"],
+        vec!["--keep-fd=0"],
+        vec!["--keep-fd=1"],
+        vec!["--keep-fd=2"],
+        vec!["--keep-fd=2147483647"],
+        vec!["--keep-fd", &fd, "--keep-fd", &fd],
+    ] {
+        let (mut child, failure) =
+            launcher_with_fds(&bytes, &[open.as_raw_fd()], &target, |child, _| {
+                child.args(&flags);
+            });
+        let output = child.output().unwrap();
+        drop(child);
+        assert_eq!(output.status.code(), Some(78), "{flags:?}: {output:?}");
+        assert_eq!(read_failure(failure), "profile_invalid\n", "{flags:?}");
+        assert!(output.stdout.is_empty(), "the target started: {flags:?}");
+    }
+    for channel in [0, 1] {
+        let (mut child, failure) = launcher_with_fds(&bytes, &[], &target, |child, channels| {
+            child.args(["--keep-fd", &channels[channel].to_string()]);
+        });
+        let output = child.output().unwrap();
+        drop(child);
+        assert_eq!(output.status.code(), Some(78), "{output:?}");
+        assert_eq!(read_failure(failure), "profile_invalid\n");
+        assert!(output.stdout.is_empty(), "the target started");
+    }
+}
+
+fn assert_kept_fds(profile: &SandboxProfile) {
+    let (mut reader, writer) = UnixStream::pair().unwrap();
+    reader
+        .set_read_timeout(Some(Duration::from_secs(2)))
+        .unwrap();
+    let also_kept = File::open("/dev/null").unwrap();
+    let unnamed = File::open("/dev/null").unwrap();
+    let keep = writer.as_raw_fd().to_string();
+    let keep_again = also_kept.as_raw_fd().to_string();
+    let close = unnamed.as_raw_fd().to_string();
+    let target = [
+        "/bin/bash",
+        "-c",
+        r#"
+        if ( : <&"$3" ) 2>/dev/null; then echo 'unnamed descriptor survived' >&2; exit 90; fi
+        printf 'kept descriptor works\n' >&"$1" || exit 91
+        ( : <&"$2" ) || exit 92
+        "#,
+        "kept-fds",
+        &keep,
+        &keep_again,
+        &close,
+    ];
+    let bytes = serde_json::to_vec(profile).unwrap();
+    let (mut child, failure) = launcher_with_fds(
+        &bytes,
+        &[
+            writer.as_raw_fd(),
+            also_kept.as_raw_fd(),
+            unnamed.as_raw_fd(),
+        ],
+        &target,
+        |child, _| {
+            child.args(["--keep-fd", &keep, &format!("--keep-fd={keep_again}")]);
+        },
+    );
+    let output = child.output().unwrap();
+    drop(child);
+    drop(writer);
+    assert_eq!(read_failure(failure), "", "{output:?}");
+    assert!(output.status.success(), "{output:?}");
+    let mut message = String::new();
+    reader.read_to_string(&mut message).unwrap();
+    assert_eq!(message, "kept descriptor works\n");
 }
 
 fn process_io_contract(profile: &SandboxProfile) {
@@ -366,6 +459,70 @@ fn assert_network_off(mut profile: SandboxProfile, udp_host: Ipv4Addr) {
 
 #[cfg(target_os = "macos")]
 #[test]
+fn seatbelt_read_allow_list_limits_reads() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().canonicalize().unwrap();
+    let mut profile = profile(&root);
+    // Do not list /bin or the script's parent. Both the script and its shebang
+    // interpreter must be readable from their implicit exact-path grants.
+    let allowed_dir = root.join("allowed");
+    fs::create_dir(&allowed_dir).unwrap();
+    let allowed = allowed_dir.join("readable");
+    let listed = root.join("listed");
+    let denied = allowed_dir.join("denied");
+    let outside = root.join("outside");
+    for (path, text) in [
+        (&allowed, "inside\n"),
+        (&listed, "listed\n"),
+        (&denied, "explicit deny\n"),
+        (&outside, "outside\n"),
+    ] {
+        fs::write(path, text).unwrap();
+    }
+    profile.read_allow = vec![allowed_dir, listed.clone()];
+    profile.read_allow_listed = vec![listed.clone()];
+    profile.read_deny = vec![denied.clone()];
+    let script = root.join("check-reads");
+    fs::write(
+        &script,
+        r#"#!/bin/sh
+        read -r inside < "$1" && read -r listed < "$2" || exit 91
+        printf '%s %s\n' "$inside" "$listed"
+        if ( read -r value < "$3" ) 2>/dev/null; then echo 'explicit deny failed'; exit 92; fi
+        if ( read -r value < "$4" ) 2>/dev/null; then echo 'outside readable'; else echo 'outside denied'; fi
+        "#,
+    )
+    .unwrap();
+    fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
+    let target = [&script, &allowed, &listed, &denied, &outside].map(|p| p.to_str().unwrap());
+    let run = |profile: &SandboxProfile| {
+        let bytes = serde_json::to_vec(profile).unwrap();
+        let (mut child, failure) = launcher(&bytes, None, &[], &target);
+        let output = child.output().unwrap();
+        drop(child);
+        assert_eq!(read_failure(failure), "", "{output:?}");
+        assert!(output.status.success(), "{output:?}");
+        output.stdout
+    };
+    profile.network = NetworkPolicy::Off;
+    assert_eq!(run(&profile), b"inside listed\noutside readable\n");
+    profile.enforce_macos_read_allow_list = true;
+    assert_eq!(run(&profile), b"inside listed\noutside denied\n");
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn seatbelt_kept_fds_with_network_off() {
+    let root = tempfile::tempdir().unwrap();
+    let mut profile = profile(root.path());
+    profile.read_allow.clear();
+    profile.enforce_macos_read_allow_list = true;
+    profile.network = NetworkPolicy::Off;
+    assert_kept_fds(&profile);
+}
+
+#[cfg(target_os = "macos")]
+#[test]
 fn seatbelt_network_off_blocks_tcp_and_udp() {
     let root = tempfile::tempdir().unwrap();
     let mut profile = profile(&root.path().canonicalize().unwrap());
@@ -468,6 +625,47 @@ fn bubblewrap_controls_and_handoff() {
     process_io_contract(&profile);
     readable_check_refuses(&profile);
     loopback_stays_available(&profile);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn bubblewrap_kept_fds_with_network_off() {
+    let root = tempfile::tempdir().unwrap();
+    let mut profile = profile(root.path());
+    profile.linux_mounts = Some(Default::default());
+    profile.enforce_macos_read_allow_list = true;
+    profile.network = NetworkPolicy::Off;
+    let preflight = Command::new("/usr/bin/bwrap")
+        .env("LC_ALL", "C")
+        .args([
+            "--unshare-user",
+            "--disable-userns",
+            "--unshare-net",
+            "--dev-bind",
+            "/",
+            "/",
+            "--",
+            "/usr/bin/true",
+        ])
+        .output()
+        .expect("kept-fd acceptance requires /usr/bin/bwrap");
+    if preflight.status.code() == Some(1)
+        && preflight.stderr.starts_with(b"bwrap: No permissions to create a new namespace, likely because the kernel does not allow non-privileged user namespaces.")
+    {
+        writeln!(io::stderr(), "Skipping the bubblewrap descriptor handoff: unprivileged user namespaces are unavailable. Testing fail-closed launch instead.").unwrap();
+        let file = File::open("/dev/null").unwrap();
+        let flags = ["--keep-fd", &file.as_raw_fd().to_string()];
+        let bytes = serde_json::to_vec(&profile).unwrap();
+        let (mut child, failure) = launcher(&bytes, Some(&file), &flags, &["/bin/echo", "must not run"]);
+        let output = child.output().unwrap();
+        drop(child);
+        assert_eq!(output.status.code(), Some(78), "{output:?}");
+        assert_eq!(read_failure(failure), "network_off_unenforceable\n");
+        assert!(output.stdout.is_empty(), "the target started");
+        return;
+    }
+    assert!(preflight.status.success(), "{preflight:?}");
+    assert_kept_fds(&profile);
 }
 
 #[cfg(target_os = "linux")]
@@ -591,6 +789,13 @@ fn landlock_direct_controls_and_handoff() {
     process_io_contract(&profile);
     readable_check_refuses(&profile);
     loopback_stays_available(&profile);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn landlock_direct_kept_fds() {
+    let root = tempfile::tempdir().unwrap();
+    assert_kept_fds(&profile(root.path()));
 }
 
 #[cfg(target_os = "linux")]

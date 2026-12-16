@@ -44,7 +44,7 @@ fn launch_with_probe(
     if let Some(reason) = availability? {
         let profile = fallback_profile(profile, reason)?;
         apply_linux_sandbox(&profile, fallback_exact_write_denies(&profile))?;
-        return exec_target(&args.command);
+        return exec_target(args, args.target_command());
     }
     exec_bwrap(args, profile, reentry_prefix)
 }
@@ -250,10 +250,12 @@ fn exec_bwrap(
         .args(["--bwrap-inner", "--profile-fd"])
         .arg(profile_fd.as_raw_fd().to_string())
         .arg("--failure-fd")
-        .arg(handoff::INNER_FD.to_string())
-        .arg("--")
-        .args(&args.command);
-    handoff.supervise(&mut command, args.failure_fd, network)
+        .arg(handoff.writer_fd().to_string());
+    for fd in &args.keep_fds {
+        command.arg("--keep-fd").arg(fd.to_string());
+    }
+    command.arg("--").args(&args.command);
+    handoff.supervise(&mut command, args.failure_fd, network, &args.keep_fds)
 }
 
 fn write_inner_launch(
@@ -384,10 +386,7 @@ fn memfd(name: &std::ffi::CStr) -> io::Result<File> {
 
 pub(super) fn apply_inner(args: &LaunchArgs) -> Result<(), FailureReason> {
     let fd = args.profile_fd.ok_or(FailureReason::ProfileInvalid)?;
-    let failure_fd = args
-        .failure_fd
-        .filter(|&fd| fd == handoff::INNER_FD)
-        .ok_or(FailureReason::ProfileInvalid)?;
+    let failure_fd = args.failure_fd.ok_or(FailureReason::ProfileInvalid)?;
     let bytes = read_profile_fd(fd)?;
     let InnerLaunch { inner, signals } =
         serde_json::from_slice(&bytes).map_err(|_| FailureReason::ProfileInvalid)?;

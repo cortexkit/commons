@@ -1,8 +1,40 @@
 //! Descriptor sweep before the single-threaded launcher applies its backend.
-//! Only stdio and the two supplied channels survive the sweep.
+//! Only stdio, the launcher's channels, and explicitly kept fds survive.
 
-#[cfg(unix)]
-pub(super) fn close_inherited(profile: Option<i32>, failure: Option<i32>) -> std::io::Result<()> {
+use std::io;
+use std::os::fd::RawFd;
+
+pub(super) fn set_cloexec(fd: RawFd, enabled: bool) -> io::Result<()> {
+    let flags = unsafe { libc::fcntl(fd, libc::F_GETFD) };
+    if flags < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    let updated = if enabled {
+        flags | libc::FD_CLOEXEC
+    } else {
+        flags & !libc::FD_CLOEXEC
+    };
+    if updated != flags && unsafe { libc::fcntl(fd, libc::F_SETFD, updated) } < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
+}
+
+pub(super) fn inherit_on_exec(keep_fds: &[RawFd]) -> io::Result<()> {
+    for &fd in keep_fds {
+        set_cloexec(fd, false)?;
+    }
+    Ok(())
+}
+
+pub(super) fn close_inherited(
+    profile: Option<RawFd>,
+    failure: Option<RawFd>,
+    keep_fds: &[RawFd],
+) -> io::Result<()> {
+    let mut keep: Vec<_> = profile.into_iter().chain(failure).collect();
+    keep.extend_from_slice(keep_fds);
+    keep.sort_unstable();
     #[cfg(target_os = "linux")]
     {
         let close = |start: u32, end: u32| {
@@ -13,10 +45,8 @@ pub(super) fn close_inherited(profile: Option<i32>, failure: Option<i32>) -> std
             }
             Ok(())
         };
-        let mut keep = [profile, failure];
-        keep.sort_unstable();
         let mut next = 3_u32;
-        for fd in keep.into_iter().flatten().map(|fd| fd as u32) {
+        for fd in keep.into_iter().map(|fd| fd as u32) {
             close(next, fd - 1)?;
             next = fd + 1;
         }
@@ -31,7 +61,7 @@ pub(super) fn close_inherited(profile: Option<i32>, failure: Option<i32>) -> std
             .collect::<Result<Vec<_>, _>>()?
             .into_iter()
             .flatten()
-            .filter(|&fd| fd >= 3 && Some(fd) != profile && Some(fd) != failure)
+            .filter(|fd| *fd >= 3 && keep.binary_search(fd).is_err())
             .collect();
         for fd in descriptors {
             if unsafe { libc::close(fd) } != 0
@@ -54,17 +84,18 @@ mod tests {
             return;
         }
         let fd = std::fs::File::open("/dev/null").unwrap().into_raw_fd();
-        for target in [3, 4, 10] {
+        let kept = [3, 4, 7, 9];
+        for target in kept.into_iter().chain([10]) {
             assert!(unsafe { libc::dup2(fd, target) } >= 0);
         }
-        if ![3, 4, 10].contains(&fd) {
+        if !kept.contains(&fd) && fd != 10 {
             unsafe {
                 libc::close(fd);
             }
         }
-        super::close_inherited(Some(3), Some(4)).unwrap();
+        super::close_inherited(Some(3), Some(4), &[7, 9]).unwrap();
         let closed = unsafe { libc::fcntl(10, libc::F_GETFD) } < 0;
-        let markers = [3, 4]
+        let markers = kept
             .into_iter()
             .all(|fd| unsafe { libc::fcntl(fd, libc::F_GETFD) } >= 0);
         std::process::exit(if closed && markers { 0 } else { 42 });
@@ -83,7 +114,7 @@ mod tests {
             .unwrap();
         assert!(
             output.status.success(),
-            "descriptor 10 must close while 3/4 survive: {} {}",
+            "descriptor 10 must close while 3/4/7/9 survive: {} {}",
             output.status,
             String::from_utf8_lossy(&output.stderr)
         );

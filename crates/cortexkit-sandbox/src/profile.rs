@@ -12,8 +12,8 @@ pub const SANDBOX_PROFILE_VERSION: u32 = 1;
 #[serde(rename_all = "snake_case")]
 pub enum ReadPolicy {
     /// Landlock allows reads only under `read_allow` and the listed and exact
-    /// exceptions. Seatbelt limits writes to the write allowlist; it leaves
-    /// reads open except where explicitly denied and does not use `read_allow`.
+    /// exceptions. Seatbelt limits writes to the write allowlist and uses
+    /// `read_allow` only when `enforce_macos_read_allow_list` is enabled.
     #[default]
     AllowList,
     /// Reads are open outside the configured denies.
@@ -244,6 +244,10 @@ pub struct SandboxProfile {
     pub v: u32,
     #[serde(default)]
     pub reads: ReadPolicy,
+    /// Enforce `read_allow` on Seatbelt. Requires `reads: allow_list`.
+    /// Linux already enforces it; Windows rejects this option.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub enforce_macos_read_allow_list: bool,
     /// Inherit networking unless isolation is explicitly requested.
     #[serde(default, skip_serializing_if = "NetworkPolicy::is_inherited")]
     pub network: NetworkPolicy,
@@ -287,7 +291,7 @@ pub struct SandboxProfile {
     #[serde(default)]
     pub write_deny: Vec<PathBuf>,
     pub write_deny_nested: Vec<PathBuf>,
-    /// Existing paths that Landlock may grant read access beneath.
+    /// Existing paths that an enforcing backend may grant read access beneath.
     #[serde(default)]
     pub read_allow: Vec<PathBuf>,
     /// Subset of `read_allow` discovered by directory enumeration. Missing entries
@@ -408,6 +412,7 @@ impl SandboxProfile {
             deny_process_inspection: false,
             v: SANDBOX_PROFILE_VERSION,
             reads: ReadPolicy::AllowList,
+            enforce_macos_read_allow_list: false,
             network: NetworkPolicy::Inherit,
             scope_signals: false,
             case_insensitive_nested_write_denies: false,
@@ -462,6 +467,18 @@ impl SandboxProfile {
                 self.v
             )));
         }
+        if self.enforce_macos_read_allow_list {
+            if self.reads != ReadPolicy::AllowList {
+                return Err(SandboxProfileError::new(
+                    "enforce_macos_read_allow_list requires reads: allow_list",
+                ));
+            }
+            if cfg!(windows) {
+                return Err(SandboxProfileError::new(
+                    "enforce_macos_read_allow_list is unsupported on Windows",
+                ));
+            }
+        }
 
         let mut deny_paths = HashMap::new();
         let linux_mounts = self
@@ -477,6 +494,7 @@ impl SandboxProfile {
             linux_mounts,
             v: self.v,
             reads: self.reads,
+            enforce_macos_read_allow_list: self.enforce_macos_read_allow_list,
             network: self.network,
             scope_signals: self.scope_signals,
             case_insensitive_nested_write_denies: self.case_insensitive_nested_write_denies,
@@ -939,6 +957,48 @@ fn validate_normalized(path: &Path, field: &str) -> Result<(), SandboxProfileErr
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn macos_read_allow_list_opt_in_wire_and_validation() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut profile = SandboxProfile::build(
+            Vec::new(),
+            Vec::new(),
+            Vec::new(),
+            Vec::new(),
+            Vec::new(),
+            Vec::new(),
+            Vec::new(),
+            dir.path().to_path_buf(),
+        )
+        .unwrap();
+        let key = "enforce_macos_read_allow_list";
+        let legacy = serde_json::to_value(&profile).unwrap();
+        assert!(legacy.get(key).is_none());
+        let decoded: SandboxProfile = serde_json::from_value(legacy).unwrap();
+        assert!(!decoded.enforce_macos_read_allow_list);
+
+        profile.enforce_macos_read_allow_list = true;
+        let opted_in = serde_json::to_value(&profile).unwrap();
+        assert_eq!(opted_in[key], true);
+        let decoded: SandboxProfile = serde_json::from_value(opted_in).unwrap();
+        let result = decoded.canonicalize_for_launch();
+        if cfg!(windows) {
+            assert!(result
+                .unwrap_err()
+                .to_string()
+                .contains("unsupported on Windows"));
+        } else {
+            assert!(result.unwrap().enforce_macos_read_allow_list);
+        }
+
+        profile.reads = ReadPolicy::DenyList;
+        assert!(profile
+            .canonicalize_for_launch()
+            .unwrap_err()
+            .to_string()
+            .contains("requires reads: allow_list"));
+    }
 
     #[test]
     fn exact_file_exceptions_survive_disappearing_locks_without_widening() {

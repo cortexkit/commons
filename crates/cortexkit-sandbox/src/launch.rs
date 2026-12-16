@@ -6,7 +6,6 @@ use std::fs::File;
 use std::io::{self, Read, Write};
 use std::os::fd::{FromRawFd, RawFd};
 use std::os::unix::fs::OpenOptionsExt;
-use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -24,6 +23,7 @@ mod seatbelt;
 /// the same executable again, inserting `reentry_prefix` before its options.
 /// If `allow_profile_file` is true, the caller may use a private file instead
 /// of a descriptor; the file is removed after reading it.
+/// Repeat `--keep-fd N` to pass open descriptors to the target unchanged.
 ///
 /// A pre-exec failure is written to the supplied failure pipe where possible.
 /// The entry point must exit with status 78 on `Err`; never retry in this process.
@@ -53,16 +53,19 @@ pub unsafe fn run_launcher(
 }
 
 fn launch(args: &LaunchArgs, reentry_prefix: &[OsString]) -> Result<(), FailureReason> {
-    if let Some(fd) = args.failure_fd {
-        seal_failure_fd(fd).map_err(|_| FailureReason::ProfileInvalid)?;
+    for &fd in &args.keep_fds {
+        fds::set_cloexec(fd, true).map_err(|_| FailureReason::ProfileInvalid)?;
     }
-    fds::close_inherited(args.profile_fd, args.failure_fd)
+    if let Some(fd) = args.failure_fd {
+        fds::set_cloexec(fd, true).map_err(|_| FailureReason::ProfileInvalid)?;
+    }
+    fds::close_inherited(args.profile_fd, args.failure_fd, &args.keep_fds)
         .map_err(|_| FailureReason::RuleRejected)?;
 
     #[cfg(target_os = "linux")]
     if args.bwrap_inner {
         bubblewrap::apply_inner(args)?;
-        return exec_target(&args.command);
+        return exec_target(args, args.target_command());
     }
 
     let bytes = if let Some(fd) = args.profile_fd {
@@ -86,18 +89,25 @@ fn launch(args: &LaunchArgs, reentry_prefix: &[OsString]) -> Result<(), FailureR
 
     let _ = reentry_prefix;
     #[cfg(target_os = "macos")]
-    {
-        seatbelt::apply(&profile).map_err(|_| FailureReason::RuleRejected)?;
+    let command = {
+        let (command, exec_reads) = if profile.enforce_macos_read_allow_list {
+            seatbelt::prepare_target(&args.command)?
+        } else {
+            (args.target_command(), Vec::new())
+        };
+        seatbelt::apply(&profile, &exec_reads).map_err(|_| FailureReason::RuleRejected)?;
         verify_denies(&profile.must_be_denied_after_apply)?;
-    }
+        command
+    };
     #[cfg(target_os = "linux")]
-    {
+    let command = {
         if profile.network == NetworkPolicy::Off {
             return Err(FailureReason::NetworkOffUnenforceable);
         }
         apply_linux_sandbox(&profile, &[])?;
-    }
-    exec_target(&args.command)
+        args.target_command()
+    };
+    exec_target(args, command)
 }
 
 #[derive(Debug, Default)]
@@ -107,6 +117,7 @@ struct LaunchArgs {
     profile_fd: Option<RawFd>,
     profile_file: Option<PathBuf>,
     failure_fd: Option<RawFd>,
+    keep_fds: Vec<RawFd>,
     command: Vec<OsString>,
 }
 
@@ -148,6 +159,10 @@ impl LaunchArgs {
                     parsed.failure_fd = parse_fd(value());
                     valid &= parsed.failure_fd.is_some();
                 }
+                "--keep-fd" => match parse_fd(value()) {
+                    Some(fd) => parsed.keep_fds.push(fd),
+                    None => valid = false,
+                },
                 "--profile-file" if allow_profile_file && parsed.profile_file.is_none() => {
                     parsed.profile_file = value().map(PathBuf::from);
                     valid &= parsed.profile_file.is_some();
@@ -164,12 +179,24 @@ impl LaunchArgs {
             parsed.failure_fd = None;
             valid = false;
         }
+        parsed.keep_fds.sort_unstable();
+        valid &= !parsed.keep_fds.windows(2).any(|pair| pair[0] == pair[1]);
+        valid &= parsed
+            .keep_fds
+            .iter()
+            .all(|&fd| Some(fd) != parsed.profile_fd && Some(fd) != parsed.failure_fd);
         valid &= parsed.profile_fd.is_some() ^ parsed.profile_file.is_some();
         valid &= parsed
             .command
             .first()
             .is_some_and(|command| !command.is_empty());
         (parsed, valid)
+    }
+
+    fn target_command(&self) -> Command {
+        let mut command = Command::new(&self.command[0]);
+        command.args(&self.command[1..]);
+        command
     }
 }
 
@@ -228,14 +255,6 @@ fn write_marker_fd(fd: RawFd, bytes: &[u8]) -> io::Result<()> {
     file.write_all(bytes)
 }
 
-fn seal_failure_fd(fd: RawFd) -> io::Result<()> {
-    let flags = unsafe { libc::fcntl(fd, libc::F_GETFD) };
-    if flags < 0 || unsafe { libc::fcntl(fd, libc::F_SETFD, flags | libc::FD_CLOEXEC) } < 0 {
-        return Err(io::Error::last_os_error());
-    }
-    Ok(())
-}
-
 fn verify_denies(paths: &[PathBuf]) -> Result<(), FailureReason> {
     for path in paths {
         // A missing file, or an unexpected error, does not prove a deny.
@@ -251,8 +270,11 @@ fn verify_denies(paths: &[PathBuf]) -> Result<(), FailureReason> {
     Ok(())
 }
 
-fn exec_target(command: &[OsString]) -> Result<(), FailureReason> {
-    let _ = Command::new(&command[0]).args(&command[1..]).exec();
+fn exec_target(args: &LaunchArgs, mut command: Command) -> Result<(), FailureReason> {
+    use std::os::unix::process::CommandExt;
+
+    fds::inherit_on_exec(&args.keep_fds).map_err(|_| FailureReason::RuleRejected)?;
+    let _ = command.exec();
     Err(FailureReason::TargetExecFailed)
 }
 

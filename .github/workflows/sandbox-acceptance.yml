@@ -43,6 +43,16 @@ jobs:
         run: >-
           cargo test --locked -p cortexkit-sandbox --all-features
           --test sandbox_acceptance bubblewrap_network_off_blocks_tcp_and_udp -- --exact --nocapture
+      - name: Verify kept descriptors reach a bubblewrap payload
+        # The test skips its payload branch when user namespaces are missing, so
+        # this lane, which turned them on above, fails on the skip message.
+        run: |
+          cargo test --locked -p cortexkit-sandbox --all-features \
+            --test sandbox_acceptance bubblewrap_kept_fds_with_network_off -- --exact --nocapture 2>&1 | tee kept-fds.log
+          test "${PIPESTATUS[0]}" -eq 0
+          if grep -q 'Skipping the bubblewrap descriptor handoff' kept-fds.log; then
+            echo 'the payload branch was skipped'; exit 1
+          fi
 
   landlock:
     name: Sandbox acceptance (Linux direct Landlock fallback)

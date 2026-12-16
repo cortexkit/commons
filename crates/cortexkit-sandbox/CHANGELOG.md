@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.0
+
+- Add `enforce_macos_read_allow_list` for Seatbelt profiles that opt into
+  denying reads outside their grants and the runtime's startup paths.
+- Add repeatable `--keep-fd` arguments to pass named descriptors to the target
+  on macOS and Linux. Unnamed descriptors still close before launch.
+
 ## 0.2.0
 
 - Add an opt-in network-off choice to `SandboxProfile`. Seatbelt denies network
