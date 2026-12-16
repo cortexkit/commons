@@ -1,23 +1,30 @@
 use super::{
-    apply_linux_sandbox, emit_linux_warning, exec_target, landlock_backend, landlock_error,
-    read_profile_fd, verify_denies, LaunchArgs,
+    after_apply, apply_linux_sandbox, canonicalize_mount_profile, check_denies, exec_target,
+    landlock_backend, landlock_error, read_profile_fd, report_landlock, version_mismatch,
+    AppliedChecks, Fault, LaunchArgs, LaunchEvent, LaunchHooks, MountPlan, ReasonDelivery,
+    Rejected,
 };
 use crate::{
-    FailureReason, LandlockFallback, LinuxMountPolicy, NetworkPolicy, ReadPolicy, SandboxProfile,
-    SANDBOX_PROFILE_VERSION,
+    FailureReason, LandlockFallback, LinuxMountPolicy, NativeBackend, NetworkPolicy, ReadPolicy,
+    SandboxProfile, SANDBOX_PROFILE_VERSION,
 };
 use serde::{Deserialize, Serialize};
 use std::ffi::OsString;
 use std::fs::File;
-use std::io::{self, Seek, Write};
+use std::io::{self, Seek};
 use std::os::fd::{AsRawFd, FromRawFd, RawFd};
-use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 mod mounts;
 use mounts::{Mount, Snapshot};
 mod handoff;
+mod plan;
+
+#[cfg(any(test, feature = "test-support"))]
+pub use plan::{plan_bubblewrap, DescriptorRole, Reentry};
+#[cfg(feature = "test-support")]
+pub use plan::{BubblewrapPlan, DescriptorArg};
 
 const BWRAP: &str = "/usr/bin/bwrap";
 
@@ -25,28 +32,64 @@ pub(super) fn launch(
     args: &LaunchArgs,
     profile: SandboxProfile,
     reentry_prefix: &[OsString],
-) -> Result<(), FailureReason> {
-    launch_with_probe(args, profile, reentry_prefix, |network| {
-        probe_at(Path::new(BWRAP), network)
-    })
+    hooks: &mut dyn LaunchHooks,
+    defer_mount_assertions: bool,
+    reasons: ReasonDelivery,
+) -> Result<(), Fault> {
+    launch_with_probe(
+        args,
+        profile,
+        reentry_prefix,
+        hooks,
+        defer_mount_assertions,
+        reasons,
+        |network| probe_at(Path::new(BWRAP), network),
+    )
 }
 
 fn launch_with_probe(
     args: &LaunchArgs,
     profile: SandboxProfile,
     reentry_prefix: &[OsString],
-    probe: impl FnOnce(NetworkPolicy) -> Result<Option<FailureReason>, FailureReason>,
-) -> Result<(), FailureReason> {
+    hooks: &mut dyn LaunchHooks,
+    defer_mount_assertions: bool,
+    reasons: ReasonDelivery,
+    probe: impl FnOnce(NetworkPolicy) -> Result<Option<FailureReason>, Rejected>,
+) -> Result<(), Fault> {
     let availability = probe(profile.network);
-    if profile.network == NetworkPolicy::Off && availability != Ok(None) {
-        return Err(FailureReason::NetworkOffUnenforceable);
+    if profile.network == NetworkPolicy::Off && !matches!(&availability, Ok(None)) {
+        let detail = match availability {
+            Ok(Some(cause)) => cause.to_string(),
+            Err(error) => error.detail,
+            Ok(None) => unreachable!(),
+        };
+        return Err(Rejected::new(FailureReason::NetworkOffUnenforceable, detail).into());
     }
     if let Some(reason) = availability? {
-        let profile = fallback_profile(profile, reason)?;
-        apply_linux_sandbox(&profile, fallback_exact_write_denies(&profile))?;
-        return exec_target(args, args.target_command());
+        let (profile, dropped) = fallback_profile(profile, reason, defer_mount_assertions)?;
+        hooks.report(&LaunchEvent::BackendSelected {
+            backend: NativeBackend::Landlock,
+        });
+        hooks.report(&LaunchEvent::Fallback {
+            cause: reason,
+            reads: profile.reads,
+            dropped: &dropped,
+        });
+        apply_linux_sandbox(&profile, fallback_exact_write_denies(&profile), hooks)?;
+        return exec_target(args, args.target_command()).map_err(Into::into);
     }
-    exec_bwrap(args, profile, reentry_prefix)
+    hooks.report(&LaunchEvent::BackendSelected {
+        backend: mount_backend(&profile),
+    });
+    hooks
+        .before_bubblewrap(&MountPlan { profile: &profile })
+        .map_err(Rejected::rule)?;
+    if defer_mount_assertions {
+        profile
+            .validate_deferred_mount_assertions()
+            .map_err(Rejected::invalid)?;
+    }
+    exec_bwrap(args, profile, reentry_prefix, reasons, hooks)
 }
 
 fn bwrap_command(path: &Path, network: NetworkPolicy) -> Command {
@@ -60,12 +103,21 @@ fn bwrap_command(path: &Path, network: NetworkPolicy) -> Command {
     command
 }
 
-fn probe_at(path: &Path, network: NetworkPolicy) -> Result<Option<FailureReason>, FailureReason> {
+pub(super) fn probe_native() -> Result<Option<FailureReason>, FailureReason> {
+    probe_at(Path::new(BWRAP), NetworkPolicy::Inherit).map_err(|error| error.reason)
+}
+
+fn probe_at(path: &Path, network: NetworkPolicy) -> Result<Option<FailureReason>, Rejected> {
     match std::fs::metadata(path) {
         Err(error) if error.kind() == io::ErrorKind::NotFound => {
             return Ok(Some(FailureReason::BubblewrapMissing))
         }
-        Err(_) => return Err(FailureReason::RuleRejected),
+        Err(error) => {
+            return Err(Rejected::rule(format!(
+                "cannot inspect {}: {error}",
+                path.display()
+            )))
+        }
         Ok(_) => {}
     }
     let output = bwrap_command(path, network)
@@ -73,7 +125,7 @@ fn probe_at(path: &Path, network: NetworkPolicy) -> Result<Option<FailureReason>
         .env("LC_ALL", "C")
         .args(["--", "/usr/bin/true"])
         .output()
-        .map_err(|_| FailureReason::RuleRejected)?;
+        .map_err(|error| Rejected::rule(format!("cannot execute {}: {error}", path.display())))?;
     if output.status.success() {
         return Ok(None);
     }
@@ -83,15 +135,23 @@ fn probe_at(path: &Path, network: NetworkPolicy) -> Result<Option<FailureReason>
     {
         return Ok(Some(FailureReason::UserNamespacesBlocked));
     }
-    Err(FailureReason::RuleRejected)
+    Err(Rejected::rule(format!(
+        "bubblewrap namespace probe failed: {} ({})",
+        stderr.trim_end(),
+        output.status
+    )))
 }
 
 fn fallback_profile(
     mut profile: SandboxProfile,
     reason: FailureReason,
-) -> Result<SandboxProfile, FailureReason> {
+    defer_mount_assertions: bool,
+) -> Result<(SandboxProfile, Vec<String>), Rejected> {
     if profile.landlock_fallback == LandlockFallback::Refuse {
-        return Err(reason);
+        return Err(Rejected::new(
+            reason,
+            format!("bubblewrap unavailable ({reason}); direct Landlock fallback is not permitted"),
+        ));
     }
     let broad_writes = profile.reads == ReadPolicy::DenyList;
     let mut mounts = profile.linux_mounts.take();
@@ -109,13 +169,11 @@ fn fallback_profile(
             );
         }
     }
-    let profile = profile
-        .canonicalize_for_launch()
-        .map_err(|_| FailureReason::ProfileInvalid)?;
-    if let Some(mounts) = &mounts {
-        for_blocked_mount_layer(&profile, mounts, reason);
-    }
-    Ok(profile)
+    let profile = canonicalize_mount_profile(profile, defer_mount_assertions)?;
+    let dropped = mounts
+        .as_ref()
+        .map_or_else(Vec::new, |policy| for_blocked_mount_layer(&profile, policy));
+    Ok((profile, dropped))
 }
 
 fn fallback_exact_write_denies(profile: &SandboxProfile) -> &[PathBuf] {
@@ -126,12 +184,8 @@ fn fallback_exact_write_denies(profile: &SandboxProfile) -> &[PathBuf] {
     }
 }
 
-fn for_blocked_mount_layer(
-    profile: &SandboxProfile,
-    policy: &LinuxMountPolicy,
-    reason: FailureReason,
-) {
-    let mut unenforced = vec![reason.code().to_string()];
+fn for_blocked_mount_layer(profile: &SandboxProfile, policy: &LinuxMountPolicy) -> Vec<String> {
+    let mut unenforced = Vec::new();
     for path in policy.credential_masks.iter().chain(&policy.read_masks) {
         if profile.reads == ReadPolicy::DenyList
             && profile.read_deny.contains(path)
@@ -175,7 +229,7 @@ fn for_blocked_mount_layer(
     }
     unenforced.sort_unstable();
     unenforced.dedup();
-    eprintln!("sandbox-launch: profile={} unenforced=[{}] (bubblewrap unavailable; using direct Landlock)", profile.reads, unenforced.join(","));
+    unenforced
 }
 
 #[derive(Deserialize, Serialize)]
@@ -191,18 +245,11 @@ struct InnerLaunch {
     signals: handoff::PayloadSignals,
 }
 
-impl InnerProfile {
-    fn mount_report(&self) -> String {
-        let backend = if self.profile.reads == ReadPolicy::AllowList {
-            "bwrap+landlock"
-        } else {
-            "bwrap"
-        };
-        format!(
-            "sandbox-launch: reads={} backend={backend} unenforced=[{}]",
-            self.profile.reads,
-            self.unenforced.join(",")
-        )
+fn mount_backend(profile: &SandboxProfile) -> NativeBackend {
+    if profile.reads == ReadPolicy::AllowList {
+        NativeBackend::BubblewrapLandlock
+    } else {
+        NativeBackend::Bubblewrap
     }
 }
 
@@ -224,152 +271,83 @@ fn prepare_inner(mut profile: SandboxProfile, snapshot: &Snapshot) -> InnerProfi
     }
 }
 
+#[cfg(any(test, feature = "test-support"))]
+pub(super) fn trace_inner_profile(
+    profile: &SandboxProfile,
+    executable: &Path,
+) -> Result<SandboxProfile, String> {
+    if profile.linux_mounts.is_none() {
+        return Err("a Linux mount policy is required".into());
+    }
+    let snapshot = Snapshot::take(profile, executable)?;
+    Ok(prepare_inner(profile.clone(), &snapshot).profile)
+}
+
+#[cfg(any(test, feature = "test-support"))]
+pub(super) fn trace_fallback(
+    profile: &SandboxProfile,
+    cause: FailureReason,
+    inventory: &mut impl crate::profile::read_split::ReadDirectoryLister,
+) -> Result<landlock_backend::LandlockTrace, String> {
+    if profile.network == NetworkPolicy::Off
+        || profile.linux_mounts.is_none()
+        || !matches!(
+            cause,
+            FailureReason::BubblewrapMissing | FailureReason::UserNamespacesBlocked
+        )
+    {
+        return Err("the supplied launch cannot take the direct Landlock fallback".into());
+    }
+    let (profile, _) =
+        fallback_profile(profile.clone(), cause, true).map_err(|error| error.detail)?;
+    landlock_backend::trace_direct(&profile, fallback_exact_write_denies(&profile), inventory)
+        .map_err(|error| error.to_string())
+}
+
 fn exec_bwrap(
     args: &LaunchArgs,
     profile: SandboxProfile,
     reentry_prefix: &[OsString],
-) -> Result<(), FailureReason> {
-    let rejected = |_| FailureReason::RuleRejected;
-    let executable = std::env::current_exe().map_err(rejected)?;
-    let snapshot =
-        Snapshot::take(&profile, &executable).map_err(|_| FailureReason::RuleRejected)?;
+    reasons: ReasonDelivery,
+    hooks: &mut dyn LaunchHooks,
+) -> Result<(), Fault> {
+    let executable = std::env::current_exe().map_err(Rejected::rule)?;
+    let snapshot = Snapshot::take(&profile, &executable).map_err(Rejected::rule)?;
     let die_with_parent = profile.die_with_parent;
     let network = profile.network;
     let inner = prepare_inner(profile, &snapshot);
-    let handoff = handoff::Handoff::new().map_err(rejected)?;
+    let handoff = handoff::Handoff::new().map_err(Rejected::rule)?;
     let profile_fd = write_inner_launch(inner, handoff.payload_signals())?;
-    let mut command = bwrap_command(Path::new(BWRAP), network);
-    if die_with_parent {
-        command.arg("--die-with-parent");
-    }
-    let (_mount_args, _empty_files) = append_mounts(&mut command, snapshot).map_err(rejected)?;
-    command
-        .arg("--")
-        .arg(executable)
-        .args(reentry_prefix)
-        .args(["--bwrap-inner", "--profile-fd"])
-        .arg(profile_fd.as_raw_fd().to_string())
-        .arg("--failure-fd")
-        .arg(handoff.writer_fd().to_string());
-    for fd in &args.keep_fds {
-        command.arg("--keep-fd").arg(fd.to_string());
-    }
-    command.arg("--").args(&args.command);
-    handoff.supervise(&mut command, args.failure_fd, network, &args.keep_fds)
+    let inputs = plan::MountInputs::new(&snapshot).map_err(Rejected::rule)?;
+    let reentry = plan::Reentry {
+        executable: &executable,
+        prefix: reentry_prefix,
+        target: &args.command,
+        profile_fd: profile_fd.as_raw_fd(),
+        setup_fd: handoff.writer_fd(),
+        mount_args_fd: inputs.args_fd(),
+        keep_fds: &args.keep_fds,
+        reasons,
+    };
+    let mut command = plan::command(network, die_with_parent, &reentry, |_| {});
+    handoff.supervise(
+        &mut command,
+        args.failure_fd,
+        network,
+        &args.keep_fds,
+        reasons,
+        hooks,
+    )
 }
 
 fn write_inner_launch(
     inner: InnerProfile,
     signals: handoff::PayloadSignals,
-) -> Result<File, FailureReason> {
-    let unavailable = |_| FailureReason::RuleRejected;
-    let mut fd = memfd(c"ck-bwrap-profile").map_err(unavailable)?;
-    serde_json::to_writer(&mut fd, &InnerLaunch { inner, signals })
-        .map_err(|_| FailureReason::RuleRejected)?;
-    fd.rewind().map_err(unavailable)?;
+) -> Result<File, Rejected> {
+    let mut fd = memfd(c"ck-bwrap-profile").map_err(Rejected::rule)?;
+    serde_json::to_writer(&mut fd, &InnerLaunch { inner, signals }).map_err(Rejected::rule)?;
+    fd.rewind().map_err(Rejected::rule)?;
     Ok(fd)
-}
-
-fn append_mounts(command: &mut Command, snapshot: Snapshot) -> io::Result<(File, Vec<File>)> {
-    // Each ro-bind-data operation consumes and closes its own source FD. The
-    // kernel keeps the sources alive across exec without putting them on disk.
-    let mut files = Vec::new();
-    let mut argv = Vec::new();
-    for (path, mount) in &snapshot.mounts {
-        let path = path.as_os_str().as_bytes();
-        let mut append = |args: &[&[u8]]| {
-            for arg in args {
-                argv.extend_from_slice(arg);
-                argv.push(0);
-            }
-        };
-        match mount {
-            Mount::Guard => append(&[b"--dev-bind", path, path]),
-            Mount::WriteException => append(&[b"--bind", path, path]),
-            Mount::ReadOnly | Mount::DeferredReadOnly | Mount::ReadException => {
-                append(&[b"--ro-bind", path, path])
-            }
-            Mount::EmptyDir => {
-                append(&[b"--perms", b"0555", b"--tmpfs", path, b"--remount-ro", path])
-            }
-            Mount::NoSearchDir => {
-                append(&[b"--perms", b"0000", b"--tmpfs", path, b"--remount-ro", path])
-            }
-            // Bubblewrap sources binds in the host mount tree. On the destination
-            // side it needs to create only placeholders inside this private tmpfs.
-            Mount::PrivateDir => append(&[b"--perms", b"0755", b"--tmpfs", path]),
-            Mount::EmptyFile => {
-                let file = memfd(c"ck-bwrap-mask")?;
-                let fd = file.as_raw_fd().to_string();
-                append(&[b"--perms", b"0444", b"--ro-bind-data", fd.as_bytes(), path]);
-                files.push(file);
-            }
-        }
-    }
-    if let Some((source, alias)) = &snapshot.executable_bind {
-        for arg in [
-            b"--ro-bind".as_slice(),
-            source.as_os_str().as_bytes(),
-            alias.as_os_str().as_bytes(),
-        ] {
-            argv.extend_from_slice(arg);
-            argv.push(0);
-        }
-    }
-    // Remount only the tmpfs, not its writable exception submounts.
-    for (path, mount) in &snapshot.mounts {
-        if *mount == Mount::PrivateDir {
-            argv.extend_from_slice(b"--remount-ro\0");
-            argv.extend_from_slice(path.as_os_str().as_bytes());
-            argv.push(0);
-        }
-    }
-    // The inventory can outgrow execve's argument-vector limit on large homes.
-    let mut mount_args = memfd(c"ck-bwrap-args")?;
-    mount_args.write_all(&argv)?;
-    mount_args.rewind()?;
-    command
-        .arg("--args")
-        .arg(mount_args.as_raw_fd().to_string());
-    Ok((mount_args, files))
-}
-
-#[cfg(test)]
-pub(super) fn golden_mount_args(profile: &SandboxProfile, root: &Path) -> String {
-    use std::io::Read;
-    let exe = std::env::current_exe().unwrap();
-    let snapshot = Snapshot::take(profile, &exe).unwrap();
-    let mut command = bwrap_command(Path::new(BWRAP), profile.network);
-    let (mut file, _data) = append_mounts(&mut command, snapshot).unwrap();
-    let mut args = Vec::new();
-    file.read_to_end(&mut args).unwrap();
-    let root = root.to_str().unwrap();
-    let fields = args
-        .split(|&byte| byte == 0)
-        .filter(|arg| !arg.is_empty())
-        .map(|arg| std::str::from_utf8(arg).unwrap())
-        .collect::<Vec<_>>();
-    // Drop the host temp directory's ancestor guards, not the fixture's guard.
-    let start = fields.iter().position(|&arg| arg == root).unwrap() - 1;
-    let mut redact = false;
-    // Arguments before --args are not in the file holding the mount arguments.
-    let base = command
-        .get_args()
-        .take_while(|arg| *arg != "--args")
-        .map(|arg| format!("{}\n", arg.to_str().unwrap()))
-        .collect::<String>();
-    base + &fields[start..]
-        .iter()
-        .map(|arg| {
-            let value = if redact {
-                "<data-fd>".into()
-            } else {
-                arg.replace(root, "/fixture")
-            };
-            redact = *arg == "--ro-bind-data";
-            value + "\n"
-        })
-        .collect::<String>()
 }
 
 fn memfd(name: &std::ffi::CStr) -> io::Result<File> {
@@ -384,26 +362,252 @@ fn memfd(name: &std::ffi::CStr) -> io::Result<File> {
     Ok(unsafe { File::from_raw_fd(fd as RawFd) })
 }
 
-pub(super) fn apply_inner(args: &LaunchArgs) -> Result<(), FailureReason> {
-    let fd = args.profile_fd.ok_or(FailureReason::ProfileInvalid)?;
-    let failure_fd = args.failure_fd.ok_or(FailureReason::ProfileInvalid)?;
+pub(super) fn apply_inner(args: &LaunchArgs, hooks: &mut dyn LaunchHooks) -> Result<(), Rejected> {
+    let fd = args
+        .profile_fd
+        .ok_or_else(|| Rejected::invalid("bubblewrap re-entry requires a profile descriptor"))?;
+    if args.channel_fd().is_none() {
+        return Err(Rejected::invalid(
+            "bubblewrap re-entry requires a setup descriptor",
+        ));
+    }
     let bytes = read_profile_fd(fd)?;
-    let InnerLaunch { inner, signals } =
-        serde_json::from_slice(&bytes).map_err(|_| FailureReason::ProfileInvalid)?;
+    let InnerLaunch { inner, signals } = serde_json::from_slice(&bytes).map_err(|error| {
+        Rejected::invalid(format!("invalid bubblewrap re-entry envelope: {error}"))
+    })?;
     let profile = &inner.profile;
     if profile.v != SANDBOX_PROFILE_VERSION {
-        return Err(FailureReason::ProfileVersionMismatch);
+        return Err(version_mismatch(profile.v));
     }
     if profile.linux_mounts.is_some() {
-        return Err(FailureReason::ProfileInvalid);
+        return Err(Rejected::invalid(
+            "bubblewrap re-entry cannot carry a mount policy",
+        ));
     }
     let applied = landlock_backend::apply_inside_bubblewrap(profile).map_err(landlock_error)?;
-    verify_denies(&profile.must_be_denied_after_apply)?;
-    verify_denies(&profile.denied_when_mounts_apply)?;
-    emit_linux_warning(profile, &applied);
-    eprintln!("{}", inner.mount_report());
-    // Distinguish an early bubblewrap exit from an empty pipe at target exec.
-    super::write_marker_fd(failure_fd, handoff::COMPLETE)
-        .map_err(|_| FailureReason::RuleRejected)?;
-    signals.restore().map_err(|_| FailureReason::RuleRejected)
+    let checks = AppliedChecks::new(profile, true);
+    check_denies(hooks, &checks)?;
+    report_landlock(profile, &applied, hooks);
+    hooks.report(&LaunchEvent::MountReport {
+        backend: mount_backend(profile),
+        profile,
+        unenforced: &inner.unenforced,
+    });
+    after_apply(hooks, &checks)?;
+    signals.restore().map_err(|error| {
+        Rejected::rule(format!(
+            "cannot restore payload signal dispositions: {error}"
+        ))
+    })
+}
+
+pub(super) fn acknowledge_setup(args: &LaunchArgs) -> Result<(), Rejected> {
+    // Acknowledge only once the next fallible operation is target exec, so
+    // Caller mode can distinguish sandbox setup failures from exec failures.
+    let fd = args.channel_fd().expect("validated re-entry descriptor");
+    super::write_marker_fd(fd, handoff::COMPLETE)
+        .map_err(|error| Rejected::rule(format!("cannot acknowledge bubblewrap setup: {error}")))
+}
+
+pub(super) fn mark_setup_failure(fd: RawFd) {
+    let _ = super::write_marker_fd(fd, handoff::FAILED);
+}
+
+#[cfg(test)]
+mod hook_tests {
+    use super::*;
+    use std::cell::RefCell;
+    use std::{fs, os::unix::fs::symlink};
+
+    fn mount_fixture(root: &Path) -> SandboxProfile {
+        let mut profile = SandboxProfile::build(
+            vec![],
+            vec![],
+            vec![],
+            vec![],
+            vec![],
+            vec![],
+            vec![],
+            root.to_owned(),
+        )
+        .unwrap();
+        profile.reads = ReadPolicy::DenyList;
+        profile.linux_mounts = Some(Default::default());
+        profile
+    }
+
+    #[test]
+    fn bubblewrap_before_hook_runs_after_probe_and_can_refuse_before_snapshot() {
+        struct Hooks<'a> {
+            order: &'a RefCell<Vec<&'static str>>,
+            refuse: bool,
+        }
+
+        impl LaunchHooks for Hooks<'_> {
+            fn report(&mut self, event: &LaunchEvent<'_>) {
+                assert!(matches!(
+                    event,
+                    LaunchEvent::BackendSelected {
+                        backend: NativeBackend::Bubblewrap
+                    }
+                ));
+                self.order.borrow_mut().push("selected");
+            }
+
+            fn before_bubblewrap(
+                &mut self,
+                plan: &MountPlan<'_>,
+            ) -> Result<(), super::super::HookError> {
+                assert_eq!(plan.policy().no_search_dirs.len(), 1);
+                assert_eq!(plan.profile().denied_when_mounts_apply.len(), 1);
+                self.order.borrow_mut().push("before");
+                if self.refuse {
+                    return Err(super::super::HookError::new("refused before snapshot"));
+                }
+                Ok(())
+            }
+
+            fn after_apply(
+                &mut self,
+                _: &AppliedChecks<'_>,
+            ) -> Result<(), super::super::HookError> {
+                panic!("a refused launch did not apply confinement");
+            }
+        }
+
+        let root = tempfile::tempdir().unwrap();
+        let mut profile = mount_fixture(root.path());
+        profile.linux_mounts = Some(LinuxMountPolicy {
+            // A snapshot refuses this nonexistent anchor. Getting the hook's
+            // diagnostic instead proves it was called before that snapshot.
+            no_search_dirs: vec![root.path().join("absent")],
+            ..Default::default()
+        });
+        profile.denied_when_mounts_apply = vec![root.path().join("absent/assertion")];
+        let profile = canonicalize_mount_profile(profile, true).unwrap();
+        for (refuse, reason, detail) in [
+            (true, FailureReason::RuleRejected, "refused before snapshot"),
+            (
+                false,
+                FailureReason::ProfileInvalid,
+                "denied_when_mounts_apply path does not exist:",
+            ),
+        ] {
+            let order = RefCell::new(Vec::new());
+            let error = launch_with_probe(
+                &LaunchArgs::default(),
+                profile.clone(),
+                &[],
+                &mut Hooks {
+                    order: &order,
+                    refuse,
+                },
+                true,
+                ReasonDelivery::FailureFd,
+                |_| {
+                    order.borrow_mut().push("probe");
+                    Ok(None)
+                },
+            )
+            .unwrap_err();
+            let Fault::Local(error) = error else {
+                panic!("expected a local refusal")
+            };
+            assert_eq!(error.reason, reason);
+            assert!(error.detail.starts_with(detail), "{error:?}");
+            assert_eq!(order.into_inner(), ["probe", "selected", "before"]);
+        }
+    }
+
+    fn assert_noncanonical_mount_assertion(
+        declaration: &str,
+        mut prepare: impl FnMut(&Path, &Path),
+    ) {
+        struct Prepare<F>(F);
+
+        impl<F: FnMut(&Path)> LaunchHooks for Prepare<F> {
+            fn before_bubblewrap(
+                &mut self,
+                plan: &MountPlan<'_>,
+            ) -> Result<(), super::super::HookError> {
+                (self.0)(&plan.profile().denied_when_mounts_apply[0]);
+                Ok(())
+            }
+        }
+
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path().canonicalize().unwrap();
+        let mut profile = mount_fixture(&root);
+        profile.denied_when_mounts_apply = vec![root.join(declaration)];
+        // If validation accepts the assertion, the missing no-search directory
+        // fails snapshotting before the test can start bubblewrap.
+        profile.linux_mounts.as_mut().unwrap().no_search_dirs = vec![root.join("missing-anchor")];
+        let profile = canonicalize_mount_profile(profile, true).unwrap();
+        let error = launch_with_probe(
+            &LaunchArgs::default(),
+            profile,
+            &[],
+            &mut Prepare(|path: &Path| prepare(&root, path)),
+            true,
+            ReasonDelivery::FailureFd,
+            |_| Ok(None),
+        )
+        .unwrap_err();
+        let Fault::Local(error) = error else {
+            panic!("expected a local refusal")
+        };
+        assert_eq!(error.reason, FailureReason::ProfileInvalid, "{error:?}");
+        assert_eq!(
+            error.detail,
+            format!(
+                "denied_when_mounts_apply requires a canonical absolute path: {}",
+                root.join(declaration).display()
+            )
+        );
+    }
+
+    #[test]
+    fn deferred_mount_assertion_rejects_symlink_leaf() {
+        assert_noncanonical_mount_assertion("marker", |root, path| {
+            let file = root.join("different-file");
+            fs::write(&file, b"fixture").unwrap();
+            symlink(file, path).unwrap();
+        });
+    }
+
+    #[test]
+    fn deferred_mount_assertion_rejects_symlink_ancestor() {
+        assert_noncanonical_mount_assertion("alias/marker", |root, _| {
+            let dir = root.join("real-directory");
+            fs::create_dir(&dir).unwrap();
+            fs::write(dir.join("marker"), b"fixture").unwrap();
+            symlink(dir, root.join("alias")).unwrap();
+        });
+    }
+
+    #[test]
+    fn deferred_mount_assertion_rejects_noncanonical_spelling() {
+        assert_noncanonical_mount_assertion("child/../marker", |root, _| {
+            fs::create_dir(root.join("child")).unwrap();
+            fs::write(root.join("marker"), b"fixture").unwrap();
+        });
+        assert_noncanonical_mount_assertion("./marker", |root, _| {
+            fs::write(root.join("marker"), b"fixture").unwrap();
+        });
+    }
+
+    #[test]
+    fn deferred_mount_assertion_keeps_declared_regular_file_in_inner_profile() {
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path().canonicalize().unwrap();
+        let file = root.join("marker");
+        let mut profile = mount_fixture(&root);
+        profile.denied_when_mounts_apply = vec![file.clone()];
+        let profile = canonicalize_mount_profile(profile, true).unwrap();
+        fs::write(&file, b"fixture").unwrap();
+        profile.validate_deferred_mount_assertions().unwrap();
+        let mounts = Snapshot::take(&profile, &std::env::current_exe().unwrap()).unwrap();
+        let inner = prepare_inner(profile, &mounts);
+        assert_eq!(inner.profile.denied_when_mounts_apply, [file]);
+    }
 }

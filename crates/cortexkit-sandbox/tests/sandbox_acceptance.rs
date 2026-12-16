@@ -131,6 +131,75 @@ fn launcher_contract_rejects_bad_profile_data_without_leaking_arguments() {
 }
 
 #[test]
+fn launcher_cli_rejects_the_private_setup_only_descriptor() {
+    let root = tempfile::tempdir().unwrap();
+    let bytes = serde_json::to_vec(&profile(root.path())).unwrap();
+    expect_failure(
+        &bytes,
+        &["--setup-fd=9"],
+        &["/bin/echo", "must not run"],
+        "profile_invalid",
+    );
+}
+
+#[test]
+fn launcher_default_failure_output_is_exact() {
+    let (mut child, failure) = launcher(b"invalid JSON", None, &[], &["/bin/echo", "must not run"]);
+    let output = child.output().unwrap();
+    drop(child);
+    assert_eq!(output.status.code(), Some(78));
+    assert_eq!(output.stderr, b"ck-sandbox-launch: profile_invalid\n");
+    assert_eq!(read_failure(failure), "profile_invalid\n");
+    assert!(output.stdout.is_empty());
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn launcher_legacy_refuses_missing_mount_assertion_before_probing() {
+    let root = tempfile::tempdir().unwrap();
+    let mut profile = profile(root.path());
+    profile.linux_mounts = Some(Default::default());
+    profile.landlock_fallback = cortexkit_sandbox::LandlockFallback::Degrade;
+    profile.denied_when_mounts_apply = vec![root.path().join("missing")];
+    let bytes = serde_json::to_vec(&profile).unwrap();
+    let (mut child, failure) = launcher(&bytes, None, &[], &["/bin/echo", "must not run"]);
+    let output = child.output().unwrap();
+    drop(child);
+    assert_eq!(output.status.code(), Some(78));
+    assert_eq!(output.stderr, b"ck-sandbox-launch: profile_invalid\n");
+    assert_eq!(read_failure(failure), "profile_invalid\n");
+    assert!(output.stdout.is_empty());
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+#[ignore = "requires native Landlock ABI 3 or newer"]
+fn landlock_default_output_and_target_exec_status_are_exact() {
+    let root = tempfile::tempdir().unwrap();
+    let mut profile = profile(root.path());
+    profile.reads = ReadPolicy::DenyList;
+    profile.scope_signals = true;
+    profile.loopback_tcp_connect_deny = vec![1776];
+    let abi = cortexkit_sandbox::probe_native()
+        .effective_landlock_abi
+        .expect("this case requires native Landlock");
+    let scope = if abi >= 6 {
+        "same_command"
+    } else {
+        "not_enforced"
+    };
+    let bytes = serde_json::to_vec(&profile).unwrap();
+    let missing = root.path().join("missing");
+    let (mut child, failure) = launcher(&bytes, None, &[], &[missing.to_str().unwrap()]);
+    let output = child.output().unwrap();
+    drop(child);
+    assert_eq!(output.status.code(), Some(78));
+    assert_eq!(output.stderr, format!("sandbox-launch: signal_scope={scope}\nsandbox-launch: reads=deny_list backend=landlock unenforced=[loopback_tcp_connect_deny]\nck-sandbox-launch: target_exec_failed\n").as_bytes());
+    assert_eq!(read_failure(failure), "target_exec_failed\n");
+    assert!(output.stdout.is_empty());
+}
+
+#[test]
 fn launcher_rejects_invalid_kept_fds_before_starting_target() {
     let root = tempfile::tempdir().unwrap();
     let bytes = serde_json::to_vec(&profile(root.path())).unwrap();
@@ -629,6 +698,29 @@ fn bubblewrap_controls_and_handoff() {
 
 #[cfg(target_os = "linux")]
 #[test]
+#[ignore = "requires active bubblewrap and Landlock"]
+fn bubblewrap_default_mount_output_is_exact() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path().canonicalize().unwrap();
+    let mut profile = profile(&root);
+    profile.reads = ReadPolicy::DenyList;
+    let prefix = root.join("credential-prefix");
+    profile.linux_mounts = Some(cortexkit_sandbox::LinuxMountPolicy {
+        credential_mask_prefixes: vec![prefix.clone()],
+        ..Default::default()
+    });
+    let bytes = serde_json::to_vec(&profile).unwrap();
+    let (mut child, failure) = launcher(&bytes, None, &[], &["/bin/echo", "mounted"]);
+    let output = child.output().unwrap();
+    drop(child);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert_eq!(output.stdout, b"mounted\n");
+    assert_eq!(read_failure(failure), "");
+    assert_eq!(output.stderr, format!("sandbox-launch: reads=deny_list backend=bwrap unenforced=[credential_filename_prefix_future_entries_unenforced_on_bwrap:{}*]\n", prefix.display()).as_bytes());
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn bubblewrap_kept_fds_with_network_off() {
     let root = tempfile::tempdir().unwrap();
     let mut profile = profile(root.path());
@@ -935,23 +1027,30 @@ fn landlock_fallback_is_opt_in_and_only_skips_mount_checks() {
 
     profile.landlock_fallback = LandlockFallback::Degrade;
     profile.reads = ReadPolicy::DenyList;
+    let masked = root.join("mount-only-directory");
+    fs::create_dir(&masked).unwrap();
+    profile.linux_mounts.as_mut().unwrap().no_search_dirs = vec![masked.clone()];
     let bytes = serde_json::to_vec(&profile).unwrap();
     let (mut command, failure) =
         launcher(&bytes, None, &[], &["/bin/cat", check.to_str().unwrap()]);
     let output = command.output().unwrap();
     drop(command);
     assert_eq!(read_failure(failure), "", "{output:?}");
-    assert!(output.status.success(), "{output:?}");
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
     assert_eq!(output.stdout, b"fixture");
-    let diagnostics = String::from_utf8_lossy(&output.stderr);
-    assert!(diagnostics.contains(reason), "{diagnostics}");
-    assert!(
-        diagnostics.contains("denied_when_mounts_apply:"),
-        "{diagnostics}"
+    let dropped = format!(
+        "denied_when_mounts_apply:{},mask:{}",
+        check.display(),
+        masked.display()
     );
-    assert!(
-        diagnostics.contains(check.to_str().unwrap()),
-        "{diagnostics}"
+    let entries = if reason == "bubblewrap_missing" {
+        format!("bubblewrap_missing,{dropped}")
+    } else {
+        format!("{dropped},user_namespaces_blocked")
+    };
+    assert_eq!(
+        output.stderr,
+        format!("sandbox-launch: profile=deny_list unenforced=[{entries}] (bubblewrap unavailable; using direct Landlock)\n").as_bytes()
     );
 
     profile.must_be_denied_after_apply.push(check);

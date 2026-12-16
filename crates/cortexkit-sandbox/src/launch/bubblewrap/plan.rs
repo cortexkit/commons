@@ -1,0 +1,259 @@
+use super::{bwrap_command, memfd, Mount, Snapshot, BWRAP};
+#[cfg(any(test, feature = "test-support"))]
+use crate::SandboxProfile;
+use crate::{NetworkPolicy, ReasonDelivery};
+#[cfg(any(test, feature = "test-support"))]
+use std::ffi::OsStr;
+use std::ffi::OsString;
+use std::fs::File;
+use std::io::{self, Seek, Write};
+use std::os::fd::{AsRawFd, RawFd};
+use std::os::unix::ffi::OsStrExt;
+use std::path::Path;
+use std::process::Command;
+
+/// Inputs for a bubblewrap re-entry envelope. Descriptor numbers need not be
+/// open when planning. `keep_fds` is in the order used by the launcher (ascending).
+#[derive(Debug)]
+pub struct Reentry<'a> {
+    pub executable: &'a Path,
+    pub prefix: &'a [OsString],
+    pub target: &'a [OsString],
+    pub profile_fd: RawFd,
+    pub setup_fd: RawFd,
+    pub mount_args_fd: RawFd,
+    pub keep_fds: &'a [RawFd],
+    pub reasons: ReasonDelivery,
+}
+
+/// What a descriptor argument is used for, independent of the allocated number.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[non_exhaustive]
+pub enum DescriptorRole {
+    MountArgs,
+    EmptyFile,
+    InnerProfile,
+    InnerSetup,
+    Kept,
+}
+
+/// The index of a descriptor number, in either `argv` or `mount_args`.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[non_exhaustive]
+pub struct DescriptorArg {
+    pub index: usize,
+    pub in_mount_args: bool,
+    pub role: DescriptorRole,
+}
+
+#[cfg(any(test, feature = "test-support"))]
+#[derive(Debug)]
+#[non_exhaustive]
+pub struct BubblewrapPlan {
+    pub program: OsString,
+    /// Arguments excluding argv[0]. Includes the launcher prefix and target.
+    pub argv: Vec<OsString>,
+    /// Ordered arguments in the `--args` descriptor, without NUL delimiters.
+    pub mount_args: Vec<OsString>,
+    pub descriptors: Vec<DescriptorArg>,
+}
+
+/// Snapshot the supplied canonical profile and render the actual bubblewrap
+/// arguments without starting it or allocating descriptors. Only the empty
+/// file source numbers are synthesized; other numbers are taken from `reentry`.
+#[cfg(any(test, feature = "test-support"))]
+pub fn plan_bubblewrap(
+    profile: &SandboxProfile,
+    reentry: &Reentry<'_>,
+) -> Result<BubblewrapPlan, String> {
+    if profile.linux_mounts.is_none() {
+        return Err("a Linux mount policy is required".into());
+    }
+    let snapshot = Snapshot::take(profile, reentry.executable)?;
+    let mut descriptors = Vec::new();
+    let used = [reentry.mount_args_fd, reentry.setup_fd, reentry.profile_fd];
+    let mut synthetic =
+        (3..=RawFd::MAX).filter(|fd| !used.contains(fd) && !reentry.keep_fds.contains(fd));
+    let mount = mount_arguments(
+        &snapshot,
+        || {
+            synthetic
+                .next()
+                .ok_or_else(|| io::Error::other("no free descriptor number"))
+        },
+        |arg| descriptors.push(arg),
+    )
+    .map_err(|error| error.to_string())?;
+    let command = command(profile.network, profile.die_with_parent, reentry, |arg| {
+        descriptors.push(arg)
+    });
+    let mount_args = mount
+        .bytes
+        .strip_suffix(&[0])
+        .map_or_else(Vec::new, |bytes| {
+            bytes
+                .split(|&byte| byte == 0)
+                .map(|arg| OsStr::from_bytes(arg).to_owned())
+                .collect()
+        });
+    Ok(BubblewrapPlan {
+        program: command.get_program().to_owned(),
+        argv: command.get_args().map(OsStr::to_owned).collect(),
+        mount_args,
+        descriptors,
+    })
+}
+
+pub(super) fn command(
+    network: NetworkPolicy,
+    die_with_parent: bool,
+    reentry: &Reentry<'_>,
+    mut descriptor: impl FnMut(DescriptorArg),
+) -> Command {
+    let mut command = bwrap_command(Path::new(BWRAP), network);
+    if die_with_parent {
+        command.arg("--die-with-parent");
+    }
+    let mut append_fd = |command: &mut Command, flag: &str, fd: RawFd, role| {
+        command.arg(flag);
+        descriptor(DescriptorArg {
+            index: command.get_args().len(),
+            in_mount_args: false,
+            role,
+        });
+        command.arg(fd.to_string());
+    };
+    append_fd(
+        &mut command,
+        "--args",
+        reentry.mount_args_fd,
+        DescriptorRole::MountArgs,
+    );
+    command
+        .arg("--")
+        .arg(reentry.executable)
+        .args(reentry.prefix)
+        .arg("--bwrap-inner");
+    append_fd(
+        &mut command,
+        "--profile-fd",
+        reentry.profile_fd,
+        DescriptorRole::InnerProfile,
+    );
+    append_fd(
+        &mut command,
+        if reentry.reasons == ReasonDelivery::Caller {
+            "--setup-fd"
+        } else {
+            "--failure-fd"
+        },
+        reentry.setup_fd,
+        DescriptorRole::InnerSetup,
+    );
+    for &fd in reentry.keep_fds {
+        append_fd(&mut command, "--keep-fd", fd, DescriptorRole::Kept);
+    }
+    command.arg("--").args(reentry.target);
+    command
+}
+
+pub(super) struct MountInputs {
+    args: File,
+    _empty_files: Vec<File>,
+}
+
+impl MountInputs {
+    pub(super) fn new(snapshot: &Snapshot) -> io::Result<Self> {
+        // Each ro-bind-data operation consumes its own source FD. Keep the
+        // sources alive across exec without putting them on disk.
+        let mut files = Vec::new();
+        let mount = mount_arguments(
+            snapshot,
+            || {
+                let file = memfd(c"ck-bwrap-mask")?;
+                let fd = file.as_raw_fd();
+                files.push(file);
+                Ok(fd)
+            },
+            |_| {},
+        )?;
+        // A large inventory can exceed execve's argument-vector limit.
+        let mut args = memfd(c"ck-bwrap-args")?;
+        args.write_all(&mount.bytes)?;
+        args.rewind()?;
+        Ok(Self {
+            args,
+            _empty_files: files,
+        })
+    }
+
+    pub(super) fn args_fd(&self) -> RawFd {
+        self.args.as_raw_fd()
+    }
+}
+
+#[derive(Default)]
+struct MountArgs {
+    bytes: Vec<u8>,
+    count: usize,
+}
+
+impl MountArgs {
+    fn append(&mut self, args: &[&[u8]]) {
+        for arg in args {
+            self.bytes.extend_from_slice(arg);
+            self.bytes.push(0);
+        }
+        self.count += args.len();
+    }
+}
+
+fn mount_arguments(
+    snapshot: &Snapshot,
+    mut empty_fd: impl FnMut() -> io::Result<RawFd>,
+    mut descriptor: impl FnMut(DescriptorArg),
+) -> io::Result<MountArgs> {
+    let mut argv = MountArgs::default();
+    for (path, mount) in &snapshot.mounts {
+        let path = path.as_os_str().as_bytes();
+        match mount {
+            Mount::Guard => argv.append(&[b"--dev-bind", path, path]),
+            Mount::WriteException => argv.append(&[b"--bind", path, path]),
+            Mount::ReadOnly | Mount::DeferredReadOnly | Mount::ReadException => {
+                argv.append(&[b"--ro-bind", path, path]);
+            }
+            Mount::EmptyDir => {
+                argv.append(&[b"--perms", b"0555", b"--tmpfs", path, b"--remount-ro", path])
+            }
+            Mount::NoSearchDir => {
+                argv.append(&[b"--perms", b"0000", b"--tmpfs", path, b"--remount-ro", path])
+            }
+            // The private tmpfs needs only placeholders for binds from the host.
+            Mount::PrivateDir => argv.append(&[b"--perms", b"0755", b"--tmpfs", path]),
+            Mount::EmptyFile => {
+                let fd = empty_fd()?.to_string();
+                argv.append(&[b"--perms", b"0444", b"--ro-bind-data"]);
+                descriptor(DescriptorArg {
+                    index: argv.count,
+                    in_mount_args: true,
+                    role: DescriptorRole::EmptyFile,
+                });
+                argv.append(&[fd.as_bytes(), path]);
+            }
+        }
+    }
+    if let Some((source, alias)) = &snapshot.executable_bind {
+        argv.append(&[
+            b"--ro-bind",
+            source.as_os_str().as_bytes(),
+            alias.as_os_str().as_bytes(),
+        ]);
+    }
+    // Remount only the tmpfs, not its writable exception submounts.
+    for (path, mount) in &snapshot.mounts {
+        if *mount == Mount::PrivateDir {
+            argv.append(&[b"--remount-ro", path.as_os_str().as_bytes()]);
+        }
+    }
+    Ok(argv)
+}

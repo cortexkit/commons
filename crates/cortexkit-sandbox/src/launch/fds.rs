@@ -31,10 +31,13 @@ pub(super) fn close_inherited(
     profile: Option<RawFd>,
     failure: Option<RawFd>,
     keep_fds: &[RawFd],
+    caller_fds: &[RawFd],
 ) -> io::Result<()> {
     let mut keep: Vec<_> = profile.into_iter().chain(failure).collect();
     keep.extend_from_slice(keep_fds);
+    keep.extend_from_slice(caller_fds);
     keep.sort_unstable();
+    keep.dedup();
     #[cfg(target_os = "linux")]
     {
         let close = |start: u32, end: u32| {
@@ -93,7 +96,7 @@ mod tests {
                 libc::close(fd);
             }
         }
-        super::close_inherited(Some(3), Some(4), &[7, 9]).unwrap();
+        super::close_inherited(Some(3), Some(4), &[7], &[9]).unwrap();
         let closed = unsafe { libc::fcntl(10, libc::F_GETFD) } < 0;
         let markers = kept
             .into_iter()

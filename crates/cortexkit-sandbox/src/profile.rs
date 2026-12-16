@@ -554,6 +554,22 @@ impl SandboxProfile {
         })
     }
 
+    #[cfg(target_os = "linux")]
+    pub(crate) fn validate_deferred_mount_assertions(&self) -> Result<(), SandboxProfileError> {
+        for path in &self.denied_when_mounts_apply {
+            let canonical = canonicalize_required_path(path, "denied_when_mounts_apply")?;
+            // Path equality ignores some lexical differences. Require the exact
+            // spelling so Inner checks the name declared before the hook ran.
+            if canonical.as_os_str() != path.as_os_str() {
+                return Err(SandboxProfileError::new(format!(
+                    "denied_when_mounts_apply requires a canonical absolute path: {}",
+                    path.display()
+                )));
+            }
+        }
+        Ok(())
+    }
+
     pub fn write_allow_roots(&self) -> Vec<&Path> {
         let mut roots: Vec<&Path> = self
             .writable_roots
@@ -655,17 +671,21 @@ fn canonicalize_required_paths(
 ) -> Result<Vec<PathBuf>, SandboxProfileError> {
     let mut canonical = Vec::with_capacity(paths.len());
     for path in paths {
-        validate_absolute(&path, field)?;
-        canonical.push(canonicalize_path(&path).map_err(|error| {
-            SandboxProfileError::new(format!(
-                "{field} path does not exist: {}: {error}",
-                path.display()
-            ))
-        })?);
+        canonical.push(canonicalize_required_path(&path, field)?);
     }
     canonical.sort_unstable();
     canonical.dedup();
     Ok(canonical)
+}
+
+fn canonicalize_required_path(path: &Path, field: &str) -> Result<PathBuf, SandboxProfileError> {
+    validate_absolute(path, field)?;
+    canonicalize_path(path).map_err(|error| {
+        SandboxProfileError::new(format!(
+            "{field} path does not exist: {}: {error}",
+            path.display()
+        ))
+    })
 }
 
 /// Exact-file exceptions share the writable-file provenance, so a transient Git

@@ -342,7 +342,20 @@ impl Snapshot {
                     path.display()
                 ));
             }
-            self.mounts.insert(path, Mount::NoSearchDir);
+            // A descendant mount would disappear under an empty directory mask.
+            // Deny search at the outermost mask so lookup fails with permission
+            // denied rather than returning a missing descendant.
+            let anchor = path
+                .ancestors()
+                .filter(|ancestor| {
+                    matches!(
+                        self.mounts.get(*ancestor),
+                        Some(Mount::EmptyDir | Mount::NoSearchDir)
+                    )
+                })
+                .last()
+                .unwrap_or(&path);
+            self.mounts.insert(anchor.to_owned(), Mount::NoSearchDir);
         }
         Ok(())
     }
