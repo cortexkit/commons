@@ -10,6 +10,9 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::Duration;
 
+#[path = "support/descriptor_target.rs"]
+mod descriptor_probe;
+
 fn profile(root: &Path) -> SandboxProfile {
     let write = root.join("writable");
     fs::create_dir_all(&write).unwrap();
@@ -237,6 +240,45 @@ fn launcher_rejects_invalid_kept_fds_before_starting_target() {
     }
 }
 
+const STDOUT_MARKER: &str = "target stdout follows:\n";
+
+#[test]
+fn descriptor_target() {
+    let Some(mode) = std::env::var_os("CK_SANDBOX_DESCRIPTOR_TARGET") else {
+        return;
+    };
+    descriptor_probe::report_open_fds();
+    if mode == "stdio" {
+        print!("{STDOUT_MARKER}");
+        let mut entry = String::new();
+        io::stdin().read_line(&mut entry).unwrap();
+        print!("{}:{entry}", std::env::var("SANDBOX_FIXTURE").unwrap());
+        eprintln!("stderr");
+        std::process::exit(78);
+    }
+    let fd: RawFd = mode.to_str().unwrap().parse().unwrap();
+    let message = b"kept descriptor works\n";
+    // SAFETY: write only borrows the inherited socket and the live buffer.
+    let written = unsafe { libc::write(fd, message.as_ptr().cast(), message.len()) };
+    assert_eq!(written, message.len() as isize);
+}
+
+fn descriptor_target_profile(profile: &SandboxProfile, executable: &Path) -> Vec<u8> {
+    let mut profile = profile.clone();
+    profile.read_allow.push(executable.to_owned());
+    serde_json::to_vec(&profile).unwrap()
+}
+
+fn descriptor_target_command(executable: &Path) -> [&str; 5] {
+    [
+        executable.to_str().unwrap(),
+        "--exact",
+        "descriptor_target",
+        "--nocapture",
+        "--quiet",
+    ]
+}
+
 fn assert_kept_fds(profile: &SandboxProfile) {
     let (mut reader, writer) = UnixStream::pair().unwrap();
     reader
@@ -246,21 +288,9 @@ fn assert_kept_fds(profile: &SandboxProfile) {
     let unnamed = File::open("/dev/null").unwrap();
     let keep = writer.as_raw_fd().to_string();
     let keep_again = also_kept.as_raw_fd().to_string();
-    let close = unnamed.as_raw_fd().to_string();
-    let target = [
-        "/bin/bash",
-        "-c",
-        r#"
-        if ( : <&"$3" ) 2>/dev/null; then echo 'unnamed descriptor survived' >&2; exit 90; fi
-        printf 'kept descriptor works\n' >&"$1" || exit 91
-        ( : <&"$2" ) || exit 92
-        "#,
-        "kept-fds",
-        &keep,
-        &keep_again,
-        &close,
-    ];
-    let bytes = serde_json::to_vec(profile).unwrap();
+    let executable = std::env::current_exe().unwrap();
+    let target = descriptor_target_command(&executable);
+    let bytes = descriptor_target_profile(profile, &executable);
     let (mut child, failure) = launcher_with_fds(
         &bytes,
         &[
@@ -273,11 +303,15 @@ fn assert_kept_fds(profile: &SandboxProfile) {
             child.args(["--keep-fd", &keep, &format!("--keep-fd={keep_again}")]);
         },
     );
-    let output = child.output().unwrap();
+    let output = child
+        .env("CK_SANDBOX_DESCRIPTOR_TARGET", &keep)
+        .output()
+        .unwrap();
     drop(child);
-    drop(writer);
     assert_eq!(read_failure(failure), "", "{output:?}");
     assert!(output.status.success(), "{output:?}");
+    descriptor_probe::assert_open_fds(&output, &[writer.as_raw_fd(), also_kept.as_raw_fd()]);
+    drop(writer);
     let mut message = String::new();
     reader.read_to_string(&mut message).unwrap();
     assert_eq!(message, "kept descriptor works\n");
@@ -285,15 +319,13 @@ fn assert_kept_fds(profile: &SandboxProfile) {
 
 fn process_io_contract(profile: &SandboxProfile) {
     let leak = File::open("/dev/null").unwrap();
-    let fd = leak.as_raw_fd().to_string();
-    let bytes = serde_json::to_vec(profile).unwrap();
-    let (mut command, failure) = launcher(&bytes, Some(&leak), &[], &[
-        "/bin/bash", "-c",
-        "if ( : <&\"$1\" ) 2>/dev/null; then exit 90; fi; read -r entry; printf '%s:%s\\n' \"$SANDBOX_FIXTURE\" \"$entry\"; printf 'stderr\\n' >&2; exit 78",
-        "stdio", &fd,
-    ]);
+    let executable = std::env::current_exe().unwrap();
+    let target = descriptor_target_command(&executable);
+    let bytes = descriptor_target_profile(profile, &executable);
+    let (mut command, failure) = launcher(&bytes, Some(&leak), &[], &target);
     let mut child = command
         .env_clear()
+        .env("CK_SANDBOX_DESCRIPTOR_TARGET", "stdio")
         .env("SANDBOX_FIXTURE", "unchanged")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -308,8 +340,15 @@ fn process_io_contract(profile: &SandboxProfile) {
     child.stdin.take().unwrap().write_all(b"stdin\n").unwrap();
     let output = child.wait_with_output().unwrap();
     assert_eq!(output.status.code(), Some(78), "{output:?}");
-    assert_eq!(output.stdout, b"unchanged:stdin\n");
+    // Separate the target's payload from the test harness header.
+    let stdout = std::str::from_utf8(&output.stdout).unwrap();
+    assert_eq!(
+        stdout.split_once(STDOUT_MARKER).map(|(_, payload)| payload),
+        Some("unchanged:stdin\n"),
+        "{output:?}"
+    );
     assert!(output.stderr.ends_with(b"stderr\n"), "{output:?}");
+    descriptor_probe::assert_open_fds(&output, &[]);
 }
 
 fn assert_target_exec_failures(profile: &SandboxProfile) {

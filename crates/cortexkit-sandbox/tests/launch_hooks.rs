@@ -6,6 +6,10 @@ fn main() -> std::process::ExitCode {
     unix::run()
 }
 
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[path = "support/descriptor_target.rs"]
+mod descriptor_probe;
+
 // The executable re-enters at main, without the test harness creating a
 // second thread or owning descriptors that the launcher closes.
 #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -27,11 +31,16 @@ mod unix {
     const OUTER: &str = "--hooks-child-outer";
     const INNER: &str = "--hooks-child-inner";
     const MISMATCH: &str = "--hooks-child-mismatch";
+    const DESCRIPTOR_TARGET: &str = "--hooks-descriptor-target";
     type TestCase = (&'static str, fn() -> bool);
 
     pub fn run() -> ExitCode {
         let mut args = std::env::args_os().skip(1);
         let first = args.next();
+        if first.as_deref().is_some_and(|arg| arg == DESCRIPTOR_TARGET) {
+            super::descriptor_probe::report_open_fds();
+            return ExitCode::SUCCESS;
+        }
         if let Some(phase) = match first.as_deref().and_then(|arg| arg.to_str()) {
             Some(OUTER) => Some(LaunchPhase::Outer),
             Some(INNER | MISMATCH) => Some(LaunchPhase::Inner),
@@ -95,6 +104,10 @@ mod unix {
             (
                 "reason_delivery_mode_rejects_wrong_descriptor_option",
                 reason_delivery_mode_rejects_wrong_descriptor_option,
+            ),
+            (
+                "target_descriptor_set_matches_keep_list_in_both_reason_modes",
+                target_descriptor_set_matches_keep_list_in_both_reason_modes,
             ),
             #[cfg(target_os = "linux")]
             (
@@ -395,10 +408,7 @@ mod unix {
             child.env("CK_HOOK_CALLER_FD", file.as_raw_fd().to_string());
         }
         if let Some(file) = &kept {
-            let fd = file.as_raw_fd().to_string();
-            child
-                .args(["--keep-fd", &fd])
-                .env("CK_HOOK_CLOSE_KEPT_FD", fd);
+            child.args(["--keep-fd", &file.as_raw_fd().to_string()]);
         }
         child.arg("--").args(target);
         // SAFETY: The closure owns the files through spawn, and in the child
@@ -488,6 +498,40 @@ mod unix {
             b"Outer: failure profile_invalid: reason delivery requires --failure-fd\n"
         );
         assert!(reason.is_empty() && out.stdout.is_empty());
+        true
+    }
+
+    fn target_descriptor_set_matches_keep_list_in_both_reason_modes() -> bool {
+        let root = tempfile::tempdir().unwrap();
+        let mut profile = profile(root.path());
+        if cfg!(target_os = "macos") {
+            profile.reads = ReadPolicy::AllowList;
+            profile.enforce_macos_read_allow_list = true;
+            profile.network = cortexkit_sandbox::NetworkPolicy::Off;
+        }
+        let executable = std::env::current_exe().unwrap();
+        let target = [executable.to_str().unwrap(), DESCRIPTOR_TARGET];
+        let cases = [
+            (OUTER, true, ""),
+            (OUTER, false, ""),
+            // Exercise the private setup channel even without a mount namespace.
+            #[cfg(target_os = "linux")]
+            (INNER, false, "C"),
+        ];
+        for (phase, failure_fd, expected_channel) in cases {
+            let kept = File::open("/dev/null").unwrap();
+            let kept_fd = kept.as_raw_fd();
+            let caller = (phase == OUTER).then(|| File::open("/dev/null").unwrap());
+            let (child, channel) =
+                launcher_with_descriptors(&profile, phase, &target, failure_fd, caller, Some(kept));
+            let (out, message) = output(child, channel);
+            assert!(
+                out.status.success(),
+                "{phase}, failure fd={failure_fd}: {out:?}"
+            );
+            assert_eq!(message, expected_channel, "{out:?}");
+            super::descriptor_probe::assert_open_fds(&out, &[kept_fd]);
+        }
         true
     }
 
@@ -730,11 +774,13 @@ mod unix {
         for &(case, target, status, setup_bytes, reported) in cases {
             let caller = (mode == OUTER).then(|| File::create(&marker).unwrap());
             let kept = (case == "kept fd").then(|| tempfile::tempfile().unwrap());
+            let kept_fd = kept.as_ref().map(AsRawFd::as_raw_fd);
             let (mut child, pipe) =
                 launcher_with_descriptors(&profile, mode, target, false, caller, kept);
             match case {
                 "refused" => child.env("CK_HOOK_AFTER_REFUSE", "1"),
                 "early" => child.env("CK_HOOK_EARLY_EXIT", "1"),
+                "kept fd" => child.env("CK_HOOK_CLOSE_KEPT_FD", kept_fd.unwrap().to_string()),
                 _ => &mut child,
             };
             child.env("CK_HOOK_CALLER_FILE", &marker);

@@ -18,6 +18,7 @@
 - Add `probe_native` for native backend, Landlock ABI, and signal-scope support.
 - Add an opt-in `test-support` feature to render Seatbelt and bubblewrap plans
   and trace Landlock rules without applying confinement.
+- Check the target's descriptors directly instead of using Bash redirections, which can expose Bash's own saved descriptor.
 
 ## 0.3.0
 
