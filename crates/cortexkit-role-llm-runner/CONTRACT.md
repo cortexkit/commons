@@ -1294,18 +1294,24 @@ that a model meant as content; it does not tell decoration from content.
     changes the session, which head readers follow, and an idle end is
     covered by the read-time rule above.
 - [pinned] `last_run_rich_ui?: {dialect, catalog_digest}`
-  (`read::HeadMeta::last_run_rich_ui`, added in 0.7.14) is the rich UI
-  stamp of the run `last_run_state` names, on a runner declaring
-  `rich_ui_stamp` (§9.17). It is present exactly while that run's frozen
-  plan carries a stamp and describes that same run, so a later unstamped
-  run removes it. It sits beside `last_run_state`, as `last_run_error`
+  (`read::HeadMeta::last_run_rich_ui`, added in 0.7.14, defined as below
+  since 0.10.41) is the rich UI stamp in force for the run `last_run_state`
+  names, as of the head's cursor, on a runner declaring `rich_ui_stamp`
+  (§9.17): the stamp the run started with (`run_started`'s), replaced by
+  each mid-run apply from that apply's durable write on, the same moment
+  the runner sends `rich_ui_changed`. An apply whose plan has no stamp makes
+  it absent, and a pending plan never changes it. It is present exactly
+  while a stamp is in force for that run, so a later unstamped run removes
+  it. It sits beside `last_run_state`, as `last_run_error`
   does, so code building `LastRunState` directly keeps compiling. A head
   carrying it without `last_run_state` is not `snapshot_consistent`.
 - [pinned] `last_run_reply_method?: "say" | "text"`
-  (`read::HeadMeta::last_run_reply_method`, added in 0.10.38) is the
-  method of the plan in force at the newest model step of the run
-  `last_run_state` names, on a runner declaring `reply_method` (§9.28). It
-  is absent when that plan has no method, sits beside `last_run_state` as
+  (`read::HeadMeta::last_run_reply_method`, added in 0.10.38, defined as
+  below since 0.10.41) is the method in force for the run `last_run_state`
+  names, as of the head's cursor, on a runner declaring `reply_method`
+  (§9.28): it starts as `run_started`'s method and changes at each durable
+  mid-run apply, including one that clears the method. It is absent when
+  no method is in force, sits beside `last_run_state` as
   `last_run_rich_ui` does, and a head carrying it without `last_run_state`
   is not `snapshot_consistent`.
 - [pinned] `last_run_spend_limit?: {limit, card_id?}`
@@ -3460,7 +3466,9 @@ new members.
     plain Markdown) until another change or `run_finished`; stored rows
     still use their own `rich_ui`.
     A reader attaching mid-run still seeds from `session.head`'s
-    `last_run_rich_ui`, the stamp of the newest model step. Recognizing the
+    `last_run_rich_ui`, the stamp in force as of the head's cursor, so every
+    change before its cursor is in the seed and every later one arrives as
+    this event. Recognizing the
     event does not reset the display lane. An older lenient live decoder reads
     it as `display_reset`; an older strict decoder refuses the unknown type.
     Event readers must accept it before any runner declares `mid_run_apply`.
@@ -7313,7 +7321,7 @@ froze for a run to every assistant reply the run writes.
     on `session.history` with `form: "display"` and on the live surface;
   - `rich_ui` on that run's `run_started` (`live::RunStarted`, §7.1);
   - `last_run_rich_ui` on `session.head` (§4.3) while `last_run_state`
-    names that run;
+    names that run: the stamp in force for it as of the head's cursor;
   - `rich_ui` on that run's assistant `session.read` entries
     (`read::ReadMessage`), beside `mid` and never inside `message`, only
     when the request sets `include_rich_ui` (§4.1). Without the opt-in,
@@ -8140,7 +8148,7 @@ assistant message it writes.
   - `reply_method` on `run_started` (`live::RunStarted`, §7.1): the method
     of the plan the run started with;
   - `last_run_reply_method` on `session.head` (§4.3): the method in force
-    at the newest model step of the run `last_run_state` names;
+    for the run `last_run_state` names, as of the head's cursor;
   - `reply_method` on stamped assistant `session.read` entries
     (`read::ReadMessage`), beside `mid` and never inside `message`, only
     when the request sets `include_reply_method` (§4.1). Without the opt-in,
@@ -8162,10 +8170,17 @@ assistant message it writes.
   always carries the member: a value, or `null` when the newly applied plan
   has no method, which clears the run's later live words to unknown. The
   event is sent only on a change, so no frame means "unchanged".
-  `last_run_reply_method` is the method of the plan in force at the newest
-  model step of that run, which can differ from `run_started`'s after a
-  mid-run apply. It equals the stamp of the newest message the run wrote
-  once that step has written one. It is absent when that plan has no method.
+  `last_run_reply_method` is the method in force for that run as of the
+  head's cursor: `run_started`'s method, replaced by each mid-run apply from
+  the apply's durable write on, the same moment the runner sends
+  `reply_method_changed`. A clear makes it absent. A pending plan never
+  changes it. So it can differ from the stamp of the newest message the run
+  wrote, when an apply lands between that message's step and the next one,
+  and a reader that seeds from it at its cursor never misses a change: every
+  `reply_method_changed` before its cursor is already in the seed, and every
+  one after it arrives as a frame. The method never moves the way §9.17's
+  same-text stamp does: it changes only when a plan carrying a different
+  method applies.
 - [pinned] **Never** on a user, steered, tool or adopted row or entry, and
   never on an imported message whose source recorded none.
 - [pinned] **Absence.** From a runner declaring the group, an absent stamp
@@ -8836,7 +8851,8 @@ message, not a second rewrite of everything after it.
   (§9.17). Rows written after a mid-run apply carry the applied plan's stamp,
   or none if it has none; earlier rows keep theirs. `run_started` keeps the
   stamp the run started with. `last_run_rich_ui` on `session.head` names the
-  stamp in force at the run's newest model step. Readers render each row by
+  stamp in force for the run as of the head's cursor, which changes at the
+  apply's durable write, before the next step has written anything. Readers render each row by
   its own stamp and never carry `run_started`'s stamp onto later rows. A
   mid-run apply falls between two model steps, and the first step after it
   starts a new assistant message, so no message carries two stamps.

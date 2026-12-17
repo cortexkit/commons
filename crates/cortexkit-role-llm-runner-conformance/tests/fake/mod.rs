@@ -800,6 +800,8 @@ pub struct Defects {
     pub rich_ui_head_omitted: bool,
     /// `session.head` carries the latest stamp any run had, not the last run's.
     pub rich_ui_head_leftover: bool,
+    /// `session.head` uses the last stored step's stamp instead of the current plan's.
+    pub rich_ui_head_from_step: bool,
     /// Two different stamps in one plan are admitted, the first one kept.
     pub rich_ui_conflict_accepted: bool,
     pub upfront_filters_tools: bool,
@@ -1084,6 +1086,7 @@ struct Killed;
 #[derive(Clone, Debug)]
 struct Msg {
     reply_method: Option<reply_method::ReplyMethod>,
+    rich_ui: Option<Value>,
     marks: cortexkit_role_llm_runner::message_marks::MessageMarks,
     notices: Vec<cortexkit_role_llm_runner::read::NoticeFact>,
     attribution: Option<String>,
@@ -1334,6 +1337,7 @@ impl Sess {
         let ordinal = self.base + self.messages.len() as u64;
         self.messages.push(Msg {
             reply_method: None,
+            rich_ui: None,
             marks: Default::default(),
             notices: Vec::new(),
             attribution: None,
@@ -2501,6 +2505,8 @@ impl Module {
                     json!({ "role": "assistant", "parts": record["parts"] })
                 };
                 let ordinal = sess.push(body, &run_id, keys);
+                sess.at_mut(ordinal).rich_ui =
+                    sess.run(&run_id).and_then(|run| run.rich_ui.clone());
                 sess.at_mut(ordinal).reply_method = sess.change.applied_reply_method;
             }
             "intent" => {
@@ -2885,7 +2891,7 @@ impl Module {
                 run_id.into(),
                 turn_index,
             ));
-            if !model_started && self.apply_reply_method_change(&sess, run_id)? {
+            if !model_started && self.apply_mid_run_change(&sess, run_id)? {
                 continue;
             }
             if !model_started
@@ -4938,7 +4944,8 @@ impl Module {
                         "readers": request.plan.as_ref().and_then(|plan| plan.get("readers")),
                          "turn_end_word": request.plan.as_ref().and_then(|plan| plan.get("turn_end_word")),
                          "reply_method": request.plan.as_ref().and_then(|plan| plan.get("reply_method")),
-                         "mid_run_apply": self.world.serves(groups::REPLY_METHOD) && session.contains("reply-method-mid-run"),
+                         "mid_run_apply": (self.world.serves(groups::REPLY_METHOD) && session.contains("reply-method-mid-run"))
+                             || (self.world.serves(groups::RICH_UI_STAMP) && session.contains("rich-ui-mid-run-head")),
                         "rich_ui_plan": rich_ui_plan, "rich_ui": rich_ui,
                         "plan_digest": request.plan.as_ref().map(plan_digest) }),
             )?;
@@ -5944,7 +5951,17 @@ impl Module {
             if let Some(stamp) = self.head_stamp(sess) {
                 head = head.with_last_run_rich_ui(stamp);
             }
-            head.last_run_reply_method = run.last_reply_method;
+            head.last_run_reply_method = if reply_method::fault(self) == Some("head_from_step") {
+                sess.messages
+                    .iter()
+                    .rev()
+                    .find(|message| {
+                        message.run_id == run.run_id && message.body["role"] == "assistant"
+                    })
+                    .map_or(run.last_reply_method, |message| message.reply_method)
+            } else {
+                run.last_reply_method
+            };
             if run.state == "error" && !self.world.defects.head_error_omitted {
                 if let Some(error) = &run.error {
                     let mut summary = cortexkit_role_llm_runner::read::LastRunError::new(
@@ -7900,6 +7917,18 @@ impl LlmRunnerSubject for FakeSubject {
         stamps: &[Option<cortexkit_role_llm_runner::rich_ui::RichUiStamp>],
     ) -> Result<Option<Map<String, Value>>, HarnessError> {
         Ok(self.rich_ui_plan(session, stamps))
+    }
+
+    async fn rich_ui_mid_run_plans(
+        &self,
+        session: &str,
+        initial: &cortexkit_role_llm_runner::rich_ui::RichUiStamp,
+        applied: &cortexkit_role_llm_runner::rich_ui::RichUiStamp,
+    ) -> Result<
+        Option<cortexkit_role_llm_runner_conformance::rich_ui_stamp::RichUiMidRunPlans>,
+        HarnessError,
+    > {
+        Ok(self.rich_ui_head_plans(session, initial, applied))
     }
 
     async fn replan_rich_ui(

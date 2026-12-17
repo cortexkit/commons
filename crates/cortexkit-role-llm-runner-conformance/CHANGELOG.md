@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.19.43
+
+- Pin `cortexkit-role-llm-runner` 0.10.41 and check that
+  `last_run_reply_method` (§9.28) and `last_run_rich_ui` (§9.17) report the
+  method and stamp in force at the head's cursor, after a mid-run apply or
+  clear and before any new words. A pending plan changes neither field.
+  Adapters without the `rich_ui_mid_run_plans` fixture skip the rich UI case.
+
 ## 0.19.42
 
 - Pin `cortexkit-role-llm-runner` 0.10.40 and add conditional-release cases

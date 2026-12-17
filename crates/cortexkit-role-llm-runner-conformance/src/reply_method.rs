@@ -10,7 +10,6 @@ use cortexkit_role_llm_runner::{
     plan_view::PlanView,
     read::{ReadPage, ReadRequest},
     reply_method::{ReplyMethod, PLAN_REPLY_METHOD, PLAN_REPLY_METHOD_FIELD},
-    rungs,
     send::SendReply,
     subscribe::{kinds, SubscribeFrom},
 };
@@ -20,8 +19,9 @@ use crate::{
     cases::{Case, Ending, Session},
     display::display_walk,
     drive::{call, decode, expect_code, expect_error, expect_ok, head, wait_run_end},
+    head_at_cursor::{no_immediate_apply, refresh_while_held},
     live::{stream, Frame},
-    session_change::{baseline, refresh},
+    session_change::baseline,
     subject::{LlmRunnerSubject, Script, ScriptedPart, ScriptedTurn},
     RunnerRoute,
 };
@@ -45,11 +45,18 @@ pub(crate) async fn run<S: LlmRunnerSubject<Route: RunnerRoute>>(
             "runner does not declare reply_method".into()
         }));
     }
-    if name == "reply_method_mid_run_apply" {
+    if matches!(
+        name,
+        "reply_method_mid_run_apply" | "reply_method_head_at_cursor"
+    ) {
         if describe.declares(groups::REFRESH_RELAUNCH) {
             return Ok(Ending::Inapplicable(
                 "a refresh requiring host relaunch cannot apply mid-run".into(),
             ));
+        }
+        if name == "reply_method_head_at_cursor" {
+            return crate::head_at_cursor::run(case, crate::head_at_cursor::Field::ReplyMethod)
+                .await;
         }
         return mid_run(case).await;
     }
@@ -278,32 +285,10 @@ async fn mid_run<S: LlmRunnerSubject<Route: RunnerRoute>>(
 
     let accepted = async {
         let before = baseline(&session.route).await?;
-        if !before.declares(groups::session::MID_RUN_APPLY) {
-            return Ok::<_, String>(Err("session does not declare mid_run_apply"));
+        if let Some(reason) = no_immediate_apply(&before) {
+            return Ok::<_, String>(Err(reason));
         }
-        if !before.rungs.as_ref().is_some_and(|rungs| {
-            rungs
-                .system_text
-                .iter()
-                .any(|rung| rung == rungs::IMMEDIATELY)
-        }) {
-            return Ok(Err(
-                "the session offers no immediately rung for system text",
-            ));
-        }
-        let generation = before.accepted_generation + 1;
-        expect_ok(
-            "session.refresh during the first step",
-            refresh(&session.route, &replacement, rungs::IMMEDIATELY, generation).await?,
-        )?;
-        let pending = baseline(&session.route).await?;
-        if pending.pending.as_ref().map(|plan| plan.generation) != Some(generation)
-            || pending.applied_generation != before.applied_generation
-        {
-            return Err(
-                "reply_method refresh did not stay pending while the first step was held".into(),
-            );
-        }
+        let generation = refresh_while_held(&session.route, &replacement, &before).await?;
         let rows = display_walk(&session.route, None).await?;
         check_rows(&rows, |_| Some(ReplyMethod::Say))?;
         let first = assistant_mid(&rows, &first_marker)?;
@@ -377,7 +362,7 @@ async fn mid_run<S: LlmRunnerSubject<Route: RunnerRoute>>(
         != Some(run_id.as_str())
         || latest.last_run_reply_method != Some(ReplyMethod::Text)
     {
-        return Err("session.head did not carry the newest step's reply_method".into());
+        return Err("session.head did not carry the applied reply_method for the run".into());
     }
     let frames = stream(&session.route, SubscribeFrom::Start).await?;
     let change = change_index(&frames)?;

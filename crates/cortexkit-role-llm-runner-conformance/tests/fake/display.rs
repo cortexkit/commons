@@ -196,11 +196,19 @@ pub(super) fn live_events(
                 out.push(event(LiveEvent::RunStarted(started)));
             }
         }
-        "change_applied" if record["reply_method_changed"] == true => {
-            let method = serde_json::from_value(record["reply_method"].clone()).unwrap();
-            out.push(event(LiveEvent::ReplyMethodChanged(
-                live::ReplyMethodChanged::new(method),
-            )));
+        "change_applied" => {
+            if record["reply_method_changed"] == true {
+                let method = serde_json::from_value(record["reply_method"].clone()).unwrap();
+                out.push(event(LiveEvent::ReplyMethodChanged(
+                    live::ReplyMethodChanged::new(method),
+                )));
+            }
+            if record["rich_ui_changed"] == true {
+                let stamp = serde_json::from_value(record["rich_ui"].clone()).unwrap();
+                out.push(event(LiveEvent::RichUiChanged(live::RichUiChanged::new(
+                    stamp,
+                ))));
+            }
         }
         "intent" => {
             let key = record["call_key"].as_str().unwrap_or_default();

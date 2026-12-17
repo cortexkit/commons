@@ -6,12 +6,14 @@
 //! A session whose first send carries `plan.system_texts` was built by
 //! `rich_ui_plan_fields`: at admission the fake "fetches" one answer per
 //! item from the world's scripted providers and freezes the stamp they agree
-//! on in its start record. Every run records the stamp its plan carries when
-//! it starts, so a later replan changes only later runs.
+//! on in its start record. A mid-run apply changes the run's current stamp;
+//! each stored step keeps the stamp it was written with.
 
 use super::*;
 use cortexkit_role_llm_runner::{display::DisplayRow, rich_ui::RichUiStamp};
-use cortexkit_role_llm_runner_conformance::rich_ui_stamp::{conflicting_stamp, fixture_stamp};
+use cortexkit_role_llm_runner_conformance::rich_ui_stamp::{
+    conflicting_stamp, fixture_stamp, RichUiMidRunPlans,
+};
 
 /// The plan member naming the session's system-text items, one provider each.
 pub(super) const PLAN_SYSTEM_TEXTS: &str = "system_texts";
@@ -28,7 +30,11 @@ pub(super) fn run_stamp(defects: &Defects, sess: &Sess, run_id: &str) -> Option<
         return None;
     }
     let run = sess.run(run_id)?;
-    match run.rich_ui.as_ref().and_then(decode) {
+    shown_stamp(defects, run.rich_ui.as_ref())
+}
+
+fn shown_stamp(defects: &Defects, stamp: Option<&Value>) -> Option<RichUiStamp> {
+    match stamp.and_then(decode) {
         Some(_) if defects.rich_ui_wrong_value => Some(conflicting_stamp()),
         Some(stamp) => Some(stamp),
         None if defects.rich_ui_stamps_unstamped_run => Some(fixture_stamp()),
@@ -55,18 +61,17 @@ fn message_stamp(
     m: &Msg,
     user_defect: bool,
 ) -> Option<RichUiStamp> {
-    if m.run_id.is_empty() {
+    if m.run_id.is_empty() || !sess.rich_ui_plan {
         return None;
     }
-    let stamp = run_stamp(defects, sess, &m.run_id)?;
     match m.body["role"].as_str() {
         Some("assistant")
             if defects.rich_ui_skips_an_assistant_row && first_of_several(sess, m) =>
         {
             None
         }
-        Some("assistant") => Some(stamp),
-        Some("user") if user_defect => Some(stamp),
+        Some("assistant") => shown_stamp(defects, m.rich_ui.as_ref()),
+        Some("user") if user_defect => run_stamp(defects, sess, &m.run_id),
         _ => None,
     }
 }
@@ -106,6 +111,30 @@ impl FakeSubject {
             .insert(session.into(), serde_json::to_value(stamp).unwrap());
         true
     }
+
+    pub(super) fn rich_ui_head_plans(
+        &self,
+        session: &str,
+        initial: &RichUiStamp,
+        applied: &RichUiStamp,
+    ) -> Option<RichUiMidRunPlans> {
+        let mut start = self.rich_ui_plan(
+            session,
+            &[Some(initial.clone()), Some(applied.clone()), None],
+        )?;
+        let plan = start.get_mut("plan")?.as_object_mut()?;
+        let items = plan.remove(PLAN_SYSTEM_TEXTS)?;
+        let with_text = |index: usize, text: &str| {
+            let mut plan = plan.clone();
+            plan.insert(PLAN_SYSTEM_TEXTS.into(), json!([items[index]]));
+            plan.insert("system_text".into(), json!(text));
+            plan
+        };
+        let apply = with_text(1, "replacement text and catalog");
+        let clear = with_text(2, "plain text with no catalog");
+        *plan = with_text(0, "initial text and catalog");
+        Some(RichUiMidRunPlans::new(start, apply, clear))
+    }
 }
 
 impl Module {
@@ -134,10 +163,14 @@ impl Module {
             .unwrap_or_default();
         let fetched: Vec<(String, Option<RichUiStamp>)> = items
             .iter()
-            .enumerate()
-            .map(|(index, item)| {
+            .map(|item| {
                 let provider = item["provider"].as_str().unwrap_or_default().to_owned();
-                (provider, answers.get(index).and_then(decode))
+                let stamp = provider
+                    .strip_prefix("fake.rich-ui-")
+                    .and_then(|index| index.parse::<usize>().ok())
+                    .and_then(|index| answers.get(index))
+                    .and_then(decode);
+                (provider, stamp)
             })
             .collect();
         let stamp = match cortexkit_role_llm_runner::rich_ui::plan_stamp(
@@ -203,6 +236,17 @@ impl Module {
                 .rev()
                 .find_map(|run| run_stamp(defects, sess, &run.run_id));
         }
-        run_stamp(defects, sess, &sess.runs.last()?.run_id)
+        let last = sess.runs.last()?;
+        if defects.rich_ui_head_from_step {
+            if let Some(message) = sess
+                .messages
+                .iter()
+                .rev()
+                .find(|m| m.run_id == last.run_id && m.body["role"] == "assistant")
+            {
+                return shown_stamp(defects, message.rich_ui.as_ref());
+            }
+        }
+        run_stamp(defects, sess, &last.run_id)
     }
 }

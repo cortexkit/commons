@@ -1421,16 +1421,19 @@ pub struct HeadMeta {
     /// See [`LastRunError`] for the source and intentionally omitted details.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_run_error: Option<LastRunError>,
-    /// On a runner declaring `rich_ui_stamp`: the rich UI stamp of the run
-    /// `last_run_state` names, present exactly while that run's frozen plan
-    /// carries one (CONTRACT §9.17). It describes that same run, so after a
-    /// later unstamped run it is gone. It sits beside `last_run_state` rather
-    /// than inside it, so code that builds [`LastRunState`] directly keeps
-    /// compiling. Absent on a runner without the group says nothing.
+    /// On a runner declaring `rich_ui_stamp`: the stamp in force for the run
+    /// `last_run_state` names, as of this head's cursor. It starts as
+    /// `run_started`'s stamp and changes at each durable mid-run
+    /// apply, not when a plan is pending. An apply with no stamp clears it.
+    /// It sits beside `last_run_state` rather than inside it, so code that
+    /// builds [`LastRunState`] directly keeps compiling. Absent on a runner
+    /// without the group says nothing.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_run_rich_ui: Option<crate::rich_ui::RichUiStamp>,
-    /// The method of the plan in force at the newest model step of the run
-    /// `last_run_state` names, absent when that plan carries none.
+    /// The method in force for the run `last_run_state` names, as of this
+    /// head's cursor. It starts as `run_started`'s method and changes at each
+    /// durable mid-run apply, not when a plan is pending. It is absent when
+    /// no method is in force, including after an apply clears it.
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
@@ -1799,13 +1802,15 @@ impl HeadMeta {
         self.last_run_error.as_ref()
     }
 
-    /// Name the rich UI stamp of the run `last_run_state` names.
+    /// Record the rich UI stamp in force for the run `last_run_state` names,
+    /// as of this head's cursor.
     pub fn with_last_run_rich_ui(mut self, rich_ui: crate::rich_ui::RichUiStamp) -> Self {
         self.last_run_rich_ui = Some(rich_ui);
         self
     }
 
-    /// Record the method of the newest model step of `last_run_state`.
+    /// Record the method in force for the run `last_run_state` names, as of
+    /// this head's cursor.
     pub fn with_last_run_reply_method(
         mut self,
         reply_method: crate::reply_method::ReplyMethod,

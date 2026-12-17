@@ -36,7 +36,7 @@ pub enum Ending {
     PassedWithInapplicableRule(String),
     /// The question cannot be asked of this runner.
     Inapplicable(String),
-    /// Not run: without a test clock, the case would have to wait longer in real time than the suite allows (30 seconds).
+    /// Not run: a required capability, fixture or test clock is unavailable.
     Skipped {
         missing: Vec<Capability>,
         reason: String,

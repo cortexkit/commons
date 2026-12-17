@@ -10555,6 +10555,7 @@ fn rich_ui_subject(defects: Defects) -> FakeSubject {
         Capability::HostHistory,
         Capability::HistoryDisplay,
         Capability::LiveEvents,
+        Capability::SessionChange,
     ]);
     subject
 }
@@ -10564,6 +10565,7 @@ const RICH_UI_UNSTAMPED: &str = "rich_ui_stamp_absent_on_unstamped_run";
 const RICH_UI_OPT_IN: &str = "rich_ui_stamp_read_needs_opt_in";
 const RICH_UI_CONFLICT: &str = "rich_ui_stamp_conflict_refused";
 const RICH_UI_FOLLOWS: &str = "rich_ui_stamp_head_follows_last_run";
+const RICH_UI_HEAD: &str = "rich_ui_stamp_head_at_cursor";
 
 #[tokio::test]
 async fn rich_ui_stamp_faithful_runner_passes_every_case() {
@@ -10598,14 +10600,20 @@ async fn rich_ui_stamp_undeclared_group_is_inapplicable_never_skipped() {
     }
 }
 
-/// An adapter without the plan hook makes every case not applicable, and
-/// one without the replan hook the case that needs it, each by name.
+/// Missing plan fixtures are reported by name, never counted as a pass.
 #[tokio::test]
 async fn rich_ui_stamp_without_the_fixture_hooks_is_inapplicable_by_name() {
     let mut subject = rich_ui_subject(Defects::default());
     subject.rich_ui_plan_fixture = false;
     let report = run(&subject).await;
     for name in cases_of(&["rich_ui_stamp_"]) {
+        if name == RICH_UI_HEAD {
+            assert!(
+                matches!(report.outcome(name), Some(CaseOutcome::SkippedWithReason { reason, .. }) if reason.contains("rich_ui_mid_run_plans"))
+            );
+            assert!(report.render().contains(&format!("SKIP {name}")));
+            continue;
+        }
         assert!(
             matches!(report.outcome(name),
                 Some(CaseOutcome::Inapplicable { reason }) if reason.contains("rich_ui_plan_fields")),
@@ -10627,9 +10635,41 @@ async fn rich_ui_stamp_without_the_fixture_hooks_is_inapplicable_by_name() {
         RICH_UI_UNSTAMPED,
         RICH_UI_OPT_IN,
         RICH_UI_CONFLICT,
+        RICH_UI_HEAD,
     ] {
         assert_eq!(report.outcome(name), Some(&CaseOutcome::Passed), "{name}");
     }
+}
+
+#[tokio::test]
+async fn rich_ui_stamp_head_rejects_newest_step_stamp_after_apply_and_clear() {
+    let report = run(&rich_ui_subject(Defects {
+        rich_ui_head_from_step: true,
+        ..Defects::default()
+    }))
+    .await;
+    let reason = failed(&report, RICH_UI_HEAD);
+    for (boundary, stale) in [
+        (
+            "apply",
+            cortexkit_role_llm_runner_conformance::rich_ui_stamp::FIXTURE_CATALOG_DIGEST,
+        ),
+        (
+            "clear",
+            cortexkit_role_llm_runner_conformance::rich_ui_stamp::CONFLICTING_CATALOG_DIGEST,
+        ),
+    ] {
+        let (_, wrong) = reason
+            .split_once(&format!(
+                "after {boundary} before new words: last_run_rich_ui was "
+            ))
+            .expect(&reason);
+        assert!(
+            wrong.split_once(", expected ").unwrap().0.contains(stale),
+            "{reason}"
+        );
+    }
+    assert_none_failed_but(&report, &[RICH_UI_HEAD]);
 }
 
 #[tokio::test]
@@ -10647,7 +10687,12 @@ async fn rich_ui_stamp_on_a_run_whose_plan_has_none_fails_by_name() {
             "{name}: {reason}"
         );
     }
-    assert_none_failed_but(&report, &[RICH_UI_UNSTAMPED, RICH_UI_FOLLOWS]);
+    let reason = failed(&report, RICH_UI_HEAD);
+    assert!(
+        reason.contains("after clear before new words") && reason.contains("expected None"),
+        "{reason}"
+    );
+    assert_none_failed_but(&report, &[RICH_UI_UNSTAMPED, RICH_UI_FOLLOWS, RICH_UI_HEAD]);
 }
 
 #[tokio::test]
@@ -10660,7 +10705,9 @@ async fn rich_ui_stamp_another_value_fails_by_name() {
     let reason = failed(&report, RICH_UI_SERVED);
     assert!(reason.contains("1.1"), "{reason}");
     assert!(failed(&report, RICH_UI_FOLLOWS).contains("1.1"));
-    assert_none_failed_but(&report, &[RICH_UI_SERVED, RICH_UI_FOLLOWS]);
+    let reason = failed(&report, RICH_UI_HEAD);
+    assert!(reason.contains("while apply is pending"), "{reason}");
+    assert_none_failed_but(&report, &[RICH_UI_SERVED, RICH_UI_FOLLOWS, RICH_UI_HEAD]);
 }
 
 #[tokio::test]
@@ -10738,7 +10785,12 @@ async fn rich_ui_stamp_omitted_from_the_head_fails_by_name() {
             "{name}: {reason}"
         );
     }
-    assert_none_failed_but(&report, &[RICH_UI_SERVED, RICH_UI_FOLLOWS]);
+    let reason = failed(&report, RICH_UI_HEAD);
+    assert!(
+        reason.contains("after apply before new words: last_run_rich_ui was None"),
+        "{reason}"
+    );
+    assert_none_failed_but(&report, &[RICH_UI_SERVED, RICH_UI_FOLLOWS, RICH_UI_HEAD]);
 }
 
 #[tokio::test]

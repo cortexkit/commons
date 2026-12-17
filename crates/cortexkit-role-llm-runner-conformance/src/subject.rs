@@ -1561,6 +1561,24 @@ pub trait LlmRunnerSubject: Harness {
         Ok(None)
     }
 
+    /// Script the fetched system-text answers and return the plans for the
+    /// rich UI head case, without sending or refreshing the session. The
+    /// initial send's plan must fetch text with `initial`'s stamp, the first
+    /// refresh plan must fetch different text with `applied`'s stamp, and
+    /// the second refresh plan must fetch different, unstamped text. Every
+    /// plan must let the scripted tool loop continue. The kit sends the
+    /// refreshes while the run is held and reads the runner's actual head.
+    /// Adapters declaring both `mid_run_apply` and `rich_ui_stamp` should
+    /// implement this hook. `Ok(None)` skips the rich UI head case by name.
+    async fn rich_ui_mid_run_plans(
+        &self,
+        _session: &str,
+        _initial: &cortexkit_role_llm_runner::rich_ui::RichUiStamp,
+        _applied: &cortexkit_role_llm_runner::rich_ui::RichUiStamp,
+    ) -> Result<Option<crate::rich_ui_stamp::RichUiMidRunPlans>, HarnessError> {
+        Ok(None)
+    }
+
     /// Change `session`'s plan through the runner's own replan path (a
     /// `session.refresh` the runner accepts, say), so the next run that
     /// starts freezes a plan whose single system-text answer declares

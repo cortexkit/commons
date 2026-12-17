@@ -37,7 +37,7 @@ async fn registered_cases_pass_for_correct_runners() {
     for declared in [true, false] {
         let report = exercise(&subject(declared, None)).await;
         let names = cases_of(&["reply_method_"]);
-        assert_eq!(names.len(), 9);
+        assert_eq!(names.len(), 10);
         for name in names {
             if declared != UNDECLARED.contains(&name) {
                 assert_feature_passed(&report, name);
@@ -54,13 +54,30 @@ async fn registered_cases_pass_for_correct_runners() {
 
 #[tokio::test]
 async fn mid_run_case_is_inapplicable_when_no_apply_occurs() {
-    let name = "reply_method_mid_run_apply";
-    let report = exercise(&subject(true, Some((name, "no_riding_point")))).await;
-    assert!(matches!(
-        report.outcome(name),
-        Some(CaseOutcome::Inapplicable { reason }) if reason.contains("did not establish a riding point")
-    ));
-    assert_none_failed_but(&report, &[]);
+    for name in ["reply_method_mid_run_apply", "reply_method_head_at_cursor"] {
+        let report = exercise(&subject(true, Some((name, "no_riding_point")))).await;
+        assert!(matches!(
+            report.outcome(name),
+            Some(CaseOutcome::Inapplicable { reason }) if reason.contains("did not establish a riding point")
+        ));
+        assert_none_failed_but(&report, &[]);
+    }
+}
+
+#[tokio::test]
+async fn reply_method_head_rejects_newest_step_stamp_after_apply_and_clear() {
+    let name = "reply_method_head_at_cursor";
+    let report = exercise(&subject(true, Some((name, "head_from_step")))).await;
+    let reason = failed(&report, name);
+    for (boundary, stale) in [("apply", "say"), ("clear", "text")] {
+        assert!(
+            reason.contains(&format!(
+                "after {boundary} before new words: last_run_reply_method was Some(String(\"{stale}\"))"
+            )),
+            "{name}: {reason}"
+        );
+    }
+    assert_none_failed_but(&report, &[name]);
 }
 
 #[tokio::test]

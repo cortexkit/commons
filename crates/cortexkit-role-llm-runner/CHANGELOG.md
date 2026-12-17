@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.10.41
+
+- `last_run_reply_method` (§9.28) and `last_run_rich_ui` (§9.17) report the
+  method and stamp in force at the head's cursor. A reader attaching after
+  a durable mid-run apply or clear gets the new state even before the next
+  model step writes. A pending plan changes neither field. Stored message
+  stamps are unchanged. Identical system text with a newer catalog stamp
+  still promotes that stamp at the next run's start, not mid-run.
+
 ## 0.10.40
 
 - Conditional release (§9.14): a runner declaring

@@ -1,16 +1,13 @@
 //! The `rich_ui_stamp` cases, `cortexkit-role-llm-runner` CONTRACT §9.17: a
-//! run whose frozen plan's fetched system-text answers declare a rich UI
-//! stamp serves that stamp, verbatim and fixed per run, on every assistant
-//! display row it writes, on its `run_started`, as `session.head`'s
-//! `last_run_rich_ui` while it is the last run, and on its assistant
-//! `session.read` entries when the read opts in with `include_rich_ui`.
+//! run serves its starting stamp on `run_started`, and the stamp in force
+//! at the head's cursor as `last_run_rich_ui`. Assistant display rows and
+//! opted-in `session.read` entries carry the stamp in force when written.
 //!
 //! The cases run only on a runner whose `role.describe` declares the group;
 //! on any other runner they are not applicable, never skipped. They build
-//! each plan through [`LlmRunnerSubject::rich_ui_plan_fields`], so the stamp
-//! the runner must serve is one the suite chose and the runner fetched, and
-//! compare every surface with it. An adapter without that hook makes the
-//! cases not applicable, by name.
+//! plans through [`LlmRunnerSubject::rich_ui_plan_fields`] or, for the
+//! mid-run head case, [`LlmRunnerSubject::rich_ui_mid_run_plans`]. The suite
+//! chooses the expected stamps and the runner fetches them for its plans.
 
 use std::collections::BTreeSet;
 
@@ -23,7 +20,7 @@ use cortexkit_role_llm_runner::{
     send::SendReply,
     subscribe::SubscribeFrom,
 };
-use serde_json::{json, Value};
+use serde_json::{json, Map, Value};
 
 use crate::{
     cases::{Case, Ending, Session},
@@ -58,6 +55,29 @@ pub fn conflicting_stamp() -> RichUiStamp {
         .expect("the conflicting stamp is valid")
 }
 
+/// Initial send fields and two refresh plans for the rich UI head case.
+#[derive(Clone, Debug)]
+#[non_exhaustive]
+pub struct RichUiMidRunPlans {
+    pub initial_send_fields: Map<String, Value>,
+    pub apply_plan: Map<String, Value>,
+    pub clear_plan: Map<String, Value>,
+}
+
+impl RichUiMidRunPlans {
+    pub fn new(
+        initial_send_fields: Map<String, Value>,
+        apply_plan: Map<String, Value>,
+        clear_plan: Map<String, Value>,
+    ) -> Self {
+        Self {
+            initial_send_fields,
+            apply_plan,
+            clear_plan,
+        }
+    }
+}
+
 const NO_GROUP: &str = "runner does not declare rich_ui_stamp";
 const NO_PLAN_FIXTURE: &str = "the adapter cannot build a plan whose system-text answers declare \
      a rich UI stamp (rich_ui_plan_fields)";
@@ -71,14 +91,15 @@ where
     S: LlmRunnerSubject,
     S::Route: RunnerRoute,
 {
-    if !case
-        .checked_describe()
-        .await?
-        .declares(groups::RICH_UI_STAMP)
-    {
+    let describe = case.checked_describe().await?;
+    if !describe.declares(groups::RICH_UI_STAMP) {
         return Ok(Ending::Inapplicable(NO_GROUP.into()));
     }
-    let missing: Vec<Capability> = [Capability::Queue, Capability::TranscriptReads]
+    let mut required = vec![Capability::Queue, Capability::TranscriptReads];
+    if name == "rich_ui_stamp_head_at_cursor" {
+        required.extend([Capability::SessionChange, Capability::HoldToolCalls]);
+    }
+    let missing: Vec<_> = required
         .into_iter()
         .filter(|c| !case.declared.contains(c))
         .collect();
@@ -89,6 +110,14 @@ where
                      entries"
                 .into(),
         });
+    }
+    if name == "rich_ui_stamp_head_at_cursor" {
+        if describe.declares(groups::REFRESH_RELAUNCH) {
+            return Ok(Ending::Inapplicable(
+                "a refresh requiring host relaunch cannot apply mid-run".into(),
+            ));
+        }
+        return crate::head_at_cursor::run(case, crate::head_at_cursor::Field::RichUi).await;
     }
     let surfaces = Surfaces::of(case);
     match name {

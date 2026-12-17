@@ -98,6 +98,7 @@ pub struct PendingRec {
     system_text: Option<String>,
     turn_end_word: Option<String>,
     reply_method: Option<super::reply_method::ReplyMethod>,
+    rich_ui: Option<Value>,
     system_note: Option<String>,
     surface_unchanged: bool,
     notes_delivered: bool,
@@ -179,6 +180,10 @@ pub fn apply(sess: &mut Sess, kind: &str, record: &Value) {
                 turn_end_word: record["turn_end_word"].as_str().map(str::to_owned),
                 reply_method: serde_json::from_value(record["reply_method"].clone())
                     .unwrap_or_default(),
+                rich_ui: record
+                    .get("rich_ui")
+                    .filter(|stamp| !stamp.is_null())
+                    .cloned(),
                 system_note: record["system_note"].as_str().map(str::to_owned),
                 surface_unchanged: record["surface_unchanged"] == true,
                 notes_delivered: false,
@@ -252,6 +257,8 @@ pub fn apply(sess: &mut Sess, kind: &str, record: &Value) {
                 change.applied_system_text = pending.system_text;
                 change.applied_turn_end_word = pending.turn_end_word;
                 change.applied_reply_method = pending.reply_method;
+                sess.rich_ui_plan |= pending.rich_ui.is_some();
+                sess.rich_ui = pending.rich_ui;
                 change.noted_system_text = change.applied_system_text.clone();
                 change.noted_tools = None;
                 change.delivered_notes.clear();
@@ -262,9 +269,11 @@ pub fn apply(sess: &mut Sess, kind: &str, record: &Value) {
                     message.body = json!({"text":"rewritten by host relaunch"});
                 }
             }
+            let rich_ui = sess.rich_ui.clone();
             if let Some(run) = record["mid_run"].as_str().and_then(|id| sess.run_mut(id)) {
                 run.last_reply_method =
                     serde_json::from_value(record["reply_method"].clone()).unwrap_or_default();
+                run.rich_ui = rich_ui;
             }
         }
         _ => {}
@@ -378,6 +387,10 @@ impl Module {
         if let Some(reply) = super::reply_method::admit(self, &request.plan) {
             return Ok(reply);
         }
+        let rich_ui = match self.admit_rich_ui(session, Some(&request.plan)) {
+            Ok((_, stamp)) => stamp,
+            Err(reply) => return Ok(reply),
+        };
         if let Err(field) = super::check_sender_modules(&request.plan) {
             return Ok(invalid(&field));
         }
@@ -533,6 +546,7 @@ impl Module {
                     "readers": request.plan.get("readers"),
                     "turn_end_word": request.plan.get("turn_end_word"),
                     "reply_method": request.plan.get("reply_method"),
+                    "rich_ui": rich_ui,
                     "system_text": system_text, "surface_unchanged": surface_unchanged,
                     "system_note": system_note,
                     "store_note": notes && defects.plan_notes == Some("stored_entry"),
@@ -752,11 +766,7 @@ impl Module {
 
     /// Record the mid-run apply before sending the model request that follows
     /// the held tool result, so the record controls later steps on replay.
-    pub(super) fn apply_reply_method_change(
-        &self,
-        sess: &Sess,
-        run_id: &str,
-    ) -> Result<bool, Killed> {
+    pub(super) fn apply_mid_run_change(&self, sess: &Sess, run_id: &str) -> Result<bool, Killed> {
         if super::reply_method::fault(self) == Some("no_riding_point") {
             return Ok(false);
         }
@@ -775,6 +785,8 @@ impl Module {
                 "reply_method": pending.reply_method,
                 "reply_method_changed": pending.reply_method != change.applied_reply_method
                     && super::reply_method::fault(self) != Some("omit_change"),
+                "rich_ui": pending.rich_ui,
+                "rich_ui_changed": pending.rich_ui != sess.rich_ui,
             }),
         )?;
         Ok(true)
