@@ -1,10 +1,12 @@
 use p256::ecdsa::{signature::Verifier as _, Signature, VerifyingKey};
-use rsa::{
-    pkcs8::{DecodePublicKey, EncodePublicKey},
-    traits::PublicKeyParts,
-    BigUint, Pkcs1v15Sign, RsaPublicKey,
-};
 use sha2::{Digest, Sha256};
+
+const RSA_SPKI_PREFIX: &[u8] = &[
+    0x30, 0x82, 0x01, 0x22, 0x30, 0x0d, 0x06, 0x09, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01,
+    0x01, 0x05, 0x00, 0x03, 0x82, 0x01, 0x0f, 0x00,
+];
+const RSA_MODULUS_PREFIX: &[u8] = &[0x30, 0x82, 0x01, 0x0a, 0x02, 0x82, 0x01, 0x01, 0x00];
+const RSA_EXPONENT: &[u8] = &[0x02, 0x03, 0x01, 0x00, 0x01];
 
 /// A device key known to the machine doing the verification.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -45,21 +47,21 @@ pub(crate) fn verify_device(key: &[u8], record: &[u8], signature: &[u8]) -> bool
             key.verify(record, &signature).is_ok()
         }
         294 if signature.len() == 256 => {
-            let Ok(public) = RsaPublicKey::from_public_key_der(key) else {
+            // These fixed DER fields wrap a 256-byte modulus and exponent 65537.
+            // The modulus must have its high bit set: only then is the leading 00
+            // required to encode a positive integer in exactly 2048 bits.
+            let Some(public) = key.strip_prefix(RSA_SPKI_PREFIX) else {
                 return false;
             };
-            public.n().bits() == 2048
-                && *public.e() == BigUint::from(65537u32)
-                && public
-                    .to_public_key_der()
-                    .is_ok_and(|der| der.as_bytes() == key)
-                && public
-                    .verify(
-                        Pkcs1v15Sign::new::<Sha256>(),
-                        &Sha256::digest(record),
-                        signature,
-                    )
-                    .is_ok()
+            public.starts_with(RSA_MODULUS_PREFIX)
+                && public[RSA_MODULUS_PREFIX.len()] >= 0x80
+                && public.ends_with(RSA_EXPONENT)
+                && ring::signature::UnparsedPublicKey::new(
+                    &ring::signature::RSA_PKCS1_2048_8192_SHA256,
+                    public,
+                )
+                .verify(record, signature)
+                .is_ok()
         }
         _ => false,
     }

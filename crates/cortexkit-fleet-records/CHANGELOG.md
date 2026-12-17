@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.1
+
+- Verify RSA device signatures with `ring` and remove the `rsa` dependency.
+  The accepted keys and signatures are unchanged.
+
 ## 0.2.0
 
 - **Breaking:** Move the signer out of grants, revokes and settings into the

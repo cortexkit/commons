@@ -1,5 +1,6 @@
-use std::{convert::Infallible, sync::OnceLock};
+use std::convert::Infallible;
 
+use base64::{engine::general_purpose::STANDARD, Engine as _};
 use cortexkit_fleet_records::{
     bucket_key, encode_container, fingerprint,
     result::{self, ResultContext, ResultRecord, State},
@@ -9,10 +10,7 @@ use cortexkit_fleet_records::{
 };
 use ed25519_dalek::{Signer as _, SigningKey};
 use p256::ecdsa::{Signature as P256Signature, SigningKey as P256Key};
-use rand::{rngs::StdRng, SeedableRng};
-use rsa::{pkcs8::EncodePublicKey, traits::PublicKeyParts, BigUint, Pkcs1v15Sign, RsaPrivateKey};
 use serde_json::{json, Value};
-use sha2::{Digest, Sha256};
 
 const ID: &str = "00000000000000000000000000000001";
 const ID2: &str = "00000000000000000000000000000002";
@@ -582,11 +580,6 @@ fn fleet_verify_p256_accepts_high_s_and_binds_the_device_key() {
     );
 }
 
-fn rsa_key() -> &'static RsaPrivateKey {
-    static KEY: OnceLock<RsaPrivateKey> = OnceLock::new();
-    KEY.get_or_init(|| RsaPrivateKey::new(&mut StdRng::seed_from_u64(0xf1ee7), 2048).unwrap())
-}
-
 fn setting(payload: &[u8]) -> Setting {
     Setting {
         id: ID.into(),
@@ -603,18 +596,95 @@ fn setting(payload: &[u8]) -> Setting {
     }
 }
 
-fn rsa_fixture(key: &RsaPrivateKey, public: &[u8]) -> Result<Record, Refusal> {
-    let payload = b"[]";
-    let record = Record::Setting(setting(payload));
+// Only public keys and precomputed signatures from synthetic keys are stored.
+// Each DER variant has its own signature because the key's byte fingerprint
+// is part of the signed envelope, even when the RSA numbers are unchanged.
+const RSA_SPKI: &str = "\
+    MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAk70QcU9fUbExubtejUqP8QAVqdgW\
+    rqYDlP5Uu37pLwq9h6ykyJTE0JMf86dE/ESpCZgkVJDFB9LPhxT59NyFQCXYiLwNekcXuJbI\
+    Zs6mJaKcVQQBvwXQ8WSa8iguvmiFFotwveJbK0/PUurpfeuGwTeEi0PpGUMDnI14y0FxrCAr\
+    I8e9RZr0K4V7y5wqEE3nxfxKT+9GA4f7dKxDjGEV5ZFA/BHyCLu/P/hLuL7UdutzewpuVz9O\
+    tggRzHNjKn5RDxJf2B8Zch1vukbK2SKuM48NT+o02zh2u6x4PGG3YODiL3XzTrGri6/m3U1O\
+    sytKZa7eXwnTbXS+AdtERr+n5QIDAQAB";
+
+const RSA_SIGNATURE: &str = "\
+    ilO8SWUg4v4Daum2yQYC7xvh35jigivEwWFFmhKJCrH5lCoHpoIfCmApGl9ckKRzXWiV9I+n\
+    VfLVN5smJg0GkjYZ8yOtNp2jGCX0zymh3EbG2Sv7nCjJ6g3XBr+cSUX8SYfn5fSNg9z6+Pnn\
+    Ab4InHC10iIop33TnLLGTHIsPmp4kb+m4vXolRz4BUygXqTmiwScTJDuaUqlHYj0fj3FPAco\
+    kPRTuZ8QKpHBERch3Uv+MhoqV08k+vitblDPWrjfJa8wxeZwR35tsGsDwhnbWV3gKkTJ3+6C\
+    8B0k3HIk35O4N9UHw5i62lVr6RzkLoTe/9RYcXurLBc/QSwCmvX2fw==";
+
+const RSA_TRAILING_SIGNATURE: &str = "\
+    FpVD9FyXLQQXeSnMsDHYLlyTArkWNsRez5SO1FNfYeoHL/p/XLTztcTaUs7wJmi4kuPHy1Pu\
+    t3IKaOmzWfIMTZnEWepRzBzmRonDqhigSTwgMC51BYGH9ixKJWCBh2s4frGF7oU8vCIb2od7\
+    fu3g3XwfpaOavPiOtfE9HczuiAKyrJ0wq1ADl7JM4VtBSLWyYL7YY6vrqsxOS5Cxh/52usoa\
+    UJMUy79fa2T+3TnulnQjJbs+RLGP+5YAAOuq/zW5ByclPtbojBW2b4daXo1My6IKrV/vkfrM\
+    SfWPWhWkYsLhvN+Gr+95Xr55M01FdBiEyCUUnY2HPESMT6t8bF0o3A==";
+
+const RSA_BAD_OID_SIGNATURE: &str = "\
+    KmhSZs0T9BCGZ9EoW5D4TxjOXzHVe673SccTDuPNMRWtxYmgFRBh1+g+cvxbJhMxSQjCY9lD\
+    7JK0ISOhJGUO+AplsBlzGImkPrkBW2KSmGm2k+1hkTDwg7ok9b+VET56f3zKuQyyQDn3lceU\
+    5UMuYfQHzzucoqkqT5bRJxSw9jiq35AENIDvglTixRAz5hrBVlqHy8D/iLNGyC3ULp6dRbSY\
+    cIbGGb+uYiJlVLvwo8luks7Jv6+HGT8iJIgk+Vpe9i+EpUUpNKKcjaN9uSawv4nwd1l3j1Ug\
+    yY9UI2qNO4y3SSh5UQPQQJfnz6lT0QXbnDi+Dv9LWfAsCG2F1XnO4A==";
+
+const RSA_2047_SPKI: &str = "\
+    MIIBITANBgkqhkiG9w0BAQEFAAOCAQ4AMIIBCQKCAQBybGi0Qi+PwoTisIeGymhWPaEzrnf7\
+    r+xgOFIyaUj7/ol7MhjQYWSR532Jim4gl2YE3xpZqzLSUXFLAV7gp+5+wAEUtSyOeMtkgdRn\
+    fktFUHzjz2ONqQOQ2VSbKOvL3BbxyEaBfK3bWF7SbdZ2Bmzxxk/NKgSskfwtRXJP8wSivcij\
+    cUbP+1btXRx0Rda52/e1d7opKr2hz/8sR1RwpVM1afcSvIVxWNWxcB0jMdSu9QFrhfuNs6LI\
+    987Y3bn7D1un7AiLuXp1HHkdX5uwyoRRBAS9b2McI8cLqXrbsZn0RqQDw67cbCW/y2Z0uuYK\
+    1wgom/f7flT3kfTRBYLmvI6fAgMBAAE=";
+
+const RSA_2047_SIGNATURE: &str = "\
+    Qt0i7KSY+TpRUvRQFLOT5jJ82T0/KRDXo8WNL4Xx2gI6dD/DnIdCpYxp9EnYUxOVP/w3kZXB\
+    lITfqDan7WckUsxTi4tsFLWUUYyoGMm0aIwl9iKetlZV7Vy5Hid4mQvlMkkCNWzX8QyLGl9W\
+    9RfVeHMI0CoGFcG4s1DLxgK8ah7m32aVASrCU0WLs3R4cevqTw6qq+ZU9eMog706sDvED6/n\
+    bsBByKpY3LIo8oi7ony9COrGtKfWViJTDNuV9q6mhSi0SeYwQeLq5GcAc0wFVONPB5L5OoJW\
+    SDBVkcbNzNnpZA4emuSCMjkKk3pctqsCRqiVfB7cGZ/nNmHhVGzWlQ==";
+
+const RSA_EXPONENT_65539_SIGNATURE: &str = "\
+    cAFggI34k3lmaa75N3ym0kxkWKGfPuY6etYtEffTuEcN192TsuU0JlOUqCDZhgIzQXBvP5YU\
+    Rd1nYTcukxhu3REdsyLMlc52LHiyqE0TC1BcvKbdd8ZKKwLGuCRvWct3kSAJt3/94kv5wqGG\
+    m+RP8g5tBd913RhrdpUXZV9d7EAXsOzn2pbfxO3w9sMSllf7I2qqgC7XOhe1NPTQDKZMwIo+\
+    6HYrlcP2awp18wAnXiipQAJktYTzy78Ht1SWhYU77jcks9yjYkn8SuVuW+ez+3LdgQk65M2A\
+    TrMcHRSHSD7RKkQJvhmrinDdjcHJn6y8fGKBHxdoFyv8/4MlADAZ9w==";
+
+const RSA_EXPONENT_3_SPKI: &str = "\
+    MIIBIDANBgkqhkiG9w0BAQEFAAOCAQ0AMIIBCAKCAQEA33MVtPX3UTDSQOrQvLVuXMelQXdu\
+    CsYR6RXIrNHuz+bKQspR2QoFDgJ+vjzZ/DZnLXwjEq1x3AIeb8W26sJgRI4BuknWqR7ewBvp\
+    IcBWMHh7Tdf7GkgVVuCCcSvTXNfv6h2oo7i1q4lYOqZURfPaslr0uRcvZ3TEFJEMRx2oK9Yj\
+    L0jorU1Y/vxHlzvaaERjcGq/ufpWIbM4x0t1fBOhU/z4VHIgOzF+4/ruf/i7TDHh7XbM/ebU\
+    rd5xbmJ/15KuKWq34NMKSTg3a2jY72PNc8T8xJVElomwwjR2n87JiGZDTL6LwhApdOaxdDHE\
+    DV9xidvdqDbLo+sB4i+B1PdePwIBAw==";
+
+const RSA_EXPONENT_3_SIGNATURE: &str = "\
+    23assnSo+0I2/SpoG7/6iuJquyQu1IyNuWyGmh1zC+UW0s4/VJzmsCU1yilsWNTtoIAqAOK5\
+    YEeYg69cSG4w8czH0fPBXzxvxNJ2mJx5soLlX/0Ls/jGwvN3qBYdmBBrwJmP0hY0nE3KGXjM\
+    ryhQlXvm769cVAfPmD7mLVuCHffboMTTsuSLZDsTzBjij1VghwMgxpCEW6Lvu55oi4+a9s3e\
+    nRhA1n0yChUW7L6AtpJG5vdJeGTQ9p2hFcaB6JTyPVzTgrvkHoKBxVLpxfjM6xo4Ip6Ms/QV\
+    x6A3lUDfWF+Xof/znPlnNbinrpzbkAzxLTJazsqstDIVYbz4CXZ5/A==";
+
+const RSA_NONMINIMAL_LENGTH_SIGNATURE: &str = "\
+    jvlbqpLXIAFIO9mMlXmKpS6U3+7P1pLLKoZL2UE+36D9isnf85CL608G1W9neR9y8LeFswdm\
+    JFVsTUh/9xHAKeh+4rgkk/JGuAox61Bjyhd+moy7P4AQ6zCK8NRGdejpkyOnhR8pmOvx0B0w\
+    VurAvRTgGmEaDMMif0Na4QFY1gEYoL6AbWxkCK3PFHndL4uDWtPBqOBFAWusFSTI1rIAGO56\
+    BDdmraeQ2kxKRUPngqLNPaccP9oGf4/43jfTqTcNbMpvJFVFT7ehR6MC9pO+k+GMhIpsBCJ5\
+    skgm74WbV1hiDnJLoyFuDPuJVbIjKFwP+/LmxZ9WlIdXyCnpaKYUsQ==";
+
+const RSA_PADDED_2047_SIGNATURE: &str = "\
+    HLKxlaG8Fl+rH7n+XWGttNebHvwkVW3oga+SJuWTirjG/+8UZmseJen8LVYT+MOhNCDzaVCt\
+    Pb5qA7JeyVT82MUoqxjw1TOlcISbuwLuUkUmjIgojT+mNzyqiOqlVYn7GnWMyJm5HQpuDGMd\
+    QkQvjER4vk570QdavKIHL91IzIA3SLRsxBDDQ7Cbk6b+x+LoISVV7okBrcZ5CKRGk7UC7hkv\
+    sUhLgyiTqaSBe28GGzv2C5Z03TEnOuKelbJBarS3EFtA0vRUHlUfRpB9u7DkerpU6yLHWJnt\
+    smRxzg6oTDbPQAUc08UCW1etpBUPvIz9r5nyKlG0gg0qchyapDx5kA==";
+
+fn verify_rsa_setting(public: &[u8], signature: &str, setting: Setting) -> Result<Record, Refusal> {
+    let record = Record::Setting(setting);
     let id = fingerprint(public);
     let signer = device_signer(&id);
-    let signature = key
-        .sign(
-            Pkcs1v15Sign::new::<Sha256>(),
-            &Sha256::digest(signing_input(&record, &signer)),
-        )
-        .unwrap();
-    let container = encode_container(&record, &signer, &signature, Some(payload)).unwrap();
+    let signature = STANDARD.decode(signature).unwrap();
+    let container = encode_container(&record, &signer, &signature, Some(b"[]")).unwrap();
     let book = DeviceBook {
         registered_as: &id,
         public_key: public,
@@ -626,42 +696,98 @@ fn rsa_fixture(key: &RsaPrivateKey, public: &[u8]) -> Result<Record, Refusal> {
 
 #[test]
 fn fleet_verify_rsa_requires_exact_spki_modulus_and_exponent() {
-    let good = rsa_key();
-    let public = good.to_public_key().to_public_key_der().unwrap();
-    assert_eq!(public.as_bytes().len(), 294);
+    let public = STANDARD.decode(RSA_SPKI).unwrap();
+    assert_eq!(public.len(), 294);
     assert_eq!(
-        rsa_fixture(good, public.as_bytes()),
+        verify_rsa_setting(&public, RSA_SIGNATURE, setting(b"[]")),
         Ok(Record::Setting(setting(b"[]")))
     );
 
-    let mut trailing = public.as_bytes().to_vec();
+    let mut trailing = public.clone();
     trailing.push(0);
-    assert_eq!(rsa_fixture(good, &trailing), Err(Refusal::SignatureInvalid));
+    assert_eq!(
+        verify_rsa_setting(&trailing, RSA_TRAILING_SIGNATURE, setting(b"[]")),
+        Err(Refusal::SignatureInvalid)
+    );
 
     // Change the rsaEncryption OID without altering the DER size or any RSA numbers.
-    let mut bad_oid = public.as_bytes().to_vec();
+    let mut bad_oid = public.clone();
     let rsa_oid = [0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x01];
     let start = bad_oid
         .windows(rsa_oid.len())
         .position(|window| window == rsa_oid)
         .unwrap();
     bad_oid[start + rsa_oid.len() - 1] = 0x7f;
-    assert_eq!(rsa_fixture(good, &bad_oid), Err(Refusal::SignatureInvalid));
-
-    let mut rng = StdRng::seed_from_u64(0x24);
-    let short = RsaPrivateKey::new(&mut rng, 2047).unwrap();
-    assert_eq!(short.n().bits(), 2047);
-    let spki = short.to_public_key().to_public_key_der().unwrap();
     assert_eq!(
-        rsa_fixture(&short, spki.as_bytes()),
+        verify_rsa_setting(&bad_oid, RSA_BAD_OID_SIGNATURE, setting(b"[]")),
         Err(Refusal::SignatureInvalid)
     );
 
-    let wrong = RsaPrivateKey::new_with_exp(&mut rng, 2048, &BigUint::from(65539u32)).unwrap();
-    let spki = wrong.to_public_key().to_public_key_der().unwrap();
-    assert_eq!(spki.as_bytes().len(), 294);
+    let short = STANDARD.decode(RSA_2047_SPKI).unwrap();
+    assert_eq!(short.len(), 293);
+    assert_eq!(short[32] >> 6, 1, "the modulus is exactly 2047 bits");
     assert_eq!(
-        rsa_fixture(&wrong, spki.as_bytes()),
+        verify_rsa_setting(&short, RSA_2047_SIGNATURE, setting(b"[]")),
+        Err(Refusal::SignatureInvalid)
+    );
+
+    // Exponent 65539 has the same DER length as 65537.
+    let mut wrong_exponent = public;
+    *wrong_exponent.last_mut().unwrap() = 3;
+    assert_eq!(
+        verify_rsa_setting(
+            &wrong_exponent,
+            RSA_EXPONENT_65539_SIGNATURE,
+            setting(b"[]")
+        ),
+        Err(Refusal::SignatureInvalid),
+        "refuse exponent 65539 even when the signature and layout are valid"
+    );
+}
+
+#[test]
+fn fleet_verify_rsa_refuses_exponent_three() {
+    let public = STANDARD.decode(RSA_EXPONENT_3_SPKI).unwrap();
+    assert_eq!(public.len(), 292);
+    assert_eq!(
+        verify_rsa_setting(&public, RSA_EXPONENT_3_SIGNATURE, setting(b"[]")),
+        Err(Refusal::SignatureInvalid)
+    );
+}
+
+#[test]
+fn fleet_verify_rsa_refuses_nonminimal_der_length() {
+    let public = STANDARD.decode(RSA_SPKI).unwrap();
+    // Encode the outer sequence length in three bytes instead of two.
+    let nonminimal = [&[0x30, 0x83, 0x00], &public[2..]].concat();
+    assert_eq!(
+        verify_rsa_setting(&nonminimal, RSA_NONMINIMAL_LENGTH_SIGNATURE, setting(b"[]")),
+        Err(Refusal::SignatureInvalid)
+    );
+}
+
+#[test]
+fn fleet_verify_rsa_refuses_unnecessary_modulus_padding() {
+    let mut padded = STANDARD.decode(RSA_2047_SPKI).unwrap();
+    // Count the extra modulus byte in the four enclosing DER lengths.
+    for offset in [3, 22, 27, 31] {
+        padded[offset] += 1;
+    }
+    padded.insert(32, 0);
+    assert_eq!(padded.len(), 294);
+    assert_eq!(
+        verify_rsa_setting(&padded, RSA_PADDED_2047_SIGNATURE, setting(b"[]")),
+        Err(Refusal::SignatureInvalid)
+    );
+}
+
+#[test]
+fn fleet_verify_rsa_refuses_signature_over_different_bytes() {
+    let public = STANDARD.decode(RSA_SPKI).unwrap();
+    let mut changed = setting(b"[]");
+    changed.subject.key = "/different-setting".into();
+    assert_eq!(
+        verify_rsa_setting(&public, RSA_SIGNATURE, changed),
         Err(Refusal::SignatureInvalid)
     );
 }
