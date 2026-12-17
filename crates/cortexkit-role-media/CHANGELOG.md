@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+- Contract text only: on `gemini_live` the caller renews the call permission
+  by repeating `realtime.token`, and the provider does not renew it on its
+  own (`media.realtime.token_ref`), and a provider that cannot tell whether
+  its own vendor create succeeded ends the call rather than risk a second paid
+  vendor call. `media.realtime.lapse` now says the
+  provider can end the vendor call only after the caller's connection is
+  gone, so the caller ends it on `ended` and the provider retries its cancel
+  until it succeeds or the vendor's session limit passes; usage billed after
+  the provider's end isn't in the call's records. `media.feed.retention`
+  defines an installed usage reader as one configured in `supervisor.list`,
+  enabled or not, and keeps every entry when that read fails.
+
 ## 0.2.1
 
 - Contract: `gemini_live` realtime calls, where the provider creates the

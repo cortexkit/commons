@@ -458,10 +458,12 @@ bias packs and realtime calls. Bounds in characters count Unicode scalar values.
   `media.feed.retention` allows.
 - [pinned] `media.feed.retention`: A provider may delete entries at or below
   the acknowledged watermark once they are older than a grace period it
-  states. When the configured usage_reader is not an installed module (absent
-  from the daemon catalog), it may delete entries older than 30 days,
-  acknowledged or not. While that reader is installed, unacknowledged entries
-  are kept however old. A usage.read whose `after_seq` is below the oldest kept
+  states. When the configured usage_reader is not an installed module, it may
+  delete entries older than 30 days, acknowledged or not. Installed means the
+  module is configured in the daemon's `supervisor.list`, enabled or not: a
+  module that is stopped, starting or restarting is still installed, and a
+  provider that cannot read `supervisor.list` keeps every entry. While that
+  reader is installed, unacknowledged entries are kept however old. A usage.read whose `after_seq` is below the oldest kept
   entry is answered from the oldest kept entry; it is never refused, and the
   gap is not a reset.
 - [informative] `media.feed.consumer`: The owner's spend module reads usage
@@ -577,9 +579,13 @@ bias packs and realtime calls. Bounds in characters count Unicode scalar values.
   until expiry; on `openai_realtime` it stores nothing. On `gemini_live` the
   token_ref also carries the `interaction_id`, and the provider stores one
   vendor call per (principal, call_id): the first token creates it, and every
-  repeat, including a retry after an unclear failure and each renewal, answers
-  the same `interaction_id` with a new pass for that interaction. A repeat
-  never creates a second vendor call. On `gemini_live` a repeat after
+  repeat, including a caller's retry after it lost the reply and each renewal,
+  answers the same `interaction_id` with a new pass for that interaction. A
+  provider that cannot tell whether its own vendor create succeeded ends that
+  call instead (later repeats get call_id_reuse), so it never risks a second paid
+  vendor call. On `gemini_live` the caller renews the call permission by
+  repeating `realtime.token`; the provider does not renew it on its own. A
+  repeat never creates a second vendor call. On `gemini_live` a repeat after
   call_started answers a fresh pass for the attached interaction, so the caller
   can reconnect to the vendor; it sends no second call_started. A token
   answered on `gemini_live` is a pass scoped to that one interaction, and its
@@ -713,10 +719,16 @@ bias packs and realtime calls. Bounds in characters count Unicode scalar values.
   `incomplete: true` (`media.usage.record`), with exactly the applied amounts.
 - [pinned] `media.realtime.lapse`: On `gemini_live`, the token's admission is the
   call permission. When it lapses without renewal, or the provider ends the
-  call, the provider revokes the pass, cancels the vendor call if it is still
-  open, sends the end-of-call transcript to the agent, writes the call's records
-  from the applied reports, and ends the call; a later call_ended returns the
-  ended answer and applies nothing from `final`. While the caller cannot reach
+  call, the provider revokes the pass, sends the end-of-call transcript to the
+  agent, writes the call's records from the applied reports, and ends the call;
+  a later call_ended returns the ended answer and applies nothing from `final`.
+  The provider can end the vendor call only after the caller's connection is
+  gone: the vendor refuses a provider cancel while the caller holds the call. So
+  the caller must end the vendor call when it receives `ended`, and the provider
+  retries the cancel until it succeeds or the vendor's session limit passes.
+  Usage the vendor bills between the provider's end and the caller's hang-up is
+  not in the call's records, which carry `incomplete: true` when the vendor's
+  end-of-call totals weren't applied (`media.usage.record`). While the caller cannot reach
   the provider, the vendor call continues: the caller answers each new vendor
   tool call itself with `is_error: true` saying the computer cannot be reached,
   keeps unacknowledged reports in order and resends them with their original
