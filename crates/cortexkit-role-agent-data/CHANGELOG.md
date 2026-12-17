@@ -5,7 +5,9 @@
 - Contract text only (§7.11): a refused or malformed `agent.waiting_for`
   answer refuses `unavailable`, never `not_waiting`; `not_waiting` needs a
   well-formed `waiting: false` or a different `cut_id`. A carried-stream
-  `session.read` page shorter than `limit` is not the stream's end.
+  `session.read` page shorter than `limit` advances the read; a zero-byte
+  page before `end`, or inconsistent offset and length, refuses
+  `unavailable`. Neither is the stream's end.
 
 ## 0.5.1
 

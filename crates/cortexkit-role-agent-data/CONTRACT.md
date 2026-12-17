@@ -771,9 +771,12 @@ the module was installed.
   midstate at `floor` from `session.digest {sessionRef, end: floor}` (or
   calls it with `end` and compares directly), reads `session.read` from
   `floor` to `end` on its own stream by plain session read (no `cutId`),
-  resumes the hash and compares. A page shorter than the requested `limit`
-  is not the stream's end: the participant keeps reading from the returned
-  offset until it reaches `end`. A mismatch, `digest_unindexed`,
+  resumes the hash and compares. A door may answer a page with fewer bytes
+  than `limit` (the current door doesn't): a positive short page advances
+  the read to its verified end offset inside the requested span. A
+  zero-byte page before `end` while `streamEnd` covers it, or offset and
+  length that don't agree, is a broken reply: the participant refuses
+  `unavailable` and changes nothing. A mismatch, `digest_unindexed`,
   `below_floor`, or `offset_out_of_range` from the door refuses
   `carried_stream_invalid` with `detail: {sessionRef, reason}`. A format that
   needs whole streams refuses `floor_unsupported` on `import` or `diverged`
