@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.2.1
+
+- Contract: `gemini_live` realtime calls, where the provider creates the
+  vendor call and the phone carries it alone. `realtime.token` gains
+  `protocols` (request) and `protocol` / `interaction_id` (answer), with
+  `protocol_unsupported`; one vendor call per (principal, call_id). New
+  `realtime.tool_call` and `realtime.call_report` (idempotent per
+  `tool_call_id` and `seq`), the `say` watch event, `final` on
+  call_ended, the lapse rules, and `incomplete` on usage records.
+- Contract: `media.feed.retention` lets a provider delete acknowledged
+  entries after a stated grace period, or entries older than 30 days when
+  no usage reader is installed; `head_seq` is the highest seq ever issued
+  and pruning never lowers it.
+- Add typed validators, a `protocol_unsupported` refusal builder, fixed tool
+  result constants, and `CallReports` to apply reports once and deduplicate
+  transcript lines and `said` ids. Reject explicit `incomplete: false` on decode.
+
 ## 0.2.0
 
 - Image requests carry either `size` or `aspect_ratio`, with optional

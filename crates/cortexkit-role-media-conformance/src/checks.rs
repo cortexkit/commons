@@ -10,6 +10,7 @@ use cortexkit_role_media::{
 use serde_json::{json, Value};
 use std::time::{Duration, Instant};
 
+mod gemini_live;
 mod stream_realtime;
 mod visual_jobs;
 mod wire;
@@ -127,6 +128,14 @@ pub const CASES: &[&str] = &[
     "call_id_bounds",
     "stream_realtime_admission_lifecycle",
     "stream_realtime_renewal_lapse",
+    "gemini_live_protocol_before_admission",
+    "gemini_live_token_repeat",
+    "gemini_live_tool_idempotency",
+    "gemini_live_tool_deadline",
+    "gemini_live_report_once",
+    "gemini_live_final_reports",
+    "gemini_live_ended_unchanged",
+    "gemini_live_no_say_on_dictation",
 ];
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -150,10 +159,18 @@ pub async fn run_case<S: MediaSubject>(subject: &S, name: &str) -> Outcome {
     if name == "running_restart_records_failure" && !subject.capabilities().jobs_survive_restart {
         return Outcome::NotApplicable("jobs_survive_restart is false".into());
     }
+    let gemini_model = if name.starts_with("gemini_live_") {
+        let Some(model) = subject.capabilities().gemini_live_model else {
+            return Outcome::NotApplicable("gemini_live_model is not set".into());
+        };
+        Some(model)
+    } else {
+        None
+    };
     let routing = RecordingRoutingPeer::new();
     let vendor = RecordingVendor::new();
     let result: Result<Option<String>, String> = async {
-        let configured = if matches!(
+        let mut configured = if matches!(
             name,
             "describe_matches_engine_declaration" | "describe_checker_codes"
         ) {
@@ -161,6 +178,10 @@ pub async fn run_case<S: MediaSubject>(subject: &S, name: &str) -> Outcome {
         } else {
             engines()
         };
+        if let Some(model) = &gemini_model {
+            configured.retain(|engine| engine.kind != Kind::Realtime || engine.model != *model);
+            configured.push(gemini_live::engine(model));
+        }
         if let Err(error) = subject
             .configure_engines(job_mode_engines(subject, configured))
             .await
@@ -203,6 +224,8 @@ pub async fn run_case<S: MediaSubject>(subject: &S, name: &str) -> Outcome {
                 return Ok(Some(reason));
             }
             Ok(())
+        } else if let Some(model) = &gemini_model {
+            gemini_live::run(subject, &routing, model, name).await
         } else if STREAM_REALTIME_CASES.contains(&name) {
             stream_realtime::run(subject, &routing, &vendor, name).await
         } else {

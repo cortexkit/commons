@@ -14,6 +14,8 @@ pub struct Capabilities {
     pub jobs_survive_restart: bool,
     /// Run job cases with local engines and optional, contract-checked usage records.
     pub local_provider: bool,
+    /// Run Gemini Live cases against this realtime model; unset means not applicable.
+    pub gemini_live_model: Option<String>,
 }
 
 impl Capabilities {
@@ -34,6 +36,10 @@ impl Capabilities {
     }
     pub fn with_local_provider(mut self, value: bool) -> Self {
         self.local_provider = value;
+        self
+    }
+    pub fn with_gemini_live_model(mut self, model: impl Into<String>) -> Self {
+        self.gemini_live_model = Some(model.into());
         self
     }
 }
@@ -215,6 +221,15 @@ pub trait MediaSubject: Send + Sync {
     /// Drain watch pushes without blocking; opening a watch need not replay earlier events.
     async fn poll_watch(&self, _principal: &str, _call_id: &str) -> SubjectResult<Vec<Value>> {
         Err(SubjectError::unsupported("poll_watch"))
+    }
+    /// Deliver an agent reply through the provider's normal voice-front reply path.
+    async fn push_voice_front_reply(
+        &self,
+        _principal: &str,
+        _call_id: &str,
+        _text: &str,
+    ) -> SubjectResult<()> {
+        Err(SubjectError::unsupported("push_voice_front_reply"))
     }
     /// Open media.stream_transcribe; return after acceptance or an opening ERROR.
     /// Events and the terminal RESPONSE remain available through poll_stream.

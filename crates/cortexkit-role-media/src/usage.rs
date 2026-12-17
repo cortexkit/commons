@@ -98,8 +98,26 @@ pub struct UsageRecord {
     pub status: UsageStatus,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub failure: Option<Failure>,
+    #[serde(
+        default,
+        skip_serializing_if = "std::ops::Not::not",
+        deserialize_with = "deserialize_incomplete"
+    )]
+    pub incomplete: bool,
     pub selectors: BTreeMap<String, String>,
     pub measurements: Vec<Measurement>,
+}
+
+fn deserialize_incomplete<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<bool, D::Error> {
+    if <bool as serde::Deserialize>::deserialize(deserializer)? {
+        Ok(true)
+    } else {
+        Err(serde::de::Error::custom(
+            "incomplete may only be present as true",
+        ))
+    }
 }
 
 macro_rules! record_builder {
@@ -136,6 +154,7 @@ impl UsageRecord {
             started_at_ms: 0,
             finished_at_ms: 0,
             failure: None,
+            incomplete: false,
             selectors: BTreeMap::new(),
             measurements: Vec::new(),
         }
@@ -159,6 +178,10 @@ impl UsageRecord {
     }
     pub fn with_measurements(mut self, value: Vec<Measurement>) -> Self {
         self.measurements = value;
+        self
+    }
+    pub fn with_incomplete(mut self) -> Self {
+        self.incomplete = true;
         self
     }
 }
@@ -197,6 +220,9 @@ pub fn check_usage_record(record: &UsageRecord) -> CheckResult {
     }
     if (record.status == UsageStatus::Failed) != record.failure.is_some() {
         return Err(CheckError::new("invalid_usage_record").with_field("failure"));
+    }
+    if record.incomplete && (record.call_id.is_none() || record.status != UsageStatus::Ended) {
+        return Err(CheckError::new("invalid_usage_record").with_field("incomplete"));
     }
     if record.charge_basis == ChargeBasis::Local
         && (record.credential_ref.is_some()

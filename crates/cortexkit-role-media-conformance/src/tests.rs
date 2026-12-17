@@ -1,4 +1,5 @@
 mod fake;
+mod gemini_live;
 mod stream_realtime;
 mod usage_feed;
 
@@ -15,17 +16,17 @@ use serde_json::{json, Value};
 const CONTRACT: &str = include_str!("../../cortexkit-role-media/CONTRACT.md");
 
 #[tokio::test]
-async fn media_kit_full_featured_case_count_unchanged() {
+async fn media_kit_full_featured_case_count() {
     let mut passed = 0;
     for &case in CASES {
         assert_eq!(
-            run_case(&Fake::new(None, true, true), case).await,
+            run_case(&Fake::new(None, true, true).with_gemini_live(), case).await,
             Outcome::Passed,
             "{case}"
         );
         passed += 1;
     }
-    assert_eq!(passed, 100, "full-featured case count from 0.2.16");
+    assert_eq!(passed, 108, "100 existing and eight Gemini Live cases");
 }
 
 #[tokio::test]

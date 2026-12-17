@@ -3,6 +3,7 @@ use std::collections::BTreeMap;
 use cortexkit_role_budget::{Scope, SpendLimit};
 
 use crate::encoded_len;
+use crate::realtime::CallProtocol;
 
 pub use cortexkit_role_budget::SPEND_LIMIT_REACHED;
 
@@ -111,6 +112,18 @@ wire_struct!(Refusal {
     detail: RefusalDetail
 });
 
+pub const PROTOCOL_UNSUPPORTED: &str = "protocol_unsupported";
+
+pub fn protocol_unsupported(protocol: &CallProtocol, model: &str) -> Refusal {
+    Refusal::new(
+        PROTOCOL_UNSUPPORTED.into(),
+        "The requested model's call protocol was not offered".into(),
+        RefusalDetail::new(RefusalClass::Permanent).with_members(BTreeMap::from([
+            ("protocol".into(), protocol.as_str().into()),
+            ("model".into(), model.into()),
+        ])),
+    )
+}
 pub fn check_failure(failure: &Failure) -> CheckResult {
     if failure.message.chars().count() > 1_024 {
         return Err(CheckError::new("invalid_failure").with_field("message"));

@@ -134,6 +134,12 @@ impl Fake {
         self.state.get_mut().unwrap().extra.speech_check = enabled;
         self
     }
+    pub(super) fn with_gemini_live(mut self) -> Self {
+        const MODEL: &str = "fixture-gemini-model";
+        self.capabilities = self.capabilities.with_gemini_live_model(MODEL);
+        self.state.get_mut().unwrap().extra.gemini_model = Some(MODEL.into());
+        self
+    }
     pub(super) fn new(fault: Option<&'static str>, retries: bool, survives: bool) -> Self {
         Self {
             state: Mutex::new(State {
@@ -737,6 +743,7 @@ impl State {
             "context.for_agent"
             | "realtime.token"
             | "realtime.call_started"
+            | "realtime.call_report"
             | "realtime.call_ended" => self.extra_call(p, method, params),
             "role.describe" => {
                 let mut v = json!({"groups":["jobs","usage_feed","stream_transcribe","realtime","bias_packs"],"jobs_survive_restart":self.survives,"token_max_ttl_ms":500,"call_silence_timeout_s":3,"engines":self.engines});
@@ -1150,6 +1157,8 @@ impl MediaSubject for Fake {
     async fn call_as(&self, principal: &str, request: Request) -> SubjectResult<Value> {
         let answer = if request.method == "media.stream_audio" {
             self.stream_audio_call(principal, request.params).await?
+        } else if request.method == "realtime.tool_call" {
+            self.gemini_tool_call(principal, request.params).await?
         } else {
             let mut state = self.state.lock().unwrap();
             let result = state.call(principal, &request.method, request.params);
@@ -1201,6 +1210,9 @@ impl MediaSubject for Fake {
     }
     async fn poll_watch(&self, p: &str, id: &str) -> SubjectResult<Vec<Value>> {
         self.state.lock().unwrap().watch_poll(p, id)
+    }
+    async fn push_voice_front_reply(&self, p: &str, id: &str, text: &str) -> SubjectResult<()> {
+        self.state.lock().unwrap().gemini_reply(p, id, text)
     }
     async fn stream_audio_inputs(&self, p: &str, id: &str) -> SubjectResult<Vec<Vec<u8>>> {
         self.state.lock().unwrap().stream_audio_inputs(p, id)

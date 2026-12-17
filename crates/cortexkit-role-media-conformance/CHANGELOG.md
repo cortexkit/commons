@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.17
+
+- Pin cortexkit-role-media 0.2.1.
+- Opt-in Gemini Live cases through `Capabilities::with_gemini_live_model`.
+  Exercise protocol refusal order, token repeats, relayed tool deadlines and
+  idempotency, report and final usage, ended calls, and dictation watches.
+  Adapters deliver test agent replies through `push_voice_front_reply`.
+
 ## 0.2.16
 
 - Pin media `=0.2.0`. Check both image request forms, malformed image and

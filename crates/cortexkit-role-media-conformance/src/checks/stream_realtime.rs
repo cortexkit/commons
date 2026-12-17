@@ -46,6 +46,14 @@ pub const CASES: &[&str] = &[
     "call_id_bounds",
     "stream_realtime_admission_lifecycle",
     "stream_realtime_renewal_lapse",
+    "gemini_live_protocol_before_admission",
+    "gemini_live_token_repeat",
+    "gemini_live_tool_idempotency",
+    "gemini_live_tool_deadline",
+    "gemini_live_report_once",
+    "gemini_live_final_reports",
+    "gemini_live_ended_unchanged",
+    "gemini_live_no_say_on_dictation",
 ];
 
 fn first(id: &str) -> Value {

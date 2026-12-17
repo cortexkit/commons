@@ -51,6 +51,23 @@ bytes directly into the feed rather than requiring a job to write a record.
 The mode does not change streaming or realtime engine fixtures or their billing
 requirements.
 
+Set `Capabilities::with_gemini_live_model(model)` to run the Gemini Live cases
+against that realtime model. Without it, the cases report `NotApplicable`;
+with it, missing hooks or behavior are failures. If the catalog is configurable,
+the kit installs a realtime fixture with the given model name for these cases.
+Route pending `realtime.tool_call` requests concurrently with other traffic
+and let `advance_clock` fire their timeouts. The test agent's conversation runner
+leaves the kit's `ask` unanswered. Deliver `push_voice_front_reply(principal, call_id, text)` to
+the normal agent reply path, even for the dictation case, and let the provider
+decide whether the watch should carry it.
+
+Gemini case usage events are kit-defined fixtures, not a Google wire format.
+`{"type":"kit_turn","input_tokens":N}` contributes `N` billed input tokens
+per turn, summed over applied sequences. `{"type":"kit_totals","input_tokens":N}`
+marks end-of-call totals and replaces that sum. Expose the resulting billed
+`input` / `token` measurement in the normal usage feed. Without applied totals,
+the ended record carries `incomplete: true`.
+
 Output cases that require undeclared engine kinds report `NotApplicable` with the
 missing kinds. Input-limit probes use the transcription engine's declared limits
 and language; a byte limit over 16 MiB reports `NotApplicable` rather than sending

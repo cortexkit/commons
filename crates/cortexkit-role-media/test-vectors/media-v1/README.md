@@ -58,5 +58,27 @@ over-length recipe fills to total_bytes, including the prefix. Stream invalid
 data expands decoded_bytes copies of byte, then standard padded base64-encodes
 them; each invalid frame refuses on data without consuming retry_seq.
 
+| File | Gemini Live examples |
+| --- | --- |
+| `gemini-live.json` | Protocol offer and answer, protocol refusal, relayed tool and its three fixed results, report and acknowledgement, final reports, a `say` push, incomplete usage, examples rejected for invalid lengths, counts, or member values, and a conflicting report repeat. |
+
+Each `refused` row starts with the named `source`. Replace the value at `pointer`
+with `value`, delete it for `remove`, repeat the string `repeat` or the array
+member `array_item` `count` times, or generate `distinct` strings named `p0`,
+`p1`, and so on. The expected refusal is permanent, with code `invalid_params`
+unless the row supplies a `code`, and with the stated `field`. A row marked
+`decode_refused` fails decoding before validation.
+
+For `padding`, use compact JSON with no trailing newline. For tool arguments,
+replace the argument object with `{"padding":""}`. For the report, replace
+`usage` with a list containing that object and count the encoded report without
+`call_id`. For call end, replace the final reports with `parts` reports numbered
+from 1, each with empty `transcript` and `said` lists and one such object in
+`usage`. Subtract the encoded size of this scaffold from `bytes`, distribute
+that many ASCII `a` characters as evenly as possible among the padding strings
+(earliest strings take any remainder), and fill them. The encoded-size boundary
+for call end counts the entire request. For `report_conflict`, apply
+`report_request` first and then submit the conflicting request.
+
 Generated synthetic WAV fixtures and their generator belong to the conformance
 kit, not the wire-contract crate. No recorded voice is shipped here.
