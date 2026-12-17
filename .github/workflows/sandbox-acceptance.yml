@@ -71,11 +71,14 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
       - name: Require missing bubblewrap for the fallback case
+        # Divert the binary instead of removing the package: on the Ubuntu 26.04 runner image,
+        # removing bubblewrap makes apt pull the firefox snap (and its mesa snap), which
+        # outlasts this job's time limit.
         run: |
-          if test -x /usr/bin/bwrap; then
-            sudo apt-get remove -y bubblewrap
+          if test -e /usr/bin/bwrap; then
+            sudo dpkg-divert --local --rename --divert /usr/bin/bwrap.ci-hidden --add /usr/bin/bwrap
           fi
-          test ! -x /usr/bin/bwrap
+          test ! -e /usr/bin/bwrap
       - name: Run direct and fallback Landlock acceptance cases
         run: >-
           cargo test --locked -p cortexkit-sandbox --all-features
