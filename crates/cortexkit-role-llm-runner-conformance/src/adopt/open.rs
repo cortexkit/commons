@@ -12,19 +12,7 @@ where
     S::Route: RunnerRoute,
 {
     let describe = case.checked_describe().await?;
-    for group in [groups::ADOPT_OPEN, groups::ADOPT, groups::PLANS] {
-        if !describe.declares(group) {
-            return Err(format!("role.describe does not declare {group}"));
-        }
-    }
-    let stamp = case.subject.owner_stamp();
-    if !stamp
-        .scope
-        .as_ref()
-        .is_some_and(|scope| scope.owner == stamp.principal)
-    {
-        return Err("adopt_open requires an attested plain-scope owner route".into());
-    }
+    check_adopt_open(&describe, &case.subject.owner_stamp())?;
     match name {
         "adopt_open_opens_unknown_session" => opens(case, &describe).await,
         "adopt_open_repeat_replays" => repeats(case).await.map(|()| Ending::Passed),

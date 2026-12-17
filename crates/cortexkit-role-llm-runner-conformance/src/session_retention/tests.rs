@@ -88,11 +88,19 @@ impl RunnerRoute for Route {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum AdoptFixture {
+    HostStart,
+    Open,
+    Neither,
+}
+
 struct Fake {
     fault: &'static str,
     required: bool,
     floor: u32,
     release_expect: bool,
+    adopt_fixture: AdoptFixture,
     current: Mutex<Option<Arc<Mutex<Process>>>>,
 }
 impl Fake {
@@ -102,6 +110,7 @@ impl Fake {
             required,
             floor: 0,
             release_expect: false,
+            adopt_fixture: AdoptFixture::HostStart,
             current: Mutex::new(None),
         }
     }
@@ -141,6 +150,10 @@ impl Harness for Fake {
             .env("CK_RETENTION_FAKE_FAULT", self.fault)
             .env("CK_RETENTION_FAKE_REQUIRED", self.required.to_string())
             .env("CK_RETENTION_FAKE_FLOOR", self.floor.to_string())
+            .env(
+                "CK_RETENTION_FAKE_ADOPT_OPEN",
+                (self.adopt_fixture == AdoptFixture::Open).to_string(),
+            )
             .env(
                 "CK_RETENTION_FAKE_RELEASE_EXPECT",
                 self.release_expect.to_string(),
@@ -198,7 +211,7 @@ impl LlmRunnerSubject for Fake {
     }
 
     fn capabilities(&self) -> BTreeSet<Capability> {
-        [
+        let mut capabilities = BTreeSet::from([
             Capability::SessionRetention,
             Capability::Retention,
             Capability::Adopt,
@@ -207,13 +220,20 @@ impl LlmRunnerSubject for Fake {
             Capability::RunOps,
             Capability::Attachments,
             Capability::RetentionClock,
-        ]
-        .into()
+        ]);
+        if self.adopt_fixture == AdoptFixture::Open {
+            capabilities.extend([Capability::AdoptOpen, Capability::Plans]);
+        }
+        capabilities
     }
     fn owner_stamp(&self) -> RouteStamp {
         RouteStamp {
             principal: "starter".into(),
-            scope: None,
+            scope: (self.adopt_fixture == AdoptFixture::Open).then(|| ScopeStamp {
+                owner: "starter".into(),
+                scope_ref: "starter-scope".into(),
+                scope_epoch: 1,
+            }),
         }
     }
     fn stranger_stamp(&self) -> RouteStamp {
@@ -286,6 +306,9 @@ impl LlmRunnerSubject for Fake {
     fn host_plan(&self, _: &str, _: bool) -> Option<Map<String, Value>> {
         Some(Map::new())
     }
+    fn supports_adopt_host_sessions(&self) -> bool {
+        self.adopt_fixture == AdoptFixture::HostStart
+    }
     async fn start_host_session(
         &self,
         _: &Self::Handle,
@@ -293,6 +316,9 @@ impl LlmRunnerSubject for Fake {
         _: &Map<String, Value>,
         _: Option<&str>,
     ) -> Result<(), HarnessError> {
+        if !self.supports_adopt_host_sessions() {
+            return Err(HarnessError::new("fixture does not support host start"));
+        }
         self.control(session, "fixture.runner", json!({}))
     }
     async fn hold_retention_queue(&self, session: &str) -> Result<bool, HarnessError> {
@@ -467,6 +493,7 @@ fn handle(
     required: bool,
     floor: u32,
     release_expect: bool,
+    adopt_open: bool,
     request: &Value,
 ) -> Value {
     let name = request["session"].as_str().unwrap();
@@ -476,6 +503,12 @@ fn handle(
     let answer = |v| json!({"result":v});
     if method == ops::ROLE_DESCRIBE {
         let mut result = json!({"majors":[{"version":"llm-runner/v1","ops":["role.describe","session.baseline","session.send","session.adopt","session.head","session.read","session.release","run.result","session.upload_begin","session.upload_append","session.upload_commit","session.upload_status","session.media_read"],"stability":"alpha"}],"implementation_version":"fixture","capabilities":["retention","session_retention","adopt","queue","transcript_reads","run_ops","attachments"],"max_bytes":{"default":1048576,"maximum":1048576},"session_capabilities_from":"admission","retention":{"max_seconds":60,"delete_within_ms":1},"session_retention":{"max_days":3650,"max_unreleased_hold_ms":10,"required":required}});
+        if adopt_open {
+            result["capabilities"]
+                .as_array_mut()
+                .unwrap()
+                .extend([json!("adopt_open"), json!("plans")]);
+        }
         if floor > 0 {
             result["session_retention"]["min_hold_days"] = json!(floor);
         }
@@ -604,6 +637,9 @@ fn handle(
     }
     if method == ops::SESSION_SEND || method == ops::SESSION_ADOPT {
         let adopting = method == ops::SESSION_ADOPT;
+        if adopting && !adopt_open && !disk.sessions.contains_key(name) {
+            return failure(errors::UNKNOWN_SESSION, json!({}));
+        }
         let p = params.get("retention_policy");
         if p.is_some() && fault == "undeclared" {
             return failure(errors::INVALID_PARAMS, json!({"field":"retention_policy"}));
@@ -657,14 +693,17 @@ fn handle(
         }
         if !disk.sessions.contains_key(name) {
             disk.next += 1;
-            disk.sessions.insert(
-                name.into(),
-                Stored {
-                    owner: principal.into(),
-                    incarnation: disk.next,
-                    ..Stored::default()
-                },
-            );
+            let mut session = Stored {
+                owner: principal.into(),
+                incarnation: disk.next,
+                ..Stored::default()
+            };
+            if adopting && p.is_none() {
+                session.policy = Some(policy(json!({"days":2}), false));
+                session.source = "runner".into();
+                session.runner_origin = true;
+            }
+            disk.sessions.insert(name.into(), session);
         }
         let s = disk.sessions.get_mut(name).unwrap();
         if s.owner.is_empty() {
@@ -827,6 +866,7 @@ fn process_server() {
         .parse()
         .unwrap();
     let release_expect = std::env::var("CK_RETENTION_FAKE_RELEASE_EXPECT").unwrap() == "true";
+    let adopt_open = std::env::var("CK_RETENTION_FAKE_ADOPT_OPEN").unwrap() == "true";
     let mut disk: Disk = std::fs::read(&path)
         .ok()
         .map(|bytes| serde_json::from_slice(&bytes).unwrap())
@@ -849,6 +889,7 @@ fn process_server() {
             required,
             floor,
             release_expect,
+            adopt_open,
             &request,
         );
         if fault == "immediate_none" {
@@ -1177,6 +1218,41 @@ async fn session_retention_adopt_required_true() {
         Ending::Passed
     ));
     assert!(exercise(name, "adopt_required", true).await.is_err());
+}
+
+#[tokio::test]
+async fn session_retention_adopt_policy_uses_adopt_open_without_host_start() {
+    let name = "session_retention_adopt_policy";
+    for required in [false, true] {
+        let mut fake = Fake::new(CONTROL_FAULT, required);
+        fake.adopt_fixture = AdoptFixture::Open;
+        assert!(matches!(
+            exercise_with(fake, name).await.unwrap(),
+            Ending::Passed
+        ));
+    }
+    for (fault, message) in [
+        ("adopt_required", "session.adopt"),
+        ("adopt_conflict", "adopt conflict"),
+    ] {
+        let mut fake = Fake::new(fault, true);
+        fake.adopt_fixture = AdoptFixture::Open;
+        let Err(error) = exercise_with(fake, name).await else {
+            panic!("{name} did not reject {fault}");
+        };
+        assert!(error.contains(message), "{name}: {fault}: {error}");
+    }
+}
+
+#[tokio::test]
+async fn session_retention_adopt_policy_is_inapplicable_without_either_fixture() {
+    let mut fake = Fake::new(CONTROL_FAULT, true);
+    fake.adopt_fixture = AdoptFixture::Neither;
+    assert!(matches!(
+        exercise_with(fake, "session_retention_adopt_policy").await.unwrap(),
+        Ending::Inapplicable(reason)
+            if reason.contains("supports_adopt_host_sessions") && reason.contains("adopt_open")
+    ));
 }
 
 #[tokio::test]

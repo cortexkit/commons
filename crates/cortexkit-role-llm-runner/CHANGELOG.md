@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.42
+
+- The cut notice says "1 more line ... was left out" for one line.
+
 ## 0.10.41
 
 - `last_run_reply_method` (§9.28) and `last_run_rich_ui` (§9.17) report the

@@ -155,12 +155,20 @@ impl ResultCut {
 }
 
 /// The note the cut appends after every kept part, exactly
+/// `[The runner cut this result: 1 more line (<B> bytes) was left out.]` when
+/// `lines_omitted` is 1, or
 /// `[The runner cut this result: <L> more lines (<B> bytes) were left out.]`
-/// with `lines_omitted` and `bytes_omitted` in plain decimal digits. It names
-/// no way to read the rest, and it doesn't count toward the limits.
+/// otherwise. `<L>` and `<B>` are `lines_omitted` and `bytes_omitted` in
+/// plain decimal digits. It names no way to read the rest, and it doesn't count
+/// toward the limits.
 pub fn cut_note(cut: &ResultCut) -> String {
+    let (line, verb) = if cut.lines_omitted == 1 {
+        ("line", "was")
+    } else {
+        ("lines", "were")
+    };
     format!(
-        "[The runner cut this result: {} more lines ({} bytes) were left out.]",
+        "[The runner cut this result: {} more {line} ({} bytes) {verb} left out.]",
         cut.lines_omitted, cut.bytes_omitted
     )
 }
@@ -405,6 +413,18 @@ mod tests {
 
     #[test]
     fn the_note_has_exact_bytes() {
+        assert_eq!(
+            cut_note(&ResultCut::new(0, 1)),
+            "[The runner cut this result: 0 more lines (1 bytes) were left out.]"
+        );
+        assert_eq!(
+            cut_note(&ResultCut::new(1, 2)),
+            "[The runner cut this result: 1 more line (2 bytes) was left out.]"
+        );
+        assert_eq!(
+            cut_note(&ResultCut::new(2, 4)),
+            "[The runner cut this result: 2 more lines (4 bytes) were left out.]"
+        );
         assert_eq!(
             cut_note(&ResultCut::new(12, 3456)),
             "[The runner cut this result: 12 more lines (3456 bytes) were left out.]"

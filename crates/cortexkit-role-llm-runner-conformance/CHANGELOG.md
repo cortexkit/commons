@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.19.44
+
+- Pin `cortexkit-role-llm-runner` 0.10.42: the cut notice says
+  "1 more line ... was left out" for one line.
+- `session_retention_adopt_policy` checks sessions opened through `adopt_open`
+  when the adapter cannot start a host session. The case is inapplicable
+  when neither path is available.
+
 ## 0.19.43
 
 - Pin `cortexkit-role-llm-runner` 0.10.41 and check that

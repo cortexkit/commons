@@ -171,7 +171,7 @@ where
     Ok((session, plan))
 }
 
-fn host_plan<S: LlmRunnerSubject>(
+pub(crate) fn host_plan<S: LlmRunnerSubject>(
     case: &Case<'_, S>,
     session: &str,
     alternate: bool,
@@ -179,6 +179,22 @@ fn host_plan<S: LlmRunnerSubject>(
     case.subject
         .host_plan(session, alternate)
         .ok_or_else(|| "the subject builds no host plan, which adopt requires".into())
+}
+
+pub(crate) fn check_adopt_open(describe: &RoleDescribe, stamp: &RouteStamp) -> Check {
+    for group in [groups::ADOPT_OPEN, groups::ADOPT, groups::PLANS] {
+        if !describe.declares(group) {
+            return Err(format!("role.describe does not declare {group}"));
+        }
+    }
+    if !stamp
+        .scope
+        .as_ref()
+        .is_some_and(|scope| scope.owner == stamp.principal)
+    {
+        return Err("adopt_open requires an attested plain-scope owner route".into());
+    }
+    Ok(())
 }
 
 /// A host session with one finished person's turn: a prompt and one answer.

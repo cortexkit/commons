@@ -9194,10 +9194,13 @@ tool-provider defines.
   - `lines_omitted` is the measured line count minus the lines kept, where a
     line cut partway counts as kept; `bytes_omitted` is the measured byte
     count minus the bytes kept.
-- [pinned] **The note.** The cut appends one text part, after every kept part,
-  whose text is exactly `[The runner cut this result: <L> more lines
-  (<B> bytes) were left out.]`, where `<L>` is `lines_omitted` and `<B>` is
-  `bytes_omitted`, each in plain decimal digits (`tool_result_limit::cut_note`).
+- [pinned] **The note.** The cut appends one text part, after every kept part.
+  The runner chooses its exact text by `<L>`: when `<L>` is 1, it is
+  `[The runner cut this result: 1 more line (<B> bytes) was left out.]`;
+  otherwise, including 0, it is
+  `[The runner cut this result: <L> more lines (<B> bytes) were left out.]`.
+  Here `<L>` is `lines_omitted` and `<B>` is `bytes_omitted`, each in plain
+  decimal digits (`tool_result_limit::cut_note`).
   The note names no file and no way to read the rest. It doesn't count toward
   the limits, like any text the runner adds.
 - [pinned] **What the cut keeps.** `isError`, `errorCode`, `held` and

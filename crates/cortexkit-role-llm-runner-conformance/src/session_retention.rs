@@ -1,6 +1,7 @@
 //! Policy checks observe accepted state and deletion over the management route.
 
 use crate::{
+    adopt::{check_adopt_open, host_plan},
     cases::{Case, Ending, Session},
     drive::{decode, expect_code, expect_error, expect_field, expect_ok, head, wait_run_end, Mint},
     route::{Reply, RunnerRoute},
@@ -330,6 +331,14 @@ pub(crate) async fn run<S: LlmRunnerSubject>(
 where
     S::Route: RunnerRoute,
 {
+    let opens_by_adopt =
+        name == "session_retention_adopt_policy" && !case.subject.supports_adopt_host_sessions();
+    if opens_by_adopt && !case.declared.contains(&Capability::AdoptOpen) {
+        return Ok(Ending::Inapplicable(
+            "the adapter cannot start a host session (supports_adopt_host_sessions) and does not declare adopt_open"
+                .into(),
+        ));
+    }
     let mut s = open(case).await?;
     let described = check_describe(&ok(&s.route, ops::ROLE_DESCRIBE, json!({})).await?)
         .map_err(|e| format!("describe: {e:?}"))?;
@@ -785,15 +794,17 @@ where
             state(&s.route, &replacement, "starter").await?;
         }
         "session_retention_adopt_policy" => {
-            let plan = case
-                .subject
-                .host_plan(&s.name, false)
-                .ok_or("adopt requires a host plan")?;
-            case.subject
-                .start_host_session(case.handle.inner(), &s.name, &plan, None)
-                .await
-                .map_err(|e| e.to_string())?;
-            let original = ok(&s.route, ops::SESSION_HEAD, json!({})).await?;
+            let plan = host_plan(case, &s.name, false)?;
+            let original = if opens_by_adopt {
+                check_adopt_open(&described, &case.subject.owner_stamp())?;
+                None
+            } else {
+                case.subject
+                    .start_host_session(case.handle.inner(), &s.name, &plan, None)
+                    .await
+                    .map_err(|e| e.to_string())?;
+                Some(ok(&s.route, ops::SESSION_HEAD, json!({})).await?)
+            };
             let omitted = json!({"send_id":case.mint.next("adopt"),"plan":plan});
             if limits.required {
                 code(
@@ -803,10 +814,20 @@ where
                     errors::RETENTION_REQUIRED,
                 )
                 .await?;
-                check(
-                    ok(&s.route, ops::SESSION_HEAD, json!({})).await? == original,
-                    "refused adopt wrote state",
-                )?;
+                if let Some(original) = original {
+                    check(
+                        ok(&s.route, ops::SESSION_HEAD, json!({})).await? == original,
+                        "refused adopt wrote state",
+                    )?;
+                } else {
+                    code(
+                        &s.route,
+                        ops::SESSION_HEAD,
+                        json!({}),
+                        errors::UNKNOWN_SESSION,
+                    )
+                    .await?;
+                }
             } else {
                 ok(&s.route, ops::SESSION_ADOPT, omitted).await?;
             }
