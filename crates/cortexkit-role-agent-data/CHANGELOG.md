@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Contract text only (§7.11): a refused or malformed `agent.waiting_for`
+  answer refuses `unavailable`, never `not_waiting`; `not_waiting` needs a
+  well-formed `waiting: false` or a different `cut_id`. A carried-stream
+  `session.read` page shorter than `limit` is not the stream's end.
+
 ## 0.5.1
 
 - Allow `diverged` to refuse `floor_unsupported` when comparing a trimmed

@@ -771,7 +771,9 @@ the module was installed.
   midstate at `floor` from `session.digest {sessionRef, end: floor}` (or
   calls it with `end` and compares directly), reads `session.read` from
   `floor` to `end` on its own stream by plain session read (no `cutId`),
-  resumes the hash and compares. A mismatch, `digest_unindexed`,
+  resumes the hash and compares. A page shorter than the requested `limit`
+  is not the stream's end: the participant keeps reading from the returned
+  offset until it reaches `end`. A mismatch, `digest_unindexed`,
   `below_floor`, or `offset_out_of_range` from the door refuses
   `carried_stream_invalid` with `detail: {sessionRef, reason}`. A format that
   needs whole streams refuses `floor_unsupported` on `import` or `diverged`
@@ -789,7 +791,11 @@ the module was installed.
   before `activate`, the participant reads
   `agent.waiting_for {agent_id}` from Agents and Projects and proceeds only
   if it answers `waiting: true` with `cut_id` equal to the request's
-  `cutId`. Otherwise it refuses `not_waiting` and changes nothing. That read
+  `cutId`. A well-formed answer of `waiting: false`, or of `waiting: true`
+  with a different `cut_id`, refuses `not_waiting` and changes nothing. A
+  refused read, a malformed answer, or `waiting: true` without `cut_id` is
+  no answer: the participant refuses `unavailable` (retryable) and changes
+  nothing, never `not_waiting`. That read
   is authoritative: Agents and Projects holds the agent's move slot for the
   whole late import, and a later move, archive or retire removes or moves
   the waiting row before it starts. `kind: "move"` needs no extra check; it
