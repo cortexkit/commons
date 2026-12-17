@@ -140,6 +140,10 @@ impl Fake {
         self.state.get_mut().unwrap().extra.gemini_model = Some(MODEL.into());
         self
     }
+    pub(super) fn with_gemini_dictation_error(mut self, error: SubjectError) -> Self {
+        self.state.get_mut().unwrap().extra.gemini_dictation_error = Some(error);
+        self
+    }
     pub(super) fn new(fault: Option<&'static str>, retries: bool, survives: bool) -> Self {
         Self {
             state: Mutex::new(State {

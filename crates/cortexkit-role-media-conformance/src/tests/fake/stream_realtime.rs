@@ -10,6 +10,7 @@ pub(super) struct Extras {
     pub packs: BTreeMap<(String, String), Value>,
     pub front_unavailable: BTreeMap<String, String>,
     pub gemini_model: Option<String>,
+    pub gemini_dictation_error: Option<SubjectError>,
     interactions: BTreeMap<(String, String), String>,
     streams: BTreeMap<(String, String), Stream>,
     seen: BTreeSet<(String, String)>,
@@ -418,6 +419,14 @@ impl State {
                         &request.model
                     )
                 )));
+            }
+            if let Some(error) = self
+                .extra
+                .gemini_dictation_error
+                .as_ref()
+                .filter(|_| req["purpose"] == "dictation")
+            {
+                return Err(error.clone());
             }
         }
         if !self.fault("realtime_front_unavailable") {

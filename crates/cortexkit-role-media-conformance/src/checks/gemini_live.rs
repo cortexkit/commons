@@ -32,6 +32,10 @@ async fn token<S: MediaSubject>(s: &S, request: Value) -> Result<TokenAnswer, St
         .call_as("alice", Request::new(TOKEN, request))
         .await
         .map_err(|_| "Gemini token request was refused or failed")?;
+    decode_token(response)
+}
+
+fn decode_token(response: Value) -> Result<TokenAnswer, String> {
     let result =
         decode_reply(response).map_err(|_| "Gemini token response has an invalid envelope")?;
     let answer: TokenAnswer =
@@ -93,12 +97,10 @@ pub(super) async fn run<S: MediaSubject>(
     name: &str,
 ) -> Result<(), String> {
     s.configure_voice_front("agent", None).await.map_err(err)?;
-    let purpose = if name == "gemini_live_no_say_on_dictation" {
-        "dictation"
-    } else {
-        "voice_front"
-    };
-    let request = token_request(model, purpose);
+    if name == "gemini_live_no_say_on_dictation" {
+        return run_no_say_on_dictation(s, model).await;
+    }
+    let request = token_request(model, "voice_front");
     if name == "gemini_live_protocol_before_admission" {
         let before = routing.calls().len();
         let usage_before = feed(s).await?;
@@ -133,14 +135,12 @@ pub(super) async fn run<S: MediaSubject>(
     }
     attach(s, &first).await?;
     match name {
-        "gemini_live_tool_idempotency"
-        | "gemini_live_tool_deadline"
-        | "gemini_live_no_say_on_dictation" => {
+        "gemini_live_tool_idempotency" | "gemini_live_tool_deadline" => {
             s.open_watch("alice", CALL).await.map_err(err)?;
-            match name {
-                "gemini_live_tool_idempotency" => tool_idempotency(s, &first).await,
-                "gemini_live_tool_deadline" => tool_deadline(s, &first).await,
-                _ => no_say(s, &first).await,
+            if name == "gemini_live_tool_idempotency" {
+                tool_idempotency(s, &first).await
+            } else {
+                tool_deadline(s, &first).await
             }
         }
         "gemini_live_report_once" => report_once(s).await,
@@ -148,6 +148,29 @@ pub(super) async fn run<S: MediaSubject>(
         "gemini_live_ended_unchanged" => ended_unchanged(s, routing, &first).await,
         _ => Err("unrecognized Gemini Live case".into()),
     }
+}
+
+async fn run_no_say_on_dictation<S: MediaSubject>(s: &S, model: &str) -> Result<(), String> {
+    let request = token_request(model, "dictation");
+    let response = match s.call_as("alice", Request::new(TOKEN, request)).await {
+        Ok(response) => response,
+        // Describe does not list purposes per engine. A model that refuses dictation
+        // with the unsupported-model refusal has no dictation watch on which to send say.
+        Err(error) => {
+            return require(
+                error.refusal.is_some_and(|body| {
+                    body["code"] == "unsupported"
+                        && body["detail"]["class"] == "permanent"
+                        && body["detail"]["field"] == "model"
+                }),
+                "Gemini dictation token request failed without a permanent unsupported refusal naming model",
+            );
+        }
+    };
+    let token = decode_token(response)?;
+    attach(s, &token).await?;
+    s.open_watch("alice", CALL).await.map_err(err)?;
+    no_say(s, &token).await
 }
 
 fn same_interaction_fresh_pass(first: &TokenAnswer, retry: &TokenAnswer) -> Result<(), String> {

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.18
+
+- Pass the Gemini Live dictation no-`say` case when `realtime.token` refuses
+  dictation with permanent `unsupported` naming `model`. When a token is
+  issued, the case still attaches and checks that no `say` event is sent.
+
 ## 0.2.17
 
 - Pin cortexkit-role-media 0.2.1.
