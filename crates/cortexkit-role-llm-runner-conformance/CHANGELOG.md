@@ -1,5 +1,48 @@
 # Changelog
 
+## 0.19.42
+
+- Pin `cortexkit-role-llm-runner` 0.10.40 and add conditional-release cases
+  for `session_retention.release_expect`, selected by the runner's describe:
+  a current `expect` releases; a send after the head read (or any other
+  differing member) is refused `revision_changed` with `detail.head` equal
+  to a fresh head; a queued send or a held active run is refused
+  `run_active` naming it; a repeat after a successful release answers as an
+  unconditional one even with a stale `expect`; and a runner without the
+  flag refuses `expect` as `invalid_params {field: "expect"}`. Every refusal
+  must leave the head without `released`.
+- Immediate starts carry their receipt at once (§9): `immediate_send_turn_receipt`
+  now requires a plain send that starts a run from idle to answer
+  `delivered: {as: "turn", ref: R}` with `run_id` R, on its reply and on
+  `session.send_status` where declared, R being the run the suite then sees
+  end (it used to accept an absent receipt). New cases check the same for an
+  `interrupt` send to an idle session (`immediate_interrupt_turn_receipt`,
+  with `interrupt`) and a `[steer, idle_start]` list to an idle session
+  (`immediate_idle_start_turn_receipt`, with `steer` and `idle_start` list
+  modes). The contrast case `steer_list_receipt_waits_for_step` sends the
+  same list while a run waits on a held tool call: before a step carries it,
+  no final `delivered` (absent, or `pending` on a `confirm` runner); after,
+  `as: "step"` with `run_id` the joined run exactly under `run_ops`.
+
+- Require `cortexkit-role-tool-provider` 0.15.38 (the runner's cut, §11.3.1).
+- New harness capability `Capability::ToolResultCut` (`tool_result_cut`): the
+  runner cuts instead of discarding. New subject hook `cut_tool_result`
+  decodes a stored cut result into `ToolResultCutObservation`, and new
+  scripted outcome `ScriptedToolOutcome::ErrorResult { code, text }` makes the
+  scripted provider answer with a `tool-result/v1` error reply.
+- New cases for a runner declaring `tool_result_cut`:
+  `tool_result_cut_over_bytes`, `tool_result_cut_over_lines`,
+  `tool_result_cut_error_keeps_code` and `tool_result_cut_refusal` check the
+  kept start, the exact note, the recorded counts (and the display tool
+  result's `cut` under `history_display`), and that errors and refusals keep
+  their codes. The error and refusal cases are inapplicable when the adapter
+  can't script the outcome.
+- `tool_result_too_large_is_error` now applies only to a runner that doesn't
+  declare `tool_result_cut`; `tool_result_too_large_not_repeated` applies
+  under either rule.
+- The display and media fixtures are checked against the new 51,200-byte
+  limit, so they stay whole under either rule.
+
 ## 0.19.40
 
 - Pin `cortexkit-role-llm-runner` 0.10.38 and add `reply_method` cases for

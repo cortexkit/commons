@@ -262,6 +262,40 @@ pub struct ToolVersionFixture {
     pub argument_refusal_code: String,
 }
 
+/// Probes for a live tool at `MAJOR.0.0` with no earlier release in the same major.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct InitialToolVersionFixture {
+    pub tool: String,
+    /// Safe arguments that validate against the current schema.
+    pub arguments: Value,
+    /// Supplies an argument declared only by the newer schema.
+    pub newer: MinorVersionProbe,
+    /// A pin the provider shipped for this tool, with the current schema's
+    /// exact digest. Use `None` if the provider never shipped a `tp1` for it.
+    pub shipped_tp1: Option<String>,
+    /// See [`ToolVersionFixture::argument_refusal_code`].
+    pub argument_refusal_code: String,
+}
+
+impl InitialToolVersionFixture {
+    pub fn new(
+        tool: impl Into<String>,
+        arguments: Value,
+        newer: MinorVersionProbe,
+        shipped_tp1: Option<String>,
+        argument_refusal_code: impl Into<String>,
+    ) -> Self {
+        Self {
+            tool: tool.into(),
+            arguments,
+            newer,
+            shipped_tp1,
+            argument_refusal_code: argument_refusal_code.into(),
+        }
+    }
+}
+
 /// A live tool provider under test: its harness plus the few facts the
 /// runner cannot know about it. Every call the runner makes still goes over
 /// the harness's real route; nothing here answers on the module's behalf.
@@ -424,9 +458,16 @@ pub trait ToolProviderSubject: Harness {
     /// the kit can compare replies to calls with and without `step`.
     fn quick_call(&self) -> CallSpec;
 
-    /// Required when a tool in the catalog publishes `version`. The runner
-    /// sends the probes to the live route; the fixture only supplies history.
+    /// Supply this or [`Self::initial_tool_version_fixture`] when a tool in the
+    /// catalog publishes `version`. The runner sends the probes to the live
+    /// route; the fixture only supplies history.
     fn tool_version_fixture(&self) -> Option<ToolVersionFixture> {
+        None
+    }
+
+    /// Use instead of [`Self::tool_version_fixture`] for a first release in
+    /// the tool's current major.
+    fn initial_tool_version_fixture(&self) -> Option<InitialToolVersionFixture> {
         None
     }
 

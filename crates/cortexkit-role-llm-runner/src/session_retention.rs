@@ -292,15 +292,167 @@ impl SessionHeldElsewhereDetail {
     }
 }
 
+/// The head a conditional release was decided on, copied from a
+/// `session.head` answer. Only a runner declaring `release_expect` accepts it.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+#[non_exhaustive]
+pub struct ReleaseExpect {
+    pub incarnation: String,
+    pub history_version: u64,
+    /// Present exactly when the head carried it. Absent matches only a
+    /// session whose transcript is still empty. An explicit null is refused.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_present_ordinal"
+    )]
+    pub last_ordinal: Option<u64>,
+}
+
+impl ReleaseExpect {
+    pub fn new(incarnation: impl Into<String>, history_version: u64) -> Self {
+        Self {
+            incarnation: incarnation.into(),
+            history_version,
+            last_ordinal: None,
+        }
+    }
+
+    pub fn with_last_ordinal(mut self, last_ordinal: u64) -> Self {
+        self.last_ordinal = Some(last_ordinal);
+        self
+    }
+
+    /// The three compared members of a head the caller read.
+    pub fn from_head(head: &crate::read::HeadMeta) -> Self {
+        Self {
+            incarnation: head.incarnation.clone(),
+            history_version: head.history_version,
+            last_ordinal: head.last_ordinal,
+        }
+    }
+
+    /// Whether the session's current head still matches, by equality of all
+    /// three members. A missing `last_ordinal` on either side matches only a
+    /// missing one on the other, so an expectation read from an empty
+    /// transcript fails once anything was written.
+    pub fn matches(&self, head: &crate::read::HeadMeta) -> bool {
+        self.incarnation == head.incarnation
+            && self.history_version == head.history_version
+            && self.last_ordinal == head.last_ordinal
+    }
+}
+
+fn deserialize_present_ordinal<'de, D: Deserializer<'de>>(d: D) -> Result<Option<u64>, D::Error> {
+    u64::deserialize(d).map(Some)
+}
+
+fn deserialize_present_expect<'de, D: Deserializer<'de>>(
+    d: D,
+) -> Result<Option<ReleaseExpect>, D::Error> {
+    ReleaseExpect::deserialize(d).map(Some)
+}
+
 /// Release always targets the session bound to the management route.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 #[non_exhaustive]
-pub struct ReleaseRequest {}
+pub struct ReleaseRequest {
+    /// Makes the release conditional on the session's head and on nothing
+    /// running or queued. Only for a runner declaring `release_expect`; a
+    /// runner without it refuses the member as `invalid_params`
+    /// naming `expect`. An explicit null is refused.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_present_expect"
+    )]
+    pub expect: Option<ReleaseExpect>,
+}
 
 impl ReleaseRequest {
     pub fn new() -> Self {
-        Self {}
+        Self { expect: None }
+    }
+
+    pub fn with_expect(mut self, expect: ReleaseExpect) -> Self {
+        self.expect = Some(expect);
+        self
+    }
+}
+
+/// Detail on `revision_changed`: the body `session.head` would answer now.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[non_exhaustive]
+pub struct RevisionChangedDetail {
+    pub head: crate::read::HeadMeta,
+}
+
+impl RevisionChangedDetail {
+    pub fn new(head: crate::read::HeadMeta) -> Self {
+        Self { head }
+    }
+}
+
+/// What kept a conditional release from being recorded. Values are open on
+/// read: an unknown value decodes as [`RunActiveState::Unknown`].
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(from = "String", into = "String")]
+#[non_exhaustive]
+pub enum RunActiveState {
+    Active,
+    Paused,
+    Queued,
+    Unknown(String),
+}
+
+impl RunActiveState {
+    pub fn parse(value: &str) -> Self {
+        value.to_owned().into()
+    }
+    pub fn active() -> Self {
+        Self::Active
+    }
+    pub fn paused() -> Self {
+        Self::Paused
+    }
+    pub fn queued() -> Self {
+        Self::Queued
+    }
+}
+
+impl From<String> for RunActiveState {
+    fn from(value: String) -> Self {
+        match value.as_str() {
+            "active" => Self::Active,
+            "paused" => Self::Paused,
+            "queued" => Self::Queued,
+            _ => Self::Unknown(value),
+        }
+    }
+}
+impl From<RunActiveState> for String {
+    fn from(value: RunActiveState) -> Self {
+        match value {
+            RunActiveState::Active => "active".into(),
+            RunActiveState::Paused => "paused".into(),
+            RunActiveState::Queued => "queued".into(),
+            RunActiveState::Unknown(value) => value,
+        }
+    }
+}
+
+/// Detail on `run_active`.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[non_exhaustive]
+pub struct RunActiveDetail {
+    pub state: RunActiveState,
+}
+
+impl RunActiveDetail {
+    pub fn new(state: RunActiveState) -> Self {
+        Self { state }
     }
 }
 
@@ -780,6 +932,193 @@ mod floor_tests {
         assert_eq!(
             serde_json::to_string(&SessionRetention::new(30, 60000, false)).unwrap(),
             r#"{"max_days":30,"max_unreleased_hold_ms":60000,"required":false}"#
+        );
+    }
+}
+
+#[cfg(test)]
+mod release_expect_tests {
+    use super::*;
+    use crate::{describe::SessionRetention, errors, read::HeadMeta};
+
+    #[test]
+    fn limits_flag_is_omitted_unless_true() {
+        let plain = SessionRetention::new(30, 60000, false);
+        assert!(!plain.release_expect);
+        let flagged = plain.with_release_expect();
+        assert_eq!(
+            serde_json::to_value(flagged).unwrap(),
+            json!({"max_days":30,"max_unreleased_hold_ms":60000,"required":false,"release_expect":true})
+        );
+        assert_eq!(
+            serde_json::from_value::<SessionRetention>(
+                json!({"max_days":30,"max_unreleased_hold_ms":60000,"required":false,"release_expect":true})
+            )
+            .unwrap(),
+            flagged
+        );
+        // An older runner's limits decode with the flag off.
+        assert_eq!(
+            serde_json::from_value::<SessionRetention>(
+                json!({"max_days":30,"max_unreleased_hold_ms":60000,"required":false})
+            )
+            .unwrap(),
+            plain
+        );
+        assert_eq!(
+            serde_json::to_value(plain).unwrap(),
+            json!({"max_days":30,"max_unreleased_hold_ms":60000,"required":false})
+        );
+    }
+
+    #[test]
+    fn release_request_expect_round_trips_and_is_strict() {
+        assert_eq!(serde_json::to_string(&ReleaseRequest::new()).unwrap(), "{}");
+        assert_eq!(
+            serde_json::from_value::<ReleaseRequest>(json!({})).unwrap(),
+            ReleaseRequest::new()
+        );
+        let full =
+            ReleaseRequest::new().with_expect(ReleaseExpect::new("log-1", 3).with_last_ordinal(7));
+        let wire = json!({"expect":{"incarnation":"log-1","history_version":3,"last_ordinal":7}});
+        assert_eq!(serde_json::to_value(&full).unwrap(), wire);
+        assert_eq!(
+            serde_json::from_value::<ReleaseRequest>(wire).unwrap(),
+            full
+        );
+        // A head read from an empty transcript carries no last_ordinal, so
+        // neither does the expectation copied from it.
+        let empty = ReleaseRequest::new().with_expect(ReleaseExpect::new("log-1", 1));
+        let wire = json!({"expect":{"incarnation":"log-1","history_version":1}});
+        assert_eq!(serde_json::to_value(&empty).unwrap(), wire);
+        assert_eq!(
+            serde_json::from_value::<ReleaseRequest>(wire).unwrap(),
+            empty
+        );
+        for bad in [
+            json!({"expect":null}),
+            json!({"expect":{}}),
+            json!({"expect":{"incarnation":"log-1"}}),
+            json!({"expect":{"history_version":1}}),
+            json!({"expect":{"incarnation":"log-1","history_version":1,"last_ordinal":null}}),
+            json!({"expect":{"incarnation":"log-1","history_version":-1}}),
+            json!({"expect":{"incarnation":"log-1","history_version":1,"head":{}}}),
+            json!({"expect":{"incarnation":"log-1","history_version":1},"session":"s"}),
+        ] {
+            assert!(
+                serde_json::from_value::<ReleaseRequest>(bad.clone()).is_err(),
+                "{bad}"
+            );
+        }
+    }
+
+    #[test]
+    fn expect_matches_only_an_equal_head() {
+        let head = HeadMeta::empty(3, "log-1").with_last_ordinal(7);
+        let expect = ReleaseExpect::from_head(&head);
+        assert_eq!(expect, ReleaseExpect::new("log-1", 3).with_last_ordinal(7));
+        assert!(expect.matches(&head));
+        assert!(!expect.matches(&HeadMeta::empty(3, "log-1").with_last_ordinal(8)));
+        assert!(!expect.matches(&HeadMeta::empty(4, "log-1").with_last_ordinal(7)));
+        assert!(!expect.matches(&HeadMeta::empty(3, "log-2").with_last_ordinal(7)));
+        assert!(!expect.matches(&HeadMeta::empty(3, "log-1")));
+        let empty = ReleaseExpect::from_head(&HeadMeta::empty(1, "log-1"));
+        assert_eq!(empty.last_ordinal, None);
+        assert!(empty.matches(&HeadMeta::empty(1, "log-1")));
+        assert!(!empty.matches(&HeadMeta::empty(1, "log-1").with_last_ordinal(1)));
+    }
+
+    #[test]
+    fn conditional_release_vectors_decode() {
+        let v: Value =
+            serde_json::from_str(crate::vectors::file("session-retention.json").unwrap()).unwrap();
+        let requests = v["release"]["expect_requests"].as_array().unwrap();
+        let decoded: Vec<ReleaseRequest> = requests
+            .iter()
+            .map(|r| serde_json::from_value(r.clone()).unwrap())
+            .collect();
+        assert_eq!(
+            decoded,
+            vec![
+                ReleaseRequest::new()
+                    .with_expect(ReleaseExpect::new("log-1", 3).with_last_ordinal(7)),
+                ReleaseRequest::new().with_expect(ReleaseExpect::new("log-1", 1)),
+            ]
+        );
+        for (request, wire) in decoded.iter().zip(requests) {
+            assert_eq!(serde_json::to_value(request).unwrap(), *wire);
+        }
+        let mut states = Vec::new();
+        let mut heads = 0;
+        for refusal in v["refusals"].as_array().unwrap() {
+            let detail = refusal["detail"].clone();
+            match refusal["code"].as_str().unwrap() {
+                errors::REVISION_CHANGED => {
+                    let d: RevisionChangedDetail = serde_json::from_value(detail.clone()).unwrap();
+                    assert_eq!(d.head.last_ordinal, Some(9));
+                    assert_eq!(serde_json::to_value(d).unwrap(), detail);
+                    heads += 1;
+                }
+                errors::RUN_ACTIVE => {
+                    let d: RunActiveDetail = serde_json::from_value(detail.clone()).unwrap();
+                    assert!(!matches!(d.state, RunActiveState::Unknown(_)));
+                    assert_eq!(serde_json::to_value(&d).unwrap(), detail);
+                    states.push(d.state);
+                }
+                _ => {}
+            }
+        }
+        assert_eq!(heads, 1);
+        assert_eq!(
+            states,
+            vec![
+                RunActiveState::active(),
+                RunActiveState::paused(),
+                RunActiveState::queued()
+            ]
+        );
+    }
+
+    #[test]
+    fn refusal_codes_and_detail_shapes() {
+        assert_eq!(errors::REVISION_CHANGED, "revision_changed");
+        assert_eq!(errors::RUN_ACTIVE, "run_active");
+        assert!(errors::CODES.contains(&errors::REVISION_CHANGED));
+        assert!(errors::CODES.contains(&errors::RUN_ACTIVE));
+        assert!(!errors::is_retryable(errors::REVISION_CHANGED));
+        assert!(!errors::is_retryable(errors::RUN_ACTIVE));
+
+        let head = HeadMeta::empty(4, "log-1").with_last_ordinal(9);
+        let detail = RevisionChangedDetail::new(head.clone());
+        let wire = json!({"head":{"last_ordinal":9,"history_version":4,"incarnation":"log-1"}});
+        assert_eq!(serde_json::to_value(&detail).unwrap(), wire);
+        assert_eq!(
+            serde_json::from_value::<RevisionChangedDetail>(wire).unwrap(),
+            detail
+        );
+        assert!(serde_json::from_value::<RevisionChangedDetail>(json!({})).is_err());
+
+        for (state, text) in [
+            (RunActiveState::active(), "active"),
+            (RunActiveState::paused(), "paused"),
+            (RunActiveState::queued(), "queued"),
+        ] {
+            let detail = RunActiveDetail::new(state.clone());
+            assert_eq!(
+                serde_json::to_value(&detail).unwrap(),
+                json!({"state":text})
+            );
+            assert_eq!(
+                serde_json::from_value::<RunActiveDetail>(json!({"state":text})).unwrap(),
+                detail
+            );
+            assert_eq!(RunActiveState::parse(text), state);
+        }
+        let future: RunActiveDetail = serde_json::from_value(json!({"state":"draining"})).unwrap();
+        assert_eq!(future.state, RunActiveState::Unknown("draining".into()));
+        assert_eq!(
+            serde_json::to_value(future).unwrap(),
+            json!({"state":"draining"})
         );
     }
 }

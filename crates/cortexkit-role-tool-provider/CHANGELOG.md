@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.15.38
+
+- One tool-result limit for the stack (§4.5): `result::MAX_MODEL_VISIBLE_BYTES`
+  is now 51,200 bytes (it was 65,536), and a new
+  `result::MAX_MODEL_VISIBLE_LINES` limits a result to 2,000 lines. Both are
+  inclusive, and a provider shapes its own output to fit both.
+- `result::model_visible_lines` and `result::legacy_model_visible_lines` count
+  lines on the same parts as the byte measures, with `result::text_lines` for
+  one text: only `\n` ends a line, a non-empty text not ending in `\n` adds
+  one, an empty text has none, an unknown part or a non-string legacy body is
+  one line, and images and `structuredContent` don't count.
+- `model-visible-size.json` pins each vector's line count, adds LF, CRLF,
+  lone-CR, missing-final-newline, empty, multi-part, unknown-part and image
+  line cases, and moves the boundary cases to 51,200 bytes and 2,000 lines.
+
 ## 0.15.37
 
 - Contract (doc only): a provider may admit `tp2` pins before its catalog

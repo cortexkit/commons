@@ -394,12 +394,25 @@ opaque part keys come from the served envelope, not a reader's invented index.
 | `send_status_both_names` | Serve only one of the canonical and compatibility operation names. |
 | `archive_pruning_part_keys` | Name a pruned part absent from its entry's served keys. |
 | `archive_pruning_provider_blocks_pruning` | Prune a plan with a compaction provider before acceptance is specified. |
-| `tool_result_too_large_is_error` | Cut provider output short or lose the synthetic reason, measured bytes, limit or discard text. |
-| `tool_result_too_large_not_repeated` | Dispatch an oversized-result call again. |
+| `tool_result_too_large_is_error` | Under the earlier rule (`tool_result_cut` undeclared): cut provider output short or lose the synthetic reason, measured bytes, limit or discard text. Inapplicable to a runner declaring `tool_result_cut`. |
+| `tool_result_too_large_not_repeated` | Dispatch an oversized-result call again, under either size rule. |
+| `tool_result_cut_over_bytes` | Keep more or less than the first 51,200 bytes of a one-line result one byte over, store anything but the kept text, a line break or two, and exactly the note, misrecord `lines_omitted`/`bytes_omitted`, or omit the display tool result's `cut`. |
+| `tool_result_cut_over_lines` | Keep anything but the first 2,000 CRLF lines of a 2,001-line result (counting a `\r` as a line end or splitting a CRLF pair), change the note, or misrecord the counts. |
+| `tool_result_cut_error_keeps_code` | Turn a cut `tool-result/v1` error reply into a success or lose its `errorCode`. |
+| `tool_result_cut_refusal` | Replace a cut refusal's code with `tool_result_too_large`, keep anything but its first 51,200 bytes, or put the note anywhere but on its own line after them. |
 | `output_refs_without_compaction_unknown_tag` | Resolve a reply reference without `plan.compaction_item`, change its `unresolved` / `unknown_tag` record after another tool output, or serve content for it instead of `unknown_ref`. |
 | `scoped_session_start_owner_only` | Admit a non-owner carrier's session-creating send under a plain scope, or show a visible session after refusing `scope_owner_mismatch`: the owner must see an empty read and head, and no ready baseline. |
 | `display_without_limits_is_whole` | Cut arguments or a kept non-error tool result without requested limits; the fixture exceeds the app's 16,384-byte result bound but stays below the pre-render provider acceptance limit. Error-result truncation is not exercised. |
 | `read_display_facts_created_at` | Omit or change a recorded host creation time, substitute `written_at` or `completed_at`, or expose it without the opt-in. |
+| `session_retention_release_expect_current` | On a runner declaring `release_expect`, refuse a release whose `expect` equals a fresh head, or answer `pending` without `released` on the head. |
+| `session_retention_release_expect_revision_changed` | Release despite a send after the head read (only `last_ordinal` differs), another incarnation or history_version, or an `expect` without `last_ordinal` on a written transcript; name another code, omit or change `detail.head` from a fresh head read, or record a release while refusing. |
+| `session_retention_release_expect_run_active` | Release a matching head while a send is queued or a held run is active, name another `detail.state`, or record a release while refusing. Paused runs are not exercised. |
+| `session_retention_release_expect_repeat` | Compare a stale `expect` after the session was already released, instead of answering `pending` (or `absent` once deleted) as an unconditional repeat does. |
+| `session_retention_release_expect_undeclared` | On a runner declaring `session_retention` without `release_expect`, ignore `expect` instead of refusing `invalid_params {field: "expect"}`, or record a release while refusing. |
+| `immediate_send_turn_receipt` | Answer a plain send that started a run from idle, or its `session.send_status` where declared, without `delivered: {as: "turn", ref}`, with a `ref` or `run_id` naming any run but the one the suite then sees the send start. A first reply of `pending` makes the case inapplicable. |
+| `immediate_interrupt_turn_receipt` | The same, for an `interrupt` send to an idle session, including answering it `as: "step"`. Runs when `interrupt` is declared. |
+| `immediate_idle_start_turn_receipt` | The same, for a `[steer, idle_start]` list sent to an idle session, which must start its run through `idle_start`. Runs when `steer` and `idle_start` are declared list modes. |
+| `steer_list_receipt_waits_for_step` | Answer a `[steer, idle_start]` list sent while a run waits on a held tool call, or its `session.send_status`, with `step`, `turn` or `unknown` before a step carried it (or `pending` on a `guaranteed` runner); or, once the run's next step carried it, answer anything but `delivered: {as: "step", ref}` with `run_id` the joined run under `run_ops` and none without. |
 
 The compaction-change cases require `Plans`, `SessionChange`, queued runs,
 run operations and transcript reads. An adapter can supply a valid opening plan
@@ -583,8 +596,29 @@ result.
 `oversized_tool_result` decodes the actual native stored size-error result,
 including its reason, `bytes`, `limit`, error state and model-visible text.
 The deliberately faulty fixtures either truncate a successful output or
-actually dispatch the provider call twice. A completed result over 65,536
-model-visible bytes must instead be discarded whole, without a retry.
+actually dispatch the provider call twice. Under the earlier rule, a completed
+result over 65,536 model-visible bytes must instead be discarded whole,
+without a retry.
+
+## The runner's cut
+
+A runner that applies llm-runner §11.3.1's cut declares the harness
+capability `Capability::ToolResultCut` (printed `tool_result_cut`); one that
+still discards leaves it undeclared, and `tool_result_too_large_is_error`
+keeps checking the discard. The `tool_result_cut_` cases need the adapter's
+`cut_tool_result` hook, which decodes the call's stored cut result from a
+native read message: its model-visible text (the kept text and the note,
+joined as the runner joins text parts), error state and code, and the
+`lines_omitted` and `bytes_omitted` stored with it. When the runner also
+declares `history_display`, the over-bytes and over-lines cases check the
+display tool result's `cut` member.
+
+`tool_result_cut_error_keeps_code` scripts
+`ScriptedToolOutcome::ErrorResult { code, text }`: the scripted provider
+answers with a `tool-result/v1` error reply (one text part, `isError: true`,
+`errorCode`). `tool_result_cut_refusal` scripts `ProviderError` with an
+over-limit message. An adapter whose `set_scripted_tool_outcome` refuses the
+outcome makes that case inapplicable, never failed.
 
 The retained `output_refs_snapshot_size` and `output_refs_snapshot_budget`
 cases test their original snapshot thresholds, which can exceed 64 KiB.

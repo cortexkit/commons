@@ -378,7 +378,7 @@ where
     .await?;
     if oversized || budget {
         // Snapshot budgets still apply to imported/pre-limit stored outputs.
-        // A new provider result cannot be this large under the 64 KiB rule.
+        // A new provider result cannot be this large under either size rule.
         if !case
             .subject
             .fixture_seed_historical_tool_output(

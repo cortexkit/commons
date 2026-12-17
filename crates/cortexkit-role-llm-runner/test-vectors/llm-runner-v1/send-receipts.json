@@ -1,0 +1,191 @@
+{
+  "about": "Delivery receipts (CONTRACT.md section 9). A send that starts a run right away answers session.send and session.send_status with delivered {as: turn, ref: R} and run_id R, R being the run it started. A list steer that joins a running run carries no final receipt until a step carries it (absent on a guaranteed runner; absent or pending on a confirm runner), then delivered {as: step, ref}, with run_id the joined run exactly when the runner declares run_ops. Each sample pairs the session.send reply with the session.send_status answer to the same send_id.",
+  "immediate_starts": [
+    {
+      "name": "plain send to an idle session",
+      "request": {
+        "send_id": "send-plain-1",
+        "prompt": "Summarise the open tickets."
+      },
+      "run": "run-2",
+      "send": {
+        "state": "active",
+        "run_id": "run-2",
+        "delivered": {
+          "as": "turn",
+          "ref": "run-2"
+        }
+      },
+      "send_status": {
+        "state": "finished",
+        "run_id": "run-2",
+        "reason": "completed",
+        "delivered": {
+          "as": "turn",
+          "ref": "run-2"
+        }
+      }
+    },
+    {
+      "name": "interrupt send to an idle session",
+      "request": {
+        "send_id": "send-interrupt-1",
+        "prompt": "Stop and check the build first.",
+        "delivery": "interrupt"
+      },
+      "run": "run-3",
+      "send": {
+        "state": "active",
+        "run_id": "run-3",
+        "delivered": {
+          "as": "turn",
+          "ref": "run-3"
+        }
+      },
+      "send_status": {
+        "state": "active",
+        "run_id": "run-3",
+        "delivered": {
+          "as": "turn",
+          "ref": "run-3"
+        }
+      }
+    },
+    {
+      "name": "[steer, idle_start] list started through idle_start on an idle session",
+      "request": {
+        "send_id": "send-wake-1",
+        "prompt": "A worker finished; its result is ready.",
+        "delivery": [
+          "steer",
+          "idle_start"
+        ]
+      },
+      "run": "run-4",
+      "send": {
+        "state": "active",
+        "run_id": "run-4",
+        "delivered": {
+          "as": "turn",
+          "ref": "run-4"
+        }
+      },
+      "send_status": {
+        "state": "finished",
+        "run_id": "run-4",
+        "reason": "completed",
+        "delivered": {
+          "as": "turn",
+          "ref": "run-4"
+        }
+      }
+    }
+  ],
+  "steer_before_step": [
+    {
+      "name": "[steer, idle_start] list waiting for the running run's next step, guaranteed runner",
+      "steer_receipt": "guaranteed",
+      "request": {
+        "send_id": "send-wake-2",
+        "prompt": "Another worker finished.",
+        "delivery": [
+          "steer",
+          "idle_start"
+        ]
+      },
+      "send": {
+        "state": "pending",
+        "submission_id": "sub-7"
+      },
+      "send_status": {
+        "state": "pending",
+        "submission_id": "sub-7"
+      }
+    },
+    {
+      "name": "[steer, idle_start] list waiting for the running run's next step, confirm runner",
+      "steer_receipt": "confirm",
+      "request": {
+        "send_id": "send-wake-3",
+        "prompt": "Another worker finished.",
+        "delivery": [
+          "steer",
+          "idle_start"
+        ]
+      },
+      "send": {
+        "state": "pending",
+        "submission_id": "sub-8",
+        "delivered": {
+          "as": "pending"
+        }
+      },
+      "send_status": {
+        "state": "pending",
+        "submission_id": "sub-8",
+        "delivered": {
+          "as": "pending"
+        }
+      }
+    }
+  ],
+  "steer_after_step": [
+    {
+      "name": "[steer, idle_start] list carried by the next step of run-5, runner with run_ops",
+      "run_ops": true,
+      "joined": "run-5",
+      "request": {
+        "send_id": "send-wake-2",
+        "prompt": "Another worker finished.",
+        "delivery": [
+          "steer",
+          "idle_start"
+        ]
+      },
+      "send": {
+        "state": "active",
+        "run_id": "run-5",
+        "delivered": {
+          "as": "step",
+          "ref": "row-61"
+        }
+      },
+      "send_status": {
+        "state": "active",
+        "run_id": "run-5",
+        "delivered": {
+          "as": "step",
+          "ref": "row-61"
+        }
+      }
+    },
+    {
+      "name": "[steer, idle_start] list carried by the next step of a run, runner without run_ops",
+      "run_ops": false,
+      "request": {
+        "send_id": "send-wake-3",
+        "prompt": "Another worker finished.",
+        "delivery": [
+          "steer",
+          "idle_start"
+        ]
+      },
+      "send": {
+        "state": "finished",
+        "reason": "completed",
+        "delivered": {
+          "as": "step",
+          "ref": "row-62"
+        }
+      },
+      "send_status": {
+        "state": "finished",
+        "reason": "completed",
+        "delivered": {
+          "as": "step",
+          "ref": "row-62"
+        }
+      }
+    }
+  ]
+}

@@ -4,8 +4,8 @@
 mod fake;
 
 use cortexkit_role_tool_provider_conformance::{
-    harness::KillMechanism, run_suite, Capability, CaseOutcome, SetupError, SuiteReport,
-    SuiteVerdict, CASES,
+    harness::KillMechanism, run_suite, wire::catalog::ToolVersion, Capability, CaseOutcome,
+    SetupError, SuiteReport, SuiteVerdict, CASES,
 };
 use fake::{
     Defects, FakeSubject, LateCustodyDefect, SystemTextDefect, VersionDefect, ViewDefect,
@@ -84,6 +84,75 @@ async fn tool_versions_accept_an_argument_refusal_sent_as_an_error_result() {
     ] {
         let observed = run_as_result(Some(defect)).await;
         failed(&observed, "tool_versions_newer_minor_argument_refused");
+    }
+}
+
+#[tokio::test]
+async fn tool_versions_initial_fixture_runs_all_cases_with_or_without_shipped_tp1() {
+    let initial = Defects {
+        initial_version: Some(ToolVersion::new(1, 0, 0)),
+        ..Defects::default()
+    };
+    for initial_shipped_tp1 in [true, false] {
+        let report = run(&FakeSubject::new(Defects {
+            initial_shipped_tp1,
+            ..initial
+        }))
+        .await;
+        for &(_, case) in VERSION_CASES {
+            assert_passed(&report, case);
+        }
+    }
+    for &(defect, case) in VERSION_CASES {
+        let report = run(&FakeSubject::new(Defects {
+            initial_shipped_tp1: true,
+            version_defect: Some(defect),
+            ..initial
+        }))
+        .await;
+        failed(&report, case);
+        for &(_, unaffected) in VERSION_CASES.iter().filter(|(_, name)| *name != case) {
+            assert_passed(&report, unaffected);
+        }
+    }
+    let wrong_digest = run(&FakeSubject::new(Defects {
+        initial_shipped_tp1: true,
+        version_defect: Some(VersionDefect::WrongInitialShippedDigest),
+        ..initial
+    }))
+    .await;
+    assert!(failed(&wrong_digest, "tool_versions_shipped_tp1_admitted")
+        .contains("exact current digest"));
+}
+
+#[tokio::test]
+async fn tool_versions_initial_fixture_rejects_non_initial_live_versions() {
+    for version in [ToolVersion::new(1, 1, 0), ToolVersion::new(1, 0, 1)] {
+        let report = run(&FakeSubject::new(Defects {
+            initial_version: Some(version),
+            ..Defects::default()
+        }))
+        .await;
+        for &(_, case) in VERSION_CASES {
+            assert_eq!(
+                failed(&report, case),
+                format!("initial_tool_version_fixture requires echo at MAJOR.0.0, but its live version is {version}")
+            );
+        }
+    }
+}
+
+#[tokio::test]
+async fn tool_versions_rejects_both_fixtures() {
+    let report = run(&FakeSubject::new(Defects {
+        versioned: true,
+        initial_version: Some(ToolVersion::new(1, 0, 0)),
+        ..Defects::default()
+    }))
+    .await;
+    for &(_, case) in VERSION_CASES {
+        assert!(failed(&report, case)
+            .contains("supply only one of tool_version_fixture and initial_tool_version_fixture"));
     }
 }
 

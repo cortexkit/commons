@@ -190,12 +190,47 @@ const READ_FIELDS: &[&str] = &[
     "view",
 ];
 
+/// Deliberately wrong turn receipts, each confined to the sessions of the
+/// one receipt case it breaks. Without one, those sessions answer as the
+/// contract asks.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SendTurnReceipt {
-    ImmediateCorrect,
+    /// A plain send that starts a run leaves `delivered` out.
+    ImmediateOmitted,
+    /// A plain send that starts a run names another run as its turn.
     ImmediateWrongRun,
+    /// `session.send_status` of a plain send that started a run leaves
+    /// `delivered` out, while the send's own reply carries it.
+    ImmediateStatusOmitted,
+    /// An `interrupt` send that starts a run is answered `as: step`.
+    InterruptStep,
+    /// A `[steer, idle_start]` list that starts a run leaves `delivered` out.
+    IdleStartOmitted,
+    /// A `[steer, idle_start]` list waiting for a running run's next step is
+    /// already answered `as: step`.
+    SteerStepBeforeDelivery,
     ResendEarlierRun,
     StatusEarlierRun,
+}
+
+/// The sessions of the plain immediate-start receipt case.
+const IMMEDIATE_SEND_SESSION: &str = "cf-immediate-send-turn-receipt-";
+/// The sessions of the interrupt immediate-start receipt case.
+const IMMEDIATE_INTERRUPT_SESSION: &str = "cf-immediate-interrupt-turn-receipt-";
+/// The sessions of the `[steer, idle_start]` immediate-start receipt case.
+const IMMEDIATE_LIST_SESSION: &str = "cf-immediate-idle-start-turn-receipt-";
+/// The sessions of the case whose list steer waits for a step.
+const STEER_BEFORE_STEP_SESSION: &str = "cf-steer-list-receipt-waits-for-step-";
+
+/// Which answer to a `delivery_order` send is being built.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum OrderedAnswer {
+    /// The reply to the send itself.
+    First,
+    /// The reply to a re-send of the same `send_id`.
+    Resend,
+    /// The `session.send_status` answer.
+    Status,
 }
 
 fn queues_plain_sends(session: &str) -> bool {
@@ -255,6 +290,19 @@ pub struct Defects {
     pub canonical_send_status_missing: bool,
     pub oversized_result_truncated: bool,
     pub oversized_result_repeated: bool,
+    /// Under the cut: store the kept text without the note.
+    pub cut_without_note: bool,
+    /// Under the cut: record one more omitted line than the cut left out.
+    pub cut_lines_omitted_off: bool,
+    /// Under the cut: drop a cut error result's code.
+    pub cut_error_loses_code: bool,
+    /// Under the cut: append the note to a cut refusal message without a
+    /// line break.
+    pub cut_refusal_note_inline: bool,
+    /// Under the cut: serve display tool results without their `cut`.
+    pub cut_display_missing: bool,
+    /// The scripted provider can't send a `tool-result/v1` error reply.
+    pub error_result_unscriptable: bool,
     pub declare_message_senders: bool,
     pub message_marks: Option<&'static str>,
     pub notice_keep: Option<&'static str>,
@@ -841,6 +889,8 @@ struct World {
     adopt_calls: AtomicUsize,
     /// Whether the scripted route supports a turn-scoped system message.
     turn_system: bool,
+    /// The runner applies llm-runner §11.3.1's cut instead of the discard.
+    cuts_results: bool,
     turn_system_cleared: Mutex<bool>,
     /// Sessions whose next model request waits at the context ceiling.
     ceiling_holds: Mutex<BTreeSet<String>>,
@@ -889,6 +939,67 @@ struct World {
 /// Route requests in arrival order: the case marked current when each
 /// arrived, and its method.
 pub type RouteCalls = Arc<Mutex<Vec<(Option<&'static str>, String)>>>;
+
+/// Apply the runner's cut (llm-runner §11.3.1) to a result record before it is
+/// stored, recording what it left out as the record's `cut`. A string result
+/// is a legacy body; an `error` is a refusal, or a `tool-result/v1` error reply
+/// when its `format` says so. The fake joins a reply's text parts with `\n`.
+fn cut_result(record: &mut Value, defects: &Defects) {
+    use cortexkit_role_llm_runner::tool_result_limit as limit;
+    use cortexkit_role_tool_provider::result::{ContentPart, ToolResult};
+
+    let joined = |reply: &ToolResult| {
+        let mut texts: Vec<&str> = reply
+            .content
+            .iter()
+            .filter_map(|part| match part {
+                ContentPart::Text { text } => Some(text.as_str()),
+                _ => None,
+            })
+            .collect();
+        if defects.cut_without_note {
+            texts.pop();
+        }
+        texts.join("\n")
+    };
+    let content = &mut record["content"];
+    let cut = if let Some(text) = content.as_str() {
+        let Some((reply, cut)) = limit::cut_legacy(&json!(text)) else {
+            return;
+        };
+        *content = json!(joined(&reply));
+        cut
+    } else if let Some(error) = content.get_mut("error") {
+        let Some(mut message) = error["message"].as_str().map(str::to_owned) else {
+            return;
+        };
+        if error["format"] == "tool-result/v1" {
+            let code = error["code"].as_str().unwrap_or_default().to_owned();
+            let mut reply = ToolResult::new(vec![ContentPart::text(message)]).with_error(code);
+            let Some(cut) = limit::cut(&mut reply) else {
+                return;
+            };
+            error["message"] = json!(joined(&reply));
+            if defects.cut_error_loses_code {
+                error.as_object_mut().unwrap().remove("code");
+            }
+            cut
+        } else {
+            let Some(cut) = limit::cut_refusal(&mut message) else {
+                return;
+            };
+            if defects.cut_refusal_note_inline {
+                message = message.replacen("\n[The runner cut", "[The runner cut", 1);
+            }
+            error["message"] = json!(message);
+            cut
+        }
+    } else {
+        return;
+    };
+    let lines_omitted = cut.lines_omitted + usize::from(defects.cut_lines_omitted_off);
+    record["cut"] = json!({"lines_omitted": lines_omitted, "bytes_omitted": cut.bytes_omitted});
+}
 
 impl World {
     fn now(&self) -> u64 {
@@ -1702,7 +1813,9 @@ impl Module {
     /// The step-event fixture syncs to observe publication against a real
     /// durability point. A real runner must sync before it replies.
     fn commit(&self, session: &str, mut record: Value) -> Result<(), Killed> {
-        if record["kind"] == "result" {
+        if record["kind"] == "result" && self.world.cuts_results {
+            cut_result(&mut record, &self.world.defects);
+        } else if record["kind"] == "result" {
             if let Some(output) = record["content"]
                 .as_str()
                 .filter(|text| text.len() > 65_536)
@@ -2461,6 +2574,9 @@ impl Module {
                 if let Some(reason) = record.get("reason") {
                     body["reason"] = reason.clone();
                 }
+                if let Some(cut) = record.get("cut") {
+                    body["cut"] = cut.clone();
+                }
                 if self.world.serves(groups::ATTACHMENTS) {
                     attachments::ingest(self, &mut body);
                 }
@@ -2731,6 +2847,9 @@ impl Module {
                             ScriptedToolOutcome::CutOff => json!({
                                 "code": errors::tool_result_reasons::OUTCOME_UNKNOWN,
                                 "message": "The tool route closed before replying; the call may have run."
+                            }),
+                            ScriptedToolOutcome::ErrorResult { code, text } => json!({
+                                "code": code, "message": text, "format": "tool-result/v1"
                             }),
                             other => panic!("unexpected scripted tool outcome {other:?}"),
                         };
@@ -3903,19 +4022,21 @@ impl Module {
             reply = reply.with_submission_id(format!("sub-{}-{}", run.run_id, send.resend_count));
         }
         if send.delivery == groups::QUEUE {
-            if session.starts_with("cf-immediate-send-turn-receipt-") {
+            if session.starts_with(IMMEDIATE_SEND_SESSION) {
+                // The send started its run right away, so it carries that
+                // run as its turn receipt from the first reply on.
                 match defects.send_turn_receipt {
-                    Some(SendTurnReceipt::ImmediateCorrect) => {
-                        reply = reply.with_delivered(
-                            Delivered::new(delivered_as::TURN).with_ref(&run.run_id),
-                        );
-                    }
+                    Some(SendTurnReceipt::ImmediateOmitted) => {}
                     Some(SendTurnReceipt::ImmediateWrongRun) => {
                         reply = reply.with_delivered(
                             Delivered::new(delivered_as::TURN).with_ref("another-run"),
                         );
                     }
-                    _ => {}
+                    _ => {
+                        reply = reply.with_delivered(
+                            Delivered::new(delivered_as::TURN).with_ref(&run.run_id),
+                        );
+                    }
                 }
             } else if matches!(
                 session.rsplit_once('-'),
@@ -3941,6 +4062,15 @@ impl Module {
                     reply = reply.with_delivered(Delivered::new(r#as));
                 }
             }
+        }
+        if send.delivery == groups::INTERRUPT && session.starts_with(IMMEDIATE_INTERRUPT_SESSION) {
+            // An interrupt always starts its own run: a turn receipt.
+            let receipt = if defects.send_turn_receipt == Some(SendTurnReceipt::InterruptStep) {
+                Delivered::new(delivered_as::STEP).with_ref(&send.row_id)
+            } else {
+                Delivered::new(delivered_as::TURN).with_ref(&run.run_id)
+            };
+            reply = reply.with_delivered(receipt);
         }
         // The tags cases' own steers into held turns (on sessions rendering
         // tags) stay out of the held-steer receipt fixtures below, which
@@ -5019,9 +5149,7 @@ impl Module {
                 self.world.serves(groups::RUN_OPS),
                 &sess,
                 queued,
-                queues_plain_sends(session)
-                    && self.world.defects.send_turn_receipt
-                        == Some(SendTurnReceipt::ResendEarlierRun),
+                self.ordered_fault(session, OrderedAnswer::Resend),
             ));
         }
         let (text, system) = match &wanted.template {
@@ -5113,8 +5241,28 @@ impl Module {
             self.world.serves(groups::RUN_OPS),
             &sess,
             &sess.ordered[&id],
-            false,
+            self.ordered_fault(session, OrderedAnswer::First),
         ))
+    }
+
+    /// The deliberately wrong receipt `answer` gives on `session`, when the
+    /// configured fault belongs to that session's case and that answer.
+    fn ordered_fault(&self, session: &str, answer: OrderedAnswer) -> Option<SendTurnReceipt> {
+        let fault = self.world.defects.send_turn_receipt?;
+        let applies = match fault {
+            SendTurnReceipt::ResendEarlierRun => {
+                queues_plain_sends(session) && answer == OrderedAnswer::Resend
+            }
+            SendTurnReceipt::StatusEarlierRun => {
+                queues_plain_sends(session) && answer == OrderedAnswer::Status
+            }
+            SendTurnReceipt::IdleStartOmitted => session.starts_with(IMMEDIATE_LIST_SESSION),
+            SendTurnReceipt::SteerStepBeforeDelivery => {
+                session.starts_with(STEER_BEFORE_STEP_SESSION)
+            }
+            _ => false,
+        };
+        applies.then_some(fault)
     }
 
     /// Start or end a context-ceiling hold on `session`. Ending it without a
@@ -6175,12 +6323,25 @@ impl Module {
                 self.world.serves(groups::RUN_OPS),
                 &sess,
                 queued,
-                queues_plain_sends(session)
-                    && self.world.defects.send_turn_receipt
-                        == Some(SendTurnReceipt::StatusEarlierRun),
+                self.ordered_fault(session, OrderedAnswer::Status),
             );
         }
         match sess.sends.get(&request.send_id) {
+            // The status path alone forgets the receipt the send's reply
+            // carried, so a case must read both to catch it.
+            Some(send)
+                if session.starts_with(IMMEDIATE_SEND_SESSION)
+                    && self.world.defects.send_turn_receipt
+                        == Some(SendTurnReceipt::ImmediateStatusOmitted) =>
+            {
+                let run = sess.run(&send.run_id).expect("a send's run exists");
+                let reply = if run.state == "active" {
+                    SendReply::new("active")
+                } else {
+                    SendReply::new("finished").with_reason(&run.state)
+                };
+                respond(reply.with_run_id(&run.run_id))
+            }
             Some(send)
                 if request.send_id.starts_with("cf-shutdown-send-")
                     && self.world.defects.shutdown_send_awaits == Some("retained") =>
@@ -6518,14 +6679,24 @@ fn validate(schema: &Value, value: &Value, path: &str, errors: &mut Vec<String>)
 /// `Defects::delivered_steer_without_run_id` set while the runner declares
 /// `run_ops`, a steer's answer leaves the run out. Without `run_ops`, a `step`
 /// receipt also omits `run_id` by design.
+///
+/// `fault` is the deliberately wrong receipt this answer gives, if any.
 fn ordered_reply(
     defects: &Defects,
     run_ops: bool,
     sess: &Sess,
     queued: &Queued,
-    earlier_turn_ref: bool,
+    fault: Option<SendTurnReceipt>,
 ) -> Reply {
     match (queued.state.as_str(), &queued.delivery) {
+        ("pending", _) if fault == Some(SendTurnReceipt::SteerStepBeforeDelivery) => respond(
+            SendReply::new("pending")
+                .with_submission_id(&queued.send_id)
+                .with_delivered(
+                    Delivered::new(delivered_as::STEP)
+                        .with_ref(format!("early-{}", queued.send_id)),
+                ),
+        ),
         ("pending", _) => respond(SendReply::new("pending").with_submission_id(&queued.send_id)),
         ("delivered", Some(delivery)) => {
             let reply = match sess.run(&delivery.run_id) {
@@ -6540,6 +6711,15 @@ fn ordered_reply(
             } else {
                 reply.with_run_id(&delivery.run_id)
             };
+            let earlier_turn_ref = matches!(
+                fault,
+                Some(SendTurnReceipt::ResendEarlierRun | SendTurnReceipt::StatusEarlierRun)
+            );
+            if fault == Some(SendTurnReceipt::IdleStartOmitted)
+                && delivery.r#as == delivered_as::TURN
+            {
+                return respond(reply);
+            }
             let reference = if earlier_turn_ref && delivery.r#as == delivered_as::TURN {
                 &sess.runs[0].run_id
             } else {
@@ -7211,6 +7391,7 @@ impl FakeSubject {
                     serves_reads: AtomicUsize::new(0),
                     adopt_calls: AtomicUsize::new(0),
                     turn_system: self.turn_system,
+                    cuts_results: self.capabilities.contains(&Capability::ToolResultCut),
                     turn_system_cleared: Mutex::new(false),
                     ceiling_holds: Mutex::new(BTreeSet::new()),
                     models: Mutex::new(BTreeMap::new()),
@@ -7505,6 +7686,35 @@ impl LlmRunnerSubject for FakeSubject {
                             .copied()
                     })
             })
+    }
+
+    fn cut_tool_result(
+        &self,
+        message: &Value,
+        tool_call_id: &str,
+    ) -> Option<cortexkit_role_llm_runner_conformance::ToolResultCutObservation> {
+        if message["tool_call_id"] != tool_call_id {
+            return None;
+        }
+        let cut = message.get("cut")?;
+        let content = &message["content"];
+        let (text, is_error, code) = match content {
+            Value::String(text) => (text.clone(), false, None),
+            _ => (
+                content["error"]["message"].as_str()?.to_owned(),
+                true,
+                content["error"]["code"].as_str().map(str::to_owned),
+            ),
+        };
+        Some(
+            cortexkit_role_llm_runner_conformance::ToolResultCutObservation::new(
+                text,
+                is_error,
+                code,
+                cut["lines_omitted"].as_u64()?,
+                cut["bytes_omitted"].as_u64()?,
+            ),
+        )
     }
 
     fn oversized_tool_result(
@@ -8777,6 +8987,13 @@ impl LlmRunnerSubject for FakeSubject {
         arguments: &Value,
         outcome: ScriptedToolOutcome,
     ) -> Result<(), HarnessError> {
+        if self.defects.error_result_unscriptable
+            && matches!(outcome, ScriptedToolOutcome::ErrorResult { .. })
+        {
+            return Err(HarnessError::new(
+                "the scripted provider can't send tool-result/v1 replies",
+            ));
+        }
         self.world()
             .tool_outcomes
             .lock()

@@ -22,6 +22,19 @@ paired with the `run-result.json` sample carrying cause `host_unreachable`
 and provider code `provider_error`. The conformance kit decodes and
 round-trips both unavailable-host samples.
 
+`send-receipts.json` pairs the `session.send` reply with the
+`session.send_status` answer for the same send. Its `immediate_starts`
+samples are a plain send to an idle session, an `interrupt` send to an idle
+session, and a `[steer, idle_start]` list that starts its run through
+`idle_start`. Each answers `delivered: {as: "turn", ref: R}` with `run_id`
+R, where R is the sample's `run`. For contrast, `steer_before_step` samples
+the same list while it waits for a running run's next step: no `delivered`
+on a `guaranteed` runner, and `pending` on a `confirm` one.
+`steer_after_step` samples the list once a step has carried it:
+`as: "step"` with a `ref`, and `run_id` the joined run only when the runner
+declares `run_ops`. The `send` wire tests decode and round-trip every
+sample and check these rules.
+
 `send-promote.json` pins session-bound promotion requests, all four outcomes,
 strict request refusals and the request-id reuse refusal. The `send_promote`
 wire tests round-trip these samples; promotion never adds a send state.
@@ -162,10 +175,11 @@ is gated off until the compaction contract defines acceptance. The old
 Setup/view restoration vectors are not part of 0.8.0. Archive-pruning entries
 carry their keys in `part_digests`, or `part_keys` when digests are absent.
 
-Provider result sizes use tool-provider 0.15.0's published measure. Boundary
-and held-result tests are in `tool_result_limit`; oversized output becomes
-`tool_result_too_large`, with measured bytes and the 65,536-byte limit, not a
-truncated success or another dispatch.
+Provider result sizes use tool-provider's published measures. Boundary, cut
+and held-result tests are in `tool_result_limit`; a result over 51,200 bytes or
+2,000 lines is cut, keeping its start and appending one note. Under the earlier
+rule, oversized output becomes `tool_result_too_large`, with measured bytes and
+the 65,536-byte limit, not a truncated success or another dispatch.
 
 ## Other retained surfaces
 
@@ -177,6 +191,13 @@ structured output, tool identity, display/live events and rich-UI stamps.
 and its named admission refusal. Encoded user-command bodies have no session_ref.
 The send-status describe vectors require both canonical session.send_status
 and its send.status alias for the optional group.
+
+`session-retention.json` also pins conditional release (runner 0.10.40):
+`release.expect_requests` holds `session.release` requests carrying `expect`
+with and without `last_ordinal`, `codes` lists `revision_changed` and
+`run_active` as not retryable, and `refusals` samples `revision_changed` with
+its `detail.head` and `run_active` with each `detail.state` (`active`,
+`paused`, `queued`).
 
 Template `part_tag` slots and output references use the writing request's
 compaction A3 numbers, supplied by the runner. These vectors do not define a

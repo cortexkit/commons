@@ -59,9 +59,9 @@ use cortexkit_role_tool_provider_conformance::{
         CallMode, CATALOG_DIRECT, CATALOG_MODEL, CATALOG_TEXT_OVERRIDE, CATALOG_TOOLS,
         OVERRIDE_INVALID, REQUIRED_OPS, TOOL_VIEWS_CAPABILITY, UNKNOWN_OVERRIDE,
     },
-    CallModeProbe, CallSpec, Capability, CatalogTextOverrideProbe, Exchange, MinorVersionProbe,
-    ObservedFrame, RouteFailure, ScopedPrincipals, ToolProviderSubject, ToolRoute,
-    ToolVersionFixture,
+    CallModeProbe, CallSpec, Capability, CatalogTextOverrideProbe, Exchange,
+    InitialToolVersionFixture, MinorVersionProbe, ObservedFrame, RouteFailure, ScopedPrincipals,
+    ToolProviderSubject, ToolRoute, ToolVersionFixture,
 };
 use serde_json::{json, Map, Value};
 
@@ -89,24 +89,30 @@ fn version_schema(minor: u64) -> Value {
     schema
 }
 
-fn version_fixture() -> ToolVersionFixture {
-    let older_schema = version_schema(0);
-    let shipped_tp1 = SchemaPin::new(QUICK, schema_digest(&older_schema).unwrap(), 7)
+fn shipped_version_pin(minor: u64) -> String {
+    SchemaPin::new(QUICK, schema_digest(&version_schema(minor)).unwrap(), 7)
         .encode()
-        .unwrap();
+        .unwrap()
+}
+
+fn newer_version_probe(major: u64) -> MinorVersionProbe {
+    MinorVersionProbe {
+        version: ToolVersion::new(major, 2, 0),
+        input_schema: version_schema(2),
+        arguments: json!({"text":"hello", "locale":"en"}),
+    }
+}
+
+fn version_fixture() -> ToolVersionFixture {
     ToolVersionFixture {
         tool: QUICK.into(),
         older: MinorVersionProbe {
             version: ToolVersion::new(2, 0, 0),
-            input_schema: older_schema,
+            input_schema: version_schema(0),
             arguments: json!({"text":"hello"}),
         },
-        newer: MinorVersionProbe {
-            version: ToolVersion::new(2, 2, 0),
-            input_schema: version_schema(2),
-            arguments: json!({"text":"hello", "locale":"en"}),
-        },
-        shipped_tp1,
+        newer: newer_version_probe(2),
+        shipped_tp1: shipped_version_pin(0),
         argument_refusal_code: VERSION_ARGUMENT_ERROR.into(),
     }
 }
@@ -120,6 +126,7 @@ pub enum VersionDefect {
     AcceptMalformed,
     ForgetShipped,
     MissingFixture,
+    WrongInitialShippedDigest,
 }
 pub const SLOW: &str = "sleep";
 pub const HELD: &str = "effect";
@@ -181,6 +188,8 @@ pub enum LateCustodyDefect {
 pub struct Defects {
     pub refuse_call_step: bool,
     pub versioned: bool,
+    pub initial_version: Option<ToolVersion>,
+    pub initial_shipped_tp1: bool,
     pub version_defect: Option<VersionDefect>,
     /// Refuse an unknown argument with a tool result marked as an error
     /// instead of an ERROR frame; both are conforming refusals.
@@ -643,7 +652,10 @@ impl Module {
             json!({ "name": HELD, "semantics": 2, "result_ops": ["prepend", "append"],
                     "capabilities": held_capabilities, "input_schema": held_schema }),
         ];
-        if self.defects.versioned {
+        if let Some(version) = self.defects.initial_version {
+            tools[0]["input_schema"] = version_schema(version.minor);
+            tools[0]["version"] = json!(version);
+        } else if self.defects.versioned {
             tools[0]["input_schema"] = version_schema(1);
             tools[0]["version"] = json!("2.1.0");
         }
@@ -1039,11 +1051,17 @@ impl Module {
             };
             let pinned_major = match (pin, served.version) {
                 (VersionedSchemaPin::Tp2(pin), Some(_)) => Some(pin.major),
-                (VersionedSchemaPin::Tp1(_), Some(_))
-                    if self.defects.version_defect != Some(VersionDefect::ForgetShipped)
-                        && raw == version_fixture().shipped_tp1 =>
+                (VersionedSchemaPin::Tp1(_), Some(version))
+                    if self.defects.version_defect != Some(VersionDefect::ForgetShipped) =>
                 {
-                    Some(2)
+                    let shipped_minor = if self.defects.initial_version.is_some() {
+                        self.defects.initial_shipped_tp1.then_some(version.minor)
+                    } else {
+                        Some(0)
+                    };
+                    shipped_minor
+                        .filter(|&minor| raw == shipped_version_pin(minor))
+                        .map(|_| version.major)
                 }
                 _ => None,
             };
@@ -1612,6 +1630,26 @@ impl ToolProviderSubject for FakeSubject {
         (self.defects.versioned
             && self.defects.version_defect != Some(VersionDefect::MissingFixture))
         .then(version_fixture)
+    }
+
+    fn initial_tool_version_fixture(&self) -> Option<InitialToolVersionFixture> {
+        let version = self.defects.initial_version?;
+        let shipped_tp1 = self.defects.initial_shipped_tp1.then(|| {
+            let minor =
+                if self.defects.version_defect == Some(VersionDefect::WrongInitialShippedDigest) {
+                    2
+                } else {
+                    version.minor
+                };
+            shipped_version_pin(minor)
+        });
+        Some(InitialToolVersionFixture::new(
+            QUICK,
+            json!({"text":"hello"}),
+            newer_version_probe(version.major),
+            shipped_tp1,
+            VERSION_ARGUMENT_ERROR,
+        ))
     }
 
     fn tool_result_v1_calls(&self) -> Vec<CallSpec> {

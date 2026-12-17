@@ -1004,9 +1004,256 @@ where
                 }
             }
         }
+        name if name.starts_with("session_retention_release_expect_") => {
+            return release_expect(case, &mut s, limits, name, &p).await;
+        }
         _ => return Err(format!("unknown session retention case {name}")),
     }
     Ok(Ending::Passed)
+}
+
+/// The `expect` member copied from a `session.head` body: `last_ordinal`
+/// only when that head carried it.
+fn expect_from(head: &Value) -> Value {
+    let mut expect = json!({
+        "incarnation": head["incarnation"],
+        "history_version": head["history_version"],
+    });
+    if let Some(last) = head.get("last_ordinal") {
+        expect["last_ordinal"] = last.clone();
+    }
+    expect
+}
+
+/// A refused conditional release must record nothing: the session is still
+/// there and its head shows no release.
+async fn unreleased<R: RunnerRoute>(r: &R, refusal: &str) -> Result<Value, String> {
+    let head = ok(r, ops::SESSION_HEAD, json!({})).await?;
+    check(
+        head.get("released").is_none(),
+        &format!("{refusal} refusal recorded a release: {head}"),
+    )?;
+    Ok(head)
+}
+
+/// Release with `expect` copied from a fresh head and check the answer is
+/// what an unconditional release records: `pending` with `released` on the
+/// head, or `deleted` with the session gone.
+async fn release_current<R: RunnerRoute>(r: &R) -> Result<(String, Value), String> {
+    let head = ok(r, ops::SESSION_HEAD, json!({})).await?;
+    let expect = expect_from(&head);
+    let answer = ok(r, ops::SESSION_RELEASE, json!({"expect": expect})).await?;
+    let state = answer["state"].as_str().unwrap_or_default().to_owned();
+    check(
+        answer == json!({"state":"pending"}) || answer == json!({"state":"deleted"}),
+        &format!("release with a current expect must be pending or deleted, got {answer}"),
+    )?;
+    if state == "pending" {
+        check(
+            ok(r, ops::SESSION_HEAD, json!({}))
+                .await?
+                .get("released")
+                .is_some(),
+            "pending conditional release left no released on the head",
+        )?;
+    } else {
+        gone(r, None).await?;
+    }
+    Ok((state, expect))
+}
+
+async fn release_expect<S: LlmRunnerSubject>(
+    case: &Case<'_, S>,
+    s: &mut Session<S::Route>,
+    limits: cortexkit_role_llm_runner::describe::SessionRetention,
+    name: &str,
+    p: &Value,
+) -> Result<Ending, String>
+where
+    S::Route: RunnerRoute,
+{
+    let undeclared_case = name == "session_retention_release_expect_undeclared";
+    if limits.release_expect == undeclared_case {
+        return Ok(Ending::Inapplicable(if undeclared_case {
+            "runner declares release_expect".into()
+        } else {
+            "runner does not declare release_expect".into()
+        }));
+    }
+    match name {
+        "session_retention_release_expect_undeclared" => {
+            send(case, s, Some(p.clone()), true).await?;
+            let head = ok(&s.route, ops::SESSION_HEAD, json!({})).await?;
+            let e = expect_error(
+                "release with expect on a runner without release_expect",
+                raw(
+                    &s.route,
+                    ops::SESSION_RELEASE,
+                    json!({"expect": expect_from(&head)}),
+                )
+                .await?,
+            )?;
+            expect_field("undeclared expect", &e, errors::INVALID_PARAMS, "expect")?;
+            unreleased(&s.route, "invalid_params").await?;
+        }
+        "session_retention_release_expect_current" => {
+            send(case, s, Some(p.clone()), true).await?;
+            release_current(&s.route).await?;
+        }
+        "session_retention_release_expect_repeat" => {
+            send(case, s, Some(p.clone()), true).await?;
+            let (state, expect) = release_current(&s.route).await?;
+            let released = if state == "pending" {
+                Some(ok(&s.route, ops::SESSION_HEAD, json!({})).await?["released"].clone())
+            } else {
+                None
+            };
+            // Every compared member is stale, so only the already-released
+            // rule can make this answer like an unconditional repeat.
+            let mut stale = expect.clone();
+            stale["incarnation"] = json!(format!(
+                "{}-stale",
+                expect["incarnation"].as_str().unwrap_or_default()
+            ));
+            stale["history_version"] = json!(expect["history_version"]
+                .as_u64()
+                .unwrap_or(0)
+                .saturating_add(1));
+            stale["last_ordinal"] = json!(expect["last_ordinal"]
+                .as_u64()
+                .unwrap_or(0)
+                .saturating_add(1));
+            let repeat = if state == "pending" {
+                "pending"
+            } else {
+                "absent"
+            };
+            let answer = ok(&s.route, ops::SESSION_RELEASE, json!({"expect": stale})).await?;
+            check(
+                answer == json!({"state": repeat}),
+                &format!("repeat conditional release expected {repeat}, got {answer}"),
+            )?;
+            if let Some(released) = released {
+                check(
+                    ok(&s.route, ops::SESSION_HEAD, json!({})).await?["released"] == released,
+                    "repeat conditional release changed released metadata",
+                )?;
+            }
+        }
+        "session_retention_release_expect_revision_changed" => {
+            send(case, s, Some(p.clone()), true).await?;
+            let read = ok(&s.route, ops::SESSION_HEAD, json!({})).await?;
+            // A send lands between the caller's head read and its release.
+            send(case, s, Some(p.clone()), true).await?;
+            let mut attempts = vec![("a send after the head read", expect_from(&read))];
+            let current = expect_from(&ok(&s.route, ops::SESSION_HEAD, json!({})).await?);
+            let mut other = current.clone();
+            other["incarnation"] = json!(format!(
+                "{}-other",
+                current["incarnation"].as_str().unwrap_or_default()
+            ));
+            attempts.push(("another incarnation", other));
+            let mut other = current.clone();
+            other["history_version"] = json!(current["history_version"]
+                .as_u64()
+                .unwrap_or(0)
+                .saturating_add(1));
+            attempts.push(("another history_version", other));
+            let mut other = current.clone();
+            if other
+                .as_object_mut()
+                .unwrap()
+                .remove("last_ordinal")
+                .is_some()
+            {
+                attempts.push(("no last_ordinal on a written transcript", other));
+            }
+            for (label, expect) in attempts {
+                let e = expect_error(
+                    label,
+                    raw(&s.route, ops::SESSION_RELEASE, json!({"expect": expect})).await?,
+                )?;
+                expect_code(label, &e, errors::REVISION_CHANGED)?;
+                let fresh = unreleased(&s.route, "revision_changed").await?;
+                check(
+                    e.detail.as_ref().and_then(|d| d.get("head")) == Some(&fresh),
+                    &format!("{label}: revision_changed detail.head differs from a fresh head"),
+                )?;
+            }
+            // The refusals changed nothing, so the head they named still releases.
+            release_current(&s.route).await?;
+        }
+        "session_retention_release_expect_run_active" => {
+            let mut observed = 0;
+            let mut queued = open(case).await?;
+            if case
+                .subject
+                .hold_retention_queue(&queued.name)
+                .await
+                .map_err(|e| e.to_string())?
+            {
+                let reply = send(case, &mut queued, Some(p.clone()), false).await?;
+                check(
+                    reply.state == "pending" && reply.submission_id.is_some(),
+                    "queue fixture did not produce a durably pending send",
+                )?;
+                run_active(&queued.route, "queued").await?;
+                case.subject
+                    .release_retention_queue(&queued.name)
+                    .await
+                    .map_err(|e| e.to_string())?;
+                wait_models(case.subject, &queued.name, 1).await?;
+                observed += 1;
+            }
+            if case.subject.hold_next_model_step(&s.name).await.is_ok() {
+                send(case, s, Some(p.clone()), false).await?;
+                case.subject
+                    .await_model_step(&s.name)
+                    .await
+                    .map_err(|e| e.to_string())?;
+                run_active(&s.route, "active").await?;
+                case.subject
+                    .release_model_step(&s.name)
+                    .await
+                    .map_err(|e| e.to_string())?;
+                check(
+                    !wait_end_or_gone(case.subject, &s.route).await?,
+                    "a refused conditional release deleted the session",
+                )?;
+                observed += 1;
+            }
+            if observed == 0 {
+                return Ok(Ending::Inapplicable(
+                    "adapter can hold neither an idle queued send nor a model step".into(),
+                ));
+            }
+        }
+        _ => return Err(format!("unknown session retention case {name}")),
+    }
+    Ok(Ending::Passed)
+}
+
+/// A release whose `expect` matches the current head, while work is held,
+/// is refused `run_active` naming that work, and records nothing.
+async fn run_active<R: RunnerRoute>(r: &R, state: &str) -> Result<(), String> {
+    let head = ok(r, ops::SESSION_HEAD, json!({})).await?;
+    let label = format!("conditional release while {state}");
+    let e = expect_error(
+        &label,
+        raw(
+            r,
+            ops::SESSION_RELEASE,
+            json!({"expect": expect_from(&head)}),
+        )
+        .await?,
+    )?;
+    expect_code(&label, &e, errors::RUN_ACTIVE)?;
+    check(
+        e.detail.as_ref().and_then(|d| d.get("state")) == Some(&json!(state)),
+        &format!("run_active detail.state must be {state}: {:?}", e.detail),
+    )?;
+    unreleased(r, "run_active").await?;
+    Ok(())
 }
 
 async fn seed_media<S: LlmRunnerSubject>(

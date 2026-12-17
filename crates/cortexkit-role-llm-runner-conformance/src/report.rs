@@ -41,6 +41,7 @@ const fn case(
 }
 
 const READS: &[Capability] = &[TranscriptReads, Queue];
+const TOOL_RESULT_CUT: &[Capability] = &[Capability::ToolResultCut, Queue, TranscriptReads];
 const TAG_READ: &[Capability] = &[
     Capability::TagRead,
     Capability::RunToolCalls,
@@ -379,8 +380,18 @@ pub const CASES: &[CaseSpec] = &[
     case("archive_pruning_part_keys", &[Capability::ArchivePrunesReasoning, TranscriptReads], "each pruned part names a key served by its entry in part_digests or part_keys, without deriving keys"),
     case("archive_pruning_provider_blocks_pruning", &[Capability::ArchivePrunesReasoning, TranscriptReads], "a plan with a compaction provider is not eligible for reasoning pruning before that contract defines acceptance"),
     case("user_commands_without_session_ref", &[Capability::UserCommands, Queue, TranscriptReads], "both route-bound user-command operations work without session_ref"),
-    case("tool_result_too_large_is_error", &[Queue, TranscriptReads], "an oversized result is replaced whole by tool_result_too_large carrying bytes/limit and explicit discard text"),
-    case("tool_result_too_large_not_repeated", &[Queue, TranscriptReads], "the provider is invoked once, never redispatched because its result was oversized"),
+    CaseSpec {
+        name: "tool_result_too_large_is_error",
+        requires: &[Queue, TranscriptReads],
+        requires_any: &[],
+        requires_undeclared_any: &[Capability::ToolResultCut],
+        checks: "under the earlier rule (a runner that doesn't declare tool_result_cut), a result over 65,536 bytes is replaced whole by tool_result_too_large carrying bytes/limit and explicit discard text",
+    },
+    case("tool_result_too_large_not_repeated", &[Queue, TranscriptReads], "the provider is invoked once, never redispatched because its result was oversized, under either size rule"),
+    case("tool_result_cut_over_bytes", TOOL_RESULT_CUT, "a one-line legacy result one byte over 51,200 is stored as its first 51,200 bytes and then exactly the note for 0 lines and 1 byte, with lines_omitted 0 and bytes_omitted 1 recorded, and the display tool result's cut member when history_display is declared; no tool_result_too_large"),
+    case("tool_result_cut_over_lines", TOOL_RESULT_CUT, "a legacy result of 2,001 CRLF lines is stored as its first 2,000 lines, ending in their CRLF, then exactly the note for 1 line and its bytes, with both counts recorded, and the display tool result's cut member when history_display is declared"),
+    case("tool_result_cut_error_keeps_code", TOOL_RESULT_CUT, "a tool-result/v1 error reply over 2,000 lines is cut and stays an error with its own errorCode; inapplicable when the adapter can't script ScriptedToolOutcome::ErrorResult"),
+    case("tool_result_cut_refusal", TOOL_RESULT_CUT, "a provider refusal whose one-line message is over 51,200 bytes stays an error whose code isn't tool_result_too_large, its message cut to 51,200 bytes with the note on its own line; inapplicable when the adapter can't script ScriptedToolOutcome::ProviderError"),
     case("history_version_on_read_pages", READS, "every raw read page carries the current history_version"),
     case("stale_read_cursor_history_changed", READS, "after_mid with another history_version is refused history_changed"),
     case("read_from_ordinal_zero", READS, "from_ordinal 0 and 1 both reach the first active-path entry, numbered 1"),
@@ -489,6 +500,11 @@ pub const CASES: &[CaseSpec] = &[
     case("session_retention_dumps_preserved", SESSION_RETAINED, "unsupported dumps set a state flag, never rewrite the accepted request_dumps"),
     case("session_retention_runner_replaced_once", SESSION_RETAINED, "a runner-assigned policy can be replaced once, then freezes as starter-sourced"),
     case("session_retention_pending_durable", &[Capability::SessionRetention, Queue, TranscriptReads, RunOps, Capability::Attachments, KillAt(points::RELEASE_PENDING)], "a real process kill after pending preserves release; recovery deletes head, reads and media without another release"),
+    case("session_retention_release_expect_current", SESSION_RETAINED, "with release_expect declared, a release whose expect equals a fresh head is recorded as an unconditional one: pending with released on the head, or deleted"),
+    case("session_retention_release_expect_revision_changed", SESSION_RETAINED, "a send between the head read and a conditional release, or any other differing member, is refused revision_changed with detail.head equal to a fresh head, and records no release"),
+    case("session_retention_release_expect_run_active", SESSION_RETAINED, "a conditional release matching the head while a send is queued, or a run is held active, is refused run_active naming queued or active, and records no release"),
+    case("session_retention_release_expect_repeat", SESSION_RETAINED, "a repeat conditional release after a successful one answers as an unconditional release does (pending or absent) even with a stale expect"),
+    case("session_retention_release_expect_undeclared", SESSION_RETAINED, "a runner declaring session_retention without release_expect refuses expect as invalid_params naming expect, and records no release"),
     case("step_events_one_per_recorded_step", &[Capability::StepEvents, Queue, TranscriptReads],
         "one event per native recorded step at the declared per-attempt or per-completed-step granularity"),
     case("step_events_match_durable_position", &[Capability::StepEvents, Queue, TranscriptReads],
@@ -1158,7 +1174,22 @@ pub const CASES: &[CaseSpec] = &[
     case(
         "immediate_send_turn_receipt",
         SENDS,
-        "a send that starts a turn from idle may omit delivered; a turn receipt, if present, names the run it started",
+        "a plain send that starts a turn from idle answers delivered: {as: turn, ref} and run_id naming the run it started, on its reply and on session.send_status where declared",
+    ),
+    case(
+        "immediate_interrupt_turn_receipt",
+        &[Queue, TranscriptReads, Interrupt],
+        "an interrupt send to an idle session answers delivered: {as: turn, ref} and run_id naming the run it started, on its reply and on session.send_status where declared",
+    ),
+    case(
+        "immediate_idle_start_turn_receipt",
+        ORDER_STEER,
+        "a [steer, idle_start] list sent to an idle session starts its run through idle_start and answers delivered: {as: turn, ref} and run_id naming that run, on its reply and on session.send_status where declared",
+    ),
+    case(
+        "steer_list_receipt_waits_for_step",
+        &[Capability::DeliveryOrder, Queue, TranscriptReads, Steer, HoldToolCalls],
+        "a [steer, idle_start] list sent while a run waits on a held call answers no final delivered (absent, or pending on a confirm runner) on its reply and session.send_status; once a step carried it, a re-send and session.send_status answer delivered: {as: step, ref}, with run_id the joined run exactly when run_ops is declared",
     ),
     case(
         "crash_at_Admitted",

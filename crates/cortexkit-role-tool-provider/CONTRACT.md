@@ -1538,12 +1538,18 @@ recognition and deadline interactions. `reply_deadline_ms` remains unchanged;
 
 ## 4.5. Model-visible size limit
 
-Each tool result has a **model-visible size**: an accounting measure of the
-content a model reads, which must be **at most 65,536 bytes**
-(`result::MAX_MODEL_VISIBLE_BYTES`, inclusive). Keeping to it is a provider
-duty. The size is measured on the decoded body the provider sent, before any
-consumer renders it. It ignores wire whitespace and escape spellings, and it
-isn't the size of the final model input.
+Each tool result has a **model-visible size** and a **model-visible line
+count**: accounting measures of the content a model reads. A result must be
+**at most 51,200 bytes** (`result::MAX_MODEL_VISIBLE_BYTES`, inclusive) **and
+at most 2,000 lines** (`result::MAX_MODEL_VISIBLE_LINES`, inclusive). Keeping
+to both is a provider duty. Both are measured on the decoded body the provider
+sent, before any consumer renders it. They ignore wire whitespace and escape
+spellings, and they aren't the size of the final model input.
+
+The limits were 65,536 bytes and no line limit before 0.15.38. A runner that
+hasn't moved to llm-runner's cut (llm-runner §11.3.1) still discards only
+results over 65,536 bytes, so a provider shaping to the new limits is safe
+with every runner.
 
 Measure each body by its negotiated format (§4.1), never by its appearance:
 
@@ -1564,26 +1570,39 @@ Measure each body by its negotiated format (§4.1), never by its appearance:
 - **A refusal** (an `ERROR` frame): the UTF-8 length of its `message`. Neither
   helper takes a refusal body.
 
+The line count uses the same parts (`result::model_visible_lines`,
+`legacy_model_visible_lines`). A text's lines are its `\n` characters, plus
+one when the text is non-empty and doesn't end with `\n`. Only `\n` ends a
+line: in `\r\n` the `\r` is an ordinary byte of the line, so CRLF text counts
+the same lines as LF text. An empty text has no lines. A `tool-result/v1`
+reply counts the lines of each text part, plus one line for each part of an
+unknown type (its canonical JSON has no line breaks). Image parts and
+`structuredContent` don't count. A legacy string counts the lines of its text,
+any other legacy value one line. A refusal counts the lines of its `message`.
+
 Canonical JSON length is the byte length of the value's RFC 8785 (JCS)
 serialization, the canonical form `schema_digest` also uses. Its number and
 string formatting match ECMAScript's `JSON.stringify`, so an implementation
 in any language computes the same count.
 
-**The provider's duty.** A provider keeps every result at or below the limit
-by shaping large output itself: paging it, summarizing it, or saving it to a
-file and returning a pointer the model can follow. Shaped output says so: a
-provider never presents shortened output as complete. `result::validate`
+**The provider's duty.** A provider keeps every result within both limits by
+shaping large output itself: paging it, summarizing it, or saving it to a
+file and returning a pointer the model can follow. Shaped output says so, and
+it tells the model how to read the rest: the next page, the saved file, or the
+call that continues. A provider never presents shortened output as complete,
+and it keeps the recovery text inside the limits, so a consumer's cut never
+removes it. `result::validate`
 doesn't check this limit. It checks the reply's shape and §4.1's separate
 serialized-reply bound for `tool-result/v1` bodies (strictly under 3 MiB),
 which limits transport, not what a model reads.
 
-**Consumers.** A consumer never shortens a provider's payload to fit. Whether
-and where a consumer enforces the limit is up to its own contract: the
-component that turns provider content into model input is the one that may.
-Enforcing means replacing the model-facing content with an explicit size error
-that keeps the call's execution state. A completed result's error says the tool
-ran and its output was discarded; a held reply stays pending, and its late
-answer is still collected; a refusal stays a refusal. A consumer never sends a
+**Consumers.** Whether and where a consumer enforces the limits is up to its
+own contract: only the component that turns provider content into model input
+may. llm-runner's runners cut what still exceeds them, as a backstop: they
+keep the start, add one note, and keep the call's execution state (llm-runner
+§11.3.1). The cut applies only where a result is handed to a model. A module
+that calls another module's tool and reads the reply itself (a program, a
+flow, a shim) gets the provider's payload unchanged. A consumer never sends a
 call again because of its size.
 
 One consumer case needs its own measure. A consumer that requires every reply
@@ -1597,7 +1616,10 @@ rule.
 `test-vectors/tool-provider-v1/model-visible-size.json` pins the measure for
 the listed `tool-result/v1` replies and legacy bodies, including number
 formatting, and the size of a single text part at, one byte past and two bytes
-past the limit. It doesn't cover refusals or late-result selection.
+past the limit. It also pins the line count: LF, CRLF and lone-CR text, a
+missing final newline, empty text, several text parts, an unknown part, an
+excluded image, and a text at, one line past and two lines past 2,000 lines.
+It doesn't cover refusals or late-result selection.
 
 ## 4.6. Handing back a waiting call: `call-yield/v1`
 

@@ -9,13 +9,21 @@ use std::collections::HashSet;
 pub const MAX_RESULT_BYTES: usize = 3 * 1024 * 1024;
 
 /// The inclusive maximum model-visible size of one tool result, in bytes
-/// (64 KiB). The size is an accounting measure of what a model reads, taken on
-/// the decoded body the provider sent: [`model_visible_bytes`] for a
-/// `tool-result/v1` reply, [`legacy_model_visible_bytes`] for any other body,
-/// and the UTF-8 length of `message` for a refusal. It is separate from
-/// [`MAX_RESULT_BYTES`], which bounds the serialized reply for transport.
-/// [`validate`] doesn't check it.
-pub const MAX_MODEL_VISIBLE_BYTES: usize = 65_536;
+/// (51,200; it was 65,536 before 0.15.38). The size is an accounting measure
+/// of what a model reads, taken on the decoded body the provider sent:
+/// [`model_visible_bytes`] for a `tool-result/v1` reply,
+/// [`legacy_model_visible_bytes`] for any other body, and the UTF-8 length of
+/// `message` for a refusal. A result must also stay within
+/// [`MAX_MODEL_VISIBLE_LINES`]. It is separate from [`MAX_RESULT_BYTES`], which
+/// bounds the serialized reply for transport. [`validate`] doesn't check it.
+pub const MAX_MODEL_VISIBLE_BYTES: usize = 51_200;
+
+/// The inclusive maximum model-visible line count of one tool result (2,000).
+/// Lines are counted on the same parts as [`MAX_MODEL_VISIBLE_BYTES`]:
+/// [`model_visible_lines`] for a `tool-result/v1` reply,
+/// [`legacy_model_visible_lines`] for any other body, and [`text_lines`] of
+/// `message` for a refusal. [`validate`] doesn't check it.
+pub const MAX_MODEL_VISIBLE_LINES: usize = 2_000;
 
 /// Open per-tool result-format vocabulary. Unknown strings are preserved.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
@@ -489,6 +497,43 @@ pub fn legacy_model_visible_bytes(body: &Value) -> usize {
     match body {
         Value::String(text) => text.len(),
         other => canonical_json_len(other),
+    }
+}
+
+/// The model-visible line count of one text: its `\n` characters, plus one
+/// when the text is non-empty and doesn't end with `\n`. Only `\n` ends a
+/// line, so in `\r\n` the `\r` is an ordinary byte of the line and CRLF text
+/// counts the same lines as LF text; a lone `\r` ends nothing. An empty text
+/// has no lines.
+pub fn text_lines(text: &str) -> usize {
+    let newlines = text.bytes().filter(|&b| b == b'\n').count();
+    newlines + usize::from(!text.is_empty() && !text.ends_with('\n'))
+}
+
+/// The model-visible line count of a `tool-result/v1` reply: the
+/// [`text_lines`] of every text part plus one line for every part of an
+/// unknown type, whose canonical JSON has no line breaks. Image parts and
+/// `structuredContent` don't count. For a held first reply this counts its
+/// interim `content`.
+pub fn model_visible_lines(result: &ToolResult) -> usize {
+    result
+        .content
+        .iter()
+        .map(|part| match part {
+            ContentPart::Text { text } => text_lines(text),
+            ContentPart::Image(_) => 0,
+            ContentPart::Unknown(_) => 1,
+        })
+        .sum()
+}
+
+/// The model-visible line count of a legacy body: a JSON string counts the
+/// [`text_lines`] of its text, any other value one line, since its canonical
+/// JSON has no line breaks.
+pub fn legacy_model_visible_lines(body: &Value) -> usize {
+    match body {
+        Value::String(text) => text_lines(text),
+        _ => 1,
     }
 }
 

@@ -1960,25 +1960,56 @@ where
     }
 
     async fn tool_versions(&self, case: VersionCase) -> CaseResult {
-        let fixture = self
-            .subject
-            .tool_version_fixture()
-            .ok_or("versioned catalog requires tool_version_fixture")?;
+        let history = self.subject.tool_version_fixture();
+        let initial = self.subject.initial_tool_version_fixture();
+        let (name, arguments, older, newer, shipped_tp1, argument_refusal_code) =
+            match (&history, &initial) {
+                (Some(fixture), None) => (
+                    &fixture.tool,
+                    &fixture.older.arguments,
+                    Some(&fixture.older),
+                    &fixture.newer,
+                    Some(fixture.shipped_tp1.as_str()),
+                    &fixture.argument_refusal_code,
+                ),
+                (None, Some(fixture)) => (
+                    &fixture.tool,
+                    &fixture.arguments,
+                    None,
+                    &fixture.newer,
+                    fixture.shipped_tp1.as_deref(),
+                    &fixture.argument_refusal_code,
+                ),
+                (Some(_), Some(_)) => {
+                    return Err(
+                        "supply only one of tool_version_fixture and initial_tool_version_fixture"
+                            .into(),
+                    );
+                }
+                (None, None) => {
+                    return Err("versioned catalog requires tool_version_fixture".into())
+                }
+            };
         let route = self.plain_route().await?;
         let catalog = self.catalog(&route).await?;
         let tool = catalog
             .tools
             .iter()
-            .find(|tool| tool.name == fixture.tool)
+            .find(|tool| &tool.name == name)
             .ok_or("fixture tool is not in the live catalog")?;
         let version = tool.version.ok_or("fixture tool has no version")?;
+        if initial.is_some() && (version.minor != 0 || version.patch != 0) {
+            return Err(format!(
+                "initial_tool_version_fixture requires {name} at MAJOR.0.0, but its live version is {version}"
+            ));
+        }
         let current_digest = schema_digest(&tool.input_schema).map_err(|e| e.to_string())?;
         if tool.schema_digest != current_digest {
             return Err("fixture tool's live catalog digest does not match its schema".into());
         }
         let current = tool.schema_pin().encode().map_err(|e| e.to_string())?;
         let pin_for = |digest: &str, major| {
-            ToolMajorPin::new(&fixture.tool, digest, major)
+            ToolMajorPin::new(name, digest, major)
                 .encode()
                 .map_err(|e| e.to_string())
         };
@@ -2001,50 +2032,54 @@ where
             }
             Ok(digest)
         };
+        let admission_digest = || match older {
+            Some(probe) => other_digest(probe, true),
+            None => Ok(current_digest.clone()),
+        };
         let (pin, arguments) = match case {
-            VersionCase::Older => (
-                pin_for(&other_digest(&fixture.older, true)?, version.major)?,
-                &fixture.older.arguments,
-            ),
+            VersionCase::Older => (pin_for(&admission_digest()?, version.major)?, arguments),
             VersionCase::NewerArgument => {
-                let digest = other_digest(&fixture.newer, false)?;
-                if !fixture
-                    .newer
-                    .arguments
-                    .as_object()
-                    .is_some_and(|arguments| {
-                        arguments.keys().any(|key| {
-                            fixture.newer.input_schema["properties"].get(key).is_some()
-                                && tool.input_schema["properties"].get(key).is_none()
-                        })
+                let digest = other_digest(newer, false)?;
+                if !newer.arguments.as_object().is_some_and(|arguments| {
+                    arguments.keys().any(|key| {
+                        newer.input_schema["properties"].get(key).is_some()
+                            && tool.input_schema["properties"].get(key).is_none()
                     })
-                {
+                }) {
                     return Err(
                         "fixture must send an argument declared only by the newer schema".into(),
                     );
                 }
-                (pin_for(&digest, version.major)?, &fixture.newer.arguments)
+                (pin_for(&digest, version.major)?, &newer.arguments)
             }
             VersionCase::DifferentMajor => (
                 pin_for(&current_digest, version.major.wrapping_add(1))?,
-                &fixture.older.arguments,
+                arguments,
             ),
             VersionCase::Malformed => {
                 let (prefix, major) = current.rsplit_once(':').ok_or("missing pin major")?;
-                (format!("{prefix}:0{major}"), &fixture.older.arguments)
+                (format!("{prefix}:0{major}"), arguments)
             }
             VersionCase::Shipped => {
-                let digest = other_digest(&fixture.older, true)?;
-                let legacy = SchemaPin::parse(&fixture.shipped_tp1).map_err(|e| e.to_string())?;
-                if legacy.tool != fixture.tool || legacy.schema_digest != digest {
-                    return Err(
-                        "shipped tp1 must name the fixture tool and its exact older digest".into(),
-                    );
+                let Some(shipped_tp1) = shipped_tp1 else {
+                    return Ok(());
+                };
+                let digest = admission_digest()?;
+                let legacy = SchemaPin::parse(shipped_tp1).map_err(|e| e.to_string())?;
+                if &legacy.tool != name || legacy.schema_digest != digest {
+                    let source = if initial.is_some() {
+                        "current"
+                    } else {
+                        "older"
+                    };
+                    return Err(format!(
+                        "shipped tp1 must name the fixture tool and its exact {source} digest"
+                    ));
                 }
-                (fixture.shipped_tp1.clone(), &fixture.older.arguments)
+                (shipped_tp1.to_owned(), arguments)
             }
         };
-        let mut body = call_body(&fixture.tool, arguments.clone(), None);
+        let mut body = call_body(name, arguments.clone(), None);
         body[SCHEMA_PIN_FIELD] = json!(pin);
         let exchange = request(&route, body).await?;
         match case {
@@ -2082,13 +2117,13 @@ where
                 if code == errors::TOOL_MAJOR_CHANGED {
                     return Err(format!(
                         "same major got a major refusal instead of an argument refusal ({})",
-                        fixture.argument_refusal_code
+                        argument_refusal_code
                     ));
                 }
-                if code != fixture.argument_refusal_code {
+                if &code != argument_refusal_code {
                     return Err(format!(
                         "newer minor with an unknown argument was refused as {code}, not as this provider's argument refusal {}",
-                        fixture.argument_refusal_code
+                        argument_refusal_code
                     ));
                 }
                 Ok(())
@@ -2096,8 +2131,7 @@ where
             VersionCase::DifferentMajor => {
                 let error = expect_error("different tool major", exchange)?;
                 if error.code != errors::TOOL_MAJOR_CHANGED
-                    || error.detail
-                        != Some(json!({"tool":fixture.tool,"expected":pin,"current":current}))
+                    || error.detail != Some(json!({"tool":name,"expected":pin,"current":current}))
                 {
                     return Err(format!("different major did not identify the exact refused and current pins: {error:?}"));
                 }

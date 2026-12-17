@@ -203,15 +203,24 @@ under the same carrier:
 
 ## Tool versions
 
-When a tool in the live catalog publishes `version`, implement
-`ToolProviderSubject::tool_version_fixture` for a versioned tool. Supply safe
-calls and schemas from an older and a newer minor of its current major, an
-older shipped `tp1` pin mapped to the older version, and the provider's usual
-argument refusal code. The kit computes the structural digests and sends the
-probes on live routes. It checks same-major admission, an unknown argument
-after rollback, a different major's refusal and pins, malformed `tp2`, and
-the shipped `tp1` mapping. A versioned catalog without a fixture fails these
-checks; an unversioned catalog does not enable them.
+When a tool in the live catalog publishes `version`, supply exactly one
+fixture for a versioned tool:
+
+- `ToolProviderSubject::tool_version_fixture` takes safe calls and schemas
+  from an older and a newer minor of the current major, a shipped `tp1` pin
+  mapped to the older version, and the provider's usual argument refusal code.
+- `ToolProviderSubject::initial_tool_version_fixture` is for a tool at
+  `x.0.0` with no earlier release in that major. Supply safe arguments for the
+  current schema, a newer-minor probe, and the argument refusal code. Instead
+  of probing an older minor, the kit checks `tp2` admission at the current
+  digest. If the provider shipped a `tp1` pin for this tool, supply that pin;
+  it must name the tool and match the current digest. If no `tp1` pin shipped,
+  the case passes without sending a `tp1` call.
+
+Both fixtures check an unknown argument after rollback, a different major's
+refusal and pins, and malformed `tp2`. The kit computes the structural
+digests and sends the probes on live routes. A versioned catalog without a
+fixture fails these checks; an unversioned catalog does not enable them.
 
 ## Per-tool call modes
 

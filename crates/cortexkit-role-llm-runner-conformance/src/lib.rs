@@ -128,8 +128,8 @@ pub use subject::{
     LlmRunnerSubject, ModelRequestObservation, ModelToolResultObservation, PlanNotesFixture,
     PlanSenderIdentity, RawModelRequestObservation, RefreshPlan, RefreshVariant, Script,
     ScriptedLateEntry, ScriptedPart, ScriptedToolCall, ScriptedToolOutcome, ScriptedTurn,
-    ScriptedUsage, SystemTextDefaultObservation, ToolResultLimitObservation, ToolResultObservation,
-    UserCommandFixture, UserCommandObservation,
+    ScriptedUsage, SystemTextDefaultObservation, ToolResultCutObservation,
+    ToolResultLimitObservation, ToolResultObservation, UserCommandFixture, UserCommandObservation,
 };
 
 /// The one tool every scripted call names. The runner adapter's scripted tool

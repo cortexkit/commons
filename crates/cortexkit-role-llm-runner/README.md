@@ -159,13 +159,19 @@ own names. The value is fixed per run like `route_decision_id`; an omitted
 joining value inherits it, and a different value refuses before writing.
 Callers never send it to a runner without the group.
 
-A runner measures every provider result before rendering using tool-provider
-0.15.0's shared 65,536-byte model-visible measure. `tool_result_limit` reuses
-those helpers. Oversized output becomes a whole error result with reason
-`tool_result_too_large`, measured `bytes` and `limit`, explicitly saying the
-tool ran, its output was discarded, and the call must not be repeated just
-to see it. Output is never truncated or redispatched. Held first replies stay
-pending and refusals remain refusals.
+A runner measures every provider result before rendering with tool-provider's
+shared model-visible measures: 51,200 bytes and 2,000 lines, inclusive
+(tool-provider 0.15.38). `tool_result_limit::cut` (with `cut_legacy` and
+`cut_refusal`) cuts a result over either limit once at intake: it keeps the
+start, appends one fixed note (`cut_note`), returns `{lines_omitted,
+bytes_omitted}` for the display tool result's `cut` member, and leaves
+`isError`, `errorCode`, `held` and `structuredContent` alone. A runner whose
+providers don't fit yet may keep the earlier rule (deprecated `enforce` and
+its helpers): output over 65,536 bytes (`LEGACY_DISCARD_BYTES`) becomes a
+whole error result with reason `tool_result_too_large`, measured `bytes` and
+`limit`, explicitly saying the tool ran, its output was discarded, and the
+call must not be repeated just to see it. Under either rule output is never
+redispatched, held first replies stay pending and refusals remain refusals.
 
 The optional `send_status` group serves `session.send_status` and the
 `send.status` alias until the next breaking release. Newly encoded

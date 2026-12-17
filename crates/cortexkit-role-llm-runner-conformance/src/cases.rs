@@ -127,6 +127,9 @@ where
             "tool_result_too_large_is_error" | "tool_result_too_large_not_repeated" => {
                 crate::tool_result_limit::run(self, name).await
             }
+            name if name.starts_with("tool_result_cut_") => {
+                crate::tool_result_limit::cut(self, name).await
+            }
             "compaction_add_takes_effect_next_run"
             | "compaction_remove_is_refused"
             | "compaction_switch_accept_or_refuse" => {
@@ -298,6 +301,15 @@ where
             "resend_steer_delivered_stable" => self.resend_steer_delivered_stable().await,
             "queued_send_turn_receipt" => crate::send_receipt::queued(self).await,
             "immediate_send_turn_receipt" => crate::send_receipt::immediate(self).await,
+            "immediate_interrupt_turn_receipt" => {
+                crate::send_receipt::immediate_interrupt(self).await
+            }
+            "immediate_idle_start_turn_receipt" => {
+                crate::send_receipt::immediate_idle_start(self).await
+            }
+            "steer_list_receipt_waits_for_step" => {
+                crate::send_receipt::steer_list_waits_for_step(self).await
+            }
             name if name.starts_with("run_cancel_") => crate::cancel::run(self, name).await,
             name if name.starts_with("adopt_") => crate::adopt::run(self, name).await,
             name if name.starts_with("host_start_") => crate::host_start::run(self, name).await,

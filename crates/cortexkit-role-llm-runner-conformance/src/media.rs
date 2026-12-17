@@ -360,7 +360,8 @@ where
     }
     // Fallback selection is per message, so keep the below-threshold payloads
     // together as model text, not as an oversized provider result that §11.3.1
-    // would replace with tool_result_too_large (or a host would join into one part).
+    // would cut or replace with tool_result_too_large (or a host would join
+    // into one part).
     let mut answer = match fixture.assistant {
         Some(texts) => texts.into_iter().map(ScriptedPart::Text).collect(),
         None => vec![ScriptedPart::Text(if head {
@@ -1245,7 +1246,8 @@ mod tests {
             for (what, payload) in provider_payloads(name) {
                 if what.ends_with("result") {
                     let bytes = text_bytes(&payload);
-                    if bytes > 65_536 {
+                    if bytes > cortexkit_role_llm_runner::tool_result_limit::MAX_MODEL_VISIBLE_BYTES
+                    {
                         oversized.push(format!("{name}: {what} has {bytes} text bytes"));
                     }
                 }

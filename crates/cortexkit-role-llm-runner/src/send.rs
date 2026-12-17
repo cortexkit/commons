@@ -25,7 +25,9 @@ use crate::{awaits::RunAwaits, baseline::Baseline};
 pub mod delivered_as {
     /// Delivered: added to the running turn at a step boundary.
     pub const STEP: &str = "step";
-    /// Delivered: started or carried by a turn (`ref` is the `run_id`).
+    /// Delivered: started or carried by a turn (`ref` is the `run_id`). A
+    /// send that starts its run right away carries it from the moment that
+    /// run exists.
     pub const TURN: &str = "turn";
     /// Accepted, not yet delivered, still deliverable.
     pub const PENDING: &str = "pending";
@@ -1594,6 +1596,15 @@ pub struct SendReply {
     /// the run it was handed to. A `step` receipt always has a `ref`. These
     /// three are durable: a restart never turns them back into `pending` or
     /// absent.
+    ///
+    /// A send that starts a run right away (a plain send to an idle session,
+    /// an `interrupt` send, or a `delivery` list for which the runner chose
+    /// `idle_start`) carries `turn`, with `run_id` that run, from the moment
+    /// the run exists, on the first reply as on `send.status`. A send that
+    /// joins a running run as a steer carries no receipt (or `pending`) until
+    /// it reaches a step, then `step`. So a reply without a final receipt
+    /// means the send has not reached the model yet, never that a run it
+    /// started is underway.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub delivered: Option<Delivered>,
     /// What holds a `pending` send before its run starts. Absent means no
@@ -1805,6 +1816,99 @@ mod tests {
                     Some(field),
                     "{name}"
                 );
+            }
+        }
+    }
+
+    /// Each `send-receipts.json` sample decodes and round-trips as a
+    /// `SendRequest` and two `SendReply`s, and states the rule it samples: an
+    /// immediate start names the run it started as its turn on both answers;
+    /// a list steer has no final receipt before its step and a step receipt
+    /// after it.
+    #[test]
+    fn send_receipt_vectors_follow_the_receipt_rules() {
+        use crate::{delivery_order::Mode, describe::steer_receipt};
+
+        let file = vectors::load("send-receipts.json");
+        let answers = |case: &Value| -> (SendRequest, [SendReply; 2]) {
+            let name = case["name"].as_str().unwrap();
+            let request: SendRequest = serde_json::from_value(case["request"].clone())
+                .unwrap_or_else(|e| panic!("{name}: request: {e}"));
+            let send = vectors::round_trip(&format!("{name}: send"), &case["send"]);
+            let status = vectors::round_trip(&format!("{name}: send_status"), &case["send_status"]);
+            (request, [send, status])
+        };
+        let starts = vectors::cases(&file, "immediate_starts");
+        assert_eq!(starts.len(), 3);
+        let mut deliveries = Vec::new();
+        for case in starts {
+            let name = case["name"].as_str().unwrap();
+            let run = case["run"].as_str().unwrap();
+            let (request, replies) = answers(case);
+            deliveries.push((request.delivery(), request.delivery_order.clone()));
+            for reply in replies {
+                assert!(
+                    matches!(reply.send_state(), SendState::Active | SendState::Finished),
+                    "{name}: {reply:?}"
+                );
+                assert_eq!(reply.run_id.as_deref(), Some(run), "{name}");
+                let delivered = reply.delivered.as_ref().expect("a turn receipt");
+                assert_eq!(delivered.r#as(), DeliveredAs::Turn, "{name}");
+                assert_eq!(delivered.r#ref.as_deref(), Some(run), "{name}");
+            }
+        }
+        let list = Some(vec![Mode::Steer, Mode::IdleStart]);
+        assert_eq!(
+            deliveries,
+            [
+                (Delivery::Queue, None),
+                (Delivery::Interrupt, None),
+                (Delivery::Queue, list.clone()),
+            ]
+        );
+        let before = vectors::cases(&file, "steer_before_step");
+        assert_eq!(before.len(), 2);
+        for case in before {
+            let name = case["name"].as_str().unwrap();
+            let confirm = case["steer_receipt"] == steer_receipt::CONFIRM;
+            let (request, replies) = answers(case);
+            assert_eq!(request.delivery_order, list, "{name}");
+            for reply in replies {
+                assert_eq!(reply.send_state(), SendState::Pending, "{name}");
+                assert!(reply.submission_id.is_some(), "{name}");
+                assert!(reply.run_id.is_none(), "{name}");
+                match reply.delivered.as_ref().map(Delivered::r#as) {
+                    None => assert!(!confirm, "{name}: the confirm sample says pending"),
+                    Some(DeliveredAs::Pending) => {
+                        assert!(confirm, "{name}: a guaranteed runner never answers pending")
+                    }
+                    Some(other) => panic!("{name}: final receipt {other:?} before the step"),
+                }
+            }
+        }
+        let after = vectors::cases(&file, "steer_after_step");
+        assert_eq!(after.len(), 2);
+        for case in after {
+            let name = case["name"].as_str().unwrap();
+            let joined = case["run_ops"]
+                .as_bool()
+                .unwrap()
+                .then(|| case["joined"].as_str().unwrap());
+            let (request, replies) = answers(case);
+            assert_eq!(request.delivery_order, list, "{name}");
+            assert_eq!(
+                replies[0], replies[1],
+                "{name}: send_status answers as a re-send"
+            );
+            for reply in replies {
+                assert!(
+                    matches!(reply.send_state(), SendState::Active | SendState::Finished),
+                    "{name}"
+                );
+                assert_eq!(reply.run_id.as_deref(), joined, "{name}");
+                let delivered = reply.delivered.as_ref().expect("a step receipt");
+                assert_eq!(delivered.r#as(), DeliveredAs::Step, "{name}");
+                assert!(delivered.r#ref.is_some(), "{name}");
             }
         }
     }

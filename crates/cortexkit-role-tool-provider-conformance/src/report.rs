@@ -288,7 +288,7 @@ pub const CASES: &[CaseSpec] = &[
     CaseSpec {
         name: "tool_versions_older_minor_accepted",
         requires: &[ToolVersions],
-        checks: "a same-major tp2 with an older structural digest admits valid arguments",
+        checks: "a same-major tp2 with an older structural digest (the current digest for an initial version) admits valid arguments",
     },
     CaseSpec {
         name: "tool_versions_newer_minor_argument_refused",
@@ -308,7 +308,7 @@ pub const CASES: &[CaseSpec] = &[
     CaseSpec {
         name: "tool_versions_shipped_tp1_admitted",
         requires: &[ToolVersions],
-        checks: "a historical tp1 mapped to the same major is admitted despite its older digest",
+        checks: "a historical tp1 mapped to the same major is admitted despite its older digest; an initial version admits a shipped tp1 with the current digest, or passes if none shipped",
     },
     CaseSpec {
         name: "withdraw_unknown_call",

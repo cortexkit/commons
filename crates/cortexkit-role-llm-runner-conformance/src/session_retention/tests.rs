@@ -92,6 +92,7 @@ struct Fake {
     fault: &'static str,
     required: bool,
     floor: u32,
+    release_expect: bool,
     current: Mutex<Option<Arc<Mutex<Process>>>>,
 }
 impl Fake {
@@ -100,6 +101,7 @@ impl Fake {
             fault,
             required,
             floor: 0,
+            release_expect: false,
             current: Mutex::new(None),
         }
     }
@@ -139,6 +141,10 @@ impl Harness for Fake {
             .env("CK_RETENTION_FAKE_FAULT", self.fault)
             .env("CK_RETENTION_FAKE_REQUIRED", self.required.to_string())
             .env("CK_RETENTION_FAKE_FLOOR", self.floor.to_string())
+            .env(
+                "CK_RETENTION_FAKE_RELEASE_EXPECT",
+                self.release_expect.to_string(),
+            )
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::inherit())
@@ -393,6 +399,66 @@ fn failure(code: &str, detail: Value) -> Value {
     json!({"error":{"code":code,"message":code,"detail":detail}})
 }
 
+fn head_body(s: &Stored, fault: &str, floor: u32) -> Value {
+    let mut result = json!({"first_ordinal":1,"history_version":1,"updated_at":s.activity,"incarnation":format!("incarnation-{}",s.incarnation),"last_run_state":{"run_id":format!("run-{}",s.started),"state":if s.active {"running"} else {"completed"}},"retention_policy":s.policy,"retention_state":{"source":s.source}});
+    let written = if s.archive.is_empty() {
+        s.log.len()
+    } else {
+        s.archive.len()
+    };
+    if written > 0 {
+        result["last_ordinal"] = json!(written);
+    }
+    if s.pending && fault != "omit_released" && fault != "omit_zero_released" {
+        let at = s.released_at.unwrap();
+        result["released"] = json!({"at_ms":at,"delete_after_ms":s.activity.max(at) + u64::from(floor) * DAY_MS + u64::from(fault == "wrong_deadline")});
+        if fault == "release_from_activity" {
+            result["released"]["delete_after_ms"] = json!(s.activity + u64::from(floor) * DAY_MS);
+        }
+    }
+    if s.started == 0 {
+        result.as_object_mut().unwrap().remove("last_run_state");
+    }
+    if s.policy
+        .as_ref()
+        .is_some_and(|p| p["request_dumps"] == true)
+    {
+        result["retention_state"]["request_dumps_unsupported"] = json!(true);
+    }
+    result
+}
+
+/// The conditional part of `session.release`: `Some(refusal)` when `expect`
+/// keeps the release from being recorded, `None` to record it as usual.
+fn release_expect_refusal(
+    s: &mut Stored,
+    clock: u64,
+    expect: &Value,
+    fault: &str,
+    floor: u32,
+) -> Option<Value> {
+    if s.pending && fault != "compare_repeat" {
+        return None;
+    }
+    let head = head_body(s, fault, floor);
+    let same = expect["incarnation"] == head["incarnation"]
+        && expect["history_version"] == head["history_version"]
+        && (fault == "skip_last_ordinal" || expect.get("last_ordinal") == head.get("last_ordinal"));
+    if !same {
+        return Some(failure(errors::REVISION_CHANGED, json!({"head":head})));
+    }
+    if s.active || s.queued {
+        if fault == "record_then_active" {
+            s.pending = true;
+            s.released_at.get_or_insert(clock);
+        }
+        let state = if s.active { "active" } else { "queued" };
+        return Some(failure(errors::RUN_ACTIVE, json!({"state":state})));
+    }
+    None
+}
+
+#[allow(clippy::too_many_arguments)]
 fn handle(
     disk: &mut Disk,
     held: &mut BTreeSet<String>,
@@ -400,6 +466,7 @@ fn handle(
     fault: &str,
     required: bool,
     floor: u32,
+    release_expect: bool,
     request: &Value,
 ) -> Value {
     let name = request["session"].as_str().unwrap();
@@ -411,6 +478,9 @@ fn handle(
         let mut result = json!({"majors":[{"version":"llm-runner/v1","ops":["role.describe","session.baseline","session.send","session.adopt","session.head","session.read","session.release","run.result","session.upload_begin","session.upload_append","session.upload_commit","session.upload_status","session.media_read"],"stability":"alpha"}],"implementation_version":"fixture","capabilities":["retention","session_retention","adopt","queue","transcript_reads","run_ops","attachments"],"max_bytes":{"default":1048576,"maximum":1048576},"session_capabilities_from":"admission","retention":{"max_seconds":60,"delete_within_ms":1},"session_retention":{"max_days":3650,"max_unreleased_hold_ms":10,"required":required}});
         if floor > 0 {
             result["session_retention"]["min_hold_days"] = json!(floor);
+        }
+        if release_expect {
+            result["session_retention"]["release_expect"] = json!(true);
         }
         if fault == "invalid_floor" {
             result["session_retention"]["min_hold_days"] = json!(3651);
@@ -646,6 +716,10 @@ fn handle(
         return answer(result);
     }
     if method == ops::SESSION_RELEASE {
+        let expect = params.get("expect");
+        if expect.is_some() && !release_expect && fault != "ignore_expect" {
+            return failure(errors::INVALID_PARAMS, json!({"field":"expect"}));
+        }
         let Some(s) = disk.sessions.get_mut(name) else {
             return answer(
                 json!({"state":if fault == "nonidempotent" {"deleted"} else {"absent"}}),
@@ -656,6 +730,14 @@ fn handle(
         }
         if principal == s.owner && fault == "deny_owner" {
             return failure(errors::SCOPE_OWNER_MISMATCH, json!({}));
+        }
+        if let Some(expect) = expect.filter(|_| release_expect) {
+            if fault == "expect_noop" {
+                return answer(json!({"state":"pending"}));
+            }
+            if let Some(refusal) = release_expect_refusal(s, disk.clock, expect, fault, floor) {
+                return refusal;
+            }
         }
         let repeated = s.pending;
         s.pending = true;
@@ -691,25 +773,7 @@ fn handle(
         );
     };
     if method == ops::SESSION_HEAD {
-        let mut result = json!({"first_ordinal":1,"history_version":1,"updated_at":s.activity,"incarnation":format!("incarnation-{}",s.incarnation),"last_run_state":{"run_id":format!("run-{}",s.started),"state":if s.active {"running"} else {"completed"}},"retention_policy":s.policy,"retention_state":{"source":s.source}});
-        if s.pending && fault != "omit_released" && fault != "omit_zero_released" {
-            let at = s.released_at.unwrap();
-            result["released"] = json!({"at_ms":at,"delete_after_ms":s.activity.max(at) + u64::from(floor) * DAY_MS + u64::from(fault == "wrong_deadline")});
-            if fault == "release_from_activity" {
-                result["released"]["delete_after_ms"] =
-                    json!(s.activity + u64::from(floor) * DAY_MS);
-            }
-        }
-        if s.started == 0 {
-            result.as_object_mut().unwrap().remove("last_run_state");
-        }
-        if s.policy
-            .as_ref()
-            .is_some_and(|p| p["request_dumps"] == true)
-        {
-            result["retention_state"]["request_dumps_unsupported"] = json!(true);
-        }
-        return answer(result);
+        return answer(head_body(s, fault, floor));
     }
     if method == ops::SESSION_READ {
         if s.pending && fault == "released_unreadable" {
@@ -762,6 +826,7 @@ fn process_server() {
         .unwrap()
         .parse()
         .unwrap();
+    let release_expect = std::env::var("CK_RETENTION_FAKE_RELEASE_EXPECT").unwrap() == "true";
     let mut disk: Disk = std::fs::read(&path)
         .ok()
         .map(|bytes| serde_json::from_slice(&bytes).unwrap())
@@ -783,6 +848,7 @@ fn process_server() {
             &fault,
             required,
             floor,
+            release_expect,
             &request,
         );
         if fault == "immediate_none" {
@@ -814,7 +880,9 @@ fn process_server() {
 async fn exercise(name: &str, fault: &'static str, required: bool) -> Result<Ending, String> {
     let floor = if matches!(
         name,
-        "session_retention_floor" | "session_retention_release_hold"
+        "session_retention_floor"
+            | "session_retention_release_hold"
+            | "session_retention_release_expect_repeat"
     ) {
         7
     } else {
@@ -829,9 +897,15 @@ async fn exercise_floor(
     required: bool,
     floor: u32,
 ) -> Result<Ending, String> {
-    let temp = tempfile::tempdir().unwrap();
     let mut fake = Fake::new(fault, required);
     fake.floor = floor;
+    fake.release_expect = name.starts_with("session_retention_release_expect_")
+        && name != "session_retention_release_expect_undeclared";
+    exercise_with(fake, name).await
+}
+
+async fn exercise_with(fake: Fake, name: &str) -> Result<Ending, String> {
+    let temp = tempfile::tempdir().unwrap();
     let mut driver = CrashDriver::new(&fake);
     let handle = driver.spawn(temp.path()).await.unwrap();
     let mut declared = fake.capabilities();
@@ -890,6 +964,10 @@ macro_rules! defended {
                 "missing_deadline" => "detail.delete_after_ms",
                 "repeat_deleted" => "release expected pending",
                 "add_floor" => "not refused",
+                "expect_noop" => "left no released",
+                "skip_last_ordinal" | "ignore_expect" => "not refused",
+                "record_then_active" => "refusal recorded a release",
+                "compare_repeat" => "revision_changed",
                 _ => panic!("missing expected failure for {}", $fault),
             };
             assert!(
@@ -967,6 +1045,62 @@ defended!(session_retention_backup_none_refused, "backup_none");
 defended!(session_retention_dumps_preserved, "rewrite_dumps");
 defended!(session_retention_runner_replaced_once, "replace_twice");
 defended!(session_retention_pending_durable, "memory_pending");
+defended!(session_retention_release_expect_current, "expect_noop");
+defended!(
+    session_retention_release_expect_revision_changed,
+    "skip_last_ordinal"
+);
+defended!(
+    session_retention_release_expect_run_active,
+    "record_then_active"
+);
+defended!(session_retention_release_expect_repeat, "compare_repeat");
+defended!(session_retention_release_expect_undeclared, "ignore_expect");
+
+/// The cases select themselves from the runner's own describe: the four
+/// conditional-release cases need `release_expect`, the refusal case needs
+/// its absence, and a deleting (zero-floor) runner passes the repeat case
+/// with `absent`.
+#[tokio::test]
+async fn session_retention_release_expect_selection() {
+    for (name, declared) in [
+        ("session_retention_release_expect_current", false),
+        ("session_retention_release_expect_revision_changed", false),
+        ("session_retention_release_expect_run_active", false),
+        ("session_retention_release_expect_repeat", false),
+        ("session_retention_release_expect_undeclared", true),
+    ] {
+        let mut fake = Fake::new(CONTROL_FAULT, false);
+        fake.release_expect = declared;
+        assert!(
+            matches!(
+                exercise_with(fake, name).await.unwrap(),
+                Ending::Inapplicable(_)
+            ),
+            "{name}"
+        );
+    }
+    for floor in [0, 7] {
+        for name in [
+            "session_retention_release_expect_current",
+            "session_retention_release_expect_repeat",
+            "session_retention_release_expect_revision_changed",
+        ] {
+            let mut fake = Fake::new(CONTROL_FAULT, true);
+            fake.floor = floor;
+            fake.release_expect = true;
+            assert!(
+                matches!(
+                    exercise_with(fake, name)
+                        .await
+                        .unwrap_or_else(|e| panic!("{name} floor {floor}: {e}")),
+                    Ending::Passed
+                ),
+                "{name} floor {floor}"
+            );
+        }
+    }
+}
 
 #[tokio::test]
 async fn session_retention_existing_cases_honour_floor() {

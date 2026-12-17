@@ -1,6 +1,7 @@
 {
-  "_about": "Model-visible size of tool results (CONTRACT section 4.5), measured on the decoded body. `results` are tool-result/v1 replies with their exact size; `legacy` are legacy-format bodies (any reply not decoded as tool-result/v1). JSON values count by their RFC 8785 (JCS) length. `boundary` cases build a one-part text reply from `text_unit` repeated `repeat` times, so the file stays small; `over` says whether it exceeds the inclusive 65,536-byte limit.",
-  "limit": 65536,
+  "_about": "Model-visible size and line count of tool results (CONTRACT section 4.5), measured on the decoded body. `results` are tool-result/v1 replies with their exact size in `bytes` and their line count in `lines`; `legacy` are legacy-format bodies (any reply not decoded as tool-result/v1). JSON values count by their RFC 8785 (JCS) length and as one line. A text's lines are its `\\n` characters plus one when it is non-empty and doesn't end with `\\n`; a `\\r` ends no line. `boundary` cases build a one-part text reply from `text_unit` repeated `repeat` times, so the file stays small; `over` says whether it exceeds the inclusive `limit` of 51,200 bytes or the inclusive `line_limit` of 2,000 lines.",
+  "limit": 51200,
+  "line_limit": 2000,
   "results": [
     {
       "name": "ascii_text",
@@ -12,7 +13,8 @@
           }
         ]
       },
-      "bytes": 5
+      "bytes": 5,
+      "lines": 1
     },
     {
       "name": "multibyte_text_counts_utf8_bytes",
@@ -24,7 +26,8 @@
           }
         ]
       },
-      "bytes": 10
+      "bytes": 10,
+      "lines": 1
     },
     {
       "name": "text_parts_add_up",
@@ -40,7 +43,8 @@
           }
         ]
       },
-      "bytes": 5
+      "bytes": 5,
+      "lines": 2
     },
     {
       "name": "image_part_does_not_count",
@@ -60,7 +64,8 @@
           }
         ]
       },
-      "bytes": 2
+      "bytes": 2,
+      "lines": 1
     },
     {
       "name": "structured_content_does_not_count",
@@ -77,7 +82,8 @@
           ]
         }
       },
-      "bytes": 2
+      "bytes": 2,
+      "lines": 1
     },
     {
       "name": "error_text_counts",
@@ -91,7 +97,8 @@
         "isError": true,
         "errorCode": "tool_failed"
       },
-      "bytes": 4
+      "bytes": 4,
+      "lines": 1
     },
     {
       "name": "unknown_part_counts_its_canonical_json",
@@ -103,7 +110,8 @@
           }
         ]
       },
-      "bytes": 27
+      "bytes": 27,
+      "lines": 1
     },
     {
       "name": "escapes_count_in_unknown_parts",
@@ -115,14 +123,136 @@
           }
         ]
       },
-      "bytes": 29
+      "bytes": 29,
+      "lines": 1
+    },
+    {
+      "name": "lf_lines_end_at_newline",
+      "result": {
+        "content": [
+          {
+            "type": "text",
+            "text": "one\ntwo\n"
+          }
+        ]
+      },
+      "bytes": 8,
+      "lines": 2
+    },
+    {
+      "name": "crlf_counts_like_lf",
+      "result": {
+        "content": [
+          {
+            "type": "text",
+            "text": "one\r\ntwo\r\n"
+          }
+        ]
+      },
+      "bytes": 10,
+      "lines": 2
+    },
+    {
+      "name": "lone_cr_ends_no_line",
+      "result": {
+        "content": [
+          {
+            "type": "text",
+            "text": "one\rtwo\r"
+          }
+        ]
+      },
+      "bytes": 8,
+      "lines": 1
+    },
+    {
+      "name": "missing_final_newline_counts_a_line",
+      "result": {
+        "content": [
+          {
+            "type": "text",
+            "text": "one\ntwo"
+          }
+        ]
+      },
+      "bytes": 7,
+      "lines": 2
+    },
+    {
+      "name": "empty_text_has_no_lines",
+      "result": {
+        "content": [
+          {
+            "type": "text",
+            "text": ""
+          }
+        ]
+      },
+      "bytes": 0,
+      "lines": 0
+    },
+    {
+      "name": "text_part_lines_add_up",
+      "result": {
+        "content": [
+          {
+            "type": "text",
+            "text": "a\n"
+          },
+          {
+            "type": "text",
+            "text": "b\nc"
+          },
+          {
+            "type": "text",
+            "text": "\n"
+          }
+        ]
+      },
+      "bytes": 6,
+      "lines": 4
+    },
+    {
+      "name": "unknown_part_counts_one_line",
+      "result": {
+        "content": [
+          {
+            "type": "note",
+            "text": "a\nb\nc"
+          }
+        ]
+      },
+      "bytes": 32,
+      "lines": 1
+    },
+    {
+      "name": "image_part_counts_no_lines",
+      "result": {
+        "content": [
+          {
+            "type": "text",
+            "text": "x"
+          },
+          {
+            "type": "image",
+            "mimeType": "image/png",
+            "data": "AA==",
+            "width": 1,
+            "height": 1,
+            "alt": "one\ntwo\nthree"
+          }
+        ]
+      },
+      "bytes": 1,
+      "lines": 1
     }
   ],
   "legacy": [
     {
       "name": "string_body_counts_its_text",
       "body": "hello €",
-      "bytes": 9
+      "bytes": 9,
+      "lines": 1
     },
     {
       "name": "object_body_counts_its_canonical_json",
@@ -130,7 +260,8 @@
         "a": 1,
         "b": "c"
       },
-      "bytes": 15
+      "bytes": 15,
+      "lines": 1
     },
     {
       "name": "array_body_counts_its_canonical_json",
@@ -139,14 +270,16 @@
         "two",
         null
       ],
-      "bytes": 14
+      "bytes": 14,
+      "lines": 1
     },
     {
       "name": "escaped_string_inside_object",
       "body": {
         "t": "a\"b"
       },
-      "bytes": 12
+      "bytes": 12,
+      "lines": 1
     },
     {
       "name": "numbers_count_in_canonical_form",
@@ -155,36 +288,87 @@
         "b": 0.1,
         "c": -0.0
       },
-      "bytes": 25
+      "bytes": 25,
+      "lines": 1
+    },
+    {
+      "name": "string_body_counts_its_lines",
+      "body": "one\r\ntwo\nthree",
+      "bytes": 14,
+      "lines": 3
+    },
+    {
+      "name": "object_body_counts_one_line",
+      "body": {
+        "t": "a\nb\nc"
+      },
+      "bytes": 15,
+      "lines": 1
     }
   ],
   "boundary": [
     {
       "name": "at_the_limit",
       "text_unit": "a",
-      "repeat": 65536,
-      "bytes": 65536,
+      "repeat": 51200,
+      "bytes": 51200,
+      "lines": 1,
       "over": false
     },
     {
       "name": "one_byte_over",
       "text_unit": "a",
-      "repeat": 65537,
-      "bytes": 65537,
+      "repeat": 51201,
+      "bytes": 51201,
+      "lines": 1,
       "over": true
     },
     {
       "name": "two_byte_characters_over",
       "text_unit": "é",
-      "repeat": 32769,
-      "bytes": 65538,
+      "repeat": 25601,
+      "bytes": 51202,
+      "lines": 1,
       "over": true
     },
     {
       "name": "two_byte_characters_at_the_limit",
       "text_unit": "é",
-      "repeat": 32768,
-      "bytes": 65536,
+      "repeat": 25600,
+      "bytes": 51200,
+      "lines": 1,
+      "over": false
+    },
+    {
+      "name": "at_the_line_limit",
+      "text_unit": "a\n",
+      "repeat": 2000,
+      "bytes": 4000,
+      "lines": 2000,
+      "over": false
+    },
+    {
+      "name": "one_line_over",
+      "text_unit": "a\n",
+      "repeat": 2001,
+      "bytes": 4002,
+      "lines": 2001,
+      "over": true
+    },
+    {
+      "name": "two_lines_over",
+      "text_unit": "a\n",
+      "repeat": 2002,
+      "bytes": 4004,
+      "lines": 2002,
+      "over": true
+    },
+    {
+      "name": "crlf_at_the_line_limit",
+      "text_unit": "a\r\n",
+      "repeat": 2000,
+      "bytes": 6000,
+      "lines": 2000,
       "over": false
     }
   ]

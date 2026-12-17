@@ -515,6 +515,11 @@ fn gate(spec: &CaseSpec, declared: &BTreeSet<Capability>) -> Option<CaseOutcome>
             | "session_retention_release_hold"
             | "session_retention_release_after_idle"
             | "session_retention_zero_floor_drain"
+            | "session_retention_release_expect_current"
+            | "session_retention_release_expect_revision_changed"
+            | "session_retention_release_expect_run_active"
+            | "session_retention_release_expect_repeat"
+            | "session_retention_release_expect_undeclared"
     ) && !declared.contains(&Capability::SessionRetention)
     {
         return Some(CaseOutcome::Inapplicable {
@@ -556,7 +561,11 @@ fn gate(spec: &CaseSpec, declared: &BTreeSet<Capability>) -> Option<CaseOutcome>
             || spec.name.starts_with("fork_tools_")
             || matches!(
                 spec.name,
-                "queued_send_turn_receipt" | "immediate_send_turn_receipt"
+                "queued_send_turn_receipt"
+                    | "immediate_send_turn_receipt"
+                    | "immediate_interrupt_turn_receipt"
+                    | "immediate_idle_start_turn_receipt"
+                    | "steer_list_receipt_waits_for_step"
             )
             || spec.name == "delivery_order_datetime_samples"
             || spec.name == "delivery_deadline_retry_keeps_original_expiry"
@@ -647,6 +656,11 @@ mod retention_gate_tests {
             "session_retention_release_hold",
             "session_retention_release_after_idle",
             "session_retention_zero_floor_drain",
+            "session_retention_release_expect_current",
+            "session_retention_release_expect_revision_changed",
+            "session_retention_release_expect_run_active",
+            "session_retention_release_expect_repeat",
+            "session_retention_release_expect_undeclared",
         ] {
             let spec = CASES.iter().find(|spec| spec.name == name).unwrap();
             assert!(

@@ -68,6 +68,9 @@ where
         "delivery_order_result_before_staging" => &[Mode::ToolResult],
         "delivery_order_retract_pending_tool_result" => &[Mode::ToolResult],
         "delivery_order_undeclared_mode_refused" => &[Mode::IdleStart],
+        "immediate_idle_start_turn_receipt" | "steer_list_receipt_waits_for_step" => {
+            &[Mode::Steer, Mode::IdleStart]
+        }
         "delivery_order_never_starts_a_run"
         | "delivery_order_dedupe_supersedes_queued"
         | "delivery_order_expired_never_delivered"

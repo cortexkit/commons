@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.15.43
+
+- Pin `cortexkit-role-tool-provider` 0.15.38 (51,200-byte and 2,000-line
+  model-visible limits).
+- Add `InitialToolVersionFixture` for the first release of a tool's major
+  version (`x.0.0`). The version cases check admission at the current digest
+  and, if supplied, a shipped `tp1` for that digest, without requiring an
+  older minor that never shipped.
+
 ## 0.15.41
 
 - Pin cortexkit-role-tool-provider 0.15.37 (contract text only).

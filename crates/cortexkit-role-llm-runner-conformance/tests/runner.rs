@@ -2099,6 +2099,9 @@ const OPTIONAL_GROUPS: &[Capability] = &[
     Capability::StepEvents,
     Capability::RoutedAccounts,
     Capability::Serves,
+    // A harness declaration, not a group: the default fake discards
+    // oversized results, and `cutting` fixtures declare it.
+    Capability::ToolResultCut,
 ];
 
 // The in-process fake does not declare session_retention or exercise a real
@@ -2111,9 +2114,9 @@ fn assert_only_session_retention_skipped(report: &SuiteReport) {
         matches!(&report.verdict,
             SuiteVerdict::ConformingForDeclaredCapabilities { declared, skipped }
             if skipped == &if declared.contains(&Capability::RunStatus) {
-                vec![Capability::SessionRetention, Capability::RoutedAccounts, Capability::Serves, Capability::ForkAnswer, Capability::ForkEffort, Capability::KillAt(points::RELEASE_PENDING)]
+                vec![Capability::SessionRetention, Capability::RoutedAccounts, Capability::Serves, Capability::ForkAnswer, Capability::ForkEffort, Capability::ToolResultCut, Capability::KillAt(points::RELEASE_PENDING)]
             } else {
-                vec![Capability::RunStatus, Capability::SessionRetention, Capability::RoutedAccounts, Capability::Serves, Capability::ForkAnswer, Capability::ForkEffort, Capability::KillAt(points::RELEASE_PENDING)]
+                vec![Capability::RunStatus, Capability::SessionRetention, Capability::RoutedAccounts, Capability::Serves, Capability::ForkAnswer, Capability::ForkEffort, Capability::ToolResultCut, Capability::KillAt(points::RELEASE_PENDING)]
             }
         ),
         "{}",
@@ -2132,6 +2135,11 @@ const NEW_RETENTION_CASES: &[&str] = &[
     "session_retention_release_hold",
     "session_retention_release_after_idle",
     "session_retention_zero_floor_drain",
+    "session_retention_release_expect_current",
+    "session_retention_release_expect_revision_changed",
+    "session_retention_release_expect_run_active",
+    "session_retention_release_expect_repeat",
+    "session_retention_release_expect_undeclared",
 ];
 
 /// The cases that interrupt a running turn: inapplicable on a runner
@@ -2704,6 +2712,7 @@ async fn undeclared_capabilities_make_the_run_conforming_only_for_the_declared_o
                     Capability::ForkEffort,
                     Capability::RetentionClock,
                     Capability::HoldToolCalls,
+                    Capability::ToolResultCut,
                     Capability::KillAt(points::RELEASE_PENDING)
                 ]
             );
@@ -3079,6 +3088,7 @@ async fn without_run_ops_the_settled_retry_case_is_skipped_and_nothing_waits() {
                     Capability::ForkAnswer,
                     Capability::ForkEffort,
                     Capability::RetentionClock,
+                    Capability::ToolResultCut,
                     Capability::KillAt(points::RELEASE_PENDING)
                 ],
                 "{}",
@@ -4909,28 +4919,37 @@ const SEND_STATUS_PREFIXES: &[&str] = &["send_status_"];
 
 const QUEUED_TURN_RECEIPT: &str = "queued_send_turn_receipt";
 const IMMEDIATE_TURN_RECEIPT: &str = "immediate_send_turn_receipt";
+const INTERRUPT_TURN_RECEIPT: &str = "immediate_interrupt_turn_receipt";
+const IDLE_START_TURN_RECEIPT: &str = "immediate_idle_start_turn_receipt";
+const STEER_WAITS_FOR_STEP: &str = "steer_list_receipt_waits_for_step";
+const TURN_RECEIPT_CASES: &[&str] = &[
+    QUEUED_TURN_RECEIPT,
+    IMMEDIATE_TURN_RECEIPT,
+    INTERRUPT_TURN_RECEIPT,
+    IDLE_START_TURN_RECEIPT,
+    STEER_WAITS_FOR_STEP,
+];
+
+/// A fake declaring `send_status` and `interrupt` besides its defaults, so
+/// every receipt case runs and reads both answers.
+fn receipting(defects: Defects) -> FakeSubject {
+    let mut subject = declaring(Capability::SendStatus, defects);
+    subject.capabilities.insert(Capability::Interrupt);
+    subject
+}
 
 #[tokio::test]
-async fn send_turn_receipt_accepts_queued_and_optional_immediate_receipts() {
-    for mode in [None, Some(fake::SendTurnReceipt::ImmediateCorrect)] {
-        let report = run(&declaring(
-            Capability::SendStatus,
-            Defects {
-                send_turn_receipt: mode,
-                ..Defects::default()
-            },
-        ))
-        .await;
-        for case in [QUEUED_TURN_RECEIPT, IMMEDIATE_TURN_RECEIPT] {
-            assert_eq!(
-                report.outcome(case),
-                Some(&CaseOutcome::Passed),
-                "{}",
-                report.render()
-            );
-        }
-        assert_none_failed_but(&report, &[]);
+async fn send_turn_receipt_accepts_queued_and_immediate_receipts() {
+    let report = run(&receipting(Defects::default())).await;
+    for case in TURN_RECEIPT_CASES {
+        assert_eq!(
+            report.outcome(case),
+            Some(&CaseOutcome::Passed),
+            "{case}\n{}",
+            report.render()
+        );
     }
+    assert_none_failed_but(&report, &[]);
 }
 
 #[tokio::test]
@@ -4943,11 +4962,26 @@ async fn send_turn_receipt_is_inapplicable_without_required_groups() {
         }),
     );
     assert_eq!(
-        report.outcome(IMMEDIATE_TURN_RECEIPT),
-        Some(&CaseOutcome::Passed)
+        report.outcome(INTERRUPT_TURN_RECEIPT),
+        Some(&CaseOutcome::Inapplicable {
+            reason: "missing groups: interrupt".into()
+        }),
     );
+    // Without send_status these cases read the send's own answers only.
+    for case in [
+        IMMEDIATE_TURN_RECEIPT,
+        IDLE_START_TURN_RECEIPT,
+        STEER_WAITS_FOR_STEP,
+    ] {
+        assert_eq!(
+            report.outcome(case),
+            Some(&CaseOutcome::Passed),
+            "{case}\n{}",
+            report.render()
+        );
+    }
 
-    let mut subject = declaring(Capability::SendStatus, Defects::default());
+    let mut subject = receipting(Defects::default());
     subject.capabilities.remove(&Capability::Retract);
     subject.capabilities.remove(&Capability::TranscriptReads);
     let report = run(&subject).await;
@@ -4957,12 +4991,20 @@ async fn send_turn_receipt_is_inapplicable_without_required_groups() {
             reason: "missing groups: retract, transcript_reads".into()
         }),
     );
-    assert_eq!(
-        report.outcome(IMMEDIATE_TURN_RECEIPT),
-        Some(&CaseOutcome::Inapplicable {
-            reason: "missing groups: transcript_reads".into()
-        }),
-    );
+    for case in [
+        IMMEDIATE_TURN_RECEIPT,
+        INTERRUPT_TURN_RECEIPT,
+        IDLE_START_TURN_RECEIPT,
+        STEER_WAITS_FOR_STEP,
+    ] {
+        assert_eq!(
+            report.outcome(case),
+            Some(&CaseOutcome::Inapplicable {
+                reason: "missing groups: transcript_reads".into()
+            }),
+            "{case}"
+        );
+    }
 }
 
 #[tokio::test]
@@ -4970,7 +5012,7 @@ async fn send_turn_receipt_rejects_earlier_run_in_resend() {
     wrong_turn_receipt(
         fake::SendTurnReceipt::ResendEarlierRun,
         QUEUED_TURN_RECEIPT,
-        "exact re-send",
+        "exact re-send answered delivered",
     )
     .await;
 }
@@ -4980,7 +5022,7 @@ async fn send_turn_receipt_rejects_earlier_run_in_status() {
     wrong_turn_receipt(
         fake::SendTurnReceipt::StatusEarlierRun,
         QUEUED_TURN_RECEIPT,
-        "session.send_status",
+        "session.send_status answered delivered",
     )
     .await;
 }
@@ -4990,7 +5032,58 @@ async fn send_turn_receipt_rejects_wrong_immediate_run() {
     wrong_turn_receipt(
         fake::SendTurnReceipt::ImmediateWrongRun,
         IMMEDIATE_TURN_RECEIPT,
-        "immediate send",
+        "a plain send to an idle session answered delivered Some",
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn send_turn_receipt_rejects_an_immediate_start_without_receipt() {
+    wrong_turn_receipt(
+        fake::SendTurnReceipt::ImmediateOmitted,
+        IMMEDIATE_TURN_RECEIPT,
+        "a plain send to an idle session answered delivered None",
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn send_turn_receipt_rejects_an_immediate_status_without_receipt() {
+    wrong_turn_receipt(
+        fake::SendTurnReceipt::ImmediateStatusOmitted,
+        IMMEDIATE_TURN_RECEIPT,
+        "session.send_status of a plain send to an idle session answered delivered None",
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn send_turn_receipt_rejects_an_idle_interrupt_answered_as_a_step() {
+    wrong_turn_receipt(
+        fake::SendTurnReceipt::InterruptStep,
+        INTERRUPT_TURN_RECEIPT,
+        "an interrupt send to an idle session answered delivered Some(",
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn send_turn_receipt_rejects_an_idle_start_list_without_receipt() {
+    wrong_turn_receipt(
+        fake::SendTurnReceipt::IdleStartOmitted,
+        IDLE_START_TURN_RECEIPT,
+        "a [steer, idle_start] list sent to an idle session answered delivered None",
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn send_turn_receipt_rejects_a_steer_receipt_before_its_step() {
+    wrong_turn_receipt(
+        fake::SendTurnReceipt::SteerStepBeforeDelivery,
+        STEER_WAITS_FOR_STEP,
+        "a [steer, idle_start] list sent while a run waits on a held call answered delivered \
+         Some(",
     )
     .await;
 }
@@ -5014,20 +5107,22 @@ async fn retry_receipt_fixture_does_not_replace_the_immediate_turn_receipt() {
     assert!(reason.contains("another-run"), "{reason}");
 }
 
-async fn wrong_turn_receipt(mode: fake::SendTurnReceipt, case: &str, operation: &str) {
-    let report = run(&declaring(
-        Capability::SendStatus,
-        Defects {
-            send_turn_receipt: Some(mode),
-            ..Defects::default()
-        },
-    ))
+/// With `mode`, `case` fails, its reason starting `says`, and no other case
+/// fails. A step receipt where none belongs must be named in the reason.
+async fn wrong_turn_receipt(mode: fake::SendTurnReceipt, case: &str, says: &str) {
+    let report = run(&receipting(Defects {
+        send_turn_receipt: Some(mode),
+        ..Defects::default()
+    }))
     .await;
     let reason = failed(&report, case);
-    assert!(
-        reason.starts_with(&format!("{operation} answered delivered")),
-        "{reason}"
-    );
+    assert!(reason.starts_with(says), "{reason}");
+    if matches!(
+        mode,
+        fake::SendTurnReceipt::InterruptStep | fake::SendTurnReceipt::SteerStepBeforeDelivery
+    ) {
+        assert!(reason.contains("\"step\""), "{reason}");
+    }
     assert_none_failed_but(&report, &[case]);
 }
 
@@ -5171,8 +5266,9 @@ async fn a_steer_reply_with_state_step_fails_only_the_no_run_ops_case() {
 }
 
 /// A delivered steer answered without the run it joined while the fake
-/// declares `run_ops`: both follow cases and the promotion receipt check must
-/// reject the missing run, and nothing else fails.
+/// declares `run_ops`: both follow cases, the list-steer receipt case and the
+/// promotion receipt check must reject the missing run, and nothing else
+/// fails.
 #[tokio::test]
 async fn a_delivered_steer_without_its_run_while_declaring_run_ops_fails_both_follow_cases() {
     let report = run(&following(Defects {
@@ -5194,9 +5290,21 @@ async fn a_delivered_steer_without_its_run_while_declaring_run_ops_fails_both_fo
         reason.contains("expected a step receipt") && reason.contains("run_id: None"),
         "{reason}"
     );
+    // That case's session also runs its opening turn as run-1 and the held
+    // turn the list steer joins as run-2.
+    let reason = failed(&report, STEER_WAITS_FOR_STEP);
+    assert!(
+        reason.contains("answered run_id None; expected Some(\"run-2\")"),
+        "{reason}"
+    );
     assert_none_failed_but(
         &report,
-        &[RESEND_CASE, STATUS_CASE, "send_promote_active_next_step"],
+        &[
+            RESEND_CASE,
+            STATUS_CASE,
+            "send_promote_active_next_step",
+            STEER_WAITS_FOR_STEP,
+        ],
     );
     assert_passed(&report, UNKNOWN_SEND_CASE);
 }
@@ -11346,4 +11454,137 @@ async fn model_fallback_agreement_is_inapplicable_without_facts_or_counterpart()
         report.outcome("model_fallback_agrees_with_display_rows"),
         Some(CaseOutcome::Inapplicable { .. })
     ));
+}
+
+const TOOL_RESULT_CUT_CASES: &[&str] = &[
+    "tool_result_cut_over_bytes",
+    "tool_result_cut_over_lines",
+    "tool_result_cut_error_keeps_code",
+    "tool_result_cut_refusal",
+];
+
+/// A fake that declares the runner's cut and serves display rows, so the cut
+/// cases also check the display tool result's `cut` member.
+fn cutting(defects: Defects) -> FakeSubject {
+    let mut subject = displaying(defects);
+    subject.capabilities.insert(Capability::ToolResultCut);
+    subject
+}
+
+#[tokio::test]
+async fn tool_result_cut_cases_accept_a_cutting_runner() {
+    let report = run(&cutting(Defects::default())).await;
+    for case in TOOL_RESULT_CUT_CASES {
+        assert_eq!(
+            report.outcome(case),
+            Some(&CaseOutcome::Passed),
+            "{case}: {}",
+            report.render()
+        );
+    }
+    assert_eq!(
+        report.outcome("tool_result_too_large_not_repeated"),
+        Some(&CaseOutcome::Passed),
+        "{}",
+        report.render()
+    );
+    assert!(
+        matches!(
+            report.outcome("tool_result_too_large_is_error"),
+            Some(CaseOutcome::Inapplicable { .. })
+        ),
+        "a runner that cuts never emits tool_result_too_large: {}",
+        report.render()
+    );
+}
+
+#[tokio::test]
+async fn tool_result_cut_cases_are_skipped_for_a_discarding_runner() {
+    let report = run(&displaying(Defects::default())).await;
+    for case in TOOL_RESULT_CUT_CASES {
+        assert!(
+            matches!(report.outcome(case), Some(CaseOutcome::Skipped { missing })
+                if missing == &vec![Capability::ToolResultCut]),
+            "{case}: {}",
+            report.render()
+        );
+    }
+    assert_eq!(
+        report.outcome("tool_result_too_large_is_error"),
+        Some(&CaseOutcome::Passed),
+        "{}",
+        report.render()
+    );
+}
+
+#[tokio::test]
+async fn tool_result_cut_faulty_runners_fail_by_case_name() {
+    for (defects, case, expected) in [
+        (
+            Defects {
+                cut_without_note: true,
+                ..Defects::default()
+            },
+            "tool_result_cut_over_bytes",
+            "doesn't end with exactly the note",
+        ),
+        (
+            Defects {
+                cut_lines_omitted_off: true,
+                ..Defects::default()
+            },
+            "tool_result_cut_over_lines",
+            "recorded lines_omitted 2",
+        ),
+        (
+            Defects {
+                cut_error_loses_code: true,
+                ..Defects::default()
+            },
+            "tool_result_cut_error_keeps_code",
+            "must stay an error with its own code scripted_failure",
+        ),
+        (
+            Defects {
+                cut_refusal_note_inline: true,
+                ..Defects::default()
+            },
+            "tool_result_cut_refusal",
+            "puts the note after",
+        ),
+        (
+            Defects {
+                cut_display_missing: true,
+                ..Defects::default()
+            },
+            "tool_result_cut_over_lines",
+            "cut member is None",
+        ),
+    ] {
+        let report = run(&cutting(defects)).await;
+        let reason = failed(&report, case);
+        assert!(reason.contains(expected), "{case}: {reason}");
+        assert!(
+            report.render().contains(&format!("FAIL {case}")),
+            "{}",
+            report.render()
+        );
+    }
+}
+
+#[tokio::test]
+async fn tool_result_cut_error_case_is_inapplicable_without_scripted_error_replies() {
+    let report = run(&cutting(Defects {
+        error_result_unscriptable: true,
+        ..Defects::default()
+    }))
+    .await;
+    assert!(
+        matches!(
+            report.outcome("tool_result_cut_error_keeps_code"),
+            Some(CaseOutcome::Inapplicable { reason }) if reason.contains("can't script")
+        ),
+        "{}",
+        report.render()
+    );
 }

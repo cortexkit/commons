@@ -841,6 +841,10 @@ pub const FILES: &[(&str, &str)] = &[
         "reply-method.json",
         include_str!("../test-vectors/llm-runner-v1/reply-method.json"),
     ),
+    (
+        "send-receipts.json",
+        include_str!("../test-vectors/llm-runner-v1/send-receipts.json"),
+    ),
 ];
 
 /// `sha256sum` output over [`FILES`]: one `<hex>  <name>` line per file.

@@ -265,6 +265,14 @@ pub enum Capability {
     /// and [`LlmRunnerSubject::tool_routes_calls`] for a runner declaring
     /// `tool_routes`.
     ToolRoutesFixture,
+    /// The runner applies llm-runner §11.3.1's cut instead of the discard:
+    /// a provider result over 51,200 bytes or 2,000 lines keeps its start and
+    /// gains one note, and the runner never emits `tool_result_too_large` for
+    /// it. A harness declaration, not a role group: the contract lets a runner
+    /// keep the discard until its providers fit. The adapter implements
+    /// [`LlmRunnerSubject::cut_tool_result`]. Leave it undeclared for a runner
+    /// that still discards; `tool_result_too_large_is_error` then applies.
+    ToolResultCut,
     /// The harness can kill the runner at this point of
     /// `cortexkit_role_llm_runner::points`. Never listed by
     /// [`LlmRunnerSubject::capabilities`]: the conformance driver derives it from
@@ -368,6 +376,7 @@ impl Capability {
                 Self::RetentionClock => "advance_retention_clock".to_owned(),
                 Self::RenderedModelInput => "rendered_model_input".to_owned(),
                 Self::ToolRoutesFixture => "tool_routes_fixture".to_owned(),
+                Self::ToolResultCut => "tool_result_cut".to_owned(),
                 Self::KillAt(point) => format!("kill_at:{point}"),
                 _ => unreachable!("every other capability is a group"),
             },
@@ -459,6 +468,7 @@ impl Capability {
             | Self::RetentionClock
             | Self::RenderedModelInput
             | Self::ToolRoutesFixture
+            | Self::ToolResultCut
             | Self::KillAt(_) => return None,
         })
     }
@@ -524,6 +534,44 @@ pub struct ScriptedUsage {
 pub struct ToolResultObservation {
     pub executed: bool,
     pub code: String,
+}
+
+/// A cut result decoded from the runner's stored result (llm-runner
+/// §11.3.1), never inferred from the script that supplied the original
+/// output.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct ToolResultCutObservation {
+    /// The model-visible text the runner stored for the call: the kept text
+    /// and the note, joined as the runner joins a result's text parts (a
+    /// cut refusal's message already holds both).
+    pub text: String,
+    pub is_error: bool,
+    /// The stored result's error code: a `tool-result/v1` `errorCode`, or a
+    /// refusal's code.
+    pub error_code: Option<String>,
+    /// The `lines_omitted` the runner recorded with the stored result.
+    pub lines_omitted: u64,
+    /// The `bytes_omitted` the runner recorded with the stored result.
+    pub bytes_omitted: u64,
+}
+
+impl ToolResultCutObservation {
+    pub fn new(
+        text: impl Into<String>,
+        is_error: bool,
+        error_code: Option<String>,
+        lines_omitted: u64,
+        bytes_omitted: u64,
+    ) -> Self {
+        Self {
+            text: text.into(),
+            is_error,
+            error_code,
+            lines_omitted,
+            bytes_omitted,
+        }
+    }
 }
 
 /// An oversized result decoded from the runner's stored native error result,
@@ -748,6 +796,13 @@ pub enum ScriptedToolOutcome {
     ProviderError { message: String },
     /// Close the route after receiving the call without replying to it.
     CutOff,
+    /// Answer the call with a `tool-result/v1` error reply: one text part
+    /// `text`, `isError: true` and `errorCode` `code`. Opt the tool into
+    /// `tool-result/v1` for this answer. An adapter whose provider can't send
+    /// it returns an error from
+    /// [`LlmRunnerSubject::set_scripted_tool_outcome`], and a case that needs
+    /// it is then inapplicable.
+    ErrorResult { code: String, text: String },
 }
 
 /// An entry the scripted provider publishes after its held first reply.
@@ -2786,7 +2841,8 @@ pub trait LlmRunnerSubject: Harness {
     /// Before the first send, configure the scripted provider outcome for the
     /// call in `session` with these `arguments`. Count the dispatch normally
     /// even if the provider closes the route without replying. Required for
-    /// `tool_outcome_continues_turn`.
+    /// `tool_outcome_continues_turn`; the `tool_result_cut_` error and refusal
+    /// cases use it too, and are inapplicable when it returns an error.
     async fn set_scripted_tool_outcome(
         &self,
         _session: &str,
@@ -2818,6 +2874,19 @@ pub trait LlmRunnerSubject: Harness {
         _message: &Value,
         _tool_call_id: &str,
     ) -> Option<ToolResultLimitObservation> {
+        None
+    }
+
+    /// Locate this call's stored result in a native read message when the
+    /// runner cut it (llm-runner §11.3.1): its model-visible text, error
+    /// state and code, and the `lines_omitted` and `bytes_omitted` the runner
+    /// recorded with it. Return `None` for any other message, or for a result
+    /// stored whole. Required by [`Capability::ToolResultCut`].
+    fn cut_tool_result(
+        &self,
+        _message: &Value,
+        _tool_call_id: &str,
+    ) -> Option<ToolResultCutObservation> {
         None
     }
 

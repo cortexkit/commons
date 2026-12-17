@@ -340,6 +340,12 @@ pub struct SessionRetention {
     pub min_hold_days: u32,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub deletion_waits_for_readers: bool,
+    /// The runner accepts `expect` on `session.release`
+    /// ([`crate::session_retention::ReleaseExpect`]) and releases only when
+    /// the session still matches it and nothing is running or queued.
+    /// A runner without it refuses `expect` as `invalid_params`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub release_expect: bool,
 }
 
 fn is_zero_days(days: &u32) -> bool {
@@ -354,6 +360,7 @@ impl SessionRetention {
             required,
             min_hold_days: 0,
             deletion_waits_for_readers: false,
+            release_expect: false,
         }
     }
 
@@ -364,6 +371,11 @@ impl SessionRetention {
 
     pub fn with_deletion_waits_for_readers(mut self) -> Self {
         self.deletion_waits_for_readers = true;
+        self
+    }
+
+    pub fn with_release_expect(mut self) -> Self {
+        self.release_expect = true;
         self
     }
 }

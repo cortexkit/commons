@@ -1,5 +1,51 @@
 # Changelog
 
+## 0.10.40
+
+- Conditional release (§9.14): a runner declaring
+  `session_retention.release_expect: true`
+  (`describe::SessionRetention::release_expect`) accepts
+  `session.release {expect: {incarnation, history_version, last_ordinal?}}`
+  (`session_retention::ReleaseExpect`, `ReleaseRequest::expect`). It
+  releases only while that head is still current and nothing is running,
+  paused or queued; otherwise it refuses `revision_changed`
+  (`RevisionChangedDetail {head}`) or `run_active`
+  (`RunActiveDetail {state}`, open `RunActiveState`) and records nothing.
+  An already released or absent session answers as an unconditional release
+  does. A runner without the flag refuses `expect` as
+  `invalid_params {field: "expect"}`. New codes `errors::REVISION_CHANGED`
+  and `errors::RUN_ACTIVE`; `ReleaseExpect::from_head` and `matches` copy and
+  compare the three members.
+- An immediate start carries its receipt at once (§9): a send that starts a
+  run right away (a plain send to an idle session, an `interrupt` send, or a
+  `delivery` list for which the runner chose `idle_start`) answers
+  `session.send` and `session.send_status` with
+  `delivered: {as: "turn", ref: R}` and `run_id` R from the moment run R
+  exists, the receipt a queued send gets when it later starts its own turn.
+  A send that joins a running run as a steer keeps answering without a final
+  `delivered` (or `pending`) until it reaches a step, then `as: "step"`.
+  No type changes; the `SendReply::delivered` and `delivered_as::TURN` docs
+  say so.
+
+- The runner's cut (§11.3.1): a provider result over 51,200 bytes or 2,000
+  lines (tool-provider 0.15.38's `MAX_MODEL_VISIBLE_BYTES` and
+  `MAX_MODEL_VISIBLE_LINES`, both re-exported) is cut once at intake instead of
+  discarded. `tool_result_limit::cut`, `cut_legacy` and `cut_refusal` keep the
+  start of the result (whole parts in order, the first text that doesn't fit
+  cut just after its last complete line that fits or else at a UTF-8 boundary,
+  unknown parts kept or dropped whole, images kept in place), append
+  `cut_note`'s fixed text, and return a `ResultCut` with `lines_omitted` and
+  `bytes_omitted`. `isError`, `errorCode`, `held` and `structuredContent` are
+  untouched. A cut refusal's note follows the kept text on its own line.
+- Display tool results gain an optional `cut` member (`ToolResultPart::cut`,
+  `with_cut`), the runner's recorded `ResultCut`, separate from `truncated`.
+- The earlier discard rule stays for runners whose providers don't fit yet:
+  `enforce`, `legacy_oversized`, `legacy_size_error`, `refusal_oversized` and
+  `refusal_size_error` are deprecated and still measure against the new
+  `LEGACY_DISCARD_BYTES` (65,536); `SizeError::new` still reports
+  `limit: 65536`. A runner that cuts never emits `tool_result_too_large`.
+- Require `cortexkit-role-tool-provider` 0.15.38 for the line measures.
+
 ## 0.10.38
 
 - `reply_method` (§9.28), an opt-in group: the plan names how the agent

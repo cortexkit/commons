@@ -588,6 +588,14 @@ pub const SESSION_HELD_ELSEWHERE: &str = "session_held_elsewhere";
 pub const SESSION_MOVING: &str = "session_moving";
 /// Single-session backup is unavailable; detail carries `reason`.
 pub const BACKUP_UNSUPPORTED: &str = "backup_unsupported";
+/// A conditional `session.release` whose `expect` no longer matches the
+/// session's head. Nothing was recorded; read the head again and decide again.
+/// Detail: [`crate::session_retention::RevisionChangedDetail`].
+pub const REVISION_CHANGED: &str = "revision_changed";
+/// A conditional `session.release` while a run is active or paused or a send
+/// is queued. Nothing was recorded; read the head again and decide again.
+/// Detail: [`crate::session_retention::RunActiveDetail`].
+pub const RUN_ACTIVE: &str = "run_active";
 
 /// The fork is unknown, foreign, expired or revoked.
 pub const UNKNOWN_FORK: &str = "unknown_fork";
@@ -635,6 +643,8 @@ pub const CODES: &[&str] = &[
     SESSION_HELD_ELSEWHERE,
     SESSION_MOVING,
     BACKUP_UNSUPPORTED,
+    REVISION_CHANGED,
+    RUN_ACTIVE,
     UNKNOWN_REF,
     UNKNOWN_SESSION,
     UNKNOWN_UPLOAD,

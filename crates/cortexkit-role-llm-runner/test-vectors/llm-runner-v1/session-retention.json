@@ -283,6 +283,21 @@
       {
         "state": "absent"
       }
+    ],
+    "expect_requests": [
+      {
+        "expect": {
+          "incarnation": "log-1",
+          "history_version": 3,
+          "last_ordinal": 7
+        }
+      },
+      {
+        "expect": {
+          "incarnation": "log-1",
+          "history_version": 1
+        }
+      }
     ]
   },
   "codes": [
@@ -304,6 +319,14 @@
     },
     {
       "code": "backup_unsupported",
+      "retryable": false
+    },
+    {
+      "code": "revision_changed",
+      "retryable": false
+    },
+    {
+      "code": "run_active",
       "retryable": false
     }
   ],
@@ -366,6 +389,47 @@
       "message": "backup unavailable",
       "detail": {
         "reason": "single-session backup unavailable"
+      }
+    },
+    {
+      "code": "revision_changed",
+      "message": "head changed since expect was read",
+      "detail": {
+        "head": {
+          "last_ordinal": 9,
+          "history_version": 3,
+          "incarnation": "log-1",
+          "retention_policy": {
+            "keep": "forever",
+            "archive_after_days": 0,
+            "backup": false,
+            "request_dumps": false
+          },
+          "retention_state": {
+            "source": "starter"
+          }
+        }
+      }
+    },
+    {
+      "code": "run_active",
+      "message": "a run is active",
+      "detail": {
+        "state": "active"
+      }
+    },
+    {
+      "code": "run_active",
+      "message": "a run is paused",
+      "detail": {
+        "state": "paused"
+      }
+    },
+    {
+      "code": "run_active",
+      "message": "a send is queued",
+      "detail": {
+        "state": "queued"
       }
     }
   ]

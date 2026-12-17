@@ -28,6 +28,7 @@ use crate::serializer_profile::{
     gemini_step_parts, ANTHROPIC_MESSAGES, GEMINI_STEPS, OPENCODE_AISDK, OPENCODE_V2, PI,
 };
 use crate::step_events::fallback::{valid_by, valid_category, valid_cause};
+use crate::tool_result_limit::ResultCut;
 
 /// Byte bounds on a display row's tool payloads, chosen by the caller of a
 /// display read or a live subscription. Strict: a misspelled member would
@@ -879,6 +880,13 @@ pub struct ToolResultPart {
     pub files: Vec<FilePart>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub unprojected: Vec<UnprojectedPart>,
+    /// What the runner's cut left out when it stored this result (CONTRACT
+    /// §11.3.1, [`tool_result_limit::cut`](crate::tool_result_limit::cut)),
+    /// so an app can show it without parsing the note. Absent when the result
+    /// was stored whole. It is separate from `truncated`, which says only that
+    /// this read's display `limits` shortened `content`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cut: Option<ResultCut>,
 }
 
 /// A tool-result file that could not be projected. Reasons are fixed library
@@ -1058,6 +1066,12 @@ impl ToolResultPart {
     /// Record whether the model provider ran this tool itself.
     pub fn with_provider_executed(mut self, provider_executed: bool) -> Self {
         self.provider_executed = provider_executed;
+        self
+    }
+
+    /// Record what the runner's cut left out when it stored this result.
+    pub fn with_cut(mut self, cut: ResultCut) -> Self {
+        self.cut = Some(cut);
         self
     }
 
@@ -1503,6 +1517,7 @@ fn result_part(
         truncated,
         files,
         unprojected: Vec::new(),
+        cut: None,
     })
 }
 

@@ -331,12 +331,18 @@ fn own_row(body: &Value, limits: Option<&Limits>) -> DisplayRow {
             result_text(&body["content"]),
             limits.map(|l| l.result_bytes),
         );
-        let id = body["call_key"]
-            .as_str()
-            .or_else(|| body["tool_call_id"].as_str());
+        // A cut result's row names the model's call id, as the cut cases
+        // look it up; other rows keep the fake's call key.
+        let id = if body.get("cut").is_some() {
+            body["tool_call_id"].as_str()
+        } else {
+            body["call_key"]
+                .as_str()
+                .or_else(|| body["tool_call_id"].as_str())
+        };
         parts.push(
             json!({ "type": "tool_result", "part": "0", "tool_call_id": id.unwrap_or_default(),
-                           "content": content, "truncated": truncated }),
+                           "content": content, "truncated": truncated, "cut": body.get("cut") }),
         );
     }
     let parts: Vec<DisplayPart> = parts
@@ -395,6 +401,13 @@ impl Module {
             }
         };
         let mut row = project(limits);
+        if defects.cut_display_missing {
+            for part in &mut row.parts {
+                if let DisplayPart::ToolResult(result) = part {
+                    result.cut = None;
+                }
+            }
+        }
         if let Some(mode) = defects.model_fallback {
             if mode != "read_only" && row.role == if mode == "user" { "user" } else { "assistant" }
             {

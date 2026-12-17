@@ -4187,6 +4187,16 @@ Model-view reads and replacement-entry pages are not part of this contract.
     knows it, absent otherwise.
   A queued send delivered with a `tool_result` or `turn_system` mode
   (§9.7) rode a step of a running run and is answered as a steer.
+- [pinned] An immediate start carries its receipt at once. When a send starts
+  a run right away (a plain send to an idle session, an `interrupt` send, or a
+  `delivery` list for which the runner chose `idle_start`), `session.send` and
+  `session.send_status` answer `delivered: {as: "turn", ref: R}` with `run_id`
+  R from the moment run R exists, the same receipt a queued send gets when it
+  later starts its own turn. A send that joins a running run as a steer keeps
+  the rules above: no `delivered` (or `pending`) until it reaches a step, then
+  `as: "step"`. So a send answered without a final `delivered` hasn't reached
+  the model yet; it never means that a run it started is underway. This
+  receipt is final and durable like the others.
 - [pinned] These three answers are durable. They are §9's "final" rule
   made explicit for a queued send: the runner answers them from its durable
   record of the send, so once one is given, a runner restart never turns it
@@ -6778,12 +6788,13 @@ its host's file storage, not a second copy of the host's media store.
 - [pinned] This group is separate from §9.1 `retention`, which is unchanged.
   `role.describe` declares `session_retention` and limits
   `session_retention: {max_days: u32, max_unreleased_hold_ms: u64, required: bool,
-  min_hold_days?: u32, deletion_waits_for_readers?: true}`
+  min_hold_days?: u32, deletion_waits_for_readers?: true, release_expect?: true}`
   (`describe::SessionRetention`). `check_describe` refuses a declared group
   without limits (`missing_session_retention`), or with `max_days` outside
   1..=3650, a zero `max_unreleased_hold_ms`, or `min_hold_days` greater than
   `max_days` (`invalid_session_retention`). `min_hold_days` defaults to 0 and
-  is omitted at 0; `deletion_waits_for_readers` is omitted unless true.
+  is omitted at 0; `deletion_waits_for_readers` and `release_expect` are
+  omitted unless true.
   The group serves `session.send`, `session.head` and `session.release`;
   it also extends `session.adopt` wherever `adopt` is declared.
 - [pinned] `session.send` and `session.adopt` accept optional
@@ -6865,6 +6876,32 @@ its host's file storage, not a second copy of the host's media store.
   the owner of a parent scope. Any other principal is refused
   `scope_owner_mismatch`, including a caller under that parent scope. The
   starter's principal can release even under another principal's parent scope.
+- [pinned] **Conditional release (`release_expect`).** A runner declaring
+  `release_expect: true` accepts an optional
+  `expect: {incarnation, history_version, last_ordinal?}` on
+  `session.release` (`session_retention::ReleaseExpect`), copied from a
+  `session.head` the caller read. `last_ordinal` is present exactly when that
+  head carried it; an `expect` without it matches only a session whose
+  transcript is still empty. The runner checks, in this order, after the owner
+  check above and under the same lock that records the release:
+  1. Already released, or no session under the bound name: it answers as an
+     unconditional release does (`pending` or `absent`), without comparing
+     `expect`. A repeat after a successful conditional release is therefore
+     answered as today.
+  2. Any of the three values differs from the session's current head (equality
+     only, as §4.5 compares them): refused `revision_changed`, with
+     `detail.head` equal to the body `session.head` would answer now.
+  3. A run is active or paused, or a send is queued: refused `run_active`, with
+     `detail.state` set to `active`, `paused` or `queued`.
+  Otherwise the release is recorded exactly as an unconditional one is. Both
+  refusals record nothing, release nothing and change nothing; they aren't
+  retryable as sent: the caller reads the head again and decides again. So a
+  send that lands between the caller's head read and its release always wins:
+  the release is refused instead of ending a session someone just used.
+  Without `expect`, release behaves as before, including recording a release
+  while a run is active. A runner that doesn't declare `release_expect` refuses
+  a release carrying `expect` as `invalid_params {field: "expect"}`, never
+  ignores it; a caller sends `expect` only to a runner that declares it.
 - [pinned] Release is idempotent. The answer (`ReleaseReply`) is
   `{state: "pending"}` until deletion completes,
   `{state: "deleted"}` when this call completed deletion before answering, and `{state: "absent"}`
@@ -9101,22 +9138,73 @@ on the rides and usable-window ceiling defined by that contract (§6).
 ### 11.3.1 Provider result size
 
 A runner measures each provider result as returned, before rendering or adding
-prefixes, with tool-provider 0.15.0's shared 64 KiB model-visible measure
-(`result::model_visible_bytes`, `legacy_model_visible_bytes`). The inclusive
-limit is 65,536 bytes. Select the measure by negotiated format, not JSON
-appearance; refusals count their message and late replies count their payload.
-Only the tool's own output is measured: rides (§9.7) never count toward this
-limit, whether rendered as appended text or as system messages.
-An oversized completed result becomes an error result (`tool_result_too_large`)
-carrying its measured `bytes` and `limit: 65536`. Its model-visible text says
-the tool ran, its output was discarded, and the call must not be repeated just
-to see the output. The runner never
-truncates the output and never re-runs the call. A held first reply remains
-pending and its late answer is still collected. An oversized refusal keeps
-its refusal code; its message is replaced by size-discard text. The replacement
-message does not claim execution occurred, and the refusal never authorizes
-repeating the call just to recover its message.
-Images and structuredContent are excluded exactly as tool-provider defines.
+prefixes, with tool-provider's shared model-visible measures: bytes
+(`result::model_visible_bytes`, `legacy_model_visible_bytes`) and lines
+(`result::model_visible_lines`, `legacy_model_visible_lines`). The inclusive
+limits are 51,200 bytes and 2,000 lines (tool-provider §4.5). Select the
+measure by negotiated format, not JSON appearance; refusals count their message
+and late replies count their payload. Only the tool's own output is measured:
+rides (§9.7) never count toward the limits, whether rendered as appended text or
+as system messages. Images and structuredContent are excluded exactly as
+tool-provider defines.
+
+- [pinned] **The cut.** A result over either limit is cut once, at intake,
+  before it is stored, by `tool_result_limit::cut` (or `cut_legacy` and
+  `cut_refusal`). Each provider shapes its own output to fit and gives the
+  model its own way to read the rest; the runner's cut is only the backstop
+  for what still exceeds the limits. The cut keeps the start of the result:
+  - Parts are taken in order. A text part is kept whole while it fits in what
+    remains of both budgets. The first text part that doesn't fit is cut: at
+    the end of the last complete line that fits (just after its `\n`), or, if
+    not even its first line fits, at the last UTF-8 character boundary within
+    the byte budget, stepping back one byte more if that boundary falls between
+    a `\r` and its `\n`, so a `\r\n` pair is never split. When the line budget is
+    already spent, the part keeps nothing: the fallback never keeps a partial
+    line past 2,000 lines. A text part cut down to nothing is dropped, not kept
+    as an empty part.
+  - A part of an unknown type, including a part type the role crate doesn't
+    know yet, is kept whole if its canonical JSON fits, and is otherwise
+    dropped whole, never split.
+  - Every text or unknown part after the cut point is dropped. Image parts are
+    kept where they are: they don't count toward these limits, and their own
+    attachment limits apply.
+  - A legacy string body is cut as one text. Any other legacy body is replaced
+    by its canonical JSON text and cut as that text, since that is what the
+    model reads.
+  - A refusal keeps its refusal code; its message is cut the same way, and
+    since a message is one text, the note follows the kept text on its own
+    line: a `\n` is added first unless the kept text is empty or already ends
+    with `\n`.
+  - `lines_omitted` is the measured line count minus the lines kept, where a
+    line cut partway counts as kept; `bytes_omitted` is the measured byte
+    count minus the bytes kept.
+- [pinned] **The note.** The cut appends one text part, after every kept part,
+  whose text is exactly `[The runner cut this result: <L> more lines
+  (<B> bytes) were left out.]`, where `<L>` is `lines_omitted` and `<B>` is
+  `bytes_omitted`, each in plain decimal digits (`tool_result_limit::cut_note`).
+  The note names no file and no way to read the rest. It doesn't count toward
+  the limits, like any text the runner adds.
+- [pinned] **What the cut keeps.** `isError`, `errorCode`, `held` and
+  `structuredContent` are unchanged: a failed result stays failed with its own
+  code, and a held first reply stays pending with its late answer still
+  collected. The runner records `{lines_omitted, bytes_omitted}` with the
+  stored result and serves it as the display tool result's `cut` member, so
+  apps and the Spending Tracker never parse the note. The runner never re-runs
+  the call because of its size.
+- [pinned] **Stored once.** Resume, keep-warm, replay and every later render
+  send the stored cut bytes. Results stored before the cut existed stay as
+  they are, so no prompt cache is rewritten.
+- [pinned] **Only toward a model.** The cut applies only where the runner hands
+  a provider result to a model. A runner doesn't apply it to calls it doesn't
+  hand to a model.
+- [pinned] **Switching.** A runner moves to the cut only after the providers
+  it serves report that their output fits the limits. Until then it may keep
+  the earlier rule: an oversized completed result (over 65,536 bytes,
+  `tool_result_limit::LEGACY_DISCARD_BYTES`) becomes a `tool_result_too_large`
+  error carrying its measured `bytes` and `limit: 65536`, whose text says the
+  tool ran, its output was discarded, and the call must not be repeated just to
+  see the output (`enforce`, deprecated). A runner that has moved to the cut
+  never emits `tool_result_too_large` for a provider result.
 
 ### 11.4 Tool outage errors
 
@@ -9193,6 +9281,8 @@ treats it as a terminal refusal of that one request.
 | `retention_required` | first send or adopt omitted a required policy (§9.14) | — | no |
 | `retention_conflict` | policy differs from the starter's frozen policy (§9.14) | `frozen` (policy) | no |
 | `session_released` | send while ordinary release deletion is pending (§9.14) | — | **yes** |
+| `revision_changed` | conditional release whose `expect` differs from the session's current head (§9.14) | `head` (the current `session.head` body) | no |
+| `run_active` | conditional release while a run is active or paused or a send is queued (§9.14) | `state` (`active`, `paused` or `queued`) | no |
 | `session_held_elsewhere` | start or steer a run after an agent-data move or archive released this session here; no new incarnation under the same name until move-back activation (§9.14) | `holder?` (receiving computer's 32-hex box id) or `archive?` (the archive's 32-hex id when the agent was archived); never both | no |
 | `session_moving` | `session.send` to start or steer a run on a session frozen for a move to another computer or harness, or to the old session after the move commits; nothing is sent or written (§9.14) | — | **yes** |
 | `backup_unsupported` | runner cannot back up a single session, or keeps a session's `backup` setting fixed from its creation (§9.14) | `reason` | no |
@@ -9546,10 +9636,11 @@ above.
 
 ### 12.3 Tool-result reasons (`errors::tool_result_reasons`)
 
-- [pinned] `tool_result_too_large`: the tool ran, but the result's measured
-  model-visible size exceeded 65,536 bytes. The synthetic error carries
-  `bytes` and `limit: 65536`, says the output was discarded and the call must
-  not be repeated just to see it. No truncation or redispatch (§11.3.1).
+- [pinned] `tool_result_too_large`: under the earlier rule only (§11.3.1
+  Switching), the tool ran but the result's measured model-visible size
+  exceeded 65,536 bytes. The synthetic error carries `bytes` and
+  `limit: 65536`, says the output was discarded and the call must not be
+  repeated just to see it. No redispatch. A runner that cuts never emits it.
 
 - [pinned] `outcome_unknown`: the call had a dispatch intent and no result at
   a restart or at a planned stop's drain, or a daemon upgrade cut it off and

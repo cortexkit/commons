@@ -665,6 +665,9 @@ where
     let result_bytes = serde_json::to_vec(&call.result)
         .map_err(|e| e.to_string())?
         .len();
+    // The fixture must stay whole under either size rule, so it is measured
+    // against the current limit, which is below the earlier rule's discard
+    // size. It is one line, far below the line limit.
     if result_bytes > cortexkit_role_llm_runner::tool_result_limit::MAX_MODEL_VISIBLE_BYTES {
         return Err("whole-display fixture exceeds the provider-result size limit".into());
     }
@@ -1051,6 +1054,9 @@ mod tests {
         let text = whole_result_text();
         assert!(text.len() > 16_384);
         let result = json!({"text": text});
-        assert!(serde_json::to_vec(&result).unwrap().len() <= 65_536);
+        assert!(
+            serde_json::to_vec(&result).unwrap().len()
+                <= cortexkit_role_llm_runner::tool_result_limit::MAX_MODEL_VISIBLE_BYTES
+        );
     }
 }
