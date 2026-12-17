@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.12.3
+
+- `model_retired_blocks_route` sends its `route.select_panel` request without
+  `requirements`, which the panel schema refuses, so the check can pass against
+  a router that follows routing 0.9.2. The kit now parses that body as a
+  `SelectPanelRequest` before sending it.
+
 ## 0.12.2
 
 - Pin routing 0.9.2. Check that only a runner's report matching its admission

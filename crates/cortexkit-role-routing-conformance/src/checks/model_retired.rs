@@ -1,5 +1,5 @@
 use super::*;
-use cortexkit_role_routing::panel::SelectPanelAnswer;
+use cortexkit_role_routing::panel::{SelectPanelAnswer, SelectPanelRequest};
 
 const ADMISSION: &str = "retirement-admission";
 const UNKNOWN_ADMISSION: &str = "unknown-retirement-admission";
@@ -207,10 +207,15 @@ impl<S: RoutingSubject> Suite<'_, S> {
         .await?;
         if describe.serves(capabilities::SELECT_PANEL) {
             self.subject.configure_panel_class("audit", 3, 2, 1).await?;
+            // A panel request carries no requirements (the panel schema refuses
+            // `requirements.iq`), so this body doesn't start from `base()`.
+            let body = json!({"class": "audit", "consumer": SUMMARY});
+            serde_json::from_value::<SelectPanelRequest>(body.clone())
+                .map_err(|error| format!("the kit's panel request doesn't parse: {error}"))?;
             let panel: SelectPanelAnswer = answer(
                 consumer,
                 ops::ROUTE_SELECT_PANEL,
-                &with(base(), "class", json!("audit")),
+                &body,
                 "panel after retirement",
             )
             .await?;
