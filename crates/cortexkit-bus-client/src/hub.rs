@@ -1,11 +1,14 @@
 use std::{
+    future::Future,
     sync::{Arc, Weak},
     time::Duration,
 };
 
 use async_nats::jetstream::{self, kv};
 use bytes::Bytes;
-use cortexkit_bus_naming::federation::BoxId;
+use cortexkit_bus_naming::federation::{BoxId, HUB_API_PREFIX};
+use cortexkit_bus_nats::NatsConnection;
+use cortexkit_bus_trait::PermissionViolationSource;
 use subc_client_rs::SubcConsumer;
 use tokio::sync::watch;
 
@@ -79,7 +82,11 @@ impl HubClient {
     /// Returns [`Error::HubUnavailable`] with the latest reason until recovery
     /// installs a replacement.
     pub fn client(&self) -> Result<async_nats::Client> {
-        current_client(&self.managed, &self.manager)
+        Ok(self.connection()?.client())
+    }
+
+    pub(crate) fn connection(&self) -> Result<NatsConnection> {
+        current_connection(&self.managed, &self.manager)
     }
 
     /// Returns a JetStream context on the current connection, in the `hub`
@@ -108,6 +115,7 @@ impl HubClient {
     /// Opening a watch returns [`Error::HubUnavailable`] with the latest reason
     /// during recovery; an already-open watch waits for a replacement connection
     /// if it loses its connection.
+    /// A refusal for permission returns `Error::Bus(BusError::Denied)`; it isn't retryable as sent.
     pub async fn watch_bucket(&self, bucket: &str) -> Result<BucketWatch> {
         self.bucket(bucket).watch(None).await
     }
@@ -129,10 +137,10 @@ impl HubClient {
     }
 }
 
-fn current_client(
+fn current_connection(
     managed: &ManagedConnection,
     manager: &CredentialManager,
-) -> Result<async_nats::Client> {
+) -> Result<NatsConnection> {
     let stopped = managed.changes.has_changed().is_err();
     manager
         .revision()
@@ -140,7 +148,7 @@ fn current_client(
     if stopped {
         return Err(Error::Reply("hub credential maintenance stopped"));
     }
-    Ok(managed.snapshot().client())
+    Ok(managed.snapshot())
 }
 
 /// A named KV bucket in the hub JetStream domain.
@@ -171,27 +179,36 @@ impl HubBucket {
             .ok_or(Error::Reply("hub credential maintenance stopped"))
     }
 
-    async fn store(&self) -> Result<kv::Store> {
-        let client = current_client(self.managed()?.as_ref(), &self.manager)?;
-        jetstream::with_domain(client, HUB_DOMAIN)
-            .get_key_value(&self.name)
-            .await
-            .map_err(|error| Error::Nats(error.to_string()))
+    async fn store(&self) -> Result<HubStore> {
+        let connection = current_connection(self.managed()?.as_ref(), &self.manager)?;
+        let context = jetstream::with_domain(connection.client(), HUB_DOMAIN);
+        let request = async {
+            context
+                .get_key_value(&self.name)
+                .await
+                .map_err(|error| Error::Nats(error.to_string()))
+        };
+        let subject = format!("{HUB_API_PREFIX}.STREAM.INFO.KV_{}", self.name);
+        let store = hub_request(&connection, &subject, request).await?;
+        Ok(HubStore { connection, store })
     }
 
     /// Gets the latest value and its revision. Absent and deleted keys return `None`.
+    /// A refusal for permission returns `Error::Bus(BusError::Denied)`; it isn't retryable as sent.
     pub async fn get(&self, key: &str) -> Result<Option<BucketEntry>> {
-        get_entry(&self.store().await?, key).await
+        self.store().await?.get(key).await
     }
 
     /// Writes only if the key is absent or deleted, returning the new revision.
     /// An existing value is not overwritten and returns [`Error::KeyExists`].
+    /// A refusal for permission returns `Error::Bus(BusError::Denied)`; it isn't retryable as sent.
     pub async fn create(&self, key: &str, value: impl Into<Bytes>) -> Result<u64> {
-        create_entry(&self.store().await?, key, value.into()).await
+        self.store().await?.create(key, value.into()).await
     }
 
     /// Writes only if the key's latest revision is `expected_revision`.
     /// Returns the new revision or [`Error::WrongLastRevision`]; it does not retry.
+    /// A refusal for permission returns `Error::Bus(BusError::Denied)`; it isn't retryable as sent.
     pub async fn update(
         &self,
         key: &str,
@@ -202,19 +219,12 @@ impl HubBucket {
             .await?
             .update(key, value.into(), expected_revision)
             .await
-            .map_err(|error| match error.kind() {
-                kv::UpdateErrorKind::WrongLastRevision => Error::WrongLastRevision,
-                _ => Error::Nats(error.to_string()),
-            })
     }
 
     /// Writes unconditionally and returns the new revision.
+    /// A refusal for permission returns `Error::Bus(BusError::Denied)`; it isn't retryable as sent.
     pub async fn put(&self, key: &str, value: impl Into<Bytes>) -> Result<u64> {
-        self.store()
-            .await?
-            .put(key, value.into())
-            .await
-            .map_err(|error| Error::Nats(error.to_string()))
+        self.store().await?.put(key, value.into()).await
     }
 
     /// Watches all keys with `None`, or descendants of a dotted namespace with
@@ -223,10 +233,11 @@ impl HubBucket {
     /// Delivers the matching snapshot, then [`crate::BucketItem::CaughtUp`] and
     /// live changes. On reconnect the watch resumes after the last delivered
     /// revision; a replacement bucket yields [`Error::BucketReset`].
+    /// A refusal for permission returns `Error::Bus(BusError::Denied)`; it isn't retryable as sent.
     pub async fn watch(&self, prefix: Option<&str>) -> Result<BucketWatch> {
         let binding = {
             let managed = self.managed()?;
-            current_client(&managed, &self.manager)?;
+            current_connection(&managed, &self.manager)?;
             ConnectionBinding::from_managed(&managed)
         };
         BucketWatch::open(binding, self.name.clone(), Some(HUB_DOMAIN), prefix).await
@@ -235,6 +246,7 @@ impl HubBucket {
     /// Creates an absent or deleted key. On [`Error::KeyExists`], compares the
     /// stored bytes without overwriting them. Returns `KeyExists` if the value
     /// disappears before it can be compared.
+    /// A refusal for permission returns `Error::Bus(BusError::Denied)`; it isn't retryable as sent.
     pub async fn create_or_same(
         &self,
         key: &str,
@@ -242,10 +254,10 @@ impl HubBucket {
     ) -> Result<CreateOutcome> {
         let store = self.store().await?;
         let value = value.into();
-        match create_entry(&store, key, value.clone()).await {
+        match store.create(key, value.clone()).await {
             Ok(revision) => Ok(CreateOutcome::Created { revision }),
             Err(Error::KeyExists) => {
-                let entry = get_entry(&store, key).await?.ok_or(Error::KeyExists)?;
+                let entry = store.get(key).await?.ok_or(Error::KeyExists)?;
                 Ok(if entry.value == value {
                     CreateOutcome::AlreadyPresent {
                         revision: entry.revision,
@@ -261,18 +273,82 @@ impl HubBucket {
     }
 }
 
-async fn create_entry(store: &kv::Store, key: &str, value: Bytes) -> Result<u64> {
-    // Revision zero means the key has never been written. NATS uses the same
-    // wrong-last-sequence code (10071) for a failed create and a stale update.
-    match store.update(key, value.clone(), 0).await {
-        Ok(revision) => return Ok(revision),
-        Err(error) if error.kind() == kv::UpdateErrorKind::WrongLastRevision => {}
-        Err(error) => return Err(Error::Nats(error.to_string())),
+struct HubStore {
+    connection: NatsConnection,
+    store: kv::Store,
+}
+
+impl HubStore {
+    fn read_subject(&self, key: &str) -> String {
+        let stream = &self.store.stream_name;
+        if self.store.stream.cached_info().config.allow_direct {
+            let prefix = &self.store.prefix;
+            format!("{HUB_API_PREFIX}.DIRECT.GET.{stream}.{prefix}{key}")
+        } else {
+            format!("{HUB_API_PREFIX}.STREAM.MSG.GET.{stream}")
+        }
     }
-    let entry = store
-        .entry(key)
+
+    fn write_subject(&self, key: &str) -> String {
+        let prefix = self
+            .store
+            .put_prefix
+            .as_deref()
+            .unwrap_or(&self.store.prefix);
+        if self.store.use_jetstream_prefix {
+            format!("{HUB_API_PREFIX}.{prefix}{key}")
+        } else {
+            format!("{prefix}{key}")
+        }
+    }
+
+    async fn get(&self, key: &str) -> Result<Option<BucketEntry>> {
+        hub_request(
+            &self.connection,
+            &self.read_subject(key),
+            get_entry(&self.store, key),
+        )
         .await
-        .map_err(|error| Error::Nats(error.to_string()))?
+    }
+
+    async fn put(&self, key: &str, value: Bytes) -> Result<u64> {
+        hub_request(&self.connection, &self.write_subject(key), async {
+            self.store
+                .put(key, value)
+                .await
+                .map_err(|error| Error::Nats(error.to_string()))
+        })
+        .await
+    }
+
+    async fn update(&self, key: &str, value: Bytes, expected_revision: u64) -> Result<u64> {
+        hub_request(&self.connection, &self.write_subject(key), async {
+            self.store
+                .update(key, value, expected_revision)
+                .await
+                .map_err(|error| match error.kind() {
+                    kv::UpdateErrorKind::WrongLastRevision => Error::WrongLastRevision,
+                    _ => Error::Nats(error.to_string()),
+                })
+        })
+        .await
+    }
+
+    async fn create(&self, key: &str, value: Bytes) -> Result<u64> {
+        // Revision zero means the key has never been written. NATS uses the same
+        // wrong-last-sequence code (10071) for a failed create and a stale update.
+        match self.update(key, value.clone(), 0).await {
+            Ok(revision) => return Ok(revision),
+            Err(Error::WrongLastRevision) => {}
+            Err(error) => return Err(error),
+        }
+        let entry = hub_request(&self.connection, &self.read_subject(key), async {
+            self.store
+                .entry(key)
+                .await
+                .map_err(|error| Error::Nats(error.to_string()))
+        })
+        .await?
         .filter(|entry| {
             matches!(
                 entry.operation,
@@ -280,12 +356,48 @@ async fn create_entry(store: &kv::Store, key: &str, value: Bytes) -> Result<u64>
             )
         })
         .ok_or(Error::KeyExists)?;
-    // Replace a delete marker only at its revision, so a concurrent write wins.
-    store
-        .update(key, value, entry.revision)
-        .await
-        .map_err(|error| match error.kind() {
-            kv::UpdateErrorKind::WrongLastRevision => Error::KeyExists,
-            _ => Error::Nats(error.to_string()),
-        })
+        // Replace a delete marker only at its revision, so a concurrent write wins.
+        self.update(key, value, entry.revision)
+            .await
+            .map_err(|error| match error {
+                Error::WrongLastRevision => Error::KeyExists,
+                other => other,
+            })
+    }
+}
+
+pub(crate) async fn hub_request<T>(
+    connection: &NatsConnection,
+    subject: &str,
+    request: impl Future<Output = Result<T>>,
+) -> Result<T> {
+    // Permission errors are asynchronous and the refused request may not get a reply.
+    // Subscribe on the same connection before polling the request, and ignore events
+    // for other requests using that connection.
+    let mut violations = connection.permission_violations();
+    // A server hosting the hub domain maps the incoming subject before checking
+    // permission. A server forwarding to the hub can report the original subject.
+    let mapped = subject
+        .strip_prefix(HUB_API_PREFIX)
+        .and_then(|suffix| suffix.strip_prefix('.'))
+        .map(|suffix| {
+            if suffix.starts_with("$KV.") {
+                suffix.to_owned()
+            } else {
+                format!("$JS.API.{suffix}")
+            }
+        });
+    let denial = async {
+        while let Ok(Some(violation)) = violations.next_violation().await {
+            if violation.subject == subject || mapped.as_deref() == Some(&violation.subject) {
+                return Some(Error::Bus(violation.as_denied()));
+            }
+        }
+        None
+    };
+    tokio::select! {
+        biased;
+        Some(error) = denial => Err(error),
+        result = request => result,
+    }
 }

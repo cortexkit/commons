@@ -13,7 +13,7 @@ use cortexkit_bus_naming::{ModuleBucket, MODULE_BUCKETS};
 use cortexkit_bus_nats::NatsConnection;
 use futures_util::StreamExt;
 
-use crate::{binding::ConnectionBinding, BusClient, Error, Result};
+use crate::{binding::ConnectionBinding, hub::hub_request, BusClient, Error, Result};
 
 const WATCH_IDLE_HEARTBEAT: Duration = Duration::from_secs(5);
 
@@ -339,6 +339,7 @@ impl BucketWatch {
     /// If the connection closes during a hub outage, an open watch waits for
     /// the replacement connection instead of returning [`Error::HubUnavailable`]
     /// with the outage reason.
+    /// A hub permission refusal returns `Error::Bus(BusError::Denied)` and requires a grant change to retry.
     pub async fn next(&mut self) -> Result<BucketItem> {
         loop {
             if self.binding.has_changed() || self.subscription.is_none() {
@@ -429,48 +430,66 @@ async fn open_bucket_subscription(
         None => jetstream::new(client.clone()),
     };
     let stream_name = format!("KV_{name}");
-    let stream = match context.get_stream(&stream_name).await {
-        Ok(stream) => stream,
-        Err(error) => {
-            if previous_created_at.is_some()
-                && matches!(error.kind(), GetStreamErrorKind::JetStream(server)
-                    if server.error_code() == ErrorCode::STREAM_NOT_FOUND)
+    let request = async {
+        match context.get_stream(&stream_name).await {
+            Ok(stream) => Ok(Some(stream)),
+            Err(error)
+                if previous_created_at.is_some()
+                    && matches!(error.kind(), GetStreamErrorKind::JetStream(server)
+                    if server.error_code() == ErrorCode::STREAM_NOT_FOUND) =>
             {
-                return Ok(None);
+                Ok(None)
             }
-            return Err(Error::Nats(error.to_string()));
+            Err(error) => Err(Error::Nats(error.to_string())),
         }
+    };
+    let stream = if let Some(domain) = domain {
+        let subject = format!("$JS.{domain}.API.STREAM.INFO.{stream_name}");
+        hub_request(&connection, &subject, request).await?
+    } else {
+        request.await?
+    };
+    let Some(stream) = stream else {
+        return Ok(None);
     };
     let info = stream.cached_info();
     let created_at = info.created.unix_timestamp_nanos();
     let reset = previous_created_at.is_some_and(|previous| previous != created_at)
         || info.state.last_sequence < revision;
-    let consumer = context
-        .create_consumer_on_stream(
-            push::Config {
-                deliver_subject: client.new_inbox(),
-                filter_subject: format!("$KV.{name}.{}>", prefix.unwrap_or("")),
-                deliver_policy: if reset || revision == 0 {
-                    DeliverPolicy::LastPerSubject
-                } else {
-                    DeliverPolicy::ByStartSequence {
-                        start_sequence: revision + 1,
-                    }
+    let request = async {
+        context
+            .create_consumer_on_stream(
+                push::Config {
+                    deliver_subject: client.new_inbox(),
+                    filter_subject: format!("$KV.{name}.{}>", prefix.unwrap_or("")),
+                    deliver_policy: if reset || revision == 0 {
+                        DeliverPolicy::LastPerSubject
+                    } else {
+                        DeliverPolicy::ByStartSequence {
+                            start_sequence: revision + 1,
+                        }
+                    },
+                    ack_policy: AckPolicy::None,
+                    max_deliver: 1,
+                    max_ack_pending: 0,
+                    flow_control: true,
+                    idle_heartbeat: WATCH_IDLE_HEARTBEAT,
+                    inactive_threshold: Duration::from_secs(30),
+                    num_replicas: 1,
+                    memory_storage: true,
+                    ..Default::default()
                 },
-                ack_policy: AckPolicy::None,
-                max_deliver: 1,
-                max_ack_pending: 0,
-                flow_control: true,
-                idle_heartbeat: WATCH_IDLE_HEARTBEAT,
-                inactive_threshold: Duration::from_secs(30),
-                num_replicas: 1,
-                memory_storage: true,
-                ..Default::default()
-            },
-            stream_name,
-        )
-        .await
-        .map_err(|error| consumer_error(name, error))?;
+                &stream_name,
+            )
+            .await
+            .map_err(|error| consumer_error(name, error))
+    };
+    let consumer = if let Some(domain) = domain {
+        let subject = format!("$JS.{domain}.API.CONSUMER.CREATE.{stream_name}");
+        hub_request(&connection, &subject, request).await?
+    } else {
+        request.await?
+    };
     let info = consumer.cached_info();
     Ok(Some(BoundWatch {
         empty: info.num_pending == 0,

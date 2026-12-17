@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.0
+
+- Hub KV operations now return `Error::Bus(BusError::Denied)` with the refused
+  subject when the server reports a matching permission violation. This includes
+  watch rebinding and does not change `HubUnavailable` during credential recovery.
+
 ## 0.6.2
 
 - Accept `subc-client-rs` 0.51 and 0.52 (the fleet-settings and

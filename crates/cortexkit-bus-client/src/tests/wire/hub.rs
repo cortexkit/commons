@@ -29,6 +29,7 @@ const HUB_ID: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789
 #[derive(Default)]
 struct HubIssuer {
     url: String,
+    reissue_url: Mutex<Option<String>>,
     calls: Mutex<Vec<(String, Value)>>,
     issued: Mutex<usize>,
     fields: Vec<(&'static str, Value)>,
@@ -81,10 +82,16 @@ impl CredentialTransport for HubIssuer {
                 if let Some(body) = refusal {
                     return Err(module_refusal(body.code, body.detail.as_ref()));
                 }
+                let reissue_url = self.reissue_url.lock().unwrap();
+                let url = if issued == 0 {
+                    &self.url
+                } else {
+                    reissue_url.as_ref().unwrap_or(&self.url)
+                };
                 let mut reply = json!({
                     "jwt": format!("hub-jwt-{issued}"), "credential_public": format!("UHUB{issued}"),
                     "exp": if issued == 0 && self.renew_now { exp - 780 } else { exp }, "acct": format!("fed_{BOX}"),
-                    "domain": "hub", "box_id": BOX, "inbox_prefix": PREFIX, "server_url": self.url,
+                    "domain": "hub", "box_id": BOX, "inbox_prefix": PREFIX, "server_url": url,
                 });
                 for (name, value) in &self.fields {
                     reply[*name] = value.clone();
@@ -171,6 +178,10 @@ impl Drop for Broker {
 }
 
 async fn hub_bucket_rig() -> Option<HubBucketRig> {
+    hub_bucket_rig_with_denies(&[]).await
+}
+
+async fn hub_bucket_rig_with_denies(denies: &[&str]) -> Option<HubBucketRig> {
     use std::process::{Command, Stdio};
 
     let Some(binary) = std::env::var_os("CK_NATS_SERVER_BIN") else {
@@ -184,12 +195,22 @@ async fn hub_bucket_rig() -> Option<HubBucketRig> {
     };
     let directory = tempfile::tempdir().unwrap();
     let config = directory.path().join("hub.conf");
-    // The live module rig does not configure a domain. This local server
-    // exercises the hub-domain API; the issuer supplies no real credentials.
-    std::fs::write(&config, format!(
-        "listen: \"127.0.0.1:-1\"\nports_file_dir: {}\njetstream {{ domain: hub, store_dir: {} }}\n",
-        json!(directory.path()), json!(directory.path().join("store")),
-    )).unwrap();
+    // The mock issuer supplies no real credentials. Assign their connection a
+    // test user with the requested denies; keep the admin connection unrestricted.
+    std::fs::write(
+        &config,
+        format!(
+            "listen: \"127.0.0.1:-1\"\nports_file_dir: {}\njetstream {{ domain: hub, store_dir: {} }}\n\
+             no_auth_user: module\nauthorization {{ users: [\n\
+               {{ user: admin, password: fixture }},\n\
+               {{ user: module, permissions: {{ publish: {{ deny: {} }} }} }}\n\
+             ] }}\n",
+            json!(directory.path()),
+            json!(directory.path().join("store")),
+            json!(denies),
+        ),
+    )
+    .unwrap();
     let mut broker = Broker(
         Command::new(binary)
             .arg("-c")
@@ -231,7 +252,11 @@ async fn hub_bucket_rig() -> Option<HubBucketRig> {
     let hub = HubClient::connect_manager(manager.clone(), TIMEOUT, TIMEOUT)
         .await
         .unwrap();
-    let admin = async_nats::connect(url).await.unwrap();
+    let admin =
+        async_nats::ConnectOptions::with_user_and_password("admin".into(), "fixture".into())
+            .connect(url)
+            .await
+            .unwrap();
     let context = jetstream::with_domain(admin.clone(), "hub");
     Some(HubBucketRig {
         _broker: broker,
@@ -384,6 +409,14 @@ async fn hub_bucket_watch_live_history_origin_and_reset() {
         hub.watch_bucket(&name).await,
         Err(Error::HubUnavailable(HubUnavailableReason::Unreachable))
     ));
+    assert!(matches!(
+        hub_bucket.get("record.old").await,
+        Err(Error::HubUnavailable(HubUnavailableReason::Unreachable))
+    ));
+    assert!(matches!(
+        hub_bucket.put("record.old", "unavailable").await,
+        Err(Error::HubUnavailable(HubUnavailableReason::Unreachable))
+    ));
     tokio::time::timeout(TIMEOUT, async {
         while old.flush().await.is_ok() {
             tokio::time::sleep(Duration::from_millis(10)).await;
@@ -520,6 +553,131 @@ async fn hub_bucket_live_creates_compares_updates_and_republishes() {
             revision: restored
         })
     );
+}
+
+#[tokio::test]
+async fn hub_bucket_live_returns_matching_denials_without_waiting_for_timeout() {
+    // The local hub maps domain-qualified publishes before checking permissions.
+    const INFO: &str = "$JS.API.STREAM.INFO.KV_hub-hidden";
+    const GET: &str = "$JS.API.DIRECT.GET.KV_hub-denied.$KV.hub-denied.record.id";
+    const PUT: &str = "$KV.hub-denied.record.id";
+    const WATCH: &str = "$JS.API.CONSUMER.CREATE.KV_hub-denied";
+    let Some(rig) = hub_bucket_rig_with_denies(&[INFO, GET, PUT, WATCH]).await else {
+        return;
+    };
+    rig.context
+        .create_key_value(kv::Config {
+            bucket: "hub-denied".into(),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    let bucket = rig.hub.bucket("hub-denied");
+    assert_prompt_denial(rig.hub.bucket("hub-hidden").get("record.id"), INFO).await;
+    assert_prompt_denial(bucket.get("record.id"), GET).await;
+    assert_prompt_denial(bucket.put("record.id", "value"), PUT).await;
+    assert_prompt_denial(bucket.watch(None), WATCH).await;
+    assert_prompt_denial(bucket.create("record.id", "value"), PUT).await;
+    assert_prompt_denial(bucket.create_or_same("record.id", "value"), PUT).await;
+    assert_prompt_denial(bucket.update("record.id", "value", 1), PUT).await;
+}
+
+async fn assert_prompt_denial<T>(
+    request: impl std::future::Future<Output = Result<T>>,
+    expected: &str,
+) {
+    use cortexkit_bus_trait::BusError;
+
+    let result = tokio::time::timeout(Duration::from_secs(2), request)
+        .await
+        .unwrap_or_else(|_| panic!("expected a denial for {expected} before the NATS timeout"));
+    let error = result.err().expect("operation should have been denied");
+    assert!(
+        matches!(&error, Error::Bus(BusError::Denied { subject, reason, .. })
+            if subject == expected && reason.contains("Permissions Violation")),
+        "expected a denial for {expected}, got {error:?}"
+    );
+}
+
+#[tokio::test]
+async fn hub_bucket_live_ignores_denial_for_another_key() {
+    use cortexkit_bus_trait::PermissionViolationSource;
+    use futures_util::StreamExt;
+
+    const DENIED: &str = "$KV.hub-pending.record.other";
+    let Some(rig) = hub_bucket_rig_with_denies(&[DENIED]).await else {
+        return;
+    };
+    // Let the server store the put but hold its acknowledgement until after
+    // the unrelated violation is delivered on the same connection.
+    rig.context
+        .create_stream(jetstream::stream::Config {
+            name: "KV_hub-pending".into(),
+            subjects: vec!["$KV.hub-pending.>".into()],
+            max_messages_per_subject: 1,
+            no_ack: true,
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    let mut puts = rig
+        .admin
+        .subscribe("$KV.hub-pending.record.id")
+        .await
+        .unwrap();
+    rig.admin.flush().await.unwrap();
+    let connection = rig.hub.connection().unwrap();
+    let mut violations = connection.permission_violations();
+    let bucket = rig.hub.bucket("hub-pending");
+    let (result, ()) = tokio::time::timeout(Duration::from_secs(2), async {
+        tokio::join!(bucket.put("record.id", "value"), async {
+            let request = puts.next().await.unwrap();
+            connection
+                .client()
+                .publish(DENIED, "unrelated".into())
+                .await
+                .unwrap();
+            let violation = violations.next_violation().await.unwrap().unwrap();
+            assert_eq!(violation.subject, DENIED);
+            let ack = json!({"stream": "KV_hub-pending", "seq": 1});
+            rig.admin
+                .publish(request.reply.unwrap(), ack.to_string().into())
+                .await
+                .unwrap();
+        })
+    })
+    .await
+    .expect("the put and unrelated permission event should both complete");
+    assert_eq!(result.unwrap(), 1);
+}
+
+#[tokio::test]
+async fn hub_bucket_live_watch_reports_denial_on_rebind() {
+    const DENIED: &str = "$JS.API.CONSUMER.CREATE.KV_hub-rebind";
+    let Some(initial) = hub_bucket_rig().await else {
+        return;
+    };
+    let replacement = hub_bucket_rig_with_denies(&[DENIED]).await.unwrap();
+    for rig in [&initial, &replacement] {
+        rig.context
+            .create_key_value(kv::Config {
+                bucket: "hub-rebind".into(),
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+    }
+    let mut watch = initial.hub.watch_bucket("hub-rebind").await.unwrap();
+    assert_eq!(watch.next().await.unwrap(), crate::BucketItem::CaughtUp);
+
+    *initial.issuer.reissue_url.lock().unwrap() = Some(replacement.issuer.url.clone());
+    let mut changes = initial.hub.connection_changes();
+    initial.manager.reissue("UHUB0").await.unwrap();
+    tokio::time::timeout(TIMEOUT, changes.changed())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_prompt_denial(watch.next(), DENIED).await;
 }
 
 #[tokio::test]
