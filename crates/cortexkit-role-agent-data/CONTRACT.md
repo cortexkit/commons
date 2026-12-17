@@ -325,7 +325,7 @@ safe.
   | `busy` | `{refs: [{ref_kind, ref, reason_code?, reason}]}`: the refs that are in use, each with operator text and optionally a `reason_code` from the same set the `busy` op's reply uses (§7.2). |
   | `incompatible_version` | `{found, required}`: the version the cut carries and the one this store needs, both opaque text. |
   | `external_not_present` | `{note}`: the operator note `prepare` gave for the host's data. |
-  | `carried_stream_invalid` | `{sessionRef, reason}`: the carried stream and why, one of `digest_mismatch`, `digest_unindexed`, `below_floor`, `offset_out_of_range` (the door's answer for a missing stream or a read past its end). |
+  | `carried_stream_invalid` | `{sessionRef, reason}`: the carried stream and why, one of `digest_mismatch`, `digest_unindexed`, `below_floor`, `offset_out_of_range` (the door's answer for a missing stream or a read past its end), or `wrong_agent` (the stream verifies but holds another agent's data). |
 
 - `digest_mismatch` may optionally carry `{reason?}`
   (`errors::DigestMismatchDetail`). `reason` is an open string; known values
@@ -543,6 +543,22 @@ On the receiver, before import: compare this Mac's copy with the cut.
   driver (Entorhinal) has announced that it decodes agent-data 0.2.
 - `advanced` anywhere stops the move and shows the operator the fork
   choice. `unknown` blocks too, and is never read as `at_cut`.
+- **Merged stores:** data in a store declared `sync_class:
+  "shared_merged"` (§7.1) is never divergence, because the move merges
+  it instead of choosing a side. For such a store `diverged` answers
+  `at_cut` unless it can't read its copy (`unknown`); it need not read the
+  incoming cut. `import` and `activate` never refuse `local_advanced` for
+  it. `import` still verifies every carried or cut stream in full, stages
+  privately, and `abort` drops the staging, so nothing from the cut is live
+  before `activate`. `activate` makes the union of the staged data and this
+  computer's current data live in one atomic step, including local data
+  gained after `import`, and never removes local data because the cut lacks
+  it. A late import (§7.11), which has no `diverged`, merges the same way.
+  Local retention still applies after the merge: local data keeps its own
+  expiry, and the merge never makes it permanent. A participant declares
+  `shared_merged` only for a store whose merge loses nothing, such as a set
+  that only grows: Browser and Computer Use's privacy labels, where keeping
+  both computers' labels can only make answers more private.
 - May refuse `external_not_present`, and `cut_not_ready` (retried within
   the step, as on `import`). The receiver runs `diverged` as soon as the
   move record reaches `published`, and on a Mac that didn't seal the cut,

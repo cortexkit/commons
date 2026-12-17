@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Contract text only (§7.6): a store declared `shared_merged` merges at
+  `activate` (the union of staged and current data, in one atomic step,
+  never removing local data the cut lacks) instead of forking. `diverged`
+  answers `at_cut` for it, and `import`/`activate` never refuse
+  `local_advanced` for it. Staging and `abort` are unchanged. The
+  `carried_stream_invalid` reasons add `wrong_agent`: the stream verifies
+  but holds another agent's data.
 - Contract text only (§7.11): a refused or malformed `agent.waiting_for`
   answer refuses `unavailable`, never `not_waiting`; `not_waiting` needs a
   well-formed `waiting: false` or a different `cut_id`. A carried-stream
