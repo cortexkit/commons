@@ -255,11 +255,7 @@ fn non_empty_env(key: &str) -> Option<std::ffi::OsString> {
 /// with the data home resolved by [`resolve_data_home`]. Modules that keep
 /// non-sqlite state (journals, caches, rings) root it here.
 pub fn module_data_dir(module_id: &str) -> String {
-    format!(
-        "{}/cortexkit/{}",
-        resolve_data_home().trim_end_matches('/'),
-        module_id
-    )
+    join_under(&resolve_data_home(), &["cortexkit", module_id])
 }
 
 /// THE entry point for a module resolving its own sqlite store path:
@@ -281,11 +277,23 @@ pub fn module_store_path(module_id: &str) -> String {
 /// here doubles the nesting. Modules resolving their OWN path should call
 /// [`module_store_path`] and never assemble the data home by hand.
 pub fn sqlite_store_path(data_home: &str, module_id: &str) -> String {
-    format!(
-        "{}/cortexkit/{}/store.db",
-        data_home.trim_end_matches('/'),
-        module_id
-    )
+    join_under(data_home, &["cortexkit", module_id, "store.db"])
+}
+
+/// Joins path components under a data home with `/`, which every platform
+/// accepts, except under a Windows verbatim home (`\\?\C:\...`, as returned by
+/// `std::fs::canonicalize`). Windows does not normalize separators after that
+/// prefix, so a `/` there makes the path invalid; such a home is joined with `\`.
+/// Every other home keeps the exact `/`-joined string, so a path computed by an
+/// older and a newer build of this crate still compares equal.
+fn join_under(home: &str, parts: &[&str]) -> String {
+    let separator = if home.starts_with(r"\\?\") { '\\' } else { '/' };
+    let mut path = home.trim_end_matches(['/', separator]).to_owned();
+    for part in parts {
+        path.push(separator);
+        path.push_str(part);
+    }
+    path
 }
 
 /// FNV-1a 64-bit, hex: a dependency-free deterministic hash for name disambiguation.
@@ -301,6 +309,26 @@ fn fnv1a_hex(s: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn store_path_keeps_forward_slashes_for_ordinary_homes() {
+        assert_eq!(
+            sqlite_store_path("/home/a/.local/share/", "entorhinal"),
+            "/home/a/.local/share/cortexkit/entorhinal/store.db"
+        );
+        assert_eq!(
+            sqlite_store_path(r"C:\Users\a\AppData\Local", "entorhinal"),
+            r"C:\Users\a\AppData\Local/cortexkit/entorhinal/store.db"
+        );
+    }
+
+    #[test]
+    fn store_path_under_a_verbatim_windows_home_uses_backslashes() {
+        assert_eq!(
+            sqlite_store_path(r"\\?\C:\Users\a\AppData\Local\", "entorhinal"),
+            r"\\?\C:\Users\a\AppData\Local\cortexkit\entorhinal\store.db"
+        );
+    }
 
     #[test]
     fn slug_collision_is_broken_by_the_hash() {
