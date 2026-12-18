@@ -663,6 +663,21 @@ pub struct ProviderUsage {
     /// unlabelled entry is not evidence that a labelled one does not exist.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub account: Option<String>,
+    /// The person within [`Self::account`] this entry describes, as the
+    /// credential store identifies them, for providers where one account (a
+    /// shared workspace) holds several people, each with their own allowance.
+    ///
+    /// Two entries with the same `provider` and `account` but different
+    /// `person_id` are two different allowances: never merge them, and key
+    /// per-account state on `(account, person_id)`. Absent means the producer
+    /// does not know the person (the provider has no such split, or the
+    /// credential store hasn't resolved it yet), not that the account has one
+    /// person; it never means "the same person as another entry".
+    ///
+    /// Like `account`, it is an identity: a renderer that hides identifying
+    /// details should hide it too.
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub person_id: Option<String>,
     /// The credential-store record this reading was fetched with, when the
     /// producer read it from one (for example `apikey:<provider>` or
     /// `oauth:<provider>:<label>`).
@@ -818,6 +833,7 @@ impl ProviderUsage {
             provider: provider.to_string(),
             api_provider: None,
             account,
+            person_id: None,
             credential_ref: None,
             source: Some(source.to_string()),
             account_info: None,
@@ -838,6 +854,7 @@ impl ProviderUsage {
             provider: provider.to_string(),
             api_provider: None,
             account: None,
+            person_id: None,
             credential_ref: None,
             source: None,
             account_info: None,
@@ -1558,6 +1575,33 @@ mod tests {
         let older: ProviderUsage =
             serde_json::from_str(r#"{"provider":"codex","source":"vault"}"#).unwrap();
         assert_eq!(older.credential_ref, None);
+    }
+
+    #[test]
+    fn person_id_is_camel_case_present_when_set_and_omitted_when_absent() {
+        let mut entry = ProviderUsage::healthy(
+            "codex",
+            Some("workspace-1".to_string()),
+            "vault",
+            Usage::default(),
+        );
+        let json = serde_json::to_string(&entry).unwrap();
+        assert!(
+            !json.contains("personId"),
+            "absent person_id must be omitted"
+        );
+
+        entry.person_id = Some("user-1".to_string());
+        let json = serde_json::to_string(&entry).unwrap();
+        assert!(json.contains("\"personId\":\"user-1\""));
+        let back: ProviderUsage = serde_json::from_str(&json).unwrap();
+        assert_eq!(back, entry);
+        // An entry from a producer that predates the field still decodes.
+        let older: ProviderUsage = serde_json::from_str(
+            r#"{"provider":"codex","account":"workspace-1","source":"vault"}"#,
+        )
+        .unwrap();
+        assert_eq!(older.person_id, None);
     }
 
     #[test]
