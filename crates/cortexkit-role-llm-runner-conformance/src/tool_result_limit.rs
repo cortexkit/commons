@@ -81,6 +81,9 @@ where
     Ok(Ending::Passed)
 }
 
+/// The case that checks the stored note part's leading `\n`.
+const NOTE_STARTS_ITS_LINE: &str = "tool_result_cut_note_starts_its_line";
+
 /// The scripted output, outcome and expected stored result of one cut case.
 struct CutFixture {
     result: Value,
@@ -89,7 +92,8 @@ struct CutFixture {
     kept: String,
     /// What may stand between the kept text and the note: `None` allows the
     /// runner's own join of two text parts (at most two bytes of line
-    /// breaks); a refusal's message names its one separator exactly.
+    /// breaks), then the note part's own `\n` when the kept text doesn't end
+    /// with one; a refusal's message names its one separator exactly.
     join: Option<&'static str>,
     lines_omitted: usize,
     bytes_omitted: usize,
@@ -113,6 +117,18 @@ where
         // One line one byte over the byte limit: the line is cut partway and
         // still counts as kept.
         "tool_result_cut_over_bytes" => CutFixture {
+            result: json!("x".repeat(51_201)),
+            outcome: None,
+            kept: "x".repeat(51_200),
+            join: None,
+            lines_omitted: 0,
+            bytes_omitted: 1,
+            error_code: ErrorCode::None,
+        },
+        // The same cut of one long line, checked for its stored note part:
+        // the kept text doesn't end a line, so the note part starts with its
+        // own `\n`.
+        NOTE_STARTS_ITS_LINE => CutFixture {
             result: json!("x".repeat(51_201)),
             outcome: None,
             kept: "x".repeat(51_200),
@@ -199,6 +215,33 @@ where
         .find_map(|entry| case.subject.cut_tool_result(&entry.message, &id))
         .ok_or("the native transcript has no cut result for the call")?;
     check_cut(&fixture, &observed)?;
+    if name == NOTE_STARTS_ITS_LINE {
+        let expected = format!(
+            "\n{}",
+            cut_note(&ResultCut::new(
+                fixture.lines_omitted,
+                fixture.bytes_omitted
+            ))
+        );
+        match &observed.note_part {
+            None => {
+                return Ok(Ending::Inapplicable(
+                    "the adapter doesn't report the stored note part \
+                     (ToolResultCutObservation::with_note_part)"
+                        .into(),
+                ))
+            }
+            Some(note_part) if *note_part != expected => {
+                return Err(format!(
+                    "the stored note part is {note_part:?}, expected {expected:?}: after kept \
+                     text that doesn't end with a line break, the note part starts with its \
+                     own \\n, so the note starts its own line wherever parts are joined \
+                     without a separator"
+                ))
+            }
+            Some(_) => {}
+        }
+    }
     if case.declared.contains(&Capability::HistoryDisplay) {
         check_display_cut(&session, &id, &fixture).await?;
     }
@@ -238,7 +281,22 @@ fn check_cut(fixture: &CutFixture, observed: &ToolResultCutObservation) -> Resul
     };
     let join_ok = match fixture.join {
         Some(exact) => join == exact,
-        None => join.len() <= 2 && join.bytes().all(|b| b == b'\n' || b == b'\r'),
+        None => {
+            // The note part carries its own `\n` after kept text that doesn't
+            // end a line; what remains is the runner's join of the parts.
+            let runner_join = if fixture.kept.ends_with('\n') {
+                join
+            } else {
+                join.strip_suffix('\n').ok_or_else(|| {
+                    format!(
+                        "between the kept text and the note the runner stored {join:?}: after \
+                         kept text that doesn't end with a line break, the note part starts \
+                         with its own \\n"
+                    )
+                })?
+            };
+            runner_join.len() <= 2 && runner_join.bytes().all(|b| b == b'\n' || b == b'\r')
+        }
     };
     if !join_ok {
         return Err(format!(

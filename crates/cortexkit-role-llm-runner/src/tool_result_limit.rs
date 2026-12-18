@@ -10,13 +10,17 @@
 //! A runner applies one of two rules (CONTRACT §11.3.1). The current rule
 //! cuts a result over [`MAX_MODEL_VISIBLE_BYTES`] or [`MAX_MODEL_VISIBLE_LINES`]
 //! once at intake, keeping its start and appending [`cut_note`]: [`cut`],
-//! [`cut_legacy`] and [`cut_refusal`]. The earlier rule, which a runner may
-//! keep until the providers it serves fit the limits, discards a whole result
-//! over [`LEGACY_DISCARD_BYTES`]: [`enforce`] and the other deprecated helpers.
+//! [`cut_legacy`] and [`cut_refusal`]. For a host that shortens failed results
+//! below those limits, [`cut_for_host`] and [`cut_refusal_for_host`] cut a
+//! failed result to the host's [`HostErrorLimit`] the same way. The earlier
+//! rule, which a runner may keep until the providers it serves fit the limits,
+//! discards a whole result over [`LEGACY_DISCARD_BYTES`]: [`enforce`] and the
+//! other deprecated helpers.
 
 use cortexkit_role_tool_provider::result::{self, ContentPart, ToolResult};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use std::borrow::Cow;
 
 pub use result::{MAX_MODEL_VISIBLE_BYTES, MAX_MODEL_VISIBLE_LINES};
 
@@ -154,47 +158,257 @@ impl ResultCut {
     }
 }
 
-/// The note the cut appends after every kept part, exactly
-/// `[The runner cut this result: 1 more line (<B> bytes) was left out.]` when
+/// The note line the cut appends after every kept part, exactly
+/// `[The runner cut this result: 1 more line (<B>) was left out.]` when
 /// `lines_omitted` is 1, or
-/// `[The runner cut this result: <L> more lines (<B> bytes) were left out.]`
-/// otherwise. `<L>` and `<B>` are `lines_omitted` and `bytes_omitted` in
-/// plain decimal digits. It names no way to read the rest, and it doesn't count
-/// toward the limits.
+/// `[The runner cut this result: <L> more lines (<B>) were left out.]`
+/// otherwise, 0 included. `<B>` is `1 byte` when `bytes_omitted` is 1 and
+/// `<n> bytes` otherwise, 0 included, where `<n>` is `bytes_omitted`; `<L>` is
+/// `lines_omitted`; every number is in plain decimal digits. It names no way
+/// to read the rest. The cut puts a `\n` before it when the kept text doesn't
+/// already end a line, so the note starts its own line. Neither the note nor
+/// that `\n` counts toward the shared limits; both count toward a host's own
+/// limit ([`cut_for_host`], [`cut_refusal_for_host`]).
 pub fn cut_note(cut: &ResultCut) -> String {
     let (line, verb) = if cut.lines_omitted == 1 {
         ("line", "was")
     } else {
         ("lines", "were")
     };
+    let byte = if cut.bytes_omitted == 1 {
+        "byte"
+    } else {
+        "bytes"
+    };
     format!(
-        "[The runner cut this result: {} more {line} ({} bytes) {verb} left out.]",
+        "[The runner cut this result: {} more {line} ({} {byte}) {verb} left out.]",
         cut.lines_omitted, cut.bytes_omitted
     )
 }
 
-/// What remains of the two limits while the cut walks a result's parts.
-struct Budget {
-    bytes: usize,
-    lines: usize,
+/// The text that follows `kept` so the [`cut_note`] starts its own line: the
+/// note alone when `kept` is empty or already ends with `\n`, and otherwise a
+/// `\n` and the note. `kept` is the last text the cut keeps: a refusal's kept
+/// message, or a reply's last kept text part, ignoring any image or unknown
+/// part after it. Apps join a reply's text parts without a separator, so the
+/// note part carries its own line break.
+fn note_after(kept: &str, cut: &ResultCut) -> String {
+    let note = cut_note(cut);
+    if kept.is_empty() || kept.ends_with('\n') {
+        note
+    } else {
+        format!("\n{note}")
+    }
 }
 
-impl Budget {
-    fn full() -> Self {
-        Self {
-            bytes: MAX_MODEL_VISIBLE_BYTES,
-            lines: MAX_MODEL_VISIBLE_LINES,
+/// The unit a host counts its own limit in (CONTRACT §11.3.1).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum HostUnit {
+    /// UTF-16 code units, as JavaScript's `String.length` counts them: one for
+    /// a character in the Basic Multilingual Plane, and two (a surrogate pair)
+    /// for any other character, such as most emoji.
+    Utf16CodeUnits,
+}
+
+impl HostUnit {
+    /// The length of `text` in this unit.
+    pub fn measure(self, text: &str) -> usize {
+        match self {
+            Self::Utf16CodeUnits => text.encode_utf16().count(),
         }
     }
 
-    fn fits(&self, bytes: usize, lines: usize) -> bool {
-        bytes <= self.bytes && lines <= self.lines
+    fn char_len(self, ch: char) -> usize {
+        match self {
+            Self::Utf16CodeUnits => ch.len_utf16(),
+        }
+    }
+}
+
+/// A host's own limit for failed results (CONTRACT §11.3.1). Such a host
+/// shortens a failed result (an `isError` reply or a refusal) whose text is
+/// longer than `max`, counted in `unit`, with its text parts joined by
+/// `joiner`, even when the result is within the shared limits.
+/// [`cut_for_host`] and [`cut_refusal_for_host`] cut a failed result to fit,
+/// so the host passes it on unchanged and the model sees one accurate note.
+/// A limit describes failed results made only of text, the only kind its
+/// host's behaviour was measured for.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub struct HostErrorLimit {
+    /// The unit the host counts in.
+    pub unit: HostUnit,
+    /// The longest failed result the host passes on unchanged, inclusive.
+    pub max: usize,
+    /// What the host puts between a result's text parts when it joins them.
+    pub joiner: Cow<'static, str>,
+}
+
+impl HostErrorLimit {
+    pub fn new(unit: HostUnit, max: usize, joiner: impl Into<Cow<'static, str>>) -> Self {
+        Self {
+            unit,
+            max,
+            joiner: joiner.into(),
+        }
+    }
+}
+
+/// Claude Code's limit for failed results made only of text parts, measured
+/// in Claude Code 2.1.352. It joins the text parts with one `\n` and counts
+/// UTF-16 code units, so a character outside the Basic Multilingual Plane,
+/// such as most emoji, counts two. A failed result of 11,024 units passes
+/// unchanged; one of 11,025 units is shortened. It was not measured for
+/// failed results with an image or any other part that isn't text, which
+/// [`cut_for_host`] leaves to the shared limits. A runner moves to a new
+/// limit when the host's behaviour changes.
+pub const CLAUDE_CODE_TEXT_ERROR_LIMIT: HostErrorLimit = HostErrorLimit {
+    unit: HostUnit::Utf16CodeUnits,
+    max: 11_024,
+    joiner: Cow::Borrowed("\n"),
+};
+
+/// What remains of the limits while the cut walks a result's parts.
+struct Budget {
+    bytes: usize,
+    lines: usize,
+    /// A host's own limit, when the cut fits a failed result to one.
+    host: Option<HostRoom>,
+}
+
+impl Budget {
+    /// The shared limits alone.
+    fn shared() -> Self {
+        Self {
+            bytes: MAX_MODEL_VISIBLE_BYTES,
+            lines: MAX_MODEL_VISIBLE_LINES,
+            host: None,
+        }
     }
 
-    fn take(&mut self, bytes: usize, lines: usize) {
-        self.bytes -= bytes;
-        self.lines -= lines;
+    fn with_host(mut self, host: HostRoom) -> Self {
+        self.host = Some(host);
+        self
     }
+
+    fn fits(&self, size: &PartSize) -> bool {
+        let host_fits = match &self.host {
+            Some(host) => host.fits(size.units),
+            None => true,
+        };
+        size.bytes <= self.bytes && size.lines <= self.lines && host_fits
+    }
+
+    fn take(&mut self, size: &PartSize) {
+        self.bytes -= size.bytes;
+        self.lines -= size.lines;
+        if let Some(host) = &mut self.host {
+            host.take(size.units);
+        }
+    }
+}
+
+/// What remains of a host's limit, in the host's unit, after the room held
+/// back for the note's text, the `\n` before it included when the cut needs
+/// one ([`fit_note`] holds back exactly what the final note text takes). A
+/// reply's host text is its kept parts and then the note part, joined by the
+/// host's joiner, so each kept part also pays for one joiner: the first for
+/// the one before the note part, each later one for the one before itself.
+/// A refusal's message is one text, so its kept text pays no joiner. When
+/// nothing is kept, the note stands alone.
+struct HostRoom {
+    unit: HostUnit,
+    left: usize,
+    /// What keeping a part costs on top of its own length.
+    separator: usize,
+}
+
+impl HostRoom {
+    fn for_result(limit: &HostErrorLimit, note_room: usize) -> Self {
+        Self {
+            unit: limit.unit,
+            left: limit.max.saturating_sub(note_room),
+            separator: limit.unit.measure(&limit.joiner),
+        }
+    }
+
+    fn for_refusal(limit: &HostErrorLimit, note_room: usize) -> Self {
+        Self {
+            separator: 0,
+            ..Self::for_result(limit, note_room)
+        }
+    }
+
+    /// Whether kept text of `units` fits.
+    fn fits(&self, units: usize) -> bool {
+        units + self.separator <= self.left
+    }
+
+    fn take(&mut self, units: usize) {
+        self.left -= units + self.separator;
+    }
+}
+
+/// One part's measures: UTF-8 bytes and lines for the shared limits, and its
+/// length in a host's unit (0 when no host limit applies).
+struct PartSize {
+    bytes: usize,
+    lines: usize,
+    units: usize,
+}
+
+/// Measure each part. [`cut_for_host`] applies a host's limit only to results
+/// made only of text; any other part is given its byte length in a host's
+/// unit, which is never less than its UTF-16 length.
+fn part_sizes(content: &[ContentPart], unit: Option<HostUnit>) -> Vec<PartSize> {
+    content
+        .iter()
+        .map(|part| match part {
+            ContentPart::Text { text } => PartSize {
+                bytes: text.len(),
+                lines: result::text_lines(text),
+                units: unit.map_or(0, |unit| unit.measure(text)),
+            },
+            ContentPart::Image(_) => PartSize {
+                bytes: 0,
+                lines: 0,
+                units: 0,
+            },
+            ContentPart::Unknown(value) => {
+                let bytes = canonical_json_len(value);
+                PartSize {
+                    bytes,
+                    lines: 1,
+                    units: bytes,
+                }
+            }
+            other => {
+                // A part kind this crate doesn't know yet: measure it with the
+                // shared helpers.
+                let alone = ToolResult::new(vec![other.clone()]);
+                let bytes = result::model_visible_bytes(&alone);
+                PartSize {
+                    bytes,
+                    lines: result::model_visible_lines(&alone),
+                    units: bytes,
+                }
+            }
+        })
+        .collect()
+}
+
+/// The length of a result's parts, images left out, joined by the host's
+/// joiner: what the host measures when nothing is cut.
+fn joined_units(content: &[ContentPart], sizes: &[PartSize], limit: &HostErrorLimit) -> usize {
+    let joined: Vec<usize> = content
+        .iter()
+        .zip(sizes)
+        .filter(|(part, _)| !matches!(part, ContentPart::Image(_)))
+        .map(|(_, size)| size.units)
+        .collect();
+    joined.iter().sum::<usize>()
+        + joined.len().saturating_sub(1) * limit.unit.measure(&limit.joiner)
 }
 
 fn within_limits(bytes: usize, lines: usize) -> bool {
@@ -202,18 +416,27 @@ fn within_limits(bytes: usize, lines: usize) -> bool {
 }
 
 /// How many leading bytes of `text`, which doesn't fit whole, the cut keeps:
-/// up to the end of the last complete line that fits both budgets (just after
-/// its `\n`), or, when not even the first line fits, up to the last UTF-8
-/// character boundary within the byte budget. That fallback never ends between
-/// the `\r` and `\n` of a CRLF pair, since `\n` is what ends the line. With no
-/// line left in the budget nothing is kept, because any kept byte would start
-/// a line.
+/// up to the end of the last complete line that fits every budget (just after
+/// its `\n`), or, when not even the first line fits, up to the last character
+/// boundary that fits. A character is never split, so neither is a UTF-16
+/// surrogate pair. That fallback never ends between the `\r` and `\n` of a
+/// CRLF pair, since `\n` is what ends the line. With no line left in the
+/// budget nothing is kept, because any kept byte would start a line.
 fn text_keep(text: &str, budget: &Budget) -> usize {
+    let host = budget.host.as_ref();
     let mut keep = 0;
+    let mut keep_units = 0;
     for (lines, (at, _)) in text.match_indices('\n').enumerate() {
         let end = at + 1;
         if end > budget.bytes || lines + 1 > budget.lines {
             break;
+        }
+        if let Some(host) = host {
+            let units = keep_units + host.unit.measure(&text[keep..end]);
+            if !host.fits(units) {
+                break;
+            }
+            keep_units = units;
         }
         keep = end;
     }
@@ -223,6 +446,18 @@ fn text_keep(text: &str, budget: &Budget) -> usize {
     let mut end = budget.bytes.min(text.len());
     while !text.is_char_boundary(end) {
         end -= 1;
+    }
+    if let Some(host) = host {
+        let mut units = 0;
+        let mut fits = 0;
+        for (at, ch) in text[..end].char_indices() {
+            units += host.unit.char_len(ch);
+            if !host.fits(units) {
+                break;
+            }
+            fits = at + ch.len_utf8();
+        }
+        end = fits;
     }
     if end > 0 && text.as_bytes()[end - 1] == b'\r' && text.as_bytes().get(end) == Some(&b'\n') {
         end -= 1;
@@ -234,6 +469,115 @@ fn canonical_json_len(value: &Value) -> usize {
     serde_jcs::to_vec(value)
         .expect("a decoded JSON value has a canonical form")
         .len()
+}
+
+/// What the cut does with one part.
+#[derive(Clone, Copy)]
+enum Keep {
+    Whole,
+    /// A text part's first bytes; none means the part is dropped.
+    Prefix(usize),
+    Drop,
+}
+
+/// Walk the parts in order and decide what the cut keeps of each.
+fn plan_cut(content: &[ContentPart], sizes: &[PartSize], mut budget: Budget) -> Vec<Keep> {
+    let mut past_cut = false;
+    let mut plan = Vec::with_capacity(content.len());
+    for (part, size) in content.iter().zip(sizes) {
+        let keep = match part {
+            ContentPart::Image(_) => Keep::Whole,
+            _ if past_cut => Keep::Drop,
+            _ if budget.fits(size) => {
+                budget.take(size);
+                Keep::Whole
+            }
+            ContentPart::Text { text } => {
+                past_cut = true;
+                Keep::Prefix(text_keep(text, &budget))
+            }
+            // A part of any other kind is kept or dropped whole.
+            _ => {
+                past_cut = true;
+                Keep::Drop
+            }
+        };
+        plan.push(keep);
+    }
+    plan
+}
+
+/// What a plan leaves out of a result measured at `bytes` and `lines`.
+fn plan_omits(
+    content: &[ContentPart],
+    sizes: &[PartSize],
+    plan: &[Keep],
+    bytes: usize,
+    lines: usize,
+) -> ResultCut {
+    let (mut kept_bytes, mut kept_lines) = (0, 0);
+    for ((part, size), keep) in content.iter().zip(sizes).zip(plan) {
+        match (keep, part) {
+            (Keep::Whole, _) => {
+                kept_bytes += size.bytes;
+                kept_lines += size.lines;
+            }
+            (Keep::Prefix(end), ContentPart::Text { text }) => {
+                kept_bytes += end;
+                kept_lines += result::text_lines(&text[..*end]);
+            }
+            _ => {}
+        }
+    }
+    ResultCut::new(lines - kept_lines, bytes - kept_bytes)
+}
+
+/// The note text a plan's cut appends as its final part: [`note_after`] the
+/// last text part the plan keeps. Image and unknown parts are skipped, so an
+/// image after the last kept text doesn't change whether the note needs its
+/// own `\n`.
+fn plan_note(content: &[ContentPart], plan: &[Keep], cut: &ResultCut) -> String {
+    let last_text = content
+        .iter()
+        .zip(plan)
+        .filter_map(|(part, keep)| match (keep, part) {
+            (Keep::Whole, ContentPart::Text { text }) => Some(text.as_str()),
+            (Keep::Prefix(end), ContentPart::Text { text }) if *end > 0 => Some(&text[..*end]),
+            _ => None,
+        })
+        .next_back()
+        .unwrap_or("");
+    note_after(last_text, cut)
+}
+
+/// Fit a cut and its note within a host's limit. The note's text depends on
+/// the cut: its counts on what the cut leaves out, and its leading `\n` on
+/// whether the kept text ends a line. The cut depends on the room held back
+/// for the note. So `attempt` cuts with each room the note can need, shortest
+/// first, and returns the plan, its cut and the note text it would append,
+/// `\n` included. The first cut whose note text fits the room held back for
+/// it is taken: less room for the note leaves more for the result, so that
+/// cut keeps the most.
+fn fit_note<P>(
+    limit: &HostErrorLimit,
+    bytes: usize,
+    lines: usize,
+    mut attempt: impl FnMut(usize) -> (P, ResultCut, String),
+) -> (P, ResultCut, String) {
+    let note_units = |cut: &ResultCut| limit.unit.measure(&cut_note(cut));
+    // The shortest note has one-digit counts and the singular wording, with
+    // no `\n` before it; the longest leaves out every line and byte, in the
+    // plural wording, after a `\n`.
+    let shortest = note_units(&ResultCut::new(1, 1));
+    let longest =
+        limit.unit.measure("\n") + note_units(&ResultCut::new(lines.max(2), bytes.max(2)));
+    for room in shortest..longest {
+        let tried = attempt(room);
+        if limit.unit.measure(&tried.2) <= room {
+            return tried;
+        }
+    }
+    attempt(longest)
 }
 
 /// Cut a `tool-result/v1` reply that is over [`MAX_MODEL_VISIBLE_BYTES`] or
@@ -249,75 +593,95 @@ fn canonical_json_len(value: &Value) -> usize {
 /// nothing of it fits. A part of an unknown type is kept whole if its
 /// canonical JSON fits and is otherwise dropped whole. Every text or unknown
 /// part after the cut point is dropped. Image parts stay where they are. The
-/// [`cut_note`] is appended as one final text part. `isError`, `errorCode`,
-/// `held` and `structuredContent` are never touched, so a failed result stays
-/// failed and a held reply stays pending.
+/// [`cut_note`] is appended as one final text part, after a `\n` in that part
+/// when the last kept text part is not empty and doesn't end with `\n`, so
+/// the note starts its own line even where parts are joined without a
+/// separator. Neither the note nor that `\n` counts toward the shared limits.
+/// `isError`, `errorCode`, `held` and `structuredContent` are never touched,
+/// so a failed result stays failed and a held reply stays pending.
 pub fn cut(result: &mut ToolResult) -> Option<ResultCut> {
+    cut_content(result, None)
+}
+
+/// Cut a `tool-result/v1` reply at intake for a host with its own limit for
+/// failed results (CONTRACT §11.3.1). A failed reply (`isError: true`) made
+/// only of text parts is cut once, as [`cut`] cuts, to whichever is smaller
+/// of `limit` and the shared limits. The host's measure is the kept text
+/// parts and the note part joined by `limit.joiner`, counted in `limit.unit`,
+/// the note part's leading `\n` included when the cut adds one; it stays
+/// within `limit.max`. The note part and the cut facts are the same as
+/// [`cut`]'s, counted in lines and UTF-8 bytes of the measured reply; the
+/// note and its `\n` still don't count toward the shared limits.
+///
+/// Any other reply keeps the shared limits and goes to [`cut`] unchanged: a
+/// successful or held reply that isn't an error, and a failed reply with an
+/// image or any other part that isn't text, since a host's limit was measured
+/// only for failed results made only of text. So a runner can call this for
+/// every reply. `None` means the reply fits every limit that applies and is
+/// left unchanged. `isError`, `errorCode`, `held` and `structuredContent` are
+/// never touched.
+///
+/// A `limit.max` shorter than the note keeps nothing of the reply but the
+/// note.
+pub fn cut_for_host(result: &mut ToolResult, limit: &HostErrorLimit) -> Option<ResultCut> {
+    let only_text = result
+        .content
+        .iter()
+        .all(|part| matches!(part, ContentPart::Text { .. }));
+    if result.is_error != Some(true) || !only_text {
+        return cut(result);
+    }
+    cut_content(result, Some(limit))
+}
+
+fn cut_content(result: &mut ToolResult, host: Option<&HostErrorLimit>) -> Option<ResultCut> {
     let bytes = result::model_visible_bytes(result);
     let lines = result::model_visible_lines(result);
-    if within_limits(bytes, lines) {
+    let sizes = part_sizes(&result.content, host.map(|limit| limit.unit));
+    let fits_host = match host {
+        Some(limit) => joined_units(&result.content, &sizes, limit) <= limit.max,
+        None => true,
+    };
+    if within_limits(bytes, lines) && fits_host {
         return None;
     }
-    let mut budget = Budget::full();
-    let mut past_cut = false;
-    let mut kept = Vec::with_capacity(result.content.len() + 1);
-    for part in std::mem::take(&mut result.content) {
-        match part {
-            ContentPart::Image(_) => kept.push(part),
-            _ if past_cut => {}
-            ContentPart::Text { mut text } => {
-                let (part_bytes, part_lines) = (text.len(), result::text_lines(&text));
-                if budget.fits(part_bytes, part_lines) {
-                    budget.take(part_bytes, part_lines);
-                } else {
-                    past_cut = true;
-                    text.truncate(text_keep(&text, &budget));
-                }
-                // An empty text block adds nothing a model reads, and some
-                // model APIs refuse one.
-                if !text.is_empty() || !past_cut {
-                    kept.push(ContentPart::text(text));
-                }
+    let content = &result.content;
+    let attempt = |budget: Budget| {
+        let plan = plan_cut(content, &sizes, budget);
+        let cut = plan_omits(content, &sizes, &plan, bytes, lines);
+        let note = plan_note(content, &plan, &cut);
+        (plan, cut, note)
+    };
+    let (plan, cut, note) = match host {
+        Some(limit) => fit_note(limit, bytes, lines, |note_room| {
+            attempt(Budget::shared().with_host(HostRoom::for_result(limit, note_room)))
+        }),
+        None => attempt(Budget::shared()),
+    };
+    let content = std::mem::take(&mut result.content);
+    result.content = content
+        .into_iter()
+        .zip(plan)
+        .filter_map(|(part, keep)| match (keep, part) {
+            (Keep::Whole, part) => Some(part),
+            // An empty text block adds nothing a model reads, and some model
+            // APIs refuse one.
+            (Keep::Prefix(end), ContentPart::Text { mut text }) if end > 0 => {
+                text.truncate(end);
+                Some(ContentPart::text(text))
             }
-            ContentPart::Unknown(value) => {
-                let part_bytes = canonical_json_len(&value);
-                if budget.fits(part_bytes, 1) {
-                    budget.take(part_bytes, 1);
-                    kept.push(ContentPart::Unknown(value));
-                } else {
-                    past_cut = true;
-                }
-            }
-            other => {
-                // A part kind this crate doesn't know yet: measure it with the
-                // shared helpers and keep or drop it whole.
-                let alone = ToolResult::new(vec![other]);
-                let (part_bytes, part_lines) = (
-                    result::model_visible_bytes(&alone),
-                    result::model_visible_lines(&alone),
-                );
-                if budget.fits(part_bytes, part_lines) {
-                    budget.take(part_bytes, part_lines);
-                    kept.extend(alone.content);
-                } else {
-                    past_cut = true;
-                }
-            }
-        }
-    }
-    result.content = kept;
-    let cut = ResultCut::new(
-        lines - result::model_visible_lines(result),
-        bytes - result::model_visible_bytes(result),
-    );
-    result.content.push(ContentPart::text(cut_note(&cut)));
+            _ => None,
+        })
+        .collect();
+    result.content.push(ContentPart::text(note));
     Some(cut)
 }
 
 /// Cut a legacy body over either limit: a JSON string is cut as one text, any
 /// other value as its canonical (RFC 8785) JSON text, since that is what the
-/// model reads. The returned reply holds the kept text and the [`cut_note`] as
-/// two text parts, for the runner to store in place of the body. `None` means
+/// model reads. The returned reply holds the kept text and the note as two
+/// text parts, the note part starting with a `\n` as [`cut`] adds it, for the
+/// runner to store in place of the body. `None` means
 /// the body is within both limits; store it unchanged.
 pub fn cut_legacy(body: &Value) -> Option<(ToolResult, ResultCut)> {
     if within_limits(
@@ -341,21 +705,49 @@ pub fn cut_legacy(body: &Value) -> Option<(ToolResult, ResultCut)> {
 /// Cut a refusal's `message` over either limit, keeping the refusal and its
 /// code. A message is one text, so the [`cut_note`] follows the kept text on
 /// its own line: a `\n` is added first unless the kept text is empty or
-/// already ends with `\n`. `None` means the message is within both limits
-/// and is unchanged.
+/// already ends with `\n`. Neither the note nor that `\n` counts toward the
+/// shared limits. `None` means the message is within both limits and is
+/// unchanged.
 pub fn cut_refusal(message: &mut String) -> Option<ResultCut> {
-    let bytes = message.len();
-    let lines = result::text_lines(message);
+    let (bytes, lines) = (message.len(), result::text_lines(message));
     if within_limits(bytes, lines) {
         return None;
     }
-    message.truncate(text_keep(message, &Budget::full()));
-    let cut = ResultCut::new(lines - result::text_lines(message), bytes - message.len());
-    if !message.is_empty() && !message.ends_with('\n') {
-        message.push('\n');
+    let keep = text_keep(message, &Budget::shared());
+    let cut = refusal_omits(message, keep, bytes, lines);
+    Some(finish_refusal(message, keep, cut))
+}
+
+/// Cut a refusal's `message` at intake for a host with its own limit for
+/// failed results (CONTRACT §11.3.1). A refusal is always a failed result, so
+/// the message is cut once, as [`cut_refusal`] cuts, to whichever is smaller
+/// of `limit` and the shared limits. The host's measure is the final message,
+/// the [`cut_note`] and the `\n` before it included, counted in `limit.unit`;
+/// it stays within `limit.max`. `None` means the message fits every limit
+/// and is unchanged.
+pub fn cut_refusal_for_host(message: &mut String, limit: &HostErrorLimit) -> Option<ResultCut> {
+    let (bytes, lines) = (message.len(), result::text_lines(message));
+    if within_limits(bytes, lines) && limit.unit.measure(message) <= limit.max {
+        return None;
     }
-    message.push_str(&cut_note(&cut));
-    Some(cut)
+    let (keep, cut, _) = fit_note(limit, bytes, lines, |note_room| {
+        let budget = Budget::shared().with_host(HostRoom::for_refusal(limit, note_room));
+        let keep = text_keep(message, &budget);
+        let cut = refusal_omits(message, keep, bytes, lines);
+        (keep, cut, note_after(&message[..keep], &cut))
+    });
+    Some(finish_refusal(message, keep, cut))
+}
+
+fn refusal_omits(message: &str, keep: usize, bytes: usize, lines: usize) -> ResultCut {
+    ResultCut::new(lines - result::text_lines(&message[..keep]), bytes - keep)
+}
+
+fn finish_refusal(message: &mut String, keep: usize, cut: ResultCut) -> ResultCut {
+    message.truncate(keep);
+    let note = note_after(message, &cut);
+    message.push_str(&note);
+    cut
 }
 
 #[cfg(test)]
@@ -374,6 +766,12 @@ mod tests {
 
     fn note(lines: usize, bytes: usize) -> ContentPart {
         text(cut_note(&ResultCut::new(lines, bytes)))
+    }
+
+    /// The note part after kept text that doesn't end a line: the note on a
+    /// line of its own.
+    fn note_line(lines: usize, bytes: usize) -> ContentPart {
+        text(format!("\n{}", cut_note(&ResultCut::new(lines, bytes))))
     }
 
     /// Cut a one-text reply and return what it kept and what it reported.
@@ -415,7 +813,15 @@ mod tests {
     fn the_note_has_exact_bytes() {
         assert_eq!(
             cut_note(&ResultCut::new(0, 1)),
-            "[The runner cut this result: 0 more lines (1 bytes) were left out.]"
+            "[The runner cut this result: 0 more lines (1 byte) were left out.]"
+        );
+        assert_eq!(
+            cut_note(&ResultCut::new(1, 1)),
+            "[The runner cut this result: 1 more line (1 byte) was left out.]"
+        );
+        assert_eq!(
+            cut_note(&ResultCut::new(3, 0)),
+            "[The runner cut this result: 3 more lines (0 bytes) were left out.]"
         );
         assert_eq!(
             cut_note(&ResultCut::new(1, 2)),
@@ -456,7 +862,7 @@ mod tests {
         assert_eq!(cut_one("a".repeat(51_200)).1, None);
         let (kept, cut) = cut_one("a".repeat(51_201));
         assert_eq!(cut, Some(ResultCut::new(0, 1)));
-        assert_eq!(kept, vec![text("a".repeat(51_200)), note(0, 1)]);
+        assert_eq!(kept, vec![text("a".repeat(51_200)), note_line(0, 1)]);
     }
 
     #[test]
@@ -502,7 +908,7 @@ mod tests {
     fn one_huge_line_is_cut_at_a_utf8_boundary() {
         let (kept, cut) = cut_one("€".repeat(17_067));
         assert_eq!(cut, Some(ResultCut::new(0, 3)));
-        assert_eq!(kept, vec![text("€".repeat(17_066)), note(0, 3)]);
+        assert_eq!(kept, vec![text("€".repeat(17_066)), note_line(0, 3)]);
         // A first line too long for the bytes is cut within it even when
         // shorter lines follow.
         let (kept, cut) = cut_one(format!("{}\nshort\n", "é".repeat(30_000)));
@@ -554,7 +960,7 @@ mod tests {
             vec![
                 ContentPart::Unknown(small),
                 text("a".repeat(51_000)),
-                note(2, large_bytes + 3)
+                note_line(2, large_bytes + 3)
             ]
         );
     }
@@ -564,9 +970,11 @@ mod tests {
         let mut reply =
             ToolResult::new(vec![image(), text("a".repeat(51_201)), image(), text("b")]);
         assert_eq!(cut(&mut reply), Some(ResultCut::new(1, 2)));
+        // The note starts its own line after the last kept text part, even
+        // with an image between them.
         assert_eq!(
             reply.content,
-            vec![image(), text("a".repeat(51_200)), image(), note(1, 2)]
+            vec![image(), text("a".repeat(51_200)), image(), note_line(1, 2)]
         );
     }
 
@@ -633,7 +1041,7 @@ mod tests {
             reply.content,
             vec![
                 text(format!("{{\"k\":\"{}", "x".repeat(51_194))),
-                note(0, 8)
+                note_line(0, 8)
             ]
         );
     }
@@ -650,5 +1058,417 @@ mod tests {
         );
         let back: crate::display::ToolResultPart = serde_json::from_value(value).unwrap();
         assert_eq!(back, part);
+    }
+
+    const CLAUDE_CODE: HostErrorLimit = CLAUDE_CODE_TEXT_ERROR_LIMIT;
+
+    fn failed(parts: Vec<ContentPart>) -> ToolResult {
+        ToolResult::new(parts).with_error("tool_failed")
+    }
+
+    /// The text Claude Code measures: the text parts joined by one `\n`.
+    fn host_text(reply: &ToolResult) -> String {
+        reply
+            .content
+            .iter()
+            .filter_map(|part| match part {
+                ContentPart::Text { text } => Some(text.as_str()),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
+    fn utf16_len(text: &str) -> usize {
+        text.encode_utf16().count()
+    }
+
+    /// Cut a failed reply for Claude Code, check that what Claude Code then
+    /// measures is within its limit, and return the reply and the cut.
+    fn host_cut(parts: Vec<ContentPart>) -> (ToolResult, Option<ResultCut>) {
+        let mut reply = failed(parts);
+        let cut = cut_for_host(&mut reply, &CLAUDE_CODE);
+        assert!(utf16_len(&host_text(&reply)) <= 11_024);
+        (reply, cut)
+    }
+
+    #[test]
+    fn claude_code_limit_is_measured_in_claude_code_units() {
+        assert_eq!(CLAUDE_CODE.unit, HostUnit::Utf16CodeUnits);
+        assert_eq!(CLAUDE_CODE.max, 11_024);
+        assert_eq!(CLAUDE_CODE.joiner, "\n");
+        assert_eq!(
+            HostErrorLimit::new(HostUnit::Utf16CodeUnits, 11_024, "\n"),
+            CLAUDE_CODE
+        );
+        assert_eq!(HostUnit::Utf16CodeUnits.measure("a中😀"), 4);
+    }
+
+    #[test]
+    fn a_failed_result_at_the_host_limit_stays_and_one_unit_over_is_cut() {
+        // "中" is three UTF-8 bytes but one UTF-16 unit.
+        for body in ["x".repeat(11_023), "x".repeat(11_024), "中".repeat(11_024)] {
+            let (reply, cut) = host_cut(vec![text(body.clone())]);
+            assert_eq!(cut, None);
+            assert_eq!(reply, failed(vec![text(body.clone())]));
+            assert_eq!(utf16_len(&host_text(&reply)), utf16_len(&body));
+        }
+        // The kept text, the joining `\n`, the note part's own `\n` and the
+        // 68-unit note "... 0 more lines (71 bytes) were left out.]" fill the
+        // limit exactly; one more kept character would not fit.
+        let (reply, cut) = host_cut(vec![text("x".repeat(11_025))]);
+        assert_eq!(cut, Some(ResultCut::new(0, 71)));
+        assert_eq!(
+            reply.content,
+            vec![text("x".repeat(10_954)), note_line(0, 71)]
+        );
+        assert_eq!(utf16_len(&host_text(&reply)), 11_024);
+    }
+
+    #[test]
+    fn a_failed_result_is_cut_at_the_end_of_the_last_line_that_fits() {
+        // 111 lines of 100 units. With 109 lines the note is 69 units and the
+        // total 10,970; with 110 lines it would be 11,068.
+        let line = format!("{}\n", "e".repeat(99));
+        let (reply, cut) = host_cut(vec![text(line.repeat(111))]);
+        assert_eq!(cut, Some(ResultCut::new(2, 200)));
+        assert_eq!(reply.content, vec![text(line.repeat(109)), note(2, 200)]);
+        assert_eq!(utf16_len(&host_text(&reply)), 10_970);
+
+        // The joiner before the note part counts even after a kept line end:
+        // the first line (10,957 units) with the joining `\n` and the 67-unit
+        // note would be 11,025, so the line is cut within instead, where the
+        // note needs its own `\n` too.
+        let body = format!("{}\n{}", "x".repeat(10_956), "y".repeat(200));
+        let (reply, cut) = host_cut(vec![text(body)]);
+        assert_eq!(cut, Some(ResultCut::new(1, 202)));
+        assert_eq!(
+            reply.content,
+            vec![text("x".repeat(10_955)), note_line(1, 202)]
+        );
+        assert_eq!(utf16_len(&host_text(&reply)), 11_024);
+    }
+
+    #[test]
+    fn the_hosts_joiner_between_text_parts_counts() {
+        // 5,000 + 6,023 units of text, plus one joining `\n`, is exactly the
+        // limit.
+        let (reply, cut) = host_cut(vec![text("a".repeat(5_000)), text("b".repeat(6_023))]);
+        assert_eq!(cut, None);
+        assert_eq!(utf16_len(&host_text(&reply)), 11_024);
+
+        // 5,000 + 6,024 units of text alone are 11,024, but joined they are
+        // one over, so the second part is cut.
+        let (reply, cut) = host_cut(vec![text("a".repeat(5_000)), text("b".repeat(6_024))]);
+        assert_eq!(cut, Some(ResultCut::new(0, 71)));
+        assert_eq!(
+            reply.content,
+            vec![
+                text("a".repeat(5_000)),
+                text("b".repeat(5_953)),
+                note_line(0, 71)
+            ]
+        );
+        assert_eq!(utf16_len(&host_text(&reply)), 11_024);
+
+        // A text part after the cut point is dropped and its line counted.
+        let (reply, cut) = host_cut(vec![
+            text("a".repeat(5_000)),
+            text("b".repeat(6_024)),
+            text("c"),
+        ]);
+        assert_eq!(cut, Some(ResultCut::new(1, 70)));
+        assert_eq!(
+            reply.content,
+            vec![
+                text("a".repeat(5_000)),
+                text("b".repeat(5_955)),
+                note_line(1, 70)
+            ]
+        );
+        assert_eq!(utf16_len(&host_text(&reply)), 11_024);
+    }
+
+    #[test]
+    fn a_failed_result_with_a_part_other_than_text_keeps_the_shared_limits() {
+        // The host's limit was measured only for failed results made only of
+        // text, so these are left to the shared cut.
+        for parts in [
+            vec![image(), text("x".repeat(20_000))],
+            vec![
+                text("x".repeat(20_000)),
+                ContentPart::Unknown(json!({"type": "blob"})),
+            ],
+        ] {
+            let mut reply = failed(parts);
+            let before = reply.clone();
+            assert_eq!(cut_for_host(&mut reply, &CLAUDE_CODE), None);
+            assert_eq!(reply, before);
+        }
+        let mut reply = failed(vec![text("x".repeat(51_201)), image()]);
+        assert_eq!(
+            cut_for_host(&mut reply, &CLAUDE_CODE),
+            Some(ResultCut::new(0, 1))
+        );
+        assert_eq!(
+            reply.content,
+            vec![text("x".repeat(51_200)), image(), note_line(0, 1)]
+        );
+    }
+
+    #[test]
+    fn a_character_outside_the_bmp_is_never_split_at_the_host_limit() {
+        // Each emoji is two UTF-16 units (a surrogate pair) and four bytes.
+        // 10,953 units are left for the kept text: after "xx", 5,475 emoji
+        // fill 10,952, and the last unit would be half an emoji.
+        let (reply, cut) = host_cut(vec![text(format!("xx{}", "😀".repeat(5_600)))]);
+        assert_eq!(cut, Some(ResultCut::new(0, 4 * 125)));
+        assert_eq!(
+            reply.content,
+            vec![text(format!("xx{}", "😀".repeat(5_475))), note_line(0, 500)]
+        );
+        assert_eq!(utf16_len(&host_text(&reply)), 11_023);
+    }
+
+    #[test]
+    fn a_crlf_pair_is_never_split_at_the_host_limit() {
+        // The whole first line doesn't fit. Its `\r` is never kept without
+        // its `\n`: the cut ends before it, and the note starts its own line.
+        let body = format!("{}\r\n{}", "x".repeat(10_955), "y".repeat(200));
+        let (reply, cut) = host_cut(vec![text(body)]);
+        assert_eq!(cut, Some(ResultCut::new(1, 202)));
+        assert_eq!(
+            reply.content,
+            vec![text("x".repeat(10_955)), note_line(1, 202)]
+        );
+        assert_eq!(utf16_len(&host_text(&reply)), 11_024);
+    }
+
+    #[test]
+    fn the_notes_own_length_is_part_of_the_fit() {
+        // Leaving out 99 bytes takes a 68-unit note and keeps 10,954 units;
+        // one byte more and keeping 10,954 would leave out 100 bytes, whose
+        // 69-unit note no longer fits, so 10,953 are kept.
+        let (reply, cut) = host_cut(vec![text("x".repeat(11_053))]);
+        assert_eq!(cut, Some(ResultCut::new(0, 99)));
+        assert_eq!(reply.content[0], text("x".repeat(10_954)));
+        assert_eq!(utf16_len(&host_text(&reply)), 11_024);
+
+        let (reply, cut) = host_cut(vec![text("x".repeat(11_054))]);
+        assert_eq!(cut, Some(ResultCut::new(0, 101)));
+        assert_eq!(reply.content[0], text("x".repeat(10_953)));
+        assert_eq!(utf16_len(&host_text(&reply)), 11_024);
+    }
+
+    #[test]
+    fn a_failed_result_over_both_budgets_is_cut_once_to_the_smaller() {
+        // Over the shared byte limit; the host's limit is the smaller budget.
+        let (reply, cut) = host_cut(vec![text("x".repeat(60_000))]);
+        assert_eq!(cut, Some(ResultCut::new(0, 49_049)));
+        assert_eq!(
+            reply.content,
+            vec![text("x".repeat(10_951)), note_line(0, 49_049)]
+        );
+        assert_eq!(utf16_len(&host_text(&reply)), 11_024);
+
+        // Over the shared line limit, which is the smaller budget here: the
+        // cut is the shared cut.
+        let (reply, cut) = host_cut(vec![text("a\n".repeat(3_000))]);
+        let mut shared = failed(vec![text("a\n".repeat(3_000))]);
+        assert_eq!(cut, self::cut(&mut shared));
+        assert_eq!(cut, Some(ResultCut::new(1_000, 2_000)));
+        assert_eq!(reply, shared);
+        assert_eq!(utf16_len(&host_text(&reply)), 4_000 + 1 + 73);
+    }
+
+    #[test]
+    fn a_successful_result_keeps_the_shared_limits() {
+        for is_error in [None, Some(false)] {
+            let mut reply = ToolResult::new(vec![text("x".repeat(20_000))]);
+            reply.is_error = is_error;
+            let before = reply.clone();
+            assert_eq!(cut_for_host(&mut reply, &CLAUDE_CODE), None);
+            assert_eq!(reply, before);
+        }
+        let mut reply = ToolResult::new(vec![text("x".repeat(51_201))]);
+        assert_eq!(
+            cut_for_host(&mut reply, &CLAUDE_CODE),
+            Some(ResultCut::new(0, 1))
+        );
+        assert_eq!(
+            reply.content,
+            vec![text("x".repeat(51_200)), note_line(0, 1)]
+        );
+    }
+
+    #[test]
+    fn the_host_cut_keeps_the_error_its_code_held_and_structured_content() {
+        let structured = json!({"rows": 3}).as_object().unwrap().clone();
+        let mut reply = failed(vec![text("x".repeat(11_025))])
+            .with_held(result::HeldReply::new("running"))
+            .with_structured_content(structured.clone());
+        assert!(cut_for_host(&mut reply, &CLAUDE_CODE).is_some());
+        assert_eq!(reply.is_error, Some(true));
+        assert_eq!(reply.error_code.as_deref(), Some("tool_failed"));
+        assert_eq!(reply.held, Some(result::HeldReply::new("running")));
+        assert_eq!(reply.structured_content, Some(structured));
+    }
+
+    #[test]
+    fn a_refusal_is_cut_to_the_host_limit() {
+        let mut within = "中".repeat(11_024);
+        assert_eq!(cut_refusal_for_host(&mut within, &CLAUDE_CODE), None);
+        assert_eq!(within, "中".repeat(11_024));
+
+        let mut long_line = "x".repeat(11_025);
+        assert_eq!(
+            cut_refusal_for_host(&mut long_line, &CLAUDE_CODE),
+            Some(ResultCut::new(0, 70))
+        );
+        assert_eq!(
+            long_line,
+            format!(
+                "{}\n{}",
+                "x".repeat(10_955),
+                cut_note(&ResultCut::new(0, 70))
+            )
+        );
+        assert_eq!(utf16_len(&long_line), 11_024);
+
+        // A message adds no `\n` before the note when its kept text ends with
+        // one, so this whole first line still fits with the 67-unit note.
+        let mut lines = format!("{}\n{}", "x".repeat(10_956), "y".repeat(200));
+        assert_eq!(
+            cut_refusal_for_host(&mut lines, &CLAUDE_CODE),
+            Some(ResultCut::new(1, 200))
+        );
+        assert_eq!(
+            lines,
+            format!(
+                "{}\n{}",
+                "x".repeat(10_956),
+                cut_note(&ResultCut::new(1, 200))
+            )
+        );
+        assert_eq!(utf16_len(&lines), 11_024);
+
+        // Over the shared limits too, cut once to the smaller budget.
+        let mut huge = "x".repeat(60_000);
+        assert_eq!(
+            cut_refusal_for_host(&mut huge, &CLAUDE_CODE),
+            Some(ResultCut::new(0, 49_048))
+        );
+        assert_eq!(utf16_len(&huge), 11_024);
+    }
+
+    /// What Claude Code measures for a cut refusal: the message itself.
+    fn host_refusal(message: String) -> (String, Option<ResultCut>) {
+        let mut message = message;
+        let cut = cut_refusal_for_host(&mut message, &CLAUDE_CODE);
+        assert!(utf16_len(&message) <= 11_024);
+        (message, cut)
+    }
+
+    #[test]
+    fn the_notes_line_break_counts_toward_the_host_limit_only_when_the_cut_adds_it() {
+        // Kept text that doesn't end a line: the kept text, the joining `\n`,
+        // the note part's own `\n` and the 70-unit note fill the limit
+        // exactly.
+        let (reply, cut) = host_cut(vec![text("x".repeat(20_000))]);
+        assert_eq!(cut, Some(ResultCut::new(0, 9_048)));
+        assert_eq!(
+            reply.content,
+            vec![text("x".repeat(10_952)), note_line(0, 9_048)]
+        );
+        assert_eq!(utf16_len(&host_text(&reply)), 11_024);
+
+        // Kept text that ends a line: the note part has no `\n` of its own and
+        // none is held back for it, so this whole first line (10,954 units),
+        // the joining `\n` and the 69-unit note fill the limit exactly.
+        let first = format!("{}\n", "a".repeat(10_953));
+        let (reply, cut) = host_cut(vec![text(format!("{first}{}", "b".repeat(20_000)))]);
+        assert_eq!(cut, Some(ResultCut::new(1, 20_000)));
+        assert_eq!(reply.content, vec![text(first), note(1, 20_000)]);
+        assert_eq!(utf16_len(&host_text(&reply)), 11_024);
+
+        // One unit longer, the first line no longer fits; it is cut within,
+        // where the note needs its own `\n` again.
+        let body = format!("{}\n{}", "a".repeat(10_954), "b".repeat(20_000));
+        let (reply, cut) = host_cut(vec![text(body)]);
+        assert_eq!(cut, Some(ResultCut::new(1, 20_002)));
+        assert_eq!(
+            reply.content,
+            vec![text("a".repeat(10_953)), note_line(1, 20_002)]
+        );
+        assert_eq!(utf16_len(&host_text(&reply)), 11_024);
+
+        // A refusal's message is one text, with no joiner: the kept text, the
+        // `\n` and the 70-unit note fill the limit exactly.
+        let (message, cut) = host_refusal("x".repeat(20_000));
+        assert_eq!(cut, Some(ResultCut::new(0, 9_047)));
+        assert_eq!(
+            message,
+            format!(
+                "{}\n{}",
+                "x".repeat(10_953),
+                cut_note(&ResultCut::new(0, 9_047))
+            )
+        );
+        assert_eq!(utf16_len(&message), 11_024);
+
+        // Its whole first line (10,955 units) and the 69-unit note fill the
+        // limit exactly; one unit longer, the line is cut within.
+        let first = format!("{}\n", "a".repeat(10_954));
+        let (message, cut) = host_refusal(format!("{first}{}", "b".repeat(20_000)));
+        assert_eq!(cut, Some(ResultCut::new(1, 20_000)));
+        assert_eq!(
+            message,
+            format!("{first}{}", cut_note(&ResultCut::new(1, 20_000)))
+        );
+        assert_eq!(utf16_len(&message), 11_024);
+
+        let (message, cut) =
+            host_refusal(format!("{}\n{}", "a".repeat(10_955), "b".repeat(20_000)));
+        assert_eq!(cut, Some(ResultCut::new(1, 20_002)));
+        assert_eq!(
+            message,
+            format!(
+                "{}\n{}",
+                "a".repeat(10_954),
+                cut_note(&ResultCut::new(1, 20_002))
+            )
+        );
+        assert_eq!(utf16_len(&message), 11_024);
+    }
+
+    #[test]
+    fn the_note_part_starts_its_own_line_after_the_last_kept_text_part() {
+        let huge = ContentPart::Unknown(json!({"type": "blob", "data": "x".repeat(51_200)}));
+        let huge_bytes = canonical_json_len(&json!({"type": "blob", "data": "x".repeat(51_200)}));
+        // The last kept text part ends a line: the note follows it alone.
+        let mut reply = ToolResult::new(vec![text("a\n"), huge.clone()]);
+        assert_eq!(cut(&mut reply), Some(ResultCut::new(1, huge_bytes)));
+        assert_eq!(reply.content, vec![text("a\n"), note(1, huge_bytes)]);
+        // It doesn't: the note part starts with a `\n`.
+        let mut reply = ToolResult::new(vec![text("a"), huge.clone()]);
+        assert_eq!(cut(&mut reply), Some(ResultCut::new(1, huge_bytes)));
+        assert_eq!(reply.content, vec![text("a"), note_line(1, huge_bytes)]);
+        // Only the last kept text part decides, not an earlier one.
+        let mut reply = ToolResult::new(vec![text("a\n"), text("b"), huge.clone()]);
+        assert_eq!(cut(&mut reply), Some(ResultCut::new(1, huge_bytes)));
+        assert_eq!(
+            reply.content,
+            vec![text("a\n"), text("b"), note_line(1, huge_bytes)]
+        );
+        let mut reply = ToolResult::new(vec![text("a"), text("b\n"), huge.clone()]);
+        assert_eq!(cut(&mut reply), Some(ResultCut::new(1, huge_bytes)));
+        assert_eq!(
+            reply.content,
+            vec![text("a"), text("b\n"), note(1, huge_bytes)]
+        );
+        // No text is kept: the note stands alone.
+        let mut reply = ToolResult::new(vec![huge]);
+        assert_eq!(cut(&mut reply), Some(ResultCut::new(1, huge_bytes)));
+        assert_eq!(reply.content, vec![note(1, huge_bytes)]);
     }
 }

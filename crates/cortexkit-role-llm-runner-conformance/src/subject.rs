@@ -554,6 +554,12 @@ pub struct ToolResultCutObservation {
     pub lines_omitted: u64,
     /// The `bytes_omitted` the runner recorded with the stored result.
     pub bytes_omitted: u64,
+    /// The note part exactly as the runner stored it, its leading `\n`
+    /// included, when the runner stores a result's text parts separately;
+    /// `None` when the adapter can't tell the note part apart (a cut
+    /// refusal's message is one text). Set with
+    /// [`ToolResultCutObservation::with_note_part`].
+    pub note_part: Option<String>,
 }
 
 impl ToolResultCutObservation {
@@ -570,7 +576,16 @@ impl ToolResultCutObservation {
             error_code,
             lines_omitted,
             bytes_omitted,
+            note_part: None,
         }
+    }
+
+    /// Report the note part as the runner stored it (llm-runner §11.3.1).
+    /// The `tool_result_cut_note_starts_its_line` case checks it, and is
+    /// inapplicable without it.
+    pub fn with_note_part(mut self, note_part: impl Into<String>) -> Self {
+        self.note_part = Some(note_part.into());
+        self
     }
 }
 
@@ -2898,8 +2913,11 @@ pub trait LlmRunnerSubject: Harness {
     /// Locate this call's stored result in a native read message when the
     /// runner cut it (llm-runner §11.3.1): its model-visible text, error
     /// state and code, and the `lines_omitted` and `bytes_omitted` the runner
-    /// recorded with it. Return `None` for any other message, or for a result
-    /// stored whole. Required by [`Capability::ToolResultCut`].
+    /// recorded with it. When the runner stores a result's text parts
+    /// separately, also report the stored note part with
+    /// [`ToolResultCutObservation::with_note_part`]. Return `None` for any
+    /// other message, or for a result stored whole. Required by
+    /// [`Capability::ToolResultCut`].
     fn cut_tool_result(
         &self,
         _message: &Value,

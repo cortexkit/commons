@@ -11510,6 +11510,7 @@ async fn model_fallback_agreement_is_inapplicable_without_facts_or_counterpart()
 
 const TOOL_RESULT_CUT_CASES: &[&str] = &[
     "tool_result_cut_over_bytes",
+    "tool_result_cut_note_starts_its_line",
     "tool_result_cut_over_lines",
     "tool_result_cut_error_keeps_code",
     "tool_result_cut_refusal",
@@ -11606,6 +11607,14 @@ async fn tool_result_cut_faulty_runners_fail_by_case_name() {
         ),
         (
             Defects {
+                cut_note_part_without_line_break: true,
+                ..Defects::default()
+            },
+            "tool_result_cut_note_starts_its_line",
+            "the stored note part is \"[The runner cut this result: 0 more lines (1 byte) were left out.]\"",
+        ),
+        (
+            Defects {
                 cut_display_missing: true,
                 ..Defects::default()
             },
@@ -11622,6 +11631,23 @@ async fn tool_result_cut_faulty_runners_fail_by_case_name() {
             report.render()
         );
     }
+}
+
+#[tokio::test]
+async fn tool_result_cut_note_part_case_is_inapplicable_without_the_note_part() {
+    let report = run(&cutting(Defects {
+        cut_note_part_unreported: true,
+        ..Defects::default()
+    }))
+    .await;
+    assert!(
+        matches!(
+            report.outcome("tool_result_cut_note_starts_its_line"),
+            Some(CaseOutcome::Inapplicable { reason }) if reason.contains("with_note_part")
+        ),
+        "{}",
+        report.render()
+    );
 }
 
 #[tokio::test]

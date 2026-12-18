@@ -396,7 +396,8 @@ opaque part keys come from the served envelope, not a reader's invented index.
 | `archive_pruning_provider_blocks_pruning` | Prune a plan with a compaction provider before acceptance is specified. |
 | `tool_result_too_large_is_error` | Under the earlier rule (`tool_result_cut` undeclared): cut provider output short or lose the synthetic reason, measured bytes, limit or discard text. Inapplicable to a runner declaring `tool_result_cut`. |
 | `tool_result_too_large_not_repeated` | Dispatch an oversized-result call again, under either size rule. |
-| `tool_result_cut_over_bytes` | Keep more or less than the first 51,200 bytes of a one-line result one byte over, store anything but the kept text, a line break or two, and exactly the note, misrecord `lines_omitted`/`bytes_omitted`, or omit the display tool result's `cut`. |
+| `tool_result_cut_over_bytes` | Keep more or less than the first 51,200 bytes of a one-line result one byte over, store anything but the kept text, at most two line-break bytes of the runner's join, the note's own `\n` and exactly the note, misrecord `lines_omitted`/`bytes_omitted`, or omit the display tool result's `cut`. |
+| `tool_result_cut_note_starts_its_line` | Store the note part of that cut without its leading `\n`, or as anything but that `\n` and exactly the note. |
 | `tool_result_cut_over_lines` | Keep anything but the first 2,000 CRLF lines of a 2,001-line result (counting a `\r` as a line end or splitting a CRLF pair), change the note, or misrecord the counts. |
 | `tool_result_cut_error_keeps_code` | Turn a cut `tool-result/v1` error reply into a success or lose its `errorCode`. |
 | `tool_result_cut_refusal` | Replace a cut refusal's code with `tool_result_too_large`, keep anything but its first 51,200 bytes, or put the note anywhere but on its own line after them. |
@@ -612,6 +613,14 @@ joined as the runner joins text parts), error state and code, and the
 `lines_omitted` and `bytes_omitted` stored with it. When the runner also
 declares `history_display`, the over-bytes and over-lines cases check the
 display tool result's `cut` member.
+
+An adapter whose runner stores a result's text parts separately should also
+report the stored note part, its leading `\n` included, with
+`ToolResultCutObservation::with_note_part`.
+`tool_result_cut_note_starts_its_line` checks that the note part after kept
+text that doesn't end with a line break starts with its own `\n`, so the note
+starts its own line wherever apps join the parts without a separator; without
+the note part the case is inapplicable.
 
 `tool_result_cut_error_keeps_code` scripts
 `ScriptedToolOutcome::ErrorResult { code, text }`: the scripted provider

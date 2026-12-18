@@ -299,6 +299,12 @@ pub struct Defects {
     /// Under the cut: append the note to a cut refusal message without a
     /// line break.
     pub cut_refusal_note_inline: bool,
+    /// Under the cut: store the note part without its leading `\n`, so the
+    /// note no longer starts its own line where parts are joined without a
+    /// separator.
+    pub cut_note_part_without_line_break: bool,
+    /// The adapter's `cut_tool_result` doesn't report the stored note part.
+    pub cut_note_part_unreported: bool,
     /// Under the cut: serve display tool results without their `cut`.
     pub cut_display_missing: bool,
     /// The scripted provider can't send a `tool-result/v1` error reply.
@@ -950,6 +956,8 @@ fn cut_result(record: &mut Value, defects: &Defects) {
     use cortexkit_role_llm_runner::tool_result_limit as limit;
     use cortexkit_role_tool_provider::result::{ContentPart, ToolResult};
 
+    // The reply's text parts joined with `\n`, and its last part: the note
+    // part as the fake stores it.
     let joined = |reply: &ToolResult| {
         let mut texts: Vec<&str> = reply
             .content
@@ -959,17 +967,26 @@ fn cut_result(record: &mut Value, defects: &Defects) {
                 _ => None,
             })
             .collect();
+        if defects.cut_note_part_without_line_break {
+            if let Some(note) = texts.last_mut() {
+                *note = note.trim_start_matches('\n');
+            }
+        }
+        let note_part = texts.last().map(|note| (*note).to_owned());
         if defects.cut_without_note {
             texts.pop();
         }
-        texts.join("\n")
+        (texts.join("\n"), note_part)
     };
+    let mut stored_note_part = None;
     let content = &mut record["content"];
     let cut = if let Some(text) = content.as_str() {
         let Some((reply, cut)) = limit::cut_legacy(&json!(text)) else {
             return;
         };
-        *content = json!(joined(&reply));
+        let (text, note_part) = joined(&reply);
+        *content = json!(text);
+        stored_note_part = note_part;
         cut
     } else if let Some(error) = content.get_mut("error") {
         let Some(mut message) = error["message"].as_str().map(str::to_owned) else {
@@ -981,7 +998,9 @@ fn cut_result(record: &mut Value, defects: &Defects) {
             let Some(cut) = limit::cut(&mut reply) else {
                 return;
             };
-            error["message"] = json!(joined(&reply));
+            let (text, note_part) = joined(&reply);
+            error["message"] = json!(text);
+            stored_note_part = note_part;
             if defects.cut_error_loses_code {
                 error.as_object_mut().unwrap().remove("code");
             }
@@ -1001,6 +1020,9 @@ fn cut_result(record: &mut Value, defects: &Defects) {
     };
     let lines_omitted = cut.lines_omitted + usize::from(defects.cut_lines_omitted_off);
     record["cut"] = json!({"lines_omitted": lines_omitted, "bytes_omitted": cut.bytes_omitted});
+    if let Some(note_part) = stored_note_part {
+        record["note_part"] = json!(note_part);
+    }
 }
 
 impl World {
@@ -2582,6 +2604,9 @@ impl Module {
                 }
                 if let Some(cut) = record.get("cut") {
                     body["cut"] = cut.clone();
+                }
+                if let Some(note_part) = record.get("note_part") {
+                    body["note_part"] = note_part.clone();
                 }
                 if self.world.serves(groups::ATTACHMENTS) {
                     attachments::ingest(self, &mut body);
@@ -7723,15 +7748,19 @@ impl LlmRunnerSubject for FakeSubject {
                 content["error"]["code"].as_str().map(str::to_owned),
             ),
         };
-        Some(
-            cortexkit_role_llm_runner_conformance::ToolResultCutObservation::new(
-                text,
-                is_error,
-                code,
-                cut["lines_omitted"].as_u64()?,
-                cut["bytes_omitted"].as_u64()?,
-            ),
-        )
+        let observation = cortexkit_role_llm_runner_conformance::ToolResultCutObservation::new(
+            text,
+            is_error,
+            code,
+            cut["lines_omitted"].as_u64()?,
+            cut["bytes_omitted"].as_u64()?,
+        );
+        Some(match message.get("note_part").and_then(Value::as_str) {
+            Some(note_part) if !self.defects.cut_note_part_unreported => {
+                observation.with_note_part(note_part)
+            }
+            _ => observation,
+        })
     }
 
     fn oversized_tool_result(

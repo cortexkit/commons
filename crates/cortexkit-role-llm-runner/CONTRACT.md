@@ -9195,14 +9195,19 @@ tool-provider defines.
     line cut partway counts as kept; `bytes_omitted` is the measured byte
     count minus the bytes kept.
 - [pinned] **The note.** The cut appends one text part, after every kept part.
-  The runner chooses its exact text by `<L>`: when `<L>` is 1, it is
-  `[The runner cut this result: 1 more line (<B> bytes) was left out.]`;
-  otherwise, including 0, it is
-  `[The runner cut this result: <L> more lines (<B> bytes) were left out.]`.
-  Here `<L>` is `lines_omitted` and `<B>` is `bytes_omitted`, each in plain
-  decimal digits (`tool_result_limit::cut_note`).
-  The note names no file and no way to read the rest. It doesn't count toward
-  the limits, like any text the runner adds.
+  Its text is the note line, preceded by a `\n` when the last kept text part
+  is not empty and does not end with `\n`, so the note starts its own line
+  wherever the parts are joined without a separator. The note line is chosen
+  by `<L>`: when `<L>` is 1, it is
+  `[The runner cut this result: 1 more line (<B>) was left out.]`; otherwise,
+  including 0, it is
+  `[The runner cut this result: <L> more lines (<B>) were left out.]`. Here
+  `<B>` is `1 byte` when `bytes_omitted` is 1 and `<n> bytes` otherwise,
+  where `<n>` is `bytes_omitted`; `<L>` is `lines_omitted`; every number is
+  in plain decimal digits (`tool_result_limit::cut_note`). The note names no
+  file and no way to read the rest. Under the shared limits, the note and its
+  `\n` don't count, like any text the runner adds; under a host's own limit
+  (§11.3.1), they count.
 - [pinned] **What the cut keeps.** `isError`, `errorCode`, `held` and
   `structuredContent` are unchanged: a failed result stays failed with its own
   code, and a held first reply stays pending with its late answer still
@@ -9213,6 +9218,43 @@ tool-provider defines.
 - [pinned] **Stored once.** Resume, keep-warm, replay and every later render
   send the stored cut bytes. Results stored before the cut existed stay as
   they are, so no prompt cache is rewritten.
+- [pinned] **A host's own limit for failed results.** Some hosts shorten a
+  failed result (an `isError` result or a refusal) that is still within the
+  limits above, keeping its head and tail and adding their own marker. For
+  such a host the runner cuts each failed result to the host's limit itself,
+  so the host passes it on unchanged and the model sees one accurate note.
+  Claude Code 2.1.352 is such a host for failed results made only of text
+  parts: it shortens one whose text, with its text parts joined by one `\n`,
+  is longer than 11,024 UTF-16 code units. A character outside the Basic
+  Multilingual Plane counts as two units.
+  - The host's limit is measured on the text that host receives, in the
+    host's own unit: the result's text parts joined the way that host joins
+    them. For a cut result, that text includes the note part, joined like any
+    other text part, and the note's own `\n` when the cut adds one (**The
+    note** above); a cut refusal's message holds the note and that `\n`
+    itself. A failed result that fits both the host's limit and the shared
+    limits is unchanged.
+  - Otherwise the cut follows the rules above with the host's limit as the
+    budget: the start is kept, a text part is cut at the end of the last
+    complete line that fits, or else at the last character boundary that fits,
+    never inside a `\r\n` pair. The note text is unchanged, and
+    `lines_omitted` and `bytes_omitted` still count lines and UTF-8 bytes of
+    the measured result. A result is cut once, to the smaller of the two
+    budgets. `isError`, the error code and `held` are kept, as above.
+  - The shared crate provides the cut (`tool_result_limit::cut_for_host`,
+    with `HostErrorLimit` naming the unit, the maximum and the joiner), so
+    runners don't each count UTF-16 units their own way.
+  - Successful results keep the shared limits. The host's limit applies to
+    provider answers cut at intake from the day a runner adopts it, including
+    answers that arrive during recovery, and never to results already stored
+    (**Stored once** above).
+  - A runner applies a host's limit only to the results whose shortening it
+    has measured on that host (for Claude Code, failed results with text parts
+    only; one with an image or another non-text part keeps the shared limits),
+    and checks the limit again on each host release it admits, so a changed
+    limit fails admission instead of cutting silently. Nothing about the limit
+    is on the wire: the stored `cut` facts and the note are the same as for
+    the shared limits.
 - [pinned] **Only toward a model.** The cut applies only where the runner hands
   a provider result to a model. A runner doesn't apply it to calls it doesn't
   hand to a model.

@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.10.43
+
+- A host's own limit for failed results (CONTRACT §11.3.1): the contract
+  text and the helper ship together. `tool_result_limit::cut_for_host` cuts a
+  failed `tool-result/v1` reply made only of text parts, and
+  `cut_refusal_for_host` a refusal's message, once, to whichever is smaller
+  of the host's limit and the shared limits, keeping the start, the error
+  code and one accurate note. The host's measure is the kept text parts and
+  the note part joined by the host's joiner, in the host's unit, the note's
+  own `\n` included when the cut adds one. Any other
+  reply, including a failed one with an image or other non-text part, goes to
+  `cut` unchanged. `HostErrorLimit` names the unit (`HostUnit`, open), the
+  maximum and the joiner; `CLAUDE_CODE_TEXT_ERROR_LIMIT` is Claude Code
+  2.1.352's measured limit: 11,024 UTF-16 code units with a `\n` joiner.
+- The cut note starts its own line in the result text, and says `1 byte` for
+  a single byte.
+
 ## 0.10.42
 
 - The cut notice says "1 more line ... was left out" for one line.

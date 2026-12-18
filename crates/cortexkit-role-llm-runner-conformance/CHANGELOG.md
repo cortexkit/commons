@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.19.45
+
+- Pin `cortexkit-role-llm-runner` 0.10.43: a runner cuts failed results to
+  its host's own limit (`tool_result_limit::cut_for_host`, §11.3.1).
+- The cut note starts its own line and says `1 byte` for a single byte. The
+  new case `tool_result_cut_note_starts_its_line` checks that the cut of one
+  long line stores its note part with a leading `\n`; adapters report the
+  stored note part with `ToolResultCutObservation::with_note_part`, and the
+  case is inapplicable without it. `tool_result_cut_over_bytes` requires that
+  `\n` between the kept text and the note, after the runner's own join.
+
 ## 0.19.44
 
 - Pin `cortexkit-role-llm-runner` 0.10.42: the cut notice says
