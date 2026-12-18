@@ -20,9 +20,17 @@ use super::*;
 
 #[test]
 fn runner_helper_windows_job_cleanup() {
-    let mut limits = Limits::default();
-    limits.check = Duration::from_millis(1_250);
     for mode in ["hold", "late-hold", "grace-large", "hang"] {
+        let mut limits = Limits::default();
+        // The hang case is killed at the check deadline, so the deadline must
+        // also cover starting the helper: a cold test executable can take more
+        // than a second to start on a Windows runner (CI run 50257448423 never
+        // wrote its start file within 1.25 s). The other cases end on their own.
+        limits.check = if mode == "hang" {
+            Duration::from_secs(5)
+        } else {
+            Duration::from_millis(1_250)
+        };
         let fixture = Fixture::new();
         let options = fixture.options().with_limits(limits);
         let program = fixture.program(mode);
@@ -266,7 +274,8 @@ fn enqueue_keys(text: &str) {
 }
 
 fn started(fixture: &Fixture) -> (u32, bool) {
-    let start = fs::read_to_string(fixture.data.join("start")).unwrap();
+    let start = fs::read_to_string(fixture.data.join("start"))
+        .expect("the helper never wrote its start file before the runner stopped it");
     let (pid, console) = start.split_once(' ').unwrap();
     (pid.parse().unwrap(), console.parse().unwrap())
 }
