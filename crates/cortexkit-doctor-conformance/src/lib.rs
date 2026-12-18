@@ -167,7 +167,7 @@ fn check_read_only(adapter: &mut impl Adapter, mode: Mode) -> Result<(), &'stati
         return check.map(|_| ()).map_err(run_failure);
     }
     // Malformed stdout does not erase a measurement, but a check that never
-    // launched cannot demonstrate that the program leaves both homes alone.
+    // launched cannot demonstrate that the program leaves the homes alone.
     match check {
         Err(error @ (runner::RunError::LaunchFailed(_) | runner::RunError::HomeRelative)) => {
             Err(run_failure(error))

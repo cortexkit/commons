@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.5.0
+
+- Accept a `run` log source for the module's daemon capture, sanitizing the
+  structured module log within each capture line.
+- Pass an absolute `XDG_STATE_HOME` to doctor programs, with a caller override
+  or a default resolved from the caller's environment.
+- Document generating one canonical manifest from several Cargo packages.
+- Put the OS confirmation prompt (`subc-presence`) behind a default `presence`
+  feature. Without it the helper refuses every fix request `not_confirmed`, so a
+  module with only fix `none` findings can ship without presence code.
+
 ## 0.4.2
 
 - Honor help flags regardless of other doctor arguments, point usage errors to

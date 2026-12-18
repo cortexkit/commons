@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.0
+
+- Pin `cortexkit-doctor` 0.5.0 and cover valid and invalid `run` log sources.
+- Isolate and snapshot an empty scratch state home alongside data and config
+  so read-only and refusal checks catch changes there too.
+
 ## 0.4.2
 
 - Require help to succeed in `doctor check --json --help` and pin

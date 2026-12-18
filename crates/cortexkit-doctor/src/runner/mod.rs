@@ -8,6 +8,7 @@
 mod process;
 
 use std::borrow::Cow;
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -75,6 +76,7 @@ impl Limits {
 pub struct Options {
     data_home: Option<PathBuf>,
     config_home: Option<PathBuf>,
+    state_home: Option<PathBuf>,
     force_setsid: bool,
     #[cfg(feature = "conformance")]
     conformance_fix: bool,
@@ -96,6 +98,12 @@ impl Options {
     /// Supply the absolute `XDG_CONFIG_HOME` instead of resolving it.
     pub fn with_config_home(mut self, home: impl Into<PathBuf>) -> Self {
         self.config_home = Some(home.into());
+        self
+    }
+
+    /// Supply the absolute `XDG_STATE_HOME` instead of resolving it.
+    pub fn with_state_home(mut self, home: impl Into<PathBuf>) -> Self {
+        self.state_home = Some(home.into());
         self
     }
 
@@ -327,8 +335,9 @@ fn invoke_with_cancel<T>(
 }
 
 fn isolated_command(program: &Path, args: &[&str], options: &Options) -> Result<Command, RunError> {
-    let data = absolute_home(&options.data_home, resolve_data_home)?;
-    let config = absolute_home(&options.config_home, resolve_config_home)?;
+    let data = absolute_home(&options.data_home, || resolve_data_home().into())?;
+    let config = absolute_home(&options.config_home, || resolve_config_home().into())?;
+    let state = absolute_home(&options.state_home, resolve_state_home)?;
     let mut command = Command::new(program);
     command
         .arg("doctor")
@@ -336,6 +345,7 @@ fn isolated_command(program: &Path, args: &[&str], options: &Options) -> Result<
         .env_clear()
         .env("XDG_DATA_HOME", data.as_os_str())
         .env("XDG_CONFIG_HOME", config.as_os_str())
+        .env("XDG_STATE_HOME", state.as_os_str())
         .stdin(Stdio::null())
         .stderr(Stdio::null())
         .stdout(Stdio::piped());
@@ -344,15 +354,39 @@ fn isolated_command(program: &Path, args: &[&str], options: &Options) -> Result<
 
 fn absolute_home(
     path: &Option<PathBuf>,
-    resolve: fn() -> String,
+    resolve: impl FnOnce() -> PathBuf,
 ) -> Result<Cow<'_, Path>, RunError> {
     let path = path
         .as_deref()
-        .map_or_else(|| Cow::Owned(PathBuf::from(resolve())), Cow::Borrowed);
+        .map_or_else(|| Cow::Owned(resolve()), Cow::Borrowed);
     if !path.is_absolute() {
         return Err(RunError::HomeRelative);
     }
     Ok(path)
+}
+
+fn resolve_state_home() -> PathBuf {
+    fn non_empty(key: &str) -> Option<OsString> {
+        std::env::var_os(key).filter(|value| !value.is_empty())
+    }
+
+    if let Some(state) = non_empty("XDG_STATE_HOME") {
+        return state.into();
+    }
+    #[cfg(windows)]
+    {
+        if let Some(local) = non_empty("LOCALAPPDATA") {
+            return local.into();
+        }
+        if let Some(profile) = non_empty("USERPROFILE") {
+            return PathBuf::from(profile).join("AppData").join("Local");
+        }
+    }
+    non_empty("HOME")
+        .map(PathBuf::from)
+        .unwrap_or_default()
+        .join(".local")
+        .join("state")
 }
 
 #[cfg(test)]

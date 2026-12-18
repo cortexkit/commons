@@ -244,10 +244,11 @@ fn kit_core_cli_help_requires_success_and_stdout_at_every_level_and_with_other_a
 }
 
 #[test]
-fn kit_core_rejects_check_changes_to_either_home() {
+fn kit_core_rejects_check_changes_to_any_home() {
     for mode in [
         "write-data",
         "write-config",
+        "write-state",
         "retarget-symlink",
         "remove-empty-dir",
     ] {
@@ -319,6 +320,26 @@ fn kit_core_reports_invalid_manifest_repository() {
                 reason: "repository"
             }
         )]
+    );
+    assert_eq!(
+        outcome(&runs, "manifest.digest"),
+        Outcome::Skipped {
+            reason: "prerequisite_failed"
+        }
+    );
+}
+
+#[test]
+fn kit_core_accepts_only_the_modules_run_capture_glob() {
+    let runs = run(&mut Fixture::new("run-log"));
+    assert_eq!(outcome(&runs, "manifest.valid"), Outcome::Passed);
+    assert_eq!(outcome(&runs, "manifest.digest"), Outcome::Passed);
+    assert!(failures(&runs).is_empty());
+
+    let runs = run(&mut Fixture::new("run-log-wrong-glob"));
+    assert_eq!(
+        failures(&runs),
+        [("manifest.valid", Outcome::Failed { reason: "shape" })]
     );
     assert_eq!(
         outcome(&runs, "manifest.digest"),

@@ -134,6 +134,63 @@ fn report_vectors_canonical_and_canaries() {
 }
 
 #[test]
+fn report_vectors_run_manifest_rejects_wrong_glob() {
+    let bytes = vector("run-manifest.json");
+    let manifest = Manifest::decode(&bytes).unwrap();
+    assert_eq!(manifest.to_canonical_bytes().unwrap(), bytes);
+    assert_eq!(
+        Manifest::decode(&vector("run-manifest-wrong-glob.json")).map(|_| ()),
+        Err(DecodeError::Shape),
+        "run manifest must refuse a wildcard glob"
+    );
+}
+
+#[test]
+fn report_vectors_run_capture_keeps_inner_event_and_omits_nonmodule_lines() {
+    let manifest = Manifest::decode(&vector("run-manifest.json")).unwrap();
+    let bytes = vector("inputs.json");
+    let data: Inputs<'_> = serde_json::from_slice(&bytes).unwrap();
+    let context = data.context(data.report_key);
+    let inner = "2024-01-01T00:00:01.000Z INFO  example: check x=1 n_bytes=3";
+    let wrapped = format!("2026-09-19T07:04:00.685Z {inner}");
+    let bad_stamp = format!("2026-02-31T07:04:00.685Z {inner}");
+    let twice_wrapped = format!("2026-09-19T07:04:00.685Z {wrapped}");
+    let wrong_module = wrapped.replace("example:", "example2:");
+    let unstructured = "2026-09-19T07:04:00.685Z child output capture: 9 lines dropped";
+    let build = |manifest: &Manifest, tails: &[&str]| {
+        let input = ReportInput::new(
+            manifest.module_id(),
+            manifest,
+            "",
+            "",
+            Err(RunError::TimedOut),
+            usize::MAX,
+        )
+        .with_log_tails(tails);
+        as_report(&build_report(&context, &input).unwrap())
+    };
+    let raw = build(&manifest, &[inner]);
+    let report = build(
+        &manifest,
+        &[
+            &wrapped,
+            inner,
+            &bad_stamp,
+            &twice_wrapped,
+            &wrong_module,
+            unstructured,
+        ],
+    );
+    assert_eq!(raw["logs"][0]["template"], "7a9715592238");
+    assert_eq!(raw["logs"][0]["fields"]["n_bytes"], 3);
+    assert_eq!(report["logs"], json!([raw["logs"][0], raw["logs"][0]]));
+    assert_eq!(report["omitted_lines"], 4);
+    let data_only = build(&self::manifest(), &[&wrapped]);
+    assert_eq!(data_only["logs"], json!([]));
+    assert_eq!(data_only["omitted_lines"], 1);
+}
+
+#[test]
 fn report_vectors_local_note_without_manifest() {
     let raw = vector("inputs.json");
     let data: Inputs<'_> = serde_json::from_slice(&raw).unwrap();

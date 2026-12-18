@@ -16,9 +16,10 @@ The adapter supplies `program(&self) -> &Path` and
 `seed(&mut self, data: &Path, config: &Path) -> io::Result<()>`. Seed the two
 empty directories with representative data and settings; do not replace the
 directories themselves. The kit creates fresh homes for each check or fix rule,
-the shared manifest invocation, and the help rule.
+the shared manifest invocation, and the help rule, with an empty state home
+alongside the seeded data and config homes.
 `output.valid` validates the quick check document, and `check.read_only` compares
-both home trees before and after a separate quick check. `check.full` validates
+all three home trees before and after a separate quick check. `check.full` validates
 the full check document and runs the same before-and-after comparison. The
 comparison includes relative paths, entry types, exact link targets, file
 sizes, and SHA-256 of regular files. It does not follow symlinks or junctions.
@@ -54,7 +55,7 @@ Seed a finding with a plan that appears only in the full check. The rule passes
 its digest to `doctor fix --full` and expects `refused`/`no_terminal`, showing
 that the helper found the full-only finding before attempting confirmation.
 
-`fix.no_change_on_refusal` compares both homes across every attempted fix,
+`fix.no_change_on_refusal` compares all three homes across every attempted fix,
 regardless of the outcome. For the running-module rule, the stand-in is already
 active at the first snapshot and stays active through the second. If no fix
 runs, the comparison rule skips. Without the non-prompting declaration all

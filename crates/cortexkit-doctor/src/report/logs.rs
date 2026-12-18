@@ -3,7 +3,7 @@ use std::{borrow::Cow, collections::HashMap, time::UNIX_EPOCH};
 use cortexkit_log::{parse_line, ParsedLevel, ParsedLine};
 use serde::Serialize;
 
-use crate::{redact_secrets, EvidenceKind, Manifest, Template};
+use crate::{manifest::LOG_DIR_RUN, redact_secrets, EvidenceKind, Manifest, Template};
 
 use super::{project::ProjectedValue, Projection, ReportError};
 
@@ -29,11 +29,19 @@ pub(super) fn sanitize<'a>(
 ) -> Result<(Vec<Log<'a>>, usize), ReportError> {
     let mut lines = Vec::new();
     let mut omitted = 0;
+    let has_capture = manifest.logs().iter().any(|log| log.dir() == LOG_DIR_RUN);
     for tail in tails {
         for line in tail.split_terminator('\n') {
             // parse_line validates all logger segments and exposes the first.
-            match parse_line(line) {
-                Ok(line) if line.module_id == manifest.module_id().as_str() => lines.push(line),
+            let parsed = parse_line(line).ok().or_else(|| {
+                if has_capture {
+                    parse_line(capture_body(line)?).ok()
+                } else {
+                    None
+                }
+            });
+            match parsed {
+                Some(line) if line.module_id == manifest.module_id().as_str() => lines.push(line),
                 _ => omitted += 1,
             }
         }
@@ -46,6 +54,17 @@ pub(super) fn sanitize<'a>(
         .map(|line| index.sanitize(line, projection))
         .collect::<Result<_, _>>()?;
     Ok((logs, omitted))
+}
+
+fn capture_body(line: &str) -> Option<&str> {
+    let (stamp, inner) = line.split_once(' ')?;
+    let bytes = stamp.as_bytes();
+    (bytes.len() == 24
+        && bytes[10] == b'T'
+        && bytes[19] == b'.'
+        && bytes[23] == b'Z'
+        && chrono::DateTime::parse_from_rfc3339(stamp).is_ok())
+    .then_some(inner)
 }
 
 struct TemplateIndex<'a> {

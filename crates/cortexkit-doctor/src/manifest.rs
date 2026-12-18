@@ -11,7 +11,10 @@ use crate::{
 
 const SCHEMA: &str = "ck.doctor-manifest/v1";
 const LOG_DIR: &str = "data";
+pub(crate) const LOG_DIR_RUN: &str = "run";
 const LOG_FORMAT: &str = "cortexkit-log/v1";
+const LOG_FORMAT_RUN: &str = "subc-stderr/v1";
+const RUN_LOG_SUFFIX: &str = ".stderr.log";
 
 /// Derive a log field's allow-listed kind, or return `None` for an invalid or
 /// unlisted name.
@@ -74,7 +77,7 @@ pub fn templates_digest(templates: &[Template]) -> Result<String, DecodeError> {
     canonical_digest(templates)
 }
 
-/// A relative glob for log files in the module's data directory.
+/// A relative glob for module log files or the daemon's capture file.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[non_exhaustive]
 pub struct LogSource {
@@ -84,6 +87,7 @@ pub struct LogSource {
 }
 
 impl LogSource {
+    /// Use a glob relative to the module's data directory.
     pub fn new(glob: impl Into<String>) -> Result<Self, DecodeError> {
         let glob = glob.into();
         require(
@@ -101,6 +105,15 @@ impl LogSource {
             glob,
             format: LOG_FORMAT,
         })
+    }
+
+    /// Use the daemon's capture file for this module.
+    pub fn run(module_id: &ModuleId) -> Self {
+        Self {
+            dir: LOG_DIR_RUN,
+            glob: format!("{module_id}{RUN_LOG_SUFFIX}"),
+            format: LOG_FORMAT_RUN,
+        }
     }
 
     pub fn dir(&self) -> &str {
@@ -227,7 +240,7 @@ impl Manifest {
     ) -> Result<Self, DecodeError> {
         let repository = repository.into();
         require(valid_repository(&repository))?;
-        validate_metadata(&logs, &templates)?;
+        validate_metadata(&module_id, &logs, &templates)?;
         let templates_digest = templates_digest(&templates)?;
         Ok(Self {
             schema: SCHEMA,
@@ -291,7 +304,7 @@ impl Manifest {
             .into_iter()
             .map(|Object(template)| template.validate())
             .collect::<Result<Vec<_>, _>>()?;
-        validate_metadata(&logs, &templates)?;
+        validate_metadata(&module_id, &logs, &templates)?;
         if !valid_repository(&raw.repository) {
             return Err(DecodeError::Repository);
         }
@@ -314,9 +327,17 @@ impl Manifest {
     }
 }
 
-fn validate_metadata(logs: &[LogSource], templates: &[Template]) -> Result<(), DecodeError> {
+fn validate_metadata(
+    module_id: &ModuleId,
+    logs: &[LogSource],
+    templates: &[Template],
+) -> Result<(), DecodeError> {
     require(
         (1..=8).contains(&logs.len())
+            && logs.iter().all(|log| {
+                log.dir != LOG_DIR_RUN
+                    || log.glob.strip_suffix(RUN_LOG_SUFFIX) == Some(module_id.as_str())
+            })
             && templates.windows(2).all(|pair| pair[0].id() < pair[1].id()),
     )
 }
@@ -352,8 +373,15 @@ struct WireLogSource {
 
 impl WireLogSource {
     fn validate(self) -> Result<LogSource, DecodeError> {
-        require(self.dir == LOG_DIR && self.format == LOG_FORMAT)?;
-        LogSource::new(self.glob)
+        match (self.dir.as_str(), self.format.as_str()) {
+            (LOG_DIR, LOG_FORMAT) => LogSource::new(self.glob),
+            (LOG_DIR_RUN, LOG_FORMAT_RUN) => Ok(LogSource {
+                dir: LOG_DIR_RUN,
+                glob: self.glob,
+                format: LOG_FORMAT_RUN,
+            }),
+            _ => Err(DecodeError::Shape),
+        }
     }
 }
 

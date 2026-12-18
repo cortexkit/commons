@@ -13,7 +13,7 @@ fn collision_exits_one_and_preserves_existing_file() {
     for check in [false, true] {
         let args = Args {
             check,
-            crate_dir: crate_dir.clone(),
+            crate_dirs: vec![crate_dir.clone()],
             out: Some(out.clone()),
             module_id: None,
             repository: None,
@@ -21,7 +21,11 @@ fn collision_exits_one_and_preserves_existing_file() {
         };
         let error = execute(
             args,
-            |path, metadata| generate_with_id(path, metadata, |_, _| "0123456789ab".into()),
+            |paths, metadata| {
+                generate_with_id(paths.iter().map(PathBuf::as_path), metadata, |_, _| {
+                    "0123456789ab".into()
+                })
+            },
             Vec::new(),
         )
         .unwrap_err();

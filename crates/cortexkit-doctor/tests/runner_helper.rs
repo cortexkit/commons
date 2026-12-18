@@ -24,6 +24,7 @@ struct Fixture {
     _scratch: tempfile::TempDir,
     data: PathBuf,
     config: PathBuf,
+    state: PathBuf,
 }
 
 impl Fixture {
@@ -31,12 +32,15 @@ impl Fixture {
         let scratch = tempfile::tempdir().unwrap();
         let data = scratch.path().join("data");
         let config = scratch.path().join("config");
+        let state = scratch.path().join("state");
         fs::create_dir(&data).unwrap();
         fs::create_dir(&config).unwrap();
+        fs::create_dir(&state).unwrap();
         Self {
             _scratch: scratch,
             data,
             config,
+            state,
         }
     }
 
@@ -61,6 +65,7 @@ impl Fixture {
         Options::new()
             .with_data_home(&self.data)
             .with_config_home(&self.config)
+            .with_state_home(&self.state)
     }
 
     #[cfg(unix)]
@@ -339,7 +344,12 @@ fn runner_helper_environment() {
     if let Some(root) = std::env::var_os(HOME) {
         assert_eq!(std::env::var("OTHER").as_deref(), Ok("not passed"));
         let root = PathBuf::from(root);
-        let (data, config) = resolved_fixture_homes(&root);
+        let (data, config, default_state) = resolved_fixture_homes(&root);
+        let state = if std::env::var_os("CK_DOCTOR_RUNNER_STATE_OVERRIDE").is_some() {
+            root.join("state-override")
+        } else {
+            default_state
+        };
         let program = root.join(program_name("probe"));
         let options = Options::new();
         let expected = BTreeMap::from([
@@ -350,6 +360,10 @@ fn runner_helper_environment() {
             (
                 "XDG_DATA_HOME".to_owned(),
                 data.to_str().unwrap().to_owned(),
+            ),
+            (
+                "XDG_STATE_HOME".to_owned(),
+                state.to_str().unwrap().to_owned(),
             ),
         ]);
         let env = || -> BTreeMap<String, String> {
@@ -368,6 +382,14 @@ fn runner_helper_environment() {
         assert_eq!(env(), expected);
         runner::manifest(&program, &options).unwrap();
         assert_eq!(env(), expected);
+        let explicit = root.join("explicit-state");
+        runner::check(
+            &program,
+            Mode::Quick,
+            &options.clone().with_state_home(&explicit),
+        )
+        .unwrap();
+        assert_eq!(env()["XDG_STATE_HOME"], explicit.to_str().unwrap());
         assert_eq!(
             fix(&program, &finding, &options).unwrap().result(),
             FixResult::Fixed
@@ -397,30 +419,38 @@ fn runner_helper_environment() {
     let fixture = Fixture::new();
     let program = fixture.program("probe");
     let root = program.parent().unwrap();
-    let (data, _) = resolved_fixture_homes(root);
+    let (data, _, _) = resolved_fixture_homes(root);
     fs::create_dir_all(&data).unwrap();
-    let output = Command::new(std::env::current_exe().unwrap())
-        .args(["--exact", "runner_helper_environment", "--nocapture"])
-        .env_clear()
-        .env(HOME, root)
-        .env("HOME", root)
-        .env("APPDATA", root.join("AppData"))
-        .env("TERM", "fixture")
-        .env("OTHER", "not passed")
-        .env(MARKER, "not passed")
-        .env(SWITCH, "not passed")
-        .envs(fixture_prompt_env(root))
-        .output()
-        .unwrap();
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
+    for override_state in [false, true] {
+        let mut command = Command::new(std::env::current_exe().unwrap());
+        command
+            .args(["--exact", "runner_helper_environment", "--nocapture"])
+            .env_clear()
+            .env(HOME, root)
+            .env("HOME", root)
+            .env("APPDATA", root.join("AppData"))
+            .env("TERM", "fixture")
+            .env("OTHER", "not passed")
+            .env(MARKER, "not passed")
+            .env(SWITCH, "not passed")
+            .envs(fixture_prompt_env(root));
+        if override_state {
+            command
+                .env("CK_DOCTOR_RUNNER_STATE_OVERRIDE", "1")
+                .env("XDG_STATE_HOME", root.join("state-override"));
+        }
+        let output = command.output().unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
 
     for options in [
         fixture.options().with_data_home("relative"),
         fixture.options().with_config_home("relative"),
+        fixture.options().with_state_home("relative"),
     ] {
         assert_eq!(
             runner::check(&program, Mode::Quick, &options),
@@ -431,6 +461,11 @@ fn runner_helper_environment() {
     for env in [
         Vec::new(),
         vec![("HOME", "/fixture"), ("XDG_CONFIG_HOME", "relative")],
+        vec![
+            ("XDG_DATA_HOME", root.to_str().unwrap()),
+            ("XDG_CONFIG_HOME", root.to_str().unwrap()),
+            ("XDG_STATE_HOME", "relative"),
+        ],
     ] {
         let output = Command::new(std::env::current_exe().unwrap())
             .args(["--exact", "runner_helper_environment", "--nocapture"])
@@ -447,16 +482,19 @@ fn runner_helper_environment() {
     }
 }
 
-fn resolved_fixture_homes(root: &Path) -> (PathBuf, PathBuf) {
+fn resolved_fixture_homes(root: &Path) -> (PathBuf, PathBuf, PathBuf) {
     #[cfg(unix)]
     {
-        (root.join(".local").join("share"), root.join(".config"))
+        (
+            root.join(".local").join("share"),
+            root.join(".config"),
+            root.join(".local").join("state"),
+        )
     }
-    // On Windows the data home comes from LOCALAPPDATA and the config home from
-    // APPDATA (cortexkit-store-types 0.2.3), so the two differ.
+    // On Windows data and state use LOCALAPPDATA, and config uses APPDATA.
     #[cfg(windows)]
     {
-        (root.join("Local"), root.join("AppData"))
+        (root.join("Local"), root.join("AppData"), root.join("Local"))
     }
 }
 

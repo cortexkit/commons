@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.2
+
+- Accept repeated `--crate` flags and merge templates into one canonical
+  manifest. Require `--out` for multiple crates. Single-crate bytes are unchanged.
+- Add `generate_many` to the library and use `cortexkit-doctor` 0.5.0.
+
 ## 0.3.1
 
 - Use `cortexkit-doctor` 0.4.0. Generated manifest bytes are unchanged.

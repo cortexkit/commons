@@ -88,7 +88,9 @@ impl<'a> ReportInput<'a> {
         self
     }
 
-    /// Include raw log tails; caller order breaks ties between timestamps.
+    /// Include raw log tails from resolved manifest sources. With a `run`
+    /// source, tails may include daemon capture prefixes. Caller order breaks
+    /// ties between event timestamps.
     pub fn with_log_tails(mut self, log_tails: &'a [&'a str]) -> Self {
         self.log_tails = log_tails;
         self

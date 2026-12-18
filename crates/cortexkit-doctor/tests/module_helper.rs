@@ -1,3 +1,5 @@
+// These tests drive the OS prompt hooks, which exist only with the `presence` feature.
+#![cfg(feature = "presence")]
 #![cfg(any(unix, windows))]
 
 use std::ffi::{OsStr, OsString};

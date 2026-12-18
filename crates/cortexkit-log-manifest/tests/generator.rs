@@ -4,7 +4,7 @@ mod generator_contract {
     use std::process::{Command, Output};
 
     use cortexkit_doctor::{LogSource, Manifest, ModuleId, MAX_OUTPUT_BYTES};
-    use cortexkit_log_manifest::{generate, ManifestMetadata};
+    use cortexkit_log_manifest::{generate, generate_many, ManifestMetadata};
 
     const GOLDEN: &[u8] = include_bytes!("fixtures/scan/expected.json");
 
@@ -37,6 +37,99 @@ mod generator_contract {
         assert_eq!(output.status.code(), Some(code), "{stderr}");
         assert!(output.stdout.is_empty());
         stderr.replace('\\', "/")
+    }
+
+    #[test]
+    fn merges_multiple_crates_independently_of_flag_order() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        fs::write(
+            root.join("Cargo.toml"),
+            "[workspace]\nresolver = '2'\nmembers = ['app', 'worker']\n",
+        )
+        .unwrap();
+        let app = root.join("app");
+        let worker = root.join("worker");
+        for (dir, name, source) in [
+            (
+                &app,
+                "app",
+                r#"fn emit() {
+                    tracing::info!("app only");
+                    tracing::info!(target: "common", n_bytes = 12, ok = true, "shared");
+                }"#,
+            ),
+            (
+                &worker,
+                "worker",
+                r#"fn emit() {
+                    tracing::info!("worker only");
+                    tracing::warn!(target: "common", n_bytes = 1, elapsed_ms = 9, "shared");
+                }"#,
+            ),
+        ] {
+            fs::create_dir_all(dir.join("src")).unwrap();
+            fs::write(
+                dir.join("Cargo.toml"),
+                format!("[package]\nname = '{name}'\nversion = '0.0.0'\nedition = '2021'\n"),
+            )
+            .unwrap();
+            fs::write(dir.join("src/lib.rs"), source).unwrap();
+        }
+
+        let mut missing_out = command(root, None);
+        let stderr = assert_exit(
+            missing_out
+                .args(["--crate", "app", "--crate", "worker"])
+                .output()
+                .unwrap(),
+            2,
+        );
+        assert!(stderr.contains("multiple --crate flags require --out"));
+
+        let out = root.join("merged.json");
+        let mut write = command(root, Some(&out));
+        write.args(["--crate", "app", "--crate", "worker"]);
+        assert_exit(metadata_flags(&mut write).output().unwrap(), 0);
+        let bytes = fs::read(&out).unwrap();
+        let manifest = Manifest::decode(&bytes).unwrap();
+        assert_eq!(manifest.templates().len(), 3);
+        for (target, text, fields) in [
+            ("app", "app only", &[][..]),
+            ("worker", "worker only", &[][..]),
+            ("common", "shared", &["n_bytes"][..]),
+        ] {
+            let template = manifest
+                .templates()
+                .iter()
+                .find(|t| t.text() == text)
+                .unwrap();
+            assert_eq!(template.target(), target);
+            assert_eq!(
+                template
+                    .fields()
+                    .iter()
+                    .map(|f| f.name())
+                    .collect::<Vec<_>>(),
+                fields
+            );
+        }
+
+        assert_exit(
+            command(root, Some(&out))
+                .args(["--check", "--crate", "worker", "--crate", "app"])
+                .output()
+                .unwrap(),
+            0,
+        );
+        let metadata = ManifestMetadata::new(
+            manifest.module_id().clone(),
+            manifest.repository(),
+            manifest.logs().to_vec(),
+        );
+        let (reversed, _) = generate_many(&[worker, app], &metadata).unwrap();
+        assert_eq!(reversed.to_canonical_bytes().unwrap(), bytes);
+        assert!(generate_many(&[], &metadata).is_err());
     }
 
     #[test]

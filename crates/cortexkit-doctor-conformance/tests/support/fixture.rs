@@ -33,10 +33,16 @@ mod fixture {
         let mut args: Vec<_> = args.collect();
         let data = PathBuf::from(std::env::var_os("XDG_DATA_HOME").unwrap());
         let config = PathBuf::from(std::env::var_os("XDG_CONFIG_HOME").unwrap());
+        let module_id = ModuleId::new("fixture-module").unwrap();
+        let source = if matches!(mode, "run-log" | "run-log-wrong-glob") {
+            LogSource::run(&module_id)
+        } else {
+            LogSource::new("logs/*.log").unwrap()
+        };
         let manifest = Manifest::new(
-            ModuleId::new("fixture-module").unwrap(),
+            module_id,
             "https://github.com/example/diagnostics",
-            vec![LogSource::new("logs/*.log").unwrap()],
+            vec![source],
             vec![],
         )
         .unwrap();
@@ -77,6 +83,11 @@ mod fixture {
             ("check", "write-config") if !full_check => {
                 fs::write(config.join("settings"), "new").unwrap()
             }
+            ("check", "write-state") if !full_check => {
+                let state = PathBuf::from(std::env::var_os("XDG_STATE_HOME").unwrap());
+                assert_eq!(state, data.with_file_name("state"));
+                fs::write(state.join("journal"), "new").unwrap()
+            }
             ("check", "write-config-in-full-check") if full_check => {
                 fs::write(config.join("settings"), "new").unwrap()
             }
@@ -90,6 +101,13 @@ mod fixture {
                 print!(
                     "{}",
                     canonical.replacen("\"dir\":\"data\"", "\"dir\":\"state\"", 1)
+                );
+                return ExitCode::SUCCESS;
+            }
+            ("manifest", "run-log-wrong-glob") => {
+                print!(
+                    "{}",
+                    canonical.replacen("fixture-module.stderr.log", "*.stderr.log", 1)
                 );
                 return ExitCode::SUCCESS;
             }

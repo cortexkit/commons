@@ -315,6 +315,39 @@ mod wire_contract {
     }
 
     #[test]
+    fn manifest_run_source_requires_own_basename_and_capture_format() {
+        let mut doc = manifest_doc();
+        let module_id = "demo".parse().unwrap();
+        let source = LogSource::run(&module_id);
+        assert_eq!(source.dir(), "run");
+        assert_eq!(source.format(), "subc-stderr/v1");
+        assert_eq!(source.glob(), "demo.stderr.log");
+        doc["logs"][0] = json!(source);
+        assert!(Manifest::decode(doc.to_string().as_bytes()).is_ok());
+
+        for glob in [
+            "other.stderr.log",
+            "../demo.stderr.log",
+            "nested/demo.stderr.log",
+        ] {
+            doc["logs"][0]["glob"] = json!(glob);
+            manifest_error(&doc, DecodeError::Shape);
+        }
+        doc["logs"][0]["glob"] = json!("demo.stderr.log");
+        doc["logs"][0]["format"] = json!("cortexkit-log/v1");
+        manifest_error(&doc, DecodeError::Shape);
+        assert_eq!(
+            Manifest::new(
+                "other".parse().unwrap(),
+                "https://github.com/example/demo",
+                vec![source],
+                vec![],
+            ),
+            Err(DecodeError::Shape)
+        );
+    }
+
+    #[test]
     fn manifest_checks_metadata_grammars_and_secrets() {
         let initial = manifest_doc();
         for glob in [

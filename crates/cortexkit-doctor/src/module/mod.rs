@@ -18,7 +18,10 @@ use crate::{
 };
 use command::{Command, Help};
 
-pub use confirmation::{Hooks, Presence, PublishWithdraw, Timing};
+pub use confirmation::{Hooks, Timing};
+#[cfg(feature = "presence")]
+pub use confirmation::{Presence, PublishWithdraw};
+#[cfg(feature = "presence")]
 pub use subc_presence::{LocalAuthenticationFailure, Outcome, Withdraw};
 pub use terminal::{Terminal, TerminalRead};
 
@@ -272,5 +275,5 @@ impl FixRequest<'_> {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "presence"))]
 mod tests;

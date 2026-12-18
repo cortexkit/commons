@@ -6,7 +6,7 @@ use std::process::ExitCode;
 use clap::Parser;
 use cortexkit_doctor::{LogSource, Manifest, ModuleId, MAX_OUTPUT_BYTES};
 
-use crate::{generate, Diagnostic, GenerateError, ManifestMetadata};
+use crate::{generate_many, Diagnostic, GenerateError, ManifestMetadata};
 
 #[derive(Parser)]
 #[command(version, about)]
@@ -14,10 +14,10 @@ struct Args {
     /// Require the existing manifest to match exactly without writing to it.
     #[arg(long)]
     check: bool,
-    /// Directory containing the package Cargo.toml.
+    /// Directory containing a package Cargo.toml. May be repeated with --out.
     #[arg(long = "crate", value_name = "DIR", default_value = ".")]
-    crate_dir: PathBuf,
-    /// Manifest path (defaults to doctor-manifest.json in the crate directory).
+    crate_dirs: Vec<PathBuf>,
+    /// Manifest path (required when scanning multiple crates).
     #[arg(long, value_name = "PATH")]
     out: Option<PathBuf>,
     #[arg(long, value_name = "ID")]
@@ -53,7 +53,7 @@ impl Failure {
 pub(crate) fn run() -> ExitCode {
     let args = Args::parse();
     let mut stderr = io::stderr().lock();
-    match execute(args, |path, metadata| generate(path, metadata), &mut stderr) {
+    match execute(args, generate_many, &mut stderr) {
         Ok(()) => ExitCode::SUCCESS,
         Err(err) => {
             let _ = writeln!(stderr, "error: {}", err.message());
@@ -65,15 +65,16 @@ pub(crate) fn run() -> ExitCode {
 fn execute(
     args: Args,
     generate: impl FnOnce(
-        &Path,
+        &[PathBuf],
         &ManifestMetadata,
     ) -> Result<(Manifest, Vec<Diagnostic>), GenerateError>,
     mut stderr: impl Write,
 ) -> Result<(), Failure> {
-    let out = args
-        .out
-        .clone()
-        .unwrap_or_else(|| args.crate_dir.join("doctor-manifest.json"));
+    let out = match args.out {
+        Some(path) => path,
+        None if args.crate_dirs.len() == 1 => args.crate_dirs[0].join("doctor-manifest.json"),
+        None => return Err(Failure::Usage("multiple --crate flags require --out")),
+    };
     let needs_existing =
         args.module_id.is_none() || args.repository.is_none() || args.log_globs.is_empty();
     let label = |err: &dyn std::fmt::Display| Failure::Other(format!("{}: {err}", out.display()));
@@ -105,7 +106,7 @@ fn execute(
         return Err(label(&"metadata flags differ from the checked-in manifest"));
     }
 
-    let result = generate(&args.crate_dir, &metadata);
+    let result = generate(&args.crate_dirs, &metadata);
     let diagnostics = match &result {
         Ok((_, diagnostics)) => diagnostics,
         Err(err) => err.diagnostics(),

@@ -30,6 +30,7 @@ pub(super) struct Scratch {
     root: PathBuf,
     data: PathBuf,
     config: PathBuf,
+    state: PathBuf,
 }
 
 impl Scratch {
@@ -42,17 +43,20 @@ impl Scratch {
         let root = directory.path().canonicalize()?;
         let data = root.join("data");
         let config = root.join("config");
+        let state = root.join("state");
         fs::create_dir(&data)?;
         fs::create_dir(&config)?;
         adapter.seed(&data, &config)?;
         if !data.symlink_metadata()?.is_dir() || !config.symlink_metadata()?.is_dir() {
             return Err(io::ErrorKind::NotADirectory.into());
         }
+        fs::create_dir(&state)?;
         Ok(Self {
             _directory: directory,
             root,
             data,
             config,
+            state,
         })
     }
 
@@ -60,6 +64,7 @@ impl Scratch {
         Options::new()
             .with_data_home(&self.data)
             .with_config_home(&self.config)
+            .with_state_home(&self.state)
     }
 
     pub(super) fn data_home(&self) -> &Path {
@@ -73,7 +78,7 @@ impl Scratch {
         #[cfg(windows)]
         let root = crate::windows_fs::root(&self.root).map_err(|_| "snapshot_failed")?;
         let mut snapshot = Snapshot::default();
-        for home in ["data", "config"] {
+        for home in ["data", "config", "state"] {
             snapshot.record(&root, home.as_ref(), home.as_ref())?;
         }
         Ok(snapshot)

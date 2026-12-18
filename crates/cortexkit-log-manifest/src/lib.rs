@@ -1,4 +1,4 @@
-//! Generate a doctor manifest by scanning the Rust source of one Cargo package.
+//! Generate a doctor manifest by scanning the Rust source of Cargo packages.
 
 mod cli;
 mod event;
@@ -76,17 +76,38 @@ pub fn generate(
     crate_dir: impl AsRef<Path>,
     metadata: &ManifestMetadata,
 ) -> Result<(Manifest, Vec<Diagnostic>), GenerateError> {
-    generate_with_id(crate_dir.as_ref(), metadata, template_id)
+    generate_with_id(std::iter::once(crate_dir.as_ref()), metadata, template_id)
 }
 
-fn generate_with_id(
-    crate_dir: &Path,
+/// Scan the explicitly listed packages and merge their templates by id.
+///
+/// The list must not be empty. For the same packages and metadata, the manifest
+/// bytes are independent of the order of the package directories.
+pub fn generate_many(
+    crate_dirs: &[PathBuf],
+    metadata: &ManifestMetadata,
+) -> Result<(Manifest, Vec<Diagnostic>), GenerateError> {
+    generate_with_id(
+        crate_dirs.iter().map(PathBuf::as_path),
+        metadata,
+        template_id,
+    )
+}
+
+fn generate_with_id<'a>(
+    crate_dirs: impl IntoIterator<Item = &'a Path>,
     metadata: &ManifestMetadata,
     id: impl Fn(&str, &str) -> String,
 ) -> Result<(Manifest, Vec<Diagnostic>), GenerateError> {
     let mut scan = scan::Scan::default();
-    let result =
-        scan::package(crate_dir, &mut scan).and_then(|()| assemble(scan.sites, metadata, id));
+    let mut crate_dirs = crate_dirs.into_iter().peekable();
+    let result = if crate_dirs.peek().is_none() {
+        Err("at least one Cargo package directory is required".into())
+    } else {
+        crate_dirs
+            .try_for_each(|crate_dir| scan::package(crate_dir, &mut scan))
+            .and_then(|()| assemble(scan.sites, metadata, id))
+    };
     scan.diagnostics.sort_by(|a, b| {
         (&a.path, a.line, a.column, &a.reason).cmp(&(&b.path, b.line, b.column, &b.reason))
     });

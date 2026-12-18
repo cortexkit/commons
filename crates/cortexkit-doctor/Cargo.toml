@@ -1,6 +1,6 @@
 [package]
 name = "cortexkit-doctor"
-version = "0.4.2"
+version = "0.5.0"
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
@@ -8,6 +8,10 @@ authors.workspace = true
 description = "Validated wire documents for CortexKit module diagnostics"
 
 [features]
+default = ["presence"]
+# The OS confirmation prompt for fixes (Touch ID, Windows Hello, polkit). Without it every fix
+# request is refused `not_confirmed`; a module whose findings all have fix `none` can turn it off.
+presence = ["dep:subc-presence"]
 conformance = []
 # Test-only executable for the runner integration tests, not a doctor API.
 runner-test-fixture = []
@@ -15,6 +19,7 @@ runner-test-fixture = []
 test-vectors = []
 
 [dependencies]
+chrono = { version = "0.4", default-features = false, features = ["std"] }
 cortexkit-log = { version = "0.3.7", path = "../cortexkit-log", default-features = false }
 hmac = "0.12"
 regex = "1"
@@ -29,7 +34,7 @@ serde_jcs = "0.2"
 [target.'cfg(any(unix, windows))'.dependencies]
 cortexkit-store-types = { version = "0.2.2", path = "../cortexkit-store-types" }
 libc = "0.2"
-subc-presence = "0.2"
+subc-presence = { version = "0.2", optional = true }
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = [

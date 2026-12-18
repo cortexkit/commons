@@ -26,9 +26,10 @@ is unchanged and does not emit template ids.
   (zero-based) and opens SQLite only with `immutable=1` when neither `-wal` nor
   `-shm` exists; otherwise it returns `store.in_use` because even a `mode=ro`
   reader in WAL mode can write its read mark to `-shm` while the module runs.
-  The runner clears the environment and sets only `XDG_DATA_HOME` and
-  `XDG_CONFIG_HOME`, leaving `HOME` unset; checks must not look for stores
-  outside those roots, including a module's old storage location.
+  The runner clears the environment and sets only `XDG_DATA_HOME`,
+  `XDG_CONFIG_HOME`, and `XDG_STATE_HOME`, leaving `HOME` unset; checks must
+  not look for stores outside those roots, including a module's old storage
+  location.
 - [pinned] `<program> doctor check --full --json` emits the same `CheckOutput`
   document and includes the quick findings. A full check may take up to 30
   minutes and changes nothing; the same read-only and `store.in_use` rules
@@ -217,6 +218,10 @@ the callback result with `FixOutcome::fixed(Vec<Evidence>)` or
   a truncation marker. The helper keeps the withdrawal handle published by the
   prompt. After 120 seconds it withdraws the handle if published, refuses
   `not_confirmed` without joining the thread, and ignores a late result.
+- The OS prompt is the crate's default `presence` feature. A module built
+  without it links no `subc-presence` code, and its helper refuses every fix
+  request `not_confirmed` after the first check, without asking or opening a
+  terminal. Only a module whose findings all have fix `none` turns it off.
 - [pinned] Only `Outcome::Approved` confirms. `Declined`,
   `LocalAuthenticationError` with failure `Declined`, and
   `AuthorizedWithoutPrompt` refuse `not_confirmed` without fallback; a policy
@@ -309,11 +314,15 @@ not take a cancel handle. `check_cancellable` otherwise uses the same
 arguments, limits, and output interpretation as `check`.
 
 - [pinned] The runner clears the environment and sets absolute
-  `XDG_DATA_HOME` and `XDG_CONFIG_HOME`. It uses the supplied homes, or resolves
-  them with `cortexkit_store_types::resolve_data_home` and
-  `cortexkit_store_types::resolve_config_home`. A relative result refuses to
-  run with `home_relative`; there is no state home. The runner passes no other
-  variables to `check` or `manifest`. For `fix` it also preserves these prompt
+  `XDG_DATA_HOME`, `XDG_CONFIG_HOME`, and `XDG_STATE_HOME`. Supplied homes take
+  precedence. The defaults for data and config are
+  `cortexkit_store_types::resolve_data_home` and
+  `cortexkit_store_types::resolve_config_home`. The state home uses the first
+  applicable nonempty value: `XDG_STATE_HOME`; on Windows, `LOCALAPPDATA` or
+  `USERPROFILE` with `AppData/Local` appended; then `HOME` with `.local/state`
+  appended. An unresolved or relative home refuses to run with `home_relative`.
+  The runner passes no other variables to `check` or `manifest`. For `fix`
+  it also preserves these prompt
   variables when set: on Linux `DBUS_SESSION_BUS_ADDRESS`, `XDG_RUNTIME_DIR`,
   `DISPLAY`, and `WAYLAND_DISPLAY`; on macOS none. macOS itself can add
   `__CF_USER_TEXT_ENCODING` at process startup; the runner does not pass it.
@@ -417,13 +426,22 @@ as `signal` and a normal exit code as `exit_code`.
   `[A-Za-z0-9._-]{1,100}`. The repo is not `.` or `..` and does not end in
   `.git`. No extra path, query, or fragment is allowed. The module id, owner,
   and repo are subject to the structural-string secret check.
-- [pinned] `logs` contains 1 to 8 `LogSource` objects. Each has `dir: "data"`,
-  `format: "cortexkit-log/v1"`, and a `glob` of 1 to 256 bytes relative to
+- [pinned] `logs` contains 1 to 8 `LogSource` objects. A `dir: "data"` source
+  has `format: "cortexkit-log/v1"` and a `glob` of 1 to 256 bytes relative to
   the module's data directory. Every `/`-separated segment is nonempty,
   consists of `[A-Za-z0-9._*-]`, and is not `.` or `..`. Absolute paths and
-  `**` are invalid. Syntactic validation does not constrain filesystem
-  resolution: `ck` must confine resolved matches to the module's data
-  directory, including when resolving symlinks, before reading any log.
+  `**` are invalid. A `dir: "run"` source has `format: "subc-stderr/v1"` and
+  its `glob` must be exactly `<module_id>.stderr.log`, using the manifest's
+  `module_id`. It identifies the daemon's capture at
+  `<XDG_DATA_HOME>/cortexkit/run/logs/<module_id>.stderr.log`.
+- [pinned] The caller (`ck`) resolves the paths, reads the files, and passes
+  raw tails to `ReportInput::with_log_tails`; the report builder does no file
+  I/O. The caller must confine resolved paths to their declared roots (the
+  module's data directory or `<XDG_DATA_HOME>/cortexkit/run/logs`), including
+  when resolving symlinks, before reading. For `subc-stderr/v1` the daemon
+  prefixes each captured stdout or stderr line with its capture time as
+  `YYYY-MM-DDTHH:MM:SS.mmmZ` and one ASCII space, followed by the child's line
+  and LF. Older captures can contain unstamped lines.
 - [pinned] `templates` is an array sorted by unique id. A `Template` has
   `id`, `target`, `text`, and `fields`. A target takes 1 to 256 UTF-8 bytes;
   text takes 1 to 1024. Neither permits a control character. `TemplateField`
@@ -454,12 +472,13 @@ as `signal` and a normal exit code as `exit_code`.
 ### Generating the file
 
 - [pinned] Generate the file with `cortexkit-log-manifest` rather than writing
-  templates by hand. The generator scans one crate's lib and bin targets as
-  Cargo resolves them. It uses explicit `[lib]` and `[[bin]]` names and paths
+  templates by hand. The generator scans the selected crates' lib and bin
+  targets as Cargo resolves them. It uses explicit `[lib]` and `[[bin]]` names and paths
   and auto-discovers `src/lib.rs`, `src/main.rs`, `src/bin/<name>.rs`, and
   `src/bin/<name>/main.rs` as applicable, honoring `autobins = false`.
   It excludes `tests/`, `benches/`, `examples/`, and `#[cfg(test)]` items,
-  but includes other cfg-gated modules. Other crates contribute no templates.
+  but includes other cfg-gated modules. Unselected crates, including dependencies,
+  contribute no templates.
 - [pinned] Recognition is syntactic: the generator looks for `trace!`,
   `debug!`, `info!`, `warn!`, `error!`, and `event!`, bare or
   `tracing::`-qualified. It does not resolve names. It includes a local macro
@@ -484,14 +503,17 @@ as `signal` and a normal exit code as `exit_code`.
   a supported macro name followed by `!` inside another invocation's tokens.
   Each skip is printed to stderr as `path:line: <reason>` and does not fail
   `--check`. Adopting the contract requires no rewrite of logging calls.
-- [pinned] Calls with equal target and text merge, even across levels. The
-  merged field list is the intersection of their kinded fields. If two
+- [pinned] Calls with equal target and text merge, even across levels and crates.
+  The merged field list is the intersection of their kinded fields. If two
   unequal target-and-text pairs get the same id, write mode exits 1 and
   names both call sites without touching the file; `--check` also fails.
-- [pinned] The command accepts `--check`, `--crate <dir>`, `--out <path>`,
+- [pinned] The command accepts `--check`, repeated `--crate <dir>`, `--out <path>`,
   `--module-id <id>`, `--repository <url>`, and repeated `--log-glob <glob>`.
-  The crate defaults to `.` and the output to `doctor-manifest.json` at the
-  crate root. In write mode, flags replace the corresponding metadata;
+  The crate defaults to `.`. With one crate, the output defaults to
+  `doctor-manifest.json` at the crate root and generation is unchanged. With
+  several crates, `--out` is required. The order of `--crate` flags does not
+  affect the canonical manifest bytes or the templates digest.
+  In write mode, flags replace the corresponding metadata;
   otherwise the file supplies it. Creating a manifest without this metadata
   is a usage error (exit 2). An invalid or oversized result exits 1 without
   touching the file. `--check` validates the checked-in file, then compares
@@ -514,7 +536,12 @@ as `signal` and a normal exit code as `exit_code`.
   targets use `<module>.<target>`, and dependency events use
   `<module>.dep.<crate>`. All are admitted under that same rule. The input
   has already passed through the built-in `cortexkit-log` redaction (see §7)
-  and any module-specific log redactor.
+  and any module-specific log redactor. If the manifest declares a `run`
+  source, the builder also accepts lines with one valid `subc-stderr/v1`
+  capture prefix before an otherwise valid `cortexkit-log/v1` line. The
+  inner line supplies the time, level, logger, and body. Raw text that does
+  not parse as a module log (including capture notices) is omitted, not
+  matched against templates.
 - [pinned] Match the template text against the start of the line's body,
   with each backslash in the template doubled as the log writer does. The
   match must end at the end of the body or just before the space introducing
@@ -646,7 +673,8 @@ or emits the original value to resolve a collision.
 ## 9. Checking an adopter with the conformance kit
 
 - [pinned] `cortexkit-doctor-conformance` runs a module program through an
-  adapter. The adapter seeds scratch data and config homes and may name a
+  adapter. The adapter seeds scratch data and config homes; the kit creates
+  an empty scratch state home. The adapter may name a
   quick fixable finding id, a full-only fixable id (`full_fixable_id()`), and
   a `needs_stop` id. A `needs_stop` id needs a liveness signal: a pid file
   (decimal pid and LF) or a `FlockFile` lock at a path relative to the data
@@ -673,14 +701,14 @@ or emits the original value to resolve a collision.
   `unsafe_liveness_path` without writing anything.
 - [pinned] Each rule gets newly seeded homes. If a fix needs the stand-in,
   start it before the before snapshot and stop it only after the after
-  snapshot. Compare both home trees without following symlinks. The relative
+  snapshot. Compare all three home trees without following symlinks. The relative
   paths, entry types, symlink and junction target strings, regular-file lengths,
   and regular-file SHA-256 hashes must match. Never open other entry types
   such as FIFOs, sockets, and devices, or read unrecognized Windows reparse
   points; fail with `unsupported_entry`.
 - [pinned] `output.valid` checks that the quick check output decodes.
-  `check.read_only` checks that the quick check changes neither home.
-  `check.full` checks that a full check decodes and changes neither home.
+  `check.read_only` checks that the quick check leaves all three homes unchanged.
+  `check.full` checks that a full check decodes and leaves all three homes unchanged.
   None of these rules uses the stand-in. `fix.stale_digest` and
   `fix.no_terminal` use the quick fixable id; `fix.module_running` uses the
   `needs_stop` id. `fix.full_recheck` uses the full-only fixable id. A named
