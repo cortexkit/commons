@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.18.0
+
+- `ProviderUsage` gains `person_id`, serialized as `personId` and omitted when
+  unset: the person within `account` an entry describes, for providers where
+  one account (a shared workspace) holds several people with their own
+  allowances. Two entries with the same `provider` and `account` and different
+  `person_id` are different allowances. Absence means the person isn't known,
+  never "the same person as another entry".
+
 ## 0.17.0
 
 - `RateWindow` gains `model_scope`, serialized as `modelScope` and omitted when
