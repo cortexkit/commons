@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.15.39
+
+- Add `params.tools_missing: "omit"` and its `tool-catalog-tools-omit/v1`
+  capability (`CATALOG_TOOLS_OMIT`), advertised alongside
+  `tool-catalog-tools/v1`. `catalog::select_tools_omitting` returns a
+  `ToolSelection`: served `tools` stay in provider order, and `omitted` is
+  present, possibly empty, exactly for `"omit"`, listing unserved names in
+  request order. `select_tools` keeps refusing unserved names; shape errors and
+  repeats still refuse under `"omit"`, and `check_tools_param` validates the new
+  key. The contract text and the code ship together, with omit and
+  `params.direct` cases added to `catalog-tools.json`.
+
 ## 0.15.38
 
 - One tool-result limit for the stack (§4.5): `result::MAX_MODEL_VISIBLE_BYTES`

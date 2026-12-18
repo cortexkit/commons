@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.15.44
+
+- Pin `cortexkit-role-tool-provider` 0.15.39 (`params.tools_missing: "omit"`
+  selection and vectors). Existing live catalog-tools cases are unchanged.
+
 ## 0.15.43
 
 - Pin `cortexkit-role-tool-provider` 0.15.38 (51,200-byte and 2,000-line

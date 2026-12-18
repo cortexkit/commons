@@ -76,6 +76,11 @@ pub const CATALOG_MODEL: &str = "tool-catalog-model/v1";
 /// ordinary catalog requests.
 pub const CATALOG_TOOLS: &str = "tool-catalog-tools/v1";
 
+/// The optional `role.describe` capability for accepting
+/// `params.tools_missing: "omit"` alongside `params.tools` on ordinary catalog
+/// requests.
+pub const CATALOG_TOOLS_OMIT: &str = "tool-catalog-tools-omit/v1";
+
 /// The optional `role.describe` capability for accepting `params.direct` on
 /// ordinary catalog requests.
 pub const CATALOG_DIRECT: &str = "tool-catalog-direct/v1";

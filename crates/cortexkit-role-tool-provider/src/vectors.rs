@@ -95,7 +95,8 @@ pub const CATALOG_CAPABILITIES_JSON: &str =
 pub const CATALOG_MODEL_JSON: &str =
     include_str!("../test-vectors/tool-provider-v1/catalog-model.json");
 
-/// The optional tool list's accepted and refused requests.
+/// The optional tool list's accepted and refused requests, including
+/// `params.tools_missing: "omit"` selections and their omitted names.
 pub const CATALOG_TOOLS_JSON: &str =
     include_str!("../test-vectors/tool-provider-v1/catalog-tools.json");
 /// Accepted and refused requests to narrow a tool list to direct tools.

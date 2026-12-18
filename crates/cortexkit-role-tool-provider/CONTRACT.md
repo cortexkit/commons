@@ -505,7 +505,9 @@ responsibilities, not behaviors checked by this provider kit.
         empty, and `detail.field: "params.tools[<i>]"`, with `<i>` the
         zero-based index, for an element that is not a string, is empty,
         repeats an earlier element, or names a tool that request would not
-        serve. The first offending element is the one named. Shape checks are
+        serve. The first offending element is the one named. A request with
+        `params.tools_missing: "omit"` (below) leaves an unserved name out
+        instead of refusing it; every other refusal here stays. Shape checks are
         `catalog::check_tools_param`; selection is `catalog::select_tools`.
         `test-vectors/tool-provider-v1/catalog-tools.json` pins the
         acceptance and refusal forms.
@@ -527,6 +529,42 @@ responsibilities, not behaviors checked by this provider kit.
         in that plan item's `params`, like any other per-provider param. A
         change to the list changes the item's params, so a runner fetches the
         item again at its next refresh.
+    - [pinned] `params.tools_missing` says what to do with a name in
+      `params.tools` that the request would not serve: a tool that was
+      renamed or removed, or a plugin tool the agent no longer has. Its only
+      value is the string `"omit"`. Without the key, such a name is refused
+      as above. The rule exists so one stale name in a saved plan costs that
+      one tool, not the provider's whole catalog.
+      - With `"omit"`, the provider leaves every unserved name out of the
+        selection and answers the rest as `params.tools` would. The reply
+        gains `omitted`: the left-out names, in the order the request listed
+        them. It is present, possibly empty, exactly when the request sent
+        `"omit"`, and absent otherwise, so no existing reader sees a new
+        member. If every name is unserved, the reply holds no tools and lists
+        them all in `omitted`. Shape refusals (a value that is not an array
+        or is empty, an element that is not a string, is empty, or repeats an
+        earlier element) still refuse as above, as does any value other than
+        `"omit"` (`detail.field: "params.tools_missing"`).
+      - Everything else follows the served selection: `catalog_digest` and a
+        requested `system_text` cover only the served tools, and
+        `params.direct` narrows them. A `direct` name that was omitted is
+        simply absent from the reply. A name hidden by `params.text_override`
+        counts as unserved and is omitted.
+      - The key requires `params.tools` in the same request
+        (`detail.field: "params.tools_missing"` otherwise). A provider accepts
+        it by advertising `tool-catalog-tools-omit/v1` (`CATALOG_TOOLS_OMIT`)
+        in `role.describe` capabilities, alongside `tool-catalog-tools/v1`.
+        A consumer sends it only to a provider advertising that token. A
+        provider without the token refuses the key as undocumented, by the
+        rule above.
+      - A consumer that sends `"omit"` should report `omitted` names where a
+        person can see them, such as its log or plan status, so a stale plan
+        is fixed rather than silently narrowed.
+      - Selection honouring the key is `catalog::select_tools_omitting`,
+        which returns the served tools and the omitted names;
+        `catalog::select_tools` keeps refusing as before.
+        `test-vectors/tool-provider-v1/catalog-tools.json` pins the
+        omit forms beside the refusal forms.
     - [pinned] `params.direct` is an array of distinct, non-empty strings,
       each a name in `params.tools`. It may be empty, but it requires
       `params.tools` in the same request.
@@ -575,7 +613,8 @@ responsibilities, not behaviors checked by this provider kit.
         and requested system text, and can hide tools. It applies before
         `params.tools` and `params.direct`, so the full answer for selection
         and entry comparison is the overridden answer. A selected name hidden
-        by the override gets the existing unknown-name refusal. The override
+        by the override gets the existing unknown-name refusal, or is omitted
+        under `params.tools_missing: "omit"`. The override
         does not change call admission, which still uses the tool's major
         version.
       - A provider that caches catalog answers includes the override name in

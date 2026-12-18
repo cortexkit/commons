@@ -117,11 +117,15 @@ pub fn check_model_param(params: &Map<String, Value>) -> Result<(), ErrorBody> {
 }
 
 /// Check the optional `params.tools` list's shape without a served catalog.
+/// Also validate `params.tools_missing` when it is present.
 ///
-/// Providers advertise [`crate::CATALOG_TOOLS`] to accept this list. Use
-/// [`select_tools`] to check both shape and availability in request order.
+/// Providers advertise [`crate::CATALOG_TOOLS`] to accept this list and
+/// [`crate::CATALOG_TOOLS_OMIT`] to accept `"omit"`. Use [`select_tools`] to
+/// check both shape and availability in request order, refusing every unserved
+/// name, or [`select_tools_omitting`] to honour `"omit"`.
 pub fn check_tools_param(params: &Map<String, Value>) -> Result<(), ErrorBody> {
-    requested_tool_names(params, None).map(|_| ())
+    let omit_unserved = tools_missing_omits(params)?;
+    requested_tool_names(params, None, omit_unserved).map(|_| ())
 }
 
 /// Select the named tools in provider order, or return every tool if the list
@@ -129,28 +133,96 @@ pub fn check_tools_param(params: &Map<String, Value>) -> Result<(), ErrorBody> {
 /// preset and all other parameters.
 ///
 /// This checks the full list itself: an unserved name before a malformed
-/// element must be reported before the later shape error.
+/// element must be reported before the later shape error. It always refuses an
+/// unserved name, even if the request carries `params.tools_missing: "omit"`;
+/// use [`select_tools_omitting`] to honour that key.
 pub fn select_tools<'a>(
     params: &Map<String, Value>,
     tools: &'a [CatalogTool],
 ) -> Result<Vec<&'a CatalogTool>, ErrorBody> {
-    let selected = requested_tool_names(params, Some(tools))?;
-    Ok(tools
+    Ok(select_tools_with_policy(params, tools, false)?.tools)
+}
+
+/// The tools selected for a catalog reply and any requested names left out.
+#[derive(Debug)]
+pub struct ToolSelection<'a> {
+    /// Served tools in the provider's catalog order.
+    pub tools: Vec<&'a CatalogTool>,
+    /// Unserved names in request order. This is `Some`, possibly empty, exactly
+    /// when the request sent `params.tools_missing: "omit"`.
+    pub omitted: Option<Vec<String>>,
+}
+
+/// Select named tools in provider order, honouring `params.tools_missing`.
+///
+/// Without that key this has the same result and refusals as [`select_tools`],
+/// with `omitted` set to `None`. With `"omit"`, unserved names are left out and
+/// returned in `omitted` in request order. Any other value, or `"omit"` without
+/// `params.tools`, is refused naming `params.tools_missing`. Providers advertise
+/// [`crate::CATALOG_TOOLS_OMIT`] alongside [`crate::CATALOG_TOOLS`] to accept it.
+pub fn select_tools_omitting<'a>(
+    params: &Map<String, Value>,
+    tools: &'a [CatalogTool],
+) -> Result<ToolSelection<'a>, ErrorBody> {
+    let omit_unserved = tools_missing_omits(params)?;
+    select_tools_with_policy(params, tools, omit_unserved)
+}
+
+fn tools_missing_omits(params: &Map<String, Value>) -> Result<bool, ErrorBody> {
+    let Some(value) = params.get("tools_missing") else {
+        return Ok(false);
+    };
+    if value.as_str() != Some("omit") {
+        return Err(errors::invalid_request(
+            "params.tools_missing",
+            "tools_missing must be the string \"omit\"",
+        ));
+    }
+    if !params.contains_key("tools") {
+        return Err(errors::invalid_request(
+            "params.tools_missing",
+            "tools_missing requires params.tools",
+        ));
+    }
+    Ok(true)
+}
+
+fn select_tools_with_policy<'a>(
+    params: &Map<String, Value>,
+    tools: &'a [CatalogTool],
+    omit_unserved: bool,
+) -> Result<ToolSelection<'a>, ErrorBody> {
+    let requested = requested_tool_names(params, Some(tools), omit_unserved)?;
+    let selected = tools
         .iter()
         .filter(|tool| {
-            selected
+            requested
+                .names
                 .as_ref()
                 .is_none_or(|names| names.contains(tool.name.as_str()))
         })
-        .collect())
+        .collect();
+    Ok(ToolSelection {
+        tools: selected,
+        omitted: omit_unserved.then_some(requested.omitted),
+    })
+}
+
+struct RequestedToolNames<'a> {
+    names: Option<HashSet<&'a str>>,
+    omitted: Vec<String>,
 }
 
 fn requested_tool_names<'a>(
     params: &'a Map<String, Value>,
     tools: Option<&[CatalogTool]>,
-) -> Result<Option<HashSet<&'a str>>, ErrorBody> {
+    omit_unserved: bool,
+) -> Result<RequestedToolNames<'a>, ErrorBody> {
     let Some(list) = params.get("tools") else {
-        return Ok(None);
+        return Ok(RequestedToolNames {
+            names: None,
+            omitted: Vec::new(),
+        });
     };
     let list = list
         .as_array()
@@ -165,6 +237,7 @@ fn requested_tool_names<'a>(
             .collect::<HashSet<_>>()
     });
     let mut names = HashSet::new();
+    let mut omitted = Vec::new();
     for (index, entry) in list.iter().enumerate() {
         let refusal = |message| errors::invalid_request(&format!("params.tools[{index}]"), message);
         let name = entry
@@ -175,10 +248,17 @@ fn requested_tool_names<'a>(
             return Err(refusal("tool name is repeated"));
         }
         if served.as_ref().is_some_and(|served| !served.contains(name)) {
-            return Err(refusal("this request does not serve the named tool"));
+            if omit_unserved {
+                omitted.push(name.to_owned());
+            } else {
+                return Err(refusal("this request does not serve the named tool"));
+            }
         }
     }
-    Ok(Some(names))
+    Ok(RequestedToolNames {
+        names: Some(names),
+        omitted,
+    })
 }
 
 /// Check the optional `params.direct` list against the same request's `params.tools`.
@@ -212,7 +292,8 @@ fn requested_direct_names(params: &Map<String, Value>) -> Result<Option<HashSet<
     let list = list
         .as_array()
         .ok_or_else(|| errors::invalid_request("params.direct", "direct must be an array"))?;
-    let tools = requested_tool_names(params, None)?
+    let tools = requested_tool_names(params, None, false)?
+        .names
         .ok_or_else(|| errors::invalid_request("params.direct", "direct requires params.tools"))?;
     let mut names = HashSet::new();
     for (index, entry) in list.iter().enumerate() {
@@ -1941,6 +2022,9 @@ mod tests {
             let params = case["params"].as_object().unwrap();
             assert!(check_tools_param(params).is_ok(), "{}", case["name"]);
             let selected = select_tools(params, &served).unwrap();
+            let selection = select_tools_omitting(params, &served).unwrap();
+            assert_eq!(selection.tools, selected, "{}", case["name"]);
+            assert_eq!(selection.omitted, None, "{}", case["name"]);
             let names: Vec<_> = selected.iter().map(|tool| &tool.name).collect();
             assert_eq!(json!(names), case["selected"], "{}", case["name"]);
         }
@@ -1949,10 +2033,93 @@ mod tests {
             let params = case["params"].as_object().unwrap();
             assert_tools_refusal(case, check_tools_param(params).unwrap_err());
             assert_tools_refusal(case, select_tools(params, &served).unwrap_err());
+            assert_tools_refusal(case, select_tools_omitting(params, &served).unwrap_err());
         }
         let params = unserved["params"].as_object().unwrap();
         assert!(check_tools_param(params).is_ok());
         assert_tools_refusal(unserved, select_tools(params, &served).unwrap_err());
+        assert_tools_refusal(
+            unserved,
+            select_tools_omitting(params, &served).unwrap_err(),
+        );
+    }
+
+    #[test]
+    fn catalog_tools_omit_vectors_check_selection_and_refusals() {
+        let vectors = vectors::load("catalog-tools.json");
+        let served: Vec<_> = vectors["served"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|name| CatalogTool {
+                name: name.as_str().unwrap().into(),
+                ..CatalogTool::default()
+            })
+            .collect();
+        for case in vectors["omit"]["accept"].as_array().unwrap() {
+            let params = case["params"].as_object().unwrap();
+            assert!(check_tools_param(params).is_ok(), "{}", case["name"]);
+            let selection = select_tools_omitting(params, &served).unwrap();
+            assert_eq!(
+                json!(&selection.omitted),
+                case["omitted"],
+                "{}",
+                case["name"]
+            );
+            let selected = if params.contains_key("direct") {
+                assert!(check_direct_param(params).is_ok(), "{}", case["name"]);
+                select_direct(params, &selection.tools).unwrap()
+            } else {
+                selection.tools.clone()
+            };
+            let names: Vec<_> = selected.iter().map(|tool| &tool.name).collect();
+            assert_eq!(json!(names), case["selected"], "{}", case["name"]);
+        }
+        for case in vectors["omit"]["refuse"].as_array().unwrap() {
+            let params = case["params"].as_object().unwrap();
+            assert_tools_refusal(case, check_tools_param(params).unwrap_err());
+            assert_tools_refusal(case, select_tools_omitting(params, &served).unwrap_err());
+        }
+        for case in vectors["refuse"].as_array().unwrap() {
+            let mut params = case["params"].as_object().unwrap().clone();
+            params.insert("tools_missing".into(), json!("omit"));
+            assert_tools_refusal(case, check_tools_param(&params).unwrap_err());
+            assert_tools_refusal(case, select_tools_omitting(&params, &served).unwrap_err());
+        }
+        for value in [json!(null), json!(true), json!("Omit"), json!(["omit"])] {
+            let params = json!({"tools": ["example_read"], "tools_missing": value});
+            let params = params.as_object().unwrap();
+            for result in [
+                check_tools_param(params),
+                select_tools_omitting(params, &served).map(|_| ()),
+            ] {
+                assert_eq!(
+                    errors::invalid_request_field(&result.unwrap_err()),
+                    Some("params.tools_missing"),
+                    "{value}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn catalog_tools_select_tools_still_refuses_an_unserved_name_with_omit() {
+        let vectors = vectors::load("catalog-tools.json");
+        let served: Vec<_> = vectors["served"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|name| CatalogTool {
+                name: name.as_str().unwrap().into(),
+                ..CatalogTool::default()
+            })
+            .collect();
+        let case = &vectors["omit"]["accept"][0];
+        let params = case["params"].as_object().unwrap();
+        assert_eq!(
+            errors::invalid_request_field(&select_tools(params, &served).unwrap_err()),
+            Some("params.tools[1]")
+        );
     }
 
     #[test]
@@ -2067,6 +2234,12 @@ mod tests {
         assert_eq!(
             errors::invalid_request_field(&select_tools(params, &served).unwrap_err()),
             Some("params.tools[0]")
+        );
+        let mut params = params.clone();
+        params.insert("tools_missing".into(), json!("omit"));
+        assert_eq!(
+            errors::invalid_request_field(&select_tools_omitting(&params, &served).unwrap_err()),
+            Some("params.tools[1]")
         );
     }
 

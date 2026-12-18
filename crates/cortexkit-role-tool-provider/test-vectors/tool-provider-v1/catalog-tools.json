@@ -1,5 +1,5 @@
 {
-  "_about": "Optional params.tools narrows the ordinary catalog to distinct non-empty names in provider order. Malformed lists and unserved names are refused at the first offending field.",
+  "_about": "Optional params.tools narrows the ordinary catalog to distinct non-empty names in provider order. Malformed lists are refused at the first offending field. Unserved names are refused by default or listed in omitted under params.tools_missing: omit.",
   "served": ["example_read", "example_write", "example_find"],
   "accept": [
     {
@@ -18,6 +18,51 @@
       "selected": ["example_read", "example_find"]
     }
   ],
+  "omit": {
+    "accept": [
+      {
+        "name": "one stale name is omitted and served names keep provider order",
+        "params": {"tools": ["example_find", "example_unserved", "example_read"], "tools_missing": "omit"},
+        "selected": ["example_read", "example_find"],
+        "omitted": ["example_unserved"]
+      },
+      {
+        "name": "every unserved name is omitted in request order",
+        "params": {"tools": ["example_retired", "example_unserved"], "tools_missing": "omit"},
+        "selected": [],
+        "omitted": ["example_retired", "example_unserved"]
+      },
+      {
+        "name": "omit with no unserved names returns an empty omitted list",
+        "params": {"tools": ["example_find", "example_read"], "tools_missing": "omit"},
+        "selected": ["example_read", "example_find"],
+        "omitted": []
+      },
+      {
+        "name": "an omitted direct name is absent from the direct selection",
+        "params": {"tools": ["example_read", "example_unserved", "example_find"], "tools_missing": "omit", "direct": ["example_unserved", "example_find"]},
+        "selected": ["example_find"],
+        "omitted": ["example_unserved"]
+      }
+    ],
+    "refuse": [
+      {
+        "name": "tools_missing value is not omit",
+        "params": {"tools": ["example_read"], "tools_missing": "refuse"},
+        "error": {"code": "invalid_request", "detail": {"field": "params.tools_missing"}}
+      },
+      {
+        "name": "tools_missing requires params.tools",
+        "params": {"tools_missing": "omit"},
+        "error": {"code": "invalid_request", "detail": {"field": "params.tools_missing"}}
+      },
+      {
+        "name": "omit still refuses a repeated element at its index",
+        "params": {"tools": ["example_unserved", "example_unserved"], "tools_missing": "omit"},
+        "error": {"code": "invalid_request", "detail": {"field": "params.tools[1]"}}
+      }
+    ]
+  },
   "refuse": [
     {
       "name": "not an array",
