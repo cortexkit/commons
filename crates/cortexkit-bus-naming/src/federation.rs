@@ -46,6 +46,8 @@ pub const VAULT_MANIFEST_ACTIVE_BUCKET: &str = "vault-manifest-active";
 pub const VAULT_MANIFEST_ACTIVE_STREAM: &str = "KV_vault-manifest-active";
 pub const VAULT_RECOVERY_KEY_BUCKET: &str = "vault-recovery-key";
 pub const VAULT_RECOVERY_KEY_STREAM: &str = "KV_vault-recovery-key";
+pub const VAULT_SYNCED_ITEMS_BUCKET: &str = "vault-synced-items";
+pub const VAULT_SYNCED_ITEMS_STREAM: &str = "KV_vault-synced-items";
 pub const SPEND_TOTALS_BUCKET: &str = "astrocyte-spend-totals";
 pub const SPEND_TOTALS_STREAM: &str = "KV_astrocyte-spend-totals";
 pub const FLEET_RECORDS_BUCKET: &str = "fleet-records";
@@ -56,6 +58,8 @@ pub const CUTS_BUCKET: &str = "cuts";
 pub const CUTS_STREAM: &str = "OBJ_cuts";
 
 const VAULT_SHARED_LOGINS_MAX_MESSAGE_SIZE: i32 = 256 * 1024;
+const VAULT_SYNCED_ITEMS_MAX_MESSAGE_SIZE: i32 = 256 * 1024;
+const VAULT_SYNCED_ITEMS_MAX_BYTES: u64 = 64 * MIB;
 
 // Bound consumers per hub stream without crowding out readers from multiple
 // computers, including overlapping consumers when those readers reconnect.
@@ -73,7 +77,8 @@ const HUB_FLEET_OUTBOX_MODULE: &str = "cingulate";
 
 /// Module IDs with direct hub access.
 /// The vault module uses [`VAULT_SHARED_LOGINS_STREAM`], [`VAULT_MANIFEST_ACTIVE_STREAM`],
-/// and [`VAULT_RECOVERY_KEY_STREAM`]; the manifest reader uses only [`VAULT_MANIFEST_ACTIVE_STREAM`];
+/// [`VAULT_RECOVERY_KEY_STREAM`], and [`VAULT_SYNCED_ITEMS_STREAM`]; the manifest
+/// reader uses only [`VAULT_MANIFEST_ACTIVE_STREAM`];
 /// the spending tracker uses only [`SPEND_TOTALS_STREAM`]. The fleet carrier
 /// and outbox use [`FLEET_RECORDS_STREAM`] and [`FLEET_RECORD_RESULTS_STREAM`].
 pub const HUB_MODULES: [&str; 9] = [
@@ -408,6 +413,19 @@ pub fn vault_recovery_key_bucket(hub: HubKind) -> KvBucketSpec {
     )
 }
 
+/// Stores vault secrets-sync items under `{box}.key` or `{box}.{recipient}`.
+/// Both `box` and `recipient` are canonical [`BoxId`]s.
+pub fn vault_synced_items_bucket(hub: HubKind) -> KvBucketSpec {
+    hub_kv_bucket(
+        hub,
+        StreamKind::KvVaultSyncedItems,
+        VAULT_SYNCED_ITEMS_BUCKET,
+        VAULT_SYNCED_ITEMS_STREAM,
+        VAULT_SYNCED_ITEMS_MAX_MESSAGE_SIZE,
+        VAULT_SYNCED_ITEMS_MAX_BYTES,
+    )
+}
+
 /// Stores each computer's latest spending totals under its canonical [`BoxId`],
 /// so every computer can count the others' spend against shared limits.
 pub fn spend_totals_bucket(hub: HubKind) -> KvBucketSpec {
@@ -502,6 +520,7 @@ pub fn hub_streams(box_id: &BoxId, hub_name: &HubName, hub: HubKind) -> Vec<HubS
         vault_shared_logins_bucket(hub).backing_stream,
         vault_manifest_active_bucket(hub).backing_stream,
         vault_recovery_key_bucket(hub).backing_stream,
+        vault_synced_items_bucket(hub).backing_stream,
         spend_totals_bucket(hub).backing_stream,
         fleet_records_bucket(hub).backing_stream,
         fleet_record_results_bucket(hub).backing_stream,
@@ -547,6 +566,7 @@ pub fn leaf_user_grant(box_id: &BoxId, hub_name: &HubName) -> LeafUserGrant {
         format!("{HUB_API_PREFIX}.$KV.{VAULT_SHARED_LOGINS_BUCKET}.{box_id}.>"),
         format!("{HUB_API_PREFIX}.$KV.{VAULT_MANIFEST_ACTIVE_BUCKET}.{box_id}"),
         format!("{HUB_API_PREFIX}.$KV.{VAULT_RECOVERY_KEY_BUCKET}.{box_id}"),
+        format!("{HUB_API_PREFIX}.$KV.{VAULT_SYNCED_ITEMS_BUCKET}.{box_id}.*"),
         format!("{HUB_API_PREFIX}.$KV.{SPEND_TOTALS_BUCKET}.{box_id}"),
         format!("{HUB_API_PREFIX}.$KV.{FLEET_RECORDS_BUCKET}.grant.*"),
         format!("{HUB_API_PREFIX}.$KV.{FLEET_RECORDS_BUCKET}.revoke.*"),
@@ -566,6 +586,7 @@ pub fn leaf_user_grant(box_id: &BoxId, hub_name: &HubName) -> LeafUserGrant {
         VAULT_SHARED_LOGINS_STREAM,
         VAULT_MANIFEST_ACTIVE_STREAM,
         VAULT_RECOVERY_KEY_STREAM,
+        VAULT_SYNCED_ITEMS_STREAM,
         SPEND_TOTALS_STREAM,
         FLEET_RECORDS_STREAM,
         FLEET_RECORD_RESULTS_STREAM,
@@ -576,6 +597,7 @@ pub fn leaf_user_grant(box_id: &BoxId, hub_name: &HubName) -> LeafUserGrant {
             stream,
             VAULT_MANIFEST_ACTIVE_STREAM
                 | VAULT_RECOVERY_KEY_STREAM
+                | VAULT_SYNCED_ITEMS_STREAM
                 | SPEND_TOTALS_STREAM
                 | FLEET_RECORDS_STREAM
                 | FLEET_RECORD_RESULTS_STREAM
@@ -673,15 +695,18 @@ pub fn hub_module_grant(box_id: &BoxId, module_id: &str) -> Option<HubUserGrant>
                 VAULT_SHARED_LOGINS_STREAM,
                 VAULT_MANIFEST_ACTIVE_STREAM,
                 VAULT_RECOVERY_KEY_STREAM,
+                VAULT_SYNCED_ITEMS_STREAM,
             ],
             vec![
                 format!("{HUB_API_PREFIX}.$KV.{VAULT_SHARED_LOGINS_BUCKET}.{box_id}.>"),
                 format!("{HUB_API_PREFIX}.$KV.{VAULT_MANIFEST_ACTIVE_BUCKET}.{box_id}"),
                 format!("{HUB_API_PREFIX}.$KV.{VAULT_RECOVERY_KEY_BUCKET}.{box_id}"),
+                format!("{HUB_API_PREFIX}.$KV.{VAULT_SYNCED_ITEMS_BUCKET}.{box_id}.*"),
                 format!("{HUB_API_PREFIX}.STREAM.MSG.GET.{VAULT_SHARED_LOGINS_STREAM}"),
                 format!("$JS.FC.{VAULT_SHARED_LOGINS_STREAM}.*.*"),
                 format!("$JS.FC.{VAULT_MANIFEST_ACTIVE_STREAM}.*.*"),
                 format!("$JS.FC.{VAULT_RECOVERY_KEY_STREAM}.*.*"),
+                format!("$JS.FC.{VAULT_SYNCED_ITEMS_STREAM}.*.*"),
             ],
         ),
         HUB_MANIFEST_READER_MODULE => (
@@ -938,6 +963,31 @@ mod tests {
                     assert!(!may_publish(&subject), "unexpected write to {subject}");
                 }
             }
+            let prefix = "$JS.hub.API.$KV.vault-synced-items";
+            for subject in [
+                format!("{prefix}.{home}.key"),
+                format!("{prefix}.{home}.{foreign}"),
+            ] {
+                assert!(may_publish(&subject), "missing write to {subject}");
+            }
+            for subject in [
+                format!("{prefix}.{foreign}.key"),
+                format!("{prefix}.{foreign}.{home}"),
+                format!("{prefix}.{home}"),
+                format!("{prefix}.{home}.{foreign}.extra"),
+                format!("$KV.vault-synced-items.{home}.key"),
+            ] {
+                assert!(!may_publish(&subject), "unexpected write to {subject}");
+            }
+            for invalid_box in [
+                home[..31].to_owned(),
+                format!("{home}0"),
+                home.to_uppercase(),
+            ] {
+                assert_eq!(BoxId::parse(&invalid_box), Err(InvalidBoxId));
+                let subject = format!("{prefix}.{invalid_box}.key");
+                assert!(!may_publish(&subject), "unexpected write to {subject}");
+            }
             assert!(!may_publish(
                 "$JS.hub.API.STREAM.PURGE.KV_vault-shared-logins"
             ));
@@ -1006,6 +1056,59 @@ mod tests {
             assert!(
                 !may_publish("$JS.hub.API.STREAM.MSG.GET.KV_vault-recovery-key"),
                 "{module}"
+            );
+        }
+    }
+
+    #[test]
+    fn federation_only_vault_module_can_access_synced_items() {
+        let box_id = BoxId::parse(SAMPLE_BOX).unwrap();
+        let stream = "KV_vault-synced-items";
+        let key = format!("$KV.vault-synced-items.{OTHER_BOX}.{box_id}");
+        let read_subjects = [
+            format!("$JS.hub.API.STREAM.INFO.{stream}"),
+            format!("$JS.hub.API.DIRECT.GET.{stream}"),
+            format!("$JS.hub.API.DIRECT.GET.{stream}.{key}"),
+            format!("$JS.hub.API.CONSUMER.CREATE.{stream}"),
+            format!("$JS.hub.API.CONSUMER.CREATE.{stream}.watch.{key}"),
+            format!("$JS.hub.API.CONSUMER.INFO.{stream}.watch"),
+            format!("$JS.hub.API.CONSUMER.DELETE.{stream}.watch"),
+            format!("$JS.FC.{stream}.watch.reply"),
+        ];
+        let delivery = format!("ckdel.{box_id}.{HUB_VAULT_MODULE}.watch");
+        for module in HUB_MODULES {
+            let grant = hub_module_grant(&box_id, module).unwrap();
+            let vault = module == HUB_VAULT_MODULE;
+            let may_publish = |subject: &str| {
+                grant
+                    .publish
+                    .iter()
+                    .any(|allow| subject_filters_overlap(allow, subject).unwrap())
+            };
+            for subject in &read_subjects {
+                assert_eq!(may_publish(subject), vault, "{module}: {subject}");
+            }
+            assert_eq!(
+                may_publish("$JS.hub.API.$KV.vault-synced-items.>"),
+                vault,
+                "{module}: unexpected synced-items write grant"
+            );
+            assert!(
+                !may_publish("$JS.hub.API.STREAM.MSG.GET.KV_vault-synced-items"),
+                "{module}"
+            );
+            assert!(!may_publish("$KV.vault-synced-items.>"), "{module}");
+
+            let may_subscribe = |subject: &str| {
+                grant
+                    .subscribe
+                    .iter()
+                    .any(|allow| subject_filters_overlap(allow, subject).unwrap())
+            };
+            assert_eq!(may_subscribe(&delivery), vault, "{module}: {delivery}");
+            assert!(
+                !may_subscribe("$KV.vault-synced-items.>"),
+                "{module}: unexpected synced-items subscription"
             );
         }
     }

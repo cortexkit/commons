@@ -186,13 +186,22 @@
         "$JS.hub.API.CONSUMER.CREATE.KV_vault-recovery-key.>",
         "$JS.hub.API.CONSUMER.INFO.KV_vault-recovery-key.>",
         "$JS.hub.API.CONSUMER.DELETE.KV_vault-recovery-key.>",
+        "$JS.hub.API.STREAM.INFO.KV_vault-synced-items",
+        "$JS.hub.API.DIRECT.GET.KV_vault-synced-items",
+        "$JS.hub.API.DIRECT.GET.KV_vault-synced-items.>",
+        "$JS.hub.API.CONSUMER.CREATE.KV_vault-synced-items",
+        "$JS.hub.API.CONSUMER.CREATE.KV_vault-synced-items.>",
+        "$JS.hub.API.CONSUMER.INFO.KV_vault-synced-items.>",
+        "$JS.hub.API.CONSUMER.DELETE.KV_vault-synced-items.>",
         "$JS.hub.API.$KV.vault-shared-logins.0123456789abcdef0123456789abcdef.>",
         "$JS.hub.API.$KV.vault-manifest-active.0123456789abcdef0123456789abcdef",
         "$JS.hub.API.$KV.vault-recovery-key.0123456789abcdef0123456789abcdef",
+        "$JS.hub.API.$KV.vault-synced-items.0123456789abcdef0123456789abcdef.*",
         "$JS.hub.API.STREAM.MSG.GET.KV_vault-shared-logins",
         "$JS.FC.KV_vault-shared-logins.*.*",
         "$JS.FC.KV_vault-manifest-active.*.*",
-        "$JS.FC.KV_vault-recovery-key.*.*"
+        "$JS.FC.KV_vault-recovery-key.*.*",
+        "$JS.FC.KV_vault-synced-items.*.*"
       ],
       "subscribe": [
         "ckdel.0123456789abcdef0123456789abcdef.claustrum.>"

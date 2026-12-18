@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.25
+
+- Add the `vault-synced-items` hub bucket for vault secrets-sync items. The
+  vault is the only module that can read or watch the bucket. Its credentials
+  and the per-machine leaf connections to the hub can write only two-token keys
+  beginning with their own box ID.
+
 ## 0.5.24
 
 - Add the credential vault (`claustrum`) to the durable revoke readers
