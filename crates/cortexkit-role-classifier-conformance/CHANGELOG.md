@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.10
+
+- Pin `cortexkit-role-classifier` 0.6.10.
+
 ## 0.8.9
 
 - Pin `cortexkit-role-classifier` 0.6.9.

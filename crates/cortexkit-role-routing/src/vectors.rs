@@ -25,6 +25,11 @@ pub const ROUTE_SELECT_ENGINE_JSON: &str =
 pub const CONSUMER_DECLARATIONS_JSON: &str =
     include_str!("../test-vectors/routing-v1/consumer-declarations.json");
 
+/// The optional `consumer_titles` group: titled declarations, a dotted child
+/// with its own title, `role.describe` entries, and field-named refusals.
+pub const CONSUMER_TITLES_JSON: &str =
+    include_str!("../test-vectors/routing-v1/consumer-titles.json");
+
 /// Unknown values of every open set.
 pub const OPEN_SETS_JSON: &str = include_str!("../test-vectors/routing-v1/open-sets.json");
 /// One refusal body for every refusal code.
@@ -142,6 +147,7 @@ pub const FILES: &[(&str, &str)] = &[
         include_str!("../test-vectors/routing-v1/account-spend-limit.json"),
     ),
     ("consumer-declarations.json", CONSUMER_DECLARATIONS_JSON),
+    ("consumer-titles.json", CONSUMER_TITLES_JSON),
     ("consumers-and-placement.json", CONSUMERS_AND_PLACEMENT_JSON),
     ("open-sets.json", OPEN_SETS_JSON),
     ("refusals.json", REFUSALS_JSON),

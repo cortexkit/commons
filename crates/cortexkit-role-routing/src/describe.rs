@@ -37,13 +37,33 @@ pub struct RoleDescribe {
     pub capabilities: Vec<String>,
 }
 
-/// One configured consumer.
+/// One configured consumer. Build with [`Self::new`] and [`Self::with_title`].
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct ConsumerEntry {
     pub id: String,
     /// The consumer is answered only with routes priced per token, never
     /// with a route paid from subscription quota.
     pub priced_only: bool,
+    /// The consumer's own declared title, sent only by a router advertising
+    /// `consumer_titles`. Left out when the consumer declares none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+}
+
+impl ConsumerEntry {
+    pub fn new(id: impl Into<String>, priced_only: bool) -> Self {
+        Self {
+            id: id.into(),
+            priced_only,
+            title: None,
+        }
+    }
+
+    pub fn with_title(mut self, title: impl Into<String>) -> Self {
+        self.title = Some(title.into());
+        self
+    }
 }
 
 impl RoleDescribe {
@@ -353,15 +373,21 @@ mod tests {
 
     #[test]
     fn new_passes_its_own_check() {
-        let describe = RoleDescribe::new(
-            vec![ConsumerEntry {
-                id: "codemode".into(),
-                priced_only: true,
-            }],
-            false,
-        );
+        let describe = RoleDescribe::new(vec![ConsumerEntry::new("codemode", true)], false);
         assert_eq!(check_describe(&describe), Ok(()));
         assert!(describe.consumer("codemode").unwrap().priced_only);
+    }
+
+    #[test]
+    fn consumer_title_is_left_out_when_absent_and_kept_when_present() {
+        let untitled = r#"{"id":"example.review","priced_only":false}"#;
+        let entry: ConsumerEntry = serde_json::from_str(untitled).unwrap();
+        assert_eq!(entry, ConsumerEntry::new("example.review", false));
+        assert_eq!(serde_json::to_string(&entry).unwrap(), untitled);
+        let titled = r#"{"id":"example.review","priced_only":false,"title":"Code review"}"#;
+        let entry: ConsumerEntry = serde_json::from_str(titled).unwrap();
+        assert_eq!(entry.title.as_deref(), Some("Code review"));
+        assert_eq!(serde_json::to_string(&entry).unwrap(), titled);
     }
 
     #[test]

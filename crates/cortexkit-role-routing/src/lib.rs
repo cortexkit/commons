@@ -160,6 +160,8 @@ pub mod capabilities {
     pub const CONSUMER_DECLARATIONS: &str = "consumer_declarations";
     /// Consumer scheduling priority, independent of demand defaults.
     pub const CONSUMER_PRIORITY: &str = "consumer_priority";
+    /// Human-readable consumer titles, independent of the other declaration groups.
+    pub const CONSUMER_TITLES: &str = "consumer_titles";
     /// Per-harness session starts and capabilities.
     pub const RUNNER_HARNESS_FACTS: &str = "runner_harness_facts";
     /// Decisions bind the chosen runner module and harness.
@@ -280,6 +282,7 @@ pub mod capabilities {
     pub const KNOWN: &[&str] = &[
         CONSUMER_DECLARATIONS,
         CONSUMER_PRIORITY,
+        CONSUMER_TITLES,
         RUNNER_HARNESS_FACTS,
         DECISION_HARNESS,
         SELECT_KIND,

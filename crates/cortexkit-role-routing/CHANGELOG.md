@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.10.0
+
+- Add the optional `consumer_titles` group: a consumer declaration, including
+  a dotted child, may carry its own `title`, one line of 1 to 60 Unicode scalar
+  values with no control character. Titles do not inherit. Invalid titles are
+  refused as `InvalidField` naming `consumers[i].title`; without the group the
+  member is refused as unknown, even when null. `role.describe` consumer entries
+  carry the declared `title`. Absent titles are omitted, so existing bytes are
+  unchanged. Adds `declarations::is_consumer_title`, `ConsumerDeclaration::with_title`,
+  `ConsumerEntry::new`, `ConsumerEntry::with_title` and the `consumer-titles.json`
+  vectors.
+- **Upgrading:** `ConsumerDeclaration` and `describe::ConsumerEntry` are now
+  `#[non_exhaustive]`, so struct literals no longer compile. Build them with
+  `ConsumerDeclaration::new(name)` and `ConsumerEntry::new(id, priced_only)`
+  and their `with_*` methods. Routing advertises `consumer_titles` only once
+  its reader is live; modules send `title` only after discovering it, because
+  older routers refuse the whole declaration.
+
 ## 0.9.2
 
 - Add `observe_model_retired` so a runner can report when a provider explicitly

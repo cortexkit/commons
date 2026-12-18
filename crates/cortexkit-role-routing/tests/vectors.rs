@@ -35,6 +35,8 @@ use serde_json::{json, Value};
 mod harness_capabilities;
 #[path = "vectors/registration.rs"]
 mod registration;
+#[path = "vectors/titles.rs"]
+mod titles;
 #[path = "vectors/workload.rs"]
 mod workload;
 
@@ -44,6 +46,7 @@ mod workload;
 const FILES: &[&str] = &[
     "account-spend-limit.json",
     "consumer-declarations.json",
+    "consumer-titles.json",
     "consumers-and-placement.json",
     "open-sets.json",
     "refusals.json",

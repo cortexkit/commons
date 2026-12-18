@@ -1,0 +1,12 @@
+{
+  "capabilities": ["consumer_titles"],
+  "declaration": {"consumers": [{"name": "example.review", "title": "Code review", "eq": 40}, {"name": "example.review.deep", "title": "Deep code review"}, {"name": "example.review.quick"}]},
+  "declaration_wire": "{\"consumers\":[{\"name\":\"example.review\",\"title\":\"Code review\",\"eq\":40},{\"name\":\"example.review.deep\",\"title\":\"Deep code review\"},{\"name\":\"example.review.quick\"}]}",
+  "describe_consumers": [{"id": "example.review", "priced_only": false, "title": "Code review"}, {"id": "example.review.deep", "priced_only": false, "title": "Deep code review"}, {"id": "example.review.quick", "priced_only": false}],
+  "invalid": [
+    {"name": "too_long", "declaration": {"consumers": [{"name": "example.review", "title": "Review xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"}]}, "field": "consumers[0].title"},
+    {"name": "newline", "declaration": {"consumers": [{"name": "example.review", "title": "Code\nreview"}]}, "field": "consumers[0].title"},
+    {"name": "empty", "declaration": {"consumers": [{"name": "example.review", "title": ""}]}, "field": "consumers[0].title"}
+  ],
+  "ungated": {"declaration": {"consumers": [{"name": "example.review", "title": "Code review"}]}, "field": "consumers[0].title"}
+}

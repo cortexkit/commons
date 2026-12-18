@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.12.4
+
+- Pin routing 0.10.0. The fake router builds `role.describe` consumer
+  entries with `ConsumerEntry::new`, because the entry is now `#[non_exhaustive]`.
+  No check changes.
+
 ## 0.12.3
 
 - `model_retired_blocks_route` sends its `route.select_panel` request without

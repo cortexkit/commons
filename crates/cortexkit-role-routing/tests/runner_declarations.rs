@@ -60,10 +60,9 @@ fn consumers_only_slots_keep_legacy_bytes_including_empty_lists() {
 #[test]
 fn slot_constructor_and_builders_validate_without_struct_literals() {
     let slot = ConsumerDeclarations::new()
-        .with_consumers(vec![ConsumerDeclaration {
-            name: "example".into(),
-            defaults: DemandDefaults::default(),
-        }])
+        .with_consumers(vec![
+            ConsumerDeclaration::new("example").with_defaults(DemandDefaults::default())
+        ])
         .with_runner(RunnerDeclaration::new());
     slot.validate().unwrap();
     assert_eq!(slot.consumers.len(), 1);

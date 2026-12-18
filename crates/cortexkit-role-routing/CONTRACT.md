@@ -336,7 +336,7 @@ Placement no longer reads these, but `route.account_for`, a runner's
 ## 4. `role.describe`
 
 - [pinned] Params are `{}`. The answer (`describe::RoleDescribe`) is
-  `{role: "routing", version: 1, ops, consumers: [{id, priced_only}],
+  `{role: "routing", version: 1, ops, consumers: [{id, priced_only, title?}],
   requirement_fields, detail_supported, capabilities?}`.
 - [pinned] `ops` lists every op the provider serves, at least
   `REQUIRED_OPS`.
@@ -346,6 +346,11 @@ Placement no longer reads these, but `route.account_for`, a runner's
 - [pinned] `priced_only: true` states that the consumer is answered only
   with routes priced per token, never with a route paid from subscription
   quota. A consumer reads the policy here instead of knowing it.
+- [pinned] `title` is the consumer's own title from its accepted declaration
+  (§16.1.3), passed through unchanged. Only a provider advertising
+  `consumer_titles` sends it. It is left out when the consumer declares no
+  title, including a dotted child whose parent declares one, and for a name
+  found only in operator configuration. A reader decodes it left out as no title.
 - [pinned] `requirement_fields` lists every requirement member the provider
   reads. A `routing/v1` provider reads the members in `select::REQUIREMENT_FIELDS`
   except optional members it does not serve (§5.1).
@@ -358,6 +363,7 @@ Placement no longer reads these, but `route.account_for`, a runner's
   - `consumer_declarations`: consumer `iq`, `ladder`, `placement`, `selectors`
     and `kind`, including the attested module-root rule (§16.1).
   - `consumer_priority`: independently gated scheduling priority (§16.1.1).
+  - `consumer_titles`: independently gated consumer titles (§16.1.3).
   - `runner_harness_facts`: per-harness `starts_sessions` and `capabilities`
     (§16.2).
   - `decision_harness`: decisions bind `{module, harness}` in the existing
@@ -2710,6 +2716,29 @@ breaking release, after callers have migrated to `route.select`.
   member by name, even when null. With the group, null or omission contributes
   no workload at that level. Serializers omit absent values, preserving the
   exact wire bytes of existing declarations and requests.
+
+#### 16.1.3 Consumer titles — group `consumer_titles`
+
+- [pinned] The flattened consumer declaration additionally admits optional
+  `title: string`, a human-readable label for that consumer. Every declared
+  consumer may carry one, including a dotted child such as `example.review`
+  under `example`. A title is one line of 1 to 60 Unicode scalar values with
+  no control character: no C0 (including `\n`, `\r` and `\t`), no DEL and no
+  C1. An empty string or any other type is invalid, and the declaration is
+  refused as `InvalidField` naming `consumers[i].title`. Null or omission means
+  the consumer has no title, and readers show its id.
+- [pinned] Titles do not inherit. A dotted child has only the title it
+  declares itself, never its parent's.
+- [pinned] `consumer_titles` is independent of `consumer_declarations`,
+  `consumer_priority` and `select_workload`. Modules declare `title` only
+  after the live router advertises `consumer_titles` in `role.describe`.
+  `parse_consumer_declarations` and typed `validate()` reject it by name,
+  even when null. Serving parsers and `validate_serving` accept it only with
+  this group. Presence metadata preserves null through typed serving
+  validation without emitting a new wire member. Serializers omit an absent
+  title, preserving the exact wire bytes of existing declarations.
+- [pinned] Routing passes each accepted title through on `role.describe`
+  (§4). A title never affects admission, ownership, defaults or selection.
 
 ### 16.2 `runner_harness_facts` and shared exclusion specs
 

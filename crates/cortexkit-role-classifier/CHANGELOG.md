@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.6.10
+
+- Use `cortexkit-role-routing` 0.10 (internal only; no API change).
+
 ## 0.6.9
 
 - Use `cortexkit-role-routing` 0.9 (internal only; no API change).

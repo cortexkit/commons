@@ -1174,9 +1174,11 @@ impl FakeRoute {
         let mut consumers: Vec<_> = state
             .consumers
             .iter()
-            .map(|consumer| ConsumerEntry {
-                id: consumer.id.clone(),
-                priced_only: consumer.priced_only && !self.defects.describe_drops_priced_only,
+            .map(|consumer| {
+                ConsumerEntry::new(
+                    consumer.id.clone(),
+                    consumer.priced_only && !self.defects.describe_drops_priced_only,
+                )
             })
             .collect();
         consumers.retain(|consumer| {
@@ -1187,10 +1189,7 @@ impl FakeRoute {
         });
         for (id, (owner, _)) in &state.declarations {
             if owner.is_some() && !consumers.iter().any(|consumer| &consumer.id == id) {
-                consumers.push(ConsumerEntry {
-                    id: id.clone(),
-                    priced_only: false,
-                });
+                consumers.push(ConsumerEntry::new(id.clone(), false));
             }
         }
         let mut describe = RoleDescribe::new(consumers, true);
