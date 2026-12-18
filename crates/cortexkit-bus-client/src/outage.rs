@@ -14,6 +14,7 @@ const REPORT_INTERVAL: Duration = Duration::from_secs(600);
 /// The server's `-ERR` text when a connection's user JWT expires; async-nats
 /// 0.50 has no variant for it, so it arrives as `ServerError::Other`.
 const CREDENTIAL_EXPIRED: &str = "User Authentication Expired";
+const PERMISSIONS_VIOLATION: &str = "Permissions Violation";
 
 struct Outage {
     server: String,
@@ -269,6 +270,24 @@ impl ConnectionObservation {
                         server,
                         "bus connection credential expired; reconnecting with the renewed one"
                     );
+                }
+                Event::ServerError(ServerError::Other(reason))
+                    if reason
+                        .get(..PERMISSIONS_VIOLATION.len())
+                        .is_some_and(|prefix| {
+                            prefix.eq_ignore_ascii_case(PERMISSIONS_VIOLATION)
+                        }) =>
+                {
+                    let subject = reason
+                        .split_once('"')
+                        .and_then(|(_, rest)| rest.split_once('"'))
+                        .map(|(subject, _)| subject)
+                        .filter(|subject| !subject.is_empty());
+                    if let Some(subject) = subject {
+                        tracing::warn!(server, subject, "bus permission refused");
+                    } else {
+                        tracing::warn!(server, reason, "bus permission refused");
+                    }
                 }
                 Event::ServerError(error) => tracing::error!(server, %error, "bus server error"),
                 Event::ClientError(error) => {

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.7.1
+
+- A hub permission refusal logs at WARN with its subject instead of ERROR;
+  callers still get `BusError::Denied`.
+
 ## 0.7.0
 
 - Hub KV operations now return `Error::Bus(BusError::Denied)` with the refused

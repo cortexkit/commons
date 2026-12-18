@@ -60,6 +60,59 @@ fn emit(observation: &ConnectionObservation, log: &OutageLog, event: Event) {
 }
 
 #[test]
+fn permission_refusals_warn_with_subject_without_disconnect() {
+    let (capture, _subscriber) = Capture::start();
+    let log = OutageLog::new();
+    let connection = ConnectionObservation::default();
+    emit(&connection, &log, Event::Connected);
+    connection.ready(&log, SERVER);
+    let states = log.connection_state();
+
+    for reason in [
+        "Permissions Violation for Publish to \"$KV.secrets.key\"",
+        "permissions violation for Subscription to \"$KV.other.>\"",
+        "Permissions Violation for Publish without a subject",
+        "Permissions Violation for Publish to \"unterminated",
+        "Maximum Connections Exceeded",
+        "Not a Permissions Violation",
+    ] {
+        emit(
+            &connection,
+            &log,
+            Event::ServerError(ServerError::Other(reason.into())),
+        );
+    }
+
+    assert_eq!(*states.borrow(), ConnectionState::Connected);
+    assert!(!states.has_changed().unwrap());
+    let lines = capture.lines();
+    assert_eq!(lines.len(), 6, "{lines:?}");
+    for (line, subject) in lines[..2].iter().zip(["$KV.secrets.key", "$KV.other.>"]) {
+        assert!(
+            line.trim_start().starts_with("WARN ")
+                && line.contains("bus permission refused")
+                && line.contains(&format!("subject=\"{subject}\"")),
+            "{line}"
+        );
+    }
+    for (line, reason) in lines[2..4].iter().zip([
+        "Permissions Violation for Publish without a subject",
+        "Permissions Violation for Publish to",
+    ]) {
+        assert!(
+            line.trim_start().starts_with("WARN ") && line.contains(reason),
+            "{line}"
+        );
+    }
+    for line in &lines[4..] {
+        assert!(
+            line.trim_start().starts_with("ERROR ") && line.contains("bus server error"),
+            "{line}"
+        );
+    }
+}
+
+#[test]
 fn credential_expiry_quietly_reconnects_then_plain_disconnect_warns() {
     let (capture, _subscriber) = Capture::with_default_level("debug");
     let log = OutageLog::new();
