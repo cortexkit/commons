@@ -1,6 +1,7 @@
 [package]
 name = "cortexkit-doctor-conformance"
-version = "0.5.0"
+version = "0.5.1"
+rust-version = "1.91"
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
@@ -11,7 +12,7 @@ description = "Conformance runner for a CortexKit module's doctor commands"
 test-fixture = []
 
 [target.'cfg(any(unix, windows))'.dependencies]
-cortexkit-doctor = { version = "=0.5.0", path = "../cortexkit-doctor", features = ["conformance"] }
+cortexkit-doctor = { version = "=0.5.1", path = "../cortexkit-doctor", features = ["conformance"] }
 sha2 = "0.10"
 tempfile = "3"
 

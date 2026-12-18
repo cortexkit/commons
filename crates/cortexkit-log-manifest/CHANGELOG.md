@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.3
+
+- Declare Rust 1.91 as the minimum supported Rust version.
+
 ## 0.3.2
 
 - Accept repeated `--crate` flags and merge templates into one canonical

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.1
+
+- Declare Rust 1.91 as the minimum supported Rust version.
+
 ## 0.5.0
 
 - Pin `cortexkit-doctor` 0.5.0 and cover valid and invalid `run` log sources.

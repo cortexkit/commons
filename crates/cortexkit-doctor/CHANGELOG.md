@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.1
+
+- Declare Rust 1.91 as the minimum supported Rust version.
+
 ## 0.5.0
 
 - Accept a `run` log source for the module's daemon capture, sanitizing the
