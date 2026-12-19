@@ -44,7 +44,7 @@ access for kit fixes only. Ordinary check, manifest and fix invocations do not g
 
 When `non_prompting()` returns `true`, `fix.stale_digest` and
 `fix.no_presence_prompt` use the fixable id to check that a changed digest and
-a missing OS prompt each cause the expected refusal (`plan_changed` and
+a missing Verify it's you prompt each cause the expected refusal (`plan_changed` and
 `no_presence_prompt`). `fix.module_running` uses the needs-stop id and
 holds the liveness signal while checking for a `module_running` refusal. It
 skips if the stand-in makes that finding disappear or changes its digest. A
@@ -54,7 +54,8 @@ id must have `needs_stop` set.
 `fix.full_recheck` uses `full_fixable_id()` and skips if no id is supplied.
 Seed a finding with a plan that appears only in the full check. The rule passes
 its digest to `doctor fix --full` and expects `refused`/`no_presence_prompt`, showing
-that the helper found the full-only finding before attempting confirmation.
+that the helper found the full-only finding before asking the person to verify
+it's them.
 
 `fix.no_change_on_refusal` compares all three homes across every attempted fix,
 regardless of the outcome. For the running-module rule, the stand-in is already

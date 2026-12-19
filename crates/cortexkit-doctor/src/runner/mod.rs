@@ -114,7 +114,8 @@ impl Options {
     }
 
     /// For fixes only: force a new session and pass the conformance test switches
-    /// instead of the OS prompt environment. Only use with a test build that
+    /// instead of the Verify it's you prompt's environment variables. Only use
+    /// with a test build that
     /// injects `NoPresence` when both switches match.
     #[cfg(feature = "conformance")]
     pub fn with_conformance_fix_marker(mut self) -> Self {

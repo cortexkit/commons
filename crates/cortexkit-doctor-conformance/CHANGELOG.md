@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.6.1
+
+- Pin `cortexkit-doctor` 0.6.1, which names the OS approval step "Verify it's
+  you" in its docs. Rule names, codes and checks are unchanged.
+
 ## 0.6.0
 
 - Pin `cortexkit-doctor` 0.6.0, whose helper refuses `no_presence_prompt`

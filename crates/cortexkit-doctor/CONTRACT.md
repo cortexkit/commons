@@ -194,10 +194,10 @@ the callback result with `FixOutcome::fixed(Vec<Evidence>)` or
   2. Run preflight with the verified `Finding`. Refuse `module_running` when
      `needs_stop` is true and the module is alive; refuse `files_in_use`
      when another process holds a file the fix changes. Preflight always runs
-     before asking the person to confirm.
+     before asking the person to verify it's them.
   3. If more than 10 seconds (quick) or 30 minutes (full) have elapsed since
-     entry, refuse `out_of_time` without asking for confirmation. Otherwise
-     confirm as below.
+     entry, refuse `out_of_time` without asking the person to verify it's
+     them. Otherwise ask as below.
   4. Run the check callback again. Refuse `unknown_finding` if the finding
      disappeared, or `plan_changed` if its digest or summary changed. Run
      preflight again with the original, confirmed `Finding`.
@@ -206,9 +206,9 @@ the callback result with `FixOutcome::fixed(Vec<Evidence>)` or
   6. Call the fix callback with the original confirmed `Finding` and its plan.
      Changes to evidence alone on the second check do not replace it. The
      callback applies that plan and does not resolve the id again.
-- [pinned] Confirmation goes through the OS so a person can approve the fix
-  even when the daemon is down. The helper never connects to the daemon, and
-  launching the program from a shell is not approval. The helper calls
+- [pinned] Confirmation is the OS's Verify it's you prompt, so a person can
+  approve the fix even when the daemon is down. The helper never connects to
+  the daemon, and launching the program from a shell is not approval. The helper calls
   `subc_presence::prompt(text, publish)` from `subc-presence` 0.2.x
   on a separate thread off any async executor. The prompt is exactly
   `CortexKit <module_id>: <summary> Fix: <steps joined with "; ">`, using the
@@ -217,8 +217,8 @@ the callback result with `FixOutcome::fixed(Vec<Evidence>)` or
   a truncation marker. The helper keeps the withdrawal handle published by the
   prompt. After 120 seconds it withdraws the handle if published, refuses
   `not_confirmed` without joining the thread, and ignores a late result.
-- The OS prompt is the crate's default `presence` feature. A module built
-  without it links no `subc-presence` code, and its helper refuses every fix
+- The Verify it's you prompt is the crate's default `presence` feature. A
+  module built without it links no `subc-presence` code, and its helper refuses every fix
   request `not_confirmed` after the first check, without asking. Only a
   module whose findings all have fix `none` turns it off.
 - [pinned] Only `Outcome::Approved` confirms. `Declined`,
@@ -227,8 +227,9 @@ the callback result with `FixOutcome::fixed(Vec<Evidence>)` or
   person's approval. `NoPresence`, `UnsupportedPlatform`, `SetupRequired`,
   `ProviderError`, `ProviderErrorWithReason`, any other
   `LocalAuthenticationError`, and unknown outcomes refuse
-  `no_presence_prompt`: the computer has no usable OS prompt, and the caller
-  can tell the person to carry out the fix's steps themselves. Nothing else
+  `no_presence_prompt`: the computer can't show the Verify it's you prompt.
+  The caller can tell the person "Not fixed. Verifying it's you didn't
+  complete." and suggest carrying out the fix's steps themselves. Nothing else
   confirms a fix. The helper never opens the controlling terminal or console
   to ask instead, because a typed line proves only that some program controls
   the terminal, and a program can type the public module id.
@@ -238,8 +239,8 @@ the callback result with `FixOutcome::fixed(Vec<Evidence>)` or
   clock, presence function, and `Timing` for tests. Gates read the injected
   clock. The prompt limit is a real wait of the configured length; tests
   shorten it. Module helper tests use the injected presence rather than
-  making real OS prompts. None of the seams is a runtime flag or environment
-  setting in production. `run_with` takes the same arguments and final
+  showing real Verify it's you prompts. None of the seams is a runtime flag
+  or environment setting in production. `run_with` takes the same arguments and final
   `hooks: Hooks<'_>`, returning `ExitCode`. `Hooks` contains `now: &dyn Fn() ->
   Instant`, `presence: Arc<Presence>`, and `timing: Timing`. `Presence` is
   `dyn Fn(&str, PublishWithdraw) -> Outcome + Send + Sync`; `PublishWithdraw`
@@ -312,8 +313,9 @@ arguments, limits, and output interpretation as `check`.
   `DISPLAY`, and `WAYLAND_DISPLAY`; on macOS none. macOS itself can add
   `__CF_USER_TEXT_ENCODING` at process startup; the runner does not pass it.
   On Windows the prompt allowlist is `SystemRoot`, `windir`, `USERPROFILE`,
-  `LOCALAPPDATA`, and `TEMP`. A missing variable can prevent the OS prompt,
-  which refuses the fix `no_presence_prompt`; it cannot confirm a fix.
+  `LOCALAPPDATA`, and `TEMP`. A missing variable can stop the Verify it's you
+  prompt from showing, which refuses the fix `no_presence_prompt`; it cannot
+  confirm a fix.
 - [pinned] The runner connects stdin and stderr to the null device.
   `check` and `manifest` have no controlling terminal or console. On Unix
   they start with `setsid`.
@@ -332,11 +334,11 @@ arguments, limits, and output interpretation as `check`.
 - [pinned] `Limits` defaults to 10 seconds for `check`, 30 minutes for
   `full_check`, and two seconds for `manifest`. The quick fix limit is
   `Plan::timeout_ms` plus 150 seconds. That allowance covers five seconds
-  before helper entry, ten seconds to start confirmation, one full 120-second
-  confirmation step, ten seconds for rechecking, and five seconds to write
-  the result and exit. The full fix limit is `Plan::timeout_ms`
+  before helper entry, ten seconds to start Verify it's you, one full
+  120-second Verify it's you step, ten seconds for rechecking, and five
+  seconds to write the result and exit. The full fix limit is `Plan::timeout_ms`
   plus 62 minutes and 10 seconds: five seconds before helper entry, 30 minutes
-  to start confirmation, one full 120-second confirmation step, 30 minutes
+  to start Verify it's you, one full 120-second Verify it's you step, 30 minutes
   for rechecking, and five seconds to write the result and exit. The module
   must dispatch `doctor` immediately. The helper does not know the launch time;
   the entire callback budget is guaranteed only if helper entry is within five
@@ -668,14 +670,15 @@ or emits the original value to resolve a collision.
   A Windows byte lock blocks ordinary reads of the locked range, so the reserved
   byte lies past the file contents the kit hashes. A module's whole-file lock
   (offset zero, maximum length) covers the reserved byte too.
-- [pinned] The kit never raises a real OS prompt. It runs no `doctor fix`
-  unless the adapter declares that the module test build injects a
+- [pinned] The kit never shows a real Verify it's you prompt. It runs no
+  `doctor fix` unless the adapter declares that the module test build injects a
   non-prompting presence function. In the module's test build, only when
   `CORTEXKIT_DOCTOR_CONFORMANCE=1` is set, read the test-only switch
   `CORTEXKIT_DOCTOR_TEST_PRESENCE`. Inject a function returning `NoPresence`
   only when its value is `no_presence`. Leave this switch out of release
   builds. The runner's non-default `conformance` feature supplies the two
-  values only to kit fixes, in place of the OS prompt environment. All kit
+  values only to kit fixes, in place of the Verify it's you prompt's
+  environment variables. All kit
   fixes run without a controlling terminal or console. Do not enable this
   feature in the ordinary doctor caller.
 - [pinned] The stand-in opens each liveness path component relative to its
@@ -705,8 +708,8 @@ or emits the original value to resolve a collision.
 - [pinned] `fix.stale_digest` expects exactly `refused`/`plan_changed`.
   `fix.no_presence_prompt` expects exactly `refused`/`no_presence_prompt`.
   `fix.module_running` expects exactly `refused`/`module_running`, which
-  distinguishes preflight from a confirmation attempt made first. With
-  the stand-in active, the check must report the `needs_stop` finding
+  distinguishes preflight from asking the person to verify it's them first.
+  With the stand-in active, the check must report the `needs_stop` finding
   with the same digest, or the rule is `skipped` as `setup_not_observable`.
   `fix.full_recheck` expects exactly `refused`/`no_presence_prompt` with the full-only
   finding's digest and `--full`. It skips if no full-only id is declared or

@@ -36,7 +36,7 @@ impl Default for Timing {
 #[cfg(feature = "presence")]
 pub type PublishWithdraw = Box<dyn FnOnce(Arc<dyn Withdraw>) + Send>;
 
-/// A blocking OS prompt, run on a separate thread.
+/// A blocking Verify it's you prompt, run on a separate thread.
 #[cfg(feature = "presence")]
 pub type Presence = dyn Fn(&str, PublishWithdraw) -> Outcome + Send + Sync;
 

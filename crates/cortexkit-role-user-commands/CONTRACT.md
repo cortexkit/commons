@@ -257,7 +257,7 @@ says the command ran or succeeded, because an unknown code may mean nothing ran.
 | `device_proof_required` | A phone-started spend, widen or destroys lacks device proof or approval. |
 | `approval_declined` | The required approval was declined; nothing ran. |
 | `approval_expired` | The approval wait expired; nothing ran. |
-| `approval_unavailable` | The approval could not be asked or finished: the computer's check isn't set up, can't be shown, or was cut off by a restart. Nothing ran. |
+| `approval_unavailable` | Nothing ran. Verifying it's you didn't complete: it isn't set up on the computer, couldn't be shown, or was cut off by a restart. |
 | `approval_busy` | Another approval for this module is already waiting, or recent declines paused new ones. Nothing ran; the person can try again later. |
 | `request_conflict` | The same request id was used with a different body; the conflicting run does not execute. |
 
@@ -283,14 +283,14 @@ waiting. The module bounds the wait at **no more than five minutes** and then
 answers. The app shows waiting for approval, not a timed-out spinner. From a
 phone, `spend`, `widen` and `destroys` require device proof or independent
 approval; forwarded caller claims alone do not suffice. `widen` and `destroys`
-require the module's own approval (operator confirmation at the computer or an
+require the module's own approval (Verify it's you at the computer, or an
 approval card), not merely the relay's word.
 
-A module that asks the computer's check (`operator.confirm`) answers its
-outcome with the common codes: a decline is `approval_declined`, an unanswered
-prompt is `approval_expired`, and the other refusals of the check are
-`approval_unavailable` or `approval_busy`. Apps then word one list for every
-module.
+A module that asks the person to verify it's them at the computer
+(`operator.confirm`) answers its outcome with the common codes: a decline is
+`approval_declined`, an unanswered prompt is `approval_expired`, and the other
+refusals of Verify it's you are `approval_unavailable` or `approval_busy`.
+Apps then word one list for every module.
 
 ## Refusals [pinned]
 
@@ -322,10 +322,10 @@ Apps confirm by the strictest effect in the set.
 | `ends` | 3-second hold | 3-second hold |
 | `narrow` | 3-second hold | 3-second hold |
 | `writes_files` | 3-second hold | 3-second hold |
-| `destroys` | hold, then a second dialog repeating facts with its own press, then the module's own approval | hold plus the phone's biometric check, then the module's own approval |
-| `widen` | hold, then the module's own approval | the phone's biometric check, then the module's own approval |
+| `destroys` | hold, then a second dialog repeating facts with its own press, then the module's own approval | hold plus Verify it's you on the phone, then the module's own approval |
+| `widen` | hold, then the module's own approval | Verify it's you on the phone, then the module's own approval |
 | `context_change` | 3-second hold | 3-second hold |
-| `spend` | 3-second hold | hold plus the phone's biometric check |
+| `spend` | 3-second hold | hold plus Verify it's you on the phone |
 
 ## Not in v1
 

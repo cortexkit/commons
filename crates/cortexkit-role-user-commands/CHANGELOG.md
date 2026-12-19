@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.8
+
+- Name the approval step on the computer and the phone "Verify it's you" in
+  the contract, replacing "the computer's check" and "the phone's biometric
+  check". `approval_unavailable` now reads "Nothing ran. Verifying it's you
+  didn't complete." Outcome codes and meanings are unchanged.
+
 ## 0.1.7
 
 - Accept `subc-protocol` 0.40 alongside the previously supported versions.

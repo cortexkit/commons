@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.6.1
+
+- Name the OS approval step "Verify it's you" in the contract and public
+  docs, replacing "OS prompt" and "confirmation". A refusal
+  `no_presence_prompt` can be reported as "Not fixed. Verifying it's you
+  didn't complete." Codes, the `presence` feature and behaviour are unchanged.
+
 ## 0.6.0
 
 - Breaking: a fix now runs only after the OS prompt (Touch ID, Windows Hello,

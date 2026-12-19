@@ -40,7 +40,8 @@ pub trait Adapter {
     }
 
     /// Declare that the module test build injects `NoPresence` under the kit's switches.
-    /// Do not opt in for a program that can use an OS prompt during a kit fix.
+    /// Do not opt in for a program that can show a Verify it's you prompt during
+    /// a kit fix.
     fn non_prompting(&self) -> bool {
         false
     }
