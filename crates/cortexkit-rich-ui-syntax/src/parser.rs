@@ -3,6 +3,10 @@ use crate::DiagnosticCode as C;
 use crate::*;
 use std::collections::{HashMap, HashSet};
 
+/// The most tags a reply holds; later ones are kept as literal text
+/// (`E_LIMIT_TAGS`).
+pub(crate) const REPLY_TAGS: usize = 64;
+
 pub(crate) struct Engine<'s> {
     pub source: &'s str,
     pub mode: Mode,
@@ -159,6 +163,11 @@ impl<'s> Engine<'s> {
         }
         end
     }
+    /// Tags counted toward the reply limit so far, including those inside
+    /// failed tags, in the order their openings start.
+    pub(crate) fn tags(&self) -> usize {
+        self.tags
+    }
     pub fn tag(
         &mut self,
         start: usize,
@@ -180,8 +189,8 @@ impl<'s> Engine<'s> {
             }
         };
         self.tags += 1;
-        let over_tags = self.mode == Mode::Reply && self.tags > 64;
-        if self.tags == 65 && self.mode == Mode::Reply {
+        let over_tags = self.mode == Mode::Reply && self.tags > REPLY_TAGS;
+        if self.tags == REPLY_TAGS + 1 && self.mode == Mode::Reply {
             self.report_about(C::LimitTags, Span::new(start, open_end), &name);
         }
         let block = block_candidate
@@ -252,7 +261,9 @@ impl<'s> Engine<'s> {
         )?;
         Ok((node, stop, false))
     }
-    fn open_tag(
+    /// Parses a tag's opening alone: its name, props, the end of the opening
+    /// and whether it closes itself.
+    pub(crate) fn open_tag(
         &mut self,
         start: usize,
         end: usize,

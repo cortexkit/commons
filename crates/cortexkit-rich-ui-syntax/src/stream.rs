@@ -15,9 +15,14 @@
 //! most a small constant number of times, when it resolves. Completed tags
 //! and links are classified by the same parser [`crate::parse`] uses, run once
 //! over just their buffered text.
+//!
+//! A block tag is not hidden while it streams: once its opening tag's line
+//! ends, it is drawn as a [`Display::OpenTag`] whose children are its body so
+//! far, drawn by the same machine from a fresh block state. Its text is still
+//! kept, and classified at its close like any held tag.
 
 use crate::expression::literal;
-use crate::parser::{parse_bytes, source_cap, Engine};
+use crate::parser::{parse_bytes, source_cap, Engine, REPLY_TAGS};
 use crate::{
     parse, Document, Kind, Markdown, Mode, Node, Prop, Span, EMPHASIS_DEPTH, MARKDOWN_DEPTH,
 };
@@ -27,7 +32,8 @@ use std::sync::Arc;
 /// The most source bytes one unresolved provisional context may hold: a code
 /// span, a link, a whole tag, a table header line, or a line start that may
 /// still become a block marker. At this size the held text is drawn as a
-/// provisional literal and dropped. Final parsing has no such threshold.
+/// provisional literal and dropped; a block tag drawn open instead stays open
+/// and drops only its kept copy. Final parsing has no such threshold.
 pub const STREAM_CONTEXT_BYTES: usize = 32 * 1024;
 /// The most source bytes a tag's opening (`<Name …>`) may hold before it is
 /// drawn as a provisional literal.
@@ -149,6 +155,28 @@ pub enum Display {
     },
     /// Where a tool-output reference stands. Its number is withheld.
     PendingReference,
+    /// A block tag still streaming: its opening tag's line has ended, but its
+    /// closing tag's line has not. `props` are the opening tag's literal
+    /// props as the final parser reads them, withheld as for
+    /// [`Display::Tag`]. The node's children are the provisional picture of
+    /// the body so far, drawn by the same rules as top-level text; a block tag
+    /// nested in it is drawn open the same way.
+    ///
+    /// Only a tag the final parser could take as a block is drawn open: an
+    /// opening tag (not `/>`) whose props parse, at the start of a line, with
+    /// nothing but blanks after it on its line, within the reply's 64 tags.
+    /// When its closing tag's line ends, the next revision draws the
+    /// classified [`Display::Tag`] (or literal) in its place. A body longer
+    /// than [`STREAM_CONTEXT_BYTES`] cannot be classified while streaming and
+    /// stays drawn open; [`StreamParser::finish`] decides what it is.
+    ///
+    /// A reader that does not know this variant can skip the node; the block
+    /// then appears once it is complete.
+    #[non_exhaustive]
+    OpenTag {
+        name: String,
+        props: Vec<Prop>,
+    },
 }
 
 /// Parses a source that arrives in chunks.
@@ -287,6 +315,9 @@ struct Frame {
 /// the current text run.
 struct Builder {
     frames: Vec<Frame>,
+    /// Frames that stay open: the root, and every tag drawn open. The block
+    /// machine drawing a body closes only frames it opened itself.
+    floor: usize,
     dirty: bool,
 }
 
@@ -299,6 +330,7 @@ impl Builder {
                 children: vec![],
                 run: None,
             }],
+            floor: 1,
             dirty: false,
         }
     }
@@ -329,7 +361,7 @@ impl Builder {
         self.dirty = true;
     }
     fn close(&mut self) {
-        if self.frames.len() < 2 {
+        if self.frames.len() <= self.floor {
             return;
         }
         self.flush_run();
@@ -345,7 +377,7 @@ impl Builder {
     }
     /// Drops the innermost frame and everything drawn in it.
     fn discard(&mut self) {
-        if self.frames.len() > 1 {
+        if self.frames.len() > self.floor {
             self.frames.pop();
             self.dirty = true;
         }
@@ -433,6 +465,21 @@ fn map_literal_spans(node: &mut Node, map: &dyn Fn(usize) -> usize) {
     }
 }
 
+/// A tag's literal props in source order, offsets mapped through `map`; any
+/// other prop is withheld from display.
+fn display_props(props: &[Prop], map: &dyn Fn(usize) -> usize) -> Vec<Prop> {
+    props
+        .iter()
+        .filter(|prop| literal(&prop.value))
+        .cloned()
+        .map(|mut prop| {
+            prop.span = map_span(prop.span, map);
+            map_literal_spans(&mut prop.value, map);
+            prop
+        })
+        .collect()
+}
+
 /// Converts a node from the final parser into inert display, mapping its
 /// offsets (relative to `source`) through `map`.
 fn convert(node: &Node, source: &str, map: &dyn Fn(usize) -> usize) -> DisplayNode {
@@ -479,16 +526,7 @@ fn convert(node: &Node, source: &str, map: &dyn Fn(usize) -> usize) -> DisplayNo
         Kind::Tag { name, block, props } => Display::Tag {
             name: name.clone(),
             block: *block,
-            props: props
-                .iter()
-                .filter(|prop| literal(&prop.value))
-                .cloned()
-                .map(|mut prop| {
-                    prop.span = map_span(prop.span, map);
-                    map_literal_spans(&mut prop.value, map);
-                    prop
-                })
-                .collect(),
+            props: display_props(props, map),
         },
         // Reply children never hold these; if one appears, draw its source.
         Kind::Handle { .. }
@@ -876,6 +914,15 @@ struct Machine {
     cr: bool,
     inline: Inline,
     raw_mode: Option<Raw>,
+    /// Block tags drawn open, outermost first. The block state above is the
+    /// innermost one's body.
+    open: Vec<Open>,
+    /// Characters a tag drawn open withholds from its body: a possible
+    /// closing tag, then the rest of its line.
+    held: Vec<Item>,
+    /// Tags counted toward the reply's tag limit, as the final parser counts
+    /// them, among the tags classified or drawn open so far.
+    tags: usize,
     work: Work,
 }
 
@@ -896,6 +943,9 @@ impl Machine {
             cr: false,
             inline: Inline::default(),
             raw_mode: None,
+            open: vec![],
+            held: vec![],
+            tags: 0,
             work: Work::default(),
         }
     }
@@ -934,6 +984,9 @@ impl Machine {
     }
 
     fn step(&mut self, item: Item, q: &mut VecDeque<Item>) {
+        if !self.open.is_empty() && !self.open_gate(item, q) {
+            return;
+        }
         if self.raw_mode.is_some() {
             self.raw_step(item, q);
         } else if item.fresh {
@@ -957,6 +1010,9 @@ impl Machine {
         let mut q = VecDeque::new();
         self.rerun(&mut q, items);
         while let Some(item) = q.pop_front() {
+            if !self.open.is_empty() && !self.open_gate(item, &mut q) {
+                continue;
+            }
             if self.raw_mode.is_some() {
                 self.raw_step(item, &mut q);
             } else {
@@ -2743,6 +2799,47 @@ impl Capture {
         }
         false
     }
+
+    /// Whether the character just fed must be withheld from a body drawn
+    /// open: it may begin this tag's closing tag, or it follows the closing
+    /// tag on its line.
+    fn holds(&self) -> bool {
+        self.phase == CapturePhase::CloseLine
+            || (self.depth == 0 && matches!(self.inner, Inner::Angle | Inner::Close { .. }))
+    }
+}
+
+/// A block tag drawn open while its body streams in.
+///
+/// Its capture goes on scanning every new character to find the tag's end,
+/// and keeps a copy of the tag (within [`STREAM_CONTEXT_BYTES`]) to classify
+/// it there, exactly as a held tag is classified. Meanwhile the block machine
+/// draws the body's characters inside the tag's own frame, starting from a
+/// fresh block state.
+struct Open {
+    cap: Box<Capture>,
+    /// The end of the last character the capture has scanned. A character
+    /// before it is one the body's machine is examining again.
+    seen: usize,
+    /// The index of the tag's frame in the builder.
+    frame: usize,
+    /// The reply's tag count before this tag.
+    tags: usize,
+    /// The tag outgrew the context cap and its copy was dropped: it cannot be
+    /// classified while streaming and stays drawn open.
+    overflowed: bool,
+    /// The enclosing block state, restored at the tag's end.
+    outer: Outer,
+}
+
+/// The block state a tag drawn open interrupts.
+struct Outer {
+    containers: Vec<Container>,
+    leaf: Leaf,
+    line: Line,
+    eol: Option<usize>,
+    inline: Inline,
+    floor: usize,
 }
 
 impl Machine {
@@ -2868,6 +2965,7 @@ impl Machine {
         let crlf = c == '\n' && cap.cr;
         let line_end = eol(c) && !crlf;
         let blank = |c: char| c == ' ' || c == '\t';
+        let mut draw_open = false;
         match cap.phase {
             CapturePhase::Suffix { self_closing } if line_end => {
                 if self_closing {
@@ -2876,6 +2974,7 @@ impl Machine {
                 }
                 cap.block = cap.block_candidate;
                 cap.phase = CapturePhase::Body;
+                draw_open = cap.block;
             }
             CapturePhase::Suffix { self_closing } if !blank(c) => {
                 if self_closing {
@@ -2951,6 +3050,12 @@ impl Machine {
         if cap.text.len() > STREAM_CONTEXT_BYTES {
             return self.capture_cap(&cap);
         }
+        if draw_open {
+            cap = match self.open_capture(cap, item) {
+                Ok(()) => return,
+                Err(cap) => cap,
+            };
+        }
         self.raw_mode = Some(Raw::Capture(cap));
     }
 
@@ -2993,7 +3098,11 @@ impl Machine {
         let text = &cap.text[..end];
         self.work.reexamined += end;
         let mut engine = Engine::new(text, end, Mode::Reply);
-        let (node, stop) = match engine.tag(0, end, 1, block_candidate) {
+        // A tag inside the body of a tag drawn open is nested that deep.
+        let depth = self.open.len() + 1;
+        let parsed = engine.tag(0, end, depth, block_candidate);
+        self.tags += engine.tags();
+        let (node, stop) = match parsed {
             Ok((node, stop, _)) if stop > 0 && stop <= end => (node, stop),
             _ => (
                 Node {
@@ -3043,5 +3152,176 @@ impl Machine {
             }
             _ => {}
         }
+    }
+}
+
+impl Machine {
+    /// Draws a block tag open once its opening tag's line has ended blank.
+    /// Gives the capture back, to be held as before, when the final parser
+    /// refuses the opening or the reply already has its 64 tags.
+    fn open_capture(&mut self, cap: Box<Capture>, item: Item) -> Result<(), Box<Capture>> {
+        if self.tags >= REPLY_TAGS {
+            return Err(cap);
+        }
+        let opening = &cap.text[..cap.opener_end];
+        self.work.reexamined += opening.len();
+        let mut engine = Engine::new(opening, opening.len(), Mode::Reply);
+        let (name, props) = match engine.open_tag(0, opening.len(), self.open.len() + 1) {
+            Ok((name, props, end, false)) if end == cap.opener_end => (name, props),
+            _ => return Err(cap),
+        };
+        // A block tag ends the paragraph it interrupts.
+        if matches!(self.leaf, Leaf::Paragraph { .. }) {
+            self.close_leaf();
+        }
+        let outer = Outer {
+            containers: std::mem::take(&mut self.containers),
+            leaf: std::mem::take(&mut self.leaf),
+            line: std::mem::replace(&mut self.line, Line::start()),
+            eol: self.eol.take(),
+            inline: std::mem::take(&mut self.inline),
+            floor: self.out.floor,
+        };
+        let base = cap.base;
+        let frame = self.out.frames.len();
+        let props = display_props(&props, &|o| base + o);
+        self.out.open(Display::OpenTag { name, props }, base);
+        self.out.extend(base + cap.text.len());
+        self.out.floor = frame + 1;
+        // The body's first line starts after the opening line's break.
+        self.cr = item.c == '\r';
+        self.open.push(Open {
+            cap,
+            seen: item.end(),
+            frame,
+            tags: self.tags,
+            overflowed: false,
+            outer,
+        });
+        self.tags += 1;
+        Ok(())
+    }
+
+    /// Shows a character to every tag drawn open that has not yet scanned it.
+    /// Returns whether the innermost body should examine it now; otherwise it
+    /// is withheld, or it ended a tag.
+    fn open_gate(&mut self, item: Item, q: &mut VecDeque<Item>) -> bool {
+        let mut new = false;
+        for i in 0..self.open.len() {
+            if item.at < self.open[i].seen {
+                continue;
+            }
+            new = true;
+            if self.open_scan(i, item) {
+                self.end_open(i, item, q);
+                return false;
+            }
+        }
+        if !new {
+            return true;
+        }
+        if self.open.iter().any(|open| open.cap.holds()) {
+            self.held.push(item);
+            return false;
+        }
+        if self.held.is_empty() {
+            return true;
+        }
+        // The withheld characters were not a closing tag: the body examines
+        // them, then this one.
+        let mut items = std::mem::take(&mut self.held);
+        items.push(item);
+        self.rerun(q, &items);
+        false
+    }
+
+    /// Scans one new character of open tag `i`, as `capture_step` scans a
+    /// held block tag's body. Returns true when the character ends the
+    /// closing tag's line, which completes the tag.
+    fn open_scan(&mut self, i: usize, item: Item) -> bool {
+        let open = &mut self.open[i];
+        open.seen = item.end();
+        let cap = &mut open.cap;
+        let c = item.c;
+        let crlf = c == '\n' && cap.cr;
+        let line_end = eol(c) && !crlf;
+        if cap.phase == CapturePhase::CloseLine && line_end {
+            return true;
+        }
+        if line_end && !cap.first_line && cap.line_blank {
+            // A blank line does not end a block tag's body, but it does end
+            // any construct the scan was inside.
+            cap.braces = 0;
+            cap.inner = Inner::Plain;
+        }
+        if !open.overflowed {
+            cap.text.push(c);
+            if !item.fresh {
+                cap.inline_bytes = cap.text.len();
+            }
+            if cap.text.len() > STREAM_CONTEXT_BYTES {
+                open.overflowed = true;
+                cap.text = String::new();
+            }
+        }
+        if line_end || crlf {
+            cap.line_start = cap.text.len();
+            cap.line_blank = true;
+            cap.first_line = false;
+        } else if c != ' ' && c != '\t' {
+            cap.line_blank = false;
+        }
+        cap.cr = c == '\r';
+        if cap.phase == CapturePhase::Body && cap.body(c) {
+            cap.phase = CapturePhase::CloseLine;
+        }
+        false
+    }
+
+    /// Open tag `i` is complete: `next` ended its closing tag's line. Every
+    /// tag drawn open inside it ends with it.
+    fn end_open(&mut self, i: usize, next: Item, q: &mut VecDeque<Item>) {
+        // The withheld characters are the closing tag and the rest of its
+        // line; the classified tag covers them.
+        self.held.clear();
+        if self.open[i].overflowed {
+            while self.open.len() > i {
+                self.freeze_open();
+            }
+            q.push_front(next);
+            return;
+        }
+        let open = self.open.drain(i..).next().expect("tag i is open");
+        self.out.frames.truncate(open.frame);
+        self.out.dirty = true;
+        self.restore(open.outer);
+        self.raw_mode = None;
+        self.tags = open.tags;
+        q.push_front(next);
+        let end = open.cap.text.len();
+        self.complete_capture_now(&open.cap, end, true, q);
+    }
+
+    /// Ends the innermost open tag without classifying it: its body is drawn
+    /// to the end as it stands, and it stays an open tag.
+    fn freeze_open(&mut self) {
+        let Some(open) = self.open.pop() else { return };
+        self.finish_raw();
+        self.close_containers(0);
+        while self.out.frames.len() > open.frame + 1 {
+            self.out.close();
+        }
+        self.out.floor = open.outer.floor;
+        self.out.close();
+        self.restore(open.outer);
+    }
+
+    fn restore(&mut self, outer: Outer) {
+        self.containers = outer.containers;
+        self.leaf = outer.leaf;
+        self.line = outer.line;
+        self.eol = outer.eol;
+        self.inline = outer.inline;
+        self.out.floor = outer.floor;
     }
 }

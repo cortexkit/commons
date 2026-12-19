@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.4.1
+
+- A block tag is drawn while its body streams in. Once the line holding a
+  block tag's complete opening tag (`>`, not `/>`) ends blank, each revision
+  shows the new `Display::OpenTag` with the tag's name and the opening tag's
+  literal props, and the body so far as its children, drawn by the same
+  rules as top-level text. A nested block tag draws open the same way; inline
+  tags and possible references in the body are held as elsewhere. When the
+  closing tag's line ends, the tag is classified exactly as before and the
+  finished `Display::Tag` (or literal) takes its place. Before, the whole tag
+  was held, not drawn, until its close.
+- An opening tag whose line goes on, a self-closing tag, an opening tag the
+  parser refuses, and the 65th and later tags of a reply never draw open; they
+  are held until complete as before.
+- A block tag drawn open whose body passes 32 KiB stays drawn open, even after
+  its close, instead of turning into a provisional literal; `finish()`
+  decides what it is.
+- `Display` is non-exhaustive, so the new variant is additive: a reader that
+  skips nodes it does not know draws the block once it is complete, as before.
+  `finish()` still equals `parse_bytes` for every chunking.
+
 ## 0.4.0
 
 - Complete provisional tags now carry the final parser's literal props, in

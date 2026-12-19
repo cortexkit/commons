@@ -147,7 +147,8 @@ Its rules:
   The same bytes give an equal revision however they were chunked.
 - **Not monotone.** A later byte may reclassify earlier provisional text: a
   closing backtick or emphasis delimiter, a link destination, a table delimiter
-  row under a drawn line, or the rest of a line after a tag. A caller drawing
+  row under a drawn line, the rest of a line after a tag, or the end of an
+  open block tag's closing line. A caller drawing
   revisions replaces the drawn revision with each new one.
 - **Display only.** A revision is not authorization to act. References are
   `Display::PendingReference` placeholders without their number, links and
@@ -165,7 +166,8 @@ Its rules:
 - **Held context and caps.** Text whose classification is still open is held,
   not drawn: a code span until its closing backticks, a link until its
   destination closes, a tag until it is complete (a complete tag inside an
-  unresolved code span or link is not complete for display), a possible
+  unresolved code span or link is not complete for display) unless it is drawn
+  open (below), a possible
   `$$tc(N)`, an escape, and a line start that may still become a block marker.
   A paragraph's first line containing `|` is drawn as paragraph text, and a
   copy is kept until the next line arrives; when that line is a matching
@@ -178,7 +180,7 @@ Its rules:
   | code span, from its opening backticks | `STREAM_CONTEXT_BYTES`: 32 KiB, in bytes |
   | link or image, from `[` or `![` (labels also nest at most 4 brackets deep) | 32 KiB, in bytes |
   | tag opening, from `<` to its `>` | `TAG_OPENING_BYTES`: 4 KiB, in bytes |
-  | whole tag, from `<` to the end of its closing tag | 32 KiB, in bytes |
+  | whole tag, from `<` to the end of its closing tag (a tag drawn open keeps a copy for its classification, within the same cap) | 32 KiB, in bytes |
   | possible reference, from `$` | `PENDING_REFERENCE_CHARS`: 24 characters |
   | thematic-break candidate line, fence info string | 32 KiB (ASCII marks, so bytes and characters agree; the info string counts bytes) |
   | kept copy of a possible table header line | 32 KiB, in bytes |
@@ -199,11 +201,35 @@ Its rules:
   body continues. Reply declarations and prose braces are never held: they are
   drawn as literals as they arrive and end where the final parser ends them
   (the declaration's last line, the matching `}` or a blank line).
+- **Block tags draw open.** A tag the final parser could take as a block is
+  drawn while its body streams in: an opening tag (not `/>`) at the start of a
+  line (after any quote or list markers, indented at most three columns) with
+  nothing but blanks after it on its line. From the line break that ends that
+  line, the revision shows a `Display::OpenTag` with the tag's name and the
+  opening tag's literal props, read and withheld as for a complete tag. Its
+  children are the picture of the body so far, drawn by the same rules as
+  top-level text from a fresh block state: a possible reference is held (at
+  most 24 characters) and then drawn as a placeholder, an inline tag (such as
+  `Badge` or `Styled`) is held until complete, and a nested block tag is drawn
+  open the same way. A possible closing tag, and the rest of its line, are
+  withheld from the body. When the closing tag's line ends, the tag is
+  classified exactly as a held tag is, and that revision draws the finished
+  `Display::Tag`, or a literal (for a wrong closing name, or a closing tag not
+  on a line of its own), in its place. Nothing else draws open: an opening
+  tag whose line goes on stays held as an inline tag, a self-closing tag
+  appears when complete, an opening tag the parser refuses ends as it always
+  did, and the 65th and later tags of a reply, counted as the final parser
+  counts them, never draw open. A body longer than `STREAM_CONTEXT_BYTES` is not
+  turned into a literal: it stays drawn open, even after its close, since its
+  copy was dropped and it can no longer be classified; `finish()` decides what
+  it is. A reader that does not know `Display::OpenTag` can skip it and draw
+  the block when it is complete.
 
 The provisional machine draws paragraphs, ATX headings, thematic breaks, fenced
 code, quotes, lists (with an ordered list's start number), GFM tables,
 emphasis, code spans, links and images, hard and soft breaks, reply prose
-braces and declarations as literals, complete tags and reference placeholders.
+braces and declarations as literals, complete tags, block tags still
+streaming (`Display::OpenTag`) and reference placeholders.
 Task list markers are drawn as text (`[ ] task`), except inside a completed
 tag's body, which the final parser classifies. Completed tags and links are classified by running
 the final parser over just their held text. Its picture is a preview: where it

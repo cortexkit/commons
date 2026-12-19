@@ -941,7 +941,7 @@ dependencies = [
 
 [[package]]
 name = "cortexkit-rich-ui-syntax"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "pulldown-cmark",
  "serde_json",
@@ -1093,7 +1093,7 @@ dependencies = [
 name = "cortexkit-role-llm-runner"
 version = "0.10.43"
 dependencies = [
- "cortexkit-rich-ui-syntax 0.4.0",
+ "cortexkit-rich-ui-syntax 0.4.1",
  "cortexkit-role-budget",
  "cortexkit-role-tool-provider",
  "serde",
@@ -1108,7 +1108,7 @@ version = "0.19.45"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
- "cortexkit-rich-ui-syntax 0.4.0",
+ "cortexkit-rich-ui-syntax 0.4.1",
  "cortexkit-role-harness",
  "cortexkit-role-llm-runner 0.10.43",
  "cortexkit-role-tool-provider",

@@ -490,13 +490,25 @@ fn tag_props_match_the_final_parse() {
 }
 
 #[test]
-fn tag_props_are_withheld_until_the_tag_closes() {
+fn tag_props_are_withheld_until_the_opening_line_ends() {
+    // A block tag is drawn open once its opening line ends, with the props
+    // the final parser reads; it was held whole until its close before 0.4.1.
     let mut stream = StreamParser::new(Mode::Reply);
     assert!(stream.feed(b"<Callout title=\"still held").is_none());
-    assert!(stream.feed(b"\">\nbody\n").is_none());
+    assert!(stream.feed(b"\">").is_none());
     assert!(stream.revision().nodes.is_empty());
 
+    let open = stream
+        .feed(b"\nbody\n")
+        .expect("the line break draws it open");
+    assert!(has(&open, |k| matches!(
+        k,
+        Display::OpenTag { name, props, .. }
+            if name == "Callout" && props.len() == 1 && props[0].name == "title"
+    )));
+
     let closed = stream.feed(b"</Callout>\n").expect("closing draws the tag");
+    assert!(!has(&closed, |k| matches!(k, Display::OpenTag { .. })));
     assert!(has(&closed, |k| matches!(
         k,
         Display::Tag { name, props, .. }
@@ -744,4 +756,389 @@ fn linear_work_feeding_one_byte_at_a_time() {
         source.len()
     );
     assert_eq!(stream.finish(), parse(&source, Mode::Reply));
+}
+
+fn is_open(kind: &Display) -> bool {
+    matches!(kind, Display::OpenTag { .. })
+}
+
+/// The names of the open tags drawn in `revision`, outermost first.
+fn open_names(revision: &Revision) -> Vec<String> {
+    kinds(revision)
+        .into_iter()
+        .filter_map(|kind| match kind {
+            Display::OpenTag { name, .. } => Some(name),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Everything drawn under `node`, in tree order.
+fn below(node: &DisplayNode) -> Vec<Display> {
+    let mut out = vec![];
+    texts(&node.children, &mut out);
+    out
+}
+
+/// The only top-level node of `revision`, which must be an open tag.
+fn sole_open(revision: &Revision) -> &DisplayNode {
+    match revision.nodes.as_slice() {
+        [node] if is_open(&node.kind) => node,
+        other => panic!("expected one open tag: {other:?}"),
+    }
+}
+
+/// The length of `source` through the end of the first `marker`.
+fn through(source: &str, marker: &str) -> usize {
+    source.find(marker).expect("marker in source") + marker.len()
+}
+
+/// No prefix of `source` draws a tag open.
+fn never_open(source: &str) {
+    for n in 0..=source.len() {
+        let revision = oneshot(&source.as_bytes()[..n]);
+        assert!(!has(&revision, is_open), "{source:?} at {n}: {revision:?}");
+    }
+}
+
+#[test]
+fn a_block_tag_draws_open_at_its_opening_line_break() {
+    let source = "<Callout title=\"T\" tone=\"warning\">\nSome *body* text\n</Callout>\nafter\n";
+    let bytes = source.as_bytes();
+    let line = through(source, "\n");
+    // Held, not drawn, until the opening line ends.
+    for n in 0..line {
+        assert!(oneshot(&bytes[..n]).nodes.is_empty(), "held at {n}");
+    }
+    let final_doc = parse(source, Mode::Reply);
+    let Kind::Tag {
+        props: final_props, ..
+    } = &final_doc.nodes[0].kind
+    else {
+        panic!("{final_doc:?}");
+    };
+    let open = oneshot(&bytes[..line]);
+    let node = sole_open(&open);
+    assert!(
+        matches!(&node.kind, Display::OpenTag { name, props, .. }
+            if name == "Callout" && props == final_props),
+        "{node:?}"
+    );
+    assert!(node.children.is_empty());
+    assert_eq!(node.span, Span::new(0, line));
+
+    // The body is drawn inside it by the rules for top-level text.
+    let body_end = source.find("</").unwrap();
+    let body = oneshot(&bytes[..body_end]);
+    let drawn = below(sole_open(&body));
+    assert!(drawn.contains(&Display::Paragraph), "{drawn:?}");
+    assert!(drawn.contains(&Display::Emphasis), "{drawn:?}");
+
+    // The closing tag and the rest of its line are not drawn as body text.
+    let close_line = through(source, "</Callout>\n");
+    for n in body_end..close_line {
+        let revision = oneshot(&bytes[..n]);
+        let drawn = below(sole_open(&revision));
+        assert!(
+            !drawn
+                .iter()
+                .any(|k| matches!(k, Display::Text(t) | Display::Literal(t)
+                if t.contains('<') || t.contains("Callout"))),
+            "at {n}: {drawn:?}"
+        );
+    }
+
+    // The closing line's end classifies the tag as the final parser does.
+    let closed = oneshot(&bytes[..close_line]);
+    assert!(!has(&closed, is_open), "{closed:?}");
+    let tag = &closed.nodes[0];
+    assert!(
+        matches!(&tag.kind, Display::Tag { name, block: true, props, .. }
+            if name == "Callout" && props == final_props),
+        "{tag:?}"
+    );
+    assert_eq!(tag.span, final_doc.nodes[0].span);
+    check_equivalence(bytes);
+
+    // Blanks after the opening tag still leave its line blank.
+    let spaced = "<Callout>  \t\nbody\n</Callout>\n";
+    let open = oneshot(&spaced.as_bytes()[..through(spaced, "\n")]);
+    assert_eq!(open_names(&open), ["Callout"]);
+    check_equivalence(spaced.as_bytes());
+}
+
+#[test]
+fn an_opening_line_that_continues_is_held_as_before() {
+    let source = "<Callout> inline\nmore\n</Callout>\n";
+    never_open(source);
+    for n in 0..through(source, "</Callout>") {
+        assert!(
+            oneshot(&source.as_bytes()[..n]).nodes.is_empty(),
+            "held at {n}"
+        );
+    }
+    assert!(has(&oneshot(source.as_bytes()), |k| matches!(
+        k,
+        Display::Tag { block: false, .. }
+    )));
+    check_equivalence(source.as_bytes());
+}
+
+#[test]
+fn self_closing_and_inline_tags_are_held_until_complete() {
+    for source in [
+        "<Chart a=\"1\" />\nafter\n",
+        "<Chart a=\"1\" />\r\nafter",
+        "x <Badge>new</Badge> y\n",
+        "<Badge>new</Badge>\n",
+        "<Styled tone=\"x\">a\nb</Styled>\n",
+        // Not at a line start, or indented as code: never a block.
+        "x <Callout>\nbody\n</Callout>\n",
+        "    <Callout>\nbody\n</Callout>\n",
+    ] {
+        never_open(source);
+        check_equivalence(source.as_bytes());
+    }
+    // A self-closing tag still appears once its line ends.
+    let chart = "<Chart a=\"1\" />\nafter\n";
+    let line = through(chart, "\n");
+    assert!(oneshot(&chart.as_bytes()[..line - 1]).nodes.is_empty());
+    assert!(has(&oneshot(&chart.as_bytes()[..line]), |k| matches!(
+        k,
+        Display::Tag { name, block: true, .. } if name == "Chart"
+    )));
+}
+
+#[test]
+fn a_nested_block_tag_draws_open_inside_its_parent() {
+    let source = concat!(
+        "<Callout>\n",
+        "before\n",
+        "<Callout tone=\"inner\">\n",
+        "inner text\n",
+        "</Callout>\n",
+        "after\n",
+        "</Callout>\n",
+    );
+    let bytes = source.as_bytes();
+    let nested = oneshot(&bytes[..through(source, "inner text\n")]);
+    let outer = sole_open(&nested);
+    let inner = outer.children.last().expect("the nested tag");
+    assert!(
+        matches!(&inner.kind, Display::OpenTag { props, .. } if props.len() == 1),
+        "{inner:?}"
+    );
+    assert!(below(inner).contains(&Display::Text("inner text".into())));
+    assert_eq!(open_names(&nested), ["Callout", "Callout"]);
+
+    // The nested close classifies the nested tag; the parent stays open.
+    let inner_closed = oneshot(&bytes[..through(source, "</Callout>\n")]);
+    let outer = sole_open(&inner_closed);
+    assert_eq!(open_names(&inner_closed), ["Callout"]);
+    assert!(outer.children.iter().any(|n| matches!(
+        &n.kind,
+        Display::Tag { block: true, props, .. } if props.len() == 1
+    )));
+
+    let done = oneshot(bytes);
+    assert!(!has(&done, is_open));
+    let tags = kinds(&done)
+        .iter()
+        .filter(|k| matches!(k, Display::Tag { .. }))
+        .count();
+    assert_eq!(tags, 2);
+    check_equivalence(bytes);
+}
+
+#[test]
+fn an_inline_tag_in_an_open_body_is_held_until_complete() {
+    let source = "<Callout>\nsee <Badge tone=\"new\">fresh</Badge> here\n</Callout>\n";
+    let bytes = source.as_bytes();
+    for n in through(source, "see ")..through(source, "</Badge>") {
+        let revision = oneshot(&bytes[..n]);
+        let drawn = below(sole_open(&revision));
+        assert!(
+            !drawn.iter().any(|k| matches!(k, Display::Tag { .. })
+                || matches!(k, Display::Text(t) | Display::Literal(t)
+                    if t.contains("Badge") || t.contains("fresh"))),
+            "at {n}: {drawn:?}"
+        );
+    }
+    let complete = oneshot(&bytes[..through(source, "</Badge>")]);
+    assert!(below(sole_open(&complete)).iter().any(|k| matches!(
+        k,
+        Display::Tag { name, block: false, .. } if name == "Badge"
+    )));
+    check_equivalence(bytes);
+}
+
+#[test]
+fn a_reference_in_an_open_body_is_held_then_a_placeholder() {
+    let long = format!("$$tc({})", "1".repeat(30));
+    let source = format!("<Callout>\nsee $$tc(7) and {long}\n</Callout>\n");
+    let bytes = source.as_bytes();
+    let short = oneshot(&bytes[..through(&source, "$$tc(7")]);
+    let drawn = below(sole_open(&short));
+    assert!(!drawn.contains(&Display::PendingReference), "{drawn:?}");
+    assert!(
+        !drawn
+            .iter()
+            .any(|k| matches!(k, Display::Text(t) if t.contains('$'))),
+        "{drawn:?}"
+    );
+    let placed = oneshot(&bytes[..through(&source, "$$tc(7)")]);
+    assert!(below(sole_open(&placed)).contains(&Display::PendingReference));
+
+    // A possible reference is held at most 24 characters, then drawn as a
+    // provisional literal, as outside a tag.
+    let start = source.find(&long).unwrap();
+    let held = oneshot(&bytes[..start + PENDING_REFERENCE_CHARS]);
+    assert_eq!(literal_text(&held), "");
+    let capped = oneshot(&bytes[..start + PENDING_REFERENCE_CHARS + 1]);
+    let drawn = below(sole_open(&capped));
+    assert!(
+        drawn.contains(&Display::Literal(long[..PENDING_REFERENCE_CHARS].into())),
+        "{drawn:?}"
+    );
+    check_equivalence(bytes);
+}
+
+#[test]
+fn a_wrong_or_misplaced_close_ends_as_a_literal() {
+    for source in [
+        "<Callout>\nbody\n</Other>\nafter\n",
+        "<Callout>\nbody</Callout>\nafter\n",
+        "<Callout>\nbody\n</Callout> trailing\nafter\n",
+    ] {
+        let bytes = source.as_bytes();
+        let open = oneshot(&bytes[..through(source, "body")]);
+        assert_eq!(open_names(&open), ["Callout"], "{source:?}");
+        let mut stream = StreamParser::new(Mode::Reply);
+        stream.feed(bytes);
+        let revision = stream.revision().clone();
+        assert!(!has(&revision, is_open), "{source:?}: {revision:?}");
+        assert!(
+            !has(&revision, |k| matches!(k, Display::Tag { .. })),
+            "{source:?}"
+        );
+        assert!(
+            literal_text(&revision).starts_with("<Callout>\nbody"),
+            "{source:?}: {revision:?}"
+        );
+        let doc = stream.finish();
+        assert!(
+            doc.nodes.iter().any(|n| matches!(
+                &n.kind,
+                Kind::Literal(t) if t.starts_with("<Callout>\nbody")
+            ) || n.children.iter().any(|c| matches!(
+                &c.kind,
+                Kind::Literal(t) if t.starts_with("<Callout>\nbody")
+            ))),
+            "{source:?}: {doc:?}"
+        );
+        check_equivalence(bytes);
+    }
+}
+
+#[test]
+fn an_opening_the_parser_refuses_never_draws_open() {
+    for source in [
+        "<Callout title=value>\nbody\n</Callout>\n",
+        "<Callout a=\"1\" a=\"2\">\nbody\n</Callout>\n",
+        "<Callout [x]>\nbody\n</Callout>\n",
+    ] {
+        never_open(source);
+        check_equivalence(source.as_bytes());
+    }
+}
+
+#[test]
+fn a_body_past_the_context_cap_stays_drawn_open() {
+    let body = "word ".repeat(STREAM_CONTEXT_BYTES / 5 + 64);
+    let source = format!("<Callout>\n{body}\n</Callout>\nafter\n");
+    let bytes = source.as_bytes();
+    let past = STREAM_CONTEXT_BYTES + 64;
+    let revision = oneshot(&bytes[..past]);
+    assert_eq!(open_names(&revision), ["Callout"]);
+    assert_eq!(literal_text(&revision), "");
+    // Its close can no longer be classified while streaming: it stays an
+    // open tag, and what follows is drawn after it.
+    let done = oneshot(bytes);
+    assert_eq!(open_names(&done), ["Callout"]);
+    assert_eq!(literal_text(&done), "");
+    assert!(is_open(&done.nodes[0].kind));
+    assert!(kinds(&done).contains(&Display::Text("after".into())));
+    // The final parse has no such cap.
+    assert!(matches!(
+        &parse(&source, Mode::Reply).nodes[0].kind,
+        Kind::Tag { name, .. } if name == "Callout"
+    ));
+    check_sampled(
+        bytes,
+        16,
+        &[STREAM_CONTEXT_BYTES, source.find("</Callout>").unwrap()],
+        3,
+        4,
+    );
+}
+
+#[test]
+fn the_sixty_fifth_tag_never_draws_open() {
+    // Before the block tag: 63 or 64 complete tags at top level.
+    for (before, opens) in [(63, true), (64, false)] {
+        let source = format!("{}<Callout>\nbody\n</Callout>\n", "<A/>\n".repeat(before));
+        let at = through(&source, "body");
+        assert_eq!(
+            has(&oneshot(&source.as_bytes()[..at]), is_open),
+            opens,
+            "{before} tags before"
+        );
+        let limited = parse(&source, Mode::Reply)
+            .diagnostics
+            .iter()
+            .any(|d| d.code == DiagnosticCode::LimitTags);
+        assert_eq!(limited, !opens, "the final parser agrees on the count");
+        check_sampled(source.as_bytes(), 8, &[at], 3, 4);
+    }
+    // Tags inside an open body count too, as the final parser counts them.
+    for (inside, opens) in [(62, true), (63, false)] {
+        let source = format!(
+            "<Callout>\n{}<Callout>\ninner\n</Callout>\n</Callout>\n",
+            "<A/>\n".repeat(inside)
+        );
+        let at = through(&source, "inner");
+        let expected: &[&str] = if opens {
+            &["Callout", "Callout"]
+        } else {
+            &["Callout"]
+        };
+        assert_eq!(
+            open_names(&oneshot(&source.as_bytes()[..at])),
+            expected,
+            "{inside} tags inside"
+        );
+        check_sampled(source.as_bytes(), 8, &[at], 3, 4);
+    }
+}
+
+#[test]
+fn open_tags_are_equivalent_under_every_chunking() {
+    for source in [
+        "<Callout>\r\nbody\r\n</Callout>\r\nafter",
+        "<Callout>\rbody\r</Callout>\rafter",
+        "- item\n  <Callout>\n  body\n  </Callout>\n- next",
+        "> <Callout>\n> quoted\n> </Callout>\n",
+        "<Callout>\n\npara $$tc(1)\n\n</Callout>\nafter",
+        "<Callout>\n`</Callout>` code\n</Callout>\n",
+        "<Callout>\na < b and <lower> </ x </1\n</Callout>\n",
+        "<Callout>\n<Callout>\n<Callout>\ndeep\n</Callout>\n</Callout>\n</Callout>\n",
+        "<Callout>\nunclosed body $$tc(2)",
+        "text\n<Callout>\nbody\n</Callout>",
+        "<Callout>\n```\n</Callout>\n```\n</Callout>\n",
+        "<Callout>\n| a | b |\n|---|---|\n| 1 | 2 |\n</Callout>\n",
+        "<Callout>\n{braces </Callout>}\n</Callout>\n",
+        "<A>\n<B>\nx\n</A>\n</B>\n",
+    ] {
+        check_equivalence(source.as_bytes());
+    }
 }
