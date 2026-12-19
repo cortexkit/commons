@@ -365,6 +365,43 @@ pub struct Usage {
     /// slots.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub extra_rate_windows: Option<Vec<ExtraWindow>>,
+    /// Pools the account has but the provider doesn't measure: it states that
+    /// the pool exists, and how it is charged, but gives no usage figure.
+    ///
+    /// **Neither 0% nor 100% used.** A pool listed here has no window because
+    /// the provider sends none, not because it is idle or exhausted. An entry
+    /// with only unmetered pools is still a reading: it carries no error.
+    /// Absent means the provider named no such pool.
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub unmetered_pools: Option<Vec<UnmeteredPool>>,
+}
+
+/// A pool the provider doesn't measure. See [`Usage::unmetered_pools`].
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct UnmeteredPool {
+    /// Stable identifier, unique within the entry.
+    pub id: String,
+    /// Display name, when the provider gives one.
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub title: Option<String>,
+    /// How use of the pool is charged. Open vocabulary, see [`charge`]; a
+    /// consumer must handle a value it doesn't know, and the cautious reading
+    /// of an unknown value is that use costs money.
+    pub charge: String,
+    /// Which of the account's models draw on the pool, as on
+    /// [`RateWindow::model_scope`]. Absent means the producer didn't say.
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub model_scope: Option<String>,
+}
+
+/// The values [`UnmeteredPool::charge`] carries today.
+pub mod charge {
+    /// Use is covered by the account's plan; the provider doesn't report how
+    /// much of the allowance is used.
+    pub const INCLUDED: &str = "included";
+    /// Every use is billed beyond the plan.
+    pub const PAY_AS_YOU_GO: &str = "pay_as_you_go";
 }
 
 /// An amount of money or credit, in integer minor units.
@@ -1362,6 +1399,41 @@ mod tests {
             json.contains("\"stale\""),
             "the key is camelCase on the wire: {json}"
         );
+    }
+
+    #[test]
+    fn unmetered_pools_are_camel_case_omitted_when_absent_and_keep_unknown_charges() {
+        let usage = Usage::default();
+        let json = serde_json::to_string(&usage).unwrap();
+        assert!(
+            !json.contains("unmeteredPools"),
+            "absent pools must be omitted"
+        );
+
+        let usage = Usage {
+            unmetered_pools: Some(vec![UnmeteredPool {
+                id: "gemini".to_string(),
+                title: Some("Gemini Models".to_string()),
+                charge: charge::INCLUDED.to_string(),
+                model_scope: Some(model_scope::SUBSET.to_string()),
+            }]),
+            ..Usage::default()
+        };
+        let json = serde_json::to_string(&usage).unwrap();
+        assert_eq!(
+            json,
+            r#"{"unmeteredPools":[{"id":"gemini","title":"Gemini Models","charge":"included","modelScope":"subset"}]}"#
+        );
+        assert_eq!(serde_json::from_str::<Usage>(&json).unwrap(), usage);
+
+        // A charge from the future decodes intact for the consumer to handle.
+        let future: Usage =
+            serde_json::from_str(r#"{"unmeteredPools":[{"id":"x","charge":"future_kind"}]}"#)
+                .unwrap();
+        assert_eq!(future.unmetered_pools.unwrap()[0].charge, "future_kind");
+        // A reading from a producer that predates the field still decodes.
+        let older: Usage = serde_json::from_str("{}").unwrap();
+        assert_eq!(older.unmetered_pools, None);
     }
 
     /// A producer that cannot classify the failure still discloses the state.
