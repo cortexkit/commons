@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.19.46
+
+- Pin `cortexkit-role-llm-runner` 0.10.44: a host's own limit for failed
+  results applies to rendered refusals and legacy failed bodies (§11.3.1).
+- New harness capability `Capability::ToolResultHostLimit`
+  (`tool_result_host_limit`) for a runner that cuts failed results to its
+  host's own limit, and new adapter hooks `host_error_limit` and
+  `render_refusal_for_host` (both default to `None`). A host-limit case fails
+  when the capability is declared and `host_error_limit` returns `None`;
+  `render_refusal_for_host` returning `None` means the runner hands its host
+  the plain message.
+- New scripted outcome `ScriptedToolOutcome::LegacyErrorResult { body }`: a
+  failed reply not in `tool-result/v1`.
+- New cases `tool_result_cut_host_legacy_error` and
+  `tool_result_cut_host_refusal_rendered` check a legacy failed body and a
+  refusal over the host's limit against `cut_legacy_for_host` and
+  `cut_refusal_for_host_rendered` with the adapter's limit and rendering.
+  Each is inapplicable when the adapter can't script its outcome.
+- `tool_result_cut_refusal` is inapplicable to a runner declaring
+  `tool_result_host_limit`, which cuts refusals to its host's limit;
+  `tool_result_cut_host_refusal_rendered` checks them instead.
+- `tool_result_cut_host_refusal_rendered` keeps its refusal within the
+  shared byte limit, so it checks the host's limit and not the shared one
+  for a host that counts UTF-8 bytes (`HostUnit::Utf8Bytes`) with a limit
+  close to the shared limit. The refusal for a host counting UTF-16 code
+  units is unchanged. A fake-runner self-test runs both host-limit cases
+  with a UTF-8 byte limit.
 ## 0.19.45
 
 - Pin `cortexkit-role-llm-runner` 0.10.43: a runner cuts failed results to

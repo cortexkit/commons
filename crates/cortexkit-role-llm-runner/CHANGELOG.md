@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.10.44
+
+- A host's own limit for failed results (CONTRACT §11.3.1) now covers
+  rendered failed text and legacy failed bodies; the contract text and the
+  helpers ship together. When a runner renders a failed result before
+  handing it to its host, the host's limit applies to the rendered text.
+  `tool_result_limit::cut_refusal_for_host_rendered` takes the runner's
+  rendering of a refusal's message, cuts the original message with the
+  host budget lowered by the rendering's measured overhead, renders and
+  measures again, and lowers the budget by any remaining excess, a bounded
+  number of times, so the note stays exact for the message as stored. If no
+  cut fits, the message becomes `REFUSAL_TOO_LONG` ("The tool's error
+  message was too long to show.") and the note for the whole original
+  message on its own line. The shared limits still apply to the message.
+- `tool_result_limit::cut_legacy_for_host` cuts a legacy failed body (an
+  `isError` reply not in `tool-result/v1`) as one text, as `cut_legacy`
+  does, to whichever is smaller of the host's limit and the shared limits,
+  with the note part counted in the host's measure.
+- `tool_result_limit::HostUnit::Utf8Bytes`: a host whose limit for failed
+  results counts UTF-8 bytes. Every host cut (`cut_for_host`,
+  `cut_refusal_for_host`, `cut_refusal_for_host_rendered`,
+  `cut_legacy_for_host`) measures the kept text, the joiner, the note and
+  its `\n` in the limit's unit, and never splits a character or a `\r\n`
+  pair in either unit. CONTRACT §11.3.1 says a host's limit has its own
+  unit, UTF-16 code units or UTF-8 bytes.
 ## 0.10.43
 
 - A host's own limit for failed results (CONTRACT §11.3.1): the contract

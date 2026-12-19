@@ -9223,10 +9223,12 @@ tool-provider defines.
   limits above, keeping its head and tail and adding their own marker. For
   such a host the runner cuts each failed result to the host's limit itself,
   so the host passes it on unchanged and the model sees one accurate note.
-  Claude Code 2.1.352 is such a host for failed results made only of text
-  parts: it shortens one whose text, with its text parts joined by one `\n`,
-  is longer than 11,024 UTF-16 code units. A character outside the Basic
-  Multilingual Plane counts as two units.
+  Each host's limit has its own unit: UTF-16 code units, where a character
+  outside the Basic Multilingual Plane counts as two units, or UTF-8 bytes,
+  where a character counts one to four bytes. Claude Code 2.1.352 is such a
+  host for failed results made only of text parts: it shortens one whose
+  text, with its text parts joined by one `\n`, is longer than 11,024 UTF-16
+  code units.
   - The host's limit is measured on the text that host receives, in the
     host's own unit: the result's text parts joined the way that host joins
     them. For a cut result, that text includes the note part, joined like any
@@ -9234,16 +9236,33 @@ tool-provider defines.
     note** above); a cut refusal's message holds the note and that `\n`
     itself. A failed result that fits both the host's limit and the shared
     limits is unchanged.
+  - When a runner renders a failed result before handing it to the host, the
+    host's limit applies to the rendered text, as the host receives it. For
+    example, a runner that hands a refusal over as a JSON object with its code
+    and message lengthens the text by escaping and by the object around it.
+    Such a runner cuts the original message with the budget lowered by the
+    rendering's measured overhead, renders again and measures again, a bounded
+    number of times (`tool_result_limit::cut_refusal_for_host_rendered`, which
+    takes the runner's rendering). The note stays exact: it is the note for
+    the message as stored. If the rendered refusal still doesn't fit, the
+    stored message is the fixed text `The tool's error message was too long to
+    show.` followed by the note on its own line, the refusal code is kept, and
+    the note counts every line and byte of the original message as left out.
+    The host never receives a rendered text over its limit.
+  - A legacy failed body (an `isError` reply not in `tool-result/v1`) reaches
+    the host as failed text too, so the host's limit applies to it the same way:
+    it is cut as one text, as above, by `tool_result_limit::cut_legacy_for_host`.
   - Otherwise the cut follows the rules above with the host's limit as the
     budget: the start is kept, a text part is cut at the end of the last
     complete line that fits, or else at the last character boundary that fits,
-    never inside a `\r\n` pair. The note text is unchanged, and
+    never inside a character, whatever the host's unit, and never inside a
+    `\r\n` pair. The note text is unchanged, and
     `lines_omitted` and `bytes_omitted` still count lines and UTF-8 bytes of
     the measured result. A result is cut once, to the smaller of the two
     budgets. `isError`, the error code and `held` are kept, as above.
   - The shared crate provides the cut (`tool_result_limit::cut_for_host`,
     with `HostErrorLimit` naming the unit, the maximum and the joiner), so
-    runners don't each count UTF-16 units their own way.
+    runners don't each count a host's units their own way.
   - Successful results keep the shared limits. The host's limit applies to
     provider answers cut at intake from the day a runner adopts it, including
     answers that arrive during recovery, and never to results already stored

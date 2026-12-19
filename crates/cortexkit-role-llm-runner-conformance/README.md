@@ -400,7 +400,9 @@ opaque part keys come from the served envelope, not a reader's invented index.
 | `tool_result_cut_note_starts_its_line` | Store the note part of that cut without its leading `\n`, or as anything but that `\n` and exactly the note. |
 | `tool_result_cut_over_lines` | Keep anything but the first 2,000 CRLF lines of a 2,001-line result (counting a `\r` as a line end or splitting a CRLF pair), change the note, or misrecord the counts. |
 | `tool_result_cut_error_keeps_code` | Turn a cut `tool-result/v1` error reply into a success or lose its `errorCode`. |
-| `tool_result_cut_refusal` | Replace a cut refusal's code with `tool_result_too_large`, keep anything but its first 51,200 bytes, or put the note anywhere but on its own line after them. |
+| `tool_result_cut_refusal` | Replace a cut refusal's code with `tool_result_too_large`, keep anything but its first 51,200 bytes, or put the note anywhere but on its own line after them. Inapplicable to a runner declaring `tool_result_host_limit`. |
+| `tool_result_cut_host_legacy_error` | Under `tool_result_host_limit`: leave a legacy failed body over the host's limit but within the shared limits whole, keep anything but what `cut_legacy_for_host` keeps, change the note or the counts, or turn it into a success. |
+| `tool_result_cut_host_refusal_rendered` | Under `tool_result_host_limit`: cut a refusal's plain message to the host's limit while handing the host a longer rendering, store anything but the message `cut_refusal_for_host_rendered` gives with the adapter's rendering, or misrecord the counts. |
 | `output_refs_without_compaction_unknown_tag` | Resolve a reply reference without `plan.compaction_item`, change its `unresolved` / `unknown_tag` record after another tool output, or serve content for it instead of `unknown_ref`. |
 | `scoped_session_start_owner_only` | Admit a non-owner carrier's session-creating send under a plain scope, or show a visible session after refusing `scope_owner_mismatch`: the owner must see an empty read and head, and no ready baseline. |
 | `display_without_limits_is_whole` | Cut arguments or a kept non-error tool result without requested limits; the fixture exceeds the app's 16,384-byte result bound but stays below the pre-render provider acceptance limit. Error-result truncation is not exercised. |
@@ -628,6 +630,34 @@ answers with a `tool-result/v1` error reply (one text part, `isError: true`,
 `errorCode`). `tool_result_cut_refusal` scripts `ProviderError` with an
 over-limit message. An adapter whose `set_scripted_tool_outcome` refuses the
 outcome makes that case inapplicable, never failed.
+
+### A host's own limit
+
+A runner that also cuts failed results to its host's own limit (llm-runner
+§11.3.1, "A host's own limit for failed results") declares the harness
+capability `Capability::ToolResultHostLimit` (printed
+`tool_result_host_limit`), with `tool_result_cut`. Its adapter implements
+`host_error_limit`, returning the limit the runner cuts to (for Claude Code,
+`tool_result_limit::CLAUDE_CODE_TEXT_ERROR_LIMIT`); a host-limit case fails
+when the capability is declared and that hook returns `None`. When the runner
+hands its host a refusal rendered rather than as its plain message (for
+example as a JSON object holding the code and the message), the adapter also
+implements `render_refusal_for_host`, returning exactly the text the host
+receives; `None` means the plain message.
+
+`tool_result_cut_host_legacy_error` scripts
+`ScriptedToolOutcome::LegacyErrorResult { body }`, a failed reply not in
+`tool-result/v1`, over the host's limit but within the shared limits, and
+expects exactly what `tool_result_limit::cut_legacy_for_host` keeps, then its
+note. `tool_result_cut_host_refusal_rendered` scripts a `ProviderError` whose
+message is full of quotes, backslashes, control characters, line breaks and
+characters outside the BMP, and expects exactly the message
+`tool_result_limit::cut_refusal_for_host_rendered` gives with the adapter's
+rendering, whose rendering fits the host's limit. Either is inapplicable when
+the adapter can't script its outcome. A runner declaring
+`tool_result_host_limit` cuts refusals to its host's limit, so
+`tool_result_cut_refusal`, which expects 51,200 bytes kept, is inapplicable
+to it.
 
 The retained `output_refs_snapshot_size` and `output_refs_snapshot_budget`
 cases test their original snapshot thresholds, which can exceed 64 KiB.

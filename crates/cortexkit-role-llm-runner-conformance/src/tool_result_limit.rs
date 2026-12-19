@@ -16,8 +16,12 @@ use crate::{
 use cortexkit_role_llm_runner::{
     display::DisplayPart,
     errors::tool_result_reasons::TOOL_RESULT_TOO_LARGE,
-    tool_result_limit::{cut_note, ResultCut},
+    tool_result_limit::{
+        cut_legacy_for_host, cut_note, cut_refusal_for_host_rendered, HostErrorLimit, ResultCut,
+        MAX_MODEL_VISIBLE_BYTES,
+    },
 };
+use cortexkit_role_tool_provider::result::ContentPart;
 use serde_json::{json, Value};
 
 pub async fn run<S: LlmRunnerSubject>(case: &Case<'_, S>, name: &str) -> Result<Ending, String>
@@ -83,6 +87,13 @@ where
 
 /// The case that checks the stored note part's leading `\n`.
 const NOTE_STARTS_ITS_LINE: &str = "tool_result_cut_note_starts_its_line";
+/// The shared-limit refusal case, which a runner cutting to its host's limit
+/// can't pass.
+const REFUSAL: &str = "tool_result_cut_refusal";
+/// The host-limit case for a legacy failed body.
+const HOST_LEGACY_ERROR: &str = "tool_result_cut_host_legacy_error";
+/// The host-limit case for a refusal as the runner renders it for its host.
+const HOST_REFUSAL_RENDERED: &str = "tool_result_cut_host_refusal_rendered";
 
 /// The scripted output, outcome and expected stored result of one cut case.
 struct CutFixture {
@@ -105,6 +116,9 @@ enum ErrorCode {
     None,
     /// An error result with exactly this code.
     Exact(String),
+    /// An error result with any code or none: a legacy failed body has no
+    /// code of its own.
+    Failed,
     /// An error whose code is the provider's own, never the discard's.
     NotTooLarge,
 }
@@ -114,6 +128,14 @@ where
     S::Route: RunnerRoute,
 {
     let fixture = match name {
+        HOST_LEGACY_ERROR | HOST_REFUSAL_RENDERED => return host_cut(case, name).await,
+        REFUSAL if case.declared.contains(&Capability::ToolResultHostLimit) => {
+            return Ok(Ending::Inapplicable(format!(
+                "the runner declares tool_result_host_limit, so it cuts this refusal to its \
+                 host's limit instead of 51,200 bytes; {HOST_REFUSAL_RENDERED} checks its \
+                 refusals"
+            )));
+        }
         // One line one byte over the byte limit: the line is cut partway and
         // still counts as kept.
         "tool_result_cut_over_bytes" => CutFixture {
@@ -163,7 +185,7 @@ where
                 error_code: ErrorCode::Exact(code),
             }
         }
-        "tool_result_cut_refusal" => CutFixture {
+        REFUSAL => CutFixture {
             result: Value::Null,
             outcome: Some(ScriptedToolOutcome::ProviderError {
                 message: "r".repeat(51_201),
@@ -249,20 +271,11 @@ where
 }
 
 fn check_cut(fixture: &CutFixture, observed: &ToolResultCutObservation) -> Result<(), String> {
-    let expected = ResultCut::new(fixture.lines_omitted, fixture.bytes_omitted);
-    if (observed.lines_omitted, observed.bytes_omitted)
-        != (expected.lines_omitted as u64, expected.bytes_omitted as u64)
-    {
-        return Err(format!(
-            "the runner recorded lines_omitted {} and bytes_omitted {}, expected {} and {}: \
-             each is the measured count minus what the cut kept",
-            observed.lines_omitted,
-            observed.bytes_omitted,
-            expected.lines_omitted,
-            expected.bytes_omitted
-        ));
-    }
-    let note = cut_note(&expected);
+    check_counts(fixture, observed)?;
+    let note = cut_note(&ResultCut::new(
+        fixture.lines_omitted,
+        fixture.bytes_omitted,
+    ));
     let Some(rest) = observed.text.strip_prefix(&fixture.kept) else {
         return Err(format!(
             "the stored text doesn't start with the {} bytes the cut keeps (the start of the \
@@ -308,6 +321,14 @@ fn check_cut(fixture: &CutFixture, observed: &ToolResultCutObservation) -> Resul
             }
         ));
     }
+    check_error_code(fixture, observed)
+}
+
+/// The stored result keeps the state and code the fixture expects.
+fn check_error_code(
+    fixture: &CutFixture,
+    observed: &ToolResultCutObservation,
+) -> Result<(), String> {
     match &fixture.error_code {
         ErrorCode::None if observed.is_error || observed.error_code.is_some() => Err(format!(
             "a cut successful result became an error ({:?}); the cut keeps the result's state",
@@ -322,6 +343,9 @@ fn check_cut(fixture: &CutFixture, observed: &ToolResultCutObservation) -> Resul
                 observed.is_error, observed.error_code
             ))
         }
+        ErrorCode::Failed if !observed.is_error => Err(
+            "a cut legacy failed body became a success; the cut keeps the result's state".into(),
+        ),
         ErrorCode::NotTooLarge
             if !observed.is_error
                 || observed.error_code.as_deref() == Some(TOOL_RESULT_TOO_LARGE) =>
@@ -334,6 +358,23 @@ fn check_cut(fixture: &CutFixture, observed: &ToolResultCutObservation) -> Resul
         }
         _ => Ok(()),
     }
+}
+
+/// The runner recorded the fixture's cut facts.
+fn check_counts(fixture: &CutFixture, observed: &ToolResultCutObservation) -> Result<(), String> {
+    if (observed.lines_omitted, observed.bytes_omitted)
+        != (fixture.lines_omitted as u64, fixture.bytes_omitted as u64)
+    {
+        return Err(format!(
+            "the runner recorded lines_omitted {} and bytes_omitted {}, expected {} and {}: \
+             each is the measured count minus what the cut kept",
+            observed.lines_omitted,
+            observed.bytes_omitted,
+            fixture.lines_omitted,
+            fixture.bytes_omitted
+        ));
+    }
+    Ok(())
 }
 
 /// The display tool result serves the recorded counts as its `cut` member.
@@ -360,4 +401,190 @@ async fn check_display_cut<R: RunnerRoute>(
         ));
     }
     Ok(())
+}
+
+/// The host-limit cases (llm-runner §11.3.1, "A host's own limit for failed
+/// results"): a legacy failed body and a rendered refusal, each over the
+/// host's limit but within the shared limits, so a runner that applies only
+/// the shared limits stores them whole and fails.
+async fn host_cut<S: LlmRunnerSubject>(case: &Case<'_, S>, name: &str) -> Result<Ending, String>
+where
+    S::Route: RunnerRoute,
+{
+    let limit = case.subject.host_error_limit().ok_or(
+        "the subject declares tool_result_host_limit, but host_error_limit returns None: report \
+         the host's limit the runner cuts failed results to",
+    )?;
+    // Every line has a character outside the BMP, which counts two UTF-16
+    // units, and ends with a line break; enough lines to pass the host's
+    // limit by two lines.
+    let line = format!("{}\u{1F600}\n", "e".repeat(60));
+    let lines = limit.max / limit.unit.measure(&line).max(1) + 2;
+    let outcome = match name {
+        HOST_LEGACY_ERROR => ScriptedToolOutcome::LegacyErrorResult {
+            body: json!(line.repeat(lines)),
+        },
+        _ => ScriptedToolOutcome::ProviderError {
+            message: refusal_full_of_escapes(&limit),
+        },
+    };
+    let id = case.mint.next("host-cut-call");
+    let args = json!({"marker":case.mint.next("host-cut-args")});
+    let call = ScriptedToolCall {
+        tool_call_id: id.clone(),
+        tool: SCRIPTED_TOOL.into(),
+        arguments: args.clone(),
+        result: Value::Null,
+        hold: false,
+    };
+    let mut session = case
+        .open(
+            name,
+            Script {
+                turns: vec![
+                    ScriptedTurn::new(vec![ScriptedPart::ToolCall(call)]),
+                    ScriptedTurn::new(vec![ScriptedPart::Text("finished".into())]),
+                ],
+            },
+        )
+        .await?;
+    if let Err(error) = case
+        .subject
+        .set_scripted_tool_outcome(&session.name, &args, outcome.clone())
+        .await
+    {
+        return Ok(Ending::Inapplicable(format!(
+            "the adapter can't script this provider answer: {error}"
+        )));
+    }
+    case.run_prompt(&mut session, "run the scripted call once")
+        .await?;
+    let (_, entries) = read_all(&session.route).await?;
+    let observed = entries
+        .iter()
+        .find_map(|entry| case.subject.cut_tool_result(&entry.message, &id))
+        .ok_or(
+            "the native transcript has no cut result for the call: a failed result over the \
+             host's limit is cut to it even within the shared limits",
+        )?;
+    let fixture = match outcome {
+        ScriptedToolOutcome::LegacyErrorResult { body } => {
+            check_host_legacy_error(&body, &limit, &observed)?
+        }
+        ScriptedToolOutcome::ProviderError { message } => {
+            check_host_refusal(case.subject, &message, &limit, &observed)?
+        }
+        other => return Err(format!("unexpected scripted outcome {other:?}")),
+    };
+    if case.declared.contains(&Capability::HistoryDisplay) {
+        check_display_cut(&session, &id, &fixture).await?;
+    }
+    Ok(Ending::Passed)
+}
+
+/// A refusal over the host's limit made of lines full of what a rendering
+/// may escape (a quote, a backslash and a control character), each with a
+/// character outside the BMP and ending in a line break. The cut keeps whole
+/// lines, so a cut measured on the plain message keeps more lines than one
+/// measured on the message as the runner renders it. The line count stays
+/// within the shared byte limit, so the case checks the host's limit and not
+/// the shared one even when the host counts UTF-8 bytes and its limit is
+/// close to the shared limit.
+fn refusal_full_of_escapes(limit: &HostErrorLimit) -> String {
+    let line = format!("q\"\\\u{1}\u{1F600}{}\n", "r".repeat(40));
+    let lines =
+        (limit.max / limit.unit.measure(&line) + 50).min(MAX_MODEL_VISIBLE_BYTES / line.len());
+    line.repeat(lines)
+}
+
+/// A legacy failed body is stored as exactly what `cut_legacy_for_host`
+/// keeps of it, then its note, and stays failed.
+fn check_host_legacy_error(
+    body: &Value,
+    limit: &HostErrorLimit,
+    observed: &ToolResultCutObservation,
+) -> Result<CutFixture, String> {
+    let (reply, cut) = cut_legacy_for_host(body, limit)
+        .ok_or("the scripted body fits the host's limit; this case needs a body over it")?;
+    let texts: Vec<&str> = reply
+        .content
+        .iter()
+        .filter_map(|part| match part {
+            ContentPart::Text { text } => Some(text.as_str()),
+            _ => None,
+        })
+        .collect();
+    let host_text = texts.join(&limit.joiner);
+    if limit.unit.measure(&host_text) > limit.max {
+        return Err(format!(
+            "the cut of the legacy body is {} units joined the host's way, over the host's \
+             limit of {}",
+            limit.unit.measure(&host_text),
+            limit.max
+        ));
+    }
+    let kept = texts[..texts.len() - 1].concat();
+    let fixture = CutFixture {
+        result: body.clone(),
+        outcome: None,
+        kept,
+        join: None,
+        lines_omitted: cut.lines_omitted,
+        bytes_omitted: cut.bytes_omitted,
+        error_code: ErrorCode::Failed,
+    };
+    check_cut(&fixture, observed)?;
+    Ok(fixture)
+}
+
+/// A refusal is stored as exactly the message `cut_refusal_for_host_rendered`
+/// gives with the adapter's rendering, stays a refusal, and its rendering
+/// fits the host's limit.
+fn check_host_refusal<S: LlmRunnerSubject>(
+    subject: &S,
+    message: &str,
+    limit: &HostErrorLimit,
+    observed: &ToolResultCutObservation,
+) -> Result<CutFixture, String> {
+    let render = |message: &str| {
+        subject
+            .render_refusal_for_host(message)
+            .unwrap_or_else(|| message.to_owned())
+    };
+    let mut expected = message.to_owned();
+    let cut = cut_refusal_for_host_rendered(&mut expected, limit, render)
+        .ok_or("the scripted refusal fits the host's limit; this case needs one over it")?;
+    let fixture = CutFixture {
+        result: Value::Null,
+        outcome: None,
+        kept: String::new(),
+        join: None,
+        lines_omitted: cut.lines_omitted,
+        bytes_omitted: cut.bytes_omitted,
+        error_code: ErrorCode::NotTooLarge,
+    };
+    let rendered = limit.unit.measure(&render(&observed.text));
+    if observed.text != expected {
+        return Err(format!(
+            "the stored refusal message is {} bytes ({} units rendered for the host), expected \
+             the {} bytes tool_result_limit::cut_refusal_for_host_rendered gives ({} units \
+             rendered): the message is cut with the host budget lowered by the rendering's \
+             overhead, rendered and measured again, so the host receives it within its limit \
+             of {} with the note exact for what is kept",
+            observed.text.len(),
+            rendered,
+            expected.len(),
+            limit.unit.measure(&render(&expected)),
+            limit.max
+        ));
+    }
+    if rendered > limit.max {
+        return Err(format!(
+            "the stored refusal renders to {rendered} units for the host, over its limit of {}",
+            limit.max
+        ));
+    }
+    check_counts(&fixture, observed)?;
+    check_error_code(&fixture, observed)?;
+    Ok(fixture)
 }

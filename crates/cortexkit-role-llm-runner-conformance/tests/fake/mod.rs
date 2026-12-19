@@ -307,8 +307,20 @@ pub struct Defects {
     pub cut_note_part_unreported: bool,
     /// Under the cut: serve display tool results without their `cut`.
     pub cut_display_missing: bool,
-    /// The scripted provider can't send a `tool-result/v1` error reply.
+    /// The scripted provider can't send a `tool-result/v1` error reply or a
+    /// legacy failed reply.
     pub error_result_unscriptable: bool,
+    /// Under the host's limit: `host_error_limit` reports no limit.
+    pub host_limit_unreported: bool,
+    /// Under the host's limit: cut a legacy failed body to the shared limits
+    /// only.
+    pub host_legacy_shared_only: bool,
+    /// Under the host's limit: cut a refusal's plain message to the limit,
+    /// though the host receives it rendered.
+    pub host_refusal_unrendered: bool,
+    /// Under the host's limit: hand the host a refusal's plain message, so
+    /// `render_refusal_for_host` returns `None`.
+    pub host_refusal_plain: bool,
     pub declare_message_senders: bool,
     pub message_marks: Option<&'static str>,
     pub notice_keep: Option<&'static str>,
@@ -899,6 +911,10 @@ struct World {
     turn_system: bool,
     /// The runner applies llm-runner §11.3.1's cut instead of the discard.
     cuts_results: bool,
+    /// The host's limit for failed results the runner cuts them to
+    /// (llm-runner §11.3.1), measuring refusals as [`render_refusal`]
+    /// renders them; `None` when the runner applies only the shared limits.
+    host_limit: Option<cortexkit_role_llm_runner::tool_result_limit::HostErrorLimit>,
     turn_system_cleared: Mutex<bool>,
     /// Sessions whose next model request waits at the context ceiling.
     ceiling_holds: Mutex<BTreeSet<String>>,
@@ -951,8 +967,14 @@ pub type RouteCalls = Arc<Mutex<Vec<(Option<&'static str>, String)>>>;
 /// Apply the runner's cut (llm-runner §11.3.1) to a result record before it is
 /// stored, recording what it left out as the record's `cut`. A string result
 /// is a legacy body; an `error` is a refusal, or a `tool-result/v1` error reply
-/// when its `format` says so. The fake joins a reply's text parts with `\n`.
-fn cut_result(record: &mut Value, defects: &Defects) {
+/// or a legacy failed reply when its `format` says so. The fake joins a
+/// reply's text parts with `\n`. With a `host_limit`, failed results are cut
+/// to it too, a refusal measured as [`render_refusal`] renders it.
+fn cut_result(
+    record: &mut Value,
+    defects: &Defects,
+    host_limit: Option<&cortexkit_role_llm_runner::tool_result_limit::HostErrorLimit>,
+) {
     use cortexkit_role_llm_runner::tool_result_limit as limit;
     use cortexkit_role_tool_provider::result::{ContentPart, ToolResult};
 
@@ -995,7 +1017,11 @@ fn cut_result(record: &mut Value, defects: &Defects) {
         if error["format"] == "tool-result/v1" {
             let code = error["code"].as_str().unwrap_or_default().to_owned();
             let mut reply = ToolResult::new(vec![ContentPart::text(message)]).with_error(code);
-            let Some(cut) = limit::cut(&mut reply) else {
+            let cut = match host_limit {
+                Some(host) => limit::cut_for_host(&mut reply, host),
+                None => limit::cut(&mut reply),
+            };
+            let Some(cut) = cut else {
                 return;
             };
             let (text, note_part) = joined(&reply);
@@ -1005,8 +1031,32 @@ fn cut_result(record: &mut Value, defects: &Defects) {
                 error.as_object_mut().unwrap().remove("code");
             }
             cut
+        } else if error["format"] == "legacy" {
+            let body = error["body"].clone();
+            let cut = match host_limit {
+                Some(host) if !defects.host_legacy_shared_only => {
+                    limit::cut_legacy_for_host(&body, host)
+                }
+                _ => limit::cut_legacy(&body),
+            };
+            let Some((reply, cut)) = cut else {
+                return;
+            };
+            let (text, note_part) = joined(&reply);
+            error["message"] = json!(text);
+            stored_note_part = note_part;
+            cut
         } else {
-            let Some(cut) = limit::cut_refusal(&mut message) else {
+            let cut = match host_limit {
+                None => limit::cut_refusal(&mut message),
+                Some(host) if defects.host_refusal_unrendered || defects.host_refusal_plain => {
+                    limit::cut_refusal_for_host(&mut message, host)
+                }
+                Some(host) => {
+                    limit::cut_refusal_for_host_rendered(&mut message, host, render_refusal)
+                }
+            };
+            let Some(cut) = cut else {
                 return;
             };
             if defects.cut_refusal_note_inline {
@@ -1022,6 +1072,22 @@ fn cut_result(record: &mut Value, defects: &Defects) {
     record["cut"] = json!({"lines_omitted": lines_omitted, "bytes_omitted": cut.bytes_omitted});
     if let Some(note_part) = stored_note_part {
         record["note_part"] = json!(note_part);
+    }
+}
+
+/// How the fake hands a refusal to its host when it cuts to the host's limit:
+/// a JSON object holding the code, the message and the outcome, so escaping
+/// and the object make the text the host measures longer than the message.
+fn render_refusal(message: &str) -> String {
+    json!({"code": "provider_error", "message": message, "outcome": "provider_error"}).to_string()
+}
+
+/// The text a model reads for a legacy body: a string as itself, any other
+/// value as its canonical JSON.
+fn legacy_text(body: &Value) -> String {
+    match body {
+        Value::String(text) => text.clone(),
+        other => String::from_utf8(serde_jcs::to_vec(other).unwrap()).unwrap(),
     }
 }
 
@@ -1840,7 +1906,11 @@ impl Module {
     /// durability point. A real runner must sync before it replies.
     fn commit(&self, session: &str, mut record: Value) -> Result<(), Killed> {
         if record["kind"] == "result" && self.world.cuts_results {
-            cut_result(&mut record, &self.world.defects);
+            cut_result(
+                &mut record,
+                &self.world.defects,
+                self.world.host_limit.as_ref(),
+            );
         } else if record["kind"] == "result" {
             if let Some(output) = record["content"]
                 .as_str()
@@ -2881,6 +2951,9 @@ impl Module {
                             }),
                             ScriptedToolOutcome::ErrorResult { code, text } => json!({
                                 "code": code, "message": text, "format": "tool-result/v1"
+                            }),
+                            ScriptedToolOutcome::LegacyErrorResult { body } => json!({
+                                "message": legacy_text(&body), "body": body, "format": "legacy"
                             }),
                             other => panic!("unexpected scripted tool outcome {other:?}"),
                         };
@@ -7144,6 +7217,11 @@ pub struct FakeSubject {
     pub cannot_renumber_output_refs: bool,
     pub cannot_install_output_ref_held: bool,
     pub cannot_complete_output_ref_held: bool,
+    /// The host's limit for failed results, which the fake cuts to and
+    /// reports through `host_error_limit` when it declares
+    /// `tool_result_host_limit`. Claude Code's limit unless a test sets
+    /// another.
+    pub host_limit: cortexkit_role_llm_runner::tool_result_limit::HostErrorLimit,
     /// The case the suite is in, as a test's progress callback sets it: the
     /// case's name from its `CaseStarted` until its `CaseFinished`, `None`
     /// between cases. The fake only reads it, to label `route_calls`.
@@ -7272,6 +7350,7 @@ impl FakeSubject {
             cannot_renumber_output_refs: false,
             cannot_install_output_ref_held: false,
             cannot_complete_output_ref_held: false,
+            host_limit: cortexkit_role_llm_runner::tool_result_limit::CLAUDE_CODE_TEXT_ERROR_LIMIT,
             current_case: Arc::new(Mutex::new(None)),
             route_calls: Arc::new(Mutex::new(Vec::new())),
             world: Mutex::new(None),
@@ -7434,6 +7513,10 @@ impl FakeSubject {
                     adopt_calls: AtomicUsize::new(0),
                     turn_system: self.turn_system,
                     cuts_results: self.capabilities.contains(&Capability::ToolResultCut),
+                    host_limit: self
+                        .capabilities
+                        .contains(&Capability::ToolResultHostLimit)
+                        .then(|| self.host_limit.clone()),
                     turn_system_cleared: Mutex::new(false),
                     ceiling_holds: Mutex::new(BTreeSet::new()),
                     models: Mutex::new(BTreeMap::new()),
@@ -7761,6 +7844,16 @@ impl LlmRunnerSubject for FakeSubject {
             }
             _ => observation,
         })
+    }
+
+    fn host_error_limit(
+        &self,
+    ) -> Option<cortexkit_role_llm_runner::tool_result_limit::HostErrorLimit> {
+        (!self.defects.host_limit_unreported).then(|| self.host_limit.clone())
+    }
+
+    fn render_refusal_for_host(&self, message: &str) -> Option<String> {
+        (!self.defects.host_refusal_plain).then(|| render_refusal(message))
     }
 
     fn oversized_tool_result(
@@ -9046,7 +9139,11 @@ impl LlmRunnerSubject for FakeSubject {
         outcome: ScriptedToolOutcome,
     ) -> Result<(), HarnessError> {
         if self.defects.error_result_unscriptable
-            && matches!(outcome, ScriptedToolOutcome::ErrorResult { .. })
+            && matches!(
+                outcome,
+                ScriptedToolOutcome::ErrorResult { .. }
+                    | ScriptedToolOutcome::LegacyErrorResult { .. }
+            )
         {
             return Err(HarnessError::new(
                 "the scripted provider can't send tool-result/v1 replies",

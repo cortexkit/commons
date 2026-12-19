@@ -2102,6 +2102,9 @@ const OPTIONAL_GROUPS: &[Capability] = &[
     // A harness declaration, not a group: the default fake discards
     // oversized results, and `cutting` fixtures declare it.
     Capability::ToolResultCut,
+    // Likewise: only `host_limited` fixtures cut failed results to a host's
+    // own limit.
+    Capability::ToolResultHostLimit,
 ];
 
 // The in-process fake does not declare session_retention or exercise a real
@@ -2114,9 +2117,9 @@ fn assert_only_session_retention_skipped(report: &SuiteReport) {
         matches!(&report.verdict,
             SuiteVerdict::ConformingForDeclaredCapabilities { declared, skipped }
             if skipped == &if declared.contains(&Capability::RunStatus) {
-                vec![Capability::SessionRetention, Capability::RoutedAccounts, Capability::Serves, Capability::ForkAnswer, Capability::ForkEffort, Capability::ToolResultCut, Capability::KillAt(points::RELEASE_PENDING)]
+                vec![Capability::SessionRetention, Capability::RoutedAccounts, Capability::Serves, Capability::ForkAnswer, Capability::ForkEffort, Capability::ToolResultCut, Capability::ToolResultHostLimit, Capability::KillAt(points::RELEASE_PENDING)]
             } else {
-                vec![Capability::RunStatus, Capability::SessionRetention, Capability::RoutedAccounts, Capability::Serves, Capability::ForkAnswer, Capability::ForkEffort, Capability::ToolResultCut, Capability::KillAt(points::RELEASE_PENDING)]
+                vec![Capability::RunStatus, Capability::SessionRetention, Capability::RoutedAccounts, Capability::Serves, Capability::ForkAnswer, Capability::ForkEffort, Capability::ToolResultCut, Capability::ToolResultHostLimit, Capability::KillAt(points::RELEASE_PENDING)]
             }
         ),
         "{}",
@@ -2713,6 +2716,7 @@ async fn undeclared_capabilities_make_the_run_conforming_only_for_the_declared_o
                     Capability::RetentionClock,
                     Capability::HoldToolCalls,
                     Capability::ToolResultCut,
+                    Capability::ToolResultHostLimit,
                     Capability::KillAt(points::RELEASE_PENDING)
                 ]
             );
@@ -3089,6 +3093,7 @@ async fn without_run_ops_the_settled_retry_case_is_skipped_and_nothing_waits() {
                     Capability::ForkEffort,
                     Capability::RetentionClock,
                     Capability::ToolResultCut,
+                    Capability::ToolResultHostLimit,
                     Capability::KillAt(points::RELEASE_PENDING)
                 ],
                 "{}",
@@ -11660,6 +11665,161 @@ async fn tool_result_cut_error_case_is_inapplicable_without_scripted_error_repli
     assert!(
         matches!(
             report.outcome("tool_result_cut_error_keeps_code"),
+            Some(CaseOutcome::Inapplicable { reason }) if reason.contains("can't script")
+        ),
+        "{}",
+        report.render()
+    );
+}
+
+const TOOL_RESULT_HOST_LIMIT_CASES: &[&str] = &[
+    "tool_result_cut_host_legacy_error",
+    "tool_result_cut_host_refusal_rendered",
+];
+
+/// A fake that also cuts failed results to Claude Code's limit for them.
+fn host_limited(defects: Defects) -> FakeSubject {
+    let mut subject = cutting(defects);
+    subject.capabilities.insert(Capability::ToolResultHostLimit);
+    subject
+}
+
+#[tokio::test]
+async fn tool_result_host_limit_cases_accept_a_host_limited_runner() {
+    // A runner that renders refusals for its host, and one that hands the
+    // host the plain message.
+    for defects in [
+        Defects::default(),
+        Defects {
+            host_refusal_plain: true,
+            ..Defects::default()
+        },
+    ] {
+        let report = run(&host_limited(defects)).await;
+        for case in TOOL_RESULT_HOST_LIMIT_CASES
+            .iter()
+            .chain(TOOL_RESULT_CUT_CASES)
+            .filter(|case| **case != "tool_result_cut_refusal")
+        {
+            assert_eq!(
+                report.outcome(case),
+                Some(&CaseOutcome::Passed),
+                "{case}: {}",
+                report.render()
+            );
+        }
+        assert!(
+            matches!(
+                report.outcome("tool_result_cut_refusal"),
+                Some(CaseOutcome::Inapplicable { reason })
+                    if reason.contains("tool_result_cut_host_refusal_rendered")
+            ),
+            "{}",
+            report.render()
+        );
+    }
+}
+
+#[tokio::test]
+async fn tool_result_host_limit_cases_accept_a_runner_whose_host_counts_utf8_bytes() {
+    // A host that counts UTF-8 bytes, so the kit's expectations go through
+    // the byte unit: its limit is close to the shared byte limit, and the
+    // characters outside the BMP in the cases' text count four each.
+    for defects in [
+        Defects::default(),
+        Defects {
+            host_refusal_plain: true,
+            ..Defects::default()
+        },
+    ] {
+        let mut subject = host_limited(defects);
+        subject.host_limit = cortexkit_role_llm_runner::tool_result_limit::HostErrorLimit::new(
+            cortexkit_role_llm_runner::tool_result_limit::HostUnit::Utf8Bytes,
+            49_115,
+            "\n",
+        );
+        let report = run(&subject).await;
+        for case in TOOL_RESULT_HOST_LIMIT_CASES {
+            assert_eq!(
+                report.outcome(case),
+                Some(&CaseOutcome::Passed),
+                "{case}: {}",
+                report.render()
+            );
+        }
+    }
+}
+
+#[tokio::test]
+async fn tool_result_host_limit_cases_are_skipped_without_the_capability() {
+    let report = run(&cutting(Defects::default())).await;
+    for case in TOOL_RESULT_HOST_LIMIT_CASES {
+        assert!(
+            matches!(report.outcome(case), Some(CaseOutcome::Skipped { missing })
+                if missing == &vec![Capability::ToolResultHostLimit]),
+            "{case}: {}",
+            report.render()
+        );
+    }
+}
+
+#[tokio::test]
+async fn tool_result_host_limit_faulty_runners_fail_by_case_name() {
+    for (defects, case, expected) in [
+        (
+            Defects {
+                host_limit_unreported: true,
+                ..Defects::default()
+            },
+            "tool_result_cut_host_legacy_error",
+            "host_error_limit returns None",
+        ),
+        (
+            Defects {
+                host_limit_unreported: true,
+                ..Defects::default()
+            },
+            "tool_result_cut_host_refusal_rendered",
+            "host_error_limit returns None",
+        ),
+        (
+            Defects {
+                host_legacy_shared_only: true,
+                ..Defects::default()
+            },
+            "tool_result_cut_host_legacy_error",
+            "no cut result for the call",
+        ),
+        (
+            Defects {
+                host_refusal_unrendered: true,
+                ..Defects::default()
+            },
+            "tool_result_cut_host_refusal_rendered",
+            "cut_refusal_for_host_rendered gives",
+        ),
+    ] {
+        let report = run(&host_limited(defects)).await;
+        let reason = failed(&report, case);
+        assert!(reason.contains(expected), "{case}: {reason}");
+        assert!(
+            report.render().contains(&format!("FAIL {case}")),
+            "{}",
+            report.render()
+        );
+    }
+}
+
+#[tokio::test]
+async fn tool_result_host_legacy_case_is_inapplicable_without_scripted_legacy_errors() {
+    let report = run(&host_limited(Defects {
+        error_result_unscriptable: true,
+        ..Defects::default()
+    }))
+    .await;
+    assert!(
+        matches!(
+            report.outcome("tool_result_cut_host_legacy_error"),
             Some(CaseOutcome::Inapplicable { reason }) if reason.contains("can't script")
         ),
         "{}",

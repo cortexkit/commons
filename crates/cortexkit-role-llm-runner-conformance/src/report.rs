@@ -42,6 +42,12 @@ const fn case(
 
 const READS: &[Capability] = &[TranscriptReads, Queue];
 const TOOL_RESULT_CUT: &[Capability] = &[Capability::ToolResultCut, Queue, TranscriptReads];
+const TOOL_RESULT_HOST_LIMIT: &[Capability] = &[
+    Capability::ToolResultHostLimit,
+    Capability::ToolResultCut,
+    Queue,
+    TranscriptReads,
+];
 const TAG_READ: &[Capability] = &[
     Capability::TagRead,
     Capability::RunToolCalls,
@@ -392,7 +398,9 @@ pub const CASES: &[CaseSpec] = &[
     case("tool_result_cut_note_starts_its_line", TOOL_RESULT_CUT, "the cut of a one-line legacy result one byte over 51,200 stores its note part as a \\n and then exactly the note, since the kept text doesn't end with a line break; inapplicable when the adapter doesn't report the stored note part"),
     case("tool_result_cut_over_lines", TOOL_RESULT_CUT, "a legacy result of 2,001 CRLF lines is stored as its first 2,000 lines, ending in their CRLF, then exactly the note for 1 line and its bytes, with both counts recorded, and the display tool result's cut member when history_display is declared"),
     case("tool_result_cut_error_keeps_code", TOOL_RESULT_CUT, "a tool-result/v1 error reply over 2,000 lines is cut and stays an error with its own errorCode; inapplicable when the adapter can't script ScriptedToolOutcome::ErrorResult"),
-    case("tool_result_cut_refusal", TOOL_RESULT_CUT, "a provider refusal whose one-line message is over 51,200 bytes stays an error whose code isn't tool_result_too_large, its message cut to 51,200 bytes with the note on its own line; inapplicable when the adapter can't script ScriptedToolOutcome::ProviderError"),
+    case("tool_result_cut_refusal", TOOL_RESULT_CUT, "a provider refusal whose one-line message is over 51,200 bytes stays an error whose code isn't tool_result_too_large, its message cut to 51,200 bytes with the note on its own line; inapplicable when the adapter can't script ScriptedToolOutcome::ProviderError, and for a runner declaring tool_result_host_limit, whose refusals tool_result_cut_host_refusal_rendered checks"),
+    case("tool_result_cut_host_legacy_error", TOOL_RESULT_HOST_LIMIT, "a legacy failed body (isError, not tool-result/v1) over the host's limit but within the shared limits is stored as exactly what tool_result_limit::cut_legacy_for_host keeps with the adapter's host_error_limit, then exactly its note, with both counts recorded; kept text, host joiner and note fit the host's limit; fails when host_error_limit returns None, inapplicable when the adapter can't script ScriptedToolOutcome::LegacyErrorResult"),
+    case("tool_result_cut_host_refusal_rendered", TOOL_RESULT_HOST_LIMIT, "a refusal full of escapes and characters outside the BMP, over the host's limit, is stored as exactly the message tool_result_limit::cut_refusal_for_host_rendered gives with the adapter's host_error_limit and render_refusal_for_host (the plain message when that returns None), with both counts recorded, stays an error whose code isn't tool_result_too_large, and its rendering fits the host's limit; fails when host_error_limit returns None, inapplicable when the adapter can't script ScriptedToolOutcome::ProviderError"),
     case("history_version_on_read_pages", READS, "every raw read page carries the current history_version"),
     case("stale_read_cursor_history_changed", READS, "after_mid with another history_version is refused history_changed"),
     case("read_from_ordinal_zero", READS, "from_ordinal 0 and 1 both reach the first active-path entry, numbered 1"),

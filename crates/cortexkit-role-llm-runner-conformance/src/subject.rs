@@ -273,6 +273,15 @@ pub enum Capability {
     /// [`LlmRunnerSubject::cut_tool_result`]. Leave it undeclared for a runner
     /// that still discards; `tool_result_too_large_is_error` then applies.
     ToolResultCut,
+    /// The runner cuts failed results to its host's own limit (llm-runner
+    /// §11.3.1, "A host's own limit for failed results"): a legacy failed
+    /// body and a refusal reach the host within that limit, a refusal
+    /// measured as the runner renders it for the host. A harness declaration,
+    /// not a role group. The adapter implements
+    /// [`LlmRunnerSubject::host_error_limit`], and
+    /// [`LlmRunnerSubject::render_refusal_for_host`] when the runner hands
+    /// the host a refusal rendered rather than as its plain message.
+    ToolResultHostLimit,
     /// The harness can kill the runner at this point of
     /// `cortexkit_role_llm_runner::points`. Never listed by
     /// [`LlmRunnerSubject::capabilities`]: the conformance driver derives it from
@@ -377,6 +386,7 @@ impl Capability {
                 Self::RenderedModelInput => "rendered_model_input".to_owned(),
                 Self::ToolRoutesFixture => "tool_routes_fixture".to_owned(),
                 Self::ToolResultCut => "tool_result_cut".to_owned(),
+                Self::ToolResultHostLimit => "tool_result_host_limit".to_owned(),
                 Self::KillAt(point) => format!("kill_at:{point}"),
                 _ => unreachable!("every other capability is a group"),
             },
@@ -469,6 +479,7 @@ impl Capability {
             | Self::RenderedModelInput
             | Self::ToolRoutesFixture
             | Self::ToolResultCut
+            | Self::ToolResultHostLimit
             | Self::KillAt(_) => return None,
         })
     }
@@ -818,6 +829,12 @@ pub enum ScriptedToolOutcome {
     /// [`LlmRunnerSubject::set_scripted_tool_outcome`], and a case that needs
     /// it is then inapplicable.
     ErrorResult { code: String, text: String },
+    /// Answer the call with a failed reply that is not in `tool-result/v1`
+    /// (`isError: true`), whose legacy body is `body`. An adapter whose
+    /// provider can't send it returns an error from
+    /// [`LlmRunnerSubject::set_scripted_tool_outcome`], and a case that needs
+    /// it is then inapplicable.
+    LegacyErrorResult { body: Value },
 }
 
 /// An entry the scripted provider publishes after its held first reply.
@@ -2923,6 +2940,27 @@ pub trait LlmRunnerSubject: Harness {
         _message: &Value,
         _tool_call_id: &str,
     ) -> Option<ToolResultCutObservation> {
+        None
+    }
+
+    /// The host's own limit for failed results that the runner cuts to
+    /// (llm-runner §11.3.1), for example
+    /// `tool_result_limit::CLAUDE_CODE_TEXT_ERROR_LIMIT`. Required by
+    /// [`Capability::ToolResultHostLimit`]: a case gated on it fails when
+    /// this returns `None`.
+    fn host_error_limit(
+        &self,
+    ) -> Option<cortexkit_role_llm_runner::tool_result_limit::HostErrorLimit> {
+        None
+    }
+
+    /// The text the runner hands its host for a refusal whose stored
+    /// message is `message`, exactly as the host receives it, when the
+    /// runner renders refusals (for example as a JSON object holding the
+    /// code and the message). `None` means the runner hands the host the
+    /// plain message, and the cases measure the message itself. Used with
+    /// [`Capability::ToolResultHostLimit`].
+    fn render_refusal_for_host(&self, _message: &str) -> Option<String> {
         None
     }
 

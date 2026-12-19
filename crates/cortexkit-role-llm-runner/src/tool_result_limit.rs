@@ -11,7 +11,8 @@
 //! cuts a result over [`MAX_MODEL_VISIBLE_BYTES`] or [`MAX_MODEL_VISIBLE_LINES`]
 //! once at intake, keeping its start and appending [`cut_note`]: [`cut`],
 //! [`cut_legacy`] and [`cut_refusal`]. For a host that shortens failed results
-//! below those limits, [`cut_for_host`] and [`cut_refusal_for_host`] cut a
+//! below those limits, [`cut_for_host`], [`cut_legacy_for_host`],
+//! [`cut_refusal_for_host`] and [`cut_refusal_for_host_rendered`] cut a
 //! failed result to the host's [`HostErrorLimit`] the same way. The earlier
 //! rule, which a runner may keep until the providers it serves fit the limits,
 //! discards a whole result over [`LEGACY_DISCARD_BYTES`]: [`enforce`] and the
@@ -209,6 +210,9 @@ pub enum HostUnit {
     /// a character in the Basic Multilingual Plane, and two (a surrogate pair)
     /// for any other character, such as most emoji.
     Utf16CodeUnits,
+    /// UTF-8 bytes, as Rust's `str::len` counts them: one to four for each
+    /// character.
+    Utf8Bytes,
 }
 
 impl HostUnit {
@@ -216,12 +220,14 @@ impl HostUnit {
     pub fn measure(self, text: &str) -> usize {
         match self {
             Self::Utf16CodeUnits => text.encode_utf16().count(),
+            Self::Utf8Bytes => text.len(),
         }
     }
 
     fn char_len(self, ch: char) -> usize {
         match self {
             Self::Utf16CodeUnits => ch.len_utf16(),
+            Self::Utf8Bytes => ch.len_utf8(),
         }
     }
 }
@@ -360,7 +366,7 @@ struct PartSize {
 
 /// Measure each part. [`cut_for_host`] applies a host's limit only to results
 /// made only of text; any other part is given its byte length in a host's
-/// unit, which is never less than its UTF-16 length.
+/// unit, which is never less than its length in any [`HostUnit`].
 fn part_sizes(content: &[ContentPart], unit: Option<HostUnit>) -> Vec<PartSize> {
     content
         .iter()
@@ -418,10 +424,12 @@ fn within_limits(bytes: usize, lines: usize) -> bool {
 /// How many leading bytes of `text`, which doesn't fit whole, the cut keeps:
 /// up to the end of the last complete line that fits every budget (just after
 /// its `\n`), or, when not even the first line fits, up to the last character
-/// boundary that fits. A character is never split, so neither is a UTF-16
-/// surrogate pair. That fallback never ends between the `\r` and `\n` of a
-/// CRLF pair, since `\n` is what ends the line. With no line left in the
-/// budget nothing is kept, because any kept byte would start a line.
+/// boundary that fits, each character counted in the host's unit when a
+/// host's limit applies. A character is never split, so neither is a UTF-16
+/// surrogate pair nor a UTF-8 sequence. That fallback never ends between the
+/// `\r` and `\n` of a CRLF pair, since `\n` is what ends the line. With no
+/// line left in the budget nothing is kept, because any kept byte would start
+/// a line.
 fn text_keep(text: &str, budget: &Budget) -> usize {
     let host = budget.host.as_ref();
     let mut keep = 0;
@@ -690,6 +698,39 @@ pub fn cut_legacy(body: &Value) -> Option<(ToolResult, ResultCut)> {
     ) {
         return None;
     }
+    let mut reply = legacy_reply(body);
+    let cut = cut(&mut reply)?;
+    Some((reply, cut))
+}
+
+/// Cut a legacy failed body (the body of an `isError` reply not in
+/// `tool-result/v1`) at intake for a host with its own limit for failed
+/// results (CONTRACT §11.3.1). The body is cut as one text, exactly as
+/// [`cut_legacy`] cuts it, to whichever is smaller of `limit` and the shared
+/// limits. The returned reply holds the kept text and the note as two text
+/// parts, like [`cut_legacy`]'s; the host's measure is those parts joined by
+/// `limit.joiner`, counted in `limit.unit`, the note part's leading `\n`
+/// included when the cut adds one, and it stays within `limit.max`, as
+/// [`cut_for_host`] measures a failed reply. The cut facts count lines and
+/// UTF-8 bytes of the body's text. `None` means the body fits every limit;
+/// store it unchanged.
+///
+/// The returned reply carries no error state of its own: the runner records
+/// the body's failed state with it as it would for the body. Call this only
+/// for a failed body; a successful legacy body keeps the shared limits
+/// ([`cut_legacy`]).
+pub fn cut_legacy_for_host(
+    body: &Value,
+    limit: &HostErrorLimit,
+) -> Option<(ToolResult, ResultCut)> {
+    let mut reply = legacy_reply(body);
+    let cut = cut_content(&mut reply, Some(limit))?;
+    Some((reply, cut))
+}
+
+/// A legacy body as the one text part the model reads: a JSON string as
+/// itself, any other value as its canonical (RFC 8785) JSON text.
+fn legacy_reply(body: &Value) -> ToolResult {
     let text = match body {
         Value::String(text) => text.clone(),
         other => String::from_utf8(
@@ -697,9 +738,7 @@ pub fn cut_legacy(body: &Value) -> Option<(ToolResult, ResultCut)> {
         )
         .expect("canonical JSON is UTF-8"),
     };
-    let mut reply = ToolResult::new(vec![ContentPart::text(text)]);
-    let cut = cut(&mut reply)?;
-    Some((reply, cut))
+    ToolResult::new(vec![ContentPart::text(text)])
 }
 
 /// Cut a refusal's `message` over either limit, keeping the refusal and its
@@ -726,17 +765,94 @@ pub fn cut_refusal(message: &mut String) -> Option<ResultCut> {
 /// it stays within `limit.max`. `None` means the message fits every limit
 /// and is unchanged.
 pub fn cut_refusal_for_host(message: &mut String, limit: &HostErrorLimit) -> Option<ResultCut> {
-    let (bytes, lines) = (message.len(), result::text_lines(message));
-    if within_limits(bytes, lines) && limit.unit.measure(message) <= limit.max {
+    if within_limits(message.len(), result::text_lines(message))
+        && limit.unit.measure(message) <= limit.max
+    {
         return None;
     }
+    Some(cut_refusal_to_host(message, limit))
+}
+
+/// The fixed message [`cut_refusal_for_host_rendered`] stores, followed by
+/// the note on its own line, when no cut of a refusal's message fits the
+/// host's limit once rendered (CONTRACT §11.3.1).
+pub const REFUSAL_TOO_LONG: &str = "The tool's error message was too long to show.";
+
+/// How many cuts [`cut_refusal_for_host_rendered`] renders and measures
+/// before it stores [`REFUSAL_TOO_LONG`] instead.
+const RENDERED_REFUSAL_ATTEMPTS: usize = 4;
+
+/// Cut a refusal's `message` at intake for a host with its own limit for
+/// failed results, when the runner hands the refusal to the host rendered
+/// (CONTRACT §11.3.1): `render` turns a message into the text the host
+/// receives, for example a JSON object holding the refusal's code and the
+/// message, which escaping and the object around it make longer than the
+/// message. The host's limit applies to that rendered text, counted in
+/// `limit.unit`; the shared limits apply to the message itself, as for
+/// [`cut_refusal_for_host`]. `None` means the rendered message fits
+/// `limit.max` and the message fits the shared limits; it is unchanged.
+///
+/// Otherwise the original message is cut as [`cut_refusal_for_host`] cuts
+/// it, the note and the `\n` before it included, to a host budget lowered by
+/// the rendering's overhead (the rendered length minus the message's length,
+/// measured on the original message), and to the shared limits: once, to the
+/// smaller. The cut message is rendered and measured again; while it is
+/// still over `limit.max`, the budget is lowered by the excess and the
+/// original message is cut again, up to a fixed number of attempts. Every
+/// attempt cuts the original message, so the note is exact for the message
+/// as stored. The first cut whose rendering fits is stored.
+///
+/// If none fits, the message becomes [`REFUSAL_TOO_LONG`], a `\n` and the
+/// note, which counts every line and UTF-8 byte of the original message as
+/// left out. A rendering whose overhead leaves no room even for that text is
+/// the caller's error, since no stored message could then reach the host
+/// within its limit: the fallback is returned all the same, and the caller
+/// must not hand its rendering to the host. The refusal's code is the
+/// caller's and never changes.
+pub fn cut_refusal_for_host_rendered(
+    message: &mut String,
+    limit: &HostErrorLimit,
+    render: impl Fn(&str) -> String,
+) -> Option<ResultCut> {
+    let (bytes, lines) = (message.len(), result::text_lines(message));
+    let rendered = |text: &str| limit.unit.measure(&render(text));
+    let whole = rendered(message);
+    if within_limits(bytes, lines) && whole <= limit.max {
+        return None;
+    }
+    let overhead = whole.saturating_sub(limit.unit.measure(message));
+    let mut budget = limit.max.saturating_sub(overhead);
+    for _ in 0..RENDERED_REFUSAL_ATTEMPTS {
+        let lowered = HostErrorLimit {
+            max: budget,
+            ..limit.clone()
+        };
+        let mut cut_message = message.clone();
+        let cut = cut_refusal_to_host(&mut cut_message, &lowered);
+        let units = rendered(&cut_message);
+        if units <= limit.max {
+            *message = cut_message;
+            return Some(cut);
+        }
+        budget = budget.saturating_sub(units - limit.max);
+    }
+    let cut = ResultCut::new(lines, bytes);
+    *message = format!("{REFUSAL_TOO_LONG}\n{}", cut_note(&cut));
+    Some(cut)
+}
+
+/// Cut `message` to whichever is smaller of `limit` and the shared limits,
+/// the note and the `\n` before it counted toward `limit`, whether or not it
+/// already fits.
+fn cut_refusal_to_host(message: &mut String, limit: &HostErrorLimit) -> ResultCut {
+    let (bytes, lines) = (message.len(), result::text_lines(message));
     let (keep, cut, _) = fit_note(limit, bytes, lines, |note_room| {
         let budget = Budget::shared().with_host(HostRoom::for_refusal(limit, note_room));
         let keep = text_keep(message, &budget);
         let cut = refusal_omits(message, keep, bytes, lines);
         (keep, cut, note_after(&message[..keep], &cut))
     });
-    Some(finish_refusal(message, keep, cut))
+    finish_refusal(message, keep, cut)
 }
 
 fn refusal_omits(message: &str, keep: usize, bytes: usize, lines: usize) -> ResultCut {
@@ -1470,5 +1586,429 @@ mod tests {
         let mut reply = ToolResult::new(vec![huge]);
         assert_eq!(cut(&mut reply), Some(ResultCut::new(1, huge_bytes)));
         assert_eq!(reply.content, vec![note(1, huge_bytes)]);
+    }
+
+    /// A refusal as a harness hands it to Claude Code: a JSON object holding
+    /// the code, a detail, the message and the outcome, as serde_json writes
+    /// it. Escaping makes `\n` and `"` two units and most other control
+    /// characters six.
+    fn harness_render(message: &str) -> String {
+        json!({
+            "code": "tool_failed",
+            "detail": {"tool": "scripted"},
+            "message": message,
+            "outcome": "provider_error",
+        })
+        .to_string()
+    }
+
+    /// Cut `original` for Claude Code with the harness rendering, check that
+    /// the rendered message fits and that the stored message is a prefix of
+    /// `original` followed by exactly the note for that prefix, and return
+    /// the stored message, the kept prefix's length in bytes and the cut.
+    fn rendered_refusal(original: &str) -> (String, usize, ResultCut) {
+        let mut message = original.to_owned();
+        let cut = cut_refusal_for_host_rendered(&mut message, &CLAUDE_CODE, harness_render)
+            .expect("the message is cut");
+        assert!(utf16_len(&harness_render(&message)) <= 11_024);
+        let before_note = message
+            .strip_suffix(&cut_note(&cut))
+            .expect("the message ends with the note");
+        let kept = [Some(before_note), before_note.strip_suffix('\n')]
+            .into_iter()
+            .flatten()
+            .find(|kept| {
+                original.starts_with(kept) && format!("{kept}{}", note_after(kept, &cut)) == message
+            })
+            .expect("the message is a prefix of the original and its note");
+        assert_eq!(
+            cut,
+            ResultCut::new(
+                result::text_lines(original) - result::text_lines(kept),
+                original.len() - kept.len()
+            ),
+            "the note is exact for the kept prefix of the original"
+        );
+        let kept = kept.len();
+        (message, kept, cut)
+    }
+
+    #[test]
+    fn a_rendered_refusal_within_every_limit_is_unchanged() {
+        let envelope = utf16_len(&harness_render(""));
+        let fits = "x".repeat(11_024 - envelope);
+        let mut message = fits.clone();
+        assert_eq!(
+            cut_refusal_for_host_rendered(&mut message, &CLAUDE_CODE, harness_render),
+            None
+        );
+        assert_eq!(message, fits);
+        // With the identity rendering, the plain message is what the host
+        // receives.
+        let mut message = "\u{4e2d}".repeat(11_024);
+        assert_eq!(
+            cut_refusal_for_host_rendered(&mut message, &CLAUDE_CODE, str::to_owned),
+            None
+        );
+        assert_eq!(message, "\u{4e2d}".repeat(11_024));
+        // One unit more, rendered, is cut.
+        let mut message = format!("{fits}x");
+        assert!(
+            cut_refusal_for_host_rendered(&mut message, &CLAUDE_CODE, harness_render).is_some()
+        );
+    }
+
+    #[test]
+    fn a_refusal_cut_to_the_host_limit_can_overflow_once_rendered() {
+        let envelope = utf16_len(&harness_render(""));
+        // Within the limit as plain text, over it once rendered.
+        let mut plain = "x".repeat(11_024);
+        assert_eq!(cut_refusal_for_host(&mut plain, &CLAUDE_CODE), None);
+        assert!(utf16_len(&harness_render(&plain)) > 11_024);
+        let (message, _, cut) = rendered_refusal(&"x".repeat(11_024));
+        assert_eq!(utf16_len(&harness_render(&message)), 11_024);
+        assert_eq!(cut.lines_omitted, 0);
+
+        // A message cut to exactly the limit lowered by the envelope gains
+        // one unit when the `\n` before its note is escaped, so the first
+        // cut is one unit over; the second keeps one byte less and fills the
+        // limit exactly.
+        let original = "x".repeat(20_000);
+        let lowered = HostErrorLimit::new(HostUnit::Utf16CodeUnits, 11_024 - envelope, "\n");
+        let mut first = original.clone();
+        cut_refusal_for_host(&mut first, &lowered).unwrap();
+        assert_eq!(utf16_len(&first), 11_024 - envelope);
+        assert_eq!(utf16_len(&harness_render(&first)), 11_025);
+        let (message, kept, cut) = rendered_refusal(&original);
+        assert_eq!(utf16_len(&harness_render(&message)), 11_024);
+        assert_eq!(cut, ResultCut::new(0, 20_000 - kept));
+        assert_eq!(message, format!("{}\n{}", "x".repeat(kept), cut_note(&cut)));
+    }
+
+    #[test]
+    fn a_rendered_refusal_full_of_escapes_fits_once_rendered() {
+        // Quotes or control characters filling the kept head: the first cut
+        // is one escaped `\n` over, the second fills the limit exactly.
+        for head in ["\"", "\\", "\u{1}", "\u{1b}", "\t"] {
+            let original = format!("{}{}", head.repeat(1_000), "x".repeat(20_000));
+            let (message, kept, _) = rendered_refusal(&original);
+            assert!(kept > 1_000, "{head:?}: the head is kept");
+            assert_eq!(utf16_len(&harness_render(&message)), 11_024, "{head:?}");
+        }
+        // A line break, a quote, a control character and a character
+        // outside the BMP on every line: whole lines are kept.
+        let line = format!("{}\"\u{7}\u{1F600}\n", "x".repeat(50));
+        let (message, kept, cut) = rendered_refusal(&line.repeat(400));
+        assert!(kept > 0 && kept % line.len() == 0, "whole lines are kept");
+        assert_eq!(cut.lines_omitted, 400 - kept / line.len());
+        assert!(message.ends_with(&cut_note(&cut)));
+        // Characters outside the BMP, two units each, are never split.
+        let (message, kept, _) = rendered_refusal(&"\u{1F600}".repeat(7_000));
+        assert_eq!(kept % 4, 0);
+        assert!(utf16_len(&harness_render(&message)) >= 11_023);
+        // Line breaks throughout: each costs two units once escaped.
+        let (_, kept, _) = rendered_refusal(&"ab\n".repeat(5_000));
+        assert_eq!(kept % 3, 0);
+    }
+
+    #[test]
+    fn a_rendered_refusal_keeps_the_shared_limits() {
+        // 2,001 lines are only 4,002 units once escaped, within the host's
+        // limit but over the shared line limit: cut to 2,000 lines.
+        let original = "\n".repeat(2_001);
+        assert!(utf16_len(&harness_render(&original)) <= 11_024);
+        let (message, kept, cut) = rendered_refusal(&original);
+        assert_eq!(kept, 2_000);
+        assert_eq!(cut, ResultCut::new(1, 1));
+        assert_eq!(message, format!("{}{}", "\n".repeat(2_000), cut_note(&cut)));
+        // Over both, cut once to the smaller.
+        let (message, _, _) = rendered_refusal(&"x".repeat(60_000));
+        assert_eq!(utf16_len(&harness_render(&message)), 11_024);
+    }
+
+    #[test]
+    fn a_rendering_that_never_fits_stores_the_fixed_text() {
+        let original = format!("{}\n{}", "a".repeat(9_000), "b".repeat(9_000));
+        let all = ResultCut::new(2, 18_001);
+        let fallback = format!("{REFUSAL_TOO_LONG}\n{}", cut_note(&all));
+
+        // A rendering whose overhead is larger than the limit minus the
+        // fixed text's length: no cut fits, and the fixed text is returned
+        // all the same.
+        let overhead = 11_024 - 20;
+        assert!(overhead > 11_024 - utf16_len(&fallback));
+        let wide = |message: &str| format!("{}{message}", "e".repeat(overhead));
+        let mut message = original.clone();
+        assert_eq!(
+            cut_refusal_for_host_rendered(&mut message, &CLAUDE_CODE, wide),
+            Some(all)
+        );
+        assert_eq!(message, fallback);
+
+        // A rendering no attempt fits, though the fixed text does: the first
+        // measure and every attempt are rendered wide, later ones plain.
+        let calls = std::cell::Cell::new(0);
+        let erratic = |message: &str| {
+            calls.set(calls.get() + 1);
+            if calls.get() <= 1 + RENDERED_REFUSAL_ATTEMPTS {
+                format!("{}{message}", "e".repeat(11_024))
+            } else {
+                message.to_owned()
+            }
+        };
+        let mut message = original.clone();
+        assert_eq!(
+            cut_refusal_for_host_rendered(&mut message, &CLAUDE_CODE, erratic),
+            Some(all)
+        );
+        assert_eq!(calls.get(), 1 + RENDERED_REFUSAL_ATTEMPTS);
+        assert_eq!(message, fallback);
+        assert!(utf16_len(&erratic(&message)) <= 11_024);
+    }
+
+    #[test]
+    fn a_legacy_failed_body_is_cut_to_the_host_limit() {
+        // Within every limit: unchanged.
+        assert!(cut_legacy_for_host(&json!("x".repeat(11_024)), &CLAUDE_CODE).is_none());
+        assert!(cut_legacy_for_host(&json!("\u{4e2d}".repeat(11_024)), &CLAUDE_CODE).is_none());
+        assert!(cut_legacy_for_host(&json!(["x".repeat(11_000)]), &CLAUDE_CODE).is_none());
+
+        // Over the host's limit, within the shared limits: the shared cut
+        // leaves it alone, and the host's cut fills the joined text exactly.
+        let body = json!("x".repeat(20_000));
+        assert!(cut_legacy(&body).is_none());
+        let (reply, cut) = cut_legacy_for_host(&body, &CLAUDE_CODE).unwrap();
+        assert_eq!(cut, ResultCut::new(0, 9_048));
+        assert_eq!(
+            reply.content,
+            vec![text("x".repeat(10_952)), note_line(0, 9_048)]
+        );
+        assert_eq!(utf16_len(&host_text(&reply)), 11_024);
+        assert_eq!(reply.is_error, None);
+
+        // A body that isn't a string is cut as its canonical JSON text, the
+        // same text a failed reply of that one part is cut as.
+        let value = json!({"k": "\u{1F600}".repeat(6_000), "a": [1, 2]});
+        let canonical = String::from_utf8(serde_jcs::to_vec(&value).unwrap()).unwrap();
+        assert!(canonical.starts_with(r#"{"a":[1,2],"k":""#));
+        assert!(cut_legacy(&value).is_none());
+        let (reply, cut) = cut_legacy_for_host(&value, &CLAUDE_CODE).unwrap();
+        let (expected, expected_cut) = host_cut(vec![text(canonical)]);
+        assert_eq!(Some(cut), expected_cut);
+        assert_eq!(reply.content, expected.content);
+        assert!(utf16_len(&host_text(&reply)) <= 11_024);
+
+        // Over both limits, cut once to the smaller budget.
+        // The note is a digit longer than for 20,000 bytes, so one byte less
+        // is kept.
+        let (reply, cut) = cut_legacy_for_host(&json!("x".repeat(60_000)), &CLAUDE_CODE).unwrap();
+        assert_eq!(cut, ResultCut::new(0, 49_049));
+        assert_eq!(utf16_len(&host_text(&reply)), 11_024);
+
+        // Within the host's limit, over the shared line limit: cut as
+        // `cut_legacy` cuts it.
+        let body = json!("a\n".repeat(2_001));
+        assert!(cut_legacy(&body).is_some());
+        assert_eq!(cut_legacy_for_host(&body, &CLAUDE_CODE), cut_legacy(&body));
+    }
+
+    /// A host that counts UTF-8 bytes, joins text parts with one `\n`, and
+    /// passes on a failed result of up to 49,115 bytes unchanged.
+    fn byte_host() -> HostErrorLimit {
+        HostErrorLimit::new(HostUnit::Utf8Bytes, 49_115, "\n")
+    }
+
+    /// Cut a failed reply for the byte-counting host, check that what it then
+    /// measures is within its limit, and return the reply and the cut.
+    fn byte_host_cut(parts: Vec<ContentPart>) -> (ToolResult, Option<ResultCut>) {
+        let mut reply = failed(parts);
+        let cut = cut_for_host(&mut reply, &byte_host());
+        assert!(host_text(&reply).len() <= 49_115);
+        (reply, cut)
+    }
+
+    #[test]
+    fn utf8_bytes_count_each_character_by_its_encoded_length() {
+        assert_eq!(HostUnit::Utf8Bytes.measure("aé中😀"), 1 + 2 + 3 + 4);
+        assert_eq!(HostUnit::Utf8Bytes.measure("\r\n"), 2);
+        assert_eq!(HostUnit::Utf16CodeUnits.measure("aé中😀"), 1 + 1 + 1 + 2);
+    }
+
+    #[test]
+    fn a_failed_result_at_the_byte_limit_stays_and_one_byte_over_is_cut() {
+        // 49,115 bytes, of ASCII or of two-, three- and four-byte characters,
+        // pass unchanged, though in UTF-16 units each multibyte body is
+        // shorter than its byte count.
+        for body in [
+            "x".repeat(49_115),
+            format!("x{}", "é".repeat(24_557)),
+            format!("xx{}", "中".repeat(16_371)),
+            format!("xxx{}", "😀".repeat(12_278)),
+        ] {
+            assert_eq!(body.len(), 49_115);
+            let (reply, cut) = byte_host_cut(vec![text(body.clone())]);
+            assert_eq!(cut, None);
+            assert_eq!(reply, failed(vec![text(body)]));
+        }
+        // One byte more is cut: the kept text, the joining `\n`, the note
+        // part's own `\n` and the 68-byte note "... 0 more lines (71 bytes)
+        // were left out.]" fill the limit exactly.
+        let (reply, cut) = byte_host_cut(vec![text("x".repeat(49_116))]);
+        assert_eq!(cut, Some(ResultCut::new(0, 71)));
+        assert_eq!(
+            reply.content,
+            vec![text("x".repeat(49_045)), note_line(0, 71)]
+        );
+        assert_eq!(host_text(&reply).len(), 49_115);
+        assert_eq!(cut_note(&ResultCut::new(0, 71)).len(), 68);
+    }
+
+    #[test]
+    fn a_multibyte_character_is_never_split_at_the_byte_limit() {
+        // Each body is one line within the shared limits and over the host's.
+        // With a 69-byte note (a three-digit byte count) and its `\n`, and
+        // the joining `\n`, 49,044 bytes are left for the kept text, and
+        // byte 49,044 falls inside a character: a byte cut there would split
+        // it, so the cut ends one character earlier. Keeping that character
+        // would need one byte less for the note, which it can't give.
+        for (body, kept, omitted) in [
+            (
+                format!("x{}", "é".repeat(24_600)),
+                format!("x{}", "é".repeat(24_521)),
+                158,
+            ),
+            (
+                format!("x{}", "中".repeat(16_400)),
+                format!("x{}", "中".repeat(16_347)),
+                159,
+            ),
+            (
+                format!("xx{}", "😀".repeat(12_300)),
+                format!("xx{}", "😀".repeat(12_260)),
+                160,
+            ),
+        ] {
+            assert!(!body.is_char_boundary(49_044));
+            assert_eq!(kept.len() + omitted, body.len());
+            let (reply, cut) = byte_host_cut(vec![text(body)]);
+            assert_eq!(cut, Some(ResultCut::new(0, omitted)));
+            assert_eq!(cut_note(&ResultCut::new(0, omitted)).len(), 69);
+            assert_eq!(
+                host_text(&reply).len(),
+                kept.len() + 2 + 69,
+                "the note and both line breaks count in bytes"
+            );
+            assert_eq!(reply.content, vec![text(kept), note_line(0, omitted)]);
+        }
+    }
+
+    #[test]
+    fn a_crlf_pair_at_the_byte_limit_is_kept_whole_or_not_at_all() {
+        // The first line, its `\r\n` included, the joining `\n` and the
+        // 67-byte note "... 1 more line (200 bytes) was left out.]" fill the
+        // limit exactly: the line is kept whole and the note needs no `\n`.
+        let body = format!("{}\r\n{}", "x".repeat(49_045), "y".repeat(200));
+        let (reply, cut) = byte_host_cut(vec![text(body)]);
+        assert_eq!(cut, Some(ResultCut::new(1, 200)));
+        assert_eq!(
+            reply.content,
+            vec![text(format!("{}\r\n", "x".repeat(49_045))), note(1, 200)]
+        );
+        assert_eq!(host_text(&reply).len(), 49_115);
+
+        // One byte longer, the line doesn't fit, and the cut within it ends
+        // before the `\r`, never between it and its `\n`.
+        let body = format!("{}\r\n{}", "x".repeat(49_046), "y".repeat(200));
+        let (reply, cut) = byte_host_cut(vec![text(body)]);
+        assert_eq!(cut, Some(ResultCut::new(1, 202)));
+        assert_eq!(
+            reply.content,
+            vec![text("x".repeat(49_046)), note_line(1, 202)]
+        );
+        assert_eq!(host_text(&reply).len(), 49_115);
+    }
+
+    #[test]
+    fn a_refusal_is_cut_to_the_byte_limit() {
+        let limit = byte_host();
+        let mut within = format!("x{}", "é".repeat(24_557));
+        assert_eq!(cut_refusal_for_host(&mut within, &limit), None);
+        assert_eq!(within.len(), 49_115);
+
+        // A message is one text, so no joiner counts: the kept text, the
+        // note's `\n` and the 68-byte note fill the limit.
+        let mut long_line = "x".repeat(49_116);
+        assert_eq!(
+            cut_refusal_for_host(&mut long_line, &limit),
+            Some(ResultCut::new(0, 70))
+        );
+        assert_eq!(
+            long_line,
+            format!(
+                "{}\n{}",
+                "x".repeat(49_046),
+                cut_note(&ResultCut::new(0, 70))
+            )
+        );
+        assert_eq!(long_line.len(), 49_115);
+
+        // Three-byte characters: 49,045 bytes are left for the kept text
+        // after the 69-byte note and its `\n`, which ends inside a character.
+        let mut wide = "中".repeat(16_400);
+        assert!(!wide.is_char_boundary(49_045));
+        assert_eq!(
+            cut_refusal_for_host(&mut wide, &limit),
+            Some(ResultCut::new(0, 156))
+        );
+        assert_eq!(
+            wide,
+            format!(
+                "{}\n{}",
+                "中".repeat(16_348),
+                cut_note(&ResultCut::new(0, 156))
+            )
+        );
+        assert_eq!(wide.len(), 49_114);
+    }
+
+    #[test]
+    fn a_rendered_refusal_fits_the_byte_limit_once_rendered() {
+        let limit = byte_host();
+        // serde_json leaves a two-byte character unescaped, so each costs two
+        // bytes rendered too, while the `\n` before the note costs two.
+        let original = "é".repeat(25_000);
+        let mut message = original.clone();
+        let cut = cut_refusal_for_host_rendered(&mut message, &limit, harness_render)
+            .expect("the message is cut");
+        let rendered = harness_render(&message).len();
+        assert!(
+            (49_114..=49_115).contains(&rendered),
+            "the rendering fills the limit but for at most one byte: {rendered}"
+        );
+        let kept = message
+            .strip_suffix(&format!("\n{}", cut_note(&cut)))
+            .expect("the note follows on its own line");
+        assert!(original.starts_with(kept));
+        assert_eq!(cut, ResultCut::new(0, original.len() - kept.len()));
+    }
+
+    #[test]
+    fn a_legacy_failed_body_is_cut_to_the_byte_limit() {
+        let limit = byte_host();
+        let at_limit = format!("xx{}", "中".repeat(16_371));
+        assert!(cut_legacy_for_host(&json!(at_limit), &limit).is_none());
+
+        // Over the host's limit, within the shared limits: 49,044 bytes are
+        // left for the kept text after the joining `\n`, the note's `\n` and
+        // the 69-byte note.
+        let body = json!("é".repeat(24_600));
+        assert!(cut_legacy(&body).is_none());
+        let (reply, cut) = cut_legacy_for_host(&body, &limit).unwrap();
+        assert_eq!(cut, ResultCut::new(0, 156));
+        assert_eq!(
+            reply.content,
+            vec![text("é".repeat(24_522)), note_line(0, 156)]
+        );
+        assert_eq!(host_text(&reply).len(), 49_115);
     }
 }
