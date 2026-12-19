@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.19.0
+
+- `Usage` gains `unmetered_pools`, serialized as `unmeteredPools` and omitted
+  when unset: pools the account has but the provider doesn't measure, each with
+  an `id`, optional `title` and `model_scope`, and a `charge` (`included` or
+  `pay_as_you_go`; open vocabulary, where an unknown value is read as costing
+  money). A listed pool is neither 0% nor 100% used.
+
 ## 0.18.0
 
 - `ProviderUsage` gains `person_id`, serialized as `personId` and omitted when
