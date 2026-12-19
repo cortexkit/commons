@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.19.48
+
+- Pin `cortexkit-role-llm-runner` 0.10.46 (the `harness_move` group, describe
+  member and refusal codes, CONTRACT §9.29). `role_describe_groups_complete`
+  requires the seven `harness_move.*` ops only when the describe member's
+  `exports` or `imports` is non-empty, as `check_describe` does. No new cases.
+
 ## 0.19.47
 
 - Pin `cortexkit-role-llm-runner` 0.10.45 (optional `name` on `tool_times`

@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.10.46
+
+- The `harness_move` capability group (CONTRACT §9.29): moving a head's whole
+  history to another harness. `capabilities::HARNESS_MOVE` lists the seven ops
+  `harness_move.freeze`, `harness_move.export`, `harness_move.package_page`,
+  `harness_move.media_page`, `harness_move.import`, `harness_move.abort` and
+  `harness_move.release_package` (`ops::HARNESS_MOVE_*`).
+- The describe member `harness_move: {format, exports, imports, within?}`
+  (`RoleDescribe::harness_move`, `RoleDescribe::with_harness_move`, module
+  `harness_move`). Optional and omitted when absent, so existing describe
+  answers serialize as before. `check_describe` refuses the member without the
+  group as `harness_move_undeclared`, the
+  group without the member as `harness_move_missing`, and a malformed member
+  as `invalid_harness_move: <what is wrong>` (a format other than
+  `harness-move/v1`, a name not matching `^[a-z][a-z0-9-]{0,31}$`, a duplicate,
+  more than 16 entries in a list, or all three lists empty). The seven ops are
+  required (`group_incomplete`) only when `exports` or `imports` is non-empty:
+  a runner that lists only `within` pairs serves none of them.
+- The refusal codes `harness_move_unsupported`, `harness_move_not_permitted`,
+  `harness_move_key_reused`, `harness_move_not_frozen` (retryable),
+  `harness_move_source_advanced`, `harness_move_entry_unnumbered`,
+  `harness_move_package_gone`, `harness_move_package_invalid`,
+  `harness_move_source_unavailable` (retryable), `harness_move_conflict`
+  (retryable) and `harness_move_started`, in `errors::CODES` and
+  `errors.json`.
+- The request and answer types of the seven ops follow in a later release.
+
 ## 0.10.45
 
 - `tool_times` items gain an optional `name` (CONTRACT §4.2, `ToolTime::name`,

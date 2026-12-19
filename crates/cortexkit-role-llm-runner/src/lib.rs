@@ -41,6 +41,7 @@ pub mod display;
 pub mod errors;
 pub mod finish;
 pub mod fork_answer;
+pub mod harness_move;
 pub mod head_selection;
 pub mod history;
 pub mod host_start;
@@ -200,6 +201,21 @@ pub mod ops {
     pub const SESSION_PROMOTE: &str = "session.promote";
     /// Compatibility alias, served with `session.send_status` until the next breaking release.
     pub const SEND_STATUS: &str = "send.status";
+    /// Stop new sends to the source session and report when it is idle. In
+    /// `harness_move`.
+    pub const HARNESS_MOVE_FREEZE: &str = "harness_move.freeze";
+    /// Write the frozen session as a `harness-move/v1` package. In `harness_move`.
+    pub const HARNESS_MOVE_EXPORT: &str = "harness_move.export";
+    /// One page of a package's bytes. In `harness_move`.
+    pub const HARNESS_MOVE_PACKAGE_PAGE: &str = "harness_move.package_page";
+    /// One page of a media item a package references. In `harness_move`.
+    pub const HARNESS_MOVE_MEDIA_PAGE: &str = "harness_move.media_page";
+    /// Create a staged session from another runner's package. In `harness_move`.
+    pub const HARNESS_MOVE_IMPORT: &str = "harness_move.import";
+    /// Undo a move before the new session starts. In `harness_move`.
+    pub const HARNESS_MOVE_ABORT: &str = "harness_move.abort";
+    /// Drop an exported package. In `harness_move`.
+    pub const HARNESS_MOVE_RELEASE_PACKAGE: &str = "harness_move.release_package";
 }
 
 /// Ops every `llm-runner/v1` module must list in `role.describe`. A consumer
@@ -516,6 +532,12 @@ pub mod capabilities {
     /// on a runner where that holds for every session; otherwise it is a
     /// session-level capability.
     pub const ORDERED_HOOK_PHASES: &str = "ordered_hook_phases";
+    /// Moving a head's whole history to another harness (CONTRACT §9.29),
+    /// declared with the `harness_move` describe member
+    /// (`harness_move::HarnessMove`). Its seven ops are required only when
+    /// that member's `exports` or `imports` is non-empty; a runner that lists
+    /// only `within` pairs serves none of them. No group dependencies.
+    pub const HARNESS_MOVE: &str = "harness_move";
 
     /// Every capability group, with the ops a runner that declares the group
     /// must serve. A group adds no op of its own when it only adds fields to
@@ -698,6 +720,20 @@ pub mod capabilities {
                 ops::SESSION_REFRESH,
                 ops::SESSION_REFRESH_POLICY,
                 ops::SESSION_FLUSH_PREFIX,
+            ],
+        ),
+        // Required only when the describe member's `exports` or `imports` is
+        // non-empty: `check_describe` skips them for a `within`-only runner.
+        (
+            HARNESS_MOVE,
+            &[
+                ops::HARNESS_MOVE_FREEZE,
+                ops::HARNESS_MOVE_EXPORT,
+                ops::HARNESS_MOVE_PACKAGE_PAGE,
+                ops::HARNESS_MOVE_MEDIA_PAGE,
+                ops::HARNESS_MOVE_IMPORT,
+                ops::HARNESS_MOVE_ABORT,
+                ops::HARNESS_MOVE_RELEASE_PACKAGE,
             ],
         ),
     ];

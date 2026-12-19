@@ -750,6 +750,16 @@ where
             if !describe.declares(group) {
                 continue;
             }
+            // A runner that moves only same-runner `within` pairs serves none
+            // of the harness move package ops (contract §9.29.1).
+            if *group == groups::HARNESS_MOVE
+                && !describe
+                    .harness_move
+                    .as_ref()
+                    .is_some_and(|member| member.requires_ops())
+            {
+                continue;
+            }
             for op in *group_ops {
                 if !major.serves(op) {
                     return Err(format!(

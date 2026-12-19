@@ -212,7 +212,7 @@ alias until the next breaking release.
 
 - [pinned] The answer is `{majors: [{version, ops, stability}],
   implementation_version, capabilities, session_capabilities_from,
-  max_bytes?, steer_receipt?, delivery_order_modes?, retention?, session_retention?, run_cancel?, step_events?, routed_accounts?, archive_prunes_reasoning?, step_hooks?, fork_idle_s?, serves?}` (`RoleDescribe`), the shape `tool-provider/v1`
+  max_bytes?, steer_receipt?, delivery_order_modes?, retention?, session_retention?, run_cancel?, step_events?, routed_accounts?, archive_prunes_reasoning?, step_hooks?, fork_idle_s?, serves?, harness_move?}` (`RoleDescribe`), the shape `tool-provider/v1`
   uses. `version` is spelled as in the manifest, `llm-runner/v1`. `serves`
   is sent only on request (§2.1).
 - [pinned] `capabilities` lists the module-level capabilities: the groups of
@@ -391,6 +391,7 @@ format stays between the catalog and the runner.
 |---|---|---|
 | `restart_survival` | `session.head`, `session.read`, `session.subscribe`, `run.result`, `run.status`; requires `interrupt_reason` and `live_events` | §14.4 |
 | `fork_answer` | `session.fork_prepare`, `session.fork_ask`, `session.fork_end`; no group dependencies | §9.20 |
+| `harness_move` | `harness_move.freeze`, `harness_move.export`, `harness_move.package_page`, `harness_move.media_page`, `harness_move.import`, `harness_move.abort`, `harness_move.release_package`; the describe member `harness_move: {format, exports, imports, within?}`; the seven ops are required only when `exports` or `imports` is non-empty; no group dependencies | §9.29 |
 | `fork_effort` | `session.fork_ask`; requires `fork_answer` | §9.20 |
 | `fork_tools` | `session.fork_ask`; requires `fork_answer`; `fork_tools` describes framing placement per model provider | §9.20 |
 | `tool_routes` | `session.send` with per-tool-item `routes`; no added op | §9.25 |
@@ -8215,6 +8216,72 @@ assistant message it writes.
   heads, the read opt-in and stamped entries, plan views and the live
   change event, including `null`.
 
+### 9.29 `harness_move`: moving a head's whole history to another harness
+
+A coordinator (the module that owns the head) moves a head from one harness to another on the same computer, keeping the whole history. Each harness has one exporter and one importer for a shared package form, `harness-move/v1`, so any pair works once its source can export and its destination can import. The coordinator never reads the package: it asks the source to export, hands the package reference to the destination, and the destination reads the pages from the source runner itself. Moves between computers are not this section; they use agent-data cuts.
+
+Harness names in this section are the coordinator's harness ids: `broca` (Model Runner), `opencode2`, `claude-code`, `pi` and `antigravity`. The list is open: each matches `^[a-z][a-z0-9-]{0,31}$`, and a runner declares only the ones it serves.
+
+#### 9.29.1 Declaring it
+
+- [pinned] `harness_move.group`: a runner that declares `harness_move` in `role.describe.capabilities` also includes `harness_move: {format, exports, imports, within?}` in the describe answer. `format` is `"harness-move/v1"`. `exports` lists the harnesses whose heads this runner can export, and `imports` the harnesses it can create a head in from a package. `within` lists same-runner pairs `{from, to}` that the runner moves in-process with its own move operation, without a package (Third-Party Harnesses' `harness_move.translate` today). Each list has 0–16 distinct entries, and at least one of the three is non-empty. `check_describe` refuses the member without the group (`harness_move_undeclared`), the group without the member (`harness_move_missing`), and a malformed member (`invalid_harness_move`).
+- [pinned] `harness_move.offer`: a coordinator offers a move from harness A to harness B when the runner serving A lists A in `exports` and the runner serving B lists B in `imports`, both with `format: "harness-move/v1"`, and then moves it with `export` and `import`. When one runner module serves both A and B and lists `{from: A, to: B}` in `within`, the coordinator may offer the pair and move it with that runner's own move operation instead. Each pair turns on by itself as its parts ship. A runner lists a harness in `imports` only once it can import that harness from any exporting runner, so `within` is how a runner offers a same-runner pair before its package importer exists.
+- [pinned] `harness_move.ops`: a runner whose `exports` or `imports` is non-empty serves `harness_move.freeze`, `harness_move.export`, `harness_move.package_page`, `harness_move.media_page`, `harness_move.import`, `harness_move.abort` and `harness_move.release_package`. A runner that declares only `exports` still answers `import` with `harness_move_unsupported`, and one that declares only `imports` answers `freeze` and `export` the same way.
+- [pinned] `harness_move.strict`: the new request types refuse unknown members as `invalid_params {field}`, as §9.20's do.
+
+#### 9.29.2 Repeat safety and callers
+
+- [pinned] `harness_move.request_key`: `freeze`, `export`, `import` and `abort` carry `request_key`, 1–256 Unicode scalar values chosen by the coordinator. The same key with the same request returns the first answer, also after a runner restart. The same key with a different request refuses `harness_move_key_reused`. `package_page`, `media_page` and `release_package` are reads or releases and are repeat-safe without a key.
+- [pinned] `harness_move.callers`: `freeze`, `export`, `abort` and `release_package` act on the session bound to the coordinator's management route, as §9.20's operations do, and only the session's owner may call them (otherwise `harness_move_not_permitted`). `import` runs on the destination runner's route for the coordinator. `package_page` and `media_page` are answered only to the runner module named as `reader` at export, by its daemon-stamped principal, and to the coordinator. Any other caller gets `harness_move_not_permitted`, with nothing read. The package holds the whole chat, so this check is not optional.
+
+#### 9.29.3 `harness_move.freeze` (source)
+
+- [pinned] `harness_move.freeze {move_id, request_key}` returns `{idle, queued, paused?, through?}`. `move_id` is the coordinator's id for this move, 1–128 Unicode scalar values. From the first freeze on, `session.send` to the session is refused `session_moving` (§12.1) and nothing is written. Freeze refuses sends only: reads (§4, `session.entries`, the tag map) keep answering, because the summarizer reads the session after the freeze. The coordinator repeats the same request until `idle: true`. With `idle: true`, `through` is `{mid, source_entry}` for the newest message in the session.
+- [pinned] `harness_move.drain`: input the session accepted before the first freeze is the person's and is never dropped. The running turn finishes, and sends already queued or steered run, before the answer says `idle: true`. While they run, the answer is `{idle: false, queued: n}`, where `queued` counts accepted sends not yet run.
+- [pinned] `harness_move.provider_notes`: sends queued by the plan's compaction provider (a clock note or reminder that rides on a tool result) are not the person's input. They don't count in `queued` and don't hold `idle`. The provider may withdraw them while frozen (`session.retract`, §9.2). They are not carried by a move: the provider sends anew on the destination.
+- [pinned] `harness_move.paused`: a run paused for a sign-in, an account limit, a spending limit, a held tool call or a restart never finishes by itself while the session is frozen. The answer is then `{idle: false, queued: n, paused: <reason>}`, with the run's open reason (§6.1.1), and the coordinator decides: cancel the run (§6.2) or abort the move. While frozen, nothing resumes a paused run: not an account-limit reset, not an approval, not a held call's late result. A late result is stored but starts no step.
+- [pinned] `harness_move.exclusive`: a harness move and an agent-data move exclude each other. `freeze` refuses `harness_move_conflict` while an agent-data cut holds the session, and agent-data counts a frozen session as busy.
+- [pinned] `harness_move.freeze_lasts`: the freeze lasts until `abort` lifts it, or until the coordinator releases the old session after the new one starts. A runner restart keeps it.
+
+#### 9.29.4 `harness_move.export` (source)
+
+- [pinned] `harness_move.export {move_id, through_mid, reader, request_key}` returns `{package_id, format, bytes, sha256, entries, media: {count, bytes}}`. `reader` is the destination runner's module id. `through_mid` must be the session's newest message (the one `wrap_up` summarized through), otherwise `harness_move_source_advanced {newest_mid}`. The session must be frozen and idle, otherwise `harness_move_not_frozen`. The source harness must be in `exports`, otherwise `harness_move_unsupported {harness}`.
+- [pinned] `harness_move.package_immutable`: the package is written once and never changes. `bytes` and `sha256` cover the whole package byte stream (§9.29.6). `entries` counts entry lines. `media` totals the media the entries reference. The same `request_key` returns the same `package_id`.
+- [pinned] `harness_move.unnumbered`: export reads the runner's indexed messages, the ones its compaction notices number. A host row outside that index (an empty or interrupted turn the runner never served) is not part of the package. Every entry carries the `source_entry` the source runner's compaction notices gave that message (compaction contract W4). When an indexed message has none, export refuses `harness_move_entry_unnumbered {mid}` and writes no package. It never guesses a number.
+- [pinned] `harness_move.package_lifetime`: the source keeps the package with the same protection at rest as the session it came from, until `release_package`, until `abort`, or 24 hours after export, whichever is first. After that, reads refuse `harness_move_package_gone`.
+- [pinned] `harness_move.re_export`: after `harness_move_package_gone`, the coordinator may call `export` again under a new `request_key` while the session is still frozen and idle at the same `through_mid`, and gets a new package. A slow move then needn't abort.
+
+#### 9.29.5 Reading a package: `package_page` and `media_page` (source)
+
+- [pinned] `harness_move.package_page {package_id, offset, limit}` returns `{package_id, offset, data_base64, sha256, next_offset}`, as the compaction contract's `harness_move.list_page` (W5.8) does. `limit` is 1–1,048,576 bytes. `data_base64` is standard base64 with padding of at most `limit` package bytes from `offset`. `sha256` is the hex SHA-256 of those page bytes. `next_offset` is null on the last page. The reader reads from offset 0 until `next_offset` is null, checks each page's `sha256`, and checks the total against the package's `bytes` and `sha256` before using anything. A page whose digest doesn't match is read again. A page may end in the middle of an entry line, so readers join pages before splitting lines.
+- [pinned] `harness_move.media_page {package_id, media_ref, offset, limit}` returns `{package_id, media_ref, offset, data_base64, sha256, next_offset}` with the same rules, over the bytes of one media item the package references.
+- [pinned] `harness_move.page_cap`: 1,048,576 bytes per page keeps every answer well inside one daemon frame after base64. A runner may serve fewer bytes than `limit`. A reader never assumes a page length. Reads past the end refuse `invalid_params {field: "offset"}`.
+
+#### 9.29.6 The package: `harness-move/v1`
+
+- [pinned] `harness_move.lines`: the package is UTF-8 JSON Lines: a header object on the first line, then one entry object per line, oldest message first, each line ending in `\n`.
+- [pinned] `harness_move.header`: `{format: "harness-move/v1", package_id, source: {runner_module, harness, session_ref, model: {provider, model}}, through: {mid, source_entry}, entries, media: {count, bytes}, summary?, created_at_ms}`. `summary` is optional: the compaction provider's newest summary as the source served it. It is for display only and never part of what any model is sent: the destination's first view comes from the compaction provider's own move (compaction contract MV6).
+- [pinned] `harness_move.entry`: `{source_entry, source_mid, role, parts, at_ms?, run?}`. `source_entry` is an integer (§9.29.4). `role` is `user`, `assistant`, `tool` or `system`. `parts` are the compaction contract's neutral parts (W4), in order, with the rules below. `at_ms` is present only when the source stored the time, and is never invented. `run` is the source run id, for display continuity only.
+- [pinned] `harness_move.text`: text parts travel as stored. A part the source marked host-written (an injected note, not the person's words) keeps that mark.
+- [pinned] `harness_move.reasoning`: a reasoning part is `{text?, summary?, signature?}`. `signature` is `{provider, model, data}`: the provider and exact model that minted it, and the payload in standard base64. A provider payload with no text (redacted thinking, an encrypted reasoning item, a gateway envelope) travels with `signature.data` holding the payload, no `text`, and `summary` when the source stored one. A source that pruned reasoning after a seal (§9.14.1) exports `summary` only.
+- [pinned] `harness_move.reasoning_import`: the importer keeps a signature only when the destination head sends to the same `provider` and the same exact `model`: providers refuse another model's signed reasoning, even from the same company. Otherwise it drops the signature. An importer may apply a stricter rule of its own, never a looser one. Reasoning is never sent to a model as plain text: reasoning without a usable signature is kept for display and reads only.
+- [pinned] `harness_move.calls`: tool-call parts keep the call id the provider minted, name, input, and an optional `signature` in the same form (a provider that signs the call rather than a reasoning part). Tool-result parts keep the call id, output, error flag and the runner's cut facts (§11.3.1). An importer that must mint new ids records each change in the move list's `id_map`, so AFT follows it. An importer that keeps ids leaves `id_map` empty.
+- [pinned] `harness_move.media`: media travels by reference only: `{media_ref, mime, bytes, sha256}` in the part, with the bytes read through `media_page`. No media is inline in an entry line. A destination whose model can't take a media type keeps the reference; what the model is sent then follows the compaction contract's attachment-limit rules.
+- [pinned] `harness_move.not_carried`: plan bytes (system text and tools), host settings, runner-written bookkeeping rows and developer notes are not in the package. The destination composes its own plan.
+
+#### 9.29.7 `harness_move.import` (destination)
+
+- [pinned] `harness_move.import {package: {runner_module, package_id, bytes, sha256}, move_id, to, model: {provider, model}, session_name?, request_key}` returns `{session_id_new, session_ref_new, list: {id, messages, bytes, sha256}}`. `to` must be in `imports`, otherwise `harness_move_unsupported {harness}`.
+- [pinned] `harness_move.import_route`: import runs on the coordinator's management route to the destination runner, bound to the new head, so the coordinator's scope stamps the new session's owner. When given, `session_name` is that binding's session.
+- [pinned] `harness_move.import_reads`: the destination opens its own route to `runner_module`'s `llm-runner/v1` role and reads the package and its media with `package_page` and `media_page`. It checks every page digest and the totals. A mismatch, an unknown `format` or a malformed line refuses `harness_move_package_invalid {reason, line?}`, and nothing is staged. When the source can't be reached, import refuses `harness_move_source_unavailable` (retryable), and the coordinator repeats the same request. A runner that is both the source and the destination (the same module) may read its own package in-process instead of over a route, checking the same page digests and totals.
+- [pinned] `harness_move.staged`: import converts the history into the destination's own store and stages the new session. A staged session takes no send until the coordinator installs its first view and starts it, as today's moves do. `list` is the move list the compaction provider reads through `harness_move.list_page` (compaction contract MV8): it maps every `source_entry` to the destination entries it became, plus `id_map`.
+- [pinned] `harness_move.list_numbers`: every destination entry number in `list` is the ordinal the destination runner's index and compaction notices give that message after start. The list takes its numbers from what the destination's intake stores, never from a separate count, so the two can't drift.
+
+#### 9.29.8 `abort` and `release_package`
+
+- [pinned] `harness_move.abort {move_id, request_key}` returns `{}`. On the source it lifts the freeze and drops the move's packages. On the destination it drops the staged session. It is a no-op when nothing of the move exists. After the coordinator has started the new session, abort refuses `harness_move_started`. The coordinator aborts only before the compaction provider moves the session's memory: after that, nothing aborts.
+- [pinned] `harness_move.release_package {package_id}` returns `{}` and drops the package. It is a no-op for a package already gone.
+
 ## 10. `session.baseline` and the admission reply
 
 - [pinned] `session.baseline` is required of every runner and answered only
@@ -9374,6 +9441,17 @@ treats it as a terminal refusal of that one request.
 | `run_active` | conditional release while a run is active or paused or a send is queued (§9.14) | `state` (`active`, `paused` or `queued`) | no |
 | `session_held_elsewhere` | start or steer a run after an agent-data move or archive released this session here; no new incarnation under the same name until move-back activation (§9.14) | `holder?` (receiving computer's 32-hex box id) or `archive?` (the archive's 32-hex id when the agent was archived); never both | no |
 | `session_moving` | `session.send` to start or steer a run on a session frozen for a move to another computer or harness, or to the old session after the move commits; nothing is sent or written (§9.14) | — | **yes** |
+| `harness_move_unsupported` | a move op for a harness this runner doesn't list in `exports` or `imports` (§9.29) | `harness` | no |
+| `harness_move_not_permitted` | a move op from a caller other than the session's owner, or a package or media read from anyone but the named `reader` and the owner (§9.29.2); nothing read | — | no |
+| `harness_move_key_reused` | a `request_key` reused with a different move request (§9.29.2) | — | no |
+| `harness_move_not_frozen` | `harness_move.export` on a session that isn't frozen and idle (§9.29.4) | — | **yes**, after `freeze` answers `idle: true` |
+| `harness_move_source_advanced` | `through_mid` isn't the session's newest message (§9.29.4) | `newest_mid` | no |
+| `harness_move_entry_unnumbered` | a message has no compaction notice ordinal, so it can't carry `source_entry`; no package is written (§9.29.4) | `mid` | no |
+| `harness_move_package_gone` | a page read or import names a package that is unknown, released, aborted or past its 24 hours (§9.29.4) | — | no |
+| `harness_move_package_invalid` | import found a page or total digest mismatch, an unknown `format` or a malformed line; nothing staged (§9.29.7) | `reason`, `line?` | no |
+| `harness_move_source_unavailable` | import couldn't reach the source runner to read the package (§9.29.7) | — | **yes**, same request |
+| `harness_move_conflict` | `harness_move.freeze` while an agent-data cut holds the session (§9.29.3) | — | **yes**, after the agent-data move ends |
+| `harness_move_started` | `harness_move.abort` after the coordinator started the new session (§9.29.8) | — | no |
 | `backup_unsupported` | runner cannot back up a single session, or keeps a session's `backup` setting fixed from its creation (§9.14) | `reason` | no |
 | `send_id_reuse` | a `send_id` reused with another payload or mode (another list in `delivery` included, §9.7), a `session.adopt` `send_id` reused with another plan (§9.5), or a `session.refresh_policy` `send_id` reused with another `generation` or `policy` (§10.2) | `field` when the runner can identify it; `plan` on `session.adopt` | no |
 | `request_id_reuse` | a `session.promote` `request_id` reused with another `send_id` (§9.24) | `field: "send_id"` | no |

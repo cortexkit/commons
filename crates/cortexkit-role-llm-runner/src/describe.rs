@@ -134,6 +134,13 @@ pub mod problem_names {
     pub const ROUTED_ACCOUNTS_TOO_MANY: &str = "routed_accounts_too_many";
     pub const ROUTED_ACCOUNTS_INVALID_AUTH_METHOD: &str = "routed_accounts_invalid_auth_method";
     pub const ROUTED_ACCOUNTS_DUPLICATE: &str = "routed_accounts_duplicate";
+    /// The `harness_move` group without its describe member.
+    pub const HARNESS_MOVE_MISSING: &str = "harness_move_missing";
+    /// The `harness_move` describe member without its group.
+    pub const HARNESS_MOVE_UNDECLARED: &str = "harness_move_undeclared";
+    /// A malformed `harness_move` member. The problem reads
+    /// `invalid_harness_move: <what is wrong>`.
+    pub const INVALID_HARNESS_MOVE: &str = "invalid_harness_move";
     /// The answer declares `call_identity` with neither `history_display` nor
     /// `live_events`, the two surfaces whose tool-call entries it extends.
     pub const CALL_IDENTITY_WITHOUT_DISPLAY: &str = "call_identity_without_display";
@@ -229,6 +236,11 @@ pub struct RoleDescribe {
     /// the `routed_accounts` capability; checked by [`check_routed_accounts`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub routed_accounts: Option<Vec<String>>,
+    /// The harnesses the runner exports and imports and its same-runner
+    /// pairs. Present exactly with the `harness_move` capability; checked by
+    /// [`crate::harness_move::check_harness_move`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub harness_move: Option<crate::harness_move::HarnessMove>,
     /// Kinds this runner may prune in archived sessions at rest.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub archive_prunes_reasoning: Option<crate::archive_prunes_reasoning::ArchivePrunesReasoning>,
@@ -564,6 +576,13 @@ impl RoleDescribe {
         self
     }
 
+    /// State what the runner can move between harnesses (the `harness_move`
+    /// capability must also be listed).
+    pub fn with_harness_move(mut self, member: crate::harness_move::HarnessMove) -> Self {
+        self.harness_move = Some(member);
+        self
+    }
+
     /// List routed sign-in methods (the capability must also be listed).
     pub fn with_routed_accounts(mut self, methods: Vec<String>) -> Self {
         self.routed_accounts = Some(methods);
@@ -774,6 +793,16 @@ pub fn check_describe(raw: &Value) -> Result<RoleDescribe, Vec<DescribeProblem>>
             )]);
         }
     }
+    if let Some(member) = raw.get("harness_move").filter(|value| !value.is_null()) {
+        if let Err(error) =
+            serde_json::from_value::<crate::harness_move::HarnessMove>(member.clone())
+        {
+            return Err(vec![DescribeProblem::Undecodable(format!(
+                "{}: {error}",
+                problem_names::INVALID_HARNESS_MOVE
+            ))]);
+        }
+    }
     let describe: RoleDescribe = match serde_json::from_value(raw.clone()) {
         Ok(describe) => describe,
         Err(error) => return Err(vec![DescribeProblem::Undecodable(error.to_string())]),
@@ -824,6 +853,26 @@ pub fn check_describe(raw: &Value) -> Result<RoleDescribe, Vec<DescribeProblem>>
         (_, Some(methods)) => {
             if let Err(reason) = check_routed_accounts(methods) {
                 problems.push(DescribeProblem::Undecodable(reason.into()));
+            }
+        }
+        _ => {}
+    }
+    match (
+        describe.declares(capabilities::HARNESS_MOVE),
+        &describe.harness_move,
+    ) {
+        (true, None) => problems.push(DescribeProblem::Undecodable(
+            problem_names::HARNESS_MOVE_MISSING.into(),
+        )),
+        (false, Some(_)) => problems.push(DescribeProblem::Undecodable(
+            problem_names::HARNESS_MOVE_UNDECLARED.into(),
+        )),
+        (_, Some(member)) => {
+            if let Err(reason) = crate::harness_move::check_harness_move(member) {
+                problems.push(DescribeProblem::Undecodable(format!(
+                    "{}: {reason}",
+                    problem_names::INVALID_HARNESS_MOVE
+                )));
             }
         }
         _ => {}
@@ -1152,6 +1201,16 @@ pub fn check_describe(raw: &Value) -> Result<RoleDescribe, Vec<DescribeProblem>>
             }
             for (group, group_ops) in capabilities::GROUPS {
                 if !describe.declares(group) {
+                    continue;
+                }
+                // A runner that moves only same-runner `within` pairs uses its
+                // own operation and serves none of the package ops (§9.29.1).
+                if *group == capabilities::HARNESS_MOVE
+                    && !describe
+                        .harness_move
+                        .as_ref()
+                        .is_some_and(crate::harness_move::HarnessMove::requires_ops)
+                {
                     continue;
                 }
                 for op in *group_ops {
@@ -2642,5 +2701,293 @@ mod send_ids_tests {
             .unwrap()
             .retain(|group| group != capabilities::SEND_IDS);
         assert!(check_describe(&legacy).is_ok());
+    }
+}
+
+#[cfg(test)]
+mod harness_move_tests {
+    use super::*;
+    use crate::harness_move::{HarnessMove, HarnessPair};
+    use serde_json::json;
+
+    /// A describe answer that declares `harness_move` with `member`, listing
+    /// the seven package ops only when `with_ops` is set.
+    fn raw(member: Value, with_ops: bool) -> Value {
+        let mut ops = crate::REQUIRED_OPS.to_vec();
+        if with_ops {
+            ops.extend_from_slice(capabilities::group_ops(capabilities::HARNESS_MOVE).unwrap());
+        }
+        json!({
+            "majors": [{"version": crate::PROVIDES, "ops": ops, "stability": "alpha"}],
+            "implementation_version": "test",
+            "capabilities": [capabilities::HARNESS_MOVE],
+            "session_capabilities_from": "baseline",
+            "harness_move": member
+        })
+    }
+
+    fn invalid(detail: &str) -> Vec<DescribeProblem> {
+        vec![DescribeProblem::Undecodable(format!(
+            "invalid_harness_move: {detail}"
+        ))]
+    }
+
+    fn names(count: usize) -> Vec<String> {
+        (0..count).map(|index| format!("harness-{index}")).collect()
+    }
+
+    #[test]
+    fn the_group_lists_the_seven_package_ops() {
+        assert_eq!(capabilities::HARNESS_MOVE, "harness_move");
+        assert_eq!(
+            capabilities::group_ops(capabilities::HARNESS_MOVE),
+            Some(
+                &[
+                    "harness_move.freeze",
+                    "harness_move.export",
+                    "harness_move.package_page",
+                    "harness_move.media_page",
+                    "harness_move.import",
+                    "harness_move.abort",
+                    "harness_move.release_package",
+                ][..]
+            )
+        );
+        assert_eq!(problem_names::HARNESS_MOVE_MISSING, "harness_move_missing");
+        assert_eq!(
+            problem_names::HARNESS_MOVE_UNDECLARED,
+            "harness_move_undeclared"
+        );
+        assert_eq!(problem_names::INVALID_HARNESS_MOVE, "invalid_harness_move");
+    }
+
+    #[test]
+    fn exports_and_imports_with_the_seven_ops_are_accepted() {
+        let member = json!({"format": "harness-move/v1", "exports": ["broca", "opencode2"],
+                            "imports": ["claude-code"]});
+        let describe = check_describe(&raw(member.clone(), true)).unwrap();
+        assert_eq!(
+            describe.harness_move,
+            Some(HarnessMove::new(
+                vec!["broca".into(), "opencode2".into()],
+                vec!["claude-code".into()]
+            ))
+        );
+        assert_eq!(
+            serde_json::to_value(&describe).unwrap()["harness_move"],
+            member
+        );
+    }
+
+    #[test]
+    fn within_only_is_accepted_without_the_package_ops() {
+        let member = json!({"format": "harness-move/v1", "exports": [], "imports": [],
+                            "within": [{"from": "pi", "to": "claude-code"}]});
+        let describe = check_describe(&raw(member.clone(), false)).unwrap();
+        let expected = HarnessMove::new(vec![], vec![])
+            .with_within(vec![HarnessPair::new("pi", "claude-code")]);
+        assert!(!expected.requires_ops());
+        assert_eq!(describe.harness_move, Some(expected));
+        assert_eq!(
+            serde_json::to_value(&describe).unwrap()["harness_move"],
+            member
+        );
+    }
+
+    #[test]
+    fn exports_or_imports_without_the_seven_ops_is_group_incomplete() {
+        for member in [
+            json!({"format": "harness-move/v1", "exports": ["pi"], "imports": []}),
+            json!({"format": "harness-move/v1", "exports": [], "imports": ["pi"],
+                   "within": [{"from": "pi", "to": "antigravity"}]}),
+        ] {
+            let problems = check_describe(&raw(member.clone(), false)).unwrap_err();
+            assert_eq!(
+                problems,
+                capabilities::group_ops(capabilities::HARNESS_MOVE)
+                    .unwrap()
+                    .iter()
+                    .map(|op| DescribeProblem::GroupIncomplete {
+                        capability: capabilities::HARNESS_MOVE,
+                        op,
+                    })
+                    .collect::<Vec<_>>(),
+                "{member}"
+            );
+        }
+        // One missing op is named on its own.
+        let mut partial = raw(
+            json!({"format": "harness-move/v1", "exports": ["pi"], "imports": []}),
+            true,
+        );
+        partial["majors"][0]["ops"]
+            .as_array_mut()
+            .unwrap()
+            .retain(|op| op != crate::ops::HARNESS_MOVE_RELEASE_PACKAGE);
+        assert_eq!(
+            check_describe(&partial).unwrap_err(),
+            vec![DescribeProblem::GroupIncomplete {
+                capability: capabilities::HARNESS_MOVE,
+                op: crate::ops::HARNESS_MOVE_RELEASE_PACKAGE,
+            }]
+        );
+    }
+
+    #[test]
+    fn the_member_and_the_group_come_together() {
+        let member = json!({"format": "harness-move/v1", "exports": ["pi"], "imports": []});
+        let mut value = raw(member, true);
+        value.as_object_mut().unwrap().remove("harness_move");
+        assert_eq!(
+            check_describe(&value).unwrap_err(),
+            vec![DescribeProblem::Undecodable(
+                problem_names::HARNESS_MOVE_MISSING.into()
+            )]
+        );
+        let mut value = raw(
+            json!({"format": "harness-move/v1", "exports": ["pi"], "imports": []}),
+            true,
+        );
+        value["capabilities"] = json!([]);
+        assert_eq!(
+            check_describe(&value).unwrap_err(),
+            vec![DescribeProblem::Undecodable(
+                problem_names::HARNESS_MOVE_UNDECLARED.into()
+            )]
+        );
+    }
+
+    #[test]
+    fn a_malformed_member_is_refused_naming_what_is_wrong() {
+        let base = || json!({"format": "harness-move/v1", "exports": ["pi"], "imports": []});
+        let mut cases = Vec::new();
+
+        let mut member = base();
+        member["format"] = json!("harness-move/v2");
+        cases.push((
+            member,
+            r#"format is "harness-move/v2", not "harness-move/v1""#.to_owned(),
+        ));
+
+        for bad in ["Pi", "1pi", "pi_x", "", &format!("a{}", "b".repeat(32))] {
+            let mut member = base();
+            member["imports"] = json!([bad]);
+            cases.push((member, format!("imports names {bad:?}, not a harness name")));
+        }
+        let longest = format!("a{}", "b".repeat(31));
+        let mut member = base();
+        member["exports"] = json!([longest]);
+        assert!(check_describe(&raw(member, true)).is_ok());
+
+        let mut member = base();
+        member["exports"] = json!(["pi", "broca", "pi"]);
+        cases.push((member, r#"exports lists "pi" twice"#.to_owned()));
+
+        let mut member = base();
+        member["imports"] = json!(names(17));
+        cases.push((member, "imports has 17 entries, more than 16".to_owned()));
+        let mut member = base();
+        member["exports"] = json!(names(16));
+        member["imports"] = json!(names(16));
+        assert!(check_describe(&raw(member, true)).is_ok());
+
+        let mut member = base();
+        member["within"] = json!([{"from": "pi", "to": "Claude"}]);
+        cases.push((
+            member,
+            r#"within names "Claude", not a harness name"#.to_owned(),
+        ));
+        let mut member = base();
+        member["within"] = json!([{"from": "pi", "to": "broca"}, {"from": "pi", "to": "broca"}]);
+        cases.push((
+            member,
+            r#"within lists {from: "pi", to: "broca"} twice"#.to_owned(),
+        ));
+        let mut member = base();
+        member["within"] = json!((0..17)
+            .map(|index| json!({"from": "pi", "to": format!("harness-{index}")}))
+            .collect::<Vec<_>>());
+        cases.push((member, "within has 17 entries, more than 16".to_owned()));
+
+        let mut member = base();
+        member["exports"] = json!([]);
+        cases.push((
+            member.clone(),
+            "exports, imports and within are all empty".to_owned(),
+        ));
+        member["within"] = json!([]);
+        cases.push((
+            member,
+            "exports, imports and within are all empty".to_owned(),
+        ));
+
+        for (member, detail) in cases {
+            assert_eq!(
+                check_describe(&raw(member.clone(), true)).unwrap_err(),
+                invalid(&detail),
+                "{member}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_member_of_the_wrong_wire_shape_is_refused() {
+        for member in [
+            json!("harness-move/v1"),
+            json!({"format": "harness-move/v1", "exports": ["pi"]}),
+            json!({"exports": ["pi"], "imports": []}),
+            json!({"format": "harness-move/v1", "exports": "pi", "imports": []}),
+            json!({"format": "harness-move/v1", "exports": [], "imports": [],
+                   "within": [{"from": "pi"}]}),
+        ] {
+            let problems = check_describe(&raw(member.clone(), true)).unwrap_err();
+            assert!(
+                matches!(&problems[..], [DescribeProblem::Undecodable(problem)]
+                    if problem.starts_with("invalid_harness_move: ")),
+                "{member}: {problems:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn an_absent_member_serializes_exactly_as_before() {
+        let describe = RoleDescribe::new(
+            vec![Major::new(
+                crate::PROVIDES,
+                crate::REQUIRED_OPS
+                    .iter()
+                    .map(|op| op.to_string())
+                    .collect(),
+                "alpha",
+            )],
+            "test",
+        )
+        .with_session_capabilities_from("baseline");
+        assert_eq!(describe.harness_move, None);
+        let text = serde_json::to_string(&describe).unwrap();
+        assert_eq!(
+            text,
+            r#"{"majors":[{"version":"llm-runner/v1","ops":["role.describe","session.baseline"],"stability":"alpha"}],"implementation_version":"test","capabilities":[],"session_capabilities_from":"baseline"}"#
+        );
+        let decoded = check_describe(&serde_json::from_str(&text).unwrap()).unwrap();
+        assert_eq!(decoded.harness_move, None);
+        assert_eq!(serde_json::to_string(&decoded).unwrap(), text);
+        // A null member reads as absent, as `routed_accounts` does.
+        let mut value: Value = serde_json::from_str(&text).unwrap();
+        value["harness_move"] = Value::Null;
+        assert_eq!(check_describe(&value).unwrap().harness_move, None);
+    }
+
+    #[test]
+    fn the_builder_writes_the_wire_shape() {
+        let describe = RoleDescribe::new(Vec::new(), "test").with_harness_move(
+            HarnessMove::new(vec!["opencode2".into()], vec![])
+                .with_within(vec![HarnessPair::new("pi", "claude-code")]),
+        );
+        assert_eq!(
+            serde_json::to_value(&describe).unwrap()["harness_move"],
+            json!({"format": "harness-move/v1", "exports": ["opencode2"], "imports": [],
+                   "within": [{"from": "pi", "to": "claude-code"}]})
+        );
     }
 }

@@ -614,6 +614,39 @@ pub const FORK_ACCOUNT_HELD: &str = "fork_account_held";
 /// Routing permanently refused the fork's admission.
 pub const FORK_ACCOUNT_BLOCKED: &str = "fork_account_blocked";
 
+/// A harness move op for a harness this runner doesn't list in `exports` or
+/// `imports` (§9.29). Detail: `harness`.
+pub const HARNESS_MOVE_UNSUPPORTED: &str = "harness_move_unsupported";
+/// A harness move op from a caller other than the session's owner, or a
+/// package or media read from anyone but the named reader and the owner.
+/// Nothing was read.
+pub const HARNESS_MOVE_NOT_PERMITTED: &str = "harness_move_not_permitted";
+/// A move `request_key` reused with a different move request.
+pub const HARNESS_MOVE_KEY_REUSED: &str = "harness_move_key_reused";
+/// `harness_move.export` on a session that isn't frozen and idle. Retryable
+/// once `harness_move.freeze` answers `idle: true`.
+pub const HARNESS_MOVE_NOT_FROZEN: &str = "harness_move_not_frozen";
+/// The export's `through_mid` isn't the session's newest message. Detail:
+/// `newest_mid`.
+pub const HARNESS_MOVE_SOURCE_ADVANCED: &str = "harness_move_source_advanced";
+/// A message has no compaction notice ordinal, so it can't carry
+/// `source_entry`; no package was written. Detail: `mid`.
+pub const HARNESS_MOVE_ENTRY_UNNUMBERED: &str = "harness_move_entry_unnumbered";
+/// A page read or import names a package that is unknown, released, aborted
+/// or past its 24 hours.
+pub const HARNESS_MOVE_PACKAGE_GONE: &str = "harness_move_package_gone";
+/// Import found a digest mismatch, an unknown `format` or a malformed line;
+/// nothing was staged. Detail: `reason`, `line?`.
+pub const HARNESS_MOVE_PACKAGE_INVALID: &str = "harness_move_package_invalid";
+/// Import couldn't reach the source runner to read the package. Retryable
+/// with the same request.
+pub const HARNESS_MOVE_SOURCE_UNAVAILABLE: &str = "harness_move_source_unavailable";
+/// `harness_move.freeze` while an agent-data cut holds the session.
+/// Retryable after the agent-data move ends.
+pub const HARNESS_MOVE_CONFLICT: &str = "harness_move_conflict";
+/// `harness_move.abort` after the coordinator started the new session.
+pub const HARNESS_MOVE_STARTED: &str = "harness_move_started";
+
 /// Send-time account selection could not supply an account. Nothing was sent.
 pub const ACCOUNT_SELECTION_REFUSED: &str = "account_selection_refused";
 /// The selected account's usage limit is exhausted. Nothing was sent.
@@ -706,6 +739,17 @@ pub const CODES: &[&str] = &[
     ALREADY_APPLIED,
     GENERATION_STALE,
     TOOL_OUTSIDE_HOST_SET,
+    HARNESS_MOVE_UNSUPPORTED,
+    HARNESS_MOVE_NOT_PERMITTED,
+    HARNESS_MOVE_KEY_REUSED,
+    HARNESS_MOVE_NOT_FROZEN,
+    HARNESS_MOVE_SOURCE_ADVANCED,
+    HARNESS_MOVE_ENTRY_UNNUMBERED,
+    HARNESS_MOVE_PACKAGE_GONE,
+    HARNESS_MOVE_PACKAGE_INVALID,
+    HARNESS_MOVE_SOURCE_UNAVAILABLE,
+    HARNESS_MOVE_CONFLICT,
+    HARNESS_MOVE_STARTED,
 ];
 
 /// Whether a runner's refusal is retryable with the same request. Route
@@ -723,6 +767,9 @@ pub fn is_retryable(code: &str) -> bool {
             | SESSION_MOVING
             | FORK_BUSY
             | FORK_ACCOUNT_HELD
+            | HARNESS_MOVE_NOT_FROZEN
+            | HARNESS_MOVE_SOURCE_UNAVAILABLE
+            | HARNESS_MOVE_CONFLICT
     )
 }
 
@@ -1516,6 +1563,75 @@ mod fork_answer_tests {
                 row.ends_with(if retryable { "| **yes** |" } else { "| no |" }),
                 "{row}"
             );
+        }
+    }
+}
+
+#[cfg(test)]
+mod harness_move_tests {
+    use super::*;
+
+    #[test]
+    fn harness_move_codes_have_vectors_contract_rows_and_retry_advice() {
+        let vectors = crate::vectors::load("errors.json");
+        let contract = include_str!("../CONTRACT.md");
+        for (constant, code, retryable) in [
+            (HARNESS_MOVE_UNSUPPORTED, "harness_move_unsupported", false),
+            (
+                HARNESS_MOVE_NOT_PERMITTED,
+                "harness_move_not_permitted",
+                false,
+            ),
+            (HARNESS_MOVE_KEY_REUSED, "harness_move_key_reused", false),
+            (HARNESS_MOVE_NOT_FROZEN, "harness_move_not_frozen", true),
+            (
+                HARNESS_MOVE_SOURCE_ADVANCED,
+                "harness_move_source_advanced",
+                false,
+            ),
+            (
+                HARNESS_MOVE_ENTRY_UNNUMBERED,
+                "harness_move_entry_unnumbered",
+                false,
+            ),
+            (
+                HARNESS_MOVE_PACKAGE_GONE,
+                "harness_move_package_gone",
+                false,
+            ),
+            (
+                HARNESS_MOVE_PACKAGE_INVALID,
+                "harness_move_package_invalid",
+                false,
+            ),
+            (
+                HARNESS_MOVE_SOURCE_UNAVAILABLE,
+                "harness_move_source_unavailable",
+                true,
+            ),
+            (HARNESS_MOVE_CONFLICT, "harness_move_conflict", true),
+            (HARNESS_MOVE_STARTED, "harness_move_started", false),
+        ] {
+            assert_eq!(constant, code);
+            assert!(CODES.contains(&code), "{code}");
+            assert_eq!(is_retryable(code), retryable, "{code}");
+            assert!(!is_account_wait(code), "{code}");
+            let entries: Vec<_> = vectors["codes"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|entry| entry["code"] == code)
+                .collect();
+            assert_eq!(entries.len(), 1, "{code}");
+            assert_eq!(entries[0]["retryable"], retryable, "{code}");
+            let row = contract
+                .lines()
+                .find(|line| line.starts_with(&format!("| `{code}` |")))
+                .expect(code);
+            // A retryable row may say when to retry after the bold yes.
+            let retry = row.trim_end_matches('|').rsplit('|').next().unwrap().trim();
+            assert_eq!(retry.starts_with("**yes**"), retryable, "{row}");
+            assert_eq!(retry == "no", !retryable, "{row}");
         }
     }
 }

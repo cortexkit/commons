@@ -254,6 +254,17 @@
         "mid": "msg_user_1"
       }
     },
+    {"code": "harness_move_unsupported", "retryable": false, "detail": {"harness": "pi"}},
+    {"code": "harness_move_not_permitted", "retryable": false},
+    {"code": "harness_move_key_reused", "retryable": false},
+    {"code": "harness_move_not_frozen", "retryable": true},
+    {"code": "harness_move_source_advanced", "retryable": false, "detail": {"newest_mid": "msg_assistant_9"}},
+    {"code": "harness_move_entry_unnumbered", "retryable": false, "detail": {"mid": "msg_user_3"}},
+    {"code": "harness_move_package_gone", "retryable": false},
+    {"code": "harness_move_package_invalid", "retryable": false, "detail": {"reason": "page_digest_mismatch", "line": 4}},
+    {"code": "harness_move_source_unavailable", "retryable": true},
+    {"code": "harness_move_conflict", "retryable": true},
+    {"code": "harness_move_started", "retryable": false},
     {
       "code": "a_code_this_role_does_not_define",
       "retryable": false
