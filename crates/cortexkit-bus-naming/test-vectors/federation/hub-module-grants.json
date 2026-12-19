@@ -381,7 +381,26 @@
         "$JS.hub.API.CONSUMER.CREATE.KV_vault-manifest-active.>",
         "$JS.hub.API.CONSUMER.INFO.KV_vault-manifest-active.>",
         "$JS.hub.API.CONSUMER.DELETE.KV_vault-manifest-active.>",
-        "$JS.FC.KV_vault-manifest-active.*.*"
+        "$JS.hub.API.STREAM.INFO.HUB_PLEXUS_EVENTS",
+        "$JS.hub.API.DIRECT.GET.HUB_PLEXUS_EVENTS",
+        "$JS.hub.API.DIRECT.GET.HUB_PLEXUS_EVENTS.>",
+        "$JS.hub.API.CONSUMER.CREATE.HUB_PLEXUS_EVENTS",
+        "$JS.hub.API.CONSUMER.CREATE.HUB_PLEXUS_EVENTS.>",
+        "$JS.hub.API.CONSUMER.INFO.HUB_PLEXUS_EVENTS.>",
+        "$JS.hub.API.CONSUMER.DELETE.HUB_PLEXUS_EVENTS.>",
+        "$JS.hub.API.STREAM.INFO.KV_plexus-watches",
+        "$JS.hub.API.DIRECT.GET.KV_plexus-watches",
+        "$JS.hub.API.DIRECT.GET.KV_plexus-watches.>",
+        "$JS.hub.API.CONSUMER.CREATE.KV_plexus-watches",
+        "$JS.hub.API.CONSUMER.CREATE.KV_plexus-watches.>",
+        "$JS.hub.API.CONSUMER.INFO.KV_plexus-watches.>",
+        "$JS.hub.API.CONSUMER.DELETE.KV_plexus-watches.>",
+        "$JS.FC.KV_vault-manifest-active.*.*",
+        "ck.fleet.plexus.events.>",
+        "$JS.ACK.HUB_PLEXUS_EVENTS.>",
+        "$JS.FC.HUB_PLEXUS_EVENTS.*.*",
+        "$JS.hub.API.$KV.plexus-watches.>",
+        "$JS.FC.KV_plexus-watches.*.*"
       ],
       "subscribe": [
         "ckdel.0123456789abcdef0123456789abcdef.plexus.>"

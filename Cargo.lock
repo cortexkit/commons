@@ -614,7 +614,7 @@ dependencies = [
 
 [[package]]
 name = "cortexkit-bus-naming"
-version = "0.5.25"
+version = "0.5.26"
 dependencies = [
  "serde_json",
 ]

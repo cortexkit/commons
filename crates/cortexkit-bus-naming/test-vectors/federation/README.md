@@ -21,6 +21,7 @@ These hub streams must not be provisioned on a machine's local server.
 | `astrocyte-spend-totals` | `KV_astrocyte-spend-totals` | Each computer's latest spending totals, keyed by `{computer}` | 1 | 64 KiB | 1 MiB |
 | `fleet-records` | `KV_fleet-records` | Signed records keyed by `grant.<id>`, `revoke.<id>`, or `setting.<subject_key>` | 1 | 128 KiB | 256 MiB |
 | `fleet-record-results` | `KV_fleet-record-results` | Signed results keyed by `<id>.<computer>` | 1 | 8 KiB | 64 MiB |
+| `plexus-watches` | `KV_plexus-watches` | Service Connections watches and cursors, one record per watch | 1 | 64 KiB | 64 MiB |
 
 Each box ID in a vault or spending key is a canonical 32-character lowercase hexadecimal box ID.
 
@@ -34,14 +35,21 @@ with no purge or delete authority. `fleet` is not a canonical box id.
 age or per-subject message limit, caps messages at 64 KiB, and refuses new
 publishes when it reaches 1 GiB. Its leaf read and consumer APIs match HUB_ROOMS.
 
+`HUB_PLEXUS_EVENTS` is account-wide too, on `ck.fleet.plexus.events.>`. Its
+duplicate window is 86,400 seconds (24 hours): a repeat of the same
+`Nats-Msg-Id` within it is acknowledged but not stored. Events expire after 30
+days, messages are capped at 1 MiB, and the oldest events are dropped when the
+stream reaches 1 GiB. Leaves and `plexus` read it only through consumers: no
+`STREAM.MSG.GET`, and direct gets are off.
+
 `hub-module-grants.json` pins the nine modules' federation-account
 hub user grants for the same sample box. Each entry has publish and subscribe
 allow lists and explicit denies keyed by operation and subject.
 The vault module reads and watches all four vault buckets and can put or delete only
 records where its own box ID is the `home`, `computer`, or `writer`. Each shared-login list
 is sealed to its recipient even though every vault can read the ciphertext.
-The manifest reader can read only `vault-manifest-active` and cannot write to
-any vault bucket. For `vault-recovery-key`, machine leaves and the vault module
+The manifest reader can read only `vault-manifest-active` among the vault
+buckets and cannot write to any vault bucket. For `vault-recovery-key`, machine leaves and the vault module
 can write only their exact box ID key and read any box's record by direct get
 or consumer, not `STREAM.MSG.GET`. For `vault-synced-items`, they get the same
 read permissions, but may write only two-token keys beginning with their own
@@ -49,6 +57,9 @@ box ID. No other module gets access to the bucket. The spending tracker
 (`astrocyte`) gets the same shape as `vault-recovery-key` for
 `astrocyte-spend-totals` and nothing else: it writes only its own box ID key and
 reads every computer's record by direct get or consumer.
+Service Connections (`plexus`) is the only module that can publish, consume and
+acknowledge `HUB_PLEXUS_EVENTS`, and read, watch and write any key in
+`plexus-watches`; machine leaves get the same subjects.
 The fleet carrier can watch and direct-get both fleet buckets. It can write any
 grant, revoke, or setting key and only results ending in its own box ID. The
 fleet outbox can direct-get both buckets and write grant and setting keys, but

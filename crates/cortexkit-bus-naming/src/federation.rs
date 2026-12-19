@@ -2,6 +2,7 @@
 
 use std::fmt;
 use std::str::FromStr;
+use std::time::Duration;
 
 use crate::{
     validate_token, DenyEntry, DiscardPolicy, NamingError, Operation, StreamKind, StreamSpec,
@@ -54,12 +55,29 @@ pub const FLEET_RECORDS_BUCKET: &str = "fleet-records";
 pub const FLEET_RECORDS_STREAM: &str = "KV_fleet-records";
 pub const FLEET_RECORD_RESULTS_BUCKET: &str = "fleet-record-results";
 pub const FLEET_RECORD_RESULTS_STREAM: &str = "KV_fleet-record-results";
+/// Service Connections' watch list and cursors: one record per watch, shared
+/// by every computer so the next watcher resumes where the last one stopped.
+pub const PLEXUS_WATCHES_BUCKET: &str = "plexus-watches";
+pub const PLEXUS_WATCHES_STREAM: &str = "KV_plexus-watches";
+/// Events Service Connections receives from outside services such as GitHub.
+/// The token after `events` names the source, for example
+/// `ck.fleet.plexus.events.github.<kind>`.
+pub const HUB_PLEXUS_EVENTS_STREAM: &str = "HUB_PLEXUS_EVENTS";
+pub const HUB_PLEXUS_EVENTS_SUBJECT: &str = "ck.fleet.plexus.events.>";
 pub const CUTS_BUCKET: &str = "cuts";
 pub const CUTS_STREAM: &str = "OBJ_cuts";
 
 const VAULT_SHARED_LOGINS_MAX_MESSAGE_SIZE: i32 = 256 * 1024;
 const VAULT_SYNCED_ITEMS_MAX_MESSAGE_SIZE: i32 = 256 * 1024;
 const VAULT_SYNCED_ITEMS_MAX_BYTES: u64 = 64 * MIB;
+// A watcher hand-over may republish events from the last day; the same
+// `Nats-Msg-Id` within this window is acknowledged but not stored again.
+const HUB_PLEXUS_EVENTS_DUPLICATE_WINDOW: Duration = Duration::from_secs(24 * 60 * 60);
+const HUB_PLEXUS_EVENTS_MAX_AGE: Duration = Duration::from_secs(30 * 24 * 60 * 60);
+const HUB_PLEXUS_EVENTS_MAX_MESSAGE_SIZE: i32 = 1024 * 1024;
+// Bounds the hub's disk use (and a hosted hub's storage quota): thirty days of
+// events at up to 1 MiB each would otherwise have no total limit.
+const HUB_PLEXUS_EVENTS_MAX_BYTES: u64 = GIB;
 
 // Bound consumers per hub stream without crowding out readers from multiple
 // computers, including overlapping consumers when those readers reconnect.
@@ -70,6 +88,8 @@ const HUB_ROOMS_MODULE: &str = "prefrontal";
 const HUB_IDLOG_MODULE: &str = "entorhinal";
 const HUB_CUTS_MODULE: &str = "engram";
 const HUB_VAULT_MODULE: &str = "claustrum";
+// Service Connections: reads vault manifests and owns its hub event stream
+// and watch bucket.
 const HUB_MANIFEST_READER_MODULE: &str = "plexus";
 const HUB_SPEND_MODULE: &str = "astrocyte";
 const HUB_FLEET_CARRIER_MODULE: &str = "callosum";
@@ -78,7 +98,9 @@ const HUB_FLEET_OUTBOX_MODULE: &str = "cingulate";
 /// Module IDs with direct hub access.
 /// The vault module uses [`VAULT_SHARED_LOGINS_STREAM`], [`VAULT_MANIFEST_ACTIVE_STREAM`],
 /// [`VAULT_RECOVERY_KEY_STREAM`], and [`VAULT_SYNCED_ITEMS_STREAM`]; the manifest
-/// reader uses only [`VAULT_MANIFEST_ACTIVE_STREAM`];
+/// reader (Service Connections) reads only [`VAULT_MANIFEST_ACTIVE_STREAM`] among the
+/// vault buckets, and is the only module that uses [`HUB_PLEXUS_EVENTS_STREAM`] and
+/// [`PLEXUS_WATCHES_STREAM`];
 /// the spending tracker uses only [`SPEND_TOTALS_STREAM`]. The fleet carrier
 /// and outbox use [`FLEET_RECORDS_STREAM`] and [`FLEET_RECORD_RESULTS_STREAM`].
 pub const HUB_MODULES: [&str; 9] = [
@@ -363,6 +385,25 @@ pub fn hub_memory_stream() -> HubStreamSpec {
     spec
 }
 
+/// A feed of outside-service events for Service Connections on every computer.
+/// Publishers set `Nats-Msg-Id` to a key derived from the source's own ids, so
+/// a repeat inside the duplicate window is acknowledged without being stored.
+/// Old events expire, and the oldest are dropped once the stream reaches
+/// 1 GiB: new computers do not replay it from the start.
+pub fn hub_plexus_events_stream() -> HubStreamSpec {
+    let mut stream = StreamSpec::new(
+        StreamKind::HubPlexusEvents,
+        HUB_PLEXUS_EVENTS_STREAM.to_owned(),
+        vec![HUB_PLEXUS_EVENTS_SUBJECT.to_owned()],
+    );
+    stream.duplicate_window = Some(HUB_PLEXUS_EVENTS_DUPLICATE_WINDOW);
+    stream.max_age = HUB_PLEXUS_EVENTS_MAX_AGE;
+    stream.max_message_size = Some(HUB_PLEXUS_EVENTS_MAX_MESSAGE_SIZE);
+    stream.max_bytes = HUB_PLEXUS_EVENTS_MAX_BYTES;
+    stream.discard = DiscardPolicy::Old;
+    HubStreamSpec::new(stream)
+}
+
 pub fn residence_bucket(hub: HubKind) -> KvBucketSpec {
     let mut spec = hub_kv_bucket(
         hub,
@@ -463,6 +504,19 @@ pub fn fleet_record_results_bucket(hub: HubKind) -> KvBucketSpec {
     )
 }
 
+/// Stores Service Connections' watch list and cursors, one record per watch.
+/// Any computer's Service Connections may read and write every record.
+pub fn plexus_watches_bucket(hub: HubKind) -> KvBucketSpec {
+    hub_kv_bucket(
+        hub,
+        StreamKind::KvPlexusWatches,
+        PLEXUS_WATCHES_BUCKET,
+        PLEXUS_WATCHES_STREAM,
+        64 * 1024,
+        64 * MIB,
+    )
+}
+
 fn hub_kv_bucket(
     hub: HubKind,
     kind: StreamKind,
@@ -524,6 +578,8 @@ pub fn hub_streams(box_id: &BoxId, hub_name: &HubName, hub: HubKind) -> Vec<HubS
         spend_totals_bucket(hub).backing_stream,
         fleet_records_bucket(hub).backing_stream,
         fleet_record_results_bucket(hub).backing_stream,
+        hub_plexus_events_stream(),
+        plexus_watches_bucket(hub).backing_stream,
     ]
 }
 
@@ -572,10 +628,12 @@ pub fn leaf_user_grant(box_id: &BoxId, hub_name: &HubName) -> LeafUserGrant {
         format!("{HUB_API_PREFIX}.$KV.{FLEET_RECORDS_BUCKET}.revoke.*"),
         format!("{HUB_API_PREFIX}.$KV.{FLEET_RECORDS_BUCKET}.setting.*"),
         format!("{HUB_API_PREFIX}.$KV.{FLEET_RECORD_RESULTS_BUCKET}.*.{box_id}"),
+        format!("{HUB_API_PREFIX}.$KV.{PLEXUS_WATCHES_BUCKET}.>"),
         format!("$O.{CUTS_BUCKET}.>"),
         IDLOG_SUBJECT.to_owned(),
         HUB_ROOMS_SUBJECT.to_owned(),
         HUB_MEMORY_SUBJECT.to_owned(),
+        HUB_PLEXUS_EVENTS_SUBJECT.to_owned(),
     ]);
     for stream in [
         HUB_IDLOG_STREAM,
@@ -590,9 +648,12 @@ pub fn leaf_user_grant(box_id: &BoxId, hub_name: &HubName) -> LeafUserGrant {
         SPEND_TOTALS_STREAM,
         FLEET_RECORDS_STREAM,
         FLEET_RECORD_RESULTS_STREAM,
+        HUB_PLEXUS_EVENTS_STREAM,
+        PLEXUS_WATCHES_STREAM,
     ] {
         publish.push(format!("{HUB_API_PREFIX}.STREAM.INFO.{stream}"));
-        // These buckets use direct gets instead of STREAM.MSG.GET.
+        // These buckets use direct gets instead of STREAM.MSG.GET, and the
+        // Service Connections event stream is read only through consumers.
         if !matches!(
             stream,
             VAULT_MANIFEST_ACTIVE_STREAM
@@ -601,6 +662,8 @@ pub fn leaf_user_grant(box_id: &BoxId, hub_name: &HubName) -> LeafUserGrant {
                 | SPEND_TOTALS_STREAM
                 | FLEET_RECORDS_STREAM
                 | FLEET_RECORD_RESULTS_STREAM
+                | HUB_PLEXUS_EVENTS_STREAM
+                | PLEXUS_WATCHES_STREAM
         ) {
             publish.push(format!("{HUB_API_PREFIX}.STREAM.MSG.GET.{stream}"));
         }
@@ -710,8 +773,22 @@ pub fn hub_module_grant(box_id: &BoxId, module_id: &str) -> Option<HubUserGrant>
             ],
         ),
         HUB_MANIFEST_READER_MODULE => (
-            &[VAULT_MANIFEST_ACTIVE_STREAM],
-            vec![format!("$JS.FC.{VAULT_MANIFEST_ACTIVE_STREAM}.*.*")],
+            &[
+                VAULT_MANIFEST_ACTIVE_STREAM,
+                HUB_PLEXUS_EVENTS_STREAM,
+                PLEXUS_WATCHES_STREAM,
+            ],
+            vec![
+                format!("$JS.FC.{VAULT_MANIFEST_ACTIVE_STREAM}.*.*"),
+                HUB_PLEXUS_EVENTS_SUBJECT.to_owned(),
+                format!("$JS.ACK.{HUB_PLEXUS_EVENTS_STREAM}.>"),
+                format!("$JS.FC.{HUB_PLEXUS_EVENTS_STREAM}.*.*"),
+                // Put, delete and compare-and-set update all publish to the
+                // key subject; the expected-revision header makes an update
+                // conditional. Every computer shares every watch record.
+                format!("{HUB_API_PREFIX}.$KV.{PLEXUS_WATCHES_BUCKET}.>"),
+                format!("$JS.FC.{PLEXUS_WATCHES_STREAM}.*.*"),
+            ],
         ),
         HUB_SPEND_MODULE => (
             &[SPEND_TOTALS_STREAM],
@@ -1158,13 +1235,21 @@ mod tests {
     }
 
     #[test]
-    fn federation_manifest_reader_grant_has_no_kv_writes() {
+    fn federation_manifest_reader_grant_writes_only_its_own_bucket() {
+        // Service Connections reads vault manifests but must never write a vault
+        // bucket or any other module's bucket; its only KV writes are to its
+        // own watch bucket.
         let box_id = BoxId::parse(SAMPLE_BOX).unwrap();
         let grant = hub_module_grant(&box_id, HUB_MANIFEST_READER_MODULE).unwrap();
+        let own = format!("{HUB_API_PREFIX}.$KV.{PLEXUS_WATCHES_BUCKET}.>");
         for allow in grant.publish {
-            for kv_writes in ["$KV.>", "$JS.hub.API.$KV.>"] {
+            assert!(
+                !subject_filters_overlap(&allow, "$KV.>").unwrap(),
+                "unexpected raw KV write permission: {allow}"
+            );
+            if subject_filters_overlap(&allow, "$JS.hub.API.$KV.>").unwrap() {
                 assert!(
-                    !subject_filters_overlap(&allow, kv_writes).unwrap(),
+                    subject_filter_is_subset(&allow, &own).unwrap(),
                     "unexpected KV write permission: {allow}"
                 );
             }

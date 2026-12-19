@@ -127,6 +127,25 @@ refuses new writes once it reaches 1 GiB. It caps each message at 64 KiB. Leaf
 users have the same read and consumer APIs as for `HUB_ROOMS`, not purge or
 deletion access to stored changes.
 
+`HUB_PLEXUS_EVENTS` carries events that Service Connections (`plexus`)
+receives from outside services, on `ck.fleet.plexus.events.{source}.>`, for
+example `ck.fleet.plexus.events.github.{kind}`. Only `plexus` among the hub
+modules may publish to it, read it, consume it and acknowledge its messages.
+One computer at a time publishes each event with `Nats-Msg-Id` set to a key
+built from the source's own ids. The stream's duplicate window is 24 hours: a
+repeat of the same `Nats-Msg-Id` within 24 hours is acknowledged but not
+stored, so a hand-over between two watchers does not store an event twice;
+after 24 hours the same id is stored again. Events expire after 30 days, each
+message is capped at 1 MiB, and the oldest events are dropped when the stream
+reaches 1 GiB. It is a feed, so new computers do not replay it from the start.
+
+The `plexus-watches` KV bucket holds Service Connections' watch list and its
+cursors, one record per watch, so the next watcher resumes where the last one
+stopped. Only `plexus` among the hub modules may put, get, watch and update it
+(including compare-and-set on a record's revision), and any computer's
+`plexus` may read and write every record. It keeps one revision per key, never
+expires records, and caps values at 64 KiB and the bucket at 64 MiB.
+
 The vault module can read and watch all of `vault-shared-logins`, but can write
 only lists whose key starts with its own box ID, through the `$JS.hub.API`
 prefix. Shared-login confidentiality comes from sealing each list to its

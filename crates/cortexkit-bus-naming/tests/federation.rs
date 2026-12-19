@@ -131,7 +131,7 @@ fn federation_hub_streams_keep_their_bounds_and_do_not_enter_local_rows() {
         let specs = hub_streams(&box_id, &hub_name, hub);
         let streams: Vec<_> = specs.iter().map(|spec| spec.stream.clone()).collect();
         validate_streams(&streams).unwrap();
-        assert_eq!(specs.len(), 13);
+        assert_eq!(specs.len(), 15);
         assert!(specs.contains(&hub_inbox_stream(&box_id, &hub_name)));
         assert!(specs.contains(&hub_memory_stream()));
         assert!(specs.contains(&vault_shared_logins_bucket(hub).backing_stream));
@@ -142,6 +142,8 @@ fn federation_hub_streams_keep_their_bounds_and_do_not_enter_local_rows() {
             spend_totals_bucket(hub).backing_stream,
             fleet_records_bucket(hub).backing_stream,
             fleet_record_results_bucket(hub).backing_stream,
+            hub_plexus_events_stream(),
+            plexus_watches_bucket(hub).backing_stream,
         ]));
         for spec in &specs {
             assert!(!local
@@ -165,6 +167,8 @@ fn federation_hub_streams_keep_their_bounds_and_do_not_enter_local_rows() {
             | StreamKind::KvSpendTotals
             | StreamKind::KvFleetRecords
             | StreamKind::KvFleetRecordResults
+            | StreamKind::HubPlexusEvents
+            | StreamKind::KvPlexusWatches
             | StreamKind::ObjCuts
             | StreamKind::Fedout
     )));
@@ -234,6 +238,14 @@ fn federation_hub_streams_keep_their_bounds_and_do_not_enter_local_rows() {
                 "fleet-record-results",
                 "KV_fleet-record-results",
                 8 * 1024,
+                64 * MIB,
+                false,
+            ),
+            (
+                plexus_watches_bucket(hub),
+                "plexus-watches",
+                "KV_plexus-watches",
+                65_536,
                 64 * MIB,
                 false,
             ),
@@ -383,7 +395,7 @@ fn federation_leaf_grant_is_unique_scoped_and_has_no_effect_subject() {
     for box_text in [SAMPLE_BOX, "fedcba9876543210fedcba9876543210"] {
         let box_id = BoxId::parse(box_text).unwrap();
         let grant = leaf_user_grant(&box_id, &hub_name);
-        assert_eq!(grant.publish.len(), 118);
+        assert_eq!(grant.publish.len(), 134);
         assert_eq!(grant.subscribe.len(), 5);
         let inbox_suffix = format!("{box_text}_{hub_name}");
         for entries in [&grant.publish, &grant.subscribe] {
@@ -449,6 +461,8 @@ fn federation_leaf_grant_is_unique_scoped_and_has_no_effect_subject() {
             VAULT_MANIFEST_ACTIVE_STREAM,
             VAULT_RECOVERY_KEY_STREAM,
             VAULT_SYNCED_ITEMS_STREAM,
+            HUB_PLEXUS_EVENTS_STREAM,
+            PLEXUS_WATCHES_STREAM,
         ] {
             assert!(may_publish(&format!(
                 "$JS.hub.API.CONSUMER.CREATE.{stream}"
@@ -559,6 +573,8 @@ fn base_stream_json(stream: &StreamSpec) -> Value {
             StreamKind::KvSpendTotals => "kv_spend_totals",
             StreamKind::KvFleetRecords => "kv_fleet_records",
             StreamKind::KvFleetRecordResults => "kv_fleet_record_results",
+            StreamKind::HubPlexusEvents => "hub_plexus_events",
+            StreamKind::KvPlexusWatches => "kv_plexus_watches",
             StreamKind::ObjCuts => "obj_cuts",
             _ => panic!("not a hub stream"),
         },
@@ -636,6 +652,9 @@ fn federation_golden_matches_bytes() {
             "fleet_records_hosted": bucket_json(fleet_records_bucket(HubKind::Hosted)),
             "fleet_record_results_self_hosted": bucket_json(fleet_record_results_bucket(HubKind::SelfHosted)),
             "fleet_record_results_hosted": bucket_json(fleet_record_results_bucket(HubKind::Hosted)),
+            "hub_plexus_events": stream_json(&hub_plexus_events_stream()),
+            "plexus_watches_self_hosted": bucket_json(plexus_watches_bucket(HubKind::SelfHosted)),
+            "plexus_watches_hosted": bucket_json(plexus_watches_bucket(HubKind::Hosted)),
         },
     });
     assert_golden(
@@ -869,6 +888,141 @@ fn federation_memory_stream_preserves_history_and_matches_hub_placement() {
     assert_eq!(memory.allow_direct, rooms.allow_direct);
     assert_eq!(memory.allow_rollup_hdrs, rooms.allow_rollup_hdrs);
     assert_eq!(memory.deny_delete, rooms.deny_delete);
+}
+
+#[test]
+fn federation_plexus_events_stream_suppresses_repeats_for_a_day_and_keeps_a_month() {
+    let events = hub_plexus_events_stream();
+    assert_eq!(events.stream.kind, StreamKind::HubPlexusEvents);
+    assert_eq!(events.stream.name, "HUB_PLEXUS_EVENTS");
+    assert_eq!(events.stream.subjects, ["ck.fleet.plexus.events.>"]);
+    assert_eq!(
+        events.stream.duplicate_window,
+        Some(Duration::from_secs(24 * 60 * 60))
+    );
+    assert_eq!(
+        events.stream.max_age,
+        Duration::from_secs(30 * 24 * 60 * 60)
+    );
+    assert_eq!(events.stream.max_message_size, Some(1_048_576));
+    // A feed, not history: the oldest events give way to new ones.
+    assert_eq!(events.stream.discard, DiscardPolicy::Old);
+    assert_eq!(events.stream.max_bytes, 1_073_741_824);
+    assert_eq!(events.stream.max_msgs_per_subject, None);
+    assert_eq!(events.stream.storage, StorageType::File);
+    assert!(!events.stream.work_queue);
+    assert_eq!(events.stream.max_consumers, Some(256));
+    assert_eq!(events.replicas, None);
+    assert!(!events.allow_direct);
+    assert!(!events.allow_rollup_hdrs);
+    assert!(!events.deny_delete);
+}
+
+// Subjects a reader or writer of the Service Connections event stream or watch
+// bucket would use on the hub.
+const PLEXUS_PROBES: [&str; 17] = [
+    "ck.fleet.plexus.events.github.push",
+    "$JS.hub.API.STREAM.INFO.HUB_PLEXUS_EVENTS",
+    "$JS.hub.API.DIRECT.GET.HUB_PLEXUS_EVENTS",
+    "$JS.hub.API.CONSUMER.CREATE.HUB_PLEXUS_EVENTS",
+    "$JS.hub.API.CONSUMER.CREATE.HUB_PLEXUS_EVENTS.reader.ck.fleet.plexus.events.github.push",
+    "$JS.hub.API.CONSUMER.INFO.HUB_PLEXUS_EVENTS.reader",
+    "$JS.hub.API.CONSUMER.DELETE.HUB_PLEXUS_EVENTS.reader",
+    "$JS.ACK.HUB_PLEXUS_EVENTS.reader.1.2.3.1700000000000000000.0",
+    "$JS.FC.HUB_PLEXUS_EVENTS.reader.reply",
+    "$JS.hub.API.$KV.plexus-watches.github.repo",
+    "$JS.hub.API.STREAM.INFO.KV_plexus-watches",
+    "$JS.hub.API.DIRECT.GET.KV_plexus-watches",
+    "$JS.hub.API.DIRECT.GET.KV_plexus-watches.$KV.plexus-watches.github.repo",
+    "$JS.hub.API.CONSUMER.CREATE.KV_plexus-watches",
+    "$JS.hub.API.CONSUMER.CREATE.KV_plexus-watches.watch.$KV.plexus-watches.github.repo",
+    "$JS.hub.API.CONSUMER.INFO.KV_plexus-watches.watch",
+    "$JS.FC.KV_plexus-watches.watch.reply",
+];
+
+#[test]
+fn federation_plexus_alone_gets_its_event_stream_and_watch_bucket() {
+    let box_id = sample_box();
+    let grant = hub_module_grant(&box_id, "plexus").unwrap();
+    let own: Vec<_> = grant
+        .publish
+        .iter()
+        .filter(|subject| {
+            ["HUB_PLEXUS_EVENTS", "plexus.events", "plexus-watches"]
+                .iter()
+                .any(|name| subject.contains(name))
+        })
+        .map(String::as_str)
+        .collect();
+    let mut expected = Vec::new();
+    for stream in ["HUB_PLEXUS_EVENTS", "KV_plexus-watches"] {
+        for api in [
+            "STREAM.INFO.{}",
+            "DIRECT.GET.{}",
+            "DIRECT.GET.{}.>",
+            "CONSUMER.CREATE.{}",
+            "CONSUMER.CREATE.{}.>",
+            "CONSUMER.INFO.{}.>",
+            "CONSUMER.DELETE.{}.>",
+        ] {
+            expected.push(format!("$JS.hub.API.{}", api.replace("{}", stream)));
+        }
+    }
+    expected.extend(
+        [
+            "ck.fleet.plexus.events.>",
+            "$JS.ACK.HUB_PLEXUS_EVENTS.>",
+            "$JS.FC.HUB_PLEXUS_EVENTS.*.*",
+            "$JS.hub.API.$KV.plexus-watches.>",
+            "$JS.FC.KV_plexus-watches.*.*",
+        ]
+        .map(str::to_owned),
+    );
+    assert_eq!(own, expected);
+    assert_eq!(
+        grant.subscribe,
+        [format!("ckdel.{SAMPLE_BOX}.plexus.>")],
+        "plexus reads only through its own delivery prefix"
+    );
+    let may_publish = |subject: &str| {
+        grant
+            .publish
+            .iter()
+            .any(|pattern| subject_matches(pattern, subject))
+    };
+    for subject in PLEXUS_PROBES {
+        assert!(may_publish(subject), "plexus: missing {subject}");
+    }
+    for subject in [
+        "$JS.hub.API.STREAM.MSG.GET.HUB_PLEXUS_EVENTS",
+        "$JS.hub.API.STREAM.MSG.DELETE.HUB_PLEXUS_EVENTS",
+        "$JS.hub.API.STREAM.PURGE.HUB_PLEXUS_EVENTS",
+        "$JS.hub.API.STREAM.PURGE.KV_plexus-watches",
+        "$KV.plexus-watches.github.repo",
+    ] {
+        assert!(!may_publish(subject), "plexus: unexpected {subject}");
+    }
+
+    for module in HUB_MODULES.into_iter().filter(|module| *module != "plexus") {
+        let grant = hub_module_grant(&box_id, module).unwrap();
+        for allow in grant.publish.iter().chain(&grant.subscribe) {
+            for name in ["HUB_PLEXUS_EVENTS", "plexus.events", "plexus-watches"] {
+                assert!(!allow.contains(name), "{module}: unexpected {allow}");
+            }
+            for subject in PLEXUS_PROBES {
+                assert!(
+                    !subject_matches(allow, subject),
+                    "{module}: {allow} allows {subject}"
+                );
+            }
+        }
+    }
+    for module in ["magic-context", "claustrum"] {
+        assert!(HUB_MODULES.contains(&module), "{module} has a hub grant");
+    }
+    // A module without a hub grant gets none of these subjects either.
+    assert!(!is_hub_module("basal"));
+    assert_eq!(hub_module_grant(&box_id, "basal"), None);
 }
 
 #[test]

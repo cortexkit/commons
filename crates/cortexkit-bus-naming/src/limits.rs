@@ -42,6 +42,7 @@ pub enum StreamKind {
     HubIdlog,
     HubRooms,
     HubMemory,
+    HubPlexusEvents,
     KvResidence,
     KvVaultSharedLogins,
     KvVaultManifestActive,
@@ -50,6 +51,7 @@ pub enum StreamKind {
     KvSpendTotals,
     KvFleetRecords,
     KvFleetRecordResults,
+    KvPlexusWatches,
     ObjCuts,
 }
 

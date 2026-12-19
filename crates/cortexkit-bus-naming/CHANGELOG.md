@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.5.26
+
+- Add the `HUB_PLEXUS_EVENTS` hub stream on `ck.fleet.plexus.events.>` for
+  events Service Connections (`plexus`) receives from outside services such as
+  GitHub. It suppresses a repeat of the same `Nats-Msg-Id` for 24 hours, keeps
+  events for 30 days, caps each message at 1 MiB, and drops the oldest events
+  when it reaches 1 GiB. New `StreamKind::HubPlexusEvents`.
+- Add the `plexus-watches` hub KV bucket for Service Connections' watch list and
+  cursors: history 1, no expiry, 64 KiB values, 64 MiB in total. New
+  `StreamKind::KvPlexusWatches`.
+- Only `plexus` among the hub modules may publish to, read, consume and
+  acknowledge the stream, and put, get, watch and update any key in the bucket.
+  The per-machine leaf grant covers the same subjects, as it does for every
+  module's hub grant.
+
 ## 0.5.25
 
 - Add the `vault-synced-items` hub bucket for vault secrets-sync items. The
