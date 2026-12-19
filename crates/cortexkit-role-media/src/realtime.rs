@@ -4,7 +4,12 @@ use serde_json::Value;
 
 use crate::{check_caller_id, encoded_len, errors::Failure, CheckError, CheckResult};
 
-open_enum!(CallProtocol { OpenAiRealtime => "openai_realtime", GeminiLive => "gemini_live" });
+open_enum!(CallProtocol { OpenAiRealtime => "openai_realtime", GeminiLive => "gemini_live", OpenAiLive => "openai_live" });
+
+/// Byte bound of `offer_sdp` and `answer_sdp` (`media.realtime.offer`).
+pub const SDP_MAX: usize = 65_536;
+/// Upper bound of `video_ms` on call_ended (`media.realtime.video`).
+pub const VIDEO_MS_MAX: u64 = 86_400_000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -14,7 +19,7 @@ pub enum RealtimePurpose {
     Dictation,
 }
 
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[non_exhaustive]
 #[serde(deny_unknown_fields)]
 pub struct TokenRequest {
@@ -29,6 +34,28 @@ pub struct TokenRequest {
         deserialize_with = "deserialize_present"
     )]
     pub protocols: Option<Vec<CallProtocol>>,
+    /// The caller's WebRTC offer for an `openai_live` call. It carries network
+    /// addresses, so Debug never prints it.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_present"
+    )]
+    pub offer_sdp: Option<String>,
+}
+
+impl std::fmt::Debug for TokenRequest {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("TokenRequest")
+            .field("call_id", &self.call_id)
+            .field("agent_id", &self.agent_id)
+            .field("purpose", &self.purpose)
+            .field("model", &self.model)
+            .field("decision_id", &self.decision_id)
+            .field("protocols", &self.protocols)
+            .field("offer_sdp", &self.offer_sdp.as_ref().map(|_| "[REDACTED]"))
+            .finish()
+    }
 }
 
 fn deserialize_present<'de, D, T>(deserializer: D) -> Result<Option<T>, D::Error>
@@ -54,12 +81,29 @@ impl TokenRequest {
             model,
             decision_id,
             protocols: None,
+            offer_sdp: None,
         }
     }
 
     pub fn with_protocols(mut self, protocols: Vec<CallProtocol>) -> Self {
         self.protocols = Some(protocols);
         self
+    }
+
+    pub fn with_offer_sdp(mut self, offer_sdp: String) -> Self {
+        self.offer_sdp = Some(offer_sdp);
+        self
+    }
+
+    /// Check the offer a provider needs when the requested model's protocol is
+    /// `openai_live`: present, 1 to 65,536 bytes, starting with `v=0`. On other
+    /// protocols the provider ignores `offer_sdp`, so `validate` does not call this.
+    /// Refuse a failure with [`crate::errors::offer_sdp_invalid`].
+    pub fn check_offer_sdp(&self) -> CheckResult {
+        match self.offer_sdp.as_deref() {
+            Some(offer) if offer.len() <= SDP_MAX && offer.starts_with("v=0") => Ok(()),
+            _ => Err(invalid("offer_sdp")),
+        }
     }
 
     pub fn validate(&self) -> CheckResult {
@@ -94,7 +138,11 @@ impl TokenRequest {
 #[derive(Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[non_exhaustive]
 pub struct TokenAnswer {
+    /// Empty, and then absent on the wire, only on an `openai_live` answer.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub token: String,
+    /// Empty, and then absent on the wire, only on an `openai_live` answer.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub token_ref: String,
     pub expires_at_ms: u64,
     pub provider: String,
@@ -117,6 +165,21 @@ pub struct TokenAnswer {
         deserialize_with = "deserialize_present"
     )]
     pub interaction_id: Option<String>,
+    /// The vendor's WebRTC answer on `openai_live`. It carries network
+    /// addresses, so Debug never prints it.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_present"
+    )]
+    pub answer_sdp: Option<String>,
+    /// The vendor's session id on `openai_live`.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_present"
+    )]
+    pub vendor_session_id: Option<String>,
 }
 fn deserialize_connect_url<'de, D: serde::Deserializer<'de>>(
     deserializer: D,
@@ -152,7 +215,24 @@ impl TokenAnswer {
             connect_url: None,
             protocol: None,
             interaction_id: None,
+            answer_sdp: None,
+            vendor_session_id: None,
         }
+    }
+    /// An `openai_live` answer: no token or token_ref, and the vendor's answer
+    /// SDP and session id (`media.realtime.offer`).
+    pub fn openai_live(
+        expires_at_ms: u64,
+        provider: String,
+        model: String,
+        answer_sdp: String,
+        vendor_session_id: String,
+    ) -> Self {
+        let mut answer = Self::new(String::new(), String::new(), expires_at_ms, provider, model)
+            .with_protocol(CallProtocol::OpenAiLive);
+        answer.answer_sdp = Some(answer_sdp);
+        answer.vendor_session_id = Some(vendor_session_id);
+        answer
     }
     pub fn with_connect_url(mut self, connect_url: String) -> Self {
         self.connect_url = Some(connect_url);
@@ -170,10 +250,51 @@ impl TokenAnswer {
         if self.is_gemini_live() != self.interaction_id.is_some() {
             return Err(invalid("interaction_id"));
         }
+        if self.is_openai_live() {
+            if !self.token.is_empty() {
+                return Err(invalid("token"));
+            }
+            if !self.token_ref.is_empty() {
+                return Err(invalid("token_ref"));
+            }
+            if !self
+                .answer_sdp
+                .as_ref()
+                .is_some_and(|sdp| (1..=SDP_MAX).contains(&sdp.len()))
+            {
+                return Err(invalid("answer_sdp"));
+            }
+            if !self
+                .vendor_session_id
+                .as_ref()
+                .is_some_and(|id| (1..=256).contains(&id.len()))
+            {
+                return Err(invalid("vendor_session_id"));
+            }
+            if self.connect_url.is_some() {
+                return Err(invalid("connect_url"));
+            }
+        } else {
+            if self.token.is_empty() {
+                return Err(invalid("token"));
+            }
+            if self.token_ref.is_empty() {
+                return Err(invalid("token_ref"));
+            }
+            if self.answer_sdp.is_some() {
+                return Err(invalid("answer_sdp"));
+            }
+            if self.vendor_session_id.is_some() {
+                return Err(invalid("vendor_session_id"));
+            }
+        }
         Ok(())
     }
     fn is_gemini_live(&self) -> bool {
         self.protocol.as_ref().map(CallProtocol::as_str) == Some("gemini_live")
+    }
+    fn is_openai_live(&self) -> bool {
+        self.protocol.as_ref().map(CallProtocol::as_str) == Some("openai_live")
     }
 }
 impl std::fmt::Debug for TokenAnswer {
@@ -193,6 +314,11 @@ impl std::fmt::Debug for TokenAnswer {
         debug
             .field("protocol", &self.protocol)
             .field("interaction_id", &self.interaction_id)
+            .field(
+                "answer_sdp",
+                &self.answer_sdp.as_ref().map(|_| "[REDACTED]"),
+            )
+            .field("vendor_session_id", &self.vendor_session_id)
             .finish()
     }
 }
@@ -221,6 +347,14 @@ pub struct CallEndedRequest {
         deserialize_with = "deserialize_present"
     )]
     pub final_report: Option<FinalReport>,
+    /// The caller's measured camera-on time, only on an `openai_live` call
+    /// (`media.realtime.video`).
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_present"
+    )]
+    pub video_ms: Option<u64>,
 }
 
 impl CallEndedRequest {
@@ -228,14 +362,24 @@ impl CallEndedRequest {
         Self {
             call_id,
             final_report: None,
+            video_ms: None,
         }
     }
     pub fn with_final_report(mut self, final_report: FinalReport) -> Self {
         self.final_report = Some(final_report);
         self
     }
+    pub fn with_video_ms(mut self, video_ms: u64) -> Self {
+        self.video_ms = Some(video_ms);
+        self
+    }
+    /// Check bounds only. Whether `final` or `video_ms` suits the call's protocol
+    /// is the provider's check (`media.realtime.end`).
     pub fn validate(&self) -> CheckResult {
         check_caller_id(&self.call_id, "call_id")?;
+        if self.video_ms.is_some_and(|ms| ms > VIDEO_MS_MAX) {
+            return Err(invalid("video_ms"));
+        }
         if encoded_len(self)? > 1_048_576 {
             return Err(invalid("params"));
         }

@@ -54,6 +54,15 @@ pub const CASES: &[&str] = &[
     "gemini_live_final_reports",
     "gemini_live_ended_unchanged",
     "gemini_live_no_say_on_dictation",
+    "openai_live_offer_before_admission",
+    "openai_live_offer_repeat",
+    "openai_live_offer_change_ends_call",
+    "openai_live_no_call_started",
+    "openai_live_video_other_protocol",
+    "openai_live_video_recorded",
+    "openai_live_video_missing_incomplete",
+    "openai_live_relay_unknown_call",
+    "openai_live_no_say",
 ];
 
 fn first(id: &str) -> Value {

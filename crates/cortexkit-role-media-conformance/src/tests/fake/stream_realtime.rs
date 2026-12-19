@@ -1,5 +1,6 @@
 use super::*;
-use cortexkit_role_media::realtime::{CallEndedRequest, CallProtocol, TokenRequest};
+use cortexkit_role_media::errors::offer_sdp_invalid;
+use cortexkit_role_media::realtime::{CallEndedRequest, CallProtocol, TokenAnswer, TokenRequest};
 
 mod gemini;
 
@@ -11,6 +12,7 @@ pub(super) struct Extras {
     pub front_unavailable: BTreeMap<String, String>,
     pub gemini_model: Option<String>,
     pub gemini_dictation_error: Option<SubjectError>,
+    pub openai_live_model: Option<String>,
     interactions: BTreeMap<(String, String), String>,
     streams: BTreeMap<(String, String), Stream>,
     seen: BTreeSet<(String, String)>,
@@ -118,6 +120,26 @@ struct Call {
     ended: bool,
     silence: u64,
     gemini: gemini::GeminiCall,
+    live: Option<LiveCall>,
+}
+/// An `openai_live` call: the fixture created its vendor session at token time.
+struct LiveCall {
+    session: String,
+    offer_hash: String,
+    attached_at: u64,
+    video_ms: Option<u64>,
+}
+
+/// Milliseconds as a decimal count of seconds, without trailing zeros.
+fn seconds(ms: u64) -> String {
+    let (whole, fraction) = (ms / 1000, ms % 1000);
+    if fraction == 0 {
+        whole.to_string()
+    } else {
+        format!("{whole}.{fraction:03}")
+            .trim_end_matches('0')
+            .to_string()
+    }
 }
 
 impl State {
@@ -257,6 +279,9 @@ impl State {
                         .map_err(|_| refuse("invalid_params", Some("final")))?;
                     self.gemini_final(&key, request)?;
                 }
+                if params.get("video_ms").is_some() {
+                    self.live_video(&key, params.clone())?;
+                }
                 self.end_call_key(&key)?;
                 if self.fault("calls_scoped_by_principal") {
                     let keys: Vec<_> = self
@@ -278,6 +303,23 @@ impl State {
             }
             _ => Err(SubjectError::new("unknown extra method")),
         }
+    }
+    /// Keep `video_ms` for a live call; refuse it on a recorded call of another protocol.
+    fn live_video(&mut self, key: &(String, String), params: Value) -> SubjectResult<()> {
+        let request: CallEndedRequest = serde_json::from_value(params)
+            .map_err(|_| refuse("invalid_params", Some("video_ms")))?;
+        request
+            .validate()
+            .map_err(|e| refuse(&e.code, e.field.as_deref()))?;
+        let accept_other = self.fault("openai_live_video_other_protocol");
+        if let Some(call) = self.extra.calls.get_mut(key).filter(|c| !c.ended) {
+            match call.live.as_mut() {
+                Some(live) => live.video_ms = request.video_ms,
+                None if !accept_other => return Err(refuse("invalid_params", Some("video_ms"))),
+                None => {}
+            }
+        }
+        Ok(())
     }
     fn allowed(&self, p: &str, agent: &Value) -> bool {
         self.principals.as_ref().is_some_and(|ps| {
@@ -376,12 +418,35 @@ impl State {
         let key = (p.into(), id.clone());
         let is_gemini = self.extra.gemini_model.as_deref() == req["model"].as_str()
             && self.extra.gemini_model.is_some();
+        let is_live = self.extra.openai_live_model.as_deref() == req["model"].as_str()
+            && self.extra.openai_live_model.is_some();
+        if is_live && !self.extra.ended.contains(&key) {
+            let recorded = self.extra.calls.get(&key).and_then(|call| {
+                call.live
+                    .as_ref()
+                    .map(|live| (live.offer_hash.clone(), call.answer.clone()))
+            });
+            if let Some((offer_hash, answer)) = recorded {
+                let offer = req["offer_sdp"].as_str().unwrap_or("");
+                if offer_hash != sha256(offer.as_bytes()) {
+                    if !self.fault("openai_live_offer_change_ends_call") {
+                        self.end_call_key(&key)?;
+                    }
+                    return Err(refuse("call_id_reuse", None));
+                }
+                // The repeat fault falls through and creates a second vendor session.
+                if !self.fault("openai_live_offer_repeat") {
+                    return Ok(answer);
+                }
+            }
+        }
         if (self.extra.ended.contains(&key)
-            || self
-                .extra
-                .calls
-                .get(&key)
-                .is_some_and(|call| !is_gemini || call.token.interaction.is_none()))
+            || (!is_live
+                && self
+                    .extra
+                    .calls
+                    .get(&key)
+                    .is_some_and(|call| !is_gemini || call.token.interaction.is_none())))
             && !self.fault("realtime_token_refuses_recorded_call")
         {
             return Err(refuse("call_id_reuse", None));
@@ -429,6 +494,27 @@ impl State {
                 return Err(error.clone());
             }
         }
+        if is_live {
+            let request: TokenRequest = serde_json::from_value(req.clone())
+                .map_err(|_| refuse("invalid_params", Some("params")))?;
+            request
+                .validate()
+                .map_err(|e| refuse(&e.code, e.field.as_deref()))?;
+            if !request.offers_protocol(&CallProtocol::OpenAiLive) {
+                return Err(SubjectError::refused(json!(
+                    cortexkit_role_media::errors::protocol_unsupported(
+                        &CallProtocol::OpenAiLive,
+                        &request.model
+                    )
+                )));
+            }
+            if request.check_offer_sdp().is_err() {
+                if self.fault("openai_live_offer_before_admission") {
+                    self.extra_admit(p, &id, &req, false)?;
+                }
+                return Err(SubjectError::refused(json!(offer_sdp_invalid())));
+            }
+        }
         if !self.fault("realtime_front_unavailable") {
             self.front_ready(&req)?;
         }
@@ -445,6 +531,9 @@ impl State {
         }
         if self.fault("realtime_token_admission_bound") {
             expiry = self.now() + 500;
+        }
+        if is_live {
+            return self.create_live_call(p, key, req, lease, expiry);
         }
         let reference = self.id("synthetic-ref-");
         let token = self.id("synthetic-token-");
@@ -479,6 +568,54 @@ impl State {
             answer["interaction_id"] = json!(interaction);
             answer["connect_url"] = json!(format!("https://example.invalid/connect?pass={token}"));
         }
+        Ok(answer)
+    }
+    /// Create the vendor session from the offer and attach the call at once, as
+    /// an `openai_live` provider does before it answers.
+    fn create_live_call(
+        &mut self,
+        p: &str,
+        key: (String, String),
+        req: Value,
+        lease: Lease,
+        expiry: u64,
+    ) -> SubjectResult<Value> {
+        let offer = req["offer_sdp"].as_str().unwrap_or("").to_string();
+        let (session, answer_sdp) = self.extra.vendor.create_live_session(&offer)?;
+        let answer = serde_json::to_value(TokenAnswer::openai_live(
+            expiry,
+            "fixture".into(),
+            req["model"].as_str().unwrap_or("").into(),
+            answer_sdp,
+            session.clone(),
+        ))
+        .map_err(|e| SubjectError::new(e.to_string()))?;
+        let admission = lease.admission.clone();
+        self.extra_observe(&admission, "admission_started")?;
+        let call = Call {
+            token: Token {
+                lease,
+                principal: p.into(),
+                request: req,
+                expiry,
+                admission,
+                interaction: None,
+            },
+            request: json!({"call_id":key.1,"vendor_session_id":session}),
+            answer: answer.clone(),
+            usage: json!([]),
+            ended: false,
+            // The vendor carries the media, so the fixture never ends a live call for silence.
+            silence: u64::MAX,
+            gemini: gemini::GeminiCall::default(),
+            live: Some(LiveCall {
+                session,
+                offer_hash: sha256(offer.as_bytes()),
+                attached_at: self.now(),
+                video_ms: None,
+            }),
+        };
+        self.extra.calls.insert(key, call);
         Ok(answer)
     }
     fn front_ready(&self, req: &Value) -> SubjectResult<()> {
@@ -542,6 +679,11 @@ impl State {
     fn attach_call(&mut self, p: &str, req: Value) -> SubjectResult<Value> {
         let id = req["call_id"].as_str().unwrap_or("").to_string();
         let key = (p.into(), id.clone());
+        if self.extra.calls.get(&key).is_some_and(|c| c.live.is_some())
+            && !self.fault("openai_live_no_call_started")
+        {
+            return Err(refuse("token_call_mismatch", None));
+        }
         if let Some(c) = self.extra.calls.get(&key) {
             if c.request == req && !self.fault("call_started_replay_after_expiry") {
                 return Ok(c.answer.clone());
@@ -596,6 +738,7 @@ impl State {
                 ended: false,
                 silence: self.now() + 3000,
                 gemini: gemini::GeminiCall::default(),
+                live: None,
             },
         );
         Ok(answer)
@@ -619,6 +762,21 @@ impl State {
                 if c.token.interaction.is_some() {
                     usage = c.gemini.measurements();
                 }
+                if let Some(live) = &c.live {
+                    usage = match live.video_ms {
+                        Some(video_ms) => {
+                            let attached = self.now().saturating_sub(live.attached_at);
+                            let ms = if self.fault("openai_live_video_recorded") {
+                                video_ms
+                            } else {
+                                video_ms.min(attached)
+                            };
+                            json!([{"role":"input_video","unit":"second","quantity":seconds(ms),"measure":"billed","source":"caller_reported"}])
+                        }
+                        None => json!([]),
+                    };
+                    self.extra.vendor.close_live_session(&live.session)?;
+                }
                 if self.fault("call_end_writes_one_record") {
                     usage[0]["quantity"] = json!("2");
                 }
@@ -631,6 +789,11 @@ impl State {
                     Some(usage),
                 );
                 if c.token.interaction.is_some() && c.gemini.incomplete() {
+                    self.usage.last_mut().unwrap()["record"]["incomplete"] = json!(true);
+                }
+                if c.live.as_ref().is_some_and(|live| live.video_ms.is_none())
+                    && !self.fault("openai_live_video_missing_incomplete")
+                {
                     self.usage.last_mut().unwrap()["record"]["incomplete"] = json!(true);
                 }
                 if c.token.request["purpose"] == "voice_front" {

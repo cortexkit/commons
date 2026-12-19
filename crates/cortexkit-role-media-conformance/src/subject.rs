@@ -16,6 +16,11 @@ pub struct Capabilities {
     pub local_provider: bool,
     /// Run Gemini Live cases against this realtime model; unset means not applicable.
     pub gemini_live_model: Option<String>,
+    /// Run `openai_live` cases against this realtime model; unset means not
+    /// applicable. Setting it requires forwarding the provider's vendor creates
+    /// and closes to `RecordingVendor::create_live_session` and
+    /// `RecordingVendor::close_live_session`.
+    pub openai_live_model: Option<String>,
 }
 
 impl Capabilities {
@@ -40,6 +45,10 @@ impl Capabilities {
     }
     pub fn with_gemini_live_model(mut self, model: impl Into<String>) -> Self {
         self.gemini_live_model = Some(model.into());
+        self
+    }
+    pub fn with_openai_live_model(mut self, model: impl Into<String>) -> Self {
+        self.openai_live_model = Some(model.into());
         self
     }
 }

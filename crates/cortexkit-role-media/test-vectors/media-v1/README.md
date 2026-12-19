@@ -80,5 +80,18 @@ that many ASCII `a` characters as evenly as possible among the padding strings
 for call end counts the entire request. For `report_conflict`, apply
 `report_request` first and then submit the conflicting request.
 
+`openai-live.json` holds an `openai_live` token request with `offer_sdp`, its
+answer without `token` and `token_ref`, an answer on another protocol, the
+`offer_sdp` refusal, a call_ended with `video_ms`, and the call's usage record
+with and without the `input_video` measurement. Its SDP is synthetic: every
+address is in the documentation ranges 192.0.2.0/24 and 198.51.100.0/24, and
+the ICE credentials and fingerprints are placeholders. Its `refused` rows use
+the recipe language above, with three additions. `fill` replaces the value with
+`prefix` followed by copies of `byte` up to `total_bytes` bytes, and the same
+fill one byte shorter is accepted. `accepted` is a value at the same pointer
+that passes the check. A `value` at a pointer the source lacks adds that
+member. The `token_request` rows check the offer a provider requires on an
+`openai_live` call, not the request's general validation.
+
 Generated synthetic WAV fixtures and their generator belong to the conformance
 kit, not the wire-contract crate. No recorded voice is shipped here.

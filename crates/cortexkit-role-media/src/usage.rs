@@ -20,7 +20,8 @@ open_enum!(MeasurementRole {
     InputImage => "input_image",
     OutputImage => "output_image",
     OutputVideo => "output_video",
-    CacheRead => "cache_read"
+    CacheRead => "cache_read",
+    InputVideo => "input_video"
 });
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -46,6 +47,9 @@ pub enum Source {
     VendorReply,
     ProviderMeasured,
     RequestDerived,
+    /// A quantity the calling app measured and reported, such as camera time on
+    /// an `openai_live` call. Allowed as `billed` or `observed`.
+    CallerReported,
 }
 
 wire_struct!(Measurement {

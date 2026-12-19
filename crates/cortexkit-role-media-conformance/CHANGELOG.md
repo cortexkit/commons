@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.2.19
+
+- Pin cortexkit-role-media 0.2.2.
+- Opt-in `openai_live` cases through `Capabilities::with_openai_live_model`:
+  the offer is refused before admission without consuming call_id, an equal
+  offer repeat answers the recorded answer with no second vendor session, a
+  different offer ends the call and its vendor session, call_started gives
+  token_call_mismatch, `video_ms` is refused on another protocol and recorded
+  as the smaller of it and the attached duration (billed, `caller_reported`,
+  role `input_video`), a call ended without it is `incomplete`, relayed tool
+  calls and reports give unknown_call, and the watch sends no `say`.
+- `RecordingVendor` gains `create_live_session`, `close_live_session` and
+  `live_sessions` (with `LiveSession`), which adapters that declare an
+  `openai_live` model forward their provider's vendor creates and closes to.
+- Rule map: `media.realtime.offer` and `media.realtime.video`.
+
 ## 0.2.18
 
 - Pass the Gemini Live dictation no-`say` case when `realtime.token` refuses

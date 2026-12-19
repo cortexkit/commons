@@ -140,6 +140,12 @@ impl Fake {
         self.state.get_mut().unwrap().extra.gemini_model = Some(MODEL.into());
         self
     }
+    pub(super) fn with_openai_live(mut self) -> Self {
+        const MODEL: &str = "fixture-openai-live-model";
+        self.capabilities = self.capabilities.with_openai_live_model(MODEL);
+        self.state.get_mut().unwrap().extra.openai_live_model = Some(MODEL.into());
+        self
+    }
     pub(super) fn with_gemini_dictation_error(mut self, error: SubjectError) -> Self {
         self.state.get_mut().unwrap().extra.gemini_dictation_error = Some(error);
         self

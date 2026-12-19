@@ -11,6 +11,7 @@ use serde_json::{json, Value};
 use std::time::{Duration, Instant};
 
 mod gemini_live;
+mod openai_live;
 mod stream_realtime;
 mod visual_jobs;
 mod wire;
@@ -136,6 +137,15 @@ pub const CASES: &[&str] = &[
     "gemini_live_final_reports",
     "gemini_live_ended_unchanged",
     "gemini_live_no_say_on_dictation",
+    "openai_live_offer_before_admission",
+    "openai_live_offer_repeat",
+    "openai_live_offer_change_ends_call",
+    "openai_live_no_call_started",
+    "openai_live_video_other_protocol",
+    "openai_live_video_recorded",
+    "openai_live_video_missing_incomplete",
+    "openai_live_relay_unknown_call",
+    "openai_live_no_say",
 ];
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -167,6 +177,14 @@ pub async fn run_case<S: MediaSubject>(subject: &S, name: &str) -> Outcome {
     } else {
         None
     };
+    let openai_live_model = if name.starts_with("openai_live_") {
+        let Some(model) = subject.capabilities().openai_live_model else {
+            return Outcome::NotApplicable("openai_live_model is not set".into());
+        };
+        Some(model)
+    } else {
+        None
+    };
     let routing = RecordingRoutingPeer::new();
     let vendor = RecordingVendor::new();
     let result: Result<Option<String>, String> = async {
@@ -181,6 +199,10 @@ pub async fn run_case<S: MediaSubject>(subject: &S, name: &str) -> Outcome {
         if let Some(model) = &gemini_model {
             configured.retain(|engine| engine.kind != Kind::Realtime || engine.model != *model);
             configured.push(gemini_live::engine(model));
+        }
+        if let Some(model) = &openai_live_model {
+            configured.retain(|engine| engine.kind != Kind::Realtime || engine.model != *model);
+            configured.extend(openai_live::engines(model));
         }
         if let Err(error) = subject
             .configure_engines(job_mode_engines(subject, configured))
@@ -226,6 +248,8 @@ pub async fn run_case<S: MediaSubject>(subject: &S, name: &str) -> Outcome {
             Ok(())
         } else if let Some(model) = &gemini_model {
             gemini_live::run(subject, &routing, model, name).await
+        } else if let Some(model) = &openai_live_model {
+            openai_live::run(subject, &routing, &vendor, model, name).await
         } else if STREAM_REALTIME_CASES.contains(&name) {
             stream_realtime::run(subject, &routing, &vendor, name).await
         } else {

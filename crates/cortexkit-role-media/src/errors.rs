@@ -124,6 +124,16 @@ pub fn protocol_unsupported(protocol: &CallProtocol, model: &str) -> Refusal {
         ])),
     )
 }
+/// Refusal for a missing or malformed `offer_sdp` on an `openai_live` call
+/// (`media.realtime.offer`). It never quotes the offer.
+pub fn offer_sdp_invalid() -> Refusal {
+    Refusal::new(
+        "invalid_params".into(),
+        "The WebRTC offer is missing or malformed".into(),
+        RefusalDetail::new(RefusalClass::Permanent)
+            .with_members(BTreeMap::from([("field".into(), "offer_sdp".into())])),
+    )
+}
 pub fn check_failure(failure: &Failure) -> CheckResult {
     if failure.message.chars().count() > 1_024 {
         return Err(CheckError::new("invalid_failure").with_field("message"));

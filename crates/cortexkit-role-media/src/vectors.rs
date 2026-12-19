@@ -46,6 +46,10 @@ pub const FILES: &[(&str, &str)] = &[
         include_str!("../test-vectors/media-v1/kinds.json"),
     ),
     (
+        "openai-live.json",
+        include_str!("../test-vectors/media-v1/openai-live.json"),
+    ),
+    (
         "packs.json",
         include_str!("../test-vectors/media-v1/packs.json"),
     ),

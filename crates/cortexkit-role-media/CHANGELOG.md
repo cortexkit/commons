@@ -1,7 +1,33 @@
 # Changelog
 
-## Unreleased
+## 0.2.2
 
+- Types for `openai_live`: `CallProtocol::OpenAiLive`; `TokenRequest` gains
+  `offer_sdp` with `check_offer_sdp` and the refusal builder
+  `errors::offer_sdp_invalid`; `TokenAnswer` gains `answer_sdp` and
+  `vendor_session_id` and the `TokenAnswer::openai_live` constructor, and
+  omits `token` and `token_ref` from the wire when they are empty.
+  `TokenAnswer::validate` requires both empty on an `openai_live` answer and
+  both non-empty on every other one. `CallEndedRequest` gains `video_ms`
+  (0 to 86,400,000), `Source` gains `CallerReported`, and `MeasurementRole`
+  gains `InputVideo`. Debug never prints `offer_sdp` or `answer_sdp`.
+  Answers and requests without the new members keep their 0.2.1 wire bytes.
+- Contract: camera time on an `openai_live` call is a billed
+  `caller_reported` measurement with the new open role `input_video` and unit
+  `second`; with no `video_ms` the call's record has no `input_video`
+  measurement and carries `incomplete: true` (`media.realtime.video`,
+  `media.usage.record`).
+- Contract: a third realtime call protocol, `openai_live` (OpenAI GPT-Live),
+  where the provider creates the vendor session from the caller's WebRTC offer
+  with its own key and joins it from its own server connection.
+  `realtime.token` gains `offer_sdp` (request) and `answer_sdp` /
+  `vendor_session_id` (answer); `token` and `token_ref` are absent on that
+  protocol only. There is no call_started on it: the provider attaches the
+  call itself. call_ended gains `video_ms`, the caller's measured camera time
+  (new rules `media.realtime.offer` and `media.realtime.video`), and usage
+  records gain the source `caller_reported`. The call has no renegotiation:
+  a caller whose media connection needs a new offer ends the call and starts a
+  new one.
 - Contract text only: on `gemini_live` the caller renews the call permission
   by repeating `realtime.token`, and the provider does not renew it on its
   own (`media.realtime.token_ref`), and a provider that cannot tell whether

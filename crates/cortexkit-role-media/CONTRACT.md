@@ -385,7 +385,8 @@ bias packs and realtime calls. Bounds in characters count Unicode scalar values.
   `invalid_usage_record` and field `quantity`, just as for a bad decimal shape.
   Unit is open second/character/image/request/token; role is open
   input_audio/output_audio/cached_input_audio/input/output/input_image/output_image/
-  output_video/cache_read. The roles `input_image`, `output_image` and
+  output_video/cache_read/input_video. `input_video` uses unit `second` for
+  camera time sent into a realtime call (`media.realtime.video`). The roles `input_image`, `output_image` and
   `output_video` use unit `token`: report the vendor's image-input, image-output
   and video-output token quantities, not image counts or video seconds.
   `cache_read` uses unit `token` for text input tokens served from the vendor's
@@ -399,7 +400,7 @@ bias packs and realtime calls. Bounds in characters count Unicode scalar values.
   readers need not adopt 0.1.5 before engines emit these names. Pricing a name
   still requires its matching catalog rate.
   Closed measure is billed/observed; closed source is
-  vendor_reply/provider_measured/request_derived. `vendor_reply` reports the
+  vendor_reply/provider_measured/request_derived/caller_reported. `vendor_reply` reports the
   vendor's raw billed quantities. `provider_measured` is a quantity the provider
   measures itself, such as duration when vendor usage is absent, and stays
   `observed`. `request_derived` is a quantity the provider module computes from
@@ -410,6 +411,11 @@ bias packs and realtime calls. Bounds in characters count Unicode scalar values.
   Unicode scalar values of the text as sent. A vendor's stated definition wins.
   `request_derived` may be `billed` only when the vendor's reply reports no
   defined billed quantity for that role and unit; otherwise use `vendor_reply`.
+  `caller_reported` is a quantity the calling app measured and reported
+  (`media.realtime.video`). Like `request_derived`, it may be `billed` only when
+  the vendor's reply reports no billed quantity for that role and unit. Readers
+  first: a provider writes `caller_reported` only once every usage reader it
+  feeds decodes it.
   A record must not carry both `vendor_reply` billed and `request_derived` billed
   measurements for the same role and unit; record checks refuse with
   `invalid_usage_record` and field `measurements`.
@@ -547,10 +553,13 @@ bias packs and realtime calls. Bounds in characters count Unicode scalar values.
 ## Realtime
 
 - [pinned] `media.realtime.token`: `realtime.token` `{call_id, agent_id, purpose, model,
-  decision_id, protocols?}` returns `{token, token_ref, expires_at_ms, provider, model,
-  connect_url?, protocol?, interaction_id?}`. `protocols` and `protocol` follow
-  `media.realtime.protocol`; `interaction_id` is present exactly when `protocol` is
-  `gemini_live`. The existing agent_id follows media.identity.attribution and
+  decision_id, protocols?, offer_sdp?}` returns `{token?, token_ref?, expires_at_ms,
+  provider, model, connect_url?, protocol?, interaction_id?, answer_sdp?,
+  vendor_session_id?}`. `protocols` and `protocol` follow `media.realtime.protocol`;
+  `interaction_id` is present exactly when `protocol` is `gemini_live`. `token` and
+  `token_ref` are present on every protocol except `openai_live`, where both are
+  absent, and `answer_sdp` and `vendor_session_id` are present exactly when
+  `protocol` is `openai_live` (`media.realtime.offer`). The existing agent_id follows media.identity.attribution and
   feeds caller.agent_id on every voice-front call and dictation usage record,
   including companion-model records. Optional connect_url is the full HTTPS URL to which the phone
   posts its WebRTC SDP offer, derived from the same catalog base under which the
@@ -561,8 +570,8 @@ bias packs and realtime calls. Bounds in characters count Unicode scalar values.
   Purpose is voice_front/dictation. Admit owner/context_readers first (unknown
   agent or other caller gives unknown_agent without any read/admission), then
   check call_id_reuse, then members, then protocol (`protocol_unsupported`, see
-  `media.realtime.protocol`), then voice-front availability, then routing
-  admission. For voice_front only, refuse `front_unavailable {reason}` if the
+  `media.realtime.protocol`), then on `openai_live` the offer (`media.realtime.offer`),
+  then voice-front availability, then routing admission. For voice_front only, refuse `front_unavailable {reason}` if the
   head session cannot serve forked questions: `fork_unsupported` means its runner
   does not declare `fork_answer`; `fork_refused` means preparing the fork was
   refused. Unknown reasons are kept and shown, never mapped to another code.
@@ -585,13 +594,16 @@ bias packs and realtime calls. Bounds in characters count Unicode scalar values.
   call instead (later repeats get call_id_reuse), so it never risks a second paid
   vendor call. On `gemini_live` the caller renews the call permission by
   repeating `realtime.token`; the provider does not renew it on its own. A
-  repeat never creates a second vendor call. On `gemini_live` a repeat after
+  repeat never creates a second vendor call. On `openai_live` the provider
+  likewise stores one vendor session per (principal, call_id) with the
+  SHA-256 of its `offer_sdp` and the recorded answer, under the same
+  cannot-tell rule (`media.realtime.offer`). On `gemini_live` a repeat after
   call_started answers a fresh pass for the attached interaction, so the caller
   can reconnect to the vendor; it sends no second call_started. A token
   answered on `gemini_live` is a pass scoped to that one interaction, and its
   `connect_url` contains the pass: both are secrets under
   `media.realtime.watch`'s no-quote rule. Token is a query, never
-  mutation-replay cached. Ended calls on either protocol, and recorded
+  mutation-replay cached. Ended calls on every protocol, and recorded
   `openai_realtime` calls, give call_id_reuse, scoped by principal.
 - [pinned] `media.realtime.attach`: call_started `{call_id, token_ref,
   vendor_session_id}` returns `{call_id, vendor_session_id}`. Every purpose
@@ -601,12 +613,18 @@ bias packs and realtime calls. Bounds in characters count Unicode scalar values.
   token_call_mismatch. Then confirm vendor session was opened with the token
   fingerprint, else vendor_call_mismatch. On `gemini_live` the provider created
   the vendor call itself, so this step instead requires `vendor_session_id` to
-  equal the call's stored `interaction_id`, else vendor_call_mismatch. Refusal records, observes and releases
-  nothing. Success records principal, answer and token admission, sends started
+  equal the call's stored `interaction_id`, else vendor_call_mismatch. On
+  `openai_live` there is no call_started: the provider attaches the call itself
+  when its vendor create succeeds, with the same effects as a successful
+  call_started below, and renews the admission while it holds the vendor
+  session; a call_started for an `openai_live` call gives token_call_mismatch.
+  Refusal records, observes and releases nothing. Success records principal, answer and token admission, sends started
   on that admission and renews it. Unattached admissions lapse without renewals.
-- [pinned] `media.realtime.end`: call_ended `{call_id, final?}` returns `{call_id,
-  status: "ended", failure?}` idempotently. `final` is allowed only on a
-  `gemini_live` call and follows `media.realtime.report`. When the provider ends a call itself
+- [pinned] `media.realtime.end`: call_ended `{call_id, final?, video_ms?}` returns
+  `{call_id, status: "ended", failure?}` idempotently. `final` is allowed only on a
+  `gemini_live` call and follows `media.realtime.report`. `video_ms` is allowed
+  only on an `openai_live` call and follows `media.realtime.video`; either member
+  on another protocol is refused `invalid_params {field}` and ends nothing. When the provider ends a call itself
   (for example `spend_limit_reached`, see `media.refusal.spend_limit`), the
   call's `ended` event and its ended answer carry `failure` with that terminal
   failure; a call ended by the caller carries none. Unknown calls return an
@@ -623,13 +641,17 @@ bias packs and realtime calls. Bounds in characters count Unicode scalar values.
   tool is present only when type is tool_call: `ask` is a question forked to the
   head; `hand_off` is a labelled message passed to the head. Unknown tool values
   are kept. `tool_call` events occur only on `voice_front` calls; providers never
-  send a `tool_call` event for a dictation call. The watch is admitted only for
+  send a `tool_call` event for a dictation call. On `openai_live` the provider
+  sends one for each request for help it receives on its own vendor
+  connection: `ask` while its quick copy answers, `hand_off` when it passes the
+  request to the agent. The watch is admitted only for
   recorded principal; all others/unknown calls give unknown_call. Refusals, logs,
   Debug and vectors never quote a real token.
 - [pinned] `media.realtime.say`: On a `gemini_live` voice_front call the provider
   pushes the agent's spoken answer (`voice_front.reply`) as a watch event of type
   `say` carrying `say_id` and `text`; no other type carries those members, and
-  `say` never occurs on another protocol, on dictation, or on a call whose model
+  `say` never occurs on another protocol (on `openai_live` the provider speaks
+  answers through its own vendor connection), on dictation, or on a call whose model
   accepts no input during the call (for example `google/gemini-live-duplex-1`):
   there the provider holds the agent's answers for a tool the voice calls
   through `media.realtime.tool_call`, and the caller never receives `say`. `say_id` is 1 to 128
@@ -647,11 +669,14 @@ bias packs and realtime calls. Bounds in characters count Unicode scalar values.
 
 - [pinned] `media.realtime.protocol`: `protocols` lists the call protocols the
   caller can carry, 1 to 8 distinct open strings: `openai_realtime` (the phone
-  opens the call with the token, and the provider joins it from its own side)
-  and `gemini_live` (the provider creates the vendor call, the phone carries it
+  opens the call with the token, and the provider joins it from its own side),
+  `gemini_live` (the provider creates the vendor call, the phone carries it
   alone with the pass, and relays tool calls, `say` answers, usage and the
   transcript through `media.realtime.tool_call`, `media.realtime.say` and
-  `media.realtime.report`). An absent `protocols` means `["openai_realtime"]`,
+  `media.realtime.report`) and `openai_live` (the provider creates the vendor
+  session from the phone's WebRTC offer with its own key and joins it from its
+  own server connection, so it sees the transcript, requests for help and usage
+  itself, and the phone carries only audio and video, `media.realtime.offer`). An absent `protocols` means `["openai_realtime"]`,
   and an absent `protocol` in an answer means `openai_realtime`. The protocol is
   the requested model's; when the request does not offer it, refuse
   `protocol_unsupported {protocol, model}` before any routing admission, vendor
@@ -659,7 +684,10 @@ bias packs and realtime calls. Bounds in characters count Unicode scalar values.
   call_id. The answer's `protocol` is always one the request offered. Readers
   first: request types decode `protocols` before any phone sends it, and a phone
   offers `gemini_live` only once it reads `protocol`, `interaction_id`, `say`,
-  and the `media.realtime.tool_call` and `media.realtime.report` answers.
+  and the `media.realtime.tool_call` and `media.realtime.report` answers. A phone
+  offers `openai_live` only once it reads an answer without `token` and
+  `token_ref`, `answer_sdp` and `vendor_session_id`; a provider omits `token` and
+  `token_ref` only on an `openai_live` answer, which only such a request gets.
 - [pinned] `media.realtime.tool_call`: `realtime.tool_call` `{call_id,
   tool_call_id, name, arguments, elapsed_ms}` returns `{result, is_error}`. Only
   the recorded principal of an attached `gemini_live` voice_front call is
@@ -735,6 +763,39 @@ bias packs and realtime calls. Bounds in characters count Unicode scalar values.
   `seq`, and ends the vendor call itself if it cannot renew before the
   permission expires. A caller keeps an unsent final report at most until that
   expiry, and never stores the pass or `connect_url`.
+- [pinned] `media.realtime.offer`: On `openai_live` the request carries
+  `offer_sdp`, the caller's complete WebRTC offer with its ICE candidates
+  already gathered (the vendor takes no trickled candidates): 1 to 65,536 bytes
+  of UTF-8 starting with `v=0`. When the requested model's protocol is `openai_live` and the offer
+  is absent or malformed, refuse `invalid_params {field: "offer_sdp"}` before any
+  routing admission, vendor session or spend; that refusal holds nothing,
+  writes nothing and does not consume call_id. On other protocols `offer_sdp`
+  is ignored, so a phone may send it whenever it offers `openai_live`. After
+  admission the provider creates the vendor session from the offer with its own
+  credential and joins it from its own connection before it answers;
+  `answer_sdp` is the vendor's WebRTC answer, at most 65,536 bytes, and
+  `vendor_session_id` the vendor's session id, 1 to 256 bytes. No credential or
+  pass reaches the caller, and the answer has no `connect_url`. An equal repeat
+  (same call_id and the same `offer_sdp`) answers the recorded answer, before or
+  after the call is attached, and creates nothing. A repeat with a different
+  offer ends the call and its vendor session and gives call_id_reuse: the
+  caller starts a new call with a new call_id. There is no renegotiation: when
+  the caller's media connection can't recover without a new offer (for example
+  after a network change), the caller ends the call with call_ended, carrying
+  the camera time so far, and starts a new call with a new call_id. Offers and answers carry network
+  addresses: the provider keeps them only with the call's record, and
+  refusals, logs, Debug and vectors never quote a real one.
+- [pinned] `media.realtime.video`: On `openai_live` the vendor reports no
+  camera time, so the caller measures it. `video_ms` on call_ended is the
+  caller's measured camera-on time for the call, an integer from 0 to
+  86,400,000. The provider records the smaller of it and the call's attached
+  duration as the call's camera time: a measurement with role `input_video`,
+  unit `second`, `billed`, source `caller_reported` (`media.usage.record`), whose
+  quantity is that many milliseconds written in seconds. With no `video_ms` the
+  call's record has no `input_video` measurement and carries `incomplete: true`.
+  When the provider ends an `openai_live` call itself,
+  it waits up to 30,000 ms for the caller's call_ended before writing the
+  call's records; a `video_ms` arriving later changes nothing.
 
 ## Voice front helpers
 

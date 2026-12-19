@@ -68,6 +68,23 @@ marks end-of-call totals and replaces that sum. Expose the resulting billed
 `input` / `token` measurement in the normal usage feed. Without applied totals,
 the ended record carries `incomplete: true`.
 
+Set `Capabilities::with_openai_live_model(model)` to run the `openai_live`
+cases against that realtime model. Without it, the cases report
+`NotApplicable`; with it, missing hooks or behavior are failures. If the catalog
+is configurable, the kit installs a realtime fixture with the given model name,
+plus `realtime-a` on the default `openai_realtime` protocol for the
+cross-protocol `video_ms` case. The adapter forwards its provider's vendor
+traffic for these calls to the `RecordingVendor` it receives in
+`configure_peers`: each vendor session the provider creates from a caller's
+offer goes through `create_live_session(offer_sdp)`, whose
+`(vendor_session_id, answer_sdp)` the provider answers as the vendor's, and each
+session the provider ends goes through `close_live_session(vendor_session_id)`.
+The kit reads `live_sessions()` to check that an equal offer repeat creates no
+second session and that a different offer ends the session. Camera time is the
+billed `caller_reported` `input_video` measurement in seconds; the kit compares
+its decimal value, so `1.25` and `1.250` are equal. Let `advance_clock` drive
+the attached duration the provider measures.
+
 Output cases that require undeclared engine kinds report `NotApplicable` with the
 missing kinds. Input-limit probes use the transcription engine's declared limits
 and language; a byte limit over 16 MiB reports `NotApplicable` rather than sending

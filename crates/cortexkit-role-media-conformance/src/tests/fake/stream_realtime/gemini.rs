@@ -190,12 +190,14 @@ impl State {
     pub(super) fn gemini_report(&mut self, p: &str, params: Value) -> SubjectResult<Value> {
         let key = (p.into(), params["call_id"].as_str().unwrap_or("").into());
         let double_repeat = self.fault("gemini_live_report_once");
+        let accept_live = self.fault("openai_live_relay_unknown_call");
         let call = self
             .extra
             .calls
             .get_mut(&key)
             .filter(|call| {
-                call.token.interaction.is_some() && call.token.request["purpose"] == "voice_front"
+                (call.token.interaction.is_some() || (accept_live && call.live.is_some()))
+                    && call.token.request["purpose"] == "voice_front"
             })
             .ok_or_else(|| refuse("unknown_call", None))?;
         let request: CallReportRequest =
@@ -245,7 +247,8 @@ impl State {
         let key = (p.into(), id.into());
         let should_send = self.extra.calls.get(&key).is_some_and(|call| {
             !call.ended
-                && call.token.interaction.is_some()
+                && (call.token.interaction.is_some()
+                    || (call.live.is_some() && self.fault("openai_live_no_say")))
                 && (call.token.request["purpose"] == "voice_front"
                     || self.fault("gemini_live_no_say_on_dictation"))
         });

@@ -98,6 +98,19 @@ impl RecordingRoutingPeer {
 struct VendorState {
     sessions: BTreeMap<String, (String, Value)>,
     tool_calls: BTreeMap<String, usize>,
+    live_sessions: Vec<LiveSession>,
+}
+
+/// One `openai_live` vendor session a provider created through
+/// [`RecordingVendor::create_live_session`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct LiveSession {
+    pub vendor_session_id: String,
+    /// Lowercase hex SHA-256 of the offer the session was created from; the
+    /// offer itself is not kept.
+    pub offer_sha256: String,
+    pub closed: bool,
 }
 /// Synthetic sessions only; no real token is stored or printed.
 #[derive(Clone, Debug, Default)]
@@ -137,5 +150,44 @@ impl RecordingVendor {
             .tool_calls
             .remove(session)
             .unwrap_or(0)
+    }
+    /// The vendor create of an `openai_live` call. An adapter forwards every
+    /// session its provider creates from a caller's offer here and answers the
+    /// returned `(vendor_session_id, answer_sdp)`. Every call records one session,
+    /// so a provider that creates a second session for one call shows up in
+    /// [`Self::live_sessions`]. The answer SDP is synthetic and names only a
+    /// documentation address.
+    pub fn create_live_session(&self, offer_sdp: &str) -> SubjectResult<(String, String)> {
+        if offer_sdp.is_empty() {
+            return Err(SubjectError::new("create_live_session: empty offer"));
+        }
+        let mut state = self.0.lock().unwrap();
+        let n = state.live_sessions.len() + 1;
+        let id = format!("kit-live-session-{n}");
+        state.live_sessions.push(LiveSession {
+            vendor_session_id: id.clone(),
+            offer_sha256: crate::fixtures::sha256(offer_sdp.as_bytes()),
+            closed: false,
+        });
+        let answer = format!(
+            "v=0\r\no=- {n} 1 IN IP4 198.51.100.1\r\ns=kit-live\r\nt=0 0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\nc=IN IP4 198.51.100.1\r\n"
+        );
+        Ok((id, answer))
+    }
+    /// The vendor close of an `openai_live` session. An adapter forwards here
+    /// when its provider ends the session.
+    pub fn close_live_session(&self, vendor_session_id: &str) -> SubjectResult<()> {
+        let mut state = self.0.lock().unwrap();
+        let session = state
+            .live_sessions
+            .iter_mut()
+            .find(|session| session.vendor_session_id == vendor_session_id)
+            .ok_or_else(|| SubjectError::new("close_live_session: unknown session"))?;
+        session.closed = true;
+        Ok(())
+    }
+    /// Every `openai_live` session created so far, in creation order.
+    pub fn live_sessions(&self) -> Vec<LiveSession> {
+        self.0.lock().unwrap().live_sessions.clone()
     }
 }

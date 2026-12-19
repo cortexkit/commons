@@ -1,5 +1,6 @@
 mod fake;
 mod gemini_live;
+mod openai_live;
 mod stream_realtime;
 mod usage_feed;
 
@@ -20,13 +21,22 @@ async fn media_kit_full_featured_case_count() {
     let mut passed = 0;
     for &case in CASES {
         assert_eq!(
-            run_case(&Fake::new(None, true, true).with_gemini_live(), case).await,
+            run_case(
+                &Fake::new(None, true, true)
+                    .with_gemini_live()
+                    .with_openai_live(),
+                case
+            )
+            .await,
             Outcome::Passed,
             "{case}"
         );
         passed += 1;
     }
-    assert_eq!(passed, 108, "100 existing and eight Gemini Live cases");
+    assert_eq!(
+        passed, 117,
+        "100 existing, eight Gemini Live and nine openai_live cases"
+    );
 }
 
 #[tokio::test]
