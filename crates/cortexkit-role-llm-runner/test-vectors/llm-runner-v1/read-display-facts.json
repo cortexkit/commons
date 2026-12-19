@@ -181,5 +181,19 @@
     "detail": {
       "field": "include_display_facts"
     }
+  },
+  "tool_name_page": {
+    "messages": [
+      {
+        "ordinal": 2,
+        "mid": "m1",
+        "message": {"role": "assistant", "content": [{"type": "tool_use", "id": "call-1", "name": "mcp_host_echo"}]},
+        "tool_times": [
+          {"tool_call_id": "call-1", "started_at": 100, "finished_at": 125, "call_key": "ck-1", "name": "echo"}
+        ]
+      }
+    ],
+    "history_version": 1,
+    "incarnation": "log-1"
   }
 }

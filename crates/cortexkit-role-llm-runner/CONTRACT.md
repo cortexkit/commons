@@ -861,10 +861,19 @@ pruned_reasoning?, reasoning_pruned?}` (`ReadPage`).
   same text) and omits an empty list. A runner never stores or serves the
   summary as an extra message part; served message bytes do not change.
 - [pinned] `tool_times?: [{tool_call_id, started_at?, finished_at?, unanswered?,
-  call_key?, call_carrier?, schema_pin?}]` (`read::ToolTime`) has one item per tool call,
+  call_key?, call_carrier?, schema_pin?, name?}]` (`read::ToolTime`) has one item per tool call,
   in the message's call order. Times and outcomes follow §4.7.1: copy stored
   per-call facts, never invent a time, omit absent members, and decode
   `unanswered` as an open string. An entry with no calls omits `tool_times`.
+- [pinned] `name` on a `tool_times` item (added in 0.10.45) is the call's tool
+  name as the runner names it to readers: the name its live `tool_started` and
+  `tool_finished` carry for that call. A runner must set it when that name
+  differs from the tool name in the entry's served `message` (a host that
+  stores its own name for a plan tool, for example), and may set it otherwise.
+  It is never empty. A reader that knows the member shows it as the call's
+  tool name instead of the name in `message`; older readers ignore it. Like the
+  other `tool_times` members it is a display fact: the served `message` bytes
+  do not change.
 - [pinned] `host_parts?: [{part: string, host_code?: string}]`
   (`read::HostPart`, added in 0.8.33, widened in 0.8.46 and 0.8.48) lists host-written
   parts of a `user`, `assistant` or native `synthetic` entry in stored part order, served only

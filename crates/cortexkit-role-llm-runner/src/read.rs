@@ -922,6 +922,11 @@ pub struct ToolTime {
     /// none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub schema_pin: Option<String>,
+    /// The call's tool name as the runner names it to readers, the name its
+    /// live `tool_started` carries. Required when that name differs from the
+    /// tool name in the served `message`; never empty (CONTRACT §4.2).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
 }
 
 impl ToolTime {
@@ -940,6 +945,7 @@ impl ToolTime {
             call_key: None,
             call_carrier: None,
             schema_pin: None,
+            name: None,
         }
     }
 
@@ -965,6 +971,13 @@ impl ToolTime {
 
     pub fn with_schema_pin(mut self, schema_pin: impl Into<String>) -> Self {
         self.schema_pin = Some(schema_pin.into());
+        self
+    }
+
+    /// Name the call's tool as readers should show it, when that differs from
+    /// the name in the served `message`.
+    pub fn with_name(mut self, name: impl Into<String>) -> Self {
+        self.name = Some(name.into());
         self
     }
 }

@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.10.45
+
+- `tool_times` items gain an optional `name` (CONTRACT §4.2, `ToolTime::name`,
+  `ToolTime::with_name`): the call's tool name as the runner names it to
+  readers, the same name its live `tool_started` carries. A runner sets it
+  when that name differs from the tool name in the served `message`, so a
+  reader that builds rows from `session.read` shows the same name the live
+  feed did. Older readers ignore it; served message bytes do not change.
+  Sample: `read-display-facts.json` `tool_name_page`.
+
 ## 0.10.44
 
 - A host's own limit for failed results (CONTRACT §11.3.1) now covers

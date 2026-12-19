@@ -329,3 +329,36 @@ fn completed_at_and_reasoning_summaries_round_trip_without_changing_message_byte
         facts["reasoning_summaries_page"]["messages"][0]
     );
 }
+
+#[test]
+fn tool_times_name_round_trips_and_leaves_message_bytes_alone() {
+    use cortexkit_role_llm_runner::read::{ReadPage, ToolTime};
+    let facts: serde_json::Value = serde_json::from_str(include_str!(
+        "../test-vectors/llm-runner-v1/read-display-facts.json"
+    ))
+    .unwrap();
+    let page: ReadPage = serde_json::from_value(facts["tool_name_page"].clone()).unwrap();
+    assert_eq!(
+        serde_json::to_value(&page).unwrap(),
+        facts["tool_name_page"]
+    );
+    assert_eq!(
+        page.messages[0].tool_times,
+        vec![ToolTime::new("call-1")
+            .with_started_at(100)
+            .with_finished_at(125)
+            .with_call_key("ck-1")
+            .with_name("echo")]
+    );
+    // Without the member a reader gets the same message and no reader-facing
+    // name, so it falls back to the name in the message, as older readers do.
+    let mut stripped = facts["tool_name_page"].clone();
+    stripped["messages"][0]["tool_times"][0]
+        .as_object_mut()
+        .unwrap()
+        .remove("name");
+    let plain: ReadPage = serde_json::from_value(stripped.clone()).unwrap();
+    assert_eq!(plain.messages[0].tool_times[0].name, None);
+    assert_eq!(plain.messages[0].message, page.messages[0].message);
+    assert_eq!(serde_json::to_value(&plain).unwrap(), stripped);
+}

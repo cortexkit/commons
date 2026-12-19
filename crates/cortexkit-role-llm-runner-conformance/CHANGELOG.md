@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.19.47
+
+- Pin `cortexkit-role-llm-runner` 0.10.45 (optional `name` on `tool_times`
+  items). No new cases.
+
 ## 0.19.46
 
 - Pin `cortexkit-role-llm-runner` 0.10.44: a host's own limit for failed
