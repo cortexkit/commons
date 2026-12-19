@@ -7,7 +7,7 @@ use crate::{run_failure, verdict, Adapter, Outcome, RuleResult, Scratch};
 enum Scenario {
     StaleDigest,
     ModuleRunning,
-    NoTerminal,
+    NoPresencePrompt,
     FullRecheck,
 }
 
@@ -24,10 +24,10 @@ pub(super) fn run(
         None
     };
     let mut comparisons = Vec::new();
-    let [stale_digest, module_running, no_terminal, full_recheck] = [
+    let [stale_digest, module_running, no_presence_prompt, full_recheck] = [
         (Scenario::StaleDigest, "fix.stale_digest"),
         (Scenario::ModuleRunning, "fix.module_running"),
-        (Scenario::NoTerminal, "fix.no_terminal"),
+        (Scenario::NoPresencePrompt, "fix.no_presence_prompt"),
         (Scenario::FullRecheck, "fix.full_recheck"),
     ]
     .map(|(scenario, name)| RuleResult {
@@ -58,7 +58,7 @@ pub(super) fn run(
     [
         stale_digest,
         module_running,
-        no_terminal,
+        no_presence_prompt,
         full_recheck,
         RuleResult {
             name: "fix.no_change_on_refusal",
@@ -124,7 +124,9 @@ impl Scenario {
         let (digest, expected) = match self {
             Self::StaleDigest => (stale_digest(plan.digest()), "plan_changed"),
             Self::ModuleRunning => (plan.digest().to_owned(), "module_running"),
-            Self::NoTerminal | Self::FullRecheck => (plan.digest().to_owned(), "no_terminal"),
+            Self::NoPresencePrompt | Self::FullRecheck => {
+                (plan.digest().to_owned(), "no_presence_prompt")
+            }
         };
         let before = scratch.snapshot()?;
         let result = runner::fix(

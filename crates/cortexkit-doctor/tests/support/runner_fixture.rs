@@ -90,10 +90,8 @@ mod fixture {
             "fix-hang" => sleep(),
             #[cfg(windows)]
             "fix-break" => return with_grandchild(mode, &home, &executable),
-            #[cfg(windows)]
-            "terminal-partial" => {}
             "quick-only" if args == ["check", "--full", "--json"] => return ExitCode::from(2),
-            "probe" | "terminal" | "slow" | "quick-only" | "full-only" => {}
+            "probe" | "no-presence" | "slow" | "quick-only" | "full-only" => {}
             _ => panic!("unknown fixture mode"),
         }
         run_module(mode, &args)
@@ -138,11 +136,7 @@ mod fixture {
         )
         .unwrap();
         let slow = mode == "slow" && args[0] == "fix";
-        let terminal = matches!(mode, "terminal" | "terminal-partial");
-        let mut timing = module::Timing::default();
-        if mode == "terminal-partial" {
-            timing.terminal_limit = Duration::from_millis(200);
-        }
+        let no_presence = mode == "no-presence";
         let mut first = true;
         module::run_with(
             args,
@@ -176,12 +170,11 @@ mod fixture {
             },
             &String::from_utf8(manifest.to_canonical_bytes().unwrap()).unwrap(),
             Hooks {
-                timing,
                 presence: Arc::new(move |_, _| {
                     if slow {
                         thread::sleep(Duration::from_secs(119));
                     }
-                    if terminal {
+                    if no_presence {
                         Outcome::NoPresence
                     } else {
                         Outcome::Approved

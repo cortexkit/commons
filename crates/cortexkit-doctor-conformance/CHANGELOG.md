@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.6.0
+
+- Pin `cortexkit-doctor` 0.6.0, whose helper refuses `no_presence_prompt`
+  instead of falling back to a terminal when no OS prompt is available.
+- Rename the rule `fix.no_terminal` to `fix.no_presence_prompt`; it and
+  `fix.full_recheck` now expect `refused`/`no_presence_prompt`. Update any
+  tooling that matches rule results by name.
+
 ## 0.5.1
 
 - Declare Rust 1.91 as the minimum supported Rust version.

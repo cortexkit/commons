@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.4
+
+- Use `cortexkit-doctor` 0.6.0. Generated manifest bytes are unchanged.
+
 ## 0.3.3
 
 - Declare Rust 1.91 as the minimum supported Rust version.

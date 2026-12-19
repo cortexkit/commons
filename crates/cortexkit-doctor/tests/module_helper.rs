@@ -125,7 +125,6 @@ fn module_helper_fixture_child() {
                     Outcome::Approved
                 }
             }),
-            open_terminal: &|| panic!("fixture must not open a terminal"),
             timing: Timing::default(),
         },
     );

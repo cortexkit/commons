@@ -47,11 +47,11 @@ fn runner_helper_foreground_pty() {
         });
     }
     let mut child = command.spawn().unwrap();
-    let prompt = read_prompt(&mut master);
-    if prompt {
-        master.write_all(b"fixture-module\n").unwrap();
-    }
-    let deadline = Instant::now() + Duration::from_secs(10);
+    // Type the module id on the terminal before any fix runs, as a program
+    // that controls the terminal could. It must never confirm a fix.
+    master.write_all(b"fixture-module\n").unwrap();
+    let mut shown = Vec::new();
+    let deadline = Instant::now() + Duration::from_secs(15);
     while child.try_wait().unwrap().is_none() {
         if Instant::now() >= deadline {
             // Closing the master also wakes a session leader stalled in tty
@@ -61,24 +61,32 @@ fn runner_helper_foreground_pty() {
             let _ = child.kill();
             break;
         }
-        // Drain the typed line's echo. Darwin waits for terminal output to
-        // drain before the session leader can exit.
+        // Drain the typed line's echo and anything a fix writes. Darwin waits
+        // for terminal output to drain before the session leader can exit.
         let mut fd = libc::pollfd {
             fd: master.as_raw_fd(),
             events: libc::POLLIN,
             revents: 0,
         };
+        let mut buf = [0; 512];
         // SAFETY: fd points to one initialized pollfd and master is open.
         if unsafe { libc::poll(&mut fd, 1, 25) } > 0 && fd.revents & libc::POLLIN != 0 {
-            let _ = master.read(&mut [0; 512]);
+            if let Ok(n) = master.read(&mut buf) {
+                shown.extend_from_slice(&buf[..n]);
+            }
         }
     }
     let output = child.wait_with_output().unwrap();
+    let shown = String::from_utf8_lossy(&shown);
     assert!(
-        output.status.success() && prompt,
-        "prompt seen: {prompt}; stdout: {}; stderr: {}",
+        output.status.success(),
+        "stdout: {}; stderr: {}",
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(
+        !shown.contains("CortexKit") && !shown.contains("confirm"),
+        "a fix wrote a prompt to the terminal: {shown}"
     );
 }
 
@@ -107,7 +115,7 @@ fn exercise_foreground() {
     assert_reclaimed();
     let fixture = Fixture::new();
     let probe = fixture.program("probe");
-    let terminal = fixture.program("terminal");
+    let no_presence = fixture.program("no-presence");
     let mut limits = Limits::default();
     limits.fix_allowance = Duration::from_millis(100);
     limits.term_to_kill = Duration::from_millis(50);
@@ -124,13 +132,21 @@ fn exercise_foreground() {
     }
     assert_reclaimed();
 
-    let output = fix(&terminal, &finding, &options).unwrap();
+    let output = fix(&probe, &finding, &options).unwrap();
     assert_eq!(output.result(), FixResult::Fixed);
     let start = fixture.start();
     assert!(start.tty);
     assert!(!start.blocked, "child inherited a blocked signal");
     assert_eq!(start.pid, start.pgid);
     assert_eq!(start.sid, session);
+    assert_reclaimed();
+
+    // The fix can open the terminal, and the module id waits on it unread,
+    // yet without an OS prompt the helper refuses.
+    let output = fix(&no_presence, &finding, &options).unwrap();
+    assert_eq!(output.result(), FixResult::Refused);
+    assert_eq!(output.code(), Some("no_presence_prompt"));
+    assert!(fixture.start().tty);
     assert_reclaimed();
 
     assert_eq!(
@@ -148,9 +164,9 @@ fn exercise_foreground() {
             .with_conformance_fix_marker()
             .with_force_setsid(false),
     ] {
-        let output = fix(&terminal, &finding, &detached).unwrap();
+        let output = fix(&no_presence, &finding, &detached).unwrap();
         assert_eq!(output.result(), FixResult::Refused);
-        assert_eq!(output.code(), Some("no_terminal"));
+        assert_eq!(output.code(), Some("no_presence_prompt"));
         let start = fixture.start();
         assert!(!start.tty);
         assert_eq!(start.pid, start.sid);
@@ -185,9 +201,9 @@ fn exercise_background() {
     limits.term_to_kill = Duration::from_millis(50);
     let options = fixture.options().with_limits(limits);
     let finding = finding(&fixture.program("probe"), &options);
-    let output = fix(&fixture.program("terminal"), &finding, &options).unwrap();
+    let output = fix(&fixture.program("no-presence"), &finding, &options).unwrap();
     assert_eq!(output.result(), FixResult::Refused);
-    assert_eq!(output.code(), Some("no_terminal"));
+    assert_eq!(output.code(), Some("no_presence_prompt"));
     let start = fixture.start();
     assert!(!start.tty);
     assert_eq!(start.sid, start.pid);
@@ -213,32 +229,4 @@ fn pty() -> (File, File) {
         }
         files
     }
-}
-
-fn read_prompt(master: &mut File) -> bool {
-    let phrase = b"Type fixture-module to confirm: ";
-    let deadline = Instant::now() + Duration::from_secs(5);
-    let mut bytes = Vec::new();
-    let mut buf = [0; 512];
-    let mut fd = libc::pollfd {
-        fd: master.as_raw_fd(),
-        events: libc::POLLIN,
-        revents: 0,
-    };
-    while let Some(remaining) = deadline.checked_duration_since(Instant::now()) {
-        // SAFETY: fd points to an initialized pollfd and master is live.
-        match unsafe { libc::poll(&mut fd, 1, remaining.as_millis() as i32 + 1) } {
-            -1 if io::Error::last_os_error().kind() == io::ErrorKind::Interrupted => continue,
-            n if n <= 0 => break,
-            _ => {}
-        }
-        match master.read(&mut buf) {
-            Ok(0) | Err(_) => break,
-            Ok(n) => bytes.extend_from_slice(&buf[..n]),
-        }
-        if bytes.windows(phrase.len()).any(|window| window == phrase) {
-            return true;
-        }
-    }
-    false
 }

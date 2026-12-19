@@ -42,9 +42,10 @@ release builds. Declare that behavior with `non_prompting() -> bool`; it
 defaults to `false`. The runner supplies the switches without terminal or console
 access for kit fixes only. Ordinary check, manifest and fix invocations do not get them.
 
-When `non_prompting()` returns `true`, `fix.stale_digest` and `fix.no_terminal`
-use the fixable id to check that a changed digest and a missing terminal each
-cause the expected refusal. `fix.module_running` uses the needs-stop id and
+When `non_prompting()` returns `true`, `fix.stale_digest` and
+`fix.no_presence_prompt` use the fixable id to check that a changed digest and
+a missing OS prompt each cause the expected refusal (`plan_changed` and
+`no_presence_prompt`). `fix.module_running` uses the needs-stop id and
 holds the liveness signal while checking for a `module_running` refusal. It
 skips if the stand-in makes that finding disappear or changes its digest. A
 configured id must appear in the baseline check with a plan, and the needs-stop
@@ -52,7 +53,7 @@ id must have `needs_stop` set.
 
 `fix.full_recheck` uses `full_fixable_id()` and skips if no id is supplied.
 Seed a finding with a plan that appears only in the full check. The rule passes
-its digest to `doctor fix --full` and expects `refused`/`no_terminal`, showing
+its digest to `doctor fix --full` and expects `refused`/`no_presence_prompt`, showing
 that the helper found the full-only finding before attempting confirmation.
 
 `fix.no_change_on_refusal` compares all three homes across every attempted fix,

@@ -145,21 +145,21 @@ mod fixture {
                 } else if args[3] != current_digest {
                     "stale"
                 } else {
-                    "no-terminal"
+                    "no-presence-prompt"
                 };
                 match (mode, scenario) {
                     ("ignores-stale", "stale") => args[3] = current_digest.into(),
-                    ("applies-without-terminal", "no-terminal") => {
+                    ("applies-without-presence-prompt", "no-presence-prompt") => {
                         println!(r#"{{"schema":"ck.doctor-fix/v1","result":"fixed"}}"#);
                         return ExitCode::SUCCESS;
                     }
-                    ("fails-with-no-terminal-code", "no-terminal") => {
+                    ("fails-with-no-presence-prompt-code", "no-presence-prompt") => {
                         println!(
-                            r#"{{"schema":"ck.doctor-fix/v1","result":"failed","code":"no_terminal"}}"#
+                            r#"{{"schema":"ck.doctor-fix/v1","result":"failed","code":"no_presence_prompt"}}"#
                         );
                         return ExitCode::SUCCESS;
                     }
-                    ("mutates-before-crash", "no-terminal") => {
+                    ("mutates-before-crash", "no-presence-prompt") => {
                         fs::write(config.join("settings"), "new").unwrap();
                         return ExitCode::from(3);
                     }

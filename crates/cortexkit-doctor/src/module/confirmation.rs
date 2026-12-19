@@ -6,15 +6,14 @@ use std::time::{Duration, Instant};
 
 use crate::{Finding, Mode, ModuleId, CONFIRMATION_LIMIT, FULL_CHECK_LIMIT, QUICK_CHECK_LIMIT};
 
+use super::Stop;
 #[cfg(feature = "presence")]
-use super::{callback, LocalAuthenticationFailure, Outcome, TerminalRead, Withdraw};
-use super::{terminal, Stop, Terminal};
+use super::{callback, LocalAuthenticationFailure, Outcome, Withdraw};
 
 /// Limits for the confirmation waits and the gates measured from helper entry.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Timing {
     pub prompt_limit: Duration,
-    pub terminal_limit: Duration,
     pub confirm_gate: Duration,
     pub fix_gate: Duration,
     pub full_confirm_gate: Duration,
@@ -25,7 +24,6 @@ impl Default for Timing {
     fn default() -> Self {
         Self {
             prompt_limit: CONFIRMATION_LIMIT,
-            terminal_limit: CONFIRMATION_LIMIT,
             confirm_gate: QUICK_CHECK_LIMIT,
             fix_gate: QUICK_CHECK_LIMIT * 2 + CONFIRMATION_LIMIT,
             full_confirm_gate: FULL_CHECK_LIMIT,
@@ -50,7 +48,6 @@ pub struct Hooks<'a> {
     pub now: &'a dyn Fn() -> Instant,
     #[cfg(feature = "presence")]
     pub presence: Arc<Presence>,
-    pub open_terminal: &'a dyn Fn() -> Option<Box<dyn Terminal>>,
     pub timing: Timing,
 }
 
@@ -60,7 +57,6 @@ impl Default for Hooks<'_> {
             now: &Instant::now,
             #[cfg(feature = "presence")]
             presence: Arc::new(subc_presence::prompt),
-            open_terminal: &terminal::open,
             timing: Timing::default(),
         }
     }
@@ -77,17 +73,12 @@ pub(super) fn confirm(
         Mode::Quick => hooks.timing.confirm_gate,
         Mode::Full => hooks.timing.full_confirm_gate,
     };
-    let budget = || {
-        if (hooks.now)().duration_since(entry) > confirm_gate {
-            Err(Stop::Refused("out_of_time"))
-        } else {
-            Ok(())
-        }
-    };
-    budget()?;
+    if (hooks.now)().duration_since(entry) > confirm_gate {
+        return Err(Stop::Refused("out_of_time"));
+    }
     #[cfg(feature = "presence")]
     {
-        ask(hooks, module_id, finding, &budget)
+        ask(hooks, module_id, finding)
     }
     #[cfg(not(feature = "presence"))]
     {
@@ -98,12 +89,7 @@ pub(super) fn confirm(
 }
 
 #[cfg(feature = "presence")]
-fn ask(
-    hooks: &Hooks<'_>,
-    module_id: &ModuleId,
-    finding: &Finding,
-    budget: &dyn Fn() -> Result<(), Stop>,
-) -> Result<(), Stop> {
+fn ask(hooks: &Hooks<'_>, module_id: &ModuleId, finding: &Finding) -> Result<(), Stop> {
     let steps = finding
         .fix()
         .plan()
@@ -120,10 +106,11 @@ fn ask(
             failure: LocalAuthenticationFailure::Declined,
             ..
         } => Err(Stop::Refused("not_confirmed")),
-        _ => {
-            budget()?;
-            terminal_confirmation(hooks, module_id, &text)
-        }
+        // The computer has no usable OS prompt. Nothing else can stand in for
+        // it: a line typed on the terminal proves only that some program
+        // controls the terminal, not that a person approved the fix. The
+        // distinct code lets the caller suggest running the steps by hand.
+        _ => Err(Stop::Refused("no_presence_prompt")),
     }
 }
 
@@ -182,28 +169,6 @@ fn prompt_until(presence: &Arc<Presence>, text: String, limit: Duration) -> Resu
     Err(Stop::Refused("not_confirmed"))
 }
 
-#[cfg(feature = "presence")]
-fn terminal_confirmation(hooks: &Hooks<'_>, module_id: &ModuleId, text: &str) -> Result<(), Stop> {
-    let no_confirmation = Stop::Refused("not_confirmed");
-    let mut terminal = (hooks.open_terminal)().ok_or(Stop::Refused("no_terminal"))?;
-    terminal
-        .write_prompt(&format!("{text}\nType {module_id} to confirm: "))
-        .map_err(|_| Stop::Refused("not_confirmed"))?;
-    let deadline = Instant::now()
-        .checked_add(hooks.timing.terminal_limit)
-        .ok_or(Stop::Refused("not_confirmed"))?;
-    if let Ok(TerminalRead::Line(line)) = terminal.read_line(deadline) {
-        if let Some(line) = line.strip_suffix(b"\n") {
-            if Instant::now() <= deadline
-                && line.strip_suffix(b"\r").unwrap_or(line) == module_id.as_str().as_bytes()
-            {
-                return Ok(());
-            }
-        }
-    }
-    Err(no_confirmation)
-}
-
 #[cfg(all(test, not(feature = "presence")))]
 mod no_presence_tests {
     use super::*;
@@ -215,21 +180,17 @@ mod no_presence_tests {
         let fix = Fix::safe(&id, true, vec!["Trim the backlog.".into()], 1_000).unwrap();
         let evidence = Evidence::new("count", EvidenceValue::Count(1)).unwrap();
         let finding = Finding::new(id, Severity::Warning, "Backlog.", vec![evidence], fix).unwrap();
-        let opened = std::cell::Cell::new(false);
-        let open = || {
-            opened.set(true);
-            None
-        };
-        let hooks = Hooks {
-            open_terminal: &open,
-            ..Hooks::default()
-        };
         let module = ModuleId::new("fixture-module").unwrap();
-        let result = confirm(&hooks, Instant::now(), &module, &finding, Mode::Quick);
+        let result = confirm(
+            &Hooks::default(),
+            Instant::now(),
+            &module,
+            &finding,
+            Mode::Quick,
+        );
         assert!(
             matches!(result, Err(Stop::Refused("not_confirmed"))),
             "{result:?}"
         );
-        assert!(!opened.get(), "no terminal fallback without the OS prompt");
     }
 }

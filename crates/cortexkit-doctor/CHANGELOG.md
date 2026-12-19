@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.6.0
+
+- Breaking: a fix now runs only after the OS prompt (Touch ID, Windows Hello,
+  polkit) returns `Approved`. The helper no longer falls back to asking the
+  person to type the module id on the controlling terminal or console: any
+  program that controls the terminal can type the public id, so a typed line
+  is not a person's approval.
+- When the computer has no usable OS prompt (`NoPresence`,
+  `UnsupportedPlatform`, `SetupRequired`, a provider error, or another
+  non-declined authentication error), the helper refuses the fix
+  `no_presence_prompt` instead of opening the terminal. Callers that showed a
+  message for `no_terminal` should show one for `no_presence_prompt`, for
+  example telling the person to carry out the fix's steps themselves. Declined
+  prompts and policy grants still refuse `not_confirmed`. `no_terminal` is no
+  longer produced.
+- Removed `module::Terminal`, `module::TerminalRead`, `Hooks::open_terminal`
+  and `Timing::terminal_limit`. Adopters that build `Hooks` or `Timing` by
+  hand in tests drop those fields; code that uses `run` or
+  `..Hooks::default()` needs no change. The `doctor/v1` document formats are
+  unchanged.
+
 ## 0.5.1
 
 - Declare Rust 1.91 as the minimum supported Rust version.

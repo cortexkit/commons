@@ -3,7 +3,6 @@
 mod command;
 mod confirmation;
 mod stdout;
-mod terminal;
 
 use std::ffi::OsStr;
 use std::io::{self, Write};
@@ -23,7 +22,6 @@ pub use confirmation::{Hooks, Timing};
 pub use confirmation::{Presence, PublishWithdraw};
 #[cfg(feature = "presence")]
 pub use subc_presence::{LocalAuthenticationFailure, Outcome, Withdraw};
-pub use terminal::{Terminal, TerminalRead};
 
 /// A check could not complete. No error detail is written to stdout.
 #[derive(Debug, Clone, Copy)]

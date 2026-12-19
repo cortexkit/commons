@@ -391,5 +391,5 @@ fn kit_core_fixture_injects_presence_only_under_both_switches() {
     )
     .unwrap();
     assert_eq!(fix.result(), FixResult::Refused);
-    assert_eq!(fix.code(), Some("no_terminal"));
+    assert_eq!(fix.code(), Some("no_presence_prompt"));
 }

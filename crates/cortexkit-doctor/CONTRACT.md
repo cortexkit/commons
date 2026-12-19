@@ -98,8 +98,7 @@ is unchanged and does not emit template ids.
   device without restoring it. Unix redirects fd 1; Windows redirects both
   the standard output handle and the C runtime's stdout descriptor. The helper
   writes the document or help on the saved descriptor or handle. Callback output,
-  even if buffered until exit, does not enter the document. A terminal
-  prompt goes only to the terminal.
+  even if buffered until exit, does not enter the document.
 
 ## 2. Validation order and evidence kinds
 
@@ -197,8 +196,8 @@ the callback result with `FixOutcome::fixed(Vec<Evidence>)` or
      when another process holds a file the fix changes. Preflight always runs
      before asking the person to confirm.
   3. If more than 10 seconds (quick) or 30 minutes (full) have elapsed since
-     entry, refuse `out_of_time` without touching either confirmation step.
-     Otherwise confirm as below.
+     entry, refuse `out_of_time` without asking for confirmation. Otherwise
+     confirm as below.
   4. Run the check callback again. Refuse `unknown_finding` if the finding
      disappeared, or `plan_changed` if its digest or summary changed. Run
      preflight again with the original, confirmed `Finding`.
@@ -209,8 +208,8 @@ the callback result with `FixOutcome::fixed(Vec<Evidence>)` or
      callback applies that plan and does not resolve the id again.
 - [pinned] Confirmation goes through the OS so a person can approve the fix
   even when the daemon is down. The helper never connects to the daemon, and
-  launching the program from a shell is not approval. The first confirmation
-  step calls `subc_presence::prompt(text, publish)` from `subc-presence` 0.2.x
+  launching the program from a shell is not approval. The helper calls
+  `subc_presence::prompt(text, publish)` from `subc-presence` 0.2.x
   on a separate thread off any async executor. The prompt is exactly
   `CortexKit <module_id>: <summary> Fix: <steps joined with "; ">`, using the
   embedded manifest's module id and the verified finding's fixed summary and
@@ -220,45 +219,31 @@ the callback result with `FixOutcome::fixed(Vec<Evidence>)` or
   `not_confirmed` without joining the thread, and ignores a late result.
 - The OS prompt is the crate's default `presence` feature. A module built
   without it links no `subc-presence` code, and its helper refuses every fix
-  request `not_confirmed` after the first check, without asking or opening a
-  terminal. Only a module whose findings all have fix `none` turns it off.
+  request `not_confirmed` after the first check, without asking. Only a
+  module whose findings all have fix `none` turns it off.
 - [pinned] Only `Outcome::Approved` confirms. `Declined`,
   `LocalAuthenticationError` with failure `Declined`, and
-  `AuthorizedWithoutPrompt` refuse `not_confirmed` without fallback; a policy
-  grant is not a person's approval. `NoPresence`, `UnsupportedPlatform`,
-  `SetupRequired`, `ProviderError`, `ProviderErrorWithReason`, any other
-  `LocalAuthenticationError`, and unknown outcomes fall back to the terminal.
-- [pinned] Before opening the terminal the helper rechecks the confirmation
-  gate (10 seconds for quick, 30 minutes for full). If more time has elapsed,
-  it refuses `out_of_time`. Otherwise it opens the controlling terminal
-  (`/dev/tty` on Unix or `CONIN$` and `CONOUT$` on Windows) and refuses
-  `no_terminal` if it cannot open it.
-  It writes the untruncated prompt text above, a newline, and
-  `Type <module_id> to confirm:` followed by a space. It reads one line
-  terminated by LF within 120 seconds (Enter ends a line on the Windows
-  console), strips that LF and one optional CR, and accepts only the exact
-  module id. A wrong line, EOF, or timeout gives
-  `not_confirmed`. The fallback proves only that a line was typed on the
-  controlling terminal, not who typed it. A program that controls the
-  terminal can type the public module id.
-- [pinned] `Timing` defaults to the 120-second prompt and terminal limits and
-  the 10-second and 140-second quick gates. It also provides the full gates
+  `AuthorizedWithoutPrompt` refuse `not_confirmed`; a policy grant is not a
+  person's approval. `NoPresence`, `UnsupportedPlatform`, `SetupRequired`,
+  `ProviderError`, `ProviderErrorWithReason`, any other
+  `LocalAuthenticationError`, and unknown outcomes refuse
+  `no_presence_prompt`: the computer has no usable OS prompt, and the caller
+  can tell the person to carry out the fix's steps themselves. Nothing else
+  confirms a fix. The helper never opens the controlling terminal or console
+  to ask instead, because a typed line proves only that some program controls
+  the terminal, and a program can type the public module id.
+- [pinned] `Timing` defaults to the 120-second prompt limit and the
+  10-second and 140-second quick gates. It also provides the full gates
   of 30 minutes and 62 minutes. The helper takes an injected monotonic
-  clock, presence function, terminal opener, and `Timing` for tests. Gates
-  read the injected clock. The prompt and terminal limits are real waits of
-  the configured lengths; tests shorten them. The terminal seam writes a
-  prompt and reads a line, EOF, or timeout by a deadline. Module helper tests
-  use the injected presence and terminal rather than making real OS prompts
-  or opening the controlling terminal. None of the seams is a runtime flag
-  or environment setting in production. `run_with` takes the same arguments and final
+  clock, presence function, and `Timing` for tests. Gates read the injected
+  clock. The prompt limit is a real wait of the configured length; tests
+  shorten it. Module helper tests use the injected presence rather than
+  making real OS prompts. None of the seams is a runtime flag or environment
+  setting in production. `run_with` takes the same arguments and final
   `hooks: Hooks<'_>`, returning `ExitCode`. `Hooks` contains `now: &dyn Fn() ->
-  Instant`, `presence: Arc<Presence>`, `open_terminal: &dyn Fn() ->
-  Option<Box<dyn Terminal>>`, and `timing: Timing`. `Presence` is
+  Instant`, `presence: Arc<Presence>`, and `timing: Timing`. `Presence` is
   `dyn Fn(&str, PublishWithdraw) -> Outcome + Send + Sync`; `PublishWithdraw`
-  is `Box<dyn FnOnce(Arc<dyn Withdraw>) + Send>`. `Terminal` implements
-  `write_prompt(&mut self, &str) -> io::Result<()>` and
-  `read_line(&mut self, Instant) -> io::Result<TerminalRead>`. `TerminalRead`
-  is `Line(Vec<u8>)` (including the line ending), `Eof`, or `TimedOut`.
+  is `Box<dyn FnOnce(Arc<dyn Withdraw>) + Send>`.
   Production code calls `run`. Wire the conformance kit's test-only presence
   switch to `run_with` only in the module's test binary (see §9). Compile the
   switch out of release builds; a runtime marker check alone is not enough.
@@ -327,8 +312,8 @@ arguments, limits, and output interpretation as `check`.
   `DISPLAY`, and `WAYLAND_DISPLAY`; on macOS none. macOS itself can add
   `__CF_USER_TEXT_ENCODING` at process startup; the runner does not pass it.
   On Windows the prompt allowlist is `SystemRoot`, `windir`, `USERPROFILE`,
-  `LOCALAPPDATA`, and `TEMP`. A missing variable can prevent the OS prompt
-  and lead to terminal fallback; it cannot confirm a fix.
+  `LOCALAPPDATA`, and `TEMP`. A missing variable can prevent the OS prompt,
+  which refuses the fix `no_presence_prompt`; it cannot confirm a fix.
 - [pinned] The runner connects stdin and stderr to the null device.
   `check` and `manifest` have no controlling terminal or console. On Unix
   they start with `setsid`.
@@ -337,8 +322,8 @@ arguments, limits, and output interpretation as `check`.
   foreground on it, and `force_setsid` was not set. It blocks `SIGTTOU` for
   `tcsetpgrp` and restores the inherited signal mask before exec. The runner
   restores its own foreground group with `SIGTTOU` blocked on every return
-  path, including timeout and kill. Otherwise the child uses `setsid`; the
-  terminal fallback cannot open `/dev/tty`. Either way the child pid equals
+  path, including timeout and kill. Otherwise the child uses `setsid` and has
+  no controlling terminal. Either way the child pid equals
   the managed group id. On Windows there is no foreground process group: a fix
   shares the runner's attached console unless `force_setsid` was set, and all
   other launches start detached. The Windows runner creates the child suspended
@@ -710,7 +695,7 @@ or emits the original value to resolve a collision.
   `check.read_only` checks that the quick check leaves all three homes unchanged.
   `check.full` checks that a full check decodes and leaves all three homes unchanged.
   None of these rules uses the stand-in. `fix.stale_digest` and
-  `fix.no_terminal` use the quick fixable id; `fix.module_running` uses the
+  `fix.no_presence_prompt` use the quick fixable id; `fix.module_running` uses the
   `needs_stop` id. `fix.full_recheck` uses the full-only fixable id. A named
   id must appear in a check of the newly seeded homes before starting any
   stand-in: a full check for `fix.full_recheck` and a quick check otherwise.
@@ -718,12 +703,12 @@ or emits the original value to resolve a collision.
   `needs_stop` id without `needs_stop: true` or a full-only fixable id also
   reported by a quick check.
 - [pinned] `fix.stale_digest` expects exactly `refused`/`plan_changed`.
-  `fix.no_terminal` expects exactly `refused`/`no_terminal`.
+  `fix.no_presence_prompt` expects exactly `refused`/`no_presence_prompt`.
   `fix.module_running` expects exactly `refused`/`module_running`, which
   distinguishes preflight from a confirmation attempt made first. With
   the stand-in active, the check must report the `needs_stop` finding
   with the same digest, or the rule is `skipped` as `setup_not_observable`.
-  `fix.full_recheck` expects exactly `refused`/`no_terminal` with the full-only
+  `fix.full_recheck` expects exactly `refused`/`no_presence_prompt` with the full-only
   finding's digest and `--full`. It skips if no full-only id is declared or
   if `check.full` failed.
   `fix.no_change_on_refusal` compares snapshots for every fix run no matter

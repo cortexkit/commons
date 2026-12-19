@@ -7,7 +7,7 @@ use std::fs;
 const RULES: [&str; 4] = [
     "fix.stale_digest",
     "fix.module_running",
-    "fix.no_terminal",
+    "fix.no_presence_prompt",
     "fix.no_change_on_refusal",
 ];
 const FULL_RECHECK: &str = "fix.full_recheck";
@@ -172,8 +172,8 @@ fn rejects_faulty_programs_by_refusal_rule() {
     for (mode, rule) in [
         ("ignores-stale", RULES[0]),
         ("confirmation-before-preflight", RULES[1]),
-        ("applies-without-terminal", RULES[2]),
-        ("fails-with-no-terminal-code", RULES[2]),
+        ("applies-without-presence-prompt", RULES[2]),
+        ("fails-with-no-presence-prompt-code", RULES[2]),
     ] {
         let runs = run(&mut with_fixes(mode));
         assert_eq!(
@@ -231,7 +231,7 @@ fn every_fix_is_measured_even_on_expected_refusal_or_crash() {
     for mode in [
         "mutates-before-stale",
         "mutates-before-running",
-        "mutates-before-no-terminal",
+        "mutates-before-no-presence-prompt",
     ] {
         let runs = run(&mut with_fixes(mode));
         assert_eq!(failures(&runs), [(RULES[3], changed)], "{mode}");

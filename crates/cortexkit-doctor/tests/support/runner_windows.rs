@@ -171,47 +171,22 @@ fn runner_helper_windows_ctrl_break_then_job_cleanup() {
 }
 
 #[test]
-fn runner_helper_windows_console_confirms_one_complete_line() {
-    if !isolated_console("runner_helper_windows_console_confirms_one_complete_line") {
+fn runner_helper_windows_console_input_never_confirms() {
+    if !isolated_console("runner_helper_windows_console_input_never_confirms") {
         return;
     }
     let fixture = Fixture::new();
     let options = fixture.options();
-    let program = fixture.program("terminal");
+    let program = fixture.program("no-presence");
     let finding = finding(&program, &options);
-    let no_console = fix(&program, &finding, &options.clone().with_force_setsid(true)).unwrap();
-    assert_eq!(no_console.code(), Some("no_terminal"));
-    enqueue_keys("fixture-module\rwrong\r");
-    assert_eq!(
-        fix(&program, &finding, &options).unwrap().result(),
-        FixResult::Fixed
-    );
-    assert_eq!(
-        fix(&program, &finding, &options).unwrap().code(),
-        Some("not_confirmed")
-    );
-}
-
-#[test]
-fn runner_helper_windows_console_partial_input_times_out() {
-    if !isolated_console("runner_helper_windows_console_partial_input_times_out") {
-        return;
+    // A program sharing the console can type the module id. Without an OS
+    // prompt the helper refuses anyway, with or without the console.
+    enqueue_keys("fixture-module\r");
+    for options in [options.clone(), options.with_force_setsid(true)] {
+        let output = fix(&program, &finding, &options).unwrap();
+        assert_eq!(output.result(), FixResult::Refused);
+        assert_eq!(output.code(), Some("no_presence_prompt"));
     }
-    let fixture = Fixture::new();
-    let options = fixture.options();
-    let program = fixture.program("terminal-partial");
-    let finding = finding(&program, &options);
-    enqueue_keys("fixture-module");
-    let start = Instant::now();
-    assert_eq!(
-        fix(&program, &finding, &options).unwrap().code(),
-        Some("not_confirmed")
-    );
-    assert!(start.elapsed() >= Duration::from_millis(200));
-    assert!(
-        start.elapsed() < Duration::from_secs(5),
-        "pending console read held the fix open"
-    );
 }
 
 fn isolated_console(test: &str) -> bool {

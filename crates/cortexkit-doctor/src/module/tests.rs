@@ -1,5 +1,4 @@
 use std::collections::VecDeque;
-use std::io;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -44,31 +43,6 @@ fn record(trace: &Trace, event: &'static str) {
     trace.lock().unwrap().push(event);
 }
 
-struct ScriptedTerminal {
-    read: Option<TerminalRead>,
-    trace: Trace,
-    elapsed: Arc<AtomicU64>,
-    after_read: Option<u64>,
-}
-
-impl Terminal for ScriptedTerminal {
-    fn write_prompt(&mut self, text: &str) -> io::Result<()> {
-        record(&self.trace, "write");
-        assert!(text.starts_with("CortexKit fixture-module: "));
-        assert!(text.ends_with("\nType fixture-module to confirm: "));
-        Ok(())
-    }
-
-    fn read_line(&mut self, deadline: Instant) -> io::Result<TerminalRead> {
-        record(&self.trace, "read");
-        assert!(deadline > Instant::now());
-        if let Some(secs) = self.after_read {
-            self.elapsed.store(secs, Ordering::Relaxed);
-        }
-        Ok(self.read.take().unwrap())
-    }
-}
-
 type CheckReply = Reply<Result<Vec<Finding>, CheckError>>;
 type PreflightReply = Reply<Result<(), PreflightError>>;
 
@@ -80,12 +54,10 @@ struct Scenario {
     preflights: VecDeque<PreflightReply>,
     fix: Reply<FixOutcome>,
     presence: Arc<Presence>,
-    terminal: Option<TerminalRead>,
     timing: Timing,
     mode: Mode,
     after_preflight: [Option<u64>; 2],
     after_presence: Option<u64>,
-    after_read: Option<u64>,
 }
 
 impl Scenario {
@@ -109,12 +81,10 @@ impl Scenario {
             preflights: [Reply::Return(Ok(())), Reply::Return(Ok(()))].into(),
             fix: Reply::Return(FixOutcome::fixed(vec![]).unwrap()),
             presence: Arc::new(|_, _| Outcome::Approved),
-            terminal: None,
             timing: Timing::default(),
             mode: Mode::Quick,
             after_preflight: [None; 2],
             after_presence: None,
-            after_read: None,
             first,
         }
     }
@@ -134,17 +104,6 @@ impl Scenario {
                 }
                 (self.presence)(text, publish)
             }),
-            open_terminal: &|| {
-                record(&trace, "terminal");
-                self.terminal.clone().map(|read| {
-                    Box::new(ScriptedTerminal {
-                        read: Some(read),
-                        trace: trace.clone(),
-                        elapsed: elapsed.clone(),
-                        after_read: self.after_read,
-                    }) as Box<dyn Terminal>
-                })
-            },
             timing: self.timing,
         };
         let request = FixRequest {
@@ -219,26 +178,6 @@ const APPLY: &[&str] = &[
     "preflight",
     "fix",
 ];
-const OPEN_TERMINAL: &[&str] = &["check", "preflight", "presence", "terminal"];
-const READ_TERMINAL: &[&str] = &[
-    "check",
-    "preflight",
-    "presence",
-    "terminal",
-    "write",
-    "read",
-];
-const APPLY_TERMINAL: &[&str] = &[
-    "check",
-    "preflight",
-    "presence",
-    "terminal",
-    "write",
-    "read",
-    "check",
-    "preflight",
-    "fix",
-];
 
 #[test]
 fn module_helper_timing_defaults() {
@@ -246,7 +185,6 @@ fn module_helper_timing_defaults() {
         Timing::default(),
         Timing {
             prompt_limit: Duration::from_secs(120),
-            terminal_limit: Duration::from_secs(120),
             confirm_gate: Duration::from_secs(10),
             fix_gate: Duration::from_secs(140),
             full_confirm_gate: Duration::from_secs(1800),
@@ -360,7 +298,12 @@ fn module_helper_maps_presence_outcomes_without_implicit_approval() {
         scenario.presence = Arc::new(move |_, _| outcome.clone());
         scenario.refuses("not_confirmed", PROMPT);
     }
+}
 
+/// Without a usable OS prompt nothing else confirms a fix: there is no
+/// terminal step after the prompt, so the refusal follows it directly.
+#[test]
+fn module_helper_refuses_no_presence_prompt_when_the_os_cannot_ask() {
     for outcome in [
         Outcome::NoPresence,
         Outcome::UnsupportedPlatform,
@@ -372,29 +315,7 @@ fn module_helper_maps_presence_outcomes_without_implicit_approval() {
     ] {
         let mut scenario = Scenario::new();
         scenario.presence = Arc::new(move |_, _| outcome.clone());
-        scenario.refuses("no_terminal", OPEN_TERMINAL);
-    }
-}
-
-#[test]
-fn module_helper_terminal_requires_the_complete_module_id_line() {
-    for ending in ["\n", "\r\n"] {
-        let mut scenario = Scenario::new();
-        scenario.presence = Arc::new(|_, _| Outcome::NoPresence);
-        scenario.terminal = Some(TerminalRead::Line(format!("{MODULE}{ending}").into_bytes()));
-        scenario.expect(FixResult::Fixed, None, APPLY_TERMINAL);
-    }
-    for reply in [
-        TerminalRead::Line(b"another-module\n".to_vec()),
-        TerminalRead::Line(format!("{MODULE}\r\r\n").into_bytes()),
-        TerminalRead::Line(MODULE.as_bytes().to_vec()),
-        TerminalRead::Eof,
-        TerminalRead::TimedOut,
-    ] {
-        let mut scenario = Scenario::new();
-        scenario.presence = Arc::new(|_, _| Outcome::NoPresence);
-        scenario.terminal = Some(reply);
-        scenario.refuses("not_confirmed", READ_TERMINAL);
+        scenario.refuses("no_presence_prompt", PROMPT);
     }
 }
 
@@ -404,17 +325,11 @@ fn module_helper_budget_gates_are_measured_from_entry() {
     before_prompt.after_preflight[0] = Some(11);
     before_prompt.refuses("out_of_time", PREFLIGHT);
 
-    let mut before_terminal = Scenario::new();
-    before_terminal.presence = Arc::new(|_, _| Outcome::NoPresence);
-    before_terminal.after_presence = Some(11);
-    before_terminal.refuses("out_of_time", PROMPT);
-
-    let mut within_budget = Scenario::new();
-    within_budget.presence = Arc::new(|_, _| Outcome::NoPresence);
-    within_budget.after_presence = Some(9);
-    within_budget.terminal = Some(TerminalRead::Line(b"fixture-module\n".to_vec()));
-    within_budget.after_read = Some(128);
-    within_budget.expect(FixResult::Fixed, None, APPLY_TERMINAL);
+    // The confirmation gate is checked once, before the prompt.
+    let mut late_answer = Scenario::new();
+    late_answer.presence = Arc::new(|_, _| Outcome::NoPresence);
+    late_answer.after_presence = Some(11);
+    late_answer.refuses("no_presence_prompt", PROMPT);
 
     let mut on_boundaries = Scenario::new();
     on_boundaries.after_preflight = [Some(10), Some(140)];
@@ -436,17 +351,9 @@ fn module_helper_full_fix_budget_gates_are_measured_from_entry() {
     before_prompt.after_preflight[0] = Some(1801);
     before_prompt.refuses("out_of_time", PREFLIGHT);
 
-    let mut before_terminal = full();
-    before_terminal.after_preflight[0] = Some(1799);
-    before_terminal.presence = Arc::new(|_, _| Outcome::NoPresence);
-    before_terminal.after_presence = Some(1801);
-    before_terminal.refuses("out_of_time", PROMPT);
-
     let mut on_boundaries = full();
-    on_boundaries.presence = Arc::new(|_, _| Outcome::NoPresence);
-    on_boundaries.terminal = Some(TerminalRead::Line(b"fixture-module\n".to_vec()));
     on_boundaries.after_preflight = [Some(1800), Some(3720)];
-    on_boundaries.expect(FixResult::Fixed, None, APPLY_TERMINAL);
+    on_boundaries.expect(FixResult::Fixed, None, APPLY);
 
     let mut before_fix = full();
     before_fix.after_preflight = [Some(1800), Some(3721)];
