@@ -31,6 +31,7 @@ pub mod awaits;
 pub mod baseline;
 pub mod cache;
 mod call_carrier;
+pub mod call_input_receipt;
 pub mod call_yield;
 pub mod compaction;
 pub mod content_digest;
@@ -197,6 +198,9 @@ pub mod ops {
     /// What a re-send of a `send_id` would answer, from the runner's durable
     /// record of the send, without its body. In `send_status`.
     pub const SESSION_SEND_STATUS: &str = "session.send_status";
+    /// Read evidence that a send contributed to an exact call's model input.
+    /// In `call_input_receipt`.
+    pub const SESSION_CALL_INPUT_RECEIPT: &str = "session.call_input_receipt";
     /// Atomically move the caller's queued send into the active run. In `send_promote`.
     pub const SESSION_PROMOTE: &str = "session.promote";
     /// Compatibility alias, served with `session.send_status` until the next breaking release.
@@ -525,6 +529,8 @@ pub mod capabilities {
     /// `send.status`: what a re-send of a `send_id` would answer, read
     /// without re-sending the send's body.
     pub const SEND_STATUS: &str = "send_status";
+    /// Owner-only lookup of exact call input evidence (CONTRACT §9.30).
+    pub const CALL_INPUT_RECEIPT: &str = "call_input_receipt";
     /// Owner relay for user commands, whose output never enters model history.
     /// A host menu is optional; its replies must stay outside model history.
     pub const USER_COMMANDS: &str = "user_commands";
@@ -710,6 +716,7 @@ pub mod capabilities {
         (SENDER_SUCCESSION, &[ops::SESSION_SEND]),
         (APP_READERS, &[]),
         (SEND_STATUS, &[ops::SESSION_SEND_STATUS, ops::SEND_STATUS]),
+        (CALL_INPUT_RECEIPT, &[ops::SESSION_CALL_INPUT_RECEIPT]),
         (
             TOOL_VERSIONS,
             &[ops::SESSION_REFRESH, ops::SESSION_SUBSCRIBE],

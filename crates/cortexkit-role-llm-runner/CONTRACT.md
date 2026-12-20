@@ -481,6 +481,7 @@ format stays between the catalog and the runner.
 | `template_datetime` | `session.send` with plan template `datetime` slots; no added op | §9.7 |
 | `app_readers` | Plan-named read admission; adds no operation of its own | §9.19 |
 | `send_status` | `session.send_status` | §9.8 |
+| `call_input_receipt` | `session.call_input_receipt` | §9.30 |
 | `send_promote` | `session.promote`; only where `steer` is declared | §9.24 |
 | `user_commands` | `session.user_command`, `session.user_command_status` | §9.10 |
 | `turn_directives` | `session.send` with `directives`; its answer on `run.result` and `run.status` where served | §9.9 |
@@ -8231,7 +8232,7 @@ Harness names in this section are the coordinator's harness ids: `broca` (Model 
 
 #### 9.29.2 Repeat safety and callers
 
-- [pinned] `harness_move.request_key`: `freeze`, `export`, `import` and `abort` carry `request_key`, 1–256 Unicode scalar values chosen by the coordinator. The same key with the same request returns the first answer, also after a runner restart. The same key with a different request refuses `harness_move_key_reused`. `package_page`, `media_page` and `release_package` are reads or releases and are repeat-safe without a key.
+- [pinned] `harness_move.request_key`: `freeze`, `export`, `import` and `abort` carry `request_key`, 1–256 Unicode scalar values chosen by the coordinator. The same key with the same request returns the first terminal answer, also after a runner restart. A retryable refusal is not terminal. Repeating `freeze` under that key polls the current queue and pause state until `idle: true`, then replays that answer. The same key with a different request refuses `harness_move_key_reused`. `package_page`, `media_page` and `release_package` are reads or releases and are repeat-safe without a key.
 - [pinned] `harness_move.callers`: `freeze`, `export`, `abort` and `release_package` act on the session bound to the coordinator's management route, as §9.20's operations do, and only the session's owner may call them (otherwise `harness_move_not_permitted`). `import` runs on the destination runner's route for the coordinator. `package_page` and `media_page` are answered only to the runner module named as `reader` at export, by its daemon-stamped principal, and to the coordinator. Any other caller gets `harness_move_not_permitted`, with nothing read. The package holds the whole chat, so this check is not optional.
 
 #### 9.29.3 `harness_move.freeze` (source)
@@ -8245,7 +8246,7 @@ Harness names in this section are the coordinator's harness ids: `broca` (Model 
 
 #### 9.29.4 `harness_move.export` (source)
 
-- [pinned] `harness_move.export {move_id, through_mid, reader, request_key}` returns `{package_id, format, bytes, sha256, entries, media: {count, bytes}}`. `reader` is the destination runner's module id. `through_mid` must be the session's newest message (the one `wrap_up` summarized through), otherwise `harness_move_source_advanced {newest_mid}`. The session must be frozen and idle, otherwise `harness_move_not_frozen`. The source harness must be in `exports`, otherwise `harness_move_unsupported {harness}`.
+- [pinned] `harness_move.export {move_id, through_mid, reader, request_key}` returns `{package_id, format, bytes, sha256, entries, media: {count, bytes}}`. `reader` is the destination runner's module id. `through_mid` must be the session's newest message (the one `wrap_up` summarized through, matching both `mid` and `source_entry`), otherwise `harness_move_source_advanced {newest_mid}`. The session must be frozen and idle, otherwise `harness_move_not_frozen`. The source harness must be in `exports`, otherwise `harness_move_unsupported {harness}`.
 - [pinned] `harness_move.package_immutable`: the package is written once and never changes. `bytes` and `sha256` cover the whole package byte stream (§9.29.6). `entries` counts entry lines. `media` totals the media the entries reference. The same `request_key` returns the same `package_id`.
 - [pinned] `harness_move.unnumbered`: export reads the runner's indexed messages, the ones its compaction notices number. A host row outside that index (an empty or interrupted turn the runner never served) is not part of the package. Every entry carries the `source_entry` the source runner's compaction notices gave that message (compaction contract W4). When an indexed message has none, export refuses `harness_move_entry_unnumbered {mid}` and writes no package. It never guesses a number.
 - [pinned] `harness_move.package_lifetime`: the source keeps the package with the same protection at rest as the session it came from, until `release_package`, until `abort`, or 24 hours after export, whichever is first. After that, reads refuse `harness_move_package_gone`.
@@ -8265,9 +8266,13 @@ Harness names in this section are the coordinator's harness ids: `broca` (Model 
 - [pinned] `harness_move.text`: text parts travel as stored. A part the source marked host-written (an injected note, not the person's words) keeps that mark.
 - [pinned] `harness_move.reasoning`: a reasoning part is `{text?, summary?, signature?}`. `signature` is `{provider, model, data}`: the provider and exact model that minted it, and the payload in standard base64. A provider payload with no text (redacted thinking, an encrypted reasoning item, a gateway envelope) travels with `signature.data` holding the payload, no `text`, and `summary` when the source stored one. A source that pruned reasoning after a seal (§9.14.1) exports `summary` only.
 - [pinned] `harness_move.reasoning_import`: the importer keeps a signature only when the destination head sends to the same `provider` and the same exact `model`: providers refuse another model's signed reasoning, even from the same company. Otherwise it drops the signature. An importer may apply a stricter rule of its own, never a looser one. Reasoning is never sent to a model as plain text: reasoning without a usable signature is kept for display and reads only.
-- [pinned] `harness_move.calls`: tool-call parts keep the call id the provider minted, name, input, and an optional `signature` in the same form (a provider that signs the call rather than a reasoning part). Tool-result parts keep the call id, output, error flag and the runner's cut facts (§11.3.1). An importer that must mint new ids records each change in the move list's `id_map`, so AFT follows it. An importer that keeps ids leaves `id_map` empty.
+- [pinned] `harness_move.calls`: tool-call parts keep the call id the provider minted, name, input, and an optional `signature` in the same form (a provider that signs the call rather than a reasoning part). Each `kind: "tool"` carries the result at the call position with its W4.4 `status`, not a separate error flag. Identify occurrences by `(source_entry, part.id)`; a later call may reuse `call_id`. An importer that must mint new ids records each change in the move list's `id_map`, so Code Tools can match the new call id to the original call. An importer that keeps ids leaves `id_map` empty.
 - [pinned] `harness_move.media`: media travels by reference only: `{media_ref, mime, bytes, sha256}` in the part, with the bytes read through `media_page`. No media is inline in an entry line. A destination whose model can't take a media type keeps the reference; what the model is sent then follows the compaction contract's attachment-limit rules.
 - [pinned] `harness_move.not_carried`: plan bytes (system text and tools), host settings, runner-written bookkeeping rows and developer notes are not in the package. The destination composes its own plan.
+- [pinned] `harness_move.part_fields`: use full W4.3–5 content, never the compact projection. Preserve `id`, `kind`, `seal` and `omitted`. Do not carry `digest`, `tokens` or `tag`; the destination computes its own projections. Host-written text carries `host_written: true`. Signatures on parts and attachments use the reasoning signature shape and the same restrictions on reuse. A summary is opaque display-only JSON. Reject unknown package fields rather than dropping content.
+- [pinned] `harness_move.result_slots`: keep every source ordinal and role, including empty result rows. For a result stored separately, the tool part gives both `result_entry` (a later ordinal through the cut) and `result_index` (the zero-based slot in the original message, including non-results); otherwise neither. For each target allocate its parts count plus the incoming result count, insert results at unique in-bounds indices, then fill remaining slots with its parts in order. Refuse missing targets or unfilled slots. These are not destination part numbers. A combined source row retains its identity in the move list and points `merged_into` at the numbered non-added carrier.
+- [pinned] `harness_move.result_body`: scalar `output` always carries `output_format` (`text` or `json`, including for JSON strings); optional `output_bytes` counts its UTF-8 bytes. Never infer JSON. Ordered results use `output_parts` instead of `output`, `output_format`, `output_bytes` and `attachments`. Preserve order even for one element. Terminal tools may have only attachments or no stored output. Running tools carry neither result nor slots. Preserve the served cut note once and the `cut` object (`lines_omitted`, `bytes_omitted`).
+- [pinned] `harness_move.files`: package files, including attachments, replace W4 transport and size with a nonempty package-local `media_ref`, `bytes` and lowercase hex SHA-256. Never interpret a reference as a path or URL.
 
 #### 9.29.7 `harness_move.import` (destination)
 
@@ -8281,6 +8286,40 @@ Harness names in this section are the coordinator's harness ids: `broca` (Model 
 
 - [pinned] `harness_move.abort {move_id, request_key}` returns `{}`. On the source it lifts the freeze and drops the move's packages. On the destination it drops the staged session. It is a no-op when nothing of the move exists. After the coordinator has started the new session, abort refuses `harness_move_started`. The coordinator aborts only before the compaction provider moves the session's memory: after that, nothing aborts.
 - [pinned] `harness_move.release_package {package_id}` returns `{}` and drops the package. It is a no-op for a package already gone.
+
+### 9.30 `call_input_receipt`: was a send in the input that produced a call?
+
+A tool call can arrive before the owner's local delivery record. Delivery
+alone does not prove that a send survived rendering for that call.
+
+- [pinned] A runner declaring `call_input_receipt` serves the read-only
+  `session.call_input_receipt`. Callers check the group before sending.
+  Use the session-bound management route of §9.8. Only the current owner
+  of the scoped head session may read it; refuse other callers with
+  `scope_owner_mismatch`. There is no plan-sender or successor lookup.
+- [pinned] The strict request is `{call_key, send_id}`. Apply §11.3's
+  `call_key` and §9's `send_id` rules. For this read, `send_id` must be a
+  nonempty JSON string. Compare it exactly, without trimming, normalization
+  or case folding. Reject malformed or extra members
+  with `invalid_params`. The binding identifies the session and owner;
+  look up the send only in that owner's namespace. The key names the exact
+  outer call on this runner, not a nested operation, batch or sibling.
+- [pinned] Return `{state: "seen"}` only for positive evidence that the full
+  send contributed to the final model input that produced this call, after
+  compaction, hooks and host rendering. Bind evidence to the specific attempt
+  that produced the dispatched call, never a discarded attempt. That attempt
+  may itself be a retry, and its response may still be streaming. Neither text
+  equality, message order, timestamps, delivery receipts nor a later tool
+  result establishes this. The owner separately checks that the original
+  send contained the complete question. No question marker is required.
+- [pinned] Otherwise return `{state: "unknown"}`. This includes missing or
+  partial sends, unsupported delivery modes, unrecognized keys, ambiguous
+  attempts and lost or evicted evidence. No payloads, writes, dispatch or
+  historical scan. Evidence may be bounded to live calls and need not
+  survive restart. A mode without evidence must not borrow another mode's
+  receipt. A caller relying on this proof retains its existing check for
+  every outcome other than `seen`, including unsupported operation, timeout,
+  malformed reply and transport failure.
 
 ## 10. `session.baseline` and the admission reply
 
@@ -9316,15 +9355,18 @@ tool-provider defines.
     host's limit applies to the rendered text, as the host receives it. For
     example, a runner that hands a refusal over as a JSON object with its code
     and message lengthens the text by escaping and by the object around it.
-    Such a runner cuts the original message with the budget lowered by the
-    rendering's measured overhead, renders again and measures again, a bounded
-    number of times (`tool_result_limit::cut_refusal_for_host_rendered`, which
-    takes the runner's rendering). The note stays exact: it is the note for
-    the message as stored. If the rendered refusal still doesn't fit, the
+    Measure the rendered prefix with its exact note. Do not charge the prefix
+    for escaping text that was discarded. Keep the longest whole-line prefix
+    that fits, or a character prefix if no whole line fits, respecting both
+    limits. `tool_result_limit::cut_refusal_for_host_rendered_checked` takes
+    the runner's rendering and reports the cut and whether the result fits.
+    If no prefix and note fit, the
     stored message is the fixed text `The tool's error message was too long to
     show.` followed by the note on its own line, the refusal code is kept, and
     the note counts every line and byte of the original message as left out.
-    The host never receives a rendered text over its limit.
+    If the fixed message still does not fit, omit optional error details and
+    check again, retaining the code. The host never receives a rendered text
+    over its limit.
   - A legacy failed body (an `isError` reply not in `tool-result/v1`) reaches
     the host as failed text too, so the host's limit applies to it the same way:
     it is cut as one text, as above, by `tool_result_limit::cut_legacy_for_host`.
@@ -9488,7 +9530,7 @@ treats it as a terminal refusal of that one request.
 | `reasoning_mode_unsupported` | a send names an unknown mode, or the runner, served model or plane does not support the requested mode (§9.3.7); no run record | `class: "permanent"`, `reasoning_mode`: the mode string as sent | no |
 | `invalid_params` | a send combines `reasoning_mode` with explicitly set effort, or requests a persistent mode that needs tools with `tools: []` (§9.3.7); no run record | `field: "reasoning_mode"` | no |
 | `run_paused` | a send behind a paused run that the runner refuses rather than queues (§9) | `{run_id, reason}` | no |
-| `scope_owner_mismatch` | a scoped session-creating send disallowed by §9's creation policy: a plain-scope non-owner, a run-scope owner, or an opener rejected by the runner's optional flow or run policy; or an owner-only call from anyone but the owner: `session.send` (except an admitted unkeyed non-owner send, §9, or, on a `delivery_order` runner, a send from a sender the plan names, §9.7; all subject to §9's frozen-send checks), `session.baseline`, `run.cancel` (except `now` from that session's current interrupt-granted plan sender on a `run_cancel_by_interrupt` runner, §6.2), `session.retract` (except that submission's recorded daemon-attested sender on a `retract_own_send` runner, §9.2), `session.adopt` (§9.5), `session.user_command` or `session.user_command_status` (§9.10), or a `retention_policy` replacing a runner-sourced policy from anyone but the session's owner (§9.14) | the accepted identity | no |
+| `scope_owner_mismatch` | a scoped session-creating send disallowed by §9's creation policy: a plain-scope non-owner, a run-scope owner, or an opener rejected by the runner's optional flow or run policy; or an owner-only call from anyone but the owner: `session.send` (except an admitted unkeyed non-owner send, §9, or, on a `delivery_order` runner, a send from a sender the plan names, §9.7; all subject to §9's frozen-send checks), `session.baseline`, `run.cancel` (except `now` from that session's current interrupt-granted plan sender on a `run_cancel_by_interrupt` runner, §6.2), `session.retract` (except that submission's recorded daemon-attested sender on a `retract_own_send` runner, §9.2), `session.adopt` (§9.5), `session.call_input_receipt` (§9.30), `session.user_command` or `session.user_command_status` (§9.10), or a `retention_policy` replacing a runner-sourced policy from anyone but the session's owner (§9.14) | the accepted identity | no |
 | `scope_sender_mismatch` | a later send's attested opener differs from the frozen sender (§9); checked before flow, run and agent | `{field: "sender"}` | no |
 | `scope_flow_id_mismatch` | a later send's flow id differs from the frozen value (§9); checked before run and agent | `{field: "flow_id"}` | no |
 | `scope_run_id_mismatch` | a later send's run id differs from the frozen value (§9); checked before agent | `{field: "run_id"}` | no |

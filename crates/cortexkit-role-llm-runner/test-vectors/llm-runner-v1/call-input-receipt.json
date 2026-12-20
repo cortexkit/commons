@@ -1,0 +1,46 @@
+{
+  "requests": [
+    {"name": "exact pair", "request": {"call_key": "run-1/call-2", "send_id": "send-1"}},
+    {"name": "opaque Unicode and whitespace", "request": {"call_key": "!~", "send_id": "  Café\t雪  "}},
+    {"name": "whitespace alone", "request": {"call_key": "x", "send_id": " "}}
+  ],
+  "refused_requests": [
+    {"name": "extra field", "request": {"call_key": "c", "send_id": "s", "owner": "caller"}},
+    {"name": "missing call key", "request": {"send_id": "s"}},
+    {"name": "missing send id", "request": {"call_key": "c"}},
+    {"name": "empty call key", "request": {"call_key": "", "send_id": "s"}},
+    {"name": "space in call key", "request": {"call_key": "a b", "send_id": "s"}},
+    {"name": "non-ASCII call key", "request": {"call_key": "雪", "send_id": "s"}},
+    {"name": "null call key", "request": {"call_key": null, "send_id": "s"}},
+    {"name": "empty send id", "request": {"call_key": "c", "send_id": ""}},
+    {"name": "non-string send id", "request": {"call_key": "c", "send_id": 1}},
+    {"name": "positional parameters", "request": ["c", "s"]}
+  ],
+  "replies": [
+    {"name": "seen", "reply": {"state": "seen"}},
+    {"name": "unknown", "reply": {"state": "unknown"}}
+  ],
+  "refused_replies": [
+    {"name": "future state", "reply": {"state": "future"}},
+    {"name": "different case", "reply": {"state": "Seen"}},
+    {"name": "missing state", "reply": {}},
+    {"name": "non-string state", "reply": {"state": {"seen": null}}},
+    {"name": "null state", "reply": {"state": null}},
+    {"name": "extra field on seen", "reply": {"state": "seen", "prompt": "text"}},
+    {"name": "extra field on unknown", "reply": {"state": "unknown", "payload": null}},
+    {"name": "positional state", "reply": ["seen"]},
+    {"name": "bare state", "reply": "seen"}
+  ],
+  "raw_replies": [
+    {"name": "seen", "body": "{\"result\":{\"state\":\"seen\"}}"},
+    {"name": "unknown", "body": "{\"result\":{\"state\":\"unknown\"}}"}
+  ],
+  "refused_raw_replies": [
+    {"name": "duplicate state hides unrecognized value", "body": "{\"result\":{\"state\":\"future\",\"state\":\"seen\"}}"},
+    {"name": "duplicate result", "body": "{\"result\":{\"state\":\"unknown\"},\"result\":{\"state\":\"seen\"}}"},
+    {"name": "positional result", "body": "{\"result\":[\"seen\"]}"},
+    {"name": "positional envelope", "body": "[{\"state\":\"seen\"}]"},
+    {"name": "success and error", "body": "{\"result\":{\"state\":\"seen\"},\"error\":{\"code\":\"scope_owner_mismatch\"}}"},
+    {"name": "trailing value", "body": "{\"result\":{\"state\":\"seen\"}} {\"result\":{\"state\":\"unknown\"}}"}
+  ]
+}

@@ -1,5 +1,5 @@
 //! Moving a head's whole history to another harness (CONTRACT §9.29): the
-//! `harness_move` describe member and its checks.
+//! `harness_move` describe member and the shared history package codec.
 //!
 //! A runner that declares the `harness_move` capability group lists, in its
 //! `role.describe` answer, which harnesses it can export a head from, which
@@ -10,7 +10,13 @@
 
 use serde::{Deserialize, Serialize};
 
-/// The only package form this contract defines (§9.29.1).
+mod codec;
+mod package;
+
+pub use codec::{CodecError, Decoder, Encoder, ErrorReason};
+pub use package::*;
+
+/// The only package form this contract defines (§9.29).
 pub const FORMAT: &str = "harness-move/v1";
 
 /// The most entries each of `exports`, `imports` and `within` may hold.

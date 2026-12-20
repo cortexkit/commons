@@ -203,6 +203,8 @@ pub enum Capability {
     /// `send.status`: what a re-send of a `send_id` would answer, without
     /// its body.
     SendStatus,
+    /// Owner-only lookup of exact call input evidence.
+    CallInputReceipt,
     /// Owner user-command relay, with replies isolated from model history.
     UserCommands,
     /// The `history_display` group: `session.history` with `form:
@@ -357,6 +359,7 @@ impl Capability {
         Self::ReadDisplayFacts,
         Self::SendIds,
         Self::SendStatus,
+        Self::CallInputReceipt,
         Self::UserCommands,
         Self::HistoryDisplay,
         Self::LiveEvents,
@@ -458,6 +461,7 @@ impl Capability {
             Self::ReadDisplayFacts => groups::READ_DISPLAY_FACTS,
             Self::SendIds => groups::SEND_IDS,
             Self::SendStatus => groups::SEND_STATUS,
+            Self::CallInputReceipt => groups::CALL_INPUT_RECEIPT,
             Self::HistoryDisplay => groups::HISTORY_DISPLAY,
             Self::LiveEvents => groups::LIVE_EVENTS,
             Self::LiveIds => groups::LIVE_IDS,

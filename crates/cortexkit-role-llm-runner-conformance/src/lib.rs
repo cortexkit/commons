@@ -29,6 +29,7 @@ mod attribution;
 pub mod block_order;
 mod cache_policy;
 pub mod call_identity;
+mod call_input_receipt;
 mod call_yield;
 mod cancel;
 mod cases;

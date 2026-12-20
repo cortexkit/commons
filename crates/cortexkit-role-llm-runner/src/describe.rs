@@ -2322,6 +2322,27 @@ mod tool_call_group_tests {
             crate::ops::SEND_STATUS,
         );
     }
+
+    #[test]
+    fn call_input_receipt_describe_group_requires_its_op_without_advertising_it() {
+        let file_name = "call-input-receipt-describe.json";
+        let group = capabilities::CALL_INPUT_RECEIPT;
+        let op = crate::ops::SESSION_CALL_INPUT_RECEIPT;
+        assert_eq!(capabilities::group_ops(group), Some(&[op][..]));
+        group_describe(file_name, group, op);
+
+        let file = vectors::load(file_name);
+        let mut without = file["without"].clone();
+        let legacy = check_describe(&without).unwrap();
+        assert!(legacy.declares("unrecognized_group"));
+        without["majors"][0]["ops"]
+            .as_array_mut()
+            .unwrap()
+            .push(serde_json::json!(op));
+        let with_unadvertised_op = check_describe(&without).unwrap();
+        assert!(!with_unadvertised_op.declares(group));
+        assert_eq!(with_unadvertised_op.capabilities, legacy.capabilities);
+    }
 }
 
 #[cfg(test)]

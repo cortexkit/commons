@@ -2090,6 +2090,7 @@ const OPTIONAL_GROUPS: &[Capability] = &[
     Capability::DeliveryOrder,
     Capability::Retract,
     Capability::SendStatus,
+    Capability::CallInputReceipt,
     Capability::SessionChange,
     Capability::HostHistory,
     Capability::HistoryDisplay,
@@ -2110,16 +2111,16 @@ const OPTIONAL_GROUPS: &[Capability] = &[
 // The in-process fake does not declare session_retention or exercise a real
 // process kill at ReleasePending. A separate subprocess fixture covers those
 // cases. Head-error cases also need run_status, which some fixtures omit.
-// Routed-account and serves cases use separate opt-in fixtures.
+// Routed-account, serves and call-input receipt cases use separate opt-in fixtures.
 // All other cases must pass.
 fn assert_only_session_retention_skipped(report: &SuiteReport) {
     assert!(
         matches!(&report.verdict,
             SuiteVerdict::ConformingForDeclaredCapabilities { declared, skipped }
             if skipped == &if declared.contains(&Capability::RunStatus) {
-                vec![Capability::SessionRetention, Capability::RoutedAccounts, Capability::Serves, Capability::ForkAnswer, Capability::ForkEffort, Capability::ToolResultCut, Capability::ToolResultHostLimit, Capability::KillAt(points::RELEASE_PENDING)]
+                vec![Capability::SessionRetention, Capability::CallInputReceipt, Capability::RoutedAccounts, Capability::Serves, Capability::ForkAnswer, Capability::ForkEffort, Capability::ToolResultCut, Capability::ToolResultHostLimit, Capability::KillAt(points::RELEASE_PENDING)]
             } else {
-                vec![Capability::RunStatus, Capability::SessionRetention, Capability::RoutedAccounts, Capability::Serves, Capability::ForkAnswer, Capability::ForkEffort, Capability::ToolResultCut, Capability::ToolResultHostLimit, Capability::KillAt(points::RELEASE_PENDING)]
+                vec![Capability::RunStatus, Capability::SessionRetention, Capability::CallInputReceipt, Capability::RoutedAccounts, Capability::Serves, Capability::ForkAnswer, Capability::ForkEffort, Capability::ToolResultCut, Capability::ToolResultHostLimit, Capability::KillAt(points::RELEASE_PENDING)]
             }
         ),
         "{}",
@@ -2703,6 +2704,7 @@ async fn undeclared_capabilities_make_the_run_conforming_only_for_the_declared_o
                     Capability::RunUsage,
                     Capability::SessionUsage,
                     Capability::SendStatus,
+                    Capability::CallInputReceipt,
                     Capability::UserCommands,
                     Capability::HistoryDisplay,
                     Capability::LiveEvents,
@@ -3081,6 +3083,7 @@ async fn without_run_ops_the_settled_retry_case_is_skipped_and_nothing_waits() {
                     Capability::RunUsage,
                     Capability::SessionUsage,
                     Capability::SendStatus,
+                    Capability::CallInputReceipt,
                     Capability::UserCommands,
                     Capability::HistoryDisplay,
                     Capability::LiveEvents,
@@ -5800,6 +5803,7 @@ async fn without_the_new_groups_their_cases_skip_by_name() {
         (Capability::SessionUsage, &["session_usage_"][..]),
         (Capability::DeliveryOrder, ORDER_PREFIXES),
         (Capability::SendStatus, SEND_STATUS_PREFIXES),
+        (Capability::CallInputReceipt, &["call_input_receipt_"][..]),
     ] {
         // The one case that asks a runner without the group runs here.
         for name in cases_of(prefixes).into_iter().filter(|name| {

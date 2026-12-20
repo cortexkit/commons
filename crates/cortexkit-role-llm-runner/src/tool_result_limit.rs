@@ -808,8 +808,8 @@ pub fn cut_refusal_for_host(message: &mut String, limit: &HostErrorLimit) -> Opt
 /// host's limit once rendered (CONTRACT §11.3.1).
 pub const REFUSAL_TOO_LONG: &str = "The tool's error message was too long to show.";
 
-/// How many cuts [`cut_refusal_for_host_rendered`] renders and measures
-/// before it stores [`REFUSAL_TOO_LONG`] instead.
+/// Keep the same probe budget after the whole-message check when the envelope
+/// leaves no room for even the shortest possible note.
 const RENDERED_REFUSAL_ATTEMPTS: usize = 4;
 
 /// Cut a refusal's `message` at intake for a host with its own limit for
@@ -822,53 +822,164 @@ const RENDERED_REFUSAL_ATTEMPTS: usize = 4;
 /// [`cut_refusal_for_host`]. `None` means the rendered message fits
 /// `limit.max` and the message fits the shared limits; it is unchanged.
 ///
-/// Otherwise the original message is cut as [`cut_refusal_for_host`] cuts
-/// it, the note and the `\n` before it included, to a host budget lowered by
-/// the rendering's overhead (the rendered length minus the message's length,
-/// measured on the original message), and to the shared limits: once, to the
-/// smaller. The cut message is rendered and measured again; while it is
-/// still over `limit.max`, the budget is lowered by the excess and the
-/// original message is cut again, up to a fixed number of attempts. Every
-/// attempt cuts the original message, so the note is exact for the message
-/// as stored. The first cut whose rendering fits is stored.
-///
-/// If none fits, the message becomes [`REFUSAL_TOO_LONG`], a `\n` and the
-/// note, which counts every line and UTF-8 byte of the original message as
-/// left out. A rendering whose overhead leaves no room even for that text is
-/// the caller's error, since no stored message could then reach the host
-/// within its limit: the fallback is returned all the same, and the caller
-/// must not hand its rendering to the host. The refusal's code is the
-/// caller's and never changes.
+/// See [`cut_refusal_for_host_rendered_checked`] for the cut and fallback
+/// rules. Use that function when the host limit must also be checked for
+/// the fixed fallback. The refusal's code is the caller's and never changes.
 pub fn cut_refusal_for_host_rendered(
     message: &mut String,
     limit: &HostErrorLimit,
     render: impl Fn(&str) -> String,
 ) -> Option<ResultCut> {
-    let (bytes, lines) = (message.len(), result::text_lines(message));
+    cut_refusal_for_host_rendered_checked(message, limit, render).0
+}
+
+/// Cut a refusal as [`cut_refusal_for_host_rendered`] does and also report
+/// whether the final stored message fits `limit.max` once rendered.
+///
+/// For plain text and deterministic compact JSON with the message in a string
+/// field, the cut keeps the longest fitting whole-line prefix, or, if none
+/// fits, the longest fitting character prefix. It never splits UTF-8 or a
+/// CRLF pair. The shared limits apply to the prefix; the host limit counts the
+/// exact rendered candidate, including the note and its line break.
+///
+/// If neither a prefix with its note nor the note alone fits, the message
+/// becomes [`REFUSAL_TOO_LONG`] followed by a newline and the note counting
+/// every original line and byte.
+/// If the rendered fallback is over the limit, the boolean is `false`. The
+/// caller must not send that rendering to the host and may render again
+/// without optional detail. This function only changes the message.
+pub fn cut_refusal_for_host_rendered_checked(
+    message: &mut String,
+    limit: &HostErrorLimit,
+    render: impl Fn(&str) -> String,
+) -> (Option<ResultCut>, bool) {
+    let all = ResultCut::new(result::text_lines(message), message.len());
     let rendered = |text: &str| limit.unit.measure(&render(text));
-    let whole = rendered(message);
-    if within_limits(bytes, lines) && whole <= limit.max {
-        return None;
+    if within_limits(all.bytes_omitted, all.lines_omitted) && rendered(message) <= limit.max {
+        return (None, true);
     }
-    let overhead = whole.saturating_sub(limit.unit.measure(message));
-    let mut budget = limit.max.saturating_sub(overhead);
-    for _ in 0..RENDERED_REFUSAL_ATTEMPTS {
-        let lowered = HostErrorLimit {
-            max: budget,
-            ..limit.clone()
-        };
-        let mut cut_message = message.clone();
-        let cut = cut_refusal_to_host(&mut cut_message, &lowered);
-        let units = rendered(&cut_message);
-        if units <= limit.max {
-            *message = cut_message;
-            return Some(cut);
+
+    let note = cut_note(&all);
+    let fallback = || format!("{REFUSAL_TOO_LONG}\n{note}");
+    let shortest_note = cut_note(&ResultCut::new(1, 1)).len();
+    if rendered("").saturating_add(shortest_note) > limit.max {
+        // Even a minimal note exceeds the available room. Use the remaining
+        // probes on the small fallback, not on prefixes that cannot fit.
+        let fallback = fallback();
+        let fits = (1..RENDERED_REFUSAL_ATTEMPTS).any(|_| rendered(&fallback) <= limit.max);
+        *message = fallback;
+        return (Some(all), fits);
+    }
+
+    if let Some((keep, cut)) =
+        rendered_refusal_prefix(message, all, |candidate| rendered(candidate) <= limit.max)
+    {
+        return (Some(finish_refusal(message, keep, cut)), true);
+    }
+    if rendered(&note) <= limit.max {
+        *message = note;
+        return (Some(all), true);
+    }
+    *message = fallback();
+    (Some(all), rendered(message) <= limit.max)
+}
+
+fn rendered_refusal_prefix(
+    message: &str,
+    all: ResultCut,
+    rendered_fits: impl Fn(&str) -> bool,
+) -> Option<(usize, ResultCut)> {
+    // The full message has already failed one of the limits. Cap the
+    // candidate scan before collecting any prefix boundaries.
+    let end =
+        message.floor_char_boundary(MAX_MODEL_VISIBLE_BYTES.min(message.len().saturating_sub(1)));
+    let bounded = &message[..end];
+    let fits = |keep, cut: &ResultCut| {
+        let kept = &message[..keep];
+        let note = note_after(kept, cut);
+        let mut candidate = String::with_capacity(keep + note.len());
+        candidate.push_str(kept);
+        candidate.push_str(&note);
+        rendered_fits(&candidate)
+    };
+
+    let mut prefixes: Vec<_> = bounded
+        .match_indices('\n')
+        .take(MAX_MODEL_VISIBLE_LINES)
+        .enumerate()
+        .map(|(index, (at, _))| (at + 1, index + 1))
+        .collect();
+    if let Some(prefix) = longest_rendered_refusal_prefix(&prefixes, all, fits) {
+        return Some(prefix);
+    }
+
+    let partial = if prefixes.len() == MAX_MODEL_VISIBLE_LINES {
+        &bounded[..prefixes[MAX_MODEL_VISIBLE_LINES - 1].0]
+    } else {
+        bounded
+    };
+    prefixes.clear();
+    let mut line = 1;
+    for (at, ch) in partial.char_indices() {
+        let end = at + ch.len_utf8();
+        if ch == '\n' {
+            line += 1;
+        } else if ch != '\r' || message.as_bytes().get(end) != Some(&b'\n') {
+            prefixes.push((end, line));
         }
-        budget = budget.saturating_sub(units - limit.max);
     }
-    let cut = ResultCut::new(lines, bytes);
-    *message = format!("{REFUSAL_TOO_LONG}\n{}", cut_note(&cut));
-    Some(cut)
+    longest_rendered_refusal_prefix(&prefixes, all, fits)
+}
+
+/// Each search uses either whole lines or partial lines, so its candidates
+/// agree on whether a newline is added before the note.
+fn longest_rendered_refusal_prefix(
+    prefixes: &[(usize, usize)],
+    all: ResultCut,
+    fits: impl Fn(usize, &ResultCut) -> bool,
+) -> Option<(usize, ResultCut)> {
+    let candidate = |index: usize| {
+        let (bytes, lines) = prefixes[index];
+        (
+            bytes,
+            ResultCut::new(all.lines_omitted - lines, all.bytes_omitted - bytes),
+        )
+    };
+    let (mut low, mut high) = (0, prefixes.len());
+    while low < high {
+        let mid = low + (high - low) / 2;
+        let (keep, cut) = candidate(mid);
+        if fits(keep, &cut) {
+            low = mid + 1;
+        } else {
+            high = mid;
+        }
+    }
+
+    if low < prefixes.len() {
+        // The candidate at `low` failed. Each further boundary adds at least
+        // one rendered unit in plain text and compact JSON. Only a shorter
+        // ASCII note can recover those units: its counts can lose digits, or
+        // switch to singular wording. Bound the edge checks by the maximum
+        // possible shrink, even if a line count of zero widens the note again.
+        let (_, failed) = candidate(low);
+        let (_, last) = candidate(prefixes.len() - 1);
+        let min_lines = if last.lines_omitted == 0 && failed.lines_omitted > 0 {
+            1
+        } else {
+            last.lines_omitted
+        };
+        let min_width = cut_note(&ResultCut::new(min_lines, last.bytes_omitted)).len();
+        let width = cut_note(&failed).len();
+        let edge = (low + (width - min_width)).min(prefixes.len());
+        for index in (low + 1..edge).rev() {
+            let (keep, cut) = candidate(index);
+            if cut_note(&cut).len() + (index - low) < width && fits(keep, &cut) {
+                return Some((keep, cut));
+            }
+        }
+    }
+    low.checked_sub(1).map(candidate)
 }
 
 /// Cut `message` to whichever is smaller of `limit` and the shared limits,
@@ -1739,6 +1850,91 @@ mod tests {
         // Line breaks throughout: each costs two units once escaped.
         let (_, kept, _) = rendered_refusal(&"ab\n".repeat(5_000));
         assert_eq!(kept % 3, 0);
+    }
+
+    #[test]
+    fn a_rendered_refusal_keeps_the_longest_fitting_escaped_line_prefix() {
+        let detail = json!({"raw": "tab\there"});
+        let render = |text: &str| {
+            json!({"outcome":"provider_error","code":"own_code","message":text,"detail":detail})
+                .to_string()
+        };
+        let line = "ab\"c\u{7}d\n";
+        let mut message = line.repeat(3_000);
+        let expected = ResultCut::new(2_225, 15_575);
+        let next = ResultCut::new(2_224, 15_568);
+        assert_eq!(
+            utf16_len(&render(&format!("{}{}", line.repeat(776), cut_note(&next)))),
+            11_026
+        );
+        assert_eq!(
+            cut_refusal_for_host_rendered(&mut message, &CLAUDE_CODE, render),
+            Some(expected)
+        );
+        assert_eq!(
+            message,
+            format!("{}{}", line.repeat(775), cut_note(&expected))
+        );
+        assert_eq!(utf16_len(&render(&message)), 11_012);
+    }
+
+    #[test]
+    fn a_rendered_refusal_reports_when_optional_detail_leaves_no_room() {
+        let render_with_detail = |detail| {
+            move |text: &str| {
+                json!({"outcome":"provider_error","code":"own_code","message":text,"detail":detail})
+                    .to_string()
+            }
+        };
+        let limit = HostErrorLimit::new(HostUnit::Utf16CodeUnits, 300, "\n");
+        let original = "\u{1}".repeat(3_000);
+        let mut message = original.clone();
+        let render = render_with_detail(json!({"blob": "d".repeat(400)}));
+        let all = ResultCut::new(1, 3_000);
+        assert_eq!(
+            cut_refusal_for_host_rendered_checked(&mut message, &limit, &render),
+            (Some(all), false)
+        );
+        assert_eq!(message, format!("{REFUSAL_TOO_LONG}\n{}", cut_note(&all)));
+        assert!(utf16_len(&render("")) > limit.max);
+
+        let render = render_with_detail(json!(null));
+        let mut message = original;
+        let expected = ResultCut::new(0, 2_975);
+        let next = ResultCut::new(0, 2_974);
+        assert_eq!(
+            cut_refusal_for_host_rendered_checked(&mut message, &limit, &render),
+            (Some(expected), true)
+        );
+        assert_eq!(
+            message,
+            format!("{}\n{}", "\u{1}".repeat(25), cut_note(&expected))
+        );
+        assert_eq!(utf16_len(&render(&message)), 295);
+        assert_eq!(
+            utf16_len(&render(&format!(
+                "{}\n{}",
+                "\u{1}".repeat(26),
+                cut_note(&next)
+            ))),
+            301
+        );
+    }
+
+    #[test]
+    fn a_rendered_refusal_checks_past_the_point_where_the_note_gets_shorter() {
+        let head = "x".repeat(90);
+        let mut message = format!("{head}\n\n\n\n{}", "z".repeat(999));
+        let expected = ResultCut::new(1, 999);
+        let fits = format!("{head}\n\n\n\n{}", cut_note(&expected));
+        let earlier = format!("{head}\n\n\n{}", cut_note(&ResultCut::new(2, 1_000)));
+        assert_eq!(earlier.len(), fits.len() + 2);
+        let limit = HostErrorLimit::new(HostUnit::Utf8Bytes, fits.len(), "\n");
+        assert_eq!(
+            cut_refusal_for_host_rendered_checked(&mut message, &limit, str::to_owned),
+            (Some(expected), true)
+        );
+        assert_eq!(message, fits);
     }
 
     #[test]

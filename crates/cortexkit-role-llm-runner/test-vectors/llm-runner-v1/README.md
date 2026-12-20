@@ -39,6 +39,15 @@ sample and check these rules.
 strict request refusals and the request-id reuse refusal. The `send_promote`
 wire tests round-trip these samples; promotion never adds a send state.
 
+`call-input-receipt.json` pins strict requests and replies for §9.30,
+including an opaque send identifier and malformed bodies. The synthetic
+`seen` reply checks its wire shape, not the runner's evidence of model input.
+The raw response samples store wire text as JSON strings: pass their `body`
+bytes directly to `call_input_receipt::read_reply`, without parsing the body
+into a value that can discard duplicate fields.
+`call-input-receipt-describe.json` checks the optional group with and without
+its required operation and preserves an unknown group.
+
 `run-awaits.json` pins reader-facing waits across status, head, subscribe and
 applicable terminal results, including open strings and malformed bounded fields.
 

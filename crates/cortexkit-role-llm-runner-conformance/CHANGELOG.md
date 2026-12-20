@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.19.51
+
+- Builds against `cortexkit-role-llm-runner` 0.10.49 and checks the optional
+  call input receipt group. The kit does not prove which messages a live
+  model received.
+
 ## 0.19.50
 
 - Builds against `cortexkit-role-llm-runner` 0.10.48 (the shared cut takes a

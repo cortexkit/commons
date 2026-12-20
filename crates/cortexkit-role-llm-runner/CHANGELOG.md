@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.10.49
+
+- The optional `session.call_input_receipt` read distinguishes a send that
+  reached the model attempt responsible for a tool call from an unknown
+  outcome. Decode the original response bytes with `call_input_receipt::read_reply`.
+- Fit shortened tool errors against the final rendered text, including
+  escaping and the omission note. Report when even the fallback cannot fit.
+
+- `harness_move` adds the typed `harness-move/v1` history package and its
+  streaming JSON Lines encoder and decoder. They check the cut, counts,
+  media references and original result slots without reading media or
+  converting history for a destination runner.
+
 ## 0.10.48
 
 - `tool_result_limit::cut_for_host_limits(result, failed, succeeded)` fits a

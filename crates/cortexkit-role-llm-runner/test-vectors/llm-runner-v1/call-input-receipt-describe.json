@@ -1,0 +1,20 @@
+{
+  "accept": {
+    "majors": [{"version": "llm-runner/v1", "ops": ["role.describe", "session.baseline", "session.send", "session.call_input_receipt"], "stability": "alpha"}],
+    "implementation_version": "1.0.0",
+    "capabilities": ["queue", "call_input_receipt", "unrecognized_group"],
+    "session_capabilities_from": "baseline"
+  },
+  "refuse": {
+    "majors": [{"version": "llm-runner/v1", "ops": ["role.describe", "session.baseline", "session.send"], "stability": "alpha"}],
+    "implementation_version": "1.0.0",
+    "capabilities": ["queue", "call_input_receipt", "unrecognized_group"],
+    "session_capabilities_from": "baseline"
+  },
+  "without": {
+    "majors": [{"version": "llm-runner/v1", "ops": ["role.describe", "session.baseline", "session.send"], "stability": "alpha"}],
+    "implementation_version": "1.0.0",
+    "capabilities": ["queue", "unrecognized_group"],
+    "session_capabilities_from": "baseline"
+  }
+}

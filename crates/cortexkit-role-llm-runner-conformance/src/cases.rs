@@ -94,6 +94,9 @@ where
                 crate::fork_answer::tools::run(self, name).await
             }
             name if name.starts_with("send_promote_") => crate::promote::run(self, name).await,
+            name if name.starts_with("call_input_receipt_") => {
+                crate::call_input_receipt::run(self, name).await
+            }
             name if name.starts_with("cache_policy_") => crate::cache_policy::run(self, name).await,
             name if name.starts_with("keep_warm_") => crate::keep_warm::run(self, name).await,
             "call_yield_without_plans"

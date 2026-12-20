@@ -117,6 +117,14 @@ pub const FILES: &[(&str, &str)] = &[
     ("restart-survival.json", RESTART_SURVIVAL_JSON),
     ("stop-all.json", STOP_ALL_JSON),
     ("send-promote.json", SEND_PROMOTE_JSON),
+    (
+        "call-input-receipt.json",
+        include_str!("../test-vectors/llm-runner-v1/call-input-receipt.json"),
+    ),
+    (
+        "call-input-receipt-describe.json",
+        include_str!("../test-vectors/llm-runner-v1/call-input-receipt-describe.json"),
+    ),
     ("call-yield.json", CALL_YIELD_JSON),
     ("notice-yield.json", NOTICE_YIELD_JSON),
     (

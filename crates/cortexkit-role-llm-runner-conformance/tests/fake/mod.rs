@@ -245,6 +245,8 @@ pub struct Defects {
     pub serves_describe: Option<&'static str>,
     /// Break one promotion decision, admission, durable replay or queue move.
     pub promote: Option<&'static str>,
+    /// Break receipt discovery, request validation, lookup or ownership.
+    pub call_input_receipt: Option<&'static str>,
     /// Break the terminal pre-delivery failure or parked-queue contract.
     pub not_delivered: Option<&'static str>,
     pub awaits_malformed: bool,
@@ -3717,6 +3719,9 @@ impl Module {
                 }
                 Ok(self.send_status(stamp, session, &params))
             }
+            ops::SESSION_CALL_INPUT_RECEIPT if self.world.serves(groups::CALL_INPUT_RECEIPT) => {
+                Ok(self.call_input_receipt(stamp, session, params))
+            }
             ops::SESSION_READ | ops::SESSION_HEAD => {
                 self.world.transcript_calls.fetch_add(1, Ordering::SeqCst);
                 if !self.world.serves(groups::TRANSCRIPT_READS) {
@@ -3984,6 +3989,9 @@ impl Module {
                 }
             }
         }
+        if self.world.defects.call_input_receipt == Some("omit_op") {
+            served.retain(|op| op != ops::SESSION_CALL_INPUT_RECEIPT);
+        }
         let mut describe =
             RoleDescribe::new(vec![Major::new(PROVIDES, served, "alpha")], "fake-runner-1")
                 .with_capabilities(capabilities)
@@ -4057,6 +4065,33 @@ impl Module {
             describe["harnesses"]["host"]["host_facts"] = json!(["shell", "files"]);
         }
         respond(describe)
+    }
+
+    fn call_input_receipt(&self, stamp: &RouteStamp, session: &str, params: Value) -> Reply {
+        use cortexkit_role_llm_runner::call_input_receipt::CallInputReceiptRequest;
+
+        let fault = self.world.defects.call_input_receipt;
+        if fault != Some("accept_malformed")
+            && serde_json::from_value::<CallInputReceiptRequest>(params).is_err()
+        {
+            return invalid("params");
+        }
+        if fault != Some("allow_non_owner")
+            && self
+                .sessions
+                .lock()
+                .unwrap()
+                .get(session)
+                .is_some_and(|head| head.owner != stamp.principal)
+        {
+            return refuse(errors::SCOPE_OWNER_MISMATCH, None);
+        }
+        // The fake does not capture model-input evidence. Every lookup is unknown.
+        match fault {
+            Some("guess_seen") => respond(json!({"state": "seen"})),
+            Some("unrecognized_state") => respond(json!({"state": "future"})),
+            _ => respond(json!({"state": "unknown"})),
+        }
     }
 
     fn baseline(&self, stamp: &RouteStamp, session: &str, params: &Value) -> Reply {
