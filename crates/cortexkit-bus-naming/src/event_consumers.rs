@@ -65,6 +65,7 @@ pub const EVENT_CONSUMERS: &[EventConsumer] = &[
             "event.basal.flow_version_changed.v1",
             "event.basal.flow_copy_changed.v1",
             "event.cingulate.card_settled.v1.prefrontal",
+            "event.plexus.plugin_access_changed.v1",
         ],
     },
     EventConsumer {
@@ -316,17 +317,11 @@ pub const LIVE_HINT_READERS: &[LiveHintReader] = &[
             "event.striatum.preferences_changed.v1",
         ],
     ),
-    // Service Connections publishes plugin_access_changed, and Browser and
-    // Computer Use publishes ability_access_changed, best-effort when the
-    // person grants or revokes a plugin or an ability for one Alfonso.
-    // Prefrontal refreshes that head's plan and also reads the owner's
-    // `plugin_access.get` / `ability_access.get` when it composes a plan, so a
-    // missed hint costs nothing but freshness.
+    // The EVENT filter for plugin changes already grants its live counterpart.
     LiveHintReader::new(
         "prefrontal",
         &[
             "event.cerebellum.ability_access_changed.v1",
-            "event.plexus.plugin_access_changed.v1",
             "event.striatum.preferences_changed.v1",
         ],
     ),
@@ -989,6 +984,7 @@ mod tests {
                 "ck.box_readers.event.basal.flow_version_changed.v1",
                 "ck.box_readers.event.basal.flow_copy_changed.v1",
                 "ck.box_readers.event.cingulate.card_settled.v1.prefrontal",
+                "ck.box_readers.event.plexus.plugin_access_changed.v1",
             ]
         );
     }
