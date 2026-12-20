@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.10.47
+
+- CONTRACT §11.3.1 gains "A host's own limit for successful results": a runner
+  whose host cuts successful text-only results below the shared limits cuts
+  them itself to the host's limit, by the same rules and the same note as the
+  host limit for failed results (`tool_result_limit::cut_for_host`). The
+  example host cuts at 10,240 UTF-8 bytes of the rendered text, text items
+  joined by `\n`. Results with any non-text item, and every other host, keep
+  the shared limits. Contract text only; no API change.
+
 ## 0.10.46
 
 - The `harness_move` capability group (CONTRACT §9.29): moving a head's whole

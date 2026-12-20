@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.19.49
+
+- Builds against `cortexkit-role-llm-runner` 0.10.47 (contract text for a host's own
+  limit for successful results). No case changes.
+
 ## 0.19.48
 
 - Pin `cortexkit-role-llm-runner` 0.10.46 (the `harness_move` group, describe

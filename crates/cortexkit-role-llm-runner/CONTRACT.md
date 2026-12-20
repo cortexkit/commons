@@ -9339,7 +9339,8 @@ tool-provider defines.
   - The shared crate provides the cut (`tool_result_limit::cut_for_host`,
     with `HostErrorLimit` naming the unit, the maximum and the joiner), so
     runners don't each count a host's units their own way.
-  - Successful results keep the shared limits. The host's limit applies to
+  - Successful results keep the shared limits unless their host has its own
+    limit for them (the next item). The host's limit applies to
     provider answers cut at intake from the day a runner adopts it, including
     answers that arrive during recovery, and never to results already stored
     (**Stored once** above).
@@ -9350,6 +9351,31 @@ tool-provider defines.
     limit fails admission instead of cutting silently. Nothing about the limit
     is on the wire: the stored `cut` facts and the note are the same as for
     the shared limits.
+- [pinned] **A host's own limit for successful results.** Some hosts cut a
+  successful result that is still within the shared limits. For such a host the
+  runner cuts each successful result to the host's limit itself, so the host
+  passes it on unchanged and the model sees the runner's note, not the host's.
+  Antigravity is such a host for successful results made only of text parts:
+  it cuts one whose final rendered
+  text, with its text items joined by one `\n`, is longer than 10,240 UTF-8
+  bytes.
+  - Every rule of the item above applies the same way: the limit is measured
+    in the host's unit on the text the host receives, including the note and
+    its `\n`; a runner that renders the result first measures the rendered
+    text; the cut keeps the start, never splits a character or a `\r\n` pair,
+    and is made once, to the smaller of the two budgets, by the same shared
+    cut (`tool_result_limit::cut_for_host`). A result that fits both limits is
+    unchanged.
+  - The note text and the stored `cut` facts are the ones above: the counts
+    land in the display tool result's `cut` member, and `lines_omitted` and
+    `bytes_omitted` count lines and UTF-8 bytes of the measured result. The
+    note names no way to read the rest; a provider that keeps its own way to
+    read the full output (**The cut** above) still gives it.
+  - A runner applies the limit only to the results whose cutting it has
+    measured on that host, and checks it again on each host release it
+    admits, as above. A successful result that holds any non-text item keeps
+    the shared limits. On every other host, successful results keep the shared
+    limits of 51,200 bytes and 2,000 lines.
 - [pinned] **Only toward a model.** The cut applies only where the runner hands
   a provider result to a model. A runner doesn't apply it to calls it doesn't
   hand to a model.
