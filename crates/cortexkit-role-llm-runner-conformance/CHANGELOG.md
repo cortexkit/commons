@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.19.50
+
+- Builds against `cortexkit-role-llm-runner` 0.10.48 (the shared cut takes a
+  host's limit for successful results). No case changes.
+
 ## 0.19.49
 
 - Builds against `cortexkit-role-llm-runner` 0.10.47 (contract text for a host's own

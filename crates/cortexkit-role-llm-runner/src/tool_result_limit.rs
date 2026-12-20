@@ -13,7 +13,10 @@
 //! [`cut_legacy`] and [`cut_refusal`]. For a host that shortens failed results
 //! below those limits, [`cut_for_host`], [`cut_legacy_for_host`],
 //! [`cut_refusal_for_host`] and [`cut_refusal_for_host_rendered`] cut a
-//! failed result to the host's [`HostErrorLimit`] the same way. The earlier
+//! failed result to the host's [`HostErrorLimit`] the same way. For a host
+//! that also shortens successful results below the shared limits,
+//! [`cut_for_host_limits`] and [`cut_legacy_for_host`] cut a successful result
+//! to that host limit the same way. The earlier
 //! rule, which a runner may keep until the providers it serves fit the limits,
 //! discards a whole result over [`LEGACY_DISCARD_BYTES`]: [`enforce`] and the
 //! other deprecated helpers.
@@ -239,7 +242,9 @@ impl HostUnit {
 /// [`cut_for_host`] and [`cut_refusal_for_host`] cut a failed result to fit,
 /// so the host passes it on unchanged and the model sees one accurate note.
 /// A limit describes failed results made only of text, the only kind its
-/// host's behaviour was measured for.
+/// host's behaviour was measured for. A host that also shortens successful
+/// results has a second value of this type for them, passed to
+/// [`cut_for_host_limits`] as its `succeeded` limit.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub struct HostErrorLimit {
@@ -632,14 +637,38 @@ pub fn cut(result: &mut ToolResult) -> Option<ResultCut> {
 /// A `limit.max` shorter than the note keeps nothing of the reply but the
 /// note.
 pub fn cut_for_host(result: &mut ToolResult, limit: &HostErrorLimit) -> Option<ResultCut> {
+    cut_for_host_limits(result, Some(limit), None)
+}
+
+/// Cut a `tool-result/v1` reply at intake for a host with its own limit for
+/// failed results, for successful results, or both (CONTRACT §11.3.1). A
+/// failed reply (`isError: true`) is fitted to `failed` and any other reply,
+/// held replies included, to `succeeded`, each exactly as [`cut_for_host`]
+/// fits a failed reply: only a reply made only of text parts, cut once to
+/// whichever is smaller of the host's limit and the shared limits, with the
+/// same note and cut facts. A reply with no host limit of its kind, or with an
+/// image or any other part that isn't text, keeps the shared limits and goes
+/// to [`cut`] unchanged, so a runner can call this for every reply. A host's
+/// [`HostErrorLimit`] value describes either kind of limit; the name is kept
+/// from when only failed results had one.
+pub fn cut_for_host_limits(
+    result: &mut ToolResult,
+    failed: Option<&HostErrorLimit>,
+    succeeded: Option<&HostErrorLimit>,
+) -> Option<ResultCut> {
     let only_text = result
         .content
         .iter()
         .all(|part| matches!(part, ContentPart::Text { .. }));
-    if result.is_error != Some(true) || !only_text {
-        return cut(result);
+    let limit = if result.is_error == Some(true) {
+        failed
+    } else {
+        succeeded
+    };
+    match limit {
+        Some(limit) if only_text => cut_content(result, Some(limit)),
+        _ => cut(result),
     }
-    cut_content(result, Some(limit))
 }
 
 fn cut_content(result: &mut ToolResult, host: Option<&HostErrorLimit>) -> Option<ResultCut> {
@@ -716,9 +745,10 @@ pub fn cut_legacy(body: &Value) -> Option<(ToolResult, ResultCut)> {
 /// store it unchanged.
 ///
 /// The returned reply carries no error state of its own: the runner records
-/// the body's failed state with it as it would for the body. Call this only
-/// for a failed body; a successful legacy body keeps the shared limits
-/// ([`cut_legacy`]).
+/// the body's failed state with it as it would for the body. Call this with
+/// the host's limit for failed results for a failed body, or with its limit
+/// for successful results for a successful body; a body with no host limit
+/// of its kind keeps the shared limits ([`cut_legacy`]).
 pub fn cut_legacy_for_host(
     body: &Value,
     limit: &HostErrorLimit,
@@ -1825,6 +1855,54 @@ mod tests {
         let cut = cut_for_host(&mut reply, &byte_host());
         assert!(host_text(&reply).len() <= 49_115);
         (reply, cut)
+    }
+
+    #[test]
+    fn a_successful_text_reply_is_fitted_to_the_hosts_success_limit_and_a_failed_one_to_its_failure_limit(
+    ) {
+        // A host that cuts successful results at 10,240 UTF-8 bytes and failed
+        // results at 49,115, both of text parts joined by one `\n`.
+        let succeeded = HostErrorLimit::new(HostUnit::Utf8Bytes, 10_240, "\n");
+        let failed_limit = byte_host();
+
+        // At the success limit the reply is unchanged; one byte over, it is
+        // cut so that what the host measures fills its limit exactly.
+        let mut reply = ToolResult::new(vec![text("x".repeat(10_240))]);
+        assert_eq!(
+            cut_for_host_limits(&mut reply, Some(&failed_limit), Some(&succeeded)),
+            None
+        );
+        let mut reply = ToolResult::new(vec![text("x".repeat(5_000)), text("y".repeat(5_240))]);
+        let cut = cut_for_host_limits(&mut reply, Some(&failed_limit), Some(&succeeded)).unwrap();
+        assert_eq!(host_text(&reply).len(), 10_240);
+        assert_eq!(cut.lines_omitted, 0);
+        assert_eq!(reply.is_error, None);
+        assert_eq!(reply.content.last(), Some(&note_line(0, cut.bytes_omitted)));
+
+        // The same reply failed is within the failure limit and unchanged.
+        let mut reply = failed(vec![text("x".repeat(5_000)), text("y".repeat(5_240))]);
+        assert_eq!(
+            cut_for_host_limits(&mut reply, Some(&failed_limit), Some(&succeeded)),
+            None
+        );
+
+        // With no success limit a successful reply keeps the shared limits,
+        // which is what `cut_for_host` does for it.
+        let mut reply = ToolResult::new(vec![text("x".repeat(20_000))]);
+        assert_eq!(
+            cut_for_host_limits(&mut reply, Some(&failed_limit), None),
+            None
+        );
+        let mut reply = ToolResult::new(vec![text("x".repeat(20_000))]);
+        assert_eq!(cut_for_host(&mut reply, &failed_limit), None);
+
+        // A successful reply with a part that isn't text keeps the shared
+        // limits even with a success limit.
+        let mut reply = ToolResult::new(vec![text("x".repeat(20_000)), image()]);
+        assert_eq!(
+            cut_for_host_limits(&mut reply, Some(&failed_limit), Some(&succeeded)),
+            None
+        );
     }
 
     #[test]

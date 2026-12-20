@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.10.48
+
+- `tool_result_limit::cut_for_host_limits(result, failed, succeeded)` fits a
+  failed text-only reply to the host's limit for failed results and any other
+  text-only reply to its limit for successful results, as CONTRACT §11.3.1's
+  "A host's own limit for successful results" requires. 0.10.47 named
+  `cut_for_host` for it, which applies a host limit to failed replies only.
+  `cut_for_host` is unchanged; `cut_legacy_for_host` documents that it takes
+  either limit. The contract now names `cut_for_host_limits`.
+
 ## 0.10.47
 
 - CONTRACT §11.3.1 gains "A host's own limit for successful results": a runner

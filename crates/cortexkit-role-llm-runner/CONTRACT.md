@@ -9364,8 +9364,9 @@ tool-provider defines.
     its `\n`; a runner that renders the result first measures the rendered
     text; the cut keeps the start, never splits a character or a `\r\n` pair,
     and is made once, to the smaller of the two budgets, by the same shared
-    cut (`tool_result_limit::cut_for_host`). A result that fits both limits is
-    unchanged.
+    cut (`tool_result_limit::cut_for_host_limits`, given the host's limit for
+    successful results beside its limit for failed ones). A result that fits
+    both limits is unchanged.
   - The note text and the stored `cut` facts are the ones above: the counts
     land in the display tool result's `cut` member, and `lines_omitted` and
     `bytes_omitted` count lines and UTF-8 bytes of the measured result. The
