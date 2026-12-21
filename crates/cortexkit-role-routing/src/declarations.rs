@@ -166,11 +166,23 @@ impl DemandDefaults {
 /// The most Unicode scalar values a consumer title may hold.
 pub const MAX_CONSUMER_TITLE_CHARS: usize = 60;
 
+/// The most Unicode scalar values a consumer description may hold.
+pub const MAX_CONSUMER_DESCRIPTION_CHARS: usize = 120;
+
 /// Whether `title` is a valid consumer title: 1 to [`MAX_CONSUMER_TITLE_CHARS`]
 /// Unicode scalar values on one line, with no control character (C0, DEL or C1).
 pub fn is_consumer_title(title: &str) -> bool {
-    let count = title.chars().count();
-    (1..=MAX_CONSUMER_TITLE_CHARS).contains(&count) && !title.chars().any(char::is_control)
+    is_consumer_text(title, MAX_CONSUMER_TITLE_CHARS)
+}
+
+/// Whether `description` is valid: 1 to [`MAX_CONSUMER_DESCRIPTION_CHARS`]
+/// Unicode scalar values on one line, with no control character (C0, DEL or C1).
+pub fn is_consumer_description(description: &str) -> bool {
+    is_consumer_text(description, MAX_CONSUMER_DESCRIPTION_CHARS)
+}
+
+fn is_consumer_text(text: &str, max_chars: usize) -> bool {
+    (1..=max_chars).contains(&text.chars().count()) && !text.chars().any(char::is_control)
 }
 
 /// One consumer owned by the module whose catalog entry carries it.
@@ -183,12 +195,17 @@ pub struct ConsumerDeclaration {
     /// advertising `consumer_titles`. A dotted child never takes its parent's.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
+    /// One-line summary for this consumer, declared only toward a router
+    /// advertising `consumer_descriptions`. A dotted child never takes its parent's.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
     #[serde(flatten)]
     pub defaults: DemandDefaults,
-    // Remembers an explicit `title: null`, so typed validation for a reader
-    // without `consumer_titles` still refuses it. Never a wire member.
+    // Keep explicit nulls so typed validation still refuses ungated members.
     #[serde(skip)]
     title_present: bool,
+    #[serde(skip)]
+    description_present: bool,
 }
 
 impl<'de> Deserialize<'de> for ConsumerDeclaration {
@@ -204,6 +221,8 @@ impl<'de> Deserialize<'de> for ConsumerDeclaration {
             name: String,
             #[serde(default, deserialize_with = "present")]
             title: Option<Option<String>>,
+            #[serde(default, deserialize_with = "present")]
+            description: Option<Option<String>>,
             #[serde(flatten)]
             defaults: DemandDefaults,
         }
@@ -212,6 +231,8 @@ impl<'de> Deserialize<'de> for ConsumerDeclaration {
             name: wire.name,
             title_present: wire.title.is_some(),
             title: wire.title.flatten(),
+            description_present: wire.description.is_some(),
+            description: wire.description.flatten(),
             defaults: wire.defaults,
         })
     }
@@ -219,7 +240,10 @@ impl<'de> Deserialize<'de> for ConsumerDeclaration {
 
 impl PartialEq for ConsumerDeclaration {
     fn eq(&self, other: &Self) -> bool {
-        self.name == other.name && self.title == other.title && self.defaults == other.defaults
+        self.name == other.name
+            && self.title == other.title
+            && self.description == other.description
+            && self.defaults == other.defaults
     }
 }
 impl Eq for ConsumerDeclaration {}
@@ -229,8 +253,10 @@ impl ConsumerDeclaration {
         Self {
             name: name.into(),
             title: None,
+            description: None,
             defaults: DemandDefaults::default(),
             title_present: false,
+            description_present: false,
         }
     }
     pub fn with_defaults(mut self, defaults: DemandDefaults) -> Self {
@@ -242,6 +268,14 @@ impl ConsumerDeclaration {
     pub fn with_title(mut self, title: impl Into<String>) -> Self {
         self.title_present = true;
         self.title = Some(title.into());
+        self
+    }
+
+    /// Set the consumer's own description. Validation checks it with
+    /// [`is_consumer_description`]; this builder does not.
+    pub fn with_description(mut self, description: impl Into<String>) -> Self {
+        self.description_present = true;
+        self.description = Some(description.into());
         self
     }
 }
@@ -291,6 +325,7 @@ impl ConsumerDeclarations {
     /// Priority independently requires `consumer_priority`, including null.
     /// Workload independently requires `select_workload`, including null.
     /// Title independently requires `consumer_titles`, including null.
+    /// Description independently requires `consumer_descriptions`, including null.
     pub fn validate_serving<C: AsRef<str>>(
         &self,
         capabilities: &[C],
@@ -308,6 +343,9 @@ impl ConsumerDeclarations {
             }
             if consumer.title_present && consumer.title.is_none() {
                 value["consumers"][index]["title"] = Value::Null;
+            }
+            if consumer.description_present && consumer.description.is_none() {
+                value["consumers"][index]["description"] = Value::Null;
             }
         }
         parse_consumer_declarations_serving(&value, capabilities)?;
@@ -661,7 +699,13 @@ pub fn parse_consumer_declarations_serving<C: AsRef<str>>(
     value: &Value,
     capabilities: &[C],
 ) -> Result<ConsumerDeclarations, DeclarationError> {
+    use crate::capabilities::{
+        CONSUMER_DECLARATIONS, CONSUMER_DESCRIPTIONS, CONSUMER_PRIORITY, CONSUMER_TITLES,
+        SELECT_WORKLOAD,
+    };
+
     let invalid = |field: String| DeclarationError::InvalidField { field };
+    let serves = |group| capabilities.iter().any(|cap| cap.as_ref() == group);
     let object = value.as_object().ok_or_else(|| invalid("$".into()))?;
     if let Some(field) = object
         .keys()
@@ -697,32 +741,18 @@ pub fn parse_consumer_declarations_serving<C: AsRef<str>>(
         if !names.insert(name) {
             return Err(DeclarationError::DuplicateName { name: name.into() });
         }
-        let extended = capabilities
-            .iter()
-            .any(|cap| cap.as_ref() == crate::capabilities::CONSUMER_DECLARATIONS);
-        let workload_enabled = capabilities
-            .iter()
-            .any(|cap| cap.as_ref() == crate::capabilities::SELECT_WORKLOAD);
+        let extended = serves(CONSUMER_DECLARATIONS);
+        let workload_enabled = serves(SELECT_WORKLOAD);
         let extensions = ["iq", "ladder", "placement", "selectors", "kind"];
-        if let Some(field) = fields.keys().find(|key| {
-            key.as_str() != "name"
-                && if key.as_str() == "priority" {
-                    !capabilities
-                        .iter()
-                        .any(|cap| cap.as_ref() == crate::capabilities::CONSUMER_PRIORITY)
-                } else if key.as_str() == "workload" {
-                    !workload_enabled
-                } else if key.as_str() == "title" {
-                    !capabilities
-                        .iter()
-                        .any(|cap| cap.as_ref() == crate::capabilities::CONSUMER_TITLES)
-                } else if key.as_str() == "harness_capabilities" {
-                    true
-                } else if extensions.contains(&key.as_str()) {
-                    !extended
-                } else {
-                    !REQUIREMENT_FIELDS.contains(&key.as_str())
-                }
+        if let Some(field) = fields.keys().find(|key| match key.as_str() {
+            "name" => false,
+            "priority" => !serves(CONSUMER_PRIORITY),
+            "workload" => !workload_enabled,
+            "title" => !serves(CONSUMER_TITLES),
+            "description" => !serves(CONSUMER_DESCRIPTIONS),
+            "harness_capabilities" => true,
+            key if extensions.contains(&key) => !extended,
+            key => !REQUIREMENT_FIELDS.contains(&key),
         }) {
             return Err(DeclarationError::UnknownMember {
                 field: format!("{path}.{field}"),
@@ -737,6 +767,7 @@ pub fn parse_consumer_declarations_serving<C: AsRef<str>>(
             "kind",
             "priority",
             "title",
+            "description",
         ] {
             demands.remove(field);
         }
@@ -744,9 +775,17 @@ pub fn parse_consumer_declarations_serving<C: AsRef<str>>(
             serde_json::from_value::<ConsumerPriority>(priority.clone())
                 .map_err(|_| invalid(format!("{path}.priority")))?;
         }
-        if let Some(title) = fields.get("title").filter(|value| !value.is_null()) {
-            if !title.as_str().is_some_and(is_consumer_title) {
-                return Err(invalid(format!("{path}.title")));
+        for (field, max_chars) in [
+            ("title", MAX_CONSUMER_TITLE_CHARS),
+            ("description", MAX_CONSUMER_DESCRIPTION_CHARS),
+        ] {
+            if let Some(value) = fields.get(field).filter(|value| !value.is_null()) {
+                if !value
+                    .as_str()
+                    .is_some_and(|text| is_consumer_text(text, max_chars))
+                {
+                    return Err(invalid(format!("{path}.{field}")));
+                }
             }
         }
         if demands.get("iq").is_none_or(Value::is_null) {
@@ -765,7 +804,7 @@ pub fn parse_consumer_declarations_serving<C: AsRef<str>>(
         let decoded: DemandDefaults = serde_json::from_value(Value::Object(
             fields
                 .iter()
-                .filter(|(key, _)| key.as_str() != "name" && key.as_str() != "title")
+                .filter(|(key, _)| !matches!(key.as_str(), "name" | "title" | "description"))
                 .map(|(k, v)| (k.clone(), v.clone()))
                 .collect(),
         ))
@@ -1299,5 +1338,98 @@ mod tests {
         }
         let decoded: ConsumerDeclarations = serde_json::from_value(titled(Value::Null)).unwrap();
         decoded.validate_serving(&TITLES).unwrap();
+    }
+
+    const DESCRIPTIONS: [&str; 1] = [crate::capabilities::CONSUMER_DESCRIPTIONS];
+
+    fn described(description: Value) -> Value {
+        json!({"consumers": [{"name": "example.review", "description": description}]})
+    }
+
+    #[test]
+    fn consumer_description_is_unknown_without_its_group_even_when_null() {
+        let expected = DeclarationError::UnknownMember {
+            field: "consumers[0].description".into(),
+        };
+        for description in [json!("Review code changes."), Value::Null] {
+            let value = described(description);
+            assert_eq!(parse_consumer_declarations(&value).unwrap_err(), expected);
+            assert_eq!(
+                parse_consumer_declarations_serving(&value, &TITLES).unwrap_err(),
+                expected
+            );
+            let decoded: ConsumerDeclarations = serde_json::from_value(value).unwrap();
+            assert_eq!(decoded.validate().unwrap_err(), expected);
+            assert_eq!(decoded.validate_serving(&TITLES).unwrap_err(), expected);
+        }
+    }
+
+    #[test]
+    fn consumer_description_counts_unicode_scalars_and_rejects_controls() {
+        let boundary = "界é".repeat(60);
+        assert_eq!(MAX_CONSUMER_DESCRIPTION_CHARS, 120);
+        for valid in ["é".into(), boundary.clone()] {
+            assert!(is_consumer_description(&valid));
+            let input = described(json!(valid));
+            let parsed = parse_consumer_declarations_serving(&input, &DESCRIPTIONS).unwrap();
+            assert_eq!(
+                parsed.consumers[0].description.as_deref(),
+                Some(valid.as_str())
+            );
+        }
+        let expected = Err(DeclarationError::InvalidField {
+            field: "consumers[0].description".into(),
+        });
+        for invalid in [
+            format!("{boundary}é"),
+            "".into(),
+            "a\nb".into(),
+            "a\u{7f}b".into(),
+            "a\u{9f}b".into(),
+        ] {
+            assert!(!is_consumer_description(&invalid), "{invalid:?}");
+            assert_eq!(
+                parse_consumer_declarations_serving(&described(json!(invalid)), &DESCRIPTIONS),
+                expected,
+                "{invalid:?}"
+            );
+        }
+        assert_eq!(
+            parse_consumer_declarations_serving(&described(json!(42)), &DESCRIPTIONS),
+            expected
+        );
+    }
+
+    #[test]
+    fn consumer_description_null_is_omitted_on_the_wire() {
+        let absent = json!({"consumers": [{"name": "example.review"}]});
+        let parsed =
+            parse_consumer_declarations_serving(&described(Value::Null), &DESCRIPTIONS).unwrap();
+        assert_eq!(parsed.consumers[0].description, None);
+        assert_eq!(serde_json::to_value(&parsed).unwrap(), absent);
+        assert_eq!(parsed, parse_consumer_declarations(&absent).unwrap());
+        parsed.validate_serving(&DESCRIPTIONS).unwrap();
+    }
+
+    #[test]
+    fn consumer_description_and_title_are_independent() {
+        let description = " Review code changes. ";
+        let described = ConsumerDeclaration::new("example.review").with_description(description);
+        let titled = ConsumerDeclaration::new("example.review").with_title("Review");
+        let description_only = ConsumerDeclarations::new().with_consumers(vec![described.clone()]);
+        description_only.validate_serving(&DESCRIPTIONS).unwrap();
+        assert_eq!(description_only.consumers[0].title, None);
+        assert_eq!(
+            serde_json::to_value(&description_only).unwrap(),
+            json!({"consumers": [{"name": "example.review", "description": description}]})
+        );
+        ConsumerDeclarations::new()
+            .with_consumers(vec![titled])
+            .validate_serving(&TITLES)
+            .unwrap();
+        let both = ConsumerDeclarations::new().with_consumers(vec![described.with_title("Review")]);
+        both.validate_serving(&[TITLES[0], DESCRIPTIONS[0]])
+            .unwrap();
+        assert_eq!(both.consumers[0].description.as_deref(), Some(description));
     }
 }

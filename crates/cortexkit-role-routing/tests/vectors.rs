@@ -31,6 +31,8 @@ use cortexkit_role_routing::{
 use serde::{de::DeserializeOwned, Serialize};
 use serde_json::{json, Value};
 
+#[path = "vectors/descriptions.rs"]
+mod descriptions;
 #[path = "vectors/harness_capabilities.rs"]
 mod harness_capabilities;
 #[path = "vectors/registration.rs"]
@@ -46,6 +48,7 @@ mod workload;
 const FILES: &[&str] = &[
     "account-spend-limit.json",
     "consumer-declarations.json",
+    "consumer-descriptions.json",
     "consumer-titles.json",
     "consumers-and-placement.json",
     "open-sets.json",

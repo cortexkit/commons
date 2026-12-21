@@ -336,8 +336,8 @@ Placement no longer reads these, but `route.account_for`, a runner's
 ## 4. `role.describe`
 
 - [pinned] Params are `{}`. The answer (`describe::RoleDescribe`) is
-  `{role: "routing", version: 1, ops, consumers: [{id, priced_only, title?}],
-  requirement_fields, detail_supported, capabilities?}`.
+  `{role: "routing", version: 1, ops, consumers: [{id, priced_only, title?,
+  description?}], requirement_fields, detail_supported, capabilities?}`.
 - [pinned] `ops` lists every op the provider serves, at least
   `REQUIRED_OPS`.
 - [pinned] `consumers` lists every consumer id in the provider's
@@ -351,6 +351,13 @@ Placement no longer reads these, but `route.account_for`, a runner's
   `consumer_titles` sends it. It is left out when the consumer declares no
   title, including a dotted child whose parent declares one, and for a name
   found only in operator configuration. A reader decodes it left out as no title.
+- [pinned] `description` is the consumer's own description from its accepted
+  declaration (§16.1.4), passed through unchanged. Only a provider advertising
+  `consumer_descriptions` sends it. It is left out when the consumer declares
+  none, including a dotted child whose parent declares one, and for a name
+  found only in operator configuration. Its presence does not depend on
+  `title`. A reader decodes it left out as no description; older readers
+  ignore the member.
 - [pinned] `requirement_fields` lists every requirement member the provider
   reads. A `routing/v1` provider reads the members in `select::REQUIREMENT_FIELDS`
   except optional members it does not serve (§5.1).
@@ -364,6 +371,7 @@ Placement no longer reads these, but `route.account_for`, a runner's
     and `kind`, including the attested module-root rule (§16.1).
   - `consumer_priority`: independently gated scheduling priority (§16.1.1).
   - `consumer_titles`: independently gated consumer titles (§16.1.3).
+  - `consumer_descriptions`: independently gated consumer descriptions (§16.1.4).
   - `runner_harness_facts`: per-harness `starts_sessions` and `capabilities`
     (§16.2).
   - `decision_harness`: decisions bind `{module, harness}` in the existing
@@ -2826,6 +2834,28 @@ breaking release, after callers have migrated to `route.select`.
   title, preserving the exact wire bytes of existing declarations.
 - [pinned] Routing passes each accepted title through on `role.describe`
   (§4). A title never affects admission, ownership, defaults or selection.
+
+#### 16.1.4 Consumer descriptions — group `consumer_descriptions`
+
+- [pinned] The flattened consumer declaration additionally admits optional
+  `description: string`, a human-readable summary of the consumer's task.
+  Any consumer may declare one, with or without a `title`. A description is
+  one line of 1 to 120 Unicode scalar values with no control character: no
+  C0 (including `\n`, `\r` and `\t`), no DEL and no C1. An empty string or
+  any other non-null type is invalid, and the declaration is refused as
+  `InvalidField` naming `consumers[i].description`. Null or omission means
+  the consumer declares no description. A dotted child does not inherit
+  its parent's description.
+- [pinned] `consumer_descriptions` is independent of `consumer_titles` and
+  the other declaration groups. Modules declare `description` only after
+  the live router advertises `consumer_descriptions` in `role.describe`.
+  `parse_consumer_declarations` and typed `validate()` reject the member by
+  name, even when null. Serving parsers and `validate_serving` accept it only
+  with this group. Presence metadata preserves null through typed serving
+  validation without emitting a new wire member. Serializers omit absent
+  descriptions, preserving the exact wire bytes of existing declarations.
+- [pinned] Routing passes each accepted description through on `role.describe`
+  (§4). A description never affects admission, ownership, defaults or selection.
 
 ### 16.2 `runner_harness_facts` and shared exclusion specs
 

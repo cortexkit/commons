@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.10.4
+
+- Add `consumer_descriptions`, an optional capability independent of
+  `consumer_titles`. Consumers can declare a one-line description of 1 to
+  120 Unicode scalar values. Routing returns it unchanged on `role.describe`;
+  dotted children do not inherit it. Adds `with_description` builders and
+  `consumer-descriptions.json` vectors.
+
 ## 0.10.3
 
 - Add the `catalog_withdrawn` and `routing_not_ready` refusals. Both are
