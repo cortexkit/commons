@@ -1,0 +1,352 @@
+use super::SandboxProfile;
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+use super::{
+    canonicalize_path, canonicalize_required_dir, validate_absolute, validate_normalized,
+    SandboxProfileError,
+};
+use serde::{de, Deserialize, Deserializer, Serialize};
+use std::fmt;
+use std::marker::PhantomData;
+use std::path::PathBuf;
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+use std::path::{Component, Path};
+
+pub(crate) const PROFILE_ENVELOPE_VERSION: u32 = 2;
+
+/// Seatbelt denies Unix connects to `directory/<folder_prefix>*/<endpoint_name>`,
+/// except for exact entries in `allowed`. The wildcard spans at most one folder
+/// component. Exceptions do not override other socket or network denies.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[non_exhaustive]
+#[serde(deny_unknown_fields)]
+pub struct NestedSocketScope {
+    pub directory: PathBuf,
+    pub folder_prefix: String,
+    pub endpoint_name: String,
+    pub allowed: Vec<PathBuf>,
+}
+
+impl NestedSocketScope {
+    /// Describe a scope. The launcher checks its pattern and paths before use.
+    pub fn new(
+        directory: PathBuf,
+        folder_prefix: impl Into<String>,
+        endpoint_name: impl Into<String>,
+        allowed: Vec<PathBuf>,
+    ) -> Self {
+        Self {
+            directory,
+            folder_prefix: folder_prefix.into(),
+            endpoint_name: endpoint_name.into(),
+            allowed,
+        }
+    }
+}
+
+/// Opt-in rules for a v2 launch envelope. This does not change `SandboxProfile`
+/// or the serialization of profiles sent without the envelope.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[non_exhaustive]
+#[serde(deny_unknown_fields)]
+pub struct SandboxOptionalRules {
+    /// Additional Seatbelt scopes. Linux reports Unix connects as unenforced.
+    #[serde(
+        default,
+        deserialize_with = "named_list",
+        skip_serializing_if = "Vec::is_empty"
+    )]
+    pub nested_socket_scopes: Vec<NestedSocketScope>,
+    /// Exact outbound Seatbelt loopback TCP exceptions, including under `Off`.
+    /// Linux does not open ports in the isolated network namespace.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub loopback_tcp_connect_allow: Vec<u16>,
+    /// Existing regular files granted exact read access but not writes on
+    /// Seatbelt. Linux requires a read-only bind and refuses if it cannot apply it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub read_only_files: Vec<PathBuf>,
+}
+
+impl SandboxOptionalRules {
+    /// Serialize a named v2 envelope for the launcher's existing profile fd or
+    /// file. Requires a v2-capable launcher. Opting in also enables configured
+    /// loopback TCP denies in relaxed Seatbelt profiles, even for empty rules.
+    pub fn with_profile<'a>(&'a self, profile: &'a SandboxProfile) -> impl Serialize + 'a {
+        #[derive(Serialize)]
+        struct Envelope<'a> {
+            v: u32,
+            profile: &'a SandboxProfile,
+            rules: &'a SandboxOptionalRules,
+        }
+        Envelope {
+            v: PROFILE_ENVELOPE_VERSION,
+            profile,
+            rules: self,
+        }
+    }
+
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    pub(crate) fn validate(&self, profile: &SandboxProfile) -> Result<(), SandboxProfileError> {
+        if self.loopback_tcp_connect_allow.contains(&0)
+            || profile.loopback_tcp_connect_deny.contains(&0)
+        {
+            return Err(SandboxProfileError::new(
+                "loopback TCP ports must be nonzero",
+            ));
+        }
+        if self
+            .loopback_tcp_connect_allow
+            .iter()
+            .any(|port| profile.loopback_tcp_connect_deny.contains(port))
+        {
+            return Err(SandboxProfileError::new(
+                "a loopback TCP port cannot be both allowed and denied",
+            ));
+        }
+        for (index, scope) in self.nested_socket_scopes.iter().enumerate() {
+            scope.validate()?;
+            if self.nested_socket_scopes[..index].iter().any(|other| {
+                other.directory == scope.directory
+                    && other.endpoint_name == scope.endpoint_name
+                    && (other.folder_prefix.starts_with(&scope.folder_prefix)
+                        || scope.folder_prefix.starts_with(&other.folder_prefix))
+            }) {
+                return Err(SandboxProfileError::new(
+                    "nested socket scope patterns overlap",
+                ));
+            }
+        }
+        for file in &self.read_only_files {
+            validate_absolute(file, "read_only_files")?;
+            validate_normalized(file, "read_only_files")?;
+        }
+        Ok(())
+    }
+
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    pub(crate) fn canonicalize(
+        &mut self,
+        profile: &SandboxProfile,
+    ) -> Result<(), SandboxProfileError> {
+        self.validate(profile)?;
+        for scope in &mut self.nested_socket_scopes {
+            let directory = canonicalize_required_dir(
+                scope.directory.clone(),
+                "nested_socket_scopes.directory",
+            )?;
+            for path in &mut scope.allowed {
+                let relative = path
+                    .strip_prefix(&scope.directory)
+                    .expect("validated nested endpoint");
+                let expected = directory.join(relative);
+                // A symlink within the pattern must not move an exception to
+                // a different folder or endpoint.
+                if canonicalize_path(path).ok().as_deref() != Some(&expected)
+                    || !std::fs::symlink_metadata(&expected).is_ok_and(|metadata| {
+                        use std::os::unix::fs::FileTypeExt;
+                        metadata.file_type().is_socket()
+                    })
+                {
+                    return Err(SandboxProfileError::new(format!(
+                        "nested socket exception is not an existing socket at its canonical endpoint: {}",
+                        path.display()
+                    )));
+                }
+                *path = expected;
+            }
+            scope.directory = directory;
+        }
+        for file in &mut self.read_only_files {
+            let canonical = canonicalize_path(file).map_err(|error| {
+                SandboxProfileError::new(format!(
+                    "cannot resolve read-only file {}: {error}",
+                    file.display()
+                ))
+            })?;
+            if !canonical.is_file()
+                || !std::fs::symlink_metadata(&*file).is_ok_and(|metadata| metadata.is_file())
+            {
+                return Err(SandboxProfileError::new(format!(
+                    "read-only path is not a regular file: {}",
+                    file.display()
+                )));
+            }
+            *file = canonical;
+        }
+        self.validate(profile)
+    }
+}
+
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+impl NestedSocketScope {
+    fn validate(&self) -> Result<(), SandboxProfileError> {
+        validate_absolute(&self.directory, "nested_socket_scopes.directory")?;
+        validate_normalized(&self.directory, "nested_socket_scopes.directory")?;
+        let literal_component = |text: &str| {
+            !matches!(text, "" | "." | "..")
+                && !text.contains(['/', '\\', '*', '?', '[', ']'])
+                && !text.chars().any(char::is_control)
+        };
+        if !literal_component(&self.folder_prefix) || !literal_component(&self.endpoint_name) {
+            return Err(SandboxProfileError::new(
+                "nested socket scope requires a literal folder prefix and endpoint name",
+            ));
+        }
+        for path in &self.allowed {
+            validate_normalized(path, "nested_socket_scopes.allowed")?;
+            if !self.matches(path) {
+                return Err(SandboxProfileError::new(
+                    "socket exception does not match its nested scope",
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    fn matches(&self, path: &Path) -> bool {
+        let Ok(relative) = path.strip_prefix(&self.directory) else {
+            return false;
+        };
+        let mut components = relative.components();
+        matches!(
+            (components.next(), components.next(), components.next()),
+            (Some(Component::Normal(folder)), Some(Component::Normal(endpoint)), None)
+                if folder.to_str().is_some_and(|s| s.starts_with(&self.folder_prefix))
+                    && endpoint == self.endpoint_name.as_str()
+        )
+    }
+}
+
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ProfileV2 {
+    #[serde(rename = "v")]
+    pub _version: u32,
+    pub profile: Named<SandboxProfile>,
+    pub rules: Named<SandboxOptionalRules>,
+}
+
+/// The embedded v1 value still uses the v1 model, but positional struct
+/// encodings accepted by Serde's v1 decoder are not part of the v2 protocol.
+/// Run this shape check on the original bytes, after typed field validation.
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+pub(crate) fn require_nested_profile_objects(bytes: &[u8]) -> serde_json::Result<()> {
+    use super::{LinuxMountPolicy, ReadableNames, SocketScope};
+
+    #[derive(Deserialize)]
+    struct Envelope {
+        #[serde(rename = "profile")]
+        _profile: Named<ProfileObjects>,
+    }
+
+    #[derive(Deserialize)]
+    struct ProfileObjects {
+        #[serde(default, rename = "data_policy")]
+        _data: Option<Named<DataObjects>>,
+        #[serde(default, rename = "socket_scope")]
+        _socket: Option<Named<SocketScope>>,
+        #[serde(default, rename = "linux_mounts")]
+        _mounts: Option<Named<LinuxMountPolicy>>,
+    }
+
+    #[derive(Deserialize)]
+    struct DataObjects {
+        #[serde(default, rename = "readable_names_in")]
+        _names: Option<Named<ReadableNames>>,
+    }
+
+    serde_json::from_slice::<Named<Envelope>>(bytes).map(drop)
+}
+
+/// Derive checks duplicate and unknown fields. Require maps as well: derive
+/// would otherwise accept positional sequences for struct values.
+pub(crate) struct Named<T>(pub T);
+
+impl<'de, T: Deserialize<'de>> Deserialize<'de> for Named<T> {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct MapOnly<T>(PhantomData<T>);
+        impl<'de, T: Deserialize<'de>> de::Visitor<'de> for MapOnly<T> {
+            type Value = Named<T>;
+
+            fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+                formatter.write_str("an object with named fields")
+            }
+
+            fn visit_map<M: de::MapAccess<'de>>(self, map: M) -> Result<Self::Value, M::Error> {
+                T::deserialize(de::value::MapAccessDeserializer::new(map)).map(Named)
+            }
+        }
+        deserializer.deserialize_map(MapOnly(PhantomData))
+    }
+}
+
+fn named_list<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Vec<NestedSocketScope>, D::Error> {
+    Vec::<Named<NestedSocketScope>>::deserialize(deserializer)
+        .map(|scopes| scopes.into_iter().map(|Named(scope)| scope).collect())
+}
+
+#[cfg(all(test, any(target_os = "macos", target_os = "linux")))]
+#[test]
+fn sandbox_v2_rejects_conflicting_ports_and_ambiguous_socket_scopes() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let mut profile = SandboxProfile::build(
+        vec![],
+        vec![],
+        vec![],
+        vec![],
+        vec![],
+        vec![],
+        vec![],
+        root.clone(),
+    )
+    .unwrap();
+    let mut rules = SandboxOptionalRules::default();
+    profile.loopback_tcp_connect_deny = vec![4100];
+    rules.loopback_tcp_connect_allow = vec![4100];
+    assert!(rules
+        .validate(&profile)
+        .unwrap_err()
+        .to_string()
+        .contains("both allowed and denied"));
+    rules.loopback_tcp_connect_allow = vec![4200];
+    let scope = |prefix, name, allowed| NestedSocketScope::new(root.clone(), prefix, name, allowed);
+    rules.nested_socket_scopes = vec![
+        scope("call-", "endpoint.sock", vec![]),
+        scope("call-own", "endpoint.sock", vec![]),
+    ];
+    assert!(rules
+        .validate(&profile)
+        .unwrap_err()
+        .to_string()
+        .contains("overlap"));
+    for (prefix, name) in [
+        ("call-*", "endpoint.sock"),
+        ("call-", "*.sock"),
+        ("", "endpoint.sock"),
+        ("call-", "more/endpoint.sock"),
+    ] {
+        rules.nested_socket_scopes = vec![scope(prefix, name, vec![])];
+        assert!(rules.validate(&profile).is_err());
+    }
+    for path in [
+        "different/endpoint.sock",
+        "call-own/site/endpoint.sock",
+        "call-own/endpointXsock",
+        "endpoint.sock",
+    ] {
+        rules.nested_socket_scopes = vec![scope("call-", "endpoint.sock", vec![root.join(path)])];
+        assert!(rules.validate(&profile).is_err(), "accepted {path}");
+    }
+    rules.nested_socket_scopes = vec![
+        scope(
+            "call-",
+            "endpoint.sock",
+            vec![root.join("call-/endpoint.sock")],
+        ),
+        scope("other-", "endpoint.sock", vec![]),
+    ];
+    rules.validate(&profile).unwrap();
+}

@@ -4,7 +4,9 @@ use super::test_support::{
     self, AccessFs, BitFlags, DescriptorRole, LandlockPath, ListedReadChild, ReadDirectoryLister,
     Reentry, Scope,
 };
-use crate::{NetworkPolicy, ReadPolicy, ReadableNames, SandboxProfile, SocketScope};
+use crate::{
+    NetworkPolicy, ReadPolicy, ReadableNames, SandboxOptionalRules, SandboxProfile, SocketScope,
+};
 use std::fmt::Write;
 #[cfg(target_os = "linux")]
 use std::path::Path;
@@ -101,7 +103,12 @@ fn seatbelt_rules_match_original_profiles() {
             .get("network")
             .is_none());
         writeln!(rendered, "=== {} ===", fixture.label()).unwrap();
-        rendered.push_str(&seatbelt::render_profile(&profile).unwrap());
+        let legacy = seatbelt::render_profile(&profile).unwrap();
+        assert_eq!(
+            seatbelt::render(&profile, Some(&SandboxOptionalRules::default()), &[]).unwrap(),
+            legacy
+        );
+        rendered.push_str(&legacy);
     }
     assert_eq!(rendered, include_str!("golden/seatbelt.golden"));
 }
@@ -114,7 +121,75 @@ fn seatbelt_network_off_is_the_final_rule_for_every_profile() {
         profile.network = NetworkPolicy::Off;
         let isolated = seatbelt::render_profile(&profile).unwrap();
         assert_eq!(isolated, format!("{inherited}(deny network*)\n"));
+        assert_eq!(
+            seatbelt::render(&profile, Some(&SandboxOptionalRules::default()), &[]).unwrap(),
+            isolated
+        );
     }
+}
+
+#[test]
+fn sandbox_v2_seatbelt_profile_appends_exact_rules() {
+    use crate::NestedSocketScope;
+
+    let mut profile = seatbelt_fixture(ProfileFixture::DenyList);
+    profile.loopback_tcp_connect_deny = vec![4100];
+    profile.network = NetworkPolicy::Off;
+    let rules = SandboxOptionalRules {
+        nested_socket_scopes: vec![NestedSocketScope::new(
+            "/fixture/task".into(),
+            "call-",
+            "endpoint.sock",
+            vec!["/fixture/task/call-own/endpoint.sock".into()],
+        )],
+        loopback_tcp_connect_allow: vec![4200],
+        read_only_files: vec!["/fixture/data/public-marker".into()],
+    };
+    let legacy = seatbelt::render_profile(&profile).unwrap();
+    assert!(legacy.contains("(deny network-outbound (path \"/fixture/socket\"))\n"));
+    assert!(legacy.contains("temp.gh-read.sock"));
+    assert!(!legacy.contains("localhost:4100"));
+    assert_eq!(
+        seatbelt::render(&profile, Some(&rules), &[]).unwrap(),
+        format!(
+            "{}{}",
+            legacy.strip_suffix("(deny network*)\n").unwrap(),
+            include_str!("golden/seatbelt-v2-rules.golden")
+        ),
+    );
+    assert_eq!(
+        seatbelt::render(&profile, Some(&SandboxOptionalRules::default()), &[]).unwrap(),
+        legacy.replace(
+            "(deny network*)\n",
+            "(deny network-outbound (remote tcp \"localhost:4100\"))\n(deny network*)\n"
+        ),
+    );
+}
+
+#[cfg(feature = "test-support")]
+#[test]
+fn sandbox_v2_seatbelt_preview_uses_launch_validation() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().canonicalize().unwrap();
+    let file = root.join("input.txt");
+    std::fs::write(&file, b"sample").unwrap();
+    let mut profile =
+        SandboxProfile::build(vec![], vec![], vec![], vec![], vec![], vec![], vec![], root)
+            .unwrap();
+    let mut rules = SandboxOptionalRules {
+        read_only_files: vec![file.clone()],
+        ..Default::default()
+    };
+    let source = crate::test_support::render_seatbelt_v2(&profile, &rules, &[]).unwrap();
+    assert!(source.ends_with(&format!(
+        "(deny file-write* (literal \"{}\"))\n",
+        file.display()
+    )));
+    std::fs::write(&file, b"preview did not apply the rule").unwrap();
+    profile.loopback_tcp_connect_deny = vec![4200];
+    rules.loopback_tcp_connect_allow = vec![4200];
+    let error = crate::test_support::render_seatbelt_v2(&profile, &rules, &[]).unwrap_err();
+    assert!(error.contains("both allowed and denied"));
 }
 
 #[test]
@@ -147,7 +222,7 @@ fn seatbelt_caller_checks_keep_marker_and_ancestor_rules_byte_identical() {
         let mut rendered = String::new();
         // Capture the exact profile the launcher would install. The fixture
         // is readable because this test does not apply the operating-system rules.
-        let result = seatbelt::apply_with(&profile, &[], &mut hooks, |source| {
+        let result = seatbelt::apply_with(&profile, None, &[], &mut hooks, |source| {
             rendered = source;
             Ok(())
         });

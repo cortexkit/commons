@@ -1,4 +1,7 @@
-use crate::{FailureReason, NativeBackend, SandboxProfile, SANDBOX_PROFILE_VERSION};
+use crate::profile::{require_nested_profile_objects, Named, ProfileV2, PROFILE_ENVELOPE_VERSION};
+use crate::{
+    FailureReason, NativeBackend, SandboxOptionalRules, SandboxProfile, SANDBOX_PROFILE_VERSION,
+};
 #[cfg(target_os = "linux")]
 use crate::{NetworkPolicy, ReadPolicy, SignalScope};
 use std::ffi::OsString;
@@ -29,7 +32,8 @@ pub mod test_support;
 
 #[cfg(feature = "test-support")]
 pub use seatbelt::{
-    render_profile as render_seatbelt, render_profile_with_exec as render_seatbelt_with_exec,
+    render_profile as render_seatbelt, render_profile_v2 as render_seatbelt_v2,
+    render_profile_with_exec as render_seatbelt_with_exec,
 };
 
 #[cfg(target_os = "linux")]
@@ -306,13 +310,14 @@ fn launch(
                 .expect("validated profile source"),
         )
     }?;
-    let profile = decode_profile(&bytes)?;
+    let LaunchProfile { profile, mut rules } = decode_profile(&bytes)?;
     #[cfg(target_os = "linux")]
     if profile.linux_mounts.is_some() {
         let profile = canonicalize_mount_profile(profile, defer_mount_assertions)?;
+        canonicalize_rules(&profile, &mut rules)?;
         return bubblewrap::launch(
             args,
-            profile,
+            LaunchProfile { profile, rules },
             reentry_prefix,
             hooks,
             defer_mount_assertions,
@@ -323,6 +328,7 @@ fn launch(
     let profile = profile
         .canonicalize_for_launch()
         .map_err(Rejected::invalid)?;
+    canonicalize_rules(&profile, &mut rules)?;
     let _ = (reentry_prefix, defer_mount_assertions, reasons);
     #[cfg(target_os = "macos")]
     let command = {
@@ -335,7 +341,13 @@ fn launch(
         } else {
             (args.target_command(), Vec::new())
         };
-        seatbelt::apply_with(&profile, &exec_reads, hooks, seatbelt::apply_native)?;
+        seatbelt::apply_with(
+            &profile,
+            rules.as_ref(),
+            &exec_reads,
+            hooks,
+            seatbelt::apply_native,
+        )?;
         command
     };
     #[cfg(target_os = "linux")]
@@ -350,7 +362,7 @@ fn launch(
         hooks.report(&LaunchEvent::BackendSelected {
             backend: NativeBackend::Landlock,
         });
-        apply_linux_sandbox(&profile, &[], hooks)?;
+        apply_linux_sandbox(&profile, &[], rules.as_ref(), hooks)?;
         args.target_command()
     };
     exec_target(args, command).map_err(Into::into)
@@ -619,18 +631,6 @@ fn read_profile_file(path: &Path) -> Result<Vec<u8>, Rejected> {
     Ok(bytes)
 }
 
-fn check_version(bytes: &[u8]) -> Result<(), Rejected> {
-    #[derive(serde::Deserialize)]
-    struct Version {
-        v: u32,
-    }
-    let version: Version = serde_json::from_slice(bytes).map_err(profile_json_error)?;
-    if version.v != SANDBOX_PROFILE_VERSION {
-        return Err(version_mismatch(version.v));
-    }
-    Ok(())
-}
-
 fn version_mismatch(version: u32) -> Rejected {
     Rejected::new(
         FailureReason::ProfileVersionMismatch,
@@ -644,9 +644,50 @@ fn profile_json_error(error: serde_json::Error) -> Rejected {
     Rejected::invalid(format!("invalid sandbox profile JSON: {error}"))
 }
 
-fn decode_profile(bytes: &[u8]) -> Result<SandboxProfile, Rejected> {
-    check_version(bytes)?;
-    serde_json::from_slice(bytes).map_err(profile_json_error)
+#[derive(Debug)]
+struct LaunchProfile {
+    profile: SandboxProfile,
+    rules: Option<SandboxOptionalRules>,
+}
+
+fn decode_profile(bytes: &[u8]) -> Result<LaunchProfile, Rejected> {
+    #[derive(serde::Deserialize)]
+    struct Version {
+        v: u32,
+    }
+    let version: Version = serde_json::from_slice(bytes).map_err(profile_json_error)?;
+    // Dispatch by the declared version. Malformed v2 must not be interpreted
+    // as a v1 policy that omits its restrictions.
+    match version.v {
+        SANDBOX_PROFILE_VERSION => Ok(LaunchProfile {
+            profile: serde_json::from_slice(bytes).map_err(profile_json_error)?,
+            rules: None,
+        }),
+        PROFILE_ENVELOPE_VERSION => {
+            let Named(envelope): Named<ProfileV2> =
+                serde_json::from_slice(bytes).map_err(profile_json_error)?;
+            require_nested_profile_objects(bytes).map_err(profile_json_error)?;
+            let profile = envelope.profile.0;
+            if profile.v != SANDBOX_PROFILE_VERSION {
+                return Err(version_mismatch(profile.v));
+            }
+            Ok(LaunchProfile { profile, rules: Some(envelope.rules.0) })
+        }
+        unsupported => Err(Rejected::new(
+            FailureReason::ProfileVersionMismatch,
+            format!("unsupported sandbox launch version {unsupported}; expected {SANDBOX_PROFILE_VERSION} or {PROFILE_ENVELOPE_VERSION}"),
+        )),
+    }
+}
+
+fn canonicalize_rules(
+    profile: &SandboxProfile,
+    rules: &mut Option<SandboxOptionalRules>,
+) -> Result<(), Rejected> {
+    if let Some(rules) = rules {
+        rules.canonicalize(profile).map_err(Rejected::invalid)?;
+    }
+    Ok(())
 }
 
 fn write_reason(fd: RawFd, reason: FailureReason) -> io::Result<()> {
@@ -717,10 +758,16 @@ fn landlock_error(error: landlock_backend::ApplyError) -> Rejected {
 fn apply_linux_sandbox(
     profile: &SandboxProfile,
     exact_write_denies: &[PathBuf],
+    rules: Option<&SandboxOptionalRules>,
     hooks: &mut dyn LaunchHooks,
 ) -> Result<(), Rejected> {
+    if rules.is_some_and(|rules| !rules.read_only_files.is_empty()) {
+        return Err(Rejected::rule(
+            "read_only_files requires a bubblewrap read-only bind",
+        ));
+    }
     let applied = landlock_backend::apply(profile, exact_write_denies).map_err(landlock_error)?;
-    report_landlock(profile, &applied, hooks);
+    report_landlock(profile, &applied, rules, hooks);
     let checks = AppliedChecks::new(profile, false);
     check_denies(hooks, &checks)?;
     after_apply(hooks, &checks)
@@ -730,6 +777,7 @@ fn apply_linux_sandbox(
 fn report_landlock(
     profile: &SandboxProfile,
     applied: &landlock_backend::AppliedLandlock,
+    rules: Option<&SandboxOptionalRules>,
     hooks: &mut dyn LaunchHooks,
 ) {
     if profile.scope_signals {
@@ -772,11 +820,17 @@ fn report_landlock(
     for path in &profile.deny_prefixes {
         unenforced.push(format!("prefix:{}*", path.display()));
     }
-    if !profile.socket_deny.is_empty() || profile.socket_scope.is_some() {
+    if !profile.socket_deny.is_empty()
+        || profile.socket_scope.is_some()
+        || rules.is_some_and(|rules| !rules.nested_socket_scopes.is_empty())
+    {
         unenforced.push("unix_socket_connect".into());
     }
     if !profile.loopback_tcp_connect_deny.is_empty() {
         unenforced.push("loopback_tcp_connect_deny".into());
+    }
+    if rules.is_some_and(|rules| !rules.loopback_tcp_connect_allow.is_empty()) {
+        unenforced.push("loopback_tcp_connect_allow".into());
     }
     if applied.yama_same_uid_exposed {
         unenforced.push("proc_same_uid_exposure".into());
@@ -804,4 +858,57 @@ fn caller_descriptors_cannot_alias_any_other_launcher_channel() {
         assert_eq!(error.reason, FailureReason::ProfileInvalid, "fd {fd}");
     }
     args.validate_caller_fds(&[7]).unwrap();
+}
+
+#[cfg(all(test, target_os = "linux"))]
+#[test]
+fn sandbox_v2_direct_reports_unsupported_network_rules() {
+    struct Hooks(Vec<String>);
+    impl LaunchHooks for Hooks {
+        fn report(&mut self, event: &LaunchEvent<'_>) {
+            if let LaunchEvent::LandlockReport { unenforced, .. } = event {
+                self.0 = unenforced.to_vec();
+            }
+        }
+    }
+    let temp = tempfile::tempdir().unwrap();
+    let mut profile = SandboxProfile::build(
+        vec![],
+        vec![],
+        vec![],
+        vec![],
+        vec![],
+        vec![],
+        vec![],
+        temp.path().to_owned(),
+    )
+    .unwrap();
+    profile.loopback_tcp_connect_deny = vec![4100];
+    let rules = SandboxOptionalRules {
+        nested_socket_scopes: vec![crate::NestedSocketScope::new(
+            profile.temp_dir.clone(),
+            "call-",
+            "endpoint.sock",
+            vec![],
+        )],
+        loopback_tcp_connect_allow: vec![4200],
+        ..Default::default()
+    };
+    let applied = landlock_backend::AppliedLandlock {
+        effective_abi: landlock::ABI::V3,
+        partially_enforced: false,
+        yama_same_uid_exposed: false,
+        signal_scope_enforced: false,
+        unenforced_reads: vec![],
+    };
+    let mut hooks = Hooks(vec![]);
+    report_landlock(&profile, &applied, Some(&rules), &mut hooks);
+    assert_eq!(
+        hooks.0,
+        [
+            "unix_socket_connect",
+            "loopback_tcp_connect_deny",
+            "loopback_tcp_connect_allow"
+        ]
+    );
 }

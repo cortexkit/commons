@@ -4,6 +4,12 @@ use std::fmt;
 use std::path::{Component, Path, PathBuf};
 
 pub mod read_split;
+mod rules;
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+pub(crate) use rules::{
+    require_nested_profile_objects, Named, ProfileV2, PROFILE_ENVELOPE_VERSION,
+};
+pub use rules::{NestedSocketScope, SandboxOptionalRules};
 
 pub const SANDBOX_PROFILE_VERSION: u32 = 1;
 

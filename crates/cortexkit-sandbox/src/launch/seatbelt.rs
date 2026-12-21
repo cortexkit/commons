@@ -8,7 +8,7 @@
 use super::{after_apply, check_denies, AppliedChecks, LaunchEvent, LaunchHooks, Rejected};
 #[cfg(any(target_os = "macos", test))]
 use crate::{NativeBackend, SignalScope};
-use crate::{NetworkPolicy, ReadPolicy, ReadableNames, SandboxProfile};
+use crate::{NetworkPolicy, ReadPolicy, ReadableNames, SandboxOptionalRules, SandboxProfile};
 use std::collections::BTreeSet;
 #[cfg(target_os = "macos")]
 use std::ffi::{CStr, CString};
@@ -60,13 +60,17 @@ pub(super) fn apply_native(source: String) -> Result<(), String> {
 #[cfg(any(target_os = "macos", test))]
 pub(super) fn apply_with(
     profile: &SandboxProfile,
+    rules: Option<&SandboxOptionalRules>,
     exec_reads: &[PathBuf],
     hooks: &mut dyn LaunchHooks,
     install: impl FnOnce(String) -> Result<(), String>,
 ) -> Result<(), Rejected> {
-    render_profile_with_exec(profile, exec_reads)
-        .and_then(install)
-        .map_err(|error| Rejected::rule(format!("failed to apply Seatbelt profile: {error}")))?;
+    (match rules {
+        Some(rules) => render(profile, Some(rules), exec_reads),
+        None => render_profile_with_exec(profile, exec_reads),
+    })
+    .and_then(install)
+    .map_err(|error| Rejected::rule(format!("failed to apply Seatbelt profile: {error}")))?;
     if profile.scope_signals {
         hooks.report(&LaunchEvent::SignalScope {
             backend: NativeBackend::Seatbelt,
@@ -90,13 +94,58 @@ pub fn render_profile_with_exec(
     profile: &SandboxProfile,
     exec_reads: &[PathBuf],
 ) -> Result<String, String> {
+    render(profile, None, exec_reads)
+}
+
+/// Validate and render v2 Seatbelt policy without installing it. Executable
+/// and interpreter read grants, if needed, are supplied by the caller.
+#[cfg(feature = "test-support")]
+pub fn render_profile_v2(
+    profile: &SandboxProfile,
+    rules: &SandboxOptionalRules,
+    exec_reads: &[PathBuf],
+) -> Result<String, String> {
+    let profile = profile
+        .clone()
+        .canonicalize_for_launch()
+        .map_err(|error| error.to_string())?;
+    let mut rules = rules.clone();
+    rules
+        .canonicalize(&profile)
+        .map_err(|error| error.to_string())?;
+    render(&profile, Some(&rules), exec_reads)
+}
+
+pub(super) fn render(
+    profile: &SandboxProfile,
+    rules: Option<&SandboxOptionalRules>,
+    exec_reads: &[PathBuf],
+) -> Result<String, String> {
     let mut source = match profile.reads {
         ReadPolicy::AllowList => render_allow_list_profile(profile, exec_reads)?,
         ReadPolicy::DenyList => render_relaxed_profile(profile)?,
     };
+    if let Some(rules) = rules {
+        render_nested_socket_scopes(&mut source, rules)?;
+        if profile.reads == ReadPolicy::DenyList {
+            render_loopback_denies(&mut source, profile);
+        }
+    }
     if profile.network == NetworkPolicy::Off {
-        // Seatbelt uses the last matching rule. Keep this after every scoped rule.
+        // Only the explicit v2 loopback exceptions may reopen an outbound port.
         source.push_str("(deny network*)\n");
+    }
+    if let Some(rules) = rules {
+        for port in &rules.loopback_tcp_connect_allow {
+            source.push_str(&format!(
+                "(allow network-outbound (remote tcp \"localhost:{port}\"))\n"
+            ));
+        }
+        render_ancestor_unlink_denies(&mut source, rules.read_only_files.iter())?;
+        for path in &rules.read_only_files {
+            let path = escape_path(path)?;
+            source.push_str(&format!("(allow file-read* (literal \"{path}\"))\n(deny file-write* (literal \"{path}\"))\n"));
+        }
     }
     Ok(source)
 }
@@ -213,11 +262,7 @@ fn render_allow_list_profile(
     render_ancestor_unlink_denies(&mut source, all_file_denies(profile))?;
     render_socket_denies(&mut source, profile)?;
 
-    for port in &profile.loopback_tcp_connect_deny {
-        source.push_str(&format!(
-            "(deny network-outbound (remote tcp \"localhost:{port}\"))\n"
-        ));
-    }
+    render_loopback_denies(&mut source, profile);
     render_deny_check_metadata(&mut source, profile)?;
 
     render_keychain_denies(&mut source, profile)?;
@@ -483,6 +528,44 @@ fn render_socket_denies(source: &mut String, profile: &SandboxProfile) -> Result
             "(deny network-outbound (path \"{}\"))\n",
             escape_path(path)?
         ));
+    }
+    Ok(())
+}
+
+fn render_loopback_denies(source: &mut String, profile: &SandboxProfile) {
+    for port in &profile.loopback_tcp_connect_deny {
+        source.push_str(&format!(
+            "(deny network-outbound (remote tcp \"localhost:{port}\"))\n"
+        ));
+    }
+}
+
+fn render_nested_socket_scopes(
+    source: &mut String,
+    rules: &SandboxOptionalRules,
+) -> Result<(), String> {
+    let regex_literal = |text: &str| {
+        regex::escape(text)
+            .replace("\\.", "[.]")
+            .replace("\\-", "-")
+            .replace('"', "\\\"")
+    };
+    for scope in &rules.nested_socket_scopes {
+        let directory = scope
+            .directory
+            .to_str()
+            .ok_or("nested socket scope directory is not UTF-8")?;
+        if directory.chars().any(char::is_control) {
+            return Err("nested socket scope directory contains a control character".into());
+        }
+        let root = regex_literal(directory.trim_end_matches('/'));
+        let prefix = regex_literal(&scope.folder_prefix);
+        let name = regex_literal(&scope.endpoint_name);
+        source.push_str(&format!("(deny network-outbound (require-all (remote unix-socket (path-regex #\"^{root}/{prefix}[^/]*/{name}$\"))"));
+        for path in &scope.allowed {
+            source.push_str(&format!(" (require-not (path \"{}\"))", escape_path(path)?));
+        }
+        source.push_str("))\n");
     }
     Ok(())
 }

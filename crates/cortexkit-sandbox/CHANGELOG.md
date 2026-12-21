@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.3.2
+
+- Add an opt-in v2 launch envelope without changing `SandboxProfile` or v1
+  rendering. Seatbelt supports nested Unix socket scopes, exact loopback TCP
+  exceptions (including with networking off), and exact read-only files. V2
+  also applies configured loopback TCP denies in relaxed Seatbelt profiles.
+- On Linux, require a bubblewrap read-only bind for v2 read-only files and
+  report unsupported socket and loopback controls. Existing Linux socket
+  mount exceptions and Windows behavior are unchanged.
+- Expose a validated v2 Seatbelt preview through `test-support`.
+
 ## 0.3.1
 
 - Add phase-aware launcher hooks for status reports, pre-snapshot preparation,

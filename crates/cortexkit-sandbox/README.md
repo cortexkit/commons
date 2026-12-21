@@ -13,6 +13,8 @@ The standalone program does not accept paths to profile files or inline JSON.
 Embedders can opt into a private `--profile-file` form with `run_launcher`,
 and supply the subcommand prefix used to re-enter their executable through
 bubblewrap. Both descriptors must be distinct from each other and from stdio.
+For additional rules, explicitly serialize a v2 envelope as described below;
+existing v1 writers and `SandboxProfile` are unchanged.
 
 The target inherits the caller's stdio, environment, and process group, but
 not the profile, failure channel, or other inherited descriptors by default.
@@ -110,7 +112,8 @@ Landlock trace takes a directory inventory for the direct deny-list read split.
   Linux `list_directories` exception grants recursive directory listings for
   the named writable roots without granting reads of their file contents.
 - `network: off` opts into network isolation. Seatbelt denies network
-  operations, including connects and binds. On macOS that also covers local
+  operations, including connects and binds, unless explicitly excepted below.
+  On macOS that also covers local
   Unix-domain sockets, such as the system log and the DNS resolver, so a target
   that needs a local service socket cannot use `off`; descriptors it inherits
   (stdio, pipes, a socketpair) keep working. On Linux, bubblewrap isolates the
@@ -128,6 +131,61 @@ Landlock trace takes a directory inventory for the direct deny-list read split.
   exec with `deny_check_failed`. `denied_when_mounts_apply` is the same check
   for paths protected specifically by bubblewrap. Mount masks such as
   `no_search_dirs` belong in `linux_mounts` and must be requested separately.
+
+### Optional v2 rules
+
+Use `SandboxOptionalRules::default()` and serialize `rules.with_profile(&profile)`
+to the same profile descriptor or private profile file. It writes the named
+JSON envelope `{"v":2,"profile":{...},"rules":{...}}`, with the original
+`"v":1` inside `profile`. Use only after every launcher reading the envelope
+supports v2 (0.3.2 or newer). A malformed v2 envelope is rejected without
+retrying it as v1. The `test-support` feature exposes
+`test_support::render_seatbelt_v2(&profile, &rules, &exec_reads)` to validate
+and render without launching a target or installing any policy.
+
+For example, given an existing `SandboxProfile` and a temporary directory
+containing the caller's listener and read-only input:
+
+```rust,ignore
+let mut rules = cortexkit_sandbox::SandboxOptionalRules::default();
+rules.nested_socket_scopes.push(cortexkit_sandbox::NestedSocketScope::new(
+    directory.clone(),
+    "call-",
+    "endpoint.sock",
+    vec![directory.join("call-own/endpoint.sock")],
+));
+rules.loopback_tcp_connect_allow.push(4200);
+rules.read_only_files.push(directory.join("input.txt"));
+let bytes = serde_json::to_vec(&rules.with_profile(&profile))?;
+```
+
+- Seatbelt denies Unix connections to `call-*/endpoint.sock` under the
+  directory, except the exact socket listed in the scope. Every allowed
+  endpoint must already exist as a Unix socket when the launcher validates
+  the v2 profile. `*` does not cross a slash. A legacy `socket_scope`, exact
+  `socket_deny`, and `network: off` still deny connections independently.
+  Overlapping nested scope patterns are refused.
+- Seatbelt allows outbound TCP to the named loopback port, even with
+  `network: off`; other network operations remain subject to the base profile.
+  A port cannot be zero or appear on both loopback lists. A v2 envelope also
+  makes `loopback_tcp_connect_deny` effective with `reads: deny_list`, even
+  when the optional rules object is empty. Serializing the v1 profile alone
+  retains its existing behavior.
+- Seatbelt grants exact read access and denies writes to `input.txt`, even
+  beneath enclosing path rules. Each `read_only_files` entry must already
+  exist as a regular file, not a symlink. The exception does not make
+  neighboring files readable.
+- Linux retains `linux_mounts.allowed_sockets` for exact socket mount
+  exceptions. It does not impose Unix connect-time or loopback port rules.
+  Unsupported requests are reported, and a loopback allow does not reopen
+  the isolated network. To use `read_only_files` on Linux, supply
+  `linux_mounts` and run with working bubblewrap. The read-only bind protects
+  the exact file even in a writable directory. Beneath a private tree in
+  `data_policy.deny`, it restores only the listed file; neighboring files
+  remain hidden. A hard mask (for example `linux_mounts.read_masks`) still
+  takes precedence: the launcher refuses rather than bypass the mask or run
+  with direct or fallback Landlock alone. Windows confinement support is
+  unchanged.
 
 On Linux, omitting `linux_mounts` selects direct Landlock. If it is present,
 `landlock_fallback: refuse` (the default) rejects launch when bubblewrap is

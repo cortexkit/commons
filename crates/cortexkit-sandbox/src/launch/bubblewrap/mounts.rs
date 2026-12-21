@@ -36,7 +36,16 @@ pub(super) struct Snapshot {
 }
 
 impl Snapshot {
+    #[cfg(any(test, feature = "test-support"))]
     pub fn take(profile: &SandboxProfile, executable: &Path) -> Result<Self, String> {
+        Self::take_with_read_only_files(profile, executable, &[])
+    }
+
+    pub fn take_with_read_only_files(
+        profile: &SandboxProfile,
+        executable: &Path,
+        read_only_files: &[PathBuf],
+    ) -> Result<Self, String> {
         let policy = profile.linux_mounts.as_ref().expect("local mount policy");
         let (mut snapshot, credentials) = Self::from_policy(policy)?;
         snapshot.add_role_mounts(profile, policy)?;
@@ -86,7 +95,33 @@ impl Snapshot {
         for socket in &policy.allowed_sockets {
             snapshot.add_allowed_socket(profile, socket)?;
         }
+        for file in read_only_files {
+            snapshot.add_required_read_only_file(profile, file)?;
+        }
         snapshot.finish()
+    }
+
+    fn add_required_read_only_file(
+        &mut self,
+        profile: &SandboxProfile,
+        file: &Path,
+    ) -> Result<(), String> {
+        if self.hard_masked(file) || profile.read_deny.iter().any(|deny| file.starts_with(deny)) {
+            return Err(format!(
+                "read-only bind conflicts with a denied path: {}",
+                file.display()
+            ));
+        }
+        if !existing_target(file).is_ok_and(|(path, metadata)| path == file && metadata.is_file()) {
+            return Err(format!(
+                "cannot bind a changed or missing read-only file: {}",
+                file.display()
+            ));
+        }
+        // A private tmpfs needs an exception bind; an ordinary read-only
+        // control under that mount would be discarded with the host entries.
+        self.mounts.insert(file.to_owned(), Mount::ReadException);
+        Ok(())
     }
 
     fn from_policy(policy: &LinuxMountPolicy) -> Result<(Self, Vec<PathBuf>), String> {

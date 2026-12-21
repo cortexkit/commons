@@ -2,8 +2,9 @@
 
 pub mod profile;
 pub use profile::{
-    LandlockFallback, LinuxMountPolicy, NetworkPolicy, ReadPolicy, ReadableNames,
-    SandboxDataPolicy, SandboxProfile, SandboxProfileError, SocketScope, SANDBOX_PROFILE_VERSION,
+    LandlockFallback, LinuxMountPolicy, NestedSocketScope, NetworkPolicy, ReadPolicy,
+    ReadableNames, SandboxDataPolicy, SandboxOptionalRules, SandboxProfile, SandboxProfileError,
+    SocketScope, SANDBOX_PROFILE_VERSION,
 };
 
 #[cfg(any(target_os = "macos", target_os = "linux"))]
@@ -31,7 +32,7 @@ pub use native::{probe_native, NativeBackend, NativeSupport, SignalScope};
 pub mod test_support {
     #[cfg(target_os = "linux")]
     pub use crate::launch::test_support::*;
-    pub use crate::launch::{render_seatbelt, render_seatbelt_with_exec};
+    pub use crate::launch::{render_seatbelt, render_seatbelt_v2, render_seatbelt_with_exec};
 }
 
 pub const SANDBOX_UNAVAILABLE_EXIT_CODE: i32 = 78;

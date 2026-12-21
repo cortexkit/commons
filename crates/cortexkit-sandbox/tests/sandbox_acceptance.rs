@@ -1,6 +1,8 @@
 #![cfg(any(target_os = "macos", target_os = "linux"))]
 
-use cortexkit_sandbox::{probe, FailureReason, NetworkPolicy, ReadPolicy, SandboxProfile};
+use cortexkit_sandbox::{
+    probe, FailureReason, NetworkPolicy, ReadPolicy, SandboxOptionalRules, SandboxProfile,
+};
 use std::fs::{self, File};
 use std::io::{self, BufRead, BufReader, PipeReader, Read, Write};
 use std::net::{Ipv4Addr, TcpListener, UdpSocket};
@@ -131,6 +133,99 @@ fn launcher_contract_rejects_bad_profile_data_without_leaking_arguments() {
         &target,
         "profile_invalid",
     );
+}
+
+#[test]
+fn sandbox_v2_refuses_malformed_profiles_before_target_exec() {
+    let root = tempfile::tempdir().unwrap();
+    let profile = serde_json::to_string(&profile(root.path())).unwrap();
+    let envelope = |p: &str, r: &str| format!(r#"{{"v":2,"profile":{p},"rules":{r}}}"#);
+    for (input, reason) in [
+        (
+            format!(r#"{{"v":2,"profile":{profile}}}"#),
+            "profile_invalid",
+        ),
+        (
+            format!(r#"{{"v":2,"v":1,"profile":{profile},"rules":{{}}}}"#),
+            "profile_invalid",
+        ),
+        (
+            format!(r#"{{"v":2,"profile":{profile},"rules":{{}},"rules":{{}}}}"#),
+            "profile_invalid",
+        ),
+        (
+            format!(r#"{{"v":2,"profile":{profile},"rules":{{}},"extra":0}}"#),
+            "profile_invalid",
+        ),
+        (format!(r#"[2,{profile},{{}}]"#), "profile_invalid"),
+        (envelope("[]", "{}"), "profile_invalid"),
+        (envelope(&profile, "[]"), "profile_invalid"),
+        (
+            envelope(
+                &profile,
+                r#"{"nested_socket_scopes":[["/tmp","call-","sock",[]]]}"#,
+            ),
+            "profile_invalid",
+        ),
+        (
+            envelope(
+                &profile,
+                r#"{"loopback_tcp_connect_allow":[],"loopback_tcp_connect_allow":[]}"#,
+            ),
+            "profile_invalid",
+        ),
+        (
+            envelope(&profile, r#"{"read_only_paths":[]}"#),
+            "profile_invalid",
+        ),
+        (
+            envelope(&profile, r#"{"loopback_tcp_connect_allow":[0]}"#),
+            "profile_invalid",
+        ),
+        (
+            envelope(&profile, r#"{"loopback_tcp_connect_allow":["*"]}"#),
+            "profile_invalid",
+        ),
+        (
+            envelope(&profile.replacen(r#""v":1"#, r#""v":2"#, 1), "{}"),
+            "profile_version_mismatch",
+        ),
+        (
+            envelope(&profile.replacen(r#""v":1"#, r#""v":1,"v":1"#, 1), "{}"),
+            "profile_invalid",
+        ),
+        (
+            envelope(
+                &format!(
+                    r#"{},"socket_scope":["/tmp",".sock",[]]}}"#,
+                    profile.strip_suffix('}').unwrap()
+                ),
+                "{}",
+            ),
+            "profile_invalid",
+        ),
+    ] {
+        expect_failure(
+            input.as_bytes(),
+            &[],
+            &["/bin/echo", "must not run"],
+            reason,
+        );
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn sandbox_v2_direct_landlock_refuses_read_only_file_in_writable_tree() {
+    let root = tempfile::tempdir().unwrap();
+    let profile = profile(root.path());
+    let file = profile.temp_dir.join("marker");
+    fs::write(&file, b"original").unwrap();
+    let mut rules = SandboxOptionalRules::default();
+    rules.read_only_files = vec![file.clone()];
+    let bytes = serde_json::to_vec(&rules.with_profile(&profile)).unwrap();
+    expect_failure(&bytes, &[], &["/bin/echo", "must not run"], "rule_rejected");
+    assert_eq!(fs::read(file).unwrap(), b"original");
 }
 
 #[test]
@@ -647,6 +742,182 @@ fn seatbelt_availability_reports_network_off() {
     assert_eq!(availability.network_off, Ok(()));
 }
 
+#[cfg(target_os = "macos")]
+fn sandbox_v2_native_run(
+    profile: &SandboxProfile,
+    rules: &SandboxOptionalRules,
+    action: &str,
+    allowed: &str,
+    denied: &str,
+) {
+    let exe = std::env::current_exe().unwrap();
+    let bytes = serde_json::to_vec(&rules.with_profile(profile)).unwrap();
+    let target = [exe.to_str().unwrap(), "--exact", "sandbox_v2_native_target"];
+    let (mut child, failure) = launcher(&bytes, None, &[], &target);
+    let output = child
+        .env("CK_TEST_OPTIONAL_ACTION", action)
+        .env("CK_TEST_OPTIONAL_ALLOWED", allowed)
+        .env("CK_TEST_OPTIONAL_DENIED", denied)
+        .output()
+        .unwrap();
+    drop(child);
+    assert_eq!(read_failure(failure), "", "{action}: {output:?}");
+    assert!(
+        output.status.success(),
+        "{action}: stdout={} stderr={}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(
+        String::from_utf8_lossy(&output.stdout).contains("test sandbox_v2_native_target ... ok")
+    );
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn sandbox_v2_native_target() {
+    let Ok(action) = std::env::var("CK_TEST_OPTIONAL_ACTION") else {
+        return;
+    };
+    let allowed = std::env::var("CK_TEST_OPTIONAL_ALLOWED").unwrap();
+    let denied = std::env::var("CK_TEST_OPTIONAL_DENIED").unwrap();
+    let check_denied = |result: io::Result<()>| {
+        assert_eq!(
+            result.unwrap_err().kind(),
+            io::ErrorKind::PermissionDenied,
+            "{action}: {denied}"
+        );
+    };
+    match action.as_str() {
+        "unix" => {
+            UnixStream::connect(&allowed).expect(&allowed);
+            check_denied(UnixStream::connect(&denied).map(drop));
+        }
+        "tcp" => {
+            let connect = |endpoint: &str| {
+                std::net::TcpStream::connect_timeout(
+                    &endpoint.parse().unwrap(),
+                    Duration::from_secs(2),
+                )
+            };
+            connect(&allowed).expect(&allowed);
+            check_denied(connect(&denied).map(drop));
+        }
+        "file" => {
+            assert_eq!(fs::read(&allowed).unwrap(), b"fixture");
+            check_denied(fs::OpenOptions::new().write(true).open(&allowed).map(drop));
+            check_denied(fs::read(&denied).map(drop));
+        }
+        _ => panic!("unknown probe action {action}"),
+    }
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn sandbox_v2_native_unix_scope_and_relaxed_exact_deny() {
+    use cortexkit_sandbox::NestedSocketScope;
+    use std::os::unix::net::UnixListener;
+
+    // Darwin's sockaddr_un has a short path limit. Use a short temporary root
+    // and only listeners created by this test.
+    let root = tempfile::Builder::new()
+        .prefix("ck")
+        .tempdir_in("/tmp")
+        .unwrap();
+    let root = root.path().canonicalize().unwrap();
+    let own = root.join("call-own/endpoint.sock");
+    let sibling = root.join("call-neighbor/endpoint.sock");
+    let outside = root.join("call-own/deep/endpoint.sock");
+    for path in [&own, &sibling, &outside] {
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+    }
+    let _listeners = [&own, &sibling, &outside].map(|path| UnixListener::bind(path).unwrap());
+    let mut profile = profile(&root);
+    profile.reads = ReadPolicy::DenyList;
+    let mut rules = SandboxOptionalRules::default();
+    rules.nested_socket_scopes = vec![NestedSocketScope::new(
+        root,
+        "call-",
+        "endpoint.sock",
+        vec![own.clone()],
+    )];
+    for deny_matching_writes in [false, true] {
+        profile.deny_writes_to_read_denied = deny_matching_writes;
+        profile.socket_deny.clear();
+        sandbox_v2_native_run(
+            &profile,
+            &rules,
+            "unix",
+            own.to_str().unwrap(),
+            sibling.to_str().unwrap(),
+        );
+        profile.socket_deny = vec![own.clone()];
+        sandbox_v2_native_run(
+            &profile,
+            &rules,
+            "unix",
+            outside.to_str().unwrap(),
+            own.to_str().unwrap(),
+        );
+    }
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn sandbox_v2_native_loopback_allow_and_deny_including_off() {
+    let root = tempfile::tempdir().unwrap();
+    let mut profile = profile(root.path());
+    let allowed = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let denied = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let allowed = allowed.local_addr().unwrap();
+    let denied = denied.local_addr().unwrap();
+    let mut rules = SandboxOptionalRules::default();
+    rules.loopback_tcp_connect_allow = vec![allowed.port()];
+    profile.loopback_tcp_connect_deny = vec![denied.port()];
+    for (reads, deny_matching_writes) in [
+        (ReadPolicy::DenyList, false),
+        (ReadPolicy::DenyList, true),
+        (ReadPolicy::AllowList, false),
+    ] {
+        profile.reads = reads;
+        profile.deny_writes_to_read_denied = deny_matching_writes;
+        for network in [NetworkPolicy::Inherit, NetworkPolicy::Off] {
+            profile.network = network;
+            sandbox_v2_native_run(
+                &profile,
+                &rules,
+                "tcp",
+                &allowed.to_string(),
+                &denied.to_string(),
+            );
+        }
+    }
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn sandbox_v2_native_exact_read_only_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut profile = profile(dir.path());
+    let parent = profile.temp_dir.join("private");
+    fs::create_dir(&parent).unwrap();
+    let file = parent.join("marker");
+    let neighbor = parent.join("neighbor");
+    fs::write(&file, b"fixture").unwrap();
+    fs::write(&neighbor, b"neighbor").unwrap();
+    profile.reads = ReadPolicy::DenyList;
+    profile.read_deny = vec![parent];
+    let mut rules = SandboxOptionalRules::default();
+    rules.read_only_files = vec![file.clone()];
+    sandbox_v2_native_run(
+        &profile,
+        &rules,
+        "file",
+        file.to_str().unwrap(),
+        neighbor.to_str().unwrap(),
+    );
+}
+
 #[test]
 fn availability_probe_requires_the_supplied_launcher() {
     let root = tempfile::tempdir().unwrap();
@@ -733,6 +1004,91 @@ fn bubblewrap_controls_and_handoff() {
     process_io_contract(&profile);
     readable_check_refuses(&profile);
     loopback_stays_available(&profile);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+#[ignore = "requires active bubblewrap and Landlock"]
+fn bubblewrap_v2_read_only_files_are_exact() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path().canonicalize().unwrap();
+    let mut profile = profile(&root);
+    profile.reads = ReadPolicy::DenyList;
+    profile.linux_mounts = Some(Default::default());
+
+    let private = root.join("private");
+    fs::create_dir(&private).unwrap();
+    profile.data_policy.deny = vec![private.clone()];
+    let in_writable = profile.temp_dir.join("read-only.txt");
+    let writable_sibling = profile.temp_dir.join("editable.txt");
+    let in_private = private.join("read-only.txt");
+    let hidden_neighbor = private.join("hidden.txt");
+    for (path, contents) in [
+        (&in_writable, "writable directory fixture"),
+        (&writable_sibling, "editable fixture"),
+        (&in_private, "private directory fixture"),
+        (&hidden_neighbor, "hidden fixture"),
+    ] {
+        fs::write(path, contents).unwrap();
+    }
+
+    let mut rules = SandboxOptionalRules::default();
+    rules
+        .read_only_files
+        .extend([in_writable.clone(), in_private.clone()]);
+    let bytes = serde_json::to_vec(&rules.with_profile(&profile)).unwrap();
+    let script = r#"
+import errno
+import sys
+from pathlib import Path
+
+in_writable, writable_sibling, in_private, hidden_neighbor = map(Path, sys.argv[1:])
+for path, original in ((in_writable, b'writable directory fixture'),
+                       (in_private, b'private directory fixture')):
+    assert path.read_bytes() == original, path
+    try:
+        path.write_bytes(b'changed')
+    except OSError as error:
+        assert error.errno == errno.EROFS, error
+    else:
+        raise AssertionError(f'mount allowed writing {path}')
+
+assert writable_sibling.read_bytes() == b'editable fixture'
+writable_sibling.write_bytes(b'sibling changed')
+try:
+    hidden_neighbor.read_bytes()
+except FileNotFoundError:
+    pass
+else:
+    raise AssertionError(f'private mount exposed {hidden_neighbor}')
+print('read-only bind and writable sibling verified')
+"#;
+    let target = [
+        "/usr/bin/python3",
+        "-I",
+        "-c",
+        script,
+        in_writable.to_str().unwrap(),
+        writable_sibling.to_str().unwrap(),
+        in_private.to_str().unwrap(),
+        hidden_neighbor.to_str().unwrap(),
+    ];
+    let (mut child, failure) = launcher(&bytes, None, &[], &target);
+    let output = child.output().unwrap();
+    drop(child);
+    assert_eq!(read_failure(failure), "", "{output:?}");
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(
+        output.stdout,
+        b"read-only bind and writable sibling verified\n"
+    );
+    assert_eq!(
+        fs::read(in_writable).unwrap(),
+        b"writable directory fixture"
+    );
+    assert_eq!(fs::read(writable_sibling).unwrap(), b"sibling changed");
+    assert_eq!(fs::read(in_private).unwrap(), b"private directory fixture");
+    assert_eq!(fs::read(hidden_neighbor).unwrap(), b"hidden fixture");
 }
 
 #[cfg(target_os = "linux")]

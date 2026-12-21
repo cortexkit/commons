@@ -257,3 +257,46 @@ fn mount_arguments(
     }
     Ok(argv)
 }
+
+#[cfg(test)]
+#[test]
+fn sandbox_v2_mount_arguments_bind_exact_file_and_preserve_socket_exception() {
+    use std::{fs, os::unix::net::UnixListener};
+
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let store = root.join("private");
+    fs::create_dir(&store).unwrap();
+    let file = store.join("example.txt");
+    let neighbor = store.join("neighbor.txt");
+    let socket = store.join("endpoint.sock");
+    fs::write(&file, b"sample").unwrap();
+    fs::write(&neighbor, b"neighbor").unwrap();
+    let _listener = UnixListener::bind(&socket).unwrap();
+    let mut profile =
+        SandboxProfile::build(vec![], vec![], vec![], vec![], vec![], vec![], vec![], root)
+            .unwrap();
+    profile.data_policy.deny = vec![store.clone()];
+    profile.linux_mounts = Some(crate::LinuxMountPolicy {
+        allowed_sockets: vec![socket.clone()],
+        ..Default::default()
+    });
+    let snapshot = Snapshot::take_with_read_only_files(
+        &profile,
+        Path::new("/bin/true"),
+        std::slice::from_ref(&file),
+    )
+    .unwrap();
+    let args = mount_arguments(&snapshot, || Ok(42), |_| {}).unwrap();
+    let tokens: Vec<_> = args.bytes.split(|&byte| byte == 0).collect();
+    for path in [&file, &socket] {
+        let path = path.as_os_str().as_bytes();
+        assert!(tokens
+            .windows(3)
+            .any(|args| args == [b"--ro-bind", path, path]));
+    }
+    assert!(!tokens.contains(&neighbor.as_os_str().as_bytes()));
+    profile.linux_mounts.as_mut().unwrap().read_masks = vec![store];
+    let error = Snapshot::take_with_read_only_files(&profile, Path::new("/bin/true"), &[file]);
+    assert!(matches!(error, Err(detail) if detail.contains("conflicts with a denied path")));
+}

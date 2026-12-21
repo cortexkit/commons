@@ -1,12 +1,12 @@
 use super::{
     after_apply, apply_linux_sandbox, canonicalize_mount_profile, check_denies, exec_target,
     landlock_backend, landlock_error, read_profile_fd, report_landlock, version_mismatch,
-    AppliedChecks, Fault, LaunchArgs, LaunchEvent, LaunchHooks, MountPlan, ReasonDelivery,
-    Rejected,
+    AppliedChecks, Fault, LaunchArgs, LaunchEvent, LaunchHooks, LaunchProfile, MountPlan,
+    ReasonDelivery, Rejected,
 };
 use crate::{
     FailureReason, LandlockFallback, LinuxMountPolicy, NativeBackend, NetworkPolicy, ReadPolicy,
-    SandboxProfile, SANDBOX_PROFILE_VERSION,
+    SandboxOptionalRules, SandboxProfile, SANDBOX_PROFILE_VERSION,
 };
 use serde::{Deserialize, Serialize};
 use std::ffi::OsString;
@@ -30,7 +30,7 @@ const BWRAP: &str = "/usr/bin/bwrap";
 
 pub(super) fn launch(
     args: &LaunchArgs,
-    profile: SandboxProfile,
+    launch_profile: LaunchProfile,
     reentry_prefix: &[OsString],
     hooks: &mut dyn LaunchHooks,
     defer_mount_assertions: bool,
@@ -38,7 +38,7 @@ pub(super) fn launch(
 ) -> Result<(), Fault> {
     launch_with_probe(
         args,
-        profile,
+        launch_profile,
         reentry_prefix,
         hooks,
         defer_mount_assertions,
@@ -49,13 +49,14 @@ pub(super) fn launch(
 
 fn launch_with_probe(
     args: &LaunchArgs,
-    profile: SandboxProfile,
+    launch_profile: LaunchProfile,
     reentry_prefix: &[OsString],
     hooks: &mut dyn LaunchHooks,
     defer_mount_assertions: bool,
     reasons: ReasonDelivery,
     probe: impl FnOnce(NetworkPolicy) -> Result<Option<FailureReason>, Rejected>,
 ) -> Result<(), Fault> {
+    let LaunchProfile { profile, rules } = launch_profile;
     let availability = probe(profile.network);
     if profile.network == NetworkPolicy::Off && !matches!(&availability, Ok(None)) {
         let detail = match availability {
@@ -75,7 +76,12 @@ fn launch_with_probe(
             reads: profile.reads,
             dropped: &dropped,
         });
-        apply_linux_sandbox(&profile, fallback_exact_write_denies(&profile), hooks)?;
+        apply_linux_sandbox(
+            &profile,
+            fallback_exact_write_denies(&profile),
+            rules.as_ref(),
+            hooks,
+        )?;
         return exec_target(args, args.target_command()).map_err(Into::into);
     }
     hooks.report(&LaunchEvent::BackendSelected {
@@ -89,7 +95,13 @@ fn launch_with_probe(
             .validate_deferred_mount_assertions()
             .map_err(Rejected::invalid)?;
     }
-    exec_bwrap(args, profile, reentry_prefix, reasons, hooks)
+    exec_bwrap(
+        args,
+        LaunchProfile { profile, rules },
+        reentry_prefix,
+        reasons,
+        hooks,
+    )
 }
 
 fn bwrap_command(path: &Path, network: NetworkPolicy) -> Command {
@@ -253,7 +265,11 @@ fn mount_backend(profile: &SandboxProfile) -> NativeBackend {
     }
 }
 
-fn prepare_inner(mut profile: SandboxProfile, snapshot: &Snapshot) -> InnerProfile {
+fn prepare_inner(
+    mut profile: SandboxProfile,
+    snapshot: &Snapshot,
+    rules: Option<&SandboxOptionalRules>,
+) -> InnerProfile {
     let protected = |path: &Path| {
         path.ancestors()
             .find_map(|ancestor| snapshot.mounts.get(ancestor))
@@ -265,9 +281,34 @@ fn prepare_inner(mut profile: SandboxProfile, snapshot: &Snapshot) -> InnerProfi
     // The mount report names the prefix rather than describing Landlock's
     // inability to enforce it. Landlock itself does not use prefix rules.
     profile.deny_prefixes.clear();
+    let mut unenforced = snapshot.unenforced.clone();
+    if let Some(rules) = rules {
+        if profile.reads == ReadPolicy::AllowList {
+            for path in &rules.read_only_files {
+                // The namespace mount enforces the write restriction. Give the
+                // inner Landlock ruleset the exact read carve-out, not its parent.
+                profile.read_allow.push(path.clone());
+                profile.data_policy.read_allow.push(path.clone());
+            }
+            profile
+                .writable_files
+                .retain(|file| !rules.read_only_files.contains(file));
+        }
+        // Landlock reports surviving legacy socket rules. Report v2 scopes
+        // here when that report would otherwise omit the connect-time gap.
+        if profile.socket_scope.is_none()
+            && profile.socket_deny.is_empty()
+            && !rules.nested_socket_scopes.is_empty()
+        {
+            unenforced.push("unix_socket_connect".into());
+        }
+        if !rules.loopback_tcp_connect_allow.is_empty() {
+            unenforced.push("loopback_tcp_connect_allow".into());
+        }
+    }
     InnerProfile {
         profile,
-        unenforced: snapshot.unenforced.clone(),
+        unenforced,
     }
 }
 
@@ -280,7 +321,7 @@ pub(super) fn trace_inner_profile(
         return Err("a Linux mount policy is required".into());
     }
     let snapshot = Snapshot::take(profile, executable)?;
-    Ok(prepare_inner(profile.clone(), &snapshot).profile)
+    Ok(prepare_inner(profile.clone(), &snapshot, None).profile)
 }
 
 #[cfg(any(test, feature = "test-support"))]
@@ -306,16 +347,21 @@ pub(super) fn trace_fallback(
 
 fn exec_bwrap(
     args: &LaunchArgs,
-    profile: SandboxProfile,
+    launch_profile: LaunchProfile,
     reentry_prefix: &[OsString],
     reasons: ReasonDelivery,
     hooks: &mut dyn LaunchHooks,
 ) -> Result<(), Fault> {
     let executable = std::env::current_exe().map_err(Rejected::rule)?;
-    let snapshot = Snapshot::take(&profile, &executable).map_err(Rejected::rule)?;
+    let LaunchProfile { profile, rules } = launch_profile;
+    let read_only_files = rules
+        .as_ref()
+        .map_or(&[][..], |rules| rules.read_only_files.as_slice());
+    let snapshot = Snapshot::take_with_read_only_files(&profile, &executable, read_only_files)
+        .map_err(Rejected::rule)?;
     let die_with_parent = profile.die_with_parent;
     let network = profile.network;
-    let inner = prepare_inner(profile, &snapshot);
+    let inner = prepare_inner(profile, &snapshot, rules.as_ref());
     let handoff = handoff::Handoff::new().map_err(Rejected::rule)?;
     let profile_fd = write_inner_launch(inner, handoff.payload_signals())?;
     let inputs = plan::MountInputs::new(&snapshot).map_err(Rejected::rule)?;
@@ -387,7 +433,7 @@ pub(super) fn apply_inner(args: &LaunchArgs, hooks: &mut dyn LaunchHooks) -> Res
     let applied = landlock_backend::apply_inside_bubblewrap(profile).map_err(landlock_error)?;
     let checks = AppliedChecks::new(profile, true);
     check_denies(hooks, &checks)?;
-    report_landlock(profile, &applied, hooks);
+    report_landlock(profile, &applied, None, hooks);
     hooks.report(&LaunchEvent::MountReport {
         backend: mount_backend(profile),
         profile,
@@ -434,6 +480,101 @@ mod hook_tests {
         profile.reads = ReadPolicy::DenyList;
         profile.linux_mounts = Some(Default::default());
         profile
+    }
+
+    #[test]
+    fn sandbox_v2_refuses_forced_fallback_even_with_a_writable_ancestor() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        let file = root.join("read-only");
+        let started = root.join("started");
+        fs::write(&file, b"original").unwrap();
+        let mut profile = mount_fixture(&root);
+        profile.landlock_fallback = LandlockFallback::Degrade;
+        assert!(profile.write_allow_roots().contains(&root.as_path()));
+        let rules = SandboxOptionalRules {
+            read_only_files: vec![file.clone()],
+            ..Default::default()
+        };
+        let args = LaunchArgs {
+            command: [
+                "/bin/sh",
+                "-c",
+                "touch \"$1\"; exit 97",
+                "sh",
+                started.to_str().unwrap(),
+            ]
+            .map(OsString::from)
+            .to_vec(),
+            ..Default::default()
+        };
+        let Fault::Local(error) = launch_with_probe(
+            &args,
+            LaunchProfile {
+                profile,
+                rules: Some(rules),
+            },
+            &[],
+            &mut super::super::DefaultHooks,
+            false,
+            ReasonDelivery::FailureFd,
+            |_| Ok(Some(FailureReason::UserNamespacesBlocked)),
+        )
+        .unwrap_err() else {
+            panic!("expected a refusal before re-entry");
+        };
+        assert_eq!(error.reason, FailureReason::RuleRejected);
+        assert!(error
+            .detail
+            .contains("requires a bubblewrap read-only bind"));
+        assert!(!started.exists());
+        assert_eq!(fs::read(file).unwrap(), b"original");
+    }
+
+    #[test]
+    fn sandbox_v2_inner_keeps_exact_file_grants_and_reports_unsupported_network_rules() {
+        use crate::NestedSocketScope;
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        let file = root.join("read-only");
+        fs::write(&file, b"marker").unwrap();
+        let mut profile = mount_fixture(&root);
+        profile.reads = ReadPolicy::AllowList;
+        profile.writable_files = vec![file.clone()];
+        let mut rules = SandboxOptionalRules::default();
+        let exe = Path::new("/bin/true");
+        let legacy = prepare_inner(
+            profile.clone(),
+            &Snapshot::take(&profile, exe).unwrap(),
+            None,
+        );
+        let empty = prepare_inner(
+            profile.clone(),
+            &Snapshot::take_with_read_only_files(&profile, exe, &[]).unwrap(),
+            Some(&rules),
+        );
+        assert_eq!(
+            serde_json::to_vec(&legacy).unwrap(),
+            serde_json::to_vec(&empty).unwrap()
+        );
+        rules.nested_socket_scopes = vec![NestedSocketScope::new(
+            root,
+            "call-",
+            "endpoint.sock",
+            vec![],
+        )];
+        rules.loopback_tcp_connect_allow = vec![4200];
+        rules.read_only_files = vec![file.clone()];
+        let snapshot =
+            Snapshot::take_with_read_only_files(&profile, exe, &rules.read_only_files).unwrap();
+        assert_eq!(snapshot.mounts.get(&file), Some(&Mount::ReadException));
+        let inner = prepare_inner(profile, &snapshot, Some(&rules));
+        assert_eq!(inner.profile.read_allow, [file]);
+        assert!(inner.profile.writable_files.is_empty());
+        assert_eq!(
+            inner.unenforced,
+            ["unix_socket_connect", "loopback_tcp_connect_allow"]
+        );
     }
 
     #[test]
@@ -496,7 +637,10 @@ mod hook_tests {
             let order = RefCell::new(Vec::new());
             let error = launch_with_probe(
                 &LaunchArgs::default(),
-                profile.clone(),
+                LaunchProfile {
+                    profile: profile.clone(),
+                    rules: None,
+                },
                 &[],
                 &mut Hooks {
                     order: &order,
@@ -545,7 +689,10 @@ mod hook_tests {
         let profile = canonicalize_mount_profile(profile, true).unwrap();
         let error = launch_with_probe(
             &LaunchArgs::default(),
-            profile,
+            LaunchProfile {
+                profile,
+                rules: None,
+            },
             &[],
             &mut Prepare(|path: &Path| prepare(&root, path)),
             true,
@@ -607,7 +754,7 @@ mod hook_tests {
         fs::write(&file, b"fixture").unwrap();
         profile.validate_deferred_mount_assertions().unwrap();
         let mounts = Snapshot::take(&profile, &std::env::current_exe().unwrap()).unwrap();
-        let inner = prepare_inner(profile, &mounts);
+        let inner = prepare_inner(profile, &mounts, None);
         assert_eq!(inner.profile.denied_when_mounts_apply, [file]);
     }
 }
