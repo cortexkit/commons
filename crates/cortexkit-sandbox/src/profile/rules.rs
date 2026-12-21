@@ -66,7 +66,10 @@ pub struct SandboxOptionalRules {
     pub read_only_files: Vec<PathBuf>,
     /// Seatbelt denies asking macOS to open an app, file or link, and sending
     /// Apple events: what macOS starts on request doesn't inherit the sandbox.
-    /// Linux reports it as unenforced; hide the session bus there instead.
+    /// On Linux, bubblewrap hides the sockets of the session bus and of the
+    /// user's systemd, and Landlock denies abstract Unix sockets outside the
+    /// target. What the computer can't enforce is reported, including the whole
+    /// rule under direct Landlock.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub deny_app_launch: bool,
 }
@@ -123,6 +126,32 @@ impl SandboxOptionalRules {
         for file in &self.read_only_files {
             validate_absolute(file, "read_only_files")?;
             validate_normalized(file, "read_only_files")?;
+        }
+        #[cfg(target_os = "linux")]
+        self.validate_session_sockets(profile, &super::session::SessionDirs::of_launcher())?;
+        Ok(())
+    }
+
+    #[cfg(target_os = "linux")]
+    fn validate_session_sockets(
+        &self,
+        profile: &SandboxProfile,
+        session: &super::session::SessionDirs,
+    ) -> Result<(), SandboxProfileError> {
+        let Some(mounts) = profile
+            .linux_mounts
+            .as_ref()
+            .filter(|_| self.deny_app_launch)
+        else {
+            return Ok(());
+        };
+        for socket in &mounts.allowed_sockets {
+            if socket.is_absolute() && session.hides(socket) {
+                return Err(SandboxProfileError::new(format!(
+                    "linux_mounts.allowed_sockets keeps {} available, but deny_app_launch hides it; remove one of the two",
+                    socket.display()
+                )));
+            }
         }
         Ok(())
     }
@@ -354,4 +383,77 @@ fn sandbox_v2_rejects_conflicting_ports_and_ambiguous_socket_scopes() {
         scope("other-", "endpoint.sock", vec![]),
     ];
     rules.validate(&profile).unwrap();
+}
+
+#[cfg(all(test, target_os = "linux"))]
+#[test]
+fn deny_app_launch_refuses_an_allowed_session_socket() {
+    use super::session::SessionDirs;
+
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let users = root.join("users");
+    let other = root.join("other");
+    std::fs::create_dir_all(users.join("7")).unwrap();
+    std::fs::create_dir(&other).unwrap();
+    std::fs::write(users.join("7/bus"), b"").unwrap();
+    std::os::unix::fs::symlink(&users, root.join("alias")).unwrap();
+    std::os::unix::fs::symlink(users.join("7/bus"), root.join("bus-link")).unwrap();
+    let generated = root.join("generated");
+    std::fs::create_dir(&generated).unwrap();
+    let address = format!(
+        "unix:path={0}/session%2dbus;unix:dir={0}/generated",
+        root.display()
+    );
+    let session = SessionDirs::new(
+        users.clone(),
+        7,
+        Some(other.clone().into()),
+        Some(address.into()),
+    );
+
+    let mut profile = SandboxProfile::build(
+        vec![],
+        vec![],
+        vec![],
+        vec![],
+        vec![],
+        vec![],
+        vec![],
+        root.clone(),
+    )
+    .unwrap();
+    let mut rules = SandboxOptionalRules {
+        deny_app_launch: true,
+        ..Default::default()
+    };
+    let mut check = |socket: PathBuf, rules: &SandboxOptionalRules| {
+        profile.linux_mounts = Some(super::LinuxMountPolicy {
+            allowed_sockets: vec![socket],
+            ..Default::default()
+        });
+        rules.validate_session_sockets(&profile, &session)
+    };
+    for socket in [
+        users.join("7/bus"),
+        users.join("7/systemd/private"),
+        other.join("dbus-1/later"),
+        root.join("alias/7/bus"),
+        root.join("bus-link"),
+        root.join("session-bus"),
+        generated.join("dbus-x1"),
+    ] {
+        assert_eq!(
+            check(socket.clone(), &rules).unwrap_err().to_string(),
+            format!(
+                "linux_mounts.allowed_sockets keeps {} available, but deny_app_launch hides it; remove one of the two",
+                socket.display()
+            )
+        );
+    }
+    check(users.join("7/keyring"), &rules).unwrap();
+    check(users.join("8/bus"), &rules).unwrap();
+    check(generated.join("other"), &rules).unwrap();
+    rules.deny_app_launch = false;
+    check(users.join("7/bus"), &rules).unwrap();
 }

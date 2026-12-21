@@ -21,6 +21,7 @@ pub const TARGET_ABI: ABI = ABI::V7;
 pub const REQUIRED_REFER_ABI: ABI = ABI::V2;
 /// V3 closes the `truncate(2)` gap in the write allowlist.
 pub const REQUIRED_WRITE_ABI: ABI = ABI::V3;
+/// V6 adds the signal and abstract Unix socket scopes.
 pub(super) const SIGNAL_ABI: ABI = ABI::V6;
 
 pub(super) fn native_abi() -> Option<u32> {
@@ -567,7 +568,7 @@ fn apply_filesystem(
         partially_enforced: false,
         yama_same_uid_exposed: options.yama_same_uid_exposed,
         signal_scope_enforced: requested_scope(options.scope_signals)
-            .map(apply_signal_scope)
+            .map(apply_scope)
             .transpose()?
             .unwrap_or(false),
         unenforced_reads: options.unenforced_reads,
@@ -578,18 +579,24 @@ fn requested_scope(scope_signals: bool) -> Option<Scope> {
     scope_signals.then_some(Scope::Signal)
 }
 
-fn apply_signal_scope(scope: Scope) -> Result<bool, String> {
-    // Keep optional ABI 6 signal scoping separate from mandatory filesystem
-    // rights: an older kernel must not downgrade the filesystem enforcement
-    // check merely because it cannot mediate signals.
+/// Deny connections to abstract Unix sockets created outside this process and
+/// its descendants. Returns whether the kernel enforces it.
+pub(super) fn scope_abstract_sockets() -> Result<bool, ApplyError> {
+    apply_scope(Scope::AbstractUnixSocket).map_err(Into::into)
+}
+
+fn apply_scope(scope: Scope) -> Result<bool, String> {
+    // Keep optional ABI 6 scoping separate from mandatory filesystem rights:
+    // an older kernel must not downgrade the filesystem enforcement check
+    // merely because it cannot mediate signals or abstract sockets.
     let status = Ruleset::default()
         .set_compatibility(CompatLevel::BestEffort)
         .scope(scope)
-        .map_err(|error| format!("failed to configure Landlock signal scope: {error}"))?
+        .map_err(|error| format!("failed to configure Landlock scope {scope:?}: {error}"))?
         .create()
-        .map_err(|error| format!("failed to create Landlock signal scope: {error}"))?
+        .map_err(|error| format!("failed to create Landlock scope {scope:?}: {error}"))?
         .restrict_self()
-        .map_err(|error| format!("failed to restrict Landlock signals: {error}"))?;
+        .map_err(|error| format!("failed to apply Landlock scope {scope:?}: {error}"))?;
     Ok(status.ruleset == RulesetStatus::FullyEnforced)
 }
 
@@ -1035,6 +1042,38 @@ mod tests {
         let file = access_for_opened_path(read, false);
         assert!(file.contains(AccessFs::ReadFile));
         assert!(!file.contains(AccessFs::ReadDir));
+    }
+
+    #[test]
+    fn abstract_socket_scope_denies_outside_listeners_where_supported() {
+        use std::os::linux::net::SocketAddrExt;
+        use std::os::unix::net::{SocketAddr, UnixListener, UnixStream};
+        let name = format!("ck-sandbox-scope-{}", std::process::id());
+        let address = SocketAddr::from_abstract_name(name).unwrap();
+        let _listener = UnixListener::bind_addr(&address).unwrap();
+        // Landlock restricts only the thread that applies it.
+        let (scoped, connected) = std::thread::spawn(move || {
+            let scoped = scope_abstract_sockets().unwrap();
+            (scoped, UnixStream::connect_addr(&address))
+        })
+        .join()
+        .unwrap();
+        let supported = native_abi().is_some_and(|abi| abi >= SIGNAL_ABI as u32);
+        assert_eq!(scoped, supported);
+        if supported {
+            assert_eq!(
+                connected.unwrap_err().kind(),
+                std::io::ErrorKind::PermissionDenied
+            );
+        } else {
+            use std::io::Write as _;
+            writeln!(
+                std::io::stderr(),
+                "This kernel lacks the Landlock abstract socket scope; checked only that it is reported as missing."
+            )
+            .unwrap();
+            connected.unwrap();
+        }
     }
 
     #[test]

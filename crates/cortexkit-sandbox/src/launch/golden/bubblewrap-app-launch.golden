@@ -1,0 +1,10 @@
+--dev-bind /fixture /fixture
+--perms 0755 --tmpfs /fixture/users
+--perms 0700 --tmpfs /fixture/users/7
+--bind-try /fixture/users/7/agent /fixture/users/7/agent
+--perms 0555 --tmpfs /fixture/users/7/agent/masked
+--remount-ro /fixture/users/7/agent/masked
+--ro-bind /fixture/users/7/pinned /fixture/users/7/pinned
+--bind-try /fixture/users/7/wayland-0 /fixture/users/7/wayland-0
+--symlink bus /fixture/users/7/bus-alias
+--remount-ro /fixture/users

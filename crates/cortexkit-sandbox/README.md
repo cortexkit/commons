@@ -178,7 +178,41 @@ let bytes = serde_json::to_vec(&rules.with_profile(&profile))?;
 - `deny_app_launch` stops the target from opening an app, a file or a link
   through macOS and from sending Apple events. What macOS starts on request
   doesn't inherit the target's sandbox, so set it unless the target needs
-  `open`. On Linux, hide the session bus with `linux_mounts` instead.
+  `open`.
+- On Linux, `deny_app_launch` stops the target from asking the user's session
+  services to start a program, which wouldn't inherit the sandbox either. It
+  needs `linux_mounts` and working bubblewrap:
+  - In `/run/user/<uid>`, and in the folder that `XDG_RUNTIME_DIR` names for the
+    launcher, the target can't see `bus`, `systemd` or `dbus-1`, even if they
+    are created after launch. Commands such as `systemctl --user` and
+    `gsettings` therefore can't reach their service.
+  - Everything else that is in the folder at launch stays available, such as
+    Wayland, audio and agent sockets. The folder itself is private to the
+    target: it doesn't see entries added later, and what it creates there never
+    reaches the host. Other users' folders in `/run/user` are hidden.
+  - A connection to an abstract Unix socket outside the target is refused.
+    This needs Landlock ABI 6 (Linux 6.12) or `network: off`.
+  - The system bus stays reachable. `timedatectl`, `resolvectl`, `nmcli` and
+    host name lookups for local containers use it, and starting a unit through
+    it needs administrator authorization by default. To hide it too, add
+    `/run/dbus/system_bus_socket` to `linux_mounts.read_masks`.
+    A read mask hides a socket that exists at launch, not one created or
+    replaced later.
+  - If the launcher's `DBUS_SESSION_BUS_ADDRESS` places the session bus
+    elsewhere, the socket that exists there at launch is hidden too.
+  - A profile that also lists one of the hidden sockets in
+    `linux_mounts.allowed_sockets` is refused.
+
+  If part of the rule can't be enforced, the report contains `app_launch` and
+  what is missing. `app_launch_abstract_sockets` means that the kernel can't
+  refuse abstract sockets. `app_launch_runtime_dir:<path>` means that sockets
+  created there later aren't hidden, because the folder doesn't exist, isn't
+  owned by the user with mode 0700, or is itself a writable root of the profile.
+  `app_launch_linked_socket:<path>` means the same for the target of a link, and
+  `app_launch_session_bus:<path>` for the place in `DBUS_SESSION_BUS_ADDRESS`.
+  `app_launch_session_bus` without a path means that this variable contains an
+  address that isn't a Unix socket or can't be read.
+  Direct Landlock enforces none of the rule and reports `app_launch` alone.
 - Linux retains `linux_mounts.allowed_sockets` for exact socket mount
   exceptions. It does not impose Unix connect-time or loopback port rules.
   Unsupported requests are reported, and a loopback allow does not reopen

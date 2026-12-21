@@ -5,6 +5,8 @@ use std::path::{Component, Path, PathBuf};
 
 pub mod read_split;
 mod rules;
+#[cfg(target_os = "linux")]
+pub(crate) mod session;
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 pub(crate) use rules::{
     require_nested_profile_objects, Named, ProfileV2, PROFILE_ENVELOPE_VERSION,
