@@ -882,41 +882,71 @@ This section binds a provider declaring `select_hold_control` (§4).
   unknown members. Report usage remains strict: 0.5.5
   accepts the two defined members, and still refuses every other unknown
   member. The capability gate protects older strict report readers.
-- [pinned] `route.select` and `route.account_for` accept optional `service_tier`: `standard`, `fast`
-  or `ultrafast`. On `route.select` and `route.select_panel`, absence means
-  the request sets no level: the router's service-tier settings for the
-  consumer (§5.6) may choose one, and without such a setting the level is
-  standard. A requested level always caps the answer. On `route.account_for`,
-  absence means standard, or the decision's chosen tier when the request
-  carries a `decision_id`. Only accounts whose plans
-  include the tier are eligible. Plan inclusion is the router's knowledge;
-  this contract does not prescribe where plans come from. When no eligible
-  account can serve at the requested or settings-chosen level, try
-  `ultrafast` then `fast` then `standard`, starting at that level and never
-  upgrading it. A
-  decision or account admission records top-level `service_tier_chosen`. An explicit tier request carries
+- [pinned] The optional `service_tier` on `route.select`, `route.select_panel`
+  and `route.account_for` names one of six service levels. Only the three
+  speed choices allow a step down. Try the levels in the indicated order,
+  stopping at the first eligible level. Do not rank levels by enum order.
+
+  | Requested | Eligible levels, in order |
+  |---|---|
+  | `standard` | `standard` |
+  | `fast` | `fast`, `standard` |
+  | `ultrafast` | `ultrafast`, `fast`, `standard` |
+  | `priority` | `priority` |
+  | `flex` | `flex` |
+  | `spot` | `spot` |
+
+  `priority` changes queue order, `flex` allows longer waits, and `spot`
+  allows interruption. None is a speed. If no eligible route can serve an
+  exact choice, return no selection. Do not silently select Standard, retry
+  at another level or substitute a different choice on admission, replay,
+  resume or a move. A bound decision keeps its chosen level, whichever it is.
+- [pinned] With no request level, selection may use the person's explicit
+  setting for the consumer (§5.6). Without a choice, automatic selection
+  uses Standard only. Exclude interruptible routes, including standalone
+  interruptible model IDs. `route.account_for` without a level uses the
+  bound decision's choice, or Standard without a decision.
+- [pinned] A non-standard offer requires the runner to support it on the
+  actual provider and request format. Sharing a format is not evidence of
+  support. A pay-per-token account requires a published rate for the level,
+  not a subscription plan. A subscription requires plan eligibility. Offer
+  one choice per distinct provider request: when Fast and Priority would
+  send identical requests, offer only Fast. A catalog-paired model ID is a
+  way to send a level, not another automatic selection candidate.
+- [pinned] A decision or account admission records top-level
+  `service_tier_chosen`. An explicit tier request carries
   that value in the answer, including a fallback to standard. Without a tier
   request, standard may be omitted to retain existing answer bytes. A runner
   receiving the decision applies the chosen level, never the original level
   that the router fell back from; account admission for the decision also
   honours that level's plan eligibility.
-  `service_tier::fallback` supplies the same descending levels for both ops.
+  `service_tier::fallback` supplies the table for `route.select`,
+  `route.select_panel` and unbound `route.account_for`.
   A request carrying a `decision_id` continues to honour that decision's
   recorded chosen tier instead of deciding twice (§9.1).
   An `account_for` carrying `decision_id` returns `service_tier_chosen` equal
   to the decision's chosen tier when that tier is non-standard, whether or
   not the request repeats `service_tier`.
+- [pinned] On an unbound `route.account_for` request for Priority, Flex or
+  Spot, return `account_unservable` with exactly
+  `detail: {"reason":"requested_tier_unavailable"}` only when the eligible
+  candidate set is nonempty and complete evidence rules out the requested
+  level on every candidate. This is not a quota wait. Keep existing refusals
+  for unknown levels, disjoint or empty candidate sets, missing information
+  and temporary holds on otherwise supported accounts. A decision-bound
+  request keeps its separate `bound_tier_unavailable` reason.
 - [pinned] Report usage gains optional `service_tier_applied` and
   `service_tier_served`. Applied is the abstract level actually requested,
   present for non-standard and omitted for standard. Served is present only
   on a reported wire: a runner discovery entry with `served: "reported"`,
   permitting metadata only when that response states it (runner CONTRACT §9.3.2).
-  Map known values
-  to `standard`, `fast` or `ultrafast`, otherwise keep the value verbatim.
-  Never copy applied into served. Prefer a provider-stated served tier; its
-  price stays unconfirmed if that tier or its rate is unrecognised. Without a
-  served statement, applied gives only an unconfirmed estimate; absent applied
-  means standard. Keep unfamiliar strings rather than inventing a rate.
+  Map known values to the six levels above; preserve unmapped values verbatim.
+  Never copy applied into served. A reported level determines pricing. Without
+  a report, use the level requested from the provider (labelled requested),
+  except that Flex and Spot reserve and price at Standard until reported. First
+  verify the requested level has a published rate. Missing prices stay unknown:
+  Standard is not a substitute for an unpriced level. A reservation changes
+  neither the request nor the applied or served fields.
   Both new members are omitted when absent, preserving today's report bytes.
 
 - [pinned] Requests use routing's local `ServiceTier` enum. Unknown tier-aware select or account-for
@@ -925,10 +955,10 @@ This section binds a provider declaring `select_hold_control` (§4).
   decode error. All tier values in records, including `service_tier_chosen`
   and report usage, are strings: readers preserve unfamiliar levels. Producers
   use `ServiceTier::as_str()` and producer-side validation of the known level
-  set; applied usage permits only `fast`/`ultrafast`, with standard omitted.
+  set; applied usage permits only the five non-standard levels, with standard omitted.
   `select::check_answer` is stricter than record decoding: it also refuses an
   unrecognised `service_tier_chosen` with `AnswerProblem::ServiceTier`, as well
-  as a missing chosen level on an explicit request or an upgrade. Strict report
+  as a missing or ineligible choice on an explicit request. Strict report
   member names remain unchanged; accepting a new level is not accepting a new
   member. Drift tests compare request spellings and the wire API list against
   the runner contract, which is a dev-dependency only.
@@ -936,9 +966,9 @@ This section binds a provider declaring `select_hold_control` (§4).
   named-field refusal helper when `service_tier` is declared. Without it,
   `parse_account_for_request` and the serving parser keep legacy behaviour:
   that member is ignored. Shared `service_tier::check_chosen` validates a
-  produced chosen tier: it must be a recognised level, a requested level caps
-  it, and without a requested level any recognised level passes, because tier
-  settings may choose it. An `account_for` producer passes standard, or the
+  produced chosen tier against the table above. Without a request the helper
+  checks spelling only; the router must enforce the explicit setting or the
+  automatic Standard rule. An `account_for` producer passes standard, or the
   decision's chosen tier, as the effective request. Record decoding preserves
   unfamiliar tier strings.
 
@@ -1234,10 +1264,10 @@ the routing provider allocates (subscription logins).
   key-pool route that provider is routing's pool owner, which can differ from
   `runner.model.provider`. `runner.model` names what the runner sends the
   model call with (§5.2) and never goes in this request.
-- [pinned] `service_tier` (optional): `standard`, `fast` or `ultrafast`.
-  Sent only to a router declaring `service_tier`, with the exact plan
-  eligibility, ordered step-down and named refusal rules of §5.5. Only an
-  account whose plan includes the chosen level is pinned. With a
+- [pinned] `service_tier` (optional): one of the six levels in §5.5.
+  Sent only to a router declaring `service_tier`, with the eligibility,
+  fallback and named refusal rules of §5.5. Only an eligible account is
+  pinned. With a
   `decision_id`, the decision's already chosen level is honoured, not
   independently replaced. Without a tier request, standard may be omitted
   from the answer to preserve legacy bytes.
@@ -2001,6 +2031,8 @@ What a runner saw on an account, so the provider's headroom stays current.
   runner candidates do not intersect the credentials eligible for the
   requested provider), `bound_tier_unavailable` (the decision's bound service
   tier is unavailable on every eligible account, with no known hold time),
+  `requested_tier_unavailable` (no candidate supports an unbound exact-level
+  request, as specified in §5.5),
   `stored_state_invalid` (stored tier state cannot be read),
   `allocator_invariant` (an internal allocator invariant failed), and
   `no_eligible_account` (the legacy no-eligible-account condition). Unknown

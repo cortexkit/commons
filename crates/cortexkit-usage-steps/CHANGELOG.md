@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.12
+
+- Allow producers to report `priority`, `flex` and `spot` as applied levels.
+  Readers still preserve unknown values and distinguish a missing provider report.
+
 ## 0.2.11
 
 - Carry estimated token counters on usage rows and map their names from

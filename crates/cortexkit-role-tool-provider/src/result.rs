@@ -2,6 +2,7 @@
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::{Map, Value};
+use std::borrow::Cow;
 use std::collections::HashSet;
 
 /// A serialized reply must be strictly smaller than this bound. The daemon's
@@ -384,9 +385,7 @@ pub fn validate(result: &ToolResult) -> Result<(), ResultProblem> {
                 if !is_standard_base64(&image.data) {
                     return Err(problem(member("data"), "must be raw standard base64"));
                 }
-                if !["image/png", "image/jpeg", "image/webp", "image/gif"]
-                    .contains(&image.mime_type.as_str())
-                {
+                if !is_typed_image_mime(&image.mime_type) {
                     return Err(problem(
                         member("mimeType"),
                         "must be image/png, image/jpeg, image/webp or image/gif",
@@ -471,6 +470,13 @@ fn is_standard_base64(data: &str) -> bool {
     }
 }
 
+fn is_typed_image_mime(mime_type: &str) -> bool {
+    matches!(
+        mime_type,
+        "image/png" | "image/jpeg" | "image/webp" | "image/gif"
+    )
+}
+
 /// The model-visible size of a `tool-result/v1` reply, in bytes: the UTF-8
 /// length of every text part plus the canonical (RFC 8785) JSON length of
 /// every part of an unknown type. Image parts don't count, `alt` included, and
@@ -489,15 +495,9 @@ pub fn model_visible_bytes(result: &ToolResult) -> usize {
         .sum()
 }
 
-/// The model-visible size of a legacy body, in bytes: any reply not decoded as
-/// `tool-result/v1`, including an opted-in tool's reply on a route that didn't
-/// declare `tool-result/v1`. A JSON string counts as the UTF-8 length of its
-/// text, anything else as the length of its canonical (RFC 8785) JSON.
+/// The byte count of the [selected legacy payload](legacy_model_content).
 pub fn legacy_model_visible_bytes(body: &Value) -> usize {
-    match body {
-        Value::String(text) => text.len(),
-        other => canonical_json_len(other),
-    }
+    legacy_model_content(body).bytes()
 }
 
 /// The model-visible line count of one text: its `\n` characters, plus one
@@ -527,13 +527,246 @@ pub fn model_visible_lines(result: &ToolResult) -> usize {
         .sum()
 }
 
-/// The model-visible line count of a legacy body: a JSON string counts the
-/// [`text_lines`] of its text, any other value one line, since its canonical
-/// JSON has no line breaks.
+/// The line count of the [selected legacy payload](legacy_model_content).
 pub fn legacy_model_visible_lines(body: &Value) -> usize {
-    match body {
-        Value::String(text) => text_lines(text),
-        _ => 1,
+    legacy_model_content(body).lines()
+}
+
+/// The runner's fixed error for [`LegacyModelProjection::MissingOrMalformed`].
+/// This message is runner-added and not included in the provider's size.
+pub const NO_MODEL_FACING_CONTENT: &str = "Tool returned no model-facing content.";
+
+/// Projection of a legacy body, not a decoded `tool-result/v1` reply.
+#[derive(Debug, PartialEq)]
+#[non_exhaustive]
+pub enum LegacyModelProjection {
+    /// Ordered model parts, with no envelope fields or program data.
+    Parts(Vec<ContentPart>),
+    /// Render only the fixed [`NO_MODEL_FACING_CONTENT`] error.
+    MissingOrMalformed,
+    /// Use the legacy adapter's media capture before limiting or rendering
+    /// this payload. Do not invent dimensions or render the image as JSON.
+    AdapterMediaRequired,
+}
+
+/// Borrowed model-facing selection for a legacy body. The selection never
+/// copies any envelope fields outside `content`.
+pub struct LegacyModelContent<'a>(LegacySelection<'a>);
+
+enum LegacySelection<'a> {
+    Text(&'a str),
+    Standalone(&'a Value),
+    Parts(Vec<LegacyPart<'a>>),
+    MissingOrMalformed,
+}
+
+enum LegacyPart<'a> {
+    Text(&'a str),
+    Image(LegacyImage<'a>),
+    AdapterMedia,
+}
+
+struct LegacyImage<'a> {
+    mime_type: &'a str,
+    data: &'a str,
+    width: u64,
+    height: u64,
+    alt: Option<&'a str>,
+    id: Option<&'a str>,
+}
+
+impl LegacyModelContent<'_> {
+    /// Model-visible UTF-8 bytes. Images and malformed payloads count zero.
+    pub fn bytes(&self) -> usize {
+        match &self.0 {
+            LegacySelection::Text(text) => text.len(),
+            LegacySelection::Standalone(value) => canonical_json_len(value),
+            LegacySelection::Parts(parts) => parts
+                .iter()
+                .filter_map(LegacyPart::text)
+                .map(str::len)
+                .sum(),
+            LegacySelection::MissingOrMalformed => 0,
+        }
+    }
+
+    /// Lines in the decoded text, or one line for standalone JSON. Images
+    /// and malformed payloads count zero.
+    pub fn lines(&self) -> usize {
+        match &self.0 {
+            LegacySelection::Text(text) => text_lines(text),
+            LegacySelection::Standalone(_) => 1,
+            LegacySelection::Parts(parts) => parts
+                .iter()
+                .filter_map(LegacyPart::text)
+                .map(text_lines)
+                .sum(),
+            LegacySelection::MissingOrMalformed => 0,
+        }
+    }
+
+    /// The text parts of a valid text-only payload, for hosts that apply
+    /// their own limits only to these replies. Text is borrowed except when
+    /// rendering a standalone JSON value as canonical JSON.
+    pub fn text_parts(&self) -> Option<impl Iterator<Item = Cow<'_, str>>> {
+        let (one, rest) = match &self.0 {
+            LegacySelection::Text(text) => (Some(Cow::Borrowed(*text)), None),
+            LegacySelection::Standalone(value) => {
+                (Some(Cow::Owned(canonical_json_text(value))), None)
+            }
+            LegacySelection::Parts(parts) if parts.iter().all(|part| part.text().is_some()) => (
+                None,
+                Some(parts.iter().filter_map(LegacyPart::text).map(Cow::Borrowed)),
+            ),
+            _ => return None,
+        };
+        Some(one.into_iter().chain(rest.into_iter().flatten()))
+    }
+
+    /// Materialize only the selected model parts. The original body remains
+    /// available separately for programs.
+    pub fn into_projection(self) -> LegacyModelProjection {
+        let parts = match self.0 {
+            LegacySelection::Text(text) => vec![ContentPart::text(text)],
+            LegacySelection::Standalone(value) => {
+                vec![ContentPart::text(canonical_json_text(value))]
+            }
+            LegacySelection::Parts(parts) => {
+                if parts
+                    .iter()
+                    .any(|part| matches!(part, LegacyPart::AdapterMedia))
+                {
+                    return LegacyModelProjection::AdapterMediaRequired;
+                }
+                parts
+                    .into_iter()
+                    .filter_map(|part| match part {
+                        LegacyPart::Text(text) => Some(ContentPart::text(text)),
+                        LegacyPart::Image(image) => Some(ContentPart::image(ImageContent {
+                            mime_type: image.mime_type.into(),
+                            data: image.data.into(),
+                            width: image.width,
+                            height: image.height,
+                            alt: image.alt.map(str::to_owned),
+                            id: image.id.map(str::to_owned),
+                        })),
+                        LegacyPart::AdapterMedia => None,
+                    })
+                    .collect()
+            }
+            LegacySelection::MissingOrMalformed => {
+                return LegacyModelProjection::MissingOrMalformed
+            }
+        };
+        LegacyModelProjection::Parts(parts)
+    }
+}
+
+impl<'a> LegacyPart<'a> {
+    fn text(&self) -> Option<&'a str> {
+        match self {
+            Self::Text(text) => Some(text),
+            _ => None,
+        }
+    }
+}
+
+/// Select the payload of a reply not decoded as `tool-result/v1`. Plain JSON
+/// strings are decoded text. JSON values that aren't envelopes keep their
+/// standalone canonical JSON representation. An object with any of `content`,
+/// `structuredContent`, `isError`, `errorCode`, `held` or `output` is an
+/// envelope; only its `content` array is eligible, and any malformed or
+/// unsupported part invalidates that payload. An explicit empty array is valid.
+///
+/// A legacy adapter that already selects an `output` string first passes that
+/// selected string instead, never as a fallback after a `content` decoding
+/// failure. This helper does not opt a call in to `tool-result/v1`.
+/// If the adapter expects an envelope, use [`legacy_envelope_model_content`]
+/// rather than inferring standalone JSON from missing envelope members.
+pub fn legacy_model_content(body: &Value) -> LegacyModelContent<'_> {
+    let selection = match body {
+        Value::String(text) => LegacySelection::Text(text),
+        Value::Object(object)
+            if [
+                "content",
+                "structuredContent",
+                "isError",
+                "errorCode",
+                "held",
+                "output",
+            ]
+            .iter()
+            .any(|key| object.contains_key(*key)) =>
+        {
+            return legacy_envelope_model_content(body);
+        }
+        _ => LegacySelection::Standalone(body),
+    };
+    LegacyModelContent(selection)
+}
+
+/// Select `content` when the caller expects a legacy tool envelope. A body
+/// without valid `content` is missing or malformed, even an empty object or a
+/// value that [`legacy_model_content`] would treat as standalone text or JSON.
+/// This never selects `output` or any other sibling field.
+pub fn legacy_envelope_model_content(body: &Value) -> LegacyModelContent<'_> {
+    LegacyModelContent(
+        body.get("content")
+            .and_then(Value::as_array)
+            .and_then(|parts| legacy_parts(parts))
+            .map_or(LegacySelection::MissingOrMalformed, LegacySelection::Parts),
+    )
+}
+
+fn legacy_parts(parts: &[Value]) -> Option<Vec<LegacyPart<'_>>> {
+    let mut image_ids = HashSet::new();
+    parts
+        .iter()
+        .map(|part| match part.get("type")?.as_str()? {
+            "text" => Some(LegacyPart::Text(part.get("text")?.as_str()?)),
+            "image" => {
+                let mime_type = part.get("mimeType")?.as_str()?;
+                let data = part.get("data")?.as_str()?;
+                if data.is_empty() || !is_standard_base64(data) {
+                    return None;
+                }
+                let alt = optional_string(part.get("alt"))?;
+                let id = optional_string(part.get("id"))?;
+                if id.is_some_and(|id| !image_ids.insert(id)) {
+                    return None;
+                }
+                match (part.get("width"), part.get("height")) {
+                    (None, None)
+                        if mime_type
+                            .strip_prefix("image/")
+                            .is_some_and(|subtype| !subtype.is_empty()) =>
+                    {
+                        Some(LegacyPart::AdapterMedia)
+                    }
+                    (Some(width), Some(height)) if is_typed_image_mime(mime_type) => {
+                        let width = width.as_u64().filter(|&width| width > 0)?;
+                        let height = height.as_u64().filter(|&height| height > 0)?;
+                        Some(LegacyPart::Image(LegacyImage {
+                            mime_type,
+                            data,
+                            width,
+                            height,
+                            alt,
+                            id,
+                        }))
+                    }
+                    _ => None,
+                }
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+fn optional_string(value: Option<&Value>) -> Option<Option<&str>> {
+    match value {
+        None | Some(Value::Null) => Some(None),
+        Some(value) => value.as_str().map(Some),
     }
 }
 
@@ -541,7 +774,25 @@ pub fn legacy_model_visible_lines(body: &Value) -> usize {
 /// string formatting match ECMAScript's `JSON.stringify`, so other languages
 /// count the same.
 fn canonical_json_len(value: &Value) -> usize {
-    serde_jcs::to_vec(value)
-        .expect("a decoded JSON value has a canonical form")
-        .len()
+    struct ByteCount(usize);
+
+    impl std::io::Write for ByteCount {
+        fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+            self.0 += buf.len();
+            Ok(buf.len())
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    let mut count = ByteCount(0);
+    serde_jcs::to_writer(&mut count, value).expect("a decoded JSON value has a canonical form");
+    count.0
+}
+
+fn canonical_json_text(value: &Value) -> String {
+    String::from_utf8(serde_jcs::to_vec(value).expect("a decoded JSON value has a canonical form"))
+        .expect("canonical JSON is UTF-8")
 }

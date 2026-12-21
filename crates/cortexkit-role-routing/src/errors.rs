@@ -163,6 +163,8 @@ pub enum AccountUnservableReason {
     StoredStateInvalid,
     AllocatorInvariant,
     NoEligibleAccount,
+    /// No eligible account supports the requested exact level on an unbound request.
+    RequestedTierUnavailable,
     /// An unfamiliar reason, preserved without changing refusal handling.
     #[serde(untagged)]
     Unknown(String),
@@ -618,6 +620,10 @@ mod tests {
                 "no_eligible_account",
             ),
             (
+                AccountUnservableReason::RequestedTierUnavailable,
+                "requested_tier_unavailable",
+            ),
+            (
                 AccountUnservableReason::Unknown("future_reason".into()),
                 "future_reason",
             ),
@@ -626,6 +632,9 @@ mod tests {
             assert_eq!(refusal.code, RefusalCode::AccountUnservable);
             assert!(RefusalCode::parse("account_unservable").is_known());
             assert_eq!(refusal.detail["reason"], wire_reason);
+            if reason == AccountUnservableReason::RequestedTierUnavailable {
+                assert_eq!(json!(refusal.detail), json!({"reason": wire_reason}));
+            }
             let decoded: Refusal = serde_json::from_value(json!(refusal)).unwrap();
             assert_eq!(decoded, refusal);
             let detail = decoded.detail_as::<AccountUnservableDetail>().unwrap();

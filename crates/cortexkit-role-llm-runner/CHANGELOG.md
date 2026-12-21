@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.10.51
+
+- Add `priority`, `flex` and `spot` to the request levels. Check the actual
+  account provider and wire before admitting a non-standard request. A
+  wire-only declaration can still advertise Fast and Ultrafast, not the new levels.
+
+## 0.10.50
+
+- `tool_result_limit::project` and `project_legacy` select model-only parts
+  even when no cut is needed. The legacy cut helpers measure those same
+  parts, not the envelope. Empty and media-only results remain valid;
+  malformed payloads and media requiring adapter capture are explicit.
+- Legacy adapters expecting an envelope use `cut_legacy_envelope` and
+  `project_legacy_envelope` to reject missing content even in `{}` instead of
+  defaulting to standalone JSON.
+- Deprecated typed `enforce` no longer replaces program data with discard
+  metadata. Use `typed_size_error` before `enforce` to record that metadata
+  separately.
+
 ## 0.10.49
 
 - The optional `session.call_input_receipt` read distinguishes a send that

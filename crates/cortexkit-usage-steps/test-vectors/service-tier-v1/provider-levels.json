@@ -1,0 +1,64 @@
+{
+  "fallback": {
+    "standard": ["standard"],
+    "fast": ["fast", "standard"],
+    "ultrafast": ["ultrafast", "fast", "standard"],
+    "priority": ["priority"],
+    "flex": ["flex"],
+    "spot": ["spot"]
+  },
+  "service_tiers": {
+    "openai.responses": {
+      "levels": ["fast"],
+      "served": "reported"
+    }
+  },
+  "service_tiers_by_provider": {
+    "example-direct": {
+      "openai.responses": {
+        "levels": ["fast", "priority", "flex"],
+        "served": "reported"
+      }
+    },
+    "example-twins": {
+      "openai.responses": {
+        "levels": ["ultrafast", "spot"],
+        "served": "unknown"
+      }
+    }
+  },
+  "admit": [
+    ["example-direct", "openai.responses", "priority", true],
+    ["example-direct", "openai.responses", "flex", true],
+    ["example-direct", "openai.responses", "spot", false],
+    ["example-direct", "openai.chatgpt_responses", "priority", false],
+    ["example-twins", "openai.responses", "spot", true],
+    ["example-twins", "openai.responses", "fast", false],
+    ["example-gateway", "openai.responses", "priority", false],
+    ["example-gateway", "openai.responses", "fast", false],
+    ["example-gateway", "openai.responses", "standard", true]
+  ],
+  "usage": [
+    {
+      "service_tier_applied": "priority",
+      "service_tier_served": "standard"
+    },
+    {
+      "service_tier_applied": "priority"
+    },
+    {
+      "service_tier_applied": "flex",
+      "service_tier_served": "flex"
+    },
+    {
+      "service_tier_applied": "flex"
+    },
+    {
+      "service_tier_applied": "spot"
+    },
+    {
+      "service_tier_applied": "spot",
+      "service_tier_served": "provider-special"
+    }
+  ]
+}

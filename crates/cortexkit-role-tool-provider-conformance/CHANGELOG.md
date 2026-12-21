@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.15.45
+
+- Pin `cortexkit-role-tool-provider` 0.15.40. The size vectors now measure
+  selected model output, not the tool's program data or reply wrapper.
+
 ## 0.15.44
 
 - Pin `cortexkit-role-tool-provider` 0.15.39 (`params.tools_missing: "omit"`

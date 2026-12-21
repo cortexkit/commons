@@ -75,6 +75,10 @@ pub const SEND_PROMOTE_JSON: &str = include_str!("../test-vectors/llm-runner-v1/
 /// [`SHA256SUMS`] lists them.
 pub const FILES: &[(&str, &str)] = &[
     (
+        "tool-result-model-payload.json",
+        include_str!("../test-vectors/llm-runner-v1/tool-result-model-payload.json"),
+    ),
+    (
         "session-held-elsewhere.json",
         include_str!("../test-vectors/llm-runner-v1/session-held-elsewhere.json"),
     ),

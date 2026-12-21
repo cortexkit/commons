@@ -3,7 +3,11 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::{capabilities, describe::RoleDescribe, service_tier::ServiceTier};
+use crate::{
+    capabilities,
+    describe::RoleDescribe,
+    service_tier::{check_send_for_provider, ServiceTier, TierProblem},
+};
 
 pub const UNSUPPORTED_TIER: &str = "unsupported_tier";
 pub const UNSUPPORTED_MODEL: &str = "unsupported_model";
@@ -81,10 +85,33 @@ impl PlanModelProblem {
 /// `route` resolves the runner's selectable model to its wire API; `None`
 /// means the host cannot select or serve it. Resolution must not write state.
 /// Unknown plan members, including `model` without the group, remain ignored.
+/// Provider tier support is checked against the selected model's provider id.
 pub fn check_plan(
     plan: &Value,
     describe: &RoleDescribe,
     route: impl FnOnce(&PlanModel) -> Option<String>,
+) -> Result<Option<PlanModel>, PlanModelProblem> {
+    check_plan_with_route(plan, describe, |model| {
+        route(model).map(|wire| (None, wire))
+    })
+}
+
+/// Like [`check_plan`], but resolve both the actual account provider id and the
+/// wire API when the account provider can differ from `plan.model.provider`.
+pub fn check_plan_for_provider(
+    plan: &Value,
+    describe: &RoleDescribe,
+    route: impl FnOnce(&PlanModel) -> Option<(String, String)>,
+) -> Result<Option<PlanModel>, PlanModelProblem> {
+    check_plan_with_route(plan, describe, |model| {
+        route(model).map(|(provider, wire)| (Some(provider), wire))
+    })
+}
+
+fn check_plan_with_route(
+    plan: &Value,
+    describe: &RoleDescribe,
+    route: impl FnOnce(&PlanModel) -> Option<(Option<String>, String)>,
 ) -> Result<Option<PlanModel>, PlanModelProblem> {
     if !describe.declares(capabilities::HEAD_SELECTION) {
         return Ok(None);
@@ -105,12 +132,9 @@ pub fn check_plan(
         }
         Some(_) => return Err(PlanModelProblem::Malformed),
     };
-    let wire = route(&model).ok_or(PlanModelProblem::UnsupportedModel)?;
-    let declared = describe
-        .declares(capabilities::SERVICE_TIER)
-        .then_some(describe.service_tiers.as_ref())
-        .flatten();
-    crate::service_tier::check_send(model.service_tier, None, &wire, declared)
+    let (account_provider, wire) = route(&model).ok_or(PlanModelProblem::UnsupportedModel)?;
+    let account_provider = account_provider.as_deref().unwrap_or(&model.provider);
+    check_send_for_provider(model.service_tier, None, account_provider, &wire, describe)
         .map_err(|_| PlanModelProblem::UnsupportedTier)?;
     Ok(Some(model))
 }
@@ -118,21 +142,32 @@ pub fn check_plan(
 /// Joining sends inherit the running run, never a newly refreshed default.
 /// Pass the latest recorded selection, including any default-tier fallback
 /// from a host switch, rather than the original frozen plan's model member.
+/// Without a plan there is no provider id for a provider-scoped lookup.
 pub fn check_send_tier(
     requested: Option<ServiceTier>,
     running: Option<ServiceTier>,
     plan: Option<&PlanModel>,
     wire: &str,
     describe: &RoleDescribe,
-) -> Result<ServiceTier, crate::service_tier::TierProblem> {
+) -> Result<ServiceTier, TierProblem> {
+    let account_provider = plan.map_or("", |model| model.provider.as_str());
+    check_send_tier_for_provider(requested, running, plan, account_provider, wire, describe)
+}
+
+/// Like [`check_send_tier`], but check the actual account provider rather than
+/// relying on the provider recorded in the plan.
+pub fn check_send_tier_for_provider(
+    requested: Option<ServiceTier>,
+    running: Option<ServiceTier>,
+    plan: Option<&PlanModel>,
+    account_provider: &str,
+    wire: &str,
+    describe: &RoleDescribe,
+) -> Result<ServiceTier, TierProblem> {
     let requested = requested.or_else(|| {
         (running.is_none() && describe.declares(capabilities::HEAD_SELECTION))
             .then(|| plan.and_then(|model| model.service_tier))
             .flatten()
     });
-    let declared = describe
-        .declares(capabilities::SERVICE_TIER)
-        .then_some(describe.service_tiers.as_ref())
-        .flatten();
-    crate::service_tier::check_send(requested, running, wire, declared)
+    check_send_for_provider(requested, running, account_provider, wire, describe)
 }

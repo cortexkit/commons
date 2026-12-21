@@ -1,0 +1,26 @@
+{
+  "marker": "program-data-must-not-reach-model",
+  "program_bytes": 61440,
+  "short_text": "hello world",
+  "envelope_only_invalid": [{}, {"structuredContent": {"private": "ignored"}}, {"rows": [1]}, "plain text", []],
+  "boundaries": [
+    {"unit": "x", "repeat": 51200, "kept": 51200},
+    {"unit": "x", "repeat": 51201, "kept": 51200, "omitted": {"lines_omitted": 0, "bytes_omitted": 1}},
+    {"unit": "\"\n", "repeat": 2000, "kept": 2000},
+    {"unit": "\"\n", "repeat": 2001, "kept": 2000, "omitted": {"lines_omitted": 1, "bytes_omitted": 2}}
+  ],
+  "legacy": [
+    {"name": "empty_array", "body": {"content": []}, "parts": []},
+    {"name": "empty_text", "body": {"content": [{"type": "text", "text": ""}]}, "parts": [{"type": "text", "text": ""}]},
+    {"name": "no_content", "body": {"structuredContent": {"private": "ignored"}}, "status": "missing_or_malformed"},
+    {"name": "unexpected_output", "body": {"output": "ignored"}, "status": "missing_or_malformed"},
+    {"name": "explicitly_selected_output", "body": "selected text", "parts": [{"type": "text", "text": "selected text"}]},
+    {"name": "no_output_fallback", "body": {"content": "invalid", "output": "ignored"}, "status": "missing_or_malformed"},
+    {"name": "valid_content_over_output", "body": {"content": [{"type": "text", "text": "selected text"}], "output": "ignored"}, "parts": [{"type": "text", "text": "selected text"}]},
+    {"name": "bad_part_invalidates_array", "body": {"content": [{"type": "text", "text": "valid"}, {"type": "image", "data": "invalid"}]}, "status": "missing_or_malformed"},
+    {"name": "unknown_legacy_part", "body": {"content": [{"type": "audio", "data": "ignored"}]}, "status": "missing_or_malformed"},
+    {"name": "media_only", "body": {"content": [{"type": "image", "mimeType": "image/png", "data": "AA==", "width": 1, "height": 1}]}, "parts": [{"type": "image", "mimeType": "image/png", "data": "AA==", "width": 1, "height": 1}]},
+    {"name": "adapter_media_only", "body": {"content": [{"type": "image", "mimeType": "image/png", "data": "AA=="}]}, "status": "adapter_media_required"},
+    {"name": "standalone_json", "body": {"b": [2, null], "a": "one\ntwo"}, "parts": [{"type": "text", "text": "{\"a\":\"one\\ntwo\",\"b\":[2,null]}"}]}
+  ]
+}

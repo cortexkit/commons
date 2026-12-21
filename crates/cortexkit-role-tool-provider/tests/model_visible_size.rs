@@ -3,13 +3,13 @@
 
 use cortexkit_role_tool_provider::{
     result::{
-        legacy_model_visible_bytes, legacy_model_visible_lines, model_visible_bytes,
-        model_visible_lines, ContentPart, ToolResult, MAX_MODEL_VISIBLE_BYTES,
-        MAX_MODEL_VISIBLE_LINES,
+        legacy_envelope_model_content, legacy_model_visible_bytes, legacy_model_visible_lines,
+        model_visible_bytes, model_visible_lines, ContentPart, LegacyModelProjection, ToolResult,
+        MAX_MODEL_VISIBLE_BYTES, MAX_MODEL_VISIBLE_LINES,
     },
     vectors,
 };
-use serde_json::Value;
+use serde_json::{json, Value};
 
 fn vectors() -> Value {
     serde_json::from_str(vectors::MODEL_VISIBLE_SIZE_JSON).unwrap()
@@ -43,7 +43,7 @@ fn tool_result_v1_replies_count_their_model_visible_bytes_and_lines() {
 }
 
 #[test]
-fn legacy_bodies_count_text_or_compact_json() {
+fn legacy_bodies_count_only_selected_payloads() {
     for case in vectors()["legacy"].as_array().unwrap() {
         assert_eq!(
             legacy_model_visible_bytes(&case["body"]) as u64,
@@ -67,6 +67,7 @@ fn boundary_cases_are_over_exactly_when_past_a_limit() {
             .as_str()
             .unwrap()
             .repeat(case["repeat"].as_u64().unwrap() as usize);
+        let legacy = json!({"content": [{"type": "text", "text": &text} ]});
         let result = ToolResult::new(vec![ContentPart::text(text)]);
         let bytes = model_visible_bytes(&result);
         let lines = model_visible_lines(&result);
@@ -87,6 +88,33 @@ fn boundary_cases_are_over_exactly_when_past_a_limit() {
             case["over"].as_bool().unwrap(),
             "{}",
             case["name"]
+        );
+        assert_eq!(
+            legacy_model_visible_bytes(&legacy) as u64,
+            case["bytes"],
+            "{}",
+            case["name"]
+        );
+        assert_eq!(
+            legacy_model_visible_lines(&legacy) as u64,
+            case["lines"],
+            "{}",
+            case["name"]
+        );
+    }
+}
+
+#[test]
+fn expected_legacy_envelopes_never_fall_back_to_standalone_json() {
+    let empty = json!({});
+    assert_eq!(legacy_model_visible_bytes(&empty), 2);
+    assert_eq!(legacy_model_visible_lines(&empty), 1);
+    for body in [empty, json!({"structuredContent": {"private": "ignored"}})] {
+        let selected = legacy_envelope_model_content(&body);
+        assert_eq!((selected.bytes(), selected.lines()), (0, 0));
+        assert_eq!(
+            selected.into_projection(),
+            LegacyModelProjection::MissingOrMalformed
         );
     }
 }

@@ -32,19 +32,38 @@ fn tiers() -> ServiceTiers {
 #[test]
 fn service_tier_unknown_requests_are_refused_by_field_and_reason() {
     use cortexkit_role_llm_runner::service_tier::parse_request;
-    let raw = json!({"prompt":"hi","send_id":"unknown","service_tier":"future-tier"});
-    let problem = parse_request(raw.get("service_tier")).unwrap_err();
-    assert_eq!(
-        problem.detail(),
-        json!({"field":"service_tier","reason":"unsupported_tier"})
-    );
-    let error = serde_json::from_value::<SendRequest>(raw)
-        .unwrap_err()
-        .to_string();
-    assert!(
-        error.contains("service_tier") && error.contains("unsupported_tier"),
-        "{error}"
-    );
+    for bad in [
+        json!("future-tier"),
+        json!("Priority"),
+        json!("flex "),
+        json!(" SPOT"),
+        json!(""),
+        json!(42),
+        json!(true),
+        json!(["priority"]),
+        json!({"level":"spot"}),
+    ] {
+        let raw = json!({"prompt":"hi","send_id":"unknown","service_tier":bad});
+        let problem = parse_request(raw.get("service_tier")).unwrap_err();
+        assert_eq!(
+            problem.detail(),
+            json!({"field":"service_tier","reason":"unsupported_tier"}),
+            "{bad}"
+        );
+        assert!(
+            serde_json::from_value::<ServiceTier>(bad.clone()).is_err(),
+            "{bad}"
+        );
+        let error = serde_json::from_value::<SendRequest>(raw)
+            .unwrap_err()
+            .to_string();
+        assert!(
+            error.contains("service_tier") && error.contains("unsupported_tier"),
+            "{error}"
+        );
+    }
+    assert_eq!(parse_request(None), Ok(None));
+    assert_eq!(parse_request(Some(&Value::Null)), Ok(None));
 }
 
 #[test]
@@ -58,13 +77,41 @@ fn service_tier_record_readers_are_open_but_producer_checks_are_closed() {
         run.service_tier_applied = Some(tier.into());
         assert_eq!(run.check_service_tier(), Err(TierProblem::UnsupportedTier));
     }
-    for tier in [
-        ServiceTier::Fast,
-        ServiceTier::Ultrafast,
-        ServiceTier::Standard,
+    for (tier, spelling) in [
+        (ServiceTier::Fast, "fast"),
+        (ServiceTier::Ultrafast, "ultrafast"),
+        (ServiceTier::Priority, "priority"),
+        (ServiceTier::Flex, "flex"),
+        (ServiceTier::Spot, "spot"),
     ] {
-        assert_eq!(ServiceTierUsage::new(tier).check(), Ok(()));
+        let step = ServiceTierUsage::new(tier).with_served("provider-special");
+        let wire =
+            json!({"service_tier_applied":spelling,"service_tier_served":"provider-special"});
+        assert_eq!(step.check(), Ok(()));
+        assert_eq!(serde_json::to_value(&step).unwrap(), wire);
+        assert_eq!(
+            serde_json::from_value::<ServiceTierUsage>(wire).unwrap(),
+            step
+        );
+        let mut run = RunUsage::new();
+        let mut tiers = cortexkit_role_llm_runner::service_tier::RunServiceTierUsage::new();
+        run.record_step_with_service_tier(
+            "p",
+            "m",
+            None,
+            StepUsage::unreported(),
+            &step,
+            &mut tiers,
+        )
+        .unwrap();
+        assert_eq!(run.check_service_tier(), Ok(()));
+        assert_eq!(run.service_tier_applied.as_deref(), Some(spelling));
+        assert_eq!(run.service_tier_served.as_deref(), Some("provider-special"));
+        let decoded: RunUsage =
+            serde_json::from_value(serde_json::to_value(&run).unwrap()).unwrap();
+        assert_eq!(decoded, run);
     }
+    assert_eq!(ServiceTierUsage::new(ServiceTier::Standard).check(), Ok(()));
 }
 
 #[test]
@@ -117,6 +164,48 @@ fn describe_requires_and_validates_the_service_tier_map() {
         assert!(check_describe(&raw).is_err(), "{invalid}");
     }
     assert!(check_service_tiers(&tiers()).is_ok());
+}
+
+#[test]
+fn service_tier_exact_requests_do_not_widen_wire_only_support() {
+    use cortexkit_role_llm_runner::service_tier::parse_request;
+
+    let wire = "openai.responses";
+    for (tier, spelling) in [
+        (ServiceTier::Priority, "priority"),
+        (ServiceTier::Flex, "flex"),
+        (ServiceTier::Spot, "spot"),
+    ] {
+        let raw = json!({"prompt":"hi","send_id":"s","service_tier":spelling});
+        let request: SendRequest = serde_json::from_value(raw.clone()).unwrap();
+        assert_eq!(parse_request(raw.get("service_tier")), Ok(Some(tier)));
+        assert_eq!(request.service_tier, Some(tier));
+        assert_eq!(serde_json::to_value(&request).unwrap(), raw);
+
+        let mut constructed = tiers();
+        constructed.get_mut(wire).unwrap().levels.push(tier);
+        assert_eq!(check_service_tiers(&constructed), Err("unsupported_tier"));
+        let mut declaration = describe();
+        declaration["capabilities"] = json!([capabilities::SERVICE_TIER]);
+        declaration["service_tiers"] = serde_json::to_value(&constructed).unwrap();
+        assert!(check_describe(&declaration).is_err());
+
+        for declared in [None, Some(&constructed)] {
+            for running in [None, Some(tier)] {
+                let refusal = request
+                    .check_service_tier(running, wire, declared)
+                    .unwrap_err();
+                assert_eq!(
+                    refusal.detail(),
+                    json!({"field":"service_tier","reason":"unsupported_tier"})
+                );
+            }
+            assert_eq!(
+                check_send(None, Some(tier), wire, declared),
+                Err(TierProblem::UnsupportedTier)
+            );
+        }
+    }
 }
 
 #[test]

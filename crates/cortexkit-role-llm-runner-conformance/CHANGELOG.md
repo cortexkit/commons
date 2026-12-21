@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.19.55
+
+- Pin the runner 0.10.51 service-level declarations.
+
+## 0.19.54
+
+- Check both an empty legacy content array and a single empty text part
+  against absent, small, and 60 KiB of program data. Direct adapters still
+  require empty model text. Native adapters may supply independently
+  observed model text only when each managed handoff preserves the exact
+  input content array.
+
+## 0.19.53
+
+- Measure only the selected legacy `output` string in the host-limit case.
+- Check mixed legacy replies at model ingress with no, small, and 60 KiB of
+  program data. Check uncut text, byte and line thresholds, failed replies,
+  valid empty content, and fixed errors for missing or malformed content.
+  Check cut facts against the fixture and scan the whole request for the
+  program-data marker when the adapter captures raw requests.
+- Check the fixed retry caution on otherwise unusable replies and distinguish
+  a missing legacy envelope payload from standalone JSON. The optional
+  `host_success_limit` hook lets the success cases check a host's shorter cap.
+
 ## 0.19.52
 
 - `tool_result_cut_host_legacy_error` scripts the complete legacy failed

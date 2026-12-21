@@ -254,12 +254,28 @@ pub struct RoleDescribe {
     /// Required with `service_tier`: non-standard levels supported per wire API.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub service_tiers: Option<crate::service_tier::ServiceTiers>,
+    /// With `service_tier` and `service_tiers`, authoritative non-standard
+    /// support keyed by exact account provider id, then wire API.
+    #[serde(
+        default,
+        deserialize_with = "decode_provider_tiers",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub service_tiers_by_provider: Option<crate::service_tier::ProviderServiceTiers>,
     /// Backup labels required when the `session_class` group is declared.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub session_class: Option<SessionClass>,
     /// Current provider and model lists, present only when requested.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub serves: Option<Serves>,
+}
+
+// Only an omitted map permits the wire-only fallback. A present null must not
+// grant a gateway another provider's speeds.
+fn decode_provider_tiers<'de, D: serde::Deserializer<'de>>(
+    decoder: D,
+) -> Result<Option<crate::service_tier::ProviderServiceTiers>, D::Error> {
+    crate::service_tier::ProviderServiceTiers::deserialize(decoder).map(Some)
 }
 
 /// Model-facing properties explicitly offered by one session harness.
@@ -538,6 +554,14 @@ impl RoleDescribe {
 
     pub fn with_service_tiers(mut self, tiers: crate::service_tier::ServiceTiers) -> Self {
         self.service_tiers = Some(tiers);
+        self
+    }
+
+    pub fn with_service_tiers_by_provider(
+        mut self,
+        tiers: crate::service_tier::ProviderServiceTiers,
+    ) -> Self {
+        self.service_tiers_by_provider = Some(tiers);
         self
     }
 
@@ -887,6 +911,18 @@ pub fn check_describe(raw: &Value) -> Result<RoleDescribe, Vec<DescribeProblem>>
         if let Err(reason) = crate::service_tier::check_service_tiers(tiers) {
             problems.push(DescribeProblem::Undecodable(format!(
                 "service_tiers_{reason}"
+            )));
+        }
+    }
+    if let Some(tiers) = &describe.service_tiers_by_provider {
+        if !describe.declares(capabilities::SERVICE_TIER) {
+            problems.push(DescribeProblem::Undecodable(
+                "service_tiers_by_provider_undeclared".into(),
+            ));
+        }
+        if let Err(reason) = crate::service_tier::check_service_tiers_by_provider(tiers) {
+            problems.push(DescribeProblem::Undecodable(format!(
+                "service_tiers_by_provider_{reason}"
             )));
         }
     }

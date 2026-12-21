@@ -165,12 +165,23 @@ shared model-visible measures: 51,200 bytes and 2,000 lines, inclusive
 `cut_refusal`) cuts a result over either limit once at intake: it keeps the
 start, appends one fixed note (`cut_note`), returns `{lines_omitted,
 bytes_omitted}` for the display tool result's `cut` member, and leaves
-`isError`, `errorCode`, `held` and `structuredContent` alone. A runner whose
-providers don't fit yet may keep the earlier rule (deprecated `enforce` and
+`isError`, `errorCode`, `held` and `structuredContent` alone. Render only
+`tool_result_limit::project` or `project_legacy` after selection, even if the
+cut returned `None`; never forward the original tool envelope. Keep its
+program data separately. For a malformed legacy payload, render the fixed
+`NO_MODEL_FACING_CONTENT` error; for dimensionless legacy images, use the
+adapter's media capture before applying limits to the resulting parts.
+An adapter that expects an envelope uses `cut_legacy_envelope` and
+`project_legacy_envelope`, for which `{}` is missing content, not standalone
+JSON.
+
+A runner whose providers don't fit yet may keep the earlier rule (deprecated `enforce` and
 its helpers): output over 65,536 bytes (`LEGACY_DISCARD_BYTES`) becomes a
 whole error result with reason `tool_result_too_large`, measured `bytes` and
 `limit`, explicitly saying the tool ran, its output was discarded, and the
-call must not be repeated just to see it. Under either rule output is never
+call must not be repeated just to see it. Use `typed_size_error` before
+`enforce` to record synthetic discard metadata separately from program data.
+Under either rule output is never
 redispatched, held first replies stay pending and refusals remain refusals.
 
 The optional `send_status` group serves `session.send_status` and the

@@ -1308,6 +1308,8 @@ On a route with both declarations, the tool returns the following body
   with only `structuredContent` is malformed, even if that object is useful.
 - `structuredContent` is an optional object for programs. Consumers build
   model input from `content` only, **never** from `structuredContent`.
+  This separation also applies to legacy tool envelopes (§4.5). Returning
+  both fields does not authorize the consumer to serialize both for a model.
 - `isError` is an optional boolean. When it is true, `errorCode` is required:
   a stable snake_case code owned by the provider (lowercase letters and
   digits in nonempty underscore-separated words, starting with a letter).
@@ -1581,16 +1583,20 @@ Each tool result has a **model-visible size** and a **model-visible line
 count**: accounting measures of the content a model reads. A result must be
 **at most 51,200 bytes** (`result::MAX_MODEL_VISIBLE_BYTES`, inclusive) **and
 at most 2,000 lines** (`result::MAX_MODEL_VISIBLE_LINES`, inclusive). Keeping
-to both is a provider duty. Both are measured on the decoded body the provider
-sent, before any consumer renders it. They ignore wire whitespace and escape
+to both is a provider duty. Both are measured on the decoded, selected model
+payload before rendering. They ignore wire whitespace and escape
 spellings, and they aren't the size of the final model input.
 
-The limits were 65,536 bytes and no line limit before 0.15.38. A runner that
-hasn't moved to llm-runner's cut (llm-runner §11.3.1) still discards only
-results over 65,536 bytes, so a provider shaping to the new limits is safe
-with every runner.
+The earlier 65,536-byte discard rule (llm-runner §11.3.1) also applies only
+to the selected model payload. A provider cannot make a consumer that
+serializes the whole envelope safe by keeping its visible text short.
 
-Measure each body by its negotiated format (§4.1), never by its appearance:
+**Select the model payload before measuring it.** The 51,200-byte and
+2,000-line limits protect model context, not a program's copy of a result.
+They never limit, erase, stringify or otherwise change `structuredContent`.
+Transport and storage limits are separate. A program (including a Codemode
+program) can use its own data without adding it to the model's input.
+Negotiation (§4.1) determines the decoder, not permission to expose data.
 
 - **A `tool-result/v1` reply** (`result::model_visible_bytes`): the UTF-8
   length of each text part's `text`, plus the canonical JSON length of each
@@ -1598,11 +1604,32 @@ Measure each body by its negotiated format (§4.1), never by its appearance:
   neither does `structuredContent`, which consumers never show a model. A held
   first reply is measured the same way, on its interim `content`; `held.reason`
   and `held.detail` don't count.
-- **A legacy body**, meaning any reply not decoded as `tool-result/v1`,
-  including an opted-in tool's reply on a route that didn't declare
-  `tool-result/v1` (`result::legacy_model_visible_bytes`): a JSON string counts
-  as the UTF-8 length of its text, any other value as its canonical JSON
-  length.
+- **A legacy reply**, including an opted-in tool on a route without the
+  matching declaration: first apply the adapter's ordinary model-facing
+  selection, regardless of size, success or failure. For a tool envelope,
+  select the visible parts of `content`, never the wrapper or its sibling
+  fields. An adapter whose established legacy format selects an `output`
+  string first keeps that priority, even when both fields exist. It passes
+  only that selected string to the limits. This is not a fallback from
+  malformed `content`: never switch fields because decoding failed, the
+  reply grew or program data changed. Other adapters do not acquire an
+  `output` path. Never fall back to `structuredContent`, even if
+  there is no text. Preserve valid empty and media-only results. If the
+  envelope has no valid model payload, report a fixed error without quoting
+  the body: `Tool returned no model-facing content.` This is not permission
+  to accept a malformed negotiated reply or upgrade an unnegotiated call.
+  Reject a malformed or unsupported legacy part without dumping its fields.
+  For parts that only the host's existing adapter supports (such as audio,
+  images without dimensions or embedded resources), pass that adapter the
+  `content` array, never the outer reply. Capture media as usual and apply
+  both limits to all selected text together, including resource text. Do not
+  serialize unsupported parts or use program data to fill a missing part.
+  Measure selected parts as above. Measure a plain string as decoded UTF-8.
+  Canonical JSON length applies only to a standalone value whose documented
+  model representation is that JSON, never to a tool envelope.
+  The adapter knows which it expects **before** reading the body. On a tool
+  envelope path, `{}` and `{"structuredContent":{"matches":42}}` both lack
+  model output, even without `isError`. Neither is a standalone JSON result.
 - **A late result** (§7): the entry's result payload, measured by the rule for
   its format. An entry without a payload, such as `not_started` or `expired`,
   has nothing to measure.
@@ -1616,8 +1643,9 @@ line: in `\r\n` the `\r` is an ordinary byte of the line, so CRLF text counts
 the same lines as LF text. An empty text has no lines. A `tool-result/v1`
 reply counts the lines of each text part, plus one line for each part of an
 unknown type (its canonical JSON has no line breaks). Image parts and
-`structuredContent` don't count. A legacy string counts the lines of its text,
-any other legacy value one line. A refusal counts the lines of its `message`.
+`structuredContent` don't count. Count decoded line breaks in selected legacy
+text, not the escape sequences in the wire JSON. Only an explicitly selected
+canonical JSON value counts as one line. A refusal counts the lines of its `message`.
 
 Canonical JSON length is the byte length of the value's RFC 8785 (JCS)
 serialization, the canonical form `schema_digest` also uses. Its number and

@@ -2,7 +2,8 @@
 
 use serde::{Deserialize, Serialize};
 
-/// Abstract request levels, ordered from standard to ultrafast for fallback.
+/// Abstract request levels. `Ord` is only for deterministic collection sorting;
+/// it does not rank capabilities or define fallback order.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 #[non_exhaustive]
@@ -11,17 +12,30 @@ pub enum ServiceTier {
     Standard,
     Fast,
     Ultrafast,
+    Priority,
+    Flex,
+    Spot,
 }
 
 impl ServiceTier {
-    /// Every request level this release can select, from standard to ultrafast.
-    pub const ALL: &'static [Self] = &[Self::Standard, Self::Fast, Self::Ultrafast];
+    /// Every recognised request level, in declaration order.
+    pub const ALL: &'static [Self] = &[
+        Self::Standard,
+        Self::Fast,
+        Self::Ultrafast,
+        Self::Priority,
+        Self::Flex,
+        Self::Spot,
+    ];
 
     pub fn as_str(&self) -> &'static str {
         match self {
             Self::Standard => "standard",
             Self::Fast => "fast",
             Self::Ultrafast => "ultrafast",
+            Self::Priority => "priority",
+            Self::Flex => "flex",
+            Self::Spot => "spot",
         }
     }
 
@@ -30,12 +44,20 @@ impl ServiceTier {
             "standard" => Some(Self::Standard),
             "fast" => Some(Self::Fast),
             "ultrafast" => Some(Self::Ultrafast),
+            "priority" => Some(Self::Priority),
+            "flex" => Some(Self::Flex),
+            "spot" => Some(Self::Spot),
             _ => None,
         }
     }
 
     pub fn is_standard(&self) -> bool {
         *self == Self::Standard
+    }
+
+    /// Whether this level requires an exact match rather than speed fallback.
+    pub const fn is_exact_only(self) -> bool {
+        matches!(self, Self::Priority | Self::Flex | Self::Spot)
     }
 }
 
@@ -64,29 +86,36 @@ pub(crate) fn parse_member(
     })
 }
 
-/// Eligible levels in descending order, never upgrading the request.
+/// Eligible levels in attempt order. Only the speed levels fall back.
 pub fn fallback(requested: ServiceTier) -> impl Iterator<Item = ServiceTier> {
-    ServiceTier::ALL
-        .iter()
-        .rev()
-        .copied()
-        .filter(move |tier| *tier <= requested)
+    use ServiceTier::{Fast, Flex, Priority, Spot, Standard, Ultrafast};
+
+    let levels: &[ServiceTier] = match requested {
+        Standard => &[Standard],
+        Fast => &[Fast, Standard],
+        Ultrafast => &[Ultrafast, Fast, Standard],
+        Priority => &[Priority],
+        Flex => &[Flex],
+        Spot => &[Spot],
+    };
+    levels.iter().copied()
 }
 
 /// Producer-side tier check used by `select::check_answer` and available to
-/// account-answer producers. A chosen tier must be a recognised level. A
-/// requested tier caps it: the chosen tier must be present and must not exceed
-/// the request, so a step-down is allowed. Without a requested tier there is no
-/// cap, because the router's service-tier settings for the consumer may choose
-/// any level. A decision-bound `route.account_for` answer must instead return
-/// exactly the decision's chosen non-standard tier (§5.5): pass that tier as
-/// the effective request here and also require equality.
+/// account-answer producers. An explicit request requires a chosen tier from
+/// its [`fallback`] sequence, including for standard or exact-only requests.
+/// With no explicit request, a settings-led decision may omit the chosen tier
+/// or choose any recognised level; this check does not choose for the router.
+/// A decision-bound `route.account_for` answer must instead return exactly the
+/// decision's chosen non-standard tier: pass that tier as the effective
+/// request here and also require equality.
 pub fn check_chosen(requested: Option<ServiceTier>, chosen: Option<&str>) -> bool {
-    !(requested.is_some() && chosen.is_none())
-        && chosen.is_none_or(|tier| {
-            ServiceTier::parse(tier)
-                .is_some_and(|tier| requested.is_none_or(|requested| tier <= requested))
-        })
+    match chosen {
+        None => requested.is_none(),
+        Some(chosen) => ServiceTier::parse(chosen).is_some_and(|chosen| {
+            requested.is_none_or(|requested| fallback(requested).any(|level| level == chosen))
+        }),
+    }
 }
 
 pub(crate) fn deserialize_request<'de, D: serde::Deserializer<'de>>(
@@ -100,7 +129,7 @@ pub(crate) fn deserialize_request<'de, D: serde::Deserializer<'de>>(
 /// Producer check only. Record readers retain unknown applied levels.
 pub fn check_applied(value: Option<&str>) -> Result<(), &'static str> {
     match value {
-        None | Some("fast" | "ultrafast") => Ok(()),
+        None | Some("fast" | "ultrafast" | "priority" | "flex" | "spot") => Ok(()),
         Some(_) => Err("unsupported_tier"),
     }
 }

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.10.2
+
+- Require an exact choice for `priority`, `flex` and `spot`. Only speed
+  requests can step down. Keep the chosen level separate from provider usage.
+- Distinguish an unsupported exact choice (`requested_tier_unavailable`)
+  from a temporary account hold or an unavailable decision-bound choice.
+
 ## 0.10.1
 
 - Add the discovery-gated `route.pool_block` wire types and strict readers

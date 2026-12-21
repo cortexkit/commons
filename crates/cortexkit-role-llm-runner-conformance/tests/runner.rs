@@ -13,6 +13,7 @@ mod plan_mid_run_apply;
 mod plan_view;
 mod reply_method;
 mod session_class;
+mod tool_result_program_data_native;
 mod turn_end_word;
 
 const HEAD_SELECTION_CASES: &[&str] = &[
@@ -11815,22 +11816,293 @@ async fn tool_result_host_limit_faulty_runners_fail_by_case_name() {
 }
 
 #[tokio::test]
-async fn tool_result_host_legacy_case_rejects_output_only_counts() {
+async fn tool_result_host_legacy_case_rejects_wrapper_counts() {
     let report = run(&host_limited(Defects {
-        host_legacy_output_only: true,
+        host_legacy_measures_wrapper: true,
         ..Defects::default()
     }))
     .await;
     let case = "tool_result_cut_host_legacy_error";
     let reason = failed(&report, case);
-    // The object's canonical JSON escapes the output's newlines, so cutting
-    // after a nonempty prefix omits no lines, unlike cutting the output alone.
+    // The wrapper escapes the output's newlines, so its counts report no
+    // omitted lines instead of the lines omitted from the selected output.
     assert!(
-        reason.starts_with("the runner recorded lines_omitted ")
-            && reason.contains(", expected 0 and "),
+        reason.starts_with("the runner recorded lines_omitted 0 ")
+            && !reason.contains(", expected 0 and "),
         "{case}: {reason}"
     );
     assert!(report.render().contains(&format!("FAIL {case}")));
+}
+
+const PROGRAM_DATA_CASES: &[&str] = &[
+    "tool_result_cut_program_data_short",
+    "tool_result_cut_program_data_bytes",
+    "tool_result_cut_program_data_lines",
+    "tool_result_cut_program_data_error",
+    "tool_result_cut_program_data_empty",
+    "tool_result_cut_program_data_invalid",
+];
+
+#[tokio::test]
+async fn tool_result_program_data_cases_accept_selected_model_output() {
+    let report = run(&cutting(Defects::default())).await;
+    for case in PROGRAM_DATA_CASES {
+        assert_eq!(
+            report.outcome(case),
+            Some(&CaseOutcome::Passed),
+            "{case}: {}",
+            report.render()
+        );
+    }
+}
+
+#[tokio::test]
+async fn tool_result_program_data_text_only_uses_native_stored_status() {
+    let report = run(&cutting(Defects {
+        program_data_text_only: Some("observed"),
+        program_data_invalid_text: Some(concat!(
+            "outcome_unknown: this tool call was sent and may have run, but no usable result was ",
+            "received: Tool returned no model-facing content. Check before trying again.\ncode: outcome_unknown"
+        )),
+        ..Defects::default()
+    }))
+    .await;
+    for case in PROGRAM_DATA_CASES {
+        assert_eq!(
+            report.outcome(case),
+            Some(&CaseOutcome::Passed),
+            "{case}: {}",
+            report.render()
+        );
+    }
+}
+
+#[tokio::test]
+async fn tool_result_program_data_text_only_requires_exactly_one_correct_stored_status() {
+    for (mode, reason) in [
+        ("wrong", "the native stored error status does not match"),
+        ("missing", "no native stored error status"),
+        ("duplicate", "multiple native stored error statuses"),
+    ] {
+        let report = run(&cutting(Defects {
+            program_data_text_only: Some(mode),
+            ..Defects::default()
+        }))
+        .await;
+        for case in [
+            "tool_result_cut_program_data_short",
+            "tool_result_cut_program_data_error",
+        ] {
+            assert!(
+                failed(&report, case).contains(reason),
+                "{}",
+                report.render()
+            );
+            assert!(report.render().contains(&format!("FAIL {case}")));
+        }
+    }
+}
+
+#[tokio::test]
+async fn tool_result_program_data_text_only_still_checks_the_observed_wire() {
+    for (mode, text, case, reason) in [
+        (
+            "no_opt_in",
+            None,
+            "tool_result_cut_program_data_error",
+            "wrong tool-result error state",
+        ),
+        (
+            "wire_error",
+            None,
+            "tool_result_cut_program_data_short",
+            "wrong tool-result error state",
+        ),
+        (
+            "wire_error",
+            None,
+            "tool_result_cut_program_data_error",
+            "differs from the reply without program data",
+        ),
+        (
+            "wire_code",
+            Some("Tool returned no model-facing content. Check before trying again."),
+            "tool_result_cut_program_data_invalid",
+            "differs from the reply without program data",
+        ),
+        (
+            "observed",
+            Some("Tool returned no model-facing content. Check before trying again.\ncode: other"),
+            "tool_result_cut_program_data_invalid",
+            "expected uncut text",
+        ),
+    ] {
+        let report = run(&cutting(Defects {
+            program_data_text_only: Some(mode),
+            program_data_invalid_text: text,
+            ..Defects::default()
+        }))
+        .await;
+        assert!(
+            failed(&report, case).contains(reason),
+            "{}",
+            report.render()
+        );
+        assert!(report.render().contains(&format!("FAIL {case}")));
+    }
+}
+
+#[tokio::test]
+async fn tool_result_program_data_cases_reject_a_raw_model_request_leak() {
+    let report = run(&cutting(Defects {
+        program_data_leaks_raw: true,
+        ..Defects::default()
+    }))
+    .await;
+    for case in PROGRAM_DATA_CASES {
+        assert!(
+            failed(&report, case).ends_with("program-data marker reached the raw model request")
+        );
+        assert!(report.render().contains(&format!("FAIL {case}")));
+    }
+    assert!(!report.render().contains("program-data-marker"));
+}
+
+#[tokio::test]
+async fn tool_result_program_data_invalid_accepts_only_fixed_retry_caution() {
+    let case = "tool_result_cut_program_data_invalid";
+    const RETRY_WITH_CODE: &str = concat!(
+        "outcome_unknown: this tool call was sent and may have run, but no usable result was ",
+        "received: Tool returned no model-facing content. Check before trying again.\ncode: outcome_unknown"
+    );
+    for text in [
+        "Tool returned no model-facing content. Check before trying again.",
+        "Tool returned no model-facing content.\ncode: outcome_unknown",
+        RETRY_WITH_CODE,
+    ] {
+        let report = run(&cutting(Defects {
+            program_data_invalid_text: Some(text),
+            ..Defects::default()
+        }))
+        .await;
+        assert_eq!(
+            report.outcome(case),
+            Some(&CaseOutcome::Passed),
+            "{}",
+            report.render()
+        );
+    }
+    for (text, varies, diagnostic) in [
+        ("Raw body: Tool returned no model-facing content. Check before trying again.", false, "expected uncut text"),
+        ("Tool returned no model-facing content. Check before trying again.\ncode: outcome_unknown\nextra", false, "expected uncut text"),
+        (RETRY_WITH_CODE, true, "differs from the reply without program data"),
+    ] {
+        let report = run(&cutting(Defects {
+            program_data_invalid_text: Some(text),
+            program_data_invalid_text_varies: varies,
+            ..Defects::default()
+        })).await;
+        assert!(failed(&report, case).contains(diagnostic));
+        assert!(report.render().contains(&format!("FAIL {case}")));
+    }
+}
+
+#[tokio::test]
+async fn tool_result_program_data_invalid_rejects_unmarked_envelope_as_json() {
+    let report = run(&cutting(Defects {
+        program_data_unmarked_as_standalone: true,
+        ..Defects::default()
+    }))
+    .await;
+    let case = "tool_result_cut_program_data_invalid";
+    assert!(failed(&report, case).starts_with("no content or status fields (absent program data):"));
+    assert!(report.render().contains(&format!("FAIL {case}")));
+}
+
+#[tokio::test]
+async fn tool_result_program_data_respects_the_hosts_successful_text_cap() {
+    use cortexkit_role_llm_runner::tool_result_limit::{HostErrorLimit, HostUnit};
+    let subject = |ignored| {
+        let mut subject = host_limited(Defects {
+            host_success_limit_ignored: ignored,
+            ..Defects::default()
+        });
+        subject.host_success_limit = Some(HostErrorLimit::new(HostUnit::Utf8Bytes, 10_240, "\n"));
+        subject
+    };
+    let report = run(&subject(false)).await;
+    for case in PROGRAM_DATA_CASES.iter().chain(&[
+        "tool_result_cut_over_bytes",
+        "tool_result_cut_note_starts_its_line",
+        "tool_result_cut_over_lines",
+    ]) {
+        assert_eq!(
+            report.outcome(case),
+            Some(&CaseOutcome::Passed),
+            "{case}: {}",
+            report.render()
+        );
+    }
+    let report = run(&subject(true)).await;
+    for (case, reason) in [
+        ("tool_result_cut_program_data_bytes", "exactly the note"),
+        ("tool_result_cut_over_bytes", "recorded lines_omitted"),
+    ] {
+        assert!(
+            failed(&report, case).contains(reason),
+            "{}",
+            report.render()
+        );
+        assert!(report.render().contains(&format!("FAIL {case}")));
+    }
+}
+
+#[tokio::test]
+async fn tool_result_program_data_cases_reject_incorrect_selection_or_cut() {
+    for (defects, cases, diagnostic) in [
+        (
+            Defects {
+                program_data_leaks_rendered: true,
+                ..Defects::default()
+            },
+            PROGRAM_DATA_CASES,
+            "marker reached model input",
+        ),
+        (
+            Defects {
+                cut_without_note: true,
+                ..Defects::default()
+            },
+            &["tool_result_cut_program_data_bytes"][..],
+            "doesn't end with exactly the note",
+        ),
+        (
+            Defects {
+                cut_lines_omitted_off: true,
+                ..Defects::default()
+            },
+            &["tool_result_cut_program_data_lines"][..],
+            "stored cut facts",
+        ),
+        (
+            Defects {
+                program_data_fallback_to_wrapper: true,
+                ..Defects::default()
+            },
+            &[
+                "tool_result_cut_program_data_empty",
+                "tool_result_cut_program_data_invalid",
+            ][..],
+            "the model",
+        ),
+    ] {
+        let report = run(&cutting(defects)).await;
+        for case in cases {
+            let reason = failed(&report, case);
+            assert!(reason.contains(diagnostic), "{case}: {reason}");
+            assert!(report.render().contains(&format!("FAIL {case}")));
+        }
+    }
 }
 
 #[tokio::test]

@@ -5,7 +5,7 @@ use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 
 const MAX_HARNESSES: usize = 16;
-const MAX_ENTRIES: usize = 1_024;
+pub(crate) const MAX_PROVIDER_ENTRIES: usize = 1_024;
 const MAX_MODELS: usize = 4_096;
 
 /// A snapshot of the runner's current lists. A missing list is not ready;
@@ -211,16 +211,19 @@ fn check_bound(len: usize, max: usize, field: &str) -> Result<(), ServesError> {
     Ok(())
 }
 
+pub(crate) fn valid_provider(provider: &str) -> bool {
+    let mut bytes = provider.bytes();
+    provider.len() <= 64
+        && bytes.next().is_some_and(|first| first.is_ascii_lowercase())
+        && bytes.all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"._-".contains(&b))
+}
+
 fn check_entries(entries: &[ServesEntry], field: &str) -> Result<(), ServesError> {
-    check_bound(entries.len(), MAX_ENTRIES, field)?;
+    check_bound(entries.len(), MAX_PROVIDER_ENTRIES, field)?;
     let mut providers = BTreeSet::new();
     for (index, entry) in entries.iter().enumerate() {
         let path = format!("{field}[{index}]");
-        let mut bytes = entry.provider.bytes();
-        if entry.provider.len() > 64
-            || !bytes.next().is_some_and(|first| first.is_ascii_lowercase())
-            || !bytes.all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"._-".contains(&b))
-        {
+        if !valid_provider(&entry.provider) {
             return Err(ServesError::new(
                 "serves_invalid_provider",
                 format!("{path}.provider"),
@@ -301,7 +304,7 @@ fn decode_entries(raw: &Value, field: &str) -> Result<Vec<ServesEntry>, ServesEr
     let entries = raw
         .as_array()
         .ok_or_else(|| ServesError::new("serves_invalid_models", field))?;
-    check_bound(entries.len(), MAX_ENTRIES, field)?;
+    check_bound(entries.len(), MAX_PROVIDER_ENTRIES, field)?;
     entries
         .iter()
         .enumerate()
@@ -404,10 +407,11 @@ mod tests {
     #[test]
     fn serves_bounds_and_model_grammar() {
         let ids: Vec<_> = (0..=MAX_MODELS).map(|i| format!("model/{i}")).collect();
-        let entries: Vec<_> = (0..=MAX_ENTRIES)
+        let entries: Vec<_> = (0..=MAX_PROVIDER_ENTRIES)
             .map(|i| ServesEntry::new(format!("p{i}"), ServesModels::All))
             .collect();
-        let snapshot = Serves::new("!".repeat(128)).with_entries(entries[..MAX_ENTRIES].to_vec());
+        let snapshot =
+            Serves::new("!".repeat(128)).with_entries(entries[..MAX_PROVIDER_ENTRIES].to_vec());
         assert_eq!(check_serves(&snapshot, None), Ok(()));
         assert_eq!(
             check_serves(&snapshot.with_entries(entries), None),

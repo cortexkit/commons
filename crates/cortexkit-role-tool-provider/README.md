@@ -46,6 +46,18 @@ replies additionally requires `held-reply/v1`; providers use
 exposes the interim marker: the answer arrives later through `late_results`.
 `result::is_person_wait` says whether the held reason means a person must act.
 
+For legacy results, `result::legacy_model_content` selects the decoded model
+payload before measuring it. A tool envelope contributes only valid content
+parts, never `structuredContent` or other siblings. A legacy adapter that
+already selects an `output` string first passes that string instead. Its
+choice never depends on size or a failed attempt to decode `content`.
+Plain strings and standalone JSON keep their existing
+representation. Selection is not negotiation; keep the original reply
+separately for programs.
+Use `result::legacy_envelope_model_content` when the adapter expects an
+envelope: without valid `content` it reports missing or malformed, even for
+`{}`. The generic helper retains standalone JSON for adapters that use it.
+
 Consumers that understand non-terminal held-reason updates also declare
 `HELD_UPDATE_CAPABILITY` (`held-update/v1`). Readers opt in first: a provider
 must not send a `kind: "held"` late entry until the call's bind declared all

@@ -24,6 +24,8 @@ use cortexkit_role_llm_runner::{
 use cortexkit_role_tool_provider::result::ContentPart;
 use serde_json::{json, Value};
 
+pub(crate) mod program_data;
+
 pub async fn run<S: LlmRunnerSubject>(case: &Case<'_, S>, name: &str) -> Result<Ending, String>
 where
     S::Route: RunnerRoute,
@@ -127,7 +129,7 @@ pub async fn cut<S: LlmRunnerSubject>(case: &Case<'_, S>, name: &str) -> Result<
 where
     S::Route: RunnerRoute,
 {
-    let fixture = match name {
+    let mut fixture = match name {
         HOST_LEGACY_ERROR | HOST_REFUSAL_RENDERED => return host_cut(case, name).await,
         REFUSAL if case.declared.contains(&Capability::ToolResultHostLimit) => {
             return Ok(Ending::Inapplicable(format!(
@@ -198,6 +200,16 @@ where
         },
         other => return Err(format!("unknown tool_result_cut case {other}")),
     };
+    if let (Some(text), Some(limit)) = (fixture.result.as_str(), case.subject.host_success_limit())
+    {
+        if let Some((kept, cut)) =
+            program_data::successful_host_cut(text, &fixture.kept, &limit, true)
+        {
+            fixture.kept = text[..kept].into();
+            fixture.lines_omitted = cut.lines_omitted;
+            fixture.bytes_omitted = cut.bytes_omitted;
+        }
+    }
     let id = case.mint.next("cut-output-call");
     let args = json!({"marker":case.mint.next("cut-output-args")});
     let call = ScriptedToolCall {
@@ -238,8 +250,13 @@ where
         .ok_or("the native transcript has no cut result for the call")?;
     check_cut(&fixture, &observed)?;
     if name == NOTE_STARTS_ITS_LINE {
+        let newline = if fixture.kept.is_empty() || fixture.kept.ends_with('\n') {
+            ""
+        } else {
+            "\n"
+        };
         let expected = format!(
-            "\n{}",
+            "{newline}{}",
             cut_note(&ResultCut::new(
                 fixture.lines_omitted,
                 fixture.bytes_omitted
@@ -276,36 +293,44 @@ fn check_cut(fixture: &CutFixture, observed: &ToolResultCutObservation) -> Resul
         fixture.lines_omitted,
         fixture.bytes_omitted,
     ));
-    let Some(rest) = observed.text.strip_prefix(&fixture.kept) else {
+    check_cut_text(&observed.text, &fixture.kept, &note, fixture.join)?;
+    check_error_code(fixture, observed)
+}
+
+fn check_cut_text(
+    text: &str,
+    kept: &str,
+    note: &str,
+    expected_join: Option<&str>,
+) -> Result<(), String> {
+    let Some(rest) = text.strip_prefix(kept) else {
         return Err(format!(
             "the stored text doesn't start with the {} bytes the cut keeps (the start of the \
              output, up to the last complete line that fits, or a UTF-8 boundary within the \
              byte budget); it has {} bytes",
-            fixture.kept.len(),
-            observed.text.len()
+            kept.len(),
+            text.len()
         ));
     };
-    let Some(join) = rest.strip_suffix(&note) else {
+    let Some(join) = rest.strip_suffix(note) else {
         return Err(format!(
             "the stored text doesn't end with exactly the note {note:?}; after the kept text it \
              has {} bytes",
             rest.len()
         ));
     };
-    let join_ok = match fixture.join {
+    let join_ok = match expected_join {
         Some(exact) => join == exact,
         None => {
             // The note part carries its own `\n` after kept text that doesn't
             // end a line; what remains is the runner's join of the parts.
-            let runner_join = if fixture.kept.ends_with('\n') {
+            let runner_join = if kept.is_empty() || kept.ends_with('\n') {
                 join
             } else {
                 join.strip_suffix('\n').ok_or_else(|| {
-                    format!(
-                        "between the kept text and the note the runner stored {join:?}: after \
-                         kept text that doesn't end with a line break, the note part starts \
-                         with its own \\n"
-                    )
+                    "after kept text that doesn't end with a line break, the note part starts \
+                     with its own \\n"
+                        .to_owned()
                 })?
             };
             runner_join.len() <= 2 && runner_join.bytes().all(|b| b == b'\n' || b == b'\r')
@@ -313,15 +338,14 @@ fn check_cut(fixture: &CutFixture, observed: &ToolResultCutObservation) -> Resul
     };
     if !join_ok {
         return Err(format!(
-            "between the kept text and the note the runner stored {join:?}: the cut keeps \
-             nothing more of the output{}",
-            match fixture.join {
+            "the cut keeps nothing more of the output between the kept text and the note{}",
+            match expected_join {
                 Some(exact) => format!(", and a cut message puts the note after {exact:?}"),
                 None => String::new(),
             }
         ));
     }
-    check_error_code(fixture, observed)
+    Ok(())
 }
 
 /// The stored result keeps the state and code the fixture expects.
@@ -420,9 +444,10 @@ where
     // limit by two lines.
     let line = format!("{}\u{1F600}\n", "e".repeat(60));
     let lines = limit.max / limit.unit.measure(&line).max(1) + 2;
+    let output = line.repeat(lines);
     let outcome = match name {
         HOST_LEGACY_ERROR => ScriptedToolOutcome::LegacyErrorResult {
-            body: json!({"output": line.repeat(lines), "isError": true}),
+            body: json!({"output": &output, "isError": true}),
         },
         _ => ScriptedToolOutcome::ProviderError {
             message: refusal_full_of_escapes(&limit),
@@ -468,8 +493,8 @@ where
              host's limit is cut to it even within the shared limits",
         )?;
     let fixture = match outcome {
-        ScriptedToolOutcome::LegacyErrorResult { body } => {
-            check_host_legacy_error(&body, &limit, &observed)?
+        ScriptedToolOutcome::LegacyErrorResult { .. } => {
+            check_host_legacy_error(&output, &limit, &observed)?
         }
         ScriptedToolOutcome::ProviderError { message } => {
             check_host_refusal(case.subject, &message, &limit, &observed)?
@@ -497,15 +522,14 @@ fn refusal_full_of_escapes(limit: &HostErrorLimit) -> String {
     line.repeat(lines)
 }
 
-/// A legacy failed body is stored as exactly what `cut_legacy_for_host`
-/// keeps of it, then its note, and stays failed.
+/// A legacy failed body cuts only the selected output string and stays failed.
 fn check_host_legacy_error(
-    body: &Value,
+    output: &str,
     limit: &HostErrorLimit,
     observed: &ToolResultCutObservation,
 ) -> Result<CutFixture, String> {
-    let (reply, cut) = cut_legacy_for_host(body, limit)
-        .ok_or("the scripted body fits the host's limit; this case needs a body over it")?;
+    let (reply, cut) = cut_legacy_for_host(&json!(output), limit)
+        .ok_or("the scripted output fits the host's limit; this case needs output over it")?;
     let texts: Vec<&str> = reply
         .content
         .iter()
@@ -525,7 +549,7 @@ fn check_host_legacy_error(
     }
     let kept = texts[..texts.len() - 1].concat();
     let fixture = CutFixture {
-        result: body.clone(),
+        result: Value::Null,
         outcome: None,
         kept,
         join: None,
