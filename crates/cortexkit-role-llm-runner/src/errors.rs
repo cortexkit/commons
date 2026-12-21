@@ -952,6 +952,10 @@ pub mod causes {
     /// Neither the trust record nor the model catalog can say whether the list
     /// is trusted (§14.8).
     pub const TRUST_RECORD_UNREADABLE: &str = "trust_record_unreadable";
+
+    /// The model list is trusted again, but the runner could not read it yet, so
+    /// it refused a new send. The same send can work after a short wait.
+    pub const MODEL_LIST_REFRESH_FAILED: &str = "model_list_refresh_failed";
     /// The host cannot read an attachment carried by the send.
     pub const ATTACHMENT_UNREADABLE: &str = "attachment_unreadable";
     /// Invalid host configuration prevents the request.
@@ -1611,7 +1615,11 @@ mod catalog_withdrawn_tests {
         assert_eq!(REASON_CATALOG_WITHDRAWN, CATALOG_WITHDRAWN);
         let file = vectors::load("catalog-withdrawn.json");
         let refused = vectors::cases(&file, "refused_sends");
-        let expected = [None, Some(causes::TRUST_RECORD_UNREADABLE)];
+        let expected = [
+            None,
+            Some(causes::TRUST_RECORD_UNREADABLE),
+            Some(causes::MODEL_LIST_REFRESH_FAILED),
+        ];
         assert_eq!(refused.len(), expected.len());
         for (case, cause) in refused.iter().zip(expected) {
             let name = case["name"].as_str().unwrap();

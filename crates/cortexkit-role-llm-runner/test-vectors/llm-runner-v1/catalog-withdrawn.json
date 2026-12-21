@@ -13,6 +13,14 @@
       "detail": {
         "cause": "trust_record_unreadable"
       }
+    },
+    {
+      "name": "the list is trusted again under another id, but it could not be read yet",
+      "code": "catalog_withdrawn",
+      "retryable": true,
+      "detail": {
+        "cause": "model_list_refresh_failed"
+      }
     }
   ],
   "runs": [

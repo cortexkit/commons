@@ -10779,6 +10779,12 @@ defines the record and where to read it.
   free to use again (§12.1). This is only for a send the runner has not
   recorded: a repeated `send_id` it already accepted is answered from its
   record, as always.
+- [pinned] **A side question** (`session.fork_ask`, §9.20) follows the same
+  rule: a repeated `ask_id` is answered from its record, and any other is
+  refused `catalog_withdrawn` before anything is recorded, so its `ask_id` is
+  free to use again. The refusal is the same when routing gave it. An ask
+  stopped after one of its requests was already sent keeps the ordinary answer
+  with `finish: "model_error"` and the usage of that request.
 - [pinned] **A send already accepted and queued** stays queued until its own
   run is due. If the same check then fails, the send ends `not_delivered` with
   reason `catalog_withdrawn` (§9), and its run ends `error` with
@@ -10798,6 +10804,7 @@ defines the record and where to read it.
   |---|---|---|
   | absent | the list is withdrawn now | wait for a trusted list |
   | `model_list_replaced` | the list is trusted, but not the one this run started with; only on a run error | a new send works at once |
+  | `model_list_refresh_failed` | the list is trusted again under another `id`, but the runner could not read it; only on the refusal of a new send | the same send again after a short wait |
   | `trust_record_unreadable` | neither the record nor the catalog itself can answer | wait, and tell the person the model list can't be checked |
 
 - [pinned] **What the caller does.** The code is retryable for the caller only.
@@ -10813,8 +10820,8 @@ defines the record and where to read it.
 - [pinned] `state: "first_release_pending"` means this computer has never had
   a trusted list. No settings came from one, so nothing was withdrawn: the
   runner answers exactly as it does without a catalog, and never with this
-  code. The person must not read that a list they never had is no longer
-  trusted.
+  code, also for a queued send that is due and for a run already started. The
+  person must not read that a list they never had is no longer trusted.
 - [pinned] A catalog that serves no trust record is older than this section.
   The runner then works as it did before.
 - [pinned] `test-vectors/llm-runner-v1/catalog-withdrawn.json` has the exact
