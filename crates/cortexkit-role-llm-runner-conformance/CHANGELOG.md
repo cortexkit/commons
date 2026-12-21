@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.19.52
+
+- `tool_result_cut_host_legacy_error` scripts the complete legacy failed
+  reply object and checks the cut against its canonical JSON, not just its
+  output string.
+
 ## 0.19.51
 
 - Builds against `cortexkit-role-llm-runner` 0.10.49 and checks the optional

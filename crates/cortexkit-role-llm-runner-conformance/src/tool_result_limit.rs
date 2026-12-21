@@ -422,7 +422,7 @@ where
     let lines = limit.max / limit.unit.measure(&line).max(1) + 2;
     let outcome = match name {
         HOST_LEGACY_ERROR => ScriptedToolOutcome::LegacyErrorResult {
-            body: json!(line.repeat(lines)),
+            body: json!({"output": line.repeat(lines), "isError": true}),
         },
         _ => ScriptedToolOutcome::ProviderError {
             message: refusal_full_of_escapes(&limit),

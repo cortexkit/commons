@@ -11815,6 +11815,25 @@ async fn tool_result_host_limit_faulty_runners_fail_by_case_name() {
 }
 
 #[tokio::test]
+async fn tool_result_host_legacy_case_rejects_output_only_counts() {
+    let report = run(&host_limited(Defects {
+        host_legacy_output_only: true,
+        ..Defects::default()
+    }))
+    .await;
+    let case = "tool_result_cut_host_legacy_error";
+    let reason = failed(&report, case);
+    // The object's canonical JSON escapes the output's newlines, so cutting
+    // after a nonempty prefix omits no lines, unlike cutting the output alone.
+    assert!(
+        reason.starts_with("the runner recorded lines_omitted ")
+            && reason.contains(", expected 0 and "),
+        "{case}: {reason}"
+    );
+    assert!(report.render().contains(&format!("FAIL {case}")));
+}
+
+#[tokio::test]
 async fn tool_result_host_legacy_case_is_inapplicable_without_scripted_legacy_errors() {
     let report = run(&host_limited(Defects {
         error_result_unscriptable: true,

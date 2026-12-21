@@ -833,8 +833,10 @@ pub enum ScriptedToolOutcome {
     /// [`LlmRunnerSubject::set_scripted_tool_outcome`], and a case that needs
     /// it is then inapplicable.
     ErrorResult { code: String, text: String },
-    /// Answer the call with a failed reply that is not in `tool-result/v1`
-    /// (`isError: true`), whose legacy body is `body`. An adapter whose
+    /// Answer the call with a failed reply that is not in `tool-result/v1`.
+    /// `body` is the complete legacy JSON object, including `isError: true`.
+    /// The adapter passes the object unchanged, without another wrapper,
+    /// because the cut measures its canonical JSON. An adapter whose
     /// provider can't send it returns an error from
     /// [`LlmRunnerSubject::set_scripted_tool_outcome`], and a case that needs
     /// it is then inapplicable.

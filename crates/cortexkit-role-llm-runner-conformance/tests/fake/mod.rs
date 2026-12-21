@@ -317,6 +317,9 @@ pub struct Defects {
     /// Under the host's limit: cut a legacy failed body to the shared limits
     /// only.
     pub host_legacy_shared_only: bool,
+    /// Under the host's limit: measure only the legacy failed reply's output
+    /// string instead of the canonical JSON of the whole body.
+    pub host_legacy_output_only: bool,
     /// Under the host's limit: cut a refusal's plain message to the limit,
     /// though the host receives it rendered.
     pub host_refusal_unrendered: bool,
@@ -1037,7 +1040,12 @@ fn cut_result(
             let body = error["body"].clone();
             let cut = match host_limit {
                 Some(host) if !defects.host_legacy_shared_only => {
-                    limit::cut_legacy_for_host(&body, host)
+                    let measured = if defects.host_legacy_output_only {
+                        body.get("output").unwrap_or(&body)
+                    } else {
+                        &body
+                    };
+                    limit::cut_legacy_for_host(measured, host)
                 }
                 _ => limit::cut_legacy(&body),
             };
@@ -9183,6 +9191,16 @@ impl LlmRunnerSubject for FakeSubject {
             return Err(HarnessError::new(
                 "the scripted provider can't send tool-result/v1 replies",
             ));
+        }
+        if let ScriptedToolOutcome::LegacyErrorResult { body } = &outcome {
+            assert!(
+                body.as_object().is_some_and(|fields| {
+                    fields.len() == 2
+                        && fields.get("output").is_some_and(Value::is_string)
+                        && fields.get("isError").and_then(Value::as_bool) == Some(true)
+                }),
+                "expected a legacy reply with exactly a string `output` and `isError: true`"
+            );
         }
         self.world()
             .tool_outcomes
