@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.28
+
+- Add `event.plexus.plugin_access_changed.v1` to the existing `m_prefrontal`
+  consumer so it can receive saved plugin access changes after a restart.
+  Its live subscription stays the same.
+
 ## 0.5.27
 
 - Let `magic-context` and `prefrontal` subscribe to the live routing preferences hint. No durable consumer or event history permissions change.
