@@ -2274,9 +2274,8 @@ closes that gap.
   `include_display_facts`) and on its display row's `tool_call` part (§4.7).
   They have the values of that call's live `tool_finished` event (§7.1):
   `outcome` is the same open string (`live::tool_outcomes`), and
-  `output_bytes` the size of the result as the runner recorded it: after any
-  cut the runner makes when it takes the result in, and before a display row
-  is clipped. A call still running carries none of the three.
+  `output_bytes` counts as §7.1 says. A call still running carries none of
+  the three.
 - [pinned] `call_outcomes.older_calls`: the group promises all three only for
   a call whose end this runner records while it declares the group. An older
   call or one imported from another runner keeps the facts it has, and a
@@ -2292,7 +2291,10 @@ closes that gap.
 - [pinned] `call_outcomes.nothing_else_moves`: these are display facts. Adding
   them moves `session.head`'s `updated_at`, and leaves `history_version`,
   ordinals, message bytes, digests, the entry that later holds the results and
-  every model request as they were.
+  every model request as they were. `updated_at` never goes back, but it isn't
+  unique: calls that end in the same millisecond share one value. A live
+  reader reads again on each `tool_finished`; one that only polls sees a call
+  it missed that way no later than the results' entry.
 - [pinned] For such a new call `finished_at` is required, because the runner
   records the end itself. A call that ended without an answer carries `outcome` and
   `finished_at` for the moment the runner closed it, keeps `unanswered` (§4.7.1),
@@ -3556,8 +3558,13 @@ new members.
     finished_at?, call_key?, call_carrier?, schema_pin?}`: `outcome` is an open string (`live::tool_outcomes`: `ok`,
     `error`, `cancelled` when a caller asked, `interrupted` when a restart
     cut the call and it was never sent again, `denied` when an approval or a
-    hook refused it); `output_bytes` is the byte length of the result's
-    content uncut, as a display row's `tool_result.content` holds it.
+    hook refused it); `output_bytes` is the size of the result's content as
+    the runner recorded it: after any cut the runner makes when it takes the
+    result in, and before a display row is clipped. It counts what the tool
+    returned, media included as the runner stores it; for a failed call
+    without content it counts the error's message, and never text the runner
+    adds for display. It is a size to show, not a length to check a received
+    text against.
   - `run_started {run_id, send_id?, rich_ui?, reply_method?}`, `run_finished {run_id, reason}` with `reason` an
     open string (`live::run_reasons`: `completed`, `cancelled`,
     `interrupted`, `max_steps`, `error`, `budget_exhausted`,
@@ -10765,6 +10772,10 @@ defines the record and where to read it.
   under. It keeps that `id` with each run's frozen settings and with every
   saved copy of the list. A run or copy without an `id` counts as current only
   while the record's `since_ms` is 0.
+  One exception: a hosted program's own provider library may repeat a failed
+  request by itself, with the same data to the same address, before the runner
+  can act. The runner doesn't kill the program for that; the run ends at its
+  next step.
 - [pinned] **What a blocked request leaves behind.** Nothing left the computer,
   so it is not an attempt: no usage, no cost, no `step.finished` event, no
   retry count. Requests sent earlier in the same step or run keep their

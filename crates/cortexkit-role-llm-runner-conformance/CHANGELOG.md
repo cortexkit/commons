@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.19.57
+
+- Move to `cortexkit-role-llm-runner` 0.10.53. No case changed.
+
 ## 0.19.56
 
 - Check that `call_outcomes` finish facts are readable before parallel results
