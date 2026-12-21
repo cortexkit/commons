@@ -15,6 +15,7 @@ mod model_retired;
 mod observe_success;
 mod pin_origin;
 mod placement;
+mod pool_block;
 mod select_engine;
 mod select_media;
 mod select_search;
@@ -313,6 +314,9 @@ impl<'a, S: RoutingSubject> Suite<'a, S> {
         }
         if name.starts_with("select_search_") {
             return self.select_search_check(name).await;
+        }
+        if name.starts_with("pool_block_") {
+            return self.pool_block_check(name).await;
         }
         if extensions::CASES.iter().any(|(case, _, _)| *case == name) {
             return self.extension_check(name).await;

@@ -1014,7 +1014,12 @@ pub struct FakeRoute {
 impl RoutingRoute for FakeRoute {
     async fn request(&self, method: &str, params: &Value) -> Result<Reply, RouteFailure> {
         let mut state = self.state.lock().unwrap();
-        let answered = if let Some(result) = self.engine_op(&mut state, method, params) {
+        let answered = if self.extensions && method == ops::ROUTE_POOL_BLOCK {
+            match self.pool_block(params) {
+                Ok(body) => return Ok(Reply::Response(body.into())),
+                Err(refusal) => Err(refusal),
+            }
+        } else if let Some(result) = self.engine_op(&mut state, method, params) {
             result
         } else {
             match method {

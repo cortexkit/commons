@@ -1,7 +1,8 @@
 use super::*;
+use cortexkit_role_routing_conformance::fixture;
 use cortexkit_role_routing_conformance::wire::{
     budget::{self, BudgetSeat},
-    capabilities::{MEDIA_CHOICES, OBSERVE_MODEL_RETIRED},
+    capabilities::{MEDIA_CHOICES, OBSERVE_MODEL_RETIRED, POOL_BLOCK},
     media_choices::parse_media_choices_request,
     observe::parse_account_observe_request_serving,
     panel::{
@@ -9,6 +10,7 @@ use cortexkit_role_routing_conformance::wire::{
         PanelSeat, PanelShortfall, PanelShortfallDetail, PanelState, SelectPanelAnswer,
         SelectPanelRequest,
     },
+    pool_block::parse_pool_block_request,
 };
 
 pub(super) const GROUPS: &[&str] = &[
@@ -30,6 +32,7 @@ pub(super) const GROUPS: &[&str] = &[
     "report_usage_run_id",
     "consumer_models",
     MEDIA_CHOICES,
+    POOL_BLOCK,
 ];
 pub(super) const OPS: &[&str] = &[
     ops::ROUTE_SELECT_PANEL,
@@ -39,11 +42,51 @@ pub(super) const OPS: &[&str] = &[
     ops::ROUTE_HEAD_CHOICES,
     ops::ROUTE_CONSUMER_MODELS,
     ops::ROUTE_MEDIA_CHOICES,
+    ops::ROUTE_POOL_BLOCK,
 ];
 
 impl FakeRoute {
     pub(super) fn fault(&self, check: &str) -> bool {
         self.defects.extension == Some(check)
+    }
+
+    pub(super) fn pool_block(&self, params: &Value) -> Result<&'static str, Refusal> {
+        const OWNER: &str = "reserved:prefrontal";
+        let is_owner = self.principal() == OWNER;
+        let unscoped = self.stamp.scope.is_none() && self.stamp.project_id.is_none();
+        let delegated = !is_owner
+            && self
+                .stamp
+                .scope
+                .as_ref()
+                .is_some_and(|scope| scope.owner == OWNER);
+        if !(is_owner && unscoped
+            || self.fault("pool_block_accept_consumer") && self.principal() == fixture::CONSUMER
+            || self.fault("pool_block_ignore_scope") && is_owner
+            || self.fault("pool_block_trust_scope_owner") && delegated)
+        {
+            return Err(Refusal::new(
+                RefusalCode::AccountNotAuthorized,
+                "not the coordination binding",
+            ));
+        }
+        if !self.fault("pool_block_ignore_caller") || params.get("caller").is_none() {
+            parse_pool_block_request(&serde_json::to_vec(params).unwrap())?;
+        }
+        Ok(match self.defects.extension {
+            Some("pool_block_empty_blocked") => r#"{"result":{"blocked":true}}"#,
+            Some("pool_block_duplicate_envelope") => {
+                r#"{"result":{"blocked":false},"result":{"blocked":false}}"#
+            }
+            Some("pool_block_duplicate_result") => r#"{"result":{"blocked":true,"blocked":false}}"#,
+            Some("pool_block_false_delay") => {
+                r#"{"result":{"blocked":false,"retry_after_secs":30}}"#
+            }
+            Some("pool_block_account_detail") => {
+                r#"{"result":{"blocked":false,"account_id":"synthetic"}}"#
+            }
+            _ => r#"{"result":{"blocked":false}}"#,
+        })
     }
 
     pub(super) fn panel(&self, state: &mut State, params: &Value) -> Result<Value, Refusal> {

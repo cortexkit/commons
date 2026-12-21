@@ -112,6 +112,12 @@ impl RoleDescribe {
         self.serves(crate::capabilities::SELECT_PIN_ORIGIN)
     }
 
+    /// Whether this provider declares `pool_block`. Check the describe answer
+    /// with [`check_describe`] before relying on its groups.
+    pub fn serves_pool_block(&self) -> bool {
+        self.serves(crate::capabilities::POOL_BLOCK)
+    }
+
     /// The consumer entry for `id`.
     pub fn consumer(&self, id: &str) -> Option<&ConsumerEntry> {
         self.consumers.iter().find(|entry| entry.id == id)

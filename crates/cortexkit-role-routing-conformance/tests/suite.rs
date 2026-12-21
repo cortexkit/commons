@@ -19,6 +19,8 @@ mod model_retired_contract;
 mod observe_success_contract;
 #[path = "suite/pin_origin.rs"]
 mod pin_origin_contract;
+#[path = "suite/pool_block.rs"]
+mod pool_block_contract;
 
 fn legacy_not_applicable(
     report: &cortexkit_role_routing_conformance::SuiteReport,

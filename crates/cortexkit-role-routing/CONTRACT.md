@@ -2267,6 +2267,47 @@ Replacement params and answer:
   `check_account_status(request, answer)` checks both id echoes and that reset
   rule, preserving unknown states as strings.
 
+### 11.4.1 `route.pool_block` — group `pool_block`
+
+- [pinned] Only Agent Coordination (`reserved:prefrontal` with its own claim
+  on an unscoped routing binding) may ask. Refuse scoped, helper and relay
+  callers. Use the bound principal, never a request-supplied
+  caller. Refuse unauthorized callers with `account_not_authorized`.
+  The strict params object contains exactly two nonblank strings, `provider`
+  and `model` in routing names. Reject malformed, duplicate or extra fields
+  with `invalid_request`. No session, account list, runner or sign-in required.
+- [pinned] This is a read of existing routing and quota facts. It makes no
+  admission, selection, reservation, probe, spending call or state change.
+  Return `blocked:true` only with fresh, authoritative evidence of an active
+  quota block on every path selectable for this pair, across all eligible
+  tiers and billing paths. A different provider is not an alternative unless
+  actually selectable on this route. A percentage alone is not a block.
+  Account for sticky sessions and due probes without claiming one.
+- [pinned] Return `blocked:false` if any path might work, the set is empty,
+  keyless, ambiguous or incomplete, or decisive evidence is missing or stale.
+  False means no proof of a universal block, never permission to run.
+  No account identifiers or account-specific details in the answer.
+- [pinned] The strict result contains boolean `blocked` and, only when true,
+  optional `retry_after_secs` (positive integer seconds until the next check,
+  not a promised reset). Reject nulls, unknown or duplicate result fields and
+  malformed replies. Transport or decode failure is not a negative answer.
+  Check discovery before calling. While waiting, recheck silently on failure;
+  never use a chat turn to check quota. Normal admission and holds still apply.
+
+Example request and alternative responses:
+
+```json
+{"method":"route.pool_block","params":{"provider":"example","model":"model-a"}}
+```
+
+```json
+{"result":{"blocked":true,"retry_after_secs":900}}
+```
+
+```json
+{"result":{"blocked":false}}
+```
+
 ### 11.5 `route.head_choices` — group `head_choices`
 
 | Body | Members |
