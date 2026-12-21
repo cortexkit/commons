@@ -10757,9 +10757,10 @@ compromised. The catalog states this in a local trust record: a `state`, and a
 random `id` that changes at every change of trust. The catalog's own contract
 defines the record and where to read it.
 
-- [pinned] **Check before every model request.** The runner reads the record
-  immediately before each request it sends to a provider. This includes the
-  first request, every retry, and keep-warm and helper requests. It sends only
+- [pinned] **Check before every model request.** The runner checks the record
+  immediately before each request it sends to a provider, using a read that is
+  at most one second old. This includes the first request, every retry, and
+  keep-warm and helper requests. It sends only
   when `state` is `verified` and `id` equals the `id` its settings were read
   under. It keeps that `id` with each run's frozen settings and with every
   saved copy of the list. A run or copy without an `id` counts as current only
@@ -10769,6 +10770,9 @@ defines the record and where to read it.
   retry count. Requests sent earlier in the same step or run keep their
   records, and a request already sent may finish and keep its reply. A blocked
   keep-warm request is skipped without an error.
+- [pinned] **A missing or unreadable record** can be a replacement in
+  progress. The runner reads it again for about 100 ms, then asks the catalog
+  itself, before it answers `trust_record_unreadable`.
 - [pinned] **A new send** first refreshes a list whose `id` differs. If the
   list is withdrawn, or can't be refreshed, `session.send` is refused
   `catalog_withdrawn` (§12.1) before anything is recorded. The `send_id` is
