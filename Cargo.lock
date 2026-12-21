@@ -1315,6 +1315,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "cortexkit-trust"
+version = "0.1.0"
+dependencies = [
+ "cortexkit-lease",
+ "ed25519-dalek",
+ "fs2",
+ "getrandom 0.3.4",
+ "hex",
+ "libc",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "cortexkit-usage-steps"
 version = "0.2.12"
 dependencies = [

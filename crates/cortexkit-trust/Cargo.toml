@@ -1,0 +1,35 @@
+[package]
+name = "cortexkit-trust"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+description = "Verification and rollback protection for CortexKit signing key lists"
+publish = true
+include = ["Cargo.toml", "README.md", "CHANGELOG.md", "src/**", "tests/**"]
+
+[features]
+file-store = ["dep:cortexkit-lease", "dep:fs2", "dep:libc", "dep:windows-sys"]
+
+[dependencies]
+ed25519-dalek = "2.2"
+hex = "0.4"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+fs2 = { version = "0.4", optional = true }
+cortexkit-lease = { path = "../cortexkit-lease", version = "0.1.11", optional = true }
+
+[target.'cfg(unix)'.dependencies]
+libc = { version = "0.2", optional = true }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", optional = true, features = [
+    "Win32_Foundation",
+    "Win32_Storage_FileSystem",
+] }
+
+[dev-dependencies]
+getrandom = "0.3"
+tempfile = "3"
