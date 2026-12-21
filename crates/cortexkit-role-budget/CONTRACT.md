@@ -37,7 +37,8 @@ stopped step whose provider had begun its reply.
 through the daemon catalog and asks only while it is listed as running. An
 owner that serves `budget.withdraw` also lists `budget-card-wait/v1`; a
 spender holds single requests on a card only while the owner lists it, and
-otherwise refuses them with `spend_limit_reached` as before.
+otherwise refuses them with `spend_limit_reached` as before. An owner that
+accepts a request without an estimate also lists `budget-unpriced/v1`.
 
 **[pinned]** The owner admits reserved module principals only; any other
 caller (a local app, a flow) is refused `not_permitted`, because a verdict
@@ -67,7 +68,8 @@ optional.
 VerdictRequest = {
   request_id:     string,   // 1-128 printable ASCII (0x21-0x7E); unique per spender and spend
   kind:           "model" | "media" | "search" | "connector" | "embedding",
-  est_cost_nanos: integer,  // what the spender is about to spend (or add to the hold)
+  est_cost_nanos?: integer, // what the spender is about to spend (or add to the hold);
+                            // left out only when the price is unknown; see "No estimate"
   max_cost_nanos?: integer, // the most it can cost, when est_cost_nanos isn't a ceiling
   agent_id?:      string,   // the agent the spend is for, from the spender's route stamp
   project_id?:    string,   // the project, when the spender knows it
@@ -182,6 +184,34 @@ both use `kind: "embedding"`.
 - **[pinned]** Readers first: `VerdictRequest` is a closed object, so an owner
   decodes `card` before any spender sends it. A spender sends it only after
   the owner on its computer runs a build that decodes it.
+
+### No estimate
+
+**[pinned]** A spender leaves `est_cost_nanos` out when it can't know the
+price, for example while the model list is withdrawn. Absent means unknown,
+never zero, and a spender that knows a price always sends it.
+
+- **[pinned]** The owner checks every limit that applies as it stands. If one
+  is already reached, it answers as it does for a request with an estimate:
+  `refuse`, or `pending` when the at-limit setting asks the person. Otherwise it
+  answers `allow` with a hold. It can't tell whether this one request crosses a
+  limit, so a limit can be passed by one such request at a time per spender.
+- **[pinned]** The hold is open but reserves nothing. It is matched, released
+  and expired like any other hold, and the priced usage report is what counts.
+  If it expires with no usage report, the owner records spend of unknown
+  amount and adds nothing to any total.
+- **[pinned]** Such a request carries no `max_cost_nanos`, `hold_id` or
+  `media`; the owner refuses each as `malformed`, naming it. Asking again with
+  the same `request_id` stays without an estimate; adding one is refused
+  `malformed` with `detail.field` `est_cost_nanos`.
+- **[pinned]** Readers first: a spender sends it only while the owner lists
+  `budget-unpriced/v1`. An older owner refuses it as `malformed`. Without that
+  capability the spender proceeds as for an absent owner ("When the owner is
+  absent or slow").
+
+In Rust it is a type of its own (`UnpricedVerdictRequest`), and only
+`decode_verdict_ask` returns it. `validate_verdict_request` still refuses a
+missing estimate, so an owner that hasn't added support never reads zero.
 
 ### The Approvals card
 

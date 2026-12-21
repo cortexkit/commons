@@ -207,6 +207,114 @@ impl VerdictRequest {
     }
 }
 
+/// A request whose price the spender can't know, so `est_cost_nanos` is left
+/// out. It has no estimate to read, because unknown must never pass for zero.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[non_exhaustive]
+pub struct UnpricedVerdictRequest {
+    pub request_id: String,
+    pub kind: Kind,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub agent_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub project_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub credential_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub decision_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub card: Option<CardPolicy>,
+}
+
+impl UnpricedVerdictRequest {
+    pub fn new(request_id: impl Into<String>, kind: Kind) -> Self {
+        Self {
+            request_id: request_id.into(),
+            kind,
+            agent_id: None,
+            project_id: None,
+            credential_id: None,
+            decision_id: None,
+            card: None,
+        }
+    }
+
+    /// Attribution from the daemon-supplied route information, not the incoming body.
+    pub fn with_agent_id(mut self, id: impl Into<String>) -> Self {
+        self.agent_id = Some(id.into());
+        self
+    }
+
+    pub fn with_project_id(mut self, id: impl Into<String>) -> Self {
+        self.project_id = Some(id.into());
+        self
+    }
+
+    pub fn with_credential_id(mut self, id: impl Into<String>) -> Self {
+        self.credential_id = Some(id.into());
+        self
+    }
+
+    pub fn with_decision_id(mut self, id: impl Into<String>) -> Self {
+        self.decision_id = Some(id.into());
+        self
+    }
+
+    pub fn with_card(mut self, card: CardPolicy) -> Self {
+        self.card = Some(card);
+        self
+    }
+
+    /// Check the bounds of a constructed or decoded request.
+    pub fn validate(&self) -> Result<(), ValidationError> {
+        if !crate::is_wire_id(&self.request_id) {
+            return Err(ValidationError::new("request_id"));
+        }
+        if self.kind == Kind::Media && self.card.is_some() {
+            return Err(ValidationError::new("card"));
+        }
+        Ok(())
+    }
+}
+
+/// A decoded `budget.verdict`, with or without an estimate.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum VerdictAsk {
+    Priced(VerdictRequest),
+    Unpriced(UnpricedVerdictRequest),
+}
+
+/// Decode and validate `budget.verdict` params for an owner that lists
+/// `budget-unpriced/v1`. A present `est_cost_nanos`, `null` included, is read
+/// by [`validate_verdict_request`]; only a missing one is an unknown price.
+pub fn decode_verdict_ask(params: &Value) -> Result<VerdictAsk, ValidationError> {
+    let members = params
+        .as_object()
+        .ok_or_else(|| ValidationError::new("params"))?;
+    if members.contains_key("est_cost_nanos") {
+        return validate_verdict_request(params).map(VerdictAsk::Priced);
+    }
+    for field in members.keys() {
+        match field.as_str() {
+            "request_id" | "kind" | "agent_id" | "project_id" | "credential_id" | "decision_id"
+            | "card" => {}
+            _ => return Err(ValidationError::new(field)),
+        }
+    }
+    let request = UnpricedVerdictRequest {
+        request_id: required(members, "request_id")?,
+        kind: required(members, "kind")?,
+        agent_id: optional(members, "agent_id")?,
+        project_id: optional(members, "project_id")?,
+        credential_id: optional(members, "credential_id")?,
+        decision_id: optional(members, "decision_id")?,
+        card: optional(members, "card")?,
+    };
+    request.validate()?;
+    Ok(VerdictAsk::Unpriced(request))
+}
+
 /// A malformed request. Send `code` and put `field` in the refusal's detail.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
