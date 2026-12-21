@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.10.1
+
+- Add the discovery-gated `route.pool_block` wire types and strict readers
+  for raw params and `RESPONSE` bytes. A no-proof answer is not permission to
+  run. The provider checks the authenticated binding and the quota evidence.
+
 ## 0.10.0
 
 - Add the optional `consumer_titles` group: a consumer declaration, including

@@ -63,6 +63,7 @@ pub mod media_choices;
 pub mod observe;
 pub mod panel;
 pub mod placement;
+pub mod pool_block;
 pub mod price;
 pub mod refusals;
 pub mod report;
@@ -124,6 +125,8 @@ pub mod ops {
     pub const ROUTE_EXPLAIN: &str = "route.explain";
     /// Read an account's public limit state.
     pub const ROUTE_ACCOUNT_STATUS: &str = "route.account_status";
+    /// Read whether existing quota evidence proves every selectable path is blocked.
+    pub const ROUTE_POOL_BLOCK: &str = "route.pool_block";
     /// List the router's admitted model choices for a runner.
     pub const ROUTE_HEAD_CHOICES: &str = "route.head_choices";
     /// Read the router's stored judgments for a consumer's models.
@@ -235,6 +238,8 @@ pub mod capabilities {
     pub const EXPLAIN: &str = "explain";
     /// Public account limit state.
     pub const ACCOUNT_STATUS: &str = "account_status";
+    /// Read-only proof of a quota block across all selectable paths.
+    pub const POOL_BLOCK: &str = "pool_block";
     /// Admitted model choices for a runner.
     pub const HEAD_CHOICES: &str = "head_choices";
     /// Stored scores and exclusions for a consumer's models.
@@ -273,6 +278,7 @@ pub mod capabilities {
         (super::ops::ROUTE_BUDGET_QUOTE, BUDGET_QUOTE),
         (super::ops::ROUTE_EXPLAIN, EXPLAIN),
         (super::ops::ROUTE_ACCOUNT_STATUS, ACCOUNT_STATUS),
+        (super::ops::ROUTE_POOL_BLOCK, POOL_BLOCK),
         (super::ops::ROUTE_HEAD_CHOICES, HEAD_CHOICES),
         (super::ops::ROUTE_CONSUMER_MODELS, CONSUMER_MODELS),
         (super::ops::ROUTE_MEDIA_CHOICES, MEDIA_CHOICES),
@@ -314,6 +320,7 @@ pub mod capabilities {
         BUDGET_QUOTE,
         EXPLAIN,
         ACCOUNT_STATUS,
+        POOL_BLOCK,
         HEAD_CHOICES,
         CONSUMER_MODELS,
         MEDIA_CHOICES,

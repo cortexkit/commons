@@ -279,6 +279,7 @@ groups have no undeclared-op refusal case.
 | `budget_quote` | `budget_quote_matches_helper`, `budget_quote_foreign_unknown` | none |
 | `explain` | `explain_matches_selection`, `explain_foreign_unknown` | none |
 | `account_status` | `account_status_blocked_limited`, `account_status_unknown` | none |
+| `pool_block` | `pool_block_empty_roster_no_proof`, `pool_block_invalid_params_refused`, `pool_block_unbound_callers_refused` | none |
 | `head_choices` | `head_choices_valid`, `head_choices_runner_routes`, `head_choices_non_starting_empty`, `head_choices_billing_valid` | none |
 | `consumer_models` | `consumer_models_valid`, `consumer_models_unknown_consumer` | none |
 | `report_usage_run_id` | `report_usage_run_id_repeat_accepted`, `report_usage_run_id_overlong_refused` | none |
@@ -312,6 +313,16 @@ The kit cannot observe internal usage counts through its current hooks, so it
 does not assert deduplicated totals. A 129-character id must be refused naming
 `usage.run_id`. Each new check has a faulty-router test and is not applicable
 without its group.
+
+For `RouteStamp::unscoped("reserved:prefrontal")` in the pool-block checks,
+the adapter opens an authenticated Agent Coordination binding with
+`caller.principal = "reserved:prefrontal"`, `caller.claim = "own"` (not
+`"first_party"`), and neither project nor scope. `RouteStamp` does not carry
+the claim. An empty catalog must return a strict no-proof response. The
+checks reject malformed params including a supplied caller and require that
+unrelated, project-bound, scope-stamped and delegated callers are refused.
+Provider tests still need to cover non-own claims, helper and relay provenance,
+full-roster proof, missing or stale evidence, and read-only behavior.
 
 The exported `NARROWINGS` coverage-limit notes state what the kit's hooks
 can't observe: the availability and affinity effects of the four outcomes

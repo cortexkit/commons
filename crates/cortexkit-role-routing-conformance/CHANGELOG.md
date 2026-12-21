@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.12.5
+
+- Pin routing 0.10.1. When a provider declares `pool_block`, check that an
+  empty catalog returns a strict no-proof response, that malformed params
+  are refused, and that unrelated, scoped and delegated callers cannot ask.
+
 ## 0.12.4
 
 - Pin routing 0.10.0. The fake router builds `role.describe` consumer
