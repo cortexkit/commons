@@ -515,7 +515,13 @@ fn steps_committed_is_a_versioned_live_only_hint() {
         .iter()
         .find(|row| row.module_id == "magic-context")
         .unwrap();
-    assert_eq!(reader.subjects, ["event.astrocyte.steps_committed.v1"]);
+    assert_eq!(
+        reader.subjects,
+        [
+            "event.astrocyte.steps_committed.v1",
+            "event.striatum.preferences_changed.v1"
+        ]
+    );
     assert!(live_hint_subscriptions(&names, "magic-context")
         .unwrap()
         .contains(&"ck.box_hints.live.astrocyte.steps_committed.v1".to_owned()));
@@ -531,6 +537,28 @@ fn steps_committed_is_a_versioned_live_only_hint() {
         .filter(|row| row.module_id == "magic-context")
         .flat_map(|row| row.filter_subjects)
         .any(|subject| subject.contains("steps_committed")));
+}
+
+#[test]
+fn preference_change_is_exact_and_live_only() {
+    use cortexkit_bus_naming::{live_hint_subscriptions, may_fetch_event_body, LIVE_HINT_READERS};
+    let names = AccountNames::derive("box_hints").unwrap();
+    let subject = "event.striatum.preferences_changed.v1";
+    let readers = LIVE_HINT_READERS
+        .iter()
+        .filter(|r| r.subjects.contains(&subject))
+        .map(|r| r.module_id)
+        .collect::<Vec<_>>();
+    assert_eq!(readers, ["magic-context", "prefrontal"]);
+    for module in readers {
+        let live = live_hint_subscriptions(&names, module).unwrap();
+        assert!(live.contains(
+            &names
+                .live_subject("striatum", "preferences_changed", 1)
+                .unwrap()
+        ));
+        assert!(!may_fetch_event_body(module, subject));
+    }
 }
 
 #[test]

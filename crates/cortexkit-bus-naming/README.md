@@ -56,6 +56,22 @@ event kind may also fetch that event's body, and nothing more. Publishers that
 serve body reads call it with the daemon-stamped caller module and the
 account-relative subject the event was published on.
 
+### Routing preference changes
+
+After applying a change to effective routing preferences, `striatum` publishes
+`ck.{account}.live.striatum.preferences_changed.v1`. The entire payload is a
+UTF-8 JSON object, for example `{"revision":"0123456789abcdef0123456789abcdef"}`.
+The revision is the hint ID: 16 fresh random bytes as 32 lowercase hex digits,
+not an ordered counter. There is no separate event envelope or ID header.
+Do not include settings, project names or account data. Coalesce bursts. Do not
+publish on startup or after a rejected or unchanged reload.
+
+Only `magic-context` and `prefrontal` receive the new subscription. Each may
+recheck a still-open model selection wait once per revision through its normal
+scheduler. Never start a second concurrent attempt, extend a deadline, displace
+an admitted model or bypass a hold. Keep the existing timers: the hint has no
+replay, and losing it must not prevent a later retry.
+
 ## Declared module KV buckets
 
 `MODULE_BUCKETS` declares owner-only writers, explicit readers, value caps,

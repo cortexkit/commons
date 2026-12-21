@@ -309,7 +309,13 @@ impl LiveHintReader {
 /// subscribe on `ck.{acct}.live.{module}.{name}.v{N}` only: no durable and no
 /// stream read. These are live hints, not EVENT reader rows.
 pub const LIVE_HINT_READERS: &[LiveHintReader] = &[
-    LiveHintReader::new("magic-context", &["event.astrocyte.steps_committed.v1"]),
+    LiveHintReader::new(
+        "magic-context",
+        &[
+            "event.astrocyte.steps_committed.v1",
+            "event.striatum.preferences_changed.v1",
+        ],
+    ),
     // Service Connections publishes plugin_access_changed, and Browser and
     // Computer Use publishes ability_access_changed, best-effort when the
     // person grants or revokes a plugin or an ability for one Alfonso.
@@ -321,6 +327,7 @@ pub const LIVE_HINT_READERS: &[LiveHintReader] = &[
         &[
             "event.cerebellum.ability_access_changed.v1",
             "event.plexus.plugin_access_changed.v1",
+            "event.striatum.preferences_changed.v1",
         ],
     ),
 ];

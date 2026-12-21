@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.27
+
+- Let `magic-context` and `prefrontal` subscribe to the live routing preferences hint. No durable consumer or event history permissions change.
+
 ## 0.5.26
 
 - Add the `HUB_PLEXUS_EVENTS` hub stream on `ck.fleet.plexus.events.>` for
