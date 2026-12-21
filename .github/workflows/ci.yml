@@ -20,6 +20,23 @@ jobs:
   sandbox-acceptance:
     uses: ./.github/workflows/sandbox-acceptance.yml
 
+  third-party-notices:
+    name: Third-party release notices
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+      - name: Install pinned cargo-about
+        run: python3 -B .github/actions/third-party-notices/notices.py install --directory "$RUNNER_TEMP/notices"
+      - name: Test offline fixtures and both workspace release targets
+        run: python3 -B .github/actions/third-party-notices/test_notices.py "$RUNNER_TEMP/notices/cargo-about" -v
+
   # Cross-platform matrix is deliberate: cortexkit-paths carries cfg(windows)
   # canonicalization (verbatim \\?\ + UNC strip, drive-letter uppercasing) that
   # only compiles/runs on Windows. Running the matrix on every push validates

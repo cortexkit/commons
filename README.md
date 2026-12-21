@@ -74,6 +74,10 @@ Crate READMEs above describe usage; unpublished crates are used from a source ch
 Run `scripts/gate.sh fast` and `scripts/gate.sh lint` before opening a pull request, and the slower `scripts/gate.sh test` on a Linux machine with many cores.
 See `scripts/gate.sh --help` for prerequisites and CI-only coverage.
 
+## Release notices
+
+Use the [third-party notices action](.github/actions/third-party-notices/) to generate license notices before packaging and verify them in the finished ZIP before publishing.
+
 ## License
 
 [MIT](LICENSE).
