@@ -13,6 +13,7 @@ mod plan_mid_run_apply;
 mod plan_view;
 mod reply_method;
 mod session_class;
+mod tool_result_program_data_native;
 mod turn_end_word;
 
 const HEAD_SELECTION_CASES: &[&str] = &[

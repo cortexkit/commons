@@ -85,6 +85,7 @@ mod keep_warm;
 mod live_ids;
 mod media;
 mod message_senders;
+pub mod native_empty;
 mod not_delivered;
 mod notices;
 mod output_refs;
@@ -329,6 +330,7 @@ pub struct Defects {
     pub program_data_unmarked_as_standalone: bool,
     pub program_data_invalid_text: Option<&'static str>,
     pub program_data_invalid_text_varies: bool,
+    pub native_empty: Option<native_empty::Mode>,
     /// Simulate a model protocol whose tool results are only text.
     pub program_data_text_only: Option<&'static str>,
     /// Under the host's limit: cut a refusal's plain message to the limit,
@@ -906,6 +908,7 @@ struct World {
     structured_output_support: Mutex<BTreeMap<String, Option<bool>>>,
     /// Every model request the scripted model received, per session.
     model_requests: Mutex<BTreeMap<String, Vec<ModelRequestObservation>>>,
+    native_empty: Mutex<native_empty::Capture>,
     service_tier_sessions: Mutex<BTreeSet<String>>,
     pending_model_holds: Mutex<BTreeSet<String>>,
     capless_models: Mutex<BTreeSet<String>>,
@@ -3026,6 +3029,13 @@ impl Module {
                                     && content.get("content").is_none())
                             {
                                 json!(content.to_string())
+                            } else if let Some(text) = native_empty::submit(
+                                &self.world,
+                                session,
+                                &call.tool_call_id,
+                                &content,
+                            ) {
+                                json!(text)
                             } else if let Some(text) = selected {
                                 json!(text)
                             } else if let Some(text) =
@@ -7662,6 +7672,7 @@ impl FakeSubject {
                     model_calls: Mutex::new(BTreeSet::new()),
                     structured_output_support: Mutex::new(BTreeMap::new()),
                     model_requests: Mutex::new(BTreeMap::new()),
+                    native_empty: Mutex::default(),
                     service_tier_sessions: Mutex::new(BTreeSet::new()),
                     user_commands: Mutex::new(user_commands::Commands::default()),
                     system_text_default: Mutex::new(BTreeMap::new()),
@@ -7899,6 +7910,22 @@ impl LlmRunnerSubject for FakeSubject {
             .get(session)
             .cloned()
             .unwrap_or_default())
+    }
+
+    async fn native_empty_control(
+        &self,
+        tool: &str,
+        content: &Value,
+    ) -> Result<Option<String>, HarnessError> {
+        native_empty::control(self, tool, content)
+    }
+
+    async fn native_tool_result_content(
+        &self,
+        session: &str,
+        tool_call_id: &str,
+    ) -> Result<Value, HarnessError> {
+        native_empty::handoff(self, session, tool_call_id)
     }
 
     async fn advance_fork_clock(
@@ -8971,6 +8998,11 @@ impl LlmRunnerSubject for FakeSubject {
         &self,
         session: &str,
     ) -> Result<Vec<ModelRequestObservation>, HarnessError> {
+        if self.defects.native_empty == Some(native_empty::Mode::MissingModel)
+            && session.contains(native_empty::CASE)
+        {
+            return Err(HarnessError::new(native_empty::ERROR_BYTES));
+        }
         Ok(self
             .world()
             .model_requests
@@ -9234,6 +9266,7 @@ impl LlmRunnerSubject for FakeSubject {
     }
 
     async fn install_script(&self, session: &str, mut script: Script) -> Result<(), HarnessError> {
+        native_empty::record_trial(self, session, &script);
         // The scripted tool's input schema requires a string `marker`
         // (`SCRIPTED_TOOL`'s docs). A host that validates input refuses a
         // call without one and never runs it, so a case scripting such a call

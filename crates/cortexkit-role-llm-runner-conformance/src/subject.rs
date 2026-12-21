@@ -2097,6 +2097,38 @@ pub trait LlmRunnerSubject: Harness {
         Err(HarnessError::new("raw_model_requests is not implemented"))
     }
 
+    /// Independent model-ingress text for a successful empty legacy reply
+    /// with this `tool` and exact `content` array. Use a separate run of the
+    /// same native host version, tool and launch settings, without the runner
+    /// adapter and without program data. Return the actual text received by
+    /// the model, including whitespace, never the subject's own answer or a
+    /// reconstruction. Called once before the managed trials for each empty
+    /// fixture. `None` requires strictly empty model text; `Some` also requires
+    /// [`Self::native_tool_result_content`] for every trial of that fixture.
+    async fn native_empty_control(
+        &self,
+        _tool: &str,
+        _content: &serde_json::Value,
+    ) -> Result<Option<String>, HarnessError> {
+        Ok(None)
+    }
+
+    /// Exact model-facing content array submitted at the runner-to-native-host
+    /// handoff. Join the capture unambiguously to this managed `session` and
+    /// `tool_call_id`; return an error if it is missing, ambiguous or failed.
+    /// Do not reconstruct it from the scripted reply, stored state or what the
+    /// model received after the host rendered it. Required for empty fixtures
+    /// when [`Self::native_empty_control`] returns `Some`.
+    async fn native_tool_result_content(
+        &self,
+        _session: &str,
+        _tool_call_id: &str,
+    ) -> Result<serde_json::Value, HarnessError> {
+        Err(HarnessError::new(
+            "native tool-result handoff observation is not implemented",
+        ))
+    }
+
     /// Configure the head's frozen catalog: SCRIPTED_TOOL is read_only;
     /// `conformance_fork_unmarked` is listed but unmarked, and
     /// `conformance_fork_unlisted` is read_only but never allow-listed.

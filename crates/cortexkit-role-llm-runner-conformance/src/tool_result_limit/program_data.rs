@@ -18,6 +18,8 @@ use cortexkit_role_llm_runner::{
 };
 use serde_json::{json, Value};
 
+const EMPTY_CASE: &str = "tool_result_cut_program_data_empty";
+
 struct Fixture {
     label: &'static str,
     content: Option<Value>,
@@ -60,6 +62,21 @@ impl Fixture {
             include_status: true,
             invalid: true,
         }
+    }
+
+    fn native_empty_content(&self) -> Option<&Value> {
+        let content = self.content.as_ref()?;
+        if self.invalid
+            || self.outcome_is_failed
+            || self.model_is_error
+            || !self.include_status
+            || self.cut.is_some()
+            || !self.expected.is_empty()
+        {
+            return None;
+        }
+        (content.as_array()?.is_empty() || content == &json!([{"type": "text", "text": ""}]))
+            .then_some(content)
     }
 
     fn apply_host_success_limit(&mut self, limit: &HostErrorLimit) {
@@ -176,10 +193,13 @@ fn fixtures(name: &str) -> Result<Vec<Fixture>, String> {
             model_is_error: true,
             ..Fixture::text("failed reply", "hello world".into())
         }],
-        "tool_result_cut_program_data_empty" => vec![Fixture {
-            content: Some(json!([])),
-            ..Fixture::text("empty content", String::new())
-        }],
+        EMPTY_CASE => vec![
+            Fixture {
+                content: Some(json!([])),
+                ..Fixture::text("empty content array", String::new())
+            },
+            Fixture::text("empty text part", String::new()),
+        ],
         "tool_result_cut_program_data_invalid" => vec![
             Fixture::invalid("missing content", None),
             Fixture {
@@ -206,15 +226,37 @@ where
         if let Some(limit) = case.subject.host_success_limit() {
             fixture.apply_host_success_limit(&limit);
         }
+        let native_empty = match fixture.native_empty_content() {
+            Some(content) if name == EMPTY_CASE => case
+                .subject
+                .native_empty_control(SCRIPTED_TOOL, content)
+                .await
+                .map_err(|_| {
+                    format!(
+                        "{}: could not obtain the native empty control",
+                        fixture.label
+                    )
+                })?
+                .map(|text| (content, text)),
+            _ => None,
+        };
         let mut baseline = None;
         for (variant, size) in [
             ("absent", None),
             ("small", Some(80)),
             ("60 KiB", Some(61_440)),
         ] {
-            let result = trial(case, name, &fixture, size).await.map_err(|reason| {
-                format!("{} ({variant} program data): {reason}", fixture.label)
-            })?;
+            let result = trial(
+                case,
+                name,
+                &fixture,
+                size,
+                native_empty
+                    .as_ref()
+                    .map(|(content, text)| (*content, text.as_str())),
+            )
+            .await
+            .map_err(|reason| format!("{} ({variant} program data): {reason}", fixture.label))?;
             let sample = match result {
                 Trial::Inapplicable(reason) => return Ok(Ending::Inapplicable(reason.into())),
                 Trial::Observed(sample) => sample,
@@ -245,6 +287,7 @@ async fn trial<S: LlmRunnerSubject>(
     name: &str,
     fixture: &Fixture,
     size: Option<usize>,
+    native_empty: Option<(&Value, &str)>,
 ) -> Result<Trial, String>
 where
     S::Route: RunnerRoute,
@@ -323,6 +366,21 @@ where
             }
         }
     }
+    let expected_text = if let Some((content, text)) = native_empty {
+        let submitted = case
+            .subject
+            .native_tool_result_content(&session.name, &target)
+            .await
+            .map_err(|_| "could not observe the native tool-result handoff")?;
+        if &submitted != content {
+            return Err(
+                "the native tool-result handoff did not preserve the empty content array".into(),
+            );
+        }
+        text
+    } else {
+        &fixture.expected
+    };
     let requests = match case.subject.model_requests(&session.name).await {
         Ok(requests)
             if requests
@@ -331,7 +389,7 @@ where
         {
             requests
         }
-        _ if case.declared.contains(&Capability::RunToolCalls) => {
+        _ if native_empty.is_some() || case.declared.contains(&Capability::RunToolCalls) => {
             return Err("the adapter did not record tool results at model ingress".into());
         }
         _ => {
@@ -368,7 +426,7 @@ where
             if results.next().is_some() {
                 return Err("the model received duplicate results for one call".into());
             }
-            check_model(fixture, &result, reports_status)?;
+            check_model(fixture, expected_text, &result, reports_status)?;
             // Call IDs differ between the paired sessions; they aren't reply data.
             result.tool_call_id.clear();
             if sample.as_ref().is_some_and(|earlier| earlier != &result) {
@@ -433,6 +491,7 @@ where
 
 fn check_model(
     fixture: &Fixture,
+    expected_text: &str,
     observed: &ModelToolResultObservation,
     reports_status: bool,
 ) -> Result<(), String> {
@@ -444,7 +503,7 @@ fn check_model(
     }
     if let Some(cut) = &fixture.cut {
         check_cut_text(&observed.text, &fixture.expected, &cut.note, None)?;
-    } else if observed.text != fixture.expected
+    } else if observed.text != expected_text
         && !(fixture.invalid
             && documented_invalid_text(&observed.text, observed.code.as_deref(), reports_status))
     {

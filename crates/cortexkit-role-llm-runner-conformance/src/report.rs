@@ -405,7 +405,7 @@ pub const CASES: &[CaseSpec] = &[
     case("tool_result_cut_program_data_bytes", TOOL_RESULT_CUT, "legacy envelopes at and one byte over 51,200 bytes of content have exact model text and cut facts independent of program data"),
     case("tool_result_cut_program_data_lines", TOOL_RESULT_CUT, "legacy envelopes at and one CRLF line over 2,000 lines of content have exact model text and cut facts independent of program data"),
     case("tool_result_cut_program_data_error", TOOL_RESULT_CUT, "a legacy failed reply still reaches the model as failed with only its selected content and no cut, independent of program data"),
-    case("tool_result_cut_program_data_empty", TOOL_RESULT_CUT, "valid empty legacy content stays empty and successful at model ingress, never falling back to program data"),
+    case("tool_result_cut_program_data_empty", TOOL_RESULT_CUT, "an empty array and a single empty text part stay successful and uncut; model text is empty, or matches an independent native control with the exact original content array captured at the handoff"),
     case("tool_result_cut_program_data_invalid", TOOL_RESULT_CUT, "missing or malformed legacy content reaches the model as a fixed error with no original bytes, independent of program data"),
     case("history_version_on_read_pages", READS, "every raw read page carries the current history_version"),
     case("stale_read_cursor_history_changed", READS, "after_mid with another history_version is refused history_changed"),

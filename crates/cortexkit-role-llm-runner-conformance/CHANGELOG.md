@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.19.54
+
+- Check both an empty legacy content array and a single empty text part
+  against absent, small, and 60 KiB of program data. Direct adapters still
+  require empty model text. Native adapters may supply independently
+  observed model text only when each managed handoff preserves the exact
+  input content array.
+
 ## 0.19.53
 
 - Measure only the selected legacy `output` string in the host-limit case.

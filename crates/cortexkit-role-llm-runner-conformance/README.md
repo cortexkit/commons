@@ -642,11 +642,30 @@ text for an adapter to quote or wrap. The failed-reply case uses the optional
 The cases check the resulting tool text and error state at model ingress via
 `model_requests` with `tool_results` populated. Without that observation the
 cases are inapplicable, unless the adapter already requires it for
-`run_tool_calls`. When `raw_model_requests` supplies captures, the kit also
+`run_tool_calls` or supplies a native empty control for the fixture. When
+`raw_model_requests` supplies captures, the kit also
 checks the whole request for the program-data marker, including fields
 outside the tool result. Without raw capture it can check only the observed
 text. The expected cut notes and stored omission counts come from the tool's
 selected text, not its envelope or the display rows.
+
+`tool_result_cut_program_data_empty` checks both successful legacy arrays
+`[]` and `[ {"type":"text","text":""} ]` with all three program-data sizes.
+Direct adapters leave `native_empty_control` at `None` and must observe
+exactly empty model text. If a native host renders empty content, obtain
+the control text from actual model ingress in a separate run without the
+runner adapter or program data, using the same native host version, tool,
+launch settings and exact content array. Return that observation through
+`native_empty_control` once per shape, before any managed trial of that
+shape. Do not infer the text or take it from the subject's own answer.
+
+With a control, the kit requires model text to match it exactly, including
+whitespace. It also requires `native_tool_result_content` to return the
+exact submitted content array captured at the runner-to-host handoff for
+that managed session and target tool call. Do not reconstruct the array
+from the fixture, stored state or the model observation. A missing,
+ambiguous or failed capture fails the case. This path applies only to the
+two successful empty fixtures; it does not change the other checks.
 
 A model protocol with no tool-result error bit can override
 `model_reports_tool_result_status` to return `false`. The adapter must then

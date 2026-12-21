@@ -1105,7 +1105,7 @@ dependencies = [
 
 [[package]]
 name = "cortexkit-role-llm-runner-conformance"
-version = "0.19.53"
+version = "0.19.54"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
