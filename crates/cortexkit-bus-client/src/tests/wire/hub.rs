@@ -1,3 +1,5 @@
+mod positions;
+
 use std::{
     sync::{
         atomic::{AtomicBool, Ordering},
@@ -177,6 +179,14 @@ impl Drop for Broker {
     }
 }
 
+async fn connect_hub(issuer: Arc<HubIssuer>) -> (Arc<CredentialManager>, HubClient) {
+    let manager = CredentialManager::start_hub(issuer, MODULE).await.unwrap();
+    let hub = HubClient::connect_manager(manager.clone(), TIMEOUT, TIMEOUT)
+        .await
+        .unwrap();
+    (manager, hub)
+}
+
 async fn hub_bucket_rig() -> Option<HubBucketRig> {
     hub_bucket_rig_with_denies(&[]).await
 }
@@ -244,14 +254,10 @@ async fn hub_bucket_rig_with_denies(denies: &[&str]) -> Option<HubBucketRig> {
     let issuer = Arc::new(HubIssuer {
         url: url.clone(),
         server_nonce: Some(""),
+        fields: vec![("hub", json!({"id": HUB_ID, "generation": "1"}))],
         ..Default::default()
     });
-    let manager = CredentialManager::start_hub(issuer.clone(), MODULE)
-        .await
-        .unwrap();
-    let hub = HubClient::connect_manager(manager.clone(), TIMEOUT, TIMEOUT)
-        .await
-        .unwrap();
+    let (manager, hub) = connect_hub(issuer.clone()).await;
     let admin =
         async_nats::ConnectOptions::with_user_and_password("admin".into(), "fixture".into())
             .connect(url)
@@ -575,6 +581,7 @@ async fn hub_bucket_live_returns_matching_denials_without_waiting_for_timeout() 
     let bucket = rig.hub.bucket("hub-denied");
     assert_prompt_denial(rig.hub.bucket("hub-hidden").get("record.id"), INFO).await;
     assert_prompt_denial(bucket.get("record.id"), GET).await;
+    assert_prompt_denial(bucket.read("record.id"), GET).await;
     assert_prompt_denial(bucket.put("record.id", "value"), PUT).await;
     assert_prompt_denial(bucket.watch(None), WATCH).await;
     assert_prompt_denial(bucket.create("record.id", "value"), PUT).await;

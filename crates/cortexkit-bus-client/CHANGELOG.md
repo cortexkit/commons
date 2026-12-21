@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.7.2
+
+- Add `HubBucket::read`, which returns a key's value together with a
+  `BucketPosition`, and `update_at`, `create_at` and `delete_at`, which write only
+  if the key is still as that position saw it. A position names the hub, the
+  creation of the bucket and the key's revision, also for a key that was absent.
+  Before, a module could replace a value it had never read, because `update`
+  compares only a revision number, and those numbers start again when a bucket is
+  deleted and recreated and are unrelated on another hub.
+- `Error::BucketReplaced` means the bucket is not the one that was read: read
+  again and decide again. A changed key is still `Error::WrongLastRevision`.
+- `Error::WriteOutcomeUnknown` means the reply to one of these writes was lost.
+  The value may or may not be stored, and the client does not repeat the write.
+- `Error::NoBucketIdentity` means the bucket can't be told apart from another one
+  with the same name: ck-bus is too old to name the hub, or the bucket is a mirror.
+- If the network connection drops while one of these writes is in flight, the hub
+  client opens a new connection instead of resuming the old one, so the write
+  can't reach another hub. Calls waiting on the old connection fail, and
+  `connection_changes()` reports the replacement.
+- `get`, `create`, `create_or_same` and `update` work as before. Their
+  documentation now says what they don't protect against.
+
 ## 0.7.1
 
 - A hub permission refusal logs at WARN with its subject instead of ERROR;

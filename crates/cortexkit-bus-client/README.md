@@ -123,7 +123,8 @@ after re-issue.
 
 A dropped connection reconnects on its own for about 36 seconds (20 attempts),
 so a bus restart of about 30 seconds keeps the same connection and emits no
-change. After that the connection ends for good and the client replaces it the
+change. (A hub connection with a conditional write in flight is replaced
+instead; see [Hub connection](#hub-connection).) After that the connection ends for good and the client replaces it the
 same way as a re-issue, retrying with backoff from 250 ms to 30 seconds while the
 bus is still down. `EventReader` and `BucketWatch` wait for the replacement
 instead of returning errors from the ended connection. An in-flight renewal
@@ -193,6 +194,26 @@ a stale revision with `Error::WrongLastRevision`. `create_or_same` treats a
 deleted key as absent and compares bytes when the key already exists, reporting
 a conflict without overwriting. The hub grants still determine which operations
 are allowed.
+
+When a decision depends on what was read, use `read` and pass its position on:
+
+```rust,ignore
+let read = bucket.read("grant.42").await?;
+let position = bucket.update_at(&read.position, decide(read.entry)).await?;
+```
+
+`update_at`, `create_at` and `delete_at` write only if the key is unchanged in the
+same bucket on the same hub. `update` compares only a revision number, and those
+start again when a bucket is recreated and are unrelated on another hub. A key
+that was absent has a position too. `Error::BucketReplaced` means the bucket is
+another one, so read and decide again; `Error::WrongLastRevision` means the key
+changed; `Error::WriteOutcomeUnknown` means the reply was lost and the write may
+have been stored. The client never repeats these writes. If the connection drops
+while one is in flight, the client replaces the connection instead of resuming it,
+so the write can't be delivered to another hub. A small gap remains between the
+bucket check and the write; `HubBucket::update_at` describes it.
+`read` needs a hub credential that names the hub, and refuses mirrored buckets with
+`Error::NoBucketIdentity`.
 
 `hub.bucket(name).watch(Some("grant")).await?` watches the `grant.` namespace;
 use `watch(None)` or `hub.watch_bucket(name).await?` to watch the entire bucket.

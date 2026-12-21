@@ -13,14 +13,14 @@ pub use credentials::HubRef;
 pub use events::{
     EventDelivery, EventItem, EventReader, MalformedDelivery, MalformedReason, Pending,
 };
-pub use hub::{CreateOutcome, HubBucket, HubClient};
+pub use hub::{BucketPosition, BucketRead, CreateOutcome, HubBucket, HubClient};
 pub use live::LiveHints;
 
 use std::{
     error::Error as _,
     io,
     sync::{
-        atomic::{AtomicBool, AtomicU64, Ordering},
+        atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering},
         Arc, RwLock,
     },
     time::{Duration, SystemTime},
@@ -127,6 +127,24 @@ pub enum Error {
     /// its latest revision; the server does not return it as a structured field.
     #[error("bucket key has a different revision")]
     WrongLastRevision,
+    /// The [`BucketPosition`] did not come from the bucket the hub serves now:
+    /// the bucket was deleted, recreated or rolled back, or this computer's hub
+    /// configuration changed. Nothing was written. Read the key again and
+    /// decide again; the current value may be one the caller has never seen.
+    #[error("bucket {bucket} is not the bucket this position was read from")]
+    BucketReplaced { bucket: String },
+    /// The hub bucket can't be told apart from another bucket with the same
+    /// name, so no [`BucketPosition`] can name it. Nothing was written.
+    #[error("bucket {bucket} cannot be identified: {reason}")]
+    NoBucketIdentity {
+        bucket: String,
+        reason: &'static str,
+    },
+    /// A conditional write was handed to the connection, but no answer arrived.
+    /// It may or may not have been stored, and the client did not repeat it.
+    /// Read the key to find out.
+    #[error("the outcome of writing key {key} in bucket {bucket} is unknown")]
+    WriteOutcomeUnknown { bucket: String, key: String },
     #[error("bucket {bucket} has no watch consumer slots available")]
     WatchCapacity { bucket: String },
     /// The watch has switched to a replacement bucket. Clear the old entries
@@ -189,9 +207,11 @@ struct ManagedConnection {
     forged_deliveries_dropped: Arc<AtomicU64>,
 }
 
+#[derive(Clone)]
 struct InstalledConnection {
     connection: NatsConnection,
     hub: Option<HubRef>,
+    diagnostics: Arc<ConnectionDiagnostics>,
 }
 
 impl Drop for ManagedConnection {
@@ -246,6 +266,7 @@ impl ManagedConnection {
                         let installed = InstalledConnection {
                             connection,
                             hub: revision.hub,
+                            diagnostics: lifetime.diagnostics.clone(),
                         };
                         return Ok((installed, lifetime, recovered_at));
                     }
@@ -323,10 +344,15 @@ impl ManagedConnection {
     }
 
     fn hub(&self) -> Option<HubRef> {
+        self.installed().hub
+    }
+
+    /// The connection and the hub it reaches, read together so that a
+    /// replacement can't pair one connection with the other's hub.
+    fn installed(&self) -> InstalledConnection {
         self.installed
             .read()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .hub
             .clone()
     }
 }
@@ -473,6 +499,7 @@ async fn replace_connections(
                     .unwrap_or_else(std::sync::PoisonError::into_inner) = InstalledConnection {
                     connection: replacement,
                     hub: revision.hub,
+                    diagnostics: replacement_lifetime.diagnostics.clone(),
                 };
                 replacement_lifetime.ready(outages);
                 lifetime = replacement_lifetime;
@@ -680,6 +707,9 @@ static NEXT_CONNECTION_ID: AtomicU64 = AtomicU64::new(1);
 struct ConnectionDiagnostics {
     stale: AtomicBool,
     dial_unreachable: AtomicBool,
+    /// Conditional writes that must reach the server over the TCP connection
+    /// that is open now. See [`ConnectionPin`].
+    pinned_writes: AtomicUsize,
     id: u64,
     server_url: String,
     observation: ConnectionObservation,
@@ -692,6 +722,45 @@ impl ConnectionDiagnostics {
             server = %self.server_url,
             "retired bus connection refused authentication"
         );
+    }
+}
+
+/// Keeps a conditional write on the TCP connection that checked its bucket.
+///
+/// async-nats keeps commands queued across a reconnect and sends them on the
+/// new connection, which may lead to another server than the one that answered
+/// the check. A queued publish can't be withdrawn, so while a pin exists the
+/// client refuses to reconnect. The connection then ends, which discards its
+/// queue, and maintenance opens a replacement.
+struct ConnectionPin {
+    diagnostics: Arc<ConnectionDiagnostics>,
+    /// Set while a write may still be in the queue. Dropping the pin in that
+    /// state, after a timeout or a cancelled call, leaves the count raised, so
+    /// a later reconnect can't deliver the abandoned write either.
+    unanswered: bool,
+}
+
+impl ConnectionPin {
+    fn new(diagnostics: Arc<ConnectionDiagnostics>) -> Self {
+        diagnostics.pinned_writes.fetch_add(1, Ordering::SeqCst);
+        Self {
+            diagnostics,
+            unanswered: false,
+        }
+    }
+
+    fn connection_replaced(&self) -> bool {
+        self.diagnostics.stale.load(Ordering::SeqCst)
+    }
+}
+
+impl Drop for ConnectionPin {
+    fn drop(&mut self) {
+        if !self.unanswered {
+            self.diagnostics
+                .pinned_writes
+                .fetch_sub(1, Ordering::SeqCst);
+        }
     }
 }
 
@@ -786,6 +855,7 @@ async fn connect_current(
     let diagnostics = Arc::new(ConnectionDiagnostics {
         stale: AtomicBool::new(false),
         dial_unreachable: AtomicBool::new(false),
+        pinned_writes: AtomicUsize::new(0),
         id: NEXT_CONNECTION_ID.fetch_add(1, Ordering::Relaxed),
         server_url: credential.server_url.clone(),
         observation: ConnectionObservation::default(),
@@ -798,6 +868,11 @@ async fn connect_current(
         let public = public.clone();
         let diagnostics = auth_diagnostics.clone();
         async move {
+            // The previous TCP connection is already gone when this runs, so
+            // a pinned write would be sent on one that never checked its bucket.
+            if diagnostics.pinned_writes.load(Ordering::SeqCst) > 0 {
+                diagnostics.stale.store(true, Ordering::SeqCst);
+            }
             if diagnostics.stale.load(Ordering::Relaxed) {
                 diagnostics.log_stale_auth_refusal();
                 return Err(async_nats::AuthError::new(Error::Reply(
