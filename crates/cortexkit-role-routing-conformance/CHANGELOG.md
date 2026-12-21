@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.12.6
+
+- Pin routing 0.10.2 for exact service-level checks.
+
 ## 0.12.5
 
 - Pin routing 0.10.1. When a provider declares `pool_block`, check that an

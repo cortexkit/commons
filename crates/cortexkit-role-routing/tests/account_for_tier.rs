@@ -7,21 +7,29 @@ use serde_json::json;
 
 #[test]
 fn account_for_tier_request_refuses_unknown_by_name() {
-    let raw = json!({"provider":"example", "model":"model", "conversation_key":"conversation", "admission_id":"admission", "service_tier":"future"});
-    let refusal = account::parse_account_for_request_serving(&raw, &[capabilities::SERVICE_TIER])
-        .unwrap_err();
-    assert_eq!(refusal.code.as_str(), "invalid_request");
-    assert_eq!(refusal.detail.get("field"), Some(&json!("service_tier")));
-    assert_eq!(
-        refusal.detail.get("reason"),
-        Some(&json!("unsupported_tier"))
-    );
-    assert_eq!(
-        account::parse_account_for_request(&raw)
-            .unwrap()
-            .service_tier,
-        None
-    );
+    for bad in [
+        json!("future"),
+        json!("Priority"),
+        json!("flex "),
+        json!(["spot"]),
+    ] {
+        let raw = json!({"provider":"example", "model":"model", "conversation_key":"conversation", "admission_id":"admission", "service_tier":bad});
+        let refusal =
+            account::parse_account_for_request_serving(&raw, &[capabilities::SERVICE_TIER])
+                .unwrap_err();
+        assert_eq!(refusal.code.as_str(), "invalid_request");
+        assert_eq!(refusal.detail.get("field"), Some(&json!("service_tier")));
+        assert_eq!(
+            refusal.detail.get("reason"),
+            Some(&json!("unsupported_tier"))
+        );
+        assert_eq!(
+            account::parse_account_for_request(&raw)
+                .unwrap()
+                .service_tier,
+            None
+        );
+    }
 }
 
 #[test]
@@ -75,6 +83,53 @@ fn account_for_tier_idempotency_compares_default_and_changed_levels() {
     assert!(service_tier::check_chosen(None, Some("ultrafast")));
     assert!(service_tier::check_chosen(None, None));
     assert!(!service_tier::check_chosen(None, Some("future")));
+}
+
+#[test]
+fn account_for_tier_exact_requests_survive_admission_retries() {
+    let request = AccountForRequest::new("example", "model", "conversation", "admission");
+    let answer: AccountForAnswer = serde_json::from_value(json!({
+        "admission":{"id":"admission","state":"admitted"},
+        "account":{"provider":"example","account_id":"account","credential_id":"credential","method":"oauth"},
+        "pin":{"id":"pin","generation":1,"affinity_expires_at_ms":3,"admission_valid_until_ms":2,"lease_valid_until_ms":1,"mode":"admit"},
+        "reason":{"code":"affinity","decision_id":"decision","policy_version":"1","quota_age_band":"fresh"}
+    })).unwrap();
+    let exact = [
+        (ServiceTier::Priority, "priority"),
+        (ServiceTier::Flex, "flex"),
+        (ServiceTier::Spot, "spot"),
+    ];
+    for (tier, spelling) in exact {
+        let first = request.clone().with_service_tier(tier);
+        let wire = serde_json::to_value(&first).unwrap();
+        assert_eq!(wire["service_tier"], spelling);
+        let retry =
+            account::parse_account_for_request_serving(&wire, &[capabilities::SERVICE_TIER])
+                .unwrap();
+        assert_eq!(retry.normalized().service_tier, Some(tier));
+        assert!(first.same_body(&retry));
+        assert!(!first.same_body(&request));
+        for &other in ServiceTier::ALL {
+            assert_eq!(
+                first.same_body(&request.clone().with_service_tier(other)),
+                tier == other
+            );
+        }
+
+        let acknowledgement = answer.clone().with_service_tier_chosen(tier);
+        let wire = serde_json::to_value(&acknowledgement).unwrap();
+        assert_eq!(wire["service_tier_chosen"], spelling);
+        let stored: AccountForAnswer = serde_json::from_value(wire.clone()).unwrap();
+        assert_eq!(serde_json::to_value(&stored).unwrap(), wire);
+        assert!(service_tier::check_chosen(
+            retry.service_tier,
+            stored.service_tier_chosen.as_deref()
+        ));
+        assert!(!service_tier::check_chosen(
+            retry.service_tier,
+            Some("standard")
+        ));
+    }
 }
 
 #[test]

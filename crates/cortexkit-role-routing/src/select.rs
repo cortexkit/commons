@@ -252,7 +252,8 @@ pub struct SelectRequest {
     /// no route, not a malformed request. Routing never adds to this subset.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub eligible_routes: Option<Vec<RouteRef>>,
-    /// Send only to a router declaring `service_tier`. Absent means standard.
+    /// Send only to a router declaring `service_tier`. When absent, the router
+    /// may choose a tier from its service-tier settings.
     /// Only accounts whose plans include the chosen tier are eligible.
     #[serde(
         default,
@@ -660,9 +661,9 @@ pub struct SelectAnswer {
     /// Estimated value, not money spent. Omitted if the route cannot be priced.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub price: Option<crate::price::Price>,
-    /// The level selected after ultrafast -> fast -> standard fallback. Present
-    /// for an explicit tier request, including a fallback to standard. Producers
-    /// use ServiceTier::as_str; readers retain unfamiliar record levels.
+    /// The level selected by exact match, speed fallback, or router settings.
+    /// Present for an explicit tier request, even when the choice is standard.
+    /// Producers use ServiceTier::as_str; readers retain unfamiliar record levels.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub service_tier_chosen: Option<String>,
     pub decision_id: String,
@@ -1235,8 +1236,8 @@ fn is_workload_name(name: &str) -> bool {
 #[non_exhaustive]
 pub enum AnswerProblem {
     /// An explicit tier request lacks its chosen level, the chosen level is
-    /// unrecognised, or the answer upgrades the request. This check is stricter
-    /// than record decoding, which retains unfamiliar strings.
+    /// unrecognised, or it is not eligible for the requested tier. This check
+    /// is stricter than record decoding, which retains unfamiliar strings.
     ServiceTier,
     /// The answer's runner is not one of the request's `runners`.
     RunnerNotListed(String),
@@ -1271,7 +1272,7 @@ impl std::fmt::Display for AnswerProblem {
         match self {
             Self::ServiceTier => write!(
                 f,
-                "service_tier_chosen is missing, unrecognised or exceeds the requested tier"
+                "service_tier_chosen is missing, unrecognised or not eligible for the requested tier"
             ),
             Self::RunnerNotListed(runner) => {
                 write!(f, "runner {runner:?} is not one of the request's runners")
@@ -1328,8 +1329,8 @@ impl std::fmt::Display for AnswerProblem {
 /// caller listed, the route is not one it excluded nor from a provider it
 /// excluded, the explanation is within its bound, and a pinned request is
 /// answered with a `pin_outcome` (with `pin_reason` in `detail` on
-/// `fell_back`). A chosen tier must be recognised and may not exceed a
-/// requested tier; without one, the router's tier settings may choose any
+/// `fell_back`). An explicit tier request requires a choice in its fallback
+/// sequence; without one, the router's tier settings may choose any recognised
 /// level. This is stricter than record decoding, which retains unknown tiers.
 /// The route must also be in `available_routes` when sent, and
 /// `project_settings` must be present exactly when `settings.project_id` was sent.

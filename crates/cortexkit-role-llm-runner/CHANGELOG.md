@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.10.51
+
+- Add `priority`, `flex` and `spot` to the request levels. Check the actual
+  account provider and wire before admitting a non-standard request. A
+  wire-only declaration can still advertise Fast and Ultrafast, not the new levels.
+
 ## 0.10.50
 
 - `tool_result_limit::project` and `project_legacy` select model-only parts

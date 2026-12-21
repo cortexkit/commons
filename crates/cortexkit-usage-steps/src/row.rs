@@ -109,8 +109,8 @@ pub struct StepRow {
     pub provider: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
-    /// Applied abstract level. Producers emit fast/ultrafast, omit standard and
-    /// validate with [`crate::StepRow::check_closed`]. A runner may obtain strings
+    /// Applied abstract level. Producers emit [`StepRow::SERVICE_TIER_APPLIED_LEVELS`],
+    /// omit standard, and validate with [`StepRow::check_closed`]. A runner may obtain strings
     /// from `cortexkit_role_llm_runner::service_tier::ServiceTier::as_str`;
     /// usage-steps needs no runner crate at runtime. Readers keep unfamiliar strings.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -364,7 +364,8 @@ pub(crate) fn check_members(
 
 impl StepRow {
     /// Applied tier spellings producers may emit; standard is omitted.
-    pub const SERVICE_TIER_APPLIED_LEVELS: &'static [&'static str] = &["fast", "ultrafast"];
+    pub const SERVICE_TIER_APPLIED_LEVELS: &'static [&'static str] =
+        &["fast", "ultrafast", "priority", "flex", "spot"];
     pub fn with_service_tier_applied(mut self, tier: impl Into<String>) -> Self {
         let tier = tier.into();
         self.service_tier_applied = (tier != "standard").then_some(tier);
@@ -490,11 +491,10 @@ impl StepRow {
         (&self.harness, &self.step_ref)
     }
 
-    /// Reports a member outside the published v1 row list, or an applied tier
-    /// other than fast/ultrafast. For the
-    /// provider's own tests: whatever it emits must stay within the published
-    /// list until this crate updates it. Readers ignore unknown members
-    /// instead, so decoding never calls this.
+    /// Reports a member outside the published v1 row list or an applied tier
+    /// outside [`Self::SERVICE_TIER_APPLIED_LEVELS`]. For the provider's own tests:
+    /// whatever it emits must stay within those lists. Readers ignore unknown
+    /// members and retain unfamiliar tier strings, so decoding never calls this.
     pub fn check_closed(value: &serde_json::Value) -> Result<(), NotClosed> {
         let allowed: Vec<&str> = Self::REQUIRED_MEMBERS
             .iter()

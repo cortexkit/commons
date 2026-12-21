@@ -4,7 +4,15 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
+mod provider;
+pub use provider::{
+    check_send_for_provider, check_service_tiers_by_provider, support_for_provider,
+    ProviderServiceTiers,
+};
+
 /// A requested level. Provider-specific request values are a runner's mapping.
+/// `Ord` is only for deterministic collection sorting; it does not rank
+/// capabilities or define fallback order.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 #[non_exhaustive]
@@ -13,17 +21,30 @@ pub enum ServiceTier {
     Standard,
     Fast,
     Ultrafast,
+    Priority,
+    Flex,
+    Spot,
 }
 
 impl ServiceTier {
-    /// Every request level this release can apply, from standard to ultrafast.
-    pub const ALL: &'static [Self] = &[Self::Standard, Self::Fast, Self::Ultrafast];
+    /// Every recognised request level, in declaration order.
+    pub const ALL: &'static [Self] = &[
+        Self::Standard,
+        Self::Fast,
+        Self::Ultrafast,
+        Self::Priority,
+        Self::Flex,
+        Self::Spot,
+    ];
 
     pub fn parse(value: &str) -> Option<Self> {
         match value {
             "standard" => Some(Self::Standard),
             "fast" => Some(Self::Fast),
             "ultrafast" => Some(Self::Ultrafast),
+            "priority" => Some(Self::Priority),
+            "flex" => Some(Self::Flex),
+            "spot" => Some(Self::Spot),
             _ => None,
         }
     }
@@ -31,11 +52,19 @@ impl ServiceTier {
         *self == Self::Standard
     }
 
+    /// Whether this level requires an exact match rather than speed fallback.
+    pub const fn is_exact_only(self) -> bool {
+        matches!(self, Self::Priority | Self::Flex | Self::Spot)
+    }
+
     pub fn as_str(&self) -> &'static str {
         match self {
             Self::Standard => "standard",
             Self::Fast => "fast",
             Self::Ultrafast => "ultrafast",
+            Self::Priority => "priority",
+            Self::Flex => "flex",
+            Self::Spot => "spot",
         }
     }
 }
@@ -55,7 +84,8 @@ pub enum Served {
     Unknown,
 }
 
-/// Non-standard levels a runner can apply on one wire API. Standard is implied.
+/// Speed levels a runner can apply on one wire API. Standard is implied;
+/// exact-only levels cannot be advertised by wire API alone.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct Support {
@@ -83,7 +113,7 @@ pub const WIRE_APIS: &[&str] = &[
     "aws.bedrock_converse",
 ];
 
-/// Validate a declared map, including the non-empty, duplicate-free levels.
+/// Validate a wire-only map, including the non-empty, duplicate-free speed levels.
 pub fn check_service_tiers(tiers: &ServiceTiers) -> Result<(), &'static str> {
     for (wire, support) in tiers {
         if !WIRE_APIS.contains(&wire.as_str()) {
@@ -96,6 +126,9 @@ pub fn check_service_tiers(tiers: &ServiceTiers) -> Result<(), &'static str> {
         for level in &support.levels {
             if level.is_standard() {
                 return Err("standard_implied");
+            }
+            if level.is_exact_only() {
+                return Err(TierProblem::UnsupportedTier.reason());
             }
             if !seen.insert(level) {
                 return Err("duplicate_level");
@@ -152,13 +185,14 @@ pub(crate) fn deserialize_request<'de, D: serde::Deserializer<'de>>(
 /// Producer-side validation only: record readers retain unknown applied values.
 pub fn check_applied(value: Option<&str>) -> Result<(), TierProblem> {
     match value {
-        None | Some("fast" | "ultrafast") => Ok(()),
+        None | Some("fast" | "ultrafast" | "priority" | "flex" | "spot") => Ok(()),
         Some(_) => Err(TierProblem::UnsupportedTier),
     }
 }
 
-/// Check before dispatch. `running` is the fixed tier of a run this send
-/// steers or queues into; an absent send tier inherits that run's tier.
+/// Check before dispatch on the wire-only path. `running` is the fixed tier of
+/// a run this send steers or queues into; an absent send tier inherits that
+/// run's tier. A wire-only declaration cannot authorise an exact-only level.
 pub fn check_send(
     requested: Option<ServiceTier>,
     running: Option<ServiceTier>,
@@ -171,10 +205,11 @@ pub fn check_send(
         }
     }
     let tier = requested.or(running).unwrap_or_default();
-    if !tier.is_standard()
-        && !declared
-            .and_then(|tiers| tiers.get(wire))
-            .is_some_and(|support| support.levels.contains(&tier))
+    if tier.is_exact_only()
+        || (!tier.is_standard()
+            && !declared
+                .and_then(|tiers| tiers.get(wire))
+                .is_some_and(|support| support.levels.contains(&tier)))
     {
         return Err(TierProblem::UnsupportedTier);
     }

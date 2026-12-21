@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.19.55
+
+- Pin the runner 0.10.51 service-level declarations.
+
 ## 0.19.54
 
 - Check both an empty legacy content array and a single empty text part

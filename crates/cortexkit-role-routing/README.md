@@ -342,17 +342,17 @@ a router whose `role.describe.capabilities` declares `service_tier`. This gate
 protects older strict report readers and prevents an older router silently
 ignoring a faster-tier request. Unknown report usage members remain refused.
 
-The requested levels are `standard`, `fast` and `ultrafast`, with absence meaning
-standard. Only accounts whose plans include the tier are eligible; plan sources
-are the router's knowledge, not a new configuration schema. Fallback proceeds
-ultrafast to fast to standard, recording `service_tier_chosen`. The runner applies
-the chosen level. A reported wire is a runner discovery entry with
-`served: "reported"`, which permits served metadata only when that response
-states it (runner CONTRACT §9.3.2). Prefer a provider-stated served tier; its
-price stays unconfirmed if that tier or its rate is unrecognised. Without a
-served statement, applied gives only an unconfirmed estimate; absent applied
-means standard. Keep unfamiliar strings rather than inventing a rate. Never
-infer served from applied. See CONTRACT §5.5.
+Automatic selection stays on `standard`. A person can request `fast` or
+`ultrafast`, which can step down to a slower speed. `priority`, `flex` and
+`spot` require an exact match. An interrupted Spot request is not permission
+to retry at another level. The runner must support the level for the account
+provider and request format. Pay-per-token accounts require a published rate;
+subscriptions require plan eligibility. See CONTRACT §5.5.
+
+Keep `service_tier_chosen` separate from the level sent and the provider's
+report. A report wins. Without a report, estimate from the provider request,
+using the Standard price for Flex and Spot only after checking that the
+requested level has a published price. A missing price stays unknown.
 
 Request levels use a small local enum, with no runtime runner dependency.
 Unknown select levels receive `unsupported_tier` naming `service_tier`.
@@ -361,8 +361,8 @@ values, with unfamiliar prices unconfirmed. Producer checks reject unknown
 applied levels. Dev-only drift tests keep enum spellings and wire API lists
 equal to the runner contract.
 `select::check_answer` is stricter than record decoding: it refuses an
-unrecognised chosen tier, a missing chosen level for an explicit request or an
-upgrade, with `AnswerProblem::ServiceTier`.
+unrecognised chosen tier, a missing choice for an explicit request or an
+ineligible substitution, with `AnswerProblem::ServiceTier`.
 
 ## Continuing a paused run
 

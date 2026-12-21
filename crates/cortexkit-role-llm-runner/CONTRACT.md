@@ -4518,13 +4518,18 @@ A runner that declares `retract` serves `session.retract`.
 
 ### 9.3.2 `service_tier`: provider service levels
 
-- [pinned] The abstract levels are `standard`, `fast` and `ultrafast`.
+- [pinned] The levels are `standard`, `fast`, `ultrafast`, `priority`, `flex`
+  and `spot`. Priority changes queue order, Flex permits longer waits, and
+  Spot permits interruption. None of these three is a speed or a fallback.
   Absence means `standard` for a send that starts a run unless `head_selection`
   supplies a plan default (§9.3.4); a send that joins a running
   run inherits its tier. A runner maps these levels to its provider's
-  request fields; the mapping is not a contract value. For example, a runner
-  might map `fast` to OpenAI's `service_tier: "priority"`. It never silently
-  downgrades a requested level.
+  request fields or a paired model ID. Sharing a wire format does not imply
+  sharing a mapping. When `fast` and `priority` would send the same request,
+  offer only `fast`. Keep the person's choice, the routing decision, the
+  level actually sent and the provider's report distinct. Apply the level
+  bound by routing exactly; never change it on replay, retry, resume or a
+  move. Unsupported is a refusal, not permission to send at Standard.
 - [pinned] A runner declaring the opt-in `service_tier` group sends
   `role.describe.service_tiers`: a map keyed by routing 0.5.4's `wire_api`
   spellings, such as `openai.responses` and `openai.chatgpt_responses`.
@@ -4536,6 +4541,24 @@ A runner that declares `retract` serves `session.retract`.
   `check_describe` refuses a missing declared map, an unknown wire spelling,
   invalid levels or an invalid served policy. Shared types and validators
   live in `service_tier`.
+- [pinned] A runner that supports levels by account provider sends
+  `role.describe.service_tiers_by_provider` alongside `service_tiers` under
+  the same capability. Its keys are account providers as in `serves` (§2.1),
+  not catalog aliases, host registration names, or credential IDs. Values are
+  maps from wire API to `{levels, served}` as above. These lists accept all
+  five non-standard spellings. A map may be empty; a list may not be empty,
+  duplicate a level, list `standard` or contain an unknown level.
+  The map describes the runner's mappings, not currently signed-in accounts.
+- [pinned] When this member is present, look up **only** the exact account
+  provider and wire API. A missing provider or wire means Standard only.
+  A gateway borrowing a catalog row or a renderer does not inherit support.
+  An empty object permits only Standard. Reject `null` and every other
+  non-object; only omission permits the per-wire map to attest `fast` and
+  `ultrafast`.
+  Never put `priority`, `flex` or `spot` in that map. The model still needs
+  to be served, and the router checks pricing and actual account eligibility
+  separately. Recheck the same mapping before sending. Install and verify
+  readers before advertising or sending any new level.
 - [pinned] Optional `session.send.service_tier` fixes the tier for the run
   that send starts. Only a `steer` joins a running run: it inherits that
   run's tier when absent, and a different explicit tier is refused
@@ -4570,14 +4593,14 @@ A runner that declares `retract` serves `session.retract`.
   actually put on the request, present for every non-standard applied level
   and omitted for standard. Optional `service_tier_served` is present only on
   a `reported` wire and only when the provider stated the served tier. Known
-  values map back to `standard`, `fast` or `ultrafast`; an unmapped value is
+  values map back to one of the six levels above; an unmapped value is
   kept verbatim. **A runner never copies applied into served.** In particular,
   `unknown` wires never emit served, and absence is not confirmation.
 - [pinned] Tier values on records are strings, not the closed request enum:
   run usage, step metadata, usage rows, and route decisions and reports
   retain unfamiliar levels.
   Producers fill applied values from `ServiceTier::as_str()` and validate
-  them against `fast`/`ultrafast`, omitting standard. Producer checks never
+  them against the five non-standard levels, omitting standard. Producer checks never
   run as part of record decoding. Compaction conditions and tier-change
   rides follow the Rides and compaction.ride sections of
   `cortexkit-role-compaction/CONTRACT.md` (A9/W5.3), not a local notice format.
@@ -4693,7 +4716,7 @@ A runner that declares `retract` serves `session.retract`.
   is accepted.
 - [pinned] The optional plan member is
   `model: {provider: string, model: string, variant?: string,
-  service_tier?: "standard" | "fast" | "ultrafast"}`
+  service_tier?: "standard" | "fast" | "ultrafast" | "priority" | "flex" | "spot"}`
   (`head_selection::PlanModel`). The object is strict: unknown members,
   missing required strings or malformed values refuse `invalid_params`
   with `detail: {field: "plan.model"}`. An unknown tier spelling is refused
@@ -6909,7 +6932,9 @@ its host's file storage, not a second copy of the host's media store.
      answered as today.
   2. Any of the three values differs from the session's current head (equality
      only, as §4.5 compares them): refused `revision_changed`, with
-     `detail.head` equal to the body `session.head` would answer now.
+     `detail.head` equal to the body `session.head` would answer now. The
+     runner reads it from its durable state: a refusal never starts a host,
+     or asks a running one, to fill it in.
   3. A run is active or paused, or a send is queued: refused `run_active`, with
      `detail.state` set to `active`, `paused` or `queued`.
   Otherwise the release is recorded exactly as an unconditional one is. Both
