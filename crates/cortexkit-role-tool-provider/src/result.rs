@@ -678,9 +678,9 @@ impl<'a> LegacyPart<'a> {
 /// envelope; only its `content` array is eligible, and any malformed or
 /// unsupported part invalidates that payload. An explicit empty array is valid.
 ///
-/// An adapter that already uses a legacy `output` string as its model payload
-/// passes that selected string instead, and must never do so when `content`
-/// is present. This helper does not opt a call in to `tool-result/v1`.
+/// A legacy adapter that already selects an `output` string first passes that
+/// selected string instead, never as a fallback after a `content` decoding
+/// failure. This helper does not opt a call in to `tool-result/v1`.
 /// If the adapter expects an envelope, use [`legacy_envelope_model_content`]
 /// rather than inferring standalone JSON from missing envelope members.
 pub fn legacy_model_content(body: &Value) -> LegacyModelContent<'_> {

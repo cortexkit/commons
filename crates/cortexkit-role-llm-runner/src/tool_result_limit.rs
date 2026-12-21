@@ -728,8 +728,8 @@ pub fn project(reply: &ToolResult) -> &[ContentPart] {
 
 /// Project the same legacy payload [`cut_legacy`] and [`cut_legacy_for_host`]
 /// measure. Render only this projection when there is no cut; never forward
-/// the raw body. An adapter that already renders an explicit legacy `output`
-/// string passes that selected string, only when `content` is absent.
+/// the raw body. An adapter that already selects a legacy `output` string
+/// first passes that string, never as a fallback for malformed `content`.
 /// An adapter expecting an envelope uses [`project_legacy_envelope`] instead
 /// so missing envelope fields cannot select a standalone JSON fallback.
 ///

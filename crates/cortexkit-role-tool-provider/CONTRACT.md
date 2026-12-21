@@ -1608,9 +1608,12 @@ Negotiation (§4.1) determines the decoder, not permission to expose data.
   matching declaration: first apply the adapter's ordinary model-facing
   selection, regardless of size, success or failure. For a tool envelope,
   select the visible parts of `content`, never the wrapper or its sibling
-  fields. Use a legacy `output` string only in adapters where that is already
-  the model-facing result and only if `content` is absent, never to recover
-  from a malformed `content`. Never fall back to `structuredContent`, even if
+  fields. An adapter whose established legacy format selects an `output`
+  string first keeps that priority, even when both fields exist. It passes
+  only that selected string to the limits. This is not a fallback from
+  malformed `content`: never switch fields because decoding failed, the
+  reply grew or program data changed. Other adapters do not acquire an
+  `output` path. Never fall back to `structuredContent`, even if
   there is no text. Preserve valid empty and media-only results. If the
   envelope has no valid model payload, report a fixed error without quoting
   the body: `Tool returned no model-facing content.` This is not permission

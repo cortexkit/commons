@@ -49,8 +49,9 @@ exposes the interim marker: the answer arrives later through `late_results`.
 For legacy results, `result::legacy_model_content` selects the decoded model
 payload before measuring it. A tool envelope contributes only valid content
 parts, never `structuredContent` or other siblings. A legacy adapter that
-already uses an `output` string passes that selected string, only when
-`content` is absent. Plain strings and standalone JSON keep their existing
+already selects an `output` string first passes that string instead. Its
+choice never depends on size or a failed attempt to decode `content`.
+Plain strings and standalone JSON keep their existing
 representation. Selection is not negotiation; keep the original reply
 separately for programs.
 Use `result::legacy_envelope_model_content` when the adapter expects an
