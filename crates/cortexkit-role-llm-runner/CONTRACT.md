@@ -426,6 +426,7 @@ format stays between the catalog and the runner.
 | `turn_end_word` | `session.send` with `plan.turn_end_word`; `session.plan_view` serves it (requires `plans` and `plan_view`) | §9.27 |
 | `call_identity` | No added op; `call_key`, `schema_pin` and `call_carrier` on reader call facts (it requires `history_display` or `live_events`) | §9.16 |
 | `read_display_facts` | `session.read` (`include_display_facts`, entry client ids, module senders, creation times, tool times, assistant completion times and reasoning summaries) | §4.2, §4.7.1 |
+| `call_outcomes` | No added op; `outcome` and `output_bytes` beside each call's `finished_at`, as soon as that call ends (it requires `read_display_facts` or `history_display`) | §4.7.2 |
 | `sender_succession` | `session.send` (plan sender predecessors and keyed retry lookup); extends `session.send_status` where served | §9.7 |
 | `rich_ui_stamp` | `session.read` (the `include_rich_ui` opt-in), `session.head` (`last_run_rich_ui`); also the rich UI stamp on assistant display rows and `run_started` where those are served | §9.17 |
 | `reply_method` | `session.send` with `plan.reply_method`; `session.read` (the `include_reply_method` opt-in), `session.head` (`last_run_reply_method`), `session.plan_view`; the stamp on assistant display rows and `run_started`, and `reply_method_changed`, where those are served (requires `plans` and `plan_view`) | §9.28 |
@@ -863,7 +864,7 @@ pruned_reasoning?, reasoning_pruned?}` (`ReadPage`).
   same text) and omits an empty list. A runner never stores or serves the
   summary as an extra message part; served message bytes do not change.
 - [pinned] `tool_times?: [{tool_call_id, started_at?, finished_at?, unanswered?,
-  call_key?, call_carrier?, schema_pin?, name?}]` (`read::ToolTime`) has one item per tool call,
+  call_key?, call_carrier?, schema_pin?, name?, outcome?, output_bytes?}]` (`read::ToolTime`) has one item per tool call,
   in the message's call order. Times and outcomes follow §4.7.1: copy stored
   per-call facts, never invent a time, omit absent members, and decode
   `unanswered` as an open string. An entry with no calls omits `tool_times`.
@@ -2259,6 +2260,46 @@ display-ready row for an app's reader on a runner declaring
 - [pinned] Each of these members is optional, omitted when absent and never
   `null`. Without them the display row's bytes are unchanged. These members
   belong on the display row, never on the stored message body.
+
+### 4.7.2 `call_outcomes`: a finished call reads as finished at once
+
+A runner may store a step before its calls run and store their results
+together, as one row, when the slowest call ends. Until then a stored copy
+shows every finished call of that step as still running, although the live
+stream already said it finished. A runner that declares `call_outcomes`
+closes that gap.
+
+- [pinned] `call_outcomes.members`: a finished call carries `outcome` and
+  `output_bytes` beside `finished_at`, on its `tool_times` item (§4.2, with
+  `include_display_facts`) and on its display row's `tool_call` part (§4.7).
+  They have the values of that call's live `tool_finished` event (§7.1):
+  `outcome` is the same open string (`live::tool_outcomes`), and
+  `output_bytes` the byte length of the result's content uncut. A call still
+  running carries none of the three.
+- [pinned] `call_outcomes.recorded_first`: the runner stores the three facts
+  durably before it publishes the call's `tool_finished`. Every read that
+  starts after the event carries them, whether or not the entry holding the
+  call's result exists yet. A runner without `live_events` stores them as soon
+  as it records the call's answer.
+- [pinned] `call_outcomes.never_withdrawn`: once served, the three facts never
+  change and never disappear, across a runner restart too. The later result
+  row agrees with them.
+- [pinned] `call_outcomes.nothing_else_moves`: these are display facts. Adding
+  them moves `session.head`'s `updated_at`, and leaves `history_version`,
+  ordinals, message bytes, digests, the entry that later holds the results and
+  every model request as they were.
+- [pinned] `finished_at` is required here, because the runner records the
+  answer itself. A call that ended without an answer carries `outcome` and
+  `finished_at` for the moment the runner closed it, keeps `unanswered` (§4.7.1),
+  and has `output_bytes` 0 unless a synthetic result was stored for the model.
+- [pinned] The group adds no op and no request member. `check_describe` refuses
+  it by name when neither `read_display_facts` nor `history_display` is
+  declared (`call_outcomes_without_display`). A runner without the group never
+  sends `outcome` or `output_bytes` there, and an absent `finished_at` still
+  means unknown.
+- [pinned] A reader treats a call with `finished_at` as finished even when no
+  result entry exists: it shows the call as done without its output, never as
+  running. It keeps an unknown `outcome` as-is.
 
 ### 4.8 Counting entries per host
 
