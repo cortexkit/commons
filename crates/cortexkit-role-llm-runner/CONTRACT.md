@@ -10806,6 +10806,11 @@ defines the record and where to read it.
 - [pinned] An outage, an offline computer, a failed refresh of a list that is
   still trusted, or a refused new release is not a withdrawal. The runner keeps
   using its saved list, and none of them produces this code.
+- [pinned] `state: "first_release_pending"` means this computer has never had
+  a trusted list. No settings came from one, so nothing was withdrawn: the
+  runner answers exactly as it does without a catalog, and never with this
+  code. The person must not read that a list they never had is no longer
+  trusted.
 - [pinned] A catalog that serves no trust record is older than this section.
   The runner then works as it did before.
 - [pinned] `test-vectors/llm-runner-v1/catalog-withdrawn.json` has the exact
