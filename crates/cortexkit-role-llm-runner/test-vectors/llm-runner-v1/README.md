@@ -142,6 +142,11 @@ live in `errors.json`.
 
 ## Read and identity vectors
 
+`call-outcomes.json` shows an opted-in read and display page after the first
+of two parallel calls finishes, its matching live event, and a read after
+the batch's results arrive. It also shows an error and a call closed without
+an answer or synthetic output.
+
 `read-requests.json`, `read-pages.json`, `head.json`, `history.json`, and the
 head/display extension vectors use one-based entry ordinals and required
 `history_version`/`incarnation`. Zero is a range-start alias for the first

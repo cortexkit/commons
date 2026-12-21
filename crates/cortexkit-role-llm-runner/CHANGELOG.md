@@ -2,6 +2,9 @@
 
 ## 0.10.52
 
+- Add `call_outcomes` (§4.7.2). A finished call carries its recorded finish
+  time, outcome and recorded output byte count on declared display surfaces,
+  without waiting for the rest of the batch to finish.
 - Add `catalog_withdrawn` (§14.8), a send refusal and a run error. A runner
   checks the model catalog's trust record before every model request and sends
   nothing under a withdrawn list. The caller may send again later. A queued

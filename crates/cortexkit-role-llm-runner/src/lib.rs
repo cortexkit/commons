@@ -312,6 +312,9 @@ pub mod capabilities {
     /// Opt-in client ids, per-call times, assistant completion times and
     /// reasoning summaries beside `session.read` message bodies.
     pub const READ_DISPLAY_FACTS: &str = "read_display_facts";
+    /// Records each call's finish time, outcome and output size before publishing
+    /// its finish event. Requires [`READ_DISPLAY_FACTS`] or [`HISTORY_DISPLAY`].
+    pub const CALL_OUTCOMES: &str = "call_outcomes";
     /// Guarantees caller-visible send ids on module-send read entries.
     /// Requires [`MESSAGE_SENDERS`] and [`READ_DISPLAY_FACTS`].
     pub const SEND_IDS: &str = "send_ids";
@@ -613,6 +616,7 @@ pub mod capabilities {
         (HOST_HISTORY, &[ops::SESSION_HISTORY]),
         (HISTORY_DISPLAY, &[ops::SESSION_HISTORY]),
         (READ_DISPLAY_FACTS, &[ops::SESSION_READ]),
+        (CALL_OUTCOMES, &[]),
         (SEND_IDS, &[ops::SESSION_READ, ops::SESSION_HISTORY]),
         (
             MESSAGE_MARKS,

@@ -144,6 +144,8 @@ pub mod problem_names {
     /// The answer declares `call_identity` with neither `history_display` nor
     /// `live_events`, the two surfaces whose tool-call entries it extends.
     pub const CALL_IDENTITY_WITHOUT_DISPLAY: &str = "call_identity_without_display";
+    /// `call_outcomes` was declared without `read_display_facts` or `history_display`.
+    pub const CALL_OUTCOMES_WITHOUT_DISPLAY: &str = "call_outcomes_without_display";
     /// The answer declares `submit_streamed_siblings` without `structured_output`,
     /// whose `submit_tool` mode the group extends.
     pub const SUBMIT_STREAMED_SIBLINGS_WITHOUT_STRUCTURED_OUTPUT: &str =
@@ -1309,6 +1311,14 @@ pub fn check_describe(raw: &Value) -> Result<RoleDescribe, Vec<DescribeProblem>>
             problem_names::CALL_IDENTITY_WITHOUT_DISPLAY.into(),
         ));
     }
+    if describe.declares(capabilities::CALL_OUTCOMES)
+        && !describe.declares(capabilities::READ_DISPLAY_FACTS)
+        && !describe.declares(capabilities::HISTORY_DISPLAY)
+    {
+        problems.push(DescribeProblem::Undecodable(
+            problem_names::CALL_OUTCOMES_WITHOUT_DISPLAY.into(),
+        ));
+    }
     if describe.declares(capabilities::SEND_IDS) {
         for (dependency, problem) in [
             (
@@ -2269,6 +2279,40 @@ mod call_identity_tests {
         assert!(!without.declares(capabilities::CALL_IDENTITY));
         assert_eq!(
             capabilities::group_ops(capabilities::CALL_IDENTITY),
+            Some(&[][..])
+        );
+    }
+}
+
+#[cfg(test)]
+mod call_outcomes_tests {
+    use super::*;
+    use crate::vectors;
+
+    #[test]
+    fn call_outcomes_requires_a_read_or_history_display_surface() {
+        let file = vectors::load("call-outcomes.json");
+        let describe = &file["describe"];
+        for name in ["read_only", "history_only"] {
+            let answer: RoleDescribe = vectors::round_trip(name, &describe[name]);
+            assert_eq!(check_describe(&describe[name]).unwrap(), answer, "{name}");
+            assert!(answer.declares(capabilities::CALL_OUTCOMES), "{name}");
+        }
+        let refused = &describe["without_display"];
+        assert_eq!(
+            refused["problem"],
+            problem_names::CALL_OUTCOMES_WITHOUT_DISPLAY
+        );
+        assert_eq!(
+            check_describe(&refused["answer"]),
+            Err(vec![DescribeProblem::Undecodable(
+                problem_names::CALL_OUTCOMES_WITHOUT_DISPLAY.into()
+            )])
+        );
+        let without = check_describe(&describe["without"]).unwrap();
+        assert!(!without.declares(capabilities::CALL_OUTCOMES));
+        assert_eq!(
+            capabilities::group_ops(capabilities::CALL_OUTCOMES),
             Some(&[][..])
         );
     }

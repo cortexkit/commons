@@ -347,11 +347,12 @@ impl ToolStarted {
 }
 
 /// `tool_finished`: the call of message `mid` ended with `outcome`
-/// ([`tool_outcomes`]). `output_bytes` is the byte length of its result's
-/// content uncut, as a display row's `tool_result.content` holds it.
+/// ([`tool_outcomes`]). `output_bytes` is the byte length of its recorded
+/// result content, after any intake cut but before display clipping.
 ///
 /// `finished_at` follows [`ToolStarted::started_at`]'s rule: the recorded
-/// time, or `None` and left out when the runner recorded none.
+/// time, or `None` and left out when the runner recorded none. `call_outcomes`
+/// requires a time for calls this runner closed under that group (CONTRACT §4.7.2).
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[non_exhaustive]
 pub struct ToolFinished {

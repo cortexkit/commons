@@ -233,7 +233,9 @@ pub(super) fn live_events(
             let key = record["call_key"].as_str().unwrap_or_default();
             if let Some(call) = sess.calls.get(key) {
                 let (mid, _) = call_holder(sess, key);
-                let outcome = if call.denied {
+                let outcome = if record["call_outcomes"] == true {
+                    call_outcomes::outcome(record)
+                } else if call.denied {
                     live::tool_outcomes::DENIED
                 } else {
                     live::tool_outcomes::OK
@@ -542,6 +544,21 @@ impl Module {
                     call.started_at = time.started_at;
                     call.finished_at = time.finished_at;
                     call.unanswered = time.unanswered.clone();
+                }
+            }
+        }
+        if let Some(message) = sess.messages.iter().find(|m| m.mid == entry.mid) {
+            for call in row.tool_calls_mut() {
+                if let Some(finish) = message
+                    .calls
+                    .iter()
+                    .find(|key| sess.calls[*key].tool_call_id == call.tool_call_id)
+                    .and_then(|key| self.shown_finish(sess, key))
+                {
+                    call.finished_at = Some(finish.at);
+                    call.outcome = Some(finish.outcome.into());
+                    call.output_bytes = Some(finish.bytes);
+                    call.unanswered = finish.unanswered.map(str::to_owned);
                 }
             }
         }

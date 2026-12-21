@@ -440,6 +440,10 @@ where
         )));
     }
     let raw = walk_older(&session.route).await?;
+    let call_outcomes = case
+        .checked_describe()
+        .await?
+        .declares(cortexkit_role_llm_runner::capabilities::CALL_OUTCOMES);
     for limits in [None, Some(APP_LIMITS)] {
         let what = match limits {
             None => "without limits",
@@ -485,6 +489,10 @@ where
                 call.schema_pin = served.schema_pin.clone();
                 call.started_at = served.started_at;
                 call.finished_at = served.finished_at;
+                if call_outcomes {
+                    call.outcome = served.outcome.clone();
+                    call.output_bytes = served.output_bytes;
+                }
                 call.unanswered = served.unanswered.clone();
                 call.output_refs = served.output_refs.clone();
             }

@@ -75,6 +75,7 @@ mod reply_method;
 pub use call_yield::Mode as CallYieldFixture;
 pub type CallYieldSnapshot = call_yield::Snapshot;
 pub mod block_order;
+mod call_outcomes;
 mod display;
 mod fork_answer;
 mod held_calls;
@@ -786,6 +787,7 @@ pub struct Defects {
     /// Display entries and live tool events leave out every call's
     /// `call_key`.
     pub call_identity_omits_key: bool,
+    pub call_outcomes: Option<&'static str>,
     /// Import discards the source key and mints another one.
     pub call_identity_import_remints_key: bool,
     /// Local calls incorrectly name the serving runner as their carrier.
@@ -1353,6 +1355,8 @@ struct UserCommandRec {
 
 #[derive(Clone, Debug, Default)]
 struct Sess {
+    call_outcomes: BTreeMap<String, call_outcomes::Finish>,
+    pending_call_results: BTreeMap<String, Value>,
     pre_delivery: BTreeMap<String, Value>,
     tag_read_requests: BTreeMap<String, tag_read::Snapshot>,
     opened_by_adopt: bool,
@@ -1638,6 +1642,7 @@ pub struct Module {
     kill_hook: Mutex<Option<String>>,
     hook_fired: AtomicBool,
     sessions: Arc<Mutex<BTreeMap<String, Sess>>>,
+    call_outcomes_stale_seen: Mutex<BTreeSet<(String, String)>>,
     // Deferred idle starts, recording whether a head poll has seen the old run.
     succession_idle_starts: Mutex<BTreeMap<String, bool>>,
     /// Request tracing, not session state: distinguish attempted explicit
@@ -1800,6 +1805,7 @@ impl Module {
             kill_hook: Mutex::new(None),
             hook_fired: AtomicBool::new(false),
             sessions: Arc::new(Mutex::new(BTreeMap::new())),
+            call_outcomes_stale_seen: Mutex::new(BTreeSet::new()),
             host_start_attempts: Mutex::new(BTreeSet::new()),
             succession_idle_starts: Mutex::new(BTreeMap::new()),
             sender_observer: Mutex::new(None),
@@ -2014,6 +2020,12 @@ impl Module {
         }
         record["session"] = json!(session);
         record["at"] = json!(self.world.now());
+        if record["kind"] == "result"
+            && (self.world.serves(groups::CALL_OUTCOMES)
+                || self.world.defects.call_outcomes == Some("undeclared_leak"))
+        {
+            record["call_outcomes"] = json!(true);
+        }
         if record["kind"] == "terminal" && record["state"] == "error" {
             if let Ok(error) = serde_json::from_value::<cortexkit_role_llm_runner::run::RunError>(
                 record["error"].clone(),
@@ -2032,9 +2044,9 @@ impl Module {
             .open(&self.log)
             .expect("fake log opens");
         writeln!(file, "{record}").expect("fake log writes");
-        if self.world.serves(groups::STEP_EVENTS) {
+        if self.world.serves(groups::STEP_EVENTS) || record["call_outcomes"] == true {
             file.sync_all()
-                .expect("step-event fixture reaches durability");
+                .expect("fixture reaches durability before publishing its event");
         }
         step_events::publish(self, session, &record, true);
         let point = point_of(record["kind"].as_str().unwrap_or_default());
@@ -2666,6 +2678,7 @@ impl Module {
             "result" => {
                 let key = text("call_key");
                 let content = record["content"].clone();
+                call_outcomes::record(sess, &key, record);
                 let run_id = sess
                     .calls
                     .get(&key)
@@ -2758,7 +2771,12 @@ impl Module {
                 if self.world.serves(groups::ATTACHMENTS) {
                     attachments::ingest(self, &mut body);
                 }
-                sess.push(body, &run_id, Vec::new());
+                if !(profiled(&session)
+                    && self.world.serves(groups::CALL_OUTCOMES)
+                    && call_outcomes::batch(sess, &key, &body, &run_id, &self.world.defects))
+                {
+                    sess.push(body, &run_id, Vec::new());
+                }
             }
             "terminal" => {
                 let run_id = text("run_id");
@@ -3052,6 +3070,9 @@ impl Module {
                             content
                         };
                         self.commit(session, record)?;
+                    }
+                    Ok(None) if self.world.serves(groups::CALL_OUTCOMES) && profiled(session) => {
+                        continue
                     }
                     Ok(None) => return Ok(()),
                     Err(outcome) => {
@@ -3874,7 +3895,10 @@ impl Module {
                     Ok(self.head(stamp, session, &params))
                 }
             }
-            ops::SESSION_HISTORY if self.world.serves(groups::HOST_HISTORY) => {
+            ops::SESSION_HISTORY
+                if self.world.serves(groups::HOST_HISTORY)
+                    || self.world.serves(groups::HISTORY_DISPLAY) =>
+            {
                 Ok(self.history(session, &params))
             }
             ops::SESSION_PLAN_VIEW if self.world.serves(groups::PLAN_VIEW) => {
@@ -5815,6 +5839,14 @@ impl Module {
                             time.schema_pin = sess.calls[key].schema_pin.clone();
                         }
                     }
+                    for (time, key) in entry.tool_times.iter_mut().zip(&m.calls) {
+                        if let Some(finish) = self.shown_finish(sess, key) {
+                            time.finished_at = Some(finish.at);
+                            time.outcome = Some(finish.outcome.into());
+                            time.output_bytes = Some(finish.bytes);
+                            time.unanswered = finish.unanswered.map(str::to_owned);
+                        }
+                    }
                     if self.world.defects.read_display_facts == Some("wrong_times") {
                         entry.tool_times.reverse();
                     }
@@ -7297,6 +7329,7 @@ pub struct FakeSubject {
     /// Declare `call_identity`: display tool calls and live tool events
     /// carry each call's `call_key` and dispatched `schema_pin`.
     pub call_identity_group: bool,
+    pub call_outcomes_group: bool,
     /// Declare `rich_ui_stamp`: runs carry their plan's rich UI stamp.
     pub rich_ui_stamp_group: bool,
     pub reply_method_group: bool,
@@ -7478,6 +7511,7 @@ impl FakeSubject {
             output_refs_group: false,
             without_compaction_item: false,
             call_identity_group: false,
+            call_outcomes_group: false,
             rich_ui_stamp_group: false,
             reply_method_group: false,
             upfront_group: false,
@@ -7629,6 +7663,10 @@ impl FakeSubject {
                         .chain(
                             self.call_identity_group
                                 .then(|| groups::CALL_IDENTITY.to_owned()),
+                        )
+                        .chain(
+                            self.call_outcomes_group
+                                .then(|| groups::CALL_OUTCOMES.to_owned()),
                         )
                         .chain(
                             self.rich_ui_stamp_group

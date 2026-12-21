@@ -2,6 +2,9 @@
 
 ## 0.19.56
 
+- Check that `call_outcomes` finish facts are readable before parallel results
+  arrive, leave stored history intact, and survive completion and restart.
+
 - Pin runner 0.10.52, which adds `catalog_withdrawn`.
 
 ## 0.19.55

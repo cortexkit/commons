@@ -944,6 +944,7 @@ use std::{
 struct FakeReport {
     suite: SuiteReport,
     declared: BTreeSet<Capability>,
+    call_outcomes_declared: bool,
 }
 
 impl FakeReport {
@@ -955,7 +956,11 @@ impl FakeReport {
             .filter(|capability| !matches!(capability, Capability::KillAt(_)))
             .chain(subject.kill_points.iter().copied().map(Capability::KillAt))
             .collect();
-        Self { suite, declared }
+        Self {
+            suite,
+            declared,
+            call_outcomes_declared: subject.call_outcomes_group,
+        }
     }
 }
 
@@ -1723,6 +1728,12 @@ fn assert_passed(report: &FakeReport, case: &str) {
     }
     if case.starts_with("call_identity_")
         && matches!(report.outcome(case), Some(CaseOutcome::Inapplicable { reason }) if reason == "runner does not declare call_identity")
+    {
+        return;
+    }
+    if !report.call_outcomes_declared
+        && case.starts_with("call_outcomes_")
+        && matches!(report.outcome(case), Some(CaseOutcome::Inapplicable { reason }) if reason == "runner does not declare call_outcomes")
     {
         return;
     }
@@ -10232,6 +10243,111 @@ const CALL_KEY_CASE: &str = "call_identity_key_matches_attribution";
 const PIN_CASE: &str = "call_identity_pin_frozen_at_dispatch";
 const DENIED_CASE: &str = "call_identity_denied_call_has_no_pin";
 const IMPORTED_CASE: &str = "call_identity_imported_call_carrier";
+
+const CALL_OUTCOMES_MEMBERS: &str = "call_outcomes_members_and_order";
+const CALL_OUTCOMES_STABLE: &str = "call_outcomes_nothing_else_moves";
+const CALL_OUTCOMES_RETAINED: &str = "call_outcomes_never_withdrawn";
+const CALL_OUTCOMES_RESTART: &str = "call_outcomes_survives_restart";
+
+fn call_outcomes_subject(defect: Option<&'static str>) -> FakeSubject {
+    let mut subject = FakeSubject::new(Defects {
+        call_outcomes: defect,
+        ..Defects::default()
+    });
+    subject.call_outcomes_group = defect != Some("undeclared_leak");
+    subject.capabilities.extend([
+        Capability::ReadDisplayFacts,
+        Capability::HostHistory,
+        Capability::HistoryDisplay,
+        Capability::LiveEvents,
+    ]);
+    subject
+}
+
+#[tokio::test]
+async fn call_outcomes_faithful_runner_passes_on_each_surface_and_without_live_events() {
+    for omitted in [
+        None,
+        Some(Capability::ReadDisplayFacts),
+        Some(Capability::HistoryDisplay),
+        Some(Capability::HostHistory),
+        Some(Capability::LiveEvents),
+    ] {
+        let mut subject = call_outcomes_subject(None);
+        if let Some(capability) = omitted {
+            subject.capabilities.remove(&capability);
+        }
+        let report = run(&subject).await;
+        for name in [
+            CALL_OUTCOMES_MEMBERS,
+            CALL_OUTCOMES_STABLE,
+            CALL_OUTCOMES_RETAINED,
+            CALL_OUTCOMES_RESTART,
+        ] {
+            assert_eq!(
+                report.outcome(name),
+                Some(&CaseOutcome::Passed),
+                "{name} without {omitted:?}\n{}",
+                report.render()
+            );
+        }
+        assert_none_failed_but(&report, &[]);
+    }
+}
+
+#[tokio::test]
+async fn call_outcomes_members_reject_late_or_inconsistent_facts() {
+    for defect in ["withheld", "early_event", "different_value"] {
+        let report = run(&call_outcomes_subject(Some(defect))).await;
+        let reason = failed(&report, CALL_OUTCOMES_MEMBERS);
+        assert!(
+            reason.contains("first call on session.read before results: expected"),
+            "{defect}: {reason}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn call_outcomes_stable_rejects_rewrite_version() {
+    let report = run(&call_outcomes_subject(Some("history_version"))).await;
+    assert!(failed(&report, CALL_OUTCOMES_STABLE).contains("history_version changed"));
+    assert_none_failed_but(&report, &[CALL_OUTCOMES_STABLE]);
+}
+
+#[tokio::test]
+async fn call_outcomes_retention_rejects_withdrawal_and_restart_loss() {
+    let report = run(&call_outcomes_subject(Some("withdrawn"))).await;
+    assert!(failed(&report, CALL_OUTCOMES_RETAINED).contains("changed or disappeared"));
+    assert_none_failed_but(&report, &[CALL_OUTCOMES_RETAINED, CALL_OUTCOMES_RESTART]);
+
+    let report = run(&call_outcomes_subject(Some("lost_on_restart"))).await;
+    assert!(failed(&report, CALL_OUTCOMES_RESTART).contains("after runner restart"));
+    assert_none_failed_but(&report, &[CALL_OUTCOMES_RESTART]);
+}
+
+#[tokio::test]
+async fn call_outcomes_non_declaring_is_inapplicable_but_leaks_fail_by_name() {
+    let mut subject = call_outcomes_subject(None);
+    subject.call_outcomes_group = false;
+    subject.capabilities.remove(&Capability::HostHistory);
+    let report = run(&subject).await;
+    for name in [
+        CALL_OUTCOMES_MEMBERS,
+        CALL_OUTCOMES_STABLE,
+        CALL_OUTCOMES_RETAINED,
+        CALL_OUTCOMES_RESTART,
+    ] {
+        assert!(
+            matches!(report.outcome(name), Some(CaseOutcome::Inapplicable { reason }) if reason == "runner does not declare call_outcomes"),
+            "{name}\n{}",
+            report.render()
+        );
+    }
+
+    let report = run(&call_outcomes_subject(Some("undeclared_leak"))).await;
+    assert!(failed(&report, CALL_OUTCOMES_MEMBERS)
+        .contains("without call_outcomes on session.read unexpectedly serves outcome"));
+}
 
 #[tokio::test]
 async fn call_identity_imported_carrier_faithful_read_surfaces_pass() {

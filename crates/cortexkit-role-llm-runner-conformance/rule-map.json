@@ -1,5 +1,10 @@
 {
   "call_identity.imported_call_carrier": {"case": "call_identity_imported_call_carrier", "bug_shaped": true},
+  "call_outcomes.members": {"case": "call_outcomes_members_and_order", "bug_shaped": true},
+  "call_outcomes.recorded_first": {"case": "call_outcomes_members_and_order", "bug_shaped": true},
+  "call_outcomes.never_withdrawn": {"case": "call_outcomes_never_withdrawn", "bug_shaped": true},
+  "call_outcomes.nothing_else_moves": {"case": "call_outcomes_nothing_else_moves", "bug_shaped": true},
+  "call_outcomes.older_calls": {"case": "call_outcomes_members_and_order", "bug_shaped": true},
   "fork_answer.describe_missing": {"case": "fork_answer_base_matches_digest", "bug_shaped": false},
   "fork_answer.describe_undeclared": {"case": "fork_answer_base_matches_digest", "bug_shaped": false},
   "fork_answer.describe_invalid": {"case": "fork_answer_base_matches_digest", "bug_shaped": false},
