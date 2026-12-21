@@ -1,5 +1,11 @@
 # llm-runner/v1 vectors for runner 0.8.58
 
+`tool-result-model-payload.json` pins model-only extraction for legacy tool
+replies, including empty and media-only results, invalid payloads, and
+standalone JSON. The `tool_result_limit` tests pair the same visible text
+with varied program data and expand the shared byte and line boundaries
+from repeated units for both legacy and negotiated replies.
+
 `step-events.json` includes estimated usage after a stop, an input-only
 estimate after a crash, and refused estimate lists. `run_status.usage_stopped.json`
 shows a cancelled run whose only model step was stopped.

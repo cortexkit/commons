@@ -9268,20 +9268,42 @@ on the rides and usable-window ceiling defined by that contract (§6).
 
 ### 11.3.1 Provider result size
 
-A runner measures each provider result as returned, before rendering or adding
-prefixes, with tool-provider's shared model-visible measures: bytes
-(`result::model_visible_bytes`, `legacy_model_visible_bytes`) and lines
-(`result::model_visible_lines`, `legacy_model_visible_lines`). The inclusive
-limits are 51,200 bytes and 2,000 lines (tool-provider §4.5). Select the
-measure by negotiated format, not JSON appearance; refusals count their message
-and late replies count their payload. Only the tool's own output is measured:
+A runner first selects the model-facing output under tool-provider §4.5,
+then measures it, then shortens it if necessary. The inclusive limits are
+51,200 UTF-8 bytes and 2,000 lines. These are limits on **model input only**.
+Use the negotiated decoder; do not infer negotiation from the reply shape.
+Use `result::model_visible_bytes` and `result::model_visible_lines` on the
+selected parts before adding runner prefixes. Refusals count their message;
+late results follow the same selection as immediate results. Only the tool's own output is measured:
 rides (§9.7) never count toward the limits, whether rendered as appended text or
 as system messages. Images and structuredContent are excluded exactly as
 tool-provider defines.
 
+- [pinned] **Program data is not model input.** For otherwise identical valid
+  replies, adding, removing or changing `structuredContent` must not change
+  any model-facing bytes, part order, media selection, error status, size
+  decision, cut note or omitted counts. Preserve program data separately,
+  unchanged. This holds for short and long results, legacy and negotiated
+  calls, errors, late replies, new imports, and later rendering or replay.
+  The no-cut path must use the same selection as the cut path. Never use
+  program data as a fallback, a diagnostic excerpt or an input to a second
+  renderer. A missing or malformed model payload in a legacy envelope gives
+  `Tool returned no model-facing content.` without any original bytes.
+  That fixed message adds zero provider bytes and lines. Retain the usual
+  `outcome_unknown` caution when applicable: malformed output does not prove
+  the tool failed or permit a retry. An explicitly valid empty result stays
+  empty; media alone is not missing.
+- [pinned] **Regression check.** Compare actual outbound model input, not just
+  a size helper. Pair identical `content` with absent, small and over-limit
+  `structuredContent` containing a unique marker. For `hello world` (11 bytes)
+  and 60 KiB of program data, the model gets only `hello world`, no note.
+  Repeat on failures, missing and malformed content, valid empty and media
+  cases, and at and over each limit. Check that the program receives the
+  original data and that a replay never reintroduces the marker.
+
 - [pinned] **The cut.** A result over either limit is cut once, at intake,
-  before it is stored, by `tool_result_limit::cut` (or `cut_legacy` and
-  `cut_refusal`). Each provider shapes its own output to fit and gives the
+  before its model-facing representation is stored, by `tool_result_limit::cut`
+  (or `cut_refusal` for a refusal). Each provider shapes its own output to fit and gives the
   model its own way to read the rest; the runner's cut is only the backstop
   for what still exceeds the limits. The cut keeps the start of the result:
   - Parts are taken in order. A text part is kept whole while it fits in what
@@ -9299,9 +9321,8 @@ tool-provider defines.
   - Every text or unknown part after the cut point is dropped. Image parts are
     kept where they are: they don't count toward these limits, and their own
     attachment limits apply.
-  - A legacy string body is cut as one text. Any other legacy body is replaced
-    by its canonical JSON text and cut as that text, since that is what the
-    model reads.
+  - Cut only the selected legacy text or parts. A JSON envelope is not a
+    text part. Its field names, quotes and escapes do not consume the budget.
   - A refusal keeps its refusal code; its message is cut the same way, and
     since a message is one text, the note follows the kept text on its own
     line: a `\n` is added first unless the kept text is empty or already ends
@@ -9367,9 +9388,8 @@ tool-provider defines.
     If the fixed message still does not fit, omit optional error details and
     check again, retaining the code. The host never receives a rendered text
     over its limit.
-  - A legacy failed body (an `isError` reply not in `tool-result/v1`) reaches
-    the host as failed text too, so the host's limit applies to it the same way:
-    it is cut as one text, as above, by `tool_result_limit::cut_legacy_for_host`.
+  - For a legacy failure, apply the host limit to the selected error output
+    as rendered for that host, never to the serialized failure object.
   - Otherwise the cut follows the rules above with the host's limit as the
     budget: the start is kept, a text part is cut at the end of the last
     complete line that fits, or else at the last character boundary that fits,
@@ -9422,14 +9442,19 @@ tool-provider defines.
 - [pinned] **Only toward a model.** The cut applies only where the runner hands
   a provider result to a model. A runner doesn't apply it to calls it doesn't
   hand to a model.
-- [pinned] **Switching.** A runner moves to the cut only after the providers
+- [pinned] **Switching.** The prohibition on exposing program data is
+  unconditional, including when a host limit or truncation is disabled.
+  A runner moves to the cut only after the providers
   it serves report that their output fits the limits. Until then it may keep
   the earlier rule: an oversized completed result (over 65,536 bytes,
   `tool_result_limit::LEGACY_DISCARD_BYTES`) becomes a `tool_result_too_large`
   error carrying its measured `bytes` and `limit: 65536`, whose text says the
   tool ran, its output was discarded, and the call must not be repeated just to
-  see the output (`enforce`, deprecated). A runner that has moved to the cut
-  never emits `tool_result_too_large` for a provider result.
+  see the output (`enforce`, deprecated). For that rule, read the size error
+  with `typed_size_error` before replacing the visible output. Store the
+  measurement as error metadata, never in the provider's `structuredContent`.
+  A runner that has moved to the cut never emits `tool_result_too_large` for
+  a provider result.
 
 ### 11.4 Tool outage errors
 

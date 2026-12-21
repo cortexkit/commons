@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.15.40
+
+- Measure legacy tool envelopes on selected `content` parts, not canonical
+  JSON of the envelope. `result::legacy_model_content` shares selection
+  between measurement and projection, ignoring program data and sibling
+  metadata. Keep standalone JSON and decoded text accounting unchanged.
+- Add `result::legacy_envelope_model_content` for adapters expecting an
+  envelope, where `{}` means missing content rather than standalone JSON.
+- Preserve valid empty and media-only content. Missing, malformed and
+  unsupported legacy payloads measure zero; callers render the fixed
+  `NO_MODEL_FACING_CONTENT` error rather than echoing the original body.
+
 ## 0.15.39
 
 - Add `params.tools_missing: "omit"` and its `tool-catalog-tools-omit/v1`

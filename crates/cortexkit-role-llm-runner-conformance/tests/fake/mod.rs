@@ -314,12 +314,23 @@ pub struct Defects {
     pub error_result_unscriptable: bool,
     /// Under the host's limit: `host_error_limit` reports no limit.
     pub host_limit_unreported: bool,
+    pub host_success_limit_ignored: bool,
     /// Under the host's limit: cut a legacy failed body to the shared limits
     /// only.
     pub host_legacy_shared_only: bool,
-    /// Under the host's limit: measure only the legacy failed reply's output
-    /// string instead of the canonical JSON of the whole body.
-    pub host_legacy_output_only: bool,
+    /// Under the host's limit: measure the legacy wrapper instead of the output.
+    pub host_legacy_measures_wrapper: bool,
+    /// Copy the program data into another field of the raw model request.
+    pub program_data_leaks_raw: bool,
+    /// Send program data as separate rendered text outside the tool result.
+    pub program_data_leaks_rendered: bool,
+    /// Replace empty or invalid selected content with the JSON wrapper.
+    pub program_data_fallback_to_wrapper: bool,
+    pub program_data_unmarked_as_standalone: bool,
+    pub program_data_invalid_text: Option<&'static str>,
+    pub program_data_invalid_text_varies: bool,
+    /// Simulate a model protocol whose tool results are only text.
+    pub program_data_text_only: Option<&'static str>,
     /// Under the host's limit: cut a refusal's plain message to the limit,
     /// though the host receives it rendered.
     pub host_refusal_unrendered: bool,
@@ -920,6 +931,7 @@ struct World {
     /// (llm-runner §11.3.1), measuring refusals as [`render_refusal`]
     /// renders them; `None` when the runner applies only the shared limits.
     host_limit: Option<cortexkit_role_llm_runner::tool_result_limit::HostErrorLimit>,
+    host_success_limit: Option<cortexkit_role_llm_runner::tool_result_limit::HostErrorLimit>,
     turn_system_cleared: Mutex<bool>,
     /// Sessions whose next model request waits at the context ceiling.
     ceiling_holds: Mutex<BTreeSet<String>>,
@@ -979,6 +991,7 @@ fn cut_result(
     record: &mut Value,
     defects: &Defects,
     host_limit: Option<&cortexkit_role_llm_runner::tool_result_limit::HostErrorLimit>,
+    host_success_limit: Option<&cortexkit_role_llm_runner::tool_result_limit::HostErrorLimit>,
 ) {
     use cortexkit_role_llm_runner::tool_result_limit as limit;
     use cortexkit_role_tool_provider::result::{ContentPart, ToolResult};
@@ -1008,7 +1021,14 @@ fn cut_result(
     let mut stored_note_part = None;
     let content = &mut record["content"];
     let cut = if let Some(text) = content.as_str() {
-        let Some((reply, cut)) = limit::cut_legacy(&json!(text)) else {
+        let selected = json!(text);
+        let cut = match host_success_limit {
+            Some(host) if !defects.host_success_limit_ignored => {
+                limit::cut_legacy_for_host(&selected, host)
+            }
+            _ => limit::cut_legacy(&selected),
+        };
+        let Some((reply, cut)) = cut else {
             return;
         };
         let (text, note_part) = joined(&reply);
@@ -1037,17 +1057,17 @@ fn cut_result(
             }
             cut
         } else if error["format"] == "legacy" {
-            let body = error["body"].clone();
+            let selected = if defects.host_legacy_measures_wrapper && error.get("body").is_some() {
+                // Reproduce the old bug before the helper can reject the envelope.
+                Value::String(error["body"].to_string())
+            } else {
+                json!(message)
+            };
             let cut = match host_limit {
                 Some(host) if !defects.host_legacy_shared_only => {
-                    let measured = if defects.host_legacy_output_only {
-                        body.get("output").unwrap_or(&body)
-                    } else {
-                        &body
-                    };
-                    limit::cut_legacy_for_host(measured, host)
+                    limit::cut_legacy_for_host(&selected, host)
                 }
-                _ => limit::cut_legacy(&body),
+                _ => limit::cut_legacy(&selected),
             };
             let Some((reply, cut)) = cut else {
                 return;
@@ -1092,14 +1112,25 @@ fn render_refusal(message: &str) -> String {
     json!({"code": "provider_error", "message": message, "outcome": "provider_error"}).to_string()
 }
 
-/// The text a model reads for a legacy body: a string as itself, any other
-/// value as its canonical JSON.
-fn legacy_text(body: &Value) -> String {
-    match body {
-        Value::String(text) => text.clone(),
-        other => String::from_utf8(serde_jcs::to_vec(other).unwrap()).unwrap(),
+/// Select the fake's legacy `output` string or its envelope's text parts.
+fn legacy_text(body: &Value) -> Option<String> {
+    if let Some(text) = body.get("output").and_then(Value::as_str) {
+        return Some(text.to_owned());
     }
+    let texts = body
+        .get("content")?
+        .as_array()?
+        .iter()
+        .map(|part| {
+            (part["type"] == "text")
+                .then(|| part["text"].as_str())
+                .flatten()
+        })
+        .collect::<Option<Vec<_>>>()?;
+    Some(texts.join("\n"))
 }
+
+const NO_LEGACY_CONTENT: &str = "Tool returned no model-facing content.";
 
 impl World {
     fn now(&self) -> u64 {
@@ -1476,7 +1507,7 @@ fn rendered_texts(sess: &Sess) -> Vec<String> {
         .collect()
 }
 
-fn model_tool_results(sess: &Sess) -> Vec<ModelToolResultObservation> {
+fn model_tool_results(sess: &Sess, text_only: Option<&str>) -> Vec<ModelToolResultObservation> {
     sess.messages
         .iter()
         .filter(|message| message.ordinal >= sess.first_ordinal && message.body["role"] == "tool")
@@ -1484,10 +1515,21 @@ fn model_tool_results(sess: &Sess) -> Vec<ModelToolResultObservation> {
             let id = message.body["tool_call_id"].as_str()?;
             let content = &message.body["content"];
             let error = &content["error"];
+            let has_data = message.body.get("program_data").is_some();
+            let is_error = match text_only {
+                None => !error.is_null(),
+                Some("wire_error") => has_data,
+                _ => false,
+            };
+            let code = if text_only.is_none() || (text_only == Some("wire_code") && has_data) {
+                error["code"].as_str().map(str::to_owned)
+            } else {
+                None
+            };
             Some(ModelToolResultObservation::new(
                 id,
-                !error.is_null(),
-                error["code"].as_str().map(str::to_owned),
+                is_error,
+                code,
                 error["message"]
                     .as_str()
                     .map_or_else(|| result_text(content), str::to_owned),
@@ -1920,6 +1962,7 @@ impl Module {
                 &mut record,
                 &self.world.defects,
                 self.world.host_limit.as_ref(),
+                self.world.host_success_limit.as_ref(),
             );
         } else if record["kind"] == "result" {
             if let Some(output) = record["content"]
@@ -2688,6 +2731,27 @@ impl Module {
                 if let Some(note_part) = record.get("note_part") {
                     body["note_part"] = note_part.clone();
                 }
+                if let Some(data) = record.get("program_data") {
+                    body["program_data"] = data.clone();
+                }
+                if session.contains("tool_result_cut_program_data_") {
+                    match self.world.defects.program_data_text_only {
+                        None | Some("missing") => {}
+                        Some(mode) => {
+                            let status = !content["error"].is_null() ^ (mode == "wrong");
+                            body["stored_is_error"] = json!(status);
+                            if mode == "duplicate" {
+                                // Duplicate the native status, not the result sent to the model.
+                                sess.push(
+                                    json!({"role": "tool_status", "tool_call_id": id,
+                                    "stored_is_error": status}),
+                                    &run_id,
+                                    Vec::new(),
+                                );
+                            }
+                        }
+                    }
+                }
                 if self.world.serves(groups::ATTACHMENTS) {
                     attachments::ingest(self, &mut body);
                 }
@@ -2945,12 +3009,43 @@ impl Module {
                     None => self.world.dispatch_tool(&call.arguments),
                 };
                 match result {
-                    Ok(Some(content)) => self.commit(
-                        session,
-                        json!({ "kind": "result", "call_key": key, "content": content }),
-                    )?,
+                    Ok(Some(content)) => {
+                        let mut record = json!({ "kind": "result", "call_key": key });
+                        record["content"] = if content.get("isError") == Some(&Value::Bool(false))
+                            || (session.contains("tool_result_cut_program_data_")
+                                && content.is_object())
+                        {
+                            if let Some(data) = content.get("structuredContent") {
+                                record["program_data"] = data.clone();
+                            }
+                            let selected = legacy_text(&content);
+                            if (self.world.defects.program_data_fallback_to_wrapper
+                                && selected.as_ref().is_none_or(String::is_empty))
+                                || (self.world.defects.program_data_unmarked_as_standalone
+                                    && content.get("isError").is_none()
+                                    && content.get("content").is_none())
+                            {
+                                json!(content.to_string())
+                            } else if let Some(text) = selected {
+                                json!(text)
+                            } else if let Some(text) =
+                                self.world.defects.program_data_invalid_text.filter(|_| {
+                                    !self.world.defects.program_data_invalid_text_varies
+                                        || content.get("structuredContent").is_some()
+                                })
+                            {
+                                json!({"error": {"message": text, "code": errors::tool_result_reasons::OUTCOME_UNKNOWN}})
+                            } else {
+                                json!({"error": {"message": NO_LEGACY_CONTENT}})
+                            }
+                        } else {
+                            content
+                        };
+                        self.commit(session, record)?;
+                    }
                     Ok(None) => return Ok(()),
                     Err(outcome) => {
+                        let mut record = json!({"kind":"result", "call_key":key});
                         let error = match outcome {
                             ScriptedToolOutcome::ProviderError { message } => {
                                 json!({"message": message})
@@ -2962,16 +3057,22 @@ impl Module {
                             ScriptedToolOutcome::ErrorResult { code, text } => json!({
                                 "code": code, "message": text, "format": "tool-result/v1"
                             }),
-                            ScriptedToolOutcome::LegacyErrorResult { body } => json!({
-                                "message": legacy_text(&body), "body": body, "format": "legacy"
-                            }),
+                            ScriptedToolOutcome::LegacyErrorResult { body } => {
+                                if let Some(data) = body.get("structuredContent") {
+                                    record["program_data"] = data.clone();
+                                }
+                                let message =
+                                    legacy_text(&body).unwrap_or_else(|| NO_LEGACY_CONTENT.into());
+                                let mut error = json!({"message": message, "format": "legacy"});
+                                if self.world.defects.host_legacy_measures_wrapper {
+                                    error["body"] = body;
+                                }
+                                error
+                            }
                             other => panic!("unexpected scripted tool outcome {other:?}"),
                         };
-                        self.commit(
-                            session,
-                            json!({"kind":"result", "call_key":key,
-                            "content":{"error":error}}),
-                        )?;
+                        record["content"] = json!({"error":error});
+                        self.commit(session, record)?;
                         if self.world.defects.tool_outcome_interrupts_run {
                             return self.commit(
                                 session,
@@ -3122,7 +3223,22 @@ impl Module {
                 };
                 let mut observation =
                     observe_request(tools, frozen.as_ref()).with_rendered(rendered_texts(&sess));
-                observation.tool_results = model_tool_results(&sess);
+                let text_only = self
+                    .world
+                    .defects
+                    .program_data_text_only
+                    .filter(|_| session.contains("tool_result_cut_program_data_"));
+                observation.tool_results = model_tool_results(&sess, text_only);
+                let program_data = || {
+                    sess.messages
+                        .iter()
+                        .filter_map(|message| message.body.get("program_data"))
+                };
+                if self.world.defects.program_data_leaks_rendered {
+                    observation
+                        .rendered
+                        .extend(program_data().map(Value::to_string));
+                }
                 notices::observe(&mut observation, &sess, &self.world);
                 self.observe_plan_notes(&mut observation, &sess, run_id, turn_index)?;
                 observation.max_output_tokens = if capless { None } else { output_cap };
@@ -3137,8 +3253,14 @@ impl Module {
                     run.service_tier.map(|tier| tier.as_str().into());
                 keep_warm::real_request(self, session, &observation, turn.usage.as_ref());
                 let fork = self.world.serves(groups::FORK_ANSWER);
-                if fork || self.world.serves(groups::TURN_END_WORD) {
+                if fork
+                    || self.world.serves(groups::TURN_END_WORD)
+                    || session.contains("tool_result_cut_program_data_")
+                {
                     let mut body = json!({"messages":observation.rendered,"tools":observation.tools,"model":FAKE_MODEL,"tool_choice":"auto","service_tier":observation.service_tier_applied});
+                    if self.world.defects.program_data_leaks_raw {
+                        body["metadata"] = json!(program_data().collect::<Vec<_>>());
+                    }
                     plan_view::leak_turn_end_word(self, &sess, &mut body);
                     if fork {
                         fork_answer::capture_head(self, session, body);
@@ -7265,6 +7387,7 @@ pub struct FakeSubject {
     /// `tool_result_host_limit`. Claude Code's limit unless a test sets
     /// another.
     pub host_limit: cortexkit_role_llm_runner::tool_result_limit::HostErrorLimit,
+    pub host_success_limit: Option<cortexkit_role_llm_runner::tool_result_limit::HostErrorLimit>,
     /// The case the suite is in, as a test's progress callback sets it: the
     /// case's name from its `CaseStarted` until its `CaseFinished`, `None`
     /// between cases. The fake only reads it, to label `route_calls`.
@@ -7394,6 +7517,7 @@ impl FakeSubject {
             cannot_install_output_ref_held: false,
             cannot_complete_output_ref_held: false,
             host_limit: cortexkit_role_llm_runner::tool_result_limit::CLAUDE_CODE_TEXT_ERROR_LIMIT,
+            host_success_limit: None,
             current_case: Arc::new(Mutex::new(None)),
             route_calls: Arc::new(Mutex::new(Vec::new())),
             world: Mutex::new(None),
@@ -7560,6 +7684,7 @@ impl FakeSubject {
                         .capabilities
                         .contains(&Capability::ToolResultHostLimit)
                         .then(|| self.host_limit.clone()),
+                    host_success_limit: self.host_success_limit.clone(),
                     turn_system_cleared: Mutex::new(false),
                     ceiling_holds: Mutex::new(BTreeSet::new()),
                     models: Mutex::new(BTreeMap::new()),
@@ -7760,6 +7885,11 @@ impl LlmRunnerSubject for FakeSubject {
         if self.defects.turn_end_word == Some(("turn_end_word_not_model_input", "no_raw_capture")) {
             return Err(HarnessError::new("raw model capture unavailable"));
         }
+        if self.defects.program_data_leaks_rendered
+            && session.contains("tool_result_cut_program_data_")
+        {
+            return Err(HarnessError::new("raw model capture unavailable"));
+        }
         Ok(self
             .world()
             .fork_ingress
@@ -7889,10 +8019,30 @@ impl LlmRunnerSubject for FakeSubject {
         })
     }
 
+    fn model_reports_tool_result_status(&self) -> bool {
+        matches!(
+            self.defects.program_data_text_only,
+            None | Some("no_opt_in")
+        )
+    }
+
+    fn stored_tool_result_is_error(&self, message: &Value, tool_call_id: &str) -> Option<bool> {
+        if message["tool_call_id"] != tool_call_id {
+            return None;
+        }
+        message["stored_is_error"].as_bool()
+    }
+
     fn host_error_limit(
         &self,
     ) -> Option<cortexkit_role_llm_runner::tool_result_limit::HostErrorLimit> {
         (!self.defects.host_limit_unreported).then(|| self.host_limit.clone())
+    }
+
+    fn host_success_limit(
+        &self,
+    ) -> Option<cortexkit_role_llm_runner::tool_result_limit::HostErrorLimit> {
+        self.host_success_limit.clone()
     }
 
     fn render_refusal_for_host(&self, message: &str) -> Option<String> {
@@ -9195,11 +9345,11 @@ impl LlmRunnerSubject for FakeSubject {
         if let ScriptedToolOutcome::LegacyErrorResult { body } = &outcome {
             assert!(
                 body.as_object().is_some_and(|fields| {
-                    fields.len() == 2
-                        && fields.get("output").is_some_and(Value::is_string)
-                        && fields.get("isError").and_then(Value::as_bool) == Some(true)
+                    fields.get("isError").and_then(Value::as_bool) == Some(true)
+                        && (fields.get("output").is_some_and(Value::is_string)
+                            || fields.get("content").is_some_and(Value::is_array))
                 }),
-                "expected a legacy reply with exactly a string `output` and `isError: true`"
+                "expected a legacy failed reply with a string `output` or array `content`"
             );
         }
         self.world()

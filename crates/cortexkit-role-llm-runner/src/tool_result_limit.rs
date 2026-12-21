@@ -1,6 +1,6 @@
-//! Provider-result accounting before rendering. Select the measure from the
-//! negotiated result format, never from a JSON body's appearance. Late replies
-//! use the same measure on their payload, not their late-result envelope.
+//! Provider-result accounting before rendering. Negotiation selects the
+//! decoder; then only the selected model parts count. Late replies use the
+//! same selection and measure on their payload, not their late-result envelope.
 //! Tool-provider has no runner dependency, so importing its measure shares
 //! accounting without introducing a dependency cycle.
 //! The limits measure only the tool's own output. Messages the runner delivers
@@ -20,13 +20,19 @@
 //! rule, which a runner may keep until the providers it serves fit the limits,
 //! discards a whole result over [`LEGACY_DISCARD_BYTES`]: [`enforce`] and the
 //! other deprecated helpers.
+//!
+//! Render only the parts from [`project`] or [`project_legacy`] when a result
+//! fits. A cut returning `None` never authorizes forwarding the raw body.
 
 use cortexkit_role_tool_provider::result::{self, ContentPart, ToolResult};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::borrow::Cow;
 
-pub use result::{MAX_MODEL_VISIBLE_BYTES, MAX_MODEL_VISIBLE_LINES};
+pub use result::{
+    LegacyModelProjection, MAX_MODEL_VISIBLE_BYTES, MAX_MODEL_VISIBLE_LINES,
+    NO_MODEL_FACING_CONTENT,
+};
 
 /// The earlier rule's inclusive limit (65,536 bytes): a runner that hasn't
 /// moved to [`cut`] replaces a larger result with a `tool_result_too_large`
@@ -64,17 +70,24 @@ fn size_error(bytes: usize) -> Option<SizeError> {
     (bytes > LEGACY_DISCARD_BYTES).then(|| SizeError::new(bytes))
 }
 
+/// Size metadata for the earlier whole-result discard rule. Read this before
+/// calling [`enforce`]; the synthetic metadata is not provider program data.
+#[allow(deprecated)]
+pub fn typed_size_error(result: &ToolResult) -> Option<SizeError> {
+    size_error(result::model_visible_bytes(result))
+}
+
 /// Replace a negotiated result over [`LEGACY_DISCARD_BYTES`], without changing
 /// a held call into a completed call. Returns whether output was discarded.
 /// Never dispatches a call; the runner records this result instead of
-/// retrying or truncating it.
+/// retrying or truncating it. Leaves program data unchanged; obtain discard
+/// metadata separately via [`typed_size_error`] before calling this helper.
 #[deprecated(
     since = "0.10.40",
     note = "the earlier discard rule; a runner whose providers fit the limits uses `cut` (CONTRACT §11.3.1)"
 )]
 pub fn enforce(result: &mut ToolResult) -> bool {
-    let bytes = result::model_visible_bytes(result);
-    if bytes <= LEGACY_DISCARD_BYTES {
+    if typed_size_error(result).is_none() {
         return false;
     }
     let message = if result.held.is_some() {
@@ -83,13 +96,6 @@ pub fn enforce(result: &mut ToolResult) -> bool {
         OUTPUT_DISCARDED
     };
     result.content = vec![ContentPart::text(message)];
-    result.structured_content = Some(
-        serde_json::to_value(SizeError::new(bytes))
-            .unwrap()
-            .as_object()
-            .unwrap()
-            .clone(),
-    );
     if result.held.is_none() {
         result.is_error = Some(true);
         result.error_code = Some(crate::errors::tool_result_reasons::TOOL_RESULT_TOO_LARGE.into());
@@ -97,7 +103,7 @@ pub fn enforce(result: &mut ToolResult) -> bool {
     true
 }
 
-/// Legacy results count strings as UTF-8 and other values as canonical JSON.
+/// Legacy results count only the [selected payload](result::legacy_model_content).
 /// On `true`, store a native error result with [`OUTPUT_DISCARDED`], not a
 /// shortened success. A held reply stays pending instead.
 #[deprecated(
@@ -596,7 +602,7 @@ fn fit_note<P>(
 /// Cut a `tool-result/v1` reply that is over [`MAX_MODEL_VISIBLE_BYTES`] or
 /// [`MAX_MODEL_VISIBLE_LINES`] (CONTRACT §11.3.1), once, at intake, before
 /// the runner stores it. `None` means the reply is within both limits and is
-/// left unchanged.
+/// left unchanged. Render only [`project`] on either path, not the reply.
 ///
 /// The cut keeps the start of the reply. Parts are taken in order: a text part
 /// is kept whole while it fits what remains of both budgets, and the first one
@@ -714,61 +720,103 @@ fn cut_content(result: &mut ToolResult, host: Option<&HostErrorLimit>) -> Option
     Some(cut)
 }
 
-/// Cut a legacy body over either limit: a JSON string is cut as one text, any
-/// other value as its canonical (RFC 8785) JSON text, since that is what the
-/// model reads. The returned reply holds the kept text and the note as two
-/// text parts, the note part starting with a `\n` as [`cut`] adds it, for the
-/// runner to store in place of the body. `None` means
-/// the body is within both limits; store it unchanged.
-pub fn cut_legacy(body: &Value) -> Option<(ToolResult, ResultCut)> {
-    if within_limits(
-        result::legacy_model_visible_bytes(body),
-        result::legacy_model_visible_lines(body),
-    ) {
-        return None;
-    }
-    let mut reply = legacy_reply(body);
-    let cut = cut(&mut reply)?;
-    Some((reply, cut))
+/// Borrow just the model-facing parts of a decoded `tool-result/v1` reply,
+/// cut or uncut. Keep the reply's program data and execution metadata separate.
+pub fn project(reply: &ToolResult) -> &[ContentPart] {
+    &reply.content
 }
 
-/// Cut a legacy failed body (the body of an `isError` reply not in
-/// `tool-result/v1`) at intake for a host with its own limit for failed
-/// results (CONTRACT §11.3.1). The body is cut as one text, exactly as
-/// [`cut_legacy`] cuts it, to whichever is smaller of `limit` and the shared
-/// limits. The returned reply holds the kept text and the note as two text
-/// parts, like [`cut_legacy`]'s; the host's measure is those parts joined by
-/// `limit.joiner`, counted in `limit.unit`, the note part's leading `\n`
-/// included when the cut adds one, and it stays within `limit.max`, as
-/// [`cut_for_host`] measures a failed reply. The cut facts count lines and
-/// UTF-8 bytes of the body's text. `None` means the body fits every limit;
-/// store it unchanged.
+/// Project the same legacy payload [`cut_legacy`] and [`cut_legacy_for_host`]
+/// measure. Render only this projection when there is no cut; never forward
+/// the raw body. An adapter that already renders an explicit legacy `output`
+/// string passes that selected string, only when `content` is absent.
+/// An adapter expecting an envelope uses [`project_legacy_envelope`] instead
+/// so missing envelope fields cannot select a standalone JSON fallback.
 ///
-/// The returned reply carries no error state of its own: the runner records
-/// the body's failed state with it as it would for the body. Call this with
-/// the host's limit for failed results for a failed body, or with its limit
-/// for successful results for a successful body; a body with no host limit
-/// of its kind keeps the shared limits ([`cut_legacy`]).
+/// For [`LegacyModelProjection::MissingOrMalformed`], render the runner's
+/// fixed [`NO_MODEL_FACING_CONTENT`] error subject to the host's limits.
+/// For [`LegacyModelProjection::AdapterMediaRequired`], use the legacy media
+/// adapter before limiting the resulting text and media parts.
+pub fn project_legacy(body: &Value) -> LegacyModelProjection {
+    result::legacy_model_content(body).into_projection()
+}
+
+/// Project a legacy body that the adapter expects to be an envelope. Missing
+/// `content` is an error even in `{}` or in an object with no reserved members.
+/// Use this projection when [`cut_legacy_envelope`] returns `None`.
+pub fn project_legacy_envelope(body: &Value) -> LegacyModelProjection {
+    result::legacy_envelope_model_content(body).into_projection()
+}
+
+/// Cut the selected legacy payload over either shared limit. The returned
+/// reply carries just the kept model parts and the note, not the original
+/// envelope or execution state. Keep program data and call state separately.
+///
+/// `None` means no cut was produced, not that the raw body is safe to forward.
+/// Use [`project_legacy`] for a fitting, malformed or adapter-media payload.
+pub fn cut_legacy(body: &Value) -> Option<(ToolResult, ResultCut)> {
+    cut_legacy_selection(result::legacy_model_content(body), None)
+}
+
+/// Cut the selected legacy payload using a host's limit as well as the shared
+/// limits. The host limit applies to text-only payloads as in
+/// [`cut_for_host_limits`]; images keep the shared limits. The cut facts count
+/// decoded text, not the wrapper or its JSON escapes.
+///
+/// Call this with the limit for the original call outcome. As with
+/// [`cut_legacy`], the returned reply carries no execution state and `None`
+/// requires [`project_legacy`], never forwarding the raw body.
 pub fn cut_legacy_for_host(
     body: &Value,
     limit: &HostErrorLimit,
 ) -> Option<(ToolResult, ResultCut)> {
-    let mut reply = legacy_reply(body);
-    let cut = cut_content(&mut reply, Some(limit))?;
-    Some((reply, cut))
+    cut_legacy_selection(result::legacy_model_content(body), Some(limit))
 }
 
-/// A legacy body as the one text part the model reads: a JSON string as
-/// itself, any other value as its canonical (RFC 8785) JSON text.
-fn legacy_reply(body: &Value) -> ToolResult {
-    let text = match body {
-        Value::String(text) => text.clone(),
-        other => String::from_utf8(
-            serde_jcs::to_vec(other).expect("a decoded JSON value has a canonical form"),
-        )
-        .expect("canonical JSON is UTF-8"),
+/// Cut an explicitly expected legacy envelope, with the host's additional
+/// text-only limit when supplied. If there is no cut, use
+/// [`project_legacy_envelope`] even if the body looks like standalone JSON.
+pub fn cut_legacy_envelope(
+    body: &Value,
+    host: Option<&HostErrorLimit>,
+) -> Option<(ToolResult, ResultCut)> {
+    cut_legacy_selection(result::legacy_envelope_model_content(body), host)
+}
+
+fn cut_legacy_selection(
+    selected: result::LegacyModelContent<'_>,
+    host: Option<&HostErrorLimit>,
+) -> Option<(ToolResult, ResultCut)> {
+    if let Some(text_parts) = selected.text_parts() {
+        // Check the borrowed text before copying any part. A standalone JSON
+        // value is rendered at most once, even when the host limit applies.
+        let text_parts: Vec<_> = text_parts.collect();
+        let bytes = text_parts.iter().map(|text| text.len()).sum();
+        let lines = text_parts.iter().map(|text| result::text_lines(text)).sum();
+        let fits_host = host.is_none_or(|limit| {
+            let units: usize = text_parts.iter().map(|text| limit.unit.measure(text)).sum();
+            units + text_parts.len().saturating_sub(1) * limit.unit.measure(&limit.joiner)
+                <= limit.max
+        });
+        if within_limits(bytes, lines) && fits_host {
+            return None;
+        }
+        let mut reply = ToolResult::new(text_parts.into_iter().map(ContentPart::text).collect());
+        let cut = cut_content(&mut reply, host)?;
+        return Some((reply, cut));
+    }
+
+    if within_limits(selected.bytes(), selected.lines()) {
+        return None;
+    }
+    let LegacyModelProjection::Parts(parts) = selected.into_projection() else {
+        // The adapter must capture dimensionless media and limit all the
+        // resulting parts together. A typed cut cannot preserve that media.
+        return None;
     };
-    ToolResult::new(vec![ContentPart::text(text)])
+    let mut reply = ToolResult::new(parts);
+    let cut = cut(&mut reply)?;
+    Some((reply, cut))
 }
 
 /// Cut a refusal's `message` over either limit, keeping the refusal and its
@@ -1038,16 +1086,285 @@ mod tests {
         (reply.content, cut)
     }
 
+    fn model_payload_vectors() -> Value {
+        serde_json::from_str(include_str!(
+            "../test-vectors/llm-runner-v1/tool-result-model-payload.json"
+        ))
+        .unwrap()
+    }
+
+    fn legacy_envelope(text: &str, program: Option<&Value>, failed: bool) -> Value {
+        let mut body = json!({
+            "content": [{"type": "text", "text": text}],
+            "isError": failed,
+        });
+        if let Some(program) = program {
+            body["structuredContent"] = program.clone();
+        }
+        if failed {
+            body["errorCode"] = json!("tool_failed");
+        }
+        body
+    }
+
+    fn legacy_model_output(
+        body: &Value,
+        limit: Option<&HostErrorLimit>,
+    ) -> (Vec<ContentPart>, Option<ResultCut>) {
+        let cut = match limit {
+            Some(limit) => cut_legacy_for_host(body, limit),
+            None => cut_legacy(body),
+        };
+        match cut {
+            Some((reply, cut)) => {
+                assert_eq!(reply.structured_content, None);
+                (reply.content, Some(cut))
+            }
+            None => match project_legacy(body) {
+                LegacyModelProjection::Parts(parts) => (parts, None),
+                other => panic!("expected model parts, got {other:?}"),
+            },
+        }
+    }
+
+    #[test]
+    fn model_payload_excludes_program_data_on_typed_and_legacy_success_and_failure() {
+        let vectors = model_payload_vectors();
+        let visible = vectors["short_text"].as_str().unwrap();
+        assert_eq!(visible.len(), 11);
+        let marker = vectors["marker"].as_str().unwrap();
+        let long =
+            marker.repeat(3_000)[..vectors["program_bytes"].as_u64().unwrap() as usize].to_owned();
+        assert_eq!(long.len(), 60 * 1024);
+        let small = json!({"rows": [marker]});
+        let large = json!({"rows": [long]});
+        let changed = json!({"different": {"rows": [marker, 2, null]}});
+        let expected = vec![text(visible)];
+
+        for program in [None, Some(&small), Some(&large), Some(&changed)] {
+            for failed in [false, true] {
+                let body = legacy_envelope(visible, program, failed);
+                let original = body.clone();
+                let mut typed: ToolResult = serde_json::from_value(body.clone()).unwrap();
+                assert_eq!(result::model_visible_bytes(&typed), 11);
+                assert_eq!(result::legacy_model_visible_bytes(&body), 11);
+                assert_eq!(legacy_size_error(&body), None);
+
+                let utf8 = byte_host();
+                let (failure_limit, success_limit) = (Some(&CLAUDE_CODE), Some(&utf8));
+                let limit = if failed { failure_limit } else { success_limit };
+                assert_eq!(
+                    cut_for_host_limits(&mut typed, failure_limit, success_limit),
+                    None
+                );
+                assert_eq!(typed.is_error, Some(failed));
+                assert_eq!(typed.error_code.as_deref(), failed.then_some("tool_failed"));
+                assert_eq!(
+                    typed.structured_content.as_ref(),
+                    program.and_then(Value::as_object)
+                );
+                let (legacy, cut) = legacy_model_output(&body, limit);
+                assert_eq!(cut, None);
+                assert_eq!(project(&typed), expected);
+                assert_eq!(legacy, expected);
+                assert!(!serde_json::to_string(project(&typed))
+                    .unwrap()
+                    .contains(marker));
+                assert!(!serde_json::to_string(&legacy).unwrap().contains(marker));
+                assert_eq!(body, original);
+            }
+        }
+
+        // The same marker explicitly returned in `content` must be observable.
+        let body = legacy_envelope(marker, Some(&large), false);
+        assert_eq!(legacy_model_output(&body, None).0, [text(marker)]);
+    }
+
+    #[test]
+    fn model_payload_cuts_only_decoded_provider_text_at_shared_boundaries() {
+        let vectors = model_payload_vectors();
+        let marker = vectors["marker"].as_str().unwrap();
+        let program = json!({"private": marker.repeat(2_000)});
+        for case in vectors["boundaries"].as_array().unwrap() {
+            let unit = case["unit"].as_str().unwrap();
+            let model_text = unit.repeat(case["repeat"].as_u64().unwrap() as usize);
+            let expected_cut: Option<ResultCut> =
+                serde_json::from_value(case["omitted"].clone()).unwrap();
+            let kept = unit.repeat(case["kept"].as_u64().unwrap() as usize);
+            let mut expected = vec![text(&kept)];
+            if let Some(omitted) = expected_cut {
+                expected.push(text(note_after(&kept, &omitted)));
+            }
+            for program in [None, Some(&program)] {
+                let body = legacy_envelope(&model_text, program, false);
+                let mut typed: ToolResult = serde_json::from_value(body.clone()).unwrap();
+                assert_eq!(cut(&mut typed), expected_cut);
+                assert_eq!(project(&typed), expected);
+                assert_eq!(
+                    typed.structured_content.as_ref(),
+                    program.and_then(Value::as_object)
+                );
+                assert_eq!(
+                    legacy_model_output(&body, None),
+                    (expected.clone(), expected_cut)
+                );
+                assert_eq!(body.get("structuredContent"), program);
+            }
+        }
+    }
+
+    #[test]
+    fn model_payload_cuts_legacy_and_typed_text_to_the_outcomes_host_limit() {
+        let failure = HostErrorLimit::new(HostUnit::Utf16CodeUnits, 100, "\n");
+        let success = HostErrorLimit::new(HostUnit::Utf8Bytes, 120, "\n");
+        let visible = "é".repeat(130);
+        let program = json!({"private": "p".repeat(60 * 1024)});
+        for (failed, limit, kept, omitted_bytes) in
+            [(true, &failure, 29, 202), (false, &success, 24, 212)]
+        {
+            let expected = vec![text("é".repeat(kept)), note_line(0, omitted_bytes)];
+            for program in [None, Some(&program)] {
+                let body = legacy_envelope(&visible, program, failed);
+                let mut typed: ToolResult = serde_json::from_value(body.clone()).unwrap();
+                let cut = cut_for_host_limits(&mut typed, Some(&failure), Some(&success));
+                let (legacy, legacy_cut) = legacy_model_output(&body, Some(limit));
+                assert_eq!(cut, Some(ResultCut::new(0, omitted_bytes)));
+                assert_eq!(legacy_cut, cut);
+                assert_eq!(project(&typed), expected);
+                assert_eq!(legacy, expected);
+                assert_eq!(
+                    limit.unit.measure(&host_text(&typed)),
+                    limit.max - usize::from(!failed)
+                );
+                assert_eq!(typed.is_error, Some(failed));
+                assert_eq!(typed.error_code.as_deref(), failed.then_some("tool_failed"));
+                assert_eq!(
+                    typed.structured_content.as_ref(),
+                    program.and_then(Value::as_object)
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn model_payload_legacy_projection_preserves_empty_and_media_and_rejects_bad_payloads() {
+        assert_eq!(
+            NO_MODEL_FACING_CONTENT,
+            "Tool returned no model-facing content."
+        );
+        let vectors = model_payload_vectors();
+        for case in vectors["legacy"].as_array().unwrap() {
+            let body = &case["body"];
+            let expected = match case["status"].as_str() {
+                Some("missing_or_malformed") => LegacyModelProjection::MissingOrMalformed,
+                Some("adapter_media_required") => LegacyModelProjection::AdapterMediaRequired,
+                None => LegacyModelProjection::Parts(
+                    serde_json::from_value(case["parts"].clone()).unwrap(),
+                ),
+                _ => panic!("unknown projection status in {}", case["name"]),
+            };
+            assert_eq!(project_legacy(body), expected, "{}", case["name"]);
+            assert_eq!(cut_legacy(body), None, "{}", case["name"]);
+            assert_eq!(
+                cut_legacy_for_host(body, &CLAUDE_CODE),
+                None,
+                "{}",
+                case["name"]
+            );
+        }
+
+        let mut mixed = legacy_envelope(&"x".repeat(65_537), None, false);
+        mixed["content"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"type": "image", "mimeType": "image/png", "data": "AA=="}));
+        assert_eq!(
+            project_legacy(&mixed),
+            LegacyModelProjection::AdapterMediaRequired
+        );
+        assert_eq!(legacy_size_error(&mixed), Some(SizeError::new(65_537)));
+    }
+
+    #[test]
+    fn model_payload_uses_held_content_and_the_late_result_payload_only() {
+        use cortexkit_role_tool_provider::late_results::LateEntry;
+
+        let held = result::HeldReply::new("running").with_detail(
+            json!({"continuation": "never model text"})
+                .as_object()
+                .unwrap()
+                .clone(),
+        );
+        let program = json!({"rows": ["private".repeat(10_000)]});
+        let mut interim: ToolResult =
+            serde_json::from_value(legacy_envelope("working", Some(&program), false)).unwrap();
+        interim.held = Some(held.clone());
+        assert_eq!(cut(&mut interim), None);
+        assert_eq!(project(&interim), [text("working")]);
+        assert_eq!(interim.held.as_ref(), Some(&held));
+        assert_eq!(interim.structured_content.as_ref(), program.as_object());
+
+        let payload = legacy_envelope(&"done\n".repeat(2_001), Some(&program), true);
+        let entry = LateEntry::new("result", "owner", "scope", 1, "provider", "key", "evt", 2)
+            .with_result(payload);
+        let payload = entry.result.as_ref().unwrap();
+        let expected = vec![text("done\n".repeat(2_000)), note(1, 5)];
+        let mut typed: ToolResult = serde_json::from_value(payload.clone()).unwrap();
+        assert_eq!(cut(&mut typed), Some(ResultCut::new(1, 5)));
+        assert_eq!(project(&typed), expected);
+        assert_eq!(typed.error_code.as_deref(), Some("tool_failed"));
+        assert_eq!(typed.structured_content.as_ref(), program.as_object());
+        assert_eq!(
+            legacy_model_output(payload, None),
+            (expected, Some(ResultCut::new(1, 5)))
+        );
+        assert_eq!(payload.get("structuredContent"), Some(&program));
+    }
+
+    #[test]
+    fn model_payload_envelope_only_path_never_forwards_missing_content() {
+        let vectors = model_payload_vectors();
+        for body in vectors["envelope_only_invalid"].as_array().unwrap() {
+            assert_eq!(
+                project_legacy_envelope(body),
+                LegacyModelProjection::MissingOrMalformed
+            );
+            assert_eq!(cut_legacy_envelope(body, Some(&CLAUDE_CODE)), None);
+        }
+        assert_eq!(
+            project_legacy(&json!({})),
+            LegacyModelProjection::Parts(vec![text("{}")])
+        );
+
+        let standalone = json!({"rows": "x".repeat(60 * 1024)});
+        assert!(cut_legacy(&standalone).is_some());
+        assert_eq!(cut_legacy_envelope(&standalone, None), None);
+        assert_eq!(
+            project_legacy_envelope(&standalone),
+            LegacyModelProjection::MissingOrMalformed
+        );
+
+        let body = legacy_envelope(&"x".repeat(51_201), Some(&standalone), true);
+        let (reply, omitted) = cut_legacy_envelope(&body, None).unwrap();
+        assert_eq!(omitted, ResultCut::new(0, 1));
+        assert_eq!(project(&reply), [text("x".repeat(51_200)), note_line(0, 1)]);
+        assert_eq!(project_legacy_envelope(&body), project_legacy(&body));
+    }
+
     #[test]
     fn tool_result_limit_is_inclusive_and_discards_whole_output() {
         let mut result = ToolResult::new(vec![ContentPart::text("é".repeat(32_768))]);
+        assert_eq!(typed_size_error(&result), None);
         assert!(!enforce(&mut result));
         result.content.push(ContentPart::text("!"));
+        let error = typed_size_error(&result).unwrap();
+        assert_eq!(error.reason, "tool_result_too_large");
+        assert_eq!(error.bytes, 65_537);
+        assert_eq!(error.limit, 65_536);
         assert!(enforce(&mut result));
         assert_eq!(result.content, vec![ContentPart::text(OUTPUT_DISCARDED)]);
         assert_eq!(result.is_error, Some(true));
-        assert_eq!(result.structured_content.as_ref().unwrap()["bytes"], 65_537);
-        assert_eq!(result.structured_content.as_ref().unwrap()["limit"], 65_536);
+        assert_eq!(result.structured_content, None);
         assert!(result.held.is_none());
         assert!(!legacy_oversized(&Value::String("x".repeat(65_536))));
         assert!(legacy_oversized(&Value::String("x".repeat(65_537))));
@@ -1064,6 +1381,24 @@ mod tests {
         assert_eq!(result.held.unwrap().reason, "person_wait");
         assert_eq!(result.is_error, None);
         assert_eq!(result.error_code, None);
+    }
+
+    #[test]
+    fn deprecated_typed_discard_preserves_program_data() {
+        for held in [None, Some(result::HeldReply::new("running"))] {
+            for program in [
+                None,
+                Some(json!({"rows": [1, 2]}).as_object().unwrap().clone()),
+            ] {
+                let mut reply = ToolResult::new(vec![text("x".repeat(65_537))]);
+                reply.held = held.clone();
+                reply.structured_content = program.clone();
+                assert_eq!(typed_size_error(&reply), Some(SizeError::new(65_537)));
+                assert!(enforce(&mut reply));
+                assert_eq!(reply.structured_content, program);
+                assert_eq!(reply.held, held);
+            }
+        }
     }
 
     #[test]

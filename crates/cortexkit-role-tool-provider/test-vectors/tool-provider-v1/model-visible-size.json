@@ -1,5 +1,5 @@
 {
-  "_about": "Model-visible size and line count of tool results (CONTRACT section 4.5), measured on the decoded body. `results` are tool-result/v1 replies with their exact size in `bytes` and their line count in `lines`; `legacy` are legacy-format bodies (any reply not decoded as tool-result/v1). JSON values count by their RFC 8785 (JCS) length and as one line. A text's lines are its `\\n` characters plus one when it is non-empty and doesn't end with `\\n`; a `\\r` ends no line. `boundary` cases build a one-part text reply from `text_unit` repeated `repeat` times, so the file stays small; `over` says whether it exceeds the inclusive `limit` of 51,200 bytes or the inclusive `line_limit` of 2,000 lines.",
+  "_about": "Model-visible size and line count of decoded tool results (CONTRACT section 4.5). `results` are negotiated tool-result/v1 replies; `legacy` are legacy-format bodies. Only standalone JSON values count by their RFC 8785 (JCS) length and as one line. Legacy envelopes count only their selected parts, and missing or malformed payloads count zero. A text's lines are its `\\n` characters plus one when it is non-empty and doesn't end with `\\n`; a `\\r` ends no line. `boundary` cases build one text part from `text_unit` repeated `repeat` times for both formats; `over` says whether it exceeds either inclusive limit.",
   "limit": 51200,
   "line_limit": 2000,
   "results": [
@@ -303,6 +303,60 @@
         "t": "a\nb\nc"
       },
       "bytes": 15,
+      "lines": 1
+    },
+    {
+      "name": "legacy_envelope_counts_only_decoded_content",
+      "body": {
+        "content": [{"type": "text", "text": "a\"b\n€"}],
+        "structuredContent": {"rows": ["not model input"]},
+        "errorCode": "tool_failed",
+        "isError": true,
+        "output": "not the selected text"
+      },
+      "bytes": 7,
+      "lines": 2
+    },
+    {
+      "name": "an_unselected_output_string_is_not_model_text",
+      "body": {"output": "not the selected text"},
+      "bytes": 0,
+      "lines": 0
+    },
+    {
+      "name": "malformed_content_cannot_fall_back_to_output",
+      "body": {"content": null, "output": "not the selected text"},
+      "bytes": 0,
+      "lines": 0
+    },
+    {
+      "name": "program_only_envelope_has_no_model_payload",
+      "body": {"structuredContent": {"rows": ["not model input"]}},
+      "bytes": 0,
+      "lines": 0
+    },
+    {
+      "name": "empty_content_is_valid_and_counts_nothing",
+      "body": {"content": [], "structuredContent": {"rows": ["not model input"]}},
+      "bytes": 0,
+      "lines": 0
+    },
+    {
+      "name": "unsupported_part_invalidates_the_payload",
+      "body": {"content": [{"type": "text", "text": "hello"}, {"type": "future", "data": "not model input"}]},
+      "bytes": 0,
+      "lines": 0
+    },
+    {
+      "name": "typed_legacy_media_counts_nothing",
+      "body": {"content": [{"type": "image", "mimeType": "image/png", "data": "AA==", "width": 1, "height": 1, "alt": "one\ntwo"}]},
+      "bytes": 0,
+      "lines": 0
+    },
+    {
+      "name": "dimensionless_legacy_media_does_not_hide_accompanying_text",
+      "body": {"content": [{"type": "image", "mimeType": "image/png", "data": "AA=="}, {"type": "text", "text": "hello world"}]},
+      "bytes": 11,
       "lines": 1
     }
   ],

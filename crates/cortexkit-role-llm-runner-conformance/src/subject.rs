@@ -836,7 +836,7 @@ pub enum ScriptedToolOutcome {
     /// Answer the call with a failed reply that is not in `tool-result/v1`.
     /// `body` is the complete legacy JSON object, including `isError: true`.
     /// The adapter passes the object unchanged, without another wrapper,
-    /// because the cut measures its canonical JSON. An adapter whose
+    /// so the runner can select the output it sends to the model. An adapter whose
     /// provider can't send it returns an error from
     /// [`LlmRunnerSubject::set_scripted_tool_outcome`], and a case that needs
     /// it is then inapplicable.
@@ -2077,6 +2077,14 @@ pub trait LlmRunnerSubject: Harness {
         ))
     }
 
+    /// Whether the model protocol represents tool-result failure explicitly.
+    /// Return `false` only for text-only tool results without an error bit.
+    /// The program-data cases then require [`Self::stored_tool_result_is_error`].
+    /// Do not synthesize a model-side error bit from text or stored status.
+    fn model_reports_tool_result_status(&self) -> bool {
+        true
+    }
+
     /// Every raw model-request body for a session, including its forks, in
     /// receipt order across restarts. Capture at the model boundary, never
     /// reconstruct from a plan, digest or runner reply. Required by `ForkAnswer`
@@ -2949,12 +2957,30 @@ pub trait LlmRunnerSubject: Harness {
         None
     }
 
+    /// Return a matching result's native stored error bit from a real
+    /// `session.read` message, including for whole (uncut) results. Return
+    /// `None` for unrelated messages or missing status. Decode the stored
+    /// result, never use its text, display row, script or model request.
+    /// Used only by the program-data cases when the model protocol lacks the bit.
+    fn stored_tool_result_is_error(&self, _message: &Value, _tool_call_id: &str) -> Option<bool> {
+        None
+    }
+
     /// The host's own limit for failed results that the runner cuts to
     /// (llm-runner §11.3.1), for example
     /// `tool_result_limit::CLAUDE_CODE_TEXT_ERROR_LIMIT`. Required by
     /// [`Capability::ToolResultHostLimit`]: a case gated on it fails when
     /// this returns `None`.
     fn host_error_limit(
+        &self,
+    ) -> Option<cortexkit_role_llm_runner::tool_result_limit::HostErrorLimit> {
+        None
+    }
+
+    /// The host's own cap on successful text-only results, when it applies
+    /// one. Report the unit, limit and joiner at the host boundary; `None`
+    /// leaves successful results subject only to the shared limits.
+    fn host_success_limit(
         &self,
     ) -> Option<cortexkit_role_llm_runner::tool_result_limit::HostErrorLimit> {
         None

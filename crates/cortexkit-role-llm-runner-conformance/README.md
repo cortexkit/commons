@@ -631,6 +631,45 @@ answers with a `tool-result/v1` error reply (one text part, `isError: true`,
 over-limit message. An adapter whose `set_scripted_tool_outcome` refuses the
 outcome makes that case inapplicable, never failed.
 
+### Program data is not model input
+
+The `tool_result_cut_program_data_*` cases send raw legacy envelopes to the
+runner, paired with absent, small, and 60 KiB `structuredContent` payloads.
+For successful replies `ScriptedToolCall.result` is the provider's body, not
+text for an adapter to quote or wrap. The failed-reply case uses the optional
+`LegacyErrorResult` outcome.
+
+The cases check the resulting tool text and error state at model ingress via
+`model_requests` with `tool_results` populated. Without that observation the
+cases are inapplicable, unless the adapter already requires it for
+`run_tool_calls`. When `raw_model_requests` supplies captures, the kit also
+checks the whole request for the program-data marker, including fields
+outside the tool result. Without raw capture it can check only the observed
+text. The expected cut notes and stored omission counts come from the tool's
+selected text, not its envelope or the display rows.
+
+A model protocol with no tool-result error bit can override
+`model_reports_tool_result_status` to return `false`. The adapter must then
+decode the native status from `session.read` using
+`stored_tool_result_is_error`; the kit requires one matching status for every
+mixed-envelope result, even if it wasn't cut. The kit never infers status
+from text or fills in the observed wire fields from history. It still checks
+the wire text and any observed code and bit across the paired replies, and
+never accepts an observed error bit on a successful result. This fallback
+applies only to the program-data cases.
+
+These live checks cover immediate legacy text results, failures, empty
+content and fixed errors for missing or malformed content. They do not prove
+program-facing delivery, media or part ordering, negotiated mixed replies,
+late replies, import, or replay. A separate shared-cutter test covers intact
+typed program data, error status/code and image placement across the cut.
+The malformed controls include a status-only body, `{}`, a body with only
+`structuredContent`, and a malformed text part. They allow only the fixed
+no-content error and the fixed `outcome_unknown` caution and code rendering.
+A text-only protocol may omit the separate code, but any rendered code suffix
+must be exactly `\ncode: outcome_unknown`. The text must still match across
+paired replies.
+
 ### A host's own limit
 
 A runner that also cuts failed results to its host's own limit (llm-runner
@@ -647,9 +686,10 @@ receives; `None` means the plain message.
 
 `tool_result_cut_host_legacy_error` scripts
 `ScriptedToolOutcome::LegacyErrorResult { body }`, a failed reply not in
-`tool-result/v1`, over the host's limit but within the shared limits, and
-expects exactly what `tool_result_limit::cut_legacy_for_host` keeps, then its
-note. `tool_result_cut_host_refusal_rendered` scripts a `ProviderError` whose
+`tool-result/v1`, over the host's limit but within the shared limits. The
+expected cut passes only the selected `output` string to
+`tool_result_limit::cut_legacy_for_host`, never the wrapper.
+`tool_result_cut_host_refusal_rendered` scripts a `ProviderError` whose
 message is full of quotes, backslashes, control characters, line breaks and
 characters outside the BMP, and expects exactly the message
 `tool_result_limit::cut_refusal_for_host_rendered` gives with the adapter's
@@ -658,6 +698,11 @@ the adapter can't script its outcome. A runner declaring
 `tool_result_host_limit` cuts refusals to its host's limit, so
 `tool_result_cut_refusal`, which expects 51,200 bytes kept, is inapplicable
 to it.
+
+An adapter whose host also caps successful text-only results reports that
+limit through the optional `host_success_limit` hook. The success cases still
+exercise the shared thresholds but expect the shorter host-fitted output and
+note where needed. The default checks the shared limits alone.
 
 The retained `output_refs_snapshot_size` and `output_refs_snapshot_budget`
 cases test their original snapshot thresholds, which can exceed 64 KiB.
