@@ -10771,7 +10771,10 @@ defines the record and where to read it.
 - [pinned] **A send already accepted and queued** stays queued until its own
   run is due. If the same check then fails, the send ends `not_delivered` with
   reason `catalog_withdrawn` (§9), and its run ends `error` with
-  `provider_code: "catalog_withdrawn"` and no model step.
+  `provider_code: "catalog_withdrawn"` and no model step. Both are stored in
+  one durable write, so after a restart `session.send_status` and `run.status`
+  answer both or neither. The run error alone doesn't prove the words never
+  ran: a caller reads the send's own state before it sends them again.
 - [pinned] **A run already started** ends `error` before its next model
   request, with `provider_code: "catalog_withdrawn"` and
   `class: "transient"`. This also applies when the list is verified again under
