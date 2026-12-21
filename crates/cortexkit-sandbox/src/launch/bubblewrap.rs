@@ -142,9 +142,7 @@ fn probe_at(path: &Path, network: NetworkPolicy) -> Result<Option<FailureReason>
         return Ok(None);
     }
     let stderr = String::from_utf8_lossy(&output.stderr);
-    if output.status.code() == Some(1)
-        && stderr.starts_with("bwrap: No permissions to create a new namespace, likely because the kernel does not allow non-privileged user namespaces.")
-    {
+    if output.status.code() == Some(1) && namespaces_blocked(&stderr) {
         return Ok(Some(FailureReason::UserNamespacesBlocked));
     }
     Err(Rejected::rule(format!(
@@ -152,6 +150,29 @@ fn probe_at(path: &Path, network: NetworkPolicy) -> Result<Option<FailureReason>
         stderr.trim_end(),
         output.status
     )))
+}
+
+/// Whether bubblewrap's error says that this computer refuses user namespaces.
+///
+/// bubblewrap has no exit code for this, only text, and the text differs by
+/// release and by what refuses: the kernel setting, the namespace limit, or
+/// AppArmor, which lets the namespace start and then blocks its user map
+/// (the default on Ubuntu since 24.04). Anything else is a real failure.
+fn namespaces_blocked(stderr: &str) -> bool {
+    let Some(message) = stderr.strip_prefix("bwrap: ") else {
+        return false;
+    };
+    let kernel_setting = ["create a new", "create new", "creating new"].iter().any(|verb| {
+        message.starts_with(&format!(
+            "No permissions to {verb} namespace, likely because the kernel does not allow non-privileged user namespaces"
+        ))
+    });
+    kernel_setting
+        || message.starts_with(
+            "Creating new namespace failed, likely because the kernel does not support user namespaces",
+        )
+        || message.starts_with("Creating new namespace failed: nesting depth or /proc/sys/user/max_")
+        || message.trim_end() == "setting up uid map: Permission denied"
 }
 
 fn fallback_profile(
@@ -529,6 +550,44 @@ mod hook_tests {
             .contains("requires a bubblewrap read-only bind"));
         assert!(!started.exists());
         assert_eq!(fs::read(file).unwrap(), b"original");
+    }
+
+    #[test]
+    fn a_refused_user_namespace_is_told_apart_from_a_broken_bubblewrap() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let dir = tempfile::tempdir().unwrap();
+        let bwrap = dir.path().join("bwrap");
+        let probe = |stderr: &str, code: i32| {
+            let script = format!("#!/bin/sh\ncat >&2 <<'EOF'\n{stderr}\nEOF\nexit {code}\n");
+            fs::write(&bwrap, script).unwrap();
+            fs::set_permissions(&bwrap, fs::Permissions::from_mode(0o755)).unwrap();
+            probe_at(&bwrap, NetworkPolicy::Inherit).map_err(|error| error.reason)
+        };
+        let setting = "likely because the kernel does not allow non-privileged user namespaces. On e.g. debian this can be enabled with 'sysctl kernel.unprivileged_userns_clone=1'.";
+        let blocked = Ok(Some(FailureReason::UserNamespacesBlocked));
+        for message in [
+            format!("bwrap: No permissions to create a new namespace, {setting}"),
+            format!("bwrap: No permissions to create new namespace, {setting}"),
+            format!("bwrap: No permissions to creating new namespace, {setting}"),
+            "bwrap: Creating new namespace failed, likely because the kernel does not support user namespaces.  bwrap must be installed setuid on such systems.".into(),
+            "bwrap: Creating new namespace failed: nesting depth or /proc/sys/user/max_*_namespaces exceeded (ENOSPC)".into(),
+            "bwrap: setting up uid map: Permission denied".into(),
+        ] {
+            assert_eq!(probe(&message, 1), blocked, "{message}");
+            assert_eq!(probe(&message, 2), Err(FailureReason::RuleRejected));
+        }
+        for message in [
+            "bwrap: setting up uid map: No space left on device",
+            "bwrap: Can't mkdir /x: Permission denied",
+            "setting up uid map: Permission denied",
+            "bwrap: Unknown option --disable-userns",
+        ] {
+            assert_eq!(
+                probe(message, 1),
+                Err(FailureReason::RuleRejected),
+                "{message}"
+            );
+        }
     }
 
     #[test]

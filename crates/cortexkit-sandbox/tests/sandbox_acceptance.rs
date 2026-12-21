@@ -1136,14 +1136,13 @@ fn bubblewrap_kept_fds_with_network_off() {
         ])
         .output()
         .expect("kept-fd acceptance requires /usr/bin/bwrap");
-    if preflight.status.code() == Some(1)
-        && preflight.stderr.starts_with(b"bwrap: No permissions to create a new namespace, likely because the kernel does not allow non-privileged user namespaces.")
-    {
+    if preflight.status.code() == Some(1) && namespaces_blocked(&preflight.stderr) {
         writeln!(io::stderr(), "Skipping the bubblewrap descriptor handoff: unprivileged user namespaces are unavailable. Testing fail-closed launch instead.").unwrap();
         let file = File::open("/dev/null").unwrap();
         let flags = ["--keep-fd", &file.as_raw_fd().to_string()];
         let bytes = serde_json::to_vec(&profile).unwrap();
-        let (mut child, failure) = launcher(&bytes, Some(&file), &flags, &["/bin/echo", "must not run"]);
+        let (mut child, failure) =
+            launcher(&bytes, Some(&file), &flags, &["/bin/echo", "must not run"]);
         let output = child.output().unwrap();
         drop(child);
         assert_eq!(output.status.code(), Some(78), "{output:?}");
@@ -1153,6 +1152,15 @@ fn bubblewrap_kept_fds_with_network_off() {
     }
     assert!(preflight.status.success(), "{preflight:?}");
     assert_kept_fds(&profile);
+}
+
+/// The refusals of the build servers and of a stock Ubuntu. Another error must
+/// fail the test instead of skipping it.
+#[cfg(target_os = "linux")]
+fn namespaces_blocked(stderr: &[u8]) -> bool {
+    let stderr = String::from_utf8_lossy(stderr);
+    stderr.contains("the kernel does not allow non-privileged user namespaces")
+        || stderr.trim_end() == "bwrap: setting up uid map: Permission denied"
 }
 
 #[cfg(target_os = "linux")]
@@ -1174,9 +1182,7 @@ fn bubblewrap_network_off_blocks_tcp_and_udp() {
         ])
         .output()
         .expect("network-off acceptance requires /usr/bin/bwrap");
-    if preflight.status.code() == Some(1)
-        && preflight.stderr.starts_with(b"bwrap: No permissions to create a new namespace, likely because the kernel does not allow non-privileged user namespaces.")
-    {
+    if preflight.status.code() == Some(1) && namespaces_blocked(&preflight.stderr) {
         writeln!(io::stderr(), "Skipping the TCP/UDP assertions: unprivileged user namespaces are unavailable. Testing fail-closed launch instead.").unwrap();
         assert_network_off_refuses_unavailable_bubblewrap();
         return;

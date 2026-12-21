@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.3.3
+
+- On Linux, report `user_namespaces_blocked` for every way bubblewrap says that
+  this computer refuses user namespaces: the wording of the Ubuntu and Debian
+  packages, a used-up namespace limit, and AppArmor, which blocks them by
+  default on Ubuntu since 24.04. Before, these were reported as
+  `rule_rejected`, so a caller that allows the Landlock fallback refused to
+  start instead of using it.
+
 ## 0.3.2
 
 - Add an opt-in v2 launch envelope without changing `SandboxProfile` or v1
