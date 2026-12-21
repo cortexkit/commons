@@ -529,7 +529,10 @@ On the receiver, before import: compare this Mac's copy with the cut.
     contain. For an append-only stream that is the byte-prefix rule: this
     Mac's bytes are a prefix of the cut's. For a row store, its newest rows
     match the last cut it exported or imported. A ref this participant
-    doesn't hold yet answers `at_cut`.
+    doesn't hold yet answers `at_cut`. Local writes made since the cut also
+    answer `at_cut` when `import` and `activate` leave every one of them
+    unchanged by design. If either would replace, delete or reorder one, the
+    answer is `advanced`.
   - `advanced`: this Mac has data for these refs that the cut doesn't
     contain. That includes host data past an external `check`.
   - `unknown`: the participant cannot tell whether this Mac's copy is at

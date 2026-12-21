@@ -5,6 +5,11 @@ mod support;
 use std::{fs, path::Path, process::Command};
 use tempfile::TempDir;
 
+/// The per-target deadline for tests that are not about deadlines. It only
+/// caps a hang, so it must be far above the slowest launch seen: a target that
+/// normally takes 0.2 s once took 3.6 s on a loaded Windows runner.
+const AMPLE_S: u64 = 60;
+
 struct Fixture(TempDir);
 
 impl Fixture {
@@ -230,7 +235,7 @@ fn broad_baseline_sharing_separates_deadlines_in_either_order() {
 fn broad_cross_target_only_catch_keeps_collateral_and_wrong_test_grading() {
     for runner in runners() {
         let f = Fixture::new("", "assert!(deadline_fixture::guarded());");
-        let rows = f.run(&[3], runner);
+        let rows = f.run(&[AMPLE_S], runner);
         assert_eq!(rows[0]["outcome"], "WRONG_TEST", "{runner}: {rows}");
         assert_eq!(rows[0]["red"], serde_json::json!(["other_guard"]));
         assert_eq!(rows[0]["collateral"]["count"], 1);
@@ -290,7 +295,7 @@ fn broad_retains_explicit_examples_benches_and_qualifies_duplicate_names() {
         }
         f.cmd("git", &["add", "extra.rs", "audit.rs"]);
         let rows = f.run_selected(
-            &[3],
+            &[AMPLE_S],
             runner,
             "--test own --example extra --bench audit",
             "features = ['audit']\nignored = 'include'",
@@ -334,7 +339,7 @@ fn main() {
 }
 "#).unwrap();
     f.cmd("git", &["add", "custom.rs"]);
-    let rows = f.run(&[3], "cargo");
+    let rows = f.run(&[AMPLE_S], "cargo");
     assert_eq!(rows[0]["outcome"], "CAUGHT_BROADLY", "{rows}");
     assert!(
         rows[0]["targets"]
@@ -433,7 +438,7 @@ else:
     let mut paths = vec![bin];
     paths.extend(std::env::split_paths(&std::env::var_os("PATH").unwrap()));
     let path = std::env::join_paths(paths).unwrap();
-    let rows = f.run_configured(&[3], "cargo", "--test own", "", |command| {
+    let rows = f.run_configured(&[AMPLE_S], "cargo", "--test own", "", |command| {
         command.env("PATH", path);
     });
     let row = &rows[0];

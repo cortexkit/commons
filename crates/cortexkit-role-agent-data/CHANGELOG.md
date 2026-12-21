@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Contract text only (§7.6): `diverged` answers `at_cut` for local writes
+  made since the cut when `import` and `activate` leave every one of them
+  unchanged by design, and `advanced` when either would replace, delete or
+  reorder one.
 - Contract text only (§7.6): a store declared `shared_merged` merges at
   `activate` (the union of staged and current data, in one atomic step,
   never removing local data the cut lacks) instead of forking. `diverged`
