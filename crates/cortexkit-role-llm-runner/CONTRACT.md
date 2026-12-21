@@ -2274,8 +2274,13 @@ closes that gap.
   `include_display_facts`) and on its display row's `tool_call` part (§4.7).
   They have the values of that call's live `tool_finished` event (§7.1):
   `outcome` is the same open string (`live::tool_outcomes`), and
-  `output_bytes` the byte length of the result's content uncut. A call still
-  running carries none of the three.
+  `output_bytes` the size of the result as the runner recorded it: after any
+  cut the runner makes when it takes the result in, and before a display row
+  is clipped. A call still running carries none of the three.
+- [pinned] `call_outcomes.older_calls`: the group promises all three only for
+  a call whose end this runner records while it declares the group. An older
+  call or one imported from another runner keeps the facts it has, and a
+  missing one still means unknown. The runner never fills it in later.
 - [pinned] `call_outcomes.recorded_first`: the runner stores the three facts
   durably before it publishes the call's `tool_finished`. Every read that
   starts after the event carries them, whether or not the entry holding the
@@ -2288,8 +2293,8 @@ closes that gap.
   them moves `session.head`'s `updated_at`, and leaves `history_version`,
   ordinals, message bytes, digests, the entry that later holds the results and
   every model request as they were.
-- [pinned] `finished_at` is required here, because the runner records the
-  answer itself. A call that ended without an answer carries `outcome` and
+- [pinned] For such a new call `finished_at` is required, because the runner
+  records the end itself. A call that ended without an answer carries `outcome` and
   `finished_at` for the moment the runner closed it, keeps `unanswered` (§4.7.1),
   and has `output_bytes` 0 unless a synthetic result was stored for the model.
 - [pinned] The group adds no op and no request member. `check_describe` refuses
@@ -10767,7 +10772,9 @@ defines the record and where to read it.
 - [pinned] **A new send** first refreshes a list whose `id` differs. If the
   list is withdrawn, or can't be refreshed, `session.send` is refused
   `catalog_withdrawn` (§12.1) before anything is recorded. The `send_id` is
-  free to use again (§12.1).
+  free to use again (§12.1). This is only for a send the runner has not
+  recorded: a repeated `send_id` it already accepted is answered from its
+  record, as always.
 - [pinned] **A send already accepted and queued** stays queued until its own
   run is due. If the same check then fails, the send ends `not_delivered` with
   reason `catalog_withdrawn` (§9), and its run ends `error` with
