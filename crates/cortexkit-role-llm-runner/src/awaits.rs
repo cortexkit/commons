@@ -420,6 +420,7 @@ mod tests {
             ("account_limit_exhausted", AwaitParty::Caller),
             ("account_selection_refused", AwaitParty::Caller),
             ("transient", AwaitParty::Caller),
+            ("catalog_withdrawn", AwaitParty::Caller),
             ("auth_required", AwaitParty::Person),
             ("request_invalid", AwaitParty::Nobody),
             ("unknown_code", AwaitParty::Nobody),

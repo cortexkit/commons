@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.19.56
+
+- Pin runner 0.10.52, which adds `catalog_withdrawn`.
+
 ## 0.19.55
 
 - Pin the runner 0.10.51 service-level declarations.
