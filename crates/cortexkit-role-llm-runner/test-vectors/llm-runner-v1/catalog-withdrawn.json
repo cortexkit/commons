@@ -23,6 +23,16 @@
       }
     }
   ],
+  "refused_side_questions": [
+    {
+      "name": "the list changed after the base was prepared, so a new base is needed",
+      "code": "catalog_withdrawn",
+      "retryable": true,
+      "detail": {
+        "cause": "model_list_replaced"
+      }
+    }
+  ],
   "runs": [
     {
       "name": "a queued send whose run was due while the list was withdrawn",
@@ -355,6 +365,66 @@
           "message": "The model list could not be checked.",
           "provider_code": "catalog_withdrawn",
           "cause": "trust_record_unreadable"
+        },
+        "awaits": {
+          "party": "caller",
+          "since_ms": 1790000000000
+        }
+      }
+    },
+    {
+      "name": "a queued send that was due while the newly trusted list could not be read",
+      "send_status": {
+        "state": "not_delivered",
+        "run_id": "run-35",
+        "submission_id": "sub-35",
+        "reason": "catalog_withdrawn"
+      },
+      "status": {
+        "state": "error",
+        "error": {
+          "class": "transient",
+          "message": "The new model list could not be read. Nothing was sent.",
+          "provider_code": "catalog_withdrawn",
+          "cause": "model_list_refresh_failed"
+        },
+        "awaits": {
+          "party": "caller",
+          "since_ms": 1790000000000
+        }
+      },
+      "head": {
+        "run_id": "run-35",
+        "state": "error",
+        "awaits": {
+          "party": "caller",
+          "since_ms": 1790000000000
+        }
+      },
+      "last_run_error": {
+        "class": "transient",
+        "provider_code": "catalog_withdrawn"
+      },
+      "subscribe": {
+        "kind": "control",
+        "cursor": {
+          "seq": 35
+        },
+        "run_id": "run-35",
+        "state": "error",
+        "awaits": {
+          "party": "caller",
+          "since_ms": 1790000000000
+        }
+      },
+      "result": {
+        "run_id": "run-35",
+        "state": "error",
+        "error": {
+          "class": "transient",
+          "message": "The new model list could not be read. Nothing was sent.",
+          "provider_code": "catalog_withdrawn",
+          "cause": "model_list_refresh_failed"
         },
         "awaits": {
           "party": "caller",

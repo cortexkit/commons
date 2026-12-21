@@ -10782,7 +10782,9 @@ defines the record and where to read it.
 - [pinned] **A side question** (`session.fork_ask`, §9.20) follows the same
   rule: a repeated `ask_id` is answered from its record, and any other is
   refused `catalog_withdrawn` before anything is recorded, so its `ask_id` is
-  free to use again. The refusal is the same when routing gave it. An ask
+  free to use again. The refusal is the same when routing gave it. If the list
+  changed since the base was prepared, the cause is `model_list_replaced`, and
+  asking again on that base can't work: the caller prepares a new one. An ask
   stopped after one of its requests was already sent keeps the ordinary answer
   with `finish: "model_error"` and the usage of that request.
 - [pinned] **A send already accepted and queued** stays queued until its own
@@ -10803,8 +10805,8 @@ defines the record and where to read it.
   | Cause | When | What helps |
   |---|---|---|
   | absent | the list is withdrawn now | wait for a trusted list |
-  | `model_list_replaced` | the list is trusted, but not the one this run started with; only on a run error | a new send works at once |
-  | `model_list_refresh_failed` | the list is trusted again under another `id`, but the runner could not read it; only on the refusal of a new send | the same send again after a short wait |
+  | `model_list_replaced` | the list is trusted, but not the one the work was prepared with: a run already started, or a side question's prepared base | a new send, or a newly prepared base, works at once |
+  | `model_list_refresh_failed` | the list is trusted again under another `id`, but the runner could not read it: a new send, or a queued send when its run was due | the same words again after a short wait |
   | `trust_record_unreadable` | neither the record nor the catalog itself can answer | wait, and tell the person the model list can't be checked |
 
 - [pinned] **What the caller does.** The code is retryable for the caller only.
@@ -10823,7 +10825,10 @@ defines the record and where to read it.
   code, also for a queued send that is due and for a run already started. The
   person must not read that a list they never had is no longer trusted.
 - [pinned] A catalog that serves no trust record is older than this section.
-  The runner then works as it did before.
+  The runner then works as it did before. Work already prepared under an `id`
+  is the exception: if the catalog was replaced by an older one, that work
+  stops with cause `model_list_replaced` and never continues on a list without
+  an `id`.
 - [pinned] `test-vectors/llm-runner-v1/catalog-withdrawn.json` has the exact
   answers for each case: the refused send, the queued send, a run stopped after
   one step, a replaced list and an unreadable record. Callers' readers accept

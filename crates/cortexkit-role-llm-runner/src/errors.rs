@@ -946,15 +946,16 @@ pub mod tool_result_reasons {
 /// Named top-level `cause` values for `host_refused` and `catalog_withdrawn`
 /// run errors. Causes remain open strings so future values can be decoded.
 pub mod causes {
-    /// The model list is trusted, but it is not the list this run started with.
-    /// A new send works at once (§14.8).
+    /// The model list is trusted, but it is not the list this run or side
+    /// question was prepared with. New work succeeds at once (§14.8).
     pub const MODEL_LIST_REPLACED: &str = "model_list_replaced";
     /// Neither the trust record nor the model catalog can say whether the list
     /// is trusted (§14.8).
     pub const TRUST_RECORD_UNREADABLE: &str = "trust_record_unreadable";
 
     /// The model list is trusted again, but the runner could not read it yet, so
-    /// it refused a new send. The same send can work after a short wait.
+    /// a new or queued send did not run. The same words can work after a short
+    /// wait (§14.8).
     pub const MODEL_LIST_REFRESH_FAILED: &str = "model_list_refresh_failed";
     /// The host cannot read an attachment carried by the send.
     pub const ATTACHMENT_UNREADABLE: &str = "attachment_unreadable";
@@ -1629,6 +1630,14 @@ mod catalog_withdrawn_tests {
             assert_eq!(detail.cause.as_deref(), cause, "{name}");
         }
 
+        let [stale_base] = vectors::cases(&file, "refused_side_questions").as_slice() else {
+            panic!("one refused side question");
+        };
+        assert_eq!(stale_base["code"], CATALOG_WITHDRAWN);
+        let detail: CatalogWithdrawnDetail =
+            vectors::round_trip("stale base", &stale_base["detail"]);
+        assert_eq!(detail.cause.as_deref(), Some(causes::MODEL_LIST_REPLACED));
+
         let runs = vectors::cases(&file, "runs");
         // The cause, whether a step ran, and whether the send never ran.
         let expected = [
@@ -1636,6 +1645,7 @@ mod catalog_withdrawn_tests {
             (None, true, false),
             (Some(causes::MODEL_LIST_REPLACED), true, false),
             (Some(causes::TRUST_RECORD_UNREADABLE), true, false),
+            (Some(causes::MODEL_LIST_REFRESH_FAILED), false, true),
         ];
         assert_eq!(runs.len(), expected.len());
         for (case, (cause, stepped, never_ran)) in runs.iter().zip(expected) {
