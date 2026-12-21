@@ -832,6 +832,9 @@ fn report_landlock(
     if rules.is_some_and(|rules| !rules.loopback_tcp_connect_allow.is_empty()) {
         unenforced.push("loopback_tcp_connect_allow".into());
     }
+    if rules.is_some_and(|rules| rules.deny_app_launch) {
+        unenforced.push("app_launch".into());
+    }
     if applied.yama_same_uid_exposed {
         unenforced.push("proc_same_uid_exposure".into());
     }
@@ -892,6 +895,7 @@ fn sandbox_v2_direct_reports_unsupported_network_rules() {
             vec![],
         )],
         loopback_tcp_connect_allow: vec![4200],
+        deny_app_launch: true,
         ..Default::default()
     };
     let applied = landlock_backend::AppliedLandlock {
@@ -908,7 +912,8 @@ fn sandbox_v2_direct_reports_unsupported_network_rules() {
         [
             "unix_socket_connect",
             "loopback_tcp_connect_deny",
-            "loopback_tcp_connect_allow"
+            "loopback_tcp_connect_allow",
+            "app_launch"
         ]
     );
 }

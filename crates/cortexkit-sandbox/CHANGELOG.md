@@ -2,6 +2,9 @@
 
 ## 0.3.3
 
+- Add the opt-in v2 rule `deny_app_launch`: on macOS the target can't open apps,
+  files or links through the system, or send Apple events. Linux reports it as
+  unenforced (`app_launch`). Older launchers refuse an envelope that contains it.
 - On Linux, report `user_namespaces_blocked` for every way bubblewrap says that
   this computer refuses user namespaces: the wording of the Ubuntu and Debian
   packages, a used-up namespace limit, and AppArmor, which blocks them by

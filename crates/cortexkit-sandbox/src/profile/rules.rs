@@ -64,6 +64,11 @@ pub struct SandboxOptionalRules {
     /// Seatbelt. Linux requires a read-only bind and refuses if it cannot apply it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub read_only_files: Vec<PathBuf>,
+    /// Seatbelt denies asking macOS to open an app, file or link, and sending
+    /// Apple events: what macOS starts on request doesn't inherit the sandbox.
+    /// Linux reports it as unenforced; hide the session bus there instead.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub deny_app_launch: bool,
 }
 
 impl SandboxOptionalRules {

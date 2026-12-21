@@ -175,6 +175,10 @@ let bytes = serde_json::to_vec(&rules.with_profile(&profile))?;
   beneath enclosing path rules. Each `read_only_files` entry must already
   exist as a regular file, not a symlink. The exception does not make
   neighboring files readable.
+- `deny_app_launch` stops the target from opening an app, a file or a link
+  through macOS and from sending Apple events. What macOS starts on request
+  doesn't inherit the target's sandbox, so set it unless the target needs
+  `open`. On Linux, hide the session bus with `linux_mounts` instead.
 - Linux retains `linux_mounts.allowed_sockets` for exact socket mount
   exceptions. It does not impose Unix connect-time or loopback port rules.
   Unsupported requests are reported, and a loopback allow does not reopen

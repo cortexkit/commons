@@ -1,4 +1,6 @@
 (deny network-outbound (require-all (remote unix-socket (path-regex #"^/fixture/task/call-[^/]*/endpoint[.]sock$")) (require-not (path "/fixture/task/call-own/endpoint.sock"))))
+(deny lsopen)
+(deny appleevent-send)
 (deny network-outbound (remote tcp "localhost:4100"))
 (deny network*)
 (allow network-outbound (remote tcp "localhost:4200"))
