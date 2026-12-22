@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.11
+
+- Contract text: an expired hold with an estimate and a request of unknown
+  price counts its estimate only when a paid call was reported that the owner
+  can't price. 0.1.10 said that the estimate always counts. No code or sample
+  changes.
+
 ## 0.1.10
 
 - A spender may extend a hold by a request whose price it can't know, while the

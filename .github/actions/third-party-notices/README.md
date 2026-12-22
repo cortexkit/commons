@@ -63,6 +63,7 @@ files that a build script downloads.
    | `attribution` | Only for CC-BY-4.0: name the authors and say what you changed |
    | `feature` | Optional, only for crates: list the part only if this Cargo feature is enabled |
    | `file`, `public_source` | Only for [a single file under the LGPL](#a-single-file-under-the-lgpl) |
+   | `rebuild`, `public_source` | Only for [a library under the LGPL](#a-library-under-the-lgpl) |
 
    For OFL-1.1, the text must include the font's own copyright line.
 
@@ -121,7 +122,8 @@ license and repository. Otherwise list them in `components.json`.
 
 ### A single file under the LGPL
 
-The LGPL isn't accepted for a crate or a library. You can list one file under
+The LGPL isn't accepted for a crate, and for a library only
+[with instructions](#a-library-under-the-lgpl). You can list one file under
 LGPL-2.1-or-later, such as a protocol description that your build generates code
 from. Set `file` to its name and `public_source` to your program's public
 repository. The text must be the full LGPL.
@@ -143,6 +145,31 @@ public, so anyone can rebuild it with a changed version of the file. **Don't
 release a program with such an entry while its repository is private.** The step
 can't check that. The same goes for aarch64 Linux programs linked by Zig, which
 contain [one such file](#what-build-tools-link-in).
+
+### A library under the LGPL
+
+A program that contains a whole library under the LGPL must let people use it with
+their own changed copy of that library. Linking it into the program is allowed if you
+tell them how. First ask the owner of the product. Then list the library with its
+license, LGPL-2.0-or-later or LGPL-2.1-or-later, and two more fields:
+
+```json
+{
+  "name": "TinyCC",
+  "version": "05f0fafaa3be",
+  "license": "LGPL-2.0-or-later",
+  "source": "https://github.com/example/tinycc/tree/05f0fafaa3be",
+  "text_file": "texts/tinycc.txt",
+  "public_source": "https://github.com/cortexkit/example",
+  "rebuild": "notes/lgpl.txt"
+}
+```
+
+`rebuild` is a text file that you write. It says where the exact source of the library
+is, including your changes to it, and how to build the program with another copy. It
+must contain both links, `source` and `public_source`. Several libraries can share one
+file; the notices show it once. **Follow the steps yourself before a release, and don't
+release the program while its repository is private.** The step can't check either.
 
 ## Set up a crate that contains other people's work
 
@@ -233,8 +260,13 @@ exact text, pinned by checksum. Any other text or `LicenseRef-` is refused.
 |---|---|
 | `CC-BY-4.0`, for data such as recordings | [legalcode.txt](https://creativecommons.org/licenses/by/4.0/legalcode.txt). The entry also needs `attribution` |
 | `GPL-3.0-or-later WITH GCC-exception-3.1`, for GCC's runtime libraries | [COPYING.RUNTIME](https://github.com/gcc-mirror/gcc/blob/releases/gcc-14.2.0/COPYING.RUNTIME) |
+| `LicenseRef-Dijkstra-Sqrt-Public-Domain` | [common_audio/third_party/spl_sqrt_floor/LICENSE](https://webrtc.googlesource.com/src/+/95554e4a0c5c343fdc989387d9d0ce18e2a2294b/common_audio/third_party/spl_sqrt_floor/LICENSE) in WebRTC |
 | `LicenseRef-Kimi-K2-Modified-MIT` | `data/LICENSE.kimi` in `cortexkit-tokens` |
 | `LicenseRef-NVIDIA-CUDA-Toolkit-EULA`, NVIDIA's own terms for the parts of the CUDA Toolkit in a program. Not an open-source license | `LICENSE` in NVIDIA's [libnvvm 13.2.78 archive](https://developer.download.nvidia.com/compute/cuda/redist/libnvvm/windows-x86_64/libnvvm-windows-x86_64-13.2.78-archive.zip) |
+| `LicenseRef-Ooura-FFT` | [common_audio/third_party/ooura/LICENSE](https://webrtc.googlesource.com/src/+/95554e4a0c5c343fdc989387d9d0ce18e2a2294b/common_audio/third_party/ooura/LICENSE) in WebRTC |
+| `LicenseRef-PFFFT-FFTPACK` | [pffft/LICENSE](https://chromium.googlesource.com/chromium/src/third_party/+/8a83e63525b495aa7f35648a3b4b676279deb864/pffft/LICENSE) in Chromium, used by WebRTC |
+| `LicenseRef-SpanDSP-G711-Public-Domain` | [modules/third_party/g711/LICENSE](https://webrtc.googlesource.com/src/+/95554e4a0c5c343fdc989387d9d0ce18e2a2294b/modules/third_party/g711/LICENSE) in WebRTC |
+| `LicenseRef-SpanDSP-G722-Public-Domain-CMU` | [modules/third_party/g722/LICENSE](https://webrtc.googlesource.com/src/+/95554e4a0c5c343fdc989387d9d0ce18e2a2294b/modules/third_party/g722/LICENSE) in WebRTC |
 | `LicenseRef-XZ-Utils-Public-Domain` | `COPYING` in the `liblzma-sys` package |
 
 The Rust standard library section uses the active toolchain's

@@ -106,6 +106,7 @@ pub mod fields {
     pub const INCLUDE_RICH_UI: &str = "include_rich_ui";
     /// The `session.read` opt-in to each assistant entry's reply method.
     pub const INCLUDE_REPLY_METHOD: &str = "include_reply_method";
+    pub const INCLUDE_SEALED: &str = "include_sealed";
     pub const INCLUDE_DISPLAY_FACTS: &str = "include_display_facts";
 }
 
@@ -218,6 +219,9 @@ pub struct ReadRequest {
     /// runner declaring `reply_method`; absent means `false`.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub include_reply_method: bool,
+    /// Allow a page of closed rows. Send only to a runner declaring `sealed_history`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub include_sealed: bool,
     /// Add client ids, creation/completion times, reasoning summaries and per-call times
     /// beside message bodies. Only served by a runner declaring
     /// `read_display_facts`; absent means false.
@@ -320,6 +324,16 @@ impl ReadRequest {
         self
     }
 
+    pub fn with_include_sealed(mut self, include_sealed: bool) -> Self {
+        self.include_sealed = include_sealed;
+        self
+    }
+
+    /// The field an `invalid_params` refusal names when the group is undeclared.
+    pub fn check_include_sealed<S: AsRef<str>>(&self, groups: &[S]) -> Result<(), &'static str> {
+        crate::sealed::check_include_sealed(self.include_sealed, groups)
+    }
+
     /// The field an `invalid_params` refusal names when the request asks
     /// for display facts without the declared group.
     pub fn check_display_facts<S: AsRef<str>>(&self, groups: &[S]) -> Result<(), &'static str> {
@@ -420,6 +434,9 @@ pub struct ReadPage {
     /// yet.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub head: Option<Map<String, Value>>,
+    /// Closed pages use [`crate::sealed::row_shapes::BROCA`]; absent on ordinary pages.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub row_shape: Option<String>,
 }
 
 impl ReadPage {
@@ -436,6 +453,7 @@ impl ReadPage {
             incarnation: incarnation.into(),
             next_from_ordinal: None,
             head: None,
+            row_shape: None,
         }
     }
 
@@ -445,6 +463,11 @@ impl ReadPage {
 
     pub fn with_next_from_ordinal(mut self, next_from_ordinal: u64) -> Self {
         self.next_from_ordinal = Some(next_from_ordinal);
+        self
+    }
+
+    pub fn with_row_shape(mut self, row_shape: impl Into<String>) -> Self {
+        self.row_shape = Some(row_shape.into());
         self
     }
 
@@ -605,8 +628,8 @@ pub struct ReadMessage {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub created_at: Option<u64>,
     /// When the host recorded this assistant message's finish, in Unix epoch
-    /// milliseconds. Only with `include_display_facts`, where an assistant
-    /// entry must carry it once the host recorded a finish time. Absent while
+    /// milliseconds. Served on closed rows and with `include_display_facts`,
+    /// where an assistant entry carries any recorded finish time. Absent while
     /// the message is unfinished, when no finish was recorded, and on other
     /// roles. A later read may gain it without changing stored message bytes or
     /// content digests.
@@ -633,7 +656,7 @@ pub struct ReadMessage {
     /// with `include_display_facts` on a runner declaring `read_display_facts`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub host_frames: Option<Vec<crate::attribution::HostFrame>>,
-    /// One item per tool call, in call order, only with `include_display_facts`.
+    /// One item per tool call, in call order, on closed rows and with `include_display_facts`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tool_times: Vec<ToolTime>,
     /// Host-written user, assistant or native synthetic parts in stored part order,
@@ -813,7 +836,8 @@ pub struct NoticeFact {
     /// The carrying call's key. Readers place a `tool_result` notice under it.
     pub call_key: String,
     /// The attested module id of the runner that minted this imported call's key.
-    /// Only with `call_identity`; absent for the serving runner's own calls (§9.16).
+    /// Only with `call_identity` on ordinary rows; absent for the serving runner's
+    /// own calls there (§9.16). Always named for calls on closed rows (§9.31).
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
@@ -939,10 +963,13 @@ pub struct ToolTime {
     /// tool name in the served `message`; never empty (CONTRACT §4.2).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
+    /// On a closed row, the model provider ran this call itself (§9.31).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub provider_executed: bool,
 }
 
 impl ToolTime {
-    /// Name the other runner that minted the call's key; never set for local calls.
+    /// Name the source runner; omit local carriers only on ordinary rows.
     pub fn with_call_carrier(mut self, call_carrier: impl Into<String>) -> Self {
         self.call_carrier = Some(call_carrier.into());
         self
@@ -960,7 +987,13 @@ impl ToolTime {
             call_carrier: None,
             schema_pin: None,
             name: None,
+            provider_executed: false,
         }
+    }
+
+    pub fn with_provider_executed(mut self, provider_executed: bool) -> Self {
+        self.provider_executed = provider_executed;
+        self
     }
 
     pub fn with_started_at(mut self, started_at: u64) -> Self {

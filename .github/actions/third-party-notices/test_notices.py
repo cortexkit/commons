@@ -853,15 +853,16 @@ checksum = "{checksum}"
                                                             public_source=PROJECT)], lgpl)
         self.assertNotIn("warning:", self.generate_with_log()[1])
 
-    def test_lgpl_is_accepted_only_for_a_listed_file(self):
+    def test_a_listed_file_under_the_lgpl_needs_a_public_repository(self):
         self.workspace([])
         lgpl = buildtools.LGPL_FILE.read_text(encoding="utf-8")
         entry = self.component("KDE blur.xml", license_id=buildtools.LGPL, file="blur.xml", public_source=PROJECT)
         self.write_components(self.licenses, [entry], lgpl)
         self.assertIn(f"build steps of this program are public at {PROJECT}, so anyone can rebuild it with a changed "
                       "version of blur.xml.", self.generate())
-        for change, error in (({"file": None}, "license LGPL-2.1-or-later is not accepted; only a single file"),
-                              ({"public_source": None}, "public_source belongs to a single file"),
+        for change, error in (({"file": None}, "license LGPL-2.1-or-later is not accepted; a listed library needs rebuild"),
+                              ({"public_source": None}, "public_source belongs to a file or library"),
+                              ({"rebuild": "guide.txt"}, "rebuild belongs to a library"),
                               ({"public_source": "private"}, "public_source must be an HTTP"),
                               ({"license": "LGPL-3.0-or-later"}, "license LGPL-3.0-or-later is not accepted")):
             with self.subTest(change=change):
@@ -869,6 +870,33 @@ checksum = "{checksum}"
                 self.write_components(self.licenses, [changed], lgpl)
                 self.refuses(error)
         self.write_components(self.licenses, [entry], "See the LGPL.")
+        self.refuses("needs the full text of the GNU Lesser General Public License")
+
+    def test_a_listed_library_under_the_lgpl_needs_instructions_for_a_changed_copy(self):
+        self.workspace([])
+        lgpl = buildtools.LGPL_FILE.read_text(encoding="utf-8").replace("GNU LESSER", "GNU LIBRARY")
+        parts = [self.component(name, license_id="LGPL-2.0-or-later", public_source=PROJECT, rebuild="guide.txt")
+                 for name in ("engine", "compiler")]
+        guide = "\n".join([*(part["source"] for part in parts), PROJECT, "Build it like this."])
+        self.write_components(self.licenses, parts, lgpl)
+        self.refuses("missing text file: .*guide.txt")
+        (self.licenses / "guide.txt").write_text(guide, encoding="utf-8")
+        output = self.generate()
+        self.assertEqual(output.count("[How to do that](#rebuild-1)"), 2)
+        self.assertEqual(output.count("Build it like this."), 1)
+        self.assertIn('<a id="rebuild-1"></a>', output)
+        for change, error in (({"rebuild": None}, "a listed library needs rebuild and public_source"),
+                              ({"public_source": None}, "public_source belongs to a file or library"),
+                              ({"public_source": "https://example.com/other"}, "guide.txt must name https://example.com/other"),
+                              ({"source": "https://example.com/other"}, "guide.txt must name https://example.com/other"),
+                              ({"license": "LGPL-3.0-or-later"}, "license LGPL-3.0-or-later is not accepted"),
+                              ({"license": "GPL-2.0-or-later"}, "license GPL-2.0-or-later is not accepted"),
+                              ({"license": "MIT"}, "public_source belongs to a file or library")):
+            with self.subTest(change=change):
+                changed = {key: value for key, value in {**parts[0], **change}.items() if value is not None}
+                self.write_components(self.licenses, [changed], lgpl)
+                self.refuses(error)
+        self.write_components(self.licenses, parts, "See the LGPL.")
         self.refuses("needs the full text of the GNU Lesser General Public License")
 
     def test_lgpl_crate_is_refused(self):

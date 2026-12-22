@@ -212,8 +212,10 @@ never zero, and a spender that knows a price always sends it.
   other on one hold, each under its own `request_id`, also when the hold was
   placed without one.
 - **[pinned]** If a hold that has both kinds expires with no usage report, the
-  owner records its estimates as counted spend, as for any hold, and also that a
-  part of the amount is unknown.
+  owner records spend of unknown amount. Its estimates count only as for any
+  hold: when a paid call was reported for it that the owner can't price.
+  Silence alone means that nothing was bought, and a report that comes later
+  is still matched and counted.
 - **[pinned]** Readers first: a spender sends it only while the owner lists
   `budget-unpriced/v1`. An older owner refuses it as `malformed`. Without that
   capability the spender proceeds as for an absent owner ("When the owner is

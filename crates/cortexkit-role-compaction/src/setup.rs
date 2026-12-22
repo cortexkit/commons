@@ -81,6 +81,9 @@ pub struct SetupRequest {
     /// The newest transcript entry, absent for an empty transcript.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub newest: Option<Cursor>,
+    /// The last entry served with sealed part ids, only with sealed history.
+    #[serde(default, deserialize_with = "crate::optional_sealed_through")]
+    pub sealed_through: Option<crate::SealedThrough>,
     /// The runner's clock, in milliseconds since the Unix epoch.
     #[serde(deserialize_with = "crate::integer::required")]
     pub now: u64,
@@ -234,6 +237,7 @@ impl SetupRequest {
             now,
             applied_view: None,
             newest: None,
+            sealed_through: None,
         }
     }
 
@@ -301,6 +305,11 @@ impl SetupRequest {
         self.newest = Some(newest);
         self
     }
+
+    pub fn with_sealed_through(mut self, through: crate::SealedThrough) -> Self {
+        self.sealed_through = Some(through);
+        self
+    }
 }
 
 impl Serialize for SetupRequest {
@@ -310,7 +319,8 @@ impl Serialize for SetupRequest {
                 required preset, optional child_harness, required model,
                 optional accepts_images, optional view_anchor, optional limits,
                 required context_window, required output_reserve, required rules,
-                required detects, optional applied_view, optional newest, required now])
+                required detects, optional applied_view, optional newest,
+                optional sealed_through, required now])
     }
 }
 

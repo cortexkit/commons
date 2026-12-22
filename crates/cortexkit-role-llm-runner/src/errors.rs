@@ -3,8 +3,8 @@
 //! writes into a tool result or a run's terminal.
 //!
 //! Codes are open strings on the wire: a consumer that meets a code it does
-//! not know treats it as a terminal refusal of that one request. Only the
-//! codes [`is_retryable`] names are plain retries with the same request.
+//! not know treats it as a terminal refusal of that one request. Use
+//! [`is_retryable_with_detail`] to decide whether to repeat the same request.
 //! Separately, [`is_account_wait`] names send refusals and run errors that
 //! hold the work for an account or allow moving it to another model, never fail it.
 //! Every other refusal is an answer, and retrying it unchanged meets the
@@ -16,6 +16,8 @@
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+
+use crate::sealed::SealedThrough;
 
 /// Named runner-side run error classes. Classes remain open strings.
 pub mod run_error_classes {
@@ -676,6 +678,99 @@ pub const HARNESS_MOVE_CONFLICT: &str = "harness_move_conflict";
 /// `harness_move.abort` after the coordinator started the new session.
 pub const HARNESS_MOVE_STARTED: &str = "harness_move_started";
 
+pub const SEALED_HISTORY_REQUIRED: &str = "sealed_history_required";
+pub const SEALED_HISTORY_UNAVAILABLE: &str = "sealed_history_unavailable";
+pub const HARNESS_MOVE_NUMBERING_DIFFERS: &str = "harness_move_numbering_differs";
+pub const MESSAGE_ID_REPEATED: &str = "message_id_repeated";
+pub const UNDO_PAST_SEALED: &str = "undo_past_sealed";
+pub const SESSION_LEFT: &str = "session_left";
+pub const SESSION_NOT_FROZEN: &str = "session_not_frozen";
+pub const SEALED_PART_IN_USE: &str = "sealed_part_in_use";
+pub const SEALED_HISTORY_NOT_REQUESTED: &str = "sealed_history_not_requested";
+pub const SEALED_PART_UNREADABLE: &str = "sealed_part_unreadable";
+pub const SEALED_HISTORY_NOT_CARRIED: &str = "sealed_history_not_carried";
+
+pub mod sealed_part_reasons {
+    pub const KEY_UNAVAILABLE: &str = "key_unavailable";
+    pub const IO: &str = "io";
+    pub const MISSING: &str = "missing";
+    pub const DAMAGED: &str = "damaged";
+    pub const UNSUPPORTED: &str = "unsupported";
+    pub const MISMATCH: &str = "mismatch";
+}
+
+/// A sealed-history refusal's code and optional detail, for the transport's
+/// error envelope. The transport supplies the human-readable message.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[non_exhaustive]
+pub struct SealedHistoryRefusal {
+    pub code: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail: Option<Value>,
+}
+
+impl SealedHistoryRefusal {
+    fn new(code: &str, detail: Option<Value>) -> Self {
+        Self {
+            code: code.into(),
+            detail,
+        }
+    }
+
+    pub fn sealed_history_required() -> Self {
+        Self::new(SEALED_HISTORY_REQUIRED, None)
+    }
+    pub fn sealed_history_unavailable(reason: &str) -> Self {
+        Self::new(
+            SEALED_HISTORY_UNAVAILABLE,
+            Some(serde_json::json!({"reason": reason})),
+        )
+    }
+    pub fn harness_move_numbering_differs(source_entry: u64) -> Self {
+        Self::new(
+            HARNESS_MOVE_NUMBERING_DIFFERS,
+            Some(serde_json::json!({"source_entry": source_entry})),
+        )
+    }
+    pub fn message_id_repeated(mid: &str) -> Self {
+        Self::new(MESSAGE_ID_REPEATED, Some(serde_json::json!({"mid": mid})))
+    }
+    pub fn undo_past_sealed(through: &SealedThrough) -> Self {
+        Self::new(
+            UNDO_PAST_SEALED,
+            Some(serde_json::json!({"through": through})),
+        )
+    }
+    pub fn session_left() -> Self {
+        Self::new(SESSION_LEFT, None)
+    }
+    pub fn session_not_frozen() -> Self {
+        Self::new(SESSION_NOT_FROZEN, None)
+    }
+    pub fn sealed_part_in_use() -> Self {
+        Self::new(SEALED_PART_IN_USE, None)
+    }
+    pub fn sealed_history_not_requested(through: &SealedThrough) -> Self {
+        Self::new(
+            SEALED_HISTORY_NOT_REQUESTED,
+            Some(serde_json::json!({"through": through})),
+        )
+    }
+    pub fn sealed_part_unreadable(through: &SealedThrough, reason: &str) -> Self {
+        Self::new(
+            SEALED_PART_UNREADABLE,
+            Some(serde_json::json!({"through": through, "reason": reason})),
+        )
+    }
+    pub fn sealed_history_not_carried() -> Self {
+        Self::new(SEALED_HISTORY_NOT_CARRIED, None)
+    }
+
+    pub fn is_retryable(&self) -> bool {
+        is_retryable_with_detail(&self.code, self.detail.as_ref())
+    }
+}
+
 /// Send-time account selection could not supply an account. Nothing was sent.
 pub const ACCOUNT_SELECTION_REFUSED: &str = "account_selection_refused";
 /// The selected account's usage limit is exhausted. Nothing was sent.
@@ -780,14 +875,26 @@ pub const CODES: &[&str] = &[
     HARNESS_MOVE_SOURCE_UNAVAILABLE,
     HARNESS_MOVE_CONFLICT,
     HARNESS_MOVE_STARTED,
+    SEALED_HISTORY_REQUIRED,
+    SEALED_HISTORY_UNAVAILABLE,
+    HARNESS_MOVE_NUMBERING_DIFFERS,
+    MESSAGE_ID_REPEATED,
+    UNDO_PAST_SEALED,
+    SESSION_LEFT,
+    SESSION_NOT_FROZEN,
+    SEALED_PART_IN_USE,
+    SEALED_HISTORY_NOT_REQUESTED,
+    SEALED_PART_UNREADABLE,
+    SEALED_HISTORY_NOT_CARRIED,
 ];
 
 /// Whether a runner's refusal is retryable with the same request, or a run
 /// error's `provider_code` with the same words in a new send. Route
 /// refusals the daemon itself classifies as retryable on open (module
 /// reloading or warming, target unavailable) are the transport's to judge
-/// and are not listed here. Only the outer error code decides; diagnostic
-/// detail does not. Work holds are separate: see [`is_wait`].
+/// and are not listed here. This checks only the outer error code; use
+/// [`is_retryable_with_detail`] for sealed part reads. Work holds are
+/// separate: see [`is_wait`].
 pub fn is_retryable(code: &str) -> bool {
     matches!(
         code,
@@ -804,6 +911,21 @@ pub fn is_retryable(code: &str) -> bool {
             | CATALOG_WITHDRAWN
             | provider_codes::CREDENTIAL_VAULT_UNAVAILABLE
     )
+}
+
+/// Retry advice for a full refusal. For an unreadable sealed part, only a
+/// temporarily unavailable key or an I/O failure allows a retry.
+pub fn is_retryable_with_detail(code: &str, detail: Option<&Value>) -> bool {
+    if code == SEALED_PART_UNREADABLE {
+        matches!(
+            detail
+                .and_then(|detail| detail.get("reason"))
+                .and_then(Value::as_str),
+            Some(sealed_part_reasons::KEY_UNAVAILABLE | sealed_part_reasons::IO)
+        )
+    } else {
+        is_retryable(code)
+    }
 }
 
 /// Whether a send refusal's outer code or a run error's `provider_code` means
@@ -1315,8 +1437,17 @@ mod tests {
             .iter()
             .map(|case| case["code"].as_str().unwrap())
             .collect();
+        // The sealed-history refusals are recorded whole, with their retry advice
+        // checked in `tests/sealed_history.rs`.
+        let sealed: Vec<serde_json::Value> = serde_json::from_str(include_str!(
+            "../test-vectors/sealed-history-v1/refusals.json"
+        ))
+        .unwrap();
         for code in CODES {
-            assert!(listed.contains(code), "{code} has no vector");
+            assert!(
+                listed.contains(code) || sealed.iter().any(|refusal| refusal["code"] == *code),
+                "{code} has no vector"
+            );
         }
         for case in cases {
             let code = case["code"].as_str().unwrap();

@@ -7,6 +7,60 @@
 //! repository. [`SHA256SUMS`] pins every file's bytes; [`README`] describes
 //! each file's cases and the tests that read them.
 
+/// Sealed-history references, moves, closed rows and refusals.
+pub mod sealed_history {
+    pub const DIR: &str = "sealed-history-v1";
+
+    macro_rules! files {
+        ($($name:literal),+ $(,)?) => {
+            &[$(($name, include_str!(concat!("../test-vectors/sealed-history-v1/", $name)))),+]
+        };
+    }
+
+    /// Every sample and its README, in checksum-manifest order.
+    pub const FILES: &[(&str, &str)] = files![
+        "README.md",
+        "bad-border-back.json",
+        "bad-border-mid.json",
+        "bad-earlier-position.json",
+        "bad-gap.json",
+        "bad-incarnation.json",
+        "bad-removed.json",
+        "bad-tag-back.json",
+        "describe-member.json",
+        "export-answer.json",
+        "export-empty-package.jsonl",
+        "export-package.jsonl",
+        "export-request.json",
+        "freeze-does-not-fit.json",
+        "freeze-draining.json",
+        "freeze-fits.json",
+        "freeze-no-seal.json",
+        "freeze-request.json",
+        "freeze-sealing.json",
+        "history-closed.json",
+        "history-display-request.json",
+        "history-request.json",
+        "import-answer.json",
+        "import-request.json",
+        "leave-answer.json",
+        "leave-request.json",
+        "parts-grown.json",
+        "parts.json",
+        "read-at-border.json",
+        "read-closed.json",
+        "read-live.json",
+        "read-request.json",
+        "refusals.json",
+        "release-part-answer.json",
+        "release-part-replay.json",
+        "release-part-request.json",
+        "tag-read-closed.json",
+    ];
+
+    pub const SHA256SUMS: &str = include_str!("../test-vectors/sealed-history-v1/SHA256SUMS");
+}
+
 /// Exact send-state notice bodies, subjects, headers and message ids.
 pub mod send_state {
     pub const DIR: &str = "send-state-v1";

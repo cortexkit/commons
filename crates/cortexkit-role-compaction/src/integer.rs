@@ -6,7 +6,7 @@ use serde::{de::Error, Deserialize, Deserializer};
 
 const MAX: u64 = 9_007_199_254_740_991;
 
-fn checked<E: Error>(value: u64) -> Result<u64, E> {
+pub(crate) fn checked<E: Error>(value: u64) -> Result<u64, E> {
     if value > MAX {
         Err(E::custom("integer exceeds 9007199254740991"))
     } else {

@@ -142,6 +142,10 @@ pub struct TagReadAnswer {
     /// Open presentation code for the resolved host part, never a text rewrite.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub host_code: Option<String>,
+    /// The message schema of a closed `entry`: [`crate::sealed::row_shapes::BROCA`]. Absent on the
+    /// runner's own rows.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub row_shape: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -152,6 +156,8 @@ struct AnswerWire {
     host: bool,
     #[serde(default, deserialize_with = "crate::display::host_codes::deserialize")]
     host_code: Option<String>,
+    #[serde(default)]
+    row_shape: Option<String>,
 }
 
 impl TryFrom<AnswerWire> for TagReadAnswer {
@@ -164,6 +170,7 @@ impl TryFrom<AnswerWire> for TagReadAnswer {
             part: wire.part,
             host: wire.host,
             host_code: wire.host_code,
+            row_shape: wire.row_shape,
         })
     }
 }
@@ -175,7 +182,14 @@ impl TagReadAnswer {
             part,
             host: false,
             host_code: None,
+            row_shape: None,
         }
+    }
+
+    /// Name the schema of a closed `entry` (CONTRACT §9.31.6).
+    pub fn with_row_shape(mut self, row_shape: impl Into<String>) -> Self {
+        self.row_shape = Some(row_shape.into());
+        self
     }
 
     /// Record the resolved part's host origin from the same exact knowledge

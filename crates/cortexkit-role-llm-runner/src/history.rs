@@ -86,6 +86,9 @@ pub struct HistoryRequest {
     /// holds them.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub include_originals: bool,
+    /// Allow closed rows, including in display form. Only with `sealed_history`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub include_sealed: bool,
     /// Only `raw` is served; `model` is refused naming `view`.
     #[serde(
         default,
@@ -154,6 +157,16 @@ pub enum HistoryMode<'a> {
 }
 
 impl HistoryRequest {
+    pub fn with_include_sealed(mut self, include_sealed: bool) -> Self {
+        self.include_sealed = include_sealed;
+        self
+    }
+
+    /// The field an `invalid_params` refusal names when the group is undeclared.
+    pub fn check_include_sealed<S: AsRef<str>>(&self, groups: &[S]) -> Result<(), &'static str> {
+        crate::sealed::check_include_sealed(self.include_sealed, groups)
+    }
+
     /// The newest page.
     pub fn newest() -> Self {
         Self::default()
@@ -321,6 +334,9 @@ pub struct HistoryPage {
     pub newer: Option<String>,
     /// The rewrite version of this snapshot, including empty pages.
     pub history_version: u64,
+    /// Closed raw pages use [`crate::sealed::row_shapes::BROCA`]. Never on display pages.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub row_shape: Option<String>,
 }
 
 impl HistoryPage {
@@ -344,11 +360,17 @@ impl HistoryPage {
             older: None,
             newer: None,
             history_version,
+            row_shape: None,
         }
     }
 
     pub fn with_history_version(mut self, history_version: u64) -> Self {
         self.history_version = history_version;
+        self
+    }
+
+    pub fn with_row_shape(mut self, row_shape: impl Into<String>) -> Self {
+        self.row_shape = Some(row_shape.into());
         self
     }
 
@@ -476,6 +498,12 @@ pub struct HistoryEntry {
     /// Verified wrappers in stored part order; message bytes stay whole.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub host_frames: Option<Vec<crate::attribution::HostFrame>>,
+    /// Recorded reply finish time on a closed row. Absent means unknown.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub completed_at: Option<u64>,
+    /// Recorded call facts on a closed raw row.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tool_times: Vec<crate::read::ToolTime>,
 }
 
 // Match HistoryEntry's wire fields while ignoring unknown members. The
@@ -530,6 +558,10 @@ struct HistoryEntryFields {
         deserialize_with = "crate::attribution::deserialize_host_frames"
     )]
     host_frames: Option<Vec<crate::attribution::HostFrame>>,
+    #[serde(default)]
+    completed_at: Option<u64>,
+    #[serde(default)]
+    tool_times: Vec<crate::read::ToolTime>,
 }
 
 #[derive(Deserialize)]
@@ -609,6 +641,8 @@ impl HistoryEntry {
             attribution: None,
             host_frame: None,
             host_frames: None,
+            completed_at: None,
+            tool_times: Vec::new(),
         }
     }
 
@@ -638,6 +672,8 @@ impl HistoryEntry {
             attribution: read.attribution,
             host_frame: read.host_frame,
             host_frames: read.host_frames,
+            completed_at: None,
+            tool_times: Vec::new(),
         })
     }
 

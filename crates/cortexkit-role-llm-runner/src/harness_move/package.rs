@@ -38,7 +38,7 @@ macro_rules! objects {
     };
 }
 
-fn object<'de, D: Deserializer<'de>, T: Deserialize<'de>>(d: D) -> Result<T, D::Error> {
+pub(crate) fn object<'de, D: Deserializer<'de>, T: Deserialize<'de>>(d: D) -> Result<T, D::Error> {
     // Derived structs also accept positional sequences. The package uses
     // named JSON objects, including inside the header and parts.
     struct Object<T>(PhantomData<T>);
@@ -77,6 +77,8 @@ objects! { []
         #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
         pub summary: Option<Value>,
         pub created_at_ms: i64,
+        #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+        pub sealed: Option<crate::sealed::SealedParts>,
     }
     /// Where the source history was stored and which model the head used.
     Source {
@@ -137,7 +139,13 @@ impl Header {
             media,
             summary: None,
             created_at_ms,
+            sealed: None,
         }
+    }
+
+    pub fn with_sealed(mut self, sealed: crate::sealed::SealedParts) -> Self {
+        self.sealed = Some(sealed);
+        self
     }
 }
 
