@@ -271,6 +271,12 @@ exact text, pinned by checksum. Any other text or `LicenseRef-` is refused.
 
 The Rust standard library section uses the active toolchain's
 `share/doc/rust/COPYRIGHT-library.html` and never uses the network.
+The toolchain generator can omit the optional `std/backtrace` dependencies, so
+for non-MSVC targets the step fills those gaps from the checksummed crate
+packages pinned in [std-backtrace.toml](std-backtrace.toml) and skips entries
+already present. Rust 1.99.0 and 1.100.0 also work without `rust-src`; other
+toolchain versions need its `library/Cargo.lock`, and an unrecognised missing
+crate version stops the release rather than guessing.
 
 ### Clarify a crate's license text
 

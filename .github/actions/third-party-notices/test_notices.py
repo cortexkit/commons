@@ -82,6 +82,9 @@ class NoticesTests(unittest.TestCase):
         self.std_licenses.mkdir(parents=True)
         self.std_doc.write_text(STD_HTML, encoding="utf-8")
         (self.std_licenses / "MIT.txt").write_text(STD_TEXT, encoding="utf-8")
+        self.rust_version = "1.88.0"
+        self.std_lock = sysroot / "lib/rustlib/src/rust/library/Cargo.lock"
+        self.write_std_lock()
         command = notices.command
 
         def fake_rustc(args, env=None, cwd=None):
@@ -89,12 +92,25 @@ class NoticesTests(unittest.TestCase):
                 assert env is not None
                 self.assertEqual(env["RUSTUP_AUTO_INSTALL"], "0")
             if args == ["rustc", "--version"]:
-                return SimpleNamespace(stdout="rustc 1.88.0 (fake)\n")
+                return SimpleNamespace(stdout=f"rustc {self.rust_version} (fake)\n")
             if args == ["rustc", "--print", "sysroot"]:
                 return SimpleNamespace(stdout=str(sysroot) + "\n")
             return command(args, env=env, cwd=cwd)
 
         self.enterContext(patch.object(notices, "command", side_effect=fake_rustc))
+
+    def write_std_lock(self):
+        packages = notices.load_toml(notices.STD_BACKTRACE_TABLE)["package"]
+        records = []
+        for package in packages:
+            records.append(f'''[[package]]
+name = "{package['name']}"
+version = "{package['version']}"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "{package['checksum']}"
+''')
+        self.std_lock.parent.mkdir(parents=True, exist_ok=True)
+        self.std_lock.write_text("version = 4\n\n" + "\n".join(records), encoding="utf-8")
 
     def library(self, name, license_id="MIT", text: str | None = MIT, filename="LICENSE", repository=PROJECT,
                 authors='["Example Maintainer"]'):
@@ -186,6 +202,102 @@ license = "MIT"
         self.assertIn("[repeated-example](https://crates.io/crates/repeated-example/0.1.0) 0.1.0 — MIT", output)
         self.assertNotIn("rejected GPL alternative", output)
         self.assertEqual(output.count(STD_TEXT), 1)
+
+    def test_std_backtrace_dependencies_are_listed_from_checked_packages(self):
+        self.workspace([])
+        output = self.generate()
+        expected = {
+            "addr2line": "0.27.1",
+            "adler2": "2.0.1",
+            "memchr": "2.8.3",
+            "miniz_oxide": "0.9.1",
+            "object": "0.39.1",
+        }
+        for name, version in expected.items():
+            with self.subTest(crate=name):
+                label = name.replace("_", "\\_")
+                self.assertIn(f"[{label}](https://crates.io/crates/{name}/{version}) {version} — MIT", output)
+        self.assertIn("Copyright (c) 2016-2018 The gimli Developers", output)
+        self.assertIn("Copyright (c) 2015 Andrew Gallant", output)
+        self.assertIn("Copyright 2013-2014 RAD Game Tools and Valve Software", output)
+        self.assertIn("Authors: Jonas Schievink", output)
+
+    def test_std_backtrace_dependencies_are_not_duplicated_when_the_toolchain_lists_them(self):
+        self.workspace([])
+        expected = {"addr2line": "0.27.1", "adler2": "2.0.1", "memchr": "2.8.3",
+                    "miniz_oxide": "0.9.1", "object": "0.39.1"}
+        extra = "".join(f'''<h3>📦 {name}-{version}</h3>
+<p><b>URL:</b> https://crates.io/crates/{name}/{version}</p>
+<p><b>License:</b> MIT</p>
+<details><summary>LICENSE-MIT</summary><pre>{STD_TEXT}</pre></details>
+''' for name, version in expected.items())
+        self.std_doc.write_text(STD_HTML.replace("</body>", extra + "</body>"), encoding="utf-8")
+        output = self.generate()
+        for name in expected:
+            with self.subTest(crate=name):
+                label = name.replace("_", "\\_")
+                self.assertEqual(output.count(f"[{label}](https://crates.io/crates/{name}/"), 1)
+
+    def test_std_backtrace_adds_the_locked_memchr_beside_another_listed_version(self):
+        self.workspace([])
+        extra = '''<h3>📦 memchr-2.8.0</h3>
+<p><b>URL:</b> https://crates.io/crates/memchr/2.8.0</p>
+<p><b>License:</b> MIT</p>
+<details><summary>LICENSE-MIT</summary><pre>Terms for the other version.</pre></details>
+'''
+        self.std_doc.write_text(STD_HTML.replace("</body>", extra + "</body>"), encoding="utf-8")
+        output = self.generate()
+        self.assertIn("[memchr](https://crates.io/crates/memchr/2.8.0) 2.8.0", output)
+        self.assertIn("[memchr](https://crates.io/crates/memchr/2.8.3) 2.8.3", output)
+
+    def test_std_backtrace_dependencies_are_not_added_for_msvc(self):
+        self.workspace([])
+        output = self.generate(WINDOWS)
+        expected = {"addr2line": "0.27.1", "adler2": "2.0.1", "memchr": "2.8.3",
+                    "miniz_oxide": "0.9.1", "object": "0.39.1"}
+        for name, version in expected.items():
+            with self.subTest(crate=name):
+                self.assertNotIn(f"https://crates.io/crates/{name}/{version}", output)
+
+    def test_std_backtrace_is_identical_for_a_known_release_without_rust_src(self):
+        self.rust_version = "1.100.0"
+        policy = notices.load_toml(notices.ACTION_DIR / "about.toml")["accepted"]
+        with_lock = notices.load_standard_library(policy, LINUX)
+        self.std_lock.unlink()
+        self.assertEqual(notices.load_standard_library(policy, LINUX), with_lock)
+
+    def test_std_backtrace_refuses_an_unknown_locked_version(self):
+        self.std_lock.write_text(self.std_lock.read_text(encoding="utf-8").replace(
+            'version = "0.27.1"', 'version = "9.9.9"'), encoding="utf-8")
+        policy = notices.load_toml(notices.ACTION_DIR / "about.toml")["accepted"]
+        with self.assertRaisesRegex(notices.NoticesError, r"addr2line 9\.9\.9: no checked license text"):
+            notices.load_standard_library(policy, LINUX)
+
+    def test_std_backtrace_requires_the_lock_for_an_unlisted_toolchain(self):
+        self.std_lock.unlink()
+        self.rust_version = "1.101.0"
+        policy = notices.load_toml(notices.ACTION_DIR / "about.toml")["accepted"]
+        with self.assertRaisesRegex(notices.NoticesError, r"addr2line.*Rust 1\.101\.0.*install rust-src"):
+            notices.load_standard_library(policy, LINUX)
+
+    def test_std_backtrace_rejects_a_changed_package_checksum(self):
+        checksum = 'e567177890eb1617b1f774005b66b26b2377afd138a2ca37aae7d8f0c81429d4'
+        self.std_lock.write_text(self.std_lock.read_text(encoding="utf-8").replace(checksum, "0" * 64),
+                                 encoding="utf-8")
+        policy = notices.load_toml(notices.ACTION_DIR / "about.toml")["accepted"]
+        with self.assertRaisesRegex(notices.NoticesError, r"addr2line 0\.27\.1: the package checksum"):
+            notices.load_standard_library(policy, LINUX)
+
+    def test_std_backtrace_rejects_a_changed_license_text(self):
+        table = self.root / "std-backtrace.toml"
+        pinned = "e99d88d232bf57d70f0fb87f6b496d44b6653f99f8a63d250a54c61ea4bcde40"
+        text = notices.STD_BACKTRACE_TABLE.read_text(encoding="utf-8")
+        self.assertEqual(text.count(pinned), 1)
+        table.write_text(text.replace(pinned, "0" * 64), encoding="utf-8")
+        policy = notices.load_toml(notices.ACTION_DIR / "about.toml")["accepted"]
+        with patch.object(notices, "STD_BACKTRACE_TABLE", table):
+            with self.assertRaisesRegex(notices.NoticesError, r"addr2line 0\.27\.1: SHA-256 mismatch"):
+                notices.load_standard_library(policy, LINUX)
 
     def test_std_notices_fail_by_crate_and_license(self):
         self.workspace([])
