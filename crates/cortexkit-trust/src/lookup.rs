@@ -97,6 +97,65 @@ impl VerifiedKeyList {
         })
     }
 
+    /// The key for new publisher certificates, with its ID. A version 1 certificate
+    /// doesn't name its issuer, and a list never has more than one active one.
+    pub fn publisher_for_new(&self) -> Result<(&KeyId, VerifyingKey), Refusal> {
+        let mut refusal = RefusalKind::UnknownKey;
+        for (id, entry) in self.publishers() {
+            if entry.state == KeyState::Active {
+                return Ok((id, entry.public_key));
+            }
+            refusal = RefusalKind::NotActive;
+        }
+        Err(Refusal {
+            kind: refusal,
+            key: None,
+        })
+    }
+
+    /// The closed issuer of exactly one old publisher certificate, found by the
+    /// digest that the list keeps for it (see [`CatalogKind::PublisherCert`]).
+    ///
+    /// Checks list membership only. The caller still verifies the certificate's
+    /// signature with the returned key, and must not admit anything new with it.
+    pub fn publisher_for_history(
+        &self,
+        sha256: &[u8; 32],
+    ) -> Result<(&KeyId, VerifyingKey), Refusal> {
+        let evidence = HistoryEvidence::CatalogRecord {
+            kind: CatalogKind::PublisherCert,
+            sha256: *sha256,
+        };
+        let mut refusal = RefusalKind::UnknownKey;
+        let mut found = None;
+        for (id, entry) in self.publishers() {
+            match history(&id.purpose, entry, &evidence) {
+                // One signature has one issuer, so a digest that two keys claim proves neither.
+                Ok(()) if found.is_some() => {
+                    return Err(Refusal {
+                        kind: RefusalKind::HistoryMismatch,
+                        key: None,
+                    })
+                }
+                Ok(()) => found = Some((id, entry.public_key)),
+                Err(RefusalKind::NoHistoryException) if refusal == RefusalKind::HistoryMismatch => {
+                }
+                Err(kind) => refusal = kind,
+            }
+        }
+        found.ok_or(Refusal {
+            kind: refusal,
+            key: None,
+        })
+    }
+
+    fn publishers(&self) -> impl Iterator<Item = (&KeyId, &Entry)> {
+        self.parsed
+            .keys
+            .iter()
+            .filter(|(id, _)| id.purpose == Purpose::PublisherCert)
+    }
+
     fn lookup(
         &self,
         purpose: &Purpose,

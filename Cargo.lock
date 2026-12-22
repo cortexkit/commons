@@ -577,7 +577,7 @@ dependencies = [
 
 [[package]]
 name = "cortexkit-bus-client"
-version = "0.7.2"
+version = "0.7.3"
 dependencies = [
  "async-nats",
  "async-trait",
@@ -1316,7 +1316,7 @@ dependencies = [
 
 [[package]]
 name = "cortexkit-trust"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "cortexkit-lease",
  "ed25519-dalek",

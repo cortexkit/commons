@@ -8,6 +8,7 @@ use async_nats::jetstream::{
     stream::ConsumerErrorKind,
     ErrorCode,
 };
+use async_nats::{header::NATS_LAST_CONSUMER, StatusCode, Subscriber};
 use bytes::Bytes;
 use cortexkit_bus_naming::{ModuleBucket, MODULE_BUCKETS};
 use cortexkit_bus_nats::NatsConnection;
@@ -15,7 +16,7 @@ use futures_util::StreamExt;
 
 use crate::{binding::ConnectionBinding, hub::hub_request, BusClient, Error, Result};
 
-const WATCH_IDLE_HEARTBEAT: Duration = Duration::from_secs(5);
+pub(crate) const WATCH_IDLE_HEARTBEAT: Duration = Duration::from_secs(5);
 
 /// A current value and its bucket-wide JetStream revision.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -192,10 +193,75 @@ fn watch_key<'a>(subject: &'a str, bucket: &str) -> Option<&'a str> {
     Some(key)
 }
 
-struct WatchSubscription {
-    messages: push::Messages,
+/// The delivery inbox of a watch's consumer, read directly.
+///
+/// The consumer doesn't use acknowledgements, so the server never repeats a
+/// change that got lost on the way, for example while a computer's own message
+/// bus reconnects to the hub. Every idle heartbeat names the consumer's last
+/// delivery; async-nats's plain push reader skips that, so the loss would show
+/// only with the next change, however late.
+pub(crate) struct WatchSubscription {
+    pub(crate) subscriber: Subscriber,
+    context: jetstream::Context,
+    client: async_nats::Client,
     stream: String,
-    consumer: String,
+    pub(crate) consumer: String,
+    heartbeat_deadline: Option<tokio::time::Instant>,
+}
+
+enum WatchRead {
+    Message(Box<jetstream::Message>),
+    /// The consumer delivered something that never arrived.
+    Lost,
+    /// Two heartbeat intervals passed without a word from the consumer.
+    Silent,
+    Closed,
+}
+
+impl WatchSubscription {
+    /// Returns the next data message. `last_sequence` is the consumer sequence
+    /// of the last one that was accepted. Cancelling this loses no message.
+    async fn read(&mut self, last_sequence: u64) -> WatchRead {
+        loop {
+            let deadline = *self
+                .heartbeat_deadline
+                .get_or_insert_with(|| tokio::time::Instant::now() + WATCH_IDLE_HEARTBEAT * 2);
+            let message = tokio::select! {
+                biased;
+                message = self.subscriber.next() => message,
+                () = tokio::time::sleep_until(deadline) => return WatchRead::Silent,
+            };
+            let Some(message) = message else {
+                return WatchRead::Closed;
+            };
+            self.heartbeat_deadline = None;
+            match message.status {
+                None => {
+                    return WatchRead::Message(Box::new(jetstream::Message {
+                        message,
+                        context: self.context.clone(),
+                    }))
+                }
+                Some(StatusCode::IDLE_HEARTBEAT) => {
+                    // A flow control request has the same status and waits for an empty reply.
+                    if let Some(reply) = message.reply {
+                        let client = self.client.clone();
+                        tokio::spawn(async move { client.publish(reply, Bytes::new()).await.ok() });
+                    }
+                    let delivered = message
+                        .headers
+                        .as_ref()
+                        .and_then(|headers| headers.get_last(NATS_LAST_CONSUMER));
+                    if delivered.is_some_and(|sequence| {
+                        sequence.as_str().parse() != Ok::<u64, _>(last_sequence)
+                    }) {
+                        return WatchRead::Lost;
+                    }
+                }
+                Some(_) => {}
+            }
+        }
+    }
 }
 
 struct BoundWatch {
@@ -213,7 +279,7 @@ pub struct BucketWatch {
     name: String,
     domain: Option<&'static str>,
     prefix: Option<String>,
-    subscription: Option<WatchSubscription>,
+    pub(crate) subscription: Option<WatchSubscription>,
     stream_created_at: Option<i128>,
     consumer_sequence: u64,
     revision: u64,
@@ -355,22 +421,25 @@ impl BucketWatch {
                     self.caught_up = true;
                     return Ok(BucketItem::CaughtUp);
                 }
-                message = self.subscription.as_mut().expect("bound watch").messages.next() => {
-                    let message = match message {
-                        Some(Ok(message)) => message,
-                        Some(Err(error)) if error.kind() == push::MessagesErrorKind::MissingHeartbeat => {
-                            // Rebind on the same connection; the stream info tells us
-                            // whether the last verified revision is still usable.
+                read = self.subscription.as_mut().expect("bound watch").read(self.consumer_sequence) => {
+                    let message = match read {
+                        WatchRead::Message(message) => message,
+                        // Rebind on the same connection; the stream info tells us
+                        // whether the last verified revision is still usable.
+                        WatchRead::Silent => {
                             self.subscription = None;
                             continue;
                         }
-                        Some(Err(error)) => {
-                            let error = Error::Nats(error.to_string());
-                            self.binding.recover(error).await?;
+                        WatchRead::Lost => {
+                            tracing::warn!(
+                                bucket = self.name,
+                                revision = self.revision,
+                                "bucket watch lost a delivery; reading again after its last revision"
+                            );
                             self.subscription = None;
                             continue;
                         }
-                        None => {
+                        WatchRead::Closed => {
                             // A connection that closed for good ends the watch;
                             // resume on its replacement after the last revision.
                             self.binding.recover(Error::Nats("bucket watch closed".into())).await?;
@@ -456,11 +525,17 @@ async fn open_bucket_subscription(
     let created_at = info.created.unix_timestamp_nanos();
     let reset = previous_created_at.is_some_and(|previous| previous != created_at)
         || info.state.last_sequence < revision;
+    // Subscribe first, so that no delivery can come before there is a reader.
+    let deliver_subject = client.new_inbox();
+    let subscriber = client
+        .subscribe(deliver_subject.clone())
+        .await
+        .map_err(|error| Error::Nats(error.to_string()))?;
     let request = async {
         context
             .create_consumer_on_stream(
                 push::Config {
-                    deliver_subject: client.new_inbox(),
+                    deliver_subject,
                     filter_subject: format!("$KV.{name}.{}>", prefix.unwrap_or("")),
                     deliver_policy: if reset || revision == 0 {
                         DeliverPolicy::LastPerSubject
@@ -498,10 +573,10 @@ async fn open_bucket_subscription(
         subscription: WatchSubscription {
             stream: info.stream_name.clone(),
             consumer: info.name.clone(),
-            messages: consumer
-                .messages()
-                .await
-                .map_err(|error| Error::Nats(error.to_string()))?,
+            subscriber,
+            context,
+            client,
+            heartbeat_deadline: None,
         },
     }))
 }
