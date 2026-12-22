@@ -1,6 +1,6 @@
 [package]
 name = "cortexkit-tokens"
-version = "0.2.0"
+version = "0.2.1"
 # The tokenizer module is copied from Oh My Pi, which is written for the 2024
 # edition; keeping it lets the copy stay byte-for-byte close to upstream.
 edition = "2024"
@@ -10,7 +10,7 @@ description = "Token counts for CortexKit runners and compaction providers: an o
 # The code is MIT; the Qwen and Gemma vocabularies are Apache-2.0 (see
 # NOTICE.md).
 license = "MIT AND Apache-2.0"
-include = ["src/**/*", "data/*", "fixtures/*", "Cargo.toml", "README.md", "CHANGELOG.md", "LICENSE-oh-my-pi", "NOTICE.md"]
+include = ["src/**/*", "data/*", "fixtures/*", "Cargo.toml", "README.md", "CHANGELOG.md", "LICENSE-oh-my-pi", "NOTICE.md", "licenses/*"]
 
 [lib]
 name = "cortexkit_tokens"

@@ -17,6 +17,13 @@ accepted = [
     "OpenSSL",
     "MPL-2.0",
     "CDLA-Permissive-2.0",
+    "OFL-1.1",
+    "HPND-sell-variant",
+    "IJG",
+    "blessing",
+    "Artistic-2.0",
+    "Python-2.0",
+    "bzip2-1.0.6",
     # Prefer any accepted expression that does not need the exception.
     "Apache-2.0 WITH LLVM-exception",
 ]

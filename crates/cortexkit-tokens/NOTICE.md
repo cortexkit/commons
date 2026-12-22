@@ -76,6 +76,10 @@ revenue, must prominently display "Kimi K2" in its user interface.
 
 ## Updating
 
+`licenses/components.json` lists the same parts for the notices of programs that
+use this crate. Change it together with the tables above. `licenses/` holds copies
+of `LICENSE-oh-my-pi` and `data/LICENSE.*`; a test fails if they differ.
+
 To update from upstream, copy the module again, reapply the marked changes,
 and run the tests. If any family's counts change, bump that family's
 `Family::revision` and update its pin in `src/lib.rs`, so callers can

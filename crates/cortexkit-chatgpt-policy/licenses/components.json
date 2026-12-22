@@ -1,0 +1,16 @@
+[
+  {
+    "name": "OpenAI Codex (usage-limit rules and quota header names)",
+    "version": "commit ce0323f2f2d3",
+    "license": "Apache-2.0",
+    "source": "https://github.com/openai/codex/tree/ce0323f2f2d3b25e82806cd555237da3db4e1897",
+    "text_file": "OpenAI-Codex.txt"
+  },
+  {
+    "name": "OpenCode (ChatGPT account ID lookup)",
+    "version": "dev branch",
+    "license": "MIT",
+    "source": "https://github.com/anomalyco/opencode/blob/dev/packages/opencode/src/plugin/openai/codex.ts",
+    "text_file": "MIT-opencode.txt"
+  }
+]

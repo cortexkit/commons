@@ -1,0 +1,270 @@
+# Rust crates that put somebody else's code into a program, and what the notices
+# must say about it. The crate's own license field often covers only the Rust part.
+#
+# Each [[crate]] entry has:
+#   names      crate names; * and ? are wildcards
+#   note       why the entry is as it is (for people who edit this table)
+#   ignore     license files in the package that don't apply to the program
+#   and one of:
+#   covered    true: the license texts of the package already cover this code
+#   missing    what the package doesn't tell; the step prints it as a warning.
+#              `answered-by` names the file in a components.json entry that ends it.
+#   component  one table for each part:
+#     name, license, source
+#     features   list the part only if one of these Cargo features is enabled
+#     version    { file, pattern } read from the package; groups are joined with
+#                dots. Without it only the crate's version is shown.
+#     text       { file, start, end } read from the package; start and end are
+#                optional and select a section. Comment marks are removed.
+#     optional   true: skip the part if the package lacks the text file
+#     notes      sentences to print. {year} comes from `year`, a { file, pattern }.
+#
+# A component's license must be in about.toml, be a LicenseRef pinned in
+# notices.py, or be listed here. These licenses are accepted for this table only.
+reviewed-licenses = ["AFL-2.1", "FTL"]
+
+[[crate]]
+names = ["libsqlite3-sys"]
+note = "The license field covers the Rust binding. build.rs compiles SQLite only with these features."
+ignore = ["sqlcipher/LICENSE"]
+
+[[crate.component]]
+name = "SQLite"
+license = "blessing"
+source = "https://www.sqlite.org/"
+features = ["bundled", "bundled-windows", "bundled-sqlcipher", "bundled-sqlcipher-vendored-openssl"]
+version = { file = "sqlite3/sqlite3.h", pattern = '#define SQLITE_VERSION\s+"([^"]+)"' }
+text = { file = "sqlite3/sqlite3.h", start = "The author disclaims copyright", end = "taking more than you give." }
+
+[[crate.component]]
+name = "SQLCipher"
+license = "BSD-3-Clause"
+source = "https://github.com/sqlcipher/sqlcipher"
+features = ["bundled-sqlcipher", "bundled-sqlcipher-vendored-openssl"]
+text = { file = "sqlcipher/LICENSE" }
+optional = true
+
+[[crate]]
+names = ["sqlite-wasm-rs"]
+note = "WebAssembly only. The musl files in shim/ have no license text in the package."
+missing = "it compiles parts of musl (MIT) and the package has no license text for them"
+
+[[crate.component]]
+name = "SQLite"
+license = "blessing"
+source = "https://www.sqlite.org/"
+version = { file = "sqlite3/sqlite3.h", pattern = '#define SQLITE_VERSION\s+"([^"]+)"' }
+text = { file = "sqlite3/sqlite3.h", start = "The author disclaims copyright", end = "taking more than you give." }
+
+[[crate]]
+names = ["zstd-sys"]
+note = "Compiled unless pkg-config finds a system copy. Zstandard is BSD-3-Clause or GPL-2.0; COPYING is the GPL."
+ignore = ["zstd/COPYING"]
+
+[[crate.component]]
+name = "Zstandard"
+license = "BSD-3-Clause"
+source = "https://github.com/facebook/zstd"
+version = { file = "zstd/lib/zstd.h", pattern = '(?s)#define ZSTD_VERSION_MAJOR\s+(\d+).*?#define ZSTD_VERSION_MINOR\s+(\d+).*?#define ZSTD_VERSION_RELEASE\s+(\d+)' }
+text = { file = "zstd/LICENSE" }
+
+[[crate]]
+names = ["lzma-sys"]
+note = "Compiled unless pkg-config finds a system copy. build.rs compiles only liblzma and its helpers; COPYING names the GNU licenses for other files."
+ignore = ["xz-5.2/COPYING.GPLv2", "xz-5.2/COPYING.GPLv3", "xz-5.2/COPYING.LGPLv2.1"]
+
+[[crate.component]]
+name = "XZ Utils (liblzma)"
+license = "LicenseRef-XZ-Utils-Public-Domain"
+source = "https://tukaani.org/xz/"
+version = { file = "xz-5.2/src/liblzma/api/lzma/version.h", pattern = '(?s)#define LZMA_VERSION_MAJOR\s+(\d+).*?#define LZMA_VERSION_MINOR\s+(\d+).*?#define LZMA_VERSION_PATCH\s+(\d+)' }
+text = { file = "xz-5.2/COPYING" }
+
+[[crate]]
+names = ["onig_sys"]
+note = "Compiled unless a system copy is asked for."
+
+[[crate.component]]
+name = "Oniguruma"
+license = "BSD-2-Clause"
+source = "https://github.com/kkos/oniguruma"
+version = { file = "oniguruma/src/oniguruma.h", pattern = '(?s)#define ONIGURUMA_VERSION_MAJOR\s+(\d+).*?#define ONIGURUMA_VERSION_MINOR\s+(\d+).*?#define ONIGURUMA_VERSION_TEENY\s+(\d+)' }
+text = { file = "oniguruma/COPYING" }
+
+[[crate]]
+names = ["openssl-src"]
+note = "OpenSSL's source, compiled by openssl-sys with the `vendored` feature. It is only a build dependency, but the program contains OpenSSL."
+
+[[crate.component]]
+name = "OpenSSL"
+license = "Apache-2.0"
+source = "https://www.openssl.org/"
+version = { file = "openssl/VERSION.dat", pattern = '(?s)\AMAJOR=(\d+)\s+MINOR=(\d+)\s+PATCH=(\d+)' }
+text = { file = "openssl/LICENSE.txt" }
+
+[[crate]]
+names = ["rquickjs-sys"]
+note = "Always compiled. vendor/wasi-libc is used only for wasm32-unknown-unknown."
+ignore = ["vendor/wasi-libc/*"]
+
+[[crate.component]]
+name = "QuickJS"
+license = "MIT"
+source = "https://github.com/quickjs-ng/quickjs"
+version = { file = "quickjs/quickjs.h", pattern = '(?s)#define QJS_VERSION_MAJOR\s+(\d+).*?#define QJS_VERSION_MINOR\s+(\d+).*?#define QJS_VERSION_PATCH\s+(\d+)' }
+text = { file = "quickjs/LICENSE" }
+
+[[crate]]
+names = ["tikv-jemalloc-sys"]
+note = "Always compiled unless JEMALLOC_OVERRIDE is set. The package names jemalloc's version only in its own version number."
+
+[[crate.component]]
+name = "jemalloc"
+license = "BSD-2-Clause"
+source = "https://github.com/tikv/jemalloc"
+text = { file = "jemalloc/COPYING" }
+
+[[crate]]
+names = ["openh264-sys2"]
+note = "Compiled with the default `source` feature."
+
+[[crate.component]]
+name = "OpenH264"
+license = "BSD-2-Clause"
+source = "https://github.com/cisco/openh264"
+text = { file = "upstream/LICENSE" }
+
+[[crate]]
+names = ["libdbus-sys"]
+note = "The `vendored` feature compiles libdbus. Without it the program loads the system's copy."
+ignore = ["vendor/dbus/*"]
+
+[[crate.component]]
+name = "D-Bus (libdbus)"
+license = "AFL-2.1"
+source = "https://www.freedesktop.org/wiki/Software/dbus/"
+features = ["vendored"]
+version = { file = "vendor/dbus/NEWS", pattern = '\Adbus (\S+)' }
+text = { file = "vendor/dbus/COPYING", start = "The Academic Free License", end = "END OF ACADEMIC FREE LICENSE." }
+notes = ["Offered under the Academic Free License 2.1 or the GNU General Public License 2 or later. It is used here under the Academic Free License 2.1."]
+
+[[crate]]
+names = ["freetype-sys"]
+note = "Compiled unless pkg-config finds a system copy, so it is always listed."
+ignore = ["freetype2/LICENSE.TXT"]
+
+[[crate.component]]
+name = "FreeType"
+license = "FTL"
+source = "https://freetype.org/"
+version = { file = "freetype2/include/freetype/freetype.h", pattern = '(?s)#define FREETYPE_MAJOR\s+(\d+).*?#define FREETYPE_MINOR\s+(\d+).*?#define FREETYPE_PATCH\s+(\d+)' }
+text = { file = "freetype2/docs/FTL.TXT" }
+year = { file = "freetype2/include/freetype/freetype.h", pattern = 'Copyright \(C\) 1996-(\d{4})' }
+notes = ["Portions of this software are copyright © {year} The FreeType Project (www.freetype.org). All rights reserved."]
+
+[[crate.component]]
+name = "FreeType license overview"
+license = "FTL"
+source = "https://freetype.org/"
+text = { file = "freetype2/LICENSE.TXT" }
+notes = ["It names the zlib and X Window System style licenses of some FreeType modules."]
+
+[[crate]]
+names = ["jpeg-encoder"]
+note = "Rust code ported from the Independent JPEG Group's C code. The terms are only in the source file."
+
+[[crate.component]]
+name = "Independent JPEG Group code"
+license = "IJG"
+source = "https://github.com/vstroebel/jpeg-encoder"
+text = { file = "src/fdct.rs", start = "Ported from mozjpeg to rust", end = "assumed by the product vendor." }
+notes = ["this software is based in part on the work of the Independent JPEG Group"]
+
+[[crate]]
+names = ["rav1e"]
+note = "Compiles assembler code from dav1d, whose copyright holders the crate's LICENSE doesn't name."
+
+[[crate.component]]
+name = "dav1d assembler code"
+license = "BSD-2-Clause"
+source = "https://code.videolan.org/videolan/dav1d"
+text = { file = "src/x86/mc_avx2.asm", start = "Copyright ©", end = "POSSIBILITY OF SUCH DAMAGE." }
+
+[[crate]]
+names = ["av-scenechange"]
+note = "Compiles assembler code from dav1d, whose copyright holders the crate's LICENSE doesn't name."
+
+[[crate.component]]
+name = "dav1d assembler code"
+license = "BSD-2-Clause"
+source = "https://code.videolan.org/videolan/dav1d"
+text = { file = "src/asm/x86/mc_avx2.asm", start = "Copyright ©", end = "POSSIBILITY OF SUCH DAMAGE." }
+
+[[crate]]
+names = ["esaxx-rs"]
+note = "The C++ headers are other people's work under the MIT license; the crate's license is Apache-2.0."
+
+[[crate.component]]
+name = "sais-lite"
+license = "MIT"
+source = "https://github.com/Narsil/esaxx-rs"
+text = { file = "src/sais.hxx", start = "Copyright (c)", end = "DEALINGS IN THE SOFTWARE." }
+
+[[crate.component]]
+name = "esaxx"
+license = "MIT"
+source = "https://github.com/Narsil/esaxx-rs"
+text = { file = "src/esa.hxx", start = "Copyright (c)", end = "DEALINGS IN THE SOFTWARE." }
+
+[[crate]]
+names = ["ts-parser-perl"]
+note = "The scanner includes a search function from the University of California."
+
+[[crate.component]]
+name = "bsearch from the University of California"
+license = "BSD-3-Clause"
+source = "https://github.com/tree-sitter-perl/tree-sitter-perl"
+text = { file = "src/bsearch.h", start = "Copyright (c)", end = "SUCH DAMAGE." }
+
+[[crate]]
+names = ["ring", "aws-lc-sys"]
+covered = true
+note = "The C and assembler code is under the package's own license files, including the nested ones, which are all printed."
+
+[[crate]]
+names = ["blake3", "psm", "stacker", "alloca", "generator", "signal-hook", "openssl-sys", "objc-sys", "objc_exception",
+         "objc2-exception-helper", "mac-notification-sys", "iana-time-zone-haiku", "wayland-backend", "wit-bindgen",
+         "wasmtime", "wasmtime-internal-fiber", "wasmtime-internal-jit-debug", "rav1d"]
+covered = true
+note = "The C or assembler files belong to the crate's own project and are under the crate's license."
+
+[[crate]]
+names = ["tree-sitter", "tree-sitter-language"]
+covered = true
+note = "The runtime is written by the crate's own project. The Unicode license in src/unicode is printed too."
+
+[[crate]]
+names = ["tree-sitter-*", "dekobon-tree-sitter-*", "cortexkit-tree-sitter-*"]
+covered = true
+note = "parser.c is generated from the crate's own grammar and scanner.c belongs to it. We searched the C files of the grammars in our lock files and found no other copyright notice."
+
+[[crate]]
+names = ["windows_*_msvc", "windows_*_gnu", "windows_*_gnullvm", "winapi-*-pc-windows-gnu"]
+covered = true
+note = "Import libraries made by the crate's own project. They only name functions of Windows."
+
+[[crate]]
+names = ["llama-cpp-sys-2"]
+note = "The package leaves out the license file of llama.cpp and ggml."
+missing = "it compiles llama.cpp and ggml (MIT) and the package has no license text for them"
+
+[[crate]]
+names = ["webview2-com-sys"]
+note = "The package contains Microsoft's WebView2 loader without its license text."
+missing = "it links Microsoft's WebView2 loader and the package has no license text for it"
+
+[[crate]]
+names = ["wayland-protocols-plasma"]
+note = "The `blur` module is generated from blur.xml, which is LGPL-2.1-or-later. The crate's license is MIT."
+missing = "it generates code from KDE's blur.xml, which is LGPL-2.1-or-later"
+answered-by = "blur.xml"

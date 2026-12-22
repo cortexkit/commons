@@ -3,7 +3,10 @@
 import contextlib
 import hashlib
 import io
+import json
 import os
+import re
+import shutil
 import sys
 import tarfile
 import tempfile
@@ -12,13 +15,16 @@ import zipfile
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
+from urllib.parse import quote
 
+import buildtools
 import notices
 
 
 REPO = notices.ACTION_DIR.parents[2]
 MIT = (REPO / "third_party/tryhard/LICENSE-MIT").read_text(encoding="utf-8")
 APACHE = (REPO / "third_party/tryhard/LICENSE-APACHE").read_text(encoding="utf-8")
+OWN_LICENSE = (REPO / "crates/cortexkit-chatgpt-policy/LICENSE").read_text(encoding="utf-8")
 LINUX = "x86_64-unknown-linux-gnu"
 WINDOWS = "aarch64-pc-windows-msvc"
 PROJECT = "https://github.com/example/example-project"
@@ -77,7 +83,7 @@ class NoticesTests(unittest.TestCase):
         (self.std_licenses / "MIT.txt").write_text(STD_TEXT, encoding="utf-8")
         command = notices.command
 
-        def fake_rustc(args, env=None):
+        def fake_rustc(args, env=None, cwd=None):
             if args[0] == "rustc":
                 assert env is not None
                 self.assertEqual(env["RUSTUP_AUTO_INSTALL"], "0")
@@ -85,7 +91,7 @@ class NoticesTests(unittest.TestCase):
                 return SimpleNamespace(stdout="rustc 1.88.0 (fake)\n")
             if args == ["rustc", "--print", "sysroot"]:
                 return SimpleNamespace(stdout=str(sysroot) + "\n")
-            return command(args, env=env)
+            return command(args, env=env, cwd=cwd)
 
         self.enterContext(patch.object(notices, "command", side_effect=fake_rustc))
 
@@ -353,7 +359,7 @@ extra = ["dep:optional-library"]
             self.assertNotIn("[dev-library]", output)
 
     def test_owned_prefix_needs_cortexkit_repository(self):
-        self.library("cortexkit-owned", repository="https://github.com/cortexkit/example")
+        self.own_crate("cortexkit-owned")
         self.library("cortexkit-external", repository="https://github.com/example/cortexkit")
         self.workspace(['cortexkit-owned = { path = "../cortexkit-owned" }',
                         'cortexkit-external = { path = "../cortexkit-external" }'])
@@ -501,6 +507,594 @@ checksum = "{checksum}"
                 notices.install_cargo_about(self.root, archive_cache=cache)
             with patch.dict(os.environ, {"GITHUB_RUN_ATTEMPT": "2"}):
                 self.assertNotEqual(notices.job_archive_cache(), cache)
+
+    def component(self, name, version="1", license_id="MIT", text_file="part.txt", **extra):
+        return {"name": name, "version": version, "license": license_id,
+                "source": "https://example.com/" + quote(name), "text_file": text_file, **extra}
+
+    def own_crate(self, name, components=None, text="Terms of the part. Copyright 2020 Example Author.\n", features="",
+                  license_text=OWN_LICENSE):
+        crate = self.library(name, text=license_text, repository="https://github.com/cortexkit/example",
+                             authors='["Ufuk Altinok"]')
+        if features:
+            with (crate / "Cargo.toml").open("a", encoding="utf-8") as file:
+                file.write(f"\n[features]\n{features}\n")
+        if components is not None:
+            self.write_components(crate / "licenses", components, text)
+        return crate
+
+    def write_components(self, directory, components, text=None):
+        directory.mkdir(exist_ok=True)
+        (directory / "components.json").write_text(json.dumps(components), encoding="utf-8")
+        if text is not None:
+            (directory / "part.txt").write_bytes(text.encode("utf-8"))
+
+    def depend_on(self, *names, extra=""):
+        self.workspace([f'{name} = {{ path = "../{name}" }}' for name in names], extra)
+
+    def refuses(self, pattern, *arguments):
+        with self.assertRaisesRegex(notices.NoticesError, pattern):
+            self.generate(*arguments)
+
+    def generate_with_log(self, *arguments):
+        with contextlib.redirect_stderr(io.StringIO()) as stderr:
+            output = self.generate(*arguments)
+        return output, stderr.getvalue()
+
+    def test_components_of_our_crates_are_added_with_the_crate_that_brings_them(self):
+        self.own_crate("cortexkit-owned", [self.component("Copied code")])
+        self.own_crate("cortexkit-plain")
+        self.depend_on("cortexkit-owned", "cortexkit-plain")
+        output = self.generate()
+        self.assertIn("[Copied code](https://example.com/Copied%20code) 1 — MIT\n  Part of cortexkit-owned 1.2.3.\n", output)
+        self.assertIn("Terms of the part. Copyright 2020 Example Author.", output)
+        self.assertNotIn("[cortexkit-owned]", output)
+        self.assertNotIn("cortexkit-plain", output)
+
+    def test_component_feature_follows_the_resolved_graph(self):
+        self.own_crate("cortexkit-owned", [self.component("Always"), self.component("Vocabulary", feature="extra")],
+                       features="default = []\nextra = []")
+        self.workspace(['cortexkit-owned = { path = "../cortexkit-owned" }'],
+                       '[features]\nvocabulary = ["cortexkit-owned/extra"]\n')
+        without = self.generate()
+        self.assertIn("[Always]", without)
+        self.assertNotIn("[Vocabulary]", without)
+        self.assertIn("[Vocabulary]", self.generate(LINUX, "--features", "vocabulary"))
+
+    def test_component_feature_must_exist_and_belong_to_a_crate(self):
+        self.own_crate("cortexkit-owned", [self.component("Vocabulary", feature="extar")], features="extra = []")
+        self.depend_on("cortexkit-owned")
+        self.refuses("Vocabulary 1: the crate has no Cargo feature extar")
+        self.write_components(self.root / "cortexkit-owned/licenses", [])
+        self.write_components(self.licenses, [self.component("Vocabulary", feature="extra")], "Terms.")
+        self.refuses("the crate has no Cargo feature extra")
+        (self.licenses / "worker.json").write_bytes(self.components.read_bytes())
+        self.components.write_text("[]", encoding="utf-8")
+        self.refuses("feature is only for the list of a crate", LINUX, "--components", "worker.json")
+
+    def test_equal_components_appear_once_and_different_ones_name_both_crates(self):
+        self.own_crate("cortexkit-first", [self.component("Shared")])
+        second = self.own_crate("cortexkit-second", [self.component("Shared")])
+        self.depend_on("cortexkit-first", "cortexkit-second")
+        output = self.generate()
+        self.assertEqual(output.count("[Shared]"), 1)
+        self.assertIn("Part of cortexkit-first 1.2.3, cortexkit-second 1.2.3.", output)
+        both = "Shared 1: cortexkit-first 1.2.3 and cortexkit-second 1.2.3 list different licenses or texts"
+        (second / "licenses/part.txt").write_text("Other terms.", encoding="utf-8")
+        self.refuses(both)
+        self.write_components(second / "licenses", [self.component("Shared", license_id="ISC")],
+                              "Terms of the part. Copyright 2020 Example Author.\n")
+        self.refuses(both)
+
+    def test_our_crate_with_other_peoples_notices_needs_a_components_list(self):
+        crate = self.own_crate("cortexkit-owned")
+        self.depend_on("cortexkit-owned")
+        for name in ("NOTICE.md", "THIRD-PARTY-NOTICES.md", "THIRD_PARTY.txt", "LICENSE-oh-my-pi", "LICENSES/MIT.txt",
+                     "data/LICENSE.kimi", "src/vendor/COPYING"):
+            with self.subTest(name=name):
+                path = crate / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text("Somebody else's terms.", encoding="utf-8")
+                named = "LICENSES/" if name.startswith("LICENSES") else name
+                self.refuses(rf"cortexkit-owned 1\.2\.3: .*\({named}\).*Add licenses/components\.json")
+                self.write_components(crate / "licenses", [])
+                self.generate()
+                # On a case-insensitive disk, LICENSES/ and licenses/ are one directory.
+                for directory in ("licenses", "LICENSES", "data", "src/vendor"):
+                    shutil.rmtree(crate / directory, ignore_errors=True)
+                path.unlink(missing_ok=True)
+
+    def test_plain_licenses_source_files_and_test_data_need_no_components_list(self):
+        crate = self.own_crate("cortexkit-owned")
+        self.depend_on("cortexkit-owned")
+        for name in ("LICENSE.md", "LICENSE-MIT", "LICENSE-APACHE", "LICENSE-APACHE-2.0", "src/notice.rs", "src/license.rs",
+                     "test-vectors/LICENSE", "tests/data/NOTICE", "nested/Cargo.toml", "nested/NOTICE", "docs/LICENSE"):
+            path = crate / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(OWN_LICENSE if name.startswith(("LICENSE", "docs")) else "", encoding="utf-8")
+        self.generate()
+
+    def test_forks_are_listed_like_other_peoples_crates(self):
+        self.library("cortexkit-fork", repository="https://github.com/cortexkit/fork", authors="[]")
+        self.library("cortexkit-authored", text=None, repository="https://github.com/cortexkit/fork")
+        self.depend_on("cortexkit-fork", "cortexkit-authored")
+        output = self.generate()
+        self.assertIn("[cortexkit-fork]", output)
+        self.assertIn("[cortexkit-authored]", output)
+        fork = REPO / "third_party/tryhard/Cargo.toml"
+        package = {**notices.load_toml(fork)["package"], "manifest_path": str(fork)}
+        self.assertFalse(notices.owned(package, set()))
+
+    def test_pinned_licenses_accept_only_their_exact_text(self):
+        self.workspace([])
+        kimi = (REPO / "crates/cortexkit-tokens/data/LICENSE.kimi").read_text(encoding="utf-8")
+        entry = self.component("Vocabulary", license_id="LicenseRef-Kimi-K2-Modified-MIT")
+        self.write_components(self.licenses, [entry], kimi)
+        self.assertIn("LicenseRef-Kimi-K2-Modified-MIT\n\n", self.generate())
+        self.write_components(self.licenses, [entry], kimi.replace("100 million", "10 million"))
+        self.refuses("part.txt is not the text accepted as LicenseRef-Kimi-K2-Modified-MIT")
+        self.write_components(self.licenses, [{**entry, "license": "LicenseRef-Other"}], kimi)
+        self.refuses("license LicenseRef-Other is not accepted")
+
+    def test_every_accepted_license_has_wording_to_recognise_it(self):
+        accepted = {name for name in notices.load_toml(notices.ACTION_DIR / "about.toml")["accepted"] if name != notices.LLVM}
+        self.assertEqual(accepted, set(notices.LICENSE_PHRASES))
+
+    def test_declared_license_without_a_file_names_the_declaration(self):
+        self.workspace([])
+        self.write_components(self.licenses, [self.component("Vocabulary", declared_at="https://example.com/card")], "MIT terms")
+        self.assertIn("It declares its license [here](https://example.com/card). The standard text is shown.", self.generate())
+
+    def fake_zig(self, start=None):
+        root = self.root / "zig"
+        library = root / "lib"
+        texts = {"libunwind/LICENSE.TXT": "Unwinder terms", "libcxx/LICENSE.TXT": "C++ library terms",
+                 "libcxxabi/LICENSE.TXT": "C++ ABI terms", "libc/musl/COPYRIGHT": "musl terms",
+                 buildtools.ARM_START: start or "/* Copyright (C) 1995-2020 Free Software Foundation, Inc. */"}
+        for name, text in texts.items():
+            path = library / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text + "\n", encoding="utf-8")
+        (root / "LICENSE").write_text("Zig terms\n", encoding="utf-8")
+        script = root / "zig.py"
+        script.write_text("import sys\n"
+                          f"print('0.16.0' if sys.argv[1] == 'version' else {f'.lib_dir = {json.dumps(str(library))},'!r})\n",
+                          encoding="utf-8")
+        self.enterContext(patch.object(buildtools, "zig_command", return_value=[sys.executable, str(script)]))
+        digest = hashlib.sha256((library / buildtools.ARM_START).read_bytes()).hexdigest()
+        return patch.object(buildtools, "ARM_START_SHA256", digest)
+
+    def test_zig_adds_its_libraries_only_when_asked(self):
+        self.fake_zig()
+        self.workspace([])
+        self.assertNotIn("Zig", self.generate())
+        output = self.generate(LINUX, "--linker", "zig")
+        for name, terms in (("LLVM libunwind", "Unwinder"), ("LLVM libc++", "C++ library"), ("LLVM libc++abi", "C++ ABI"),
+                            ("Zig compiler-rt", "Zig"), ("musl math code in Zig compiler-rt", "musl")):
+            self.assertRegex(output, rf"\[{re.escape(name)}\].*0\.16\.0 — ")
+            self.assertIn(f"{terms} terms", output)
+        self.assertNotIn("start-2.33.S", output)
+        self.refuses("linker zig is only checked for", WINDOWS, "--linker", "zig")
+
+    def test_zig_arm_start_file_is_listed_with_the_lgpl_and_the_public_source(self):
+        reviewed = self.fake_zig()
+        self.workspace([])
+        arm = "aarch64-unknown-linux-gnu"
+        with reviewed:
+            self.refuses("add repository to its Cargo.toml or set the repository input", arm, "--linker", "zig")
+            for target in (arm, arm + ".2.28", arm + ".2.33"):
+                output = self.generate(target, "--linker", "zig", "--repository", PROJECT)
+                self.assertRegex(output, r"\[glibc start-2\.33\.S .*lib/libc/glibc/sysdeps/aarch64/start-2\.33\.S\) "
+                                         r"glibc 2\.33, as shipped in Zig 0\.16\.0 — LGPL-2\.1-or-later\n"
+                                         r"  Copyright \(C\) 1995-2020 Free Software Foundation, Inc\.")
+                self.assertIn(f"build steps of Example App are public at {PROJECT}, so anyone can rebuild it", output)
+                self.assertIn("GNU LESSER GENERAL PUBLIC LICENSE", output)
+            self.assertNotIn("start-2.33.S", self.generate(arm + ".2.34", "--linker", "zig"))
+            self.manifest.write_text(self.manifest.read_text().replace(
+                'version = "0.1.0"', 'version = "0.1.0"\nrepository = "https://github.com/example/from-cargo"'))
+            self.assertIn("public at https://github.com/example/from-cargo,", self.generate(arm, "--linker", "zig"))
+        self.refuses("is not the reviewed version of this file", arm, "--linker", "zig")
+
+    def test_zig_library_directory_is_read_in_both_notations(self):
+        for output in ('{"lib_dir": "/opt/zig/lib", "version": "0.15.2"}', '.{ .lib_dir = "/opt/zig/lib", }'):
+            with patch.object(buildtools.subprocess, "run", side_effect=[SimpleNamespace(stdout="0.15.2\n"),
+                                                                         SimpleNamespace(stdout=output)]):
+                self.assertEqual(buildtools.zig_distribution(), ("0.15.2", Path("/opt/zig/lib").resolve()))
+
+    def test_check_names_the_linker_input_for_a_program_with_llvms_unwinder(self):
+        self.fake_zig()
+        output = self.two_libraries()
+        zig = b"\x7fELF /rustc/0/library/std libunwind: %s - %s\0 libc.so.6\0"
+        self.check(self.zip({notices.NOTICE_NAME: output, "bin/example": zig}),
+                   "bin/example contains LLVM's libunwind, which Zig links in, but the linker input is missing")
+        for program in (zig + b"libgcc_s.so.1\0", zig.replace(b"/rustc/", b"/go/"), zig.replace(b"libunwind: ", b"")):
+            self.check(self.zip({notices.NOTICE_NAME: output, "bin/example": program}))
+        archive = self.zip({notices.NOTICE_NAME: self.generate(LINUX, "--linker", "zig"), "bin/example": zig})
+        with (patch.object(notices, "install_cargo_about", return_value=ABOUT),
+              contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO())):
+            self.assertEqual(notices.main(self.arguments("check", LINUX, "--linker", "zig", "--archive", str(archive))), 0)
+
+    def test_microsoft_runtime_is_listed_only_for_static_msvc_programs(self):
+        self.workspace([])
+        entry = "[Microsoft C and C++ runtime libraries]"
+        output = self.generate(WINDOWS)
+        self.assertIn(entry + "(https://visualstudio.microsoft.com/license-terms/) — "
+                      "Microsoft Software License Terms, not open source", output)
+        self.assertIn("These parts belong to Microsoft and are\nnot open source.", output)
+        self.assertNotIn(entry, self.generate(WINDOWS, "--msvc-runtime", "dynamic"))
+        for target in (LINUX, "x86_64-pc-windows-gnu", "aarch64-apple-darwin"):
+            self.assertNotIn(entry, self.generate(target))
+
+    def bundling_crate(self, name, files, features="", license_id="MIT"):
+        crate = self.library(name, license_id)
+        with (crate / "Cargo.toml").open("a", encoding="utf-8") as file:
+            file.write(f"\n[features]\n{features}\n")
+        (crate / "build.rs").write_text("fn main() {}\n", encoding="utf-8")
+        for path, text in files.items():
+            (crate / path).parent.mkdir(parents=True, exist_ok=True)
+            (crate / path).write_text(text, encoding="utf-8")
+        return crate
+
+    def test_bundled_sqlite_is_listed_with_its_own_version_and_blessing(self):
+        header = '''/*
+** The author disclaims copyright to this source code.  In place of
+** a legal notice, here is a blessing:
+**
+**    May you do good and not evil.
+**    May you share freely, never taking more than you give.
+**
+*/
+#define SQLITE_VERSION        "3.99.1"
+'''
+        crate = self.bundling_crate("libsqlite3-sys", {"sqlite3/sqlite3.h": header, "sqlite3/sqlite3.c": ""}, "bundled = []")
+        self.workspace(['libsqlite3-sys = { path = "../libsqlite3-sys" }'],
+                       '[features]\nbundled = ["libsqlite3-sys/bundled"]\n')
+        output, log = self.generate_with_log()
+        self.assertNotIn("[SQLite]", output)
+        self.assertNotIn("warning", log)
+        output = self.generate(LINUX, "--features", "bundled")
+        self.assertIn("[SQLite](https://www.sqlite.org/) 3.99.1 — blessing\n  Part of libsqlite3-sys 1.2.3.\n", output)
+        self.assertIn("a legal notice, here is a blessing:\n\n   May you do good and not evil.\n", output)
+        (crate / "sqlite3/sqlite3.h").write_text("/* nothing */", encoding="utf-8")
+        self.refuses("libsqlite3-sys 1.2.3: cannot find .*sqlite3.h; the package changed", LINUX, "--features", "bundled")
+
+    def test_bundled_xz_text_is_pinned(self):
+        version = "#define LZMA_VERSION_MAJOR 5\n#define LZMA_VERSION_MINOR 2\n#define LZMA_VERSION_PATCH 5\n"
+        self.bundling_crate("lzma-sys", {"xz-5.2/COPYING": "Other terms", "xz-5.2/COPYING.GPLv2": "GNU General Public License",
+                                         "xz-5.2/src/liblzma/api/lzma/version.h": version})
+        self.depend_on("lzma-sys")
+        self.refuses(r"lzma-sys 1\.2\.3: the text of XZ Utils \(liblzma\) is not the one accepted as")
+        digest = hashlib.sha256(b"Other terms").hexdigest()
+        with patch.dict(notices.PINNED_LICENSES, {"LicenseRef-XZ-Utils-Public-Domain": digest}):
+            output = self.generate()
+        self.assertIn("[XZ Utils (liblzma)](https://tukaani.org/xz/) 5.2.5 — LicenseRef-XZ-Utils-Public-Domain", output)
+        self.assertNotIn("GNU General Public License", output)
+
+    def test_build_dependency_that_holds_openssl_is_listed(self):
+        self.bundling_crate("openssl-src", {"openssl/VERSION.dat": "MAJOR=3\nMINOR=6\nPATCH=3\n",
+                                            "openssl/LICENSE.txt": "OpenSSL terms"})
+        crate = self.library("openssl-sys")
+        with (crate / "Cargo.toml").open("a", encoding="utf-8") as file:
+            file.write('\n[build-dependencies]\nopenssl-src = { path = "../openssl-src", optional = true }\n'
+                       '[features]\nvendored = ["dep:openssl-src"]\n')
+        self.workspace(['openssl-sys = { path = "../openssl-sys" }'], '[features]\nvendored = ["openssl-sys/vendored"]\n')
+        self.assertNotIn("[OpenSSL]", self.generate())
+        self.assertIn("[OpenSSL](https://www.openssl.org/) 3.6.3 — Apache-2.0", self.generate(LINUX, "--features", "vendored"))
+
+    def test_unknown_crate_with_c_code_is_named_in_a_warning(self):
+        self.bundling_crate("unknown-sys", {"vendor/library.c": ""})
+        self.bundling_crate("binding-sys", {"tests/abi.c": ""})
+        self.bundling_crate("tree-sitter-example", {"src/parser.c": ""})
+        self.depend_on("unknown-sys", "binding-sys", "tree-sitter-example")
+        _, log = self.generate_with_log()
+        self.assertRegex(log, r"warning: unknown-sys 1\.2\.3 .*vendor/library\.c.*bundled\.toml doesn't know this crate")
+        self.assertEqual(log.count("warning:"), 1, log)
+
+    def test_table_entry_ends_its_warning_when_the_owner_lists_the_file(self):
+        self.library("wayland-protocols-plasma")
+        self.depend_on("wayland-protocols-plasma")
+        self.assertIn("warning: wayland-protocols-plasma 1.2.3: it generates code from KDE's blur.xml",
+                      self.generate_with_log()[1])
+        lgpl = buildtools.LGPL_FILE.read_text(encoding="utf-8")
+        self.write_components(self.licenses, [self.component("blur.xml", license_id=buildtools.LGPL, file="blur.xml",
+                                                            public_source=PROJECT)], lgpl)
+        self.assertNotIn("warning:", self.generate_with_log()[1])
+
+    def test_lgpl_is_accepted_only_for_a_listed_file(self):
+        self.workspace([])
+        lgpl = buildtools.LGPL_FILE.read_text(encoding="utf-8")
+        entry = self.component("KDE blur.xml", license_id=buildtools.LGPL, file="blur.xml", public_source=PROJECT)
+        self.write_components(self.licenses, [entry], lgpl)
+        self.assertIn(f"build steps of this program are public at {PROJECT}, so anyone can rebuild it with a changed "
+                      "version of blur.xml.", self.generate())
+        for change, error in (({"file": None}, "license LGPL-2.1-or-later is not accepted; only a single file"),
+                              ({"public_source": None}, "public_source belongs to a single file"),
+                              ({"public_source": "private"}, "public_source must be an HTTP"),
+                              ({"license": "LGPL-3.0-or-later"}, "license LGPL-3.0-or-later is not accepted")):
+            with self.subTest(change=change):
+                changed = {key: value for key, value in {**entry, **change}.items() if value is not None}
+                self.write_components(self.licenses, [changed], lgpl)
+                self.refuses(error)
+        self.write_components(self.licenses, [entry], "See the LGPL.")
+        self.refuses("needs the full text of the GNU Lesser General Public License")
+
+    def test_lgpl_crate_is_refused(self):
+        self.library("lgpl-library", buildtools.LGPL, buildtools.LGPL_FILE.read_text(encoding="utf-8"))
+        self.depend_on("lgpl-library")
+        self.refuses("lgpl-library")
+
+    def test_font_license_needs_the_fonts_copyright_line(self):
+        self.workspace([])
+        terms = ("This Font Software is licensed under the SIL Open Font License, Version 1.1.\n"
+                 '"Copyright Holder" refers to the holder.\n')
+        entry = self.component("Example Font", license_id="OFL-1.1")
+        self.write_components(self.licenses, [entry], "Copyright 2020 The Example Font Authors\n" + terms)
+        self.assertIn("Copyright 2020 The Example Font Authors", self.generate())
+        self.write_components(self.licenses, [entry], terms)
+        self.refuses("needs the font's copyright line")
+
+    def test_sell_variant_notice_is_accepted(self):
+        text = ("Copyright 2010 Example Author\nPermission to use, copy, modify, distribute, and sell this software and its "
+                "documentation for any purpose is hereby granted without fee.\n")
+        self.library("protocol-library", "HPND-sell-variant", text)
+        self.depend_on("protocol-library")
+        self.assertIn(text, self.generate())
+
+    def test_every_license_joined_with_and_needs_its_text(self):
+        crate = self.library("joined-library", "MIT AND BSD-3-Clause", filename="LICENSE-MIT")
+        self.depend_on("joined-library")
+        self.refuses("joined-library 1.2.3: its license MIT AND BSD-3-Clause includes BSD-3-Clause, but the package has no text")
+        bsd = ("Copyright 2020 Example. Redistribution and use in source and binary forms are permitted. Redistributions in "
+               "binary form must reproduce the notice. Names may not be used to endorse or promote products.\n")
+        (crate / "src/part").mkdir()
+        (crate / "src/part/LICENSE").write_text(bsd, encoding="utf-8")
+        output = self.generate()
+        self.assertIn(bsd, output)
+        self.assertIn("Permission is hereby granted", output)
+
+    def test_jpeg_encoder_shows_the_terms_and_the_credit_sentence(self):
+        crate = self.library("jpeg-encoder", "(MIT OR Apache-2.0) AND IJG", filename="LICENSE-MIT")
+        (crate / "src/fdct.rs").write_text("/*\n * Ported from mozjpeg to rust\n *\n * The authors make NO WARRANTY.\n"
+                                           " * assumed by the product vendor.\n */\n", encoding="utf-8")
+        self.depend_on("jpeg-encoder")
+        output = self.generate()
+        self.assertIn("— IJG\n  Part of jpeg-encoder 1.2.3.\n"
+                      "  this software is based in part on the work of the Independent JPEG Group\n", output)
+        self.assertIn("\nThe authors make NO WARRANTY.\nassumed by the product vendor.\n", output)
+        self.assertIn("### MIT\n\n- [jpeg-encoder]", output)
+
+    def test_nested_license_of_bundled_code_is_printed_and_source_files_are_not(self):
+        crate = self.library("nested-library")
+        for name, text in (("third_party/part/LICENSE", "Nested part. Copyright 2015 Example Authors.\n"),
+                           ("src/copying.rs", "fn not_a_license() {}\n"), ("tests/fonts/LICENSE", "Terms of a test font.\n")):
+            (crate / name).parent.mkdir(parents=True, exist_ok=True)
+            (crate / name).write_text(text, encoding="utf-8")
+        self.depend_on("nested-library")
+        output = self.generate()
+        self.assertIn("### Further license files in these packages\n\n"
+                      "- [nested-library](https://github.com/example/example-project) 1.2.3: third\\_party/part/LICENSE", output)
+        self.assertIn("Nested part. Copyright 2015 Example Authors.", output)
+        self.assertNotIn("not_a_license", output)
+        self.assertNotIn("test font", output)
+
+    def test_source_files_never_replace_the_standard_text(self):
+        for name, files in (("foundation-library", ("src/copying.rs", "src/exception.rs", "src/tests/copying.rs")),
+                            ("runtime-library", ("src/exception.rs", "src/ffi/exception.rs"))):
+            crate = self.library(name, text=None)
+            for file in files:
+                (crate / file).parent.mkdir(parents=True, exist_ok=True)
+                (crate / file).write_text("fn program_code() {}\n", encoding="utf-8")
+        self.depend_on("foundation-library", "runtime-library")
+        output = self.generate()
+        self.assertNotIn("program_code", output)
+        self.assertEqual(output.count("This package has no license file. The standard text is shown."), 2)
+
+    def shared_text(self, text, crates, **changes):
+        (self.licenses / "shared.txt").write_bytes(text.encode("utf-8"))
+        entry = {"file": "shared.txt", "checksum": hashlib.sha256(text.encode("utf-8")).hexdigest(), "license": notices.LLVM,
+                 "repository": PROJECT, "commit": "0" * 40, "path": "LICENSE", "crates": crates, **changes}
+        lines = "\n".join(f"{key} = {json.dumps(value)}" for key, value in entry.items())
+        (self.licenses / "about-clarify.toml").write_text(f"[[text]]\n{lines}\n", encoding="utf-8")
+
+    def test_one_shared_text_serves_several_crates_and_names_its_origin(self):
+        names = ["first-engine", "second-engine"]
+        for name in names:
+            self.library(name, notices.LLVM, None)
+        self.depend_on(*names)
+        self.refuses("first-engine 1.2.3: .* requires the complete LLVM exception")
+        text = APACHE + "\n" + notices.LLVM_EXCEPTION
+        self.shared_text(text, names)
+        output = self.generate()
+        self.assertEqual(output.count(text), 1)
+        self.assertEqual(output.count(f"The text comes from the [repository]({PROJECT}), commit {'0' * 40}, LICENSE."), 2)
+        self.shared_text(APACHE, names)
+        self.refuses("first-engine 1.2.3: .* requires the complete LLVM exception")
+        self.shared_text(notices.LLVM_EXCEPTION, names)
+        self.refuses("first-engine 1.2.3: .* requires Apache-2.0 text")
+        self.shared_text(text, names, checksum="0" * 64)
+        self.refuses("text 1: checksum mismatch for shared.txt")
+
+    def test_shared_text_cannot_change_a_license(self):
+        self.library("plain-library", text=None)
+        self.depend_on("plain-library")
+        self.shared_text(APACHE, ["plain-library"], license="Apache-2.0")
+        self.refuses("plain-library 1.2.3: a text for Apache-2.0 may not change license 'MIT'")
+        self.shared_text(APACHE, ["plain-library"], license="GPL-3.0-only")
+        self.refuses("license GPL-3.0-only is not accepted")
+
+    def test_components_input_chooses_a_list_below_licenses(self):
+        self.workspace([])
+        (self.licenses / "components").mkdir()
+        (self.licenses / "part.txt").write_text("Terms.", encoding="utf-8")
+        (self.licenses / "components/worker.json").write_text(json.dumps([self.component("Worker part")]), encoding="utf-8")
+        self.assertNotIn("Worker part", self.generate())
+        self.assertIn("[Worker part]", self.generate(LINUX, "--components", "components/worker.json"))
+        self.refuses("must be relative to licenses/", LINUX, "--components", "../components.json")
+
+    def test_ios_library_with_several_manifests(self):
+        self.library("first-library")
+        self.library("second-library")
+        self.workspace([], '[target.\'cfg(target_os = "ios")\'.dependencies]\nfirst-library = { path = "../first-library" }\n')
+        other = self.library("other-program") / "Cargo.toml"
+        with other.open("a", encoding="utf-8") as file:
+            file.write('\n[dependencies]\nsecond-library = { path = "../second-library" }\n')
+        notices.command(["cargo", "generate-lockfile", "--offline", "--manifest-path", other])
+        target = self.work / "App/Resources/Notices.md"
+        with (patch.object(notices, "install_cargo_about", return_value=ABOUT), contextlib.redirect_stdout(io.StringIO()),
+              contextlib.redirect_stderr(io.StringIO())):
+            self.assertEqual(notices.main(self.arguments("generate", "aarch64-apple-ios", "--manifest-paths", str(other),
+                                                         "--output", str(target))), 0)
+        output = target.read_text(encoding="utf-8")
+        self.assertIn("[first-library]", output)
+        self.assertIn("[second-library]", output)
+
+    def test_program_without_rust_lists_only_its_components(self):
+        arguments = ["generate", "--target", "x86_64-pc-windows-msvc", "--program-name", "Example Server"]
+
+        def generate(*extra):
+            return notices.generate_notices(notices.parse_args([*arguments, *extra])).decode("utf-8")
+
+        with self.assertRaisesRegex(notices.NoticesError, "no manifest-paths, and .*components.json is empty"):
+            generate()
+        self.write_components(self.licenses, [self.component("Go")], "Go terms")
+        output = generate()
+        self.assertIn("## Other components\n\n- [Go](https://example.com/Go) 1 — MIT\n\n", output)
+        for absent in ("Rust", "Mozilla", "Microsoft"):
+            self.assertNotIn(absent, output)
+        self.assertIn("[Microsoft C and C++ runtime libraries]", generate("--msvc-runtime", "static"))
+        archive = self.zip({notices.NOTICE_NAME: output})
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(notices.main(["check", *arguments[1:], "--archive", str(archive)]), 0)
+
+    def vendored(self, name, version, license_id="MIT", body=""):
+        """Add a crate to a local copy of the registry, so that two versions of it can be locked."""
+        path = self.work / "vendor" / f"{name}-{version}"
+        (path / "src").mkdir(parents=True)
+        (path / "src/lib.rs").touch()
+        (path / "LICENSE").write_text(MIT, encoding="utf-8")
+        (path / ".cargo-checksum.json").write_text('{"files":{}}', encoding="utf-8")
+        (path / "Cargo.toml").write_text(f'''[package]
+name = "{name}"
+version = "{version}"
+edition = "2021"
+license = "{license_id}"
+repository = "{PROJECT}"
+{body}''', encoding="utf-8")
+
+    def test_crate_that_cargo_about_drops_is_still_listed(self):
+        (self.work / ".cargo").mkdir()
+        (self.work / ".cargo/config.toml").write_text(
+            '[source.crates-io]\nreplace-with = "vendored"\n[source.vendored]\ndirectory = "vendor"\n', encoding="utf-8")
+        self.vendored("deeper-library", "1.0.0")
+        self.vendored("native-library", "2.0.0")
+        self.vendored("native-library", "3.0.0", body='[dependencies]\ndeeper-library = "1"\n')
+        self.vendored("forbidden-library", "1.0.0", "GPL-3.0-only")
+        # cargo-about 0.9.3 looks only at the first declaration of native-library.
+        self.vendored("keyring-library", "1.0.0", body='''
+[target.'cfg(target_os = "ios")'.dependencies]
+native-library = { version = "2", optional = true }
+[target.'cfg(target_os = "macos")'.dependencies]
+native-library = { version = "3", optional = true }
+[target.'cfg(windows)'.dependencies]
+forbidden-library = "1"
+[features]
+apple-native = ["dep:native-library"]
+''')
+        self.workspace(['keyring-library = { version = "1", features = ["apple-native"] }'])
+        mac = self.generate("aarch64-apple-darwin")
+        self.assertRegex(mac, r"\[native-library\]\(.*\) 3\.0\.0\n")
+        self.assertIn("[deeper-library]", mac)
+        self.assertNotIn("forbidden", mac)
+        self.assertRegex(self.generate("aarch64-apple-ios"), r"\[native-library\]\(.*\) 2\.0\.0\n")
+        self.assertNotIn("[native-library]", self.generate(LINUX))
+
+    def test_crate_that_only_cargo_tree_lists_is_refused(self):
+        self.library("first-library")
+        self.depend_on("first-library")
+        real = notices.cargo_tree
+        with patch.object(notices, "cargo_tree", side_effect=lambda *a: real(*a) | {("lost-library", "2.0.0")}):
+            self.refuses("lost-library 2.0.0: cargo tree lists this for the build")
+
+    def test_crate_from_git_shows_the_license_of_its_repository(self):
+        text = MIT.replace("Embark Studios", "Example Git Author")
+        self.assertNotEqual(text, MIT)
+        repository = self.library("git-repository", text=text, filename="LICENSE-MIT")
+        for name in ("Cargo.toml", "src/lib.rs"):
+            (repository / name).unlink()
+        (repository / "src").rmdir()
+        (repository / "Cargo.toml").write_text('[workspace]\nmembers = ["git-library"]\nresolver = "2"\n', encoding="utf-8")
+        self.library("git-library", text=None).rename(repository / "git-library")
+        for args in (["init", "-q"], ["add", "."], ["-c", "user.name=Example", "-c", "user.email=test@example.com",
+                                                   "-c", "commit.gpgsign=false", "commit", "-qm", "Published library"]):
+            notices.command(["git", "-C", repository, *args])
+        with patch.dict(os.environ, {"CARGO_NET_OFFLINE": "false", "CARGO_HOME": str(self.root / "cargo-home")}):
+            (self.work / "Cargo.lock").unlink(missing_ok=True)
+            real = notices.command
+
+            def online(args, env=None, cwd=None):
+                return real([arg for arg in args if arg != "--offline"], env=env, cwd=cwd)
+
+            with patch.object(notices, "command", side_effect=online):
+                self.workspace([f'git-library = {{ git = "{repository.as_uri()}" }}'])
+                output = self.generate()
+        self.assertIn("Example Git Author", output)
+        self.assertNotIn("The standard text is shown", output)
+
+    def test_both_command_line_and_action_reuse_the_download_within_a_job(self):
+        self.workspace([])
+        env = {"GITHUB_ACTIONS": "true", "RUNNER_TEMP": str(self.root),
+               "GITHUB_RUN_ID": "100", "GITHUB_RUN_ATTEMPT": "1", "GITHUB_JOB": "release"}
+        for environment, expected in ((env, self.root / "third-party-notices-100-1-release"), ({"GITHUB_ACTIONS": ""}, None)):
+            with (patch.dict(os.environ, environment), patch.object(notices, "install_cargo_about", return_value=ABOUT) as install):
+                notices.generate_notices(notices.parse_args(self.arguments("generate")))
+                self.assertEqual(install.call_args.kwargs["archive_cache"], expected)
+
+    def test_action_passes_every_input(self):
+        action = (notices.ACTION_DIR / "action.yml").read_text(encoding="utf-8")
+        inputs = re.findall(r"^  ([a-z-]+):$", action.split("runs:")[0], re.M)
+        self.assertIn("msvc-runtime", inputs)
+        environment = {"NOTICES_" + name.upper().replace("-", "_"): name for name in inputs}
+        for variable, name in environment.items():
+            self.assertIn(f"{variable}: ${{{{ inputs.{name} }}}}", action)
+        environment["NOTICES_NO_DEFAULT_FEATURES"] = "true"
+        with patch.dict(os.environ, environment):
+            options = notices.action_options()
+        for variable, name in environment.items():
+            field = name.replace("-", "_") if variable != "NOTICES_NO_DEFAULT_FEATURES" else "no_default_features"
+            expected = {"manifest_paths": ["manifest-paths"], "no_default_features": True}.get(field, name)
+            self.assertEqual(getattr(options, field), expected)
+
+
+class OurCrates(unittest.TestCase):
+    """The lists that cortexkit-tokens and cortexkit-chatgpt-policy ship."""
+
+    def names(self, crate, features):
+        root = REPO / "crates" / crate
+        manifest = notices.load_toml(root / "Cargo.toml")
+        accepted = set(notices.load_toml(notices.ACTION_DIR / "about.toml")["accepted"])
+        listed = notices.load_components(root / "licenses/components.json", root / "licenses", accepted, set(features),
+                                         manifest["features"])
+        return [component.name for component in listed]
+
+    def test_tokens_names_only_the_enabled_vocabularies(self):
+        always = self.names("cortexkit-tokens", [])
+        self.assertEqual(len(always), 2)
+        self.assertTrue(any("Oh My Pi" in name for name in always))
+        self.assertTrue(any("o200k" in name for name in always))
+        defaults = ["claude", "cl100k", "qwen", "deepseek", "glm", "gemma"]
+        self.assertEqual(len(self.names("cortexkit-tokens", defaults)), 8)
+        self.assertFalse(any("Kimi" in name for name in self.names("cortexkit-tokens", defaults)))
+        self.assertTrue(any("Kimi" in name for name in self.names("cortexkit-tokens", ["kimi"])))
+
+    def test_chatgpt_policy_names_both_origins(self):
+        names = self.names("cortexkit-chatgpt-policy", [])
+        self.assertEqual([name.split(" (")[0] for name in names], ["OpenAI Codex", "OpenCode"])
+
+    def test_no_crate_here_hides_other_peoples_notices(self):
+        for manifest in sorted(REPO.glob("crates/*/Cargo.toml")):
+            with self.subTest(crate=manifest.parent.name):
+                if not (manifest.parent / "licenses/components.json").is_file():
+                    self.assertEqual(notices.foreign_notice_files(manifest.parent), [])
 
 
 class WorkspaceSmoke(unittest.TestCase):

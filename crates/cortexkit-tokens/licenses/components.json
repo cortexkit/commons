@@ -1,0 +1,74 @@
+[
+  {
+    "name": "Oh My Pi (tokenizer code, image token rules and model catalog)",
+    "version": "commit 0b5c27ab2471",
+    "license": "MIT",
+    "source": "https://github.com/can1357/oh-my-pi/tree/0b5c27ab24719c86a5986b95ee55f4e75bc1aaa0",
+    "text_file": "oh-my-pi.txt"
+  },
+  {
+    "name": "tiktoken o200k_base vocabulary (repacked)",
+    "version": "sha256 446a9538cb6c",
+    "license": "MIT",
+    "source": "https://openaipublic.blob.core.windows.net/encodings/o200k_base.tiktoken",
+    "text_file": "tiktoken.txt"
+  },
+  {
+    "name": "tiktoken cl100k_base vocabulary (repacked)",
+    "version": "sha256 223921b76ee9",
+    "license": "MIT",
+    "source": "https://openaipublic.blob.core.windows.net/encodings/cl100k_base.tiktoken",
+    "text_file": "tiktoken.txt",
+    "feature": "cl100k"
+  },
+  {
+    "name": "ctok measurements of Claude's tokenizer (repacked)",
+    "version": "1.0.0",
+    "license": "MIT",
+    "source": "https://github.com/sanderland/ctok/tree/df3b59b5e645289a5eadc8e24036b99d39c333c4",
+    "text_file": "ctok.txt",
+    "feature": "claude"
+  },
+  {
+    "name": "Qwen3.8-27B tokenizer vocabulary (repacked)",
+    "version": "commit 1d4bf0f2ff60",
+    "license": "Apache-2.0",
+    "source": "https://huggingface.co/Qwen/Qwen3.8-27B/tree/1d4bf0f2ff6012fd82039f2fa52739d0dd7c60c0",
+    "text_file": "qwen.txt",
+    "feature": "qwen"
+  },
+  {
+    "name": "DeepSeek-V4-Flash tokenizer vocabulary (repacked)",
+    "version": "commit 60d8d70770c6",
+    "license": "MIT",
+    "source": "https://huggingface.co/deepseek-ai/DeepSeek-V4-Flash/tree/60d8d70770c6776ff598c94bb586a859a38244f1",
+    "text_file": "deepseek.txt",
+    "feature": "deepseek"
+  },
+  {
+    "name": "Kimi-K2-Instruct tokenizer vocabulary (repacked)",
+    "version": "commit fd1984e2b7a3",
+    "license": "LicenseRef-Kimi-K2-Modified-MIT",
+    "source": "https://huggingface.co/moonshotai/Kimi-K2-Instruct/tree/fd1984e2b7a3350dbf7305fe73a4ede25c14de50",
+    "text_file": "kimi.txt",
+    "feature": "kimi"
+  },
+  {
+    "name": "GLM-5 tokenizer vocabulary (repacked)",
+    "version": "commit c183ef8c61fa",
+    "license": "MIT",
+    "source": "https://huggingface.co/zai-org/GLM-5/tree/c183ef8c61faee82855eca1ed9bb3a9a7ce3b0b2",
+    "text_file": "mit-standard.txt",
+    "feature": "glm",
+    "declared_at": "https://huggingface.co/zai-org/GLM-5/blob/c183ef8c61faee82855eca1ed9bb3a9a7ce3b0b2/README.md"
+  },
+  {
+    "name": "Gemma 4 (gemma-4-12B-it) tokenizer vocabulary and merges (repacked)",
+    "version": "commit 43c9d014b231",
+    "license": "Apache-2.0",
+    "source": "https://huggingface.co/google/gemma-4-12B-it/tree/43c9d014b231474fa7212dbb48a762566c2b255d",
+    "text_file": "gemma.txt",
+    "feature": "gemma",
+    "declared_at": "https://huggingface.co/google/gemma-4-12B-it/blob/43c9d014b231474fa7212dbb48a762566c2b255d/README.md"
+  }
+]
