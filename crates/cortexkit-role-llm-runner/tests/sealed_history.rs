@@ -411,6 +411,14 @@ fn sealed_history_read_opt_in_and_closed_rows() {
             );
         }
     }
+    let page = round_trip::<ReadPage>("read-closed-file.json");
+    let row = &page.messages[0];
+    let [file] = row.file_names.as_slice() else {
+        panic!("one file has a name")
+    };
+    assert_eq!(file.name, "colors.pdf");
+    assert_eq!(row.message["content"][file.part as usize]["type"], "media");
+
     let answer = round_trip::<TagReadAnswer>("tag-read-closed.json");
     assert_eq!(answer.row_shape.as_deref(), Some(row_shapes::BROCA));
     let own_row = TagReadAnswer::new(answer.entry.clone(), answer.part);
