@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.15.41
+
+- Add `tool-catalog-removed/v1` and `params.removed: true`. Full catalogs
+  can include provider-written reasons for removed tools without changing
+  their digest or generation. Add request, list-selection and reader helpers
+  and pin their wire forms in `catalog-removed.json`.
+
 ## 0.15.40
 
 - Measure legacy tool envelopes on selected `content` parts, not canonical

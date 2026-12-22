@@ -39,8 +39,9 @@ use cortexkit_role_tool_provider_conformance::{
             STEP_FIELD,
         },
         catalog::{
-            check_model_param, composition_digest, schema_digest, select_direct, select_tools,
-            serves_call_mode, system_text_digest, CatalogRequest, CatalogTool, ToolVersion,
+            check_model_param, composition_digest, schema_digest, select_direct, select_removed,
+            select_tools, serves_call_mode, system_text_digest, CatalogRequest, CatalogTool,
+            RemovedTool, ToolVersion,
         },
         consumer_reads_held_reply_v1, consumer_reads_tool_result_v1,
         describe::{Major, RoleDescribe},
@@ -56,8 +57,8 @@ use cortexkit_role_tool_provider_conformance::{
             check_record_scope, parse_withdraw_request, resolve_carrier, CallerProblem,
             CarrierResolution, CompletedResult, StartedOutcome, WithdrawAnswer,
         },
-        CallMode, CATALOG_DIRECT, CATALOG_MODEL, CATALOG_TEXT_OVERRIDE, CATALOG_TOOLS,
-        OVERRIDE_INVALID, REQUIRED_OPS, TOOL_VIEWS_CAPABILITY, UNKNOWN_OVERRIDE,
+        CallMode, CATALOG_DIRECT, CATALOG_MODEL, CATALOG_REMOVED, CATALOG_TEXT_OVERRIDE,
+        CATALOG_TOOLS, OVERRIDE_INVALID, REQUIRED_OPS, TOOL_VIEWS_CAPABILITY, UNKNOWN_OVERRIDE,
     },
     CallModeProbe, CallSpec, Capability, CatalogTextOverrideProbe, Exchange,
     InitialToolVersionFixture, MinorVersionProbe, ObservedFrame, RouteFailure, ScopedPrincipals,
@@ -263,6 +264,10 @@ pub struct Defects {
     pub ignore_catalog_tools: bool,
     /// Report an indexed tool-list refusal at the list field instead.
     pub wrong_catalog_tools_field: bool,
+    /// Do not advertise or accept `params.removed`.
+    pub omit_catalog_removed: bool,
+    /// Include a notice for a tool the catalog still serves.
+    pub removed_names_served_tool: bool,
     pub omit_catalog_direct: bool,
     pub ignore_catalog_direct: bool,
     pub wrong_catalog_direct_field: bool,
@@ -316,6 +321,30 @@ pub struct Module {
     acked: Mutex<BTreeSet<String>>,
     system_text_fetches: AtomicU64,
     command_replies: Mutex<BTreeMap<Key, Value>>,
+}
+
+#[test]
+fn catalog_removed_refuses_an_undocumented_key_even_when_false() {
+    let vectors: Value = serde_json::from_str(
+        cortexkit_role_tool_provider_conformance::wire::vectors::CATALOG_REMOVED_JSON,
+    )
+    .unwrap();
+    let root = tempfile::tempdir().unwrap();
+    let provider = Module::open(
+        root.path(),
+        Defects {
+            omit_catalog_removed: true,
+            ..Defects::default()
+        },
+    )
+    .unwrap();
+    let probe = &vectors["unsupported"];
+    let error = provider.catalog(&probe["request"]).unwrap_err();
+    assert_eq!(error.code, probe["error"]["code"]);
+    assert_eq!(
+        errors::invalid_request_field(&error),
+        probe["error"]["detail"]["field"].as_str()
+    );
 }
 
 impl Module {
@@ -566,6 +595,9 @@ impl Module {
                 role.capabilities.push(CATALOG_DIRECT.into());
             }
         }
+        if !self.defects.omit_catalog_removed {
+            role.capabilities.push(CATALOG_REMOVED.into());
+        }
         if let Some(token) = self.defects.session_notices_token {
             role.capabilities.push(token.into());
         }
@@ -710,6 +742,7 @@ impl Module {
         if let Some(param) = request.params.keys().find(|param| match param.as_str() {
             "scope" | "model" | "text_override" => false,
             "tools" => self.defects.omit_catalog_tools,
+            "removed" => self.defects.omit_catalog_removed,
             "direct" => self.defects.omit_catalog_tools || self.defects.omit_catalog_direct,
             _ => true,
         }) {
@@ -827,6 +860,19 @@ impl Module {
         } else {
             direct
         };
+        let mut removed = select_removed(
+            &request,
+            &[RemovedTool::new(
+                "echo_legacy",
+                "The provider retired this tool. Use echo instead.",
+            )],
+            selected.iter().map(|tool| tool.name.as_str()),
+        )?;
+        if self.defects.removed_names_served_tool
+            && request.params.get("removed") == Some(&json!(true))
+        {
+            removed.push(RemovedTool::new(QUICK, "This tool was retired."));
+        }
         let mut tools: Vec<Value> = selected
             .iter()
             .map(serde_json::to_value)
@@ -900,6 +946,9 @@ impl Module {
                 "generation": GENERATION,
                 "catalog_digest": catalog_digest,
             }));
+        }
+        if !removed.is_empty() {
+            answer["removed"] = json!(removed);
         }
         Ok(answer)
     }

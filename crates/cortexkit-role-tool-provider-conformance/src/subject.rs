@@ -86,6 +86,8 @@ pub enum Capability {
     /// The provider advertises `tool-catalog-tools/v1` in `role.describe`.
     /// Inferred from the live answer, not a subject flag.
     CatalogTools,
+    /// The provider advertises `tool-catalog-removed/v1` in its live `role.describe`.
+    CatalogRemoved,
     /// The provider advertises `tool-catalog-direct/v1` in `role.describe`.
     /// Inferred from the live answer, not a subject flag.
     CatalogDirect,
@@ -141,6 +143,7 @@ impl Capability {
             Self::CatalogCapabilityFilter => "tool-catalog-capability-filter/v1",
             Self::CatalogModel => cortexkit_role_tool_provider::CATALOG_MODEL,
             Self::CatalogTools => cortexkit_role_tool_provider::CATALOG_TOOLS,
+            Self::CatalogRemoved => cortexkit_role_tool_provider::CATALOG_REMOVED,
             Self::CatalogDirect => cortexkit_role_tool_provider::CATALOG_DIRECT,
             Self::CatalogTextOverride => cortexkit_role_tool_provider::CATALOG_TEXT_OVERRIDE,
             Self::Presets => "presets",

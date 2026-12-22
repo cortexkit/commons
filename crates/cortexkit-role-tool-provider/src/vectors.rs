@@ -99,6 +99,9 @@ pub const CATALOG_MODEL_JSON: &str =
 /// `params.tools_missing: "omit"` selections and their omitted names.
 pub const CATALOG_TOOLS_JSON: &str =
     include_str!("../test-vectors/tool-provider-v1/catalog-tools.json");
+/// Removal notice requests, replies and tolerant reader examples.
+pub const CATALOG_REMOVED_JSON: &str =
+    include_str!("../test-vectors/tool-provider-v1/catalog-removed.json");
 /// Accepted and refused requests to narrow a tool list to direct tools.
 pub const CATALOG_DIRECT_JSON: &str =
     include_str!("../test-vectors/tool-provider-v1/catalog-direct.json");
@@ -227,6 +230,7 @@ pub const FILES: &[(&str, &str)] = &[
         "catalog-notice-templates.json",
         CATALOG_NOTICE_TEMPLATES_JSON,
     ),
+    ("catalog-removed.json", CATALOG_REMOVED_JSON),
     ("catalog-requests.json", CATALOG_REQUESTS_JSON),
     ("catalog-tools.json", CATALOG_TOOLS_JSON),
     ("catalog-direct.json", CATALOG_DIRECT_JSON),
