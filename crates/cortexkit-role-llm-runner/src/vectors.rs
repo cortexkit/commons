@@ -48,6 +48,7 @@ pub mod sealed_history {
         "parts-grown.json",
         "parts.json",
         "read-at-border.json",
+        "read-closed-file.json",
         "read-closed.json",
         "read-live.json",
         "read-request.json",

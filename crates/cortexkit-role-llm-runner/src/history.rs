@@ -504,6 +504,9 @@ pub struct HistoryEntry {
     /// Recorded call facts on a closed raw row.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tool_times: Vec<crate::read::ToolTime>,
+    /// On a closed row, the names a person's files had in the harness (§9.31).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub file_names: Vec<crate::read::FileName>,
 }
 
 // Match HistoryEntry's wire fields while ignoring unknown members. The
@@ -562,6 +565,8 @@ struct HistoryEntryFields {
     completed_at: Option<u64>,
     #[serde(default)]
     tool_times: Vec<crate::read::ToolTime>,
+    #[serde(default)]
+    file_names: Vec<crate::read::FileName>,
 }
 
 #[derive(Deserialize)]
@@ -643,6 +648,7 @@ impl HistoryEntry {
             host_frames: None,
             completed_at: None,
             tool_times: Vec::new(),
+            file_names: Vec::new(),
         }
     }
 
@@ -674,6 +680,7 @@ impl HistoryEntry {
             host_frames: read.host_frames,
             completed_at: None,
             tool_times: Vec::new(),
+            file_names: Vec::new(),
         })
     }
 

@@ -51,6 +51,18 @@ runs:
     - uses: actions/setup-python@v6
       with:
         python-version: '3.11'
+    # The standard library's own lockfile names the versions of its optional crates. Without it, a Rust release
+    # that std-backtrace.toml doesn't list yet would stop every release until this step is updated.
+    - name: Install the Rust standard library's sources
+      if: inputs.manifest-paths != ''
+      shell: bash
+      working-directory: ${{ github.workspace }}
+      run: |
+        if command -v rustup >/dev/null; then
+          rustup component add rust-src
+        else
+          echo "rustup isn't installed; the step uses rust-src if the toolchain has it"
+        fi
     - name: Generate or verify notices
       shell: bash
       working-directory: ${{ github.workspace }}

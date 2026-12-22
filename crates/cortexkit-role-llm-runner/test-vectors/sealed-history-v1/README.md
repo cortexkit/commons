@@ -33,6 +33,7 @@ All ids and text are made up.
 - `history-request.json` opts in to closed rows on a raw history page.
 - `history-display-request.json` opts in on display history, where the answer uses the ordinary display form.
 - `read-closed.json` serves a closed user row in the common shape.
+- `read-closed-file.json` keeps the name of a file that a person attached.
 - `tag-read-closed.json` answers a tag read (`{tag, call_key}`) with that row; `row_shape` names its schema.
 - `read-at-border.json` ends at the border with a reply finish time and a provider-run call naming its carrier.
 - `history-closed.json` serves a raw closed row with a cursor into live history.

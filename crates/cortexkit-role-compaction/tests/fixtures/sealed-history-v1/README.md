@@ -2,7 +2,7 @@
 
 All ids and text are made up.
 
-- `move-single.json` maps the message in the runner sample `export-package.jsonl` into its sole destination row.
+- `move-single.json` maps the runner sample's one exported message into its destination row and carries destination Setup settings, a project folder and a tag floor.
 - `move-empty.json` ends at the border, with no source or destination entries in use.
 - `move-chat.json` carries the applied cut and a text replacement on an entry after the border.
 - `move-split.json` maps one source text part into two consecutive destination rows.
@@ -10,11 +10,16 @@ All ids and text are made up.
 - `move-merged.json` maps two source entries into one destination row even when their source part ids match.
 - `move-unmapped.json` attaches a source-only entry to the previous destination row with an empty target list.
 - `move-unmapped-first.json` attaches a source-only entry at the start to the first destination row.
+- `move-unmapped-alone.json` accepts a source entry alone in a row when none of its parts has a destination counterpart.
 - `move-repeated-call-id.json` maps two distinct call occurrences with the same provider call id.
 - `move-reordered-results.json` keeps separate result-only rows with empty `parts`; the second call returned before the first.
 - `move-attachment.json` maps a renamed attachment by its id inside the destination tool part.
 - `move-added.json` leaves `source` absent on a row written by the destination.
 - `bad-version.json` uses an unsupported version (`ListVersionUnsupported`).
+- `bad-newest.json` names a different destination mid than the last row (`NewestMismatch`).
+- `bad-source-runner-entries.json` sets `source_runner_entries` to false (`list_unreadable`).
+- `bad-missing-window.json` omits the required destination `context_window` (`list_unreadable`).
+- `bad-before-newest.json` uses the version 1 member `before_newest`, unknown in version 2 (`list_unreadable`).
 - `bad-destination-order.json` starts the destination with a gap (`DestinationOrder`).
 - `bad-source-incomplete.json` ends before the source newest entry (`SourceIncomplete`).
 - `bad-source-jump.json` jumps a source ordinal (`SourceIncomplete`).

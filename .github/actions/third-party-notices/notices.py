@@ -548,7 +548,75 @@ def std_entry_texts(directory, entry, policy, selected):
             + [text for _, text in supplemental], False, False)
 
 
-def load_standard_library(policy):
+STD_BACKTRACE_TABLE = ACTION_DIR / "std-backtrace.toml"
+
+
+def std_backtrace_entries(sysroot, rust_version, target, entries):
+    """Add the optional backtrace dependencies that the toolchain's generator leaves out.
+
+    Rust's generator uses Cargo's default features, while its standard-library build enables
+    `backtrace`. The lockfile supplies the package versions and checksums. For releases whose
+    versions are recorded in the table, the checked-in records also work without rust-src.
+    """
+    if buildtools.MSVC_TARGET.fullmatch(target):
+        # These targets use dbghelp for backtraces and do not build the five optional crates.
+        return []
+    packages = load_toml(STD_BACKTRACE_TABLE)["package"]
+    pinned = {(package["name"], package["version"]): package for package in packages}
+    lock_path = sysroot / "lib" / "rustlib" / "src" / "rust" / "library" / "Cargo.lock"
+    has_lock = lock_path.is_file()
+    if has_lock:
+        try:
+            locked = load_toml(lock_path)["package"]
+        except (KeyError, OSError, UnicodeError, tomllib.TOMLDecodeError) as error:
+            raise NoticesError(f"cannot read Rust standard-library lockfile {lock_path}: {error}") from error
+        actual = [package for package in locked
+                  if package.get("name") in {name for name, _ in pinned}
+                  and package.get("source", "").startswith("registry+")]
+    else:
+        actual = [package for package in packages if rust_version in package["toolchains"]]
+        if not actual:
+            raise NoticesError(
+                f"Rust standard library addr2line: cannot check backtrace crate versions for Rust {rust_version} "
+                f"without {lock_path}; install rust-src or add this toolchain's locked packages to {STD_BACKTRACE_TABLE.name}"
+            )
+
+    documented = {(entry.name, entry.version) for entry in entries if entry.version}
+    additions = []
+    for package in sorted(actual, key=lambda item: (item["name"], item["version"])):
+        name, version = package["name"], package["version"]
+        if (name, version) in documented:
+            continue
+        record = pinned.get((name, version))
+        if record is None:
+            raise NoticesError(
+                f"Rust standard library {name} {version}: no checked license text is pinned for this crate; "
+                f"verify its package from {lock_path} and add it to {STD_BACKTRACE_TABLE.name}"
+            )
+        if has_lock and package.get("checksum") != record["checksum"]:
+            raise NoticesError(
+                f"Rust standard library {name} {version}: the package checksum in {lock_path} "
+                "does not match the pinned crate package"
+            )
+        text_path = contained_file(ACTION_DIR, record["text_file"])
+        try:
+            raw = text_path.read_bytes()
+        except OSError as error:
+            raise NoticesError(f"cannot read pinned license text {text_path}: {error}") from error
+        if hashlib.sha256(raw).hexdigest() != record["text_sha256"]:
+            raise NoticesError(f"Rust standard library {name} {version}: SHA-256 mismatch for {text_path}")
+        try:
+            text = raw.decode("utf-8")
+        except UnicodeError as error:
+            raise NoticesError(f"cannot decode pinned license text {text_path}: {error}") from error
+        additions.append(StdEntry(
+            name, version, record["license"], f"https://crates.io/crates/{name}/{version}",
+            authors=", ".join(record["authors"]), notices=[(record["source_file"], text)],
+        ))
+    return additions
+
+
+def load_standard_library(policy, target):
     rust_env = {**os.environ, "RUSTUP_AUTO_INSTALL": "0"}
     version = command(["rustc", "--version"], env=rust_env).stdout.split()
     if len(version) < 2 or version[0] != "rustc":
@@ -563,6 +631,7 @@ def load_standard_library(policy):
     except (NoticesError, OSError, UnicodeError) as error:
         raise NoticesError(f"cannot read Rust standard-library copyright file {path}: {error}") from error
     resolved = []
+    entries += std_backtrace_entries(sysroot, version[1], target, entries)
     for entry in sorted(entries, key=lambda e: (bool(e.version), e.name, e.version)):
         try:
             selected = std_licenses(entry, policy)
@@ -1578,7 +1647,7 @@ def generate_notices(options, about=None):
         return render(options.program_name, Graph(), merged, accepted, [], None, bundled)
     clarifications = [load_clarifications(base / "about-clarify.toml", accepted)
                       for base in (ACTION_DIR, licenses)]
-    std = load_standard_library(policy)
+    std = load_standard_library(policy, target)
     with tempfile.TemporaryDirectory(prefix="notices-tool-") as temporary:
         if about is None:
             about = install_cargo_about(Path(temporary), archive_cache=job_archive_cache())

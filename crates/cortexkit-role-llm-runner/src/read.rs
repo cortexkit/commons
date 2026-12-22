@@ -680,6 +680,28 @@ pub struct ReadMessage {
     /// with `include_display_facts`, beside the raw body and outside all digests.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub runner_entry: Option<crate::display::RunnerEntry>,
+    /// On a closed row, the names a person's files had in the harness (§9.31).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub file_names: Vec<FileName>,
+}
+
+/// The name of one file in a closed row, which the stored block can't hold.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[non_exhaustive]
+pub struct FileName {
+    /// Zero-based position of the file's block in the row's message.
+    pub part: u32,
+    /// 1 to 1,024 bytes, as the harness recorded it. Show it as text, never as a path.
+    pub name: String,
+}
+
+impl FileName {
+    pub fn new(part: u32, name: impl Into<String>) -> Self {
+        Self {
+            part,
+            name: name.into(),
+        }
+    }
 }
 
 // Match ReadMessage's wire fields while ignoring unknown members. The
@@ -762,6 +784,8 @@ struct ReadMessageFields {
     model_fallback: Option<crate::display::ModelFallback>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     runner_entry: Option<crate::display::RunnerEntry>,
+    #[serde(default)]
+    file_names: Vec<FileName>,
 }
 
 #[derive(Deserialize)]
@@ -1127,6 +1151,12 @@ impl ReadMessage {
         Ok(())
     }
 
+    /// Name the files of a closed row (§9.31).
+    pub fn with_file_names(mut self, file_names: Vec<FileName>) -> Self {
+        self.file_names = file_names;
+        self
+    }
+
     pub fn with_runner_entry(mut self, entry: crate::display::RunnerEntry) -> Self {
         self.runner_entry = Some(entry);
         self
@@ -1292,6 +1322,7 @@ impl ReadMessage {
             part_orders: Vec::new(),
             model_fallback: None,
             runner_entry: None,
+            file_names: Vec::new(),
         }
     }
 
