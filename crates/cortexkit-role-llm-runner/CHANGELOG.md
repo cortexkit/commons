@@ -6,6 +6,9 @@
   closed messages in the stores that wrote them. Readers can opt in to pages
   of closed rows, and runners can report why a sealed part could not be read.
   The answer of a tag read names the row's schema when the row is closed.
+- §9.29.6: `signature.data` in a move package names its exact bytes for each
+  kind of model. For OpenAI it's the whole reasoning item, because the
+  encrypted text is refused without the item's id.
 
 ## 0.10.56
 
