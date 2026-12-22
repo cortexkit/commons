@@ -152,35 +152,27 @@ jobs:
           -p cortexkit-doctor-conformance
           -p cortexkit-log-manifest
 
-  # cortexkit-store-postgres's live tests need a real postgres. GitHub service
-  # containers are Linux-only, so they run here (the cross-OS matrix above skips
-  # them: no DSN -> skip-pass, which is correct on macOS/Windows). CORTEXKIT_REQUIRE_PG
-  # makes a missing DSN FAIL here instead of silently skip-passing, so a broken
-  # service wiring can never show a false green.
+  # cortexkit-store-postgres's live tests need a real postgres. They run only on
+  # Linux (the cross-OS matrix above skips them: no DSN -> skip-pass, which is
+  # correct on macOS/Windows). CORTEXKIT_REQUIRE_PG makes a missing DSN FAIL here
+  # instead of silently skip-passing, so a broken setup can never show a false green.
   postgres:
     name: Postgres backend (live)
     runs-on: ubuntu-latest
-    services:
-      postgres:
-        # The official image through Amazon ECR Public's mirror of Docker Hub's
-        # library: anonymous pulls from Docker Hub are rate limited per runner IP,
-        # and a refused token fails this job before any test runs.
-        image: public.ecr.aws/docker/library/postgres:16
-        env:
-          POSTGRES_USER: ck
-          POSTGRES_PASSWORD: ckpw
-          POSTGRES_DB: ckstore
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U ck -d ckstore"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
     steps:
       - uses: actions/checkout@v5
 
       - uses: dtolnay/rust-toolchain@stable
+
+      # The runner's own PostgreSQL, not a container image: public registries limit
+      # anonymous downloads per address, and a refused download failed this job.
+      - name: Start PostgreSQL
+        run: |
+          command -v pg_ctlcluster >/dev/null || { sudo apt-get update && sudo apt-get install -y postgresql; }
+          sudo systemctl start postgresql
+          sudo -u postgres psql -v ON_ERROR_STOP=1 -c "CREATE ROLE ck SUPERUSER LOGIN PASSWORD 'ckpw'"
+          sudo -u postgres createdb -O ck ckstore
+          PGPASSWORD=ckpw psql -h 127.0.0.1 -U ck -d ckstore -v ON_ERROR_STOP=1 -c 'SELECT version()'
 
       - name: Test cortexkit-store-postgres (live)
         env:
