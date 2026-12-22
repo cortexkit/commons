@@ -50,7 +50,9 @@ pub(super) fn create_private_dir_at(dir: &File, name: &OsStr) -> io::Result<File
 pub(super) fn remove_at(dir: &File, name: &OsStr) -> io::Result<()> {
     let name = CString::new(name.as_bytes())?;
     let entry = stat_at(dir, &name)?;
-    let flags = if entry.st_mode & libc::S_IFMT == libc::S_IFDIR {
+    // On 32-bit Android st_mode is wider than mode_t. The file type fits both.
+    let mode = entry.st_mode as libc::mode_t;
+    let flags = if mode & libc::S_IFMT == libc::S_IFDIR {
         libc::AT_REMOVEDIR
     } else {
         0
