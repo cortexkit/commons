@@ -1,0 +1,78 @@
+name: Release text
+description: Write the title and text of a module's GitHub release from its docs page and release manifest.
+inputs:
+  module-id:
+    description: Module id, such as striatum. The docs address is made from it.
+    required: true
+  module-name:
+    description: Name in the title. The default is the id with a capital letter, such as Striatum.
+    default: ''
+  version:
+    description: Version without the v, such as 0.1.0.
+    required: true
+  page:
+    description: Path of the module's docs page. Its heading and first sentence are used.
+    required: true
+  manifest:
+    description: Path of release-manifest.json. Its requires_core is used.
+    required: true
+  changes:
+    description: >-
+      Path of a Markdown file with the changes of this version. Every version
+      but the first one needs it.
+    default: ''
+  first-version:
+    description: >-
+      The module's first public version. Only its text has no list of changes.
+      It can stay in the workflow for later versions.
+    default: ''
+  docs:
+    description: Address of the docs page, if it isn't https://docs.cortexkit.io/<module-id>/.
+    default: ''
+  check-docs:
+    description: >-
+      Set to true to stop unless the docs address answers 200, or to false to
+      skip that. The default checks it in a workflow run for a tag.
+    default: ''
+  output:
+    description: Folder that receives title.txt and text.md.
+    default: release-text
+outputs:
+  title:
+    description: The release's title.
+    value: ${{ steps.write.outputs.title }}
+  text-file:
+    description: Path of the release's text, for gh release create --notes-file.
+    value: ${{ steps.write.outputs.text-file }}
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+      with:
+        python-version: '3.11'
+    - name: Write the release's title and text
+      id: write
+      shell: bash
+      working-directory: ${{ github.workspace }}
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+        MODULE_ID: ${{ inputs.module-id }}
+        MODULE_NAME: ${{ inputs.module-name }}
+        VERSION: ${{ inputs.version }}
+        PAGE: ${{ inputs.page }}
+        MANIFEST: ${{ inputs.manifest }}
+        CHANGES: ${{ inputs.changes }}
+        FIRST_VERSION: ${{ inputs.first-version }}
+        DOCS: ${{ inputs.docs }}
+        CHECK_DOCS: ${{ inputs.check-docs || github.ref_type == 'tag' }}
+        OUTPUT: ${{ inputs.output }}
+      run: |
+        flags=()
+        case "$CHECK_DOCS" in
+          true) flags+=(--check-docs) ;;
+          false) ;;
+          *) echo "check-docs must be true or false, not '$CHECK_DOCS'" >&2; exit 1 ;;
+        esac
+        python -B "$ACTION_PATH/release_text.py" --module-id "$MODULE_ID" --module-name "$MODULE_NAME" \
+          --version "$VERSION" --page "$PAGE" --manifest "$MANIFEST" --changes "$CHANGES" \
+          --first-version "$FIRST_VERSION" --docs "$DOCS" --output "$OUTPUT" ${flags[@]+"${flags[@]}"}
