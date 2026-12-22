@@ -35,6 +35,44 @@ jobs:
             sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
             LC_ALL=C /usr/bin/bwrap --unshare-user --disable-userns --unshare-net --dev-bind / / -- /usr/bin/true
           fi
+      - name: Break checks, each rule removed on its own
+        run: |
+          failed=0
+          check() {
+            rule=$1; shift
+            echo "::group::without $rule"
+            CK_WITHOUT_RULE=$rule cargo test --locked -p cortexkit-sandbox --all-features \
+              --lib launch::bubblewrap::user_owned::tests:: 2>&1 | tee break.log
+            status=${PIPESTATUS[0]}
+            echo "::endgroup::"
+            for name in "$@"; do
+              if [ "$status" -ne 0 ] && grep -q "^test launch::bubblewrap::user_owned::tests::$name \.\.\. FAILED" break.log; then
+                echo "without $rule: $name fails, as it must"
+              else
+                echo "::error::without $rule: $name did not fail"; failed=1
+              fi
+            done
+          }
+          set +e
+          cargo test --locked -p cortexkit-sandbox --all-features \
+            --lib launch::bubblewrap::user_owned::tests:: || { echo '::error::fails with every rule in place'; exit 1; }
+          check order \
+            user_owned_files_follow_the_binds_above_them_and_precede_every_mask \
+            a_mask_covers_a_user_owned_file_that_was_not_skipped
+          check checked-descriptor \
+            user_owned_file_must_be_root_owned \
+            user_owned_file_must_not_be_writable_by_others \
+            user_owned_file_has_a_size_limit \
+            user_owned_file_must_be_a_regular_file \
+            user_owned_file_path_must_be_canonical \
+            user_owned_file_must_be_readable_and_no_longer_than_its_size
+          check never-reopen \
+            user_owned_files_never_reopen_a_hidden_path \
+            a_file_created_after_the_mounts_were_planned_stays_hidden
+          check report \
+            user_owned_files_never_reopen_a_hidden_path \
+            skipped_files_are_reported_apart_from_missing_protections
+          exit $failed
       - name: Run namespace and launch acceptance cases
         run: >-
           cargo test --locked -p cortexkit-sandbox --all-features

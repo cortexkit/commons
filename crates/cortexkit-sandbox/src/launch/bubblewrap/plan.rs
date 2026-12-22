@@ -223,6 +223,13 @@ pub(super) fn mount_arguments(
     for (path, mount) in first {
         append_mount(&mut argv, path, *mount, &mut empty_fd, &mut descriptor)?;
     }
+    let late = super::user_owned::without("order");
+    let mut rest = Some(rest);
+    if late {
+        for (path, mount) in rest.take().unwrap() {
+            append_mount(&mut argv, path, *mount, &mut empty_fd, &mut descriptor)?;
+        }
+    }
     // Before every mask, so that a mask wins even over a file that should have
     // been skipped.
     for (path, text) in &snapshot.user_owned_files {
@@ -234,7 +241,7 @@ pub(super) fn mount_arguments(
             path.as_os_str().as_bytes(),
         ]);
     }
-    for (path, mount) in rest {
+    for (path, mount) in rest.into_iter().flatten() {
         append_mount(&mut argv, path, *mount, &mut empty_fd, &mut descriptor)?;
     }
     for (link, target) in &snapshot.links {

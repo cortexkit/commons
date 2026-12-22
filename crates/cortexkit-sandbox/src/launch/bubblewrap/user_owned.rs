@@ -17,6 +17,12 @@ use std::path::{Path, PathBuf};
 
 const ROOT: u32 = 0;
 const MAX_BYTES: u64 = 64 * 1024;
+
+/// Break check only: whether this run leaves out one of the rules.
+pub(super) fn without(rule: &str) -> bool {
+    std::env::var("CK_WITHOUT_RULE").is_ok_and(|value| value == rule)
+}
+
 /// Each copy holds a descriptor open until bubblewrap has started.
 const MAX_FILES: usize = 64;
 
@@ -63,7 +69,9 @@ impl Snapshot {
                 continue;
             }
             // A copy at a hidden path would make its text readable again.
-            let copy = if self.hides_host_file(path) || read_denied(profile, path) {
+            let copy = if !without("never-reopen")
+                && (self.hides_host_file(path) || read_denied(profile, path))
+            {
                 Err(Skip::Masked)
             } else if self.user_owned_files.len() == MAX_FILES {
                 Err(Skip::OverLimit)
@@ -72,6 +80,7 @@ impl Snapshot {
             };
             match copy {
                 Ok(copy) => self.user_owned_files.push((path.clone(), copy)),
+                Err(_) if without("report") => {}
                 Err(skip) => self.user_owned_files_skipped.push(format!(
                     "{}:{}",
                     skip.code(),
@@ -126,6 +135,16 @@ fn has_name_prefix(entry: &Path, prefix: &Path) -> bool {
 /// Every check uses the descriptor that is read, so replacing the file at
 /// `path` in the meantime can't pass another file's text through.
 fn read_file(path: &Path, owner: u32) -> Result<Vec<u8>, Skip> {
+    if without("checked-descriptor") {
+        let mut text = Vec::new();
+        File::options()
+            .read(true)
+            .custom_flags(libc::O_NONBLOCK)
+            .open(path)
+            .and_then(|mut file| file.read_to_end(&mut text))
+            .map_err(|_| Skip::Unreadable)?;
+        return Ok(text);
+    }
     if !path.is_absolute() {
         return Err(Skip::NotCanonical);
     }
