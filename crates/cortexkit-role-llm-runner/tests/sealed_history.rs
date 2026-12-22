@@ -427,6 +427,35 @@ fn sealed_history_read_opt_in_and_closed_rows() {
         .get("row_shape")
         .is_none());
     assert_eq!(round_trip::<ReadPage>("read-live.json").row_shape, None);
+
+    // A closed row has Model Runner's own blocks, never a provider's.
+    for name in [
+        "read-closed.json",
+        "read-closed-file.json",
+        "read-at-border.json",
+        "history-closed.json",
+        "tag-read-closed.json",
+    ] {
+        let (_, bytes) = FILES.iter().find(|(file, _)| *file == name).unwrap();
+        let sample: Value = serde_json::from_str(bytes).unwrap();
+        let rows = match sample.get("messages") {
+            Some(rows) => rows.as_array().unwrap().clone(),
+            None => vec![sample["entry"].clone()],
+        };
+        for block in rows
+            .iter()
+            .flat_map(|row| row["message"]["content"].as_array().unwrap())
+        {
+            match block["type"].as_str().unwrap() {
+                "text" | "media" => {}
+                "tool_call" => {
+                    assert!(block["tool_call_id"].is_string(), "{name}");
+                    assert!(block["tool_name"].is_string(), "{name}");
+                }
+                other => panic!("{name}: `{other}` isn't a block these samples use"),
+            }
+        }
+    }
     let page = round_trip::<HistoryPage>("history-closed.json");
     assert_eq!(page.row_shape.as_deref(), Some(row_shapes::BROCA));
     assert_eq!(page.newer.as_deref(), Some("page-live"));
