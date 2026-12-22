@@ -1397,6 +1397,10 @@ resolver = "2"
                 notices.generate_notices(notices.parse_args(self.arguments("generate")))
                 self.assertEqual(install.call_args.kwargs["archive_cache"], expected)
 
+    def test_action_installs_the_standard_library_sources_first(self):
+        steps = (notices.ACTION_DIR / "action.yml").read_text(encoding="utf-8").split("runs:")[1]
+        self.assertLess(steps.index("rustup component add rust-src"), steps.index("notices.py"))
+
     def test_action_passes_every_input(self):
         action = (notices.ACTION_DIR / "action.yml").read_text(encoding="utf-8")
         inputs = re.findall(r"^  ([a-z-]+):$", action.split("runs:")[0], re.M)

@@ -274,9 +274,11 @@ The Rust standard library section uses the active toolchain's
 The toolchain generator can omit the optional `std/backtrace` dependencies, so
 for non-MSVC targets the step fills those gaps from the checksummed crate
 packages pinned in [std-backtrace.toml](std-backtrace.toml) and skips entries
-already present. Rust 1.99.0 and 1.100.0 also work without `rust-src`; other
-toolchain versions need its `library/Cargo.lock`, and an unrecognised missing
-crate version stops the release rather than guessing.
+already present. The versions come from `library/Cargo.lock` in `rust-src`, which
+the action installs with `rustup`. When you run `notices.py` yourself, install it
+with `rustup component add rust-src`; only Rust 1.99.0 and 1.100.0 also work
+without it. A crate version that `std-backtrace.toml` doesn't list stops the
+release rather than guessing.
 
 ### Clarify a crate's license text
 
