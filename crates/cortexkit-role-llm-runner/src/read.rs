@@ -691,7 +691,7 @@ pub struct ReadMessage {
 pub struct FileName {
     /// Zero-based position of the file's block in the row's message.
     pub part: u32,
-    /// 1 to 255 bytes, as the harness recorded it. Show it as text, never as a path.
+    /// 1 to 1,024 bytes, as the harness recorded it. Show it as text, never as a path.
     pub name: String,
 }
 

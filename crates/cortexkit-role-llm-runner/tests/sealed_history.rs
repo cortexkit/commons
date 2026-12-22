@@ -447,7 +447,8 @@ fn sealed_history_read_opt_in_and_closed_rows() {
             .flat_map(|row| row["message"]["content"].as_array().unwrap())
         {
             match block["type"].as_str().unwrap() {
-                "text" | "media" => {}
+                "text" => {}
+                "media" => assert!(block["byte_size"].is_u64(), "{name}"),
                 "tool_call" => {
                     assert!(block["tool_call_id"].is_string(), "{name}");
                     assert!(block["tool_name"].is_string(), "{name}");
