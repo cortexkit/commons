@@ -34,6 +34,9 @@ cortexkit-trust = "0.1.1"
   also accepts a retired key, for a program that is already on the computer.
   `for_history` returns a key that is no longer active only for the exact older
   file that the list names. No lookup returns a withdrawn key for a new file.
+  Publisher certificates don't name their issuer: `publisher_for_new()` returns
+  the active one, and `publisher_for_history(sha256)` the closed one that the
+  list names for exactly that certificate.
 - `FileStore` (feature `file-store`) keeps the accepted list in owner-only files
   under `<data folder>/trust/<root key id>/`. Several programs on one computer
   can share it.

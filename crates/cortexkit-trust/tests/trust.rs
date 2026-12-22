@@ -516,3 +516,83 @@ mod conflicts;
 
 #[path = "support/plain_store.rs"]
 mod plain_store;
+
+#[test]
+fn a_publisher_certificate_without_an_issuer_id_finds_its_issuer() {
+    let f = Fixture::new();
+    let record = |byte: &str| json!([{"kind":"publisher-cert","sha256":byte.repeat(32)}]);
+    let named = |id: &str| {
+        let mut key = entry("publisher-cert");
+        key["key_id"] = json!(id);
+        key
+    };
+    let (active, old, stolen) = (named("active"), named("old"), named("stolen"));
+    let old = closed(&old, "retired", Some(record("11")));
+    let stolen = closed(&stolen, "compromised", Some(record("22")));
+    let list = f.list(
+        1,
+        &[
+            entry("catalog-root"),
+            active.clone(),
+            old.clone(),
+            stolen.clone(),
+        ],
+    );
+    let found = |result: Result<(&cortexkit_trust::KeyId, cortexkit_trust::VerifyingKey), _>| {
+        let (id, key) = result.map_err(|refusal: cortexkit_trust::Refusal| refusal.kind)?;
+        assert_eq!(id.purpose, Purpose::PublisherCert);
+        Ok::<_, RefusalKind>((id.key_id.clone(), hex::encode(key.as_bytes())))
+    };
+    let expected = |key: &Value| {
+        Ok((
+            key["key_id"].as_str().unwrap().to_owned(),
+            key["public_key"].as_str().unwrap().to_owned(),
+        ))
+    };
+    assert_eq!(found(list.publisher_for_new()), expected(&active));
+    assert_eq!(
+        found(list.publisher_for_history(&[0x11; 32])),
+        expected(&old)
+    );
+    assert_eq!(
+        found(list.publisher_for_history(&[0x22; 32])),
+        expected(&stolen)
+    );
+    assert_eq!(
+        found(list.publisher_for_history(&[0x33; 32])),
+        Err(RefusalKind::HistoryMismatch)
+    );
+
+    let without_history = closed(&named("bare"), "retired", None);
+    for (keys, for_new, for_history) in [
+        (
+            vec![entry("catalog-root")],
+            RefusalKind::UnknownKey,
+            RefusalKind::UnknownKey,
+        ),
+        (
+            vec![without_history.clone()],
+            RefusalKind::NotActive,
+            RefusalKind::NoHistoryException,
+        ),
+        (
+            vec![without_history, old.clone()],
+            RefusalKind::NotActive,
+            RefusalKind::HistoryMismatch,
+        ),
+        (
+            vec![old, closed(&named("twin"), "retired", Some(record("11")))],
+            RefusalKind::NotActive,
+            RefusalKind::HistoryMismatch,
+        ),
+    ] {
+        let digest = if keys.len() == 2 && keys[1]["key_id"] == "twin" {
+            [0x11; 32]
+        } else {
+            [0x33; 32]
+        };
+        let list = f.list(1, &keys);
+        assert_eq!(found(list.publisher_for_new()), Err(for_new));
+        assert_eq!(found(list.publisher_for_history(&digest)), Err(for_history));
+    }
+}

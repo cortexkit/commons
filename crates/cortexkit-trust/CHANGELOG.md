@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.2
+
+- Look up the issuer of a publisher certificate that doesn't name it:
+  `VerifiedKeyList::publisher_for_new()` returns the active one, and
+  `publisher_for_history(sha256)` the closed one that the list names for exactly
+  that certificate. Both also return the key's ID.
+
 ## 0.1.1
 
 - A damaged store can now be repaired. `KeyListState::repair(bytes, min_seq)`
