@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.3.5
+
+- Add the optional v2 rule `user_owned_files`: under bubblewrap, the target sees
+  a read-only copy of each listed root file that belongs to its own user. In the
+  user namespace root's files belong to nobody, and programs such as OpenSSH
+  refuse a configuration file with such an owner. A file that is hidden by
+  another rule, or that isn't a small file only root can write, is skipped and
+  reported in the new event `LaunchEvent::UserOwnedFilesSkipped`; the launch
+  continues. Direct Landlock and Seatbelt ignore the rule. Plans and serialized
+  rules without it are unchanged. Older launchers refuse an envelope that
+  contains it.
+
 ## 0.3.4
 
 - Enforce the v2 rule `deny_app_launch` on Linux when bubblewrap applies the

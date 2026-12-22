@@ -228,6 +228,28 @@ fn sandbox_v2_direct_landlock_refuses_read_only_file_in_writable_tree() {
     assert_eq!(fs::read(file).unwrap(), b"original");
 }
 
+/// Without bubblewrap root is a normal owner, so there is nothing to do and
+/// nothing to report, even for entries that bubblewrap would skip.
+#[test]
+fn launcher_without_bubblewrap_ignores_user_owned_files() {
+    let root = tempfile::tempdir().unwrap();
+    let mut profile = profile(&root.path().canonicalize().unwrap());
+    profile.reads = ReadPolicy::DenyList;
+    let run = |rules: &SandboxOptionalRules| {
+        let bytes = serde_json::to_vec(&rules.with_profile(&profile)).unwrap();
+        let (mut child, failure) = launcher(&bytes, None, &[], &["/bin/echo", "started"]);
+        let output = child.output().unwrap();
+        drop(child);
+        assert_eq!(read_failure(failure), "", "{output:?}");
+        assert_eq!(output.stdout, b"started\n");
+        String::from_utf8(output.stderr).unwrap()
+    };
+    let mut rules = SandboxOptionalRules::default();
+    let without = run(&rules);
+    rules.user_owned_files = vec!["relative".into(), root.path().join("missing")];
+    assert_eq!(run(&rules), without);
+}
+
 #[test]
 fn launcher_cli_rejects_the_private_setup_only_descriptor() {
     let root = tempfile::tempdir().unwrap();
@@ -1171,6 +1193,153 @@ print('read-only bind and writable sibling verified')
     assert_eq!(fs::read(writable_sibling).unwrap(), b"sibling changed");
     assert_eq!(fs::read(in_private).unwrap(), b"private directory fixture");
     assert_eq!(fs::read(hidden_neighbor).unwrap(), b"hidden fixture");
+}
+
+/// A root-owned file in `/etc/ssh/ssh_config.d`, removed again on drop.
+#[cfg(target_os = "linux")]
+struct SshInclude(PathBuf);
+
+#[cfg(target_os = "linux")]
+impl SshInclude {
+    fn new(text: &str) -> Self {
+        let mut source = tempfile::NamedTempFile::new().unwrap();
+        source.write_all(text.as_bytes()).unwrap();
+        let path = format!(
+            "/etc/ssh/ssh_config.d/90-ck-sandbox-{}.conf",
+            std::process::id()
+        );
+        let include = Self(path.into());
+        let status = Command::new("sudo")
+            .args(["-n", "install", "-o", "root", "-g", "root", "-m", "0644"])
+            .args([source.path(), include.0.as_path()])
+            .status()
+            .unwrap();
+        assert!(status.success(), "this case needs sudo without a password");
+        include
+    }
+}
+
+#[cfg(target_os = "linux")]
+impl Drop for SshInclude {
+    fn drop(&mut self) {
+        let _ = Command::new("sudo")
+            .args(["-n", "rm", "-f"])
+            .arg(&self.0)
+            .status();
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+#[ignore = "requires active bubblewrap, ssh and sudo; writes a file below /etc/ssh, so run it on a disposable machine only"]
+fn bubblewrap_v2_user_owned_files_let_ssh_read_its_included_files() {
+    use std::os::unix::fs::MetadataExt;
+
+    let include = SshInclude::new("Host example.invalid\n  User ck-sandbox-fixture\n");
+    let include = &include.0;
+    // ssh checks every included file, so list the ones of the system as well.
+    let included: Vec<_> = fs::read_dir(include.parent().unwrap())
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .filter(|path| path.extension().is_some_and(|name| name == "conf"))
+        .map(|path| path.canonicalize().unwrap())
+        .collect();
+    assert!(included.contains(include));
+    assert!(included
+        .iter()
+        .all(|path| fs::metadata(path).unwrap().uid() == 0));
+
+    let root = tempfile::tempdir().unwrap();
+    let mut profile = profile(&root.path().canonicalize().unwrap());
+    profile.reads = ReadPolicy::DenyList;
+    let mut rules = SandboxOptionalRules::default();
+    let run = |rules: &SandboxOptionalRules, masks: Vec<PathBuf>, target: &[&str]| {
+        let mut profile = profile.clone();
+        profile.linux_mounts = Some(cortexkit_sandbox::LinuxMountPolicy {
+            read_masks: masks,
+            ..Default::default()
+        });
+        let bytes = serde_json::to_vec(&rules.with_profile(&profile)).unwrap();
+        let (mut child, failure) = launcher(&bytes, None, &[], target);
+        let output = child.output().unwrap();
+        drop(child);
+        assert_eq!(read_failure(failure), "", "{output:?}");
+        (
+            output.status.success(),
+            String::from_utf8(output.stdout).unwrap(),
+            String::from_utf8(output.stderr).unwrap(),
+        )
+    };
+    // A mask below /etc makes bubblewrap bind /etc again, which must not bring
+    // back the files with their original owner.
+    let other = vec![PathBuf::from("/etc/hosts")];
+    assert!(other[0].is_file());
+    let ssh = ["/usr/bin/ssh", "-G", "example.invalid"];
+
+    let (accepted, _, stderr) = run(&rules, other.clone(), &ssh);
+    assert!(!accepted, "{stderr}");
+    assert!(stderr.contains("Bad owner or permissions"), "{stderr}");
+    assert!(!stderr.contains("skipped="), "{stderr}");
+
+    rules.user_owned_files = included;
+    for masks in [vec![], other] {
+        let (accepted, stdout, stderr) = run(&rules, masks, &ssh);
+        assert!(accepted, "{stderr}");
+        assert!(
+            stdout.lines().any(|line| line == "user ck-sandbox-fixture"),
+            "{stdout}"
+        );
+        assert!(!stderr.contains("skipped="), "{stderr}");
+    }
+
+    let name = include.to_str().unwrap();
+    let stat = ["/usr/bin/stat", "-c", "%u %a", name];
+    let (_, stdout, _) = run(&rules, vec![], &stat);
+    // SAFETY: geteuid has no preconditions and cannot fail.
+    assert_eq!(stdout, format!("{} 444\n", unsafe { libc::geteuid() }));
+
+    // A mask still hides the text, and one file of the user doesn't stop the rest.
+    let own = root.path().canonicalize().unwrap().join("own");
+    fs::write(&own, b"own file").unwrap();
+    rules.user_owned_files = vec![include.clone(), own.clone()];
+    let cat = ["/bin/cat", name, own.to_str().unwrap()];
+    let (read, stdout, stderr) = run(&rules, vec![include.clone()], &cat);
+    assert!(read, "{stderr}");
+    assert_eq!(stdout, "own file");
+    let skipped = format!(
+        "sandbox-launch: skipped=[user_owned_file_masked:{name},user_owned_file_not_root_owned:{}]\n",
+        own.display()
+    );
+    assert!(stderr.ends_with(&skipped), "{stderr}");
+    assert!(stderr.contains("unenforced=[]"), "{stderr}");
+}
+
+/// The text travels in a descriptor that must be closed before the target runs.
+#[cfg(target_os = "linux")]
+#[test]
+#[ignore = "requires active bubblewrap"]
+fn bubblewrap_v2_user_owned_files_leave_no_descriptor_open() {
+    let root = tempfile::tempdir().unwrap();
+    let mut profile = profile(&root.path().canonicalize().unwrap());
+    profile.reads = ReadPolicy::DenyList;
+    profile.linux_mounts = Some(Default::default());
+    let mut rules = SandboxOptionalRules::default();
+    rules.user_owned_files = vec!["/etc/passwd".into()];
+    let bytes = serde_json::to_vec(&rules.with_profile(&profile)).unwrap();
+    let executable = std::env::current_exe().unwrap();
+    let target = descriptor_target_command(&executable);
+    let (mut child, failure) = launcher(&bytes, None, &[], &target);
+    let output = child
+        .env("CK_SANDBOX_DESCRIPTOR_TARGET", "stdio")
+        .env("SANDBOX_FIXTURE", "unchanged")
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    drop(child);
+    assert_eq!(read_failure(failure), "", "{output:?}");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(!stderr.contains("skipped="), "{stderr}");
+    descriptor_probe::assert_open_fds(&output, &[]);
 }
 
 /// Connects to each named socket, waits for a line on stdin, and connects again.

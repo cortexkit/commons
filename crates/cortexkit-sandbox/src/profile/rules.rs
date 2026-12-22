@@ -72,6 +72,14 @@ pub struct SandboxOptionalRules {
     /// rule under direct Landlock.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub deny_app_launch: bool,
+    /// Linux with bubblewrap: show these files read-only at their own path with
+    /// the same text, but owned by the target's user. For programs that refuse a
+    /// file whose owner isn't root or the user: root is unmapped in the namespace.
+    /// The program sees a copy from the start of the sandbox, so a later change of
+    /// the real file doesn't reach it. A file that can't be shown this way is
+    /// reported and doesn't stop the launch. Other backends ignore the list.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub user_owned_files: Vec<PathBuf>,
 }
 
 impl SandboxOptionalRules {
@@ -383,6 +391,30 @@ fn sandbox_v2_rejects_conflicting_ports_and_ambiguous_socket_scopes() {
         scope("other-", "endpoint.sock", vec![]),
     ];
     rules.validate(&profile).unwrap();
+}
+
+#[cfg(all(test, any(target_os = "macos", target_os = "linux")))]
+#[test]
+fn user_owned_files_are_optional_and_leave_other_forms_unchanged() {
+    let old = r#"{"read_only_files":["/fixture"],"deny_app_launch":true}"#;
+    let mut rules: SandboxOptionalRules = serde_json::from_str(old).unwrap();
+    assert!(rules.user_owned_files.is_empty());
+    assert_eq!(serde_json::to_string(&rules).unwrap(), old);
+    assert_eq!(
+        serde_json::to_string(&SandboxOptionalRules::default()).unwrap(),
+        "{}"
+    );
+
+    rules.user_owned_files = vec!["/etc/fixture".into()];
+    let new = serde_json::to_string(&rules).unwrap();
+    assert!(
+        new.ends_with(r#","user_owned_files":["/etc/fixture"]}"#),
+        "{new}"
+    );
+    assert_eq!(
+        serde_json::from_str::<SandboxOptionalRules>(&new).unwrap(),
+        rules
+    );
 }
 
 #[cfg(all(test, target_os = "linux"))]
