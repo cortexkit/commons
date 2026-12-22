@@ -7,7 +7,9 @@ use serde::de::{value::MapAccessDeserializer, MapAccess, Visitor};
 use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::part::PartBody;
-use crate::read::Entry;
+use crate::read::{Cursor, Entry, SessionRef};
+use crate::rules::ProviderRules;
+use crate::setup::ModelRef;
 use crate::view::View;
 use crate::SealedThrough;
 
@@ -22,8 +24,8 @@ pub const MESSAGE_ID_REPEATED: &str = "message_id_repeated";
 pub const FIRST_VIEW_INVALID: &str = "first_view_invalid";
 pub const FIRST_REQUEST_TOO_LARGE: &str = "first_request_too_large";
 
-// Derived struct deserializers also accept positional sequences. The levels
-// W5.9 defines are named objects, without changing Entry or View decoding.
+// Derived struct deserializers also accept positional sequences. New list
+// objects require named fields; reused contract types keep their own decoders.
 macro_rules! objects {
     ($($(#[$doc:meta])* $name:ident { $($(#[$attr:meta])* $field:ident: $ty:ty,)* })*) => {$ (
         $(#[$doc])*
@@ -63,6 +65,25 @@ fn present<'de, D: Deserializer<'de>, T: Deserialize<'de>>(d: D) -> Result<Optio
     T::deserialize(d).map(Some)
 }
 
+fn present_integer<'de, D: Deserializer<'de>>(d: D) -> Result<Option<u64>, D::Error> {
+    crate::integer::required(d).map(Some)
+}
+
+fn check_source_runner_entries(value: bool) -> Result<(), CheckError> {
+    if value {
+        Ok(())
+    } else {
+        Err(CheckError::SourceRunnerEntriesNotTrue)
+    }
+}
+
+fn source_runner_entries<'de, D: Deserializer<'de>>(d: D) -> Result<bool, D::Error> {
+    let value = bool::deserialize(d)?;
+    check_source_runner_entries(value)
+        .map_err(|_| serde::de::Error::custom("source_runner_entries must be true"))?;
+    Ok(value)
+}
+
 fn border<'de, D: Deserializer<'de>>(d: D) -> Result<SealedThrough, D::Error> {
     #[derive(Deserialize)]
     #[serde(deny_unknown_fields)]
@@ -88,10 +109,34 @@ objects! {
         list_version: u64,
         #[serde(deserialize_with = "border")]
         sealed_through: SealedThrough,
+        session: SessionRef,
+        source_harness: String,
+        source_session: String,
+        #[serde(deserialize_with = "source_runner_entries")]
+        source_runner_entries: bool,
+        preset: String,
+        #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+        project: Option<MoveProject>,
+        model: ModelRef,
+        #[serde(deserialize_with = "crate::integer::required")]
+        context_window: u64,
+        #[serde(deserialize_with = "crate::integer::required")]
+        output_reserve: u64,
+        rules: ProviderRules,
+        #[serde(deserialize_with = "crate::integer::required")]
+        now: u64,
+        #[serde(default, deserialize_with = "present_integer", skip_serializing_if = "Option::is_none")]
+        tag_floor: Option<u64>,
         source_newest: EntryRef,
+        newest: Cursor,
         #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
         view: Option<View>,
         messages: Vec<MoveRow>,
+    }
+    /// The project and its folder, used to select settings for the first view.
+    MoveProject {
+        id: String,
+        root: String,
     }
     /// Entry identity without a digest. The border already names sealed history.
     EntryRef {
@@ -123,18 +168,61 @@ objects! {
     }
 }
 
+/// Session identities and the settings the destination will announce at Setup.
+/// Passed by named field so the source session and destination preset cannot
+/// be confused in a positional argument list.
+#[derive(Clone, Debug, PartialEq)]
+pub struct MoveContext {
+    pub session: SessionRef,
+    pub source_harness: String,
+    pub source_session: String,
+    pub preset: String,
+    pub project: Option<MoveProject>,
+    pub model: ModelRef,
+    pub context_window: u64,
+    pub output_reserve: u64,
+    pub rules: ProviderRules,
+    pub now: u64,
+    pub tag_floor: Option<u64>,
+}
+
 impl MoveList {
+    /// Build a list with destination entries and no applied source view.
     pub fn new(
+        context: MoveContext,
         sealed_through: SealedThrough,
         source_newest: EntryRef,
+        newest: Cursor,
         messages: Vec<MoveRow>,
     ) -> Self {
         Self {
             list_version: LIST_VERSION,
             sealed_through,
+            session: context.session,
+            source_harness: context.source_harness,
+            source_session: context.source_session,
+            source_runner_entries: true,
+            preset: context.preset,
+            project: context.project,
+            model: context.model,
+            context_window: context.context_window,
+            output_reserve: context.output_reserve,
+            rules: context.rules,
+            now: context.now,
+            tag_floor: context.tag_floor,
             source_newest,
+            newest,
             view: None,
             messages,
+        }
+    }
+}
+
+impl MoveProject {
+    pub fn new(id: impl Into<String>, root: impl Into<String>) -> Self {
+        Self {
+            id: id.into(),
+            root: root.into(),
         }
     }
 }
@@ -185,11 +273,13 @@ impl SourceAttachment {
 #[non_exhaustive]
 pub enum CheckError {
     ListVersionUnsupported,
+    SourceRunnerEntriesNotTrue,
     DestinationOrder { row: usize },
     SourceIncomplete { row: Option<usize> },
     PartMapping { row: usize },
     UnmappedPart { row: usize },
     MessageIdRepeated { row: usize },
+    NewestMismatch,
 }
 
 impl CheckError {
@@ -197,9 +287,11 @@ impl CheckError {
     pub fn code(self) -> &'static str {
         match self {
             Self::ListVersionUnsupported => LIST_VERSION_UNSUPPORTED,
-            Self::DestinationOrder { .. }
+            Self::SourceRunnerEntriesNotTrue
+            | Self::DestinationOrder { .. }
             | Self::PartMapping { .. }
-            | Self::UnmappedPart { .. } => LIST_UNREADABLE,
+            | Self::UnmappedPart { .. }
+            | Self::NewestMismatch => LIST_UNREADABLE,
             Self::SourceIncomplete { .. } => SOURCE_INCOMPLETE,
             Self::MessageIdRepeated { .. } => MESSAGE_ID_REPEATED,
         }
@@ -214,12 +306,14 @@ impl fmt::Display for CheckError {
 
 impl std::error::Error for CheckError {}
 
-/// Check version and rules 1–5. This cannot verify the source's view, actual
-/// part coverage or stored border, or the destination's history before it.
+/// Check version, the destination-entry flag, entry order and identity,
+/// source coverage, part mappings, and the newest destination cursor's position.
+/// The list cannot prove content digests, the source's view, or history outside it.
 pub fn check(list: &MoveList) -> Result<(), CheckError> {
     if list.list_version != LIST_VERSION {
         return Err(CheckError::ListVersionUnsupported);
     }
+    check_source_runner_entries(list.source_runner_entries)?;
     let mut destination = list.sealed_through.ordinal;
     let mut mids = HashSet::from([list.sealed_through.mid.as_str()]);
     let mut source = (
@@ -300,6 +394,15 @@ pub fn check(list: &MoveList) -> Result<(), CheckError> {
     }
     if source != (list.source_newest.ordinal, list.source_newest.mid.as_str()) {
         return Err(CheckError::SourceIncomplete { row: None });
+    }
+    let newest_mid = list
+        .messages
+        .last()
+        .map_or(list.sealed_through.mid.as_str(), |row| {
+            row.entry.mid.as_str()
+        });
+    if (list.newest.ordinal, list.newest.mid.as_str()) != (destination, newest_mid) {
+        return Err(CheckError::NewestMismatch);
     }
     Ok(())
 }
