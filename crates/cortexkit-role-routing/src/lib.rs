@@ -155,9 +155,10 @@ pub const REQUIRED_OPS: &[&str] = &[
 pub const RUNNER_OPS: &[&str] = &[ops::ROUTE_ACCOUNT_FOR, ops::ROUTE_ACCOUNT_OBSERVE];
 
 /// Optional groups a provider declares in `role.describe`'s `capabilities`.
-/// A caller sends a group's members only to a provider that declares the
-/// group; a provider that does not declare it refuses them as unknown. The
-/// route fact stream group instead describes the router's bus reader.
+/// A caller sends a group's request members only to a provider that declares
+/// it; other providers refuse them. Consumer manifest declarations follow
+/// their own rules (CONTRACT §16.1). The route fact stream group describes the
+/// router's bus reader.
 pub mod capabilities {
     /// Consumer demand, ladder, placement, selectors and kind declarations.
     pub const CONSUMER_DECLARATIONS: &str = "consumer_declarations";

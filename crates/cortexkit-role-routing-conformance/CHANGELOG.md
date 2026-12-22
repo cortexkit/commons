@@ -2,8 +2,9 @@
 
 ## 0.12.8
 
-- Pin routing 0.10.4 for the `consumer_descriptions` contract. No conformance
-  cases changed.
+- Pin routing 0.10.4 for the `consumer_descriptions` contract. The priority
+  parser tests now expect `priority` to be ignored when its group is not served.
+  No live conformance cases changed.
 
 ## 0.12.7
 

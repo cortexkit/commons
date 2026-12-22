@@ -113,6 +113,10 @@ fn workload_grammar_checks_only_shape_in_both_readers() {
                 field: "consumers[0].workload".into()
             }),
         );
+        let parsed =
+            parse_consumer_declarations_serving(&declaration, &[CONSUMER_DECLARATIONS]).unwrap();
+        assert_eq!(parsed.ignored, ["consumers[0].workload".into()].into());
+        assert_eq!(parsed.consumers[0].defaults.workload, None);
     }
 }
 
@@ -130,18 +134,12 @@ fn workload_is_gated_independently_of_other_declaration_defaults() {
 
         let mut declaration = absent.clone();
         declaration["consumers"][0]["workload"] = value.clone();
-        let expected = DeclarationError::UnknownMember {
-            field: "consumers[0].workload".into(),
-        };
         let decoded: ConsumerDeclarations = serde_json::from_value(declaration.clone()).unwrap();
-        assert_eq!(
-            decoded.validate_serving(&other_groups).unwrap_err(),
-            expected
-        );
-        assert_eq!(
-            parse_consumer_declarations_serving(&declaration, &other_groups).unwrap_err(),
-            expected
-        );
+        decoded.validate_serving(&other_groups).unwrap();
+        let parsed = parse_consumer_declarations_serving(&declaration, &other_groups).unwrap();
+        assert_eq!(parsed.ignored, ["consumers[0].workload".into()].into());
+        assert_eq!(parsed.consumers[0].defaults.workload, None);
+        assert_eq!(serde_json::to_value(&parsed).unwrap(), absent);
         decoded.validate_serving(&only_workload).unwrap();
         if value.is_null() {
             assert_eq!(serde_json::to_value(&decoded).unwrap(), absent);

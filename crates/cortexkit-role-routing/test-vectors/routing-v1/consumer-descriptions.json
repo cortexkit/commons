@@ -8,5 +8,5 @@
     {"name": "newline", "declaration": {"consumers": [{"name": "example.review", "description": "Review\nchanges"}]}, "field": "consumers[0].description"},
     {"name": "empty", "declaration": {"consumers": [{"name": "example.review", "description": ""}]}, "field": "consumers[0].description"}
   ],
-  "ungated": {"declaration": {"consumers": [{"name": "example.review", "description": "Review proposed code changes."}]}, "field": "consumers[0].description"}
+  "ungated": {"declaration": {"consumers": [{"name": "example.review", "description": "Review proposed code changes."}]}, "ignored": ["consumers[0].description"]}
 }

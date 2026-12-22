@@ -52,10 +52,7 @@ fn consumer_description_vectors_round_trip_and_refuse_by_field() {
     }
 
     let case = &vectors["ungated"];
-    assert_eq!(
-        parse_consumer_declarations(&case["declaration"]),
-        Err(DeclarationError::UnknownMember {
-            field: case["field"].as_str().unwrap().into(),
-        })
-    );
+    let parsed = parse_consumer_declarations(&case["declaration"]).unwrap();
+    assert_eq!(json!(parsed.ignored), case["ignored"]);
+    assert_eq!(parsed.consumers[0].description, None);
 }

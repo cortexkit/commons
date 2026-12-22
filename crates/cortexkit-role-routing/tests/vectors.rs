@@ -279,6 +279,16 @@ fn consumer_declarations() {
             name(case)
         );
     }
+    for case in cases(&file, "ignored") {
+        let parsed = parse_consumer_declarations(&case["declaration"]).unwrap();
+        assert_eq!(json!(parsed.ignored), case["ignored"], "{}", name(case));
+        assert_eq!(
+            serde_json::to_value(parsed).unwrap(),
+            case["accepted"],
+            "{}",
+            name(case)
+        );
+    }
     for case in cases(&file, "invalid") {
         let expected = match case["error"].as_str().unwrap() {
             "duplicate_name" => DeclarationError::DuplicateName {
@@ -288,11 +298,11 @@ fn consumer_declarations() {
                 index: 0,
                 name: String::new(),
             },
-            "unknown_member" => DeclarationError::UnknownMember {
-                field: "consumers[0].no_tools".into(),
-            },
             "unknown_iq" => DeclarationError::UnknownMember {
                 field: "consumers[0].iq".into(),
+            },
+            "unknown_kind" => DeclarationError::UnknownMember {
+                field: "consumers[0].kind".into(),
             },
             other => panic!("unknown vector error {other}"),
         };

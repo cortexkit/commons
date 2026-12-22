@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-use crate::select::{parse_requirements, Modality, ToolsRequirement, REQUIREMENT_FIELDS};
+use crate::select::{parse_requirements, Modality, ToolsRequirement};
 
 /// Scheduling class, highest priority first. Omission means `Worker`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -25,11 +25,11 @@ pub struct DemandDefaults {
     #[doc(hidden)]
     #[serde(skip)]
     pub iq_present: bool,
-    /// Serde presence metadata for reader-first validation, never a wire member.
+    /// Serde presence metadata for typed validation, never a wire member.
     #[doc(hidden)]
     #[serde(skip)]
     pub priority_present: bool,
-    /// Distinguishes explicit null from omission for readers without `select_workload`.
+    /// Distinguishes explicit null from omission during typed validation.
     /// Never serialized as a wire member.
     #[doc(hidden)]
     #[serde(skip)]
@@ -60,10 +60,11 @@ pub struct DemandDefaults {
     pub modalities: Option<Vec<Modality>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub structured_output: Option<bool>,
-    /// Workload name for catalog effort policy, declared only with `select_workload`.
+    /// Workload name for catalog effort policy, read by routers serving `select_workload`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub workload: Option<String>,
-    /// Unknown members are retained so validation can reject them by name.
+    /// Unrecognized members from direct serde decoding. The catalog parser
+    /// leaves ignored members out of the defaults and records their paths instead.
     #[serde(flatten, skip_serializing_if = "BTreeMap::is_empty")]
     pub unknown: BTreeMap<String, Value>,
 }
@@ -191,17 +192,17 @@ fn is_consumer_text(text: &str, max_chars: usize) -> bool {
 #[non_exhaustive]
 pub struct ConsumerDeclaration {
     pub name: String,
-    /// Human-readable label for this consumer, declared only toward a router
-    /// advertising `consumer_titles`. A dotted child never takes its parent's.
+    /// Human-readable label for this consumer, read by routers serving
+    /// `consumer_titles`. A dotted child never takes its parent's.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
-    /// One-line summary for this consumer, declared only toward a router
-    /// advertising `consumer_descriptions`. A dotted child never takes its parent's.
+    /// One-line summary for this consumer, read by routers serving
+    /// `consumer_descriptions`. A dotted child never takes its parent's.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
     #[serde(flatten)]
     pub defaults: DemandDefaults,
-    // Keep explicit nulls so typed validation still refuses ungated members.
+    // Keep explicit nulls for typed validation without emitting them on the wire.
     #[serde(skip)]
     title_present: bool,
     #[serde(skip)]
@@ -263,16 +264,16 @@ impl ConsumerDeclaration {
         self.defaults = defaults;
         self
     }
-    /// Set the consumer's own title. Validation checks it with
-    /// [`is_consumer_title`]; this builder does not.
+    /// Set the consumer's own title. Readers serving `consumer_titles` check it
+    /// with [`is_consumer_title`]; this builder does not.
     pub fn with_title(mut self, title: impl Into<String>) -> Self {
         self.title_present = true;
         self.title = Some(title.into());
         self
     }
 
-    /// Set the consumer's own description. Validation checks it with
-    /// [`is_consumer_description`]; this builder does not.
+    /// Set the consumer's own description. Readers serving
+    /// `consumer_descriptions` check it with [`is_consumer_description`].
     pub fn with_description(mut self, description: impl Into<String>) -> Self {
         self.description_present = true;
         self.description = Some(description.into());
@@ -290,6 +291,9 @@ pub struct ConsumerDeclarations {
     pub consumers: Vec<ConsumerDeclaration>,
     pub runner: Option<RunnerDeclaration>,
     pub unknown: BTreeMap<String, Value>,
+    /// Full paths of consumer members ignored by the catalog parser, for example
+    /// `consumers[0].title`. For diagnostics only; never serialized.
+    pub ignored: BTreeSet<String>,
     // An explicit empty consumer list is an existing wire shape. Keep its
     // presence so older slots retain their bytes while runner-only slots omit it.
     consumers_present: bool,
@@ -314,18 +318,17 @@ impl ConsumerDeclarations {
         self
     }
 
-    /// Validate for a reader without optional consumer groups. Explicit nulls
-    /// for gated members are refused as unknown legacy members.
+    /// Validate for a reader without optional consumer groups. Members of
+    /// `consumer_declarations` are still refused, including explicit `iq: null`.
     pub fn validate(&self) -> Result<(), DeclarationError> {
         self.validate_serving::<&str>(&[])
     }
 
     /// Validate typed declarations for the reader's advertised groups. With
     /// `consumer_declarations`, `iq: null` is absent and valid iq defaults apply.
-    /// Priority independently requires `consumer_priority`, including null.
-    /// Workload independently requires `select_workload`, including null.
-    /// Title independently requires `consumer_titles`, including null.
-    /// Description independently requires `consumer_descriptions`, including null.
+    /// Unknown consumer members and unserved priority, workload, title and
+    /// description members do not affect validation. To collect ignored paths,
+    /// parse the catalog JSON with [`parse_consumer_declarations_serving`].
     pub fn validate_serving<C: AsRef<str>>(
         &self,
         capabilities: &[C],
@@ -391,6 +394,7 @@ impl<'de> Deserialize<'de> for ConsumerDeclarations {
             consumers: slot.consumers.unwrap_or_default(),
             runner: slot.runner,
             unknown: slot.unknown,
+            ignored: BTreeSet::new(),
         })
     }
 }
@@ -683,18 +687,20 @@ impl std::fmt::Display for DeclarationError {
 
 impl std::error::Error for DeclarationError {}
 
-/// Validate and decode a catalog declaration. No partially valid declaration
-/// is returned, except that `runner.harness_limits` is validated independently
-/// by its typed accessor. New declaration members require the corresponding
-/// capability in [`parse_consumer_declarations_serving`].
+/// Validate and decode a catalog declaration without any optional groups.
+/// See [`parse_consumer_declarations_serving`] for how ignored members are handled.
 pub fn parse_consumer_declarations(
     value: &Value,
 ) -> Result<ConsumerDeclarations, DeclarationError> {
     parse_consumer_declarations_serving::<&str>(value, &[])
 }
 
-/// Parse declarations only after checking the live router's groups. Old
-/// readers continue to reject new consumer defaults instead of ignoring them.
+/// Parse a catalog declaration using the router's supported groups. Unknown
+/// consumer members and unserved priority, workload, title and description are
+/// ignored without reading their values. Their paths are returned in
+/// [`ConsumerDeclarations::ignored`]. Invalid supported values, unserved
+/// `consumer_declarations` members, and unknown slot or runner members still
+/// refuse the whole declaration. `runner.harness_limits` is checked separately.
 pub fn parse_consumer_declarations_serving<C: AsRef<str>>(
     value: &Value,
     capabilities: &[C],
@@ -706,7 +712,13 @@ pub fn parse_consumer_declarations_serving<C: AsRef<str>>(
 
     let invalid = |field: String| DeclarationError::InvalidField { field };
     let serves = |group| capabilities.iter().any(|cap| cap.as_ref() == group);
-    let object = value.as_object().ok_or_else(|| invalid("$".into()))?;
+    let extended = serves(CONSUMER_DECLARATIONS);
+    let workload_enabled = serves(SELECT_WORKLOAD);
+    let extensions = ["iq", "ladder", "placement", "selectors", "kind"];
+    let mut accepted = value.clone();
+    let object = accepted
+        .as_object_mut()
+        .ok_or_else(|| invalid("$".into()))?;
     if let Some(field) = object
         .keys()
         .find(|key| !["consumers", "runner"].contains(&key.as_str()))
@@ -715,17 +727,20 @@ pub fn parse_consumer_declarations_serving<C: AsRef<str>>(
             field: field.clone(),
         });
     }
-    let consumers = match object.get("consumers") {
+    let consumers = match object.get_mut("consumers") {
         Some(value) => value
-            .as_array()
+            .as_array_mut()
             .ok_or_else(|| invalid("consumers".into()))?
-            .as_slice(),
-        None => &[],
+            .as_mut_slice(),
+        None => &mut [],
     };
     let mut names = BTreeSet::new();
-    for (index, consumer) in consumers.iter().enumerate() {
+    let mut ignored = BTreeSet::new();
+    for (index, consumer) in consumers.iter_mut().enumerate() {
         let path = format!("consumers[{index}]");
-        let fields = consumer.as_object().ok_or_else(|| invalid(path.clone()))?;
+        let fields = consumer
+            .as_object_mut()
+            .ok_or_else(|| invalid(path.clone()))?;
         let name = fields
             .get("name")
             .and_then(Value::as_str)
@@ -738,26 +753,33 @@ pub fn parse_consumer_declarations_serving<C: AsRef<str>>(
                 name: name.into(),
             });
         }
-        if !names.insert(name) {
+        if !names.insert(name.to_owned()) {
             return Err(DeclarationError::DuplicateName { name: name.into() });
         }
-        let extended = serves(CONSUMER_DECLARATIONS);
-        let workload_enabled = serves(SELECT_WORKLOAD);
-        let extensions = ["iq", "ladder", "placement", "selectors", "kind"];
-        if let Some(field) = fields.keys().find(|key| match key.as_str() {
-            "name" => false,
-            "priority" => !serves(CONSUMER_PRIORITY),
-            "workload" => !workload_enabled,
-            "title" => !serves(CONSUMER_TITLES),
-            "description" => !serves(CONSUMER_DESCRIPTIONS),
-            "harness_capabilities" => true,
-            key if extensions.contains(&key) => !extended,
-            key => !REQUIREMENT_FIELDS.contains(&key),
+        if let Some(field) = fields.keys().find(|key| {
+            key.as_str() == "harness_capabilities"
+                || (!extended && extensions.contains(&key.as_str()))
         }) {
             return Err(DeclarationError::UnknownMember {
                 field: format!("{path}.{field}"),
             });
         }
+        // Drop ignored fields before checking values or decoding into typed defaults.
+        fields.retain(|key, _| {
+            let ignore = match key.as_str() {
+                "name" | "eq" | "context_window" | "max_output_tokens" | "tools"
+                | "tool_capabilities" | "modalities" | "structured_output" => false,
+                "priority" => !serves(CONSUMER_PRIORITY),
+                "workload" => !workload_enabled,
+                "title" => !serves(CONSUMER_TITLES),
+                "description" => !serves(CONSUMER_DESCRIPTIONS),
+                key => !extensions.contains(&key),
+            };
+            if ignore {
+                ignored.insert(format!("{path}.{key}"));
+            }
+            !ignore
+        });
         let mut demands = fields.clone();
         demands.remove("name");
         for field in [
@@ -838,7 +860,10 @@ pub fn parse_consumer_declarations_serving<C: AsRef<str>>(
     if let Some(runner) = object.get("runner").filter(|value| !value.is_null()) {
         validate_runner(runner)?;
     }
-    serde_json::from_value(value.clone()).map_err(|_| invalid("$".into()))
+    let mut parsed: ConsumerDeclarations =
+        serde_json::from_value(accepted).map_err(|_| invalid("$".into()))?;
+    parsed.ignored = ignored;
+    Ok(parsed)
 }
 
 fn declaration_object<'a>(
@@ -1181,7 +1206,7 @@ mod tests {
     }
 
     #[test]
-    fn typed_validation_keeps_unknown_members_and_checks_demands() {
+    fn typed_validation_ignores_unknown_members_and_checks_demands() {
         let mut declaration = ConsumerDeclarations {
             consumers: vec![ConsumerDeclaration::new("example")],
             ..Default::default()
@@ -1190,13 +1215,7 @@ mod tests {
             .defaults
             .unknown
             .insert("extra".into(), json!(true));
-        assert_eq!(
-            declaration.validate(),
-            Err(DeclarationError::UnknownMember {
-                field: "consumers[0].extra".into()
-            })
-        );
-        declaration.consumers[0].defaults.unknown.clear();
+        declaration.validate().unwrap();
         declaration.consumers[0].defaults.eq = Some(101);
         assert_eq!(
             declaration.validate(),
@@ -1316,25 +1335,24 @@ mod tests {
     }
 
     #[test]
-    fn title_is_an_unknown_member_without_its_group_even_when_null() {
+    fn title_is_ignored_without_its_group_even_when_null_or_invalid() {
         let others = [
             crate::capabilities::CONSUMER_DECLARATIONS,
             crate::capabilities::CONSUMER_PRIORITY,
             crate::capabilities::SELECT_WORKLOAD,
         ];
-        let expected = DeclarationError::UnknownMember {
-            field: "consumers[0].title".into(),
-        };
         for title in [json!("Code review"), Value::Null, json!("")] {
             let value = titled(title);
-            assert_eq!(parse_consumer_declarations(&value).unwrap_err(), expected);
+            let parsed = parse_consumer_declarations(&value).unwrap();
+            assert_eq!(parsed.ignored, ["consumers[0].title".into()].into());
+            assert_eq!(parsed.consumers[0].title, None);
             assert_eq!(
-                parse_consumer_declarations_serving(&value, &others).unwrap_err(),
-                expected
+                parse_consumer_declarations_serving(&value, &others).unwrap(),
+                parsed
             );
             let decoded: ConsumerDeclarations = serde_json::from_value(value).unwrap();
-            assert_eq!(decoded.validate().unwrap_err(), expected);
-            assert_eq!(decoded.validate_serving(&others).unwrap_err(), expected);
+            decoded.validate().unwrap();
+            decoded.validate_serving(&others).unwrap();
         }
         let decoded: ConsumerDeclarations = serde_json::from_value(titled(Value::Null)).unwrap();
         decoded.validate_serving(&TITLES).unwrap();
@@ -1347,20 +1365,19 @@ mod tests {
     }
 
     #[test]
-    fn consumer_description_is_unknown_without_its_group_even_when_null() {
-        let expected = DeclarationError::UnknownMember {
-            field: "consumers[0].description".into(),
-        };
+    fn consumer_description_is_ignored_without_its_group_even_when_null() {
         for description in [json!("Review code changes."), Value::Null] {
             let value = described(description);
-            assert_eq!(parse_consumer_declarations(&value).unwrap_err(), expected);
+            let parsed = parse_consumer_declarations(&value).unwrap();
+            assert_eq!(parsed.ignored, ["consumers[0].description".into()].into());
+            assert_eq!(parsed.consumers[0].description, None);
             assert_eq!(
-                parse_consumer_declarations_serving(&value, &TITLES).unwrap_err(),
-                expected
+                parse_consumer_declarations_serving(&value, &TITLES).unwrap(),
+                parsed
             );
             let decoded: ConsumerDeclarations = serde_json::from_value(value).unwrap();
-            assert_eq!(decoded.validate().unwrap_err(), expected);
-            assert_eq!(decoded.validate_serving(&TITLES).unwrap_err(), expected);
+            decoded.validate().unwrap();
+            decoded.validate_serving(&TITLES).unwrap();
         }
     }
 

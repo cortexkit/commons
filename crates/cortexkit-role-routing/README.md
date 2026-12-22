@@ -53,15 +53,16 @@ for sign-in onto a compatible account (CONTRACT.md §9.1.1).
 Version 0.7.18 adds reader-first groups `consumer_declarations`,
 `runner_harness_facts`, `decision_harness`, `select_kind`,
 `select_eligible_routes`, `select_price`, and `report_attempt_outcomes`.
-See CONTRACT.md §16 for their independent discovery and wire rules. Modules
-declare new members only after the live router advertises their group.
+See CONTRACT.md §16 for their independent discovery and wire rules. Consumer
+manifests can declare members before the router advertises its groups; the
+parser reports ignored member paths in `ConsumerDeclarations::ignored`.
 Use the declaration builders, `parse_consumer_declarations_serving`,
 `parse_select_request_with_defaults` and `check_answer_serving_with_harnesses`
 when adopting them; existing parsers keep their baseline request behavior.
 For typed declarations use `validate()` without the group and
 `validate_serving(capabilities)` for a declaring reader. The latter accepts
 declared iq defaults and treats `iq: null` as absent; the former preserves
-the strict legacy unknown-member refusal even after typed decoding.
+the refusal of declared `iq` even after typed decoding.
 
 Select prices estimate value, **not money spent**. Callers multiply usage by
 the returned rates (already divided by the stated subscription multiplier),

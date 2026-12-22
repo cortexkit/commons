@@ -43,23 +43,19 @@ fn concurrency_priority_round_trips_all_classes() {
 }
 
 #[test]
-fn concurrency_priority_is_reader_first_even_when_null() {
+fn concurrency_priority_is_ignored_without_its_group_even_when_null() {
     for priority in [json!("worker"), Value::Null] {
         let wire = json!({"consumers":[{"name":"example.task","priority":priority}]});
-        let expected = DeclarationError::UnknownMember {
-            field: "consumers[0].priority".into(),
-        };
-        assert_eq!(parse_consumer_declarations(&wire), Err(expected.clone()));
+        let parsed = parse_consumer_declarations(&wire).unwrap();
+        assert_eq!(parsed.ignored, ["consumers[0].priority".into()].into());
+        assert_eq!(parsed.consumers[0].defaults.priority, None);
         assert_eq!(
-            parse_consumer_declarations_serving(&wire, &["consumer_declarations"]),
-            Err(expected.clone())
+            parse_consumer_declarations_serving(&wire, &["consumer_declarations"]).unwrap(),
+            parsed
         );
         let typed: ConsumerDeclarations = serde_json::from_value(wire).unwrap();
-        assert_eq!(typed.validate(), Err(expected.clone()));
-        assert_eq!(
-            typed.validate_serving(&["consumer_declarations"]),
-            Err(expected)
-        );
+        typed.validate().unwrap();
+        typed.validate_serving(&["consumer_declarations"]).unwrap();
         typed.validate_serving(&[PRIORITY_GROUP]).unwrap();
     }
     let absent = json!({"consumers":[{"name":"example.task"}]});
@@ -83,5 +79,8 @@ fn concurrency_priority_refuses_invalid_values_by_name() {
                 field: "consumers[0].priority".into()
             })
         );
+        let parsed = parse_consumer_declarations(&wire).unwrap();
+        assert_eq!(parsed.ignored, ["consumers[0].priority".into()].into());
+        assert_eq!(parsed.consumers[0].defaults.priority, None);
     }
 }

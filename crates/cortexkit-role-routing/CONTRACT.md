@@ -58,9 +58,10 @@ That group's additive defaults, attested namespace and selector rules are in §1
   structured_output?}]`. `name` is required and uses the consumer id
   grammar of §5.1. Every other member is an optional default for the
   same-named requirement in §5.1, with that requirement's type and limits.
-  Unknown members, invalid names or demands, and duplicate names within
-  one declaration invalidate the whole declaration; the provider applies
-  none of it and reports the problem on its health.
+  Unknown members of a consumer entry are ignored as specified in §16.1.
+  Invalid names or supported demands and duplicate names within one
+  declaration invalidate the whole declaration; the provider applies none of
+  it and reports the problem on its health.
 - [pinned] A declared name belongs to the module whose manifest declares
   it, keyed by that module's attested identity in the catalog, not by a
   declaration body member. A provider trusts ownership only for catalog
@@ -302,11 +303,12 @@ Placement no longer reads these, but `route.account_for`, a runner's
   members. The routing provider adopts this release before any consumer
   sends the new members. A consumer sending them to an older provider gets
   `invalid_request {field}` naming the member, never silent omission.
-- [pinned] Members that belong to an optional group (§4) follow the same
+- [pinned] Request members that belong to an optional group (§4) follow the same
   rule per provider: a provider that does not declare the group refuses
   them as `invalid_request {field}` naming the member, exactly as it
   refuses any member it does not read. A caller sends them only to a
-  provider whose `role.describe` declares the group.
+  provider whose `role.describe` declares the group. Consumer declarations
+  are catalog data, not requests, and follow §16.1 instead.
 
 ## 3. Scope comes from the route
 
@@ -366,12 +368,14 @@ Placement no longer reads these, but `route.account_for`, a runner's
 - [pinned] `capabilities` lists the optional groups the provider serves
   (`capabilities::KNOWN`), each once. It is left out when the provider
   serves none, and a reader decodes it left out as empty. A name a reader
-  does not know is kept and means nothing to it. This version defines these groups:
+  does not know is kept and means nothing to it. For consumer declarations,
+  the groups tell readers what the provider uses or returns, not what a
+  module may publish in its manifest (§16.1). This version defines these groups:
   - `consumer_declarations`: consumer `iq`, `ladder`, `placement`, `selectors`
     and `kind`, including the attested module-root rule (§16.1).
-  - `consumer_priority`: independently gated scheduling priority (§16.1.1).
-  - `consumer_titles`: independently gated consumer titles (§16.1.3).
-  - `consumer_descriptions`: independently gated consumer descriptions (§16.1.4).
+  - `consumer_priority`: uses declared scheduling priority (§16.1.1).
+  - `consumer_titles`: returns declared titles in `role.describe` (§16.1.3).
+  - `consumer_descriptions`: returns declared descriptions in `role.describe` (§16.1.4).
   - `runner_harness_facts`: per-harness `starts_sessions` and `capabilities`
     (§16.2).
   - `decision_harness`: decisions bind `{module, harness}` in the existing
@@ -2682,15 +2686,34 @@ breaking release, after callers have migrated to `route.select`.
 
 ## 16. Consumer defaults and runner placement (independent optional groups)
 
-- [pinned] These groups are reader-first. No module declares a new member until
-  its live router advertises the corresponding group in `role.describe`.
-  Callers send request members only toward a declaring router. Non-declaring
-  routers refuse unread request members by name, never silently apply a weaker
-  constraint. Omission (or `null`) leaves every existing body, serialization
-  and report fingerprint unchanged. The baseline types and members keep their
-  existing types and meanings unless the corresponding group is declared.
+- [pinned] Consumer manifests follow §16.1. Use a new runner declaration
+  member that requires a group, or a new request member, only with a router
+  advertising that group. Other routers refuse unread request members by name,
+  never silently applying a weaker constraint. Omission (or `null`) leaves
+  every existing body, serialization and report fingerprint unchanged. The
+  baseline types and members keep their existing types and meanings unless
+  the corresponding group is declared.
 
 ### 16.1 `consumer_declarations`
+
+- [pinned] A module may publish every defined consumer declaration member in
+  its manifest without consulting the router. A reader ignores unknown members
+  of a consumer entry and ignores `priority`, `workload`, `title` and
+  `description` when it does not serve the respective group. It does not
+  validate ignored values, including null, and applies the rest of the
+  declaration. The parser reports their full paths (for example,
+  `consumers[0].title`) in `ConsumerDeclarations::ignored` so the router can
+  log one warning. These paths are not wire members.
+- [pinned] An invalid value of a served member still refuses the declaration
+  by name. Without `consumer_declarations`, any `iq`, `ladder`, `placement`,
+  `selectors` or `kind` member is refused by name, even when null; ignoring
+  one could change what the consumer is or how it can be used.
+  `harness_capabilities` is never a consumer declaration member and is refused
+  by name. Unknown members of the slot itself or of `runner` are still refused.
+- [pinned] A new ignorable declaration member may describe a consumer or
+  express a preference, but must be safe to ignore. A member that restricts
+  who may use a consumer or what it may spend needs its own group and must
+  be refused when the reader does not serve that group.
 
 - [pinned] The consumer slot remains the flattened object in §1.1, not a new
   nested `defaults` object. It additionally admits `iq?: 0..100`,
@@ -2780,14 +2803,9 @@ breaking release, after callers have migrated to `route.select`.
   omission means undeclared, hence `worker`; no other string or type is valid.
   The operator may override priority by consumer name. Priority only orders
   eligible work under §5.3.1, never widens eligibility or grants a head scope.
-- [pinned] `consumer_priority` is independent of `consumer_declarations`:
-  routers already advertising demand defaults may not understand scheduling
-  priority. Modules declare `priority` only after the live router advertises
-  `consumer_priority`. `parse_consumer_declarations` and typed `validate()`
-  reject it by name, even when null. Serving parsers and `validate_serving`
-  accept it only with this group and reject invalid values by name. Presence
-  metadata preserves null through typed serving validation without emitting
-  a new wire member; omission keeps old bytes and equality unchanged.
+- [pinned] `consumer_priority` is independent of `consumer_declarations`.
+  A reader without `consumer_priority` ignores the declared value (§16.1).
+  A serving reader rejects invalid values by name.
 
 #### 16.1.2 Catalog effort policy — group `select_workload`
 
@@ -2805,12 +2823,11 @@ breaking release, after callers have migrated to `route.select`.
   effort override in the declaration, request or per-consumer workload setting.
   Known names today are `code`, `reason`, `synthesize`, `lookup` and `quick`,
   from the model catalog's `workload.<name>.*` keys.
-- [pinned] Routing advertises `select_workload` only once its reader is live.
-  Modules send `workload` in declarations and requests only to routing that
-  advertises the group. A declaration reader without the group rejects the
-  member by name, even when null. With the group, null or omission contributes
-  no workload at that level. Serializers omit absent values, preserving the
-  exact wire bytes of existing declarations and requests.
+- [pinned] A declaration reader without `select_workload` ignores the member
+  (§16.1). A caller sends `requirements.workload` only to a router advertising
+  `select_workload`; a router without the group refuses that request member
+  by name (§5.1). With the group, null or omission contributes no workload at
+  that level. Serializers omit absent workload values.
 
 #### 16.1.3 Consumer titles — group `consumer_titles`
 
@@ -2819,19 +2836,14 @@ breaking release, after callers have migrated to `route.select`.
   consumer may carry one, including a dotted child such as `example.review`
   under `example`. A title is one line of 1 to 60 Unicode scalar values with
   no control character: no C0 (including `\n`, `\r` and `\t`), no DEL and no
-  C1. An empty string or any other type is invalid, and the declaration is
-  refused as `InvalidField` naming `consumers[i].title`. Null or omission means
+  C1. A serving reader refuses an empty string or any other non-null type as
+  `InvalidField` naming `consumers[i].title`. Null or omission means
   the consumer has no title, and readers show its id.
 - [pinned] Titles do not inherit. A dotted child has only the title it
   declares itself, never its parent's.
-- [pinned] `consumer_titles` is independent of `consumer_declarations`,
-  `consumer_priority` and `select_workload`. Modules declare `title` only
-  after the live router advertises `consumer_titles` in `role.describe`.
-  `parse_consumer_declarations` and typed `validate()` reject it by name,
-  even when null. Serving parsers and `validate_serving` accept it only with
-  this group. Presence metadata preserves null through typed serving
-  validation without emitting a new wire member. Serializers omit an absent
-  title, preserving the exact wire bytes of existing declarations.
+- [pinned] `consumer_titles` is independent of the other declaration groups.
+  A reader without it ignores the declared title (§16.1). Serializers omit
+  an absent title, preserving the exact wire bytes of declarations without it.
 - [pinned] Routing passes each accepted title through on `role.describe`
   (§4). A title never affects admission, ownership, defaults or selection.
 
@@ -2841,19 +2853,15 @@ breaking release, after callers have migrated to `route.select`.
   `description: string`, a human-readable summary of the consumer's task.
   Any consumer may declare one, with or without a `title`. A description is
   one line of 1 to 120 Unicode scalar values with no control character: no
-  C0 (including `\n`, `\r` and `\t`), no DEL and no C1. An empty string or
-  any other non-null type is invalid, and the declaration is refused as
-  `InvalidField` naming `consumers[i].description`. Null or omission means
+  C0 (including `\n`, `\r` and `\t`), no DEL and no C1. A serving reader refuses
+  an empty string or any other non-null type as `InvalidField` naming
+  `consumers[i].description`. Null or omission means
   the consumer declares no description. A dotted child does not inherit
   its parent's description.
-- [pinned] `consumer_descriptions` is independent of `consumer_titles` and
-  the other declaration groups. Modules declare `description` only after
-  the live router advertises `consumer_descriptions` in `role.describe`.
-  `parse_consumer_declarations` and typed `validate()` reject the member by
-  name, even when null. Serving parsers and `validate_serving` accept it only
-  with this group. Presence metadata preserves null through typed serving
-  validation without emitting a new wire member. Serializers omit absent
-  descriptions, preserving the exact wire bytes of existing declarations.
+- [pinned] `consumer_descriptions` is independent of the other declaration
+  groups. A reader without it ignores the declared description (§16.1).
+  Serializers omit an absent description, preserving the exact wire bytes of
+  declarations without it.
 - [pinned] Routing passes each accepted description through on `role.describe`
   (§4). A description never affects admission, ownership, defaults or selection.
 
