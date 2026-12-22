@@ -1437,8 +1437,17 @@ mod tests {
             .iter()
             .map(|case| case["code"].as_str().unwrap())
             .collect();
+        // The sealed-history refusals are recorded whole, with their retry advice
+        // checked in `tests/sealed_history.rs`.
+        let sealed: Vec<serde_json::Value> = serde_json::from_str(include_str!(
+            "../test-vectors/sealed-history-v1/refusals.json"
+        ))
+        .unwrap();
         for code in CODES {
-            assert!(listed.contains(code), "{code} has no vector");
+            assert!(
+                listed.contains(code) || sealed.iter().any(|refusal| refusal["code"] == *code),
+                "{code} has no vector"
+            );
         }
         for case in cases {
             let code = case["code"].as_str().unwrap();
