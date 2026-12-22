@@ -48,6 +48,29 @@
       }
     },
     {
+      "name": "still pending while the credential vault reloads",
+      "reply": {
+        "state": "pending",
+        "run_id": "run-vault-1",
+        "submission_id": "sub-vault-1",
+        "send_awaits": {
+          "party": "runner",
+          "reason": "credential_vault_unavailable",
+          "since_ms": 1700000000000,
+          "deadline_ms": 1700000300000
+        }
+      }
+    },
+    {
+      "name": "not sent after five minutes without the credential vault",
+      "reply": {
+        "state": "not_delivered",
+        "run_id": "run-vault-1",
+        "submission_id": "sub-vault-1",
+        "reason": "credential_vault_unavailable"
+      }
+    },
+    {
       "name": "host refusal remains not sent after the runner restarts",
       "reply": {
         "state": "not_delivered",

@@ -39,6 +39,11 @@ pub mod run_error_classes {
     /// otherwise `provider_error`. Never resend automatically. Emit only after
     /// callers' readers accept this class and send reason.
     pub const HOST_REFUSED: &str = "host_refused";
+    /// An accepted send's run never started, because it got no credential from a
+    /// reloading credential vault within five minutes (§9). `provider_code` has
+    /// the same value and `cause` is the transport's code. Emit only after
+    /// callers' readers accept it.
+    pub const CREDENTIAL_VAULT_UNAVAILABLE: &str = "credential_vault_unavailable";
     /// A required refresh could not start the session host with its new plan.
     pub const HOST_RELAUNCH_FAILED: &str = "host_relaunch_failed";
 }
@@ -777,7 +782,8 @@ pub const CODES: &[&str] = &[
     HARNESS_MOVE_STARTED,
 ];
 
-/// Whether a runner's refusal is retryable with the same request. Route
+/// Whether a runner's refusal is retryable with the same request, or a run
+/// error's `provider_code` with the same words in a new send. Route
 /// refusals the daemon itself classifies as retryable on open (module
 /// reloading or warming, target unavailable) are the transport's to judge
 /// and are not listed here. Only the outer error code decides; diagnostic
@@ -796,6 +802,7 @@ pub fn is_retryable(code: &str) -> bool {
             | HARNESS_MOVE_SOURCE_UNAVAILABLE
             | HARNESS_MOVE_CONFLICT
             | CATALOG_WITHDRAWN
+            | provider_codes::CREDENTIAL_VAULT_UNAVAILABLE
     )
 }
 
@@ -1009,6 +1016,10 @@ pub mod provider_codes {
     pub const CONCURRENCY_FULL: &str = super::CONCURRENCY_FULL;
     /// The model list was withdrawn before the run's next request (§14.8).
     pub const CATALOG_WITHDRAWN: &str = super::CATALOG_WITHDRAWN;
+    /// The run never started, because it got no credential from a reloading
+    /// credential vault within five minutes (§9). Retryable as a new send.
+    pub const CREDENTIAL_VAULT_UNAVAILABLE: &str =
+        super::run_error_classes::CREDENTIAL_VAULT_UNAVAILABLE;
     /// The account's billing or spending allowance is exhausted.
     pub const BILLING_EXHAUSTED: &str = "billing_exhausted";
     /// The provider served an account other than the run's frozen account.
@@ -1054,6 +1065,7 @@ pub mod provider_codes {
         ACCOUNT_SELECTION_FINAL,
         CONCURRENCY_FULL,
         CATALOG_WITHDRAWN,
+        CREDENTIAL_VAULT_UNAVAILABLE,
         BILLING_EXHAUSTED,
         ACCOUNT_CHANGED,
         CYBER_POLICY,

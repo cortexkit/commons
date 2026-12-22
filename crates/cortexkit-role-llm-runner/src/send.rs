@@ -1501,6 +1501,14 @@ pub const REASON_ROUTING_REFUSED: &str = "routing_refused";
 /// The model list was withdrawn when the send's run was due, so no request left
 /// the computer (§14.8). The words may be sent again as a new send.
 pub const REASON_CATALOG_WITHDRAWN: &str = "catalog_withdrawn";
+/// The send's run was due but got no credential from a reloading credential
+/// vault within [`CREDENTIAL_VAULT_WAIT_MS`], so it never started and never will
+/// (§9). The words may be sent again as a new send. Emit only after callers'
+/// readers accept this reason.
+pub const REASON_CREDENTIAL_VAULT_UNAVAILABLE: &str = "credential_vault_unavailable";
+/// How long an accepted send waits for a reloading credential vault, counted
+/// from the first failure in the send's durable record.
+pub const CREDENTIAL_VAULT_WAIT_MS: u64 = 300_000;
 /// A handed prompt was provably never used and can no longer run. The send's
 /// own run took no model step, and the runner's record of every request proves
 /// none carried the words, including in other runs. Withdrawal was acknowledged,
@@ -1938,6 +1946,35 @@ mod tests {
     }
 
     #[test]
+    fn send_awaits_credential_vault_constructor_matches_vector() {
+        for (file, name) in [
+            (
+                "send.json",
+                "send pending while the credential vault reloads",
+            ),
+            (
+                "send-status.json",
+                "still pending while the credential vault reloads",
+            ),
+        ] {
+            let file = vectors::load(file);
+            let case = vectors::cases(&file, "replies")
+                .iter()
+                .find(|case| case["name"] == name)
+                .expect(name);
+            let reply = SendReply::new(states::PENDING)
+                .with_run_id("run-vault-1")
+                .with_submission_id("sub-vault-1")
+                .with_send_awaits(RunAwaits::credential_vault_unavailable(1_700_000_000_000));
+            assert_eq!(
+                serde_json::to_value(&reply).unwrap(),
+                case["reply"],
+                "{name}"
+            );
+        }
+    }
+
+    #[test]
     fn pending_and_not_delivered_reply_vectors_preserve_meaning() {
         let file = vectors::load("send.json");
         let replies: Vec<SendReply> = vectors::cases(&file, "replies")
@@ -1956,6 +1993,7 @@ mod tests {
             REASON_HOST_UNAVAILABLE,
             REASON_HOST_REFUSED,
             REASON_ROUTING_REFUSED,
+            REASON_CREDENTIAL_VAULT_UNAVAILABLE,
             "future_refusal",
         ] {
             let reply = replies

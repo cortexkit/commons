@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.10.56
+
+- §9: an accepted send whose run is due waits up to five minutes for a
+  reloading credential vault instead of failing at once. `send_awaits` names
+  it with reason `credential_vault_unavailable`
+  (`RunAwaits::credential_vault_unavailable`). After that the send ends
+  `not_delivered` and its run `error` under the same code, which
+  `errors::is_retryable` accepts. The wait covers only requests that provably
+  never reached the vault, and the run never starts after the deadline. A
+  runner emits the wait, the reason and the run error only after its callers
+  accept them.
+
 ## 0.10.55
 
 - §14.8 says what happens to work that holds a list `id` when the catalog's

@@ -129,6 +129,31 @@
       }
     },
     {
+      "name": "send pending while the credential vault reloads",
+      "admitted": false,
+      "reply": {
+        "state": "pending",
+        "run_id": "run-vault-1",
+        "submission_id": "sub-vault-1",
+        "send_awaits": {
+          "party": "runner",
+          "reason": "credential_vault_unavailable",
+          "since_ms": 1700000000000,
+          "deadline_ms": 1700000300000
+        }
+      }
+    },
+    {
+      "name": "no credential from the reloading vault within five minutes, so the run never started",
+      "admitted": false,
+      "reply": {
+        "state": "not_delivered",
+        "run_id": "run-vault-1",
+        "submission_id": "sub-vault-1",
+        "reason": "credential_vault_unavailable"
+      }
+    },
+    {
       "name": "same send active after runner restart",
       "admitted": false,
       "reply": {

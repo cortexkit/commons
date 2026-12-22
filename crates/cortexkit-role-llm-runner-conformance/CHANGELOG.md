@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.19.60
+
+- Move to `cortexkit-role-llm-runner` 0.10.56. A `send_awaits` with reason
+  `credential_vault_unavailable` must have its deadline exactly five minutes
+  after `since_ms` and no other wait fields.
+
 ## 0.19.59
 
 - Requires runner 0.10.55. No test changed.

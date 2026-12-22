@@ -35,6 +35,24 @@
       }
     },
     {
+      "name": "no credential from the reloading vault within five minutes, so the run never started",
+      "terminal": true,
+      "answer": {
+        "run_id": "run-vault-1",
+        "state": "error",
+        "error": {
+          "class": "credential_vault_unavailable",
+          "message": "no credential from the credential vault within 300 seconds, so the run never started",
+          "provider_code": "credential_vault_unavailable",
+          "cause": "module_reloading"
+        },
+        "awaits": {
+          "party": "caller",
+          "since_ms": 1700000300000
+        }
+      }
+    },
+    {
       "name": "host refused an unreadable attachment before any model request carried the words",
       "terminal": true,
       "answer": {

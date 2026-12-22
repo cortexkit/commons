@@ -32,6 +32,11 @@ paired with the `run-result.json` sample carrying cause `host_unreachable`
 and provider code `provider_error`. The conformance kit decodes and
 round-trips both unavailable-host samples.
 
+The `run-vault-1` samples in `send.json`, `send-status.json` and
+`run-result.json` follow one send (CONTRACT §9): it waits for a reloading
+credential vault, and after five minutes it ends as not delivered with a
+retryable run error.
+
 `send-receipts.json` pairs the `session.send` reply with the
 `session.send_status` answer for the same send. Its `immediate_starts`
 samples are a plain send to an idle session, an `interrupt` send to an idle

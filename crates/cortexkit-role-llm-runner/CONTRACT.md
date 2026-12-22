@@ -4075,10 +4075,11 @@ Model-view reads and replacement-entry pages are not part of this contract.
   `send_awaits`, the §6.1.1 `RunAwaits` shape, saying what holds the send
   before its run can start. It is never present on any other state; a
   non-`pending` reply that carries it is malformed. Absent means no
-  information, as for `awaits`. Its one defined reason is `runner_restart`
-  (`RunReason::RunnerRestart`): the runner is restarting (a drain for an
-  update or a restart, or recovery after one) and holds the send until its
-  new process starts the send's run. It is exactly
+  information, as for `awaits`. It has two defined reasons:
+  `runner_restart`, below, and `credential_vault_unavailable`, in the next
+  item. `runner_restart` (`RunReason::RunnerRestart`): the runner is
+  restarting (a drain for an update or a restart, or recovery after one) and
+  holds the send until its new process starts the send's run. It is exactly
   `{party: "runner", reason: "runner_restart", since_ms, deadline_ms}`:
   `since_ms` is when the hold began, and `deadline_ms` the latest the runner
   expects to start the run, after which a caller may treat the wait as
@@ -4090,6 +4091,45 @@ Model-view reads and replacement-entry pages are not part of this contract.
   answers, so §9.8.1 publishes a send-state notice. Readers that don't know
   a reason keep the §6.1.1 fallback: a `runner` party is left alone until
   `deadline_ms`.
+- [pinned] **A credential vault that is reloading holds an accepted send for
+  up to five minutes** (`credential_vault_unavailable`, added in 0.10.56). The
+  rule applies to an accepted send whose own run is due and has not started,
+  when the runner asks for the run's credential and that request provably never
+  reached the vault, for example because the transport refused it while the
+  vault reloads (`module_reloading`). The runner then:
+  - keeps the send `pending` and writes the time of this first failure in the
+    send's durable record. `send_awaits` is exactly `{party: "runner", reason:
+    "credential_vault_unavailable", since_ms, deadline_ms}`, where `since_ms`
+    is that time and `deadline_ms` is 300,000 ms later. A later failure, a
+    runner restart or another wait in between never moves either value;
+  - asks again on a backoff, and starts the run when it has the credential. It
+    clears `send_awaits` in the write that starts the run;
+  - retires the send at `deadline_ms`, or as soon as it runs again after that
+    time. It starts no new attempt then, and it never starts the run after
+    `deadline_ms`, even when an attempt that was still under way brings the
+    credential later: the caller may already have sent the words again. In one
+    durable write the send ends `not_delivered` with reason
+    `credential_vault_unavailable`, and its run ends `error` with no model
+    step, `class` and `provider_code` `credential_vault_unavailable`, and a
+    top-level `cause` with the transport's code from the last attempt that
+    provably didn't reach the vault. What proves `not_delivered` here is that
+    the run never started, so the words never left the runner. The reason says
+    that no credential came in time; it says nothing about an attempt still
+    under way.
+
+  Before the deadline the rule covers only attempts that provably never
+  reached the vault. Any other failure ends the wait at once under its own
+  code and the existing rules, also after earlier attempts that did qualify:
+  a request that may have reached the vault, an answer of the vault itself
+  (a refused, missing or signed-out credential), and a transport refusal that
+  waiting can't change, such as a missing permission. The rule also never
+  covers a steer into a running turn or a run that has started.
+
+  A caller waits until `deadline_ms`, allows two seconds for the final write to
+  reach it, and then may treat the wait as stuck. After `not_delivered` it
+  sends the words again as a new send on its own backoff.
+  Runners emit the wait, the reason and the run error only after their
+  callers' readers accept them.
 - [pinned] `not_delivered` (`send::states::NOT_DELIVERED`) means the send's
   words never ran and can no longer run, so the owner may deliver them again as
   a new send, subject to the reason below. The runner proves this from its own
@@ -4159,6 +4199,9 @@ Model-view reads and replacement-entry pages are not part of this contract.
   - `catalog_withdrawn` (`send::REASON_CATALOG_WITHDRAWN`, added in 0.10.52):
     the model list was withdrawn when the send's run was due, so no request
     left the computer (§14.8);
+  - `credential_vault_unavailable` (`send::REASON_CREDENTIAL_VAULT_UNAVAILABLE`,
+    added in 0.10.56): the run got no credential from the reloading vault
+    within the five minutes described above, so it never started;
   - `withdrawn` (`send::REASON_WITHDRAWN`): the prompt was handed to the host
     but provably never used, and can no longer run. Both halves are required:
     no model request carried the words, proven from the runner's record of
@@ -4195,12 +4238,13 @@ Model-view reads and replacement-entry pages are not part of this contract.
   every backoff.
 - [pinned] `not_delivered` applies only to a send whose own run ended before
   hand-over, or before the host used a withdrawn prompt, or that routing
-  refused, or that a withdrawn model list stopped (§14.8), or a proven
+  refused, or that a withdrawn model list stopped (§14.8), or whose
+  run got no credential from a reloading vault in time, or a proven
   never-sent send the host refused as above. It also
   applies at the `host_unavailable` deadline above, including to a steer that
   never reached the host, without ending the shared active run. Apart from
-  that deadline or a proven host refusal, a queued send
-  whose run never started stays queued without a time limit while its session
+  that deadline, the credential vault's deadline or a proven host refusal, a
+  queued send whose run never started stays queued without a time limit while its session
   is parked by its owner, or it waits on a running or paused turn, an account
   or concurrency wait, a context-ceiling wait, or a host drain before a planned
   host update, bounded by the runner, and runs when the session can run again.
@@ -9903,6 +9947,7 @@ to the provider codes below, this role names the following runner-side classes
 | `handover_failed` | the send's run ends `error` because plain hand-over failed: the host was unreachable, nothing was written, no stdin was available, or the host exited before taking the prompt; never `interrupted` or `cancelled`. Use `provider_code: "provider_error"` and the existing top-level `cause` (`host_unreachable`, `nothing_written`, `no_stdin`, `host_exited`; an open string). A host that is not available now instead keeps the send queued and `pending` until the `host_unavailable` deadline (§9) |
 | `host_unavailable` | a due send held only by its session's unreachable host or a host that failed to start this time ends `not_delivered` after the 5-minute wait (§9), where a later attempt can succeed. The send was never handed to any host. A run the send started itself ends `error` with no model step, `provider_code: "provider_error"` and the existing top-level `cause` naming what failed (`host_unreachable` or `host_start_failed`, for example; an open string). A steer is due from acceptance; only its send ends, and the shared active run ends only on its host's evidence |
 | `host_refused` | the host or its prompt hand-over process refused the send for a reason that sending the same words unchanged cannot fix, with durable proof or a typed answer that no model request carried the words (§9). The send ends `not_delivered` and is retired in the same durable write. Its own allocated run, if any, ends `error` with no model step and a top-level `cause` using the named values below when they apply; `cause` remains an open string. Use `provider_code: "host_policy_refused"` for a managed-policy refusal, otherwise `"provider_error"`. Callers never resend automatically |
+| `credential_vault_unavailable` | an accepted send's run never started, because it got no credential from a reloading credential vault within five minutes (§9). `provider_code` has the same value, and `cause` is the transport's own code, such as `module_reloading` |
 | `host_relaunch_failed` | the run ends `error` with no further model request because a required `refresh_relaunch` change could not be installed and verified on the host, a failed relaunch's fallback could not restore and verify the previous surface, a request's surface that someone else changed mid-run was not restored, or a runner-initiated host restart or rebuild could not reinstall and verify the stored effective surface; a pending change stays pending and the session is never ended (§10.2) |
 
 [pinned] For a `host_refused` run error, the runner uses these named `cause`
@@ -9947,6 +9992,7 @@ The provider codes this role names:
 | `account_limit_exhausted` | the provider account's usage limit is exhausted |
 | `concurrency_full` | routing's in-flight capacity is occupied; wait, never fail the work (§12.1) |
 | `catalog_withdrawn` | the model list this run was admitted under is no longer trusted, so the runner stopped before the next model request (§14.8); `class: "transient"` |
+| `credential_vault_unavailable` | the run never started, because it got no credential from a reloading credential vault within five minutes (§9). `class` has the same value, `cause` the transport's code. Retryable (`errors::is_retryable`): the owner sends the words again as a new send |
 | `account_selection_refused` | routing temporarily refused the run's account choice; an account wait (§12.1) |
 | `account_selection_final` | routing refused the run's account choice and waiting cannot change it; a final failure |
 | `billing_exhausted` | the provider account's billing or spending allowance is exhausted |
