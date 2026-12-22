@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.12.8
+
+- Pin routing 0.10.4 for the `consumer_descriptions` contract. The priority
+  parser tests now expect `priority` to be ignored when its group is not served.
+  No live conformance cases changed.
+
 ## 0.12.7
 
 - Use role-routing 0.10.3. No case changes.

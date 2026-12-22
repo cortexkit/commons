@@ -57,19 +57,19 @@ fn consumer_title_vectors_round_trip_and_refuse_by_field() {
         );
     }
 
-    let case = &vectors["ungated"];
-    let expected = Err(DeclarationError::UnknownMember {
-        field: case["field"].as_str().unwrap().into(),
-    });
-    assert_eq!(parse_consumer_declarations(&case["declaration"]), expected);
-    assert_eq!(
-        parse_consumer_declarations_serving(&case["declaration"], KNOWN_WITHOUT_TITLES),
-        expected
-    );
+    for case in vectors["ungated"].as_array().unwrap() {
+        let parsed = parse_consumer_declarations(&case["declaration"]).unwrap();
+        assert_eq!(json!(parsed.ignored), case["ignored"], "{}", case["name"]);
+        assert_eq!(parsed.consumers[0].title, None, "{}", case["name"]);
+        assert_eq!(
+            parse_consumer_declarations_serving(&case["declaration"], KNOWN_WITHOUT_TITLES)
+                .unwrap(),
+            parsed
+        );
+    }
 }
 
-/// The other consumer declaration groups, so the refusal comes from the
-/// missing `consumer_titles` group alone.
+/// Other consumer declaration groups do not make titles readable.
 const KNOWN_WITHOUT_TITLES: &[&str] = &[
     cortexkit_role_routing::capabilities::CONSUMER_DECLARATIONS,
     cortexkit_role_routing::capabilities::CONSUMER_PRIORITY,

@@ -1,0 +1,2 @@
+# Keep the SPDX text's original trailing spaces so its checksum is stable.
+MPL-2.0.txt whitespace=-blank-at-eol

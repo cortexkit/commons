@@ -118,13 +118,9 @@ fn deleted_nested_fields_are_retained_but_ignored() {
 }
 
 #[test]
-fn unknown_members_are_rejected_at_every_declaration_level() {
+fn unknown_members_are_rejected_in_slot_and_runner_but_ignored_in_consumers() {
     for (value, field) in [
         (json!({"extra": false}), "extra"),
-        (
-            json!({"consumers": [{"name": "example", "extra": false}]}),
-            "consumers[0].extra",
-        ),
         (slot(json!({"extra": false})), "runner.extra"),
     ] {
         let expected = DeclarationError::UnknownMember {
@@ -134,6 +130,14 @@ fn unknown_members_are_rejected_at_every_declaration_level() {
         let decoded: ConsumerDeclarations = serde_json::from_value(value).unwrap();
         assert_eq!(decoded.validate(), Err(expected));
     }
+
+    let value = json!({"consumers": [{"name": "example"}, {"name": "example.child", "extra": false, "eq": 40}]});
+    let parsed = parse_consumer_declarations(&value).unwrap();
+    assert_eq!(parsed.ignored, ["consumers[1].extra".into()].into());
+    assert_eq!(parsed.consumers[1].defaults.eq, Some(40));
+    assert!(parsed.consumers[1].defaults.unknown.is_empty());
+    let decoded: ConsumerDeclarations = serde_json::from_value(value).unwrap();
+    decoded.validate().unwrap();
 }
 
 #[test]

@@ -57,6 +57,7 @@ Shared Rust crates for the [CortexKit](https://github.com/cortexkit) fleet: role
 | [cortexkit-store-postgres](crates/cortexkit-store-postgres/README.md) | PostgreSQL storage opening, migrations, and single-writer leases. | Not published |
 | [cortexkit-store-types](crates/cortexkit-store-types/README.md) | Dependency-light storage descriptors and isolation types. | [Published](https://crates.io/crates/cortexkit-store-types) |
 | [cortexkit-test-support](crates/cortexkit-test-support/README.md) | Portable scratch storage, executable staging, and daemon fencing. | [Published](https://crates.io/crates/cortexkit-test-support) |
+| [cortexkit-trust](crates/cortexkit-trust/README.md) | Checks a signed list of public keys and never goes back to an older one. | [Published](https://crates.io/crates/cortexkit-trust) |
 | [cortexkit-usage-steps](crates/cortexkit-usage-steps/README.md) | Wire contract, vectors and a last-row-wins helper for the live usage step feed. | [Published](https://crates.io/crates/cortexkit-usage-steps) |
 
 ## Use a crate
@@ -72,6 +73,10 @@ Crate READMEs above describe usage; unpublished crates are used from a source ch
 
 Run `scripts/gate.sh fast` and `scripts/gate.sh lint` before opening a pull request, and the slower `scripts/gate.sh test` on a Linux machine with many cores.
 See `scripts/gate.sh --help` for prerequisites and CI-only coverage.
+
+## Release notices
+
+Use the [third-party notices action](.github/actions/third-party-notices/) to generate license notices before packaging and verify them in the finished ZIP before publishing.
 
 ## License
 

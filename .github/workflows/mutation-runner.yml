@@ -2,6 +2,8 @@ name: Mutation runner positive controls
 
 on:
   push:
+    # Without a branch filter this would also run for every release tag.
+    branches: [master]
     paths:
       - 'crates/cortexkit-mutate/**'
       - '.github/workflows/mutation-runner.yml'

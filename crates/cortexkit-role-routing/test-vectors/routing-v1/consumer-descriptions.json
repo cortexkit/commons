@@ -1,0 +1,12 @@
+{
+  "capabilities": ["consumer_descriptions"],
+  "declaration": {"consumers": [{"name": "example.review", "description": "Review proposed code changes.", "eq": 40}, {"name": "example.review.deep", "description": "Review changes and trace their effects."}, {"name": "example.review.quick"}]},
+  "declaration_wire": "{\"consumers\":[{\"name\":\"example.review\",\"description\":\"Review proposed code changes.\",\"eq\":40},{\"name\":\"example.review.deep\",\"description\":\"Review changes and trace their effects.\"},{\"name\":\"example.review.quick\"}]}",
+  "describe_consumers": [{"id": "example.review", "priced_only": false, "description": "Review proposed code changes."}, {"id": "example.review.deep", "priced_only": false, "description": "Review changes and trace their effects."}, {"id": "example.review.quick", "priced_only": false}],
+  "invalid": [
+    {"name": "too_long", "declaration": {"consumers": [{"name": "example.review", "description": "1234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890é"}]}, "field": "consumers[0].description"},
+    {"name": "newline", "declaration": {"consumers": [{"name": "example.review", "description": "Review\nchanges"}]}, "field": "consumers[0].description"},
+    {"name": "empty", "declaration": {"consumers": [{"name": "example.review", "description": ""}]}, "field": "consumers[0].description"}
+  ],
+  "ungated": {"declaration": {"consumers": [{"name": "example.review", "description": "Review proposed code changes."}]}, "ignored": ["consumers[0].description"]}
+}

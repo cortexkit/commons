@@ -1,0 +1,859 @@
+{
+  "trust": {
+    "key_id": "fleet-test-root-1",
+    "public_key": "b75f0987501925fdea108243c41869549772979c69bc2a37daf310a7f95d1899"
+  },
+  "envelopes": {
+    "roles": "{\"document\":\"{\\\"format\\\":\\\"cortexkit-keys/v1\\\",\\\"seq\\\":1,\\\"issued_at\\\":\\\"2026-12-01T00:00:00Z\\\",\\\"keys\\\":[{\\\"purpose\\\":\\\"release-index\\\",\\\"key_id\\\":\\\"release-index-1\\\",\\\"public_key\\\":\\\"be8734391bd9d57c4970f23135e095cca4c4ab080dd91b2837ed6f91a1a884f6\\\",\\\"state\\\":\\\"active\\\"},{\\\"purpose\\\":\\\"device-record\\\",\\\"key_id\\\":\\\"fed-cloud-v1\\\",\\\"public_key\\\":\\\"d2ee3fbc479b308bf4b07506a4eff2e8b7b904bf86039d504a6bdba4671ab289\\\",\\\"state\\\":\\\"active\\\"},{\\\"purpose\\\":\\\"peer-check\\\",\\\"key_id\\\":\\\"peer-1\\\",\\\"public_key\\\":\\\"ca22a31a1d762bd96ca1647edecda94d3d9858032ce431ac4b77f29d5b1b4d8a\\\",\\\"state\\\":\\\"retired\\\"},{\\\"purpose\\\":\\\"peer-check\\\",\\\"key_id\\\":\\\"peer-2\\\",\\\"public_key\\\":\\\"7da17d7983dd1f3677cbb720b6edda9e9622209896af8ca7b7662a00fee8172a\\\",\\\"state\\\":\\\"compromised\\\"},{\\\"purpose\\\":\\\"harness-versions\\\",\\\"key_id\\\":\\\"fixture-1\\\",\\\"public_key\\\":\\\"403e9d15fecf618d7097246a3f166cd9f72a269d80d7483778c137e8bd3b11a3\\\",\\\"state\\\":\\\"active\\\"},{\\\"purpose\\\":\\\"bot-policy\\\",\\\"key_id\\\":\\\"policy-1\\\",\\\"public_key\\\":\\\"82759063218de9c5fdf73c01519a4851c4bc597bf4b765800d16aeb69a9ad06b\\\",\\\"state\\\":\\\"retired\\\",\\\"cutoff\\\":{\\\"seq\\\":8,\\\"sha256\\\":\\\"ba4459ca47bff03dc292cf6b637c9674578f89b0a627a4c6b270db18516afa82\\\"}},{\\\"purpose\\\":\\\"catalog-root\\\",\\\"key_id\\\":\\\"root-1\\\",\\\"public_key\\\":\\\"bd23a9c63953d46176aab839f20c019ec561e8f7a82b073f76483be357a47e35\\\",\\\"state\\\":\\\"compromised\\\",\\\"cutoff\\\":[{\\\"kind\\\":\\\"registry-key\\\",\\\"sha256\\\":\\\"83957783317a1c6fe7833eafe06e6952e683d4ca479f90590d0a7f3b5e9e9429\\\"},{\\\"kind\\\":\\\"tombstone\\\",\\\"sha256\\\":\\\"a61164fb73667d506bb05e46b097f34d87471d3c83099510144b621b6cfb8d99\\\"}]},{\\\"purpose\\\":\\\"catalog-root\\\",\\\"key_id\\\":\\\"root-2\\\",\\\"public_key\\\":\\\"3276b28d848d4ea31d815cd30022c4640c95ab99a0d9b05e3237f19621c5b027\\\",\\\"state\\\":\\\"active\\\"},{\\\"purpose\\\":\\\"publisher-cert\\\",\\\"key_id\\\":\\\"issuer-1\\\",\\\"public_key\\\":\\\"526e2b4773f263297f3bc2ef2bc1bb389f8f1d12e65ba3ceada379482020e8c5\\\",\\\"state\\\":\\\"retired\\\",\\\"cutoff\\\":[{\\\"kind\\\":\\\"publisher-cert\\\",\\\"sha256\\\":\\\"7d1a3610ce31b0d20d70e97535cea403172d4354606745a2ec6eb373ddc489b9\\\"}]},{\\\"purpose\\\":\\\"publisher-cert\\\",\\\"key_id\\\":\\\"issuer-2\\\",\\\"public_key\\\":\\\"f9d339286e91aa9f878c2c30becf663b12c8357da318e69d8e599a69b9692b0a\\\",\\\"state\\\":\\\"active\\\"},{\\\"purpose\\\":\\\"models-release\\\",\\\"key_id\\\":\\\"models-1\\\",\\\"public_key\\\":\\\"9688e5d4490a2564cac73aacd6d0c0c7bdde2b71e9d651f655f3dbd9549a301b\\\",\\\"state\\\":\\\"compromised\\\",\\\"cutoff\\\":{\\\"release\\\":11,\\\"state_hash\\\":\\\"4ba69735ca53765ed6a709edb56c6ea236b7193a3b29a6b390c346f0f4340e4e\\\",\\\"snapshot_sha256\\\":\\\"16a0eeb0791b6c92451fd284dd9f599e0a7dbe7f6ebea6e2d2d06c7f74aec112\\\",\\\"history_sha256\\\":\\\"259aa8ef98a8b91de574cd904138ef643240c23080cf24da4793a6f10a43fa9d\\\"}},{\\\"purpose\\\":\\\"models-release\\\",\\\"key_id\\\":\\\"models-2\\\",\\\"public_key\\\":\\\"e1e1c7de7e4f479b5d9d75ca22fd8396a23800244012a30ad88ab65f991e0f8b\\\",\\\"state\\\":\\\"active\\\"},{\\\"purpose\\\":\\\"peer-check\\\",\\\"key_id\\\":\\\"peer-3\\\",\\\"public_key\\\":\\\"1194e94b7bfe638b761b7a8581dda4439c512460288cda3471031c32da05713d\\\",\\\"state\\\":\\\"active\\\"},{\\\"purpose\\\":\\\"future-purpose\\\",\\\"key_id\\\":\\\"fixture-1\\\",\\\"public_key\\\":\\\"7d8b1bed74e01bc6f14492e52bbd760398727a7e85307743462b1b5a176dfd91\\\",\\\"state\\\":\\\"active\\\"}]}\",\"key_id\":\"fleet-test-root-1\",\"signature\":\"37ec919f241d13ffa46160b65d72fdc577dda50e93fc96172b92d5470e0fa018486670785730f28617a7881a55d21fab01947fb9794a67c4fe278c5562654907\"}",
+    "one": "{\"document\":\"{\\\"format\\\":\\\"cortexkit-keys/v1\\\",\\\"seq\\\":1,\\\"issued_at\\\":\\\"2026-12-01T00:00:00Z\\\",\\\"keys\\\":[{\\\"purpose\\\":\\\"harness-versions\\\",\\\"key_id\\\":\\\"fixture-1\\\",\\\"public_key\\\":\\\"403e9d15fecf618d7097246a3f166cd9f72a269d80d7483778c137e8bd3b11a3\\\",\\\"state\\\":\\\"active\\\"}]}\",\"key_id\":\"fleet-test-root-1\",\"signature\":\"cac5024c23f59f353280378faf16c0d1c0ad3b988299ac9541f5abef9639a26459e41a8ac73dccc1402162f64065c34ac8f7e43bc0d0f8dbc83b44326f679303\"}",
+    "overlap": "{\"document\":\"{\\\"format\\\":\\\"cortexkit-keys/v1\\\",\\\"seq\\\":2,\\\"issued_at\\\":\\\"2026-12-01T00:00:00Z\\\",\\\"keys\\\":[{\\\"purpose\\\":\\\"harness-versions\\\",\\\"key_id\\\":\\\"fixture-1\\\",\\\"public_key\\\":\\\"403e9d15fecf618d7097246a3f166cd9f72a269d80d7483778c137e8bd3b11a3\\\",\\\"state\\\":\\\"active\\\"},{\\\"purpose\\\":\\\"harness-versions\\\",\\\"key_id\\\":\\\"fixture-2\\\",\\\"public_key\\\":\\\"96eace95804c02be98c2ff6cc865a68ac88b9663123394d923158b62e7280ea1\\\",\\\"state\\\":\\\"active\\\"}]}\",\"key_id\":\"fleet-test-root-1\",\"signature\":\"b3163c9fa18e17c67a218051652883bd878f3c2003310cd11d0d53f094384535730cea65466cb585167c70115c96ed9ed886a69b0a16d2309e74e8a050905a0d\"}",
+    "retired": "{\"document\":\"{\\\"format\\\":\\\"cortexkit-keys/v1\\\",\\\"seq\\\":3,\\\"issued_at\\\":\\\"2026-12-01T00:00:00Z\\\",\\\"keys\\\":[{\\\"purpose\\\":\\\"harness-versions\\\",\\\"key_id\\\":\\\"fixture-1\\\",\\\"public_key\\\":\\\"403e9d15fecf618d7097246a3f166cd9f72a269d80d7483778c137e8bd3b11a3\\\",\\\"state\\\":\\\"retired\\\",\\\"cutoff\\\":{\\\"seq\\\":9,\\\"sha256\\\":\\\"b65d88896470684d2573721faf47635e9caee4b428075df1c8241c689786cb6b\\\"}},{\\\"purpose\\\":\\\"harness-versions\\\",\\\"key_id\\\":\\\"fixture-2\\\",\\\"public_key\\\":\\\"96eace95804c02be98c2ff6cc865a68ac88b9663123394d923158b62e7280ea1\\\",\\\"state\\\":\\\"active\\\"}]}\",\"key_id\":\"fleet-test-root-1\",\"signature\":\"17d359f9ffa64a2f7fe16f02382876616432bcf3c382c1e965ac956d0bc2053b4c6e63c6434b8b01dbf76c50a6623c3c29d264105d594b0c72e3ab6f8385c004\"}",
+    "compromised": "{\"document\":\"{\\\"format\\\":\\\"cortexkit-keys/v1\\\",\\\"seq\\\":4,\\\"issued_at\\\":\\\"2026-12-01T00:00:00Z\\\",\\\"keys\\\":[{\\\"purpose\\\":\\\"harness-versions\\\",\\\"key_id\\\":\\\"fixture-1\\\",\\\"public_key\\\":\\\"403e9d15fecf618d7097246a3f166cd9f72a269d80d7483778c137e8bd3b11a3\\\",\\\"state\\\":\\\"compromised\\\",\\\"cutoff\\\":{\\\"seq\\\":9,\\\"sha256\\\":\\\"b65d88896470684d2573721faf47635e9caee4b428075df1c8241c689786cb6b\\\"}},{\\\"purpose\\\":\\\"harness-versions\\\",\\\"key_id\\\":\\\"fixture-2\\\",\\\"public_key\\\":\\\"96eace95804c02be98c2ff6cc865a68ac88b9663123394d923158b62e7280ea1\\\",\\\"state\\\":\\\"active\\\"}]}\",\"key_id\":\"fleet-test-root-1\",\"signature\":\"7e1b848cbe2ae6e2282b62d7d7365c41fd767f6e361c96f0415c52342090b829798b22dd88db87d327c0e221c69c3c1eb17ce56fe38c873be60becab607d2106\"}",
+    "closed": "{\"document\":\"{\\\"format\\\":\\\"cortexkit-keys/v1\\\",\\\"seq\\\":5,\\\"issued_at\\\":\\\"2026-12-01T00:00:00Z\\\",\\\"keys\\\":[{\\\"purpose\\\":\\\"harness-versions\\\",\\\"key_id\\\":\\\"fixture-1\\\",\\\"public_key\\\":\\\"403e9d15fecf618d7097246a3f166cd9f72a269d80d7483778c137e8bd3b11a3\\\",\\\"state\\\":\\\"compromised\\\"},{\\\"purpose\\\":\\\"harness-versions\\\",\\\"key_id\\\":\\\"fixture-2\\\",\\\"public_key\\\":\\\"96eace95804c02be98c2ff6cc865a68ac88b9663123394d923158b62e7280ea1\\\",\\\"state\\\":\\\"active\\\"}]}\",\"key_id\":\"fleet-test-root-1\",\"signature\":\"f78af44be2fc98445f22ee7f2674c73c422bd9f99aba6db2daab630090e71c2bb749c9182584cd07cd4882ee304263bad1ff95e9fc2204d3f498991d6aa0e40a\"}",
+    "signed-whitespace": "{\"document\":\"{\\n  \\\"format\\\": \\\"cortexkit-keys/v1\\\",\\n  \\\"seq\\\": 1,\\n  \\\"issued_at\\\": \\\"2026-12-01T00:00:00Z\\\",\\n  \\\"keys\\\": [\\n    {\\n      \\\"purpose\\\": \\\"harness-versions\\\",\\n      \\\"key_id\\\": \\\"fixture-1\\\",\\n      \\\"public_key\\\": \\\"403e9d15fecf618d7097246a3f166cd9f72a269d80d7483778c137e8bd3b11a3\\\",\\n      \\\"state\\\": \\\"active\\\"\\n    }\\n  ]\\n}\\n\",\"key_id\":\"fleet-test-root-1\",\"signature\":\"02f2fa039c0dff8d8da5b3878550b8943f7f9619b036d525df5fd44004665e17ed84c2909c0b0c612e644ebce7cc3b95cb9265e15f36a5504c362d3732b11f04\"}",
+    "clock-back": "{\"document\":\"{\\\"format\\\":\\\"cortexkit-keys/v1\\\",\\\"seq\\\":2,\\\"issued_at\\\":\\\"2026-11-30T23:59:59Z\\\",\\\"keys\\\":[{\\\"purpose\\\":\\\"harness-versions\\\",\\\"key_id\\\":\\\"fixture-1\\\",\\\"public_key\\\":\\\"403e9d15fecf618d7097246a3f166cd9f72a269d80d7483778c137e8bd3b11a3\\\",\\\"state\\\":\\\"active\\\"}]}\",\"key_id\":\"fleet-test-root-1\",\"signature\":\"0bc15094179a2308df4fa7c6e943e3d1fdc49d3b9951acaac7b41a4baee495404415f07e2a46bffa013957bf073a172ddd834e226a6eb6b326c7ea2167ef630a\"}",
+    "rebound": "{\"document\":\"{\\\"format\\\":\\\"cortexkit-keys/v1\\\",\\\"seq\\\":2,\\\"issued_at\\\":\\\"2026-12-01T00:00:00Z\\\",\\\"keys\\\":[{\\\"purpose\\\":\\\"harness-versions\\\",\\\"key_id\\\":\\\"fixture-1\\\",\\\"public_key\\\":\\\"96eace95804c02be98c2ff6cc865a68ac88b9663123394d923158b62e7280ea1\\\",\\\"state\\\":\\\"active\\\"}]}\",\"key_id\":\"fleet-test-root-1\",\"signature\":\"8d7b2775291faad72a65b09fb6f92d523a413d9c79d1238d50737c8820051907bfee0f3a71114eb1ecd1d6bf67b0f44ab98df58645031cde807b130efd376309\"}",
+    "omitted": "{\"document\":\"{\\\"format\\\":\\\"cortexkit-keys/v1\\\",\\\"seq\\\":6,\\\"issued_at\\\":\\\"2026-12-01T00:00:00Z\\\",\\\"keys\\\":[{\\\"purpose\\\":\\\"harness-versions\\\",\\\"key_id\\\":\\\"fixture-2\\\",\\\"public_key\\\":\\\"96eace95804c02be98c2ff6cc865a68ac88b9663123394d923158b62e7280ea1\\\",\\\"state\\\":\\\"active\\\"}]}\",\"key_id\":\"fleet-test-root-1\",\"signature\":\"3e8ec3d137f695f372f5812ca15c42e3f609170281678e588d6cdecc9a89f31600831bb9929bfae4b8322ebb5e9232de06131a86f0100d0777d4d1f059c74906\"}",
+    "revived": "{\"document\":\"{\\\"format\\\":\\\"cortexkit-keys/v1\\\",\\\"seq\\\":6,\\\"issued_at\\\":\\\"2026-12-01T00:00:00Z\\\",\\\"keys\\\":[{\\\"purpose\\\":\\\"harness-versions\\\",\\\"key_id\\\":\\\"fixture-1\\\",\\\"public_key\\\":\\\"403e9d15fecf618d7097246a3f166cd9f72a269d80d7483778c137e8bd3b11a3\\\",\\\"state\\\":\\\"active\\\"},{\\\"purpose\\\":\\\"harness-versions\\\",\\\"key_id\\\":\\\"fixture-2\\\",\\\"public_key\\\":\\\"96eace95804c02be98c2ff6cc865a68ac88b9663123394d923158b62e7280ea1\\\",\\\"state\\\":\\\"active\\\"}]}\",\"key_id\":\"fleet-test-root-1\",\"signature\":\"309e570d02dad89669048540c95f056b8d599eb8f26c9194a82be2aa6669133d9583c32c4f0630efb14153984ddda569aa3f27cc6af3ab65dab81b8d06e1a105\"}",
+    "different-cutoff": "{\"document\":\"{\\\"format\\\":\\\"cortexkit-keys/v1\\\",\\\"seq\\\":6,\\\"issued_at\\\":\\\"2026-12-01T00:00:00Z\\\",\\\"keys\\\":[{\\\"purpose\\\":\\\"harness-versions\\\",\\\"key_id\\\":\\\"fixture-1\\\",\\\"public_key\\\":\\\"403e9d15fecf618d7097246a3f166cd9f72a269d80d7483778c137e8bd3b11a3\\\",\\\"state\\\":\\\"compromised\\\",\\\"cutoff\\\":{\\\"seq\\\":9,\\\"sha256\\\":\\\"d9298a10d1b0735837dc4bd85dac641b0f3cef27a47e5d53a54f2f3f5b2fcffa\\\"}},{\\\"purpose\\\":\\\"harness-versions\\\",\\\"key_id\\\":\\\"fixture-2\\\",\\\"public_key\\\":\\\"96eace95804c02be98c2ff6cc865a68ac88b9663123394d923158b62e7280ea1\\\",\\\"state\\\":\\\"active\\\"}]}\",\"key_id\":\"fleet-test-root-1\",\"signature\":\"d18166ec51e5f106782211307ee186a1efe6640a69fb91d9b83ae0317e4f363143e12cf3210bb3e4b81edd992f73c68926e7acbe7cbbd0f73bcefe24237cef0a\"}",
+    "shrink": "{\"document\":\"{\\\"format\\\":\\\"cortexkit-keys/v1\\\",\\\"seq\\\":2,\\\"issued_at\\\":\\\"2026-12-01T00:00:00Z\\\",\\\"keys\\\":[{\\\"purpose\\\":\\\"release-index\\\",\\\"key_id\\\":\\\"release-index-1\\\",\\\"public_key\\\":\\\"be8734391bd9d57c4970f23135e095cca4c4ab080dd91b2837ed6f91a1a884f6\\\",\\\"state\\\":\\\"active\\\"},{\\\"purpose\\\":\\\"device-record\\\",\\\"key_id\\\":\\\"fed-cloud-v1\\\",\\\"public_key\\\":\\\"d2ee3fbc479b308bf4b07506a4eff2e8b7b904bf86039d504a6bdba4671ab289\\\",\\\"state\\\":\\\"active\\\"},{\\\"purpose\\\":\\\"peer-check\\\",\\\"key_id\\\":\\\"peer-1\\\",\\\"public_key\\\":\\\"ca22a31a1d762bd96ca1647edecda94d3d9858032ce431ac4b77f29d5b1b4d8a\\\",\\\"state\\\":\\\"retired\\\"},{\\\"purpose\\\":\\\"peer-check\\\",\\\"key_id\\\":\\\"peer-2\\\",\\\"public_key\\\":\\\"7da17d7983dd1f3677cbb720b6edda9e9622209896af8ca7b7662a00fee8172a\\\",\\\"state\\\":\\\"compromised\\\"},{\\\"purpose\\\":\\\"harness-versions\\\",\\\"key_id\\\":\\\"fixture-1\\\",\\\"public_key\\\":\\\"403e9d15fecf618d7097246a3f166cd9f72a269d80d7483778c137e8bd3b11a3\\\",\\\"state\\\":\\\"active\\\"},{\\\"purpose\\\":\\\"bot-policy\\\",\\\"key_id\\\":\\\"policy-1\\\",\\\"public_key\\\":\\\"82759063218de9c5fdf73c01519a4851c4bc597bf4b765800d16aeb69a9ad06b\\\",\\\"state\\\":\\\"retired\\\",\\\"cutoff\\\":{\\\"seq\\\":8,\\\"sha256\\\":\\\"ba4459ca47bff03dc292cf6b637c9674578f89b0a627a4c6b270db18516afa82\\\"}},{\\\"purpose\\\":\\\"catalog-root\\\",\\\"key_id\\\":\\\"root-1\\\",\\\"public_key\\\":\\\"bd23a9c63953d46176aab839f20c019ec561e8f7a82b073f76483be357a47e35\\\",\\\"state\\\":\\\"compromised\\\",\\\"cutoff\\\":[{\\\"kind\\\":\\\"tombstone\\\",\\\"sha256\\\":\\\"a61164fb73667d506bb05e46b097f34d87471d3c83099510144b621b6cfb8d99\\\"}]},{\\\"purpose\\\":\\\"catalog-root\\\",\\\"key_id\\\":\\\"root-2\\\",\\\"public_key\\\":\\\"3276b28d848d4ea31d815cd30022c4640c95ab99a0d9b05e3237f19621c5b027\\\",\\\"state\\\":\\\"active\\\"},{\\\"purpose\\\":\\\"publisher-cert\\\",\\\"key_id\\\":\\\"issuer-1\\\",\\\"public_key\\\":\\\"526e2b4773f263297f3bc2ef2bc1bb389f8f1d12e65ba3ceada379482020e8c5\\\",\\\"state\\\":\\\"retired\\\",\\\"cutoff\\\":[{\\\"kind\\\":\\\"publisher-cert\\\",\\\"sha256\\\":\\\"7d1a3610ce31b0d20d70e97535cea403172d4354606745a2ec6eb373ddc489b9\\\"}]},{\\\"purpose\\\":\\\"publisher-cert\\\",\\\"key_id\\\":\\\"issuer-2\\\",\\\"public_key\\\":\\\"f9d339286e91aa9f878c2c30becf663b12c8357da318e69d8e599a69b9692b0a\\\",\\\"state\\\":\\\"active\\\"},{\\\"purpose\\\":\\\"models-release\\\",\\\"key_id\\\":\\\"models-1\\\",\\\"public_key\\\":\\\"9688e5d4490a2564cac73aacd6d0c0c7bdde2b71e9d651f655f3dbd9549a301b\\\",\\\"state\\\":\\\"compromised\\\",\\\"cutoff\\\":{\\\"release\\\":11,\\\"state_hash\\\":\\\"4ba69735ca53765ed6a709edb56c6ea236b7193a3b29a6b390c346f0f4340e4e\\\",\\\"snapshot_sha256\\\":\\\"16a0eeb0791b6c92451fd284dd9f599e0a7dbe7f6ebea6e2d2d06c7f74aec112\\\",\\\"history_sha256\\\":\\\"259aa8ef98a8b91de574cd904138ef643240c23080cf24da4793a6f10a43fa9d\\\"}},{\\\"purpose\\\":\\\"models-release\\\",\\\"key_id\\\":\\\"models-2\\\",\\\"public_key\\\":\\\"e1e1c7de7e4f479b5d9d75ca22fd8396a23800244012a30ad88ab65f991e0f8b\\\",\\\"state\\\":\\\"active\\\"},{\\\"purpose\\\":\\\"peer-check\\\",\\\"key_id\\\":\\\"peer-3\\\",\\\"public_key\\\":\\\"1194e94b7bfe638b761b7a8581dda4439c512460288cda3471031c32da05713d\\\",\\\"state\\\":\\\"active\\\"},{\\\"purpose\\\":\\\"future-purpose\\\",\\\"key_id\\\":\\\"fixture-1\\\",\\\"public_key\\\":\\\"7d8b1bed74e01bc6f14492e52bbd760398727a7e85307743462b1b5a176dfd91\\\",\\\"state\\\":\\\"active\\\"}]}\",\"key_id\":\"fleet-test-root-1\",\"signature\":\"3d92ae3f906d73311c10157668163bface6ea7fe656e7227ef3f3f846c50d56f115b3b499eb42c2333c4f511586654f9f3d88bab1e881470406f1a82ac10c10e\"}",
+    "widen": "{\"document\":\"{\\\"format\\\":\\\"cortexkit-keys/v1\\\",\\\"seq\\\":3,\\\"issued_at\\\":\\\"2026-12-01T00:00:00Z\\\",\\\"keys\\\":[{\\\"purpose\\\":\\\"release-index\\\",\\\"key_id\\\":\\\"release-index-1\\\",\\\"public_key\\\":\\\"be8734391bd9d57c4970f23135e095cca4c4ab080dd91b2837ed6f91a1a884f6\\\",\\\"state\\\":\\\"active\\\"},{\\\"purpose\\\":\\\"device-record\\\",\\\"key_id\\\":\\\"fed-cloud-v1\\\",\\\"public_key\\\":\\\"d2ee3fbc479b308bf4b07506a4eff2e8b7b904bf86039d504a6bdba4671ab289\\\",\\\"state\\\":\\\"active\\\"},{\\\"purpose\\\":\\\"peer-check\\\",\\\"key_id\\\":\\\"peer-1\\\",\\\"public_key\\\":\\\"ca22a31a1d762bd96ca1647edecda94d3d9858032ce431ac4b77f29d5b1b4d8a\\\",\\\"state\\\":\\\"retired\\\"},{\\\"purpose\\\":\\\"peer-check\\\",\\\"key_id\\\":\\\"peer-2\\\",\\\"public_key\\\":\\\"7da17d7983dd1f3677cbb720b6edda9e9622209896af8ca7b7662a00fee8172a\\\",\\\"state\\\":\\\"compromised\\\"},{\\\"purpose\\\":\\\"harness-versions\\\",\\\"key_id\\\":\\\"fixture-1\\\",\\\"public_key\\\":\\\"403e9d15fecf618d7097246a3f166cd9f72a269d80d7483778c137e8bd3b11a3\\\",\\\"state\\\":\\\"active\\\"},{\\\"purpose\\\":\\\"bot-policy\\\",\\\"key_id\\\":\\\"policy-1\\\",\\\"public_key\\\":\\\"82759063218de9c5fdf73c01519a4851c4bc597bf4b765800d16aeb69a9ad06b\\\",\\\"state\\\":\\\"retired\\\",\\\"cutoff\\\":{\\\"seq\\\":8,\\\"sha256\\\":\\\"ba4459ca47bff03dc292cf6b637c9674578f89b0a627a4c6b270db18516afa82\\\"}},{\\\"purpose\\\":\\\"catalog-root\\\",\\\"key_id\\\":\\\"root-1\\\",\\\"public_key\\\":\\\"bd23a9c63953d46176aab839f20c019ec561e8f7a82b073f76483be357a47e35\\\",\\\"state\\\":\\\"compromised\\\",\\\"cutoff\\\":[{\\\"kind\\\":\\\"registry-key\\\",\\\"sha256\\\":\\\"83957783317a1c6fe7833eafe06e6952e683d4ca479f90590d0a7f3b5e9e9429\\\"},{\\\"kind\\\":\\\"tombstone\\\",\\\"sha256\\\":\\\"a61164fb73667d506bb05e46b097f34d87471d3c83099510144b621b6cfb8d99\\\"}]},{\\\"purpose\\\":\\\"catalog-root\\\",\\\"key_id\\\":\\\"root-2\\\",\\\"public_key\\\":\\\"3276b28d848d4ea31d815cd30022c4640c95ab99a0d9b05e3237f19621c5b027\\\",\\\"state\\\":\\\"active\\\"},{\\\"purpose\\\":\\\"publisher-cert\\\",\\\"key_id\\\":\\\"issuer-1\\\",\\\"public_key\\\":\\\"526e2b4773f263297f3bc2ef2bc1bb389f8f1d12e65ba3ceada379482020e8c5\\\",\\\"state\\\":\\\"retired\\\",\\\"cutoff\\\":[{\\\"kind\\\":\\\"publisher-cert\\\",\\\"sha256\\\":\\\"7d1a3610ce31b0d20d70e97535cea403172d4354606745a2ec6eb373ddc489b9\\\"}]},{\\\"purpose\\\":\\\"publisher-cert\\\",\\\"key_id\\\":\\\"issuer-2\\\",\\\"public_key\\\":\\\"f9d339286e91aa9f878c2c30becf663b12c8357da318e69d8e599a69b9692b0a\\\",\\\"state\\\":\\\"active\\\"},{\\\"purpose\\\":\\\"models-release\\\",\\\"key_id\\\":\\\"models-1\\\",\\\"public_key\\\":\\\"9688e5d4490a2564cac73aacd6d0c0c7bdde2b71e9d651f655f3dbd9549a301b\\\",\\\"state\\\":\\\"compromised\\\",\\\"cutoff\\\":{\\\"release\\\":11,\\\"state_hash\\\":\\\"4ba69735ca53765ed6a709edb56c6ea236b7193a3b29a6b390c346f0f4340e4e\\\",\\\"snapshot_sha256\\\":\\\"16a0eeb0791b6c92451fd284dd9f599e0a7dbe7f6ebea6e2d2d06c7f74aec112\\\",\\\"history_sha256\\\":\\\"259aa8ef98a8b91de574cd904138ef643240c23080cf24da4793a6f10a43fa9d\\\"}},{\\\"purpose\\\":\\\"models-release\\\",\\\"key_id\\\":\\\"models-2\\\",\\\"public_key\\\":\\\"e1e1c7de7e4f479b5d9d75ca22fd8396a23800244012a30ad88ab65f991e0f8b\\\",\\\"state\\\":\\\"active\\\"},{\\\"purpose\\\":\\\"peer-check\\\",\\\"key_id\\\":\\\"peer-3\\\",\\\"public_key\\\":\\\"1194e94b7bfe638b761b7a8581dda4439c512460288cda3471031c32da05713d\\\",\\\"state\\\":\\\"active\\\"},{\\\"purpose\\\":\\\"future-purpose\\\",\\\"key_id\\\":\\\"fixture-1\\\",\\\"public_key\\\":\\\"7d8b1bed74e01bc6f14492e52bbd760398727a7e85307743462b1b5a176dfd91\\\",\\\"state\\\":\\\"active\\\"}]}\",\"key_id\":\"fleet-test-root-1\",\"signature\":\"7ee04d8cd2cfa61995088b2d53e1966e035570e45a70d2d1ec5f17958596beebae30198ea488f07b42fab934d9da167611cf4dc1c7eb9e0d018dd40be980d301\"}",
+    "max-seq": "{\"document\":\"{\\\"format\\\":\\\"cortexkit-keys/v1\\\",\\\"seq\\\":9007199254740991,\\\"issued_at\\\":\\\"2026-12-01T00:00:00Z\\\",\\\"keys\\\":[{\\\"purpose\\\":\\\"harness-versions\\\",\\\"key_id\\\":\\\"fixture-1\\\",\\\"public_key\\\":\\\"403e9d15fecf618d7097246a3f166cd9f72a269d80d7483778c137e8bd3b11a3\\\",\\\"state\\\":\\\"active\\\"}]}\",\"key_id\":\"fleet-test-root-1\",\"signature\":\"3641a3df40f1f82d4dd0afb0348422fe893608060b5792b6ab067636e62b683887fff70e857461afa9a8d0265c01d13f3dfe7fe8b63d198af23679d9dc660d0d\"}",
+    "unknown-cutoff": "{\"document\":\"{\\\"format\\\":\\\"cortexkit-keys/v1\\\",\\\"seq\\\":2,\\\"issued_at\\\":\\\"2026-12-01T00:00:00Z\\\",\\\"keys\\\":[{\\\"purpose\\\":\\\"harness-versions\\\",\\\"key_id\\\":\\\"fixture-1\\\",\\\"public_key\\\":\\\"403e9d15fecf618d7097246a3f166cd9f72a269d80d7483778c137e8bd3b11a3\\\",\\\"state\\\":\\\"active\\\"},{\\\"purpose\\\":\\\"future-purpose\\\",\\\"key_id\\\":\\\"fixture-1\\\",\\\"public_key\\\":\\\"7d8b1bed74e01bc6f14492e52bbd760398727a7e85307743462b1b5a176dfd91\\\",\\\"state\\\":\\\"retired\\\",\\\"cutoff\\\":{\\\"future\\\":\\\"example\\\"}}]}\",\"key_id\":\"fleet-test-root-1\",\"signature\":\"3397263fa3703b560e456bebec9e00f42a56233ec68b44be1b40c691f30b41e0d28f2536340c6e0f050768a92f9679e6629f3c3e4685f3ee94fa92be2370800b\"}",
+    "roles-closed": "{\"document\":\"{\\\"format\\\":\\\"cortexkit-keys/v1\\\",\\\"seq\\\":1,\\\"issued_at\\\":\\\"2026-12-01T00:00:00Z\\\",\\\"keys\\\":[{\\\"purpose\\\":\\\"release-index\\\",\\\"key_id\\\":\\\"release-index-1\\\",\\\"public_key\\\":\\\"be8734391bd9d57c4970f23135e095cca4c4ab080dd91b2837ed6f91a1a884f6\\\",\\\"state\\\":\\\"compromised\\\"},{\\\"purpose\\\":\\\"device-record\\\",\\\"key_id\\\":\\\"fed-cloud-v1\\\",\\\"public_key\\\":\\\"d2ee3fbc479b308bf4b07506a4eff2e8b7b904bf86039d504a6bdba4671ab289\\\",\\\"state\\\":\\\"compromised\\\"},{\\\"purpose\\\":\\\"peer-check\\\",\\\"key_id\\\":\\\"peer-1\\\",\\\"public_key\\\":\\\"ca22a31a1d762bd96ca1647edecda94d3d9858032ce431ac4b77f29d5b1b4d8a\\\",\\\"state\\\":\\\"compromised\\\"},{\\\"purpose\\\":\\\"peer-check\\\",\\\"key_id\\\":\\\"peer-2\\\",\\\"public_key\\\":\\\"7da17d7983dd1f3677cbb720b6edda9e9622209896af8ca7b7662a00fee8172a\\\",\\\"state\\\":\\\"compromised\\\"},{\\\"purpose\\\":\\\"harness-versions\\\",\\\"key_id\\\":\\\"fixture-1\\\",\\\"public_key\\\":\\\"403e9d15fecf618d7097246a3f166cd9f72a269d80d7483778c137e8bd3b11a3\\\",\\\"state\\\":\\\"compromised\\\"},{\\\"purpose\\\":\\\"bot-policy\\\",\\\"key_id\\\":\\\"policy-1\\\",\\\"public_key\\\":\\\"82759063218de9c5fdf73c01519a4851c4bc597bf4b765800d16aeb69a9ad06b\\\",\\\"state\\\":\\\"compromised\\\"},{\\\"purpose\\\":\\\"catalog-root\\\",\\\"key_id\\\":\\\"root-1\\\",\\\"public_key\\\":\\\"bd23a9c63953d46176aab839f20c019ec561e8f7a82b073f76483be357a47e35\\\",\\\"state\\\":\\\"compromised\\\"},{\\\"purpose\\\":\\\"catalog-root\\\",\\\"key_id\\\":\\\"root-2\\\",\\\"public_key\\\":\\\"3276b28d848d4ea31d815cd30022c4640c95ab99a0d9b05e3237f19621c5b027\\\",\\\"state\\\":\\\"compromised\\\"},{\\\"purpose\\\":\\\"publisher-cert\\\",\\\"key_id\\\":\\\"issuer-1\\\",\\\"public_key\\\":\\\"526e2b4773f263297f3bc2ef2bc1bb389f8f1d12e65ba3ceada379482020e8c5\\\",\\\"state\\\":\\\"compromised\\\"},{\\\"purpose\\\":\\\"publisher-cert\\\",\\\"key_id\\\":\\\"issuer-2\\\",\\\"public_key\\\":\\\"f9d339286e91aa9f878c2c30becf663b12c8357da318e69d8e599a69b9692b0a\\\",\\\"state\\\":\\\"compromised\\\"},{\\\"purpose\\\":\\\"models-release\\\",\\\"key_id\\\":\\\"models-1\\\",\\\"public_key\\\":\\\"9688e5d4490a2564cac73aacd6d0c0c7bdde2b71e9d651f655f3dbd9549a301b\\\",\\\"state\\\":\\\"compromised\\\"},{\\\"purpose\\\":\\\"models-release\\\",\\\"key_id\\\":\\\"models-2\\\",\\\"public_key\\\":\\\"e1e1c7de7e4f479b5d9d75ca22fd8396a23800244012a30ad88ab65f991e0f8b\\\",\\\"state\\\":\\\"compromised\\\"},{\\\"purpose\\\":\\\"peer-check\\\",\\\"key_id\\\":\\\"peer-3\\\",\\\"public_key\\\":\\\"1194e94b7bfe638b761b7a8581dda4439c512460288cda3471031c32da05713d\\\",\\\"state\\\":\\\"compromised\\\"}]}\",\"key_id\":\"fleet-test-root-1\",\"signature\":\"f30aff0cc9c3f932d00aead3be608a45ceadb67973dcc278e185e07d348379a5aa922186881f16d621c765198f6f065b67c9cf5edfef2777b796c49bd81d5c08\"}",
+    "unknown-change": "{\"document\":\"{\\\"format\\\":\\\"cortexkit-keys/v1\\\",\\\"seq\\\":3,\\\"issued_at\\\":\\\"2026-12-01T00:00:00Z\\\",\\\"keys\\\":[{\\\"purpose\\\":\\\"harness-versions\\\",\\\"key_id\\\":\\\"fixture-1\\\",\\\"public_key\\\":\\\"403e9d15fecf618d7097246a3f166cd9f72a269d80d7483778c137e8bd3b11a3\\\",\\\"state\\\":\\\"active\\\"},{\\\"purpose\\\":\\\"future-purpose\\\",\\\"key_id\\\":\\\"fixture-1\\\",\\\"public_key\\\":\\\"7d8b1bed74e01bc6f14492e52bbd760398727a7e85307743462b1b5a176dfd91\\\",\\\"state\\\":\\\"retired\\\",\\\"cutoff\\\":{\\\"future\\\":\\\"changed\\\"}}]}\",\"key_id\":\"fleet-test-root-1\",\"signature\":\"523f59b4e9eae154aee14dbd097e849b5f988888a59bc5c501a07510296e4d6cab801404f500a692f417e814769064ac6e3beee6891255e4d73017192685ea0a\"}",
+    "retired-peer": "{\"document\":\"{\\\"format\\\":\\\"cortexkit-keys/v1\\\",\\\"seq\\\":1,\\\"issued_at\\\":\\\"2026-12-01T00:00:00Z\\\",\\\"keys\\\":[{\\\"purpose\\\":\\\"peer-check\\\",\\\"key_id\\\":\\\"peer-1\\\",\\\"public_key\\\":\\\"ca22a31a1d762bd96ca1647edecda94d3d9858032ce431ac4b77f29d5b1b4d8a\\\",\\\"state\\\":\\\"retired\\\"}]}\",\"key_id\":\"fleet-test-root-1\",\"signature\":\"21b8500299683e81f0e80880d0e36456a97358d9e4c2f8efa410b944230bc100d88aaf615cdb5867c91fae2fc90dd664687c6e34c6a80baa2ca8f500583a1a0f\"}",
+    "skip-retired": "{\"document\":\"{\\\"format\\\":\\\"cortexkit-keys/v1\\\",\\\"seq\\\":5,\\\"issued_at\\\":\\\"2026-12-01T00:00:00Z\\\",\\\"keys\\\":[{\\\"purpose\\\":\\\"harness-versions\\\",\\\"key_id\\\":\\\"fixture-1\\\",\\\"public_key\\\":\\\"403e9d15fecf618d7097246a3f166cd9f72a269d80d7483778c137e8bd3b11a3\\\",\\\"state\\\":\\\"retired\\\",\\\"cutoff\\\":{\\\"seq\\\":9,\\\"sha256\\\":\\\"b65d88896470684d2573721faf47635e9caee4b428075df1c8241c689786cb6b\\\"}},{\\\"purpose\\\":\\\"harness-versions\\\",\\\"key_id\\\":\\\"fixture-2\\\",\\\"public_key\\\":\\\"96eace95804c02be98c2ff6cc865a68ac88b9663123394d923158b62e7280ea1\\\",\\\"state\\\":\\\"active\\\"}]}\",\"key_id\":\"fleet-test-root-1\",\"signature\":\"f1463f19f4f0586099f84ffe6d222ca726c32e28c95760a8d3e8e9296621d7728338908fbaddcae3ba34065236f39d5134d8b6abed9452611744ed4a4f81980b\"}",
+    "no-history": "{\"document\":\"{\\\"format\\\":\\\"cortexkit-keys/v1\\\",\\\"seq\\\":3,\\\"issued_at\\\":\\\"2026-12-01T00:00:00Z\\\",\\\"keys\\\":[{\\\"purpose\\\":\\\"harness-versions\\\",\\\"key_id\\\":\\\"fixture-1\\\",\\\"public_key\\\":\\\"403e9d15fecf618d7097246a3f166cd9f72a269d80d7483778c137e8bd3b11a3\\\",\\\"state\\\":\\\"retired\\\"},{\\\"purpose\\\":\\\"harness-versions\\\",\\\"key_id\\\":\\\"fixture-2\\\",\\\"public_key\\\":\\\"96eace95804c02be98c2ff6cc865a68ac88b9663123394d923158b62e7280ea1\\\",\\\"state\\\":\\\"active\\\"}]}\",\"key_id\":\"fleet-test-root-1\",\"signature\":\"a2a5bfe1cc436f93ebf1a47b5c51e263373986f8df3da3999fa47379c0b78e1a27009459a6574e6bb523e4b12a880144650dcc0a120dd18dd7d8ef533b4aa206\"}",
+    "opaque-one": "{\"document\":\"{\\\"format\\\":\\\"cortexkit-keys/v1\\\",\\\"seq\\\":3,\\\"issued_at\\\":\\\"2026-12-01T00:00:00Z\\\",\\\"keys\\\":[{\\\"purpose\\\":\\\"future-purpose\\\",\\\"key_id\\\":\\\"fixture-1\\\",\\\"public_key\\\":\\\"7d8b1bed74e01bc6f14492e52bbd760398727a7e85307743462b1b5a176dfd91\\\",\\\"state\\\":\\\"retired\\\",\\\"cutoff\\\":{\\\"number\\\":1,\\\"items\\\":[1,2]}}]}\",\"key_id\":\"fleet-test-root-1\",\"signature\":\"83f69cee3ac4ef5eecce1dfa1d8bc95b3f29f32d89e63216885dbdc4dbd8cae8dd5e68d666010e32665758a03b7840875c735a83ed7d3efbd60e946af36f3109\"}",
+    "opaque-same": "{\"document\":\"{\\\"format\\\":\\\"cortexkit-keys/v1\\\",\\\"seq\\\":4,\\\"issued_at\\\":\\\"2026-12-01T00:00:00Z\\\",\\\"keys\\\":[{\\\"purpose\\\":\\\"future-purpose\\\",\\\"key_id\\\":\\\"fixture-1\\\",\\\"public_key\\\":\\\"7d8b1bed74e01bc6f14492e52bbd760398727a7e85307743462b1b5a176dfd91\\\",\\\"state\\\":\\\"retired\\\",\\\"cutoff\\\":{\\\"items\\\":[1,2],\\\"number\\\":1}}]}\",\"key_id\":\"fleet-test-root-1\",\"signature\":\"e6713fbc3ff5224a94f9ce97dea4e2ad3eb98281ca5fd5b9ab31023f038eaa3bc1c11211e06359b00ec745e3bd7af034c8655a072b9691e471cdbe484ead310c\"}",
+    "opaque-different": "{\"document\":\"{\\\"format\\\":\\\"cortexkit-keys/v1\\\",\\\"seq\\\":4,\\\"issued_at\\\":\\\"2026-12-01T00:00:00Z\\\",\\\"keys\\\":[{\\\"purpose\\\":\\\"future-purpose\\\",\\\"key_id\\\":\\\"fixture-1\\\",\\\"public_key\\\":\\\"7d8b1bed74e01bc6f14492e52bbd760398727a7e85307743462b1b5a176dfd91\\\",\\\"state\\\":\\\"retired\\\",\\\"cutoff\\\":{\\\"items\\\":[1,2],\\\"number\\\":2}}]}\",\"key_id\":\"fleet-test-root-1\",\"signature\":\"cc1d468257b862b5703de2bde3a2db73019ba3b58e0a66e64c3a1b912924e539fcf6219e536cde1dbc413146e13b0ddac3d9a2d1a1c791306da0c7944d659e05\"}",
+    "opaque-reorder": "{\"document\":\"{\\\"format\\\":\\\"cortexkit-keys/v1\\\",\\\"seq\\\":4,\\\"issued_at\\\":\\\"2026-12-01T00:00:00Z\\\",\\\"keys\\\":[{\\\"purpose\\\":\\\"future-purpose\\\",\\\"key_id\\\":\\\"fixture-1\\\",\\\"public_key\\\":\\\"7d8b1bed74e01bc6f14492e52bbd760398727a7e85307743462b1b5a176dfd91\\\",\\\"state\\\":\\\"retired\\\",\\\"cutoff\\\":{\\\"items\\\":[2,1],\\\"number\\\":1}}]}\",\"key_id\":\"fleet-test-root-1\",\"signature\":\"dc831516fd40996c5f7178b7bb7460219d85af4830e080f4bd8aa0cfff4a186718f9c93861aec747dca6fc30defc6deff313912dc59f681a37b02eb0815c010a\"}",
+    "same-document": "{\n  \"document\": \"{\\\"format\\\":\\\"cortexkit-keys/v1\\\",\\\"seq\\\":1,\\\"issued_at\\\":\\\"2026-12-01T00:00:00Z\\\",\\\"keys\\\":[{\\\"purpose\\\":\\\"harness-versions\\\",\\\"key_id\\\":\\\"fixture-1\\\",\\\"public_key\\\":\\\"403e9d15fecf618d7097246a3f166cd9f72a269d80d7483778c137e8bd3b11a3\\\",\\\"state\\\":\\\"active\\\"}]}\",\n  \"key_id\": \"fleet-test-root-1\",\n  \"signature\": \"cac5024c23f59f353280378faf16c0d1c0ad3b988299ac9541f5abef9639a26459e41a8ac73dccc1402162f64065c34ac8f7e43bc0d0f8dbc83b44326f679303\"\n}\n",
+    "bad-format": "{\"document\":\"{\\\"format\\\":\\\"cortexkit-keys/v2\\\",\\\"seq\\\":1,\\\"issued_at\\\":\\\"2026-12-01T00:00:00Z\\\",\\\"keys\\\":[{\\\"purpose\\\":\\\"harness-versions\\\",\\\"key_id\\\":\\\"fixture-1\\\",\\\"public_key\\\":\\\"403e9d15fecf618d7097246a3f166cd9f72a269d80d7483778c137e8bd3b11a3\\\",\\\"state\\\":\\\"active\\\"}]}\",\"key_id\":\"fleet-test-root-1\",\"signature\":\"ab4ff0378ea21a472c59981cb6bad61942359eeddbcbece015f7a63c8023f82e7faa65d7efe5921efa9509193b0730d79ec6d26fb2248280032b4b03f06db709\"}",
+    "bad-day": "{\"document\":\"{\\\"format\\\":\\\"cortexkit-keys/v1\\\",\\\"seq\\\":1,\\\"issued_at\\\":\\\"2026-02-29T00:00:00Z\\\",\\\"keys\\\":[{\\\"purpose\\\":\\\"harness-versions\\\",\\\"key_id\\\":\\\"fixture-1\\\",\\\"public_key\\\":\\\"403e9d15fecf618d7097246a3f166cd9f72a269d80d7483778c137e8bd3b11a3\\\",\\\"state\\\":\\\"active\\\"}]}\",\"key_id\":\"fleet-test-root-1\",\"signature\":\"2eddc38edcab2164f08c91d9f83768bca7a9fa3152431d30c3363b6d93afba825edc9d8388db2ca8a2ab872fae01410cf44cb7ead85cb43a6f8cad616a158004\"}",
+    "not-utc": "{\"document\":\"{\\\"format\\\":\\\"cortexkit-keys/v1\\\",\\\"seq\\\":1,\\\"issued_at\\\":\\\"2026-12-01T00:00:00+00:00\\\",\\\"keys\\\":[{\\\"purpose\\\":\\\"harness-versions\\\",\\\"key_id\\\":\\\"fixture-1\\\",\\\"public_key\\\":\\\"403e9d15fecf618d7097246a3f166cd9f72a269d80d7483778c137e8bd3b11a3\\\",\\\"state\\\":\\\"active\\\"}]}\",\"key_id\":\"fleet-test-root-1\",\"signature\":\"c8f6ca7141b3bd18080637e239590595aff8273dd7b402f522405dd413cfd5df8d5085bedc92a6d565dd4c34d1fa31e6e6fbef20e7219609166bd0aed1480209\"}",
+    "zero-seq": "{\"document\":\"{\\\"format\\\":\\\"cortexkit-keys/v1\\\",\\\"seq\\\":0,\\\"issued_at\\\":\\\"2026-12-01T00:00:00Z\\\",\\\"keys\\\":[{\\\"purpose\\\":\\\"harness-versions\\\",\\\"key_id\\\":\\\"fixture-1\\\",\\\"public_key\\\":\\\"403e9d15fecf618d7097246a3f166cd9f72a269d80d7483778c137e8bd3b11a3\\\",\\\"state\\\":\\\"active\\\"}]}\",\"key_id\":\"fleet-test-root-1\",\"signature\":\"6017193616536736e8300fd1753b9b3fcf4c4d4c081d4013f01811ee8596265627a4f96020ceb63a75a771fb6e2556528a1d04ad1ff2beb6ce761c27ea9f1e09\"}",
+    "unsafe-seq": "{\"document\":\"{\\\"format\\\":\\\"cortexkit-keys/v1\\\",\\\"seq\\\":9007199254740992,\\\"issued_at\\\":\\\"2026-12-01T00:00:00Z\\\",\\\"keys\\\":[{\\\"purpose\\\":\\\"harness-versions\\\",\\\"key_id\\\":\\\"fixture-1\\\",\\\"public_key\\\":\\\"403e9d15fecf618d7097246a3f166cd9f72a269d80d7483778c137e8bd3b11a3\\\",\\\"state\\\":\\\"active\\\"}]}\",\"key_id\":\"fleet-test-root-1\",\"signature\":\"0961374c079f0c953e9d81d7eb8574b5490daf11f3ae2deaf4e3c25f04c2b25ea9e3d827049c5368b71dff58f0253b1a577cf63b8b093242bcc7868df9048a03\"}",
+    "string-seq": "{\"document\":\"{\\\"format\\\":\\\"cortexkit-keys/v1\\\",\\\"seq\\\":\\\"1\\\",\\\"issued_at\\\":\\\"2026-12-01T00:00:00Z\\\",\\\"keys\\\":[{\\\"purpose\\\":\\\"harness-versions\\\",\\\"key_id\\\":\\\"fixture-1\\\",\\\"public_key\\\":\\\"403e9d15fecf618d7097246a3f166cd9f72a269d80d7483778c137e8bd3b11a3\\\",\\\"state\\\":\\\"active\\\"}]}\",\"key_id\":\"fleet-test-root-1\",\"signature\":\"262b1261f20dc73d47aac345f1282b1c16de478c10057331286c7db9d1a4a228894eff8d50621ad9a2a8ce4e94792d5beb48f3d321eee4ffb9550ebd15aae00c\"}",
+    "exponent": "{\"document\":\"{\\\"format\\\":\\\"cortexkit-keys/v1\\\",\\\"seq\\\":1e0,\\\"issued_at\\\":\\\"2026-12-01T00:00:00Z\\\",\\\"keys\\\":[{\\\"purpose\\\":\\\"harness-versions\\\",\\\"key_id\\\":\\\"fixture-1\\\",\\\"public_key\\\":\\\"403e9d15fecf618d7097246a3f166cd9f72a269d80d7483778c137e8bd3b11a3\\\",\\\"state\\\":\\\"active\\\"}]}\",\"key_id\":\"fleet-test-root-1\",\"signature\":\"7979627ceebdcbf8584990952c287c6072502ee56947a0e1aa6b3a0cffff2269e16e5254cea433538e4529bacc46f810227064265c69ba522233be6ed6a4610d\"}",
+    "opaque-fraction": "{\"document\":\"{\\\"format\\\":\\\"cortexkit-keys/v1\\\",\\\"seq\\\":3,\\\"issued_at\\\":\\\"2026-12-01T00:00:00Z\\\",\\\"keys\\\":[{\\\"purpose\\\":\\\"future-purpose\\\",\\\"key_id\\\":\\\"fixture-1\\\",\\\"public_key\\\":\\\"7d8b1bed74e01bc6f14492e52bbd760398727a7e85307743462b1b5a176dfd91\\\",\\\"state\\\":\\\"retired\\\",\\\"cutoff\\\":{\\\"number\\\":1.0}}]}\",\"key_id\":\"fleet-test-root-1\",\"signature\":\"392dd7ad891f7602749911ef9957eba2ee72a6444e13bfc1f60f1c36f3f7de8f0b17060a538d2fe6289870aaa78e36e450c93efb5933897a9e5fe774a4bb8803\"}",
+    "opaque-zero": "{\"document\":\"{\\\"format\\\":\\\"cortexkit-keys/v1\\\",\\\"seq\\\":3,\\\"issued_at\\\":\\\"2026-12-01T00:00:00Z\\\",\\\"keys\\\":[{\\\"purpose\\\":\\\"future-purpose\\\",\\\"key_id\\\":\\\"fixture-1\\\",\\\"public_key\\\":\\\"7d8b1bed74e01bc6f14492e52bbd760398727a7e85307743462b1b5a176dfd91\\\",\\\"state\\\":\\\"retired\\\",\\\"cutoff\\\":{\\\"number\\\":0}}]}\",\"key_id\":\"fleet-test-root-1\",\"signature\":\"5f6783089e65c8359df196a95d68399d07a672d1620e298c09f94d3c755580b12b3983018e43c616addb672e0859bf6778c1f3f0be831582ea61e8f037e55404\"}",
+    "opaque-negative": "{\"document\":\"{\\\"format\\\":\\\"cortexkit-keys/v1\\\",\\\"seq\\\":3,\\\"issued_at\\\":\\\"2026-12-01T00:00:00Z\\\",\\\"keys\\\":[{\\\"purpose\\\":\\\"future-purpose\\\",\\\"key_id\\\":\\\"fixture-1\\\",\\\"public_key\\\":\\\"7d8b1bed74e01bc6f14492e52bbd760398727a7e85307743462b1b5a176dfd91\\\",\\\"state\\\":\\\"retired\\\",\\\"cutoff\\\":{\\\"number\\\":-1}}]}\",\"key_id\":\"fleet-test-root-1\",\"signature\":\"38e25d8824b902813d8e2f420332220ce8b5f7a2aaca8609a81ec390499c3505fbfc0cb4dc597320426c569b41e16debcc32f4c5d8daecb76a34087bd0d3730b\"}",
+    "duplicate-member": "{\"document\":\"{\\\"format\\\":\\\"cortexkit-keys/v1\\\",\\\"seq\\\":1,\\\"\\\\u0073eq\\\":1,\\\"issued_at\\\":\\\"2026-12-01T00:00:00Z\\\",\\\"keys\\\":[{\\\"purpose\\\":\\\"harness-versions\\\",\\\"key_id\\\":\\\"fixture-1\\\",\\\"public_key\\\":\\\"403e9d15fecf618d7097246a3f166cd9f72a269d80d7483778c137e8bd3b11a3\\\",\\\"state\\\":\\\"active\\\"}]}\",\"key_id\":\"fleet-test-root-1\",\"signature\":\"5cc9ebcf582f4dd52b1eeaa325a519b99230ce2e23b07b8b2bc4ec5bb91a6cda2e23196f1757977afe3a39c99cbc651d1d575f2467f256685eb9496fd3b18c03\"}",
+    "extra-field": "{\"document\":\"{\\\"format\\\":\\\"cortexkit-keys/v1\\\",\\\"seq\\\":1,\\\"issued_at\\\":\\\"2026-12-01T00:00:00Z\\\",\\\"keys\\\":[{\\\"purpose\\\":\\\"harness-versions\\\",\\\"key_id\\\":\\\"fixture-1\\\",\\\"public_key\\\":\\\"403e9d15fecf618d7097246a3f166cd9f72a269d80d7483778c137e8bd3b11a3\\\",\\\"state\\\":\\\"active\\\"}],\\\"other\\\":true}\",\"key_id\":\"fleet-test-root-1\",\"signature\":\"638d0358e6a5e6ef17172c6d7231e16e9524d94e8f37d80dd06a1d55fea10c9d3b2f7755f24f0865e90b1e5be192e390846ca230bb9e0ae80c762b80903f630b\"}",
+    "empty": "{\"document\":\"{\\\"format\\\":\\\"cortexkit-keys/v1\\\",\\\"seq\\\":1,\\\"issued_at\\\":\\\"2026-12-01T00:00:00Z\\\",\\\"keys\\\":[]}\",\"key_id\":\"fleet-test-root-1\",\"signature\":\"78416ea8665fa56e832a6939f7dbed229ce367b01f8bcab6fb17aca5b985c4b8aa2c43d3b521580f2b00c77f09cbb22cfa8406c7b347e751fb3e1cc16857af07\"}",
+    "duplicate-id": "{\"document\":\"{\\\"format\\\":\\\"cortexkit-keys/v1\\\",\\\"seq\\\":1,\\\"issued_at\\\":\\\"2026-12-01T00:00:00Z\\\",\\\"keys\\\":[{\\\"purpose\\\":\\\"harness-versions\\\",\\\"key_id\\\":\\\"fixture-1\\\",\\\"public_key\\\":\\\"403e9d15fecf618d7097246a3f166cd9f72a269d80d7483778c137e8bd3b11a3\\\",\\\"state\\\":\\\"active\\\"},{\\\"purpose\\\":\\\"harness-versions\\\",\\\"key_id\\\":\\\"fixture-1\\\",\\\"public_key\\\":\\\"96eace95804c02be98c2ff6cc865a68ac88b9663123394d923158b62e7280ea1\\\",\\\"state\\\":\\\"active\\\"}]}\",\"key_id\":\"fleet-test-root-1\",\"signature\":\"a41d3e54cc6bd170372f86b6d6c76861b0a44331676c8b32eb0def9a4342b1d52e74bf5ad7786dcfafd387f2ab38fe9c8bb63f6f19ad1fb1110086cdad333d05\"}",
+    "shared-key": "{\"document\":\"{\\\"format\\\":\\\"cortexkit-keys/v1\\\",\\\"seq\\\":1,\\\"issued_at\\\":\\\"2026-12-01T00:00:00Z\\\",\\\"keys\\\":[{\\\"purpose\\\":\\\"harness-versions\\\",\\\"key_id\\\":\\\"fixture-1\\\",\\\"public_key\\\":\\\"403e9d15fecf618d7097246a3f166cd9f72a269d80d7483778c137e8bd3b11a3\\\",\\\"state\\\":\\\"active\\\"},{\\\"purpose\\\":\\\"future-purpose\\\",\\\"key_id\\\":\\\"fixture-1\\\",\\\"public_key\\\":\\\"403e9d15fecf618d7097246a3f166cd9f72a269d80d7483778c137e8bd3b11a3\\\",\\\"state\\\":\\\"active\\\"}]}\",\"key_id\":\"fleet-test-root-1\",\"signature\":\"6ae493c1d343ae491e60eabd20bce5aaf59f6b6b874b6940887650563c63bd95750ea7d2f965df9a61f21056cabb456af72e8fd06ccd733fbc6b5f70bebfd30e\"}",
+    "root-as-signer": "{\"document\":\"{\\\"format\\\":\\\"cortexkit-keys/v1\\\",\\\"seq\\\":1,\\\"issued_at\\\":\\\"2026-12-01T00:00:00Z\\\",\\\"keys\\\":[{\\\"purpose\\\":\\\"harness-versions\\\",\\\"key_id\\\":\\\"fixture-1\\\",\\\"public_key\\\":\\\"b75f0987501925fdea108243c41869549772979c69bc2a37daf310a7f95d1899\\\",\\\"state\\\":\\\"active\\\"}]}\",\"key_id\":\"fleet-test-root-1\",\"signature\":\"0217f3153c0611264d610976525d1b819d0dc26512aaa9962476daac877525f9dff0777f5318abf1d84446899d39fee7e8fdece1dd9da924d20314ddd92a7f04\"}",
+    "uppercase-key": "{\"document\":\"{\\\"format\\\":\\\"cortexkit-keys/v1\\\",\\\"seq\\\":1,\\\"issued_at\\\":\\\"2026-12-01T00:00:00Z\\\",\\\"keys\\\":[{\\\"purpose\\\":\\\"harness-versions\\\",\\\"key_id\\\":\\\"fixture-1\\\",\\\"public_key\\\":\\\"403E9D15FECF618D7097246A3F166CD9F72A269D80D7483778C137E8BD3B11A3\\\",\\\"state\\\":\\\"active\\\"}]}\",\"key_id\":\"fleet-test-root-1\",\"signature\":\"205c0c0909f5915542023a7fd7085d52aeef53abfbb01f65762af3a2210039088f8a0bf6076ceaf93f7a382c2444ecfde07c67818a337b8ae2bd7e9a4e702307\"}",
+    "unknown-state": "{\"document\":\"{\\\"format\\\":\\\"cortexkit-keys/v1\\\",\\\"seq\\\":1,\\\"issued_at\\\":\\\"2026-12-01T00:00:00Z\\\",\\\"keys\\\":[{\\\"purpose\\\":\\\"harness-versions\\\",\\\"key_id\\\":\\\"fixture-1\\\",\\\"public_key\\\":\\\"403e9d15fecf618d7097246a3f166cd9f72a269d80d7483778c137e8bd3b11a3\\\",\\\"state\\\":\\\"withdrawn\\\"}]}\",\"key_id\":\"fleet-test-root-1\",\"signature\":\"0768524839842bf5c210cd5500da8c4807789719c62e4097878a9b9e46792fb79678fd66f59ae73a958b60043610148c24a1258d04931f8f354509605d2f710b\"}",
+    "active-cutoff": "{\"document\":\"{\\\"format\\\":\\\"cortexkit-keys/v1\\\",\\\"seq\\\":1,\\\"issued_at\\\":\\\"2026-12-01T00:00:00Z\\\",\\\"keys\\\":[{\\\"purpose\\\":\\\"harness-versions\\\",\\\"key_id\\\":\\\"fixture-1\\\",\\\"public_key\\\":\\\"403e9d15fecf618d7097246a3f166cd9f72a269d80d7483778c137e8bd3b11a3\\\",\\\"state\\\":\\\"active\\\",\\\"cutoff\\\":{\\\"seq\\\":9,\\\"sha256\\\":\\\"b65d88896470684d2573721faf47635e9caee4b428075df1c8241c689786cb6b\\\"}}]}\",\"key_id\":\"fleet-test-root-1\",\"signature\":\"40aee924763ef70bba903f78a7564b32bbcbb978384d96c3137817103a37d68500803c777824a261e17e57ce22bb94e2238a84b9501b6a56595f4617a7a98d0a\"}",
+    "null-cutoff": "{\"document\":\"{\\\"format\\\":\\\"cortexkit-keys/v1\\\",\\\"seq\\\":1,\\\"issued_at\\\":\\\"2026-12-01T00:00:00Z\\\",\\\"keys\\\":[{\\\"purpose\\\":\\\"harness-versions\\\",\\\"key_id\\\":\\\"fixture-1\\\",\\\"public_key\\\":\\\"403e9d15fecf618d7097246a3f166cd9f72a269d80d7483778c137e8bd3b11a3\\\",\\\"state\\\":\\\"retired\\\",\\\"cutoff\\\":null}]}\",\"key_id\":\"fleet-test-root-1\",\"signature\":\"156ed0f68600a2536818be771937c2d349e3a4fb850feea428a53e073a78c4eb1fc0479a8b917eb614d5cdad5c3e196ebdca38740c75a8df206a8059aa31fa0c\"}",
+    "incomplete-cutoff": "{\"document\":\"{\\\"format\\\":\\\"cortexkit-keys/v1\\\",\\\"seq\\\":1,\\\"issued_at\\\":\\\"2026-12-01T00:00:00Z\\\",\\\"keys\\\":[{\\\"purpose\\\":\\\"harness-versions\\\",\\\"key_id\\\":\\\"fixture-1\\\",\\\"public_key\\\":\\\"403e9d15fecf618d7097246a3f166cd9f72a269d80d7483778c137e8bd3b11a3\\\",\\\"state\\\":\\\"retired\\\",\\\"cutoff\\\":{\\\"seq\\\":9}}]}\",\"key_id\":\"fleet-test-root-1\",\"signature\":\"d0e476971ec18f454838f44995d1951908bdd35ec2e03b1ca5e2bfe9f1e78a110d6a94339e53a1193ad82da77d3d319ec71d1c0808393489e166765745941903\"}",
+    "device-cutoff": "{\"document\":\"{\\\"format\\\":\\\"cortexkit-keys/v1\\\",\\\"seq\\\":1,\\\"issued_at\\\":\\\"2026-12-01T00:00:00Z\\\",\\\"keys\\\":[{\\\"purpose\\\":\\\"device-record\\\",\\\"key_id\\\":\\\"phone\\\",\\\"public_key\\\":\\\"09b78d9e3317d8b0fac0b00805346d96d19a8c9813e87e418b7c0c48ec7f12c1\\\",\\\"state\\\":\\\"retired\\\",\\\"cutoff\\\":{\\\"seq\\\":9,\\\"sha256\\\":\\\"b65d88896470684d2573721faf47635e9caee4b428075df1c8241c689786cb6b\\\"}}]}\",\"key_id\":\"fleet-test-root-1\",\"signature\":\"8bd3bdb021dadcad2d28fa26680cd56b0c39a2ce137fbc141a360612440ca6adf2f43292f1f42cde0567a0cc6d36cfb46287c5d81aa169c91cfa7f550100600a\"}",
+    "peer-cutoff": "{\"document\":\"{\\\"format\\\":\\\"cortexkit-keys/v1\\\",\\\"seq\\\":1,\\\"issued_at\\\":\\\"2026-12-01T00:00:00Z\\\",\\\"keys\\\":[{\\\"purpose\\\":\\\"peer-check\\\",\\\"key_id\\\":\\\"peer-1\\\",\\\"public_key\\\":\\\"ca22a31a1d762bd96ca1647edecda94d3d9858032ce431ac4b77f29d5b1b4d8a\\\",\\\"state\\\":\\\"retired\\\",\\\"cutoff\\\":{\\\"seq\\\":9,\\\"sha256\\\":\\\"b65d88896470684d2573721faf47635e9caee4b428075df1c8241c689786cb6b\\\"}}]}\",\"key_id\":\"fleet-test-root-1\",\"signature\":\"2db9af31bf20e58cbd2106fbb74b7780c3f4959bc67e91ccb6becd3dc1ac82ffd9c28e8564e0727e9729af187746e12b4cf5f0d3ab299066fc82749ee4533807\"}",
+    "index-cutoff": "{\"document\":\"{\\\"format\\\":\\\"cortexkit-keys/v1\\\",\\\"seq\\\":1,\\\"issued_at\\\":\\\"2026-12-01T00:00:00Z\\\",\\\"keys\\\":[{\\\"purpose\\\":\\\"release-index\\\",\\\"key_id\\\":\\\"release-index-1\\\",\\\"public_key\\\":\\\"be8734391bd9d57c4970f23135e095cca4c4ab080dd91b2837ed6f91a1a884f6\\\",\\\"state\\\":\\\"retired\\\",\\\"cutoff\\\":{\\\"seq\\\":9,\\\"sha256\\\":\\\"b65d88896470684d2573721faf47635e9caee4b428075df1c8241c689786cb6b\\\"}}]}\",\"key_id\":\"fleet-test-root-1\",\"signature\":\"e1dfe284a9b7a8a8da1fd52239ea35b70dbfaa88e464650e355074f803ef0b5ff97a7ff2b05d005aa77a17f292e2170b9daeb70aec68b9835e2bdc601a60940d\"}",
+    "wrong-kind": "{\"document\":\"{\\\"format\\\":\\\"cortexkit-keys/v1\\\",\\\"seq\\\":1,\\\"issued_at\\\":\\\"2026-12-01T00:00:00Z\\\",\\\"keys\\\":[{\\\"purpose\\\":\\\"publisher-cert\\\",\\\"key_id\\\":\\\"issuer-1\\\",\\\"public_key\\\":\\\"526e2b4773f263297f3bc2ef2bc1bb389f8f1d12e65ba3ceada379482020e8c5\\\",\\\"state\\\":\\\"retired\\\",\\\"cutoff\\\":[{\\\"kind\\\":\\\"tombstone\\\",\\\"sha256\\\":\\\"a61164fb73667d506bb05e46b097f34d87471d3c83099510144b621b6cfb8d99\\\"}]}]}\",\"key_id\":\"fleet-test-root-1\",\"signature\":\"8bfd01b0c0c668230d8649384d896bbe23dc9635d320a41359891a7acf4b02bae6af5b713c9763c947367bda089fbba3be48302dfc40e52ac75ff2dc86cab805\"}",
+    "two-issuers": "{\"document\":\"{\\\"format\\\":\\\"cortexkit-keys/v1\\\",\\\"seq\\\":1,\\\"issued_at\\\":\\\"2026-12-01T00:00:00Z\\\",\\\"keys\\\":[{\\\"purpose\\\":\\\"publisher-cert\\\",\\\"key_id\\\":\\\"issuer-1\\\",\\\"public_key\\\":\\\"526e2b4773f263297f3bc2ef2bc1bb389f8f1d12e65ba3ceada379482020e8c5\\\",\\\"state\\\":\\\"active\\\"},{\\\"purpose\\\":\\\"publisher-cert\\\",\\\"key_id\\\":\\\"issuer-2\\\",\\\"public_key\\\":\\\"f9d339286e91aa9f878c2c30becf663b12c8357da318e69d8e599a69b9692b0a\\\",\\\"state\\\":\\\"active\\\"}]}\",\"key_id\":\"fleet-test-root-1\",\"signature\":\"73eace9bda638732fb864ac100be1f9d9be7df5cf388269d7365174d8d20d13f973f0a9cfbc5a65408ad7c941f650f3be8bfeb1b0ad538fc6635d7110c01d502\"}",
+    "unsorted": "{\"document\":\"{\\\"format\\\":\\\"cortexkit-keys/v1\\\",\\\"seq\\\":1,\\\"issued_at\\\":\\\"2026-12-01T00:00:00Z\\\",\\\"keys\\\":[{\\\"purpose\\\":\\\"catalog-root\\\",\\\"key_id\\\":\\\"root-1\\\",\\\"public_key\\\":\\\"bd23a9c63953d46176aab839f20c019ec561e8f7a82b073f76483be357a47e35\\\",\\\"state\\\":\\\"retired\\\",\\\"cutoff\\\":[{\\\"kind\\\":\\\"tombstone\\\",\\\"sha256\\\":\\\"a61164fb73667d506bb05e46b097f34d87471d3c83099510144b621b6cfb8d99\\\"},{\\\"kind\\\":\\\"registry-key\\\",\\\"sha256\\\":\\\"83957783317a1c6fe7833eafe06e6952e683d4ca479f90590d0a7f3b5e9e9429\\\"}]}]}\",\"key_id\":\"fleet-test-root-1\",\"signature\":\"0fee646e99842e3f0ef8292f09df1454e45b6917c67911c4101a948935f1e26d52254d3653c3400ae3b231f16c661410c941faaf198a60f52f976b619ff5e501\"}",
+    "repeat-hash": "{\"document\":\"{\\\"format\\\":\\\"cortexkit-keys/v1\\\",\\\"seq\\\":1,\\\"issued_at\\\":\\\"2026-12-01T00:00:00Z\\\",\\\"keys\\\":[{\\\"purpose\\\":\\\"catalog-root\\\",\\\"key_id\\\":\\\"root-1\\\",\\\"public_key\\\":\\\"bd23a9c63953d46176aab839f20c019ec561e8f7a82b073f76483be357a47e35\\\",\\\"state\\\":\\\"retired\\\",\\\"cutoff\\\":[{\\\"kind\\\":\\\"registry-key\\\",\\\"sha256\\\":\\\"83957783317a1c6fe7833eafe06e6952e683d4ca479f90590d0a7f3b5e9e9429\\\"},{\\\"kind\\\":\\\"registry-key\\\",\\\"sha256\\\":\\\"83957783317a1c6fe7833eafe06e6952e683d4ca479f90590d0a7f3b5e9e9429\\\"}]}]}\",\"key_id\":\"fleet-test-root-1\",\"signature\":\"b7666c50f762dcb3b3214f2d56212adceb26c86ae7fd22f1975102fb3fc70a45461095a2388709d3a3271bc34ff45e16dc4ab5fe2f6a8af2621e896e8a9fa90d\"}",
+    "incomplete-history": "{\"document\":\"{\\\"format\\\":\\\"cortexkit-keys/v1\\\",\\\"seq\\\":1,\\\"issued_at\\\":\\\"2026-12-01T00:00:00Z\\\",\\\"keys\\\":[{\\\"purpose\\\":\\\"models-release\\\",\\\"key_id\\\":\\\"models-1\\\",\\\"public_key\\\":\\\"9688e5d4490a2564cac73aacd6d0c0c7bdde2b71e9d651f655f3dbd9549a301b\\\",\\\"state\\\":\\\"compromised\\\",\\\"cutoff\\\":{\\\"release\\\":11,\\\"state_hash\\\":\\\"4ba69735ca53765ed6a709edb56c6ea236b7193a3b29a6b390c346f0f4340e4e\\\"}}]}\",\"key_id\":\"fleet-test-root-1\",\"signature\":\"5425e8c5a733b5a3e093c5f504a940dd0120f33adac193ed3d66367bee3de779ee0515d29ed505c148989471f56a01982e09e707021e6d80d7c2f901ae2e340b\"}",
+    "wrong-root": "{\"document\":\"{\\\"format\\\":\\\"cortexkit-keys/v1\\\",\\\"seq\\\":1,\\\"issued_at\\\":\\\"2026-12-01T00:00:00Z\\\",\\\"keys\\\":[{\\\"purpose\\\":\\\"harness-versions\\\",\\\"key_id\\\":\\\"fixture-1\\\",\\\"public_key\\\":\\\"403e9d15fecf618d7097246a3f166cd9f72a269d80d7483778c137e8bd3b11a3\\\",\\\"state\\\":\\\"active\\\"}]}\",\"key_id\":\"other-test-root\",\"signature\":\"cac5024c23f59f353280378faf16c0d1c0ad3b988299ac9541f5abef9639a26459e41a8ac73dccc1402162f64065c34ac8f7e43bc0d0f8dbc83b44326f679303\"}",
+    "unsigned-newline": "{\"document\":\"{\\\"format\\\":\\\"cortexkit-keys/v1\\\",\\\"seq\\\":1,\\\"issued_at\\\":\\\"2026-12-01T00:00:00Z\\\",\\\"keys\\\":[{\\\"purpose\\\":\\\"harness-versions\\\",\\\"key_id\\\":\\\"fixture-1\\\",\\\"public_key\\\":\\\"403e9d15fecf618d7097246a3f166cd9f72a269d80d7483778c137e8bd3b11a3\\\",\\\"state\\\":\\\"active\\\"}]}\\n\",\"key_id\":\"fleet-test-root-1\",\"signature\":\"cac5024c23f59f353280378faf16c0d1c0ad3b988299ac9541f5abef9639a26459e41a8ac73dccc1402162f64065c34ac8f7e43bc0d0f8dbc83b44326f679303\"}",
+    "wrong-signature": "{\"document\":\"{\\\"format\\\":\\\"cortexkit-keys/v1\\\",\\\"seq\\\":1,\\\"issued_at\\\":\\\"2026-12-01T00:00:00Z\\\",\\\"keys\\\":[{\\\"purpose\\\":\\\"harness-versions\\\",\\\"key_id\\\":\\\"fixture-1\\\",\\\"public_key\\\":\\\"403e9d15fecf618d7097246a3f166cd9f72a269d80d7483778c137e8bd3b11a3\\\",\\\"state\\\":\\\"active\\\"}]}\",\"key_id\":\"fleet-test-root-1\",\"signature\":\"b3163c9fa18e17c67a218051652883bd878f3c2003310cd11d0d53f094384535730cea65466cb585167c70115c96ed9ed886a69b0a16d2309e74e8a050905a0d\"}",
+    "duplicate-envelope-member": "{\"document\":\"ignored\",\"document\":\"{\\\"format\\\":\\\"cortexkit-keys/v1\\\",\\\"seq\\\":1,\\\"issued_at\\\":\\\"2026-12-01T00:00:00Z\\\",\\\"keys\\\":[{\\\"purpose\\\":\\\"harness-versions\\\",\\\"key_id\\\":\\\"fixture-1\\\",\\\"public_key\\\":\\\"403e9d15fecf618d7097246a3f166cd9f72a269d80d7483778c137e8bd3b11a3\\\",\\\"state\\\":\\\"active\\\"}]}\",\"key_id\":\"fleet-test-root-1\",\"signature\":\"cac5024c23f59f353280378faf16c0d1c0ad3b988299ac9541f5abef9639a26459e41a8ac73dccc1402162f64065c34ac8f7e43bc0d0f8dbc83b44326f679303\"}",
+    "invalid-point-small-order": "{\"document\":\"{\\\"format\\\":\\\"cortexkit-keys/v1\\\",\\\"seq\\\":1,\\\"issued_at\\\":\\\"2026-12-01T00:00:00Z\\\",\\\"keys\\\":[{\\\"purpose\\\":\\\"harness-versions\\\",\\\"key_id\\\":\\\"fixture-1\\\",\\\"public_key\\\":\\\"0100000000000000000000000000000000000000000000000000000000000000\\\",\\\"state\\\":\\\"active\\\"}]}\",\"key_id\":\"fleet-test-root-1\",\"signature\":\"7874bf2afd2f82202315afa2abe8934eca462aa35416bad3ae9066a9524a7d01b3931223025c094412a04a6009ffc63ffdfb1c16bb32913d9e3ac90ae0312e07\"}",
+    "invalid-point-noncanonical": "{\"document\":\"{\\\"format\\\":\\\"cortexkit-keys/v1\\\",\\\"seq\\\":1,\\\"issued_at\\\":\\\"2026-12-01T00:00:00Z\\\",\\\"keys\\\":[{\\\"purpose\\\":\\\"harness-versions\\\",\\\"key_id\\\":\\\"fixture-1\\\",\\\"public_key\\\":\\\"edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f\\\",\\\"state\\\":\\\"active\\\"}]}\",\"key_id\":\"fleet-test-root-1\",\"signature\":\"0eedb28925ba30a2234d81aebac12666ba637991391015743107459d908f16a28ffe64a1e3a468974f3a258a6f6dd2e85ab450c5e66904ee7b12c8d0f140c300\"}",
+    "invalid-point-off-curve": "{\"document\":\"{\\\"format\\\":\\\"cortexkit-keys/v1\\\",\\\"seq\\\":1,\\\"issued_at\\\":\\\"2026-12-01T00:00:00Z\\\",\\\"keys\\\":[{\\\"purpose\\\":\\\"harness-versions\\\",\\\"key_id\\\":\\\"fixture-1\\\",\\\"public_key\\\":\\\"0200000000000000000000000000000000000000000000000000000000000000\\\",\\\"state\\\":\\\"active\\\"}]}\",\"key_id\":\"fleet-test-root-1\",\"signature\":\"f67296ec90d0ae40cdb9831f1fb0e9bef9082548d5ae7102040a2af9c2a7d6cd44e6926fb7bcac2f0bf6e04a8944d66db3518c41d7c888ba4ffa52d22887f00b\"}",
+    "invalid-point-retired": "{\"document\":\"{\\\"format\\\":\\\"cortexkit-keys/v1\\\",\\\"seq\\\":1,\\\"issued_at\\\":\\\"2026-12-01T00:00:00Z\\\",\\\"keys\\\":[{\\\"purpose\\\":\\\"harness-versions\\\",\\\"key_id\\\":\\\"fixture-2\\\",\\\"public_key\\\":\\\"96eace95804c02be98c2ff6cc865a68ac88b9663123394d923158b62e7280ea1\\\",\\\"state\\\":\\\"active\\\"},{\\\"purpose\\\":\\\"harness-versions\\\",\\\"key_id\\\":\\\"fixture-1\\\",\\\"public_key\\\":\\\"0100000000000000000000000000000000000000000000000000000000000000\\\",\\\"state\\\":\\\"retired\\\",\\\"cutoff\\\":{\\\"seq\\\":9,\\\"sha256\\\":\\\"b65d88896470684d2573721faf47635e9caee4b428075df1c8241c689786cb6b\\\"}}]}\",\"key_id\":\"fleet-test-root-1\",\"signature\":\"3dc7e3a50d2d7f87bb42d5d1ec2022dce99b44799cc233303455444c89093595ea870f230f4148b1dbf3f6d3f76abf825f68a86a515fe199e5de948169a57601\"}",
+    "invalid-point-unknown-purpose": "{\"document\":\"{\\\"format\\\":\\\"cortexkit-keys/v1\\\",\\\"seq\\\":1,\\\"issued_at\\\":\\\"2026-12-01T00:00:00Z\\\",\\\"keys\\\":[{\\\"purpose\\\":\\\"harness-versions\\\",\\\"key_id\\\":\\\"fixture-1\\\",\\\"public_key\\\":\\\"403e9d15fecf618d7097246a3f166cd9f72a269d80d7483778c137e8bd3b11a3\\\",\\\"state\\\":\\\"active\\\"},{\\\"purpose\\\":\\\"future-purpose\\\",\\\"key_id\\\":\\\"fixture-1\\\",\\\"public_key\\\":\\\"0200000000000000000000000000000000000000000000000000000000000000\\\",\\\"state\\\":\\\"active\\\"}]}\",\"key_id\":\"fleet-test-root-1\",\"signature\":\"eff08c3bb30454e60c6e694d31a22a2ccd4cf4c84f8dd1e762b47ac7eb1b0a19d74447d486848c2ec74a849216ccd2b7fd028bc6f0e94356ac417ff94235060f\"}"
+  },
+  "checks": [
+    {
+      "name": "roles",
+      "expected": "valid",
+      "sha256": "bd33ec0febefd1c6fcb9ff4ce77a478066c4d8052e4031f32bb2126046f210c6"
+    },
+    {
+      "name": "one",
+      "expected": "valid",
+      "sha256": "57658f427bccadcfe001ad8214c3e6b12aacd62def1a48d28c37cad0c38d6ebc"
+    },
+    {
+      "name": "overlap",
+      "expected": "valid",
+      "sha256": "1f78dd64d8bd6df1b02ef71f379a07eb2300afc57b7d1909ee58fd92bf4b8f40"
+    },
+    {
+      "name": "retired",
+      "expected": "valid",
+      "sha256": "cb326d655a9221dce376ef9956fa89a4aa90aafdd7ee81f8f43ae764565f485f"
+    },
+    {
+      "name": "compromised",
+      "expected": "valid",
+      "sha256": "42e0eed7ebf4cc4264d291b468360ef24623dacfc19fd2c24c1d381bd473ca29"
+    },
+    {
+      "name": "closed",
+      "expected": "valid",
+      "sha256": "5db2b787edda3d3e943c319fd8dcc1d189c87835b50612f346631c9a1aeb4c57"
+    },
+    {
+      "name": "signed-whitespace",
+      "expected": "valid",
+      "sha256": "208e8335093344224883c9f378f990bec66a190d29a62921398244174c91f00e"
+    },
+    {
+      "name": "clock-back",
+      "expected": "valid",
+      "sha256": "5db7d78356dc6f5f92a3006e676176b577a048c8f9480ab17b788b5c465292b6"
+    },
+    {
+      "name": "rebound",
+      "expected": "valid",
+      "sha256": "831dedcc47d669c9b6d30e8509c1cf6e4634854029bd9850263460de060ca3db"
+    },
+    {
+      "name": "omitted",
+      "expected": "valid",
+      "sha256": "8818c6080df28d8eadc929772359abf32a4affb05ce4ca299c3b6ab8e59e1cc4"
+    },
+    {
+      "name": "revived",
+      "expected": "valid",
+      "sha256": "5e7ec7c88f1842f6807b07056cdea28e68573c083fad697a5d6ae2608e9e9fda"
+    },
+    {
+      "name": "different-cutoff",
+      "expected": "valid",
+      "sha256": "cde73ee1985fa69ced389e5fba7f418d05e5b72c763561c3aeb894890796d4eb"
+    },
+    {
+      "name": "shrink",
+      "expected": "valid",
+      "sha256": "a70854d247f3ae2377f53a619c8ac1e6d2f4ccc7230d2138f4831956bae620f8"
+    },
+    {
+      "name": "widen",
+      "expected": "valid",
+      "sha256": "70b475a97338f22d9a484a4e5f1ddda1af7bebaab4df5ad47ba078eda5d1de72"
+    },
+    {
+      "name": "max-seq",
+      "expected": "valid",
+      "sha256": "b421092a309d8cd85d51be361dc7579ff28e26e1f64f51fc73a39a5980e7881f"
+    },
+    {
+      "name": "unknown-cutoff",
+      "expected": "valid",
+      "sha256": "0aea741b3f740182febe2d8262f54dd29d092a4cbece3441417b451818a3badb"
+    },
+    {
+      "name": "roles-closed",
+      "expected": "valid",
+      "sha256": "fcd3075b40e321ef62053c87b6b4fcc513c74efc932d5dc914b530968421afbe"
+    },
+    {
+      "name": "unknown-change",
+      "expected": "valid",
+      "sha256": "fba60d8947c0c5e6ad015e97d94ee1c87f13432fa9df37270abfffbfd5738320"
+    },
+    {
+      "name": "retired-peer",
+      "expected": "valid",
+      "sha256": "46ba5454443ac0865211d59005fdaeaf9185dd7b5bbf5b59d70a26b3e4c39951"
+    },
+    {
+      "name": "skip-retired",
+      "expected": "valid",
+      "sha256": "1c11eb089474399d73ce2df5e584258148c477323987130c0dedcb24d5adece1"
+    },
+    {
+      "name": "no-history",
+      "expected": "valid",
+      "sha256": "96c47afa8522a92a0e565df8e7ea24e920bf394cb51f03c484f60073a4c15dfc"
+    },
+    {
+      "name": "opaque-one",
+      "expected": "valid",
+      "sha256": "1c2c0a4146161f1cdcc0ef75bb6c05680c3572a02cbbdea8033ed409b927db9d"
+    },
+    {
+      "name": "opaque-same",
+      "expected": "valid",
+      "sha256": "ad0079583d7e144e9d9b1b38f9ff796198bd8c173fee86e5af9ba838dc78adb3"
+    },
+    {
+      "name": "opaque-different",
+      "expected": "valid",
+      "sha256": "8a140d0b0e364c3c8b5cf0f4f2c10984833663cd717a1f946a2eccc200090065"
+    },
+    {
+      "name": "opaque-reorder",
+      "expected": "valid",
+      "sha256": "ecb87fa0b1612aa22566ec7d9da51c9fe093989605db80936b0c3c2240e66963"
+    },
+    {
+      "name": "same-document",
+      "expected": "valid",
+      "sha256": "57658f427bccadcfe001ad8214c3e6b12aacd62def1a48d28c37cad0c38d6ebc"
+    },
+    {
+      "name": "bad-format",
+      "expected": "reject"
+    },
+    {
+      "name": "bad-day",
+      "expected": "reject"
+    },
+    {
+      "name": "not-utc",
+      "expected": "reject"
+    },
+    {
+      "name": "zero-seq",
+      "expected": "reject"
+    },
+    {
+      "name": "unsafe-seq",
+      "expected": "reject"
+    },
+    {
+      "name": "string-seq",
+      "expected": "reject"
+    },
+    {
+      "name": "exponent",
+      "expected": "reject"
+    },
+    {
+      "name": "opaque-fraction",
+      "expected": "reject"
+    },
+    {
+      "name": "opaque-zero",
+      "expected": "reject"
+    },
+    {
+      "name": "opaque-negative",
+      "expected": "reject"
+    },
+    {
+      "name": "duplicate-member",
+      "expected": "reject"
+    },
+    {
+      "name": "extra-field",
+      "expected": "reject"
+    },
+    {
+      "name": "empty",
+      "expected": "reject"
+    },
+    {
+      "name": "duplicate-id",
+      "expected": "reject"
+    },
+    {
+      "name": "shared-key",
+      "expected": "reject"
+    },
+    {
+      "name": "root-as-signer",
+      "expected": "reject"
+    },
+    {
+      "name": "uppercase-key",
+      "expected": "reject"
+    },
+    {
+      "name": "unknown-state",
+      "expected": "reject"
+    },
+    {
+      "name": "active-cutoff",
+      "expected": "reject"
+    },
+    {
+      "name": "null-cutoff",
+      "expected": "reject"
+    },
+    {
+      "name": "incomplete-cutoff",
+      "expected": "reject"
+    },
+    {
+      "name": "device-cutoff",
+      "expected": "reject"
+    },
+    {
+      "name": "peer-cutoff",
+      "expected": "reject"
+    },
+    {
+      "name": "index-cutoff",
+      "expected": "reject"
+    },
+    {
+      "name": "wrong-kind",
+      "expected": "reject"
+    },
+    {
+      "name": "two-issuers",
+      "expected": "reject"
+    },
+    {
+      "name": "unsorted",
+      "expected": "reject"
+    },
+    {
+      "name": "repeat-hash",
+      "expected": "reject"
+    },
+    {
+      "name": "incomplete-history",
+      "expected": "reject"
+    },
+    {
+      "name": "wrong-root",
+      "expected": "reject"
+    },
+    {
+      "name": "unsigned-newline",
+      "expected": "reject"
+    },
+    {
+      "name": "wrong-signature",
+      "expected": "reject"
+    },
+    {
+      "name": "duplicate-envelope-member",
+      "expected": "reject"
+    },
+    {
+      "name": "invalid-point-small-order",
+      "expected": "reject"
+    },
+    {
+      "name": "invalid-point-noncanonical",
+      "expected": "reject"
+    },
+    {
+      "name": "invalid-point-off-curve",
+      "expected": "reject"
+    },
+    {
+      "name": "invalid-point-retired",
+      "expected": "reject"
+    },
+    {
+      "name": "invalid-point-unknown-purpose",
+      "expected": "reject"
+    }
+  ],
+  "transitions": [
+    {
+      "previous": "one",
+      "candidate": "one",
+      "reader": "same",
+      "issuer": "same"
+    },
+    {
+      "previous": "one",
+      "candidate": "same-document",
+      "reader": "same",
+      "issuer": "same"
+    },
+    {
+      "previous": "one",
+      "candidate": "signed-whitespace",
+      "reader": "reject",
+      "issuer": "reject"
+    },
+    {
+      "previous": "one",
+      "candidate": "overlap",
+      "reader": "advance",
+      "issuer": "advance"
+    },
+    {
+      "previous": "overlap",
+      "candidate": "retired",
+      "reader": "advance",
+      "issuer": "advance"
+    },
+    {
+      "previous": "retired",
+      "candidate": "compromised",
+      "reader": "advance",
+      "issuer": "advance"
+    },
+    {
+      "previous": "one",
+      "candidate": "compromised",
+      "reader": "advance",
+      "issuer": "reject"
+    },
+    {
+      "previous": "compromised",
+      "candidate": "closed",
+      "reader": "advance",
+      "issuer": "advance"
+    },
+    {
+      "previous": "compromised",
+      "candidate": "retired",
+      "reader": "reject",
+      "issuer": "reject"
+    },
+    {
+      "previous": "one",
+      "candidate": "clock-back",
+      "reader": "reject",
+      "issuer": "reject"
+    },
+    {
+      "previous": "one",
+      "candidate": "rebound",
+      "reader": "reject",
+      "issuer": "reject"
+    },
+    {
+      "previous": "closed",
+      "candidate": "omitted",
+      "reader": "reject",
+      "issuer": "reject"
+    },
+    {
+      "previous": "closed",
+      "candidate": "revived",
+      "reader": "reject",
+      "issuer": "reject"
+    },
+    {
+      "previous": "closed",
+      "candidate": "different-cutoff",
+      "reader": "reject",
+      "issuer": "reject"
+    },
+    {
+      "previous": "compromised",
+      "candidate": "different-cutoff",
+      "reader": "reject",
+      "issuer": "reject"
+    },
+    {
+      "previous": "roles",
+      "candidate": "shrink",
+      "reader": "advance",
+      "issuer": "advance"
+    },
+    {
+      "previous": "shrink",
+      "candidate": "widen",
+      "reader": "reject",
+      "issuer": "reject"
+    },
+    {
+      "previous": "one",
+      "candidate": "unknown-cutoff",
+      "reader": "advance",
+      "issuer": "advance"
+    },
+    {
+      "previous": "opaque-one",
+      "candidate": "opaque-same",
+      "reader": "advance",
+      "issuer": "advance"
+    },
+    {
+      "previous": "opaque-one",
+      "candidate": "opaque-different",
+      "reader": "reject",
+      "issuer": "reject"
+    },
+    {
+      "previous": "opaque-one",
+      "candidate": "opaque-reorder",
+      "reader": "reject",
+      "issuer": "reject"
+    },
+    {
+      "previous": "unknown-cutoff",
+      "candidate": "unknown-change",
+      "reader": "reject",
+      "issuer": "reject"
+    },
+    {
+      "previous": "compromised",
+      "candidate": "skip-retired",
+      "reader": "reject",
+      "issuer": "reject"
+    },
+    {
+      "previous": "no-history",
+      "candidate": "compromised",
+      "reader": "reject",
+      "issuer": "reject"
+    },
+    {
+      "previous": "retired",
+      "candidate": "closed",
+      "reader": "advance",
+      "issuer": "reject"
+    }
+  ],
+  "lookups": [
+    {
+      "list": "roles",
+      "purpose": "device-record",
+      "key_id": "fed-cloud-v1",
+      "result": "active"
+    },
+    {
+      "list": "roles",
+      "purpose": "release-index",
+      "key_id": "fed-cloud-v1",
+      "result": "deny"
+    },
+    {
+      "list": "roles",
+      "purpose": "peer-check",
+      "key_id": "peer-1",
+      "result": "installed-peer"
+    },
+    {
+      "list": "roles",
+      "purpose": "peer-check",
+      "key_id": "peer-2",
+      "result": "deny"
+    },
+    {
+      "list": "roles",
+      "purpose": "future-purpose",
+      "key_id": "fixture-1",
+      "result": "deny"
+    },
+    {
+      "list": "roles",
+      "purpose": "publisher-cert",
+      "key_id": "root-2",
+      "result": "deny"
+    },
+    {
+      "list": "roles",
+      "purpose": "models-release",
+      "key_id": "models-1",
+      "result": "history"
+    },
+    {
+      "list": "roles",
+      "purpose": "catalog-root",
+      "key_id": "root-1",
+      "result": "history"
+    },
+    {
+      "list": "roles",
+      "purpose": "publisher-cert",
+      "key_id": "issuer-1",
+      "result": "history"
+    },
+    {
+      "list": "roles",
+      "purpose": "bot-policy",
+      "key_id": "policy-1",
+      "result": "history"
+    },
+    {
+      "list": "retired",
+      "purpose": "harness-versions",
+      "key_id": "fixture-1",
+      "result": "history"
+    },
+    {
+      "list": "closed",
+      "purpose": "harness-versions",
+      "key_id": "fixture-1",
+      "result": "deny"
+    },
+    {
+      "list": "closed",
+      "purpose": "harness-versions",
+      "key_id": "fixture-2",
+      "result": "active"
+    },
+    {
+      "list": "one",
+      "purpose": "harness-versions",
+      "key_id": "fixture-2",
+      "result": "deny"
+    }
+  ],
+  "uses": [
+    {
+      "list": "one",
+      "use": "new",
+      "purpose": "harness-versions",
+      "key_id": "fixture-1",
+      "expected": "allow"
+    },
+    {
+      "list": "one",
+      "use": "new",
+      "purpose": "harness-versions",
+      "key_id": "fixture-2",
+      "expected": "unknown_key"
+    },
+    {
+      "list": "retired",
+      "use": "new",
+      "purpose": "harness-versions",
+      "key_id": "fixture-1",
+      "expected": "not_active"
+    },
+    {
+      "list": "compromised",
+      "use": "new",
+      "purpose": "harness-versions",
+      "key_id": "fixture-1",
+      "expected": "compromised"
+    },
+    {
+      "list": "roles",
+      "use": "installed-peer",
+      "purpose": "peer-check",
+      "key_id": "peer-1",
+      "expected": "allow"
+    },
+    {
+      "list": "roles",
+      "use": "installed-peer",
+      "purpose": "peer-check",
+      "key_id": "peer-3",
+      "expected": "allow"
+    },
+    {
+      "list": "roles",
+      "use": "new",
+      "purpose": "peer-check",
+      "key_id": "peer-3",
+      "expected": "allow"
+    },
+    {
+      "list": "roles",
+      "use": "installed-peer",
+      "purpose": "peer-check",
+      "key_id": "peer-4",
+      "expected": "unknown_key"
+    },
+    {
+      "list": "roles",
+      "use": "installed-peer",
+      "purpose": "peer-check",
+      "key_id": "peer-2",
+      "expected": "compromised"
+    },
+    {
+      "list": "roles",
+      "use": "new",
+      "purpose": "peer-check",
+      "key_id": "peer-1",
+      "expected": "not_active"
+    },
+    {
+      "list": "closed",
+      "use": "history",
+      "purpose": "harness-versions",
+      "key_id": "fixture-1",
+      "evidence": {
+        "seq": 9,
+        "sha256": "b65d88896470684d2573721faf47635e9caee4b428075df1c8241c689786cb6b"
+      },
+      "expected": "no_history_exception"
+    },
+    {
+      "list": "compromised",
+      "use": "history",
+      "purpose": "harness-versions",
+      "key_id": "fixture-1",
+      "evidence": {
+        "seq": 9,
+        "sha256": "b65d88896470684d2573721faf47635e9caee4b428075df1c8241c689786cb6b"
+      },
+      "expected": "allow"
+    },
+    {
+      "list": "compromised",
+      "use": "history",
+      "purpose": "harness-versions",
+      "key_id": "fixture-1",
+      "evidence": {
+        "seq": 8,
+        "sha256": "b65d88896470684d2573721faf47635e9caee4b428075df1c8241c689786cb6b"
+      },
+      "expected": "history_mismatch"
+    },
+    {
+      "list": "retired",
+      "use": "history",
+      "purpose": "harness-versions",
+      "key_id": "fixture-1",
+      "evidence": {
+        "seq": 9,
+        "sha256": "9d6f965ac832e40a5df6c06afe983e3b449c07b843ff51ce76204de05c690d11"
+      },
+      "expected": "history_mismatch"
+    },
+    {
+      "list": "retired",
+      "use": "history",
+      "purpose": "harness-versions",
+      "key_id": "fixture-1",
+      "evidence": {
+        "release": 11,
+        "state_hash": "4ba69735ca53765ed6a709edb56c6ea236b7193a3b29a6b390c346f0f4340e4e",
+        "snapshot_sha256": "16a0eeb0791b6c92451fd284dd9f599e0a7dbe7f6ebea6e2d2d06c7f74aec112",
+        "history_sha256": "259aa8ef98a8b91de574cd904138ef643240c23080cf24da4793a6f10a43fa9d"
+      },
+      "expected": "purpose_mismatch"
+    },
+    {
+      "list": "roles",
+      "use": "history",
+      "purpose": "catalog-root",
+      "key_id": "root-1",
+      "evidence": {
+        "kind": "tombstone",
+        "sha256": "a61164fb73667d506bb05e46b097f34d87471d3c83099510144b621b6cfb8d99"
+      },
+      "expected": "allow"
+    },
+    {
+      "list": "roles",
+      "use": "history",
+      "purpose": "catalog-root",
+      "key_id": "root-1",
+      "evidence": {
+        "kind": "defaults",
+        "sha256": "a61164fb73667d506bb05e46b097f34d87471d3c83099510144b621b6cfb8d99"
+      },
+      "expected": "history_mismatch"
+    },
+    {
+      "list": "roles",
+      "use": "history",
+      "purpose": "publisher-cert",
+      "key_id": "issuer-1",
+      "evidence": {
+        "kind": "publisher-cert",
+        "sha256": "7d1a3610ce31b0d20d70e97535cea403172d4354606745a2ec6eb373ddc489b9"
+      },
+      "expected": "allow"
+    },
+    {
+      "list": "roles",
+      "use": "history",
+      "purpose": "models-release",
+      "key_id": "models-1",
+      "evidence": {
+        "release": 11,
+        "state_hash": "4ba69735ca53765ed6a709edb56c6ea236b7193a3b29a6b390c346f0f4340e4e",
+        "snapshot_sha256": "16a0eeb0791b6c92451fd284dd9f599e0a7dbe7f6ebea6e2d2d06c7f74aec112",
+        "history_sha256": "259aa8ef98a8b91de574cd904138ef643240c23080cf24da4793a6f10a43fa9d"
+      },
+      "expected": "allow"
+    },
+    {
+      "list": "roles",
+      "use": "history",
+      "purpose": "models-release",
+      "key_id": "models-1",
+      "evidence": {
+        "release": 11,
+        "state_hash": "4ba69735ca53765ed6a709edb56c6ea236b7193a3b29a6b390c346f0f4340e4e",
+        "snapshot_sha256": "16a0eeb0791b6c92451fd284dd9f599e0a7dbe7f6ebea6e2d2d06c7f74aec112",
+        "history_sha256": "d9298a10d1b0735837dc4bd85dac641b0f3cef27a47e5d53a54f2f3f5b2fcffa"
+      },
+      "expected": "history_mismatch"
+    },
+    {
+      "list": "roles",
+      "use": "history",
+      "purpose": "bot-policy",
+      "key_id": "policy-1",
+      "evidence": {
+        "seq": 8,
+        "sha256": "ba4459ca47bff03dc292cf6b637c9674578f89b0a627a4c6b270db18516afa82"
+      },
+      "expected": "allow"
+    }
+  ],
+  "storage": [
+    {
+      "bundle": "one",
+      "stored": null,
+      "known": false,
+      "expected": "one"
+    },
+    {
+      "bundle": "one",
+      "stored": "compromised",
+      "known": true,
+      "expected": "compromised"
+    },
+    {
+      "bundle": "retired",
+      "stored": "one",
+      "known": true,
+      "expected": "retired"
+    },
+    {
+      "bundle": "one",
+      "stored": null,
+      "known": true,
+      "expected": "local_state_damaged"
+    },
+    {
+      "bundle": "one",
+      "stored": "wrong-signature",
+      "known": true,
+      "expected": "local_state_damaged"
+    }
+  ],
+  "roots": [
+    {
+      "list": "one",
+      "trust": {
+        "key_id": "fleet-root-1",
+        "public_key": "b75f0987501925fdea108243c41869549772979c69bc2a37daf310a7f95d1899"
+      },
+      "expected": "wrong_root"
+    },
+    {
+      "list": "one",
+      "trust": {
+        "key_id": "fleet-test-root-1",
+        "public_key": "ecaef2f8e80b78895b92acc3faeb10b6a7e293053cac2e0c0ed0a001afb1b106"
+      },
+      "expected": "reject"
+    }
+  ],
+  "bundle": {
+    "list": "roles",
+    "issuer": "issuer-1",
+    "statement": {
+      "public_key": "a850edcac32030db32333f882e915d63f03ef4a9fff359c652e236a0ae2e3754",
+      "schema": "ck-key-cert/v1",
+      "scope": "cortexkit",
+      "valid_from": "2026-12-01T00:00:00Z",
+      "valid_until": null
+    },
+    "signature": "52bced31739e67aea1a10e51ff6dc95cc1aceafdf3232dd868714814f474fec807951d2660f3baaf519b86d6c648cf1e18bbad84cb56e92d43e446307336cc04",
+    "evidence": {
+      "kind": "publisher-cert",
+      "sha256": "7d1a3610ce31b0d20d70e97535cea403172d4354606745a2ec6eb373ddc489b9"
+    }
+  }
+}

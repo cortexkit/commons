@@ -21,3 +21,6 @@ crates/cortexkit-role-llm-runner/test-vectors/send-state-v1/** -text
 # The RFC 8785 reference samples are vendored byte for byte.
 crates/cortexkit-fleet-records/test-vectors/fleet-records-v1/rfc8785/** -text
 crates/cortexkit-fleet-records/test-vectors/fleet-records-v1/rfc8785/LICENSE whitespace=cr-at-eol
+
+# Byte-compared with their published checksums.
+crates/cortexkit-trust/tests/vectors/** -text

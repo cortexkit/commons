@@ -37,7 +37,7 @@ pub struct RoleDescribe {
     pub capabilities: Vec<String>,
 }
 
-/// One configured consumer. Build with [`Self::new`] and [`Self::with_title`].
+/// One configured consumer. Build with [`Self::new`] and its `with_*` methods.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct ConsumerEntry {
@@ -49,6 +49,10 @@ pub struct ConsumerEntry {
     /// `consumer_titles`. Left out when the consumer declares none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
+    /// The consumer's own declared description, sent only by a router advertising
+    /// `consumer_descriptions`. Left out when the consumer declares none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
 }
 
 impl ConsumerEntry {
@@ -57,11 +61,17 @@ impl ConsumerEntry {
             id: id.into(),
             priced_only,
             title: None,
+            description: None,
         }
     }
 
     pub fn with_title(mut self, title: impl Into<String>) -> Self {
         self.title = Some(title.into());
+        self
+    }
+
+    pub fn with_description(mut self, description: impl Into<String>) -> Self {
+        self.description = Some(description.into());
         self
     }
 }

@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.10.4
+
+- Add `consumer_descriptions`, an optional capability independent of
+  `consumer_titles`. Consumers can declare a one-line description of 1 to
+  120 Unicode scalar values. Routers serving the group return it unchanged on
+  `role.describe`; dotted children do not inherit it. Adds `with_description`
+  builders and `consumer-descriptions.json` vectors. Modules can publish
+  declarations without first discovering router capabilities. The catalog
+  parser reports full paths of unknown consumer members and unserved `priority`,
+  `workload`, `title` and `description` members without applying or validating
+  them. Unserved `consumer_declarations` members and `harness_capabilities`
+  still refuse the declaration; request validation is unchanged.
+
 ## 0.10.3
 
 - Add the `catalog_withdrawn` and `routing_not_ready` refusals. Both are

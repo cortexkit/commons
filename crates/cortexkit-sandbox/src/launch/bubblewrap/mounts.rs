@@ -1,3 +1,4 @@
+use crate::profile::session::SessionDirs;
 use crate::{LinuxMountPolicy, SandboxProfile};
 use std::collections::{BTreeMap, BTreeSet};
 use std::io;
@@ -16,15 +17,24 @@ pub(super) enum Mount {
     EmptyDir,
     PrivateDir,
     NoSearchDir,
+    /// A private replacement for the user's runtime directory. The target may
+    /// create files in it; they never reach the host.
+    RuntimeDir,
+    /// A runtime directory entry bound back with its host permissions. It may
+    /// disappear before the mount, because sockets there come and go.
+    RuntimeEntry,
 }
 
 impl Mount {
-    fn masks(self) -> bool {
+    pub(super) fn masks(self) -> bool {
         matches!(self, Self::EmptyFile | Self::EmptyDir | Self::NoSearchDir)
     }
 
-    fn host_writable(self) -> bool {
-        matches!(self, Self::Guard | Self::WriteException)
+    pub(super) fn host_writable(self) -> bool {
+        matches!(
+            self,
+            Self::Guard | Self::WriteException | Self::RuntimeEntry
+        )
     }
 }
 
@@ -33,18 +43,34 @@ pub(super) struct Snapshot {
     pub mounts: BTreeMap<PathBuf, Mount>,
     pub executable_bind: Option<(PathBuf, PathBuf)>,
     pub unenforced: Vec<String>,
+    /// Links to recreate in a private runtime directory: path, then target.
+    pub links: Vec<(PathBuf, PathBuf)>,
+    /// Folders whose host contents are replaced to hide the session sockets, and
+    /// paths whose exceptions were dropped for the same reason.
+    pub session_dirs: Vec<PathBuf>,
 }
 
 impl Snapshot {
     #[cfg(any(test, feature = "test-support"))]
     pub fn take(profile: &SandboxProfile, executable: &Path) -> Result<Self, String> {
-        Self::take_with_read_only_files(profile, executable, &[])
+        Self::take_with_rules(profile, executable, &[], None)
     }
 
+    #[cfg(test)]
     pub fn take_with_read_only_files(
         profile: &SandboxProfile,
         executable: &Path,
         read_only_files: &[PathBuf],
+    ) -> Result<Self, String> {
+        Self::take_with_rules(profile, executable, read_only_files, None)
+    }
+
+    /// `session` names the folders whose session sockets must be hidden, if any.
+    pub fn take_with_rules(
+        profile: &SandboxProfile,
+        executable: &Path,
+        read_only_files: &[PathBuf],
+        session: Option<&SessionDirs>,
     ) -> Result<Self, String> {
         let policy = profile.linux_mounts.as_ref().expect("local mount policy");
         let (mut snapshot, credentials) = Self::from_policy(policy)?;
@@ -98,6 +124,9 @@ impl Snapshot {
         for file in read_only_files {
             snapshot.add_required_read_only_file(profile, file)?;
         }
+        if let Some(session) = session {
+            snapshot.hide_session_services(profile, read_only_files, session)?;
+        }
         snapshot.finish()
     }
 
@@ -129,6 +158,8 @@ impl Snapshot {
             mounts: BTreeMap::new(),
             executable_bind: None,
             unenforced: Vec::new(),
+            links: Vec::new(),
+            session_dirs: Vec::new(),
         };
         // Rescan prefixes just before collecting mount arguments so files
         // created after the caller built the profile are included.
@@ -207,7 +238,7 @@ impl Snapshot {
         Ok(())
     }
 
-    fn hard_masked(&self, path: &Path) -> bool {
+    pub(super) fn hard_masked(&self, path: &Path) -> bool {
         path.ancestors()
             .any(|p| self.mounts.get(p).is_some_and(|m| m.masks()))
     }
@@ -395,7 +426,7 @@ impl Snapshot {
         Ok(())
     }
 
-    fn add(&mut self, path: &Path, mask: bool, absent: &str) -> Result<(), String> {
+    pub(super) fn add(&mut self, path: &Path, mask: bool, absent: &str) -> Result<(), String> {
         require_absolute(path)?;
         let (target, metadata) = match existing_target(path) {
             Ok(target) => target,
@@ -527,16 +558,22 @@ impl Snapshot {
         })?;
         // A guard rebinds the host directory as it is and does not decide
         // writability; the nearest other mount does.
-        let covering = dir
-            .ancestors()
-            .find_map(|p| self.mounts.get(p).copied().filter(|m| *m != Mount::Guard));
-        if covering.is_some_and(|mount| mount != Mount::WriteException) {
+        if self
+            .covering(&dir)
+            .is_some_and(|mount| mount != Mount::WriteException)
+        {
             return Ok(false);
         }
         let dir = std::ffi::CString::new(dir.as_os_str().as_bytes())
             .map_err(|_| format!("protected path contains a NUL byte: {}", dir.display()))?;
         // SAFETY: `dir` is a live NUL-terminated path.
         Ok(unsafe { libc::access(dir.as_ptr(), libc::W_OK) } == 0)
+    }
+
+    /// The mount that decides how the host content at `path` is seen.
+    pub(super) fn covering(&self, path: &Path) -> Option<Mount> {
+        path.ancestors()
+            .find_map(|p| self.mounts.get(p).copied().filter(|m| *m != Mount::Guard))
     }
 
     fn guard_ancestors(&mut self) {
@@ -552,10 +589,12 @@ impl Snapshot {
             if nearest.is_some_and(Mount::masks) {
                 continue;
             }
-            if nearest == Some(Mount::PrivateDir)
+            if matches!(nearest, Some(Mount::PrivateDir | Mount::RuntimeDir))
                 && !matches!(
                     mount,
                     Mount::PrivateDir
+                        | Mount::RuntimeDir
+                        | Mount::RuntimeEntry
                         | Mount::ReadException
                         | Mount::WriteException
                         | Mount::NoSearchDir
@@ -605,7 +644,7 @@ fn require_absolute(path: &Path) -> Result<(), String> {
     Ok(())
 }
 
-fn existing_target(path: &Path) -> io::Result<(PathBuf, std::fs::Metadata)> {
+pub(super) fn existing_target(path: &Path) -> io::Result<(PathBuf, std::fs::Metadata)> {
     let target = path.canonicalize()?;
     let metadata = std::fs::metadata(&target)?;
     Ok((target, metadata))

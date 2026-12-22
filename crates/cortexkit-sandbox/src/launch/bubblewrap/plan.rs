@@ -193,8 +193,8 @@ impl MountInputs {
 }
 
 #[derive(Default)]
-struct MountArgs {
-    bytes: Vec<u8>,
+pub(super) struct MountArgs {
+    pub(super) bytes: Vec<u8>,
     count: usize,
 }
 
@@ -208,7 +208,7 @@ impl MountArgs {
     }
 }
 
-fn mount_arguments(
+pub(super) fn mount_arguments(
     snapshot: &Snapshot,
     mut empty_fd: impl FnMut() -> io::Result<RawFd>,
     mut descriptor: impl FnMut(DescriptorArg),
@@ -230,6 +230,8 @@ fn mount_arguments(
             }
             // The private tmpfs needs only placeholders for binds from the host.
             Mount::PrivateDir => argv.append(&[b"--perms", b"0755", b"--tmpfs", path]),
+            Mount::RuntimeDir => argv.append(&[b"--perms", b"0700", b"--tmpfs", path]),
+            Mount::RuntimeEntry => argv.append(&[b"--bind-try", path, path]),
             Mount::EmptyFile => {
                 let fd = empty_fd()?.to_string();
                 argv.append(&[b"--perms", b"0444", b"--ro-bind-data"]);
@@ -241,6 +243,13 @@ fn mount_arguments(
                 argv.append(&[fd.as_bytes(), path]);
             }
         }
+    }
+    for (link, target) in &snapshot.links {
+        argv.append(&[
+            b"--symlink",
+            target.as_os_str().as_bytes(),
+            link.as_os_str().as_bytes(),
+        ]);
     }
     if let Some((source, alias)) = &snapshot.executable_bind {
         argv.append(&[

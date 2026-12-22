@@ -4,6 +4,7 @@ use super::{
     AppliedChecks, Fault, LaunchArgs, LaunchEvent, LaunchHooks, LaunchProfile, MountPlan,
     ReasonDelivery, Rejected,
 };
+use crate::profile::session::SessionDirs;
 use crate::{
     FailureReason, LandlockFallback, LinuxMountPolicy, NativeBackend, NetworkPolicy, ReadPolicy,
     SandboxOptionalRules, SandboxProfile, SANDBOX_PROFILE_VERSION,
@@ -20,6 +21,7 @@ mod mounts;
 use mounts::{Mount, Snapshot};
 mod handoff;
 mod plan;
+mod session;
 
 #[cfg(any(test, feature = "test-support"))]
 pub use plan::{plan_bubblewrap, DescriptorRole, Reentry};
@@ -269,6 +271,8 @@ fn for_blocked_mount_layer(profile: &SandboxProfile, policy: &LinuxMountPolicy) 
 struct InnerProfile {
     profile: SandboxProfile,
     unenforced: Vec<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    deny_app_launch: bool,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -294,7 +298,7 @@ fn prepare_inner(
     let protected = |path: &Path| {
         path.ancestors()
             .find_map(|ancestor| snapshot.mounts.get(ancestor))
-            .is_some_and(|mount| !matches!(mount, Mount::Guard | Mount::WriteException))
+            .is_some_and(|mount| !mount.host_writable())
     };
     profile.linux_mounts = None;
     profile.write_deny_nested.retain(|path| !protected(path));
@@ -327,9 +331,15 @@ fn prepare_inner(
             unenforced.push("loopback_tcp_connect_allow".into());
         }
     }
+    // Landlock refuses a grant for a path that doesn't exist. Dropping one for
+    // an entry hidden with the session sockets only removes access.
+    profile
+        .read_allow
+        .retain(|path| !snapshot.hidden_with_session(path));
     InnerProfile {
         profile,
         unenforced,
+        deny_app_launch: rules.is_some_and(|rules| rules.deny_app_launch),
     }
 }
 
@@ -378,8 +388,13 @@ fn exec_bwrap(
     let read_only_files = rules
         .as_ref()
         .map_or(&[][..], |rules| rules.read_only_files.as_slice());
-    let snapshot = Snapshot::take_with_read_only_files(&profile, &executable, read_only_files)
-        .map_err(Rejected::rule)?;
+    let session = rules
+        .as_ref()
+        .filter(|rules| rules.deny_app_launch)
+        .map(|_| SessionDirs::of_launcher());
+    let snapshot =
+        Snapshot::take_with_rules(&profile, &executable, read_only_files, session.as_ref())
+            .map_err(Rejected::rule)?;
     let die_with_parent = profile.die_with_parent;
     let network = profile.network;
     let inner = prepare_inner(profile, &snapshot, rules.as_ref());
@@ -452,13 +467,23 @@ pub(super) fn apply_inner(args: &LaunchArgs, hooks: &mut dyn LaunchHooks) -> Res
         ));
     }
     let applied = landlock_backend::apply_inside_bubblewrap(profile).map_err(landlock_error)?;
+    let mut unenforced = inner.unenforced;
+    if inner.deny_app_launch {
+        let scoped = landlock_backend::scope_abstract_sockets().map_err(landlock_error)?;
+        // Abstract sockets belong to a network namespace, so a private one
+        // already hides the host's.
+        session::report(
+            &mut unenforced,
+            scoped || profile.network == NetworkPolicy::Off,
+        );
+    }
     let checks = AppliedChecks::new(profile, true);
     check_denies(hooks, &checks)?;
     report_landlock(profile, &applied, None, hooks);
     hooks.report(&LaunchEvent::MountReport {
         backend: mount_backend(profile),
         profile,
-        unenforced: &inner.unenforced,
+        unenforced: &unenforced,
     });
     after_apply(hooks, &checks)?;
     signals.restore().map_err(|error| {

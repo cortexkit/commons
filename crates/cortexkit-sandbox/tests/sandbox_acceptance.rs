@@ -1173,6 +1173,208 @@ print('read-only bind and writable sibling verified')
     assert_eq!(fs::read(hidden_neighbor).unwrap(), b"hidden fixture");
 }
 
+/// Connects to each named socket, waits for a line on stdin, and connects again.
+#[cfg(target_os = "linux")]
+const SOCKET_CLIENT: &str = r#"
+import os
+import socket
+import sys
+
+def connect(label):
+    for name in sys.argv[2:]:
+        address = '\0' + name[1:] if name.startswith('@') else name
+        with socket.socket(socket.AF_UNIX) as client:
+            try:
+                client.connect(address)
+                result = 'reached'
+            except OSError as error:
+                result = type(error).__name__
+        print(label, os.path.basename(name), result, flush=True)
+
+if sys.argv[1]:
+    open(os.path.join(sys.argv[1], 'created-by-target'), 'w').close()
+connect('first')
+print('ready', flush=True)
+sys.stdin.readline()
+connect('second')
+"#;
+
+/// Run `SOCKET_CLIENT` on `sockets`, calling `after_launch` between its two
+/// rounds, and return its results and the launcher's report.
+#[cfg(target_os = "linux")]
+fn run_socket_client(
+    profile: &SandboxProfile,
+    deny_app_launch: bool,
+    runtime: &Path,
+    sockets: &[&str],
+    after_launch: impl FnOnce(),
+) -> (Vec<String>, String) {
+    let mut rules = SandboxOptionalRules::default();
+    rules.deny_app_launch = deny_app_launch;
+    let bytes = serde_json::to_vec(&rules.with_profile(profile)).unwrap();
+    let mut target = vec![
+        "/usr/bin/python3",
+        "-I",
+        "-c",
+        SOCKET_CLIENT,
+        if deny_app_launch {
+            runtime.to_str().unwrap()
+        } else {
+            ""
+        },
+    ];
+    target.extend(sockets);
+    let (mut command, failure) = launcher(&bytes, None, &[], &target);
+    // The launcher reads the runtime directory from its environment, so the
+    // test's folder stands in for the user's real one.
+    let mut child = command
+        .env("XDG_RUNTIME_DIR", runtime)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    drop(command);
+    let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
+    let mut results: Vec<_> = lines
+        .by_ref()
+        .map(Result::unwrap)
+        .take_while(|line| line != "ready")
+        .collect();
+    after_launch();
+    // A target that never started closed the pipe; the report below says why.
+    let _ = child.stdin.take().unwrap().write_all(b"\n");
+    results.extend(lines.map(Result::unwrap));
+    let output = child.wait_with_output().unwrap();
+    let report = String::from_utf8(output.stderr).unwrap();
+    assert_eq!(read_failure(failure), "", "{report}");
+    assert!(output.status.success(), "{report}");
+    (results, report)
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+#[ignore = "requires active bubblewrap, Landlock and Python"]
+fn bubblewrap_v2_app_launch_hides_session_sockets_present_or_later() {
+    use std::os::unix::{fs::DirBuilderExt, net::UnixListener};
+
+    let listen = |path: &Path| UnixListener::bind(path).unwrap();
+    for deny in [false, true] {
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path().canonicalize().unwrap();
+        let mut profile = profile(&root);
+        profile.reads = ReadPolicy::DenyList;
+        profile.linux_mounts = Some(Default::default());
+        let runtime = root.join("runtime");
+        fs::DirBuilder::new().mode(0o700).create(&runtime).unwrap();
+        fs::create_dir(runtime.join("systemd")).unwrap();
+        std::os::unix::fs::symlink(&runtime, root.join("alias")).unwrap();
+
+        // `bus` appears only after launch. `private` is replaced after launch,
+        // as it is when its service restarts.
+        let bus = runtime.join("bus");
+        let private = runtime.join("systemd/private");
+        let neighbor = runtime.join("neighbor");
+        let first = listen(&private);
+        let _neighbor = listen(&neighbor);
+        let mut later = None;
+        let names = [
+            bus.clone(),
+            root.join("alias/bus"),
+            private.clone(),
+            neighbor.clone(),
+        ];
+        let names: Vec<_> = names.iter().map(|path| path.to_str().unwrap()).collect();
+        let (results, report) = run_socket_client(&profile, deny, &runtime, &names, || {
+            drop(first);
+            fs::remove_file(&private).unwrap();
+            later = Some([listen(&bus), listen(&private)]);
+        });
+        let expected = if deny {
+            [
+                "first bus FileNotFoundError",
+                "first bus FileNotFoundError",
+                "first private FileNotFoundError",
+                "first neighbor reached",
+                "second bus FileNotFoundError",
+                "second bus FileNotFoundError",
+                "second private FileNotFoundError",
+                "second neighbor reached",
+            ]
+        } else {
+            [
+                "first bus FileNotFoundError",
+                "first bus FileNotFoundError",
+                "first private reached",
+                "first neighbor reached",
+                "second bus reached",
+                "second bus reached",
+                "second private reached",
+                "second neighbor reached",
+            ]
+        };
+        assert_eq!(results, expected, "deny_app_launch={deny}: {report}");
+        assert!(
+            !report.contains(runtime.to_str().unwrap()),
+            "the runtime directory is fully covered: {report}"
+        );
+        assert!(!runtime.join("created-by-target").exists());
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+#[ignore = "requires active bubblewrap, Landlock and Python"]
+fn bubblewrap_v2_app_launch_denies_abstract_sockets_where_supported() {
+    use std::os::linux::net::SocketAddrExt;
+    use std::os::unix::net::{SocketAddr, UnixListener};
+
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path().canonicalize().unwrap();
+    let mut profile = profile(&root);
+    profile.reads = ReadPolicy::DenyList;
+    profile.linux_mounts = Some(Default::default());
+    let runtime = root.join("runtime");
+    fs::create_dir(&runtime).unwrap();
+    fs::set_permissions(&runtime, fs::Permissions::from_mode(0o700)).unwrap();
+    let name = format!("ck-sandbox-abstract-{}", std::process::id());
+    let _listener =
+        UnixListener::bind_addr(&SocketAddr::from_abstract_name(&name).unwrap()).unwrap();
+    let socket = format!("@{name}");
+    let connect = |profile: &SandboxProfile, deny| {
+        let (results, report) = run_socket_client(profile, deny, &runtime, &[&socket], || {});
+        assert_eq!(results.len(), 2, "{results:?}");
+        let result = results[0].rsplit(' ').next().unwrap().to_owned();
+        (result, report)
+    };
+
+    let (result, report) = connect(&profile, false);
+    assert_eq!(result, "reached", "{report}");
+    assert!(!report.contains("app_launch"), "{report}");
+
+    // The kernel release that added the signal scope also added this one.
+    let supported = cortexkit_sandbox::probe_native().signal_scope
+        == cortexkit_sandbox::SignalScope::SameCommand;
+    let (result, report) = connect(&profile, true);
+    assert_eq!(
+        report.contains("app_launch_abstract_sockets"),
+        !supported,
+        "{report}"
+    );
+    if supported {
+        assert_eq!(result, "PermissionError", "{report}");
+    } else {
+        writeln!(io::stderr(), "This kernel lacks the Landlock abstract socket scope (ABI 6); checked only that it is reported as missing.").unwrap();
+        assert_eq!(result, "reached", "{report}");
+    }
+
+    // A private network namespace has abstract sockets of its own.
+    profile.network = NetworkPolicy::Off;
+    let (result, report) = connect(&profile, true);
+    assert_ne!(result, "reached", "{report}");
+    assert!(!report.contains("app_launch_abstract_sockets"), "{report}");
+}
+
 #[cfg(target_os = "linux")]
 #[test]
 #[ignore = "requires active bubblewrap and Landlock"]

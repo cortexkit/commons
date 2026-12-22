@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.3.4
+
+- Enforce the v2 rule `deny_app_launch` on Linux when bubblewrap applies the
+  mount policy. The session bus and the user's systemd sockets are hidden, also
+  when they are created after launch, and Landlock ABI 6 denies abstract Unix
+  sockets outside the target. The report lists `app_launch` only if a part is
+  missing, and names that part. A session bus that `DBUS_SESSION_BUS_ADDRESS`
+  places elsewhere is hidden if it exists at launch, and its place is reported.
+  Direct Landlock still doesn't enforce the rule. Plans without the rule are
+  unchanged.
+- Refuse a profile that sets `deny_app_launch` and lists one of the hidden
+  sockets in `linux_mounts.allowed_sockets`.
+
 ## 0.3.3
 
 - Add the opt-in v2 rule `deny_app_launch`: on macOS the target can't open apps,

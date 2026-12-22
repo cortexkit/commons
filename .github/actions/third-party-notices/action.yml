@@ -1,0 +1,47 @@
+name: Third-party notices
+description: Generate notices for a Rust release or check the notices in a finished ZIP.
+inputs:
+  mode:
+    description: generate or check
+    default: generate
+  manifest-paths:
+    description: Newline-separated Cargo.toml paths relative to the repository root.
+    required: true
+  target:
+    description: Rust target triple of the release, not of this runner.
+    required: true
+  features:
+    description: Space- or comma-separated Cargo features used in the build.
+    default: ''
+  no-default-features:
+    description: Set to true if the build uses --no-default-features.
+    default: 'false'
+  output:
+    description: Path to write in generate mode.
+    default: THIRD-PARTY-NOTICES.md
+  program-name:
+    description: Program name to show in the notices.
+    required: true
+  archive:
+    description: Path to the finished ZIP in check mode.
+    default: ''
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@v6
+      with:
+        python-version: '3.11'
+    - name: Generate or verify notices
+      shell: bash
+      working-directory: ${{ github.workspace }}
+      env:
+        NOTICES_ACTION_PATH: ${{ github.action_path }}
+        NOTICES_MODE: ${{ inputs.mode }}
+        NOTICES_MANIFEST_PATHS: ${{ inputs.manifest-paths }}
+        NOTICES_TARGET: ${{ inputs.target }}
+        NOTICES_FEATURES: ${{ inputs.features }}
+        NOTICES_NO_DEFAULT_FEATURES: ${{ inputs.no-default-features }}
+        NOTICES_OUTPUT: ${{ inputs.output }}
+        NOTICES_PROGRAM_NAME: ${{ inputs.program-name }}
+        NOTICES_ARCHIVE: ${{ inputs.archive }}
+      run: python -B "$NOTICES_ACTION_PATH/notices.py" action

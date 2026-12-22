@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.10.53
+
+- Contract text only. `tool_finished.output_bytes` (§7.1) and `call_outcomes`
+  (§4.7.2) now state the same size: the content as the runner recorded it,
+  after its own cut at intake. `session.head`'s `updated_at` never goes back,
+  but calls that end in the same millisecond share one value.
+  §14.8 states that a hosted program's own library may repeat a failed request
+  by itself before the run stops under a withdrawn list.
+
 ## 0.10.52
 
 - Add `call_outcomes` (§4.7.2). A finished call carries its recorded finish

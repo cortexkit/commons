@@ -12,3 +12,7 @@ Bypass is not a profile accepted by the launcher.
   request in isolated processes, for both direct launch and bubblewrap
   re-entry. Direct deny-list cases omit mount-only controls; native acceptance
   tests separately exercise splitting grants around actual denies.
+
+`bubblewrap-app-launch.golden` isn't one of those captures. It records the mounts
+of the `deny_app_launch` rule, one operation per line, for a runtime directory in
+`/fixture/users/7`.
