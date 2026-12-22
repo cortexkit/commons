@@ -38,7 +38,8 @@ through the daemon catalog and asks only while it is listed as running. An
 owner that serves `budget.withdraw` also lists `budget-card-wait/v1`; a
 spender holds single requests on a card only while the owner lists it, and
 otherwise refuses them with `spend_limit_reached` as before. An owner that
-accepts a request without an estimate also lists `budget-unpriced/v1`.
+accepts a request without an estimate also lists `budget-unpriced/v1`, and
+`budget-unpriced-extend/v1` if it accepts one that extends a hold.
 
 **[pinned]** The owner admits reserved module principals only; any other
 caller (a local app, a flow) is refused `not_permitted`, because a verdict
@@ -200,14 +201,26 @@ never zero, and a spender that knows a price always sends it.
   and expired like any other hold, and the priced usage report is what counts.
   If it expires with no usage report, the owner records spend of unknown
   amount and adds nothing to any total.
-- **[pinned]** Such a request carries no `max_cost_nanos`, `hold_id` or
-  `media`; the owner refuses each as `malformed`, naming it. Asking again with
-  the same `request_id` stays without an estimate; adding one is refused
-  `malformed` with `detail.field` `est_cost_nanos`.
+- **[pinned]** Such a request carries no `max_cost_nanos` or `media`; the owner
+  refuses each as `malformed`, naming it. Asking again with the same
+  `request_id` stays without an estimate; adding one is refused `malformed`
+  with `detail.field` `est_cost_nanos`.
+- **[pinned]** With `hold_id` it extends that hold, for example by a run's step
+  that can't be priced. The owner checks the limits as above and reserves
+  nothing for the step. The hold keeps what it already reserves and stays open
+  as after any extension. Steps with and without an estimate can follow each
+  other on one hold, each under its own `request_id`, also when the hold was
+  placed without one.
+- **[pinned]** If a hold that has both kinds expires with no usage report, the
+  owner records its estimates as counted spend, as for any hold, and also that a
+  part of the amount is unknown.
 - **[pinned]** Readers first: a spender sends it only while the owner lists
   `budget-unpriced/v1`. An older owner refuses it as `malformed`. Without that
   capability the spender proceeds as for an absent owner ("When the owner is
-  absent or slow").
+  absent or slow"). It adds `hold_id` only while the owner also lists
+  `budget-unpriced-extend/v1`; otherwise the owner refuses `hold_id` as
+  `malformed`, and the spender places a separate hold for that step and
+  releases it when the step ends.
 
 In Rust it is a type of its own (`UnpricedVerdictRequest`), and only
 `decode_verdict_ask` returns it. `validate_verdict_request` still refuses a

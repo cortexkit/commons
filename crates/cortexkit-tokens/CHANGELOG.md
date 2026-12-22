@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.1
+
+- Ship `licenses/components.json` with the license texts. It names the code and
+  vocabularies of other people in this crate, per cargo feature, so the shared
+  release step can list them in a program's notices. Token counts are unchanged.
+
 ## 0.2.0
 
 - Add the `Gemini` family: Gemini 3 onward and Gemma 4 onward, counted with

@@ -1,159 +1,355 @@
-# Third-party notices for release ZIPs
+# Third-party notices for releases
 
 Run this action before you package your program. It writes one
-`THIRD-PARTY-NOTICES.md` from the Cargo dependencies and other parts of your
-release. Run it again in `check` mode on the finished ZIP before you publish.
-Check mode generates fresh notices and compares the bytes in the ZIP.
+`THIRD-PARTY-NOTICES.md` that names what other people wrote in your download:
+Cargo dependencies, code inside CortexKit crates, C code that crates compile,
+code that the build tools link in, and the parts you list yourself. Run it again
+in `check` mode on the finished ZIP before you publish. Check mode generates
+fresh notices and compares the bytes in the ZIP.
 
-## Set up the repository
+Its rule: naming too much is fine, naming too little isn't, and an unknown
+license stops the release.
 
-1. Add `licenses/components.json`. Use `[]` if you ship no non-Rust components.
-   Otherwise add one entry for each component, such as a font, embedded server,
-   runtime, or bundle. Put its full license text, including copyright and
-   notices, under `licenses/`. `text_file` is relative to that directory. Use
-   an accepted SPDX identifier from [about.toml](about.toml). For MPL-2.0,
-   `source` must link to the exact version's source code.
+- [What you get without doing anything](#what-you-get-without-doing-anything)
+- [Set up a program](#set-up-a-program)
+- [Set up a crate that contains other people's work](#set-up-a-crate-that-contains-other-peoples-work)
+- [Inputs](#inputs)
+- [What build tools link in](#what-build-tools-link-in)
+- [Fix a failure](#fix-a-failure)
+
+## What you get without doing anything
+
+A program owner doesn't have to list:
+
+- **Cargo dependencies** and the Rust standard library.
+- **Other people's work inside CortexKit crates.** `cortexkit-tokens`, for
+  example, names Oh My Pi and each vocabulary that your features turn on.
+- **C and assembler code that known crates compile**, such as SQLite, Zstandard,
+  liblzma, Oniguruma, QuickJS, jemalloc, OpenSSL, D-Bus and FreeType. The version
+  and text come from the crate's package. [bundled.toml](bundled.toml) is the
+  list. A crate with C code that isn't in it gives a warning with its name. Read
+  these warnings: the step can't know what such a crate leaves out.
+- **Microsoft's C runtime** in `*-pc-windows-msvc` programs.
+- **Zig's libraries**, if you set `linker: zig`.
+
+You list everything else: fonts, icons, embedded servers, JavaScript bundles, and
+files that a build script downloads.
+
+## Set up a program
+
+1. Add `licenses/components.json` at the root of your repository. Use `[]` if you
+   have nothing to list. Otherwise add one entry for each part. Put its full
+   license text, with copyright and notices, under `licenses/`.
 
    ```json
    [
      {
        "name": "Example Font",
        "version": "1.2.3",
-       "license": "MIT",
+       "license": "OFL-1.1",
        "source": "https://example.org/font/releases/1.2.3",
        "text_file": "example-font.txt"
      }
    ]
    ```
 
-2. `licenses/about-clarify.toml` is optional. Use it when automatic matching
-   misses the text and you need to point to a specific original file. Keep the
-   crate's declared SPDX expression and pin the file's SHA-256 checksum. This
-   file cannot allow a new license or change a crate's license.
+   | Field | Meaning |
+   |---|---|
+   | `name`, `version` | What it is |
+   | `license` | An SPDX identifier from [about.toml](about.toml), or one of the pinned licenses below |
+   | `source` | Link to this version. For MPL-2.0, link to its exact source code |
+   | `text_file` | License text, relative to `licenses/` |
+   | `declared_at` | Optional. If the source has no license file: link to the page that names the license. Use the standard text; the notices say so |
+   | `feature` | Optional, only for crates: list the part only if this Cargo feature is enabled |
+   | `file`, `public_source` | Only for [a single file under the LGPL](#a-single-file-under-the-lgpl) |
 
-   ```toml
-   [example-crate.clarify]
-   license = "MIT"
+   For OFL-1.1, the text must include the font's own copyright line.
 
-   [[example-crate.clarify.files]]
-   path = "LICENSE"
-   checksum = "<64 hex digits from the original file>"
+2. Add the two steps to your release workflow. Check out the repository and set up
+   Rust first. Commit `Cargo.lock`. Use the same inputs in both steps, the same
+   Rust toolchain for the build and both steps, and the options of your build.
+   The target is that of the program, not of the runner. Pin the action to a
+   reviewed commit SHA.
+
+   ```yaml
+   - name: Generate third-party notices
+     uses: cortexkit/commons/.github/actions/third-party-notices@<commit>
+     with:
+       manifest-paths: |
+         crates/example-app/Cargo.toml
+         crates/example-worker/Cargo.toml
+       target: x86_64-unknown-linux-gnu
+       features: release-ui
+       program-name: Example
+       output: staging/THIRD-PARTY-NOTICES.md
    ```
 
-   For an expression with multiple licenses, set `license` on each file to the
-   SPDX identifier it covers. `files` paths start at the crate root.
-   `git` paths start at the GitHub or GitLab repository root and use the exact
-   source commit. If Cargo does not record one, supply a full hash as
-   `override-git-commit`. If you pin a subsection with `start` and `end`, the
-   report still carries the whole file.
+   Put `staging/THIRD-PARTY-NOTICES.md` at the root of the ZIP with that exact
+   name. For a macOS app, put it in `Example.app/Contents/Resources/` before
+   signing and packaging. Don't edit the file.
 
-## Add the workflow steps
+   After packaging and before any upload:
 
-Check out the repository and set up Rust first. Use the same manifests, target,
-features and program name in both steps. Use the same Rust toolchain for the
-build, generate and check steps. Match the options used for the build.
-You can inspect a Windows target on Linux; the target is not the runner's OS.
-Commit `Cargo.lock`. The action does not update it.
+   ```yaml
+   - name: Check third-party notices in the release ZIP
+     uses: cortexkit/commons/.github/actions/third-party-notices@<commit>
+     with:
+       mode: check
+       manifest-paths: |
+         crates/example-app/Cargo.toml
+         crates/example-worker/Cargo.toml
+       target: x86_64-unknown-linux-gnu
+       features: release-ui
+       program-name: Example
+       archive: dist/example.zip
+   ```
 
-Paste the first step before your ZIP packaging step. Change the example input
-values for your program. List multiple manifests on separate lines.
-Omit `features` and `no-default-features` if your build uses Cargo defaults.
-In a release workflow, pin the action reference to a reviewed commit SHA.
+An iPhone app or another result that isn't a ZIP needs only the first step.
+`generate` writes to any path and works for `aarch64-apple-ios`.
 
-```yaml
-- name: Generate third-party notices
-  uses: cortexkit/commons/.github/actions/third-party-notices@master
-  with:
-    manifest-paths: |
-      crates/example-app/Cargo.toml
-      crates/example-worker/Cargo.toml
-    target: x86_64-unknown-linux-gnu
-    features: release-ui
-    no-default-features: 'true'
-    program-name: Example
-    output: staging/THIRD-PARTY-NOTICES.md
+**Several programs in one repository** can each have a list. Set `components` to
+its path relative to `licenses/`, such as `components/worker.json`. `text_file`
+stays relative to `licenses/`.
+
+**A program without Rust code** leaves out `manifest-paths`. The notices then
+contain only the components list, which must not be empty.
+
+**A fork in your workspace** is treated as your own code. Keep forks out of your
+workspace members, as a `[patch]` or Git dependency with their original name,
+license and repository. Otherwise list them in `components.json`.
+
+### A single file under the LGPL
+
+The LGPL isn't accepted for a crate or a library. You can list one file under
+LGPL-2.1-or-later, such as a protocol description that your build generates code
+from. Set `file` to its name and `public_source` to your program's public
+repository. The text must be the full LGPL.
+
+```json
+{
+  "name": "KDE blur protocol",
+  "version": "1.2.3",
+  "license": "LGPL-2.1-or-later",
+  "source": "https://example.org/kde/blur.xml",
+  "text_file": "lgpl-2.1.txt",
+  "file": "blur.xml",
+  "public_source": "https://github.com/cortexkit/example"
+}
 ```
 
-Put `staging/THIRD-PARTY-NOTICES.md` at the root of the ZIP with that exact
-name. For a macOS app, put it in `Example.app/Contents/Resources/` before
-signing and packaging. Do not edit the file after generation.
+The notices then say that the complete source and build steps of the program are
+public, so anyone can rebuild it with a changed version of the file. **Don't
+release a program with such an entry while its repository is private.** The step
+can't check that. The same goes for aarch64 Linux programs linked by Zig, which
+contain [one such file](#what-build-tools-link-in).
 
-Paste the second step after packaging and before any upload or publish step.
+## Set up a crate that contains other people's work
 
-```yaml
-- name: Check third-party notices in the release ZIP
-  uses: cortexkit/commons/.github/actions/third-party-notices@master
-  with:
-    mode: check
-    manifest-paths: |
-      crates/example-app/Cargo.toml
-      crates/example-worker/Cargo.toml
-    target: x86_64-unknown-linux-gnu
-    features: release-ui
-    no-default-features: 'true'
-    program-name: Example
-    archive: dist/example.zip
-```
+Programs leave CortexKit crates out of the crate list. So a CortexKit crate with
+copied code, data or vocabularies must say what it contains:
 
-## Run locally
+1. Add `licenses/components.json` in the crate's own directory, next to its
+   `Cargo.toml`. It has the same format as a program's list.
+2. Put the license texts into the same `licenses/` directory.
+3. If a part is only built with one Cargo feature, name the feature in `feature`.
+4. Make sure the files are published. If `Cargo.toml` has `include`, add
+   `"licenses/*"`. Check with `cargo package --list`.
+5. Release a new version. Programs get the entries with their next update.
 
-From the program repository's root, run the script from a checkout of this
-action. It needs Python 3.11 or newer and Cargo. It downloads the pinned
-cargo-about 0.9.3 release for Linux x64 and arm64, macOS arm64, or Windows x64
-and arm64, and verifies the archive before running it.
-In GitHub Actions, generate and check can reuse the download within the same
-job. Each invocation verifies the archive again. Nothing is cached across runs.
+A crate with files such as `NOTICE.md`, `THIRD-PARTY-NOTICES.md`, `LICENSES/`,
+`LICENSE-something` or `data/LICENSE.*` but no `licenses/components.json` stops
+every program that uses it. Its own `LICENSE`, `LICENSE-MIT` and `LICENSE-APACHE`
+are fine, and so are files in test directories. If none of the work reaches a
+program, use `[]`.
+
+The step reads enabled features from `cargo metadata`, which combines what all
+kinds of dependencies ask for. So it can name a part that your build leaves out,
+but not the other way around.
+
+If two crates list the same name and version with the same license and text, it
+appears once. If license or text differ, the step refuses and names both crates.
+
+**Forks.** A fork keeps its original name, authors, license and repository. Then
+it is listed like any other crate. A renamed fork is listed too if its authors or
+the copyright holders in its license are all outside CortexKit.
+
+## Inputs
+
+| Input | Meaning | Default |
+|---|---|---|
+| `mode` | `generate` or `check` | `generate` |
+| `manifest-paths` | `Cargo.toml` paths, one per line. Leave it out for a program without Rust | none |
+| `target` | Rust target of the program. It can end in a glibc version, as for cargo-zigbuild: `aarch64-unknown-linux-gnu.2.28` | required |
+| `features`, `no-default-features` | Cargo features of the build | Cargo's defaults |
+| `program-name` | Name shown in the notices | required |
+| `components` | Components list, relative to `licenses/` | `components.json` |
+| `linker` | `zig` if Zig linked the program. The Zig that did the build must be on `PATH` in both steps | none |
+| `repository` | Public repository of the program. Needed only if its `Cargo.toml` names none and an entry needs it | from `Cargo.toml` |
+| `msvc-runtime` | `dynamic` for a `*-pc-windows-msvc` program built without `+crt-static` | `static` with Rust code |
+| `output` | Path to write | `THIRD-PARTY-NOTICES.md` |
+| `archive` | Finished ZIP for `check` | none |
+
+### Run locally
+
+The script has the same options, with `--` in front. Run it from the root of the
+program's repository. It needs Python 3.11 or newer and Cargo.
 
 ```sh
 python3 path/to/notices.py generate --manifest-paths Cargo.toml --target x86_64-unknown-linux-gnu --program-name Example
 python3 path/to/notices.py check --manifest-paths Cargo.toml --target x86_64-unknown-linux-gnu --program-name Example --archive dist/example.zip
 ```
 
+It downloads the pinned cargo-about 0.9.3 for Linux x64 and arm64, macOS arm64, or
+Windows x64 and arm64. Within one GitHub job, all runs share the download. Each
+run verifies the archive again. Outside GitHub nothing is kept.
+
 ## Which text goes in the notices?
 
-The report uses files that match the accepted license chosen by cargo-about.
-It prints only the chosen alternative for a dual-licensed crate if that text
-can be found. A checksummed clarification can point to the right text if
-automatic matching misses it.
+The report uses files in the package that match the accepted license chosen by
+cargo-about. For a dual-licensed crate it prints only the chosen license.
 
-If the package has license files but no matching or clarified text, the report
-includes all of those files under the crate's declared expression. It keeps
-their content and decodes non-UTF-8 files as Latin-1. The log names the crate
-and files. This does not allow any additional licenses.
+- **`AND` expressions:** every license needs its text in the package, in a
+  clarification or in `bundled.toml`. Otherwise the step refuses and names it.
+- **Further license files** in the package, such as those of bundled code in
+  subdirectories, are printed too. Program source files don't count as license
+  files because of their name, and test directories are skipped.
+- **No match:** if a package has license files but none matches, all of them are
+  printed under the crate's declared license. The log names the crate and files.
+- **No license file:** the report prints the standard text and credits the authors
+  in Cargo metadata, or links to the project. The log names these crates. For a
+  crate from Git, the step first looks for license files further up in its
+  repository.
 
-If the package has no license file, the report labels the standard text and
-credits the authors in Cargo metadata, or links to the project if Cargo names
-no authors. The log names these crates too.
+Two licenses without an SPDX identifier are accepted with exactly one text each,
+pinned by checksum: `LicenseRef-Kimi-K2-Modified-MIT` and
+`LicenseRef-XZ-Utils-Public-Domain`. Any other text or `LicenseRef-` is refused.
 
 The Rust standard library section uses the active toolchain's
-`share/doc/rust/COPYRIGHT-library.html`. It keeps all in-tree entries and
-selects licenses for the listed crates using the same accepted list. License
-text comes from the document or the toolchain's own license files. For an
-MPL-2.0 entry with no text in either place, the action uses a checksum-verified
-copy of the standard text and lists the crate's author and exact source link.
-Reading these toolchain notices never uses the network.
+`share/doc/rust/COPYRIGHT-library.html` and never uses the network.
+
+### Clarify a crate's license text
+
+`licenses/about-clarify.toml` is optional. It can't allow a new license or change
+the license a crate declares.
+
+To point to a file in the package that automatic matching misses, pin its
+checksum:
+
+```toml
+[example-crate.clarify]
+license = "MIT"
+
+[[example-crate.clarify.files]]
+path = "LICENSE"
+checksum = "<SHA-256 of the file>"
+```
+
+For an expression with several licenses, set `license` on each file. `files`
+paths start at the crate root. `git` paths start at the root of the GitHub or
+GitLab repository and use the exact source commit. If Cargo doesn't record one,
+add a full hash as `override-git-commit`. If you pin a section with `start` and
+`end`, the report still carries the whole file.
+
+If the package has no such file, keep a copy under `licenses/` and say where it
+comes from. One copy can serve many crates:
+
+```toml
+[[text]]
+file = "wasmtime.txt"
+checksum = "<SHA-256 of the file>"
+license = "Apache-2.0 WITH LLVM-exception"
+repository = "https://github.com/bytecodealliance/wasmtime"
+commit = "<full commit hash>"
+path = "LICENSE"
+crates = ["cranelift-assembler-x64", "pulley-interpreter", "pulley-macros"]
+```
+
+The notices print the source. The step reads this file itself and never passes it
+to cargo-about.
+
+## What build tools link in
+
+| Program | Linked in | In the notices | How we know |
+|---|---|---|---|
+| Linux gnu, x86_64 and aarch64, linked by Zig | LLVM's libunwind and Zig's compiler-rt, which includes code ported from LLVM and musl. With C++ code also libc++ and libc++abi | All of them, always, with `linker: zig`. The texts come from the installed Zig | Read cargo-zigbuild 0.23.4: `linker_args.rs` replaces `-lgcc_s` with `-lunwind`. Built Rust programs with Zig 0.15.2 and 0.16.0: `_Unwind_*` and `__unw_*` are defined in the program and libgcc_s isn't needed. Built a C++ program with Zig 0.16.0 |
+| Linux gnu, x86_64, normal linker | No unwinder: the program loads `libgcc_s.so.1`. Start-up code of GCC and glibc | Nothing. GCC's `crtstuff.c` and `libgcc2.c` are under the GPL with the GCC Runtime Library Exception (read in the headers of GCC 14, not the exception's text) | Built with GCC 14, glibc 2.41, LLD and GNU ld. aarch64 with the normal linker isn't checked |
+| macOS arm64 | Nothing found | Nothing | Built with Rust 1.99: `_Unwind_*` is undefined and the program loads only `libSystem` |
+| Windows MSVC, `+crt-static` | Parts of Microsoft's C runtime | One fixed entry with links to Microsoft's terms | Rust's `libc` crate links `libcmt` with `crt-static`. Read in Microsoft's documentation only: static linking uses `libcmt`, `libvcruntime` and `libucrt` |
+| Windows MSVC, `msvc-runtime: dynamic` | Not the runtime | Nothing | Read in Microsoft's documentation only: such a program loads `vcruntime` and `ucrtbase` DLLs |
+
+The step can't tell before packaging whether a program has C++ code, so it always
+lists libc++ and libc++abi with `linker: zig`. In `check` mode it refuses a Linux
+gnu ZIP with a Rust program that contains LLVM's libunwind if `linker` is missing.
+It looks for libunwind's messages, which stay in a stripped program, and for a
+missing `libgcc_s`. Other files, such as programs without Rust code, aren't tested.
+
+For Windows the input decides, not the program's import table: notices are
+generated before the program is packaged.
+
+### glibc start-up code
+
+Zig compiles these files from glibc into a program. They are under
+LGPL-2.1-or-later. We read each header in Zig 0.15.2 and 0.16.0.
+
+| File | Permission to distribute linked programs without conditions | In the notices |
+|---|---|---|
+| `sysdeps/x86_64/start.S`, `start-2.33.S` | Yes | Nothing needed |
+| `sysdeps/aarch64/start.S` (glibc 2.34 and newer) | Yes | Nothing needed |
+| `sysdeps/aarch64/start-2.33.S` (glibc 2.33 and older) | **No** | Listed with the LGPL, its source, and the sentence that the program's source is public. Listed too if `target` has no glibc version |
+| `csu/abi-note.S`, `csu/elf-init-2.33.c` | Yes | Nothing needed |
+| `libc_nonshared`: `atexit.c`, `at_quick_exit.c`, `pthread_atfork.c`, `stack_chk_fail_local.c`, `io/*-2.32.c` | Yes | Nothing needed |
+| `csu/init.c` | **No** | Not in the program, see below |
+| `csu/static-reloc.c` (not used by Zig) | **No** | Not in the program, see below |
+| `crti.S`, `crtn.S` (not used by Zig; read in glibc 2.39 and 2.41) | Yes | Nothing needed |
+
+`csu/init.c` and `csu/static-reloc.c` have the plain LGPL header. They aren't in
+the program because the linker drops them (`--gc-sections`, which Rust sets). We
+checked the symbol tables of unstripped builds: x86_64 and aarch64 with Zig
+0.16.0, and x86_64 with LLD and GNU ld. Not checked: aarch64 linked natively with
+GNU ld, and C programs built without `--gc-sections`. A program linked without
+`--gc-sections` needs its own entry in `components.json`.
+
+## Crates that cargo-about leaves out
+
+cargo-about 0.9.3 drops a crate, and everything below it, if another crate
+declares it as an optional dependency for several targets with different versions.
+`keyring` 3.6.3 does this with `security-framework`, so macOS programs lost it.
+We also saw it drop `foldhash` below `serde_json` and don't know why.
+
+The step therefore compares cargo-about's list with `cargo tree` for the same
+target and features. It reads missing crates in a second run and refuses if one is
+still missing. Once a newer cargo-about lists them, `read_missing` in `notices.py`
+can go. Keep the comparison.
 
 ## Fix a failure
 
-- **Missing components or text:** Add `licenses/components.json` and the
-  named UTF-8 text files. Check paths and capitalization.
-- **Unaccepted license:** Use a dependency version with an accepted license,
-  or replace the dependency. For an SPDX `OR` expression, the generator can
-  choose an accepted alternative. Clarifications do not change this policy.
+- **Missing components or text:** Add `licenses/components.json` and the named
+  UTF-8 text files. Check paths and capitalization.
+- **A CortexKit crate has notices but no list:** Update the crate if a newer
+  version ships `licenses/components.json`. Otherwise its owner
+  [adds one](#set-up-a-crate-that-contains-other-peoples-work).
+- **Two crates list different licenses or texts:** Update both crates to versions
+  that agree.
+- **Unaccepted license:** Use a dependency version with an accepted license, or
+  replace the dependency. For an SPDX `OR` expression, the generator can choose an
+  accepted alternative. Clarifications don't change this policy.
+- **No text for a license, or LLVM exception text missing:** Add a checksummed
+  copy with `[[text]]`. For the LLVM exception it must contain both the Apache
+  license and the full exception.
+- **A crate lists or bundles code that the table doesn't know:** Check the crate's
+  C sources. List what its license text doesn't cover in `components.json`, and
+  propose an entry for `bundled.toml`.
+- **The ZIP contains LLVM's libunwind:** Set `linker: zig` in both steps.
 - **Missing or unreadable Rust copyright file:** Use the same complete Rust
-  toolchain for the build and both notices steps. It must supply
-  `share/doc/rust/COPYRIGHT-library.html` and the referenced license text under
+  toolchain for the build and both steps. It must supply
+  `share/doc/rust/COPYRIGHT-library.html` and the referenced license texts under
   the sysroot reported by `rustc --print sysroot`.
-- **LLVM exception text missing:** Use a crate release that includes both
-  the Apache license and the full LLVM exception in its license files, or has an
-  accepted alternative without the exception.
-- **MPL source unavailable:** Use a published crates.io version or a GitHub
-  or GitLab source whose exact commit can be linked. Check that the source
-  is available to recipients of the release.
-- **ZIP check failed:** Verify the file's location and use the same release
-  inputs for both steps. Regenerate and repackage rather than editing the
-  notices inside the archive.
+- **MPL source unavailable:** Use a published crates.io version or a GitHub or
+  GitLab source whose exact commit can be linked. Check that the source is
+  available to recipients of the release.
+- **ZIP check failed:** Verify the file's location and use the same inputs for
+  both steps. Regenerate and repackage rather than editing the notices.
 
-Dev and build dependencies are not listed. Workspace members, and crates with
-a CortexKit prefix and repository, are left out of the report. Cargo-about
-still checks their declared licenses while it resolves the dependency graph.
+Development and build dependencies aren't listed, except build dependencies that
+hold C code for a crate, such as `openssl-src`. cargo-about still checks the
+declared licenses of workspace members and CortexKit crates.

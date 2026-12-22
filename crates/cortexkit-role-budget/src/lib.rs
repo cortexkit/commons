@@ -29,6 +29,8 @@ pub const BUDGET_MEDIA_CAPABILITY: &str = "budget-media/v1";
 pub const BUDGET_CARD_WAIT_CAPABILITY: &str = "budget-card-wait/v1";
 /// Listed by owners that accept a `budget.verdict` without an estimate.
 pub const BUDGET_UNPRICED_CAPABILITY: &str = "budget-unpriced/v1";
+/// Listed by owners that also accept a `hold_id` without an estimate.
+pub const BUDGET_UNPRICED_EXTEND_CAPABILITY: &str = "budget-unpriced-extend/v1";
 pub const VERDICT: &str = "budget.verdict";
 pub const RELEASE: &str = "budget.release";
 pub const WITHDRAW: &str = "budget.withdraw";

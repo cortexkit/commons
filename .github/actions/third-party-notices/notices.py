@@ -2,6 +2,7 @@
 """Generate and verify third-party notices for a release archive."""
 
 import argparse
+import fnmatch
 import hashlib
 import io
 import json
@@ -22,6 +23,10 @@ from dataclasses import dataclass, field
 from html.parser import HTMLParser
 from pathlib import Path, PurePosixPath
 from urllib.parse import quote, urlsplit
+
+import buildtools
+from bundled import NOT_SHIPPED, BundledCode, compiled_code
+from common import Component, NoticesError, contained_file, public_build_note, text_file, web_url
 
 
 ACTION_DIR = Path(__file__).resolve().parent
@@ -51,7 +56,7 @@ ARCHIVES = {
         "f05a79c38eeffa45098091f6325682ef0801a1078b4e706e024585fa2bfb641b",
     ),
 }
-LLVM = "Apache-2.0 WITH LLVM-exception"
+LLVM = buildtools.LLVM
 APACHE = "Apache-2.0"
 # SPDX license-list-data v3.26.0, text/MPL-2.0.txt.
 MPL_SHA256 = "66a3107d5ad6a058aab753eaac2047ccb2ed0e39465dd0fe5844da3e300d5172"
@@ -72,8 +77,47 @@ only with respect to the Combined Software.
 """
 
 
-class NoticesError(Exception):
-    """An input or dependency that makes the release notices incomplete."""
+# Licenses without an SPDX identifier are accepted only with exactly this text.
+PINNED_LICENSES = {
+    "LicenseRef-Kimi-K2-Modified-MIT": "b280da6f496d75e0c5beb79b03520d190fce67dfe12f75cf3aadad8670839d93",
+    "LicenseRef-XZ-Utils-Public-Domain": "bcb02973ef6e87ea73d331b3a80df7748407f17efdb784b61b47e0e610d3bb5c",
+}
+# Wording that shows that a file contains the terms of a license. All phrases
+# must occur; the text is compared in lower case with single spaces.
+LICENSE_PHRASES = {
+    "MIT": ("permission is hereby granted, free of charge, to any person obtaining a copy",),
+    "MIT-0": ("permission is hereby granted, free of charge, to any person obtaining a copy",),
+    "BSL-1.0": ("boost software license",),
+    "Apache-2.0": ("apache license", "version 2.0", "licensed under the apache license"),
+    "BSD-2-Clause": ("redistribution and use in source and binary forms", "in binary form must reproduce"),
+    "BSD-3-Clause": ("redistribution and use in source and binary forms", "in binary form must reproduce", "endorse or promote"),
+    "ISC": ("with or without fee is hereby granted", "copyright notice and this permission notice appear in all copies"),
+    "0BSD": ("with or without fee is hereby granted",),
+    "Zlib": ("the origin of this software must not be misrepresented", "altered source versions"),
+    "Unicode-3.0": ("unicode", "data files", "permission is hereby granted, free of charge"),
+    "Unicode-DFS-2016": ("unicode", "data files", "permission is hereby granted, free of charge"),
+    "CC0-1.0": ("cc0 1.0 universal",),
+    "Unlicense": ("this is free and unencumbered software released into the public domain",),
+    "NCSA": ("deal with the software without restriction", "redistributions in binary form must reproduce"),
+    "OpenSSL": ("openssl project", "redistributions in binary form must reproduce"),
+    "MPL-2.0": ("mozilla public license", "2.0", "covered software"),
+    "CDLA-Permissive-2.0": ("community data license agreement", "permissive", "2.0"),
+    "OFL-1.1": ("sil open font license", "1.1", "font software"),
+    "HPND-sell-variant": ("permission to use, copy, modify, distribute, and sell this software",),
+    "IJG": ("independent jpeg group", "no warranty"),
+    "blessing": ("may you do good and not evil",),
+    "Artistic-2.0": ("the artistic license 2.0", "distributor fee"),
+    "Python-2.0": ("python software foundation license version 2", "retained in python alone or in any derivative version"),
+    "bzip2-1.0.6": ("libbzip2", "the origin of this software must not be misrepresented", "altered source versions"),
+}
+# Files with these endings are program code or data, whatever their name says.
+NOT_LICENSE_FILES = {
+    ".rs", ".c", ".cc", ".cpp", ".cxx", ".h", ".hh", ".hpp", ".hxx", ".m", ".mm", ".s", ".asm", ".inc", ".zig", ".go",
+    ".pm", ".py", ".pl", ".rb", ".sh", ".js", ".mjs", ".cjs", ".ts", ".tsx", ".jsx", ".java", ".kt", ".swift", ".cs", ".lua",
+    ".wat", ".wasm", ".wgsl", ".glsl", ".cmake", ".in", ".toml", ".json", ".yml", ".yaml", ".xml", ".lock", ".def",
+    ".png", ".svg", ".ico", ".gz", ".zst",
+}
+GNU_LICENSE = re.compile(r"\bGNU\s+(?:Lesser\s+|Library\s+|Affero\s+)?General\s+Public\s+License\b", re.I)
 
 
 @dataclass
@@ -81,6 +125,10 @@ class LicenseSelection:
     texts: dict[str, set[str]]
     unmatched: dict[str, str] | None = None
     standard: dict[str, tuple[str, ...]] = field(default_factory=dict)
+    # Where a text that isn't in the package comes from.
+    origins: dict[str, str] = field(default_factory=dict)
+    # Further license files in the package, such as those of bundled code.
+    extra: dict[str, str] = field(default_factory=dict)
 
 
 @dataclass
@@ -257,8 +305,8 @@ def install_cargo_about(directory, archive_cache=None):
     return binary
 
 
-def command(args, env=None):
-    result = subprocess.run(args, capture_output=True, encoding="utf-8", env=env)
+def command(args, env=None, cwd=None):
+    result = subprocess.run(args, capture_output=True, encoding="utf-8", env=env, cwd=cwd)
     if result.returncode:
         detail = result.stderr.strip() or result.stdout.strip()
         raise NoticesError(f"{args[0]} exited with code {result.returncode}:\n{detail}")
@@ -270,53 +318,83 @@ def load_toml(path):
         return tomllib.load(file)
 
 
-def contained_file(root, name):
-    path = Path(name)
-    if path.anchor or not path.parts or ".." in path.parts or "\\" in name:
-        raise NoticesError(f"path {name!r} must be relative to {root.name}/")
-    full_path = (root / path).resolve()
-    if not full_path.is_relative_to(root.resolve()):
-        raise NoticesError(f"path {name!r} points outside {root.name}/")
-    return full_path
+def load_components(path, root, accepted, features=None, declared=()):
+    """Read a components list. Text files are relative to the licenses/ directory `root`.
 
-
-def text_file(path):
-    if not path.is_file():
-        raise NoticesError(f"missing text file: {path}")
-    text = path.read_bytes().decode("utf-8")
-    if not text.strip():
-        raise NoticesError(f"empty text file: {path}")
-    return text
-
-
-def web_url(url):
-    parsed = urlsplit(url)
-    return parsed.scheme in {"http", "https"} and bool(parsed.hostname) and not parsed.username
-
-
-def load_components(directory, accepted):
-    path = directory / "components.json"
+    `features` are the enabled Cargo features of the crate that owns the list and
+    `declared` all features it has. A program's own list has neither.
+    """
     if not path.is_file():
         raise NoticesError(f"missing {path}; add a JSON array, or [] if there are no other components")
     entries = json.loads(path.read_text(encoding="utf-8"))
     if not isinstance(entries, list):
         raise NoticesError(f"{path} must contain a JSON array")
+    required = {"name", "version", "license", "source", "text_file"}
+    optional = {"feature", "declared_at", "file", "public_source"}
     components = set()
     for index, entry in enumerate(entries, start=1):
-        fields = {"name", "version", "license", "source", "text_file"}
-        if (not isinstance(entry, dict) or set(entry) != fields
+        if (not isinstance(entry, dict) or not required <= set(entry) <= required | optional
                 or not all(isinstance(value, str) and value.strip() for value in entry.values())):
-            raise NoticesError(f"{path} entry {index} needs nonempty strings: {', '.join(sorted(fields))}")
+            raise NoticesError(f"{path} entry {index} needs nonempty strings: {', '.join(sorted(required))}; "
+                               f"optional: {', '.join(sorted(optional))}")
         name, version, license_id, source, name_on_disk = (entry[key] for key in (
             "name", "version", "license", "source", "text_file"
         ))
-        if license_id not in accepted:
-            raise NoticesError(f"{name} {version}: license {license_id} is not accepted")
-        if not web_url(source):
-            raise NoticesError(f"{name} {version}: source must be an HTTP(S) URL")
-        text = text_file(contained_file(directory, name_on_disk))
-        components.add((name, version, license_id, source, text))
+        label = f"{name} {version}"
+        feature = entry.get("feature")
+        if feature is not None and features is None:
+            raise NoticesError(f"{path}: {label}: feature is only for the list of a crate in the dependency graph")
+        if feature is not None and feature not in declared:
+            raise NoticesError(f"{path}: {label}: the crate has no Cargo feature {feature}")
+        single_file = license_id == buildtools.LGPL and "file" in entry
+        if license_id not in accepted and license_id not in PINNED_LICENSES and not single_file:
+            hint = "; only a single file can be listed, with file and public_source" if license_id == buildtools.LGPL else ""
+            raise NoticesError(f"{label}: license {license_id} is not accepted{hint}")
+        for key in ("source", "declared_at", "public_source"):
+            if key in entry and not web_url(entry[key]):
+                raise NoticesError(f"{label}: {key} must be an HTTP(S) URL")
+        if single_file != ("public_source" in entry):
+            raise NoticesError(f"{label}: public_source belongs to a single file under {buildtools.LGPL}, which needs it")
+        path_on_disk = contained_file(root, name_on_disk)
+        text = text_file(path_on_disk)
+        if license_id in PINNED_LICENSES and hashlib.sha256(path_on_disk.read_bytes()).hexdigest() != PINNED_LICENSES[license_id]:
+            raise NoticesError(f"{label}: {name_on_disk} is not the text accepted as {license_id}")
+        if license_id == "OFL-1.1" and not (has_license_text("OFL-1.1", text) and re.search(r"(?im)^.*copyright\b.*\d{4}.*$", text)):
+            raise NoticesError(f"{label}: {name_on_disk} needs the font's copyright line and the full OFL-1.1 text")
+        if single_file and not ("GNU LESSER GENERAL PUBLIC LICENSE" in text and "END OF TERMS AND CONDITIONS" in text):
+            raise NoticesError(f"{label}: {name_on_disk} needs the full text of the GNU Lesser General Public License")
+        if feature is not None and feature not in features:
+            continue
+        notes = (public_build_note("this program", entry["public_source"], entry["file"]),) if single_file else ()
+        components.add(Component(name, version, license_id, source, text, file=entry.get("file", ""),
+                                 declared_at=entry.get("declared_at", ""), notes=notes))
     return sorted(components)
+
+
+def merge_components(lists):
+    """Combine lists of (owner, components). Return each component once, with its owners."""
+    owners = defaultdict(list)
+    chosen = {}
+    terms = {}
+    for owner, components in lists:
+        by_version = defaultdict(set)
+        for component in components:
+            by_version[component.name, component.version].add((component.license, component.text))
+        for key, value in by_version.items():
+            first, expected = terms.setdefault(key, (owner, value))
+            if value != expected:
+                raise NoticesError(f"{' '.join(key)}: {first} and {owner} list different licenses or texts for it")
+        for component in components:
+            if owner not in owners[component.terms]:
+                owners[component.terms].append(owner)
+            chosen[component.terms] = min(component, chosen.get(component.terms, component))
+    return [(component, tuple(owners[component.terms])) for component in sorted(chosen.values())]
+
+
+def has_license_text(license_id, text):
+    phrases = LICENSE_PHRASES.get(license_id)
+    normalized = " ".join(text.lower().split())
+    return phrases is not None and all(phrase in normalized for phrase in phrases)
 
 
 def expression_tokens(expression):
@@ -462,11 +540,40 @@ def load_standard_library(policy):
     return version[1], resolved
 
 
+def load_shared_texts(path, entries, accepted):
+    """Read [[text]] entries: checksummed copies in licenses/ for crates that carry no license file."""
+    fields = {"file", "checksum", "license", "repository", "commit", "path", "crates"}
+    texts = defaultdict(list)
+    for index, entry in enumerate(entries, start=1):
+        where = f"{path}: text {index}"
+        strings = fields - {"crates"}
+        if (not isinstance(entry, dict) or set(entry) != fields
+                or not all(isinstance(entry[key], str) and entry[key].strip() for key in strings)
+                or not isinstance(entry["crates"], list) or not entry["crates"]
+                or not all(isinstance(name, str) and name for name in entry["crates"])):
+            raise NoticesError(f"{where} needs {', '.join(sorted(fields))}")
+        if entry["license"] not in accepted:
+            raise NoticesError(f"{where}: license {entry['license']} is not accepted")
+        if not web_url(entry["repository"]) or not re.fullmatch(r"[0-9a-f]{40}", entry["commit"]):
+            raise NoticesError(f"{where}: repository must be an HTTP(S) URL and commit a full Git commit hash")
+        text_path = contained_file(path.parent, entry["file"])
+        text = text_file(text_path)
+        if hashlib.sha256(text_path.read_bytes()).hexdigest() != entry["checksum"].lower():
+            raise NoticesError(f"{where}: checksum mismatch for {entry['file']}")
+        origin = f"{link('repository', entry['repository'])}, commit {entry['commit']}, {inline(entry['path'])}"
+        for crate in entry["crates"]:
+            texts[crate].append((entry["license"], text, origin))
+    return texts
+
+
 def load_clarifications(path, accepted):
     if not path.exists():
         return {}
     clarifications = {}
-    for crate, config in load_toml(path).items():
+    configuration = load_toml(path)
+    # A crate named "text" would be a table, not an array of tables.
+    shared = configuration.pop("text") if isinstance(configuration.get("text"), list) else []
+    for crate, config in configuration.items():
         if not isinstance(config, dict) or set(config) != {"clarify"}:
             raise NoticesError(f"{path}: {crate}: only [crate.clarify] entries are allowed")
         clarification = config["clarify"]
@@ -495,6 +602,8 @@ def load_clarifications(path, accepted):
                 if license_id is not None and license_id not in accepted:
                     raise NoticesError(f"{path}: {crate}: license {license_id} is not accepted")
         clarifications[crate] = clarification
+    for crate, texts in load_shared_texts(path, shared, accepted).items():
+        clarifications.setdefault(crate, {})["shared"] = texts
     return clarifications
 
 
@@ -592,16 +701,22 @@ def clarified_git_text(package, clarification, filename):
 
 
 def clarification_texts(package, license_id, clarifications):
+    """Return the clarified texts for a license, each with a note on its origin if it isn't in the package."""
     for entries in clarifications:
         clarification = entries.get(package["name"])
         if not clarification:
             continue
-        expression = clarification["license"]
         declared = package.get("license") or ""
-        if expression_tokens(expression) != expression_tokens(declared):
+        texts = {}
+        for shared_license, text, origin in clarification.get("shared", ()):
+            if shared_license not in expression_tokens(declared):
+                raise NoticesError(f"{crate_label(package)}: a text for {shared_license} may not change license {declared!r}")
+            if shared_license == license_id:
+                texts[text] = origin
+        expression = clarification.get("license")
+        if expression is not None and expression_tokens(expression) != expression_tokens(declared):
             raise NoticesError(f"{crate_label(package)}: clarification may not change license "
                                f"{declared!r} to {expression!r}")
-        texts = set()
         for field in ("files", "git"):
             for file in clarification.get(field, []):
                 if file.get("license", expression) != license_id:
@@ -621,10 +736,34 @@ def clarification_texts(package, license_id, clarifications):
                 if not trimmed.strip() or hashlib.sha256(trimmed).hexdigest() != file["checksum"].lower():
                     raise NoticesError(f"{crate_label(package)}: clarification checksum mismatch for {filename}")
                 # Ship the complete file even if the checksum identifies only one section.
-                texts.add(text)
+                texts.setdefault(text, "")
         if texts:
             return texts
-    return set()
+    return {}
+
+
+LICENSE_NAME = re.compile(
+    r"(?:licen[cs]es?|copying|unlicense|copyrights?|(?:llvm[-_. ]?)?exception)(?:$|[-_. ])", re.I
+)
+OWN_COPYRIGHT = re.compile(r"cortexkit|ufuk altinok", re.I)
+
+
+def plain_license_name(name):
+    """Tell whether a file name is one that a crate uses for its own license."""
+    stem = re.sub(r"\.(?:txt|md|rst)$", "", name.lower())
+    return re.fullmatch(r"(?:licen[cs]e|copying|unlicense)|licen[cs]e[-_.](?:mit|apache(?:-2\.0)?)", stem) is not None
+
+
+def is_renamed_fork(package):
+    """Tell whether the crate's authors or its own license file name only people outside CortexKit."""
+    authors = package.get("authors") or []
+    if authors and not any(OWN_COPYRIGHT.search(author) for author in authors):
+        return True
+    holders = []
+    for path in crate_root(package).iterdir():
+        if path.is_file() and plain_license_name(path.name):
+            holders += re.findall(r"(?im)^\W*copyright\b.*\d{4}.*$", path.read_text(encoding="utf-8", errors="replace"))
+    return bool(holders) and not any(OWN_COPYRIGHT.search(line) for line in holders)
 
 
 def owned(package, members):
@@ -633,24 +772,78 @@ def owned(package, members):
     repository = urlsplit(package.get("repository") or "")
     return (package["name"].startswith(("cortexkit-", "subc-", "ck-"))
             and repository.hostname == "github.com"
-            and repository.path.lower().startswith("/cortexkit/"))
+            and repository.path.lower().startswith("/cortexkit/")
+            # A renamed fork is somebody else's work.
+            and not is_renamed_fork(package))
 
 
-def package_license_files(package, matches):
+def foreign_notice_files(root):
+    """Find files in a CortexKit crate that look like licenses or notices of other people's work."""
+    own_texts = {path.read_bytes() for path in root.iterdir() if path.is_file() and plain_license_name(path.name)}
+    names = re.compile(r"(?:licen[cs]es?|copying|notices?|third[-_ ]?party)(?:$|[-_. ])", re.I)
+    found = set()
+    for folder, dirs, files in os.walk(root):
+        directory = Path(folder)
+        # A directory with its own Cargo.toml is another package.
+        dirs[:] = sorted(name for name in dirs if name.lower() not in NOT_SHIPPED
+                         and not (directory / name / "Cargo.toml").is_file())
+        relative = directory.relative_to(root)
+        named = next((Path(*relative.parts[:index + 1]) for index, part in enumerate(relative.parts)
+                      if names.match(part)), None)
+        for name in files:
+            if Path(name).suffix.lower() in NOT_LICENSE_FILES:
+                continue
+            if named is not None:
+                found.add(named.as_posix() + "/")
+            elif names.match(name) and (directory / name).read_bytes() not in own_texts:
+                found.add((relative / name).as_posix())
+    return sorted(found)
+
+
+def owned_components(package, features, accepted):
+    root = crate_root(package)
+    path = root / "licenses" / "components.json"
+    if path.is_file():
+        return load_components(path, path.parent, accepted, features, package.get("features") or {})
+    files = foreign_notice_files(root)
+    if files:
+        raise NoticesError(
+            f"{crate_label(package)}: this CortexKit crate has files that look like other people's licenses or notices "
+            f"({', '.join(files)}) but no licenses/components.json, so the notices would not name that work. Add "
+            "licenses/components.json with one entry for each part, put the license texts next to it, and include "
+            "both in the published package. Use [] if none of it reaches a program"
+        )
+    return []
+
+
+def repository_license_files(root):
+    """Return license files above a crate, up to the top of its Git checkout."""
+    if (root / ".git").exists():
+        return []
+    for parent in root.parents:
+        found = [path for path in parent.iterdir() if path.is_file() and LICENSE_NAME.match(path.name)
+                 and path.suffix.lower() not in NOT_LICENSE_FILES]
+        if found or (parent / ".git").exists():
+            return found
+    return []
+
+
+def package_license_files(package, matches, ignored=()):
+    """Map license files to their text, or to None if unreadable. Nested files belong to bundled code."""
     root = crate_root(package)
     candidates = set()
-    license_name = re.compile(
-        r"(?:licen[cs]es?|copying|unlicense|copyrights?|(?:llvm[-_. ]?)?exception)(?:$|[-_. ])", re.I
-    )
     for folder, dirs, files in os.walk(root):
         dirs[:] = [name for name in dirs if name not in {".git", "target"}]
         directory = Path(folder)
-        license_dir = any(license_name.match(part) for part in directory.relative_to(root).parts)
+        parts = directory.relative_to(root).parts
+        license_dir = any(LICENSE_NAME.match(part) for part in parts)
         for name in files:
-            if license_dir or license_name.match(name):
+            if Path(name).suffix.lower() in NOT_LICENSE_FILES:
+                continue
+            if license_dir or LICENSE_NAME.match(name) or parts and re.match(r"notices?(?:$|[-_. ])", name, re.I):
                 candidates.add(directory / name)
         candidates.update(directory / name for name in dirs
-                          if license_name.match(name) and (directory / name).is_symlink())
+                          if LICENSE_NAME.match(name) and (directory / name).is_symlink())
     # Cargo can declare nonstandard file names. cargo-about can also discover
     # license text in a file without a license-like name.
     if package.get("license_file"):
@@ -660,9 +853,14 @@ def package_license_files(package, matches):
             candidate = root / match["source_path"]
             if candidate.resolve().is_relative_to(root) and candidate.is_file():
                 candidates.add(candidate)
+    candidates = {path for path in candidates
+                  if not any(fnmatch.fnmatchcase(path.relative_to(root).as_posix(), pattern) for pattern in ignored)}
+    from_repository = set()
+    if (package.get("source") or "").startswith("git+") and not any(is_own_file(root, path) for path in candidates):
+        from_repository = set(repository_license_files(root))
     files = {}
-    for path in sorted(candidates):
-        if path.is_file() and path.resolve().is_relative_to(root):
+    for path in sorted(candidates | from_repository):
+        if path.is_file() and (path in from_repository or path.resolve().is_relative_to(root)):
             data = path.read_bytes()
             try:
                 files[path] = data.decode("utf-8")
@@ -673,7 +871,36 @@ def package_license_files(package, matches):
     return files
 
 
-def selected_texts(package, matches, accepted, clarifications):
+def is_own_file(root, path):
+    """Tell whether a license file is about the crate itself, not about code bundled in a subdirectory."""
+    if not path.is_relative_to(root):
+        return True
+    return all(LICENSE_NAME.match(part) for part in path.relative_to(root).parts[:-1])
+
+
+def is_unselected_alternative(path, text, expression, selected):
+    """Tell whether a file holds a license of the crate's expression that wasn't chosen."""
+    stem = re.sub(r"[\s_.-]+", "-", re.sub(r"\.(?:txt|md)$", "", path.name.lower()))
+    stem = re.sub(r"^(?:licen[cs]e|copying)-", "", stem)
+    tokens = {token for token in expression_tokens(expression) if token not in {"AND", "OR", "(", ")"}}
+
+    def names(license_id):
+        dashed = re.sub(r"[\s.]+", "-", license_id.lower())
+        return dashed == stem or dashed.startswith(stem + "-") or stem.startswith(dashed + "-")
+
+    def matches(license_id):
+        gnu = re.match(r"[AL]?GPL-", license_id)
+        return names(license_id) or bool(GNU_LICENSE.search(text) if gnu else has_license_text(license_id, text))
+
+    return any(matches(token) for token in tokens - selected) and not any(matches(token) for token in selected)
+
+
+def selected_texts(package, matches, accepted, clarifications, ignored=(), provided=frozenset()):
+    """Choose the license texts to print for a crate.
+
+    `ignored` are files that the table of bundled code lists elsewhere or rules out.
+    `provided` are licenses whose text that table prints as a component of its own.
+    """
     groups = defaultdict(list)
     for match in matches:
         groups[match["id"]].append(match)
@@ -684,51 +911,83 @@ def selected_texts(package, matches, accepted, clarifications):
             groups[LLVM] = groups.pop(APACHE)
         else:
             raise NoticesError(f"{crate_label(package)}: cannot verify an accepted selection for {expression}")
+    selected = set(groups)
 
-    files = package_license_files(package, matches)
+    root = crate_root(package)
+    files = package_license_files(package, matches, ignored)
+    if any(not path.is_relative_to(root) for path in files):
+        # Use the repository's license files only if they contain a chosen license.
+        if not any(text and has_license_text(APACHE if license_id == LLVM else license_id, text)
+                   for path, text in files.items() if not path.is_relative_to(root) for license_id in selected):
+            files = {path: text for path, text in files.items() if path.is_relative_to(root)}
     license_texts = {}
+    origins = {}
     for license_id, options in sorted(groups.items()):
         if license_id not in accepted:
             raise NoticesError(f"{crate_label(package)}: license {license_id} is not accepted")
         detected = {option["text"] for option in options if option["source_path"] is not None}
         texts = {text for text in files.values() if text in detected and text.strip()}
-        if not texts:
-            texts = clarification_texts(package, license_id, clarifications)
+        in_package = bool(texts)
+        clarified = {}
+        if not in_package or license_id == LLVM:
+            clarified = clarification_texts(package, license_id, clarifications)
+        if not in_package:
+            texts = set(clarified)
+            origins.update({text: origin for text, origin in clarified.items() if origin})
         if license_id == LLVM:
-            exceptions = llvm_exception_files(files.values())
+            sources = [*files.values(), *clarified]
+            exceptions = llvm_exception_files(sources)
             if not exceptions:
-                raise NoticesError(f"{crate_label(package)}: {LLVM} requires the complete LLVM exception "
-                                   "in the package's license files")
-            if not texts and not package_has_apache_text(files.values(), options):
-                raise NoticesError(f"{crate_label(package)}: {LLVM} requires Apache-2.0 text "
-                                   "in the package's license files")
+                raise NoticesError(f"{crate_label(package)}: {LLVM} requires the complete LLVM exception in the "
+                                   "package's license files or in a checksummed text in licenses/about-clarify.toml")
+            if not in_package and not package_has_apache_text(sources, options):
+                raise NoticesError(f"{crate_label(package)}: {LLVM} requires Apache-2.0 text in the "
+                                   "package's license files or in a checksummed text in licenses/about-clarify.toml")
             if texts:
                 texts |= exceptions
+                origins.update({text: clarified[text] for text in exceptions - set(files.values()) if clarified.get(text)})
         license_texts[license_id] = texts
+    for license_id in provided & set(license_texts):
+        if not license_texts[license_id]:
+            del license_texts[license_id]
 
+    relative = {path: Path(os.path.relpath(path, root)).as_posix() for path in files}
     if all(license_texts.values()):
-        return LicenseSelection(license_texts)
-    if files:
-        unmatched = {}
+        printed = {text for texts in license_texts.values() for text in texts}
+        extra = {relative[path]: text for path, text in files.items()
+                 if text and text.strip() and text not in printed
+                 and NOT_SHIPPED.isdisjoint(part.lower() for part in Path(relative[path]).parts)
+                 and not (is_own_file(root, path) and is_unselected_alternative(path, text, expression, selected))}
+        return LicenseSelection(license_texts, origins=origins, extra=extra)
+    own = {path for path in files if is_own_file(root, path)}
+    if own:
         for path, text in files.items():
-            name = Path(os.path.relpath(path, crate_root(package))).as_posix()
             if text is None:
-                raise NoticesError(f"{crate_label(package)}: package license file is not readable: {name}")
-            unmatched[name] = text
+                raise NoticesError(f"{crate_label(package)}: package license file is not readable: {relative[path]}")
+        # With one license, the package's own files are about it. With several, each needs proof.
+        for license_id in sorted(license_texts):
+            if (len(groups) > 1 and not license_texts[license_id] and license_id != LLVM
+                    and not any(has_license_text(license_id, text) for text in files.values())):
+                raise NoticesError(f"{crate_label(package)}: its license {expression} includes {license_id}, but the "
+                                   f"package has no text for {license_id}; add a checksummed text in "
+                                   "licenses/about-clarify.toml")
+        unmatched = {relative[path]: text for path, text in files.items()}
         print(f"{crate_label(package)}: using all package license files: {', '.join(sorted(unmatched))}",
               file=sys.stderr)
-        return LicenseSelection(license_texts, unmatched=unmatched)
+        return LicenseSelection(license_texts, unmatched=unmatched, origins=origins)
 
     standard = {}
     for license_id, options in sorted(groups.items()):
-        if not license_texts[license_id]:
+        if license_id in license_texts and not license_texts[license_id]:
             license_texts[license_id] = {option["text"] for option in options if option["source_path"] is None}
             if not license_texts[license_id]:
                 raise NoticesError(f"{crate_label(package)}: no standard text for {license_id}; "
                                    "add a checksummed entry in licenses/about-clarify.toml")
             standard[license_id] = tuple(sorted(set(package.get("authors") or [])))
     print(f"{crate_label(package)}: no package license file; showing the standard text", file=sys.stderr)
-    return LicenseSelection(license_texts, standard=standard)
+    return LicenseSelection(license_texts, standard=standard, origins=origins,
+                            extra={relative[path]: text for path, text in files.items()
+                                   if text and NOT_SHIPPED.isdisjoint(part.lower() for part in Path(relative[path]).parts)})
 
 
 def llvm_exception_files(files):
@@ -754,42 +1013,177 @@ def package_has_apache_text(files, options):
                for expected in bodies for text in files if text)
 
 
+@dataclass
+class Graph:
+    """The crates that Cargo resolves for the program, without build and development dependencies."""
+
+    packages: dict = field(default_factory=dict)
+    matches: dict = field(default_factory=lambda: defaultdict(list))
+    owned: dict = field(default_factory=dict)
+    features: dict = field(default_factory=lambda: defaultdict(set))
+    repositories: set = field(default_factory=set)
+    # Build dependencies such as openssl-src that hold C code for a crate in the program.
+    sources: dict = field(default_factory=dict)
+
+
+def cargo_options(features, no_default_features):
+    result = []
+    for feature in re.split(r"[,\s]+", features.strip()):
+        if feature:
+            result += ["--features", feature]
+    if no_default_features:
+        result.append("--no-default-features")
+    return result
+
+
+def run_cargo_about(about, manifest, options, output, config, target=None):
+    args = [about, "about", "--color", "never", "generate", "--locked", "--fail",
+            "--format", "json", "--config", config, "--manifest-path", manifest, "--output-file", output]
+    if target is not None:
+        args += ["--target", target]
+    command([*args, *options])
+    return json.loads(output.read_text(encoding="utf-8"))
+
+
+def cargo_tree(manifest, target, options):
+    """Return (name, version) of every crate that Cargo itself lists for this build."""
+    lines = command(["cargo", "tree", "--locked", "--color", "never", "--manifest-path", manifest, "--target", target,
+                     "--edges", "normal", "--prefix", "none", "--format", "{p}", *options]).stdout.splitlines()
+    crates = set()
+    for line in filter(str.strip, lines):
+        match = re.match(r"(\S+) v(\S+)(?: |$)", line)
+        if not match:
+            raise NoticesError(f"cannot read this line of cargo tree: {line}")
+        crates.add((match[1], match[2]))
+    if not crates:
+        raise NoticesError(f"cargo tree lists no crates for {manifest}")
+    return crates
+
+
+def package_key(package):
+    return package["name"], package["version"]
+
+
 def cargo_licenses(about, manifests, target, features, no_default_features):
+    graph = Graph()
+    options = cargo_options(features, no_default_features)
     members = set()
+    everything = []
+    build_sources = defaultdict(set)
     for manifest in manifests:
+        # Cargo combines the features that all kinds of dependencies ask for, on
+        # the way to this list. So it can have more features than the build,
+        # never fewer.
         metadata = json.loads(command([
-            "cargo", "metadata", "--format-version", "1", "--locked", "--no-deps",
-            "--manifest-path", manifest,
+            "cargo", "metadata", "--format-version", "1", "--locked", "--filter-platform", target,
+            "--manifest-path", manifest, *options,
         ]).stdout)
         ids = set(metadata["workspace_members"])
-        members.update(Path(package["manifest_path"]).resolve() for package in metadata["packages"]
-                       if package["id"] in ids)
+        everything.append(metadata)
+        for package in metadata["packages"]:
+            path = Path(package["manifest_path"]).resolve()
+            if package["id"] in ids:
+                members.add(path)
+            if path == manifest and package.get("repository"):
+                graph.repositories.add(package["repository"])
+        for node in metadata["resolve"]["nodes"]:
+            graph.features[node["id"]].update(node["features"])
+            build_sources[node["id"]].update(
+                dependency["pkg"] for dependency in node["deps"]
+                if any(kind["kind"] == "build" for kind in dependency["dep_kinds"]))
 
-    packages = {}
-    matches = defaultdict(list)
+    def add(item_package, licenses):
+        package_id = item_package["id"]
+        if owned(item_package, members):
+            graph.owned[package_id] = item_package
+            return
+        graph.packages[package_id] = item_package
+        graph.matches[package_id] += [match for match in licenses
+                                      if any(user["crate"]["id"] == package_id for user in match["used_by"])]
+
+    policy = load_toml(ACTION_DIR / "about.toml")["accepted"]
     with tempfile.TemporaryDirectory(prefix="cargo-notices-") as temporary:
         output = Path(temporary) / "about.json"
-        for manifest in manifests:
-            args = [about, "about", "--color", "never", "generate", "--locked", "--fail",
-                    "--format", "json", "--target", target, "--config", ACTION_DIR / "about.toml",
-                    "--manifest-path", manifest, "--output-file", output]
-            for feature in re.split(r"[,\s]+", features.strip()):
-                if feature:
-                    args += ["--features", feature]
-            if no_default_features:
-                args.append("--no-default-features")
-            command(args)
-            result = json.loads(output.read_text(encoding="utf-8"))
+        for manifest, metadata in zip(manifests, everything):
+            result = run_cargo_about(about, manifest, options, output, ACTION_DIR / "about.toml", target)
             for item in result["crates"]:
-                package = item["package"]
-                if not owned(package, members):
-                    packages[package["id"]] = package
-            for match in result["licenses"]:
-                for user in match["used_by"]:
-                    package_id = user["crate"]["id"]
-                    if package_id in packages:
-                        matches[package_id].append(match)
-    return packages, matches
+                add(item["package"], result["licenses"])
+            missing = (cargo_tree(manifest, target, options)
+                       - {package_key(item["package"]) for item in result["crates"]})
+            if missing:
+                for package, licenses in read_missing(about, missing, metadata, policy):
+                    add(package, licenses)
+    by_id = {package["id"]: package for metadata in everything for package in metadata["packages"]}
+    graph.sources = {source: by_id[source] for package_id in {**graph.packages, **graph.owned}
+                     for source in build_sources[package_id] if by_id[source]["name"].endswith("-src")}
+    unknown = [crate_label(package) for package_id, package in {**graph.packages, **graph.owned}.items()
+               if package_id not in graph.features]
+    if unknown:
+        raise NoticesError(f"cargo metadata does not list {', '.join(sorted(unknown))}")
+    return graph
+
+
+def read_missing(about, missing, metadata, policy):
+    """Read the crates that cargo-about leaves out although Cargo builds them.
+
+    cargo-about 0.9.3 evaluates targets and features itself and drops some
+    dependencies, together with everything below them. One cause is an optional
+    dependency that a crate declares for several targets with different
+    versions. A small package that depends on the missing crates directly makes
+    cargo-about list them.
+    """
+    names = crate_names(missing)
+    packages = {package_key(package): package for package in metadata["packages"] if package_key(package) in missing}
+    if len(packages) != len(missing):
+        raise NoticesError(f"{names}: cargo tree lists this for the build, but cargo metadata doesn't")
+    # Dependencies for other targets may have licenses that aren't accepted.
+    # They aren't used, and the missing crates are checked against the policy later.
+    tokens = {" ".join(token.split()) for package in metadata["packages"]
+              for token in expression_tokens(package.get("license") or "")}
+    others = sorted(tokens - set(policy) - {"AND", "OR", "(", ")"})
+    root = Path(metadata["workspace_root"])
+    target = Path(metadata["target_directory"])
+    # Cargo reads its configuration, such as a replaced registry, from the
+    # directories above a package. So this one must be inside the project.
+    parent = target if target.is_relative_to(root) else root
+    parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="cargo-notices-", dir=parent) as temporary:
+        probe = Path(temporary)
+        (probe / "src").mkdir()
+        (probe / "src/lib.rs").touch()
+        dependencies = "".join(
+            f"missing-{index} = {{ package = {json.dumps(package['name'])}, path = {json.dumps(str(crate_root(package)))} }}\n"
+            for index, package in enumerate(packages.values()))
+        (probe / "Cargo.toml").write_text(
+            '[workspace]\n[package]\nname = "missing-crates"\nversion = "0.0.0"\nedition = "2021"\nlicense = "MIT"\n'
+            f"[dependencies]\n{dependencies}", encoding="utf-8")
+        # Cargo keeps the locked versions of the crates below these.
+        (probe / "Cargo.lock").write_bytes((root / "Cargo.lock").read_bytes())
+        config = probe / "about.toml"
+        config.write_text(f"accepted = {json.dumps([*policy, *others])}\n"
+                          "ignore-build-dependencies = true\nignore-dev-dependencies = true\n", encoding="utf-8")
+        try:
+            command(["cargo", "metadata", "--format-version", "1", "--manifest-path", probe / "Cargo.toml"], cwd=probe)
+            result = run_cargo_about(about, probe / "Cargo.toml", [], probe / "about.json", config)
+        except NoticesError as error:
+            raise NoticesError(f"{names}: cargo tree lists this for the build, but cargo-about leaves it out and "
+                               f"cannot read it directly either: {error}") from error
+    found = []
+    for key, package in packages.items():
+        path = Path(package["manifest_path"]).resolve()
+        ids = {item["package"]["id"] for item in result["crates"]
+               if Path(item["package"]["manifest_path"]).resolve() == path}
+        if not ids:
+            raise NoticesError(f"{crate_names([key])}: cargo tree lists this for the build, but cargo-about doesn't, "
+                               "so the notices would leave it out")
+        licenses = [{**match, "used_by": [{"crate": {"id": package["id"]}}]} for match in result["licenses"]
+                    if any(user["crate"]["id"] in ids for user in match["used_by"])]
+        found.append((package, licenses))
+    return found
+
+
+def crate_names(keys):
+    return ", ".join(f"{name} {version}" for name, version in sorted(keys))
 
 
 def inline(text):
@@ -847,17 +1241,26 @@ def render_standard_library(entries, printed, mpl):
     return "".join(result)
 
 
-def render(program, packages, matches, components, accepted, clarifications, std):
+def render(program, graph, components, accepted, clarifications, std, bundled):
     groups = defaultdict(set)
     mpl = set()
     notices = defaultdict(set)
     unmatched = []
-    for package_id, package in sorted(packages.items()):
-        if not matches[package_id]:
+    extra = []
+    for package_id, package in sorted(graph.packages.items()):
+        matches = graph.matches[package_id]
+        if not matches:
             declared = package.get("license") or "not declared"
             raise NoticesError(f"{crate_label(package)}: cargo-about produced no text for {declared}")
         library = (package["name"], package["version"], crate_page(package))
-        selection = selected_texts(package, matches[package_id], accepted, clarifications)
+        provided = frozenset(part.license for part in bundled.components(package, graph.features[package_id]))
+        selection = selected_texts(package, matches, accepted, clarifications, bundled.ignored(package), provided)
+        if selection.extra:
+            extra.append((library, sorted(selection.extra.items())))
+            for filename, text in selection.extra.items():
+                if GNU_LICENSE.search(text) and bundled.entry(package) is None:
+                    warn(f"{crate_label(package)}: {filename} names a GNU license; check whether that code is in "
+                         "the program")
         package_texts = set()
         if selection.unmatched is not None:
             declared = package.get("license") or " AND ".join(sorted(selection.texts))
@@ -867,7 +1270,8 @@ def render(program, packages, matches, components, accepted, clarifications, std
             authors = selection.standard.get(license_id)
             for text in texts:
                 if text not in package_texts:
-                    groups[license_id, text].add((*library, authors or (), authors is not None))
+                    groups[license_id, text].add((*library, authors or (), authors is not None,
+                                                  selection.origins.get(text, "")))
             if license_id == "MPL-2.0":
                 mpl.add((*library[:2], mpl_source(package)))
             if license_id in {APACHE, LLVM}:
@@ -881,8 +1285,10 @@ def render(program, packages, matches, components, accepted, clarifications, std
     printed = {}
     for (license_id, text), libraries in sorted(groups.items()):
         rust.append(f"### {license_id}\n\n")
-        for name, version, url, authors, fallback in sorted(libraries):
+        for name, version, url, authors, fallback, origin in sorted(libraries):
             rust.append(f"- {link(name, url)} {inline(version)}\n")
+            if origin:
+                rust.append(f"  This package has no such license file. The text comes from the {origin}.\n")
             if fallback:
                 holders = (inline(", ".join(authors)) if authors
                            else f"the authors of {inline(name)}, {link('repository', url)}")
@@ -893,27 +1299,126 @@ def render(program, packages, matches, components, accepted, clarifications, std
         rust.append(f"### {inline(declared)}\n\n- {link(name, url)} {inline(version)}\n\n")
         for filename, text in files:
             rust.append(f"{inline(filename)}\n\n" + render_license_text(text, printed))
+    if extra:
+        rust.append("### Further license files in these packages\n\n")
+        for (name, version, url), files in sorted(extra):
+            for filename, text in files:
+                rust.append(f"- {link(name, url)} {inline(version)}: {inline(filename)}\n\n"
+                            + render_license_text(text, printed))
     if notices:
         rust.append("### Apache notices\n\n")
         for (name, version, url), records in sorted(notices.items()):
             for filename, text in sorted(records):
                 rust.append(f"- {link(name, url)} {inline(version)}: {filename}\n\n" + fenced(text))
 
+    other = render_components(components, printed, mpl)
+    if std is None:
+        return components_only(program, other, mpl)
     rust_version, entries = std
     stdlib = render_standard_library(entries, printed, mpl)
-    other = []
-    for name, version, license_id, url, text in components:
-        if license_id == "MPL-2.0":
-            mpl.add((name, version, url))
-        other.append(f"- {link(name, url)} {inline(version)} — {license_id}\n\n")
-        other.append(render_license_text(text, printed))
     template = string.Template((ACTION_DIR / "notices.md.tmpl").read_text(encoding="utf-8"))
     return template.substitute(
         program=inline(program), rust="".join(rust) or "None.\n",
         rust_version=inline(rust_version), stdlib=stdlib,
         mpl="".join(f"- {link(name + ' ' + version, url)}\n" for name, version, url in sorted(mpl))
-        or "None.\n", components="".join(other) or "None.\n",
+        or "None.\n", components=other or "None.\n",
     ).encode("utf-8")
+
+
+def render_components(components, printed, mpl):
+    result = []
+    for component, owners in components:
+        version = f" {inline(component.version)}" if component.version else ""
+        if component.license == "MPL-2.0":
+            mpl.add((component.name, component.version, component.source))
+        result.append(f"- {link(component.name, component.source)}{version} — {component.license}\n")
+        crates = [owner for owner in owners if owner != PROGRAM]
+        if crates:
+            result.append(f"  Part of {inline(', '.join(crates))}.\n")
+        if component.declared_at:
+            result.append(f"  The source has no license file. It declares its license {link('here', component.declared_at)}. "
+                          "The standard text is shown.\n"
+                          f"  Copyright holders: the authors of {inline(component.name)}, "
+                          f"{link('project', component.source)}.\n")
+        for note in component.notes:
+            result.append(f"  {inline(note)}\n")
+        result.append("\n" + render_license_text(component.text, printed))
+    return "".join(result)
+
+
+def components_only(program, components, mpl):
+    """Write the notices of a program without Rust code."""
+    sources = "".join(f"- {link(name + ' ' + version, url)}\n" for name, version, url in sorted(mpl))
+    section = f"## Source code of parts under the Mozilla Public License\n\n{sources}\n" if sources else ""
+    return (f"# Third-party notices for {inline(program)}\n\n"
+            f"{inline(program)} contains software from the projects below.\n\n{section}"
+            f"## Other components\n\n{components}").encode("utf-8")
+
+
+PROGRAM = "the program's own components list"
+
+
+def collect_components(options, graph, components_path, accepted, bundled, target, glibc):
+    """Combine the program's list with the parts that its crates and build tools bring."""
+    lists = []
+    for package_id, package in sorted(graph.owned.items()):
+        # The crate at the top of a repository can share its list with the program.
+        shared = (crate_root(package) / "licenses/components.json").resolve() == components_path
+        lists.append((PROGRAM if shared else crate_label(package),
+                      owned_components(package, graph.features[package_id], accepted)))
+    if PROGRAM not in dict(lists):
+        lists.append((PROGRAM, load_components(components_path, Path.cwd() / "licenses", accepted)))
+    merged = merge_components(lists)
+    found = {component.terms for component, _ in merged}
+    automatic = []
+    for package_id, package in sorted({**graph.sources, **graph.packages}.items()):
+        parts = bundled.components(package, graph.features[package_id])
+        for part in parts:
+            pinned = PINNED_LICENSES.get(part.license)
+            if pinned is not None and hashlib.sha256(part.text.encode("utf-8")).hexdigest() != pinned:
+                raise NoticesError(f"{crate_label(package)}: the text of {part.name} is not the one accepted as {part.license}")
+            if pinned is None and part.license not in accepted | bundled.reviewed:
+                raise NoticesError(f"{crate_label(package)}: {part.name}: license {part.license} is not accepted")
+        automatic += [(part, crate_label(package)) for part in parts]
+    if options.linker == "zig":
+        # The address the owner gives wins, for example over that of a mirror.
+        repository = options.repository.strip() or ", ".join(sorted(graph.repositories))
+        automatic += [(part, None) for part in buildtools.zig_components(target, glibc, options.program_name, repository)]
+    static_runtime = options.msvc_runtime == "static" or not options.msvc_runtime and bool(graph.owned or graph.packages)
+    if buildtools.MSVC_TARGET.fullmatch(target) and static_runtime:
+        automatic.append((buildtools.microsoft_runtime(), None))
+    extra = defaultdict(list)
+    parts = {}
+    for part, owner in automatic:
+        if part.terms not in found:
+            parts.setdefault(part.terms, part)
+            if owner and owner not in extra[part.terms]:
+                extra[part.terms].append(owner)
+    merged += [(part, tuple(extra[part.terms])) for part in parts.values()]
+    return sorted(merged)
+
+
+def print_warnings(graph, bundled, components):
+    files = {component.file for component, _ in components if component.file}
+    for package in sorted(graph.packages.values(), key=package_key):
+        warning = bundled.warning(package, files)
+        if warning:
+            warn(warning)
+    for package in sorted(graph.sources.values(), key=package_key):
+        warning = bundled.warning(package, files, source_only=True)
+        if warning:
+            warn(warning)
+    for package in sorted(graph.owned.values(), key=package_key):
+        found = compiled_code(package)
+        if found and not (crate_root(package) / "licenses" / "components.json").is_file():
+            warn(f"{crate_label(package)} is a CortexKit crate that compiles or links {found} and has no "
+                 "licenses/components.json; if other people wrote that code, list it there")
+
+
+def warn(message):
+    print(f"warning: {message}", file=sys.stderr)
+    if os.environ.get("GITHUB_ACTIONS") == "true":
+        print(f"::warning title=Third-party notices::{message}")
 
 
 def job_archive_cache():
@@ -927,32 +1432,60 @@ def job_archive_cache():
     return None
 
 
-def generate_notices(options, about=None):
-    manifests = sorted({Path(line.strip()).resolve() for value in options.manifest_paths
+def manifest_paths(options):
+    manifests = sorted({Path(line.strip()).resolve() for value in options.manifest_paths or []
                         for line in value.splitlines() if line.strip()})
-    if not manifests:
-        raise NoticesError("provide at least one Cargo.toml in manifest-paths")
-    if not options.program_name.strip() or not options.target.strip():
-        raise NoticesError("program-name and target are required")
     for manifest in manifests:
         if manifest.name != "Cargo.toml" or not manifest.is_file():
             raise NoticesError(f"manifest-paths entry is not a Cargo.toml file: {manifest}")
+    return manifests
+
+
+def generate_notices(options, about=None):
+    manifests = manifest_paths(options)
+    if not options.program_name.strip() or not options.target.strip():
+        raise NoticesError("program-name and target are required")
+    if options.linker not in {"", "zig"}:
+        raise NoticesError("linker must be zig or empty")
+    if options.msvc_runtime not in {"", "static", "dynamic"}:
+        raise NoticesError("msvc-runtime must be static or dynamic")
+    if options.repository.strip() and not web_url(options.repository.strip()):
+        raise NoticesError("repository must be an HTTP(S) URL")
+    target, glibc = buildtools.split_target(options.target.strip())
     policy = load_toml(ACTION_DIR / "about.toml")["accepted"]
     accepted = set(policy)
     licenses = Path.cwd() / "licenses"
-    components = load_components(licenses, accepted)
+    components_path = contained_file(licenses, options.components.strip() or "components.json")
+    if not components_path.is_file():
+        # Report a missing list before the slow part.
+        load_components(components_path, licenses, accepted)
+    bundled = BundledCode()
+    if not manifests:
+        if not load_components(components_path, licenses, accepted):
+            raise NoticesError(f"no manifest-paths, and {components_path} is empty; the notices would name nothing")
+        merged = collect_components(options, Graph(), components_path, accepted, bundled, target, glibc)
+        return render(options.program_name, Graph(), merged, accepted, [], None, bundled)
     clarifications = [load_clarifications(base / "about-clarify.toml", accepted)
                       for base in (ACTION_DIR, licenses)]
     std = load_standard_library(policy)
     with tempfile.TemporaryDirectory(prefix="notices-tool-") as temporary:
         if about is None:
-            cache = job_archive_cache() if getattr(options, "is_action", False) else None
-            about = install_cargo_about(Path(temporary), archive_cache=cache)
-        packages, matches = cargo_licenses(about, manifests, options.target.strip(),
-                                           options.features, options.no_default_features)
-    report = render(options.program_name, packages, matches, components, accepted, clarifications, std)
-    print(f"Resolved {len(packages)} Rust libraries", file=sys.stderr)
+            about = install_cargo_about(Path(temporary), archive_cache=job_archive_cache())
+        graph = cargo_licenses(about, manifests, target, options.features, options.no_default_features)
+    merged = collect_components(options, graph, components_path, accepted, bundled, target, glibc)
+    report = render(options.program_name, graph, merged, accepted, clarifications, std, bundled)
+    print_warnings(graph, bundled, merged)
+    print(f"Resolved {len(graph.packages)} Rust libraries", file=sys.stderr)
     return report
+
+
+def check_linker(path):
+    """Refuse a program with LLVM's unwinder if the inputs don't say that Zig linked it."""
+    with zipfile.ZipFile(path) as archive:
+        for info in archive.infolist():
+            if not info.is_dir() and buildtools.has_unlisted_unwinder(archive.read(info)):
+                raise NoticesError(f"{path}: {info.filename} contains LLVM's libunwind, which Zig links in, but the "
+                                   "linker input is missing; set linker: zig in the generate and check steps")
 
 
 def check_zip(path, expected):
@@ -986,10 +1519,11 @@ def action_options():
     if no_defaults not in {"", "true", "false"}:
         raise NoticesError("no-default-features must be true or false")
     return argparse.Namespace(
-        is_action=True, mode=value("MODE"), manifest_paths=[value("MANIFEST_PATHS")], target=value("TARGET"),
+        mode=value("MODE"), manifest_paths=[value("MANIFEST_PATHS")], target=value("TARGET"),
         features=value("FEATURES"), no_default_features=no_defaults == "true",
         output=value("OUTPUT") or NOTICE_NAME, program_name=value("PROGRAM_NAME"),
-        archive=value("ARCHIVE"),
+        archive=value("ARCHIVE"), components=value("COMPONENTS"), linker=value("LINKER").strip(),
+        repository=value("REPOSITORY"), msvc_runtime=value("MSVC_RUNTIME").strip(),
     )
 
 
@@ -1000,12 +1534,18 @@ def parse_args(argv):
     install.add_argument("--directory", required=True, type=Path)
     for mode in ("generate", "check"):
         sub = modes.add_parser(mode)
-        sub.add_argument("--manifest-paths", action="append", required=True,
-                         help="newline-separated Cargo.toml paths; repeatable")
+        sub.add_argument("--manifest-paths", action="append", default=[],
+                         help="newline-separated Cargo.toml paths; repeatable; omit for a program without Rust code")
         sub.add_argument("--target", required=True, help="target triple of the shipped program")
         sub.add_argument("--features", default="", help="space- or comma-separated Cargo features")
         sub.add_argument("--no-default-features", action="store_true")
         sub.add_argument("--program-name", required=True)
+        sub.add_argument("--components", default="components.json",
+                         help="components list, relative to licenses/ (default: %(default)s)")
+        sub.add_argument("--linker", default="", choices=("", "zig"), help="set to zig if Zig linked the program")
+        sub.add_argument("--repository", default="", help="public repository of the program, if Cargo.toml names none")
+        sub.add_argument("--msvc-runtime", default="", choices=("", "static", "dynamic"),
+                         help="Microsoft C runtime of a *-pc-windows-msvc program (default: static)")
         sub.add_argument("--output", default=NOTICE_NAME, help="output path (generate only)")
         if mode == "check":
             sub.add_argument("--archive", required=True, help="finished ZIP archive")
@@ -1026,6 +1566,9 @@ def main(argv=None):
             raise NoticesError("check mode requires the path to the finished ZIP in archive")
         expected = generate_notices(options)
         if options.mode == "check":
+            target, _ = buildtools.split_target(options.target.strip())
+            if manifest_paths(options) and buildtools.GNU_TARGET.fullmatch(target) and not options.linker:
+                check_linker(Path(options.archive))
             check_zip(Path(options.archive), expected)
             print(f"Verified {NOTICE_NAME} in {options.archive}")
         else:

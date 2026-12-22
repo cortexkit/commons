@@ -1,2 +1,3 @@
-# Keep the SPDX text's original trailing spaces so its checksum is stable.
+# Keep the license texts' original trailing spaces so their checksums are stable.
 MPL-2.0.txt whitespace=-blank-at-eol
+LGPL-2.1.txt whitespace=-blank-at-eol

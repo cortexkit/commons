@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.10
+
+- A spender may extend a hold by a request whose price it can't know, while the
+  owner lists the new `budget-unpriced-extend/v1`: `hold_id` without
+  `est_cost_nanos`. `UnpricedVerdictRequest` gains `hold_id`, and
+  `decode_verdict_ask` returns it, so an owner without the capability must
+  refuse it itself.
+- The contract states that a hold placed without an estimate can be extended
+  with one.
+
 ## 0.1.9
 
 - A spender that can't know the price may leave `est_cost_nanos` out, while the

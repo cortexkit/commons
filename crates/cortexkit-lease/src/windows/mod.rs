@@ -28,9 +28,10 @@ use windows_sys::Win32::{
         ACCESS_ALLOWED_ACE, ACCESS_ALLOWED_OBJECT_ACE, ACE_HEADER,
         ACE_INHERITED_OBJECT_TYPE_PRESENT, ACE_OBJECT_TYPE_PRESENT, ACL, ACL_REVISION,
         CONTAINER_INHERIT_ACE, DACL_SECURITY_INFORMATION, INHERITED_ACE, INHERIT_ONLY_ACE,
-        OBJECT_INHERIT_ACE, OWNER_SECURITY_INFORMATION, PROTECTED_DACL_SECURITY_INFORMATION,
-        PSECURITY_DESCRIPTOR, PSID, SECURITY_ATTRIBUTES, SECURITY_DESCRIPTOR, SE_DACL_PROTECTED,
-        TOKEN_QUERY, TOKEN_USER, UNPROTECTED_DACL_SECURITY_INFORMATION,
+        NO_PROPAGATE_INHERIT_ACE, OBJECT_INHERIT_ACE, OWNER_SECURITY_INFORMATION,
+        PROTECTED_DACL_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, PSID, SECURITY_ATTRIBUTES,
+        SECURITY_DESCRIPTOR, SE_DACL_PROTECTED, TOKEN_QUERY, TOKEN_USER,
+        UNPROTECTED_DACL_SECURITY_INFORMATION,
     },
     Storage::FileSystem::{
         CreateDirectoryW, CreateFileW, FileDispositionInfoEx, FileIdInfo, FlushFileBuffers,
@@ -263,7 +264,12 @@ impl OwnerAcl {
         self.0.as_mut_ptr().cast()
     }
 
-    fn append_directory_allow(&mut self, user: &User, used_bytes: usize) -> io::Result<()> {
+    fn append_directory_allow(
+        &mut self,
+        user: &User,
+        used_bytes: usize,
+        flags: u32,
+    ) -> io::Result<()> {
         // SAFETY: user owns a valid token SID. The ACL header is initialized.
         let (sid_bytes, capacity) = unsafe {
             (
@@ -287,7 +293,7 @@ impl OwnerAcl {
             AddAccessAllowedAceEx(
                 acl,
                 u32::from((*acl).AclRevision),
-                OBJECT_INHERIT_ACE | CONTAINER_INHERIT_ACE,
+                flags,
                 FILE_ALL_ACCESS,
                 user.sid(),
             )
@@ -814,6 +820,9 @@ fn narrow_dacl(security: &Security, user: &User) -> io::Result<(OwnerAcl, bool)>
     // indices stable. Order matters when an allow and deny cover the same right.
     let mut changed = false;
     let mut has_own_grant = false;
+    let child_flags = OBJECT_INHERIT_ACE | CONTAINER_INHERIT_ACE;
+    let mut removed_inheritable_allow = false;
+    let mut own_inheritance = 0;
     let mut used_bytes = size_of::<ACL>();
     for index in (0..count).rev() {
         let mut raw = null_mut();
@@ -824,8 +833,10 @@ fn narrow_dacl(security: &Security, user: &User) -> io::Result<(OwnerAcl, bool)>
         let header = raw.cast::<ACE_HEADER>();
         // SAFETY: The ACE starts with a header and AceSize covers its bytes.
         let ace = unsafe { std::slice::from_raw_parts(raw.cast::<u8>(), (*header).AceSize.into()) };
+        let flags = u32::from(ace[1]);
         let entry = classify_directory_ace(ace, security.owner, user)?;
         if matches!(entry, DirectoryAce::OtherAllow) {
+            removed_inheritable_allow |= flags & child_flags != 0;
             // SAFETY: The index still exists in the writable ACL; ace is no longer borrowed.
             if unsafe { DeleteAce(acl.as_mut_ptr(), index) } == 0 {
                 return Err(io::Error::last_os_error());
@@ -834,13 +845,16 @@ fn narrow_dacl(security: &Security, user: &User) -> io::Result<(OwnerAcl, bool)>
             continue;
         }
         used_bytes += ace.len();
-        if matches!(entry, DirectoryAce::OwnAllow) && ace[1] & INHERIT_ONLY_ACE as u8 == 0 {
-            // An entry for descendants only or with no rights does not grant
-            // the user access to this directory.
+        if matches!(entry, DirectoryAce::OwnAllow) {
             let mask = offset_of!(ACCESS_ALLOWED_ACE, Mask);
-            has_own_grant |= ace[mask..mask + size_of::<u32>()].iter().any(|&b| b != 0);
+            if ace[mask..mask + size_of::<u32>()].iter().any(|&b| b != 0) {
+                has_own_grant |= flags & INHERIT_ONLY_ACE == 0;
+                if flags & NO_PROPAGATE_INHERIT_ACE == 0 {
+                    own_inheritance |= flags & child_flags;
+                }
+            }
         }
-        if ace[1] & INHERITED_ACE as u8 != 0 {
+        if flags & INHERITED_ACE != 0 {
             // SAFETY: The live ACL owns this writable header. Clearing the
             // inherited bit makes the ACE explicit without changing its scope.
             unsafe { (*header).AceFlags &= !(INHERITED_ACE as u8) };
@@ -851,7 +865,12 @@ fn narrow_dacl(security: &Security, user: &User) -> io::Result<(OwnerAcl, bool)>
         // The caller opens the directory with WRITE_DAC, so the user can
         // already edit its access list regardless of who owns the directory.
         // Replace group-only access with a user grant after the retained denies.
-        acl.append_directory_allow(user, used_bytes)?;
+        acl.append_directory_allow(user, used_bytes, child_flags)?;
+        changed = true;
+    } else if removed_inheritable_allow && own_inheritance != child_flags {
+        // Keep inheriting children accessible without widening the user's
+        // access to the directory itself.
+        acl.append_directory_allow(user, used_bytes, child_flags | INHERIT_ONLY_ACE)?;
         changed = true;
     }
     Ok((acl, changed))

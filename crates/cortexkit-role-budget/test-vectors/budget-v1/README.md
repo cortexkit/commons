@@ -10,6 +10,7 @@ with one final newline; `SHA256SUMS` pins their exact bytes.
 | `verdict-request-card-never.json` | An embedding request with project and sign-in attribution that asks for no card |
 | `verdict-request-unpriced.json` | An embedding request whose price is unknown, so it carries no estimate |
 | `verdict-extension-request.json` | `budget.verdict` extending a hold under a new request id |
+| `verdict-extension-request-unpriced.json` | The same for a step whose price is unknown; needs `budget-unpriced-extend/v1` |
 | `verdict-media-request.json` | A video request with `media.use: "alfonso"`, an estimate and a maximum cost |
 | `verdict-stack-media-request.json` | A stack speech request that ordinary limits still cover |
 | `verdict-allow-with-hold.json` | Permission with a hold id and expiry |

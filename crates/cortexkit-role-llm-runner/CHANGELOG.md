@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.10.55
+
+- §14.8 says what happens to work that holds a list `id` when the catalog's
+  store is reset and the trust record says `first_release_pending` again: it
+  stops with cause `model_list_replaced`. Work without an `id` runs on.
+
 ## 0.10.54
 
 - `session.head`'s `last_run_error` may carry `cause`, the same value as the
@@ -1868,7 +1874,6 @@ Breaking release:
 - Specify cache-busting tier-change rides and the readers-first notice rollout.
   The closed step-finished bus event is unchanged; tiers live in usage rows.
 
-
 ## 0.7.35
 
 - `role.describe` gains optional `step_hooks`: the step-transform hook call
@@ -2922,7 +2927,6 @@ Additive for 0.4.0 callers: no published signature changes.
 - Command cutoffs and expiry follow the same forwarded/never-forwarded distinction as
   crashes: `outcome_unknown` versus `failed`, retained and replayed unchanged.
 
-
 - `session.read` and `session.resolve` accept strict `media: "inline" |
   "descriptors"` (inline by default). Descriptor reads replace byte-backed
   media and large text, arguments and reasoning payloads in place without
@@ -3113,7 +3117,6 @@ Breaking: compaction-provider 0.3.0 is async only, so the synchronous compaction
 - `RunState` is `#[non_exhaustive]` and gains `BudgetExhausted` and `ContextCeiling`, so those states no longer decode as `RunState::Other`; a `match` needs a catch-all arm, and code matching `Other("budget_exhausted")` must match the variant. `RunState::as_str` is new; `is_budget_exhausted`, `is_context_ceiling` and `is_terminal` keep working. The top-level constants `RUN_STATE_BUDGET_EXHAUSTED` and `RUN_STATE_CONTEXT_CEILING` are removed; use `run::states::BUDGET_EXHAUSTED` and `run::states::CONTEXT_CEILING`.
 
 Added, unchanged from the never-published 0.2.7 draft:
-
 
 - Add runner-owned tags behind the new `tags` describe group (checked by `check_describe` for `session.read` and `session.resolve`). Every exposed part gets a stable key, and every text-bearing part (and any other the runner tags) a durable, never-reused `§N§` per session, assigned before storage or at the runner's first ingest of a part its host stored, recorded in the runner's ledger by (message, part); a fork continues after its parent's highest number. The model's output is stored byte for byte: a model-written `§N§` is never a tag, is never rewritten in storage, and stays as written in signed thinking, encrypted reasoning and tool-call arguments. Correcting one in the model's text is allowed only in the rendering, only where the provider's text part carries no provider state, and only if fixed at the runner's first render of that message.
 - `ReadMessage` gains optional `tags: [{part, tag?}]` (`tags::PartTag`, non-exhaustive, `tagged`/`untagged`): one row per exposed part, so every part's stable key is readable, `tag` absent on untagged parts such as images. With `render_tags` on, the exact rendering is the tag, one space, then the text, on user text, a tool result's first text block and stateless assistant text only (`tags::render_text`, `RenderKind`, `RENDER_SEPARATOR`). It also gains the envelope members `role` (`read::role`) and `written_at` (Unix epoch milliseconds), and `delivered_as` (below). CONTRACT §4.2 now pins the read envelope: runner-neutral facts ride beside the opaque body, never only inside it. Message origins and attestation are not in this release.

@@ -10825,7 +10825,7 @@ defines the record and where to read it.
   | Cause | When | What helps |
   |---|---|---|
   | absent | the list is withdrawn now | wait for a trusted list |
-  | `model_list_replaced` | the list is trusted, but not the one the work was prepared with: a run already started, or a side question's prepared base | a new send, or a newly prepared base, works at once |
+  | `model_list_replaced` | the work was prepared with another list than the current one, and the current one isn't withdrawn: a run already started, or a side question's prepared base | a new send, or a newly prepared base, works at once |
   | `model_list_refresh_failed` | the list is trusted again under another `id`, but the runner could not read it: a new send, or a queued send when its run was due | the same words again after a short wait |
   | `trust_record_unreadable` | neither the record nor the catalog itself can answer | wait, and tell the person the model list can't be checked |
 
@@ -10840,15 +10840,18 @@ defines the record and where to read it.
   still trusted, or a refused new release is not a withdrawal. The runner keeps
   using its saved list, and none of them produces this code.
 - [pinned] `state: "first_release_pending"` means this computer has never had
-  a trusted list. No settings came from one, so nothing was withdrawn: the
-  runner answers exactly as it does without a catalog, and never with this
-  code, also for a queued send that is due and for a run already started. The
-  person must not read that a list they never had is no longer trusted.
+  a trusted list. For work that holds no `id`, no settings came from one, so
+  nothing was withdrawn: the runner answers exactly as it does without a
+  catalog, and never with this code, also for a queued send that is due and for
+  a run already started. The person must not read that a list they never had is
+  no longer trusted.
 - [pinned] A catalog that serves no trust record is older than this section.
-  The runner then works as it did before. Work already prepared under an `id`
-  is the exception: if the catalog was replaced by an older one, that work
-  stops with cause `model_list_replaced` and never continues on a list without
-  an `id`.
+  The runner then works as it did before.
+- [pinned] **Work that holds an `id` never continues without one.** If the
+  catalog was replaced by an older one that serves no record, or its store was
+  reset and the record says `first_release_pending` again, work already
+  prepared under an `id` stops with cause `model_list_replaced`: the list it
+  was prepared with is gone. A new send works at once.
 - [pinned] `test-vectors/llm-runner-v1/catalog-withdrawn.json` has the exact
   answers for each case: the refused send, the queued send, a run stopped after
   one step, a replaced list and an unreadable record. Callers' readers accept
