@@ -275,6 +275,70 @@ async fn hub_bucket_rig_with_denies(denies: &[&str]) -> Option<HubBucketRig> {
     })
 }
 
+/// A delivery can get lost while a computer's own bus reconnects to the hub, and
+/// its consumer lives on. Nobody writes to the bucket again here, so only the
+/// consumer's heartbeat can tell the watch.
+#[tokio::test]
+async fn hub_bucket_watch_live_recovers_a_lost_delivery_without_another_write() {
+    use futures_util::StreamExt;
+
+    let Some(rig) = hub_bucket_rig().await else {
+        return;
+    };
+    let bucket = rig
+        .context
+        .create_key_value(kv::Config {
+            bucket: "hub-fixture".into(),
+            history: 1,
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    bucket.put("role", "first".into()).await.unwrap();
+    let mut watch = rig.hub.watch_bucket("hub-fixture").await.unwrap();
+    assert!(matches!(
+        watch.next().await.unwrap(),
+        crate::BucketItem::Put { revision: 1, .. }
+    ));
+    assert_eq!(watch.next().await.unwrap(), crate::BucketItem::CaughtUp);
+
+    assert_eq!(bucket.put("role", "renewed".into()).await.unwrap(), 2);
+    // Take the delivery out of the inbox behind the watch's back.
+    let inbox = &mut watch.subscription.as_mut().unwrap().subscriber;
+    let lost = tokio::time::timeout(TIMEOUT, async {
+        loop {
+            let message = inbox.next().await.unwrap();
+            if message.status.is_none() {
+                break message;
+            }
+        }
+    })
+    .await
+    .expect("the consumer delivers the renewed value");
+    assert_eq!(lost.payload, "renewed");
+
+    assert_eq!(
+        tokio::time::timeout(crate::buckets::WATCH_IDLE_HEARTBEAT * 2, watch.next())
+            .await
+            .expect("one heartbeat is enough to notice the loss")
+            .unwrap(),
+        crate::BucketItem::Put {
+            key: "role".into(),
+            revision: 2,
+            value: "renewed".into(),
+        }
+    );
+
+    // A quiet watch in step keeps its consumer.
+    let consumer = watch.subscription.as_ref().unwrap().consumer.clone();
+    assert!(
+        tokio::time::timeout(crate::buckets::WATCH_IDLE_HEARTBEAT * 3, watch.next())
+            .await
+            .is_err()
+    );
+    assert_eq!(watch.subscription.as_ref().unwrap().consumer, consumer);
+}
+
 #[tokio::test]
 async fn hub_bucket_watch_live_history_origin_and_reset() {
     use async_nats::jetstream::consumer::push;

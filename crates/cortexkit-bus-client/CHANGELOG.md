@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.7.3
+
+- A bucket watch notices a change that got lost on its way within five seconds.
+  This can happen when a computer's own message bus restarts and reconnects to
+  the hub. Before, the watch learned of the loss only from the next change to the
+  bucket or from the next credential renewal, minutes later. A log line now says
+  when a watch lost a delivery.
+
 ## 0.7.2
 
 - Add `HubBucket::read`, which returns a key's value together with a
