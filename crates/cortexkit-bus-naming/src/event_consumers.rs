@@ -168,7 +168,10 @@ pub const EVENT_CONSUMERS: &[EventConsumer] = &[
     EventConsumer {
         module_id: "astrocyte",
         durable: "m_astrocyte_catalog",
-        filter_subjects: &["event.fusiform.catalog_changed.v1"],
+        filter_subjects: &[
+            "event.fusiform.catalog_changed.v1",
+            "event.fusiform.catalog_trust.v1",
+        ],
     },
     EventConsumer {
         module_id: "astrocyte",
@@ -224,6 +227,7 @@ pub const EVENT_CONSUMERS: &[EventConsumer] = &[
         durable: "m_colliculus_events",
         filter_subjects: &[
             "event.fusiform.catalog_changed.v1",
+            "event.fusiform.catalog_trust.v1",
             "event.prefrontal.board_changed.v1",
             "event.magic-context.memory_changed.v1",
             "event.thalamus-harness.turn_ended.v1",

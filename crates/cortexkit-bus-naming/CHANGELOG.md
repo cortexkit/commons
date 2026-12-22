@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.29
+
+- Add `event.fusiform.catalog_trust.v1` to `m_astrocyte_catalog` and
+  `m_colliculus_events`, so both learn at once that the model list was
+  withdrawn or verified again instead of at their next periodic check.
+
 ## 0.5.28
 
 - Add `event.plexus.plugin_access_changed.v1` to the existing `m_prefrontal`
