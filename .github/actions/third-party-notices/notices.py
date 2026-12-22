@@ -83,10 +83,17 @@ PINNED_LICENSES = {
     CC_BY: "9ba9550ad48438d0836ddab3da480b3b69ffa0aac7b7878b5a0039e7ab429411",
     # The exception's own text. It allows a program under any terms to contain GCC's runtime libraries.
     "GPL-3.0-or-later WITH GCC-exception-3.1": "9d6b43ce4d8de0c878bf16b54d8e7a10d9bd42b75178153e3af6a815bdc90f74",
+    # Dijkstra, Ooura, PFFFT and SpanDSP: code inside Google's WebRTC library.
+    "LicenseRef-Dijkstra-Sqrt-Public-Domain": "41d791701e3e1c1073470403de7e342442d1e6a2af72681023b13a2f45f2125c",
     "LicenseRef-Kimi-K2-Modified-MIT": "b280da6f496d75e0c5beb79b03520d190fce67dfe12f75cf3aadad8670839d93",
     # NVIDIA's own terms, not an open-source license. They cover the CUDA parts that nvcc
     # builds into a program and the CUDA libraries that may be shipped beside it.
     "LicenseRef-NVIDIA-CUDA-Toolkit-EULA": "0b7b3f1644af45c0e1279e995e5daa5b465997235c16bc86c83dcdf3c3b88b05",
+    "LicenseRef-Ooura-FFT": "25b7731b70c77ecd5f3bb19303fbaa99be18860f81d44f71da670fdcd04829db",
+    "LicenseRef-PFFFT-FFTPACK": "a46200592eb193853527250da098e6bb0c75424e7a2c7db8da526c4f301c3d88",
+    "LicenseRef-SpanDSP-G711-Public-Domain": "b29c8f13f91feb2dab7d6655444369fa9f29c0d7121a52dab90ff97e40343a85",
+    # Carnegie Mellon University is named for part of the code, but without terms of its own.
+    "LicenseRef-SpanDSP-G722-Public-Domain-CMU": "61862327fd00d6a4deb2c1276577782c2500f4fe103e072018fc369d8e37e876",
     "LicenseRef-XZ-Utils-Public-Domain": "bcb02973ef6e87ea73d331b3a80df7748407f17efdb784b61b47e0e610d3bb5c",
 }
 # Wording that shows that a file contains the terms of a license. All phrases
