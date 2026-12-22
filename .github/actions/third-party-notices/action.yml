@@ -48,7 +48,8 @@ inputs:
 runs:
   using: composite
   steps:
-    - uses: actions/setup-python@v6
+    # A release runs this step between building and signing, so a moved tag must not change what runs here.
+    - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
       with:
         python-version: '3.11'
     # The standard library's own lockfile names the versions of its optional crates. Without it, a Rust release

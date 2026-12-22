@@ -1401,6 +1401,13 @@ resolver = "2"
         steps = (notices.ACTION_DIR / "action.yml").read_text(encoding="utf-8").split("runs:")[1]
         self.assertLess(steps.index("rustup component add rust-src"), steps.index("notices.py"))
 
+    def test_every_step_of_the_action_is_pinned_to_a_commit(self):
+        action = (notices.ACTION_DIR / "action.yml").read_text(encoding="utf-8")
+        uses = re.findall(r"uses:\s*(\S+)", action)
+        self.assertTrue(uses)
+        for step in uses:
+            self.assertRegex(step, r"^[\w./-]+@[0-9a-f]{40}$")
+
     def test_action_passes_every_input(self):
         action = (notices.ACTION_DIR / "action.yml").read_text(encoding="utf-8")
         inputs = re.findall(r"^  ([a-z-]+):$", action.split("runs:")[0], re.M)
