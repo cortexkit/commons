@@ -23,6 +23,7 @@ All ids and text are made up.
 - `bad-source-twice.json` names one source entry twice in a row (`SourceIncomplete`).
 - `bad-empty-source.json` uses an empty array instead of omitting `source` (`SourceIncomplete`).
 - `bad-target.json` names a missing part in `to` (`PartMapping`).
+- `bad-target-repeated.json` names the same destination part twice from one source part (`PartMapping`).
 - `bad-target-twice.json` names one destination part from two source parts (`PartMapping`).
 - `bad-part-twice.json` names one source part twice in a row (`PartMapping`).
 - `bad-attachment-target.json` uses a part id rather than its attachment id (`PartMapping`).

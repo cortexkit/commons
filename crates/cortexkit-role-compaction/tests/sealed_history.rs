@@ -134,6 +134,11 @@ fn sealed_history_move_list_rejects_bad_samples_by_rule() {
         ),
         ("bad-target.json", PartMapping { row: 0 }, "list_unreadable"),
         (
+            "bad-target-repeated.json",
+            PartMapping { row: 0 },
+            "list_unreadable",
+        ),
+        (
             "bad-target-twice.json",
             PartMapping { row: 0 },
             "list_unreadable",

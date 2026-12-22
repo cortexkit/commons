@@ -248,7 +248,7 @@ pub fn check(list: &MoveList) -> Result<(), CheckError> {
             .iter()
             .map(|part| (part.id.as_str(), &part.body))
             .collect();
-        let mut named = HashMap::new();
+        let mut named = HashSet::new();
         for entry in entries {
             let first_mention = source.0.checked_add(1) == Some(entry.ordinal);
             if first_mention {
@@ -271,13 +271,8 @@ pub fn check(list: &MoveList) -> Result<(), CheckError> {
                 if (!mapped && (!first_mention || previous.is_some())) || previous == Some(false) {
                     return Err(CheckError::UnmappedPart { row });
                 }
-                let identity = (entry.ordinal, part.id.as_str());
                 for id in &part.to {
-                    if !parts.contains_key(id.as_str())
-                        || named
-                            .insert(id.as_str(), identity)
-                            .is_some_and(|other| other != identity)
-                    {
+                    if !parts.contains_key(id.as_str()) || !named.insert(id.as_str()) {
                         return Err(CheckError::PartMapping { row });
                     }
                 }
