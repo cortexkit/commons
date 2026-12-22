@@ -647,6 +647,133 @@ fn create_private_dir_has_a_protected_user_only_dacl_and_private_children() {
 }
 
 #[test]
+fn create_private_dir_keeps_files_readable_after_removing_creator_owner_inheritance() {
+    let root = TempDir::new();
+    let dir = root.0.join("existing");
+    create_private_dir(&dir).unwrap();
+    let user = user_sid_text();
+    set_protected_dacl(
+        &dir,
+        &format!("D:P(A;;FA;;;{user})(A;OICIIO;FA;;;CO)(A;OICI;FR;;;WD)"),
+    );
+    let old = dir.join("old.txt");
+    std::fs::write(&old, b"existing contents").unwrap();
+    assert_broad_inherited(&old);
+
+    create_private_dir(&dir).unwrap();
+
+    assert_eq!(
+        std::fs::read(&old).expect("the existing file must still be readable"),
+        b"existing contents"
+    );
+    let new = dir.join("new.txt");
+    std::fs::write(&new, b"new contents").unwrap();
+    assert_eq!(std::fs::read(&new).unwrap(), b"new contents");
+    verify_private(&dir).unwrap();
+    assert_owner_only(&old, false, false);
+    assert_owner_only(&new, false, false);
+}
+
+#[test]
+fn create_private_dir_restores_file_inheritance_without_widening_a_read_only_directory() {
+    use super::{test_support::Ace, CONTAINER_INHERIT_ACE, INHERIT_ONLY_ACE, OBJECT_INHERIT_ACE};
+    use windows_sys::Win32::Storage::FileSystem::FILE_GENERIC_READ;
+
+    let root = TempDir::new();
+    let dir = root.0.join("read-only");
+    create_private_dir(&dir).unwrap();
+    let child = dir.join("existing.txt");
+    std::fs::write(&child, b"still readable").unwrap();
+    let user = user_sid_text();
+    set_protected_dacl(
+        &dir,
+        &format!("D:P(D;;0x40;;;BG)(A;;FR;;;{user})(A;OI;FR;;;WD)"),
+    );
+    assert_broad_inherited(&child);
+    let mut expected = read_acl(&dir);
+    assert_eq!(expected.aces.len(), 3);
+    assert_eq!(expected.aces[1].mask, FILE_GENERIC_READ);
+    expected.aces.pop();
+    expected.aces.push(Ace {
+        kind: 0,
+        flags: (OBJECT_INHERIT_ACE | CONTAINER_INHERIT_ACE | INHERIT_ONLY_ACE) as u8,
+        mask: super::FILE_ALL_ACCESS,
+        sid: current_user_sid(),
+    });
+
+    create_private_dir(&dir).unwrap();
+
+    assert_eq!(
+        std::fs::read(&child).expect("the file in the read-only directory must be readable"),
+        b"still readable"
+    );
+    assert_eq!(read_acl(&dir), expected);
+    assert_eq!(
+        std::fs::write(dir.join("no-create.txt"), b"not allowed")
+            .unwrap_err()
+            .kind(),
+        ErrorKind::PermissionDenied
+    );
+}
+
+#[test]
+fn create_private_dir_keeps_a_directory_only_grant_without_an_inheritable_removal() {
+    let root = TempDir::new();
+    let user = user_sid_text();
+    set_protected_dacl(&root.0, &format!("D:P(A;;FA;;;{user})"));
+    let before = read_acl(&root.0);
+
+    create_private_dir(&root.0).unwrap();
+
+    assert_eq!(read_acl(&root.0), before);
+}
+
+#[test]
+fn create_private_dir_keeps_existing_grants_that_pass_to_files_and_directories() {
+    let user = user_sid_text();
+    for own_allows in [
+        format!("(A;OICI;FA;;;{user})"),
+        format!("(A;OI;FA;;;{user})(A;CIIO;FR;;;{user})"),
+    ] {
+        let root = TempDir::new();
+        set_protected_dacl(&root.0, &format!("D:P{own_allows}(A;OICI;FR;;;WD)"));
+        let mut expected = read_acl(&root.0);
+        let sid = current_user_sid();
+        assert!(expected.aces.iter().any(|ace| ace.sid != sid));
+        expected.aces.retain(|ace| ace.sid == sid);
+
+        create_private_dir(&root.0).unwrap();
+
+        assert_eq!(read_acl(&root.0), expected);
+    }
+}
+
+#[test]
+fn create_private_dir_adds_a_child_grant_when_the_users_own_stops_after_one_level() {
+    use super::{test_support::Ace, CONTAINER_INHERIT_ACE, INHERIT_ONLY_ACE, OBJECT_INHERIT_ACE};
+
+    let root = TempDir::new();
+    let user = user_sid_text();
+    set_protected_dacl(
+        &root.0,
+        &format!("D:P(A;OICINP;FA;;;{user})(A;OICI;FR;;;WD)"),
+    );
+    let mut expected = read_acl(&root.0);
+    assert_eq!(expected.aces.len(), 2);
+    expected.aces.pop();
+    expected.aces.push(Ace {
+        kind: 0,
+        flags: (OBJECT_INHERIT_ACE | CONTAINER_INHERIT_ACE | INHERIT_ONLY_ACE) as u8,
+        mask: super::FILE_ALL_ACCESS,
+        sid: current_user_sid(),
+    });
+
+    create_private_dir(&root.0).unwrap();
+
+    assert_eq!(read_acl(&root.0), expected);
+}
+
+#[test]
 fn create_private_dir_keeps_explicit_denies() {
     use std::io::ErrorKind;
 

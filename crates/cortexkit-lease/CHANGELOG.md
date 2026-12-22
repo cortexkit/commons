@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.12
+
+- On Windows, tightening an existing folder preserves the current user's access
+  to files that inherit permissions, without widening the user's access to the
+  folder itself.
+
 ## 0.1.11
 
 - Add `verify_private_handle`, `create_private_file_at`,

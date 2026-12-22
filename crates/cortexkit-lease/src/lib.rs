@@ -370,16 +370,20 @@ pub fn protect_file(path: &std::path::Path) -> std::io::Result<()> {
 /// alone rather than followed, for the same reason `protect_file` refuses
 /// symlinks.
 ///
+/// If tightening an existing directory fails, the error is printed, not returned.
+/// Call [`verify_private`] afterwards to check whether the directory is private.
+/// Files with their own permissions that do not inherit from the directory,
+/// and files moved in later, are not tightened by this call; use [`protect_file`]
+/// on each file you need to protect.
+///
 /// On Windows a new directory gets a protected discretionary access control
 /// list (DACL) granting full control to the current user. For an existing
 /// directory, this preserves the owner, the user's grants and all denies,
 /// removes other principals' grants, and makes retained inherited entries
 /// explicit before disabling inheritance. Changing the access list requires
 /// permission to write it (`WRITE_DAC`), not ownership of the directory. If
-/// the directory cannot be opened with that permission, its access list is
-/// left unchanged and the error is logged. Otherwise, if no grant applies to
-/// the current user directly or as owner, the function adds an inheritable
-/// full-control grant for the current user after the retained denies.
+/// no grant applies to the current user directly or as owner, the function adds
+/// an inheritable full-control grant for the current user after the retained denies.
 /// A null DACL, which grants everyone full control, becomes user-only.
 ///
 /// These rules apply to the requested directory. Windows recomputes inherited
