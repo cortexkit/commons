@@ -544,6 +544,10 @@ pub const RUN_REASON_COMPACTION_WAIT: &str = "compaction_wait";
 /// and starts the send's run.
 pub const RUN_REASON_RUNNER_RESTART: &str = "runner_restart";
 
+/// The `send_awaits` reason for a pending send whose run is due but can't get
+/// its credential yet, because the credential vault is reloading (§9).
+pub const RUN_REASON_CREDENTIAL_VAULT_UNAVAILABLE: &str = "credential_vault_unavailable";
+
 /// How long a rewrite ride's answer is pending before the runner reports the
 /// wait as `compaction_wait`, in milliseconds. A ride answered sooner is
 /// never reported, so a quick `nothing` never shows.
@@ -588,6 +592,9 @@ pub enum RunReason {
     CompactionWait,
     /// A pending send held during a runner restart, before its run starts.
     RunnerRestart,
+    /// A pending send whose run can't get its credential yet, because the
+    /// credential vault is reloading. Ends at `deadline_ms`.
+    CredentialVaultUnavailable,
     Unknown(String),
 }
 impl From<String> for RunReason {
@@ -608,6 +615,7 @@ impl From<String> for RunReason {
             RUN_REASON_CONTEXT_CEILING_WAIT => Self::ContextCeilingWait,
             RUN_REASON_COMPACTION_WAIT => Self::CompactionWait,
             RUN_REASON_RUNNER_RESTART => Self::RunnerRestart,
+            RUN_REASON_CREDENTIAL_VAULT_UNAVAILABLE => Self::CredentialVaultUnavailable,
             _ => Self::Unknown(value),
         }
     }
@@ -630,6 +638,7 @@ impl From<RunReason> for String {
             RunReason::ContextCeilingWait => RUN_REASON_CONTEXT_CEILING_WAIT.into(),
             RunReason::CompactionWait => RUN_REASON_COMPACTION_WAIT.into(),
             RunReason::RunnerRestart => RUN_REASON_RUNNER_RESTART.into(),
+            RunReason::CredentialVaultUnavailable => RUN_REASON_CREDENTIAL_VAULT_UNAVAILABLE.into(),
             RunReason::Unknown(s) => s,
         }
     }
@@ -1240,6 +1249,35 @@ mod tests {
                 .with_cause(cause)
             );
         }
+    }
+
+    #[test]
+    fn a_vault_that_stayed_unreachable_ends_the_run_with_one_retryable_code() {
+        use crate::errors::{self, provider_codes, run_error_classes};
+        let code = provider_codes::CREDENTIAL_VAULT_UNAVAILABLE;
+        assert_eq!(code, "credential_vault_unavailable");
+        assert_eq!(code, run_error_classes::CREDENTIAL_VAULT_UNAVAILABLE);
+        assert_eq!(code, crate::send::REASON_CREDENTIAL_VAULT_UNAVAILABLE);
+        assert_eq!(code, RUN_REASON_CREDENTIAL_VAULT_UNAVAILABLE);
+        assert!(provider_codes::CODES.contains(&code));
+        assert!(errors::is_retryable(code) && !errors::is_wait(code));
+
+        let file = crate::vectors::load("run-result.json");
+        let case = crate::vectors::cases(&file, "answers")
+            .iter()
+            .find(|case| case["answer"]["error"]["provider_code"] == code)
+            .unwrap();
+        let result: RunResult = serde_json::from_value(case["answer"].clone()).unwrap();
+        let error = result.error.unwrap();
+        assert_eq!(
+            (error.class.as_str(), error.provider_code.as_str()),
+            (code, code)
+        );
+        assert_eq!(error.cause.as_deref(), Some("module_reloading"));
+        assert_eq!(
+            result.awaits.unwrap().party,
+            crate::awaits::AwaitParty::Caller
+        );
     }
 
     #[test]

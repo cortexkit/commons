@@ -89,6 +89,17 @@ impl RunAwaits {
         }
     }
 
+    /// A pending send whose run can't get its credential yet, because the
+    /// credential vault is reloading (§9). `since_ms` is the first failure from
+    /// the send's durable record; the wait always ends five minutes later.
+    pub fn credential_vault_unavailable(since_ms: u64) -> Self {
+        Self {
+            reason: Some(RunReason::CredentialVaultUnavailable),
+            deadline_ms: Some(since_ms.saturating_add(crate::send::CREDENTIAL_VAULT_WAIT_MS)),
+            ..Self::new(AwaitParty::Runner, since_ms)
+        }
+    }
+
     /// A false answer means malformed data, not a refusal. Also checks values
     /// constructed in memory; decoding refuses the same bounded-field violations.
     pub fn well_formed(&self) -> bool {
@@ -421,6 +432,7 @@ mod tests {
             ("account_selection_refused", AwaitParty::Caller),
             ("transient", AwaitParty::Caller),
             ("catalog_withdrawn", AwaitParty::Caller),
+            ("credential_vault_unavailable", AwaitParty::Caller),
             ("auth_required", AwaitParty::Person),
             ("request_invalid", AwaitParty::Nobody),
             ("unknown_code", AwaitParty::Nobody),

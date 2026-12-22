@@ -2276,6 +2276,8 @@ pub struct Progress {
     blocker_job_id: Option<Uuid>,
     #[serde(skip_serializing_if = "Option::is_none")]
     jobs_ahead: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    inputs_captured_at_ms: Option<u64>,
 }
 
 #[derive(Deserialize)]
@@ -2291,6 +2293,8 @@ struct ProgressInput {
     blocker_job_id: Option<Uuid>,
     #[serde(default)]
     jobs_ahead: Option<u32>,
+    #[serde(default)]
+    inputs_captured_at_ms: Option<u64>,
 }
 
 impl<'de> Deserialize<'de> for Progress {
@@ -2302,6 +2306,7 @@ impl<'de> Deserialize<'de> for Progress {
         progress.waiting_on = input.waiting_on;
         progress.blocker_job_id = input.blocker_job_id;
         progress.jobs_ahead = input.jobs_ahead;
+        progress.inputs_captured_at_ms = input.inputs_captured_at_ms;
         Ok(progress)
     }
 }
@@ -2333,6 +2338,7 @@ impl Progress {
             waiting_on: None,
             blocker_job_id: None,
             jobs_ahead: None,
+            inputs_captured_at_ms: None,
         })
     }
 
@@ -2397,6 +2403,26 @@ impl Progress {
     /// readers ignore it, and older producers never send it.
     pub fn jobs_ahead(&self) -> Option<u32> {
         self.jobs_ahead
+    }
+
+    /// Set when the producer finished copying the job's inputs, in Unix
+    /// milliseconds. From then on the caller may edit the checkout and its
+    /// declared siblings, and may remove the checkout if it is a linked Git
+    /// worktree, without affecting this job. Allowed on every phase. Unknown is
+    /// absent. Display-only: readers never use it for retry, cancellation,
+    /// routing or timers. Older readers ignore it, and older producers never
+    /// send it.
+    pub fn with_inputs_captured_at_ms(mut self, at_ms: u64) -> Self {
+        self.inputs_captured_at_ms = Some(at_ms);
+        self
+    }
+
+    /// When the producer finished copying the job's inputs, in Unix
+    /// milliseconds; see [`Self::with_inputs_captured_at_ms`] for what the
+    /// caller may do from then on. Absent means not known, never "not copied
+    /// yet" as a fact.
+    pub fn inputs_captured_at_ms(&self) -> Option<u64> {
+        self.inputs_captured_at_ms
     }
 
     /// The current phase; show unknown phases generically.

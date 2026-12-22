@@ -114,7 +114,9 @@ mod tests {
                     assert!(matches!(
                         reply.reason.as_deref(),
                         Some(
-                            crate::send::REASON_HOST_REFUSED | crate::send::REASON_HOST_UNAVAILABLE
+                            crate::send::REASON_HOST_REFUSED
+                                | crate::send::REASON_HOST_UNAVAILABLE
+                                | crate::send::REASON_CREDENTIAL_VAULT_UNAVAILABLE
                         )
                     ));
                     assert!(
@@ -130,12 +132,13 @@ mod tests {
                 None => {
                     assert_eq!(reply.send_state(), SendState::Pending, "{name}");
                     assert!(reply.submission_id.is_some(), "{name}");
-                    if name == "send pending during runner restart" {
-                        assert_eq!(reply.run_id.as_deref(), Some("run-restart-1"), "{name}");
-                        assert!(reply.send_awaits.is_some(), "{name}");
-                    } else {
-                        assert!(reply.run_id.is_none(), "{name}");
-                    }
+                    let run = match name {
+                        "send pending during runner restart" => Some("run-restart-1"),
+                        "still pending while the credential vault reloads" => Some("run-vault-1"),
+                        _ => None,
+                    };
+                    assert_eq!(reply.run_id.as_deref(), run, "{name}");
+                    assert_eq!(reply.send_awaits.is_some(), run.is_some(), "{name}");
                 }
                 Some(other) => panic!("{name}: unexpected receipt {other}"),
             }

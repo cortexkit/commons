@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.26
+
+- Add optional display-only `Progress.inputs_captured_at_ms`: when the producer
+  finished copying the job's inputs, so the caller may edit the checkout or
+  remove a linked Git worktree while the job waits. Absent means unknown. Older
+  readers ignore the field.
+
 ## 0.2.25
 
 - Add optional display-only `Progress.jobs_ahead`, the runner's dispatch-order

@@ -39,6 +39,13 @@ fn check_send_awaits(operation: &str, reply: &SendReply, run_started: bool) -> R
             "{operation} send_awaits with reason runner_restart must have party runner, since_ms and deadline_ms, with no next_ms or other wait fields"
         ));
     }
+    if wait.reason == Some(RunReason::CredentialVaultUnavailable)
+        && *wait != RunAwaits::credential_vault_unavailable(wait.since_ms)
+    {
+        return Err(format!(
+            "{operation} send_awaits with reason credential_vault_unavailable must have party runner, since_ms and a deadline_ms five minutes later, with no next_ms or other wait fields"
+        ));
+    }
     if run_started {
         return Err(format!(
             "{operation} still reports send_awaits after the send's run started"
@@ -199,4 +206,27 @@ where
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use cortexkit_role_llm_runner::send::states;
+
+    #[test]
+    fn a_vault_wait_must_end_five_minutes_after_its_first_failure() {
+        let reply = |wait| SendReply::new(states::PENDING).with_send_awaits(wait);
+        let wait = RunAwaits::credential_vault_unavailable(1_000);
+        assert_eq!(wait.deadline_ms, Some(301_000));
+        check_send_awaits("session.send", &reply(wait.clone()), false).unwrap();
+
+        let mut moved = wait.clone();
+        moved.deadline_ms = Some(361_000);
+        let mut timed = wait;
+        timed.next_ms = Some(2_000);
+        for wrong in [moved, timed] {
+            let error = check_send_awaits("session.send", &reply(wrong), false).unwrap_err();
+            assert!(error.contains("credential_vault_unavailable"), "{error}");
+        }
+    }
 }
