@@ -24,6 +24,8 @@ class Component:
     declared_at: str = ""
     # Plain sentences printed under the heading.
     notes: tuple[str, ...] = ()
+    # Where to get the source of a library under the LGPL, and how to use a changed copy.
+    rebuild: str = ""
 
     @property
     def terms(self):

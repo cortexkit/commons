@@ -78,6 +78,8 @@ only with respect to the Combined Software.
 
 
 CC_BY = "CC-BY-4.0"
+# Accepted only in a hand-written list, together with instructions for using a changed copy.
+LGPL_LIBRARY = {"LGPL-2.0-or-later", "LGPL-2.1-or-later"}
 # These licenses are accepted only for a component and only with exactly this text.
 PINNED_LICENSES = {
     CC_BY: "9ba9550ad48438d0836ddab3da480b3b69ffa0aac7b7878b5a0039e7ab429411",
@@ -344,7 +346,7 @@ def load_components(path, root, accepted, features=None, declared=()):
     if not isinstance(entries, list):
         raise NoticesError(f"{path} must contain a JSON array")
     required = {"name", "version", "license", "source", "text_file"}
-    optional = {"feature", "declared_at", "file", "public_source", "attribution"}
+    optional = {"feature", "declared_at", "file", "public_source", "attribution", "rebuild"}
     components = set()
     for index, entry in enumerate(entries, start=1):
         if (not isinstance(entry, dict) or not required <= set(entry) <= required | optional
@@ -361,14 +363,19 @@ def load_components(path, root, accepted, features=None, declared=()):
         if feature is not None and feature not in declared:
             raise NoticesError(f"{path}: {label}: the crate has no Cargo feature {feature}")
         single_file = license_id == buildtools.LGPL and "file" in entry
-        if license_id not in accepted and license_id not in PINNED_LICENSES and not single_file:
-            hint = "; only a single file can be listed, with file and public_source" if license_id == buildtools.LGPL else ""
+        library = license_id in LGPL_LIBRARY and "rebuild" in entry and not single_file
+        if license_id not in accepted and license_id not in PINNED_LICENSES and not single_file and not library:
+            hint = ""
+            if license_id in LGPL_LIBRARY:
+                hint = "; a listed library needs rebuild and public_source, a single file needs file and public_source"
             raise NoticesError(f"{label}: license {license_id} is not accepted{hint}")
         for key in ("source", "declared_at", "public_source"):
             if key in entry and not web_url(entry[key]):
                 raise NoticesError(f"{label}: {key} must be an HTTP(S) URL")
-        if single_file != ("public_source" in entry):
-            raise NoticesError(f"{label}: public_source belongs to a single file under {buildtools.LGPL}, which needs it")
+        if (single_file or library) != ("public_source" in entry):
+            raise NoticesError(f"{label}: public_source belongs to a file or library under the LGPL, which needs it")
+        if library != ("rebuild" in entry):
+            raise NoticesError(f"{label}: rebuild belongs to a library under the LGPL")
         if (license_id == CC_BY) != ("attribution" in entry):
             raise NoticesError(f"{label}: {CC_BY}, and only it, needs attribution: name the authors and say what you changed")
         path_on_disk = contained_file(root, name_on_disk)
@@ -377,15 +384,23 @@ def load_components(path, root, accepted, features=None, declared=()):
             raise NoticesError(f"{label}: {name_on_disk} is not the text accepted as {license_id}")
         if license_id == "OFL-1.1" and not (has_license_text("OFL-1.1", text) and re.search(r"(?im)^.*copyright\b.*\d{4}.*$", text)):
             raise NoticesError(f"{label}: {name_on_disk} needs the font's copyright line and the full OFL-1.1 text")
-        if single_file and not ("GNU LESSER GENERAL PUBLIC LICENSE" in text and "END OF TERMS AND CONDITIONS" in text):
+        # Version 2 of the LGPL is titled "Library", later versions "Lesser".
+        if (single_file or library) and not (re.search(r"GNU (LESSER|LIBRARY) GENERAL PUBLIC LICENSE", text)
+                                             and "END OF TERMS AND CONDITIONS" in text):
             raise NoticesError(f"{label}: {name_on_disk} needs the full text of the GNU Lesser General Public License")
+        rebuild = ""
+        if library:
+            rebuild = text_file(contained_file(root, entry["rebuild"]))
+            for url in (source, entry["public_source"]):
+                if url not in rebuild:
+                    raise NoticesError(f"{label}: {entry['rebuild']} must name {url}")
         if feature is not None and feature not in features:
             continue
         notes = (public_build_note("this program", entry["public_source"], entry["file"]),) if single_file else ()
         if "attribution" in entry:
             notes += (entry["attribution"],)
         components.add(Component(name, version, license_id, source, text, file=entry.get("file", ""),
-                                 declared_at=entry.get("declared_at", ""), notes=notes))
+                                 declared_at=entry.get("declared_at", ""), notes=notes, rebuild=rebuild))
     return sorted(components)
 
 
@@ -1417,6 +1432,7 @@ def render(program, graph, components, accepted, clarifications, std, bundled):
 
 def render_components(components, printed, mpl):
     result = []
+    guides = {}
     for component, owners in components:
         version = f" {inline(component.version)}" if component.version else ""
         if component.license == "MPL-2.0":
@@ -1432,7 +1448,12 @@ def render_components(components, printed, mpl):
                           f"{link('project', component.source)}.\n")
         for note in component.notes:
             result.append(f"  {inline(note)}\n")
+        if component.rebuild:
+            anchor = guides.setdefault(component.rebuild, f"rebuild-{len(guides) + 1}")
+            result.append(f"  You can change this library and use the program with your version. [How to do that](#{anchor}).\n")
         result.append("\n" + render_license_text(component.text, printed))
+    for guide, anchor in guides.items():
+        result.append(f'<a id="{anchor}"></a>\n\n### Use a changed version of a library under the LGPL\n\n' + fenced(guide))
     return "".join(result)
 
 
