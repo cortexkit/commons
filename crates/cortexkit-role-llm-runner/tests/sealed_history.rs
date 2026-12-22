@@ -1,0 +1,473 @@
+use cortexkit_role_llm_runner as runner;
+use runner::describe::{check_describe, DescribeProblem};
+use runner::errors::{self, SealedHistoryRefusal};
+use runner::harness_move::{Decoder, Encoder, ErrorReason};
+use runner::history::{HistoryPage, HistoryRequest};
+use runner::read::{ReadPage, ReadRequest};
+use runner::sealed::*;
+use runner::vectors::sealed_history::{DIR, FILES, SHA256SUMS};
+use serde::{de::DeserializeOwned, Serialize};
+use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
+
+fn sample(name: &str) -> &'static str {
+    FILES
+        .iter()
+        .find(|(file, _)| *file == name)
+        .unwrap_or_else(|| panic!("missing sample {name}"))
+        .1
+}
+
+fn round_trip<T: DeserializeOwned + Serialize>(name: &str) -> T {
+    let bytes = sample(name);
+    let value: T = serde_json::from_str(bytes).unwrap_or_else(|e| panic!("{name}: {e}"));
+    assert_eq!(
+        format!("{}\n", serde_json::to_string(&value).unwrap()),
+        bytes,
+        "{name}"
+    );
+    value
+}
+
+#[test]
+fn sealed_history_sample_checksums() {
+    let directory = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("test-vectors")
+        .join(DIR);
+    let mut names: Vec<_> = std::fs::read_dir(directory)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        .collect();
+    names.retain(|name| name != "SHA256SUMS");
+    names.sort();
+    assert_eq!(
+        names,
+        FILES.iter().map(|(name, _)| *name).collect::<Vec<_>>()
+    );
+    let computed: String = FILES
+        .iter()
+        .map(|(name, contents)| format!("{:x}  {name}\n", Sha256::digest(contents)))
+        .collect();
+    assert_eq!(computed, SHA256SUMS);
+}
+
+fn describe(member: Value) -> Value {
+    let group = runner::capabilities::SEALED_HISTORY;
+    let mut ops = runner::REQUIRED_OPS.to_vec();
+    ops.extend_from_slice(runner::capabilities::group_ops(group).unwrap());
+    json!({
+        "majors": [{"version": runner::PROVIDES, "ops": ops, "stability": "alpha"}],
+        "implementation_version": "test",
+        "capabilities": [group],
+        "session_capabilities_from": "baseline",
+        "sealed_history": member,
+    })
+}
+
+#[test]
+fn sealed_history_describe_checks_declaration_and_stores() {
+    let member = round_trip::<SealedHistory>("describe-member.json");
+    let raw = describe(json!(&member));
+    assert_eq!(check_describe(&raw).unwrap().sealed_history, Some(member));
+    for (field, value, problem) in [
+        ("capabilities", json!([]), "sealed_history_undeclared"),
+        ("sealed_history", Value::Null, "sealed_history_missing"),
+        (
+            "sealed_history",
+            json!({"store":"maple", "reads":17}),
+            "invalid_sealed_history",
+        ),
+    ] {
+        let mut bad = raw.clone();
+        bad[field] = value;
+        let problems = check_describe(&bad).unwrap_err();
+        assert!(problems.iter().any(|e| matches!(e, DescribeProblem::Undecodable(name) if name.split(':').next() == Some(problem))), "{problems:?}");
+    }
+    for (store, reads, expected) in [
+        ("Maple", vec!["Maple"], "invalid store name"),
+        ("maple", vec![], "reads must contain 1 to 16 names"),
+        (
+            "maple",
+            vec!["maple", "maple"],
+            "duplicate store name at reads[1]",
+        ),
+        (
+            "maple",
+            vec!["maple", "cedar_id"],
+            "invalid store name at reads[1]",
+        ),
+        ("maple", vec!["cedar"], "reads does not include store"),
+    ] {
+        let bad = describe(json!({"store":store, "reads":reads}));
+        assert!(check_describe(&bad)
+            .unwrap_err()
+            .contains(&DescribeProblem::Undecodable(format!(
+                "invalid_sealed_history: {expected}"
+            ))));
+    }
+    let mut future = raw.clone();
+    future["sealed_history"]["new_field"] = json!(17);
+    assert!(check_describe(&future).is_ok());
+    let mut missing_op = raw;
+    missing_op["majors"][0]["ops"]
+        .as_array_mut()
+        .unwrap()
+        .retain(|op| op != runner::ops::SEALED_HISTORY_RELEASE_PART);
+    assert!(check_describe(&missing_op)
+        .unwrap_err()
+        .contains(&DescribeProblem::GroupIncomplete {
+            capability: runner::capabilities::SEALED_HISTORY,
+            op: runner::ops::SEALED_HISTORY_RELEASE_PART,
+        }));
+}
+
+#[test]
+fn sealed_history_parts_coverage_and_bounds() {
+    let parts = round_trip::<Vec<SealedPart>>("parts.json");
+    let gap: Vec<SealedPart> = serde_json::from_str(sample("bad-gap.json")).unwrap();
+    assert_eq!(check_parts(&parts), Ok(()));
+    assert_eq!(
+        check_parts(&gap),
+        Err(PartsError::First { index: 2 }),
+        "bad-gap.json"
+    );
+    assert_eq!(check_parts(&[]), Err(PartsError::Length));
+    assert_eq!(
+        check_parts(&vec![parts[0].clone(); 257]),
+        Err(PartsError::Length)
+    );
+
+    type EditPart = fn(&mut SealedPart);
+    for (edit, expected) in [
+        (
+            (|p| p.store = "bad store".into()) as EditPart,
+            PartsError::Store { index: 1 },
+        ),
+        (
+            |p| p.locator = "é".repeat(513),
+            PartsError::Locator { index: 1 },
+        ),
+        (
+            |p| p.incarnation.clear(),
+            PartsError::Incarnation { index: 1 },
+        ),
+        (
+            |p| p.position = "x".repeat(257),
+            PartsError::Position { index: 1 },
+        ),
+        (|p| p.tag_before += 1, PartsError::TagBefore { index: 1 }),
+        (
+            |p| p.through.ordinal = p.first - 1,
+            PartsError::ThroughOrdinal { index: 1 },
+        ),
+        (
+            |p| p.through.tag_checkpoint = p.tag_before - 1,
+            PartsError::ThroughTagCheckpoint { index: 1 },
+        ),
+    ] {
+        let mut bad = parts.clone();
+        edit(&mut bad[1]);
+        assert_eq!(check_parts(&bad), Err(expected));
+    }
+}
+
+#[test]
+fn sealed_history_successor_preserves_the_saved_prefix() {
+    let saved = round_trip::<Vec<SealedPart>>("parts.json");
+    let grown = round_trip::<Vec<SealedPart>>("parts-grown.json");
+    assert_eq!(check_successor(&[], &saved), Ok(()));
+    assert_eq!(check_successor(&saved, &saved), Ok(()));
+    assert_eq!(check_successor(&saved, &grown), Ok(()));
+    for (name, expected) in [
+        ("bad-removed.json", SuccessorError::Removed { index: 2 }),
+        (
+            "bad-incarnation.json",
+            SuccessorError::ChangedLastIdentity { index: 2 },
+        ),
+        (
+            "bad-border-back.json",
+            SuccessorError::OrdinalWentBack { index: 2 },
+        ),
+        (
+            "bad-gap.json",
+            SuccessorError::New(PartsError::First { index: 2 }),
+        ),
+        (
+            "bad-earlier-position.json",
+            SuccessorError::ChangedEarlierPart { index: 0 },
+        ),
+        (
+            "bad-tag-back.json",
+            SuccessorError::TagCheckpointWentBack { index: 2 },
+        ),
+        (
+            "bad-border-mid.json",
+            SuccessorError::ChangedMidAtSameOrdinal { index: 2 },
+        ),
+    ] {
+        let new: Vec<SealedPart> = serde_json::from_str(sample(name)).unwrap();
+        assert_eq!(check_successor(&saved, &new), Err(expected), "{name}");
+    }
+}
+
+#[test]
+fn sealed_history_move_requests_and_answers() {
+    let freeze = round_trip::<FreezeRequest>("freeze-request.json");
+    assert_eq!(freeze.sealed.unwrap().input_limit, Some(4096));
+    for (name, idle, fits) in [
+        ("freeze-draining.json", false, None),
+        ("freeze-sealing.json", false, None),
+        ("freeze-fits.json", true, Some(true)),
+        ("freeze-does-not-fit.json", true, Some(false)),
+        ("freeze-no-seal.json", true, None),
+    ] {
+        let answer = round_trip::<FreezeAnswer>(name);
+        assert_eq!(answer.idle, idle, "{name}");
+        assert_eq!(answer.through.is_some(), idle, "{name}");
+        assert_eq!(
+            answer.sealed.as_ref().map(|sealed| sealed.fits),
+            fits,
+            "{name}"
+        );
+        if let Some(sealed) = answer.sealed {
+            check_parts(&sealed.parts).unwrap();
+        }
+        assert_eq!(
+            answer.sealing,
+            (name == "freeze-sealing.json").then(|| SealingProgress::new(1500, 1650))
+        );
+    }
+    assert!(round_trip::<ExportRequest>("export-request.json").sealed);
+    assert_eq!(
+        round_trip::<ImportAnswer>("import-answer.json")
+            .list
+            .messages,
+        1
+    );
+    let leave = round_trip::<LeaveRequest>("leave-request.json");
+    assert_eq!(leave.move_id, "move-one");
+    round_trip::<LeaveAnswer>("leave-answer.json");
+    let release = round_trip::<ReleasePartRequest>("release-part-request.json");
+    assert_eq!(
+        release.part,
+        round_trip::<Vec<SealedPart>>("parts.json")[0].part_ref()
+    );
+    assert!(round_trip::<ReleasePartAnswer>("release-part-answer.json").released);
+    assert!(!round_trip::<ReleasePartAnswer>("release-part-replay.json").released);
+}
+
+#[test]
+fn sealed_history_request_members_are_strict_and_answer_members_are_lenient() {
+    let request: Value = serde_json::from_str(sample("freeze-request.json")).unwrap();
+    for path in ["", "/sealed", "/sealed/to", "/sealed/to/model"] {
+        let mut bad = request.clone();
+        bad.pointer_mut(path).unwrap()["unexpected"] = json!(17);
+        assert!(
+            serde_json::from_value::<FreezeRequest>(bad).is_err(),
+            "{path}"
+        );
+    }
+    let request: Value = serde_json::from_str(sample("import-request.json")).unwrap();
+    for path in [
+        "",
+        "/package",
+        "/model",
+        "/sealed",
+        "/sealed/parts/0",
+        "/sealed/parts/0/through",
+    ] {
+        let mut bad = request.clone();
+        bad.pointer_mut(path).unwrap()["unexpected"] = json!(17);
+        assert!(
+            serde_json::from_value::<ImportRequest>(bad).is_err(),
+            "{path}"
+        );
+    }
+    let mut request: Value = serde_json::from_str(sample("export-request.json")).unwrap();
+    request["sealed"] = json!(false);
+    assert!(serde_json::from_value::<ExportRequest>(request).is_err());
+    assert!(serde_json::from_value::<LeaveRequest>(
+        json!({"move_id":"m","request_key":"k","other": 1})
+    )
+    .is_err());
+    let mut release: Value = serde_json::from_str(sample("release-part-request.json")).unwrap();
+    release["part"]["other"] = json!(1);
+    assert!(serde_json::from_value::<ReleasePartRequest>(release).is_err());
+
+    let mut future: Value = serde_json::from_str(sample("freeze-fits.json")).unwrap();
+    for path in [
+        "",
+        "/through",
+        "/sealed",
+        "/sealed/parts/0",
+        "/sealed/parts/0/through",
+    ] {
+        future.pointer_mut(path).unwrap()["extra"] = json!(17);
+    }
+    assert_eq!(
+        serde_json::from_value::<FreezeAnswer>(future).unwrap(),
+        round_trip::<FreezeAnswer>("freeze-fits.json")
+    );
+    assert_eq!(
+        serde_json::from_value::<LeaveAnswer>(json!({"extra":17})).unwrap(),
+        LeaveAnswer::default()
+    );
+}
+
+#[test]
+fn sealed_history_package_bytes_and_border() {
+    let imported = round_trip::<ImportRequest>("import-request.json");
+    let exported = round_trip::<ExportAnswer>("export-answer.json");
+    let package = sample("export-package.jsonl").as_bytes();
+    let sha256 = format!("{:x}", Sha256::digest(package));
+    assert_eq!(exported.sha256, sha256);
+    assert_eq!(imported.package.sha256, sha256);
+    assert_eq!(exported.bytes, package.len() as u64);
+    assert_eq!(imported.package.bytes, package.len() as u64);
+    for (name, count) in [
+        ("export-package.jsonl", 1),
+        ("export-empty-package.jsonl", 0),
+    ] {
+        let bytes = sample(name).as_bytes();
+        let mut decoded = Decoder::new(bytes).unwrap();
+        let header = decoded.header().clone();
+        assert_eq!(header.sealed, imported.sealed);
+        let mut writer = Encoder::new(Vec::new(), header).unwrap();
+        while let Some(row) = decoded.next_entry().unwrap() {
+            assert_eq!(row.entry.source_entry, 1651);
+            writer.write_entry(&row.entry).unwrap();
+        }
+        assert_eq!(decoded.entries_read(), count);
+        decoded.finish().unwrap();
+        assert_eq!(writer.finish().unwrap(), bytes, "{name}");
+    }
+    let too_early = sample("export-package.jsonl").replace(
+        "\"source_entry\":1651,\"source_mid\"",
+        "\"source_entry\":1650,\"source_mid\"",
+    );
+    let mut decoded = Decoder::new(too_early.as_bytes()).unwrap();
+    assert_eq!(
+        decoded.next_entry().unwrap_err().reason,
+        ErrorReason::EntryOrder
+    );
+    let empty_wrong_border = sample("export-empty-package.jsonl").replacen(
+        "\"through\":{\"mid\":\"msg-1650\"",
+        "\"through\":{\"mid\":\"different\"",
+        1,
+    );
+    assert_eq!(
+        Decoder::new(empty_wrong_border.as_bytes())
+            .unwrap()
+            .finish()
+            .unwrap_err()
+            .reason,
+        ErrorReason::ThroughMismatch
+    );
+}
+
+#[test]
+fn sealed_history_read_opt_in_and_closed_rows() {
+    let request = round_trip::<ReadRequest>("read-request.json");
+    let raw = round_trip::<HistoryRequest>("history-request.json");
+    let display = round_trip::<HistoryRequest>("history-display-request.json");
+    assert!(request.include_sealed && raw.include_sealed && display.include_sealed);
+    for check in [
+        request.check_include_sealed::<&str>(&[]),
+        raw.check_include_sealed::<&str>(&[]),
+        display.check_include_sealed::<&str>(&[]),
+    ] {
+        assert_eq!(check, Err("include_sealed"));
+    }
+    let groups = [runner::capabilities::SEALED_HISTORY];
+    assert_eq!(request.check_include_sealed(&groups), Ok(()));
+    assert_eq!(raw.check_include_sealed(&groups), Ok(()));
+    let false_read: ReadRequest = serde_json::from_value(json!({"include_sealed":false})).unwrap();
+    let false_history: HistoryRequest =
+        serde_json::from_value(json!({"include_sealed":false})).unwrap();
+    assert_eq!(serde_json::to_value(false_read).unwrap(), json!({}));
+    assert_eq!(serde_json::to_value(false_history).unwrap(), json!({}));
+    assert!(
+        !serde_json::from_str::<ReadRequest>("{}")
+            .unwrap()
+            .include_sealed
+    );
+    assert!(
+        !serde_json::from_str::<HistoryRequest>("{}")
+            .unwrap()
+            .include_sealed
+    );
+
+    for name in ["read-closed.json", "read-at-border.json"] {
+        let page = round_trip::<ReadPage>(name);
+        assert_eq!(page.row_shape.as_deref(), Some(row_shapes::BROCA));
+        if name == "read-at-border.json" {
+            assert_eq!(page.next_from_ordinal, Some(1651));
+            let reply = &page.messages[1];
+            assert_eq!(reply.completed_at, Some(688));
+            assert!(reply.tool_times[0].provider_executed);
+            assert_eq!(
+                reply.tool_times[0].call_carrier.as_deref(),
+                Some("runner-maple")
+            );
+        }
+    }
+    assert_eq!(round_trip::<ReadPage>("read-live.json").row_shape, None);
+    let page = round_trip::<HistoryPage>("history-closed.json");
+    assert_eq!(page.row_shape.as_deref(), Some(row_shapes::BROCA));
+    assert_eq!(page.newer.as_deref(), Some("page-live"));
+    assert!(page.messages[0].tool_times[0].provider_executed);
+    page.check().unwrap();
+}
+
+#[test]
+fn sealed_history_refusals_match_contract_and_retry_advice() {
+    let through = SealedThrough::new(1650, "msg-1650", 1140);
+    let actual = round_trip::<Vec<SealedHistoryRefusal>>("refusals.json");
+    assert_eq!(
+        actual,
+        [
+            SealedHistoryRefusal::sealed_history_required(),
+            SealedHistoryRefusal::sealed_history_unavailable("comparison_failed"),
+            SealedHistoryRefusal::harness_move_numbering_differs(1651),
+            SealedHistoryRefusal::message_id_repeated("msg-1650"),
+            SealedHistoryRefusal::undo_past_sealed(&through),
+            SealedHistoryRefusal::session_left(),
+            SealedHistoryRefusal::session_not_frozen(),
+            SealedHistoryRefusal::sealed_part_in_use(),
+            SealedHistoryRefusal::sealed_history_not_requested(&through),
+            SealedHistoryRefusal::sealed_part_unreadable(&through, "key_unavailable"),
+            SealedHistoryRefusal::sealed_history_not_carried(),
+        ]
+    );
+    for refusal in actual {
+        assert!(errors::CODES.contains(&refusal.code.as_str()));
+        let row_prefix = format!("| `{}` |", refusal.code);
+        let row = include_str!("../CONTRACT.md")
+            .lines()
+            .find(|line| line.starts_with(&row_prefix))
+            .unwrap();
+        let retry = refusal.code == errors::SEALED_PART_UNREADABLE;
+        assert_eq!(refusal.is_retryable(), retry, "{row}");
+        assert_eq!(row.ends_with("| no |"), !retry, "{row}");
+    }
+    assert!(!errors::is_retryable(errors::SEALED_PART_UNREADABLE));
+    for (reason, expected) in [
+        ("key_unavailable", true),
+        ("io", true),
+        ("missing", false),
+        ("damaged", false),
+        ("unsupported", false),
+        ("mismatch", false),
+        ("unknown", false),
+    ] {
+        assert_eq!(
+            SealedHistoryRefusal::sealed_part_unreadable(&through, reason).is_retryable(),
+            expected,
+            "{reason}"
+        );
+    }
+    assert!(!errors::is_retryable_with_detail(
+        errors::SEALED_PART_UNREADABLE,
+        None
+    ));
+}

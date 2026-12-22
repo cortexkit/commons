@@ -1206,11 +1206,11 @@ Rules, checked by `move_list::check` in this crate:
 
 1. The first row's `entry.ordinal` is the border's ordinal + 1, and each next one is one higher.
 2. A source entry is listed in every row that took something from it, always with the same `mid`. Read row by row, the source ordinals never go down and never jump: the first is the border's ordinal + 1, each next one is the same (only in a later row, never twice in one row) or one higher, and the last entry is `source_newest`. Anything else is `source_incomplete`, never "nothing to carry". Rows without `source` may stand anywhere, and mean that the destination added them. A row whose own compact form has no parts, because it only holds results that joined their calls' parts in an earlier row, still lists the source entry they came from, with empty `parts`.
-3. Every `to` names a part of the same row's `entry`, and no destination part is named by two source parts. A source part is listed once in a row. It is listed in several rows only when it became parts in each of them, for example a call with its result that became two messages. An attachment's `to` names attachments of the parts that its own source part's `to` names, not parts of the entry.
+3. Every `to` names a part of the same row's `entry`, and no destination part is named by two source parts. A source part is listed once in a row. It is listed in several rows only when it became parts in each of them, for example a text part that was split in two. An attachment's `to` names attachments of the parts that its own source part's `to` names, not parts of the entry.
 4. A part without any counterpart is listed once, with an empty `to`, in the first row that lists its entry. A source entry without any destination row is listed in the row before it, or in the first row if there is none, with an empty `to` for each of its parts.
 5. No `mid` in `messages` repeats another one in the list or the border's.
 
-What the list can't show is checked by the side that knows it: the source guarantees that the list ends at its newest entry and that every source part is listed; the destination guarantees that no `mid` exists before the border (runner contract, `sealed_history.unique_mids`).
+What the list can't show is checked by the side that knows it: the source guarantees that the list ends at its newest entry, that every source part is listed, and that entries without a destination row are attached as rule 4 says. The destination guarantees that no `mid` exists before the border (runner contract, `sealed_history.unique_mids`).
 
 **What the provider refuses before anything is written.** The coordinator shows these names as they are, and the source session stays in place:
 

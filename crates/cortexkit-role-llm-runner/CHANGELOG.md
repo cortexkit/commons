@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.10.57
+
+- Add wire types and checks for sealed history, so a harness move can leave
+  closed messages in the stores that wrote them. Readers can opt in to pages
+  of closed rows, and runners can report why a sealed part could not be read.
+
 ## 0.10.56
 
 - §9: an accepted send whose run is due waits up to five minutes for a

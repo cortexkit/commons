@@ -141,6 +141,9 @@ pub mod problem_names {
     /// A malformed `harness_move` member. The problem reads
     /// `invalid_harness_move: <what is wrong>`.
     pub const INVALID_HARNESS_MOVE: &str = "invalid_harness_move";
+    pub const SEALED_HISTORY_MISSING: &str = "sealed_history_missing";
+    pub const SEALED_HISTORY_UNDECLARED: &str = "sealed_history_undeclared";
+    pub const INVALID_SEALED_HISTORY: &str = "invalid_sealed_history";
     /// The answer declares `call_identity` with neither `history_display` nor
     /// `live_events`, the two surfaces whose tool-call entries it extends.
     pub const CALL_IDENTITY_WITHOUT_DISPLAY: &str = "call_identity_without_display";
@@ -243,6 +246,10 @@ pub struct RoleDescribe {
     /// [`crate::harness_move::check_harness_move`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub harness_move: Option<crate::harness_move::HarnessMove>,
+    /// Store names used to write and read sealed history. Present exactly with
+    /// the `sealed_history` capability.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sealed_history: Option<crate::sealed::SealedHistory>,
     /// Kinds this runner may prune in archived sessions at rest.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub archive_prunes_reasoning: Option<crate::archive_prunes_reasoning::ArchivePrunesReasoning>,
@@ -609,6 +616,11 @@ impl RoleDescribe {
         self
     }
 
+    pub fn with_sealed_history(mut self, member: crate::sealed::SealedHistory) -> Self {
+        self.sealed_history = Some(member);
+        self
+    }
+
     /// List routed sign-in methods (the capability must also be listed).
     pub fn with_routed_accounts(mut self, methods: Vec<String>) -> Self {
         self.routed_accounts = Some(methods);
@@ -829,6 +841,14 @@ pub fn check_describe(raw: &Value) -> Result<RoleDescribe, Vec<DescribeProblem>>
             ))]);
         }
     }
+    if let Some(member) = raw.get("sealed_history").filter(|value| !value.is_null()) {
+        if let Err(error) = serde_json::from_value::<crate::sealed::SealedHistory>(member.clone()) {
+            return Err(vec![DescribeProblem::Undecodable(format!(
+                "{}: {error}",
+                problem_names::INVALID_SEALED_HISTORY
+            ))]);
+        }
+    }
     let describe: RoleDescribe = match serde_json::from_value(raw.clone()) {
         Ok(describe) => describe,
         Err(error) => return Err(vec![DescribeProblem::Undecodable(error.to_string())]),
@@ -902,6 +922,26 @@ pub fn check_describe(raw: &Value) -> Result<RoleDescribe, Vec<DescribeProblem>>
             }
         }
         _ => {}
+    }
+    match (
+        describe.declares(capabilities::SEALED_HISTORY),
+        &describe.sealed_history,
+    ) {
+        (true, None) => problems.push(DescribeProblem::Undecodable(
+            problem_names::SEALED_HISTORY_MISSING.into(),
+        )),
+        (false, Some(_)) => problems.push(DescribeProblem::Undecodable(
+            problem_names::SEALED_HISTORY_UNDECLARED.into(),
+        )),
+        (true, Some(member)) => {
+            if let Err(reason) = member.check() {
+                problems.push(DescribeProblem::Undecodable(format!(
+                    "{}: {reason}",
+                    problem_names::INVALID_SEALED_HISTORY
+                )));
+            }
+        }
+        (false, None) => {}
     }
     if describe.declares(capabilities::SERVICE_TIER) && describe.service_tiers.is_none() {
         problems.push(DescribeProblem::Undecodable("service_tiers_missing".into()));

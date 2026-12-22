@@ -4,9 +4,8 @@
 //! A runner that declares the `harness_move` capability group lists, in its
 //! `role.describe` answer, which harnesses it can export a head from, which
 //! it can import a head into from a `harness-move/v1` package, and which
-//! same-runner pairs it moves in-process without a package. The request and
-//! answer types of the seven `harness_move.*` operations follow in a later
-//! release.
+//! same-runner pairs it moves in-process without a package. The freeze,
+//! export and import wire types are in [`crate::sealed`].
 
 use serde::{Deserialize, Serialize};
 
@@ -14,6 +13,7 @@ mod codec;
 mod package;
 
 pub use codec::{CodecError, Decoder, Encoder, ErrorReason};
+pub(crate) use package::object as package_object;
 pub use package::*;
 
 /// The only package form this contract defines (§9.29).

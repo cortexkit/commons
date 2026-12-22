@@ -55,6 +55,7 @@ reasons! {
     MalformedLine => "malformed_line",
     UnsupportedFormat => "unsupported_format",
     InvalidHarness => "invalid_harness",
+    InvalidSealedParts => "invalid_sealed_parts",
     EntryOrder => "entry_order",
     EntryBeyondThrough => "entry_beyond_through",
     ThroughMismatch => "through_mismatch",
@@ -106,11 +107,11 @@ impl<R: BufRead> Decoder<R> {
         let mut lines = 0;
         let header = read_line(&mut reader, &mut buf, &mut lines)?
             .ok_or_else(|| ErrorReason::MissingHeader.at(1))?;
-        Validator::check_header(&header)?;
+        let validator = Validator::new(&header)?;
         Ok(Self {
             reader,
             header,
-            validator: Validator::default(),
+            validator,
             buf,
             lines,
             eof: false,
@@ -205,12 +206,12 @@ pub struct Encoder<W> {
 impl<W: Write> Encoder<W> {
     /// Validate and write the first line.
     pub fn new(mut writer: W, header: Header) -> Result<Self, CodecError> {
-        Validator::check_header(&header)?;
+        let validator = Validator::new(&header)?;
         write_line(&mut writer, &header, 1)?;
         Ok(Self {
             writer,
             header,
-            validator: Validator::default(),
+            validator,
             lines: 1,
             error: None,
         })
@@ -283,14 +284,28 @@ struct Validator {
 }
 
 impl Validator {
-    fn check_header(header: &Header) -> Result<(), CodecError> {
+    fn new(header: &Header) -> Result<Self, CodecError> {
         if header.format != FORMAT {
             return Err(ErrorReason::UnsupportedFormat.at(1));
         }
         if !valid_harness_name(&header.source.harness) {
             return Err(ErrorReason::InvalidHarness.at(1));
         }
-        Ok(())
+        let mut validator = Self::default();
+        if let Some(sealed) = &header.sealed {
+            crate::sealed::check_parts(&sealed.parts)
+                .map_err(|_| ErrorReason::InvalidSealedParts.at(1))?;
+            let border = &sealed
+                .parts
+                .last()
+                .expect("validated nonempty list")
+                .through;
+            validator.last_ordinal = border.ordinal;
+            validator.reached_through = header.entries == 0
+                && header.through.source_entry == border.ordinal
+                && header.through.mid == border.mid;
+        }
+        Ok(validator)
     }
 
     fn entry(

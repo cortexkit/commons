@@ -60,6 +60,7 @@ pub mod rich_ui;
 pub mod rides;
 pub mod run;
 pub mod scope_admission;
+pub mod sealed;
 pub mod send;
 pub mod send_state;
 pub mod send_status;
@@ -220,6 +221,8 @@ pub mod ops {
     pub const HARNESS_MOVE_ABORT: &str = "harness_move.abort";
     /// Drop an exported package. In `harness_move`.
     pub const HARNESS_MOVE_RELEASE_PACKAGE: &str = "harness_move.release_package";
+    pub const SEALED_HISTORY_LEAVE: &str = "sealed_history.leave";
+    pub const SEALED_HISTORY_RELEASE_PART: &str = "sealed_history.release_part";
 }
 
 /// Ops every `llm-runner/v1` module must list in `role.describe`. A consumer
@@ -548,6 +551,9 @@ pub mod capabilities {
     /// only `within` pairs serves none of them. No group dependencies.
     pub const HARNESS_MOVE: &str = "harness_move";
 
+    /// Moves and reads that leave closed history in its original stores.
+    pub const SEALED_HISTORY: &str = "sealed_history";
+
     /// Every capability group, with the ops a runner that declares the group
     /// must serve. A group adds no op of its own when it only adds fields to
     /// another group's reply, so it names the op it extends.
@@ -746,6 +752,10 @@ pub mod capabilities {
                 ops::HARNESS_MOVE_ABORT,
                 ops::HARNESS_MOVE_RELEASE_PACKAGE,
             ],
+        ),
+        (
+            SEALED_HISTORY,
+            &[ops::SEALED_HISTORY_LEAVE, ops::SEALED_HISTORY_RELEASE_PART],
         ),
     ];
 

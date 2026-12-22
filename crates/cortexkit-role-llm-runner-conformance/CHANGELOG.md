@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.19.61
+
+- Require `cortexkit-role-llm-runner` 0.10.57. No conformance cases changed.
+
 ## 0.19.60
 
 - Move to `cortexkit-role-llm-runner` 0.10.56. A `send_awaits` with reason

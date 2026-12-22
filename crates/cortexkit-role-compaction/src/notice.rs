@@ -40,6 +40,13 @@ pub struct NoticeRequest {
     /// The view the runner applies now, absent when it applies none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub applied_view: Option<AppliedView>,
+    /// The last entry served with sealed part ids at this notice.
+    #[serde(
+        default,
+        deserialize_with = "crate::optional_sealed_through",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub sealed_through: Option<crate::SealedThrough>,
     pub conditions: Conditions,
     /// Opaque count family, required when this notice carries W4.11 counts.
     /// Adopt each response's family in receipt order and discard held counts
@@ -197,6 +204,7 @@ impl NoticeRequest {
             newest: None,
             conditions,
             applied_view: None,
+            sealed_through: None,
             token_family: None,
             token_family_exact: None,
             events: Vec::new(),
@@ -211,6 +219,11 @@ impl NoticeRequest {
 
     pub fn with_applied_view(mut self, applied_view: AppliedView) -> Self {
         self.applied_view = Some(applied_view);
+        self
+    }
+
+    pub fn with_sealed_through(mut self, through: crate::SealedThrough) -> Self {
+        self.sealed_through = Some(through);
         self
     }
 

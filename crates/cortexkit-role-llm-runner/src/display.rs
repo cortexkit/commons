@@ -2633,6 +2633,7 @@ impl DisplayPage {
             older: self.older.clone(),
             newer: self.newer.clone(),
             history_version: self.history_version,
+            row_shape: None,
             pruned_reasoning: self.pruned_reasoning.clone(),
         };
         skeleton.check()

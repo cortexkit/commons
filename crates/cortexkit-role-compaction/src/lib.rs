@@ -43,6 +43,7 @@ mod integer;
 
 pub mod digest;
 pub mod media;
+pub mod move_list;
 pub mod notice;
 pub mod part;
 pub mod read;
@@ -56,10 +57,22 @@ pub mod tokens;
 pub mod view;
 pub mod wire;
 
+pub use cortexkit_role_llm_runner::sealed::SealedThrough;
 pub use digest::Digest;
 pub use part::ToolInput;
 pub use signed_floor::SignedFloor;
 pub use text::Text;
+
+fn optional_sealed_through<'de, D: serde::Deserializer<'de>>(
+    d: D,
+) -> Result<Option<SealedThrough>, D::Error> {
+    let through = <Option<SealedThrough> as serde::Deserialize>::deserialize(d)?;
+    if let Some(through) = &through {
+        integer::checked::<D::Error>(through.ordinal)?;
+        integer::checked::<D::Error>(through.tag_checkpoint)?;
+    }
+    Ok(through)
+}
 
 /// The capability a compaction provider lists in its manifest. The major is
 /// new because every op below changed shape incompatibly.
@@ -98,6 +111,10 @@ pub const COMPACTION_OMITTED_PARTS_PROVIDES: &str = "compaction-omitted-parts/v1
 /// Additional provider manifest capability enabling Setup and Conditions
 /// `signed_floor`. Runners send the boundary only to declaring providers.
 pub const COMPACTION_SIGNED_FLOOR_PROVIDES: &str = "compaction-signed-floor/v1";
+
+/// Both sides declare this capability before passing sealed boundaries or
+/// moving the entries after the boundary (CONTRACT A15).
+pub const COMPACTION_SEALED_HISTORY_PROVIDES: &str = "compaction-sealed-history/v1";
 
 /// Additional provider manifest capability enabling Setup and Conditions
 /// `statement_epoch` and `statement_seq`. Runners send both only to declaring
