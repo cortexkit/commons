@@ -84,6 +84,9 @@ PINNED_LICENSES = {
     # The exception's own text. It allows a program under any terms to contain GCC's runtime libraries.
     "GPL-3.0-or-later WITH GCC-exception-3.1": "9d6b43ce4d8de0c878bf16b54d8e7a10d9bd42b75178153e3af6a815bdc90f74",
     "LicenseRef-Kimi-K2-Modified-MIT": "b280da6f496d75e0c5beb79b03520d190fce67dfe12f75cf3aadad8670839d93",
+    # NVIDIA's own terms, not an open-source license. They cover the CUDA parts that nvcc
+    # builds into a program and the CUDA libraries that may be shipped beside it.
+    "LicenseRef-NVIDIA-CUDA-Toolkit-EULA": "0b7b3f1644af45c0e1279e995e5daa5b465997235c16bc86c83dcdf3c3b88b05",
     "LicenseRef-XZ-Utils-Public-Domain": "bcb02973ef6e87ea73d331b3a80df7748407f17efdb784b61b47e0e610d3bb5c",
 }
 # Wording that shows that a file contains the terms of a license. All phrases

@@ -234,6 +234,7 @@ exact text, pinned by checksum. Any other text or `LicenseRef-` is refused.
 | `CC-BY-4.0`, for data such as recordings | [legalcode.txt](https://creativecommons.org/licenses/by/4.0/legalcode.txt). The entry also needs `attribution` |
 | `GPL-3.0-or-later WITH GCC-exception-3.1`, for GCC's runtime libraries | [COPYING.RUNTIME](https://github.com/gcc-mirror/gcc/blob/releases/gcc-14.2.0/COPYING.RUNTIME) |
 | `LicenseRef-Kimi-K2-Modified-MIT` | `data/LICENSE.kimi` in `cortexkit-tokens` |
+| `LicenseRef-NVIDIA-CUDA-Toolkit-EULA`, NVIDIA's own terms for the parts of the CUDA Toolkit in a program. Not an open-source license | `LICENSE` in NVIDIA's [libnvvm 13.2.78 archive](https://developer.download.nvidia.com/compute/cuda/redist/libnvvm/windows-x86_64/libnvvm-windows-x86_64-13.2.78-archive.zip) |
 | `LicenseRef-XZ-Utils-Public-Domain` | `COPYING` in the `liblzma-sys` package |
 
 The Rust standard library section uses the active toolchain's
