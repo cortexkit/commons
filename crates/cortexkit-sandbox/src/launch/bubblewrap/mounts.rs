@@ -1,6 +1,7 @@
 use crate::profile::session::SessionDirs;
 use crate::{LinuxMountPolicy, SandboxProfile};
 use std::collections::{BTreeMap, BTreeSet};
+use std::fs::File;
 use std::io;
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{FileTypeExt, MetadataExt};
@@ -30,6 +31,12 @@ impl Mount {
         matches!(self, Self::EmptyFile | Self::EmptyDir | Self::NoSearchDir)
     }
 
+    /// Whether the host's content at the path is replaced. The other kinds bind
+    /// the host's own file or folder.
+    pub(super) fn hides_host(self) -> bool {
+        self.masks() || matches!(self, Self::PrivateDir | Self::RuntimeDir)
+    }
+
     pub(super) fn host_writable(self) -> bool {
         matches!(
             self,
@@ -48,6 +55,12 @@ pub(super) struct Snapshot {
     /// Folders whose host contents are replaced to hide the session sockets, and
     /// paths whose exceptions were dropped for the same reason.
     pub session_dirs: Vec<PathBuf>,
+    /// Root's files to show with the user as owner, each with a descriptor that
+    /// holds its text. They are kept apart from `mounts` because they protect
+    /// nothing, and so must not decide how other paths are covered.
+    pub user_owned_files: Vec<(PathBuf, File)>,
+    /// Requested files without such a copy: reason, then path.
+    pub user_owned_files_skipped: Vec<String>,
 }
 
 impl Snapshot {
@@ -160,6 +173,8 @@ impl Snapshot {
             unenforced: Vec::new(),
             links: Vec::new(),
             session_dirs: Vec::new(),
+            user_owned_files: Vec::new(),
+            user_owned_files_skipped: Vec::new(),
         };
         // Rescan prefixes just before collecting mount arguments so files
         // created after the caller built the profile are included.

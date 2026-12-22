@@ -213,6 +213,29 @@ let bytes = serde_json::to_vec(&rules.with_profile(&profile))?;
   `app_launch_session_bus` without a path means that this variable contains an
   address that isn't a Unix socket or can't be read.
   Direct Landlock enforces none of the rule and reports `app_launch` alone.
+- `user_owned_files` is for programs that refuse a file whose owner is neither
+  root nor the user. Under bubblewrap root's files belong to nobody, so OpenSSH,
+  for example, stops at the files that `/etc/ssh/ssh_config` includes. The target
+  sees each listed file read-only at its own path, with the same text and the user
+  as owner. The copy is made when the sandbox starts, so later changes of the real
+  file don't reach it. At most 64 files of at most 64 KiB are shown. List the
+  resolved path if the file is reached through a link.
+
+  A file that can't be shown this way doesn't stop the launch: the target sees
+  its path as if it had not been listed. The launcher reports it in
+  `LaunchEvent::UserOwnedFilesSkipped`, separate from the protections that could
+  not be enforced, as one of these reasons and the path:
+  - `user_owned_file_masked`: another rule hides the path or denies reading it.
+  - `user_owned_file_not_canonical`: the path is relative, contains a link or is
+    spelled differently from the resolved path.
+  - `user_owned_file_not_regular`, `user_owned_file_not_root_owned` or
+    `user_owned_file_writable_by_others` (by the group or by everyone).
+  - `user_owned_file_too_large` or `user_owned_file_over_limit`.
+  - `user_owned_file_unreadable`: also if the file is missing or contains more
+    text than its size says.
+
+  Direct Landlock and Seatbelt ignore the list and report nothing, because root
+  is a normal owner there.
 - Linux retains `linux_mounts.allowed_sockets` for exact socket mount
   exceptions. It does not impose Unix connect-time or loopback port rules.
   Unsupported requests are reported, and a loopback allow does not reopen

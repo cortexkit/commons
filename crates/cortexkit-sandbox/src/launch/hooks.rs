@@ -91,6 +91,13 @@ pub enum LaunchEvent<'a> {
         profile: &'a SandboxProfile,
         unenforced: &'a [String],
     },
+    /// Requested `user_owned_files` that aren't shown as the user's own, each as
+    /// `user_owned_file_<reason>:<path>`. Sent after `MountReport`, and only if
+    /// there are any. They aren't in `unenforced` because nothing is
+    /// unprotected: the target sees the path as if it had not been listed.
+    UserOwnedFilesSkipped {
+        skipped: &'a [String],
+    },
     LandlockReport {
         profile: &'a SandboxProfile,
         effective_abi: u32,
@@ -239,6 +246,9 @@ impl LaunchHooks for DefaultHooks {
                     profile.reads,
                     unenforced.join(",")
                 );
+            }
+            LaunchEvent::UserOwnedFilesSkipped { skipped } => {
+                eprintln!("sandbox-launch: skipped=[{}]", skipped.join(","));
             }
             LaunchEvent::LandlockReport {
                 profile,

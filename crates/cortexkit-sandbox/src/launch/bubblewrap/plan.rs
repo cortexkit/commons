@@ -2,6 +2,7 @@ use super::{bwrap_command, memfd, Mount, Snapshot, BWRAP};
 #[cfg(any(test, feature = "test-support"))]
 use crate::SandboxProfile;
 use crate::{NetworkPolicy, ReasonDelivery};
+use std::collections::BTreeSet;
 #[cfg(any(test, feature = "test-support"))]
 use std::ffi::OsStr;
 use std::ffi::OsString;
@@ -214,35 +215,27 @@ pub(super) fn mount_arguments(
     mut descriptor: impl FnMut(DescriptorArg),
 ) -> io::Result<MountArgs> {
     let mut argv = MountArgs::default();
-    for (path, mount) in &snapshot.mounts {
-        let path = path.as_os_str().as_bytes();
-        match mount {
-            Mount::Guard => argv.append(&[b"--dev-bind", path, path]),
-            Mount::WriteException => argv.append(&[b"--bind", path, path]),
-            Mount::ReadOnly | Mount::DeferredReadOnly | Mount::ReadException => {
-                argv.append(&[b"--ro-bind", path, path]);
-            }
-            Mount::EmptyDir => {
-                argv.append(&[b"--perms", b"0555", b"--tmpfs", path, b"--remount-ro", path])
-            }
-            Mount::NoSearchDir => {
-                argv.append(&[b"--perms", b"0000", b"--tmpfs", path, b"--remount-ro", path])
-            }
-            // The private tmpfs needs only placeholders for binds from the host.
-            Mount::PrivateDir => argv.append(&[b"--perms", b"0755", b"--tmpfs", path]),
-            Mount::RuntimeDir => argv.append(&[b"--perms", b"0700", b"--tmpfs", path]),
-            Mount::RuntimeEntry => argv.append(&[b"--bind-try", path, path]),
-            Mount::EmptyFile => {
-                let fd = empty_fd()?.to_string();
-                argv.append(&[b"--perms", b"0444", b"--ro-bind-data"]);
-                descriptor(DescriptorArg {
-                    index: argv.count,
-                    in_mount_args: true,
-                    role: DescriptorRole::EmptyFile,
-                });
-                argv.append(&[fd.as_bytes(), path]);
-            }
-        }
+    let above = binds_above_user_owned_files(snapshot);
+    let (first, rest): (Vec<_>, Vec<_>) = snapshot
+        .mounts
+        .iter()
+        .partition(|(path, _)| above.contains(path.as_path()));
+    for (path, mount) in first {
+        append_mount(&mut argv, path, *mount, &mut empty_fd, &mut descriptor)?;
+    }
+    // Before every mask, so that a mask wins even over a file that should have
+    // been skipped.
+    for (path, text) in &snapshot.user_owned_files {
+        argv.append(&[
+            b"--perms",
+            b"0444",
+            b"--ro-bind-data",
+            text.as_raw_fd().to_string().as_bytes(),
+            path.as_os_str().as_bytes(),
+        ]);
+    }
+    for (path, mount) in rest {
+        append_mount(&mut argv, path, *mount, &mut empty_fd, &mut descriptor)?;
     }
     for (link, target) in &snapshot.links {
         argv.append(&[
@@ -265,6 +258,67 @@ pub(super) fn mount_arguments(
         }
     }
     Ok(argv)
+}
+
+/// The binds of the user-owned files themselves and of the folders above them.
+/// Bubblewrap binds from the host's own tree. A bind of `/etc`, which any mask
+/// inside `/etc` needs, would therefore cover a copy mounted before it and show
+/// root's file again. These binds can move ahead of unrelated mounts, because
+/// every bind above one of them moves as well.
+fn binds_above_user_owned_files(snapshot: &Snapshot) -> BTreeSet<&Path> {
+    let mut binds = BTreeSet::new();
+    for (file, _) in &snapshot.user_owned_files {
+        let mut above: Vec<_> = file.ancestors().collect();
+        above.reverse();
+        for path in above {
+            match snapshot.mounts.get(path) {
+                Some(mount) if mount.hides_host() => break,
+                Some(_) => {
+                    binds.insert(path);
+                }
+                None => {}
+            }
+        }
+    }
+    binds
+}
+
+fn append_mount(
+    argv: &mut MountArgs,
+    path: &Path,
+    mount: Mount,
+    empty_fd: &mut impl FnMut() -> io::Result<RawFd>,
+    descriptor: &mut impl FnMut(DescriptorArg),
+) -> io::Result<()> {
+    let path = path.as_os_str().as_bytes();
+    match mount {
+        Mount::Guard => argv.append(&[b"--dev-bind", path, path]),
+        Mount::WriteException => argv.append(&[b"--bind", path, path]),
+        Mount::ReadOnly | Mount::DeferredReadOnly | Mount::ReadException => {
+            argv.append(&[b"--ro-bind", path, path]);
+        }
+        Mount::EmptyDir => {
+            argv.append(&[b"--perms", b"0555", b"--tmpfs", path, b"--remount-ro", path])
+        }
+        Mount::NoSearchDir => {
+            argv.append(&[b"--perms", b"0000", b"--tmpfs", path, b"--remount-ro", path])
+        }
+        // The private tmpfs needs only placeholders for binds from the host.
+        Mount::PrivateDir => argv.append(&[b"--perms", b"0755", b"--tmpfs", path]),
+        Mount::RuntimeDir => argv.append(&[b"--perms", b"0700", b"--tmpfs", path]),
+        Mount::RuntimeEntry => argv.append(&[b"--bind-try", path, path]),
+        Mount::EmptyFile => {
+            let fd = empty_fd()?.to_string();
+            argv.append(&[b"--perms", b"0444", b"--ro-bind-data"]);
+            descriptor(DescriptorArg {
+                index: argv.count,
+                in_mount_args: true,
+                role: DescriptorRole::EmptyFile,
+            });
+            argv.append(&[fd.as_bytes(), path]);
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]

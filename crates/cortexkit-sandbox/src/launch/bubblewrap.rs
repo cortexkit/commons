@@ -22,6 +22,7 @@ use mounts::{Mount, Snapshot};
 mod handoff;
 mod plan;
 mod session;
+mod user_owned;
 
 #[cfg(any(test, feature = "test-support"))]
 pub use plan::{plan_bubblewrap, DescriptorRole, Reentry};
@@ -273,6 +274,8 @@ struct InnerProfile {
     unenforced: Vec<String>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     deny_app_launch: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    user_owned_files_skipped: Vec<String>,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -340,6 +343,7 @@ fn prepare_inner(
         profile,
         unenforced,
         deny_app_launch: rules.is_some_and(|rules| rules.deny_app_launch),
+        user_owned_files_skipped: snapshot.user_owned_files_skipped.clone(),
     }
 }
 
@@ -392,9 +396,12 @@ fn exec_bwrap(
         .as_ref()
         .filter(|rules| rules.deny_app_launch)
         .map(|_| SessionDirs::of_launcher());
-    let snapshot =
+    let mut snapshot =
         Snapshot::take_with_rules(&profile, &executable, read_only_files, session.as_ref())
             .map_err(Rejected::rule)?;
+    if let Some(rules) = &rules {
+        snapshot.add_user_owned_files(&profile, &rules.user_owned_files);
+    }
     let die_with_parent = profile.die_with_parent;
     let network = profile.network;
     let inner = prepare_inner(profile, &snapshot, rules.as_ref());
@@ -480,17 +487,31 @@ pub(super) fn apply_inner(args: &LaunchArgs, hooks: &mut dyn LaunchHooks) -> Res
     let checks = AppliedChecks::new(profile, true);
     check_denies(hooks, &checks)?;
     report_landlock(profile, &applied, None, hooks);
-    hooks.report(&LaunchEvent::MountReport {
-        backend: mount_backend(profile),
-        profile,
-        unenforced: &unenforced,
-    });
+    report_mounts(profile, &unenforced, &inner.user_owned_files_skipped, hooks);
     after_apply(hooks, &checks)?;
     signals.restore().map_err(|error| {
         Rejected::rule(format!(
             "cannot restore payload signal dispositions: {error}"
         ))
     })
+}
+
+fn report_mounts(
+    profile: &SandboxProfile,
+    unenforced: &[String],
+    user_owned_files_skipped: &[String],
+    hooks: &mut dyn LaunchHooks,
+) {
+    hooks.report(&LaunchEvent::MountReport {
+        backend: mount_backend(profile),
+        profile,
+        unenforced,
+    });
+    if !user_owned_files_skipped.is_empty() {
+        hooks.report(&LaunchEvent::UserOwnedFilesSkipped {
+            skipped: user_owned_files_skipped,
+        });
+    }
 }
 
 pub(super) fn acknowledge_setup(args: &LaunchArgs) -> Result<(), Rejected> {
