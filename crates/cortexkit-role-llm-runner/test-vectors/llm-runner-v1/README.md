@@ -23,6 +23,10 @@ The `host_refused` run-error samples pin the named `errors::causes` values
 `host_version_unsupported` and `host_policy_refused`. The conformance kit
 checks each constant against its wire name before round-tripping the samples.
 
+`catalog-withdrawn.json` has the exact answers when the model list is withdrawn
+(CONTRACT §14.8): a refused send, a queued send that never ran, and runs that
+stopped after one step, each on every surface that reports it.
+
 `send-status.json` also samples `host_unavailable` beside `host_refused`,
 paired with the `run-result.json` sample carrying cause `host_unreachable`
 and provider code `provider_error`. The conformance kit decodes and
@@ -137,6 +141,11 @@ preservation without the group. The eight fork codes and their retry bits
 live in `errors.json`.
 
 ## Read and identity vectors
+
+`call-outcomes.json` shows an opted-in read and display page after the first
+of two parallel calls finishes, its matching live event, and a read after
+the batch's results arrive. It also shows an error and a call closed without
+an answer or synthetic output.
 
 `read-requests.json`, `read-pages.json`, `head.json`, `history.json`, and the
 head/display extension vectors use one-based entry ordinals and required

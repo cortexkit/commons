@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.10.3
+
+- Add the `catalog_withdrawn` and `routing_not_ready` refusals. Both are
+  temporary and name no time, so `retry_class` answers `Transient`. Routing
+  chooses nothing while the model list isn't trusted, and still settles work
+  it already admitted.
+
 ## 0.10.2
 
 - Require an exact choice for `priority`, `flex` and `spot`. Only speed

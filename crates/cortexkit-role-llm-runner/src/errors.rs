@@ -202,6 +202,30 @@ pub const REPLY_TOO_LARGE: &str = "reply_too_large";
 
 /// `session.plan_view` has no applied plan. Never answered with placeholder text.
 pub const NO_PLAN: &str = "no_plan";
+/// The model list is no longer trusted, so no model request was sent (§14.8).
+/// Retryable by the caller only: a blocked request never leaves the computer.
+pub const CATALOG_WITHDRAWN: &str = "catalog_withdrawn";
+
+/// Detail of a `catalog_withdrawn` refusal (§14.8).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[non_exhaustive]
+pub struct CatalogWithdrawnDetail {
+    /// Absent when the list is withdrawn; otherwise a value from [`causes`],
+    /// decoded as an open string.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cause: Option<String>,
+}
+
+impl CatalogWithdrawnDetail {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn with_cause(mut self, cause: impl Into<String>) -> Self {
+        self.cause = Some(cause.into());
+        self
+    }
+}
 /// The complete `session.plan_view` reply exceeds the transport frame limit.
 /// The runner refuses the read instead of truncating the plan.
 pub const TOO_LARGE: &str = "too_large";
@@ -705,6 +729,7 @@ pub const CODES: &[&str] = &[
     UNKNOWN_ORDINAL,
     REPLY_TOO_LARGE,
     NO_PLAN,
+    CATALOG_WITHDRAWN,
     TOO_LARGE,
     UNKNOWN_RUN,
     TEMPLATE_PART_GONE,
@@ -770,6 +795,7 @@ pub fn is_retryable(code: &str) -> bool {
             | HARNESS_MOVE_NOT_FROZEN
             | HARNESS_MOVE_SOURCE_UNAVAILABLE
             | HARNESS_MOVE_CONFLICT
+            | CATALOG_WITHDRAWN
     )
 }
 
@@ -917,9 +943,20 @@ pub mod tool_result_reasons {
     ];
 }
 
-/// Named top-level `cause` values for a `host_refused` run error.
-/// Causes remain open strings so future values can be decoded.
+/// Named top-level `cause` values for `host_refused` and `catalog_withdrawn`
+/// run errors. Causes remain open strings so future values can be decoded.
 pub mod causes {
+    /// The model list is trusted, but it is not the list this run or side
+    /// question was prepared with. New work succeeds at once (§14.8).
+    pub const MODEL_LIST_REPLACED: &str = "model_list_replaced";
+    /// Neither the trust record nor the model catalog can say whether the list
+    /// is trusted (§14.8).
+    pub const TRUST_RECORD_UNREADABLE: &str = "trust_record_unreadable";
+
+    /// The model list is trusted again, but the runner could not read it yet, so
+    /// a new or queued send did not run. The same words can work after a short
+    /// wait (§14.8).
+    pub const MODEL_LIST_REFRESH_FAILED: &str = "model_list_refresh_failed";
     /// The host cannot read an attachment carried by the send.
     pub const ATTACHMENT_UNREADABLE: &str = "attachment_unreadable";
     /// Invalid host configuration prevents the request.
@@ -970,6 +1007,8 @@ pub mod provider_codes {
     /// Routing refused the account choice and waiting cannot change it. Final.
     pub const ACCOUNT_SELECTION_FINAL: &str = super::ACCOUNT_SELECTION_FINAL;
     pub const CONCURRENCY_FULL: &str = super::CONCURRENCY_FULL;
+    /// The model list was withdrawn before the run's next request (§14.8).
+    pub const CATALOG_WITHDRAWN: &str = super::CATALOG_WITHDRAWN;
     /// The account's billing or spending allowance is exhausted.
     pub const BILLING_EXHAUSTED: &str = "billing_exhausted";
     /// The provider served an account other than the run's frozen account.
@@ -1014,6 +1053,7 @@ pub mod provider_codes {
         ACCOUNT_SELECTION_REFUSED,
         ACCOUNT_SELECTION_FINAL,
         CONCURRENCY_FULL,
+        CATALOG_WITHDRAWN,
         BILLING_EXHAUSTED,
         ACCOUNT_CHANGED,
         CYBER_POLICY,
@@ -1524,6 +1564,124 @@ mod retention_tests {
             detail
         );
         assert!(serde_json::from_str::<ExpiredDetail>("{}").is_err());
+    }
+}
+
+#[cfg(test)]
+mod catalog_withdrawn_tests {
+    use super::*;
+
+    /// Both the refusal and the run error use this code. The caller may send
+    /// again, but it is not an account wait and names no time.
+    #[test]
+    fn a_withdrawn_model_list_is_retryable_by_the_caller_and_never_a_wait() {
+        let code = CATALOG_WITHDRAWN;
+        assert_eq!(code, "catalog_withdrawn");
+        assert!(CODES.contains(&code));
+        assert!(provider_codes::CODES.contains(&code));
+        assert!(is_retryable(code));
+        assert!(!is_wait(code));
+        let error = crate::run::RunError::new("transient", "blocked", code);
+        assert_eq!(expected_party(&error), crate::awaits::AwaitParty::Caller);
+        assert_eq!(ending_awaits(&error, 1000).next_ms, None);
+
+        let vectors = crate::vectors::load("errors.json");
+        let entries: Vec<_> = vectors["codes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|entry| entry["code"] == code)
+            .collect();
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0]["retryable"], true);
+        let contract = include_str!("../CONTRACT.md");
+        let rows = contract
+            .lines()
+            .filter(|line| line.starts_with("| `catalog_withdrawn` |"))
+            .collect::<Vec<_>>();
+        assert_eq!(rows.len(), 2, "one refusal row and one run error row");
+        assert!(rows[0].ends_with("| **yes** |"), "{}", rows[0]);
+    }
+
+    /// The exact answers callers must accept before a runner emits the code.
+    #[test]
+    fn withdrawn_model_list_samples_agree_on_every_surface() {
+        use crate::{
+            read::{LastRunError, LastRunState},
+            run::{states, RunResult, RunStatus},
+            send::{SendReply, SendState, REASON_CATALOG_WITHDRAWN},
+            subscribe::SubscribeEvent,
+            vectors,
+        };
+        assert_eq!(REASON_CATALOG_WITHDRAWN, CATALOG_WITHDRAWN);
+        let file = vectors::load("catalog-withdrawn.json");
+        let refused = vectors::cases(&file, "refused_sends");
+        let expected = [
+            None,
+            Some(causes::TRUST_RECORD_UNREADABLE),
+            Some(causes::MODEL_LIST_REFRESH_FAILED),
+        ];
+        assert_eq!(refused.len(), expected.len());
+        for (case, cause) in refused.iter().zip(expected) {
+            let name = case["name"].as_str().unwrap();
+            assert_eq!(case["code"], CATALOG_WITHDRAWN, "{name}");
+            assert_eq!(case["retryable"], is_retryable(CATALOG_WITHDRAWN), "{name}");
+            let detail: CatalogWithdrawnDetail = vectors::round_trip(name, &case["detail"]);
+            assert_eq!(detail.cause.as_deref(), cause, "{name}");
+        }
+
+        let [stale_base] = vectors::cases(&file, "refused_side_questions").as_slice() else {
+            panic!("one refused side question");
+        };
+        assert_eq!(stale_base["code"], CATALOG_WITHDRAWN);
+        let detail: CatalogWithdrawnDetail =
+            vectors::round_trip("stale base", &stale_base["detail"]);
+        assert_eq!(detail.cause.as_deref(), Some(causes::MODEL_LIST_REPLACED));
+
+        let runs = vectors::cases(&file, "runs");
+        // The cause, whether a step ran, and whether the send never ran.
+        let expected = [
+            (None, false, true),
+            (None, true, false),
+            (Some(causes::MODEL_LIST_REPLACED), true, false),
+            (Some(causes::TRUST_RECORD_UNREADABLE), true, false),
+            (Some(causes::MODEL_LIST_REFRESH_FAILED), false, true),
+        ];
+        assert_eq!(runs.len(), expected.len());
+        for (case, (cause, stepped, never_ran)) in runs.iter().zip(expected) {
+            let name = case["name"].as_str().unwrap();
+            let status: RunStatus = vectors::round_trip(name, &case["status"]);
+            let result: RunResult = vectors::round_trip(name, &case["result"]);
+            let head: LastRunState = vectors::round_trip(name, &case["head"]);
+            let event: SubscribeEvent = vectors::round_trip(name, &case["subscribe"]);
+            let last: LastRunError = vectors::round_trip(name, &case["last_run_error"]);
+            assert_eq!(status.state, states::ERROR, "{name}");
+            assert!(status.awaits_consistent() && result.awaits_consistent());
+            assert_eq!(status.awaits, head.awaits, "{name}");
+            assert_eq!(status.awaits, event.awaits().unwrap(), "{name}");
+            assert_eq!(status.error, result.error, "{name}");
+            let error = status.error.as_ref().unwrap();
+            assert_eq!(error.provider_code, CATALOG_WITHDRAWN, "{name}");
+            assert_eq!(last.provider_code.as_deref(), Some(CATALOG_WITHDRAWN));
+            assert_eq!(last.class, error.class, "{name}");
+            assert_eq!(error.cause.as_deref(), cause, "{name}");
+            assert_eq!((error.retry_after_secs, error.resets_at_ms), (None, None));
+            assert_eq!(
+                status.awaits,
+                Some(ending_awaits(error, 1_790_000_000_000)),
+                "{name}"
+            );
+            assert_eq!(status.usage.is_some(), stepped, "{name}");
+            assert_eq!(status.usage, result.usage, "{name}");
+            assert_eq!(case.get("send_status").is_some(), never_ran, "{name}");
+            if never_ran {
+                let reply: SendReply = vectors::round_trip(name, &case["send_status"]);
+                assert_eq!(reply.send_state(), SendState::NotDelivered, "{name}");
+                assert_eq!(reply.reason.as_deref(), Some(REASON_CATALOG_WITHDRAWN));
+                assert_eq!(reply.run_id.as_deref(), Some(result.run_id.as_str()));
+                assert!(reply.delivered.is_none(), "{name}");
+            }
+        }
     }
 }
 

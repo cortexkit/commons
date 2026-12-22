@@ -918,6 +918,88 @@ fn sandbox_v2_native_exact_read_only_file() {
     );
 }
 
+/// An app opened through macOS doesn't inherit the sandbox of whoever opened it.
+#[cfg(target_os = "macos")]
+#[test]
+#[ignore = "opens a background app of its own; needs a logged-in macOS session"]
+fn seatbelt_v2_app_launch_is_denied_only_with_the_rule() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path().canonicalize().unwrap();
+    let mut profile = profile(&root);
+    profile.reads = ReadPolicy::DenyList;
+    // Outside every writable folder, so only an unconfined program can write it.
+    let outside = tempfile::tempdir().unwrap();
+    let marker = outside.path().canonicalize().unwrap().join("escaped");
+    let app = profile.temp_dir.join("Probe.app");
+    let program = app.join("Contents/MacOS/probe");
+    fs::create_dir_all(program.parent().unwrap()).unwrap();
+    fs::write(
+        &program,
+        format!("#!/bin/sh\necho escaped > '{}'\n", marker.display()),
+    )
+    .unwrap();
+    fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+    fs::write(
+        app.join("Contents/Info.plist"),
+        format!(
+            "<?xml version=\"1.0\" encoding=\"UTF-8\"?><plist version=\"1.0\"><dict>\
+             <key>CFBundleExecutable</key><string>probe</string>\
+             <key>CFBundleIdentifier</key><string>io.cortexkit.sandbox-probe-{}</string>\
+             <key>CFBundlePackageType</key><string>APPL</string>\
+             <key>LSBackgroundOnly</key><true/></dict></plist>",
+            std::process::id()
+        ),
+    )
+    .unwrap();
+
+    let app = app.to_str().unwrap();
+    let run = |rules: &SandboxOptionalRules, target: &[&str]| {
+        let bytes = serde_json::to_vec(&rules.with_profile(&profile)).unwrap();
+        let (mut child, failure) = launcher(&bytes, None, &[], target);
+        let output = child.output().unwrap();
+        drop(child);
+        assert_eq!(read_failure(failure), "", "{output:?}");
+        output
+    };
+    let appears = || {
+        (0..50).any(|_| {
+            std::thread::sleep(Duration::from_millis(100));
+            marker.exists()
+        })
+    };
+    let open = ["/usr/bin/open", "-g", "-j", "-n", app];
+
+    let mut rules = SandboxOptionalRules::default();
+    let output = run(&rules, &open);
+    assert!(output.status.success(), "{output:?}");
+    assert!(
+        appears(),
+        "the app must start here for this test to mean anything"
+    );
+    fs::remove_file(&marker).unwrap();
+
+    rules.deny_app_launch = true;
+    let output = run(&rules, &open);
+    assert!(!output.status.success(), "{output:?}");
+    assert!(!appears(), "the app ran outside the sandbox");
+
+    // A program that left its parent and session is still confined.
+    let detach = "exit 0 if fork; setsid(); exec @ARGV";
+    let mut detached = vec!["/usr/bin/perl", "-MPOSIX", "-e", detach];
+    detached.extend(open);
+    run(&rules, &detached);
+    assert!(!appears(), "a detached program opened the app");
+
+    // Another app can open it on request. This runs only with the rule: without
+    // it, macOS would show the person a permission prompt.
+    let script = format!("tell application \"Finder\" to open POSIX file \"{app}\"");
+    let output = run(&rules, &["/usr/bin/osascript", "-e", &script]);
+    assert!(!output.status.success(), "{output:?}");
+    assert!(!appears(), "Finder opened the app");
+}
+
 #[test]
 fn availability_probe_requires_the_supplied_launcher() {
     let root = tempfile::tempdir().unwrap();
@@ -1136,14 +1218,13 @@ fn bubblewrap_kept_fds_with_network_off() {
         ])
         .output()
         .expect("kept-fd acceptance requires /usr/bin/bwrap");
-    if preflight.status.code() == Some(1)
-        && preflight.stderr.starts_with(b"bwrap: No permissions to create a new namespace, likely because the kernel does not allow non-privileged user namespaces.")
-    {
+    if preflight.status.code() == Some(1) && namespaces_blocked(&preflight.stderr) {
         writeln!(io::stderr(), "Skipping the bubblewrap descriptor handoff: unprivileged user namespaces are unavailable. Testing fail-closed launch instead.").unwrap();
         let file = File::open("/dev/null").unwrap();
         let flags = ["--keep-fd", &file.as_raw_fd().to_string()];
         let bytes = serde_json::to_vec(&profile).unwrap();
-        let (mut child, failure) = launcher(&bytes, Some(&file), &flags, &["/bin/echo", "must not run"]);
+        let (mut child, failure) =
+            launcher(&bytes, Some(&file), &flags, &["/bin/echo", "must not run"]);
         let output = child.output().unwrap();
         drop(child);
         assert_eq!(output.status.code(), Some(78), "{output:?}");
@@ -1153,6 +1234,15 @@ fn bubblewrap_kept_fds_with_network_off() {
     }
     assert!(preflight.status.success(), "{preflight:?}");
     assert_kept_fds(&profile);
+}
+
+/// The refusals of the build servers and of a stock Ubuntu. Another error must
+/// fail the test instead of skipping it.
+#[cfg(target_os = "linux")]
+fn namespaces_blocked(stderr: &[u8]) -> bool {
+    let stderr = String::from_utf8_lossy(stderr);
+    stderr.contains("the kernel does not allow non-privileged user namespaces")
+        || stderr.trim_end() == "bwrap: setting up uid map: Permission denied"
 }
 
 #[cfg(target_os = "linux")]
@@ -1174,9 +1264,7 @@ fn bubblewrap_network_off_blocks_tcp_and_udp() {
         ])
         .output()
         .expect("network-off acceptance requires /usr/bin/bwrap");
-    if preflight.status.code() == Some(1)
-        && preflight.stderr.starts_with(b"bwrap: No permissions to create a new namespace, likely because the kernel does not allow non-privileged user namespaces.")
-    {
+    if preflight.status.code() == Some(1) && namespaces_blocked(&preflight.stderr) {
         writeln!(io::stderr(), "Skipping the TCP/UDP assertions: unprivileged user namespaces are unavailable. Testing fail-closed launch instead.").unwrap();
         assert_network_off_refuses_unavailable_bubblewrap();
         return;

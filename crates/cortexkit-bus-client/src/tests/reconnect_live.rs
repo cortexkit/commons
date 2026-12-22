@@ -8,7 +8,7 @@
 
 use std::{
     sync::{
-        atomic::{AtomicUsize, Ordering},
+        atomic::{AtomicU16, AtomicUsize, Ordering},
         Arc, Mutex,
     },
     time::Duration,
@@ -26,8 +26,10 @@ use tokio::{
 use super::buckets_live::Rig;
 use crate::{ConnectionState, EventDelivery, EventItem, EventReader};
 
-struct Proxy {
-    url: String,
+pub(super) struct Proxy {
+    pub(super) url: String,
+    /// Where new sessions go. Changing it leaves live sessions alone.
+    pub(super) upstream: Arc<AtomicU16>,
     accepts: Arc<AtomicUsize>,
     /// `None` while down; otherwise the live sessions to cut on the next outage.
     sessions: Arc<Mutex<Option<Vec<AbortHandle>>>>,
@@ -42,12 +44,14 @@ impl Drop for Proxy {
 }
 
 impl Proxy {
-    async fn start(upstream_port: u16) -> Self {
+    pub(super) async fn start(upstream_port: u16) -> Self {
+        let upstream = Arc::new(AtomicU16::new(upstream_port));
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = format!("nats://{}", listener.local_addr().unwrap());
         let accepts = Arc::new(AtomicUsize::new(0));
         let sessions = Arc::new(Mutex::new(Some(Vec::new())));
         let task = tokio::spawn({
+            let upstream = upstream.clone();
             let accepts = accepts.clone();
             let sessions = sessions.clone();
             async move {
@@ -60,6 +64,7 @@ impl Proxy {
                     let Some(live) = live.as_mut() else {
                         continue;
                     };
+                    let upstream_port = upstream.load(Ordering::SeqCst);
                     let session = tokio::spawn(async move {
                         if let Ok(mut server) =
                             TcpStream::connect(("127.0.0.1", upstream_port)).await
@@ -73,19 +78,20 @@ impl Proxy {
         });
         Self {
             url,
+            upstream,
             accepts,
             sessions,
             task,
         }
     }
 
-    fn down(&self) {
+    pub(super) fn down(&self) {
         for session in self.sessions.lock().unwrap().take().into_iter().flatten() {
             session.abort();
         }
     }
 
-    fn up(&self) {
+    pub(super) fn up(&self) {
         self.sessions.lock().unwrap().get_or_insert_with(Vec::new);
     }
 

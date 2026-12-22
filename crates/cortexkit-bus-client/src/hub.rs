@@ -1,3 +1,7 @@
+mod position;
+
+pub use position::{BucketPosition, BucketRead};
+
 use std::{
     future::Future,
     sync::{Arc, Weak},
@@ -16,8 +20,8 @@ use crate::{
     binding::ConnectionBinding,
     buckets::get_entry,
     credentials::{self, CredentialManager, HUB_DOMAIN},
-    BucketEntry, BucketWatch, BusClientOptions, ConnectionState, Error, HubRef, ManagedConnection,
-    Result,
+    BucketEntry, BucketWatch, BusClientOptions, ConnectionState, Error, HubRef,
+    InstalledConnection, ManagedConnection, Result,
 };
 
 /// A module's separate federation-account connection to the hub.
@@ -141,6 +145,13 @@ fn current_connection(
     managed: &ManagedConnection,
     manager: &CredentialManager,
 ) -> Result<NatsConnection> {
+    Ok(current_installed(managed, manager)?.connection)
+}
+
+fn current_installed(
+    managed: &ManagedConnection,
+    manager: &CredentialManager,
+) -> Result<InstalledConnection> {
     let stopped = managed.changes.has_changed().is_err();
     manager
         .revision()
@@ -148,7 +159,7 @@ fn current_connection(
     if stopped {
         return Err(Error::Reply("hub credential maintenance stopped"));
     }
-    Ok(managed.snapshot())
+    Ok(managed.installed())
 }
 
 /// A named KV bucket in the hub JetStream domain.
@@ -181,6 +192,10 @@ impl HubBucket {
 
     async fn store(&self) -> Result<HubStore> {
         let connection = current_connection(self.managed()?.as_ref(), &self.manager)?;
+        self.store_on(connection).await
+    }
+
+    async fn store_on(&self, connection: NatsConnection) -> Result<HubStore> {
         let context = jetstream::with_domain(connection.client(), HUB_DOMAIN);
         let request = async {
             context
@@ -194,6 +209,9 @@ impl HubBucket {
     }
 
     /// Gets the latest value and its revision. Absent and deleted keys return `None`.
+    ///
+    /// The revision doesn't say which bucket it came from. To read a key and
+    /// change it later only if it is still the same, use [`Self::read`].
     /// A refusal for permission returns `Error::Bus(BusError::Denied)`; it isn't retryable as sent.
     pub async fn get(&self, key: &str) -> Result<Option<BucketEntry>> {
         self.store().await?.get(key).await
@@ -201,6 +219,11 @@ impl HubBucket {
 
     /// Writes only if the key is absent or deleted, returning the new revision.
     /// An existing value is not overwritten and returns [`Error::KeyExists`].
+    ///
+    /// This looks only at the bucket the hub serves now. A key that was seen
+    /// to be absent earlier may have been read from a bucket that has since been
+    /// recreated, or from another hub. A caller that acts on that earlier read
+    /// should use [`Self::create_at`].
     /// A refusal for permission returns `Error::Bus(BusError::Denied)`; it isn't retryable as sent.
     pub async fn create(&self, key: &str, value: impl Into<Bytes>) -> Result<u64> {
         self.store().await?.create(key, value.into()).await
@@ -208,6 +231,12 @@ impl HubBucket {
 
     /// Writes only if the key's latest revision is `expected_revision`.
     /// Returns the new revision or [`Error::WrongLastRevision`]; it does not retry.
+    ///
+    /// Only the number is compared. Revisions start again when a bucket is
+    /// deleted and recreated, and are unrelated on another hub, so this can
+    /// replace a value the caller has never seen. A lost reply is an ordinary
+    /// [`Error::Nats`], although the write may have been stored.
+    /// [`Self::update_at`] protects against both.
     /// A refusal for permission returns `Error::Bus(BusError::Denied)`; it isn't retryable as sent.
     pub async fn update(
         &self,
@@ -246,6 +275,9 @@ impl HubBucket {
     /// Creates an absent or deleted key. On [`Error::KeyExists`], compares the
     /// stored bytes without overwriting them. Returns `KeyExists` if the value
     /// disappears before it can be compared.
+    ///
+    /// Like [`Self::create`], this looks only at the bucket the hub serves now.
+    /// Use [`Self::create_at`] to act on an earlier read of the key.
     /// A refusal for permission returns `Error::Bus(BusError::Denied)`; it isn't retryable as sent.
     pub async fn create_or_same(
         &self,
@@ -311,6 +343,17 @@ impl HubStore {
         .await
     }
 
+    /// The key's last stored entry, including a delete marker.
+    async fn latest(&self, key: &str) -> Result<Option<kv::Entry>> {
+        hub_request(&self.connection, &self.read_subject(key), async {
+            self.store
+                .entry(key)
+                .await
+                .map_err(|error| Error::Nats(error.to_string()))
+        })
+        .await
+    }
+
     async fn put(&self, key: &str, value: Bytes) -> Result<u64> {
         hub_request(&self.connection, &self.write_subject(key), async {
             self.store
@@ -342,20 +385,16 @@ impl HubStore {
             Err(Error::WrongLastRevision) => {}
             Err(error) => return Err(error),
         }
-        let entry = hub_request(&self.connection, &self.read_subject(key), async {
-            self.store
-                .entry(key)
-                .await
-                .map_err(|error| Error::Nats(error.to_string()))
-        })
-        .await?
-        .filter(|entry| {
-            matches!(
-                entry.operation,
-                kv::Operation::Delete | kv::Operation::Purge
-            )
-        })
-        .ok_or(Error::KeyExists)?;
+        let entry = self
+            .latest(key)
+            .await?
+            .filter(|entry| {
+                matches!(
+                    entry.operation,
+                    kv::Operation::Delete | kv::Operation::Purge
+                )
+            })
+            .ok_or(Error::KeyExists)?;
         // Replace a delete marker only at its revision, so a concurrent write wins.
         self.update(key, value, entry.revision)
             .await

@@ -75,6 +75,10 @@ pub const SEND_PROMOTE_JSON: &str = include_str!("../test-vectors/llm-runner-v1/
 /// [`SHA256SUMS`] lists them.
 pub const FILES: &[(&str, &str)] = &[
     (
+        "catalog-withdrawn.json",
+        include_str!("../test-vectors/llm-runner-v1/catalog-withdrawn.json"),
+    ),
+    (
         "tool-result-model-payload.json",
         include_str!("../test-vectors/llm-runner-v1/tool-result-model-payload.json"),
     ),
@@ -258,6 +262,10 @@ pub const FILES: &[(&str, &str)] = &[
     (
         "call-identity.json",
         include_str!("../test-vectors/llm-runner-v1/call-identity.json"),
+    ),
+    (
+        "call-outcomes.json",
+        include_str!("../test-vectors/llm-runner-v1/call-outcomes.json"),
     ),
     (
         "retention-floor.json",
@@ -950,6 +958,89 @@ mod tests {
 
     fn dir() -> String {
         format!("{}/test-vectors/{DIR}", env!("CARGO_MANIFEST_DIR"))
+    }
+
+    #[test]
+    fn call_outcomes_round_trip_and_agree_across_surfaces() {
+        use crate::{
+            display::{DisplayPage, DisplayPart},
+            live::{self, LiveEvent},
+            read::{ReadPage, ReadRequest, ToolTime},
+        };
+
+        let file = load("call-outcomes.json");
+        let request: ReadRequest = round_trip("read request", &file["read_request"]);
+        assert!(request.include_display_facts);
+        let before: ReadPage = round_trip("read before results", &file["read_before_results"]);
+        let shown: DisplayPage =
+            round_trip("display before results", &file["display_before_results"]);
+        let after: ReadPage = round_trip("read after results", &file["read_after_results"]);
+        let event = |name| match round_trip::<LiveEvent>(name, &file[name]) {
+            LiveEvent::ToolFinished(event) => event,
+            other => panic!("expected a tool_finished event, got {other:?}"),
+        };
+        let first = event("first_finished");
+        let second = event("second_finished");
+        assert_eq!(first.outcome, live::tool_outcomes::OK);
+        assert_eq!(second.outcome, live::tool_outcomes::ERROR);
+        assert_eq!(before.messages.len(), 1);
+        assert_eq!(shown.messages.len(), 1);
+        assert_eq!(after.messages.len(), 2);
+        let time_facts =
+            |time: &ToolTime| (time.finished_at, time.outcome.clone(), time.output_bytes);
+        for (index, event) in [first, second].iter().enumerate() {
+            let expected = (
+                event.finished_at,
+                Some(event.outcome.clone()),
+                Some(event.output_bytes),
+            );
+            let time = &before.messages[0].tool_times[index];
+            let DisplayPart::ToolCall(call) = &shown.messages[0].row.parts[index] else {
+                panic!("expected a tool call");
+            };
+            assert_eq!(before.messages[0].mid, event.mid);
+            assert_eq!(shown.messages[0].mid, event.mid);
+            assert_eq!(time.tool_call_id, event.tool_call_id);
+            assert_eq!(call.tool_call_id, event.tool_call_id);
+            let interim = if index == 0 {
+                expected.clone()
+            } else {
+                (None, None, None)
+            };
+            assert_eq!(time_facts(time), interim);
+            assert_eq!(
+                (call.finished_at, call.outcome.clone(), call.output_bytes),
+                interim
+            );
+            assert_eq!(time_facts(&after.messages[0].tool_times[index]), expected);
+            let content = after.messages[1].message["content"][index]["content"]
+                .as_str()
+                .unwrap();
+            assert_eq!(event.output_bytes, content.len() as u64);
+        }
+        let unanswered = &file["unanswered"];
+        let time: ToolTime = round_trip("unanswered time", &unanswered["tool_time"]);
+        let DisplayPart::ToolCall(part) = round_trip("unanswered part", &unanswered["part"]) else {
+            panic!("expected a tool call");
+        };
+        let LiveEvent::ToolFinished(event) = round_trip("unanswered event", &unanswered["event"])
+        else {
+            panic!("expected a tool_finished event");
+        };
+        let expected = (
+            event.finished_at,
+            Some(live::tool_outcomes::CANCELLED.to_owned()),
+            Some(0),
+        );
+        assert_eq!(event.outcome, live::tool_outcomes::CANCELLED);
+        assert_eq!(event.output_bytes, 0);
+        assert_eq!(time_facts(&time), expected);
+        assert_eq!(
+            (part.finished_at, part.outcome, part.output_bytes),
+            expected
+        );
+        assert_eq!(time.unanswered.as_deref(), Some("cancelled"));
+        assert_eq!(part.unanswered, time.unanswered);
     }
 
     #[test]

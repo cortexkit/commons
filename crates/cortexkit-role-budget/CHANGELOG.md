@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.9
+
+- A spender that can't know the price may leave `est_cost_nanos` out, while the
+  owner lists `budget-unpriced/v1`. `UnpricedVerdictRequest` is the request and
+  `decode_verdict_ask` its reader. `validate_verdict_request` is unchanged and
+  still refuses a missing estimate.
+
 ## 0.1.8
 
 - Add `CardPolicy::Never` for `budget.verdict` requests that need a `refuse`

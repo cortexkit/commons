@@ -1498,6 +1498,9 @@ pub mod states {
 pub const REASON_HANDOVER_FAILED: &str = "handover_failed";
 /// Routing refused the account before any provider attempt.
 pub const REASON_ROUTING_REFUSED: &str = "routing_refused";
+/// The model list was withdrawn when the send's run was due, so no request left
+/// the computer (§14.8). The words may be sent again as a new send.
+pub const REASON_CATALOG_WITHDRAWN: &str = "catalog_withdrawn";
 /// A handed prompt was provably never used and can no longer run. The send's
 /// own run took no model step, and the runner's record of every request proves
 /// none carried the words, including in other runs. Withdrawal was acknowledged,

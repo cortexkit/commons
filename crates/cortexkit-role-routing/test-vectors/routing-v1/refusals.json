@@ -348,6 +348,42 @@
       "wait_until_ms": null
     },
     {
+      "name": "catalog_withdrawn",
+      "ops": [
+        "route.select",
+        "route.select_panel",
+        "route.select_engine",
+        "route.head_choices",
+        "route.budget_quote",
+        "route.account_for"
+      ],
+      "body": {
+        "code": "catalog_withdrawn",
+        "message": "the model list is not trusted now",
+        "detail": {
+          "state": "withdrawn"
+        }
+      },
+      "wait_until_ms": null
+    },
+    {
+      "name": "routing_not_ready",
+      "ops": [
+        "route.select",
+        "route.select_panel",
+        "route.select_engine",
+        "route.head_choices",
+        "route.budget_quote",
+        "route.account_for"
+      ],
+      "body": {
+        "code": "routing_not_ready",
+        "message": "the model list is being read; ask again shortly",
+        "detail": {}
+      },
+      "wait_until_ms": null
+    },
+    {
       "name": "routing_unavailable",
       "ops": [],
       "body": {

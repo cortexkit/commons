@@ -14,7 +14,10 @@ pub use reply::{
     decode_release_reply, decode_verdict_reply, decode_verdict_reply_with_approval,
     decode_withdraw_reply, ReplyDecodeError,
 };
-pub use request::{validate_verdict_request, CardPolicy, Kind, ValidationError, VerdictRequest};
+pub use request::{
+    decode_verdict_ask, validate_verdict_request, CardPolicy, Kind, UnpricedVerdictRequest,
+    ValidationError, VerdictAsk, VerdictRequest,
+};
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
@@ -24,6 +27,8 @@ pub const BUDGET_MEDIA_CAPABILITY: &str = "budget-media/v1";
 /// Listed by owners that serve `budget.withdraw`; a spender holds single
 /// requests on a card only while the owner lists it.
 pub const BUDGET_CARD_WAIT_CAPABILITY: &str = "budget-card-wait/v1";
+/// Listed by owners that accept a `budget.verdict` without an estimate.
+pub const BUDGET_UNPRICED_CAPABILITY: &str = "budget-unpriced/v1";
 pub const VERDICT: &str = "budget.verdict";
 pub const RELEASE: &str = "budget.release";
 pub const WITHDRAW: &str = "budget.withdraw";

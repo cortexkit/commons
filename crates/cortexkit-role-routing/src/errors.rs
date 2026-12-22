@@ -86,6 +86,12 @@ open_set! {
         /// `route.account_for`: `expected_pin.generation` is not the pin's
         /// current generation.
         PinGenerationConflict => "pin_generation_conflict",
+        /// The model list is no longer trusted, so routing chooses nothing;
+        /// `detail.state` is `withdrawn`. Transient, never timed.
+        CatalogWithdrawn => "catalog_withdrawn",
+        /// Routing can't answer yet, for example while it starts or reads a
+        /// new model list. Transient, never timed.
+        RoutingNotReady => "routing_not_ready",
         /// A consumer's own refusal of its work when the catalog lists no
         /// routing provider. Never answered by a provider.
         RoutingUnavailable => "routing_unavailable",
@@ -334,6 +340,18 @@ impl Refusal {
             "the account request cannot be served",
             &AccountUnservableDetail::new(reason, offered_credential_ids, eligible_credential_ids),
         )
+    }
+
+    /// `catalog_withdrawn {state: "withdrawn"}`, never timed.
+    pub fn catalog_withdrawn() -> Self {
+        let mut refusal = Self::new(
+            RefusalCode::CatalogWithdrawn,
+            "the model list is not trusted now",
+        );
+        refusal
+            .detail
+            .insert("state".into(), Value::String("withdrawn".into()));
+        refusal
     }
 
     /// `routing_ambiguous {modules}`: a consumer's own refusal.

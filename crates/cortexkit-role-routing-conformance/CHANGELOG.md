@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.12.7
+
+- Use role-routing 0.10.3. No case changes.
+
 ## 0.12.6
 
 - Pin routing 0.10.2 for exact service-level checks.

@@ -783,6 +783,8 @@ impl TextPart {
 
 /// A tool call. `arguments` is the call's arguments as JSON text (compact,
 /// as `serde_json` writes it), so a cut can bound it in bytes.
+/// With `call_outcomes`, older and imported calls keep their recorded finish
+/// facts. Missing facts on those calls stay unknown (CONTRACT §4.7.2).
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[non_exhaustive]
 pub struct ToolCallPart {
@@ -839,8 +841,19 @@ pub struct ToolCallPart {
     pub started_at: Option<u64>,
     /// Time this call's answer was recorded, in Unix epoch milliseconds.
     /// A parallel batch uses each call's own answer time, not the batch's.
+    /// Required with `call_outcomes` for calls this runner closed under the
+    /// group (CONTRACT §4.7.2).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub finished_at: Option<u64>,
+    /// The finished call's open outcome string ([`crate::live::tool_outcomes`]),
+    /// only with `call_outcomes`. Missing means unknown on older or imported
+    /// calls (CONTRACT §4.7.2).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub outcome: Option<String>,
+    /// The byte length of the recorded result content, after any intake cut
+    /// but before display clipping, only with `call_outcomes` (CONTRACT §4.7.2).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub output_bytes: Option<u64>,
     /// Why the call ended without an answer: `interrupted`, `cancelled`,
     /// `denied` or `not_executed`. Unknown values are retained unchanged.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1009,6 +1022,18 @@ impl ToolCallPart {
     /// Record this call's stored answer time, in Unix epoch milliseconds.
     pub fn with_finished_at(mut self, finished_at: u64) -> Self {
         self.finished_at = Some(finished_at);
+        self
+    }
+
+    /// Record the finished call's outcome, preserving even an unknown value.
+    pub fn with_outcome(mut self, outcome: impl Into<String>) -> Self {
+        self.outcome = Some(outcome.into());
+        self
+    }
+
+    /// Record the byte length of the result content before display clipping.
+    pub fn with_output_bytes(mut self, output_bytes: u64) -> Self {
+        self.output_bytes = Some(output_bytes);
         self
     }
 
@@ -1483,6 +1508,8 @@ fn arguments_part(
         schema_pin: None,
         started_at: None,
         finished_at: None,
+        outcome: None,
+        output_bytes: None,
         unanswered: None,
     })
 }

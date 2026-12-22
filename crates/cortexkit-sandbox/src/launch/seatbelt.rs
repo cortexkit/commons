@@ -127,6 +127,12 @@ pub(super) fn render(
     };
     if let Some(rules) = rules {
         render_nested_socket_scopes(&mut source, rules)?;
+        if rules.deny_app_launch {
+            // LaunchServices and the receiver of an Apple event start programs
+            // for the caller, and those don't inherit its sandbox. launchd
+            // needs no rule: it refuses jobs from a sandboxed process.
+            source.push_str("(deny lsopen)\n(deny appleevent-send)\n");
+        }
         if profile.reads == ReadPolicy::DenyList {
             render_loopback_denies(&mut source, profile);
         }

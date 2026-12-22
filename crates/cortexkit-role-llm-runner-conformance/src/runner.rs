@@ -222,6 +222,23 @@ where
                     crate::promote::restart(subject, &mut driver, work_dir, &declared, &mint)
                         .await
                         .map(|()| Ending::Passed)
+                } else if spec.name == crate::call_outcomes::RESTART {
+                    match &main {
+                        Err(error) => Err(error.clone()),
+                        Ok(handle) => {
+                            crate::call_outcomes::restart(
+                                &Case {
+                                    subject,
+                                    handle,
+                                    declared: &declared,
+                                    mint: &mint,
+                                },
+                                &mut driver,
+                                work_dir,
+                            )
+                            .await
+                        }
+                    }
                 } else if spec.name == crate::follow::RESEND_CASE
                     || spec.name == crate::follow::STATUS_CASE
                 {

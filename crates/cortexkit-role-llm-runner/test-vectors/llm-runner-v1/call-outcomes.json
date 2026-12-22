@@ -1,0 +1,93 @@
+{
+  "describe": {
+    "read_only": {
+      "majors": [{"version": "llm-runner/v1", "ops": ["role.describe", "session.baseline", "session.read"], "stability": "alpha"}],
+      "implementation_version": "1.0.0",
+      "capabilities": ["read_display_facts", "call_outcomes"],
+      "session_capabilities_from": "baseline"
+    },
+    "history_only": {
+      "majors": [{"version": "llm-runner/v1", "ops": ["role.describe", "session.baseline", "session.history"], "stability": "alpha"}],
+      "implementation_version": "1.0.0",
+      "capabilities": ["history_display", "call_outcomes"],
+      "session_capabilities_from": "baseline"
+    },
+    "without_display": {
+      "answer": {
+        "majors": [{"version": "llm-runner/v1", "ops": ["role.describe", "session.baseline", "session.subscribe"], "stability": "alpha"}],
+        "implementation_version": "1.0.0",
+        "capabilities": ["live_events", "call_outcomes"],
+        "session_capabilities_from": "baseline"
+      },
+      "problem": "call_outcomes_without_display"
+    },
+    "without": {
+      "majors": [{"version": "llm-runner/v1", "ops": ["role.describe", "session.baseline"], "stability": "alpha"}],
+      "implementation_version": "1.0.0",
+      "session_capabilities_from": "baseline"
+    }
+  },
+  "read_request": {"include_display_facts": true},
+  "read_before_results": {
+    "messages": [{
+      "ordinal": 1,
+      "mid": "observations",
+      "message": {"role": "assistant", "content": [
+        {"type": "tool_use", "id": "east-pond", "name": "count_ducks", "input": {}},
+        {"type": "tool_use", "id": "west-pond", "name": "count_ducks", "input": {}}
+      ]},
+      "tool_times": [
+        {"tool_call_id": "east-pond", "started_at": 1700000000000, "finished_at": 1700000000010, "outcome": "ok", "output_bytes": 6},
+        {"tool_call_id": "west-pond", "started_at": 1700000000000}
+      ]
+    }],
+    "history_version": 0,
+    "incarnation": "pond-survey"
+  },
+  "display_before_results": {
+    "messages": [{
+      "ordinal": 1,
+      "mid": "observations",
+      "written_at": 1700000000000,
+      "row": {"role": "assistant", "text": "", "parts": [
+        {"type": "tool_call", "part": "0", "tool_call_id": "east-pond", "name": "count_ducks", "arguments": "{}", "started_at": 1700000000000, "finished_at": 1700000000010, "outcome": "ok", "output_bytes": 6},
+        {"type": "tool_call", "part": "1", "tool_call_id": "west-pond", "name": "count_ducks", "arguments": "{}", "started_at": 1700000000000}
+      ]}
+    }],
+    "history_version": 0,
+    "incarnation": "pond-survey"
+  },
+  "first_finished": {"type": "tool_finished", "mid": "observations", "tool_call_id": "east-pond", "outcome": "ok", "output_bytes": 6, "finished_at": 1700000000010},
+  "read_after_results": {
+    "messages": [
+      {
+        "ordinal": 1,
+        "mid": "observations",
+        "message": {"role": "assistant", "content": [
+          {"type": "tool_use", "id": "east-pond", "name": "count_ducks", "input": {}},
+          {"type": "tool_use", "id": "west-pond", "name": "count_ducks", "input": {}}
+        ]},
+        "tool_times": [
+          {"tool_call_id": "east-pond", "started_at": 1700000000000, "finished_at": 1700000000010, "outcome": "ok", "output_bytes": 6},
+          {"tool_call_id": "west-pond", "started_at": 1700000000000, "finished_at": 1700000000090, "outcome": "error", "output_bytes": 10}
+        ]
+      },
+      {
+        "ordinal": 2,
+        "mid": "counts",
+        "message": {"role": "user", "content": [
+          {"type": "tool_result", "tool_use_id": "east-pond", "content": "7 🦆"},
+          {"type": "tool_result", "tool_use_id": "west-pond", "content": "pond shut!", "is_error": true}
+        ]}
+      }
+    ],
+    "history_version": 0,
+    "incarnation": "pond-survey"
+  },
+  "second_finished": {"type": "tool_finished", "mid": "observations", "tool_call_id": "west-pond", "outcome": "error", "output_bytes": 10, "finished_at": 1700000000090},
+  "unanswered": {
+    "tool_time": {"tool_call_id": "north-pond", "started_at": 1700000000100, "finished_at": 1700000000110, "outcome": "cancelled", "output_bytes": 0, "unanswered": "cancelled"},
+    "part": {"type": "tool_call", "part": "0", "tool_call_id": "north-pond", "name": "count_ducks", "arguments": "{}", "started_at": 1700000000100, "finished_at": 1700000000110, "outcome": "cancelled", "output_bytes": 0, "unanswered": "cancelled"},
+    "event": {"type": "tool_finished", "mid": "follow-up", "tool_call_id": "north-pond", "outcome": "cancelled", "output_bytes": 0, "finished_at": 1700000000110}
+  }
+}

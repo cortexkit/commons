@@ -2023,9 +2023,23 @@ What a runner saw on an account, so the provider's headroom stays current.
 | `account_unservable` | `route.account_for` (§9.1, including continuation) | `{reason, offered_credential_ids?, eligible_credential_ids?, offered_credential_count?, eligible_credential_count?}` | no (permanent; no sign-in pause) |
 | `admission_conflict` | `route.account_for` (§9.1) | `{}` | no |
 | `pin_generation_conflict` | `route.account_for` (§9.1) | `{}` | no |
+| `catalog_withdrawn` | every op that chooses a model, an engine or an account, lists choices, or quotes a price | `{state: "withdrawn"}` | no (transient) |
+| `routing_not_ready` | the same ops | `{}` | no (transient) |
 | `routing_unavailable` | a consumer, for its own work (§1) | `{}` | no |
 | `routing_ambiguous` | a consumer, for its own work (§1) | `{modules}` | no |
 
+- [pinned] `catalog_withdrawn` means the model list routing works from is no
+  longer trusted. Routing then chooses nothing, places no admission and no
+  spending hold, and names no time. Reports, observations, renewals and
+  releases of what was already admitted are answered as always, so finished
+  work is still settled. A runner passes it on as its own `catalog_withdrawn`
+  (runner contract §14.8) and never retries by itself; any other consumer asks
+  again on its own backoff.
+- [pinned] `routing_not_ready` means routing can't answer yet but expects to
+  shortly, for example while it starts, or when the list is trusted again and
+  routing hasn't read it yet. It is never an answer about models, accounts or
+  prices. A caller asks again after a few seconds. A computer whose first
+  trusted list hasn't arrived answers this code, never `catalog_withdrawn`.
 - [pinned] `account_unservable` means retrying the request cannot fix its
   cause. `detail.reason` is an open set: `candidates_disjoint` (well-formed
   runner candidates do not intersect the credentials eligible for the
@@ -2055,9 +2069,9 @@ What a runner saw on an account, so the provider's headroom stays current.
   refusal as `RetryAt(t)` exactly when `Refusal::wait_until_ms` returns
   `Some(t)`: every timed row in the table above retries at the time it names,
   an absolute Unix timestamp in milliseconds. A missing or malformed
-  timestamp is untimed and permanent. `account_selection_unavailable` is
-  `Transient`; every other untimed refusal, unknown codes included, is
-  `Permanent`. Both helpers use the same timed-code logic.
+  timestamp is untimed and permanent. `account_selection_unavailable`,
+  `catalog_withdrawn` and `routing_not_ready` are `Transient`; every other
+  untimed refusal, unknown codes included, is `Permanent`. Both helpers use the same timed-code logic.
 - [pinned] `Refusal::wait_until_ms` reads the time a timed refusal names,
   and `None` for every other refusal, an unknown code included.
 - [pinned] `test-vectors/routing-v1/refusals.json` holds one body for every

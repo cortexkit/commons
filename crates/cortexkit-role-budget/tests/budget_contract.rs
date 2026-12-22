@@ -1,11 +1,12 @@
 use std::{collections::BTreeSet, fs, path::Path};
 
 use cortexkit_role_budget::{
-    decode_release_reply, decode_verdict_reply, decode_verdict_reply_with_approval,
-    decode_withdraw_reply, is_wire_id, validate_verdict_request, ApprovalCard, CardPolicy, Covers,
-    Kind, MediaKind, MediaPeriod, MediaRule, MediaScope, MediaSpend, MediaUse, Mode, Period,
-    RefuseReason, ReleaseReply, ReleaseRequest, ReplyDecodeError, Scope, SpendApprovalPending,
-    SpendLimit, SpendLimitReached, Verdict, VerdictReply, VerdictRequest, WithdrawReply,
+    decode_release_reply, decode_verdict_ask, decode_verdict_reply,
+    decode_verdict_reply_with_approval, decode_withdraw_reply, is_wire_id,
+    validate_verdict_request, ApprovalCard, CardPolicy, Covers, Kind, MediaKind, MediaPeriod,
+    MediaRule, MediaScope, MediaSpend, MediaUse, Mode, Period, RefuseReason, ReleaseReply,
+    ReleaseRequest, ReplyDecodeError, Scope, SpendApprovalPending, SpendLimit, SpendLimitReached,
+    UnpricedVerdictRequest, Verdict, VerdictAsk, VerdictReply, VerdictRequest, WithdrawReply,
     WithdrawRequest, MALFORMED, MAX_NANOS, NOT_PERMITTED, SPEND_APPROVAL_PENDING,
     SPEND_LIMIT_REACHED, UNAVAILABLE,
 };
@@ -25,6 +26,7 @@ const MALFORMED_MEDIA_HOLD: &str = "refusal-malformed-media-hold-id.json";
 const UNAVAILABLE_REFUSAL: &str = "refusal-unavailable.json";
 const CARD_NEVER_REQUEST: &str = "verdict-request-card-never.json";
 const CARD_NEVER_REFUSAL: &str = "verdict-refuse-card-never.json";
+const UNPRICED_REQUEST: &str = "verdict-request-unpriced.json";
 const REQUESTS: &[&str] = &[
     "verdict-request.json",
     CARD_NEVER_REQUEST,
@@ -188,6 +190,48 @@ fn budget_card_never_samples_show_an_embedding_request_and_a_project_refusal() {
             .with_id("example-project"),
         })
     );
+}
+
+#[test]
+fn a_missing_estimate_is_unknown_and_never_zero() {
+    let raw: Value = serde_json::from_slice(&sample(UNPRICED_REQUEST)).unwrap();
+    let expected = UnpricedVerdictRequest::new("example-unpriced-search", Kind::Embedding)
+        .with_project_id("example-project")
+        .with_credential_id("example-sign-in")
+        .with_card(CardPolicy::Never);
+    let mut encoded = serde_json::to_vec(&expected).unwrap();
+    encoded.push(b'\n');
+    assert_eq!(encoded, sample(UNPRICED_REQUEST));
+    assert_eq!(decode_verdict_ask(&raw), Ok(VerdictAsk::Unpriced(expected)));
+    // An owner that reads only the older form refuses it instead of reading 0.
+    let refused = validate_verdict_request(&raw).unwrap_err();
+    assert_eq!(refused.field, "est_cost_nanos");
+
+    // Zero is a price, and a present but unreadable estimate is not an absent one.
+    let mut priced = raw.clone();
+    priced["est_cost_nanos"] = json!(0);
+    let VerdictAsk::Priced(request) = decode_verdict_ask(&priced).unwrap() else {
+        panic!("zero is an estimate");
+    };
+    assert_eq!(request.est_cost_nanos, 0);
+    for bad in [Value::Null, json!(0.5), json!("1")] {
+        priced["est_cost_nanos"] = bad;
+        assert_eq!(
+            decode_verdict_ask(&priced).unwrap_err().field,
+            "est_cost_nanos"
+        );
+    }
+    // Members that only make sense beside an estimate are refused by name.
+    for (field, value) in [
+        ("max_cost_nanos", json!(5)),
+        ("hold_id", json!("example-hold")),
+        ("media", json!({})),
+        ("price", json!(1)),
+    ] {
+        let mut body = raw.clone();
+        body[field] = value;
+        assert_eq!(decode_verdict_ask(&body).unwrap_err().field, field);
+    }
 }
 
 fn media_request() -> Value {
@@ -569,7 +613,7 @@ fn budget_sample_checksums_cover_every_file() {
     .into_iter()
     .flatten()
     .copied()
-    .chain(["README.md"])
+    .chain(["README.md", UNPRICED_REQUEST])
     .collect();
     let disk: BTreeSet<_> = fs::read_dir(vectors())
         .unwrap()

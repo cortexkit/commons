@@ -892,6 +892,8 @@ impl ReasoningSummary {
 /// `call_key` and `schema_pin` appear only on a runner that also declares
 /// `call_identity`, copied from the call's stored facts under §9.16's
 /// presence rules.
+/// With `call_outcomes`, older and imported calls keep their recorded finish
+/// facts. Missing facts on those calls stay unknown (CONTRACT §4.7.2).
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[non_exhaustive]
 pub struct ToolTime {
@@ -899,9 +901,19 @@ pub struct ToolTime {
     /// Dispatch time in Unix epoch milliseconds, when stored.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub started_at: Option<u64>,
-    /// Answer-recording time in Unix epoch milliseconds, when stored.
+    /// Answer-recording time in Unix epoch milliseconds. Required with
+    /// `call_outcomes` for calls this runner closed under the group (CONTRACT §4.7.2).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub finished_at: Option<u64>,
+    /// The finished call's open outcome string ([`crate::live::tool_outcomes`]),
+    /// only with `call_outcomes`. Missing means unknown on older or imported
+    /// calls (CONTRACT §4.7.2).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub outcome: Option<String>,
+    /// The byte length of the recorded result content, after any intake cut
+    /// but before display clipping, only with `call_outcomes` (CONTRACT §4.7.2).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub output_bytes: Option<u64>,
     /// Why the provider never answered, decoded as an open string (§4.7.1).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unanswered: Option<String>,
@@ -941,6 +953,8 @@ impl ToolTime {
             tool_call_id: tool_call_id.into(),
             started_at: None,
             finished_at: None,
+            outcome: None,
+            output_bytes: None,
             unanswered: None,
             call_key: None,
             call_carrier: None,
@@ -956,6 +970,16 @@ impl ToolTime {
 
     pub fn with_finished_at(mut self, finished_at: u64) -> Self {
         self.finished_at = Some(finished_at);
+        self
+    }
+
+    pub fn with_outcome(mut self, outcome: impl Into<String>) -> Self {
+        self.outcome = Some(outcome.into());
+        self
+    }
+
+    pub fn with_output_bytes(mut self, output_bytes: u64) -> Self {
+        self.output_bytes = Some(output_bytes);
         self
     }
 

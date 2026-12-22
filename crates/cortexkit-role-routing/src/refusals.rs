@@ -25,7 +25,10 @@ pub fn retry_class(code: &str, detail: &Value) -> RetryClass {
         .and_then(|detail| crate::errors::timed_wait_until_ms(code, detail))
     {
         RetryClass::RetryAt(at)
-    } else if code == "account_selection_unavailable" {
+    } else if matches!(
+        code,
+        "account_selection_unavailable" | "catalog_withdrawn" | "routing_not_ready"
+    ) {
         RetryClass::Transient
     } else {
         RetryClass::Permanent
@@ -62,6 +65,8 @@ mod tests {
             ("account_unservable", RetryClass::Permanent),
             ("admission_conflict", RetryClass::Permanent),
             ("pin_generation_conflict", RetryClass::Permanent),
+            ("catalog_withdrawn", RetryClass::Transient),
+            ("routing_not_ready", RetryClass::Transient),
             ("routing_unavailable", RetryClass::Permanent),
             ("routing_ambiguous", RetryClass::Permanent),
         ];

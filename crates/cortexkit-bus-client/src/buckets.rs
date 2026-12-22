@@ -173,7 +173,7 @@ pub(crate) async fn get_entry(store: &kv::Store, key: &str) -> Result<Option<Buc
 }
 
 // Match async-nats KV's key grammar when publishing delete markers directly.
-fn validate_key(key: &str) -> Result<()> {
+pub(crate) fn validate_key(key: &str) -> Result<()> {
     if key.is_empty()
         || key.starts_with('.')
         || key.ends_with('.')

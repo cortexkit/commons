@@ -426,6 +426,7 @@ format stays between the catalog and the runner.
 | `turn_end_word` | `session.send` with `plan.turn_end_word`; `session.plan_view` serves it (requires `plans` and `plan_view`) | §9.27 |
 | `call_identity` | No added op; `call_key`, `schema_pin` and `call_carrier` on reader call facts (it requires `history_display` or `live_events`) | §9.16 |
 | `read_display_facts` | `session.read` (`include_display_facts`, entry client ids, module senders, creation times, tool times, assistant completion times and reasoning summaries) | §4.2, §4.7.1 |
+| `call_outcomes` | No added op; `outcome` and `output_bytes` beside each call's `finished_at`, as soon as that call ends (it requires `read_display_facts` or `history_display`) | §4.7.2 |
 | `sender_succession` | `session.send` (plan sender predecessors and keyed retry lookup); extends `session.send_status` where served | §9.7 |
 | `rich_ui_stamp` | `session.read` (the `include_rich_ui` opt-in), `session.head` (`last_run_rich_ui`); also the rich UI stamp on assistant display rows and `run_started` where those are served | §9.17 |
 | `reply_method` | `session.send` with `plan.reply_method`; `session.read` (the `include_reply_method` opt-in), `session.head` (`last_run_reply_method`), `session.plan_view`; the stamp on assistant display rows and `run_started`, and `reply_method_changed`, where those are served (requires `plans` and `plan_view`) | §9.28 |
@@ -863,7 +864,7 @@ pruned_reasoning?, reasoning_pruned?}` (`ReadPage`).
   same text) and omits an empty list. A runner never stores or serves the
   summary as an extra message part; served message bytes do not change.
 - [pinned] `tool_times?: [{tool_call_id, started_at?, finished_at?, unanswered?,
-  call_key?, call_carrier?, schema_pin?, name?}]` (`read::ToolTime`) has one item per tool call,
+  call_key?, call_carrier?, schema_pin?, name?, outcome?, output_bytes?}]` (`read::ToolTime`) has one item per tool call,
   in the message's call order. Times and outcomes follow §4.7.1: copy stored
   per-call facts, never invent a time, omit absent members, and decode
   `unanswered` as an open string. An entry with no calls omits `tool_times`.
@@ -2259,6 +2260,51 @@ display-ready row for an app's reader on a runner declaring
 - [pinned] Each of these members is optional, omitted when absent and never
   `null`. Without them the display row's bytes are unchanged. These members
   belong on the display row, never on the stored message body.
+
+### 4.7.2 `call_outcomes`: a finished call reads as finished at once
+
+A runner may store a step before its calls run and store their results
+together, as one row, when the slowest call ends. Until then a stored copy
+shows every finished call of that step as still running, although the live
+stream already said it finished. A runner that declares `call_outcomes`
+closes that gap.
+
+- [pinned] `call_outcomes.members`: a finished call carries `outcome` and
+  `output_bytes` beside `finished_at`, on its `tool_times` item (§4.2, with
+  `include_display_facts`) and on its display row's `tool_call` part (§4.7).
+  They have the values of that call's live `tool_finished` event (§7.1):
+  `outcome` is the same open string (`live::tool_outcomes`), and
+  `output_bytes` the size of the result as the runner recorded it: after any
+  cut the runner makes when it takes the result in, and before a display row
+  is clipped. A call still running carries none of the three.
+- [pinned] `call_outcomes.older_calls`: the group promises all three only for
+  a call whose end this runner records while it declares the group. An older
+  call or one imported from another runner keeps the facts it has, and a
+  missing one still means unknown. The runner never fills it in later.
+- [pinned] `call_outcomes.recorded_first`: the runner stores the three facts
+  durably before it publishes the call's `tool_finished`. Every read that
+  starts after the event carries them, whether or not the entry holding the
+  call's result exists yet. A runner without `live_events` stores them as soon
+  as it records the call's answer.
+- [pinned] `call_outcomes.never_withdrawn`: once served, the three facts never
+  change and never disappear, across a runner restart too. The later result
+  row agrees with them.
+- [pinned] `call_outcomes.nothing_else_moves`: these are display facts. Adding
+  them moves `session.head`'s `updated_at`, and leaves `history_version`,
+  ordinals, message bytes, digests, the entry that later holds the results and
+  every model request as they were.
+- [pinned] For such a new call `finished_at` is required, because the runner
+  records the end itself. A call that ended without an answer carries `outcome` and
+  `finished_at` for the moment the runner closed it, keeps `unanswered` (§4.7.1),
+  and has `output_bytes` 0 unless a synthetic result was stored for the model.
+- [pinned] The group adds no op and no request member. `check_describe` refuses
+  it by name when neither `read_display_facts` nor `history_display` is
+  declared (`call_outcomes_without_display`). A runner without the group never
+  sends `outcome` or `output_bytes` there, and an absent `finished_at` still
+  means unknown.
+- [pinned] A reader treats a call with `finished_at` as finished even when no
+  result entry exists: it shows the call as done without its output, never as
+  running. It keeps an unknown `outcome` as-is.
 
 ### 4.8 Counting entries per host
 
@@ -4094,6 +4140,9 @@ Model-view reads and replacement-entry pages are not part of this contract.
     the message or attachment;
   - `routing_refused` (`send::REASON_ROUTING_REFUSED`): routing refused the
     account before any provider attempt;
+  - `catalog_withdrawn` (`send::REASON_CATALOG_WITHDRAWN`, added in 0.10.52):
+    the model list was withdrawn when the send's run was due, so no request
+    left the computer (§14.8);
   - `withdrawn` (`send::REASON_WITHDRAWN`): the prompt was handed to the host
     but provably never used, and can no longer run. Both halves are required:
     no model request carried the words, proven from the runner's record of
@@ -4130,7 +4179,8 @@ Model-view reads and replacement-entry pages are not part of this contract.
   every backoff.
 - [pinned] `not_delivered` applies only to a send whose own run ended before
   hand-over, or before the host used a withdrawn prompt, or that routing
-  refused, or a proven never-sent send the host refused as above. It also
+  refused, or that a withdrawn model list stopped (§14.8), or a proven
+  never-sent send the host refused as above. It also
   applies at the `host_unavailable` deadline above, including to a steer that
   never reached the host, without ending the shared active run. Apart from
   that deadline or a proven host refusal, a queued send
@@ -9527,6 +9577,7 @@ treats it as a terminal refusal of that one request.
 | `account_selection_refused` | a runner choosing accounts at send time cannot currently supply an account for `session.send`; nothing was sent | shared account-selection detail below | **account wait**, not a plain retry |
 | `account_limit_exhausted` | a runner choosing accounts at send time refuses `session.send` because the account's usage limit is exhausted; nothing was sent | shared account-selection detail below | **account wait**, not a plain retry |
 | `account_selection_final` | routing refused the account choice and waiting cannot change it; nothing was sent | shared account-selection detail below | no: final, never an account wait |
+| `catalog_withdrawn` | the model list the runner would use is no longer trusted (§14.8). The runner recorded nothing and sent nothing | `{cause?}` (`errors::CatalogWithdrawnDetail`) | **yes** |
 | `concurrency_full` | routing's in-flight capacity is occupied; nothing was sent | shared account-selection detail below, `resets_at_ms` from routing's `reset_at_ms` | **wait**, never a failure or plain retry |
 | `invalid_params` | an unknown or duplicate directive name, a non-array `directives` value, or a non-string array element on a `turn_directives` runner (field `directives`, §9.9); a request field is malformed, unknown, or combined with one it excludes; a compaction_item without a string preset (field plan.compaction_item.preset); a plan's malformed `senders`, or `senders` without `delivery_order`; a list in `delivery` on a runner without `delivery_order` (field `delivery`), a malformed list, a list member (`dedupe_key`, `expires_at_ms`, `template`) malformed or sent without a list, or an `idle_start` its sender's grant excludes (§9.7); an `after` cursor never given, or `limit: 0`, on `run.tool_calls`; a `session.subscribe` request with malformed `from` (field `from`, §7); a `session.history` request naming more than one of `cursor`, `from_mid` and `before_mid`, naming `view: "model"`, or carrying a cursor that does not parse (§4.6) | `field` | no |
 | `history_changed` | a read cursor names another history_version | — | no: read a fresh page |
@@ -9850,6 +9901,8 @@ as they do with unknown provider codes.
 | `host_version_unsupported` | the host version is unsupported |
 | `host_policy_refused` | the host's managed policy, an administrator's setting, forbids the request |
 
+For `catalog_withdrawn`, §14.8 lists the named causes.
+
 [pinned] A run that ends `error` because of a provider names the code
 callers branch on as `provider_code` in its run error, and any finer
 diagnostic as `provider_detail_code`, which never decides anything (§6).
@@ -9877,6 +9930,7 @@ The provider codes this role names:
 | `response_deadline` | the provider's response deadline ended the request |
 | `account_limit_exhausted` | the provider account's usage limit is exhausted |
 | `concurrency_full` | routing's in-flight capacity is occupied; wait, never fail the work (§12.1) |
+| `catalog_withdrawn` | the model list this run was admitted under is no longer trusted, so the runner stopped before the next model request (§14.8); `class: "transient"` |
 | `account_selection_refused` | routing temporarily refused the run's account choice; an account wait (§12.1) |
 | `account_selection_final` | routing refused the run's account choice and waiting cannot change it; a final failure |
 | `billing_exhausted` | the provider account's billing or spending allowance is exhausted |
@@ -10694,6 +10748,91 @@ tool's outcome (§14.6). Added in 0.10.1.
   the same canonical arguments, in the same order, with byte-identical
   results), it may decline the call that would start the 20th repetition and
   end the run with `tool_loop` as above. Added in 0.10.23; no type changed.
+
+## 14.8 A withdrawn model list (`catalog_withdrawn`)
+
+A runner that takes model settings from the model catalog can learn that the
+list it uses is no longer trusted, for example because its signing key was
+compromised. The catalog states this in a local trust record: a `state`, and a
+random `id` that changes at every change of trust. The catalog's own contract
+defines the record and where to read it.
+
+- [pinned] **Check before every model request.** The runner checks the record
+  immediately before each request it sends to a provider, using a read that is
+  at most one second old. This includes the first request, every retry, and
+  keep-warm and helper requests. It sends only
+  when `state` is `verified` and `id` equals the `id` its settings were read
+  under. It keeps that `id` with each run's frozen settings and with every
+  saved copy of the list. A run or copy without an `id` counts as current only
+  while the record's `since_ms` is 0.
+- [pinned] **What a blocked request leaves behind.** Nothing left the computer,
+  so it is not an attempt: no usage, no cost, no `step.finished` event, no
+  retry count. Requests sent earlier in the same step or run keep their
+  records, and a request already sent may finish and keep its reply. A blocked
+  keep-warm request is skipped without an error.
+- [pinned] **A missing or unreadable record** can be a replacement in
+  progress. The runner reads it again for about 100 ms, then asks the catalog
+  itself, before it answers `trust_record_unreadable`.
+- [pinned] **A new send** first refreshes a list whose `id` differs. If the
+  list is withdrawn, or can't be refreshed, `session.send` is refused
+  `catalog_withdrawn` (§12.1) before anything is recorded. The `send_id` is
+  free to use again (§12.1). This is only for a send the runner has not
+  recorded: a repeated `send_id` it already accepted is answered from its
+  record, as always.
+- [pinned] **A side question** (`session.fork_ask`, §9.20) follows the same
+  rule: a repeated `ask_id` is answered from its record, and any other is
+  refused `catalog_withdrawn` before anything is recorded, so its `ask_id` is
+  free to use again. The refusal is the same when routing gave it. If the list
+  changed since the base was prepared, the cause is `model_list_replaced`, and
+  asking again on that base can't work: the caller prepares a new one. An ask
+  stopped after one of its requests was already sent keeps the ordinary answer
+  with `finish: "model_error"` and the usage of that request.
+- [pinned] **A send already accepted and queued** stays queued until its own
+  run is due. If the same check then fails, the send ends `not_delivered` with
+  reason `catalog_withdrawn` (§9), and its run ends `error` with
+  `provider_code: "catalog_withdrawn"` and no model step. Both are stored in
+  one durable write, so after a restart `session.send_status` and `run.status`
+  answer both or neither. The run error alone doesn't prove the words never
+  ran: a caller reads the send's own state before it sends them again.
+- [pinned] **A run already started** ends `error` before its next model
+  request, with `provider_code: "catalog_withdrawn"` and
+  `class: "transient"`. This also applies when the list is verified again under
+  a new `id`: a run never changes its frozen settings to continue.
+- [pinned] **Causes.** `detail.cause` on the refusal
+  (`errors::CatalogWithdrawnDetail`) and `RunError.cause` say why
+  (`errors::causes`). Both are open strings:
+
+  | Cause | When | What helps |
+  |---|---|---|
+  | absent | the list is withdrawn now | wait for a trusted list |
+  | `model_list_replaced` | the list is trusted, but not the one the work was prepared with: a run already started, or a side question's prepared base | a new send, or a newly prepared base, works at once |
+  | `model_list_refresh_failed` | the list is trusted again under another `id`, but the runner could not read it: a new send, or a queued send when its run was due | the same words again after a short wait |
+  | `trust_record_unreadable` | neither the record nor the catalog itself can answer | wait, and tell the person the model list can't be checked |
+
+- [pinned] **What the caller does.** The code is retryable for the caller only.
+  The runner never retries by itself and names no time: `retry_after_secs` and
+  `resets_at_ms` are absent, and the caller uses its own backoff. After a
+  refused send it repeats the send. After a run error it continues with a new
+  send that says the previous run ended, and never replays the original words,
+  because earlier steps may have run. A send that ended `not_delivered` never
+  ran, so its words may be sent again under a new `send_id` (§9).
+- [pinned] An outage, an offline computer, a failed refresh of a list that is
+  still trusted, or a refused new release is not a withdrawal. The runner keeps
+  using its saved list, and none of them produces this code.
+- [pinned] `state: "first_release_pending"` means this computer has never had
+  a trusted list. No settings came from one, so nothing was withdrawn: the
+  runner answers exactly as it does without a catalog, and never with this
+  code, also for a queued send that is due and for a run already started. The
+  person must not read that a list they never had is no longer trusted.
+- [pinned] A catalog that serves no trust record is older than this section.
+  The runner then works as it did before. Work already prepared under an `id`
+  is the exception: if the catalog was replaced by an older one, that work
+  stops with cause `model_list_replaced` and never continues on a list without
+  an `id`.
+- [pinned] `test-vectors/llm-runner-v1/catalog-withdrawn.json` has the exact
+  answers for each case: the refused send, the queued send, a run stopped after
+  one step, a replaced list and an unreadable record. Callers' readers accept
+  them before a runner emits the code (readers first).
 
 ## 15. Conformance suite
 
