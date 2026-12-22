@@ -60,6 +60,7 @@ files that a build script downloads.
    | `source` | Link to this version. For MPL-2.0, link to its exact source code |
    | `text_file` | License text, relative to `licenses/` |
    | `declared_at` | Optional. If the source has no license file: link to the page that names the license. Use the standard text; the notices say so |
+   | `attribution` | Only for CC-BY-4.0: name the authors and say what you changed |
    | `feature` | Optional, only for crates: list the part only if this Cargo feature is enabled |
    | `file`, `public_source` | Only for [a single file under the LGPL](#a-single-file-under-the-lgpl) |
 
@@ -220,9 +221,15 @@ cargo-about. For a dual-licensed crate it prints only the chosen license.
   crate from Git, the step first looks for license files further up in its
   repository.
 
-Two licenses without an SPDX identifier are accepted with exactly one text each,
-pinned by checksum: `LicenseRef-Kimi-K2-Modified-MIT` and
-`LicenseRef-XZ-Utils-Public-Domain`. Any other text or `LicenseRef-` is refused.
+Some licenses are accepted only for a component, not for a crate, and only with one
+exact text, pinned by checksum. Any other text or `LicenseRef-` is refused.
+
+| License | Text file |
+|---|---|
+| `CC-BY-4.0`, for data such as recordings | [legalcode.txt](https://creativecommons.org/licenses/by/4.0/legalcode.txt). The entry also needs `attribution` |
+| `GPL-3.0-or-later WITH GCC-exception-3.1`, for GCC's runtime libraries | [COPYING.RUNTIME](https://github.com/gcc-mirror/gcc/blob/releases/gcc-14.2.0/COPYING.RUNTIME) |
+| `LicenseRef-Kimi-K2-Modified-MIT` | `data/LICENSE.kimi` in `cortexkit-tokens` |
+| `LicenseRef-XZ-Utils-Public-Domain` | `COPYING` in the `liblzma-sys` package |
 
 The Rust standard library section uses the active toolchain's
 `share/doc/rust/COPYRIGHT-library.html` and never uses the network.
@@ -276,6 +283,9 @@ to cargo-about.
 | macOS arm64 | Nothing found | Nothing | Built with Rust 1.99: `_Unwind_*` is undefined and the program loads only `libSystem` |
 | Windows MSVC, `+crt-static` | Parts of Microsoft's C runtime | One fixed entry with links to Microsoft's terms | Rust's `libc` crate links `libcmt` with `crt-static`. Read in Microsoft's documentation only: static linking uses `libcmt`, `libvcruntime` and `libucrt` |
 | Windows MSVC, `msvc-runtime: dynamic` | Not the runtime | Nothing | Read in Microsoft's documentation only: such a program loads `vcruntime` and `ucrtbase` DLLs |
+
+If your build links GCC's libraries statically, as with `-static-libstdc++` or
+`-static-libgcc`, list libstdc++ and libgcc yourself. The step doesn't notice it.
 
 The step can't tell before packaging whether a program has C++ code, so it always
 lists libc++ and libc++abi with `linker: zig`. In `check` mode it refuses a Linux

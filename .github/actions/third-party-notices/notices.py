@@ -77,8 +77,12 @@ only with respect to the Combined Software.
 """
 
 
-# Licenses without an SPDX identifier are accepted only with exactly this text.
+CC_BY = "CC-BY-4.0"
+# These licenses are accepted only for a component and only with exactly this text.
 PINNED_LICENSES = {
+    CC_BY: "9ba9550ad48438d0836ddab3da480b3b69ffa0aac7b7878b5a0039e7ab429411",
+    # The exception's own text. It allows a program under any terms to contain GCC's runtime libraries.
+    "GPL-3.0-or-later WITH GCC-exception-3.1": "9d6b43ce4d8de0c878bf16b54d8e7a10d9bd42b75178153e3af6a815bdc90f74",
     "LicenseRef-Kimi-K2-Modified-MIT": "b280da6f496d75e0c5beb79b03520d190fce67dfe12f75cf3aadad8670839d93",
     "LicenseRef-XZ-Utils-Public-Domain": "bcb02973ef6e87ea73d331b3a80df7748407f17efdb784b61b47e0e610d3bb5c",
 }
@@ -330,7 +334,7 @@ def load_components(path, root, accepted, features=None, declared=()):
     if not isinstance(entries, list):
         raise NoticesError(f"{path} must contain a JSON array")
     required = {"name", "version", "license", "source", "text_file"}
-    optional = {"feature", "declared_at", "file", "public_source"}
+    optional = {"feature", "declared_at", "file", "public_source", "attribution"}
     components = set()
     for index, entry in enumerate(entries, start=1):
         if (not isinstance(entry, dict) or not required <= set(entry) <= required | optional
@@ -355,6 +359,8 @@ def load_components(path, root, accepted, features=None, declared=()):
                 raise NoticesError(f"{label}: {key} must be an HTTP(S) URL")
         if single_file != ("public_source" in entry):
             raise NoticesError(f"{label}: public_source belongs to a single file under {buildtools.LGPL}, which needs it")
+        if (license_id == CC_BY) != ("attribution" in entry):
+            raise NoticesError(f"{label}: {CC_BY}, and only it, needs attribution: name the authors and say what you changed")
         path_on_disk = contained_file(root, name_on_disk)
         text = text_file(path_on_disk)
         if license_id in PINNED_LICENSES and hashlib.sha256(path_on_disk.read_bytes()).hexdigest() != PINNED_LICENSES[license_id]:
@@ -366,6 +372,8 @@ def load_components(path, root, accepted, features=None, declared=()):
         if feature is not None and feature not in features:
             continue
         notes = (public_build_note("this program", entry["public_source"], entry["file"]),) if single_file else ()
+        if "attribution" in entry:
+            notes += (entry["attribution"],)
         components.add(Component(name, version, license_id, source, text, file=entry.get("file", ""),
                                  declared_at=entry.get("declared_at", ""), notes=notes))
     return sorted(components)

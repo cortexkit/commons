@@ -636,6 +636,29 @@ checksum = "{checksum}"
         self.write_components(self.licenses, [{**entry, "license": "LicenseRef-Other"}], kimi)
         self.refuses("license LicenseRef-Other is not accepted")
 
+    def test_static_gcc_runtime_and_attributed_data_can_be_listed(self):
+        self.workspace([])
+        gcc = "GPL-3.0-or-later WITH GCC-exception-3.1"
+        texts = {gcc: "The exception.", notices.CC_BY: "The public license."}
+        digests = {name: hashlib.sha256(text.encode()).hexdigest() for name, text in texts.items()}
+        runtime = self.component("libstdc++", license_id=gcc)
+        speech = self.component("Speech clips", license_id=notices.CC_BY,
+                                attribution="Recorded by the Example authors. Cut to three seconds.")
+        with patch.dict(notices.PINNED_LICENSES, digests):
+            self.write_components(self.licenses, [runtime], texts[gcc])
+            self.assertIn(f"libstdc++](https://example.com/libstdc%2B%2B) 1 — {gcc}", self.generate())
+            self.write_components(self.licenses, [speech], texts[notices.CC_BY])
+            self.assertIn("Recorded by the Example authors. Cut to three seconds.", self.generate())
+            del speech["attribution"]
+            self.write_components(self.licenses, [speech], texts[notices.CC_BY])
+            self.refuses("Speech clips 1: CC-BY-4.0, and only it, needs attribution")
+            self.write_components(self.licenses, [{**runtime, "attribution": "Somebody"}], texts[gcc])
+            self.refuses("needs attribution")
+        self.write_components(self.licenses, [runtime], texts[gcc])
+        self.refuses("is not the text accepted as GPL-3.0-or-later WITH GCC-exception-3.1")
+        self.write_components(self.licenses, [self.component("GCC", license_id="GPL-3.0-or-later")], "GPL")
+        self.refuses("license GPL-3.0-or-later is not accepted")
+
     def test_every_accepted_license_has_wording_to_recognise_it(self):
         accepted = {name for name in notices.load_toml(notices.ACTION_DIR / "about.toml")["accepted"] if name != notices.LLVM}
         self.assertEqual(accepted, set(notices.LICENSE_PHRASES))
