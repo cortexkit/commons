@@ -600,13 +600,20 @@ mod hook_tests {
 
     #[test]
     fn a_refused_user_namespace_is_told_apart_from_a_broken_bubblewrap() {
-        use std::os::unix::fs::PermissionsExt as _;
         let dir = tempfile::tempdir().unwrap();
         let bwrap = dir.path().join("bwrap");
+        // A shell writes the program, never this process: a child that another test starts
+        // at that moment would inherit the open file, and Linux refuses to run a program
+        // that somebody has open for writing.
+        let written = std::process::Command::new("/bin/sh")
+            .args(["-c", "printf '%s\\n' '#!/bin/sh' 'cat \"$0.message\" >&2' 'exit \"$(cat \"$0.code\")\"' >\"$1\" && chmod 755 \"$1\"", "sh"])
+            .arg(&bwrap)
+            .status()
+            .unwrap();
+        assert!(written.success());
         let probe = |stderr: &str, code: i32| {
-            let script = format!("#!/bin/sh\ncat >&2 <<'EOF'\n{stderr}\nEOF\nexit {code}\n");
-            fs::write(&bwrap, script).unwrap();
-            fs::set_permissions(&bwrap, fs::Permissions::from_mode(0o755)).unwrap();
+            fs::write(dir.path().join("bwrap.message"), format!("{stderr}\n")).unwrap();
+            fs::write(dir.path().join("bwrap.code"), code.to_string()).unwrap();
             probe_at(&bwrap, NetworkPolicy::Inherit).map_err(|error| error.reason)
         };
         let setting = "likely because the kernel does not allow non-privileged user namespaces. On e.g. debian this can be enabled with 'sysctl kernel.unprivileged_userns_clone=1'.";
