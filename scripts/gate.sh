@@ -114,6 +114,10 @@ checksum() {
     )
 }
 
+sibling_floors() {
+    cargo metadata --format-version 1 --no-deps --locked --offline | python3 scripts/checks/sibling-floors.py
+}
+
 fast() {
     local manifest
     local manifests=0
@@ -126,6 +130,8 @@ fast() {
         run_step 'Path-dependency checker self-tests' bash scripts/no-external-path-deps.test.sh
         run_step 'No unbound fail-open hazards' bash scripts/checks/no-unbound-fail-open.sh
         run_step 'Unbound fail-open checker self-tests' bash scripts/checks/no-unbound-fail-open.test.sh
+        run_step 'Sibling requirements are high enough' sibling_floors
+        run_step 'Sibling requirement checker self-tests' python3 scripts/checks/sibling-floors.test.py
     fi
     run_step 'Vector test command lists' bash scripts/checks/vector-test-lists.sh
     run_step 'Vector test list checker self-tests' bash scripts/checks/vector-test-lists.test.sh

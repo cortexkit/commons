@@ -3,6 +3,9 @@
 ## 0.19.57
 
 - Move to `cortexkit-role-llm-runner` 0.10.53. No case changed.
+- Require `cortexkit-role-tool-provider` 0.15.40, which the runner already
+  needs. 0.19.53 to 0.19.56 were never published: the lower requirement could
+  not be packaged.
 
 ## 0.19.56
 
