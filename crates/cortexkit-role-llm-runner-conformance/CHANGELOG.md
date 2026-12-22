@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.19.59
+
+- Requires runner 0.10.55. No test changed.
+
 ## 0.19.58
 
 - Move to `cortexkit-role-llm-runner` 0.10.54.
