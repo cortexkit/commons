@@ -60,6 +60,7 @@ files that a build script downloads.
    | `source` | Link to this version. For MPL-2.0, link to its exact source code |
    | `text_file` | License text, relative to `licenses/` |
    | `declared_at` | Optional. If the source has no license file: link to the page that names the license. Use the standard text; the notices say so |
+   | `attribution` | Only for CC-BY-4.0: name the authors and say what you changed |
    | `feature` | Optional, only for crates: list the part only if this Cargo feature is enabled |
    | `file`, `public_source` | Only for [a single file under the LGPL](#a-single-file-under-the-lgpl) |
 
@@ -189,6 +190,11 @@ the copyright holders in its license are all outside CortexKit.
 | `output` | Path to write | `THIRD-PARTY-NOTICES.md` |
 | `archive` | Finished ZIP for `check` | none |
 
+Separate features with spaces or commas. A feature written as `package/feature`
+goes only to manifests that build that package. Cargo's `dependency/feature`
+syntax also works. A qualified feature that applies to no manifest is an error.
+Features without a prefix still go to every manifest.
+
 ### Run locally
 
 The script has the same options, with `--` in front. Run it from the root of the
@@ -220,9 +226,15 @@ cargo-about. For a dual-licensed crate it prints only the chosen license.
   crate from Git, the step first looks for license files further up in its
   repository.
 
-Two licenses without an SPDX identifier are accepted with exactly one text each,
-pinned by checksum: `LicenseRef-Kimi-K2-Modified-MIT` and
-`LicenseRef-XZ-Utils-Public-Domain`. Any other text or `LicenseRef-` is refused.
+Some licenses are accepted only for a component, not for a crate, and only with one
+exact text, pinned by checksum. Any other text or `LicenseRef-` is refused.
+
+| License | Text file |
+|---|---|
+| `CC-BY-4.0`, for data such as recordings | [legalcode.txt](https://creativecommons.org/licenses/by/4.0/legalcode.txt). The entry also needs `attribution` |
+| `GPL-3.0-or-later WITH GCC-exception-3.1`, for GCC's runtime libraries | [COPYING.RUNTIME](https://github.com/gcc-mirror/gcc/blob/releases/gcc-14.2.0/COPYING.RUNTIME) |
+| `LicenseRef-Kimi-K2-Modified-MIT` | `data/LICENSE.kimi` in `cortexkit-tokens` |
+| `LicenseRef-XZ-Utils-Public-Domain` | `COPYING` in the `liblzma-sys` package |
 
 The Rust standard library section uses the active toolchain's
 `share/doc/rust/COPYRIGHT-library.html` and never uses the network.
@@ -277,6 +289,9 @@ to cargo-about.
 | Windows MSVC, `+crt-static` | Parts of Microsoft's C runtime | One fixed entry with links to Microsoft's terms | Rust's `libc` crate links `libcmt` with `crt-static`. Read in Microsoft's documentation only: static linking uses `libcmt`, `libvcruntime` and `libucrt` |
 | Windows MSVC, `msvc-runtime: dynamic` | Not the runtime | Nothing | Read in Microsoft's documentation only: such a program loads `vcruntime` and `ucrtbase` DLLs |
 
+If your build links GCC's libraries statically, as with `-static-libstdc++` or
+`-static-libgcc`, list libstdc++ and libgcc yourself. The step doesn't notice it.
+
 The step can't tell before packaging whether a program has C++ code, so it always
 lists libc++ and libc++abi with `linker: zig`. In `check` mode it refuses a Linux
 gnu ZIP with a Rust program that contains LLVM's libunwind if `linker` is missing.
@@ -317,9 +332,14 @@ declares it as an optional dependency for several targets with different version
 We also saw it drop `foldhash` below `serde_json` and don't know why.
 
 The step therefore compares cargo-about's list with `cargo tree` for the same
-target and features. It reads missing crates in a second run and refuses if one is
-still missing. Once a newer cargo-about lists them, `read_missing` in `notices.py`
-can go. Keep the comparison.
+target and features. It skips workspace members in this comparison, but still
+checks the third-party crates they bring into the shipped programs.
+
+The second run reads only the missing crates. It uses exact registry versions
+and Git revisions, and paths only for local crates. It uses a copy of the
+original `Cargo.lock` and refuses if it cannot recover the exact crates needed.
+Once a newer cargo-about lists them, `read_missing` in `notices.py` can go.
+Keep the comparison.
 
 ## Fix a failure
 
@@ -353,3 +373,12 @@ can go. Keep the comparison.
 Development and build dependencies aren't listed, except build dependencies that
 hold C code for a crate, such as `openssl-src`. cargo-about still checks the
 declared licenses of workspace members and CortexKit crates.
+
+## Test the action
+
+From the repository root, set `RUNNER_TEMP` to a temporary directory, then run:
+
+```sh
+python3 -B .github/actions/third-party-notices/notices.py install --directory "$RUNNER_TEMP/notices"
+python3 -B .github/actions/third-party-notices/test_notices.py "$RUNNER_TEMP/notices/cargo-about" -v
+```
