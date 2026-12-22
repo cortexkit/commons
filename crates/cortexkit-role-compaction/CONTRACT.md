@@ -1193,11 +1193,11 @@ The bytes MV8 serves for a move with sealed history (SH7) are one UTF-8 JSON obj
 | `source_harness`, `source_session` | string | The session the chat leaves. The runner of the source isn't named, because nothing depends on it. |
 | `source_runner_entries` | boolean | Always `true`: `messages` carries the destination's own entries. Any other value is refused. |
 | `preset`, `model`, `context_window`, `output_reserve`, `rules` | as in Setup (W5.1) | What the destination's Setup will say. The provider builds the first view for these and checks its size. Required, as in Setup. |
-| `project` | string, optional | The chat's project id (W2.3), when it has one. |
+| `project` | `{id, root}`, optional | The chat's project: its id and its folder on this computer, both strings. The folder decides which settings apply to the first view. Never shown to a person. |
 | `now` | integer | The time of the move, Unix milliseconds. |
 | `tag_floor` | integer, optional | The highest tag the chat has used so far, also for messages that are gone. New tags start above it. |
 | `source_newest` | `EntryRef` | `{ordinal, mid}`: the source's newest entry at the freeze. Equal to the border when nothing is in use after it. |
-| `newest` | `EntryRef` | `{ordinal, mid}`: the destination's newest entry. The last row's entry, or the border when there is no row. |
+| `newest` | `Cursor` (W4) | `{ordinal, mid, digest}`: the destination's newest entry, as `session.read` there gives it. It is the last row's entry, or the entry at the border when there is no row. |
 | `view` | `View` (W6), optional | The source's applied view at the freeze, unchanged, with its version and checksum. Absent only when the source applied none. |
 | `messages` | array of rows | One row for each destination entry after the border, in order. May be empty. |
 
@@ -1217,7 +1217,7 @@ Rules, checked by `move_list::check` in this crate:
 3. Every `to` names a part of the same row's `entry`, and no destination part is named by two source parts. A source part is listed once in a row. It is listed in several rows only when it became parts in each of them, for example a text part that was split in two. An attachment's `to` names attachments of the parts that its own source part's `to` names, not parts of the entry.
 4. A part without any counterpart is listed once, with an empty `to`, in the first row that lists its entry. A source entry without any destination row is listed in the row before it, or in the first row if there is none, with an empty `to` for each of its parts. A reader also accepts such an entry alone in a row, because it can't tell it from an entry whose row exists and whose parts all have no counterpart.
 5. No `mid` in `messages` repeats another one in the list or the border's.
-6. `newest` is the last row's `ordinal` and `mid`, or the border's when `messages` is empty.
+6. `newest` names the last row's `ordinal` and `mid`, or the border's when `messages` is empty. Its digest can't be checked from the list.
 
 What the list can't show is checked by the side that knows it: the source guarantees that the list ends at its newest entry, that every source part is listed, and that entries without a destination row are attached as rule 4 says. The destination guarantees that no `mid` exists before the border (runner contract, `sealed_history.unique_mids`).
 
