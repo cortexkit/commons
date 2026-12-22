@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.13
+
+- `antigravity` is a feed host: `feed_host_for_harness` maps it to itself, so its
+  live steps get a row.
+
 ## 0.2.12
 
 - Allow producers to report `priority`, `flex` and `spot` as applied levels.

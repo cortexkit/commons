@@ -233,6 +233,7 @@ impl std::error::Error for BadCounts {}
 
 /// Host names used by durable feed rows. Runner module ids are a separate vocabulary.
 pub const FEED_HOSTS: &[&str] = &[
+    "antigravity",
     "claude-code",
     "codex",
     "gemini",
@@ -268,6 +269,8 @@ pub fn feed_host_for_harness(harness: &str) -> Option<&'static str> {
 ///   `harness`, and `step_ref` is the host's record id. An unmapped harness
 ///   gets no live row; its durable row stands alone. Adding a host is a patch
 ///   to that closed table, not a rename of the event's binding harness.
+///   `antigravity` keeps no record of its steps, so its runner's own record
+///   is the durable source, and `harness_step_ref` is that record's attempt id.
 /// - Without one: `harness` is the event's `runner`, the runner's module id,
 ///   and `step_ref` is the event's `attempt_id`, the id the runner gave that
 ///   provider attempt and wrote in its own durable step record. Each attempt
