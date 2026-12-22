@@ -14,6 +14,7 @@ const VALID_RECORDS: &[&str] = &[
     "queue-wait-unknown-reason",
     "queue-wait-jobs-ahead-zero",
     "queue-wait-jobs-ahead-positive",
+    "placement-wait-inputs-captured",
     "detail-120-bytes",
 ];
 const INVALID_RECORDS: &[&str] = &[
@@ -513,5 +514,26 @@ fn progress_vector_inventory_and_hashes_are_pinned() {
     assert_eq!(
         fs::read_to_string(root().join("SHA256SUMS")).unwrap(),
         expected
+    );
+}
+
+#[test]
+fn progress_inputs_captured_is_optional_on_every_phase() {
+    let absent: Progress =
+        serde_json::from_value(json!({"phase":"queue_wait", "phase_elapsed_ms":42})).unwrap();
+    assert_eq!(absent.inputs_captured_at_ms(), None);
+    assert!(!serde_json::to_string(&absent)
+        .unwrap()
+        .contains("inputs_captured_at_ms"));
+    for phase in ["queue_wait", "upload"] {
+        let value =
+            json!({"phase":phase, "phase_elapsed_ms":42, "inputs_captured_at_ms":1797930000000u64});
+        let decoded: Progress = serde_json::from_value(value.clone()).unwrap();
+        assert_eq!(decoded.inputs_captured_at_ms(), Some(1_797_930_000_000));
+        assert_eq!(serde_json::to_value(&decoded).unwrap(), value);
+    }
+    assert_eq!(
+        absent.with_inputs_captured_at_ms(7).inputs_captured_at_ms(),
+        Some(7)
     );
 }

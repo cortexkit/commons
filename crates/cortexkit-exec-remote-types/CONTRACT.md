@@ -201,6 +201,14 @@ It is never sent as 0 in place of unknown: 0 means this job starts next. Like
 phases and never use it for retry, cancellation, routing, timers or ordering.
 Older readers ignore it, and older producers never send it.
 
+`inputs_captured_at_ms` is an optional `u64`, Unix time in milliseconds: when
+the producer finished copying the job's inputs. From then on, the caller may
+edit the checkout and its declared siblings, and may remove the checkout if it
+is a linked Git worktree, without affecting this job. It may appear on every
+phase. Absent means not known, never "not copied yet" as a fact. It is
+display-only: readers never use it for retry, cancellation, routing or timers.
+Older readers ignore it, and older producers never send it.
+
 `job_id` is optional: it is the runner's ID for this job, assigned at submit,
 and the same ID that `Accepted` later carries. When the runner has one, it is
 present on every progress record. Absent means the runner has none to give;

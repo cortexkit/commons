@@ -380,6 +380,7 @@ records, not whole streams:
 - `queue-wait-unknown-reason`: an unknown queue-wait reason is preserved.
 - `queue-wait-jobs-ahead-zero` and `queue-wait-jobs-ahead-positive`: reported
   dispatch-order counts of zero and seven jobs ahead, respectively.
+- `placement-wait-inputs-captured`: the time at which the job's inputs were copied.
 - `detail-120-bytes`: valid detail at exactly the 120-byte UTF-8 limit.
 - `request-progress`: an opt-in request with `progress: true`.
 - `malformed-detail-too-long`: 121-byte detail, refused on decode.
