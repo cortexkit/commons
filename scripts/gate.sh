@@ -89,7 +89,12 @@ stage_verdict() {
 
 metadata() {
     # The dependency graph is large; only Cargo's diagnostics are useful here.
-    cargo metadata --locked --offline --format-version 1 > /dev/null
+    # Test fixtures have lock files of their own, which name our crates' versions.
+    local lock
+    while IFS= read -r lock; do
+        (cd "$(dirname "$lock")" && cargo metadata --locked --offline --format-version 1 > /dev/null) \
+            || { echo "$lock is out of date: run cargo update --offline -p <crate> beside it" >&2; return 1; }
+    done < <(git ls-files '*Cargo.lock')
 }
 
 tracked_ignored() {
