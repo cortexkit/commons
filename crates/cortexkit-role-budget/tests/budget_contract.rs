@@ -27,6 +27,7 @@ const UNAVAILABLE_REFUSAL: &str = "refusal-unavailable.json";
 const CARD_NEVER_REQUEST: &str = "verdict-request-card-never.json";
 const CARD_NEVER_REFUSAL: &str = "verdict-refuse-card-never.json";
 const UNPRICED_REQUEST: &str = "verdict-request-unpriced.json";
+const UNPRICED_EXTENSION: &str = "verdict-extension-request-unpriced.json";
 const REQUESTS: &[&str] = &[
     "verdict-request.json",
     CARD_NEVER_REQUEST,
@@ -224,7 +225,6 @@ fn a_missing_estimate_is_unknown_and_never_zero() {
     // Members that only make sense beside an estimate are refused by name.
     for (field, value) in [
         ("max_cost_nanos", json!(5)),
-        ("hold_id", json!("example-hold")),
         ("media", json!({})),
         ("price", json!(1)),
     ] {
@@ -232,6 +232,32 @@ fn a_missing_estimate_is_unknown_and_never_zero() {
         body[field] = value;
         assert_eq!(decode_verdict_ask(&body).unwrap_err().field, field);
     }
+}
+
+#[test]
+fn a_step_without_a_price_can_extend_a_hold() {
+    let raw: Value = serde_json::from_slice(&sample(UNPRICED_EXTENSION)).unwrap();
+    let expected = UnpricedVerdictRequest::new("example-run-7:step-4", Kind::Model)
+        .with_agent_id("example-agent")
+        .with_hold_id("example-hold");
+    let mut encoded = serde_json::to_vec(&expected).unwrap();
+    encoded.push(b'\n');
+    assert_eq!(encoded, sample(UNPRICED_EXTENSION));
+    assert_eq!(decode_verdict_ask(&raw), Ok(VerdictAsk::Unpriced(expected)));
+    // The same step with an estimate is the ordinary extension.
+    let mut priced = raw.clone();
+    priced["est_cost_nanos"] = json!(3);
+    let VerdictAsk::Priced(request) = decode_verdict_ask(&priced).unwrap() else {
+        panic!("an estimate makes it an ordinary extension");
+    };
+    assert_eq!(request.hold_id.as_deref(), Some("example-hold"));
+
+    let mut unreadable = raw;
+    unreadable["hold_id"] = json!(7);
+    assert_eq!(
+        decode_verdict_ask(&unreadable).unwrap_err().field,
+        "hold_id"
+    );
 }
 
 fn media_request() -> Value {
@@ -613,7 +639,7 @@ fn budget_sample_checksums_cover_every_file() {
     .into_iter()
     .flatten()
     .copied()
-    .chain(["README.md", UNPRICED_REQUEST])
+    .chain(["README.md", UNPRICED_REQUEST, UNPRICED_EXTENSION])
     .collect();
     let disk: BTreeSet<_> = fs::read_dir(vectors())
         .unwrap()

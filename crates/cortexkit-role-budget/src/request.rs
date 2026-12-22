@@ -222,6 +222,10 @@ pub struct UnpricedVerdictRequest {
     pub credential_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub decision_id: Option<String>,
+    /// Extends this hold. Only an owner that lists
+    /// `budget-unpriced-extend/v1` accepts it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub hold_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub card: Option<CardPolicy>,
 }
@@ -235,6 +239,7 @@ impl UnpricedVerdictRequest {
             project_id: None,
             credential_id: None,
             decision_id: None,
+            hold_id: None,
             card: None,
         }
     }
@@ -257,6 +262,13 @@ impl UnpricedVerdictRequest {
 
     pub fn with_decision_id(mut self, id: impl Into<String>) -> Self {
         self.decision_id = Some(id.into());
+        self
+    }
+
+    /// Extend this hold instead of placing a new one. Send it only while the
+    /// owner lists `budget-unpriced-extend/v1`.
+    pub fn with_hold_id(mut self, id: impl Into<String>) -> Self {
+        self.hold_id = Some(id.into());
         self
     }
 
@@ -288,6 +300,9 @@ pub enum VerdictAsk {
 /// Decode and validate `budget.verdict` params for an owner that lists
 /// `budget-unpriced/v1`. A present `est_cost_nanos`, `null` included, is read
 /// by [`validate_verdict_request`]; only a missing one is an unknown price.
+///
+/// The result can carry a `hold_id`. An owner that doesn't list
+/// `budget-unpriced-extend/v1` must refuse it as malformed, naming `hold_id`.
 pub fn decode_verdict_ask(params: &Value) -> Result<VerdictAsk, ValidationError> {
     let members = params
         .as_object()
@@ -298,7 +313,7 @@ pub fn decode_verdict_ask(params: &Value) -> Result<VerdictAsk, ValidationError>
     for field in members.keys() {
         match field.as_str() {
             "request_id" | "kind" | "agent_id" | "project_id" | "credential_id" | "decision_id"
-            | "card" => {}
+            | "hold_id" | "card" => {}
             _ => return Err(ValidationError::new(field)),
         }
     }
@@ -309,6 +324,7 @@ pub fn decode_verdict_ask(params: &Value) -> Result<VerdictAsk, ValidationError>
         project_id: optional(members, "project_id")?,
         credential_id: optional(members, "credential_id")?,
         decision_id: optional(members, "decision_id")?,
+        hold_id: optional(members, "hold_id")?,
         card: optional(members, "card")?,
     };
     request.validate()?;
