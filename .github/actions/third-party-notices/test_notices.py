@@ -25,6 +25,7 @@ REPO = notices.ACTION_DIR.parents[2]
 MIT = (REPO / "third_party/tryhard/LICENSE-MIT").read_text(encoding="utf-8")
 APACHE = (REPO / "third_party/tryhard/LICENSE-APACHE").read_text(encoding="utf-8")
 OWN_LICENSE = (REPO / "crates/cortexkit-chatgpt-policy/LICENSE").read_text(encoding="utf-8")
+PROGRAM_LICENSE = "Example App's own terms.\nCopyright (c) 2026 Example Owner\n"
 LINUX = "x86_64-unknown-linux-gnu"
 WINDOWS = "aarch64-pc-windows-msvc"
 PROJECT = "https://github.com/example/example-project"
@@ -74,6 +75,7 @@ class NoticesTests(unittest.TestCase):
         self.licenses.mkdir(parents=True)
         self.components = self.licenses / "components.json"
         self.components.write_text("[]", encoding="utf-8")
+        (self.work / "LICENSE").write_text(PROGRAM_LICENSE, encoding="utf-8")
         self.enterContext(contextlib.chdir(self.work))
         self.enterContext(patch.dict(os.environ, {"CARGO_NET_OFFLINE": "true"}))
         sysroot = self.root / "sysroot"
@@ -171,6 +173,33 @@ license = "MIT"
         else:
             self.assertEqual(status, 1, stderr.getvalue())
             self.assertIn(error, stderr.getvalue())
+
+    def test_a_download_contains_the_programs_own_license(self):
+        self.workspace([])
+        report = self.generate()
+        self.assertIn("## Example App itself\n\nExample App is available under this license:\n\n```\n"
+                      + PROGRAM_LICENSE, report)
+        self.assertLess(report.index("## Example App itself"), report.index("## Rust libraries"))
+
+        (self.work / "LICENSE-APACHE").write_text("Second license text\n", encoding="utf-8")
+        report = self.generate(LINUX, "--own-license", "LICENSE\nLICENSE-APACHE\n")
+        self.assertIn("under any one of these licenses, as you choose:", report)
+        self.assertLess(report.index(PROGRAM_LICENSE), report.index("Second license text"))
+
+        (self.work / "LICENSE").unlink()
+        with self.assertRaisesRegex(notices.NoticesError, "the repository has no LICENSE.*own-license to none"):
+            self.generate()
+        self.assertNotIn("itself", self.generate(LINUX, "--own-license", "none").split("## Rust libraries")[0])
+
+    def test_a_program_without_rust_contains_its_own_license(self):
+        self.components.write_text(json.dumps([{
+            "name": "Example Font", "version": "1.2.3", "license": "MIT",
+            "source": "https://example.org/font", "text_file": "font.txt"}]), encoding="utf-8")
+        (self.licenses / "font.txt").write_text(MIT, encoding="utf-8")
+        options = notices.parse_args(["generate", "--target", LINUX, "--program-name", "Example App"])
+        report = notices.generate_notices(options).decode("utf-8")
+        self.assertIn(PROGRAM_LICENSE, report)
+        self.assertLess(report.index("## Example App itself"), report.index("## Other components"))
 
     def test_forbidden_license_names_crate_and_license(self):
         self.library("forbidden-library", "GPL-3.0-only", None)
@@ -1463,6 +1492,7 @@ class WorkspaceSmoke(unittest.TestCase):
             root = Path(temporary)
             (root / "licenses").mkdir()
             (root / "licenses/components.json").write_text("[]", encoding="utf-8")
+            (root / "LICENSE").write_text(PROGRAM_LICENSE, encoding="utf-8")
             with contextlib.chdir(root), patch.object(notices, "install_cargo_about", return_value=ABOUT):
                 for triple in (LINUX, WINDOWS):
                     with self.subTest(target=triple):
