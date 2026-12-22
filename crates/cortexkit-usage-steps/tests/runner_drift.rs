@@ -289,6 +289,7 @@ fn feed_host_table_is_closed_and_preserves_each_feed_host() {
     assert_eq!(
         FEED_HOSTS,
         &[
+            "antigravity",
             "claude-code",
             "codex",
             "gemini",
