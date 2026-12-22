@@ -5,6 +5,7 @@
 - Add wire types and checks for sealed history, so a harness move can leave
   closed messages in the stores that wrote them. Readers can opt in to pages
   of closed rows, and runners can report why a sealed part could not be read.
+  The answer of a tag read names the row's schema when the row is closed.
 
 ## 0.10.56
 

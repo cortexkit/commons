@@ -55,6 +55,7 @@ pub mod sealed_history {
         "release-part-answer.json",
         "release-part-replay.json",
         "release-part-request.json",
+        "tag-read-closed.json",
     ];
 
     pub const SHA256SUMS: &str = include_str!("../test-vectors/sealed-history-v1/SHA256SUMS");

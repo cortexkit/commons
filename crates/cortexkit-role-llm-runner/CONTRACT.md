@@ -5567,7 +5567,7 @@ Opaque per-part identities are carried by `part_digests` or, for an
   `numbers_unknown`),
   it adds `detail.cause: "numbers_unknown"`. This is additive: readers ignore
   unknown detail members.
-- [pinned] Answer `{entry: ReadMessage, part: u32, host?: true, host_code?: string}` (`read::TagReadAnswer`):
+- [pinned] Answer `{entry: ReadMessage, part: u32, host?: true, host_code?: string, row_shape?: string}` (`read::TagReadAnswer`):
   exactly one ordinary read row, with display facts always on (including
   sender, message marks and app `client_message_id` when present), plus the
   zero-based stored top-level part index the tag names. The meaning is fixed
@@ -8543,6 +8543,7 @@ Message numbers, `§N§` numbers, message ids and call keys keep counting across
 - [pinned] `sealed_history.versions`: a page's `incarnation` and `history_version` are the chat's own, never a part's. `history_version` rises before a message is first served in the other form: when it is first served as a closed row, when its harness copy was pruned or emptied, and when it is taken back into use. Sealing a message that stays an ordinary row raises nothing.
 - [pinned] `sealed_history.unreadable`: a sealed message that can't be served refuses the page as `sealed_part_unreadable {through, reason}`, with the border of the part that failed. `reason` is `key_unavailable` or `io`, which may pass (retryable), or `missing`, `damaged`, `unsupported` or `mismatch`, which don't. Messages after that part still open. A page is never served with a gap.
 - [pinned] `sealed_history.named_reads`: a read by message id, number, `§N§` number, call key, photo or tool output covers all parts. What the runner can't look up is listed in the answer's `unanswered` where the operation has that member, and refused `sealed_part_unreadable` where it doesn't. It is never reported as unknown.
+- [pinned] `sealed_history.tag_read_shape`: the answer of a tag read (§9.6.1) carries `row_shape` when its `entry` is a closed row, and none otherwise. The selector takes no `include_sealed`: only the chat's owner may ask, and a refused number would help nobody. An owner reads the entry's message in the schema that `row_shape` names, and refuses a value it doesn't know. `part` counts the closed row's own blocks (`sealed_history.part_ids`), and the members beside the message stay (`sealed_history.row_facts`).
 
 #### 9.31.7 Copies of the chat that don't carry parts yet
 

@@ -3,7 +3,7 @@ use runner::describe::{check_describe, DescribeProblem};
 use runner::errors::{self, SealedHistoryRefusal};
 use runner::harness_move::{Decoder, Encoder, ErrorReason};
 use runner::history::{HistoryPage, HistoryRequest};
-use runner::read::{ReadPage, ReadRequest};
+use runner::read::{ReadPage, ReadRequest, TagReadAnswer};
 use runner::sealed::*;
 use runner::vectors::sealed_history::{DIR, FILES, SHA256SUMS};
 use serde::{de::DeserializeOwned, Serialize};
@@ -411,6 +411,13 @@ fn sealed_history_read_opt_in_and_closed_rows() {
             );
         }
     }
+    let answer = round_trip::<TagReadAnswer>("tag-read-closed.json");
+    assert_eq!(answer.row_shape.as_deref(), Some(row_shapes::BROCA));
+    let own_row = TagReadAnswer::new(answer.entry.clone(), answer.part);
+    assert!(serde_json::to_value(own_row)
+        .unwrap()
+        .get("row_shape")
+        .is_none());
     assert_eq!(round_trip::<ReadPage>("read-live.json").row_shape, None);
     let page = round_trip::<HistoryPage>("history-closed.json");
     assert_eq!(page.row_shape.as_deref(), Some(row_shapes::BROCA));
