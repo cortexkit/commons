@@ -178,6 +178,21 @@ differs between them. The wire names `signed_parts`, `signed_floor`,
 | F3 | Runner restart: it reloads its stored applied view and transcript and keeps applying them, and calls Setup again. Cache expiry is unknown until a cache touch arrives after that start. It reports `cache_expired` only with every touch since its own start and the newest touch's reported lifetime passed; never for an `implicit` cache (RD3). |
 | F4 | One session's slow or silent runner never delays another session. |
 
+## A15. Sealed history
+
+A runner may keep the closed messages of a session in sealed parts and leave them there when the session moves to another harness (runner contract §9.31). For the provider, two things follow: it learns up to which entry the session is sealed, and a move hands it a list of only the entries in use. Both sides declare `compaction-sealed-history/v1`. Without it on either side, none of this applies.
+
+| Id | Rule |
+|---|---|
+| SH1 | The runner sends `sealed_through` in every Setup (W5.1) and every notice (W5.2) while part of the session is sealed, and only to a provider that declares the capability. It names the last sealed entry: its ordinal, its `mid` and its tag checkpoint, which is the number T2 would write on a marker whose first kept entry comes next. Absent means that nothing is sealed. |
+| SH2 | A seal is not a transcript change. It sends no notice of its own: the next notice carries the new value, and Setup always carries the current one. |
+| SH3 | The runner seals only entries at or before the cut of the view it applies, and it waits while a newer view that the provider offered is unanswered. So no edit of a view ever names a part of a sealed entry. |
+| SH4 | The part ids of a sealed entry are the positions of its blocks. They replace the entry's earlier part ids once, when it is sealed, and its digest may change with them. Ordinals, mids, tag numbers and call ids stay. When `sealed_through` moves forward, the provider reads the entries after its previous value through the new one again if it keeps anything under their part ids. |
+| SH5 | After a move with sealed history, the last entry of the sealed parts at the move is the border. Every later view keeps its cut at the border or after it. This replaces MV7's entry for such a move: the runner refuses an earlier cut as `cut_before_move`, with the border's mid as `moved_through`. |
+| SH6 | Without such a move, a cut may still go back before `sealed_through`. The runner then takes the entries after the new cut back into use, and the next notice and Setup carry the smaller value, or none. SH4 applies in the other direction: those entries have their earlier kind of part ids again. |
+| SH7 | A move with sealed history hands the provider a list of version 2 (W5.9), through MV8's pages. Everything the provider stored up to the border keeps its ordinal and mid; only the session's name changes. MV4's map covers only the entries after the border, and MV6's checkpoint is the highest number the model has seen, as before. |
+| SH8 | Such a move needs no summary of its own. The entries in use keep the reductions that the source's applied view already has: the list carries that view, and the provider carries its edits over to the new part ids. An edit it can't carry over exactly leaves the original part in place, and the provider's answer counts it. |
+
 # Part B: wire reference
 
 ## W1. Transport
@@ -958,6 +973,7 @@ Request:
 | `detects` | array of cause names | The ride causes (W5.3) the runner can detect (RD5). |
 | `applied_view` | `AppliedView`, optional | The view the runner applies now: after its restart, the one it reloaded; for a session moved in, the installed first view. |
 | `newest` | `Cursor`, optional | The newest entry; absent for an empty transcript. |
+| `sealed_through` | `SealedThrough`, optional | `{ordinal, mid, tag_checkpoint}`: the last sealed entry (SH1). Only to providers declaring `compaction-sealed-history/v1`. |
 | `now` | integer | The runner's clock. |
 
 The provider never derives `child_harness` from runner or host names. A Setup that changes it applies to the next child; a running child keeps the harness it was created with.
@@ -1007,6 +1023,7 @@ Request:
 | `seq` | integer | 1 for the session's first notice after each Setup, then one more for each notice. The runner keeps the counter in memory and restarts it whenever it calls Setup. |
 | `newest` | `Cursor`, optional | The newest entry after the change; absent only when the transcript is empty, including after a revert to an empty transcript. |
 | `applied_view` | `AppliedView`, optional | The view the runner applies now: not an accepted view still waiting for the next step boundary. Absent when it applies none. |
+| `sealed_through` | `SealedThrough`, optional | As in Setup (W5.1), current at this notice. |
 | `conditions` | `Conditions` | W3.5. |
 | `token_family` | string, optional | Required when the notice carries W4.11 counts; applies to all of them. |
 | `token_family_exact` | boolean, optional | Alongside `token_family`: the model's own tokenizer (`true`) or a stand-in (`false`); absent is unknown and treated as `false` (W4.11). |
@@ -1163,6 +1180,49 @@ Answer:
 | `next_offset` | integer or null | The offset of the next page, or null when this page ends the list. |
 
 The provider reads from offset 0 until `next_offset` is null and concatenates the decoded pages in order. It never assumes a page length. Refusals: `invalid_params` with `field` `offset` (past the end of the list) or `limit` (below 1); `harness_move_list_gone`; `harness_move_served_by_destination`; and `compaction_not_permitted` (W2.5) for a caller that is not the session's provider. A runner that never holds move lists answers `unknown_method`.
+
+### W5.9 The move list, version 2
+
+The bytes MV8 serves for a move with sealed history (SH7) are one UTF-8 JSON object. A list without `list_version` has the form the provider defined before this section, and keeps its meaning. The list is strict: an unknown member at any level this section defines is refused, because a skipped member could hide content.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `list_version` | integer | `2`. Any other value is refused. |
+| `sealed_through` | `SealedThrough` | `{ordinal, mid, tag_checkpoint}`: the border. |
+| `source_newest` | `Cursor` | `{ordinal, mid}`: the source's newest entry at the freeze. Equal to the border when nothing is in use after it. |
+| `view` | `View` (W6), optional | The source's applied view at the freeze, unchanged, with its version and checksum. Absent only when the source applied none. |
+| `messages` | array of rows | One row for each destination entry after the border, in order. May be empty. |
+
+One row:
+
+| Field | Type | Meaning |
+|---|---|---|
+| `entry` | `Entry` (W4), compact form | The destination's own entry, exactly as its `session.entries` will serve it: ordinal, mid, role, parts with id, kind, digest, call id, tag. |
+| `source` | array, optional | The source entries this row came from, in order: `{ordinal, mid, parts}`. Absent for a row the destination added itself. Never empty. |
+
+`parts` of a source entry is an array of `{id, to, attachments?}`, one for each part of the source entry, in the source's order. `id` is the source part's id. `to` lists the ids of the destination parts it became, in this row; an empty list says that the part has no counterpart. `attachments` is an array of `{id, to}` in the same sense for the attachments of a tool result, and is sent only when their ids differ.
+
+Rules, checked by `move_list::check` in this crate:
+
+1. The first row's `entry.ordinal` is the border's ordinal + 1, and each next one is one higher.
+2. Every source entry after the border through `source_newest` appears exactly once in the whole list, in ascending order of ordinal. A missing one is `source_incomplete`, never "nothing to carry". The last one is `source_newest`.
+3. Every `to` names a part of the same row's `entry`, and no destination part is named by two source parts, except where a tool result that the source stored separately joins its call's part.
+4. A source part appears once. A part with no counterpart is listed with an empty `to`.
+5. No `mid` in `messages` repeats another one in the list or the border's.
+
+What the list can't show is checked by the side that knows it: the source guarantees that the list ends at its newest entry and that every source part is listed; the destination guarantees that no `mid` exists before the border (runner contract, `sealed_history.unique_mids`).
+
+**What the provider refuses before anything is written.** The coordinator shows these names as they are, and the source session stays in place:
+
+| Code | Meaning |
+|---|---|
+| `list_version_unsupported` | `list_version` isn't one this provider reads. |
+| `source_incomplete` | An entry or part of the source is missing, or the list ends before `source_newest`. |
+| `view_mismatch` | The view's checksum is wrong, or it isn't the newest view the provider's store saw applied for the source session. |
+| `border_past_cut` | The border lies after the view's cut. Entries without a summary would be hidden. |
+| `border_mismatch` | Something the provider stored at the border's ordinal names another mid. |
+| `message_id_repeated` | A `mid` in the list already exists before the border. |
+| `first_request_too_large` | The first view doesn't fit the destination's usable window. |
 
 ## W6. Views
 

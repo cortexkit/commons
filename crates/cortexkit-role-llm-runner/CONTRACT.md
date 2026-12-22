@@ -212,7 +212,7 @@ alias until the next breaking release.
 
 - [pinned] The answer is `{majors: [{version, ops, stability}],
   implementation_version, capabilities, session_capabilities_from,
-  max_bytes?, steer_receipt?, delivery_order_modes?, retention?, session_retention?, run_cancel?, step_events?, routed_accounts?, archive_prunes_reasoning?, step_hooks?, fork_idle_s?, serves?, harness_move?}` (`RoleDescribe`), the shape `tool-provider/v1`
+  max_bytes?, steer_receipt?, delivery_order_modes?, retention?, session_retention?, run_cancel?, step_events?, routed_accounts?, archive_prunes_reasoning?, step_hooks?, fork_idle_s?, serves?, harness_move?, sealed_history?}` (`RoleDescribe`), the shape `tool-provider/v1`
   uses. `version` is spelled as in the manifest, `llm-runner/v1`. `serves`
   is sent only on request (§2.1).
 - [pinned] `capabilities` lists the module-level capabilities: the groups of
@@ -392,6 +392,7 @@ format stays between the catalog and the runner.
 | `restart_survival` | `session.head`, `session.read`, `session.subscribe`, `run.result`, `run.status`; requires `interrupt_reason` and `live_events` | §14.4 |
 | `fork_answer` | `session.fork_prepare`, `session.fork_ask`, `session.fork_end`; no group dependencies | §9.20 |
 | `harness_move` | `harness_move.freeze`, `harness_move.export`, `harness_move.package_page`, `harness_move.media_page`, `harness_move.import`, `harness_move.abort`, `harness_move.release_package`; the describe member `harness_move: {format, exports, imports, within?}`; the seven ops are required only when `exports` or `imports` is non-empty; no group dependencies | §9.29 |
+| `sealed_history` | `sealed_history.leave`, `sealed_history.release_part`; the describe member `sealed_history: {store, reads}`; optional `sealed` on `harness_move.freeze`, `harness_move.export` and `harness_move.import`; `include_sealed` on `session.read` and `row_shape` on its page (§9.31) |
 | `fork_effort` | `session.fork_ask`; requires `fork_answer` | §9.20 |
 | `fork_tools` | `session.fork_ask`; requires `fork_answer`; `fork_tools` describes framing placement per model provider | §9.20 |
 | `tool_routes` | `session.send` with per-tool-item `routes`; no added op | §9.25 |
@@ -8456,6 +8457,88 @@ alone does not prove that a send survived rendering for that call.
   every outcome other than `seen`, including unsupported operation, timeout,
   malformed reply and transport failure.
 
+### 9.31 `sealed_history`: closed history stays where it was written
+
+A long chat is mostly closed: its older messages are summarized and no longer sent to a model. Copying them at every harness move costs time and space for nothing. With this group a runner writes the closed messages of a chat into **sealed parts**, and a move leaves the parts where they are. Only the messages after the last part move.
+
+A part is a file set that one module writes and every trusted runner on the same computer may read. The file format belongs to the store's owner and isn't defined here; this section defines how a part is named, who may write, read and release it, and what a reader is told.
+
+```text
+part 1 (thalamus-harness)   part 2 (broca)       part 3 (thalamus-harness)   in use
+[ 1 … 900 ]                 [ 901 … 1,400 ]      [ 1,401 … 1,650 ]           [ 1,651 … ]
+```
+
+Message numbers, `§N§` numbers, message ids and call keys keep counting across parts and never change.
+
+#### 9.31.1 Declaring it
+
+- [pinned] `sealed_history.group`: a runner that declares `sealed_history` in `role.describe.capabilities` also includes `sealed_history: {store, reads}` in the describe answer. `store` names the store this runner writes its parts in: `broca` for Model Runner, `thalamus-harness` for Third-Party Harnesses. `reads` lists the stores whose parts it can open, 1–16 distinct names, and always contains `store`. Names match `^[a-z][a-z0-9-]{0,31}$`. `check_describe` refuses the member without the group (`sealed_history_undeclared`), the group without the member (`sealed_history_missing`), and a malformed member (`invalid_sealed_history`).
+- [pinned] `sealed_history.offer`: a coordinator asks for a move with sealed parts only when the source declares the group, the destination's `reads` contains the store of every part of the chat and the source's own `store`, and the chat's compaction provider declares `compaction-sealed-history/v1` (compaction contract A15). For a chat that has no part yet, it may use the moves of §9.29 instead. For a chat that has a part it never does (`sealed_history_required`, below).
+- [pinned] `sealed_history.ops`: the group adds `sealed_history.leave` and `sealed_history.release_part`, and the members this section names on `harness_move.freeze`, `harness_move.export`, `harness_move.import` and `session.read`. Those requests are strict, so a caller sends the members only to a runner that declares the group.
+
+#### 9.31.2 A part's reference
+
+- [pinned] `sealed_history.part`: a part is named by `{store, locator, incarnation, position, first, tag_before, through}` (`SealedPart`).
+
+| Field | Type | Meaning |
+|---|---|---|
+| `store` | string | The module whose store holds the part. Only that module ever writes it. Each runner maps the name to that module's data folder itself. |
+| `locator` | string, 1–1,024 bytes | Opaque. The part's full identity inside the store, in the form the store's library defines. It is never a path, and never a session name alone, because a name isn't unique in a store. |
+| `incarnation` | string, 1–128 bytes | Opaque. Changes when the store writes a new part under the same locator. |
+| `position` | string, 1–256 bytes | Opaque. The exact state of the part that this reference names, so that a reader sees the same messages also after the part has grown. |
+| `first` | integer | The number of the part's first message. |
+| `tag_before` | integer | The tag checkpoint before the part's first message: the highest `§N§` number of any earlier message, 0 when there is none. |
+| `through` | `{ordinal, mid, tag_checkpoint}` | The part's last message, with its number and id, and the highest `§N§` number up to and including it. |
+
+- [pinned] `sealed_history.no_path`: a reference never carries a file path, a folder name or a key.
+- [pinned] `sealed_history.list`: a chat's parts form an ordered list of 1–256 references without gaps. The first part starts at 1 with `tag_before` 0. Each later part starts at the previous part's `through.ordinal` + 1, and its `tag_before` is the previous part's `through.tag_checkpoint`. Within a part `through.ordinal` is at least `first`, and `through.tag_checkpoint` is at least `tag_before`. `sealed::check_parts` checks this.
+- [pinned] `sealed_history.border`: the last part's `through` is the chat's **border**. It is at or before the cut of the applied view, because a tool group is never split: a call and its results lie on the same side. Messages between the border and the cut are in use: they move, and the applied view keeps them from the model.
+- [pinned] `sealed_history.new_part`: a runner starts a new part only when the chat came from another store. Moves between harnesses of one runner let the same part grow. A part that isn't the last one never changes again.
+
+#### 9.31.3 Sealing
+
+- [pinned] `sealed_history.compared`: a message counts as sealed only after the runner read it back from the part and compared it with the harness's own message: number, id, `§N§` numbers, parts, media digests and call keys, and everything `session.read` serves beside a message (§4.2), with recorded times as recorded, never the time of sealing. A difference stops the sealing of that chat before that message, and the chat stays usable. What wasn't compared is never announced.
+- [pinned] `sealed_history.seal_limit`: a runner seals only up to the cut of the view it applies, and it waits while a newer view that the provider offered is unanswered, because that view may still name parts there.
+- [pinned] `sealed_history.not_needed`: no model request ever needs a sealed message. When a part can't be read, sending goes on, and only reads of closed messages are refused.
+
+#### 9.31.4 The move
+
+- [pinned] `sealed_history.freeze`: `harness_move.freeze` takes an optional `sealed: {to: {harness, model: {provider, model}}, input_limit?}`. It asks the source to prepare a move with sealed parts. `input_limit` is the number of input tokens the new model accepts, when the coordinator knows it. With `idle: true` the answer then carries `sealed: {parts, fits}`. The source finishes sealing up to the border before it answers `idle: true`.
+- [pinned] `sealed_history.freeze_without`: when the source can't seal the chat, `idle: true` comes without `sealed`. For a chat without parts the coordinator may continue with §9.29. For a chat that already has a part, the source instead refuses `sealed_history_unavailable {reason}` and the freeze is lifted by `abort` as usual.
+- [pinned] `sealed_history.required`: a source refuses `harness_move.freeze` and `harness_move.export` without the `sealed` member for a chat that has a part, as `sealed_history_required`. A move that ignored the parts would lose the older messages.
+- [pinned] `sealed_history.fits`: `fits` is `true` only when the source knows the size of the chat's last real model request, plan included and with the applied view, and it is at most `input_limit`. In every other case, also without `input_limit`, it is `false`. With `fits: true` the coordinator asks for no summary before the move. `fits` is an estimate, because another model counts tokens differently. The compaction provider's own check of the first view is the real one, and it comes before the commit.
+- [pinned] `sealed_history.successor`: the coordinator keeps the list with the chat, beside every session name the chat has had. A list from a source must start with the kept one. Only the kept list's last part may differ, and only by having grown: the same `store`, `locator`, `incarnation`, `first` and `tag_before`, a `through.ordinal` and `through.tag_checkpoint` that are not smaller, and with an unchanged `through.ordinal` the same `mid`. New parts may follow. Anything else stops the move before the commit (`sealed::check_successor`).
+- [pinned] `sealed_history.export`: `harness_move.export` takes an optional `sealed: true`. The package then holds only the messages after the border, and its header carries `sealed: {parts}`, the list that `freeze` answered. `through` still names the newest message. With nothing in use after the border, the package has no entries and `through` names the border.
+- [pinned] `sealed_history.import`: `harness_move.import` takes an optional `sealed: {parts}` with the coordinator's list. The destination refuses `harness_move_package_invalid {reason: "sealed_mismatch"}` unless it equals the header's list, and refuses `sealed_part_unreadable` unless it can open every part at its `position` and finds `first` and `through` there. It stores the list together with the staged session, in one transaction. The coordinator's list alone says which parts the destination may read. A runner that moves a pair with its own operation (`within`) takes the same `sealed: {parts}` member there, with the same checks.
+- [pinned] `sealed_history.numbering`: the destination's first message after the border gets the number `through.ordinal` + 1, and its `§N§` numbers continue from `through.tag_checkpoint`. Before the commit the destination compares the ordered list of source parts with the destination parts they became, including the original places of tool results, not only their count. A difference refuses `harness_move_numbering_differs {source_entry}`.
+- [pinned] `sealed_history.unique_mids`: message ids are unique in the whole chat. A destination that would give a message an id that already exists at or before the border makes a new id first, and otherwise refuses `message_id_repeated {mid}`.
+- [pinned] `sealed_history.move_list`: `list` in the import's answer is the compaction contract's list version 2 (W5.9): the border and only the messages in use.
+- [pinned] `sealed_history.final_border`: after the move is committed, the border is final. No view cuts before it (compaction contract SH5), and an undo or revert to a message at or before it is refused `undo_past_sealed {through}`. A part that no move has used yet isn't final: when the cut goes back before its end, the runner takes the sealed messages back into use.
+
+#### 9.31.5 The session that was left
+
+- [pinned] `sealed_history.leave {move_id, request_key}` returns `{}`. The coordinator calls it on the source's session after the destination session has started. From then on the session is `left`, for good. The same `request_key` replays the answer, and leaving a session that already left is a no-op. A runner that moves the pair itself marks the source as left in the same step that commits the destination's start, and the call is then a no-op.
+- [pinned] `sealed_history.left`: a session that was left refuses every send, fork, view and transcript read as `session_left`, which is terminal. It keeps answering `session.send_status`, `run.status` and `run.result` under its own name, because the coordinator asks those about messages sent just before the move. Its retention clock stands still, and `session.release` refuses it as `session_left`: the parts of the chat may still need its files.
+- [pinned] `sealed_history.left_fence`: the store's owner keeps the mark that a session was left outside the state a `position` names, and applies it to every writer, to recovery, to release and to retention. The bytes that a reference names never change after the session was left.
+- [pinned] `sealed_history.return`: a chat that comes back to a harness it had left gets a new session. A left session never becomes usable again.
+- [pinned] `sealed_history.release_part {part: {store, locator, incarnation}, request_key}` returns `{released}`. The coordinator calls it on the runner whose `store` it is, once no chat names the part any more. The runner deletes the part, and with it the files of the left session it came from. It is repeat-safe: a part that is already gone answers `{released: false}`. The runner refuses `sealed_part_in_use` while one of its own chats or staged sessions names the part. It can't know the other runners' chats, so the coordinator asks only when its own records name the part nowhere.
+
+#### 9.31.6 Reading
+
+- [pinned] `sealed_history.current_runner`: every read of the chat goes to the runner that runs it now. It checks the caller as for any read (§4.1), then opens the part itself with the store's library. A caller never gets a part's reference and never reads a store.
+- [pinned] `sealed_history.include`: `session.read` takes `include_sealed: true`. Absent means `false`, and an encoder omits `false`. Without it, a page that would hold a sealed message is refused `sealed_history_not_requested {through}`, so that a reader that doesn't know the other row shape can't take the border for the start of the chat. A page after the border is served to every caller as before.
+- [pinned] `sealed_history.row_shape`: sealed messages are always served in Model Runner's message schema, whichever harness wrote them. A page of sealed messages carries `row_shape: "broca"`. A page without `row_shape` holds the runner's own rows. A page never mixes both: it ends at the border, with `next_from_ordinal`.
+- [pinned] `sealed_history.row_facts`: a sealed message carries the same members beside the message as before it was sealed (§4.2). Only part ids and the members that name them differ (next rule). A message that has a number but was never listed for the person stays out of `session.read`, as before, and `session.entries` keeps it.
+- [pinned] `sealed_history.part_ids`: the part id of a sealed message is the block's position in its message, from both runners. A message's part ids therefore change once, when it is sealed. Numbers, message ids, `§N§` numbers and call keys stay.
+- [pinned] `sealed_history.call_carrier`: every call of a sealed message names its `call_carrier`, the runner that ran the call. A chat with parts of two modules can't be read otherwise.
+- [pinned] `sealed_history.versions`: a page's `incarnation` and `history_version` are the chat's own, never a part's. `history_version` rises before a message is first served in the other shape: when it was sealed and is served from the part, when its harness copy was pruned or emptied, and when it is taken back into use.
+- [pinned] `sealed_history.unreadable`: a sealed message that can't be served refuses the page as `sealed_part_unreadable {through, reason}`, with the border of the part that failed. `reason` is `key_unavailable` or `io`, which may pass (retryable), or `missing`, `damaged`, `unsupported` or `mismatch`, which don't. Messages after that part still open. A page is never served with a gap.
+- [pinned] `sealed_history.named_reads`: a read by message id, number, `§N§` number, call key, photo or tool output covers all parts. What the runner can't look up is listed in the answer's `unanswered` where the operation has that member, and refused `sealed_part_unreadable` where it doesn't. It is never reported as unknown.
+
+#### 9.31.7 Copies of the chat that don't carry parts yet
+
+- [pinned] `sealed_history.not_carried`: until a later version of this section says how, a chat that has a part takes no part in agent-data cuts, archives and restores. The runner says so itself in its agent-data check, with `sealed_history_not_carried`, so that no coordinator can save such a chat without its older messages. The same holds for a chat whose harness copy of sealed messages was pruned.
+
 ## 10. `session.baseline` and the admission reply
 
 - [pinned] `session.baseline` is required of every runner and answered only
@@ -9682,6 +9765,16 @@ treats it as a terminal refusal of that one request.
 | `harness_move_source_unavailable` | import couldn't reach the source runner to read the package (§9.29.7) | — | **yes**, same request |
 | `harness_move_conflict` | `harness_move.freeze` while an agent-data cut holds the session (§9.29.3) | — | **yes**, after the agent-data move ends |
 | `harness_move_started` | `harness_move.abort` after the coordinator started the new session (§9.29.8) | — | no |
+| `sealed_history_required` | `harness_move.freeze` or `harness_move.export` without `sealed` for a chat that has a sealed part (§9.31.4) | — | no |
+| `sealed_history_unavailable` | the source can't seal a chat that already has a part, so it can't move now (§9.31.4) | `reason` | no |
+| `harness_move_numbering_differs` | the destination's parts don't match the source's one by one; nothing is committed (§9.31.4) | `source_entry` | no |
+| `message_id_repeated` | a moved message would get an id that the chat already has at or before the border (§9.31.4) | `mid` | no |
+| `undo_past_sealed` | an undo or revert to a message at or before the border of a committed move (§9.31.4) | `through` | no |
+| `session_left` | a send, fork, view, transcript read or release on a session whose chat moved away with its parts (§9.31.5) | — | no |
+| `sealed_part_in_use` | `sealed_history.release_part` while one of this runner's chats or staged sessions names the part (§9.31.5) | — | **yes**, after that chat is gone |
+| `sealed_history_not_requested` | `session.read` without `include_sealed` reached a sealed message (§9.31.6) | `through` | no |
+| `sealed_part_unreadable` | a sealed part can't be opened or doesn't hold what its reference names (§9.31.4, §9.31.6) | `through`, `reason` | **yes** for `reason` `key_unavailable` and `io`, otherwise no |
+| `sealed_history_not_carried` | an agent-data cut, archive or restore of a chat that has a sealed part (§9.31.7) | — | no |
 | `backup_unsupported` | runner cannot back up a single session, or keeps a session's `backup` setting fixed from its creation (§9.14) | `reason` | no |
 | `send_id_reuse` | a `send_id` reused with another payload or mode (another list in `delivery` included, §9.7), a `session.adopt` `send_id` reused with another plan (§9.5), or a `session.refresh_policy` `send_id` reused with another `generation` or `policy` (§10.2) | `field` when the runner can identify it; `plan` on `session.adopt` | no |
 | `request_id_reuse` | a `session.promote` `request_id` reused with another `send_id` (§9.24) | `field: "send_id"` | no |
