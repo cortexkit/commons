@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.19.58
+
+- Move to `cortexkit-role-llm-runner` 0.10.54.
+- `head_last_run_error_matches_run_status` also refuses a head whose `cause`
+  differs from the run error's. A head without one still passes.
+
 ## 0.19.57
 
 - Move to `cortexkit-role-llm-runner` 0.10.53. No case changed.

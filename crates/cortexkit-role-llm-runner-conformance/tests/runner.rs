@@ -713,6 +713,19 @@ async fn head_last_run_error_wrong_provider_code_fails_only_status_case() {
 }
 
 #[tokio::test]
+async fn head_last_run_error_wrong_cause_fails_only_status_case() {
+    head_error_defect(
+        Defects {
+            head_error_cause_wrong: true,
+            ..Defects::default()
+        },
+        "head_last_run_error_matches_run_status",
+        "differs from run.status",
+    )
+    .await;
+}
+
+#[tokio::test]
 async fn head_last_run_error_without_provider_code_passes() {
     let report = run(&head_error_subject(Defects {
         head_error_provider_code_omitted: true,
