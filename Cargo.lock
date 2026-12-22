@@ -1316,7 +1316,7 @@ dependencies = [
 
 [[package]]
 name = "cortexkit-trust"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "cortexkit-lease",
  "ed25519-dalek",
@@ -1333,7 +1333,7 @@ dependencies = [
 
 [[package]]
 name = "cortexkit-usage-steps"
-version = "0.2.12"
+version = "0.2.13"
 dependencies = [
  "chrono",
  "cortexkit-role-llm-runner 0.10.57",

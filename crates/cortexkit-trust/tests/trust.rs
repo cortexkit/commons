@@ -465,6 +465,54 @@ fn catalog_can_shrink_but_model_and_opaque_cutoffs_cannot_be_replaced() {
     );
 }
 
+/// Contradicting lists, and which later lists follow them. List 1 has six active keys.
+/// Each list 2 retires a different one, so list 2 number `n` closes only key `n`.
+struct Contradiction {
+    keys: Vec<Value>,
+}
+
+impl Contradiction {
+    fn new() -> Self {
+        let keys = (0..6).map(|n| {
+            let mut key = entry("peer-check");
+            key["key_id"] = json!(format!("test-key-{n}"));
+            key
+        });
+        Self {
+            keys: keys.collect(),
+        }
+    }
+
+    /// A list that retires the keys with these numbers.
+    fn retiring(&self, f: &Fixture, seq: u64, retired: &[usize]) -> VerifiedKeyList {
+        let keys: Vec<_> = self
+            .keys
+            .iter()
+            .enumerate()
+            .map(|(n, key)| {
+                let state = if retired.contains(&n) {
+                    "retired"
+                } else {
+                    "active"
+                };
+                closed(key, state, None)
+            })
+            .collect();
+        f.list(seq, &keys)
+    }
+}
+
 #[cfg(feature = "file-store")]
 #[path = "support/file_store.rs"]
 mod file_store;
+
+#[cfg(feature = "file-store")]
+#[path = "support/repair.rs"]
+mod repair;
+
+#[cfg(feature = "file-store")]
+#[path = "support/conflicts.rs"]
+mod conflicts;
+
+#[path = "support/plain_store.rs"]
+mod plain_store;

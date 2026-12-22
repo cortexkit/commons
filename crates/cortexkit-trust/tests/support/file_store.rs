@@ -13,11 +13,11 @@ use super::*;
 
 const TIMEOUT: Duration = Duration::from_millis(200);
 
-fn store(data: &Path, fixture: &Fixture) -> FileStore {
+pub(super) fn store(data: &Path, fixture: &Fixture) -> FileStore {
     FileStore::new(data, fixture.root.clone(), TIMEOUT).unwrap()
 }
 
-fn paths(data: &Path) -> std::path::PathBuf {
+pub(super) fn paths(data: &Path) -> std::path::PathBuf {
     data.join("trust").join(ROOT_ID)
 }
 

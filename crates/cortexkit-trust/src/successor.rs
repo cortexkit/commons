@@ -33,6 +33,23 @@ pub fn check_successor(prev: &VerifiedKeyList, next: &VerifiedKeyList) -> Result
     }
 }
 
+/// The refused lists that still contradict `record`, or an error if `record` doesn't
+/// follow one of them. A refused list that `record` follows needs no further attention.
+pub(crate) fn still_contradicting(
+    refused: &[VerifiedKeyList],
+    record: &VerifiedKeyList,
+) -> Result<Vec<VerifiedKeyList>, TrustError> {
+    let mut contradicting = Vec::new();
+    for list in refused {
+        match check_successor(list, record) {
+            Ok(()) => (),
+            Err(TrustError::ConflictingList) => contradicting.push(list.clone()),
+            Err(error) => return Err(error),
+        }
+    }
+    Ok(contradicting)
+}
+
 pub(crate) fn check(prev: &Document, next: &Document) -> Result<(), TrustError> {
     // Both dates use a fixed-width, UTC-only form, so their byte order is time order.
     if next.issued_at < prev.issued_at {
