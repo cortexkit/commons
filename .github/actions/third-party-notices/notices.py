@@ -1034,22 +1034,34 @@ class Graph:
     sources: dict = field(default_factory=dict)
 
 
-def cargo_options(features, no_default_features):
-    result = []
-    for feature in re.split(r"[,\s]+", features.strip()):
-        if feature:
-            result += ["--features", feature]
-    if no_default_features:
-        result.append("--no-default-features")
-    return result
+def cargo_options(manifests, features, no_default_features):
+    features = list(filter(None, re.split(r"[,\s]+", features)))
+    qualified = {feature for feature in features if "/" in feature}
+    unused = qualified.copy()
+    options = []
+    for manifest in manifests:
+        selected = set(features)
+        if qualified:
+            metadata = json.loads(command(["cargo", "metadata", "--format-version", "1", "--locked",
+                                           "--no-deps", "--manifest-path", manifest]).stdout)
+            # Cargo also accepts dependency names (including renamed dependencies) before the slash.
+            scopes = {name for package in metadata["packages"] if package["id"] in metadata["workspace_default_members"]
+                      for name in [package["name"], *(dep["rename"] or dep["name"] for dep in package["dependencies"])]}
+            selected -= {feature for feature in qualified if feature.split("/", 1)[0].removesuffix("?") not in scopes}
+            unused -= selected
+        flags = [arg for feature in features if feature in selected for arg in ("--features", feature)]
+        options.append([*flags, "--no-default-features"] if no_default_features else flags)
+    if unused:
+        raise NoticesError(f"no shipped manifest accepts these Cargo features: {', '.join(sorted(unused))}")
+    return options
 
 
-def run_cargo_about(about, manifest, options, output, config, target=None):
+def run_cargo_about(about, manifest, options, output, config, target=None, cwd=None):
     args = [about, "about", "--color", "never", "generate", "--locked", "--fail",
             "--format", "json", "--config", config, "--manifest-path", manifest, "--output-file", output]
     if target is not None:
         args += ["--target", target]
-    command([*args, *options])
+    command([*args, *options], cwd=cwd)
     return json.loads(output.read_text(encoding="utf-8"))
 
 
@@ -1074,11 +1086,11 @@ def package_key(package):
 
 def cargo_licenses(about, manifests, target, features, no_default_features):
     graph = Graph()
-    options = cargo_options(features, no_default_features)
+    build_options = cargo_options(manifests, features, no_default_features)
     members = set()
     everything = []
     build_sources = defaultdict(set)
-    for manifest in manifests:
+    for manifest, options in zip(manifests, build_options):
         # Cargo combines the features that all kinds of dependencies ask for, on
         # the way to this list. So it can have more features than the build,
         # never fewer.
@@ -1112,12 +1124,23 @@ def cargo_licenses(about, manifests, target, features, no_default_features):
     policy = load_toml(ACTION_DIR / "about.toml")["accepted"]
     with tempfile.TemporaryDirectory(prefix="cargo-notices-") as temporary:
         output = Path(temporary) / "about.json"
-        for manifest, metadata in zip(manifests, everything):
+        for manifest, metadata, options in zip(manifests, everything, build_options):
             result = run_cargo_about(about, manifest, options, output, ACTION_DIR / "about.toml", target)
             for item in result["crates"]:
                 add(item["package"], result["licenses"])
             missing = (cargo_tree(manifest, target, options)
                        - {package_key(item["package"]) for item in result["crates"]})
+            if missing:
+                # Workspace packages only contribute their components. A binary-only member
+                # cannot be added to the recovery manifest as a library dependency.
+                workspace = set(metadata["workspace_members"])
+                external = {package_key(package) for package in metadata["packages"] if package["id"] not in workspace}
+                for package in metadata["packages"]:
+                    key = package_key(package)
+                    if key in missing and package["id"] in workspace:
+                        add(package, [])
+                        if key not in external:
+                            missing.remove(key)
             if missing:
                 for package, licenses in read_missing(about, missing, metadata, policy):
                     add(package, licenses)
@@ -1131,6 +1154,40 @@ def cargo_licenses(about, manifests, target, features, no_default_features):
     return graph
 
 
+def recovery_source(package):
+    # A Git dependency written with `rev` has a new selector, but it must name the same checkout.
+    source = package.get("source")
+    if source and source.startswith("git+"):
+        url, _, revision = source.rpartition("#")
+        return url.split("?", 1)[0] + "#" + revision
+    return source
+
+
+def recovery_key(package):
+    return (*package_key(package), recovery_source(package))
+
+
+def recovery_identity(package):
+    return (*recovery_key(package), crate_root(package) if not package.get("source") else None)
+
+
+def recovery_dependency(package):
+    source = recovery_source(package)
+    fields = {"package": package["name"], "version": f"={package['version']}"}
+    if not source:
+        fields["path"] = str(crate_root(package))
+    elif source.startswith("git+"):
+        fields["git"], _, fields["rev"] = source[4:].partition("#")
+        if not fields["git"] or not fields["rev"]:
+            raise NoticesError(f"{crate_label(package)}: Cargo did not report an exact Git revision")
+    elif not crates_io(package):
+        if not source.startswith(("registry+", "sparse+")):
+            raise NoticesError(f"{crate_label(package)}: unknown Cargo source {source}")
+        # Cargo's normalized (published) manifests use the index URL, not a local registry alias.
+        fields["registry-index"] = source.removeprefix("registry+")
+    return "{ default-features = false, " + ", ".join(f"{key} = {json.dumps(value)}" for key, value in fields.items()) + " }"
+
+
 def read_missing(about, missing, metadata, policy):
     """Read the crates that cargo-about leaves out although Cargo builds them.
 
@@ -1141,9 +1198,13 @@ def read_missing(about, missing, metadata, policy):
     cargo-about list them.
     """
     names = crate_names(missing)
-    packages = {package_key(package): package for package in metadata["packages"] if package_key(package) in missing}
-    if len(packages) != len(missing):
+    workspace = set(metadata["workspace_members"])
+    packages = [package for package in metadata["packages"]
+                if package_key(package) in missing and package["id"] not in workspace]
+    if {package_key(package) for package in packages} != missing:
         raise NoticesError(f"{names}: cargo tree lists this for the build, but cargo metadata doesn't")
+    if len(packages) != len(missing):
+        raise NoticesError(f"{names}: cargo metadata lists more than one source for a missing crate")
     # Dependencies for other targets may have licenses that aren't accepted.
     # They aren't used, and the missing crates are checked against the policy later.
     tokens = {" ".join(token.split()) for package in metadata["packages"]
@@ -1160,29 +1221,40 @@ def read_missing(about, missing, metadata, policy):
         (probe / "src").mkdir()
         (probe / "src/lib.rs").touch()
         dependencies = "".join(
-            f"missing-{index} = {{ package = {json.dumps(package['name'])}, path = {json.dumps(str(crate_root(package)))} }}\n"
-            for index, package in enumerate(packages.values()))
+            f"missing-{index} = {recovery_dependency(package)}\n" for index, package in enumerate(packages))
         (probe / "Cargo.toml").write_text(
             '[workspace]\n[package]\nname = "missing-crates"\nversion = "0.0.0"\nedition = "2021"\nlicense = "MIT"\n'
             f"[dependencies]\n{dependencies}", encoding="utf-8")
-        # Cargo keeps the locked versions of the crates below these.
-        (probe / "Cargo.lock").write_bytes((root / "Cargo.lock").read_bytes())
+        # The probe has a different root package, so Cargo must rewrite a copy of the lockfile.
+        locked = (root / "Cargo.lock").read_bytes()
+        (probe / "Cargo.lock").write_bytes(locked)
         config = probe / "about.toml"
         config.write_text(f"accepted = {json.dumps([*policy, *others])}\n"
-                          "ignore-build-dependencies = true\nignore-dev-dependencies = true\n", encoding="utf-8")
+                          "ignore-build-dependencies = true\nignore-dev-dependencies = true\n"
+                          "ignore-transitive-dependencies = true\n", encoding="utf-8")
         try:
-            command(["cargo", "metadata", "--format-version", "1", "--manifest-path", probe / "Cargo.toml"], cwd=probe)
-            result = run_cargo_about(about, probe / "Cargo.toml", [], probe / "about.json", config)
+            resolution = json.loads(command(["cargo", "metadata", "--format-version", "1",
+                                             "--manifest-path", probe / "Cargo.toml"], cwd=probe).stdout)
+            root_id = resolution["resolve"]["root"]
+            direct = next(node["dependencies"] for node in resolution["resolve"]["nodes"] if node["id"] == root_id)
+            expected = {recovery_identity(package) for package in packages}
+            if {recovery_identity(package) for package in resolution["packages"] if package["id"] in direct} != expected:
+                raise NoticesError("the recovery manifest did not resolve to the missing packages")
+            locked_keys = {recovery_key(package) for package in tomllib.loads(locked.decode("utf-8"))["package"]}
+            unlocked = {package_key(package) for package in resolution["packages"]
+                        if package["id"] != root_id and recovery_key(package) not in locked_keys}
+            if unlocked:
+                raise NoticesError(f"the recovery manifest resolved crates outside Cargo.lock: {crate_names(unlocked)}")
+            result = run_cargo_about(about, probe / "Cargo.toml", [], probe / "about.json", config, cwd=probe)
         except NoticesError as error:
             raise NoticesError(f"{names}: cargo tree lists this for the build, but cargo-about leaves it out and "
                                f"cannot read it directly either: {error}") from error
     found = []
-    for key, package in packages.items():
-        path = Path(package["manifest_path"]).resolve()
+    for package in packages:
         ids = {item["package"]["id"] for item in result["crates"]
-               if Path(item["package"]["manifest_path"]).resolve() == path}
+               if recovery_identity(item["package"]) == recovery_identity(package)}
         if not ids:
-            raise NoticesError(f"{crate_names([key])}: cargo tree lists this for the build, but cargo-about doesn't, "
+            raise NoticesError(f"{crate_label(package)}: cargo tree lists this for the build, but cargo-about doesn't, "
                                "so the notices would leave it out")
         licenses = [{**match, "used_by": [{"crate": {"id": package["id"]}}]} for match in result["licenses"]
                     if any(user["crate"]["id"] in ids for user in match["used_by"])]

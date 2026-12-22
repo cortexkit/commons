@@ -67,7 +67,8 @@ STD_HTML = f'''<!DOCTYPE html>
 class NoticesTests(unittest.TestCase):
     def setUp(self):
         scratch = self.enterContext(tempfile.TemporaryDirectory(prefix="notices-test-"))
-        self.root = Path(scratch)
+        # Cargo reports resolved paths, and macOS reaches its temporary directory through a link.
+        self.root = Path(scratch).resolve()
         self.work = self.root / "workspace"
         self.licenses = self.work / "licenses"
         self.licenses.mkdir(parents=True)
@@ -383,6 +384,35 @@ extra = ["dep:optional-library"]
         self.assertIn("[first-library]", output)
         self.assertIn("[second-library]", output)
         self.assertNotIn("[other-program]", output)
+
+    def test_package_features_follow_each_shipped_manifest(self):
+        self.library("feature-library")
+        self.library("plain-feature-library")
+        self.workspace(['feature-library = { path = "../feature-library", optional = true }'], '''
+[features]
+extra = ["dep:feature-library"]
+shared = []
+''')
+        other_root = self.work / "other-program"
+        self.library("other-program").rename(other_root)
+        other = other_root / "Cargo.toml"
+        with other.open("a", encoding="utf-8") as file:
+            file.write('''
+[dependencies]
+plain-feature-library = { path = "../../plain-feature-library", optional = true }
+[features]
+shared = ["dep:plain-feature-library"]
+''')
+        self.manifest.write_text(self.manifest.read_text(encoding="utf-8").replace(
+            "[workspace]\n", '[workspace]\nmembers = ["other-program"]\n'), encoding="utf-8")
+        notices.command(["cargo", "generate-lockfile", "--offline", "--manifest-path", self.manifest])
+        manifests = ("--manifest-paths", str(other))
+        self.assertNotIn("[feature-library]", self.generate(WINDOWS, *manifests))
+        output = self.generate(WINDOWS, *manifests, "--features", "example-app/extra, shared")
+        self.assertIn("[feature-library]", output)
+        self.assertIn("[plain-feature-library]", output)
+        self.refuses("example-app/typo", WINDOWS, *manifests, "--features", "example-app/typo")
+        self.refuses("absent-program/extra", WINDOWS, *manifests, "--features", "absent-program/extra")
 
     def test_no_license_file_shows_authors_and_explains_standard_text(self):
         self.library("no-license-file", text=None)
@@ -1031,6 +1061,138 @@ apple-native = ["dep:native-library"]
         self.assertRegex(self.generate("aarch64-apple-ios"), r"\[native-library\]\(.*\) 2\.0\.0\n")
         self.assertNotIn("[native-library]", self.generate(LINUX))
 
+    def test_recovery_keeps_registry_identity_and_both_locked_versions(self):
+        (self.work / ".cargo").mkdir()
+        (self.work / ".cargo/config.toml").write_text('''
+[registries.example]
+index = "sparse+https://example.invalid/"
+[source.example]
+registry = "sparse+https://example.invalid/"
+replace-with = "vendored"
+[source.vendored]
+directory = "vendor"
+''', encoding="utf-8")
+        self.vendored("native-sys", "1.0.0", body='links = "example-native"\n')
+        (self.work / "vendor/native-sys-1.0.0/build.rs").write_text("fn main() {}\n", encoding="utf-8")
+        self.vendored("shared-library", "1.0.0")
+        self.vendored("shared-library", "2.0.0")
+        self.vendored("native-library", "1.0.0")
+        self.vendored("native-library", "2.0.0", body='''
+[dependencies]
+native-sys = { version = "1", registry-index = "sparse+https://example.invalid/" }
+shared-old = { version = "1", package = "shared-library", registry-index = "sparse+https://example.invalid/" }
+shared-new = { version = "2", package = "shared-library", registry-index = "sparse+https://example.invalid/" }
+''')
+        self.library("platform-library")
+        with (self.root / "platform-library/Cargo.toml").open("a", encoding="utf-8") as file:
+            file.write('''
+[target.'cfg(target_os = "ios")'.dependencies]
+native-library = { version = "1", registry = "example", optional = true }
+[target.'cfg(target_os = "macos")'.dependencies]
+native-library = { version = "2", registry = "example", optional = true }
+[features]
+native = ["dep:native-library"]
+''')
+        self.workspace(['platform-library = { path = "../platform-library", features = ["native"] }'])
+        lockfile = self.work / "Cargo.lock"
+        original_lock = lockfile.read_bytes()
+        # An unlocked probe could pick this newer compatible version.
+        self.vendored("shared-library", "2.1.0")
+        output = self.generate("aarch64-apple-darwin")
+        for name, version in (("native-library", "2.0.0"), ("native-sys", "1.0.0"),
+                              ("shared-library", "1.0.0"), ("shared-library", "2.0.0")):
+            self.assertIn(f"[{name}]({PROJECT}) {version}\n", output)
+        self.assertNotIn(f"[shared-library]({PROJECT}) 2.1.0", output)
+        self.assertEqual(lockfile.read_bytes(), original_lock)
+
+    def test_recovery_does_not_depend_on_binary_only_workspace_member(self):
+        tool = self.work / "internal-tool"
+        (tool / "src").mkdir(parents=True)
+        (tool / "src/main.rs").write_text("fn main() {}\n", encoding="utf-8")
+        (tool / "Cargo.toml").write_text('''
+[package]
+name = "internal-tool"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-only"
+''', encoding="utf-8")
+        vendor = self.work / "vendor"
+        vendor.mkdir()
+        self.library("shipped-library").rename(vendor / "shipped-library")
+        shipped = self.work / "shipped-program"
+        self.library("shipped-program").rename(shipped)
+        (shipped / "src/lib.rs").unlink()
+        (shipped / "src/main.rs").write_text("fn main() {}\n", encoding="utf-8")
+        with (shipped / "Cargo.toml").open("a", encoding="utf-8") as file:
+            file.write('\n[dependencies]\nshipped-library = { path = "../vendor/shipped-library" }\n')
+        self.manifest = self.work / "Cargo.toml"
+        self.manifest.write_text('''
+[workspace]
+members = ["shipped-program", "internal-tool"]
+default-members = ["shipped-program"]
+exclude = ["vendor/shipped-library"]
+resolver = "2"
+''', encoding="utf-8")
+        notices.command(["cargo", "generate-lockfile", "--offline", "--manifest-path", self.manifest])
+        self.manifest = shipped / "Cargo.toml"
+        run = notices.run_cargo_about
+
+        def omit_packages(about, manifest, *args, **kwargs):
+            result = run(about, manifest, *args, **kwargs)
+            if manifest == self.manifest:
+                result["crates"] = [item for item in result["crates"]
+                                    if item["package"]["name"] not in {"shipped-program", "shipped-library"}]
+            return result
+
+        # A binary listed by cargo tree but not by cargo-about cannot be recovered as a library.
+        with patch.object(notices, "run_cargo_about", side_effect=omit_packages):
+            output = self.generate("aarch64-apple-darwin")
+        self.assertIn("[shipped-library]", output)
+        self.assertNotIn("internal-tool", output)
+
+    def test_recovery_refuses_a_crate_that_the_lockfile_does_not_have(self):
+        self.library("lost-library")
+        self.depend_on("lost-library")
+        run, command = notices.run_cargo_about, notices.command
+
+        def omit_library(about, manifest, *args, **kwargs):
+            result = run(about, manifest, *args, **kwargs)
+            if manifest == self.manifest:
+                result["crates"] = [item for item in result["crates"] if item["package"]["name"] != "lost-library"]
+            return result
+
+        def add_newer(args, env=None, cwd=None):
+            result = command(args, env=env, cwd=cwd)
+            if args[:2] == ["cargo", "metadata"] and cwd is not None:
+                resolution = json.loads(result.stdout)
+                library = next(package for package in resolution["packages"] if package["name"] == "lost-library")
+                resolution["packages"].append({**library, "id": "newer", "name": "newer-library"})
+                return SimpleNamespace(stdout=json.dumps(resolution))
+            return result
+
+        with (patch.object(notices, "run_cargo_about", side_effect=omit_library),
+              patch.object(notices, "command", side_effect=add_newer)):
+            self.refuses("crates outside Cargo.lock: newer-library 1.2.3")
+
+    def test_workspace_member_does_not_hide_a_library_with_the_same_name(self):
+        (self.work / ".cargo").mkdir()
+        (self.work / ".cargo/config.toml").write_text(
+            '[source.crates-io]\nreplace-with = "vendored"\n[source.vendored]\ndirectory = "vendor"\n', encoding="utf-8")
+        self.vendored("same-name", "1.2.3")
+        self.library("same-name", text=None).rename(self.work / "same-name")
+        self.workspace(['ours = { package = "same-name", path = "same-name" }',
+                        'theirs = { package = "same-name", version = "1.2.3" }'])
+        run = notices.run_cargo_about
+
+        def omit_library(about, manifest, *args, **kwargs):
+            result = run(about, manifest, *args, **kwargs)
+            if manifest == self.manifest:
+                result["crates"] = [item for item in result["crates"] if item["package"]["name"] != "same-name"]
+            return result
+
+        with patch.object(notices, "run_cargo_about", side_effect=omit_library):
+            self.assertIn(f"[same-name]({PROJECT}) 1.2.3\n", self.generate())
+
     def test_crate_that_only_cargo_tree_lists_is_refused(self):
         self.library("first-library")
         self.depend_on("first-library")
@@ -1038,7 +1200,7 @@ apple-native = ["dep:native-library"]
         with patch.object(notices, "cargo_tree", side_effect=lambda *a: real(*a) | {("lost-library", "2.0.0")}):
             self.refuses("lost-library 2.0.0: cargo tree lists this for the build")
 
-    def test_crate_from_git_shows_the_license_of_its_repository(self):
+    def git_library_repository(self):
         text = MIT.replace("Embark Studios", "Example Git Author")
         self.assertNotEqual(text, MIT)
         repository = self.library("git-repository", text=text, filename="LICENSE-MIT")
@@ -1048,10 +1210,10 @@ apple-native = ["dep:native-library"]
         (repository / "Cargo.toml").write_text('[workspace]\nmembers = ["git-library"]\nresolver = "2"\n', encoding="utf-8")
         self.library("git-library", text=None).rename(repository / "git-library")
         for args in (["init", "-q"], ["add", "."], ["-c", "user.name=Example", "-c", "user.email=test@example.com",
-                                                   "-c", "commit.gpgsign=false", "commit", "-qm", "Published library"]):
+                                                    "-c", "commit.gpgsign=false", "commit", "-qm", "Published library"]):
             notices.command(["git", "-C", repository, *args])
-        with patch.dict(os.environ, {"CARGO_NET_OFFLINE": "false", "CARGO_HOME": str(self.root / "cargo-home")}):
-            (self.work / "Cargo.lock").unlink(missing_ok=True)
+        self.enterContext(patch.dict(os.environ, {"CARGO_HOME": str(self.root / "cargo-home")}))
+        with patch.dict(os.environ, {"CARGO_NET_OFFLINE": "false"}):
             real = notices.command
 
             def online(args, env=None, cwd=None):
@@ -1059,7 +1221,30 @@ apple-native = ["dep:native-library"]
 
             with patch.object(notices, "command", side_effect=online):
                 self.workspace([f'git-library = {{ git = "{repository.as_uri()}" }}'])
-                output = self.generate()
+        return repository
+
+    def test_crate_from_git_shows_the_license_of_its_repository(self):
+        self.git_library_repository()
+        output = self.generate()
+        self.assertIn("Example Git Author", output)
+        self.assertNotIn("The standard text is shown", output)
+
+    def test_recovery_keeps_git_at_its_locked_revision_offline(self):
+        repository = self.git_library_repository()
+        revision = notices.command(["git", "-C", repository, "rev-parse", "HEAD"]).stdout.strip()
+        run = notices.run_cargo_about
+
+        def omit_git(about, manifest, *args, **kwargs):
+            result = run(about, manifest, *args, **kwargs)
+            if manifest == self.manifest:
+                result["crates"] = [item for item in result["crates"] if item["package"]["name"] != "git-library"]
+            else:
+                (package,) = [item["package"] for item in result["crates"] if item["package"]["name"] == "git-library"]
+                self.assertEqual(package["source"], f"git+{repository.as_uri()}?rev={revision}#{revision}")
+            return result
+
+        with patch.object(notices, "run_cargo_about", side_effect=omit_git):
+            output = self.generate()
         self.assertIn("Example Git Author", output)
         self.assertNotIn("The standard text is shown", output)
 

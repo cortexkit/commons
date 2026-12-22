@@ -190,6 +190,11 @@ the copyright holders in its license are all outside CortexKit.
 | `output` | Path to write | `THIRD-PARTY-NOTICES.md` |
 | `archive` | Finished ZIP for `check` | none |
 
+Separate features with spaces or commas. A feature written as `package/feature`
+goes only to manifests that build that package. Cargo's `dependency/feature`
+syntax also works. A qualified feature that applies to no manifest is an error.
+Features without a prefix still go to every manifest.
+
 ### Run locally
 
 The script has the same options, with `--` in front. Run it from the root of the
@@ -327,9 +332,14 @@ declares it as an optional dependency for several targets with different version
 We also saw it drop `foldhash` below `serde_json` and don't know why.
 
 The step therefore compares cargo-about's list with `cargo tree` for the same
-target and features. It reads missing crates in a second run and refuses if one is
-still missing. Once a newer cargo-about lists them, `read_missing` in `notices.py`
-can go. Keep the comparison.
+target and features. It skips workspace members in this comparison, but still
+checks the third-party crates they bring into the shipped programs.
+
+The second run reads only the missing crates. It uses exact registry versions
+and Git revisions, and paths only for local crates. It uses a copy of the
+original `Cargo.lock` and refuses if it cannot recover the exact crates needed.
+Once a newer cargo-about lists them, `read_missing` in `notices.py` can go.
+Keep the comparison.
 
 ## Fix a failure
 
@@ -363,3 +373,12 @@ can go. Keep the comparison.
 Development and build dependencies aren't listed, except build dependencies that
 hold C code for a crate, such as `openssl-src`. cargo-about still checks the
 declared licenses of workspace members and CortexKit crates.
+
+## Test the action
+
+From the repository root, set `RUNNER_TEMP` to a temporary directory, then run:
+
+```sh
+python3 -B .github/actions/third-party-notices/notices.py install --directory "$RUNNER_TEMP/notices"
+python3 -B .github/actions/third-party-notices/test_notices.py "$RUNNER_TEMP/notices/cargo-about" -v
+```
