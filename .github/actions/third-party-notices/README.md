@@ -106,6 +106,12 @@ files that a build script downloads.
        archive: dist/example.zip
    ```
 
+**Your program's own license** comes first in the notices, because a download is a
+copy that must contain it. The step takes `LICENSE` at the root of your repository
+and stops if there is none. If your files have other names, list them in
+`own-license`, one per line; with several, people may choose one. Set it to `none`
+if the program has no open-source license.
+
 An iPhone app or another result that isn't a ZIP needs only the first step.
 `generate` writes to any path and works for `aarch64-apple-ios`.
 
@@ -214,6 +220,7 @@ the copyright holders in its license are all outside CortexKit.
 | `linker` | `zig` if Zig linked the program. The Zig that did the build must be on `PATH` in both steps | none |
 | `repository` | Public repository of the program. Needed only if its `Cargo.toml` names none and an entry needs it | from `Cargo.toml` |
 | `msvc-runtime` | `dynamic` for a `*-pc-windows-msvc` program built without `+crt-static` | `static` with Rust code |
+| `own-license` | License files of your program, relative to the repository root, one per line; or `none` | `LICENSE` |
 | `output` | Path to write | `THIRD-PARTY-NOTICES.md` |
 | `archive` | Finished ZIP for `check` | none |
 

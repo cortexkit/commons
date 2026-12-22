@@ -40,6 +40,11 @@ inputs:
   repository:
     description: Public repository of the program, if its Cargo.toml names none and an entry needs it.
     default: ''
+  own-license:
+    description: >-
+      Newline-separated license files of the program itself, relative to the
+      repository root. Set it to none for a program without an open-source license.
+    default: LICENSE
   msvc-runtime:
     description: >-
       static or dynamic, for *-pc-windows-msvc programs. The default for a Rust
@@ -81,4 +86,5 @@ runs:
         NOTICES_LINKER: ${{ inputs.linker }}
         NOTICES_REPOSITORY: ${{ inputs.repository }}
         NOTICES_MSVC_RUNTIME: ${{ inputs.msvc-runtime }}
+        NOTICES_OWN_LICENSE: ${{ inputs.own-license }}
       run: python -B "$NOTICES_ACTION_PATH/notices.py" action

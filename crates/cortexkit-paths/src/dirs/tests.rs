@@ -388,8 +388,10 @@ fn windows_legacy_only_preserved_without_local_data() {
             let mut env = windows_env();
             let legacy = absolute("roaming").join("cortexkit");
             let local = absolute("local").join("cortexkit");
+            // The settings folder is there on every computer.
+            env.existing.insert(legacy.clone());
             if legacy_exists {
-                env.existing.insert(legacy.clone());
+                env.existing.insert(legacy.join("run"));
             }
             if local_exists {
                 env.existing.insert(local.clone());
@@ -420,7 +422,8 @@ fn windows_legacy_only_preserved_without_local_data() {
 #[test]
 fn windows_xdg_override_wins_over_legacy() {
     let mut env = windows_env();
-    env.existing.insert(absolute("roaming").join("cortexkit"));
+    env.existing
+        .insert(absolute("roaming").join("cortexkit").join("run"));
     env.set("XDG_DATA_HOME", absolute("xdg"));
     assert_eq!(
         env.resolver(Platform::Windows)
@@ -450,7 +453,8 @@ fn windows_profile_appdata_fallbacks() {
             absolute("profile")
                 .join("AppData")
                 .join("Roaming")
-                .join("cortexkit"),
+                .join("cortexkit")
+                .join("run"),
         );
         assert_eq!(
             env.resolver(Platform::Windows)
@@ -828,7 +832,8 @@ fn windows_home_drive_pair_precedes_home() {
 fn windows_existing_legacy_data_survives_missing_local_home() {
     let mut env = TestEnv::default();
     env.set("APPDATA", absolute("roaming"));
-    env.existing.insert(absolute("roaming").join("cortexkit"));
+    env.existing
+        .insert(absolute("roaming").join("cortexkit").join("run"));
     let r = env.resolver(Platform::Windows);
     assert!(r.data_home().is_err());
     assert_eq!(

@@ -9,7 +9,8 @@
 //! # Existing Windows installations
 //!
 //! [`cortexkit_data_dir`] preserves an existing `APPDATA/cortexkit` directory
-//! when the local `cortexkit` directory does not exist. An XDG data override
+//! that holds data (a `run` folder) when the local `cortexkit` directory does
+//! not exist. An XDG data override
 //! disables this legacy lookup. No files are moved, merged, or created. The run
 //! directory follows the selected data directory. Without a legacy installation,
 //! Windows uses local data, unlike older daemons that always used roaming data.
@@ -294,6 +295,10 @@ impl<E: EnvSource + ?Sized> Dirs<'_, E> {
 
     /// Data home plus `cortexkit`, preserving an existing roaming Windows install
     /// only when no local install exists and no absolute XDG override is set.
+    ///
+    /// Settings live in the same roaming folder, so the folder alone proves
+    /// nothing: only a `run` folder in it, which every daemon created with its
+    /// data, counts as an old install.
     pub fn cortexkit_data_dir(&self) -> Result<PathBuf, PathsError> {
         let local = self.data_home().map(|home| home.join("cortexkit"));
         if matches!(self.platform, Platform::Windows)
@@ -301,7 +306,7 @@ impl<E: EnvSource + ?Sized> Dirs<'_, E> {
         {
             if let Some(roaming) = self.windows_base("APPDATA", "Roaming") {
                 let legacy = roaming.join("cortexkit");
-                if self.env.path_exists(&legacy)
+                if self.env.path_exists(&legacy.join("run"))
                     && !local.as_ref().is_ok_and(|path| self.env.path_exists(path))
                 {
                     return Ok(legacy);

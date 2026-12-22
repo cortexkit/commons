@@ -1415,7 +1415,7 @@ def render_standard_library(entries, printed, mpl):
     return "".join(result)
 
 
-def render(program, graph, components, accepted, clarifications, std, bundled):
+def render(program, graph, components, accepted, clarifications, std, bundled, own=()):
     groups = defaultdict(set)
     mpl = set()
     notices = defaultdict(set)
@@ -1486,17 +1486,40 @@ def render(program, graph, components, accepted, clarifications, std, bundled):
                 rust.append(f"- {link(name, url)} {inline(version)}: {filename}\n\n" + fenced(text))
 
     other = render_components(components, printed, mpl)
+    own = render_own_license(program, own)
     if std is None:
-        return components_only(program, other, mpl)
+        return components_only(program, other, mpl, own)
     rust_version, entries = std
     stdlib = render_standard_library(entries, printed, mpl)
     template = string.Template((ACTION_DIR / "notices.md.tmpl").read_text(encoding="utf-8"))
     return template.substitute(
-        program=inline(program), rust="".join(rust) or "None.\n",
+        program=inline(program), own=own, rust="".join(rust) or "None.\n",
         rust_version=inline(rust_version), stdlib=stdlib,
         mpl="".join(f"- {link(name + ' ' + version, url)}\n" for name, version, url in sorted(mpl))
         or "None.\n", components=other or "None.\n",
     ).encode("utf-8")
+
+
+def own_license(names):
+    """Read the program's own license. A download is a copy, so MIT and Apache ask for their text in it."""
+    names = [name.strip() for name in names.splitlines() if name.strip()] or ["LICENSE"]
+    if names == ["none"]:
+        return []
+    root = Path.cwd()
+    for name in names:
+        if not contained_file(root, name).is_file():
+            raise NoticesError(f"the repository has no {name}. A download must contain the program's own license: add the "
+                               "file, name another one in own-license, or set own-license to none if the program has no "
+                               "open-source license")
+    return [text_file(contained_file(root, name)) for name in names]
+
+
+def render_own_license(program, texts):
+    if not texts:
+        return ""
+    terms = "this license" if len(texts) == 1 else "any one of these licenses, as you choose"
+    return (f"## {inline(program)} itself\n\n{inline(program)} is available under {terms}:\n\n"
+            + "".join(fenced(text) for text in texts))
 
 
 def render_components(components, printed, mpl):
@@ -1526,12 +1549,12 @@ def render_components(components, printed, mpl):
     return "".join(result)
 
 
-def components_only(program, components, mpl):
+def components_only(program, components, mpl, own):
     """Write the notices of a program without Rust code."""
     sources = "".join(f"- {link(name + ' ' + version, url)}\n" for name, version, url in sorted(mpl))
     section = f"## Source code of parts under the Mozilla Public License\n\n{sources}\n" if sources else ""
     return (f"# Third-party notices for {inline(program)}\n\n"
-            f"{inline(program)} contains software from the projects below.\n\n{section}"
+            f"{inline(program)} contains software from the projects below.\n\n{own}{section}"
             f"## Other components\n\n{components}").encode("utf-8")
 
 
@@ -1631,6 +1654,7 @@ def generate_notices(options, about=None):
         raise NoticesError("msvc-runtime must be static or dynamic")
     if options.repository.strip() and not web_url(options.repository.strip()):
         raise NoticesError("repository must be an HTTP(S) URL")
+    own = own_license(options.own_license)
     target, glibc = buildtools.split_target(options.target.strip())
     policy = load_toml(ACTION_DIR / "about.toml")["accepted"]
     accepted = set(policy)
@@ -1644,7 +1668,7 @@ def generate_notices(options, about=None):
         if not load_components(components_path, licenses, accepted):
             raise NoticesError(f"no manifest-paths, and {components_path} is empty; the notices would name nothing")
         merged = collect_components(options, Graph(), components_path, accepted, bundled, target, glibc)
-        return render(options.program_name, Graph(), merged, accepted, [], None, bundled)
+        return render(options.program_name, Graph(), merged, accepted, [], None, bundled, own)
     clarifications = [load_clarifications(base / "about-clarify.toml", accepted)
                       for base in (ACTION_DIR, licenses)]
     std = load_standard_library(policy, target)
@@ -1653,7 +1677,7 @@ def generate_notices(options, about=None):
             about = install_cargo_about(Path(temporary), archive_cache=job_archive_cache())
         graph = cargo_licenses(about, manifests, target, options.features, options.no_default_features)
     merged = collect_components(options, graph, components_path, accepted, bundled, target, glibc)
-    report = render(options.program_name, graph, merged, accepted, clarifications, std, bundled)
+    report = render(options.program_name, graph, merged, accepted, clarifications, std, bundled, own)
     print_warnings(graph, bundled, merged)
     print(f"Resolved {len(graph.packages)} Rust libraries", file=sys.stderr)
     return report
@@ -1704,6 +1728,7 @@ def action_options():
         output=value("OUTPUT") or NOTICE_NAME, program_name=value("PROGRAM_NAME"),
         archive=value("ARCHIVE"), components=value("COMPONENTS"), linker=value("LINKER").strip(),
         repository=value("REPOSITORY"), msvc_runtime=value("MSVC_RUNTIME").strip(),
+        own_license=value("OWN_LICENSE"),
     )
 
 
@@ -1726,6 +1751,8 @@ def parse_args(argv):
         sub.add_argument("--repository", default="", help="public repository of the program, if Cargo.toml names none")
         sub.add_argument("--msvc-runtime", default="", choices=("", "static", "dynamic"),
                          help="Microsoft C runtime of a *-pc-windows-msvc program (default: static)")
+        sub.add_argument("--own-license", default="LICENSE",
+                         help="newline-separated license files of the program itself, or none (default: %(default)s)")
         sub.add_argument("--output", default=NOTICE_NAME, help="output path (generate only)")
         if mode == "check":
             sub.add_argument("--archive", required=True, help="finished ZIP archive")

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.3
+
+- On Windows, `cortexkit_data_dir` takes the old roaming folder only when it
+  holds data (a `run` folder). Settings live in the same folder, so on a new
+  computer a program that asked before the local folder existed got the roaming
+  one, and a program that asked later got the local one.
+
 ## 0.1.2
 
 - Add `dirs` and crate-root re-exports for absolute home, data, config, state,
