@@ -1,11 +1,13 @@
 use std::io::{self, BufRead, BufReader, Cursor, Read, Write};
 
+use base64::{engine::general_purpose::STANDARD, Engine as _};
 use cortexkit_role_llm_runner::harness_move::{
     CodecError, DecodedEntry, Decoder, Encoder, ErrorReason as Why, Header, OriginalSlot,
     OutputFormat, Part, Role, Seal, ToolPart,
 };
 use cortexkit_role_llm_runner::tool_result_limit::ResultCut;
 use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
 
 const EXAMPLE: &[u8] = include_bytes!("fixtures/harness-move-v1.jsonl");
 
@@ -113,6 +115,92 @@ fn harness_move_codec_draft_round_trip() {
     assert_eq!(call(&entries[2].slots[0]), (2, "p3"));
     assert_eq!(call(&entries[2].slots[1]), (2, "p2"));
     assert_eq!(call(&entries[4].slots[0]), (4, "p2"));
+}
+
+#[test]
+fn harness_move_codec_reasoning_payloads_match_the_readme_after_one_decode() {
+    const PACKAGE: &[u8] = include_bytes!("fixtures/harness-move-reasoning-v1/package.jsonl");
+    const README: &str = include_str!("fixtures/harness-move-reasoning-v1/README.md");
+    const SHA256SUMS: &str = include_str!("fixtures/harness-move-reasoning-v1/SHA256SUMS");
+    assert_eq!(
+        format!(
+            "{:x}  README.md\n{:x}  package.jsonl\n",
+            Sha256::digest(README),
+            Sha256::digest(PACKAGE)
+        ),
+        SHA256SUMS
+    );
+
+    let (_, entries) = round_trip(PACKAGE);
+    let parts: Vec<_> = entries
+        .iter()
+        .flat_map(|row| &row.entry.parts)
+        .map(|part| {
+            let Part::Reasoning(part) = part else {
+                panic!("expected a reasoning part")
+            };
+            part
+        })
+        .collect();
+    assert_eq!(parts.len(), 7);
+    let signed: Vec<_> = parts
+        .iter()
+        .filter_map(|part| part.signature.as_ref().map(|signature| (*part, signature)))
+        .collect();
+    let expected: Vec<_> = README
+        .lines()
+        .filter_map(|line| {
+            line.strip_prefix("| `")?
+                .strip_suffix("` |")?
+                .split_once("` | `")
+        })
+        .collect();
+    let providers = [
+        "anthropic",
+        "anthropic",
+        "google",
+        "openai",
+        "openai",
+        "openrouter",
+    ];
+    assert_eq!(signed.len(), providers.len());
+    assert_eq!(expected.len(), providers.len());
+    for (((part, signature), (id, payload)), provider) in
+        signed.into_iter().zip(expected).zip(providers)
+    {
+        assert_eq!(part.id, id);
+        assert_eq!(signature.provider, provider, "{id}");
+        let bytes = STANDARD.decode(&signature.data).unwrap();
+        assert_eq!(bytes, payload.as_bytes(), "{id}");
+        let (item_id, summary, encrypted_content) = match id {
+            "openai-item" => (
+                "rs_fixture_single",
+                json!([{"type":"summary_text","text":"Compare the colors."}]),
+                "fixture-encrypted-single",
+            ),
+            "openai-split-first" => (
+                "rs_fixture_split",
+                json!([{"type":"summary_text","text":"Start with red."},{"type":"summary_text","text":"Compare with blue."}]),
+                "fixture-encrypted-latest",
+            ),
+            _ => continue,
+        };
+        let item: Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(item["type"], "reasoning", "{id}");
+        assert_eq!(item["id"], item_id, "{id}");
+        assert_eq!(item["summary"], summary, "{id}");
+        assert_eq!(item["encrypted_content"], encrypted_content, "{id}");
+    }
+
+    let [Part::Reasoning(first), Part::Reasoning(second)] = entries[3].entry.parts.as_slice()
+    else {
+        panic!("expected both parts of the OpenAI item in one entry")
+    };
+    assert_eq!(first.id, "openai-split-first");
+    assert!(first.signature.is_some());
+    assert_eq!(second.id, "openai-split-second");
+    assert_eq!(second.summary.as_deref(), Some("Compare with blue."));
+    assert!(second.signature.is_none());
 }
 
 #[test]
