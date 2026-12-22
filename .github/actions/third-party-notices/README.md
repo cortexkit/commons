@@ -233,7 +233,12 @@ exact text, pinned by checksum. Any other text or `LicenseRef-` is refused.
 |---|---|
 | `CC-BY-4.0`, for data such as recordings | [legalcode.txt](https://creativecommons.org/licenses/by/4.0/legalcode.txt). The entry also needs `attribution` |
 | `GPL-3.0-or-later WITH GCC-exception-3.1`, for GCC's runtime libraries | [COPYING.RUNTIME](https://github.com/gcc-mirror/gcc/blob/releases/gcc-14.2.0/COPYING.RUNTIME) |
+| `LicenseRef-Dijkstra-Sqrt-Public-Domain` | [common_audio/third_party/spl_sqrt_floor/LICENSE](https://webrtc.googlesource.com/src/+/95554e4a0c5c343fdc989387d9d0ce18e2a2294b/common_audio/third_party/spl_sqrt_floor/LICENSE) in WebRTC |
 | `LicenseRef-Kimi-K2-Modified-MIT` | `data/LICENSE.kimi` in `cortexkit-tokens` |
+| `LicenseRef-Ooura-FFT` | [common_audio/third_party/ooura/LICENSE](https://webrtc.googlesource.com/src/+/95554e4a0c5c343fdc989387d9d0ce18e2a2294b/common_audio/third_party/ooura/LICENSE) in WebRTC |
+| `LicenseRef-PFFFT-FFTPACK` | [pffft/LICENSE](https://chromium.googlesource.com/chromium/src/third_party/+/8a83e63525b495aa7f35648a3b4b676279deb864/pffft/LICENSE) in Chromium, used by WebRTC |
+| `LicenseRef-SpanDSP-G711-Public-Domain` | [modules/third_party/g711/LICENSE](https://webrtc.googlesource.com/src/+/95554e4a0c5c343fdc989387d9d0ce18e2a2294b/modules/third_party/g711/LICENSE) in WebRTC |
+| `LicenseRef-SpanDSP-G722-Public-Domain-CMU` | [modules/third_party/g722/LICENSE](https://webrtc.googlesource.com/src/+/95554e4a0c5c343fdc989387d9d0ce18e2a2294b/modules/third_party/g722/LICENSE) in WebRTC |
 | `LicenseRef-XZ-Utils-Public-Domain` | `COPYING` in the `liblzma-sys` package |
 
 The Rust standard library section uses the active toolchain's
