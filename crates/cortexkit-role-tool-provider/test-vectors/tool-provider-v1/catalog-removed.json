@@ -1,0 +1,93 @@
+{
+  "capability": "tool-catalog-removed/v1",
+  "catalog": {
+    "generation": "example-generation",
+    "catalog_digest": "example-digest",
+    "tools": [{"name": "brindle_find", "description": "Find an entry", "schema_digest": "a2c799262a3ce3c19ef5cdd983bf3d12b43ab3c426227091b909dcb7054738c0", "semantics": 1, "capabilities": [], "input_schema": {"type": "object"}}]
+  },
+  "candidates": [
+    {"name": "Brindle_Find_Old", "message": "Brindle retired this tool on 21 December. Read the current tool list."},
+    {"name": "brindle_find", "message": "The current catalog has this name again."},
+    {"name": "brindle_list_old", "message": "Brindle retired this tool on 20 December."},
+    {"name": "Brindle_Find_Old", "message": "A superseded removal notice."},
+    {"name": "brindle_empty", "message": ""},
+    {"name": "brindle_multiline", "message": "First line\nSecond line"}
+  ],
+  "accept": [
+    {"name": "absent", "request": {"params": {}}},
+    {"name": "false", "request": {"params": {"removed": false}}},
+    {"name": "digest only", "request": {"params": {"removed": true}, "digest_only": true}},
+    {
+      "name": "opted in",
+      "request": {"params": {"removed": true}},
+      "removed": [
+        {"name": "Brindle_Find_Old", "message": "Brindle retired this tool on 21 December. Read the current tool list."},
+        {"name": "brindle_list_old", "message": "Brindle retired this tool on 20 December."}
+      ]
+    },
+    {
+      "name": "no requested names were removed",
+      "request": {"params": {"removed": true, "tools": ["brindle_find"]}}
+    },
+    {
+      "name": "caller has no access to the retired tools",
+      "request": {"params": {"removed": true}},
+      "eligible_candidates": []
+    },
+    {
+      "name": "selected notices use removal order and also appear in omitted",
+      "request": {"params": {"removed": true, "tools": ["brindle_list_old", "brindle_find", "Brindle_Find_Old", "unknown"], "tools_missing": "omit"}},
+      "omitted": ["brindle_list_old", "Brindle_Find_Old", "unknown"],
+      "removed": [
+        {"name": "Brindle_Find_Old", "message": "Brindle retired this tool on 21 December. Read the current tool list."},
+        {"name": "brindle_list_old", "message": "Brindle retired this tool on 20 December."}
+      ]
+    },
+    {
+      "name": "names match exactly and the tools filter excludes other notices",
+      "request": {"params": {"removed": true, "tools": ["brindle_find_old", "brindle_list_old"], "tools_missing": "omit"}},
+      "omitted": ["brindle_find_old", "brindle_list_old"],
+      "removed": [{"name": "brindle_list_old", "message": "Brindle retired this tool on 20 December."}]
+    }
+  ],
+  "refuse": [
+    {"name": "null", "params": {"removed": null}, "error": {"code": "invalid_request", "detail": {"field": "params.removed"}}},
+    {"name": "string", "params": {"removed": "true"}, "error": {"code": "invalid_request", "detail": {"field": "params.removed"}}},
+    {"name": "number", "params": {"removed": 1}, "error": {"code": "invalid_request", "detail": {"field": "params.removed"}}},
+    {"name": "array", "params": {"removed": []}, "error": {"code": "invalid_request", "detail": {"field": "params.removed"}}},
+    {"name": "object", "params": {"removed": {}}, "error": {"code": "invalid_request", "detail": {"field": "params.removed"}}}
+  ],
+  "unsupported": {
+    "request": {"params": {"removed": false}},
+    "error": {"code": "invalid_request", "detail": {"field": "params.removed"}}
+  },
+  "reader": [
+    {"name": "absent", "kept": []},
+    {"name": "not an array", "removed": {"name": "brindle_old", "message": "Retired."}, "kept": []},
+    {
+      "name": "ignore broken entries and keep the catalog",
+      "removed": [
+        false,
+        ["brindle_array", "A notice must be an object."],
+        {"name": 12, "message": "Not a tool name."},
+        {"name": "brindle_missing_message"},
+        {"name": "brindle_find", "message": "This tool is served."},
+        {"name": "brindle_empty", "message": ""},
+        {"name": "brindle_line", "message": "Read on.\u2028Second line."},
+        {"name": "brindle_control", "message": "DEL: \u007f"},
+        {"name": "brindle_old", "message": "Retired."},
+        {"name": "brindle_old", "message": "Later duplicate."}
+      ],
+      "kept": [{"name": "brindle_old", "message": "Retired."}]
+    }
+  ],
+  "bounds": {
+    "messages": [
+      {"text": "x", "repeat": 1, "valid": true},
+      {"text": "é", "repeat": 150, "valid": true},
+      {"text": "é", "repeat": 151, "valid": false},
+      {"text": "x", "repeat": 301, "valid": false}
+    ],
+    "count": {"candidates": 129, "max_sent": 128, "kept_after_one_invalid": 127}
+  }
+}

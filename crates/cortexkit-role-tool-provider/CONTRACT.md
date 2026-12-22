@@ -565,6 +565,34 @@ responsibilities, not behaviors checked by this provider kit.
         `catalog::select_tools` keeps refusing as before.
         `test-vectors/tool-provider-v1/catalog-tools.json` pins the
         omit forms beside the refusal forms.
+    - [pinned] `params.removed: true` asks for reasons why tools were removed.
+      A provider accepts the key by advertising `tool-catalog-removed/v1`
+      (`CATALOG_REMOVED`) in `role.describe` capabilities. A consumer sends it
+      only to a provider advertising that token. A provider without the token
+      refuses the key as undocumented, by the rule above. `false` means the
+      same as absence; any other type is refused as `invalid_request` with
+      `detail.field: "params.removed"`.
+      - A full reply includes `removed: [{name, message}, ...]` only when
+        asked and only when nonempty. `name` is spelled exactly as the tool
+        was listed. `message` is one line of plain text for a person or agent,
+        1 to 300 bytes of UTF-8 with no control character. The provider writes
+        the sentence itself and never copies text from a vendor. The list has
+        at most 128 entries, most recently removed first, with each name once.
+      - A name still served in `tools` is never in `removed`. With
+        `params.tools`, only names in that array can appear in `removed`.
+        With `params.tools_missing: "omit"`, a selected removed name appears
+        in both `omitted` and `removed`.
+      - The provider lists only tools this caller could have been offered:
+        the list does not disclose plugins the caller cannot access. An entry
+        never makes a tool callable.
+      - `removed` is not part of `catalog_digest` or `generation`. A change
+        only to `removed` does not announce a new catalog; a reader keeps the
+        list it received with the catalog.
+      - A reader treats a non-array `removed` as absent and ignores entries
+        after the 128th. It drops malformed or out-of-bounds entries, repeated
+        names and entries naming served tools, without invalidating the rest of
+        the catalog. `test-vectors/tool-provider-v1/catalog-removed.json` pins
+        the request, reply and reader forms.
     - [pinned] `params.direct` is an array of distinct, non-empty strings,
       each a name in `params.tools`. It may be empty, but it requires
       `params.tools` in the same request.
@@ -698,7 +726,7 @@ responsibilities, not behaviors checked by this provider kit.
   to send facts.
 
 - Answer (`CatalogAnswer`): `{generation, catalog_digest, composition_digest?,
-  tools: [...], system_text?, text_override?, notice_templates?, capabilities?, user_commands?, presets?}`.
+  tools: [...], system_text?, text_override?, notice_templates?, capabilities?, user_commands?, presets?, removed?}`.
   `user_commands` is §4.2; `presets` is §4.3.
   - `generation` is an opaque string that changes whenever the full advertised
     definitions change.

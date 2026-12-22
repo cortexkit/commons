@@ -221,6 +221,7 @@ fn live_hint_subscriptions_preserve_event_only_readers_and_validate_modules() {
             "ck.box_hints.live.colliculus.usage_recorded.v1",
             "ck.box_hints.live.entorhinal.placement_fact.v1",
             "ck.box_hints.live.fusiform.catalog_changed.v1",
+            "ck.box_hints.live.fusiform.catalog_trust.v1",
             "ck.box_hints.live.insula.>",
             "ck.box_hints.live.magic-context.attribution_fact.v1",
             "ck.box_hints.live.prefrontal.attribution_fact.v1",
@@ -336,7 +337,10 @@ fn new_reader_rows_pin_exact_subjects_and_explicit_durable_names() {
         (
             "astrocyte",
             "m_astrocyte_catalog",
-            &["event.fusiform.catalog_changed.v1"],
+            &[
+                "event.fusiform.catalog_changed.v1",
+                "event.fusiform.catalog_trust.v1",
+            ],
         ),
         (
             "astrocyte",
@@ -389,6 +393,7 @@ fn new_reader_rows_pin_exact_subjects_and_explicit_durable_names() {
             "m_colliculus_events",
             &[
                 "event.fusiform.catalog_changed.v1",
+                "event.fusiform.catalog_trust.v1",
                 "event.prefrontal.board_changed.v1",
                 "event.magic-context.memory_changed.v1",
                 "event.thalamus-harness.turn_ended.v1",
@@ -538,6 +543,21 @@ fn steps_committed_is_a_versioned_live_only_hint() {
         .filter(|row| row.module_id == "magic-context")
         .flat_map(|row| row.filter_subjects)
         .any(|subject| subject.contains("steps_committed")));
+}
+
+#[test]
+fn only_the_reviewed_readers_receive_a_model_list_trust_change() {
+    use cortexkit_bus_naming::{may_fetch_event_body, EVENT_CONSUMERS};
+    let subject = "event.fusiform.catalog_trust.v1";
+    let readers: Vec<_> = EVENT_CONSUMERS
+        .iter()
+        .filter(|row| row.filter_subjects.contains(&subject))
+        .map(|row| row.durable)
+        .collect();
+    assert_eq!(readers, ["m_astrocyte_catalog", "m_colliculus_events"]);
+    assert!(may_fetch_event_body("astrocyte", subject));
+    assert!(may_fetch_event_body("colliculus", subject));
+    assert!(!may_fetch_event_body("striatum", subject));
 }
 
 #[test]

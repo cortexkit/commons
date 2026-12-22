@@ -128,6 +128,19 @@ pub fn check_tools_param(params: &Map<String, Value>) -> Result<(), ErrorBody> {
     requested_tool_names(params, None, omit_unserved).map(|_| ())
 }
 
+/// Whether `params.removed` asks for removal notices. Providers that do not
+/// advertise [`crate::CATALOG_REMOVED`] refuse the key as undocumented instead.
+pub fn check_removed_param(params: &Map<String, Value>) -> Result<bool, ErrorBody> {
+    match params.get("removed") {
+        None => Ok(false),
+        Some(Value::Bool(removed)) => Ok(*removed),
+        Some(_) => Err(errors::invalid_request(
+            "params.removed",
+            "removed must be a boolean",
+        )),
+    }
+}
+
 /// Select the named tools in provider order, or return every tool if the list
 /// is absent. Supply the tools this request would serve after applying its
 /// preset and all other parameters.
@@ -453,6 +466,13 @@ impl CatalogRequest {
         self
     }
 
+    /// Ask for removal notices in a full catalog answer. Send `params.removed`
+    /// only to a provider advertising [`crate::CATALOG_REMOVED`].
+    pub fn with_removed(mut self, removed: bool) -> Self {
+        self.params.insert("removed".into(), Value::Bool(removed));
+        self
+    }
+
     /// Name the plan item's preset.
     pub fn with_preset(mut self, preset: impl Into<String>) -> Self {
         self.preset = Some(preset.into());
@@ -554,6 +574,82 @@ impl CatalogTextOverride {
     }
 }
 
+/// The maximum number of removal notices sent or read in a catalog answer.
+pub const MAX_REMOVED_TOOLS: usize = 128;
+/// The maximum UTF-8 byte length of a removal message.
+pub const MAX_REMOVED_MESSAGE_BYTES: usize = 300;
+
+/// A provider-written reason for a removed tool. This is not a tool definition.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[non_exhaustive]
+pub struct RemovedTool {
+    /// The tool's name exactly as it was listed.
+    pub name: String,
+    /// One line of plain text, written by the provider rather than the vendor.
+    pub message: String,
+}
+
+impl RemovedTool {
+    /// Make a candidate notice; [`select_removed`] applies the wire bounds.
+    pub fn new(name: impl Into<String>, message: impl Into<String>) -> Self {
+        Self {
+            name: name.into(),
+            message: message.into(),
+        }
+    }
+
+    fn valid_message(&self) -> bool {
+        (1..=MAX_REMOVED_MESSAGE_BYTES).contains(&self.message.len())
+            && !self
+                .message
+                .chars()
+                .any(|c| c.is_control() || matches!(c, '\u{2028}' | '\u{2029}'))
+    }
+}
+
+/// Build the removal list for a full catalog answer. Pass only candidates this
+/// caller could have been offered, newest removal first, and the names of the
+/// tools in the reply. The result respects `params.tools`, excludes served
+/// names, and keeps at most 128 valid, distinct entries in input order.
+pub fn select_removed<'a>(
+    request: &CatalogRequest,
+    candidates: &[RemovedTool],
+    served_names: impl IntoIterator<Item = &'a str>,
+) -> Result<Vec<RemovedTool>, ErrorBody> {
+    if !check_removed_param(&request.params)? || request.digest_only == Some(true) {
+        return Ok(Vec::new());
+    }
+    let requested = requested_tool_names(&request.params, None, false)?.names;
+    let mut excluded: HashSet<&str> = served_names.into_iter().collect();
+    Ok(candidates
+        .iter()
+        .filter(|entry| {
+            requested
+                .as_ref()
+                .is_none_or(|names| names.contains(entry.name.as_str()))
+                && entry.valid_message()
+                && excluded.insert(&entry.name)
+        })
+        .take(MAX_REMOVED_TOOLS)
+        .cloned()
+        .collect())
+}
+
+fn decode_removed<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Vec<RemovedTool>, D::Error> {
+    let Value::Array(entries) = Value::deserialize(deserializer)? else {
+        return Ok(Vec::new());
+    };
+    Ok(entries
+        .into_iter()
+        .take(MAX_REMOVED_TOOLS)
+        .filter(Value::is_object)
+        .filter_map(|entry| serde_json::from_value::<RemovedTool>(entry).ok())
+        .filter(RemovedTool::valid_message)
+        .collect())
+}
+
 /// The `tool.catalog` answer. A `digest_only` answer carries only
 /// `generation` and `catalog_digest`.
 ///
@@ -614,6 +710,14 @@ pub struct CatalogAnswer {
     /// [`check_presets`].
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub presets: Vec<String>,
+    /// Removal notices, outside `catalog_digest` and `generation`. Readers
+    /// use [`Self::read_removed`] to exclude repeats and names in `tools`.
+    #[serde(
+        default,
+        skip_serializing_if = "Vec::is_empty",
+        deserialize_with = "decode_removed"
+    )]
+    pub removed: Vec<RemovedTool>,
 }
 
 impl CatalogAnswer {
@@ -641,6 +745,24 @@ impl CatalogAnswer {
     pub fn with_tools(mut self, tools: Vec<CatalogTool>) -> Self {
         self.tools = tools;
         self
+    }
+
+    /// Include the notices built by [`select_removed`] after computing the
+    /// catalog digest. An empty list encodes as absence.
+    pub fn with_removed(mut self, removed: Vec<RemovedTool>) -> Self {
+        self.removed = removed;
+        self
+    }
+
+    /// Read only valid removal notices, keeping the first valid occurrence of
+    /// each name and dropping entries for tools that the answer still serves.
+    pub fn read_removed(&self) -> impl Iterator<Item = &RemovedTool> {
+        let mut excluded: HashSet<&str> =
+            self.tools.iter().map(|tool| tool.name.as_str()).collect();
+        self.removed
+            .iter()
+            .take(MAX_REMOVED_TOOLS)
+            .filter(move |entry| entry.valid_message() && excluded.insert(&entry.name))
     }
 
     /// Include the system-prompt item's answer.
@@ -2492,5 +2614,119 @@ mod tests {
                 case["name"]
             );
         }
+    }
+
+    fn removed_vectors() -> Value {
+        serde_json::from_str(crate::vectors::CATALOG_REMOVED_JSON).unwrap()
+    }
+
+    #[test]
+    fn catalog_removed_vectors_check_requests_and_selection() {
+        let vectors = removed_vectors();
+        assert_eq!(vectors["capability"], crate::CATALOG_REMOVED);
+        let base: CatalogAnswer = serde_json::from_value(vectors["catalog"].clone()).unwrap();
+        let candidates: Vec<RemovedTool> =
+            serde_json::from_value(vectors["candidates"].clone()).unwrap();
+        for case in vectors["accept"].as_array().unwrap() {
+            let request: CatalogRequest = serde_json::from_value(case["request"].clone()).unwrap();
+            let eligible: Option<Vec<RemovedTool>> = case
+                .get("eligible_candidates")
+                .map(|entries| serde_json::from_value(entries.clone()).unwrap());
+            let selection = select_tools_omitting(&request.params, &base.tools).unwrap();
+            assert_eq!(
+                serde_json::to_value(selection.omitted).unwrap(),
+                case["omitted"]
+            );
+            let removed = select_removed(
+                &request,
+                eligible.as_deref().unwrap_or(&candidates),
+                selection.tools.iter().map(|tool| tool.name.as_str()),
+            )
+            .unwrap();
+            let reply = serde_json::to_value(
+                base.clone()
+                    .with_tools(selection.tools.into_iter().cloned().collect())
+                    .with_removed(removed),
+            )
+            .unwrap();
+            assert_eq!(
+                reply.get("removed"),
+                case.get("removed"),
+                "{}",
+                case["name"]
+            );
+            assert_eq!(reply["generation"], vectors["catalog"]["generation"]);
+            assert_eq!(
+                reply["catalog_digest"],
+                vectors["catalog"]["catalog_digest"]
+            );
+        }
+        for case in vectors["refuse"].as_array().unwrap() {
+            let error = check_removed_param(case["params"].as_object().unwrap()).unwrap_err();
+            assert_tools_refusal(case, error);
+        }
+        let request = CatalogRequest::default().with_removed(true);
+        assert_eq!(
+            serde_json::to_value(request).unwrap(),
+            json!({"params": {"removed": true}})
+        );
+    }
+
+    #[test]
+    fn catalog_removed_reader_keeps_the_rest_of_the_catalog() {
+        let vectors = removed_vectors();
+        for case in vectors["reader"].as_array().unwrap() {
+            let mut wire = vectors["catalog"].clone();
+            if let Some(removed) = case.get("removed") {
+                wire["removed"] = removed.clone();
+            }
+            let answer: CatalogAnswer = serde_json::from_value(wire).unwrap();
+            assert_eq!(
+                json!(answer.read_removed().collect::<Vec<_>>()),
+                case["kept"],
+                "{}",
+                case["name"]
+            );
+            let ordinary = serde_json::to_value(answer.with_removed(Vec::new())).unwrap();
+            assert_eq!(ordinary, vectors["catalog"]);
+        }
+    }
+
+    #[test]
+    fn catalog_removed_bounds_count_bytes_and_ignore_the_wire_tail() {
+        let vectors = removed_vectors();
+        let request = CatalogRequest::default().with_removed(true);
+        let bounds = &vectors["bounds"];
+        for case in bounds["messages"].as_array().unwrap() {
+            let notice = RemovedTool::new(
+                "brindle_old",
+                case["text"]
+                    .as_str()
+                    .unwrap()
+                    .repeat(case["repeat"].as_u64().unwrap() as usize),
+            );
+            let selected = select_removed(&request, std::slice::from_ref(&notice), []).unwrap();
+            let mut wire = vectors["catalog"].clone();
+            wire["removed"] = json!([notice]);
+            let decoded: CatalogAnswer = serde_json::from_value(wire).unwrap();
+            let valid = case["valid"].as_bool().unwrap();
+            assert_eq!(!selected.is_empty(), valid);
+            assert_eq!(decoded.read_removed().next().is_some(), valid);
+        }
+        let count = &bounds["count"];
+        let mut candidates: Vec<_> = (0..count["candidates"].as_u64().unwrap())
+            .map(|index| RemovedTool::new(format!("brindle_old_{index}"), "Retired."))
+            .collect();
+        let selected = select_removed(&request, &candidates, []).unwrap();
+        assert_eq!(json!(selected.len()), count["max_sent"]);
+        assert_eq!(selected, candidates[..selected.len()]);
+
+        candidates[0].message.clear();
+        let mut wire = vectors["catalog"].clone();
+        wire["removed"] = json!(candidates);
+        let decoded: CatalogAnswer = serde_json::from_value(wire).unwrap();
+        let kept: Vec<_> = decoded.read_removed().collect();
+        assert_eq!(json!(kept.len()), count["kept_after_one_invalid"]);
+        assert_eq!(kept.last().unwrap().name, "brindle_old_127");
     }
 }

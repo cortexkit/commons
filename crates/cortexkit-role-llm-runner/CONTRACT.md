@@ -1244,14 +1244,14 @@ that a model meant as content; it does not tell decoration from content.
   carries `resume_not_before_ms`, the earliest automatic resume time as `u64`
   Unix-epoch milliseconds (§6.1). The head alone therefore tells an app that
   the run is waiting for the account and until when, without a status read.
-- [pinned] `last_run_error?: {class, retry_after_secs?, resets_at_ms?, provider_code?, limit_window?}`
+- [pinned] `last_run_error?: {class, retry_after_secs?, resets_at_ms?, provider_code?, limit_window?, cause?}`
   (`read::LastRunError`, added in 0.7.5) may be present only with
   `last_run_state` whose `state` is `"error"`, and describes that same run.
   A `paused` run (for example `account_changed`) or an `interrupted` run
   carries none: `reason` already explains why it stopped.
 - [pinned] Its values equal that run's `RunError.class`, `retry_after_secs`
-  and `resets_at_ms`, and, when present, `RunError.provider_code` and
-  `RunError.limit_window` as served by
+  and `resets_at_ms`, and, when present, `RunError.provider_code`,
+  `RunError.limit_window` and `RunError.cause` as served by
   `run.status`, never a separate derivation.
   A runner should write both from the same terminal record.
   `retry_after_secs` is fractional (for example 1.5), absent when the provider
@@ -1264,6 +1264,14 @@ that a model meant as content; it does not tell decoration from content.
   before adopting 0.8.41. The head intentionally leaves out `message`,
   `status`, `account_ref` and provider diagnostics; a reader wanting the text
   calls `run.status` once.
+- [pinned] The optional `cause` (added in 0.10.54) lets an app word a stopped
+  run from the head alone where one `provider_code` covers several cases, as
+  `catalog_withdrawn` does (§14.8). It is the same open string as
+  `RunError.cause` (§6), and an app words an unknown value like an absent
+  one. A runner that serves the member sends it whenever the run error has a
+  cause. Without it, a reader can't tell a run error without a cause from a
+  runner older than the member, so an app then uses the general sentence for
+  the `provider_code`.
 - [pinned] `fallback?: {requested, answered, since_ms, until, until_ms?,
   category?, remaining_replies?}` (`read::HeadFallback`, added in 0.10.29) says
   that a refusal recovery round (§14.3) is in force now: the session's next
@@ -2634,7 +2642,8 @@ exclusion no longer applies. An id and an ordinal never derive from each other.
   When absent, the runner states no cause; it is omitted from serialization
   so existing error bytes do not change. It appears wherever a run error is
   served: under `error` in `run.status` and `run.result`, and in the subscribe
-  stream's control `error` unit. Readers ignore a cause value they do not
+  stream's control `error` unit. The head's `last_run_error.cause` carries the
+  same value (since 0.10.54). Readers ignore a cause value they do not
   know and treat it as absent; they never fail to decode because of it.
   Callers act on `cause`, never on `provider_detail_code`, which stays the
   provider's own diagnostic code.

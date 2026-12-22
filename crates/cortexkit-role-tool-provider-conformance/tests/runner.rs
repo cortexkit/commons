@@ -845,6 +845,40 @@ async fn catalog_tools_cases_pass_when_a_provider_honors_the_list() {
 }
 
 #[tokio::test]
+async fn catalog_removed_passes_when_a_provider_honors_the_request() {
+    let report = run(&FakeSubject::new(Defects::default())).await;
+    assert_passed(&report, "catalog_removed");
+}
+
+#[tokio::test]
+async fn catalog_removed_fails_when_a_notice_names_a_served_tool() {
+    let report = run(&FakeSubject::new(Defects {
+        removed_names_served_tool: true,
+        ..Defects::default()
+    }))
+    .await;
+    let reason = failed(&report, "catalog_removed");
+    assert!(reason.contains("names a served tool"), "{reason}");
+    assert!(report.render().contains("FAIL catalog_removed:"));
+}
+
+#[tokio::test]
+async fn catalog_removed_is_skipped_without_the_live_token() {
+    let mut subject = FakeSubject::new(Defects {
+        omit_catalog_removed: true,
+        ..Defects::default()
+    });
+    subject.capabilities.insert(Capability::CatalogRemoved);
+    let report = run(&subject).await;
+    assert_eq!(
+        report.outcome("catalog_removed"),
+        Some(&CaseOutcome::Skipped {
+            missing: vec![Capability::CatalogRemoved],
+        })
+    );
+}
+
+#[tokio::test]
 async fn catalog_tools_narrowed_fails_when_the_provider_ignores_the_list() {
     let report = run(&FakeSubject::new(Defects {
         ignore_catalog_tools: true,

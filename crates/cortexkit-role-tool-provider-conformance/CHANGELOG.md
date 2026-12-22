@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.15.46
+
+- Pin `cortexkit-role-tool-provider` 0.15.41. Check removed-tool requests
+  and replies when the provider advertises `tool-catalog-removed/v1`.
+
 ## 0.15.45
 
 - Pin `cortexkit-role-tool-provider` 0.15.40. The size vectors now measure

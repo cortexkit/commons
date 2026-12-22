@@ -24,8 +24,8 @@ use cortexkit_role_tool_provider::{
     result::{validate, ResultFormat, ToolResult, MAX_RESULT_BYTES},
     views::{ViewsReply, ViewsRequest, MAX_PINS},
     withdraw::{WithdrawAnswer, TARGET_CALL_KEY_FIELD},
-    CallMode, CATALOG_DIRECT, CATALOG_MODEL, CATALOG_TEXT_OVERRIDE, CATALOG_TOOLS, HELD_REPLY_V1,
-    PROVIDES, TOOL_RESULT_V1_CAPABILITY, TOOL_VIEWS_CAPABILITY,
+    CallMode, CATALOG_DIRECT, CATALOG_MODEL, CATALOG_REMOVED, CATALOG_TEXT_OVERRIDE, CATALOG_TOOLS,
+    HELD_REPLY_V1, PROVIDES, TOOL_RESULT_V1_CAPABILITY, TOOL_VIEWS_CAPABILITY,
 };
 use futures_util::future::join;
 use serde_json::{json, Value};
@@ -117,6 +117,7 @@ where
     let mut capabilities = subject.capabilities();
     capabilities.remove(&Capability::CatalogModel);
     capabilities.remove(&Capability::CatalogTools);
+    capabilities.remove(&Capability::CatalogRemoved);
     capabilities.remove(&Capability::CatalogDirect);
     capabilities.remove(&Capability::CatalogTextOverride);
     capabilities.remove(&Capability::ToolViews);
@@ -133,8 +134,8 @@ where
         .await
         .map_err(|e| format!("spawning the provider failed: {e}"));
 
-    // The live role.describe answer, not a subject flag, decides whether the
-    // catalog model, tool narrowing, text override, display view and session-notice cases run.
+    // The live role.describe answer, not a subject flag, decides whether
+    // these optional catalog, tool-view and session-notice cases run.
     let catalog_capabilities = match &main {
         Ok(handle) => {
             let case = Case {
@@ -159,6 +160,7 @@ where
     for (token, capability) in [
         (CATALOG_MODEL, Capability::CatalogModel),
         (CATALOG_TOOLS, Capability::CatalogTools),
+        (CATALOG_REMOVED, Capability::CatalogRemoved),
         (CATALOG_DIRECT, Capability::CatalogDirect),
         (CATALOG_TEXT_OVERRIDE, Capability::CatalogTextOverride),
         (TOOL_VIEWS_CAPABILITY, Capability::ToolViews),
@@ -524,6 +526,7 @@ where
             "catalog_model_malformed_refused" => self.catalog_model_malformed_refused().await,
             "catalog_tools_narrowed" => self.catalog_tools_narrowed().await,
             "catalog_tools_refused" => self.catalog_tools_refused().await,
+            "catalog_removed" => self.catalog_removed().await,
             "catalog_direct_narrowed" => self.catalog_direct_narrowed().await,
             "catalog_direct_refused" => self.catalog_direct_refused().await,
             "catalog_text_override_applied" => self.catalog_text_override_applied().await,
@@ -1260,6 +1263,89 @@ where
             params.remove("direct");
         }
         arguments
+    }
+
+    async fn catalog_removed(&self) -> CaseResult {
+        let route = self.plain_route().await?;
+        let mut arguments = self.catalog_arguments_without_tools();
+        if let Some(params) = arguments.get_mut("params").and_then(Value::as_object_mut) {
+            params.remove("removed");
+            params.remove("tools_missing");
+        }
+        arguments
+            .as_object_mut()
+            .ok_or("catalog arguments must be an object")?
+            .remove("digest_only");
+        let ordinary = self.catalog_body(&route, arguments.clone()).await?;
+        if ordinary.get("removed").is_some() {
+            return Err("a catalog without params.removed returned removed notices".into());
+        }
+        for enabled in [false, true] {
+            arguments["params"]["removed"] = json!(enabled);
+            let reply = self.catalog_body(&route, arguments.clone()).await?;
+            if reply["catalog_digest"] != ordinary["catalog_digest"]
+                || reply["generation"] != ordinary["generation"]
+            {
+                return Err(format!(
+                    "params.removed: {enabled} changed the catalog identity"
+                ));
+            }
+            if let Some(removed) = reply.get("removed") {
+                if !enabled {
+                    return Err("params.removed: false returned removed notices".into());
+                }
+                let count = removed
+                    .as_array()
+                    .filter(|list| !list.is_empty())
+                    .ok_or("removed must be omitted or a nonempty array")?
+                    .len();
+                let catalog: CatalogAnswer = serde_json::from_value(reply)
+                    .map_err(|e| format!("tool.catalog answer did not decode: {e}"))?;
+                if catalog.read_removed().count() != count {
+                    return Err(
+                        "removed contains invalid or repeated entries or names a served tool"
+                            .into(),
+                    );
+                }
+            }
+        }
+        let mut digest_only = arguments.clone();
+        digest_only["digest_only"] = json!(true);
+        let digest = self.catalog_body(&route, digest_only).await?;
+        if digest.get("removed").is_some()
+            || digest["catalog_digest"] != ordinary["catalog_digest"]
+            || digest["generation"] != ordinary["generation"]
+        {
+            return Err("params.removed changed the digest_only reply".into());
+        }
+        if let Some(name) = ordinary["tools"][0]["name"]
+            .as_str()
+            .filter(|_| self.capabilities.contains(&Capability::CatalogTools))
+        {
+            let mut narrowed = arguments.clone();
+            narrowed["params"]["tools"] = json!([name]);
+            let reply = self.catalog_body(&route, narrowed).await?;
+            if reply.get("removed").is_some() {
+                return Err("a selection of only a served tool returned removed notices".into());
+            }
+        }
+        let vectors: Value =
+            serde_json::from_str(cortexkit_role_tool_provider::vectors::CATALOG_REMOVED_JSON)
+                .map_err(|e| format!("catalog removed vectors do not decode: {e}"))?;
+        for case in vectors["refuse"]
+            .as_array()
+            .ok_or("missing removed refusal vectors")?
+        {
+            arguments["params"]["removed"] = case["params"]["removed"].clone();
+            let what = format!("tool.catalog with malformed removed: {}", case["name"]);
+            let error = expect_error(
+                &what,
+                request(&route, op_body(ops::TOOL_CATALOG, arguments.clone())).await?,
+            )?;
+            expect_invalid_field(&error, "params.removed")
+                .map_err(|reason| format!("{what}: {reason}"))?;
+        }
+        Ok(())
     }
 
     async fn catalog_tools_narrowed(&self) -> CaseResult {

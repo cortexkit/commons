@@ -421,6 +421,7 @@ pub struct Defects {
     pub head_error_class_wrong: bool,
     pub head_error_provider_code_wrong: bool,
     pub head_error_provider_code_omitted: bool,
+    pub head_error_cause_wrong: bool,
     pub head_error_reset_wrong: bool,
     pub head_error_without_state: bool,
     pub head_error_omitted: bool,
@@ -6277,6 +6278,12 @@ impl Module {
                         .filter(|_| !self.world.defects.head_error_provider_code_omitted)
                     {
                         summary = summary.with_provider_code(code);
+                    }
+                    if let Some(cause) = error["cause"].as_str() {
+                        summary = summary.with_cause(cause);
+                    }
+                    if self.world.defects.head_error_cause_wrong {
+                        summary = summary.with_cause("model_list_replaced");
                     }
                     if let Some(delay) = error["retry_after_secs"].as_f64() {
                         let delay = if self.world.defects.head_error_retry_rounded {

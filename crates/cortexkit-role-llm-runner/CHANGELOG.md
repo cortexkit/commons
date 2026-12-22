@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.10.54
+
+- `session.head`'s `last_run_error` may carry `cause`, the same value as the
+  run error's (`read::LastRunError::cause`, §4.3). An app can then say from the
+  head alone why a run stopped under `catalog_withdrawn` (§14.8). Older readers
+  ignore it; a runner that never sends it still conforms.
+
 ## 0.10.53
 
 - Contract text only. `tool_finished.output_bytes` (§7.1) and `call_outcomes`

@@ -183,6 +183,11 @@ pub const CASES: &[CaseSpec] = &[
         checks: "each malformed params.tools list and a list naming an unserved tool are refused as invalid_request naming the vector's field",
     },
     CaseSpec {
+        name: "catalog_removed",
+        requires: &[Capability::CatalogRemoved],
+        checks: "removed notices are opt-in, valid, disjoint from served names and outside the catalog identity; malformed requests name params.removed",
+    },
+    CaseSpec {
         name: "catalog_direct_narrowed",
         requires: &[Capability::CatalogDirect],
         checks: "params.direct returns exactly the named tools in provider order, or no tools for an empty list",

@@ -2143,6 +2143,11 @@ pub struct LastRunError {
     /// unknown.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub limit_window: Option<String>,
+    /// The run error's `cause`, an open string (see [`crate::errors::causes`]).
+    /// Absent when the run error has none, and from runners older than the
+    /// member.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cause: Option<String>,
 }
 
 impl LastRunError {
@@ -2153,7 +2158,17 @@ impl LastRunError {
             resets_at_ms: None,
             provider_code: None,
             limit_window: None,
+            cause: None,
         }
+    }
+
+    pub fn with_cause(mut self, cause: impl Into<String>) -> Self {
+        self.cause = Some(cause.into());
+        self
+    }
+
+    pub fn cause(&self) -> Option<&str> {
+        self.cause.as_deref()
     }
 
     pub fn with_limit_window(mut self, window: impl Into<String>) -> Self {

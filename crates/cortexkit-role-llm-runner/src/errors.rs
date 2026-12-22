@@ -1665,6 +1665,7 @@ mod catalog_withdrawn_tests {
             assert_eq!(last.provider_code.as_deref(), Some(CATALOG_WITHDRAWN));
             assert_eq!(last.class, error.class, "{name}");
             assert_eq!(error.cause.as_deref(), cause, "{name}");
+            assert_eq!(last.cause(), cause, "{name}");
             assert_eq!((error.retry_after_secs, error.resets_at_ms), (None, None));
             assert_eq!(
                 status.awaits,
