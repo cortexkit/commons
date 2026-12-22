@@ -57,7 +57,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy, rustfmt
-          targets: ${{ matrix.os == 'ubuntu-latest' && 'x86_64-pc-windows-gnu,wasm32-unknown-unknown' || '' }}
+          targets: ${{ matrix.os == 'ubuntu-latest' && 'x86_64-pc-windows-gnu,wasm32-unknown-unknown,armv7-linux-androideabi' || '' }}
 
       - uses: Swatinem/rust-cache@v2
         with:
@@ -119,6 +119,12 @@ jobs:
 
       - name: Test
         run: cargo test --workspace --all-targets --locked
+
+      # On 32-bit Android, and nowhere else we build for, mode_t is narrower than
+      # st_mode. A check needs no Android tools.
+      - name: Check the lock library for 32-bit Android
+        if: matrix.os == 'ubuntu-latest'
+        run: cargo check --locked -p cortexkit-lease --target armv7-linux-androideabi
 
       # --all-targets leaves out doctests, so README and doc-comment examples
       # need their own run.
