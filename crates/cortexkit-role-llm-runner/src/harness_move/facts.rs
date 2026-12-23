@@ -95,6 +95,7 @@ entry_facts! {
         host_frames: Vec<crate::attribution::HostFrame>,
         model_fallback: crate::display::ModelFallback,
         reply_model: crate::read::ReplyModel,
+        live_id: String,
         runner_entry: crate::display::RunnerEntry,
     }
     flags {
@@ -108,6 +109,7 @@ entry_facts! {
         tool_times: crate::read::ToolTime,
         host_parts: crate::read::HostPart,
         part_orders: crate::read::PartOrder,
+        joined_sends: crate::read::JoinedSend,
         file_names: crate::read::FileName,
     }
     left_out {
@@ -186,6 +188,7 @@ impl EntryFacts {
             .apply_to(ReadMessage::new(entry.source_entry, "", Value::Null));
         row.check_model_fallback(role).is_ok()
             && row.check_reply_model(role).is_ok()
+            && (row.joined_sends.is_empty() || role == role::USER)
             && row.check_host_parts(role, &ids).is_ok()
             && row.check_part_orders(role, &ids).is_ok()
             && self.check_positions(entry, slots)
@@ -200,7 +203,8 @@ impl EntryFacts {
         let mut parts = (self.attribution.iter().map(|fact| fact.part))
             .chain(frames.map(|fact| fact.part))
             .chain(self.reasoning_summaries.iter().map(|fact| fact.part))
-            .chain(self.file_names.iter().map(|fact| fact.part));
+            .chain(self.file_names.iter().map(|fact| fact.part))
+            .chain(self.joined_sends.iter().map(|item| item.part));
         // A notice went out with a tool result. That is a slot of its own in
         // the message that stores the result, or the call's part when the
         // result is stored with the call.

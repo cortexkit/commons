@@ -380,6 +380,14 @@ fn host_frame_omission_preserves_preexisting_wire_bytes() {
     );
 }
 
+fn joined_sends_wire() -> Value {
+    json!([
+        {"part":0,"start":0,"end":4,"sender":"chat-app"},
+        {"part":0,"start":5,"end":9,"sender":"notes-app","send_id":"send-3",
+            "client_message_id":"client-3","speaks_for":{"agent_id":"helper","name":"Ada"},"notice":true}
+    ])
+}
+
 fn read_wire_fields() -> Value {
     let digest = "a".repeat(64);
     json!({
@@ -431,6 +439,7 @@ fn host_frame_read_message_wire_round_trips_all_fields() {
             "display_reasoning": [{"part":"thought","before":0,"text":"An invented thought."}],
             "model_fallback": {"requested":"model-1","answered":"model-2"},
             "reply_model": {"provider":"sample-provider","model":"sample-model"},
+            "live_id": "live-1", "joined_sends": joined_sends_wire(),
             "runner_entry": {"code":"host_stored_no_reply"}
         }).as_object().unwrap().clone(),
     );
@@ -450,6 +459,7 @@ fn host_frame_display_row_wire_round_trips_all_fields() {
         "output_refs": {"set_id":"set-1","mid":"m1","dialect":"test/v1","count":1,"digest":"a".repeat(64)},
         "role": "user", "text": "words", "parts": [{"type":"text","part":"k","text":"words"}],
         "model": "model-2", "model_fallback": {"requested":"model-1","answered":"model-2"},
+        "live_id": "live-1", "joined_sends": joined_sends_wire(),
         "runner_entry": {"code":"host_stored_no_reply"}, "client_message_id": "client-1",
         "sender": "chat-app", "speaks_for": {"agent_id":"helper"}, "notice": true, "keep": true,
         "rich_ui": {"dialect":"test/v1","catalog_digest":"b".repeat(64)}

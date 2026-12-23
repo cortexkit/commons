@@ -145,6 +145,25 @@ integration tests round-trip it, check `ReplyModel::display` gives
 `sample-provider/sample-answer-model`, and check that removing the fact leaves
 the `assistant_page` bytes unchanged.
 
+`read-display-facts.json` also holds `live_id_page`, the same assistant entry
+with `live_id: "live-7f3a"`, the provisional id its words were streamed under
+before the host named the message. Removing the fact leaves the
+`assistant_page` bytes unchanged.
+
+`joined-sends.json` holds user messages into which a host wrote several sent
+messages. Each `accepted` case has the opted-in read entry, the display row that
+`display::project_with_facts` gives for it, and the exact `words` of each item:
+- two sends joined by a line break in one part;
+- two parts, each with the Claude Code mid-turn frame around one send. Its ranges
+  count in the whole stored text, and the row shows the words without the frame;
+- three sends, of which the last is a module's notice.
+
+Each `refused` case has one fault. `at: "decode"` names a list that no read entry
+or display row decodes with; `at: "check"` one that only
+`ReadMessage::check_joined_sends` can refuse, because it needs the entry's role
+or the text of its parts. `reason` is the exact text. All words and ids are made
+up. The `joined_sends` integration tests consume both files.
+
 The role capability remains `llm-runner/v1`; 0.8.0 is a breaking contract
 release. `src/vectors.rs::FILES` is the exact ordered inventory and
 `SHA256SUMS` hashes the raw bytes in that order. The unit tests round-trip the

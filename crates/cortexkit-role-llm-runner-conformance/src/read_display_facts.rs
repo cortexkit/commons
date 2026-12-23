@@ -123,6 +123,8 @@ where
                 || entry.get("model_fallback").is_some()
                 || entry.get("reply_model").is_some()
                 || entry.get("part_orders").is_some()
+                || entry.get(crate::joined_sends::LIVE_ID).is_some()
+                || entry.get(crate::joined_sends::JOINED_SENDS).is_some()
                 || entry.get("completed_at").is_some()
                 || entry.get("created_at").is_some()
                 || entry.get("reasoning_summaries").is_some()
@@ -265,7 +267,15 @@ where
             .as_object_mut()
             .unwrap()
             .remove("display_reasoning");
-        if &stripped != plain {
+        // The default-read case reports a leak of these two, so it isn't taken
+        // for a change here.
+        let mut plain = plain.clone();
+        for entry in [&mut stripped, &mut plain] {
+            let entry = entry.as_object_mut().ok_or("read entry is not an object")?;
+            entry.remove(crate::joined_sends::LIVE_ID);
+            entry.remove(crate::joined_sends::JOINED_SENDS);
+        }
+        if stripped != plain {
             return Err("opt-in changed other envelope members".into());
         }
     }
@@ -495,7 +505,7 @@ where
 
 /// Every `session.read` message as raw JSON across pages, with the page's
 /// `history_version` (checked constant across the walk).
-async fn read_values<R: RunnerRoute>(
+pub(crate) async fn read_values<R: RunnerRoute>(
     route: &R,
     include_display_facts: bool,
 ) -> Result<(u64, Vec<Value>), String> {
@@ -535,7 +545,7 @@ async fn read_values<R: RunnerRoute>(
 }
 
 /// Raw `session.history` entries as JSON, walked by `older` cursors.
-async fn raw_history_values<R: RunnerRoute>(route: &R) -> Result<Vec<Value>, String> {
+pub(crate) async fn raw_history_values<R: RunnerRoute>(route: &R) -> Result<Vec<Value>, String> {
     let mut params = json!({"limit": 50});
     let mut out = Vec::new();
     for _ in 0..crate::drive::MAX_PAGES {

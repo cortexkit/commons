@@ -1,0 +1,369 @@
+{
+  "accepted": [
+    {
+      "name": "two sends joined by a line break in one part",
+      "profile": "anthropic-messages",
+      "read": {
+        "ordinal": 3,
+        "mid": "fixture-line-break",
+        "message": {"role": "user", "content": "Prüf bitte das Log 🔎\nUnd danach die Tests."},
+        "role": "user",
+        "written_at": 1800000000000,
+        "client_message_id": "phone_log",
+        "sender": "chat-app",
+        "send_id": "send-log",
+        "joined_sends": [
+          {
+            "part": 0,
+            "start": 0,
+            "end": 24,
+            "sender": "chat-app",
+            "send_id": "send-log",
+            "client_message_id": "phone_log"
+          },
+          {
+            "part": 0,
+            "start": 25,
+            "end": 46,
+            "sender": "chat-app",
+            "send_id": "send-tests",
+            "client_message_id": "phone_tests"
+          }
+        ]
+      },
+      "row": {
+        "role": "user",
+        "text": "Prüf bitte das Log 🔎\nUnd danach die Tests.",
+        "parts": [{"type": "text", "part": "0", "text": "Prüf bitte das Log 🔎\nUnd danach die Tests."}],
+        "joined_sends": [
+          {
+            "part": 0,
+            "start": 0,
+            "end": 24,
+            "sender": "chat-app",
+            "send_id": "send-log",
+            "client_message_id": "phone_log"
+          },
+          {
+            "part": 0,
+            "start": 25,
+            "end": 46,
+            "sender": "chat-app",
+            "send_id": "send-tests",
+            "client_message_id": "phone_tests"
+          }
+        ]
+      },
+      "words": ["Prüf bitte das Log 🔎", "Und danach die Tests."]
+    },
+    {
+      "name": "two framed parts, one send in each",
+      "profile": "anthropic-messages",
+      "read": {
+        "ordinal": 4,
+        "mid": "fixture-framed",
+        "message": {
+          "role": "user",
+          "content": [
+            {
+              "type": "tool_result",
+              "tool_use_id": "call_dial",
+              "content": [{"type": "text", "text": "The dial is unlocked."}]
+            },
+            {
+              "type": "text",
+              "text": "The user sent a new message while you were working:\nTry the blue dial — bitte 🔧\n\nThis is how Claude Code surfaces messages the user sends mid-turn — within the running turn, often alongside the next tool result, rather than as a separate conversation turn. Address the message above as you continue this turn.\n"
+            },
+            {
+              "type": "text",
+              "text": "The user sent a new message while you were working:\nLeave the brass latch open.\n\nThis is how Claude Code surfaces messages the user sends mid-turn — within the running turn, often alongside the next tool result, rather than as a separate conversation turn. Address the message above as you continue this turn."
+            }
+          ]
+        },
+        "role": "user",
+        "written_at": 1800000000000,
+        "sender": "chat-app",
+        "send_id": "send-dial",
+        "host_frames": [
+          {"part": 1, "code": "claude_code_mid_turn", "head_bytes": 52, "tail_bytes": 233},
+          {"part": 2, "code": "claude_code_mid_turn", "head_bytes": 52, "tail_bytes": 232}
+        ],
+        "joined_sends": [
+          {"part": 1, "start": 52, "end": 84, "sender": "chat-app", "send_id": "send-dial"},
+          {"part": 2, "start": 52, "end": 79, "sender": "notes-app", "send_id": "send-latch"}
+        ]
+      },
+      "row": {
+        "host_frames": [
+          {"part": 1, "code": "claude_code_mid_turn", "head_bytes": 52, "tail_bytes": 233},
+          {"part": 2, "code": "claude_code_mid_turn", "head_bytes": 52, "tail_bytes": 232}
+        ],
+        "role": "user",
+        "text": "Try the blue dial — bitte 🔧Leave the brass latch open.",
+        "parts": [
+          {
+            "type": "tool_result",
+            "part": "0",
+            "tool_call_id": "call_dial",
+            "content": "The dial is unlocked."
+          },
+          {
+            "type": "text",
+            "host": true,
+            "host_code": "claude_code_mid_turn",
+            "part": "1#host_frame:head",
+            "text": "The user sent a new message while you were working:\n"
+          },
+          {"type": "text", "part": "1", "text": "Try the blue dial — bitte 🔧"},
+          {
+            "type": "text",
+            "host": true,
+            "host_code": "claude_code_mid_turn",
+            "part": "1#host_frame:tail",
+            "text": "\n\nThis is how Claude Code surfaces messages the user sends mid-turn — within the running turn, often alongside the next tool result, rather than as a separate conversation turn. Address the message above as you continue this turn.\n"
+          },
+          {
+            "type": "text",
+            "host": true,
+            "host_code": "claude_code_mid_turn",
+            "part": "2#host_frame:head",
+            "text": "The user sent a new message while you were working:\n"
+          },
+          {"type": "text", "part": "2", "text": "Leave the brass latch open."},
+          {
+            "type": "text",
+            "host": true,
+            "host_code": "claude_code_mid_turn",
+            "part": "2#host_frame:tail",
+            "text": "\n\nThis is how Claude Code surfaces messages the user sends mid-turn — within the running turn, often alongside the next tool result, rather than as a separate conversation turn. Address the message above as you continue this turn."
+          }
+        ],
+        "joined_sends": [
+          {"part": 1, "start": 52, "end": 84, "sender": "chat-app", "send_id": "send-dial"},
+          {"part": 2, "start": 52, "end": 79, "sender": "notes-app", "send_id": "send-latch"}
+        ]
+      },
+      "words": ["Try the blue dial — bitte 🔧", "Leave the brass latch open."]
+    },
+    {
+      "name": "three sends, one of them a module's notice",
+      "profile": "anthropic-messages",
+      "read": {
+        "ordinal": 5,
+        "mid": "fixture-notice",
+        "message": {
+          "role": "user",
+          "content": [{"type": "text", "text": "Which rooms are free?\n日本語のメモも見てね\nThe nightly report is ready."}]
+        },
+        "role": "user",
+        "written_at": 1800000000000,
+        "client_message_id": "phone_rooms",
+        "sender": "chat-app",
+        "joined_sends": [
+          {"part": 0, "start": 0, "end": 21, "sender": "chat-app", "client_message_id": "phone_rooms"},
+          {
+            "part": 0,
+            "start": 22,
+            "end": 52,
+            "sender": "chat-app",
+            "speaks_for": {"agent_id": "agent-1", "name": "Ada"}
+          },
+          {"part": 0, "start": 53, "end": 81, "sender": "scheduler", "send_id": "send-report", "notice": true}
+        ]
+      },
+      "row": {
+        "role": "user",
+        "text": "Which rooms are free?\n日本語のメモも見てね\nThe nightly report is ready.",
+        "parts": [
+          {
+            "type": "text",
+            "part": "0",
+            "text": "Which rooms are free?\n日本語のメモも見てね\nThe nightly report is ready."
+          }
+        ],
+        "joined_sends": [
+          {"part": 0, "start": 0, "end": 21, "sender": "chat-app", "client_message_id": "phone_rooms"},
+          {
+            "part": 0,
+            "start": 22,
+            "end": 52,
+            "sender": "chat-app",
+            "speaks_for": {"agent_id": "agent-1", "name": "Ada"}
+          },
+          {"part": 0, "start": 53, "end": 81, "sender": "scheduler", "send_id": "send-report", "notice": true}
+        ]
+      },
+      "words": ["Which rooms are free?", "日本語のメモも見てね", "The nightly report is ready."]
+    }
+  ],
+  "refused": [
+    {
+      "name": "overlapping ranges",
+      "profile": "anthropic-messages",
+      "at": "decode",
+      "reason": "joined_sends ranges must not overlap",
+      "read": {
+        "ordinal": 3,
+        "mid": "fixture-overlap",
+        "message": {"role": "user", "content": "Prüf bitte das Log 🔎\nUnd danach die Tests."},
+        "role": "user",
+        "written_at": 1800000000000,
+        "client_message_id": "phone_log",
+        "sender": "chat-app",
+        "send_id": "send-log",
+        "joined_sends": [
+          {
+            "part": 0,
+            "start": 0,
+            "end": 24,
+            "sender": "chat-app",
+            "send_id": "send-log",
+            "client_message_id": "phone_log"
+          },
+          {
+            "part": 0,
+            "start": 23,
+            "end": 46,
+            "sender": "chat-app",
+            "send_id": "send-tests",
+            "client_message_id": "phone_tests"
+          }
+        ]
+      }
+    },
+    {
+      "name": "one item",
+      "profile": "anthropic-messages",
+      "at": "decode",
+      "reason": "joined_sends must have at least two items",
+      "read": {
+        "ordinal": 3,
+        "mid": "fixture-one-item",
+        "message": {"role": "user", "content": "Prüf bitte das Log 🔎\nUnd danach die Tests."},
+        "role": "user",
+        "written_at": 1800000000000,
+        "client_message_id": "phone_log",
+        "sender": "chat-app",
+        "send_id": "send-log",
+        "joined_sends": [
+          {
+            "part": 0,
+            "start": 0,
+            "end": 24,
+            "sender": "chat-app",
+            "send_id": "send-log",
+            "client_message_id": "phone_log"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a range that ends on half a character",
+      "profile": "anthropic-messages",
+      "at": "check",
+      "reason": "joined_sends range must start and end between characters",
+      "read": {
+        "ordinal": 3,
+        "mid": "fixture-half-character",
+        "message": {"role": "user", "content": "Prüf bitte das Log 🔎\nUnd danach die Tests."},
+        "role": "user",
+        "written_at": 1800000000000,
+        "client_message_id": "phone_log",
+        "sender": "chat-app",
+        "send_id": "send-log",
+        "joined_sends": [
+          {
+            "part": 0,
+            "start": 0,
+            "end": 22,
+            "sender": "chat-app",
+            "send_id": "send-log",
+            "client_message_id": "phone_log"
+          },
+          {
+            "part": 0,
+            "start": 25,
+            "end": 46,
+            "sender": "chat-app",
+            "send_id": "send-tests",
+            "client_message_id": "phone_tests"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a range that misses the frame's words",
+      "profile": "anthropic-messages",
+      "at": "check",
+      "reason": "joined_sends must cover exactly the words inside a host frame",
+      "read": {
+        "ordinal": 4,
+        "mid": "fixture-frame-missed",
+        "message": {
+          "role": "user",
+          "content": [
+            {
+              "type": "tool_result",
+              "tool_use_id": "call_dial",
+              "content": [{"type": "text", "text": "The dial is unlocked."}]
+            },
+            {
+              "type": "text",
+              "text": "The user sent a new message while you were working:\nTry the blue dial — bitte 🔧\n\nThis is how Claude Code surfaces messages the user sends mid-turn — within the running turn, often alongside the next tool result, rather than as a separate conversation turn. Address the message above as you continue this turn.\n"
+            },
+            {
+              "type": "text",
+              "text": "The user sent a new message while you were working:\nLeave the brass latch open.\n\nThis is how Claude Code surfaces messages the user sends mid-turn — within the running turn, often alongside the next tool result, rather than as a separate conversation turn. Address the message above as you continue this turn."
+            }
+          ]
+        },
+        "role": "user",
+        "written_at": 1800000000000,
+        "sender": "chat-app",
+        "send_id": "send-dial",
+        "host_frames": [
+          {"part": 1, "code": "claude_code_mid_turn", "head_bytes": 52, "tail_bytes": 233},
+          {"part": 2, "code": "claude_code_mid_turn", "head_bytes": 52, "tail_bytes": 232}
+        ],
+        "joined_sends": [
+          {"part": 1, "start": 51, "end": 84, "sender": "chat-app", "send_id": "send-dial"},
+          {"part": 2, "start": 52, "end": 79, "sender": "notes-app", "send_id": "send-latch"}
+        ]
+      }
+    },
+    {
+      "name": "an assistant entry",
+      "profile": "anthropic-messages",
+      "at": "check",
+      "reason": "joined_sends are allowed only on a user entry",
+      "read": {
+        "ordinal": 3,
+        "mid": "fixture-assistant",
+        "message": {"role": "assistant", "content": "Prüf bitte das Log 🔎\nUnd danach die Tests."},
+        "role": "assistant",
+        "written_at": 1800000000000,
+        "client_message_id": "phone_log",
+        "sender": "chat-app",
+        "send_id": "send-log",
+        "joined_sends": [
+          {
+            "part": 0,
+            "start": 0,
+            "end": 24,
+            "sender": "chat-app",
+            "send_id": "send-log",
+            "client_message_id": "phone_log"
+          },
+          {
+            "part": 0,
+            "start": 25,
+            "end": 46,
+            "sender": "chat-app",
+            "send_id": "send-tests",
+            "client_message_id": "phone_tests"
+          }
+        ]
+      }
+    }
+  ]
+}

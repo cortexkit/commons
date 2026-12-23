@@ -53,6 +53,11 @@ pub fn agent_id_valid(id: &str) -> bool {
     (1..=128).contains(&id.len()) && id.bytes().all(|byte| (0x20..=0x7e).contains(&byte))
 }
 
+/// The display-name grammar of [`SpeaksFor::name`]: 1–64 printable ASCII bytes.
+pub(crate) fn agent_name_valid(name: &str) -> bool {
+    (1..=64).contains(&name.len()) && name.bytes().all(|byte| (0x20..=0x7e).contains(&byte))
+}
+
 /// Validate send members and carrier authority, returning an `invalid_params`
 /// field on refusal. `scope_owner` is absent for an unscoped session; both
 /// identities must come from the validated daemon route. This performs no writes.
@@ -103,10 +108,7 @@ pub fn check_with_notice_speaks_for(
             }
             let name = raw_name
                 .as_str()
-                .filter(|name| {
-                    (1..=64).contains(&name.len())
-                        && name.bytes().all(|byte| (0x20..=0x7e).contains(&byte))
-                })
+                .filter(|name| agent_name_valid(name))
                 .ok_or("speaks_for.name")?;
             speaker.name = Some(name.into());
         }
