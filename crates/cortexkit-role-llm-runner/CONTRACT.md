@@ -1004,7 +1004,8 @@ pruned_reasoning?, reasoning_pruned?}` (`ReadPage`).
   - Each item is a separate message from its sender, and a reader draws it as
     one. It never splits a text itself, by line breaks or by looking for words.
   - The entry's own `sender`, `send_id`, `client_message_id`, `speaks_for` and
-    `notice` name one of the sends, for readers that don't know the list. So a
+    `notice` name the send that was handed over first, for readers that don't
+    know the list. So a
     reader that looks for a send by `send_id` or `client_message_id` looks
     through the list, too.
   - A runner sets an item only from its own durable intake record. If it can't
