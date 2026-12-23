@@ -708,3 +708,38 @@ fn markdown_payloads_and_nesting() {
         matches!(&parse("` x `", Mode::Reply).nodes[0].children[0].kind, Kind::Markdown(Markdown::Code(text)) if text == "x")
     );
 }
+
+/// Fenced code indented into a list item belongs to the item: the list goes on
+/// after it, and the code loses the item's indentation.
+#[test]
+fn fenced_code_stays_in_its_list_item() {
+    for source in [
+        "1. one\n\n   ```sh\n   ls\n     -la\n   ```\n\n2. two\n",
+        "1. one\n   ```sh\n   ls\n     -la\n   ```\n2. two\n",
+    ] {
+        for mode in [Mode::Reply, Mode::Program] {
+            let doc = parse(source, mode);
+            assert_eq!(doc.nodes.len(), 1, "{:?}", doc.nodes);
+            let items = &doc.nodes[0].children;
+            assert_eq!(items.len(), 2, "{items:?}");
+            let code = items[0]
+                .children
+                .iter()
+                .find_map(|node| match &node.kind {
+                    Kind::Markdown(Markdown::CodeBlock { language, text }) => {
+                        Some((language.as_str(), text.as_str(), node.span))
+                    }
+                    _ => None,
+                })
+                .unwrap_or_else(|| panic!("no code in {items:?}"));
+            assert_eq!((code.0, code.1), ("sh", "ls\n  -la\n"));
+            assert!(source[code.2.start..].starts_with("```sh"));
+        }
+    }
+    // At most three spaces outside a list are the fence's own indentation.
+    let doc = parse("  ```\n  a\n    b\n  ```\n", Mode::Reply);
+    let Kind::Markdown(Markdown::CodeBlock { text, .. }) = &doc.nodes[0].kind else {
+        panic!("{:?}", doc.nodes);
+    };
+    assert_eq!(text, "a\n  b\n");
+}
