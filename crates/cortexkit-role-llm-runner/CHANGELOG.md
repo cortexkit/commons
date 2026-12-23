@@ -2,18 +2,25 @@
 
 ## 0.10.61
 
-- A `gemini-steps` runner can now show a reply's reasoning that the host stores
-  outside the message's `parts` (CONTRACT §4.2, §4.7): attach `read::Thinking`
-  with `ReadMessage::with_thinking`, and validate it with
-  `ReadMessage::check_thinking`. Readers ask for it with `include_display_facts`
-  and hand it to `display::project_with_facts` through
-  `display::ProjectionFacts::with_thinking`, which leads a `gemini-steps`
-  `model` row with that `reasoning` part and keeps the projected parts' keys, so
-  an entry read with its facts and the `session.history` display row agree.
-  `thinking` never changes message bytes, digests or part keys, is left out of a
-  move package's `facts`, and on a closed row is carried as a leading reasoning
-  block of the message (`sealed_history.thinking`). `read-display-facts.json`
-  adds `thinking_page` and `thinking_row`.
+- `read::DisplayReasoning` (`{part, before, text}`) and
+  `ReadMessage::display_reasoning` carry reasoning text of a reply that the
+  served body doesn't hold: reasoning a host stores outside the body (such as a
+  `gemini-steps` `model` step's reasoning, with `part: "thought"` and
+  `before: 0`), or reasoning an imported reply couldn't keep a usable signature
+  for (`part: "left_out:N"`, CONTRACT §4.2, §9.29.6). Readers ask for it with
+  `include_display_facts` on a reply; each item's `part` is a unique non-index
+  key that no stored part has, `text` is non-empty, and `before` never falls and
+  stays within the stored part count (`ReadMessage::check_display_reasoning`).
+- `display::project_with_facts` with `ProjectionFacts::with_display_reasoning`
+  places each block as a `reasoning` part in front of the projected part
+  showing stored part `before` (the next shown part when it isn't shown, or the
+  end) on every profile this crate projects, leaving stored part ids, `text`
+  and digests untouched. An entry read with its facts and its `session.history`
+  display row therefore agree.
+- `display_reasoning` never enters move package `facts` (`EntryFacts`) or raw
+  `session.history`; exporters, closed-row writers and importers can merge or
+  extract blocks with `DisplayReasoning::merge` and `DisplayReasoning::extract`.
+  Samples are in `read-display-facts.json`.
 
 ## 0.10.60
 

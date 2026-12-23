@@ -428,7 +428,7 @@ fn host_frame_read_message_wire_round_trips_all_fields() {
             "tool_times": [{"tool_call_id":"call-1","started_at":7}],
             "host_parts": [{"part":"k","host_code":"host_note"}],
             "part_orders": [{"part":"k","order":2}],
-            "thinking": {"part":"thought","text":"An invented thought."},
+            "display_reasoning": [{"part":"thought","before":0,"text":"An invented thought."}],
             "model_fallback": {"requested":"model-1","answered":"model-2"},
             "runner_entry": {"code":"host_stored_no_reply"}
         }).as_object().unwrap().clone(),

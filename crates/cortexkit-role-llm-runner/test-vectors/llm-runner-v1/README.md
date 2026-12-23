@@ -125,13 +125,18 @@ exact two-newline separators, untrimmed UTF-8 text, multiple rides, and text
 placement in one-text, image/text, trailing-image and empty content lists.
 System-form rides use the existing `turn-system-rendering.json` vectors.
 
-`read-display-facts.json` also holds `thinking_page` and `thinking_row`:
-a `gemini-steps` `model` read entry carrying the `thinking` display fact beside
-its body (with invented text and no reasoning inside `parts`), and the display
-row it projects to through `display::project_with_facts` with
-`ProjectionFacts::with_thinking`. The row begins with `reasoning` under the
-fact's `part` key (`thought`), keeps the stored parts' ids (`0`, `1`), and joins
-only its text parts into `text`. The `thinking` integration tests consume them.
+`read-display-facts.json` also holds `display_reasoning` samples, each a read
+page and the display row it gives through `display::project_with_facts` with
+`ProjectionFacts::with_display_reasoning`:
+`display_reasoning_page` and `display_reasoning_row` are a `gemini-steps` `model`
+step whose host kept the reasoning outside `parts` (`part: "thought"`, `before: 0`).
+`display_reasoning_claude_page` and `display_reasoning_claude_row` are an
+`anthropic-messages` (Claude Code) reply that kept no unsigned reasoning in its
+body, carrying two `left_out` blocks at `before` 1 and 3 (in front of stored part
+1 and after all three stored parts) with opaque `part_keys` (`part-a`, `part-b`,
+`part-c`). In both rows the blocks appear as `reasoning` parts with their own
+`part` keys while stored parts keep their ids (`0`, `1`, `2`) and `text` joins
+only text parts. The `display_reasoning` integration tests consume them.
 
 The role capability remains `llm-runner/v1`; 0.8.0 is a breaking contract
 release. `src/vectors.rs::FILES` is the exact ordered inventory and
