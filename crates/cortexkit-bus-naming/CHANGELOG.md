@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.31
+
+- Add `event.plexus.plugin_skills_changed.v1` to `m_prefrontal`. Its reader takes
+  the event since 23 December 2026, before anybody sends it.
+
 ## 0.5.30
 
 - `HubFile` names a file in the hub's object store by the computer that writes
