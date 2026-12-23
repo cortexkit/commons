@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Contract text (`step.finished.v1`): `tools_digest` and `system_digest` also
+  leave out a per-run identification line that the provider doesn't count in
+  its cache key. No reader has to change.
+
 ## 0.10.64
 
 - Contract text (`CONTRACT.md` §9.31.6, `sealed_history.unreadable_refs`): a
