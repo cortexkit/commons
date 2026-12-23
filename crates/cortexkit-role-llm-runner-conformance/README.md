@@ -481,7 +481,7 @@ naming the hook, never passed.
 
 The `read_display_facts_thinking_*` cases check a reply's `thinking` display
 fact (`gemini-steps` `model` steps whose host stores reasoning outside `parts`,
-CONTRACT §4.2). They script a reasoning reply and read `session.read` both with
+in `cortexkit-role-llm-runner` `CONTRACT.md` §4.2). They script a reasoning reply and read `session.read` both with
 and without `include_display_facts`; they need no seed hook. `opt_in` and
 `model_only` always pass on a conforming runner (also one that never serves
 `thinking`, such as a non-`gemini-steps` runner); the four rules that inspect a

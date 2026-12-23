@@ -419,7 +419,12 @@ where
     Ok(Ending::Passed)
 }
 
-// ---- `thinking` on `gemini-steps` `model` replies (CONTRACT §4.2, §4.7) ----
+// ---- `thinking` display facts ----
+// In `cortexkit-role-llm-runner/CONTRACT.md` §4.2 and §4.7, a reply's reasoning
+// stored by the host outside `parts` rides beside a `gemini-steps` `model` read
+// entry only with `include_display_facts`, has non-empty `text` under a `part`
+// key no stored part uses, and leads the display row as a `reasoning` part
+// without changing message bytes, digests or part keys.
 
 /// The six cases checking the `thinking` display fact.
 pub(crate) const THINKING_CASES: &[&str] = &[
