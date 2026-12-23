@@ -22,7 +22,7 @@
 //! kept, and classified at its close like any held tag.
 
 use crate::expression::literal;
-use crate::parser::{parse_bytes, source_cap, Engine, REPLY_TAGS};
+use crate::parser::{ends_address, parse_bytes, source_cap, Engine, REPLY_TAGS};
 use crate::{
     parse, Document, Kind, Markdown, Mode, Node, Prop, Span, EMPHASIS_DEPTH, MARKDOWN_DEPTH,
 };
@@ -2155,7 +2155,7 @@ impl Machine {
             return;
         }
         if self.inline.url {
-            if c.is_whitespace() || c == '<' || c == '>' {
+            if ends_address(c) {
                 self.inline.url = false;
             } else {
                 self.emit_char(c, at, item.end());

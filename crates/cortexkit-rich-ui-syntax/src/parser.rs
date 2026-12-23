@@ -595,10 +595,7 @@ impl<'s> Engine<'s> {
                 }
             }
             if rest.starts_with("https://") || rest.starts_with("http://") {
-                let len = rest
-                    .find(|c: char| c.is_whitespace() || matches!(c, '<' | '>'))
-                    .unwrap_or(rest.len());
-                let stop = pos + len;
+                let stop = pos + address_len(rest);
                 specials.push(self.node(
                     Span::new(pos, stop),
                     Kind::Markdown(Markdown::Link {
@@ -974,6 +971,29 @@ fn close_tag(source: &str, start: usize, end: usize) -> Option<(String, usize)> 
         return None;
     }
     Some((tail[..len].to_owned(), end - rest.len() + 1))
+}
+/// Whether `c` ends a bare address. A `*` does, though an address could hold
+/// one: in a reply, `**https://…**` is an address in bold.
+pub(crate) fn ends_address(c: char) -> bool {
+    c.is_whitespace() || matches!(c, '<' | '>' | '*')
+}
+/// How much of `text`, which starts with a bare address, belongs to it. As in
+/// GitHub's Markdown, closing punctuation doesn't, nor a closing bracket that no
+/// bracket in the address opened.
+fn address_len(text: &str) -> usize {
+    let mut address = &text[..text.find(ends_address).unwrap_or(text.len())];
+    let mut open = address.matches('(').count() as isize - address.matches(')').count() as isize;
+    loop {
+        let shorter = address.trim_end_matches(['?', '!', '.', ',', ':', ';', '\'', '"']);
+        address = match shorter.strip_suffix(')') {
+            Some(inner) if open < 0 => {
+                open += 1;
+                inner
+            }
+            _ if shorter.len() == address.len() => return address.len(),
+            _ => shorter,
+        };
+    }
 }
 fn fence(source: &str, pos: usize, end: usize) -> Option<(String, usize)> {
     if !at_line_start(source, pos) {
