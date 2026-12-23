@@ -485,8 +485,9 @@ naming the hook, never passed.
 The `read_display_facts_display_reasoning_*` cases check a reply's
 `display_reasoning` display fact on any serializer profile (`cortexkit-role-llm-runner`
 `CONTRACT.md` §4.2 and §4.7). They script a reasoning reply and read
-`session.read` both with and without `include_display_facts`; they need no seed
-hook. `opt_in` and `reply_only` pass on a conforming runner even when it never
+`session.read` both with and without `include_display_facts`, observing what
+the runner serves on its own without an adapter method that plants reasoning
+in storage. `opt_in` and `reply_only` pass on a conforming runner even when it never
 serves `display_reasoning`. The other seven rules inspect served blocks and are
 `Inapplicable` when no `display_reasoning` blocks were served (`part_key` and
 `before_bound` also when the needed stored keys were not served). When a runner
