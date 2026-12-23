@@ -502,15 +502,22 @@ impl<'s> Engine<'s> {
                 pos = stop;
                 continue;
             }
+            // Markdown's own reading of a fence starts after its indentation, and
+            // knows the list item or quote it stands in.
+            let indent = rest.bytes().take_while(|b| *b == b' ').count();
+            let fence_start = match contexts.fences.contains_key(&(pos + indent)) {
+                true => pos + indent,
+                false => pos,
+            };
             if let Some((language, fence_end, text)) =
-                contexts.fences.get(&pos).cloned().or_else(|| {
+                contexts.fences.get(&fence_start).cloned().or_else(|| {
                     fence(self.source, pos, end).map(|(language, stop)| {
                         (language, stop, fence_content(self.source, pos, stop))
                     })
                 })
             {
                 let node = self.node(
-                    Span::new(pos, fence_end),
+                    Span::new(fence_start, fence_end),
                     Kind::Markdown(Markdown::CodeBlock { language, text }),
                     vec![],
                 )?;

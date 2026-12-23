@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.4.2
+
+- Fenced code indented to belong to a list item stays in that item. Before,
+  `parse` and `finish` ended the list at the code, put it after the list with
+  its indentation still in the text, and began a new list below it; streamed
+  revisions already drew it right. An indented fence outside a list now
+  loses its indentation from the code, as CommonMark has it, and its span
+  starts at the fence rather than at the spaces before it.
+
 ## 0.4.1
 
 - A block tag is drawn while its body streams in. Once the line holding a
