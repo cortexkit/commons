@@ -316,19 +316,18 @@ impl Validator {
         if let Some(sealed) = &header.sealed {
             crate::sealed::check_parts(&sealed.parts)
                 .map_err(|_| ErrorReason::InvalidSealedParts.at(1))?;
-            let border = &sealed
-                .parts
-                .last()
-                .expect("validated nonempty list")
-                .through;
-            let given = border.tag_checkpoint;
-            if header.tag_floor.is_some_and(|floor| floor < given) {
-                return Err(ErrorReason::InvalidTagFloor.at(1));
+            // Without a part the package holds the chat from its first message.
+            if let Some(part) = sealed.parts.last() {
+                let border = &part.through;
+                let given = border.tag_checkpoint;
+                if header.tag_floor.is_some_and(|floor| floor < given) {
+                    return Err(ErrorReason::InvalidTagFloor.at(1));
+                }
+                validator.last_ordinal = border.ordinal;
+                validator.reached_through = header.entries == 0
+                    && header.through.source_entry == border.ordinal
+                    && header.through.mid == border.mid;
             }
-            validator.last_ordinal = border.ordinal;
-            validator.reached_through = header.entries == 0
-                && header.through.source_entry == border.ordinal
-                && header.through.mid == border.mid;
         }
         Ok(validator)
     }
