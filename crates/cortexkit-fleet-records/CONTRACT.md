@@ -2,7 +2,7 @@
 
 This contract describes `cortexkit-fleet-records` 0.2.2. Its permission
 record containers and signatures are incompatible with 0.1.0. Versions before
-0.2.2 refuse a container with `record_digests` as `record_invalid`.
+0.2.2 refuse a container with `digests` as `record_invalid`.
 
 Fleet records carry signed permission decisions and settings across machines.
 Computer-signed results report what a guard did with a record. This contract
@@ -12,14 +12,14 @@ or how a person approves or revokes a permission.
 ## Encoding and signed container
 
 Grants, revokes and settings use a JSON container
-`{record, signer, signature, record_digests?, payload?}`. Results use `{record, signature}`;
+`{record, signer, signature, digests?, payload?}`. Results use `{record, signature}`;
 a result must not carry a container signer. `record` is the record object,
 not a quoted string. Its UTF-8 bytes must be RFC 8785 JSON
 Canonicalization Scheme (JCS) and at most 16 KiB. The consumer re-encodes the
 parsed record and refuses differing bytes. JCS uses ECMAScript number
 spellings and sorts object keys by UTF-16 code units. The outer container
 need not be canonical, but its entire input is at most 107,350 bytes
-(16 KiB + 87,382 + 1,024 + 2,560 for `record_digests`). `signature` and, when present, `payload` are
+(16 KiB + 87,382 + 1,024 + 2,560 for `digests`). `signature` and, when present, `payload` are
 unpadded base64url. The signature text is at most 512 characters. Size
 violations are `record_invalid` at check 1, before decoding the fields.
 There is no payload on a revoke or result.
@@ -100,18 +100,19 @@ does not verify. A result instead signs its JCS record bytes directly, with
 the distinct signed kind `fleet-record-result/v1`. There is no prefix in
 either signing input.
 
-### One signature for several grants
+### One signature for a whole card
 
 A person who approves a card with several permissions checks once, and the
 device signs once. For 2 to 32 grants, sign the RFC 8785 bytes of
-`{"kind":"fleet-signature-list/v1","record_digests":["<sha256>",…],"signer":<signer object>}`.
-`list_signing_input(record_digests, signer)` builds this text.
-`record_digests` holds the same digest of each record as above, in strictly
+`{"digests":["<sha256>",…],"kind":"signature-list/v1","signer":<signer object>}`.
+`list_signing_input(digests, signer)` sorts the digests, refuses a double and
+builds this text.
+`digests` holds the same digest of each record as above, in strictly
 ascending order, so one set of grants has exactly one text. The signer is a
 device.
 
 Each grant still travels in a container of its own, which carries the whole
-list as `record_digests` beside that one signature. So each can be verified,
+list as `digests` beside that one signature. So each can be verified,
 stored, sent to another computer and removed without the others. Nothing in the
 signature says which computers or times count: that stands in each record, and
 its digest covers it. `encode_list_container` builds such a container.
@@ -128,8 +129,10 @@ neither signature can pass as the other.
 An entry can also be the digest of another JCS document that the same card
 approves and that another contract defines, with a `kind` of its own. This
 crate can't tell and doesn't need to: it only looks for the record it verifies.
-Whoever verifies the other document looks for its digest in the same way and
-checks the signature with `verify_list_signature`.
+Whoever verifies the other document does it with `verify_list`: the list has the
+shape above and holds the document's digest, and the signature verifies against
+the signer's registered key. Whether that device may still approve is its own
+check.
 
 ### Keys
 
@@ -163,7 +166,7 @@ key provided by a record or add a device key based on another computer's claim.
 | 4 | The signer form is allowed for the kind. | `signer_form_refused` |
 | 5 | The signing key is known. | `signer_unknown` |
 | 6 | For grants and settings, check the device's removal history and current registration. Revokes skip this check. | `signer_removed`, `signer_unknown` |
-| 7 | With `record_digests`, the record's own digest is in the list. The signature over the envelope, or over the list's text, verifies against the registered key. | `signature_invalid` |
+| 7 | With `digests`, the record's own digest is in the list. The signature over the envelope, or over the list's text, verifies against the registered key. | `signature_invalid` |
 | 8 | `issued_at_ms` is no more than five minutes ahead of the receiver's current time. | `issued_in_future` |
 | 9 | A grant's delivery deadline is at most seven days after `issued_at_ms`. When the caller says this is the first apply, refuse if the current time is strictly after the deadline. | `window_too_long`, `expired` |
 | 10 | For a grant or setting, the detached value is present, JCS-canonical, and matches its signed digest, in that order. | `payload_missing`, `payload_not_canonical`, `payload_digest_mismatch` |
