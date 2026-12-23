@@ -372,6 +372,8 @@ struct State {
     /// Account id to the end of its blocking window; `None` when unknown.
     blocks: HashMap<String, Option<u64>>,
     signed_out_credentials: Vec<String>,
+    /// Account id to its latest usage reading: window, percent used, time.
+    usage_readings: HashMap<String, (String, u8, u64)>,
     /// (route key, account id) to the end of a report fence.
     fences: HashMap<(String, String), u64>,
     /// Decision id to the account index its account_for named.
@@ -475,6 +477,10 @@ pub struct FakeSubject {
     model_input_hook: bool,
     extensions: bool,
     panel_calls: Arc<std::sync::atomic::AtomicUsize>,
+    /// Reopens an exhausted account once a later reading proves a reset.
+    pub uses_saved_resets: bool,
+    /// Has the hook that supplies usage readings.
+    pub usage_reading_hook: bool,
     continue_control: bool,
     signed_out_control: bool,
     service_tier_control: bool,
@@ -547,6 +553,8 @@ impl FakeSubject {
             model_input_hook: true,
             extensions: true,
             panel_calls: Arc::default(),
+            uses_saved_resets: false,
+            usage_reading_hook: true,
             continue_control: true,
             signed_out_control: true,
             state: Arc::new(Mutex::new(State::default())),
@@ -740,6 +748,22 @@ impl RoutingSubject for FakeSubject {
             credentials.iter().map(|c| c.account.clone()).collect();
         state.gateway_sources = FakeRoute::gateway_sources(state.catalog.as_ref().unwrap());
         Ok(())
+    }
+
+    async fn configure_usage_reading(
+        &self,
+        account_id: &str,
+        limit_window: &str,
+        used_percent: u8,
+        observed_at_ms: u64,
+    ) -> Result<bool, String> {
+        if self.usage_reading_hook {
+            self.state.lock().unwrap().usage_readings.insert(
+                account_id.into(),
+                (limit_window.into(), used_percent, observed_at_ms),
+            );
+        }
+        Ok(self.usage_reading_hook)
     }
 
     async fn configure_service_tiers(
@@ -970,6 +994,7 @@ impl RoutingSubject for FakeSubject {
             media_control: self.media_control,
             extensions: self.extensions,
             panel_calls: Arc::clone(&self.panel_calls),
+            uses_saved_resets: self.uses_saved_resets,
             continue_control: self.continue_control,
             signed_out_control: self.signed_out_control,
             service_tier_control: self.service_tier_control,
@@ -995,6 +1020,7 @@ pub struct FakeRoute {
     policy_control: bool,
     extensions: bool,
     panel_calls: Arc<std::sync::atomic::AtomicUsize>,
+    uses_saved_resets: bool,
     continue_control: bool,
     signed_out_control: bool,
     service_tier_control: bool,
@@ -3000,6 +3026,20 @@ impl FakeRoute {
             && self.extensions
             && (self.is_runner(state) || self.fault("account_head_turn_non_runner"))
             && !self.fault("account_head_turn_runner");
+        if occupied >= *cap && request.head_turn {
+            for (fault, waiting_for) in [
+                ("account_head_turn_saved_reset", "saved_reset"),
+                ("account_head_turn_unknown_wait", "future_wait"),
+            ] {
+                if self.fault(fault) {
+                    return Err(Refusal::no_route(
+                        NoRouteReason::ConcurrencyFull,
+                        Some(now_ms() + 5_000),
+                    )
+                    .with_waiting_for(waiting_for));
+                }
+            }
+        }
         if occupied >= *cap && !head_turn {
             return Err(Refusal::no_route(
                 cortexkit_role_routing_conformance::wire::errors::NoRouteReason::ConcurrencyFull,

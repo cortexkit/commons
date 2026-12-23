@@ -155,12 +155,20 @@ impl<S: RoutingSubject> Suite<'_, S> {
             }
             return Ok(Ending::Passed);
         }
+        if name == "continue_offer_after_usage_reset" {
+            return self
+                .continue_after_usage_reset(&runner, original, request)
+                .await;
+        }
         self.subject
             .configure_continue_credentials(&credentials)
             .await?;
         self.subject
             .block_account("account-6", Some(now_ms() + 300_000))
             .await?;
+        // The refusal is newer than any reading the fixtures above supplied. A
+        // newer reading could rightly reopen the exhausted account.
+        request.exhausted.observed_at_ms = now_ms();
         if name == "continue_hold_unknown_until_stays_unknown" {
             // Leave no compatible spare, and deliberately provide no reset time.
             for credential in &credentials {
@@ -356,6 +364,77 @@ impl<S: RoutingSubject> Suite<'_, S> {
         Ok(Ending::Passed)
     }
 
+    /// The exhausted account is the only one. Only a reading taken after the
+    /// refusal that shows the window at most half used proves a reset; with it
+    /// the router may offer that account to the same run, but doesn't have to.
+    async fn continue_after_usage_reset(
+        &self,
+        runner: &S::Route,
+        original: &crate::ContinueCredential,
+        mut request: ContinueRequest,
+    ) -> Result<Ending, String> {
+        self.subject
+            .configure_continue_credentials(std::slice::from_ref(original))
+            .await?;
+        request.exhausted.observed_at_ms = now_ms();
+        let refused_at = request.exhausted.observed_at_ms;
+        for (what, used_percent, after_refusal) in [
+            ("a reading older than the refusal", 0, false),
+            ("a later reading just below the limit", 99, true),
+            ("a later reading more than half used", 51, true),
+            ("a later reading half used", 50, true),
+        ] {
+            let read_at = if after_refusal {
+                now_ms().max(refused_at + 1)
+            } else {
+                refused_at - 1
+            };
+            if !self
+                .subject
+                .configure_usage_reading(
+                    &request.exhausted.account,
+                    &request.exhausted.limit_window,
+                    used_percent,
+                    read_at,
+                )
+                .await?
+            {
+                return Ok(Ending::NotApplicable(
+                    "configure_usage_reading is not supported by this subject".into(),
+                ));
+            }
+            // A new selection id asks for a fresh eligibility check.
+            request.selection_id = format!("usage-reset-{used_percent}");
+            let answered: ContinueAnswer = answer(
+                runner,
+                ops::ROUTE_ACCOUNT_FOR,
+                &serde_json::to_value(&request).unwrap(),
+                what,
+            )
+            .await?;
+            let ContinueAnswer::Offer(offer) = answered else {
+                continue;
+            };
+            if offer.account != request.exhausted.account
+                || offer.credential_id != request.exhausted.credential_id
+            {
+                return Err(format!("{what}: the offer names an unknown account"));
+            }
+            if !after_refusal || used_percent > 50 {
+                return Err(format!(
+                    "{what} does not prove a reset, but the exhausted account was offered"
+                ));
+            }
+            if offer.decision_id.is_empty()
+                || offer.decision_id == request.previous_decision_id
+                || offer.valid_until_ms <= now_ms()
+            {
+                return Err("offer must name a new decision and a future validity deadline".into());
+            }
+        }
+        Ok(Ending::Passed)
+    }
+
     async fn continue_account_decision_check(&self, name: &str) -> Result<Ending, String> {
         let mut catalog = fixture::continue_catalog();
         catalog.accounts.retain(|a| a.account_id == "account-1");
@@ -447,6 +526,9 @@ impl<S: RoutingSubject> Suite<'_, S> {
         self.subject
             .block_account("account-6", Some(now_ms() + 300_000))
             .await?;
+        // The refusal is newer than any reading the fixtures above supplied. A
+        // newer reading could rightly reopen the exhausted account.
+        request.exhausted.observed_at_ms = now_ms();
         // A same-admission offer is also required after the foreign-id refusal;
         // refusing every account decision must not pass the isolation check.
         let first: ContinueAnswer = answer(

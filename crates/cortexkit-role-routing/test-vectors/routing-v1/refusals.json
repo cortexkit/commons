@@ -153,6 +153,23 @@
       "wait_until_ms": null
     },
     {
+      "name": "no_route_waiting_for_saved_reset",
+      "ops": [
+        "route.select",
+        "route.account_for"
+      ],
+      "body": {
+        "code": "no_route",
+        "message": "no route meets the request: concurrency_full",
+        "detail": {
+          "reason": "concurrency_full",
+          "reset_at_ms": 1767225605000,
+          "waiting_for": "saved_reset"
+        }
+      },
+      "wait_until_ms": 1767225605000
+    },
+    {
       "name": "no_route_quota_or_cooldown",
       "ops": [
         "route.select"

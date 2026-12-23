@@ -36,6 +36,7 @@
   {"code":"token_call_mismatch","message":"Token does not match call","detail":{"class":"permanent"}},
   {"code":"vendor_call_mismatch","message":"Vendor session does not match token","detail":{"class":"permanent"}},
   {"code":"unknown_call","message":"Unknown call","detail":{"class":"permanent"}},
+  {"code":"privacy_local_only","message":"Your privacy settings keep this on your devices, so it was not sent to an online service","detail":{"class":"permanent"}},
   {"code":"front_unavailable","message":"Head runner cannot answer forks","detail":{"class":"permanent","reason":"fork_unsupported"}},
   {"code":"front_unavailable","message":"Head fork preparation refused","detail":{"class":"permanent","reason":"fork_refused"}},
   {"code":"front_unavailable","message":"Head unavailable","detail":{"class":"permanent","reason":"future_reason"}},

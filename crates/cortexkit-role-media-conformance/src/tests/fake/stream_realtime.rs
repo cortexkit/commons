@@ -405,7 +405,22 @@ impl State {
         self.usage
             .push(json!({"seq":self.usage.len()+1,"record":v}));
     }
+    fn check_token_rule(&self, req: &Value) -> SubjectResult<()> {
+        if self.fault("privacy_ignored") {
+            return Ok(());
+        }
+        let kind = if req["purpose"] == "dictation" && !self.fault("privacy_dictation_as_realtime")
+        {
+            Kind::StreamTranscribe
+        } else {
+            Kind::Realtime
+        };
+        self.check_media_rule(kind, &req["model"])
+    }
     fn mint(&mut self, p: &str, mut req: Value) -> SubjectResult<Value> {
+        if self.fault("privacy_before_unknown_agent") {
+            self.check_token_rule(&req)?;
+        }
         if self.fault("realtime_front_check_order") {
             self.front_ready(&req)?;
         }
@@ -436,6 +451,9 @@ impl State {
                 }
                 // The repeat fault falls through and creates a second vendor session.
                 if !self.fault("openai_live_offer_repeat") {
+                    if !self.fault("privacy_live_repeat_unchecked") {
+                        self.check_token_rule(&req)?;
+                    }
                     return Ok(answer);
                 }
             }
@@ -515,6 +533,10 @@ impl State {
                 return Err(SubjectError::refused(json!(offer_sdp_invalid())));
             }
         }
+        if self.fault("privacy_refuses_after_admission") {
+            self.extra_admit(p, &id, &req, false)?;
+        }
+        self.check_token_rule(&req)?;
         if !self.fault("realtime_front_unavailable") {
             self.front_ready(&req)?;
         }
@@ -929,6 +951,12 @@ impl State {
             let mut e = refuse("realtime_lane_full", None);
             e.refusal.as_mut().unwrap()["detail"]["class"] = json!("transient");
             return Err(e);
+        }
+        if self.fault("privacy_refuses_after_admission") {
+            self.extra_admit(p, &id, &req, true)?;
+        }
+        if !self.fault("privacy_ignored") {
+            self.check_media_rule(Kind::StreamTranscribe, &req["model"])?;
         }
         let lease = self.extra_admit(p, &id, &req, true)?;
         let admission = lease.admission.clone();

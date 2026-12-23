@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.10.5
+
+- Contract: while a saved reset of a usage limit is being used, `no_route`
+  `concurrency_full` may carry `waiting_for: "saved_reset"`, also for an
+  interactive head turn, and a continuation answers a timed hold with
+  `detail.waiting_for`. Callers wait and ask again as for a full place. A
+  reading taken after the refusal that shows the window at most half used opens
+  the exhausted account again, so an offer can name the account the run is on.
+- Add `errors::WAITING_FOR` and `errors::WAITING_FOR_SAVED_RESET`,
+  `Refusal::with_waiting_for` and `Refusal::waiting_for`, and
+  `ContinueHold::saved_reset` and `ContinueHold::waiting_for`. The readers keep
+  an unknown value. `wait_until_ms` and `retry_class` are unchanged by the
+  member.
+- Vectors: the refusal in `refusals.json`, and the hold and an offer of the
+  account the run is already on in `route-account-continue.json`.
+
 ## 0.10.4
 
 - Add `consumer_descriptions`, an optional capability independent of

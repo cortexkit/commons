@@ -1391,6 +1391,27 @@ fn media_contract_live_call_refusal_reasons() {
 }
 
 #[test]
+fn media_contract_privacy_refusal_is_permanent_and_plain() {
+    assert_eq!(PRIVACY_LOCAL_ONLY, "privacy_local_only");
+    let refusals = vector("refusals.json");
+    let value = refusals
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|value| value["code"] == PRIVACY_LOCAL_ONLY)
+        .expect("privacy_local_only vector missing");
+    let refusal: Refusal = round_trip(value);
+    assert_eq!(refusal, privacy_local_only());
+    assert!(!refusal.detail.class.is_retryable());
+    assert_eq!(value["detail"], json!({"class":"permanent"}));
+    // People read the message: no engine and no wire spelling of the setting.
+    let message = refusal.message.to_lowercase();
+    for internal in ["engine", "model", "local_only", "remote", "_"] {
+        assert!(!message.contains(internal), "{internal}: {message}");
+    }
+}
+
+#[test]
 fn media_contract_live_call_operation_names_are_pinned() {
     let contract = include_str!("../CONTRACT.md");
     assert_eq!(STREAM_TRANSCRIBE_OP, "media.stream_transcribe");

@@ -532,6 +532,12 @@ failover. `block_account` is also required, even if `select_hold_control` is not
 declared. The checks admit a run before adding spares, without pinning an account,
 then send the exhausted account's evidence as the runner.
 
+Implement `configure_usage_reading(account_id, limit_window, used_percent,
+observed_at_ms)` to run `continue_offer_after_usage_reset`. Without it that check is
+not applicable. A router that never uses saved resets implements it the same way and
+passes by holding. In the other checks the refusal is always newer than the readings
+the fixtures supply, so fixture hooks must not deliver a reading later.
+
 | Check | Rule (CONTRACT §9.1.1) |
 |---|---|
 | `continue_account_decision_preserves_route` | Without selection, continue from the admission answer's `reason.decision_id` and offer a spare eligible for the same provider, model and auth method |
@@ -539,7 +545,8 @@ then send the exhausted account's evidence as the runner.
 | `continue_account_decision_chain` | After recording the first switch, continue again from its offered decision under the original admission, retaining provider, model and auth method |
 | `continue_signed_out` | With `account_continue_signed_out`, offer a same-provider/auth/model spare, never the signed-out account; fresh admissions exclude its credential; without a spare, hold or refuse |
 | `continue_signed_out_undeclared_refuses_window` | With only `account_continue`, refuse `signed_out` as `invalid_request` naming `exhausted.limit_window` |
-| `continue_offer_excludes_exhausted_account` | Never offer the exhausted account |
+| `continue_offer_excludes_exhausted_account` | Never offer the exhausted account while no later reading shows a reset |
+| `continue_offer_after_usage_reset` | With no other account, never offer the exhausted one on a reading that is older than the refusal or more than half used; on a later reading at most half used, an offer of it is accepted and not required |
 | `continue_offer_preserves_provider` | The credential's provider is unchanged |
 | `continue_offer_preserves_auth_method` | The credential's auth method is unchanged |
 | `continue_offer_preserves_model` | The credential can serve the original model |

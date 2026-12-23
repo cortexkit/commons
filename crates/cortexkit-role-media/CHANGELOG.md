@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.2.3
+
+- Contract: the provider itself keeps the person's media rule (new rule
+  `media.privacy.enforced`). A remote engine for a kind the person keeps local
+  is refused with permanent `privacy_local_only`, before routing admission,
+  spend, vendor call or stored row. A caller's own check only spares the person
+  that refusal.
+- Add `errors::PRIVACY_LOCAL_ONLY` and the refusal builder
+  `errors::privacy_local_only`, and the refusal's vector in `refusals.json`.
+
 ## 0.2.2
 
 - Types for `openai_live`: `CallProtocol::OpenAiLive`; `TokenRequest` gains

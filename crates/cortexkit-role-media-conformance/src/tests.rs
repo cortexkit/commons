@@ -1,6 +1,7 @@
 mod fake;
 mod gemini_live;
 mod openai_live;
+mod privacy;
 mod stream_realtime;
 mod usage_feed;
 
@@ -12,6 +13,7 @@ use crate::{
     subject::*,
 };
 use async_trait::async_trait;
+use cortexkit_role_media::{bias::MediaPrivacy, describe::Kind};
 use fake::Fake;
 use serde_json::{json, Value};
 const CONTRACT: &str = include_str!("../../cortexkit-role-media/CONTRACT.md");
@@ -34,8 +36,8 @@ async fn media_kit_full_featured_case_count() {
         passed += 1;
     }
     assert_eq!(
-        passed, 117,
-        "100 existing, eight Gemini Live and nine openai_live cases"
+        passed, 121,
+        "100 existing, eight Gemini Live, nine openai_live and four privacy cases"
     );
 }
 
@@ -75,8 +77,8 @@ async fn media_kit_fixed_catalog_non_stream_cases() {
         assert_eq!(engines[0].kind.as_str(), "transcribe", "{case}");
         assert!(engines[0].local, "{case}");
     }
-    assert_eq!((passed, not_applicable), (21, 35));
-    assert_eq!(passed + not_applicable, 56);
+    assert_eq!((passed, not_applicable), (21, 39));
+    assert_eq!(passed + not_applicable, 60);
 }
 
 #[tokio::test]
@@ -515,6 +517,13 @@ async fn media_kit_local_remote_only_cases_are_inapplicable() {
             "local jobs do not acquire or renew routing admissions",
         ),
         (
+            &[
+                "privacy_remote_job_refused",
+                "privacy_accepted_job_repeat_and_queue",
+            ][..],
+            "the person's media rule never refuses a local job",
+        ),
+        (
             &["renewal_lapse_ends_work"][..],
             "local jobs have no routing admission lease to lapse",
         ),
@@ -785,6 +794,11 @@ async fn media_kit_core_default_hooks_fail_by_name() {
         (
             "configure_pack",
             s.configure_pack("agent", "bias", json!({})).await,
+        ),
+        (
+            "configure_media_rule",
+            s.configure_media_rule(Kind::Image, MediaPrivacy::LocalOnly)
+                .await,
         ),
         (
             "script_engine",

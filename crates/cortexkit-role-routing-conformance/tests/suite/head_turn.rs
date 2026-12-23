@@ -29,6 +29,7 @@ async fn account_head_turn_faulty_routers_fail_by_name() {
     for (fault, expected) in [
         ("account_head_turn_runner", CASES[0]),
         ("account_head_turn_not_counted", CASES[0]),
+        ("account_head_turn_unknown_wait", CASES[0]),
         ("account_head_turn_non_runner", CASES[1]),
     ] {
         let subject = FakeSubject::new(Defects {
@@ -42,4 +43,15 @@ async fn account_head_turn_faulty_routers_fail_by_name() {
             report.outcome(expected)
         );
     }
+}
+
+#[tokio::test]
+async fn account_head_turn_may_wait_for_a_saved_reset() {
+    let subject = FakeSubject::new(Defects {
+        extension: Some("account_head_turn_saved_reset"),
+        ..Defects::default()
+    });
+    let report = run_suite(&subject).await;
+    assert_eq!(report.verdict, SuiteVerdict::Passed, "{}", report.render());
+    assert_eq!(report.outcome(CASES[0]), Some(&CheckOutcome::Passed));
 }

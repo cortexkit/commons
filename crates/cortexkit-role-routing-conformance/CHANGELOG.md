@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.12.9
+
+- Pin routing 0.10.5.
+- `account_head_turn_runner` accepts a head turn that waits for a saved reset
+  (`concurrency_full` with `waiting_for: "saved_reset"` and a future
+  `reset_at_ms`). A head turn refused for full places still fails.
+- New check `continue_offer_after_usage_reset`: only a reading taken after the
+  refusal that shows the window at most half used may bring the exhausted
+  account back into an offer. The new hook `configure_usage_reading` supplies
+  the readings; its default makes the check not applicable, so adapters and
+  routers without saved resets need no change.
+- The other continuation checks date the refusal after their fixtures, so a
+  reading a fixture supplies never counts as a later one.
+
 ## 0.12.8
 
 - Pin routing 0.10.4 for the `consumer_descriptions` contract. The priority

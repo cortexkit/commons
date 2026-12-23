@@ -124,6 +124,27 @@ pub fn protocol_unsupported(protocol: &CallProtocol, model: &str) -> Refusal {
         ])),
     )
 }
+
+/// The person allows only local engines for this kind of media and the engine
+/// that would run is remote (`media.privacy.enforced`).
+pub const PRIVACY_LOCAL_ONLY: &str = "privacy_local_only";
+
+/// The refusal a provider gives instead of sending media off the person's
+/// devices. A queued job whose rule became stricter before its request went out
+/// fails with the same code, class and message.
+///
+/// It is permanent, because only the person can change the rule, and it carries
+/// no members. The message is written to be shown to that person, so it names
+/// neither the engine nor the setting's wire value.
+pub fn privacy_local_only() -> Refusal {
+    Refusal::new(
+        PRIVACY_LOCAL_ONLY.into(),
+        "Your privacy settings keep this on your devices, so it was not sent to an online service"
+            .into(),
+        RefusalDetail::new(RefusalClass::Permanent),
+    )
+}
+
 /// Refusal for a missing or malformed `offer_sdp` on an `openai_live` call
 /// (`media.realtime.offer`). It never quotes the offer.
 pub fn offer_sdp_invalid() -> Refusal {

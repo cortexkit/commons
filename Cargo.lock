@@ -1125,7 +1125,7 @@ dependencies = [
 
 [[package]]
 name = "cortexkit-role-media"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "base64 0.22.1",
  "cortexkit-role-budget",
@@ -1137,7 +1137,7 @@ dependencies = [
 
 [[package]]
 name = "cortexkit-role-media-conformance"
-version = "0.2.19"
+version = "0.2.20"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -1150,7 +1150,7 @@ dependencies = [
 
 [[package]]
 name = "cortexkit-role-routing"
-version = "0.10.4"
+version = "0.10.5"
 dependencies = [
  "cortexkit-role-budget",
  "cortexkit-role-llm-runner 0.10.64",
@@ -1164,7 +1164,7 @@ dependencies = [
 
 [[package]]
 name = "cortexkit-role-routing-conformance"
-version = "0.12.8"
+version = "0.12.9"
 dependencies = [
  "async-trait",
  "cortexkit-role-llm-runner 0.10.64",

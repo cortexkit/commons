@@ -6,7 +6,9 @@ use crate::{
 use async_trait::async_trait;
 use base64::{engine::general_purpose::STANDARD, Engine as _};
 use cortexkit_role_media::{
-    describe::Engine,
+    bias::MediaPrivacy,
+    describe::{Engine, Kind},
+    errors::{privacy_local_only, Failure},
     jobs::{check_input, JobInput},
 };
 use serde_json::{json, Value};
@@ -71,10 +73,19 @@ struct State {
     usage_reads: usize,
     seeded_entries: usize,
     refused_submit_fields: Vec<String>,
+    /// Only the kinds the person keeps local; the fixture's own default allows
+    /// remote engines.
+    local_only: BTreeSet<Kind>,
+    no_media_rule: bool,
 }
 impl Fake {
     pub(super) fn without_usage_feed(mut self) -> Self {
         self.state.get_mut().unwrap().no_usage_feed = true;
+        self
+    }
+    /// An adapter that can't set the person's media rule.
+    pub(super) fn without_media_rule(mut self) -> Self {
+        self.state.get_mut().unwrap().no_media_rule = true;
         self
     }
     pub(super) fn with_feed_identity(mut self) -> Self {
@@ -189,6 +200,20 @@ impl State {
         self.engines
             .iter()
             .any(|e| e.local && req["kind"] == e.kind.as_str() && req["model"] == e.model)
+    }
+    /// Refuse a remote engine for a kind the person keeps local.
+    fn check_media_rule(&self, kind: Kind, model: &Value) -> SubjectResult<()> {
+        let remote = self
+            .engines
+            .iter()
+            .any(|e| !e.local && *model == e.model.as_str());
+        if remote && self.local_only.contains(&kind) {
+            return Err(SubjectError::refused(json!(privacy_local_only())));
+        }
+        Ok(())
+    }
+    fn check_job_rule(&self, req: &Value) -> SubjectResult<()> {
+        self.check_media_rule(Kind::new(req["kind"].as_str().unwrap_or("")), &req["model"])
     }
     fn observe(&self, job: &Job, kind: &str) -> SubjectResult<()> {
         if self.local_job(&job.request) {
@@ -344,6 +369,11 @@ impl State {
         if j.state == "queued" {
             if self.held.contains(&model) {
                 return Ok(());
+            }
+            if self.check_job_rule(&j.request).is_err() && !self.fault("privacy_queued_job_runs") {
+                let refusal = privacy_local_only();
+                let failure = Failure::new(refusal.code, refusal.detail.class, refusal.message);
+                return self.end(id, j, "failed", Some(json!(failure)));
             }
             j.state = "running".into();
             j.active = true;
@@ -697,6 +727,12 @@ impl State {
             let mut e = refuse("input_too_large", Some("input.audio"));
             e.refusal.as_mut().unwrap()["detail"]["limit"] = json!("max_input_bytes");
             return Err(e);
+        }
+        if self.fault("privacy_refuses_after_admission") {
+            self.admit("too-early", &req, 1)?;
+        }
+        if !self.fault("privacy_ignored") {
+            self.check_job_rule(&req)?;
         }
         let id = self.id("job");
         let pin = self.admit(&id, &req, 1)?;
@@ -1206,6 +1242,18 @@ impl MediaSubject for Fake {
             .extra
             .packs
             .insert((agent_id.into(), purpose.into()), pack);
+        Ok(())
+    }
+    async fn configure_media_rule(&self, kind: Kind, rule: MediaPrivacy) -> SubjectResult<()> {
+        let mut st = self.state.lock().unwrap();
+        if st.no_media_rule {
+            return Err(SubjectError::unsupported("configure_media_rule"));
+        }
+        if rule == MediaPrivacy::LocalOnly {
+            st.local_only.insert(kind);
+        } else {
+            st.local_only.remove(&kind);
+        }
         Ok(())
     }
     async fn open_stream(&self, p: &str, first: Value) -> SubjectResult<()> {

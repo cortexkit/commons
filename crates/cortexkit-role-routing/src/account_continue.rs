@@ -9,7 +9,7 @@ use crate::{
     account::{ADMISSION_ID_MAX_CHARS, CONVERSATION_KEY_MAX_CHARS},
     capabilities,
     describe::RoleDescribe,
-    errors::Refusal,
+    errors::{Refusal, RefusalCode, WAITING_FOR, WAITING_FOR_SAVED_RESET},
     limits::ResolvedLimits,
     members::Members,
 };
@@ -145,6 +145,10 @@ impl ContinueRequest {
 /// One reservation, linked to the previous decision for pricing and task records.
 /// The first `route.report` under the offered decision marks it used; otherwise
 /// the router releases it at `valid_until_ms`.
+///
+/// The offer can name the account the run is already on: a reading taken after
+/// the refusal showed the exhausted window at most half used, so the limit was
+/// reset early. A runner accepts it like any other offer.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct ContinueOffer {
@@ -202,6 +206,29 @@ impl ContinueHold {
     pub fn with_until_ms(mut self, until_ms: u64) -> Self {
         self.until_ms = Some(until_ms);
         self
+    }
+
+    /// Hold a continuation for a few seconds while a saved reset of a usage
+    /// limit is being used. The runner keeps the run and asks again at
+    /// `until_ms` with a new `selection_id`. `until_ms` is at least one second
+    /// ahead.
+    pub fn saved_reset(until_ms: u64) -> Self {
+        Self::new(
+            RefusalCode::AccountPoolExhausted.as_str(),
+            serde_json::json!({ (WAITING_FOR): WAITING_FOR_SAVED_RESET }),
+        )
+        .with_until_ms(until_ms)
+    }
+
+    /// What an `account_pool_exhausted` hold waits for, if it says so: usually
+    /// [`WAITING_FOR_SAVED_RESET`]. Use it only to tell a person why the run
+    /// waits; the runner treats the hold as any other whatever this returns. An
+    /// unknown value is returned as it came, and a member that is not a string
+    /// reads as absent.
+    pub fn waiting_for(&self) -> Option<&str> {
+        (self.routing_code == RefusalCode::AccountPoolExhausted.as_str())
+            .then(|| self.detail.get(WAITING_FOR).and_then(Value::as_str))
+            .flatten()
     }
 
     /// Hold a continuation at a user-set budget limit rather than account quota.
@@ -328,7 +355,6 @@ fn parse_exhausted(value: &Value, describe: &RoleDescribe) -> Result<ExhaustedAc
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::errors::RefusalCode;
     use serde_json::json;
 
     #[test]

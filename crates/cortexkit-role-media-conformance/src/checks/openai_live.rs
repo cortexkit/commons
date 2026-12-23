@@ -23,7 +23,7 @@ pub(super) fn engines(model: &str) -> Vec<Engine> {
 
 /// A complete synthetic WebRTC offer. Its only address is from the
 /// documentation range 192.0.2.0/24; `tag` makes offers differ.
-fn offer(tag: &str) -> String {
+pub(super) fn offer(tag: &str) -> String {
     format!(
         "v=0\r\no=- {tag} 1 IN IP4 192.0.2.1\r\ns=kit-offer\r\nt=0 0\r\n\
          m=audio 9 UDP/TLS/RTP/SAVPF 111\r\nc=IN IP4 192.0.2.1\r\n\

@@ -1,7 +1,10 @@
 //! Adapter controls. Hook errors must not be converted into wire refusals.
 
 use async_trait::async_trait;
-use cortexkit_role_media::describe::Engine;
+use cortexkit_role_media::{
+    bias::MediaPrivacy,
+    describe::{Engine, Kind},
+};
 use serde_json::Value;
 
 use crate::peers::{RecordingRoutingPeer, RecordingVendor};
@@ -312,6 +315,15 @@ pub trait MediaSubject: Send + Sync {
         _pack: Value,
     ) -> SubjectResult<()> {
         Err(SubjectError::unsupported("configure_pack"))
+    }
+    /// Set the person's media rule for one kind, where the provider reads it to
+    /// enforce `media.privacy.enforced`. It holds for every agent and caller, and
+    /// a queued job must see a change made while it waits. Setting a context pack
+    /// is not enough, because a pack only tells callers about the rule.
+    ///
+    /// The default can't set it, which makes the privacy cases inapplicable.
+    async fn configure_media_rule(&self, _kind: Kind, _rule: MediaPrivacy) -> SubjectResult<()> {
+        Err(SubjectError::unsupported("configure_media_rule"))
     }
     async fn script_engine(&self, _model: &str, _script: Script) -> SubjectResult<()> {
         Err(SubjectError::unsupported("script_engine"))

@@ -17,7 +17,7 @@ use cortexkit_role_routing::{
     errors::{
         AccountHoldDetail, AccountUnservableDetail, ConsumerNotOwnedDetail, FieldDetail,
         NoRouteDetail, NoRouteReason, PinUnavailableDetail, Refusal, RefusalCode,
-        RoutingAmbiguousDetail, UnknownConsumerDetail, CONSUMER_CODES,
+        RoutingAmbiguousDetail, UnknownConsumerDetail, CONSUMER_CODES, WAITING_FOR_SAVED_RESET,
     },
     observe::{parse_account_observe_request, AccountObserveAnswer, AccountObserveRequest},
     parse_consumer_declarations,
@@ -230,6 +230,29 @@ fn continuation_samples_round_trip_and_pin_identical_retry() {
         let answer: ContinueAnswer = serde_json::from_value(case["answer"].clone()).unwrap();
         assert_eq!(serde_json::to_value(answer).unwrap(), case["answer"]);
     }
+    let waiting = cases(&vectors, "answers")
+        .iter()
+        .find(|case| name(case) == "hold_waiting_for_saved_reset")
+        .expect("no continuation vector waits for a saved reset");
+    assert_eq!(
+        json!(ContinueAnswer::Hold(ContinueHold::saved_reset(
+            1900000005000
+        ))),
+        waiting["answer"]
+    );
+    let reopened = &vectors["reopened_account"];
+    let request = parse_continue_request(&reopened["params"], &describe).unwrap();
+    let ContinueAnswer::Offer(offer) = serde_json::from_value(reopened["answer"].clone()).unwrap()
+    else {
+        panic!("the reopened account is offered");
+    };
+    assert_eq!(offer.account, request.exhausted.account);
+    assert_eq!(offer.credential_id, request.exhausted.credential_id);
+    assert_eq!(
+        json!(ContinueAnswer::Offer(offer.clone())),
+        reopened["answer"]
+    );
+    assert_ne!(offer.decision_id, request.previous_decision_id);
     let retries = vectors["same_id_retry"].as_array().unwrap();
     assert_eq!(retries.len(), 2);
     assert_eq!(retries[0], retries[1]);
@@ -735,6 +758,7 @@ fn every_refusal_code_has_a_vector() {
     let file = load("refusals.json");
     let spend_limit = load("account-spend-limit.json");
     let mut seen = Vec::new();
+    let mut waits_for_reset = false;
     for case in cases(&file, "refusals")
         .iter()
         .chain(cases(&spend_limit, "refusals"))
@@ -760,6 +784,12 @@ fn every_refusal_code_has_a_vector() {
             _ => None,
         };
         assert_eq!(refusal.limit_window(), expected_window, "{name}");
+        let expected_waiting = match name {
+            "no_route_waiting_for_saved_reset" => Some(WAITING_FOR_SAVED_RESET),
+            _ => None,
+        };
+        assert_eq!(refusal.waiting_for(), expected_waiting, "{name}");
+        waits_for_reset |= expected_waiting.is_some();
         let ops: Vec<&str> = case["ops"]
             .as_array()
             .unwrap()
@@ -810,6 +840,7 @@ fn every_refusal_code_has_a_vector() {
         );
         seen.push(refusal.code.as_str().to_owned());
     }
+    assert!(waits_for_reset, "no vector waits for a saved reset");
     for code in RefusalCode::KNOWN {
         assert!(seen.iter().any(|seen| seen == code), "no vector for {code}");
     }
