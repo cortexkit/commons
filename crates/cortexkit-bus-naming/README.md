@@ -169,5 +169,15 @@ recipient, not from the hub read grant.
 Both vault buckets disable rollup headers: a stream-wide rollup from any
 writer could otherwise remove records outside its own keys.
 
+Files that wait for another computer lie in the `cuts` object store. `HubFile`
+builds their subjects, `$O.cuts.C.<sender>.<receiver>.<id>` for the content and
+`$O.cuts.M.<sender>.<receiver>.<id>` for the description. A computer writes only
+below its own id and writes each file once. To delete a file, its sender or its
+receiver sends an empty request to
+`hubcuts.release.<own id>.<sender>.<receiver>.<id>`. The hub's message bus
+answers `{"released":true}`, also when the file is already gone, or
+`{"error":{"code":"invalid_release"|"release_failed","message":"…"}}`. Without an
+answer, ask again later. Files that nobody releases are dropped after 7 days.
+
 The bus module owns the box-account import/export rows; they are not described
 by this crate.

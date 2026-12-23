@@ -66,6 +66,10 @@ pub const HUB_PLEXUS_EVENTS_STREAM: &str = "HUB_PLEXUS_EVENTS";
 pub const HUB_PLEXUS_EVENTS_SUBJECT: &str = "ck.fleet.plexus.events.>";
 pub const CUTS_BUCKET: &str = "cuts";
 pub const CUTS_STREAM: &str = "OBJ_cuts";
+/// The hub's message bus answers release requests here, see [`HubFile::release_subject`].
+const CUTS_RELEASE_PREFIX: &str = "hubcuts.release";
+/// The subscription for every release request.
+pub const CUTS_RELEASE_SUBJECT: &str = "hubcuts.release.*.*.*.*";
 
 const VAULT_SHARED_LOGINS_MAX_MESSAGE_SIZE: i32 = 256 * 1024;
 const VAULT_SYNCED_ITEMS_MAX_MESSAGE_SIZE: i32 = 256 * 1024;
@@ -217,6 +221,121 @@ impl fmt::Display for HubName {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(self.as_str())
     }
+}
+
+/// One file in the hub's object store [`CUTS_BUCKET`]. Its subjects begin with the
+/// computer that writes it, because each computer may write only below its own id.
+///
+/// A file is written once: a sender that starts again takes a new id.
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
+pub struct HubFile {
+    sender: BoxId,
+    receiver: BoxId,
+    id: String,
+}
+
+/// The file id or the release subject has the wrong form, or the releasing
+/// computer is neither the file's sender nor its receiver.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct InvalidHubFile(&'static str);
+
+impl fmt::Display for InvalidHubFile {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.0)
+    }
+}
+
+impl std::error::Error for InvalidHubFile {}
+
+impl HubFile {
+    /// `id` has 16 to 64 characters of `[A-Za-z0-9_-]` and must be hard to guess.
+    pub fn new(sender: BoxId, receiver: BoxId, id: &str) -> Result<Self, InvalidHubFile> {
+        let valid = (16..=64).contains(&id.len())
+            && id
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'));
+        if !valid {
+            return Err(InvalidHubFile(
+                "a file id has 16 to 64 letters, digits, hyphens or underscores",
+            ));
+        }
+        Ok(Self {
+            sender,
+            receiver,
+            id: id.to_owned(),
+        })
+    }
+
+    pub fn sender(&self) -> &BoxId {
+        &self.sender
+    }
+
+    pub fn receiver(&self) -> &BoxId {
+        &self.receiver
+    }
+
+    pub fn id(&self) -> &str {
+        &self.id
+    }
+
+    pub fn content_subject(&self) -> String {
+        format!("$O.{CUTS_BUCKET}.C.{}", self.tail())
+    }
+
+    pub fn description_subject(&self) -> String {
+        format!("$O.{CUTS_BUCKET}.M.{}", self.tail())
+    }
+
+    /// Where `releaser` asks the hub to delete the file: a request with an empty
+    /// body. Only the sender and the receiver may ask.
+    pub fn release_subject(&self, releaser: &BoxId) -> Result<String, InvalidHubFile> {
+        self.check_releaser(releaser)?;
+        Ok(format!("{CUTS_RELEASE_PREFIX}.{releaser}.{}", self.tail()))
+    }
+
+    /// The file that a release request names, and the computer that asks.
+    pub fn parse_release(subject: &str) -> Result<(Self, BoxId), InvalidHubFile> {
+        const FORM: InvalidHubFile = InvalidHubFile(
+            "a release subject is hubcuts.release.<releaser>.<sender>.<receiver>.<id>",
+        );
+        let tokens: Vec<_> = subject
+            .strip_prefix(CUTS_RELEASE_PREFIX)
+            .and_then(|rest| rest.strip_prefix('.'))
+            .ok_or(FORM)?
+            .split('.')
+            .collect();
+        let [releaser, sender, receiver, id] = tokens[..] else {
+            return Err(FORM);
+        };
+        let computer = |token| BoxId::parse(token).map_err(|_| FORM);
+        let file = Self::new(computer(sender)?, computer(receiver)?, id)?;
+        let releaser = computer(releaser)?;
+        file.check_releaser(&releaser)?;
+        Ok((file, releaser))
+    }
+
+    fn check_releaser(&self, releaser: &BoxId) -> Result<(), InvalidHubFile> {
+        if releaser == &self.sender || releaser == &self.receiver {
+            Ok(())
+        } else {
+            Err(InvalidHubFile(
+                "only a file's sender or receiver may release it",
+            ))
+        }
+    }
+
+    fn tail(&self) -> String {
+        format!("{}.{}.{}", self.sender, self.receiver, self.id)
+    }
+}
+
+/// What one computer may publish for the hub's files.
+fn hub_file_subjects(box_id: &BoxId) -> [String; 3] {
+    [
+        format!("$O.{CUTS_BUCKET}.C.{box_id}.>"),
+        format!("$O.{CUTS_BUCKET}.M.{box_id}.>"),
+        format!("{CUTS_RELEASE_PREFIX}.{box_id}.>"),
+    ]
 }
 
 fn is_lowercase_hex(value: &str, len: usize) -> bool {
@@ -405,17 +524,14 @@ pub fn hub_plexus_events_stream() -> HubStreamSpec {
 }
 
 pub fn residence_bucket(hub: HubKind) -> KvBucketSpec {
-    let mut spec = hub_kv_bucket(
+    hub_kv_bucket(
         hub,
         StreamKind::KvResidence,
         RESIDENCE_BUCKET,
         RESIDENCE_STREAM,
         16 * 1024,
         64 * MIB,
-    );
-    // Residence uses KV purge markers, which require subject rollup.
-    spec.backing_stream.allow_rollup_hdrs = true;
-    spec
+    )
 }
 
 /// Stores sealed shared logins under `{home}.{member}`, both canonical [`BoxId`]s.
@@ -555,9 +671,7 @@ pub fn cuts_object_store() -> HubStreamSpec {
     stream.max_age = HOUR * 24 * 7;
     stream.discard = DiscardPolicy::New;
     let mut spec = HubStreamSpec::new(stream);
-    // Match async-nats 0.50.0's object-store creation settings: puts and deletes
-    // replace their metadata using subject rollups.
-    spec.allow_rollup_hdrs = true;
+    // Rollup stays off, as for the buckets: each file is written once.
     spec.allow_direct = true;
     spec
 }
@@ -629,12 +743,12 @@ pub fn leaf_user_grant(box_id: &BoxId, hub_name: &HubName) -> LeafUserGrant {
         format!("{HUB_API_PREFIX}.$KV.{FLEET_RECORDS_BUCKET}.setting.*"),
         format!("{HUB_API_PREFIX}.$KV.{FLEET_RECORD_RESULTS_BUCKET}.*.{box_id}"),
         format!("{HUB_API_PREFIX}.$KV.{PLEXUS_WATCHES_BUCKET}.>"),
-        format!("$O.{CUTS_BUCKET}.>"),
         IDLOG_SUBJECT.to_owned(),
         HUB_ROOMS_SUBJECT.to_owned(),
         HUB_MEMORY_SUBJECT.to_owned(),
         HUB_PLEXUS_EVENTS_SUBJECT.to_owned(),
     ]);
+    publish.extend(hub_file_subjects(box_id));
     for stream in [
         HUB_IDLOG_STREAM,
         HUB_ROOMS_STREAM,
@@ -678,8 +792,6 @@ pub fn leaf_user_grant(box_id: &BoxId, hub_name: &HubName) -> LeafUserGrant {
             publish.push(format!("{HUB_API_PREFIX}.{suffix}"));
         }
     }
-    // Releasing an object purges its chunks; the other shared streams get no purge.
-    publish.push(format!("{HUB_API_PREFIX}.STREAM.PURGE.{CUTS_STREAM}"));
     LeafUserGrant::new(
         publish,
         vec![
@@ -746,12 +858,13 @@ pub fn hub_module_grant(box_id: &BoxId, module_id: &str) -> Option<HubUserGrant>
         ),
         HUB_CUTS_MODULE => (
             &[CUTS_STREAM],
-            vec![
-                format!("$O.{CUTS_BUCKET}.>"),
-                format!("{HUB_API_PREFIX}.STREAM.MSG.GET.{CUTS_STREAM}"),
-                format!("{HUB_API_PREFIX}.STREAM.PURGE.{CUTS_STREAM}"),
-                format!("$JS.FC.{CUTS_STREAM}.*.*"),
-            ],
+            hub_file_subjects(box_id)
+                .into_iter()
+                .chain([
+                    format!("{HUB_API_PREFIX}.STREAM.MSG.GET.{CUTS_STREAM}"),
+                    format!("$JS.FC.{CUTS_STREAM}.*.*"),
+                ])
+                .collect(),
         ),
         HUB_VAULT_MODULE => (
             &[

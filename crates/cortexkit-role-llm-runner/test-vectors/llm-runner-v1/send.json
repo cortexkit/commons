@@ -144,6 +144,14 @@
       }
     },
     {
+      "name": "still waiting when the conversation moved to another session",
+      "admitted": false,
+      "reply": {
+        "state": "not_delivered",
+        "reason": "session_moved"
+      }
+    },
+    {
       "name": "no credential from the reloading vault within five minutes, so the run never started",
       "admitted": false,
       "reply": {
