@@ -1,4 +1,4 @@
-//! The `display_reasoning` display fact (CONTRACT §4.2, §4.7, §9.29.6, §9.31).
+//! Tests for the `display_reasoning` display fact in `CONTRACT.md` (§4.2, §4.7, §9.29.6 and §9.31).
 
 use cortexkit_role_llm_runner::{
     display::{self, DisplayPart, DisplayRow, Limits, ProjectionFacts},

@@ -7,7 +7,7 @@
   served body doesn't hold: reasoning a host stores outside the body (such as a
   `gemini-steps` `model` step's reasoning, with `part: "thought"` and
   `before: 0`), or reasoning an imported reply couldn't keep a usable signature
-  for (`part: "left_out:N"`, CONTRACT §4.2, §9.29.6). Readers ask for it with
+  for (`part: "left_out:N"`, in this crate's `CONTRACT.md` §4.2 and §9.29.6). Readers ask for it with
   `include_display_facts` on a reply; each item's `part` is a unique non-index
   key that no stored part has, `text` is non-empty, and `before` never falls and
   stays within the stored part count (`ReadMessage::check_display_reasoning`).
