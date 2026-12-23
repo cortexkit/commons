@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.10.59
+
+- §9.31.6: a closed row names its parts as Model Runner's own rows do in the
+  same operation: `"0"` in `session.entries`, `"m7#0"` in `session.read` and
+  `session.history` (`sealed_history.part_ids`). The text said `"0"` everywhere.
+- §9.7.1.1: the marks that a runner derives for the head or tail of a host
+  frame stay out of a move package's `facts`.
+
 ## 0.10.58
 
 - §9.31.6: in `session.entries`, a closed row's `delivered` list carries only

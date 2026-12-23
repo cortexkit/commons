@@ -923,6 +923,97 @@ fn paths_and_unix_permissions_follow_the_contract() {
     }
 }
 
+#[cfg(unix)]
+fn unix_mode(path: &Path) -> u32 {
+    use std::os::unix::fs::PermissionsExt;
+    fs::metadata(path)
+        .unwrap_or_else(|error| panic!("stat {}: {error}", path.display()))
+        .permissions()
+        .mode()
+        & 0o777
+}
+
+/// Module segment logs: `<temp>/a/b/logs` leaves `a`, `b` and `logs` at 0700,
+/// and an existing 0755 folder above `logs` keeps 0755.
+#[cfg(unix)]
+#[test]
+fn segment_logs_create_missing_parents_owner_only_and_keep_existing_modes() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let temp = TempDir::new().expect("temp dir");
+    let logs = temp.path().join("a").join("b").join("logs");
+    let capture = CaptureWriter::default();
+    let (layer, handle) = build_test_layer(config(logs.clone(), "insula"), &capture);
+    let dispatcher = dispatch(layer);
+    tracing::dispatcher::with_default(&dispatcher, || tracing::info!("x"));
+    assert!(fs::metadata(handle.path()).unwrap().is_file());
+    for dir in [&temp.path().join("a"), &temp.path().join("a/b"), &logs] {
+        assert_eq!(unix_mode(dir), 0o700, "{} mode", dir.display());
+    }
+
+    let existing = TempDir::new().expect("second temp dir");
+    let a = existing.path().join("a");
+    fs::create_dir_all(&a).unwrap();
+    fs::set_permissions(&a, fs::Permissions::from_mode(0o755)).unwrap();
+    let logs = a.join("b").join("logs");
+    let capture = CaptureWriter::default();
+    let (layer, handle) = build_test_layer(config(logs.clone(), "insula"), &capture);
+    let dispatcher = dispatch(layer);
+    tracing::dispatcher::with_default(&dispatcher, || tracing::info!("x"));
+    assert!(fs::metadata(handle.path()).unwrap().is_file());
+    assert_eq!(unix_mode(&a), 0o755, "existing 0755 ancestor was changed");
+    assert_eq!(unix_mode(&a.join("b")), 0o700);
+    assert_eq!(unix_mode(&logs), 0o700);
+}
+
+/// LineSink's parent folders follow the same rule: every missing folder is
+/// created 0700, an existing ancestor keeps 0755, and an already-existing last
+/// folder keeps its mode because `LineSink` does not enforce it.
+#[cfg(unix)]
+#[test]
+fn line_sink_creates_missing_parents_owner_only_and_keeps_existing_modes() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let temp = TempDir::new().expect("temp dir");
+    let path = temp
+        .path()
+        .join("a")
+        .join("b")
+        .join("logs")
+        .join("child.log");
+    let mut sink = LineSink::open(&path, Retention::default()).expect("open line sink");
+    sink.write_line(b"hello").expect("write line");
+    assert_eq!(fs::read(&path).unwrap(), b"hello\n");
+    for dir in [
+        &temp.path().join("a"),
+        &temp.path().join("a/b"),
+        &temp.path().join("a/b/logs"),
+    ] {
+        assert_eq!(unix_mode(dir), 0o700, "{} mode", dir.display());
+    }
+
+    let existing = TempDir::new().expect("second temp dir");
+    let a = existing.path().join("a");
+    fs::create_dir_all(&a).unwrap();
+    fs::set_permissions(&a, fs::Permissions::from_mode(0o755)).unwrap();
+    let path = a.join("b").join("logs").join("child.log");
+    drop(LineSink::open(&path, Retention::default()).expect("open under existing 0755 ancestor"));
+    assert_eq!(unix_mode(&a), 0o755, "existing 0755 ancestor was changed");
+    assert_eq!(unix_mode(&a.join("b")), 0o700);
+    assert_eq!(unix_mode(&a.join("b/logs")), 0o700);
+
+    let existing_last = existing.path().join("already");
+    fs::create_dir_all(&existing_last).unwrap();
+    fs::set_permissions(&existing_last, fs::Permissions::from_mode(0o755)).unwrap();
+    let path = existing_last.join("child.log");
+    drop(LineSink::open(&path, Retention::default()).expect("open in existing logs folder"));
+    assert_eq!(
+        unix_mode(&existing_last),
+        0o755,
+        "existing LineSink folder changed"
+    );
+}
+
 #[test]
 #[cfg(feature = "store-paths")]
 fn for_module_places_segments_under_the_module_data_dir() {

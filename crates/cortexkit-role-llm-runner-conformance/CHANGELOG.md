@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.19.63
+
+- Built with `cortexkit-role-llm-runner` 0.10.59. The checks are the same.
+
 ## 0.19.62
 
 - Require `cortexkit-role-llm-runner` 0.10.58. No check changed.

@@ -455,6 +455,70 @@ fn open_scratch_prepares_a_replacement_under_the_held_lease() {
     assert_eq!(value(&live), 2);
 }
 
+/// A second live database of the same module can share the store's one lock:
+/// `open_scratch` opens the second file, then `open_live` opens the store's own
+/// file on the same lease, which both stores keep held until both are dropped.
+#[test]
+fn open_scratch_holds_a_second_live_database_under_one_lease() {
+    let db = TestDb::new();
+    let second_path = db.root.join("second.db");
+    let options = SqliteOpenOptions::default();
+
+    let lease = acquire_store_lease(&db.descriptor).unwrap();
+    let leases = lease_files(&db.root);
+    let second = lease
+        .open_scratch(&second_path, options)
+        .expect("open second live database");
+    let live = lease.open_live(options).expect("open store's own database");
+    assert_eq!(second.epoch(), live.epoch());
+    assert_eq!(
+        lease_files(&db.root),
+        leases,
+        "both files must share the one lease file"
+    );
+
+    live.migrate("live", &POINTS_V2[..1]).unwrap();
+    second.migrate("second", &POINTS_V2[..1]).unwrap();
+    live.with_conn(|conn| conn.execute("UPDATE points SET value = 11", []))
+        .unwrap();
+    second
+        .with_conn(|conn| conn.execute("UPDATE points SET value = 22", []))
+        .unwrap();
+    assert_eq!(value(&live), 11);
+    assert_eq!(value(&second), 22);
+
+    expect_lease_error(
+        open_sqlite(&db.descriptor),
+        "open while both files are open",
+    );
+    expect_lease_error(
+        acquire_store_lease(&db.descriptor),
+        "maintenance lease while both files are open",
+    );
+
+    // Either store alone keeps the shared lease held for the other.
+    drop(live);
+    expect_lease_error(
+        open_sqlite(&db.descriptor),
+        "open while only the second live file is still open",
+    );
+    drop(second);
+
+    let reopened_live = open_sqlite(&db.descriptor).expect("reopen the store's own file");
+    assert_eq!(value(&reopened_live), 11);
+    drop(reopened_live);
+
+    let reopened_second = rusqlite::Connection::open_with_flags(
+        &second_path,
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+    )
+    .expect("reopen the second live file");
+    let second_value: i64 = reopened_second
+        .query_row("SELECT value FROM points", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(second_value, 22, "second file kept its own committed write");
+}
+
 /// Links to the live database that a scratch open must also refuse: a
 /// symlink and a hard link. Only Unix detects hard links (by inode), so
 /// elsewhere there is nothing to add.

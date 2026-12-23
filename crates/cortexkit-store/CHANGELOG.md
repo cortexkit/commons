@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.5.7
+
+- Report SQLite damage or a non-database file (`SQLITE_CORRUPT` and
+  `SQLITE_NOTADB`, including extended result codes) as `StoreError::Damaged`
+  instead of `StoreError::Backend`. It has the same display text as `Backend`,
+  and `is_damaged()` tells it apart. Callers that handle `Backend` as a backend
+  failure should handle `Damaged` too.
+- Report a full store or a damaged file during `migrate`, including its
+  schema-version table bookkeeping, as `StoreError::StorageFull` or
+  `StoreError::Damaged` with a message that still names the migration, instead of
+  `StoreError::Migration`. Other migration failures still return
+  `StoreError::Migration`.
+- Re-export `LeaseError` from the crate root so callers can name the payload
+  type of `StoreError::Lease` without depending on `cortexkit-lease` directly.
+- Document that `StoreLease::open_scratch` can also open a second live database
+  of the same module under the store's one lease.
+
 ## 0.5.6
 
 - Add `StoreLease::open_live` to open a live SQLite writer after checking a
