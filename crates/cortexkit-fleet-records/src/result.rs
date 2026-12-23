@@ -106,7 +106,7 @@ pub fn sign<E>(
         .canonical_bytes()
         .map_err(SignError::Record)?;
     let signature = signer(&canonical).map_err(SignError::Signer)?;
-    wrap(&canonical, None, &signature, None).map_err(SignError::Record)
+    wrap(&canonical, None, &signature, None, None).map_err(SignError::Record)
 }
 
 /// Verifies a result from the key bound to its reporting machine.

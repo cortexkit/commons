@@ -6,14 +6,26 @@ use serde_json::value::RawValue;
 
 use crate::{
     crypto,
-    record::{canonical_json, MAX_PAYLOAD, MAX_RECORD},
+    record::{canonical_json, hex, MAX_PAYLOAD, MAX_RECORD},
     Computers, KeyBook, Kind, Record, Signer,
 };
 
 const DAY_MS: u64 = 24 * 60 * 60 * 1_000;
 const MAX_PAYLOAD_TEXT: usize = (MAX_PAYLOAD * 4).div_ceil(3);
-const MAX_CONTAINER: usize = MAX_RECORD + MAX_PAYLOAD_TEXT + 1_024;
 const MAX_SIGNATURE_TEXT: usize = 512;
+/// Fits 32 digests of 64 characters with their JSON punctuation and member name.
+const MAX_DIGESTS_TEXT: usize = 2_560;
+const MIN_DIGESTS: usize = 2;
+const MAX_DIGESTS: usize = 32;
+
+/// The most bytes a signed container may have, for every record kind.
+///
+/// Counts the container's whole JSON text as passed to [`verify`], including
+/// whitespace around and between its members: 16 KiB for the record, 87,382 for
+/// the base64url text of a 64 KiB payload, 2,560 for `digests`, and 1,024 for the
+/// signer, the signature and the member names. Anything that a transport or
+/// store puts around the container is not included.
+pub const MAX_CONTAINER_BYTES: usize = MAX_RECORD + MAX_PAYLOAD_TEXT + 1_024 + MAX_DIGESTS_TEXT;
 pub(crate) const CLOCK_SKEW_MS: u64 = 5 * 60 * 1_000;
 
 macro_rules! refusals {
@@ -104,6 +116,10 @@ pub struct Verified {
     pub record: Record,
     pub signer: Signer,
     pub payload: Option<Vec<u8>>,
+    /// The ascending digests that the device signed together, one of them this
+    /// record's own. `None` when the signature covers this record alone. The other
+    /// digests may belong to documents that aren't fleet records.
+    pub digests: Option<Vec<String>>,
 }
 
 #[derive(Deserialize)]
@@ -114,6 +130,8 @@ struct Container<'a> {
     #[serde(default, deserialize_with = "present_signer")]
     signer: Option<Signer>,
     signature: String,
+    #[serde(default, deserialize_with = "present_digests")]
+    digests: Option<Vec<String>>,
     #[serde(default, deserialize_with = "crate::record::present")]
     payload: Option<String>,
 }
@@ -122,23 +140,41 @@ fn present_signer<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Signe
     Signer::deserialize(d).map(Some)
 }
 
+// Reads the member as a list, so a `null` is an error and not an absent member.
+fn present_digests<'de, D: serde::Deserializer<'de>>(
+    d: D,
+) -> Result<Option<Vec<String>>, D::Error> {
+    Vec::deserialize(d).map(Some)
+}
+
+/// The shape rules for a signed list, apart from the kind of the record beside it.
+fn valid_list(digests: &[String], signer: &Signer) -> bool {
+    matches!(signer, Signer::Device { .. })
+        && signer.valid()
+        && (MIN_DIGESTS..=MAX_DIGESTS).contains(&digests.len())
+        && digests.iter().all(|digest| hex(digest, 64))
+        && digests.windows(2).all(|pair| pair[0] < pair[1])
+}
+
 pub(crate) struct Decoded<'a> {
     pub record: Record,
     pub bytes: &'a [u8],
     pub signer: Option<Signer>,
     pub signature: Vec<u8>,
+    pub digests: Option<Vec<String>>,
     pub payload: Option<Vec<u8>>,
 }
 
 impl<'a> Decoded<'a> {
     pub fn from_bytes(container: &'a [u8]) -> Result<Self, Refusal> {
-        if container.len() > MAX_CONTAINER {
+        if container.len() > MAX_CONTAINER_BYTES {
             return Err(Refusal::RecordInvalid);
         }
         let Container {
             record,
             signer,
             signature,
+            digests,
             payload,
         } = serde_json::from_slice(container).map_err(|_| Refusal::RecordInvalid)?;
         if signer.as_ref().is_some_and(|signer| !signer.valid())
@@ -146,6 +182,11 @@ impl<'a> Decoded<'a> {
             || payload
                 .as_ref()
                 .is_some_and(|text| text.len() > MAX_PAYLOAD_TEXT)
+            || digests.as_ref().is_some_and(|digests| {
+                !signer
+                    .as_ref()
+                    .is_some_and(|signer| valid_list(digests, signer))
+            })
         {
             return Err(Refusal::RecordInvalid);
         }
@@ -155,6 +196,7 @@ impl<'a> Decoded<'a> {
         let record = Record::decode(bytes)?;
         if (signer.is_none() != matches!(record, Record::Result(_)))
             || (payload.is_some() && !matches!(record, Record::Grant(_) | Record::Setting(_)))
+            || (digests.is_some() && !matches!(record, Record::Grant(_)))
         {
             return Err(Refusal::RecordInvalid);
         }
@@ -163,6 +205,7 @@ impl<'a> Decoded<'a> {
             bytes,
             signer,
             signature,
+            digests,
             payload,
         })
     }
@@ -198,6 +241,38 @@ pub(crate) fn signing_envelope(canonical_record: &[u8], signer: &Signer) -> Vec<
     .expect("signing envelopes are JSON-serializable")
 }
 
+/// Builds the RFC 8785 text for one device signature over 2 to 32 digests.
+///
+/// Take each grant's digest from [`Record::canonical_digest`]. A digest may also
+/// belong to another canonical JSON document that the same card approves. The
+/// digests can come in any order: the text holds them in ascending order, as do
+/// the containers. Refuses a digest that occurs twice, an entry that isn't 64
+/// lowercase hex characters, a list that is too short or too long, and a signer
+/// that isn't a well-formed device, all as [`Refusal::RecordInvalid`].
+pub fn list_signing_input(digests: &[String], signer: &Signer) -> Result<Vec<u8>, Refusal> {
+    let mut digests = digests.to_vec();
+    digests.sort_unstable();
+    if !valid_list(&digests, signer) {
+        return Err(Refusal::RecordInvalid);
+    }
+    Ok(list_text(&digests, signer))
+}
+
+fn list_text(digests: &[String], signer: &Signer) -> Vec<u8> {
+    #[derive(Serialize)]
+    struct SignatureList<'a> {
+        digests: &'a [String],
+        kind: &'static str,
+        signer: &'a Signer,
+    }
+    serde_jcs::to_vec(&SignatureList {
+        digests,
+        kind: "signature-list/v1",
+        signer,
+    })
+    .expect("signature lists are JSON-serializable")
+}
+
 /// Packages an externally signed grant, revoke or setting. Does not verify the signature.
 pub fn encode_container(
     record: &Record,
@@ -212,13 +287,47 @@ pub fn encode_container(
     {
         return Err(Refusal::RecordInvalid);
     }
-    wrap(&record.canonical_bytes()?, Some(signer), signature, payload)
+    wrap(
+        &record.canonical_bytes()?,
+        Some(signer),
+        signature,
+        None,
+        payload,
+    )
+}
+
+/// Packages one grant of a list that a device signed once.
+///
+/// `digests` is the signed list in ascending order. Refuses a list that breaks the
+/// shape rules or stands beside another kind than a grant as
+/// [`Refusal::RecordInvalid`], and one without this record's own digest as
+/// [`Refusal::SignatureInvalid`], the codes that [`verify`] would give. Does not
+/// verify the signature.
+pub fn encode_list_container(
+    record: &Record,
+    signer: &Signer,
+    digests: &[String],
+    signature: &[u8],
+    payload: Option<&[u8]>,
+) -> Result<Vec<u8>, Refusal> {
+    if !matches!(record, Record::Grant(_))
+        || !valid_list(digests, signer)
+        || payload.is_some_and(|bytes| bytes.len() > MAX_PAYLOAD)
+    {
+        return Err(Refusal::RecordInvalid);
+    }
+    let canonical = record.canonical_bytes()?;
+    if !digests.contains(&crypto::sha256_hex(&canonical)) {
+        return Err(Refusal::SignatureInvalid);
+    }
+    wrap(&canonical, Some(signer), signature, Some(digests), payload)
 }
 
 pub(crate) fn wrap(
     canonical: &[u8],
     signer: Option<&Signer>,
     signature: &[u8],
+    digests: Option<&[String]>,
     payload: Option<&[u8]>,
 ) -> Result<Vec<u8>, Refusal> {
     if signature.len() > MAX_SIGNATURE_TEXT / 4 * 3 {
@@ -231,6 +340,8 @@ pub(crate) fn wrap(
         signer: Option<&'a Signer>,
         signature: String,
         #[serde(skip_serializing_if = "Option::is_none")]
+        digests: Option<&'a [String]>,
+        #[serde(skip_serializing_if = "Option::is_none")]
         payload: Option<String>,
     }
     let record = serde_json::from_slice(canonical).map_err(|_| Refusal::RecordInvalid)?;
@@ -238,9 +349,52 @@ pub(crate) fn wrap(
         record,
         signer,
         signature: URL_SAFE_NO_PAD.encode(signature),
+        digests,
         payload: payload.map(|bytes| URL_SAFE_NO_PAD.encode(bytes)),
     })
     .map_err(|_| Refusal::RecordInvalid)
+}
+
+/// Verifies that a device signed a list which holds `digest`.
+///
+/// For a reader of another canonical JSON document that a card approved together
+/// with grants; grants in their containers go to [`verify`]. `digest` is the
+/// lowercase SHA-256 hex that the caller computed from its document's exact bytes,
+/// and `public_key` the key registered for the device, not one that came with the
+/// document.
+///
+/// Refuses a list that breaks the shape rules, including one that isn't strictly
+/// ascending or whose signer isn't a device, as [`Refusal::RecordInvalid`]. A list
+/// without `digest`, a key that doesn't match the signer's fingerprint and a
+/// signature that doesn't verify are [`Refusal::SignatureInvalid`].
+///
+/// Success doesn't say that the device may still approve: the caller checks its
+/// registration and removal.
+pub fn verify_list(
+    digests: &[String],
+    digest: &str,
+    signer: &Signer,
+    signature: &[u8],
+    public_key: &[u8],
+) -> Result<(), Refusal> {
+    if !valid_list(digests, signer) {
+        return Err(Refusal::RecordInvalid);
+    }
+    if !digests.iter().any(|entry| entry == digest)
+        || !device_signed(signer, public_key, &list_text(digests, signer), signature)
+    {
+        return Err(Refusal::SignatureInvalid);
+    }
+    Ok(())
+}
+
+/// Whether the key is the one that the signer names and made the signature.
+fn device_signed(signer: &Signer, public_key: &[u8], text: &[u8], signature: &[u8]) -> bool {
+    let Signer::Device { fingerprint } = signer else {
+        return false;
+    };
+    crypto::fingerprint(public_key) == *fingerprint
+        && crypto::verify_device(public_key, text, signature)
 }
 
 /// Verifies a signed container in refusal order. No guard payload fields are interpreted.
@@ -250,6 +404,7 @@ pub fn verify(container: &[u8], context: &Context<'_>) -> Result<Verified, Refus
         bytes,
         signer,
         signature,
+        digests,
         payload,
     } = Decoded::from_bytes(container)?;
     if !context.expected_kinds.contains(&record.kind()) {
@@ -309,12 +464,18 @@ pub fn verify(container: &[u8], context: &Context<'_>) -> Result<Verified, Refus
                     return Err(Refusal::SignerUnknown);
                 }
             }
-            crypto::fingerprint(&key.public_key) == *fingerprint
-                && crypto::verify_device(
+            match &digests {
+                Some(digests) => {
+                    let own = crypto::sha256_hex(bytes);
+                    verify_list(digests, &own, &signer, &signature, &key.public_key).is_ok()
+                }
+                None => device_signed(
+                    &signer,
                     &key.public_key,
                     &signing_envelope(bytes, &signer),
                     &signature,
-                )
+                ),
+            }
         }
     };
     if !valid_signature {
@@ -346,5 +507,6 @@ pub fn verify(container: &[u8], context: &Context<'_>) -> Result<Verified, Refus
         record,
         signer,
         payload,
+        digests,
     })
 }

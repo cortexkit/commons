@@ -1,9 +1,14 @@
-# Fleet records v1 vectors (crate 0.2.0)
+# Fleet records v1 vectors
 
 These fixtures pin the exact bytes for the fleet records verifier and the
 pure grant and setting evaluators. All key material and identities are
 synthetic. Only public keys are included. Signatures were made independently
 with Python `cryptography` and its OpenSSL backend.
+
+`vectors.json` holds the cases for signatures over one record and for the
+evaluators; it hasn't changed since crate 0.2.0. `list-vectors.json` holds the
+cases for one signature over several digests, which crate 0.2.2 added. The two
+files are independent, and each brings its own keys.
 
 `vectors.json` contains three case lists:
 
@@ -45,12 +50,61 @@ raw ECDSA, a compressed key, and a trailing byte on an otherwise valid DER
 signature. The setting value includes ECMAScript number spellings and
 property names whose RFC 8785 UTF-16 order differs from UTF-8 order.
 
+## One signature over a list of digests
+
+A device can sign 2 to 32 digests at once. Each grant still has a container of
+its own, with the whole list in the member `digests`. `list-vectors.json` has
+the same document root as `vectors.json` (`fleet_id`, `machine_id`, `now_ms`,
+`registered_at_ms`, `keys`, `result_binding`) and three lists of cases. Names end in `_p256` or
+`_rsa` for the device key that signed.
+
+- `lists`: valid signed lists: two grants, 32 grants, and one grant beside a
+  document that isn't a fleet record. `signing_input` is the exact signed
+  text, `digests` the ascending list in it, and `signature` the one signature.
+  Each entry of `grants` has its own `container`, which must verify without
+  the others and yield `canonical_record`, `canonical_payload` and `bucket_key`.
+  `digest` is the SHA-256 of `canonical_record`. An entry of `documents` has a
+  `canonical_document` and its `digest`; no container exists for it here.
+- `wire`: containers with the same members and context overrides as `wire` in
+  `vectors.json`. For a case with `pad_to_bytes`, append ASCII spaces to
+  `container` until it has that many bytes, then pass it to the verifier. This
+  tests the size limit of 107,350 bytes and one byte more. The verified cases
+  include `digests`.
+- `verify_list`: inputs for the check of a document that isn't a fleet
+  record: is `digest` in `digests`, does `public_key` have the signer's
+  fingerprint, and did it make `signature` over the list's text? The device's
+  registration and removal aren't part of this check.
+
+What the refused cases ask of a verifier:
+
+| Case name starts with | Refusal | What to check |
+|---|---|---|
+| `list_null`, `list_empty`, `list_one_digest`, `list_33_digests` | `record_invalid` | The member is a list of 2 to 32 entries whenever it is present. Don't treat `null` or an empty list as an absent member. |
+| `list_not_ascending`, `list_digest_twice` | `record_invalid` | Each entry is greater than the one before it, compared as bytes. Don't sort a received list. |
+| `list_uppercase_digest`, `list_short_digest`, `list_digest_not_hex` | `record_invalid` | Each entry is exactly 64 lowercase hex characters. |
+| `list_on_revoke`, `list_on_setting`, `list_on_result` | `record_invalid` | Only a grant can have a list. Use the result verifier for the result. |
+| `list_beside_computer_signer` | `record_invalid` | Only a device signs a list. |
+| `container_one_byte_too_large` | `record_invalid` | The size limit, checked before parsing. |
+| `list_without_own_digest`, `document_not_in_list` | `signature_invalid` | The digest that you computed yourself is in the list. The signature over the list is valid. |
+| `signature_over_another_list` | `signature_invalid` | The signed text is built from the list in the container. |
+| `list_signature_without_list`, `single_signature_with_list` | `signature_invalid` | With `digests`, only the text of kind `signature-list/v1` counts; without it, only `fleet-signature/v1`. |
+| `key_of_another_device` | `signature_invalid` | The key's SHA-256 is the signer's fingerprint. |
+
+The signatures in the refused shape cases are valid, so that no other check hides
+a missing rule. A list with a wrong length, order or entry is signed exactly
+as it stands and holds the record's own digest. Beside `null` and an empty list
+stands a valid signature over the single record. A verifier that misses one of
+these rules therefore accepts the case. Names with `_precedes_` break two rules,
+and the first one named decides the refusal.
+
+## Reference files
+
 `rfc8785/input/` and `rfc8785/output/` contain six byte-for-byte reference
 pairs from [cyberphone/json-canonicalization at 19d51d7][reference]. The
 upstream copyright notice and Apache 2.0 license are in `rfc8785/`. These
 pairs are used to verify `serde_jcs` 0.2.0 with `serde_json`'s
 `float_roundtrip` feature for the detached JSON parser.
 
-SHA256SUMS pins the bytes of this guide, the cases, and the reference files.
+SHA256SUMS pins the bytes of this guide, both case files, and the reference files.
 
 [reference]: https://github.com/cyberphone/json-canonicalization/tree/19d51d7fe467d4706a3ff08adf8a748f29fc21e0/testdata

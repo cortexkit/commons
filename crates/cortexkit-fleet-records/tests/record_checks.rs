@@ -2,11 +2,11 @@ use std::convert::Infallible;
 
 use base64::{engine::general_purpose::STANDARD, Engine as _};
 use cortexkit_fleet_records::{
-    bucket_key, encode_container, fingerprint,
+    bucket_key, encode_container, encode_list_container, fingerprint, list_signing_input,
     result::{self, ResultContext, ResultRecord, State},
-    result_key, setting_subject_key, signing_input, verify, Cancel, Computers, Context, DeviceKey,
-    Grant, KeyBook, KeyError, Kind, Record, Refusal, Revoke, Setting, SettingSubject, SignError,
-    Signer,
+    result_key, setting_subject_key, signing_input, verify, verify_list, Cancel, Computers,
+    Context, DeviceKey, Grant, KeyBook, KeyError, Kind, Record, Refusal, Revoke, Setting,
+    SettingSubject, SignError, Signer, MAX_CONTAINER_BYTES,
 };
 use ed25519_dalek::{Signer as _, SigningKey};
 use p256::ecdsa::{Signature as P256Signature, SigningKey as P256Key};
@@ -946,7 +946,9 @@ fn fleet_verify_bounds_container_signature_and_payload_depth() {
     let context = context(&book, &[Kind::Grant]);
 
     let mut envelope = sign_p256(grant.clone(), &signer, &key, Some(payload));
-    envelope.resize(16 * 1024 + 87_382 + 1_024, b' ');
+    assert_eq!(MAX_CONTAINER_BYTES, 16 * 1024 + 87_382 + 1_024 + 2_560);
+    assert_eq!(MAX_CONTAINER_BYTES, 107_350);
+    envelope.resize(MAX_CONTAINER_BYTES, b' ');
     assert!(
         verify(&envelope, &context).is_ok(),
         "outer whitespace counts toward the limit but is not signed"
@@ -1091,4 +1093,230 @@ fn fleet_verify_result_requires_all_bindings_and_digest_breaks_ties() {
             vec![refused.clone()]
         );
     }
+}
+
+/// Every way in which a list that holds `own` can break the shape rules.
+fn malformed_lists(own: &str) -> Vec<Vec<String>> {
+    let many: Vec<_> = (0..32).map(|i| format!("{i:064x}")).collect();
+    let sorted = |mut digests: Vec<String>| {
+        digests.sort();
+        digests
+    };
+    vec![
+        vec![],
+        vec![own.into()],
+        sorted([many, vec![own.into()]].concat()),
+        vec![own.into(), own.into()],
+        sorted(vec![own.into(), "A".repeat(64)]),
+        sorted(vec![own.into(), "a".repeat(63)]),
+        sorted(vec![own.into(), "a".repeat(65)]),
+        sorted(vec![own.into(), "g".repeat(64)]),
+        sorted(vec![own.into(), String::new()]),
+    ]
+}
+
+#[test]
+fn fleet_list_signing_input_sorts_and_refuses_malformed_lists() {
+    let signer = device_signer(DIGEST);
+    let (low, high) = ("0".repeat(64), "f".repeat(64));
+    let text = format!(
+        r#"{{"digests":["{low}","{high}"],"kind":"signature-list/v1","signer":{{"fingerprint":"{DIGEST}","key":"device"}}}}"#
+    );
+    for digests in [[low.clone(), high.clone()], [high.clone(), low.clone()]] {
+        assert_eq!(
+            list_signing_input(&digests, &signer).unwrap(),
+            text.as_bytes()
+        );
+    }
+    for digests in malformed_lists(DIGEST) {
+        assert_eq!(
+            list_signing_input(&digests, &signer),
+            Err(Refusal::RecordInvalid),
+            "{digests:?}"
+        );
+    }
+    let digests = [low, high];
+    for signer in [computer_signer(MACHINE), device_signer("not a fingerprint")] {
+        assert_eq!(
+            list_signing_input(&digests, &signer),
+            Err(Refusal::RecordInvalid)
+        );
+    }
+}
+
+#[test]
+fn fleet_record_digest_is_the_one_signing_input_uses() {
+    let record = Record::Grant(grant());
+    let digest = record.canonical_digest().unwrap();
+    assert_eq!(digest, fingerprint(&record.canonical_bytes().unwrap()));
+    let text: Value =
+        serde_json::from_slice(&signing_input(&record, &device_signer(DIGEST))).unwrap();
+    assert_eq!(text["record_digest"], json!(digest));
+    let invalid = Record::Grant(Grant {
+        id: "bad".into(),
+        ..grant()
+    });
+    assert_eq!(invalid.canonical_digest(), Err(Refusal::RecordInvalid));
+}
+
+#[test]
+fn fleet_encode_list_container_refuses_what_a_verifier_would() {
+    let signer = device_signer(DIGEST);
+    let record = Record::Grant(grant());
+    let own = record.canonical_digest().unwrap();
+    let encode = |record: &Record, signer: &Signer, digests: &[String]| {
+        encode_list_container(record, signer, digests, &[], None)
+    };
+    let mut digests = vec![own.clone(), "f".repeat(64)];
+    digests.sort();
+    let container: Value =
+        serde_json::from_slice(&encode(&record, &signer, &digests).unwrap()).unwrap();
+    assert_eq!(container["digests"], json!(digests));
+
+    for bad in malformed_lists(&own) {
+        assert_eq!(
+            encode(&record, &signer, &bad),
+            Err(Refusal::RecordInvalid),
+            "{bad:?}"
+        );
+    }
+    digests.reverse();
+    assert_eq!(
+        encode(&record, &signer, &digests),
+        Err(Refusal::RecordInvalid),
+        "an unsorted list can't be sent as it is"
+    );
+    digests.reverse();
+    assert_eq!(
+        encode(&record, &computer_signer(MACHINE), &digests),
+        Err(Refusal::RecordInvalid)
+    );
+    for other in [
+        Record::Revoke(revoke()),
+        Record::Setting(setting(b"[]")),
+        Record::Result(answer()),
+    ] {
+        let mut digests = vec![other.canonical_digest().unwrap(), own.clone()];
+        digests.sort();
+        assert_eq!(
+            encode(&other, &signer, &digests),
+            Err(Refusal::RecordInvalid)
+        );
+    }
+    assert_eq!(
+        encode(&record, &signer, &["0".repeat(64), "f".repeat(64)]),
+        Err(Refusal::SignatureInvalid),
+        "the list doesn't hold this record's digest"
+    );
+    for (signature, payload) in [
+        (&[0; 385][..], &b"[]"[..]),
+        (&[][..], &[b'x'; 64 * 1024 + 1][..]),
+    ] {
+        assert_eq!(
+            encode_list_container(&record, &signer, &digests, signature, Some(payload)),
+            Err(Refusal::RecordInvalid)
+        );
+    }
+}
+
+#[test]
+fn fleet_verify_accepts_the_largest_list_container() {
+    let payload = format!("\"{}\"", "x".repeat(64 * 1024 - 2)).into_bytes();
+    let (key, public, id, mut grant) = p256_fixture(&payload);
+    grant.issuer.clear();
+    let fixed = Record::Grant(grant.clone())
+        .canonical_bytes()
+        .unwrap()
+        .len();
+    grant.issuer = "a".repeat(16 * 1024 - fixed);
+    let book = DeviceBook {
+        registered_as: &id,
+        public_key: &public,
+        registration: grant.issued_at_ms,
+        removed_after: None,
+    };
+    let signer = device_signer(&id);
+    let record = Record::Grant(grant);
+    let mut digests: Vec<_> = (0..31).map(|i| format!("{i:064x}")).collect();
+    digests.push(record.canonical_digest().unwrap());
+    digests.sort();
+    let signature: P256Signature = key.sign(&list_signing_input(&digests, &signer).unwrap());
+    let container = encode_list_container(
+        &record,
+        &signer,
+        &digests,
+        signature.to_der().as_bytes(),
+        Some(&payload),
+    )
+    .unwrap();
+    // Even the longest signature text would fit beside a full record, payload and list.
+    assert!(container.len() + 512 <= MAX_CONTAINER_BYTES);
+    let verified = verify(&container, &context(&book, &[Kind::Grant])).unwrap();
+    assert_eq!(verified.digests, Some(digests));
+}
+
+#[test]
+fn fleet_verify_refuses_a_digests_member_that_is_not_one_list_of_strings() {
+    let payload = b"[]";
+    let (key, public, id, grant) = p256_fixture(payload);
+    let book = DeviceBook {
+        registered_as: &id,
+        public_key: &public,
+        registration: grant.issued_at_ms,
+        removed_after: None,
+    };
+    let context = context(&book, &[Kind::Grant]);
+    // The single signature is valid, so a member that was skipped would verify.
+    let single = sign_p256(grant.clone(), &device_signer(&id), &key, Some(payload));
+    let verified = verify(&single, &context).unwrap();
+    assert_eq!(verified.digests, None);
+    let own = Record::Grant(grant).canonical_digest().unwrap();
+    let mut pair = [own, "f".repeat(64)];
+    pair.sort();
+    let list = json!(pair);
+    for member in [
+        r#""digests":null"#.to_owned(),
+        r#""digests":[]"#.to_owned(),
+        r#""digests":"""#.to_owned(),
+        r#""digests":{}"#.to_owned(),
+        r#""digests":[null,1]"#.to_owned(),
+        format!(r#""digests":{list},"digests":{list}"#),
+        format!(r#""record_digests":{list}"#),
+    ] {
+        let container = format!("{{{member},{}", std::str::from_utf8(&single[1..]).unwrap());
+        assert_eq!(
+            verify(container.as_bytes(), &context),
+            Err(Refusal::RecordInvalid),
+            "{member}"
+        );
+    }
+}
+
+#[test]
+fn fleet_verify_list_refuses_a_digest_or_fingerprint_that_only_looks_right() {
+    let (key, public, id, _) = p256_fixture(b"[]");
+    let document = "a".repeat(64);
+    let digests = [document.clone(), "f".repeat(64)];
+    let check = |signer: &Signer, digest: &str| {
+        let signature: P256Signature = key.sign(&list_signing_input(&digests, signer).unwrap());
+        verify_list(
+            &digests,
+            digest,
+            signer,
+            signature.to_der().as_bytes(),
+            &public,
+        )
+    };
+    let signer = device_signer(&id);
+    assert_eq!(check(&signer, &document), Ok(()));
+    assert_eq!(
+        check(&signer, &document.to_ascii_uppercase()),
+        Err(Refusal::SignatureInvalid)
+    );
+    assert_eq!(check(&signer, ""), Err(Refusal::SignatureInvalid));
+    // The signature is right for the given key, but the signer names another key.
+    assert_eq!(
+        check(&device_signer(DIGEST), &document),
+        Err(Refusal::SignatureInvalid)
+    );
 }
