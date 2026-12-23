@@ -1509,6 +1509,10 @@ pub const REASON_CREDENTIAL_VAULT_UNAVAILABLE: &str = "credential_vault_unavaila
 /// How long an accepted send waits for a reloading credential vault, counted
 /// from the first failure in the send's durable record.
 pub const CREDENTIAL_VAULT_WAIT_MS: u64 = 300_000;
+/// The send still waited when its conversation moved to another session, so it
+/// never ran and never will (§9.29.3). The words may be sent again as a new send
+/// to the new session. Emit only after callers' readers accept this reason.
+pub const REASON_SESSION_MOVED: &str = "session_moved";
 /// A handed prompt was provably never used and can no longer run. The send's
 /// own run took no model step, and the runner's record of every request proves
 /// none carried the words, including in other runs. Withdrawal was acknowledged,
@@ -1994,6 +1998,7 @@ mod tests {
             REASON_HOST_REFUSED,
             REASON_ROUTING_REFUSED,
             REASON_CREDENTIAL_VAULT_UNAVAILABLE,
+            REASON_SESSION_MOVED,
             "future_refusal",
         ] {
             let reply = replies

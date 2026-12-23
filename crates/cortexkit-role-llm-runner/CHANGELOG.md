@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.10.60
+
+- §9.29.3: a send that can't start a turn by itself no longer holds a frozen
+  session's `idle` (`harness_move.waiting_sends`). It stays counted in `queued`,
+  its sender may take it back, and it ends `not_delivered` with the new reason
+  `session_moved` when the coordinator leaves the old session.
+
 ## 0.10.59
 
 - §9.31.6: a closed row names its parts as Model Runner's own rows do in the
