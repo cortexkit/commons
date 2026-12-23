@@ -11494,7 +11494,14 @@ async fn part_orders_on_a_default_read_fail_by_name() {
         "{}",
         report.render()
     );
-    assert_none_failed_but(&report, &["read_display_facts_default_absent"]);
+    // The plain read has a member then that the opted-in one is compared without.
+    assert_none_failed_but(
+        &report,
+        &[
+            "read_display_facts_default_absent",
+            "read_display_facts_opt_in_envelope",
+        ],
+    );
 }
 
 #[tokio::test]
