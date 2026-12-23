@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.6
+
+- Report `bubblewrap_too_old` when the installed bubblewrap doesn't know
+  `--disable-userns` (before 0.8.0: Ubuntu 22.04, Debian 11, RHEL 9), and take
+  the way without bubblewrap where the profile allows it. Until now every launch
+  on such a computer failed with `rule_rejected`. A profile that refuses the
+  fallback, or turns the network off, still refuses, now with this reason.
+
 ## 0.3.5
 
 - Add the optional v2 rule `user_owned_files`: under bubblewrap, the target sees

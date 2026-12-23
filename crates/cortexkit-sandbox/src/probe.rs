@@ -138,6 +138,7 @@ fn wait_for_probe(child: &mut Child, timeout: Duration) -> io::Result<ExitStatus
 fn decode_failure(bytes: &[u8]) -> FailureReason {
     [
         FailureReason::BubblewrapMissing,
+        FailureReason::BubblewrapTooOld,
         FailureReason::UserNamespacesBlocked,
         FailureReason::LandlockUnavailable,
         FailureReason::ProfileInvalid,

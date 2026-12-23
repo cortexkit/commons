@@ -148,6 +148,13 @@ fn probe_at(path: &Path, network: NetworkPolicy) -> Result<Option<FailureReason>
     if output.status.code() == Some(1) && namespaces_blocked(&stderr) {
         return Ok(Some(FailureReason::UserNamespacesBlocked));
     }
+    // `--disable-userns` came with bubblewrap 0.8.0. Ubuntu 22.04, Debian 11
+    // and RHEL 9 have older releases, which stop at the option they don't know.
+    if output.status.code() == Some(1)
+        && stderr.trim_end() == "bwrap: Unknown option --disable-userns"
+    {
+        return Ok(Some(FailureReason::BubblewrapTooOld));
+    }
     Err(Rejected::rule(format!(
         "bubblewrap namespace probe failed: {} ({})",
         stderr.trim_end(),
@@ -369,7 +376,9 @@ pub(super) fn trace_fallback(
         || profile.linux_mounts.is_none()
         || !matches!(
             cause,
-            FailureReason::BubblewrapMissing | FailureReason::UserNamespacesBlocked
+            FailureReason::BubblewrapMissing
+                | FailureReason::BubblewrapTooOld
+                | FailureReason::UserNamespacesBlocked
         )
     {
         return Err("the supplied launch cannot take the direct Landlock fallback".into());
@@ -599,7 +608,7 @@ mod hook_tests {
     }
 
     #[test]
-    fn a_refused_user_namespace_is_told_apart_from_a_broken_bubblewrap() {
+    fn a_refused_user_namespace_and_an_old_release_are_told_apart_from_a_broken_bubblewrap() {
         let dir = tempfile::tempdir().unwrap();
         let bwrap = dir.path().join("bwrap");
         // A shell writes the program, never this process: a child that another test starts
@@ -629,11 +638,14 @@ mod hook_tests {
             assert_eq!(probe(&message, 1), blocked, "{message}");
             assert_eq!(probe(&message, 2), Err(FailureReason::RuleRejected));
         }
+        let old = "bwrap: Unknown option --disable-userns";
+        assert_eq!(probe(old, 1), Ok(Some(FailureReason::BubblewrapTooOld)));
+        assert_eq!(probe(old, 2), Err(FailureReason::RuleRejected));
         for message in [
             "bwrap: setting up uid map: No space left on device",
             "bwrap: Can't mkdir /x: Permission denied",
             "setting up uid map: Permission denied",
-            "bwrap: Unknown option --disable-userns",
+            "bwrap: Unknown option --unshare-user",
         ] {
             assert_eq!(
                 probe(message, 1),
