@@ -48,6 +48,7 @@ fn reviewed_readers_and_basal_share_the_bootstrap_pull_configuration() {
                 format!("ck.{account}.event.basal.flow_copy_changed.v1"),
                 format!("ck.{account}.event.cingulate.card_settled.v1.prefrontal"),
                 format!("ck.{account}.event.plexus.plugin_access_changed.v1"),
+                format!("ck.{account}.event.plexus.plugin_skills_changed.v1"),
             ]
         );
         let astrocyte = specs
@@ -564,25 +565,25 @@ fn only_the_reviewed_readers_receive_a_model_list_trust_change() {
 fn saved_plugin_change_keeps_its_live_hint_and_only_the_exact_body_grant() {
     use cortexkit_bus_naming::{live_hint_subscriptions, may_fetch_event_body, LIVE_HINT_READERS};
     let names = AccountNames::derive("box_hints").unwrap();
-    let subject = "event.plexus.plugin_access_changed.v1";
-    let hint = names
-        .live_subject("plexus", "plugin_access_changed", 1)
-        .unwrap();
-    let live = live_hint_subscriptions(&names, "prefrontal").unwrap();
-    assert_eq!(live.iter().filter(|s| **s == hint).count(), 1);
-    assert!(!LIVE_HINT_READERS
-        .iter()
-        .any(|r| r.subjects.contains(&subject)));
-    assert!(may_fetch_event_body("prefrontal", subject));
-    assert!(!may_fetch_event_body(
-        "prefrontal",
-        "event.plexus.plugin_access_changed.v2"
-    ));
+    for event in ["plugin_access_changed", "plugin_skills_changed"] {
+        let subject = format!("event.plexus.{event}.v1");
+        let hint = names.live_subject("plexus", event, 1).unwrap();
+        let live = live_hint_subscriptions(&names, "prefrontal").unwrap();
+        assert_eq!(live.iter().filter(|s| **s == hint).count(), 1);
+        assert!(!LIVE_HINT_READERS
+            .iter()
+            .any(|r| r.subjects.contains(&subject.as_str())));
+        assert!(may_fetch_event_body("prefrontal", &subject));
+        assert!(!may_fetch_event_body(
+            "prefrontal",
+            &format!("event.plexus.{event}.v2")
+        ));
+        assert!(!may_fetch_event_body("magic-context", &subject));
+    }
     assert!(!may_fetch_event_body(
         "prefrontal",
         "event.plexus.route_fact.v1"
     ));
-    assert!(!may_fetch_event_body("magic-context", subject));
 }
 
 #[test]

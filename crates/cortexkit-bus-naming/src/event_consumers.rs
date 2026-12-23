@@ -66,6 +66,7 @@ pub const EVENT_CONSUMERS: &[EventConsumer] = &[
             "event.basal.flow_copy_changed.v1",
             "event.cingulate.card_settled.v1.prefrontal",
             "event.plexus.plugin_access_changed.v1",
+            "event.plexus.plugin_skills_changed.v1",
         ],
     },
     EventConsumer {
@@ -989,6 +990,7 @@ mod tests {
                 "ck.box_readers.event.basal.flow_copy_changed.v1",
                 "ck.box_readers.event.cingulate.card_settled.v1.prefrontal",
                 "ck.box_readers.event.plexus.plugin_access_changed.v1",
+                "ck.box_readers.event.plexus.plugin_skills_changed.v1",
             ]
         );
     }
