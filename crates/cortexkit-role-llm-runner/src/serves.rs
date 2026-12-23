@@ -211,10 +211,13 @@ fn check_bound(len: usize, max: usize, field: &str) -> Result<(), ServesError> {
     Ok(())
 }
 
+/// `^[a-z0-9][a-z0-9._-]{0,63}$`, as the public model catalogs spell providers.
 pub(crate) fn valid_provider(provider: &str) -> bool {
     let mut bytes = provider.bytes();
     provider.len() <= 64
-        && bytes.next().is_some_and(|first| first.is_ascii_lowercase())
+        && bytes
+            .next()
+            .is_some_and(|first| first.is_ascii_lowercase() || first.is_ascii_digit())
         && bytes.all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"._-".contains(&b))
 }
 
@@ -369,6 +372,18 @@ mod tests {
     use super::*;
     use crate::{describe::check_describe, ops};
     use serde_json::json;
+
+    #[test]
+    fn a_provider_id_may_start_with_a_digit() {
+        for good in ["302ai", "anthropic", "a", "0", "company.gateway-2_x"] {
+            assert!(valid_provider(good), "{good}");
+        }
+        for bad in ["", "-ai", ".ai", "_ai", "302AI", "302 ai", &"a".repeat(65)] {
+            assert!(!valid_provider(bad), "{bad}");
+        }
+        let entry = ServesEntry::new("302ai", ServesModels::All);
+        check_entries(&[entry], "entries").unwrap();
+    }
 
     #[test]
     fn serves_vectors_round_trip_and_refuse_by_field() {

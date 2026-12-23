@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.10.62
+
+- A provider id in a runner's `serves` list may start with a digit, such as
+  `302ai`. It had to start with a letter, so a runner had to leave out such a
+  provider and its models. Readers take this version first (CONTRACT §2.1).
+
 ## 0.10.61
 
 - `read::DisplayReasoning` (`{part, before, text}`) and
