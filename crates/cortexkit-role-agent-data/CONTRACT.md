@@ -50,8 +50,8 @@ The crate's source files use these words as defined here.
   bytes up to it (`digest`). Bytes written after the cut do not move.
 - **The door**: engram's `session-door` service, the only path data bytes
   take between Macs. Its ops this contract names are `session.admit` (the
-  source hands bytes to engram), `session.cover` (the source checks what it
-  admitted is recorded), `cut.seal` (entorhinal fixes the cut's streams,
+  source hands bytes to engram; its answer's `durableOffset` says how far they
+  are safe on this computer), `cut.seal` (entorhinal fixes the cut's streams,
   lengths and digests), `cut.accept` (a Mac takes its containers back on a
   move back), `cut.read` (the driver reads a cut's record) and
   `session.read` (the receiver reads the cut's bytes). The door answers the
@@ -499,8 +499,13 @@ On the source: decide where the data ends, and freeze it where possible.
     participant needs to recognise the right host data (for THALAMUS, the
     host's native session id, the last host row id, and a digest of the
     transcript up to it).
-- **Before replying:** the participant checks with `session.cover` that
-  everything it admitted so far is covered, and makes the freeze durable.
+- **Before replying:** the participant checks that the `durableOffset` which
+  `session.admit` answered is at or past every item's `endOffset`, and makes
+  the freeze durable. It never calls `session.cover` and never waits for
+  `cloudOffset`, here or in `export`: a move goes through the message bus hub
+  and needs no cloud backup. Without one `cloudOffset` stays 0, and a
+  participant that waits for it stops the move for good. The bytes reach the
+  hub only after `cut.seal`, which checks length and digest again.
 - **Refusals:** `busy` (checked again here, atomically with the freeze),
   `not_exportable`, `unknown_ref`.
 - **Step:** `none` → `prepared`.

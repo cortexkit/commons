@@ -1,7 +1,11 @@
 # Changelog
 
-## Unreleased
+## 0.5.2
 
+- Contract §7.4: before `prepare` answers, only `session.admit`'s
+  `durableOffset` counts. The text asked for `session.cover`, and modules that
+  waited there for a cloud copy left every move without cloud backup standing
+  at `prepare`.
 - Contract text only (§7.6): `diverged` answers `at_cut` for local writes
   made since the cut when `import` and `activate` leave every one of them
   unchanged by design, and `advanced` when either would replace, delete or
