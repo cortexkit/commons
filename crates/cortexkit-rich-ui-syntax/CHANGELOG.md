@@ -8,6 +8,11 @@
   revisions already drew it right. An indented fence outside a list now
   loses its indentation from the code, as CommonMark has it, and its span
   starts at the fence rather than at the spaces before it.
+- A bare `http(s)://` address ends where GitHub's Markdown ends it: without
+  closing punctuation (`https://a.test/x,`), and without a closing bracket that
+  no bracket in the address opened. It also ends at a `*`, so an address in bold
+  or italics (`**https://a.test**`) is drawn so, whole and streamed. Before, the
+  address took the closing `**` and the opening one was drawn as text.
 
 ## 0.4.1
 

@@ -1142,3 +1142,13 @@ fn open_tags_are_equivalent_under_every_chunking() {
         check_equivalence(source.as_bytes());
     }
 }
+
+#[test]
+fn a_bold_address_streams_bold() {
+    let picture = oneshot(b"See **https://a.test/x** now");
+    assert!(has(&picture, |kind| matches!(kind, Display::Strong)));
+    assert!(!has(
+        &picture,
+        |kind| matches!(kind, Display::Text(text) if text.contains('*'))
+    ));
+}
