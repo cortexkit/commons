@@ -1261,7 +1261,7 @@ pub struct ProjectionFacts<'a> {
     /// Without these, the projection uses the profile's default keys.
     pub part_keys: Option<&'a [String]>,
     /// `display_reasoning` blocks from `ReadMessage::display_reasoning`, placed
-    /// on any profile row by stored part position (CONTRACT §4.2, §4.7).
+    /// on any profile row by stored part position (`CONTRACT.md` §4.2 and §4.7).
     pub display_reasoning: Option<&'a [crate::read::DisplayReasoning]>,
 }
 

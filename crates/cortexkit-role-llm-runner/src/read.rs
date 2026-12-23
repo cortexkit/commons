@@ -712,8 +712,8 @@ impl FileName {
 }
 
 /// A reasoning block of a reply that the served message body doesn't hold
-/// (CONTRACT §4.2, `display_reasoning`), served beside the entry as a display
-/// fact rather than inside `message`.
+/// (`CONTRACT.md` §4.2, `display_reasoning`), served beside the entry as a
+/// display fact rather than inside `message`.
 ///
 /// `part` is a stable key, unique in the list and unlike any stored part key,
 /// and never an index: a block that streamed live keeps its `reasoning_delta`
@@ -1311,7 +1311,7 @@ impl ReadMessage {
         Ok(())
     }
 
-    /// Attach `display_reasoning` blocks beside the raw body (§4.2).
+    /// Attach `display_reasoning` blocks beside the raw body (`CONTRACT.md` §4.2).
     pub fn with_display_reasoning(mut self, display_reasoning: Vec<DisplayReasoning>) -> Self {
         self.display_reasoning = display_reasoning;
         self
