@@ -8,6 +8,9 @@
 - Contract text (`step.finished.v1`): `tools_digest` and `system_digest` also
   leave out a per-run identification line that the provider doesn't count in
   its cache key. No reader has to change.
+- Contract text (`CONTRACT.md` §9.31.3, `sealed_history.seal_limit`): a
+  `harness_move.freeze` with `sealed` is a step boundary, so an idle source
+  first applies a view that it accepted and that still fits.
 
 ## 0.10.64
 
