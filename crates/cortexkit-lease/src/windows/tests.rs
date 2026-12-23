@@ -16,6 +16,8 @@ use std::{
     sync::atomic::{AtomicU64, Ordering},
 };
 
+use windows_sys::Win32::Storage::FileSystem::FILE_SHARE_READ;
+
 struct TempDir(PathBuf);
 
 impl TempDir {
@@ -1189,4 +1191,100 @@ fn sync_dir_succeeds_on_a_real_directory() {
     let root = TempDir::new();
 
     sync_dir(&root.0).expect("sync directory");
+}
+
+/// Opens `path` in another thread and closes it only after a signal and `delay`.
+/// Returns whether `during` finished while the file was still open, and its result.
+fn while_open<T>(
+    options: &OpenOptions,
+    path: &Path,
+    delay: std::time::Duration,
+    during: impl FnOnce() -> T,
+) -> (bool, T) {
+    let closing = std::sync::atomic::AtomicBool::new(false);
+    let (opened, is_open) = std::sync::mpsc::channel();
+    let (start, started) = std::sync::mpsc::channel();
+    std::thread::scope(|scope| {
+        let closing = &closing;
+        scope.spawn(move || {
+            let file = options.open(path).unwrap();
+            opened.send(()).unwrap();
+            started.recv().unwrap();
+            std::thread::sleep(delay);
+            closing.store(true, Ordering::SeqCst);
+            drop(file);
+        });
+        is_open.recv().unwrap();
+        start.send(()).unwrap();
+        let result = during();
+        (!closing.load(Ordering::SeqCst), result)
+    })
+}
+
+#[test]
+fn durable_replace_waits_until_the_destination_is_closed() {
+    let root = TempDir::new();
+    let temp = root.0.join("state.tmp");
+    let dest = root.0.join("state");
+    // The sharing mode of `File::open`, and one that never allows a replacement.
+    for (share, must_wait) in [(super::LEASE_FILE_SHARE, false), (FILE_SHARE_READ, true)] {
+        std::fs::write(&temp, b"new contents").unwrap();
+        std::fs::write(&dest, b"old contents").unwrap();
+        let (still_open, result) = while_open(
+            OpenOptions::new().read(true).share_mode(share),
+            &dest,
+            std::time::Duration::from_millis(200),
+            || durable_replace(&temp, &dest),
+        );
+        result.expect("the destination was closed in time");
+        assert!(!(must_wait && still_open));
+        assert_eq!(std::fs::read(&dest).unwrap(), b"new contents");
+        assert!(!temp.exists());
+    }
+}
+
+#[test]
+fn durable_replace_gives_up_when_the_destination_stays_open() {
+    let root = TempDir::new();
+    let temp = root.0.join("state.tmp");
+    let dest = root.0.join("state");
+    std::fs::write(&temp, b"new contents").unwrap();
+    std::fs::write(&dest, b"old contents").unwrap();
+    let open = OpenOptions::new()
+        .read(true)
+        .share_mode(FILE_SHARE_READ)
+        .open(&dest)
+        .unwrap();
+
+    let start = std::time::Instant::now();
+    let error = durable_replace(&temp, &dest).expect_err("the destination is still open");
+    let elapsed = start.elapsed();
+
+    let code = error.raw_os_error().map(|code| code as u32);
+    assert!(
+        matches!(
+            code,
+            Some(super::ERROR_SHARING_VIOLATION | super::ERROR_ACCESS_DENIED)
+        ),
+        "{error:?}"
+    );
+    assert!(elapsed >= super::REPLACE_WAIT, "{elapsed:?}");
+    // Generous, because a busy machine may run the last attempt late.
+    assert!(elapsed < 5 * super::REPLACE_WAIT, "{elapsed:?}");
+    drop(open);
+    assert_eq!(std::fs::read(&dest).unwrap(), b"old contents");
+    assert_eq!(std::fs::read(&temp).unwrap(), b"new contents");
+}
+
+#[test]
+fn durable_replace_returns_other_errors_at_once() {
+    let root = TempDir::new();
+    let temp = root.0.join("state.tmp");
+    std::fs::write(&temp, b"new contents").unwrap();
+    // A colon names an alternate stream, which can't be the target of a move.
+    let dest = root.0.join("state:stream:$BAD");
+
+    let start = std::time::Instant::now();
+    durable_replace(&temp, &dest).expect_err("not a file name");
+    assert!(start.elapsed() < super::REPLACE_WAIT);
 }

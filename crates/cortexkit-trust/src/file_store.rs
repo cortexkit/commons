@@ -81,6 +81,9 @@ impl Readable {
 impl FileStore {
     /// `data_dir` is the application's existing data directory. Each attempt to
     /// acquire the advisory lock waits at most `lock_timeout` before reporting busy.
+    ///
+    /// On Windows, a call can also wait up to a second for each file of the store that
+    /// another program is replacing or keeps open.
     pub fn new(
         data_dir: impl AsRef<Path>,
         root: TrustRoot,
@@ -477,6 +480,37 @@ fn remove_if_present(path: &Path) -> io::Result<()> {
     }
 }
 
+#[cfg(not(windows))]
+fn open_when_replaced(options: &OpenOptions, path: &Path) -> io::Result<File> {
+    options.open(path)
+}
+
+/// Windows refuses to open a file at the moment another process replaces it. Try again
+/// for at most a second, because the file is sound and can be opened right afterwards.
+#[cfg(windows)]
+fn open_when_replaced(options: &OpenOptions, path: &Path) -> io::Result<File> {
+    use windows_sys::Win32::Foundation::{
+        ERROR_ACCESS_DENIED, ERROR_DELETE_PENDING, ERROR_SHARING_VIOLATION,
+    };
+    const LIMIT: Duration = Duration::from_secs(1);
+    let start = Instant::now();
+    loop {
+        let error = match options.open(path) {
+            Ok(file) => return Ok(file),
+            Err(error) => error,
+        };
+        let replacing = matches!(
+            error.raw_os_error().map(|code| code as u32),
+            Some(ERROR_SHARING_VIOLATION | ERROR_ACCESS_DENIED | ERROR_DELETE_PENDING)
+        );
+        let remaining = LIMIT.saturating_sub(start.elapsed());
+        if !replacing || remaining.is_zero() {
+            return Err(error);
+        }
+        std::thread::sleep(remaining.min(Duration::from_millis(5)));
+    }
+}
+
 fn open_private(path: &Path, write: bool) -> Result<Option<File>, StoreError> {
     let mut options = OpenOptions::new();
     options.read(true).write(write);
@@ -491,7 +525,7 @@ fn open_private(path: &Path, write: bool) -> Result<Option<File>, StoreError> {
         use windows_sys::Win32::Storage::FileSystem::FILE_FLAG_OPEN_REPARSE_POINT;
         options.custom_flags(FILE_FLAG_OPEN_REPARSE_POINT);
     }
-    let file = match options.open(path) {
+    let file = match open_when_replaced(&options, path) {
         Ok(file) => file,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
         Err(error) => return Err(error.into()),

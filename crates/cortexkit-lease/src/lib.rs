@@ -523,6 +523,11 @@ fn validate_entry_name(name: &OsStr) -> io::Result<()> {
 /// returns, the caller cannot know whether the old or new name is durable. This
 /// is not a guarantee for remote filesystems, devices that ignore flushes, or
 /// filesystems that do not provide the documented barriers.
+///
+/// Windows refuses to replace a file that another program or thread has open.
+/// The call then tries again for up to a second before it returns that error,
+/// with `dest` unchanged. Windows reports a missing permission in the same way,
+/// so that error can also take a second.
 pub fn durable_replace(temp: &Path, dest: &Path) -> io::Result<()> {
     let parent = require_same_parent_directory(temp, dest)?;
 

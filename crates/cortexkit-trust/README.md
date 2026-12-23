@@ -78,6 +78,11 @@ record.
 - The only reason to call it is `LocalStateDamaged` from `open`, `accept`,
   `reload` or `current`. `Busy`, a refused list or a failed download is not. After
   a failed `open`, get a state with `KeyListState::open_for_repair(root, store)`.
+- An error while reading or writing the files gives `LocalStateDamaged` too, but
+  the store may be sound. Try `reload` (or `open`) again first: it reads the
+  whole store, and if that works, there is nothing to repair. After a failed read,
+  `current` keeps answering with the list in use. After a failed write, it refuses
+  until the store has been read again.
 - `min_seq` is the highest list sequence that the caller knows from somewhere
   other than the store: for example the one named in its own signed release list,
   or the highest one among the lists shipped with the program. A list below it is
