@@ -5,8 +5,9 @@
 //! `endOffset`, `digest`). `format` names the data's store version for the
 //! receiver's `import` to check; `frozen: false` means the participant
 //! can't stop writes. `external` lists data the host program ships itself.
-//! Before replying the participant checks with `session.cover` that
-//! everything it admitted is covered, and makes the freeze durable.
+//! Before replying the participant checks that the `durableOffset` of
+//! `session.admit` reaches every `endOffset`, and makes the freeze durable.
+//! It doesn't wait for a cloud copy: without cloud backup none is ever made.
 //! Step: `none` → `prepared`.
 //!
 //! The contract terms used here (source, receiver, cut, the door, driver
