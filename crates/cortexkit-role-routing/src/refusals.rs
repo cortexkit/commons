@@ -16,6 +16,8 @@ pub enum RetryClass {
 
 /// Classify a refusal using the normative mapping in CONTRACT §10.
 ///
+/// A `no_route` `concurrency_full` refusal classifies the same with and without
+/// `waiting_for`: the member explains the wait and doesn't change it.
 /// Unknown codes and missing or malformed retry timestamps are permanent.
 /// This function does not read the clock; callers can convert `RetryAt` into a
 /// delay by saturating subtraction from their current Unix time in milliseconds.
@@ -38,7 +40,9 @@ pub fn retry_class(code: &str, detail: &Value) -> RetryClass {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::errors::{Refusal, RefusalCode};
+    use crate::errors::{
+        NoRouteReason, Refusal, RefusalCode, WAITING_FOR, WAITING_FOR_SAVED_RESET,
+    };
     use serde_json::json;
 
     #[test]
@@ -120,6 +124,24 @@ mod tests {
                         "{code}"
                     );
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn retry_class_is_the_same_with_and_without_waiting_for() {
+        for reset_at_ms in [Some(200), None] {
+            let plain = Refusal::no_route(NoRouteReason::ConcurrencyFull, reset_at_ms);
+            let expected = reset_at_ms.map_or(RetryClass::Permanent, RetryClass::RetryAt);
+            assert_eq!(retry_class("no_route", &json!(plain.detail)), expected);
+            for value in [
+                json!(WAITING_FOR_SAVED_RESET),
+                json!("future_wait"),
+                json!(7),
+            ] {
+                let mut waiting = plain.clone();
+                waiting.detail.insert(WAITING_FOR.into(), value);
+                assert_eq!(retry_class("no_route", &json!(waiting.detail)), expected);
             }
         }
     }

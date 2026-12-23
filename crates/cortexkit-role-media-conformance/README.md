@@ -85,6 +85,17 @@ billed `caller_reported` `input_video` measurement in seconds; the kit compares
 its decimal value, so `1.25` and `1.250` are equal. Let `advance_clock` drive
 the attached duration the provider measures.
 
+Implement `configure_media_rule(kind, rule)` to run the `privacy_` cases. It sets
+the person's media rule for one kind at the place where the provider itself reads
+it, not in a context pack: a pack only tells callers about the rule. The cases
+change the rule while a job is queued and between two token requests, so the
+provider must read it each time. Without the hook the cases report
+`NotApplicable`. Every other case runs remote engines, so an adapter whose provider
+defaults to `local_only` allows remote engines for all kinds in its setup. The kit
+sees an actual vendor call for a token only on `openai_live`
+(`with_openai_live_model`); on other protocols it checks that routing, which comes
+before any vendor call, was never asked.
+
 Output cases that require undeclared engine kinds report `NotApplicable` with the
 missing kinds. Input-limit probes use the transcription engine's declared limits
 and language; a byte limit over 16 MiB reports `NotApplicable` rather than sending

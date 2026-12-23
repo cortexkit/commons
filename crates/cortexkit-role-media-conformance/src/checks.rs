@@ -12,6 +12,7 @@ use std::time::{Duration, Instant};
 
 mod gemini_live;
 mod openai_live;
+mod privacy;
 mod stream_realtime;
 mod visual_jobs;
 mod wire;
@@ -146,6 +147,10 @@ pub const CASES: &[&str] = &[
     "openai_live_video_missing_incomplete",
     "openai_live_relay_unknown_call",
     "openai_live_no_say",
+    privacy::JOB,
+    privacy::ACCEPTED_JOB,
+    privacy::STREAM,
+    privacy::TOKEN,
 ];
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -204,6 +209,10 @@ pub async fn run_case<S: MediaSubject>(subject: &S, name: &str) -> Outcome {
             configured.retain(|engine| engine.kind != Kind::Realtime || engine.model != *model);
             configured.extend(openai_live::engines(model));
         }
+        if name == privacy::TOKEN {
+            let live = subject.capabilities().openai_live_model;
+            configured.extend(privacy::realtime_engines(live.as_deref()));
+        }
         if let Err(error) = subject
             .configure_engines(job_mode_engines(subject, configured))
             .await
@@ -241,6 +250,11 @@ pub async fn run_case<S: MediaSubject>(subject: &S, name: &str) -> Outcome {
             require(describe["engines"].is_array(), "describe omitted engines")
         } else if name == "wire_extension" {
             wire::run(subject).await
+        } else if name.starts_with("privacy_") {
+            if let Some(reason) = privacy::run(subject, &routing, &vendor, name).await? {
+                return Ok(Some(reason));
+            }
+            Ok(())
         } else if name.starts_with("submit_image_") || name.starts_with("submit_video_") {
             if let Some(reason) = visual_jobs::run(subject, &routing, name).await? {
                 return Ok(Some(reason));
@@ -513,6 +527,9 @@ fn local_inapplicable_reason(name: &str) -> Option<&'static str> {
         }
         "routing_admission_per_attempt" => {
             Some("local jobs do not acquire or renew routing admissions")
+        }
+        privacy::JOB | privacy::ACCEPTED_JOB => {
+            Some("the person's media rule never refuses a local job")
         }
         "renewal_lapse_ends_work" => Some("local jobs have no routing admission lease to lapse"),
         "usage_absent_is_not_zero"

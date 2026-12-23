@@ -93,7 +93,23 @@ impl FakeRoute {
         let principal = previous.principal.clone();
         let hold_cap = previous.hold_cap;
         let method = admitted.account.method.clone();
-        if signed_out {
+        let reopened = !signed_out
+            && state
+                .usage_readings
+                .get(&request.exhausted.account)
+                .is_some_and(|(window, used_percent, read_at)| {
+                    let later = *read_at > request.exhausted.observed_at_ms;
+                    let reset = *used_percent <= 50;
+                    let trusts_old = self.fault("usage_reset_trusts_older_reading");
+                    let trusts_near_limit = self.fault("usage_reset_trusts_near_limit");
+                    *window == request.exhausted.limit_window
+                        && (self.uses_saved_resets && later && reset
+                            || trusts_old && reset
+                            || trusts_near_limit && later)
+                });
+        if reopened {
+            state.blocks.remove(&request.exhausted.account);
+        } else if signed_out {
             state
                 .signed_out_credentials
                 .push(request.exhausted.credential_id.clone());
@@ -124,7 +140,7 @@ impl FakeRoute {
             .continue_credentials
             .iter()
             .find(|c| {
-                c.account.account_id != request.exhausted.account
+                (reopened || c.account.account_id != request.exhausted.account)
                     && c.account.provider == route.provider
                     && c.account.method == method
                     && c.models.contains(&route.model)
@@ -178,7 +194,16 @@ impl FakeRoute {
                 now_ms() + 60_000,
             ))
         } else {
-            let mut hold = ContinueHold::new("account_pool_exhausted", json!({}));
+            // With a reading but no proof of a reset, this router is using a saved one.
+            let mut hold = if self.uses_saved_resets
+                && state
+                    .usage_readings
+                    .contains_key(&request.exhausted.account)
+            {
+                ContinueHold::saved_reset(now_ms() + 5_000)
+            } else {
+                ContinueHold::new("account_pool_exhausted", json!({}))
+            };
             if self.defects.continue_unknown_now {
                 hold.until_ms = Some(now_ms());
             }

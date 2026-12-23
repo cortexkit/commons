@@ -6,6 +6,7 @@ use cortexkit_role_routing::{
     },
     capabilities::{ACCOUNT_CONTINUE, ACCOUNT_CONTINUE_SIGNED_OUT},
     describe::RoleDescribe,
+    errors::WAITING_FOR_SAVED_RESET,
 };
 use serde_json::json;
 
@@ -208,6 +209,32 @@ fn hold_without_until_is_unknown_and_outcomes_have_one_kind() {
         );
     }
     assert!(serde_json::from_value::<ContinueAnswer>(json!({"kind":"unknown"})).is_err());
+}
+
+#[test]
+fn a_hold_says_that_it_waits_for_a_saved_reset() {
+    let hold = ContinueHold::saved_reset(500);
+    assert_eq!(hold.waiting_for(), Some(WAITING_FOR_SAVED_RESET));
+    let mut unknown = hold.clone();
+    unknown.detail = json!({"waiting_for":"future_wait"});
+    assert_eq!(unknown.waiting_for(), Some("future_wait"));
+    let mut malformed = hold.clone();
+    malformed.detail = json!({"waiting_for":7});
+    let plain = ContinueHold::new("account_pool_exhausted", json!({})).with_until_ms(500);
+    let mut other_code = hold.clone();
+    other_code.routing_code = "spend_limit_reached".into();
+    for silent in [&malformed, &plain, &other_code] {
+        assert_eq!(silent.waiting_for(), None);
+    }
+    // Whatever the member says, it is a hold with the same wake time.
+    for hold in [hold, unknown, malformed, plain, other_code] {
+        let answer = ContinueAnswer::Hold(hold);
+        assert_eq!(answer.wait_until_ms(), Some(500));
+        assert_eq!(
+            serde_json::from_value::<ContinueAnswer>(json!(answer)).unwrap(),
+            answer
+        );
+    }
 }
 
 #[test]

@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.2.20
+
+- Pin cortexkit-role-media 0.2.3.
+- Rule map: `media.privacy.enforced`. Four cases check that the provider keeps
+  the person's media rule itself: a remote job, stream and token are refused with
+  permanent `privacy_local_only`, without members and with no routing admission,
+  vendor call or usage row; invalid members, an unsupported model and an unknown
+  agent keep their own refusals; the refused ids stay usable; a repeat of an
+  accepted job returns it; a queued job fails with the same code; and a repeated
+  token is checked again without ending the running call.
+- `MediaSubject` gains `configure_media_rule(kind, rule)`. Its default can't set
+  the rule, so adapters that don't implement it compile unchanged and get
+  `NotApplicable` for the four cases.
+
 ## 0.2.19
 
 - Pin cortexkit-role-media 0.2.2.

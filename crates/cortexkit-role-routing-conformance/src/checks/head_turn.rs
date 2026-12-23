@@ -1,4 +1,5 @@
 use super::*;
+use cortexkit_role_routing::errors::WAITING_FOR_SAVED_RESET;
 
 impl<S: RoutingSubject> Suite<'_, S> {
     pub(super) async fn head_turn_check(&self, name: &str) -> Result<Ending, String> {
@@ -34,13 +35,27 @@ impl<S: RoutingSubject> Suite<'_, S> {
             "account_head_turn_runner" => {
                 let mut head = Self::account_for("head-full", "head-full", "model-c");
                 head["head_turn"] = json!(true);
-                let admitted: AccountForAnswer = answer(
-                    &runner,
-                    ops::ROUTE_ACCOUNT_FOR,
-                    &head,
-                    "head turn on full account",
-                )
-                .await?;
+                let admitted =
+                    match call::<_, AccountForAnswer>(&runner, ops::ROUTE_ACCOUNT_FOR, &head)
+                        .await?
+                    {
+                        Ok(admitted) => admitted,
+                        // A head turn may wait a few seconds while a saved reset of a
+                        // usage limit is being used. It never waits for a full place,
+                        // so the refusal must say so and be timed.
+                        Err(refusal)
+                            if refusal.waiting_for() == Some(WAITING_FOR_SAVED_RESET)
+                                && refusal.wait_until_ms().is_some_and(|at| at > now_ms()) =>
+                        {
+                            return Ok(Ending::Passed);
+                        }
+                        Err(refusal) => {
+                            return Err(format!(
+                                "head turn on full account was refused {refusal}, detail {}",
+                                json!(refusal.detail)
+                            ))
+                        }
+                    };
                 if admitted.account.account_id != account_id {
                     return Err("head turn changed the eligible account".into());
                 }

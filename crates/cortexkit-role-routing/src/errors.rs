@@ -102,6 +102,20 @@ open_set! {
     }
 }
 
+/// The optional member that says why a caller waits, on a `no_route`
+/// `concurrency_full` refusal ([`Refusal::waiting_for`]) and on a continuation
+/// hold ([`crate::account_continue::ContinueHold::waiting_for`]).
+///
+/// It never changes what the caller does: wait until the given time and ask
+/// again. A caller that ignores it, or doesn't know its value, behaves the same.
+pub const WAITING_FOR: &str = "waiting_for";
+
+/// The [`WAITING_FOR`] value for a saved reset of a usage limit that is being
+/// used right now. No place is missing: every account that could serve is at a
+/// limit its provider confirmed. This is a wait of a few seconds, not a used-up
+/// account and not a failure.
+pub const WAITING_FOR_SAVED_RESET: &str = "saved_reset";
+
 /// Codes a consumer answers for its own work, never a provider.
 pub const CONSUMER_CODES: &[&str] = &["routing_unavailable", "routing_ambiguous"];
 
@@ -148,6 +162,8 @@ open_set! {
         QuotaOrCooldown => "quota_or_cooldown",
         /// Every eligible account for every adequate route is at its in-flight
         /// cap. Always carries `reset_at_ms`; wait, never fail the work.
+        /// With [`WAITING_FOR`] = [`WAITING_FOR_SAVED_RESET`] the accounts are
+        /// at a confirmed usage limit instead, and the wait is the same.
         ConcurrencyFull => "concurrency_full",
         /// Every candidate falls short of the requirements.
         AllInadequate => "all_inadequate",
@@ -385,6 +401,29 @@ impl Refusal {
         }
     }
 
+    /// Say what a `no_route` `concurrency_full` refusal waits for, usually
+    /// [`WAITING_FOR_SAVED_RESET`]. Never set it on another refusal. The refusal
+    /// stays a wait until `reset_at_ms`, which it must still carry.
+    pub fn with_waiting_for(mut self, reason: impl Into<String>) -> Self {
+        self.detail
+            .insert(WAITING_FOR.into(), Value::String(reason.into()));
+        self
+    }
+
+    /// What a `no_route` `concurrency_full` refusal waits for, if it says so
+    /// (see [`Refusal::with_waiting_for`]). Use it only to tell a person why
+    /// they wait: the caller waits until [`Refusal::wait_until_ms`] and asks
+    /// again whatever this returns. An unknown value is returned as it came, and
+    /// a member that is not a string reads as absent.
+    pub fn waiting_for(&self) -> Option<&str> {
+        let concurrency_full = self.code == RefusalCode::NoRoute
+            && self.detail.get("reason").and_then(Value::as_str)
+                == Some(NoRouteReason::ConcurrencyFull.as_str());
+        concurrency_full
+            .then(|| self.detail.get(WAITING_FOR).and_then(Value::as_str))
+            .flatten()
+    }
+
     /// Decode the detail as `D`.
     pub fn detail_as<D: DeserializeOwned>(&self) -> Option<D> {
         serde_json::from_value(Value::Object(self.detail.clone())).ok()
@@ -449,8 +488,8 @@ pub struct PinUnavailableDetail {
 }
 
 /// The reason and timing of `no_route`. Diagnostic members such as `missing`
-/// are intentionally ignored; readers decide how to wait from `reason` and
-/// `reset_at_ms`.
+/// and [`WAITING_FOR`] are intentionally ignored; readers decide how to wait
+/// from `reason` and `reset_at_ms`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NoRouteDetail {
     pub reason: NoRouteReason,
@@ -609,6 +648,41 @@ mod tests {
                 .limit_window(),
             None
         );
+    }
+
+    #[test]
+    fn waiting_for_is_read_only_on_concurrency_full_and_never_changes_the_wait() {
+        let plain = Refusal::no_route(NoRouteReason::ConcurrencyFull, Some(9));
+        assert_eq!(plain.waiting_for(), None);
+        // A value from a newer router is kept, not refused.
+        for value in [WAITING_FOR_SAVED_RESET, "future_wait"] {
+            let refusal = plain.clone().with_waiting_for(value);
+            let decoded: Refusal = serde_json::from_value(serde_json::json!(refusal)).unwrap();
+            assert_eq!(decoded, refusal);
+            assert_eq!(decoded.waiting_for(), Some(value));
+            assert_eq!(decoded.wait_until_ms(), plain.wait_until_ms());
+            assert_eq!(
+                decoded.detail_as::<NoRouteDetail>(),
+                plain.detail_as::<NoRouteDetail>()
+            );
+        }
+        let mut malformed = plain;
+        malformed
+            .detail
+            .insert(WAITING_FOR.into(), serde_json::json!(7));
+        assert_eq!(malformed.waiting_for(), None);
+        assert_eq!(malformed.wait_until_ms(), Some(9));
+        for other in [
+            Refusal::no_route(NoRouteReason::AccountsBlocked, Some(9)),
+            Refusal::account_pool_exhausted(Some(9)),
+        ] {
+            assert_eq!(
+                other
+                    .with_waiting_for(WAITING_FOR_SAVED_RESET)
+                    .waiting_for(),
+                None
+            );
+        }
     }
 
     #[test]

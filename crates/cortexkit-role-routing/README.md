@@ -303,6 +303,13 @@ module-wide, never per provider or per pool, and untimed: it carries no
 `reset_at_ms`. A caller must not treat it as exhaustion or a hold, or retry
 against another provider expecting a different answer.
 
+While a saved reset of a usage limit is being used, a caller waits as it does for a
+full place: `no_route {reason: "concurrency_full", reset_at_ms, waiting_for:
+"saved_reset"}`, or a continuation `hold` with `detail.waiting_for`. Build them with
+`Refusal::with_waiting_for(WAITING_FOR_SAVED_RESET)` and `ContinueHold::saved_reset`,
+and read them with the `waiting_for` methods. The member only says why the caller waits:
+`wait_until_ms` and `retry_class` are the same without it, and an unknown value is kept.
+
 `account_unservable` is permanent and untimed, never a sign-in pause. Its open
 reason set includes runner candidates that share no credential with the eligible
 provider accounts, and a decision's fixed service tier unavailable on every
@@ -397,8 +404,11 @@ vault reports it usable again. An unreachable vault, transient error or timeout
 never triggers sign-in continuation; credit walls still do not trigger it.
 
 The reply's `kind` is `offer`, `hold` or `refuse`. Offers switch only to the same
-provider, auth method, model, owner scope and harness, never the exhausted account or an
-account under a known hold for the relevant window or pool. The kit's hold check
+provider, auth method, model, owner scope and harness, never the exhausted account before
+its reset or an account under a known hold for the relevant window or pool. A reading taken
+after the refusal that shows the exhausted window at most half used proves an early reset;
+the router may then offer the account the run is already on, and the runner accepts it like
+any other offer. The kit's hold check
 blocks a whole account. The runner records a validated switch before sending and never uses an
 expired offer. Unknown hold times remain unknown; a terminal refusal leaves the
 run on its original account until its own reset, or waiting for a person to

@@ -406,6 +406,24 @@ pub trait RoutingSubject: Send + Sync {
         Err("continuation credential fixtures are not supported by this subject".into())
     }
 
+    /// Give the router a usage reading of this account: at `observed_at_ms` the
+    /// window (`five_hour`) was `used_percent` percent used. Deliver it the way
+    /// the router receives its ordinary readings, and preserve admissions,
+    /// decisions and recorded refusals. Return `false` when the adapter can't;
+    /// the check that a reset account may be offered again is then inapplicable.
+    /// Without this call, no fixture may supply a reading that is newer than the
+    /// refusal a check sends, because such a reading can reopen the account.
+    async fn configure_usage_reading(
+        &self,
+        account_id: &str,
+        limit_window: &str,
+        used_percent: u8,
+        observed_at_ms: u64,
+    ) -> Result<bool, String> {
+        let _ = (account_id, limit_window, used_percent, observed_at_ms);
+        Ok(false)
+    }
+
     /// Test-only plan knowledge for the configured account ids. Standard is
     /// always included; the list supplies non-standard inclusions. This hook
     /// does not prescribe where a router gets plans in production. Called only
