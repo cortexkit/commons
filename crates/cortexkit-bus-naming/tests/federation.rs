@@ -191,7 +191,7 @@ fn federation_hub_streams_keep_their_bounds_and_do_not_enter_local_rows() {
                 "KV_residence",
                 16 * 1024,
                 64 * MIB,
-                true,
+                false,
             ),
             (
                 vault_shared_logins_bucket(hub),
@@ -274,7 +274,7 @@ fn federation_hub_streams_keep_their_bounds_and_do_not_enter_local_rows() {
     assert_eq!(cuts.stream.max_bytes, 4 * GIB);
     assert_eq!(cuts.stream.max_age, HOUR * 24 * 7);
     assert_eq!(cuts.stream.discard, DiscardPolicy::New);
-    assert!(cuts.allow_rollup_hdrs);
+    assert!(!cuts.allow_rollup_hdrs);
     assert!(cuts.allow_direct);
 }
 
@@ -395,7 +395,7 @@ fn federation_leaf_grant_is_unique_scoped_and_has_no_effect_subject() {
     for box_text in [SAMPLE_BOX, "fedcba9876543210fedcba9876543210"] {
         let box_id = BoxId::parse(box_text).unwrap();
         let grant = leaf_user_grant(&box_id, &hub_name);
-        assert_eq!(grant.publish.len(), 134);
+        assert_eq!(grant.publish.len(), 135);
         assert_eq!(grant.subscribe.len(), 5);
         let inbox_suffix = format!("{box_text}_{hub_name}");
         for entries in [&grant.publish, &grant.subscribe] {
@@ -469,10 +469,7 @@ fn federation_leaf_grant_is_unique_scoped_and_has_no_effect_subject() {
             )));
             assert!(!may_publish(&format!("$JS.hub.API.STREAM.CREATE.{stream}")));
             assert!(!may_publish(&format!("$JS.hub.API.STREAM.DELETE.{stream}")));
-            assert_eq!(
-                may_publish(&format!("$JS.hub.API.STREAM.PURGE.{stream}")),
-                stream == CUTS_STREAM
-            );
+            assert!(!may_publish(&format!("$JS.hub.API.STREAM.PURGE.{stream}")));
         }
         assert!(!may_publish("$KV.residence.key"));
         assert!(!may_publish("$JS.hub.API.$KV.other.key"));
@@ -518,6 +515,19 @@ fn federation_leaf_grant_is_unique_scoped_and_has_no_effect_subject() {
             "$JS.hub.API.STREAM.MSG.GET.KV_vault-synced-items"
         ));
         assert!(!may_publish("$O.other.C.chunk"));
+        for (sender, receiver) in [(box_text, foreign), (foreign, box_text)] {
+            let own = sender == box_text;
+            let file = format!("{sender}.{receiver}.0123456789abcdef");
+            for kind in ["C", "M"] {
+                assert_eq!(may_publish(&format!("$O.cuts.{kind}.{file}")), own);
+            }
+            for releaser in [box_text, foreign] {
+                assert_eq!(
+                    may_publish(&format!("hubcuts.release.{releaser}.{file}")),
+                    releaser == box_text
+                );
+            }
+        }
         assert!(may_publish("ck.fleet.room.room_a"));
         assert!(may_publish("ck.fleet.memory.project.pj-example"));
         assert!(!may_publish("ck.fleet.memory.project"));
@@ -611,6 +621,113 @@ fn bucket_json(bucket: KvBucketSpec) -> Value {
         "history": bucket.history,
         "backing_stream": stream_json(&bucket.backing_stream),
     })
+}
+
+#[test]
+fn federation_hub_files_are_named_by_the_computers_they_belong_to() {
+    let sender = BoxId::parse(&"a".repeat(32)).unwrap();
+    let receiver = BoxId::parse(&"b".repeat(32)).unwrap();
+    let other = BoxId::parse(&"c".repeat(32)).unwrap();
+    let id = "Zm9v_-YmFyMTIzNDU2Nzg5";
+    let file = HubFile::new(sender.clone(), receiver.clone(), id).unwrap();
+    assert_eq!(
+        file.content_subject(),
+        format!("$O.cuts.C.{sender}.{receiver}.{id}")
+    );
+    assert_eq!(
+        file.description_subject(),
+        format!("$O.cuts.M.{sender}.{receiver}.{id}")
+    );
+    for releaser in [&sender, &receiver] {
+        let subject = file.release_subject(releaser).unwrap();
+        assert_eq!(
+            subject,
+            format!("hubcuts.release.{releaser}.{sender}.{receiver}.{id}")
+        );
+        assert!(subject_matches(CUTS_RELEASE_SUBJECT, &subject));
+        assert_eq!(
+            HubFile::parse_release(&subject).unwrap(),
+            (file.clone(), releaser.clone())
+        );
+    }
+    assert!(file.release_subject(&other).is_err());
+    for subject in [
+        format!("hubcuts.release.{other}.{sender}.{receiver}.{id}"),
+        format!("hubcuts.release.{sender}.{sender}.{receiver}"),
+        format!("hubcuts.release.{sender}.{sender}.{receiver}.{id}.more"),
+        format!("hubcuts.release.{sender}.{sender}.{receiver}.>"),
+        format!("hubcuts.release.{sender}.{sender}.*.{id}"),
+        format!("hubcuts.release.{sender}.{sender}..{id}"),
+        format!("hubcuts.released.{sender}.{sender}.{receiver}.{id}"),
+        format!("$O.cuts.C.{sender}.{receiver}.{id}"),
+        "hubcuts.release".to_owned(),
+    ] {
+        assert!(HubFile::parse_release(&subject).is_err(), "{subject}");
+    }
+    for bad in [
+        "short",
+        "*",
+        ">",
+        "0123456789abcde",
+        "0123456789.abcdef",
+        "0123456789 abcdef",
+    ]
+    .map(str::to_owned)
+    .into_iter()
+    .chain(["x".repeat(65)])
+    {
+        assert!(
+            HubFile::new(sender.clone(), receiver.clone(), &bad).is_err(),
+            "{bad}"
+        );
+    }
+    for good in ["0".repeat(16), "x".repeat(64)] {
+        assert!(HubFile::new(sender.clone(), receiver.clone(), &good).is_ok());
+    }
+}
+
+/// A consumer's name is random. Whoever knows it can delete that consumer, so no
+/// grant may let anyone list names or hear the advisories that carry them.
+#[test]
+fn federation_no_grant_reveals_another_readers_consumer_name() {
+    let box_id = sample_box();
+    let leaf = leaf_user_grant(&box_id, &sample_hub());
+    let mut grants = vec![("a computer".to_owned(), leaf.publish, leaf.subscribe)];
+    for module in HUB_MODULES {
+        let grant = hub_module_grant(&box_id, module).unwrap();
+        grants.push((module.to_owned(), grant.publish, grant.subscribe));
+    }
+    for (who, publish, subscribe) in grants {
+        for spec in hub_streams(&box_id, &sample_hub(), HubKind::SelfHosted)
+            .into_iter()
+            .chain([cuts_object_store()])
+        {
+            let stream = spec.stream.name;
+            for subject in [
+                format!("$JS.hub.API.CONSUMER.NAMES.{stream}"),
+                format!("$JS.hub.API.CONSUMER.LIST.{stream}"),
+                format!("$JS.API.CONSUMER.NAMES.{stream}"),
+                format!("$JS.API.CONSUMER.LIST.{stream}"),
+            ] {
+                assert!(
+                    !publish.iter().any(|p| subject_matches(p, &subject)),
+                    "{who}: {subject}"
+                );
+            }
+            for subject in [
+                format!("$JS.EVENT.ADVISORY.CONSUMER.CREATED.{stream}.name"),
+                format!("$JS.EVENT.ADVISORY.CONSUMER.DELETED.{stream}.name"),
+                format!("$JS.EVENT.METRIC.CONSUMER.ACK.{stream}.name"),
+                format!("$JS.hub.API.CONSUMER.CREATE.{stream}.name"),
+                format!("$JS.API.CONSUMER.CREATE.{stream}.name"),
+            ] {
+                assert!(
+                    !subscribe.iter().any(|p| subject_matches(p, &subject)),
+                    "{who}: {subject}"
+                );
+            }
+        }
+    }
 }
 
 #[test]

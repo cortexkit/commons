@@ -242,9 +242,10 @@
         "$JS.hub.API.CONSUMER.CREATE.OBJ_cuts.>",
         "$JS.hub.API.CONSUMER.INFO.OBJ_cuts.>",
         "$JS.hub.API.CONSUMER.DELETE.OBJ_cuts.>",
-        "$O.cuts.>",
+        "$O.cuts.C.0123456789abcdef0123456789abcdef.>",
+        "$O.cuts.M.0123456789abcdef0123456789abcdef.>",
+        "hubcuts.release.0123456789abcdef0123456789abcdef.>",
         "$JS.hub.API.STREAM.MSG.GET.OBJ_cuts",
-        "$JS.hub.API.STREAM.PURGE.OBJ_cuts",
         "$JS.FC.OBJ_cuts.*.*"
       ],
       "subscribe": [

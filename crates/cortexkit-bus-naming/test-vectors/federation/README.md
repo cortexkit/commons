@@ -86,7 +86,7 @@ means no TTL, and a zero byte limit means no size cap. `null` means no explicit
 limit or replication override: omit that server property, rather than setting
 it to zero. `history` and the backing stream's per-subject cap must agree.
 KV and object-store backing streams must be provisioned with the settings in
-the fixture. The vault buckets disable rollup headers so a writer cannot use a
+the fixture. All of them disable rollup headers so a writer cannot use a
 stream-wide rollup to remove records outside its own keys.
 
 Run `cargo test -p cortexkit-bus-naming --all-features --test federation golden_matches_bytes`

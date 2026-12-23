@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.5.30
+
+- `HubFile` names a file in the hub's object store by the computer that writes
+  it, the computer it is for and its id. Each computer writes only below its own
+  id, and a file is written once.
+- The hub's message bus deletes a file when its sender or receiver asks with a
+  request to `HubFile::release_subject`. Computers and modules no longer purge
+  `OBJ_cuts` themselves.
+- The hub grants follow: `$O.cuts.C.<own id>.>`, `$O.cuts.M.<own id>.>` and
+  `hubcuts.release.<own id>.>` instead of `$O.cuts.>` and the stream purge.
+  No hub stream accepts rollup headers any more, `residence` included: delete a
+  key, don't purge it.
+  A program that still writes the old names can't send files to a hub with these
+  grants, so update it first.
+
 ## 0.5.29
 
 - Add `event.fusiform.catalog_trust.v1` to `m_astrocyte_catalog` and
