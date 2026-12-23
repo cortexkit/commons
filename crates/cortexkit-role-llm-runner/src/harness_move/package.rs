@@ -3,7 +3,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 use std::{fmt, marker::PhantomData};
 
-use super::{EntryFacts, ErrorReason, FORMAT};
+use super::{CodecError, EntryFacts, ErrorReason, FORMAT};
 use crate::tool_result_limit::ResultCut;
 
 // Package objects are closed: accepting an unknown field would drop history
@@ -104,6 +104,10 @@ objects! { []
         pub runner_module: String,
         pub harness: String,
         pub session_ref: String,
+        /// The session's name at its runner, as its routes carry it (CONTRACT
+        /// §9.31, `sealed_history.source_session`). `session_ref` is only a hash.
+        #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+        pub session: Option<String>,
         pub model: Model,
     }
     /// A provider and exact model name.
@@ -182,6 +186,15 @@ impl Header {
         }
     }
 
+    /// The source session's name, for an importer in another module than the
+    /// exporter. It can't know that name in any other way.
+    pub fn source_session(&self) -> Result<&str, CodecError> {
+        self.source
+            .session
+            .as_deref()
+            .ok_or_else(|| ErrorReason::MissingSourceSession.at(1))
+    }
+
     pub fn with_tag_floor(mut self, tag_floor: u64) -> Self {
         self.tag_floor = Some(tag_floor);
         self
@@ -204,8 +217,15 @@ impl Source {
             runner_module,
             harness,
             session_ref,
+            session: None,
             model,
         }
+    }
+
+    /// Name the session as the source's routes do.
+    pub fn with_session(mut self, session: impl Into<String>) -> Self {
+        self.session = Some(session.into());
+        self
     }
 }
 

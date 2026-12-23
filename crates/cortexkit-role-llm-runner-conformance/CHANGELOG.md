@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.19.70
+
+- Built with cortexkit-role-llm-runner 0.10.66.
+
 ## 0.19.69
 
 - Built with cortexkit-role-llm-runner 0.10.65.

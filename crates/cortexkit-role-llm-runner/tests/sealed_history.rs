@@ -416,6 +416,23 @@ fn sealed_history_package_carries_what_the_move_list_needs() {
         refused(|header| header.tag_floor = Some(1139)),
         Some(ErrorReason::InvalidTagFloor)
     );
+    // The recorded header is of an exporter that didn't name the session yet.
+    assert_eq!(
+        header.source_session().unwrap_err().reason,
+        ErrorReason::MissingSourceSession
+    );
+    let mut named = header.clone();
+    named.source = named.source.with_session("session-maple");
+    assert_eq!(named.source_session(), Ok("session-maple"));
+    let line = serde_json::to_string(&named).unwrap();
+    assert!(line.contains(r#""session":"session-maple""#), "{line}");
+    assert_eq!(serde_json::from_str::<Header>(&line).unwrap(), named);
+    let null = line.replacen(r#""session":"session-maple""#, r#""session":null"#, 1);
+    assert!(serde_json::from_str::<Header>(&null).is_err());
+    assert_eq!(
+        refused(|header| header.source.session = Some(String::new())),
+        Some(ErrorReason::InvalidSourceSession)
+    );
     assert_eq!(set(|compaction| compaction.view = None), None);
     assert_eq!(set(|compaction| compaction.provider.clear()), invalid);
     assert_eq!(set(|compaction| compaction.preset.clear()), invalid);

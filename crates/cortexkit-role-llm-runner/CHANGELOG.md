@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.10.66
+
+- Contract §9.31.4 `sealed_history.refreeze`: after a wrap-up, the coordinator freezes again under a new `request_key`, and the source answers the later border before the export.
+- `harness_move::Source::session` and `Source::with_session`: a sealed package names the session as its runner does (`sealed_history.source_session`). `Header::source_session` answers it, or `missing_source_session` for an importer in another module. New reasons `invalid_source_session` and `missing_source_session`.
+
 ## 0.10.65
 
 - `errors::HARNESS_NOT_INSTALLED` (`harness_not_installed`) and
