@@ -10,6 +10,8 @@
   the digest of another document that the same card approves;
   `verify_list` checks it for its reader. A single grant,
   revokes, settings and results are unchanged.
+- The size limit of every container rises from 104,790 to 107,350 bytes to make
+  room for the list. It is public as `MAX_CONTAINER_BYTES`.
 - Earlier versions refuse such a container. Update every reader before anything
   signs a list.
 

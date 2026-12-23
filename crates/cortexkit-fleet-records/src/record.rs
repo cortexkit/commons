@@ -211,7 +211,11 @@ fn canonicalize_json(bytes: &[u8]) -> serde_json::Result<Vec<u8>> {
 }
 
 impl Record {
-    pub(crate) fn canonical_digest(&self) -> Result<String, Refusal> {
+    /// Lowercase SHA-256 hex of [`Self::canonical_bytes`].
+    ///
+    /// This is the digest that [`crate::signing_input`] signs for a permission
+    /// record and the entry to put in [`crate::list_signing_input`] for a grant.
+    pub fn canonical_digest(&self) -> Result<String, Refusal> {
         Ok(crate::crypto::sha256_hex(&self.canonical_bytes()?))
     }
 
@@ -316,7 +320,8 @@ impl Revoke {
             return Err(SignError::Record(Refusal::SignerFormRefused));
         }
         let signature = sign(&signing_envelope(&canonical, signer)).map_err(SignError::Signer)?;
-        crate::verify::wrap(&canonical, Some(signer), &signature, None).map_err(SignError::Record)
+        crate::verify::wrap(&canonical, Some(signer), &signature, None, None)
+            .map_err(SignError::Record)
     }
 }
 

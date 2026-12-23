@@ -4,9 +4,10 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use cortexkit_fleet_records::{
-    bucket_key, effective, fingerprint, result, select_setting, signing_input, vectors, verify,
-    Context, DeviceKey, EffectiveSet, GrantFacts, KeyBook, Kind, Record, Refusal, RemovalFacts,
-    SettingSubject, Signer,
+    bucket_key, effective, encode_list_container, fingerprint, list_signing_input, result,
+    select_setting, signing_input, vectors, verify, verify_list, Context, DeviceKey, EffectiveSet,
+    GrantFacts, KeyBook, Kind, Record, Refusal, RemovalFacts, SettingSubject, Signer,
+    MAX_CONTAINER_BYTES,
 };
 use serde::Deserialize;
 
@@ -81,6 +82,66 @@ struct WireCase {
     signing_input: Option<String>,
     bucket_key: Option<String>,
     signer: Option<Signer>,
+}
+
+/// Cases for one device signature over a list of digests.
+#[derive(Deserialize)]
+struct ListFixtures {
+    schema: String,
+    fleet_id: String,
+    machine_id: String,
+    now_ms: u64,
+    registered_at_ms: u64,
+    keys: Keys,
+    result_binding: ResultBinding,
+    lists: Vec<SignedList>,
+    wire: Vec<ListWireCase>,
+    verify_list: Vec<VerifyListCase>,
+}
+
+#[derive(Deserialize)]
+struct SignedList {
+    name: String,
+    signer: Signer,
+    digests: Vec<String>,
+    signing_input: String,
+    signature: String,
+    grants: Vec<ListedGrant>,
+    documents: Vec<ListedDocument>,
+}
+
+#[derive(Deserialize)]
+struct ListedGrant {
+    digest: String,
+    canonical_record: String,
+    canonical_payload: String,
+    bucket_key: String,
+    container: String,
+}
+
+#[derive(Deserialize)]
+struct ListedDocument {
+    digest: String,
+    canonical_document: String,
+}
+
+#[derive(Deserialize)]
+struct ListWireCase {
+    #[serde(flatten)]
+    case: WireCase,
+    pad_to_bytes: Option<usize>,
+    digests: Option<Vec<String>>,
+}
+
+#[derive(Deserialize)]
+struct VerifyListCase {
+    name: String,
+    expected: String,
+    digests: Vec<String>,
+    digest: String,
+    signer: Signer,
+    signature: String,
+    public_key: String,
 }
 
 #[derive(Deserialize)]
@@ -179,7 +240,10 @@ fn fleet_vectors_wire_cases() {
                     first_apply: config.first_apply.unwrap_or(true),
                 },
             )
-            .map(|record| (record.record, record.payload, Some(record.signer)))
+            .map(|record| {
+                assert_eq!(record.digests, None, "{}", case.name);
+                (record.record, record.payload, Some(record.signer))
+            })
         };
         match checked {
             Ok((record, payload, signer)) => {
@@ -287,6 +351,193 @@ fn fleet_vectors_distinct_devices_verify_the_same_grant_and_bucket_key() {
     assert_ne!(p256.signer, rsa.signer);
     assert_eq!(p256.record, rsa.record);
     assert_eq!(bucket_key(&p256.record), bucket_key(&rsa.record));
+}
+
+fn list_fixtures() -> ListFixtures {
+    let data: ListFixtures = serde_json::from_str(vectors::LIST_VECTORS_JSON).unwrap();
+    assert_eq!(data.schema, "fleet-records-lists/v1");
+    data
+}
+
+#[test]
+fn fleet_list_vectors_verify_each_grant_by_itself() {
+    let data = list_fixtures();
+    let keys = Book {
+        keys: &data.keys,
+        registered_at_ms: data.registered_at_ms,
+        removed_after: None,
+        hide_device_keys: false,
+    };
+    let mut shapes = Vec::new();
+    for list in &data.lists {
+        let name = &list.name;
+        let signature = URL_SAFE_NO_PAD.decode(&list.signature).unwrap();
+        // The signing helper accepts any order and always gives the one ascending text.
+        let mut reversed = list.digests.clone();
+        reversed.reverse();
+        assert_ne!(reversed, list.digests, "{name}");
+        for digests in [&list.digests, &reversed] {
+            assert_eq!(
+                list_signing_input(digests, &list.signer).unwrap(),
+                list.signing_input.as_bytes(),
+                "{name}"
+            );
+        }
+        let mut found = Vec::new();
+        for grant in &list.grants {
+            let verified = verify(
+                grant.container.as_bytes(),
+                &Context {
+                    expected_kinds: &[Kind::Grant],
+                    fleet_id: &data.fleet_id,
+                    machine_id: &data.machine_id,
+                    now_ms: data.now_ms,
+                    keys: &keys,
+                    first_apply: true,
+                },
+            )
+            .unwrap_or_else(|refusal| panic!("{name}: {refusal}"));
+            let payload = grant.canonical_payload.as_bytes();
+            assert_eq!(
+                verified.record.canonical_bytes().unwrap(),
+                grant.canonical_record.as_bytes()
+            );
+            assert_eq!(verified.record.canonical_digest().unwrap(), grant.digest);
+            assert_eq!(verified.payload.as_deref(), Some(payload));
+            assert_eq!(verified.signer, list.signer);
+            assert_eq!(verified.digests.as_ref(), Some(&list.digests), "{name}");
+            assert_eq!(bucket_key(&verified.record).unwrap(), grant.bucket_key);
+            let encoded = encode_list_container(
+                &verified.record,
+                &list.signer,
+                &list.digests,
+                &signature,
+                Some(payload),
+            )
+            .unwrap();
+            let json = |bytes: &[u8]| serde_json::from_slice::<serde_json::Value>(bytes).unwrap();
+            assert_eq!(json(&encoded), json(grant.container.as_bytes()), "{name}");
+            found.push(grant.digest.clone());
+        }
+        for document in &list.documents {
+            assert_eq!(
+                fingerprint(document.canonical_document.as_bytes()),
+                document.digest
+            );
+            found.push(document.digest.clone());
+        }
+        found.sort();
+        assert_eq!(found, list.digests, "{name}");
+        shapes.push((name.as_str(), list.grants.len(), list.documents.len()));
+    }
+    assert_eq!(
+        shapes,
+        [
+            ("two_grants_p256", 2, 0),
+            ("32_grants_p256", 32, 0),
+            ("grant_and_document_p256", 1, 1),
+            ("two_grants_rsa", 2, 0),
+            ("32_grants_rsa", 32, 0),
+            ("grant_and_document_rsa", 1, 1),
+        ]
+    );
+}
+
+#[test]
+fn fleet_list_vectors_wire_cases() {
+    let data = list_fixtures();
+    let mut names = BTreeSet::new();
+    for ListWireCase {
+        case,
+        pad_to_bytes,
+        digests,
+    } in &data.wire
+    {
+        let name = &case.name;
+        assert!(names.insert(name), "duplicate fixture: {name}");
+        let config = &case.context;
+        let keys = Book {
+            keys: &data.keys,
+            registered_at_ms: data.registered_at_ms,
+            removed_after: config.removed_after,
+            hide_device_keys: config.hide_device_keys,
+        };
+        let now_ms = config.now_ms.unwrap_or(data.now_ms);
+        let mut container = case.container.clone().into_bytes();
+        if let Some(size) = *pad_to_bytes {
+            assert!(container.len() < size, "{name}");
+            container.resize(size, b' ');
+        }
+        if case.kind == Kind::Result {
+            let refusal = result::verify(
+                &container,
+                &result::ResultContext {
+                    fleet_id: &data.fleet_id,
+                    machine_id: &data.machine_id,
+                    expected_guard: &data.result_binding.expected_guard,
+                    now_ms,
+                    keys: &keys,
+                    record_id: &data.result_binding.record_id,
+                    record_digest: &data.result_binding.record_digest,
+                },
+            )
+            .unwrap_err();
+            assert_eq!(refusal.code(), case.expected, "{name}");
+            continue;
+        }
+        let checked = verify(
+            &container,
+            &Context {
+                expected_kinds: &[config.expected_kind.unwrap_or(case.kind)],
+                fleet_id: &data.fleet_id,
+                machine_id: &data.machine_id,
+                now_ms,
+                keys: &keys,
+                first_apply: true,
+            },
+        );
+        match checked {
+            Ok(verified) => {
+                assert_eq!(case.expected, "verified", "{name}");
+                assert_eq!(&verified.digests, digests, "{name}");
+                assert_eq!(Some(verified.signer), case.signer, "{name}");
+            }
+            Err(refusal) => assert_eq!(refusal.code(), case.expected, "{name}"),
+        }
+    }
+    let sizes: BTreeSet<_> = data
+        .wire
+        .iter()
+        .filter_map(|case| case.pad_to_bytes)
+        .collect();
+    assert_eq!(
+        sizes,
+        BTreeSet::from([MAX_CONTAINER_BYTES, MAX_CONTAINER_BYTES + 1])
+    );
+}
+
+#[test]
+fn fleet_list_vectors_verify_list_cases() {
+    let mut names = BTreeSet::new();
+    let mut verified = 0;
+    for case in list_fixtures().verify_list {
+        let code = match verify_list(
+            &case.digests,
+            &case.digest,
+            &case.signer,
+            &URL_SAFE_NO_PAD.decode(&case.signature).unwrap(),
+            &URL_SAFE_NO_PAD.decode(&case.public_key).unwrap(),
+        ) {
+            Ok(()) => {
+                verified += 1;
+                "verified"
+            }
+            Err(refusal) => refusal.code(),
+        };
+        assert_eq!(code, case.expected, "{}", case.name);
+        assert!(names.insert(case.name));
+    }
+    assert_eq!(verified, 2, "one per device algorithm");
 }
 
 #[test]
