@@ -21,6 +21,17 @@
   `session.history`; exporters, closed-row writers and importers can merge or
   extract blocks with `DisplayReasoning::merge` and `DisplayReasoning::extract`.
   Samples are in `read-display-facts.json`.
+- The header of a sealed move package carries `tag_floor`, the highest `§N§`
+  number that the chat ever gave, and `compaction`
+  (`harness_move::Compaction`): the compaction provider, the preset and the
+  applied view of the source session. A destination in another
+  module needs them for the move list (CONTRACT §9.31,
+  `sealed_history.compaction`). The answer of `harness_move.import` has no
+  `list` for a chat without a compaction provider: read it as
+  `sealed::ImportReply`. `ImportAnswer` stays as it was.
+- Contract: a message that an app sends again after a harness switch, because it
+  missed the first answer, doesn't run twice (§9.31,
+  `harness_move.repeated_send`).
 
 ## 0.10.60
 
