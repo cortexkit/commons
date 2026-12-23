@@ -118,10 +118,9 @@ entry_facts! {
         part_digests,
         part_keys,
         originals,
-        // A closed row carries this text as a leading reasoning block inside
-        // its message (CONTRACT §9.31 `sealed_history.thinking`), so carrying
-        // the fact beside it would serve the same thinking twice.
-        thinking,
+        // Blocks of display_reasoning travel inside the package entry's own
+        // `parts` (harness_move.display_reasoning), never beside them.
+        display_reasoning,
     }
 }
 

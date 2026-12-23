@@ -683,17 +683,13 @@ pub struct ReadMessage {
     /// On a closed row, the names a person's files had in the harness (§9.31).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub file_names: Vec<FileName>,
-    /// A reply's reasoning text that the host stores outside the served body,
-    /// only on a `gemini-steps` `model` entry and only with
-    /// `include_display_facts` (CONTRACT §4.2). Absent when there is none, never
-    /// `null`; outside stored message bytes, part keys and digests. Validate
-    /// with [`Self::check_thinking`] against the known role and stored keys.
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "deserialize_thinking"
-    )]
-    pub thinking: Option<Thinking>,
+    /// Reasoning blocks of a reply that the served body doesn't hold, in reply
+    /// order (`before` non-decreasing), only on a reply and only with
+    /// `include_display_facts` (CONTRACT §4.2). Absent when empty, never `null`
+    /// or `[]` from an encoder; outside stored message bytes, part keys and
+    /// digests. Validate with [`Self::check_display_reasoning`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub display_reasoning: Vec<DisplayReasoning>,
 }
 
 /// The name of one file in a closed row, which the stored block can't hold.
@@ -715,31 +711,84 @@ impl FileName {
     }
 }
 
-/// A reply's reasoning text stored outside its served body, not an extra
-/// message part (CONTRACT §4.2). `part` is the key that the live
-/// `reasoning_delta` of that step names (`thought` on today's host), never an
-/// index and never the key of a stored part. `text` is never empty.
+/// A reasoning block of a reply that the served message body doesn't hold
+/// (CONTRACT §4.2, `display_reasoning`), served beside the entry as a display
+/// fact rather than inside `message`.
+///
+/// `part` is a stable key, unique in the list and unlike any stored part key,
+/// and never an index: a block that streamed live keeps its `reasoning_delta`
+/// key (`thought` on today's Antigravity), and another is named `left_out:0`,
+/// `left_out:1` and so on, counted through the list. `before` is the zero-based
+/// position among the stored parts (in `part_keys` order) of the part the block
+/// stood in front of, or their number when none followed, so `before` never
+/// falls. `text` is never empty.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[non_exhaustive]
-pub struct Thinking {
+pub struct DisplayReasoning {
     pub part: String,
+    pub before: u32,
     pub text: String,
 }
 
-impl Thinking {
-    pub fn new(part: impl Into<String>, text: impl Into<String>) -> Self {
+impl DisplayReasoning {
+    pub fn new(part: impl Into<String>, before: u32, text: impl Into<String>) -> Self {
         Self {
             part: part.into(),
+            before,
             text: text.into(),
         }
     }
-}
 
-/// Refuse an explicit `null` on `thinking`; the member is absent when none.
-fn deserialize_thinking<'de, D: Deserializer<'de>>(
-    deserializer: D,
-) -> Result<Option<Thinking>, D::Error> {
-    Thinking::deserialize(deserializer).map(Some)
+    /// Merge `blocks` into `stored_parts` at their `before` positions, mapping
+    /// each block to an item of the stored parts' type with `to_part` (an
+    /// exporter building `parts` reasoning items with only `text`, a closed-row
+    /// writer building ordinary reasoning blocks). Blocks with `before == s`
+    /// come immediately before `stored_parts[s]` in list order; blocks whose
+    /// `before` is at or past `stored_parts.len()` come after the last one.
+    pub fn merge<T: Clone>(
+        stored_parts: &[T],
+        blocks: &[DisplayReasoning],
+        to_part: impl Fn(&DisplayReasoning) -> T,
+    ) -> Vec<T> {
+        let mut merged = Vec::with_capacity(stored_parts.len() + blocks.len());
+        let mut next = 0;
+        for (index, part) in stored_parts.iter().enumerate() {
+            while next < blocks.len() && blocks[next].before as usize <= index {
+                merged.push(to_part(&blocks[next]));
+                next += 1;
+            }
+            merged.push(part.clone());
+        }
+        while next < blocks.len() {
+            merged.push(to_part(&blocks[next]));
+            next += 1;
+        }
+        merged
+    }
+
+    /// The inverse of [`Self::merge`]: walk `merged` in order, let `block`
+    /// choose the items that become `display_reasoning` by returning
+    /// `Some((part, text))` for them, and keep every other item as a stored
+    /// part (`None`). Each extracted block's `before` is the number of kept
+    /// stored parts before it. An importer leaving reasoning out of storage
+    /// for want of a usable signature passes those parts to `block` (naming
+    /// them `left_out:0`, `left_out:1` and so on in list order) and keeps
+    /// their text.
+    pub fn extract<T: Clone>(
+        merged: &[T],
+        block: impl Fn(&T) -> Option<(String, String)>,
+    ) -> (Vec<T>, Vec<DisplayReasoning>) {
+        let mut stored = Vec::with_capacity(merged.len());
+        let mut blocks = Vec::new();
+        for item in merged {
+            if let Some((part, text)) = block(item) {
+                blocks.push(DisplayReasoning::new(part, stored.len() as u32, text));
+            } else {
+                stored.push(item.clone());
+            }
+        }
+        (stored, blocks)
+    }
 }
 
 // Match ReadMessage's wire fields while ignoring unknown members. The
@@ -824,12 +873,8 @@ struct ReadMessageFields {
     runner_entry: Option<crate::display::RunnerEntry>,
     #[serde(default)]
     file_names: Vec<FileName>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "deserialize_thinking"
-    )]
-    thinking: Option<Thinking>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    display_reasoning: Vec<DisplayReasoning>,
 }
 
 #[derive(Deserialize)]
@@ -1266,26 +1311,54 @@ impl ReadMessage {
         Ok(())
     }
 
-    /// Attach the reply's host-stored thinking fact beside the raw body (§4.2).
-    pub fn with_thinking(mut self, thinking: Thinking) -> Self {
-        self.thinking = Some(thinking);
+    /// Attach `display_reasoning` blocks beside the raw body (§4.2).
+    pub fn with_display_reasoning(mut self, display_reasoning: Vec<DisplayReasoning>) -> Self {
+        self.display_reasoning = display_reasoning;
         self
     }
 
-    /// Validate `thinking` against the entry's known role and stored part keys.
-    /// Absent `thinking` makes no claim. The opaque body cannot supply the keys.
-    pub fn check_thinking(&self, role: &str, part_keys: &[&str]) -> Result<(), &'static str> {
-        let Some(thinking) = &self.thinking else {
+    /// Validate `display_reasoning` against the entry's `role` when served and
+    /// its stored part keys (`part_digests` or `part_keys`). An absent (empty)
+    /// list makes no claim. Always checks non-empty `text`, distinct `part`
+    /// keys that are not bare numbers, and non-decreasing `before`. When stored
+    /// keys are served, also checks `part` is none of them and `before` is at
+    /// most their count. `include_display_facts` gating is the read path's.
+    pub fn check_display_reasoning(&self) -> Result<(), &'static str> {
+        if self.display_reasoning.is_empty() {
             return Ok(());
-        };
-        if role != "assistant" || self.role.as_deref().is_some_and(|role| role != "assistant") {
-            return Err("thinking is allowed only on an assistant entry");
         }
-        if thinking.text.is_empty() {
-            return Err("thinking text must not be empty");
+        if self
+            .role
+            .as_deref()
+            .is_some_and(|role| role != role::ASSISTANT)
+        {
+            return Err("display_reasoning is allowed only on a reply");
         }
-        if part_keys.contains(&thinking.part.as_str()) {
-            return Err("thinking part must not be a stored part key");
+        let stored_keys = self.served_part_keys();
+        let mut seen = std::collections::HashSet::new();
+        let mut previous_before = None;
+        for block in &self.display_reasoning {
+            if block.text.is_empty() {
+                return Err("display_reasoning text must not be empty");
+            }
+            if !seen.insert(block.part.as_str()) {
+                return Err("display_reasoning part keys must be unique");
+            }
+            if !block.part.is_empty() && block.part.bytes().all(|b| b.is_ascii_digit()) {
+                return Err("display_reasoning part must not be a bare number");
+            }
+            if let Some(keys) = &stored_keys {
+                if keys.contains(&block.part.as_str()) {
+                    return Err("display_reasoning part must not be a stored part key");
+                }
+                if block.before as usize > keys.len() {
+                    return Err("display_reasoning before exceeds the number of stored parts");
+                }
+            }
+            if previous_before.is_some_and(|previous| block.before < previous) {
+                return Err("display_reasoning before must never fall");
+            }
+            previous_before = Some(block.before);
         }
         Ok(())
     }
@@ -1391,7 +1464,7 @@ impl ReadMessage {
             model_fallback: None,
             runner_entry: None,
             file_names: Vec::new(),
-            thinking: None,
+            display_reasoning: Vec::new(),
         }
     }
 

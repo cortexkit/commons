@@ -1260,9 +1260,9 @@ pub struct ProjectionFacts<'a> {
     /// Prefer the keys from part digests to the envelope's `part_keys`.
     /// Without these, the projection uses the profile's default keys.
     pub part_keys: Option<&'a [String]>,
-    /// A reply's host-stored thinking from `ReadMessage::thinking`, only on a
-    /// `gemini-steps` entry of kind `model` (CONTRACT §4.2, §4.7).
-    pub thinking: Option<&'a crate::read::Thinking>,
+    /// `display_reasoning` blocks from `ReadMessage::display_reasoning`, placed
+    /// on any profile row by stored part position (CONTRACT §4.2, §4.7).
+    pub display_reasoning: Option<&'a [crate::read::DisplayReasoning]>,
 }
 
 impl<'a> ProjectionFacts<'a> {
@@ -1286,9 +1286,9 @@ impl<'a> ProjectionFacts<'a> {
         self
     }
 
-    /// Hand the entry's `thinking` display fact to the projection.
-    pub fn with_thinking(mut self, fact: &'a crate::read::Thinking) -> Self {
-        self.thinking = Some(fact);
+    /// Hand the entry's `display_reasoning` display fact to the projection.
+    pub fn with_display_reasoning(mut self, blocks: &'a [crate::read::DisplayReasoning]) -> Self {
+        self.display_reasoning = Some(blocks);
         self
     }
 
@@ -1304,9 +1304,8 @@ impl<'a> ProjectionFacts<'a> {
 /// Project a native body with its recorded facts. A mismatched frame leaves
 /// the native projection unchanged; conflicting frame facts are refused.
 /// A frame must name its own text part, not text grouped into a tool result.
-/// `thinking` leads a `gemini-steps` `model` row with a `reasoning` part under
-/// the fact's own `part` key and the projected parts after it; any other
-/// profile, a non-`model` kind or an empty `text` is refused.
+/// `display_reasoning` blocks are placed as `reasoning` parts by their `before`
+/// stored-part positions on any profile this crate projects.
 pub fn project_with_facts(
     profile: &str,
     body: &Value,
@@ -1314,31 +1313,23 @@ pub fn project_with_facts(
     facts: &ProjectionFacts<'_>,
 ) -> Result<DisplayRow, ProjectionError> {
     facts.check().map_err(ProjectionError::new)?;
-    if let Some(thinking) = facts.thinking {
-        if profile != GEMINI_STEPS {
-            return Err(ProjectionError::new(
-                "thinking is only projected on gemini-steps bodies",
-            ));
-        }
-        if body.get("kind").and_then(Value::as_str) != Some("model") {
-            return Err(ProjectionError::new(
-                "thinking is only projected on a gemini-steps model step",
-            ));
-        }
-        if thinking.text.is_empty() {
-            return Err(ProjectionError::new("thinking text must not be empty"));
-        }
-    }
+    let reasoning_blocks = facts.display_reasoning.filter(|blocks| !blocks.is_empty());
     let frames = facts
         .host_frames
         .or_else(|| facts.host_frame.map(std::slice::from_ref));
-    if let Some(frames) = frames {
-        if let Some(mut row) = project_host_frames(profile, body, limits, frames, facts.part_keys) {
-            if facts.host_frame.is_some() {
-                row.host_frame = row.host_frames.take().and_then(|mut frames| frames.pop());
+    // Host-frame splitting is for user text parts and rewrites part keys; a
+    // display_reasoning row uses the base projection so stored positions and
+    // the ranges below stay in one-to-one step.
+    if reasoning_blocks.is_none() {
+        if let Some(frames) = frames {
+            if let Some(mut row) =
+                project_host_frames(profile, body, limits, frames, facts.part_keys)
+            {
+                if facts.host_frame.is_some() {
+                    row.host_frame = row.host_frames.take().and_then(|mut frames| frames.pop());
+                }
+                return Ok(row);
             }
-            prepend_thinking(&mut row, facts.thinking);
-            return Ok(row);
         }
     }
     let mut row = project(profile, body, limits)?;
@@ -1355,50 +1346,197 @@ pub fn project_with_facts(
                     .as_str()
             }
         });
-        if !stored_text.is_some_and(|text| crate::attribution::verify(fact, text)) {
-            return Ok(row);
-        }
-        let key = if profile == OPENCODE_AISDK {
-            body.get("parts")
-                .and_then(Value::as_array)
-                .and_then(|parts| parts.get(fact.part as usize))
-                .and_then(|part| part.get("id"))
-                .and_then(Value::as_str)
-                .map(str::to_owned)
-                .unwrap_or_else(|| fact.part.to_string())
-        } else {
-            fact.part.to_string()
-        };
-        if let Some(DisplayPart::Text(text)) = row
-            .parts
-            .iter_mut()
-            .find(|part| matches!(part, DisplayPart::Text(text) if text.part == key))
-        {
-            if crate::attribution::verify(fact, &text.text) {
-                text.text.drain(..fact.header_bytes as usize);
-                row.attribution = Some(fact.clone());
-                row.text =
-                    crate::run::join_text_parts(row.parts.iter().filter_map(|part| match part {
-                        DisplayPart::Text(text) => Some(text.text.as_str()),
-                        _ => None,
-                    }));
+        if stored_text.is_some_and(|text| crate::attribution::verify(fact, text)) {
+            let key = if profile == OPENCODE_AISDK {
+                body.get("parts")
+                    .and_then(Value::as_array)
+                    .and_then(|parts| parts.get(fact.part as usize))
+                    .and_then(|part| part.get("id"))
+                    .and_then(Value::as_str)
+                    .map(str::to_owned)
+                    .unwrap_or_else(|| fact.part.to_string())
+            } else {
+                fact.part.to_string()
+            };
+            if let Some(DisplayPart::Text(text)) = row
+                .parts
+                .iter_mut()
+                .find(|part| matches!(part, DisplayPart::Text(text) if text.part == key))
+            {
+                if crate::attribution::verify(fact, &text.text) {
+                    text.text.drain(..fact.header_bytes as usize);
+                    row.attribution = Some(fact.clone());
+                    row.text =
+                        crate::run::join_text_parts(row.parts.iter().filter_map(
+                            |part| match part {
+                                DisplayPart::Text(text) => Some(text.text.as_str()),
+                                _ => None,
+                            },
+                        ));
+                }
             }
         }
     }
-    prepend_thinking(&mut row, facts.thinking);
+    if let Some(blocks) = reasoning_blocks {
+        insert_display_reasoning(profile, body, &mut row, blocks);
+    }
     Ok(row)
 }
 
-/// Lead a `gemini-steps` `model` row with the fact's reasoning part. The
-/// projected parts keep their keys, `text` joins only text parts, and reasoning
-/// text is uncut by `limits` exactly as stored reasoning parts are.
-fn prepend_thinking(row: &mut DisplayRow, thinking: Option<&crate::read::Thinking>) {
-    if let Some(fact) = thinking {
-        row.parts.insert(
-            0,
-            DisplayPart::Reasoning(TextPart::new(fact.part.clone(), fact.text.clone())),
-        );
+/// Insert each `display_reasoning` block as `reasoning` in front of the part
+/// that shows stored part `before`, in front of the next shown one when that
+/// part isn't shown, or at the end when none follows. Projected parts keep
+/// their keys and order, `row.text` is unchanged (it joins text parts only),
+/// and `limits` never cuts reasoning text, here as on stored reasoning parts.
+///
+/// How position is found per profile: each projected part is mapped to the
+/// half-open range `(start, end)` of stored top-level part positions (in
+/// `part_keys` order, as `top_level_part_count` counts them) it displays. A
+/// block with `before` goes at the first row position whose range has
+/// `end > before` (or at the end if none does). Projected ranges start in
+/// non-decreasing stored order, so this is the same as walking stored parts
+/// `before`, `before + 1`, and so on to the first one shown:
+/// - `anthropic-messages`: `content` as a string (one stored part) or each
+///   array block is one stored part and one projected part (`"0"`, `"1"`, …),
+///   never dropped or split: ranges `(i, i + 1)`.
+/// - `gemini-steps`: each `parts` entry is one stored part and one projected
+///   part (`"0"`, `"1"`, …), never dropped or split: ranges `(i, i + 1)`.
+/// - `opencode-aisdk`: stored parts are all `body.parts` entries including
+///   bookkeeping ones, matching `part_keys` and `top_level_part_count`.
+///   Bookkeeping parts (`step-start`, `step-finish`, `snapshot`, `patch`) are
+///   not shown, so they contribute no range and a block with `before` on one
+///   falls through to the next shown part (or the end). A `tool` part with
+///   status `completed`/`error` splits into `tool_call` then `tool_result`:
+///   both get `(i, i + 1)`, so `before == i` lands before `tool_call` and
+///   `before == i + 1` lands after both, before the next shown part.
+/// - `opencode-v2`: stored parts are the native units of the display content
+///   (`opencode_v2_display_content`, the same slots `top_level_part_count`
+///   counts). Slots are not dropped (`user` skills without `text` and empty
+///   `text` were already left out of the content before indices were taken);
+///   a completed/errored `tool` slot splits into `tool_call` and `tool_result`
+///   (both `(i, i + 1)`, placed as above). A failed shell/location row is one
+///   `other` part for slot 0, range `(0, 1)`.
+/// - `pi`: stored parts are the blocks of `pi_display_blocks` (projected
+///   content of the wrapped entry), matching `top_level_part_count`. On a row
+///   other than `toolResult` each block is one projected part `(i, i + 1)`. On
+///   a `toolResult` row all `n` stored blocks merge into one `tool_result`
+///   part (`"0"`) that shows every one of them: it gets range `(0, n)`, so a
+///   block with `before < n` goes before that merged part (still in front of
+///   the displayed text of stored part `before`, never crossing it) and a
+///   block with `before == n` goes after it at the end.
+fn insert_display_reasoning(
+    profile: &str,
+    body: &Value,
+    row: &mut DisplayRow,
+    blocks: &[crate::read::DisplayReasoning],
+) {
+    let original_len = row.parts.len();
+    let ranges = display_part_ranges(profile, body, row);
+    let mut positions = vec![Vec::new(); original_len + 1];
+    for block in blocks {
+        let before = block.before as usize;
+        let pos = ranges
+            .iter()
+            .position(|range| range.1 > before)
+            .unwrap_or(original_len)
+            .min(original_len);
+        positions[pos].push(block);
     }
+    let mut merged = Vec::with_capacity(original_len + blocks.len());
+    for (index, part) in std::mem::take(&mut row.parts).into_iter().enumerate() {
+        for block in &positions[index] {
+            merged.push(DisplayPart::Reasoning(TextPart::new(
+                &block.part,
+                &block.text,
+            )));
+        }
+        merged.push(part);
+    }
+    for block in &positions[original_len] {
+        merged.push(DisplayPart::Reasoning(TextPart::new(
+            &block.part,
+            &block.text,
+        )));
+    }
+    row.parts = merged;
+}
+
+/// Half-open stored part ranges parallel to `row.parts` for `project`, as
+/// described on [`insert_display_reasoning`].
+fn display_part_ranges(profile: &str, body: &Value, row: &DisplayRow) -> Vec<(usize, usize)> {
+    let ranges = match profile {
+        ANTHROPIC_MESSAGES => match body.get("content") {
+            Some(Value::Array(blocks)) => (0..blocks.len()).map(|i| (i, i + 1)).collect(),
+            Some(Value::String(_)) => vec![(0, 1)],
+            _ => Vec::new(),
+        },
+        GEMINI_STEPS => {
+            let len = gemini_step_parts(body)
+                .map(|parts| parts.len())
+                .unwrap_or(0);
+            (0..len).map(|i| (i, i + 1)).collect()
+        }
+        OPENCODE_AISDK => {
+            let mut ranges = Vec::new();
+            if let Some(stored) = body.get("parts").and_then(Value::as_array) {
+                for (index, part) in stored.iter().enumerate() {
+                    let kind = str_of(part, "type");
+                    if OPENCODE_BOOKKEEPING_PARTS.contains(&kind) {
+                        continue;
+                    }
+                    ranges.push((index, index + 1));
+                    if kind == "tool"
+                        && matches!(str_of(&part["state"], "status"), "completed" | "error")
+                    {
+                        ranges.push((index, index + 1));
+                    }
+                }
+            }
+            ranges
+        }
+        OPENCODE_V2 => match opencode_v2_display_content(body) {
+            Ok(content) => {
+                let role = str_of(body, "type");
+                let mut ranges = Vec::new();
+                for (index, slot) in content.iter().enumerate() {
+                    let user_file = role == "user"
+                        && (slot.get("mime").is_some()
+                            || matches!(str_of(slot, "type"), "file" | "media_ref"));
+                    ranges.push((index, index + 1));
+                    if !user_file
+                        && str_of(slot, "type") == "tool"
+                        && matches!(str_of(&slot["state"], "status"), "completed" | "error")
+                    {
+                        ranges.push((index, index + 1));
+                    }
+                }
+                ranges
+            }
+            Err(_) => vec![(0, 1)],
+        },
+        PI => {
+            if let Ok(role) = pi_display_role(body) {
+                if let Ok((blocks, _)) = pi_display_blocks(body, role) {
+                    if role == "toolResult" {
+                        vec![(0, blocks.len())]
+                    } else {
+                        (0..blocks.len()).map(|i| (i, i + 1)).collect()
+                    }
+                } else {
+                    Vec::new()
+                }
+            } else {
+                Vec::new()
+            }
+        }
+        _ => Vec::new(),
+    };
+    debug_assert_eq!(
+        ranges.len(),
+        row.parts.len(),
+        "{profile}: stored ranges must parallel projected parts"
+    );
+    ranges
 }
 
 fn stored_content<'a>(profile: &str, body: &'a Value) -> Option<Cow<'a, Value>> {
@@ -2364,12 +2502,16 @@ pub fn gemini_steps(body: &Value, limits: Option<&Limits>) -> Result<DisplayRow,
 /// shows command, output and status. Images use refs descriptors. Control rows,
 /// including compaction summaries, are refused because they are never served.
 /// Context edits belong to session projection/history_version handling, not raw rows.
-pub fn pi(body: &Value, limits: Option<&Limits>) -> Result<DisplayRow, ProjectionError> {
-    let role = match str_of(body, "type") {
+fn pi_display_role(body: &Value) -> Result<&'static str, ProjectionError> {
+    Ok(match str_of(body, "type") {
         "custom_message" => "custom",
         "branch_summary" => "branchSummary",
         "message" => match str_of(&body["message"], "role") {
-            role @ ("system" | "user" | "assistant" | "toolResult" | "bashExecution") => role,
+            "system" => "system",
+            "user" => "user",
+            "assistant" => "assistant",
+            "toolResult" => "toolResult",
+            "bashExecution" => "bashExecution",
             _ => {
                 return Err(ProjectionError::new(
                     "a pi message has no supported runtime role",
@@ -2381,7 +2523,13 @@ pub fn pi(body: &Value, limits: Option<&Limits>) -> Result<DisplayRow, Projectio
                 "a pi display body is not an ordinal-bearing entry",
             ))
         }
-    };
+    })
+}
+
+fn pi_display_blocks(
+    body: &Value,
+    role: &str,
+) -> Result<(Vec<Value>, Option<(&'static str, &'static str)>), ProjectionError> {
     // Exclusion controls model context, not visibility of a persisted shell run.
     let mut visible = body.clone();
     if role == "bashExecution" {
@@ -2412,6 +2560,12 @@ pub fn pi(body: &Value, limits: Option<&Limits>) -> Result<DisplayRow, Projectio
         Value::Null => Vec::new(),
         reference => vec![reference],
     };
+    Ok((blocks, failed_native_part))
+}
+
+pub fn pi(body: &Value, limits: Option<&Limits>) -> Result<DisplayRow, ProjectionError> {
+    let role = pi_display_role(body)?;
+    let (blocks, failed_native_part) = pi_display_blocks(body, role)?;
     let mut parts = Vec::new();
     for (index, block) in blocks.iter().enumerate() {
         let key = index.to_string();

@@ -176,7 +176,7 @@
     "history_version": 1,
     "incarnation": "log-1"
   },
-  "thinking_page": {
+  "display_reasoning_page": {
     "messages": [{
       "ordinal": 3,
       "mid": "m3",
@@ -200,18 +200,54 @@
       "written_at": 1797287655469,
       "completed_at": 1797287655516,
       "part_keys": ["0", "1"],
-      "thinking": {"part": "thought", "text": "An invented thought about a blue door."}
+      "display_reasoning": [
+        {"part": "thought", "before": 0, "text": "An invented thought about a blue door."}
+      ]
     }],
     "history_version": 1,
     "incarnation": "log-1"
   },
-  "thinking_row": {
+  "display_reasoning_row": {
     "role": "assistant",
     "text": "The sample door is blue.",
     "parts": [
       {"type": "reasoning", "part": "thought", "text": "An invented thought about a blue door."},
       {"type": "text", "part": "0", "text": "The sample door is blue."},
       {"type": "tool_call", "part": "1", "tool_call_id": "call-blue-1", "name": "sample_paint", "arguments": "{\"colour\":\"blue\"}"}
+    ]
+  },
+  "display_reasoning_claude_page": {
+    "messages": [{
+      "ordinal": 4,
+      "mid": "m4",
+      "message": {
+        "role": "assistant",
+        "content": [
+          {"type": "text", "text": "Opening words."},
+          {"type": "tool_use", "id": "toolu_blue", "name": "sample_paint", "input": {"colour": "blue"}},
+          {"type": "tool_use", "id": "toolu_finish", "name": "sample_finish", "input": {}}
+        ]
+      },
+      "role": "assistant",
+      "written_at": 1797287656000,
+      "part_keys": ["part-a", "part-b", "part-c"],
+      "display_reasoning": [
+        {"part": "left_out:0", "before": 1, "text": "An invented thought before the paint call."},
+        {"part": "left_out:1", "before": 3, "text": "An invented thought after every stored part."}
+      ]
+    }],
+    "history_version": 1,
+    "incarnation": "log-1"
+  },
+  "display_reasoning_claude_row": {
+    "role": "assistant",
+    "text": "Opening words.",
+    "parts": [
+      {"type": "text", "part": "0", "text": "Opening words."},
+      {"type": "reasoning", "part": "left_out:0", "text": "An invented thought before the paint call."},
+      {"type": "tool_call", "part": "1", "tool_call_id": "toolu_blue", "name": "sample_paint", "arguments": "{\"colour\":\"blue\"}"},
+      {"type": "tool_call", "part": "2", "tool_call_id": "toolu_finish", "name": "sample_finish", "arguments": "{}"},
+      {"type": "reasoning", "part": "left_out:1", "text": "An invented thought after every stored part."}
     ]
   },
   "undeclared_refusal": {
