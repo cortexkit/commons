@@ -282,6 +282,23 @@ bias packs and realtime calls. Bounds in characters count Unicode scalar values.
   local_only and bias_remote false. Callers pass the selected kind's media
   policy to routing, and send neither terms nor prompt to remote engines when
   bias_remote is false. The caller helper fails closed on missing kinds.
+- [pinned] `media.privacy.enforced`: The provider itself keeps the person's
+  media rule; a caller's own check only spares the person a refusal. When the
+  rule of the kind is local_only and the engine that would run is remote, refuse
+  `privacy_local_only` (permanent, no members). The kind is the job's own for
+  `media.submit`, stream_transcribe for `media.stream_transcribe` and for
+  `realtime.token` with purpose dictation, and realtime for `realtime.token`
+  with purpose voice_front. The refusal comes after unknown_agent,
+  call_id_reuse, invalid members, an unsupported model and protocol_unsupported,
+  so nobody learns the settings of a person whose agent they may not use, and
+  before any routing admission, spend check, credential read, vendor call or
+  stored row. It doesn't consume call_id. A repeat of a job that was accepted
+  returns that job. A queued job whose rule became local_only before its request
+  went out fails with the same code. A repeat of `realtime.token` is checked like
+  the first request, so a call can't be renewed after the rule changed; what
+  already runs is not ended. Where the person has set no rule, the provider
+  applies its own default and names every kind in its packs for which it allows
+  remote engines, because a caller reads a missing kind as local_only.
 - [informative] `media.packs.phone`: The phone may cache packs for offline use
   and run typed transcribe/synthesize in-process, but serves no jobs; it offers
   on-device engines as caller-local candidates and writes no local usage.
