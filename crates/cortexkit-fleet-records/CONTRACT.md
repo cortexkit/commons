@@ -106,8 +106,9 @@ A person who approves a card with several permissions checks once, and the
 device signs once. For 2 to 32 grants, sign the RFC 8785 bytes of
 `{"kind":"fleet-signature-list/v1","record_digests":["<sha256>",…],"signer":<signer object>}`.
 `list_signing_input(record_digests, signer)` builds this text.
-`record_digests` holds the same digest of each record as above, in the order in
-which the person saw the records, all different. The signer is a device.
+`record_digests` holds the same digest of each record as above, in strictly
+ascending order, so one set of grants has exactly one text. The signer is a
+device.
 
 Each grant still travels in a container of its own, which carries the whole
 list as `record_digests` beside that one signature. So each can be verified,
@@ -116,12 +117,19 @@ signature says which computers or times count: that stands in each record, and
 its digest covers it. `encode_list_container` builds such a container.
 
 The verifier refuses a list with fewer than 2 or more than 32 entries, an entry
-that isn't a lowercase SHA-256 hex, the same entry twice, a list on another kind
-than a grant or beside a signer that isn't a device (`record_invalid`, check 1).
+that isn't a lowercase SHA-256 hex, entries that aren't strictly ascending, and
+a list on another kind than a grant or beside a signer that isn't a device
+(`record_invalid`, check 1).
 At check 7 it refuses a list without the digest of this record's own bytes, and
 then checks the signature over the list's text (`signature_invalid`).
 A single grant keeps `fleet-signature/v1`. The two texts differ in `kind`, so
 neither signature can pass as the other.
+
+An entry can also be the digest of another JCS document that the same card
+approves and that another contract defines, with a `kind` of its own. This
+crate can't tell and doesn't need to: it only looks for the record it verifies.
+Whoever verifies the other document looks for its digest in the same way and
+checks the signature with `verify_list_signature`.
 
 ### Keys
 
