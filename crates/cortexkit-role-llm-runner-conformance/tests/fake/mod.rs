@@ -383,6 +383,9 @@ pub struct Defects {
     pub finish_length_only_with_cap: bool,
     pub succession: Option<&'static str>,
     pub read_display_facts: Option<&'static str>,
+    /// Serve `part_orders` beside replies: `"served"` only with display facts,
+    /// `"default_leak"` also on a default read.
+    pub part_orders: Option<&'static str>,
     /// Enable `display_reasoning` facts beside replies of supported shared
     /// profile bodies; one named defect mode breaks a `display_reasoning` rule.
     pub display_reasoning: Option<&'static str>,
@@ -5885,6 +5888,14 @@ impl Module {
                         && m.body["role"] == if mode == "user" { "user" } else { "assistant" }
                     {
                         entry.reply_model = Some(display::reply_model_fact(mode));
+                    }
+                }
+                if let Some(mode) = self.world.defects.part_orders {
+                    if (request.include_display_facts || mode == "default_leak")
+                        && m.body["role"] == "assistant"
+                    {
+                        entry.part_orders =
+                            vec![cortexkit_role_llm_runner::read::PartOrder::new("0", 0)];
                     }
                 }
                 if !request.include_display_facts

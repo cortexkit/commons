@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.10.64
+
+- Contract text only (`CONTRACT.md` §9.31.6, `sealed_history.unreadable_refs`): a
+  message that is still open and cites a tool output in a sealed part that can't
+  be opened is served without `output_refs`. For a reply that the runner scans,
+  absent then means "can't be told now"; a reply that cites nothing carries a
+  descriptor with `count: 0`.
+
 ## 0.10.63
 
 - `read::ReplyModel` (`{provider, model}`) and `ReadMessage::reply_model` name
