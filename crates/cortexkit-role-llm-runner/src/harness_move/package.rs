@@ -79,6 +79,25 @@ objects! { []
         pub created_at_ms: i64,
         #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
         pub sealed: Option<crate::sealed::SealedParts>,
+        /// The highest `§N§` number that the chat ever gave, also to messages
+        /// that are gone (CONTRACT §9.31, `sealed_history.tag_floor`).
+        #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+        pub tag_floor: Option<u64>,
+        /// What the destination needs for the move list. Absent for a chat
+        /// without a compaction provider.
+        #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+        pub compaction: Option<Compaction>,
+    }
+    /// The chat's compaction provider, and what the source session keeps for it
+    /// (CONTRACT §9.31, `sealed_history.compaction`).
+    Compaction {
+        /// The only module that may read the move list.
+        pub provider: String,
+        pub preset: String,
+        /// The applied view at the freeze, unchanged. Its form belongs to the
+        /// compaction contract (W6).
+        #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+        pub view: Option<Value>,
     }
     /// Where the source history was stored and which model the head used.
     Source {
@@ -124,6 +143,21 @@ objects! { []
     }
 }
 
+impl Compaction {
+    pub fn new(provider: impl Into<String>, preset: impl Into<String>) -> Self {
+        Self {
+            provider: provider.into(),
+            preset: preset.into(),
+            view: None,
+        }
+    }
+
+    pub fn with_view(mut self, view: Value) -> Self {
+        self.view = Some(view);
+        self
+    }
+}
+
 impl Header {
     pub fn new(
         package_id: String,
@@ -143,7 +177,19 @@ impl Header {
             summary: None,
             created_at_ms,
             sealed: None,
+            tag_floor: None,
+            compaction: None,
         }
+    }
+
+    pub fn with_tag_floor(mut self, tag_floor: u64) -> Self {
+        self.tag_floor = Some(tag_floor);
+        self
+    }
+
+    pub fn with_compaction(mut self, compaction: Compaction) -> Self {
+        self.compaction = Some(compaction);
+        self
     }
 
     pub fn with_sealed(mut self, sealed: crate::sealed::SealedParts) -> Self {

@@ -80,6 +80,8 @@ reasons! {
     DuplicateResultSlot => "duplicate_result_slot",
     ResultSlotOutOfRange => "result_slot_out_of_range",
     InvalidFacts => "invalid_facts",
+    InvalidCompaction => "invalid_compaction",
+    InvalidTagFloor => "invalid_tag_floor",
 }
 
 impl ErrorReason {
@@ -295,6 +297,16 @@ impl Validator {
         if !valid_harness_name(&header.source.harness) {
             return Err(ErrorReason::InvalidHarness.at(1));
         }
+        if let Some(compaction) = &header.compaction {
+            let view = compaction.view.as_ref().is_none_or(|view| view.is_object());
+            if header.sealed.is_none()
+                || compaction.provider.is_empty()
+                || compaction.preset.is_empty()
+                || !view
+            {
+                return Err(ErrorReason::InvalidCompaction.at(1));
+            }
+        }
         let mut validator = Self::default();
         if let Some(sealed) = &header.sealed {
             crate::sealed::check_parts(&sealed.parts)
@@ -304,6 +316,10 @@ impl Validator {
                 .last()
                 .expect("validated nonempty list")
                 .through;
+            let given = border.tag_checkpoint;
+            if header.tag_floor.is_some_and(|floor| floor < given) {
+                return Err(ErrorReason::InvalidTagFloor.at(1));
+            }
             validator.last_ordinal = border.ordinal;
             validator.reached_through = header.entries == 0
                 && header.through.source_entry == border.ordinal

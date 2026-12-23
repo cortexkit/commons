@@ -339,6 +339,34 @@ impl ImportPackage {
     }
 }
 
+/// The answer of `harness_move.import`. It has a move list exactly when the
+/// package's header has `compaction` (CONTRACT §9.31, `sealed_history.compaction`).
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[non_exhaustive]
+pub struct ImportReply {
+    pub session_id_new: String,
+    pub session_ref_new: String,
+    /// Points to the bytes the compaction provider reads, not an inline list.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub list: Option<ImportList>,
+}
+
+impl ImportReply {
+    pub fn new(
+        session_id_new: impl Into<String>,
+        session_ref_new: impl Into<String>,
+        list: Option<ImportList>,
+    ) -> Self {
+        Self {
+            session_id_new: session_id_new.into(),
+            session_ref_new: session_ref_new.into(),
+            list,
+        }
+    }
+}
+
+/// The answer of `harness_move.import` for a chat with a compaction provider.
+/// Read an answer as [`ImportReply`], which also knows a chat without one.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[non_exhaustive]
 pub struct ImportAnswer {

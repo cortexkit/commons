@@ -1,7 +1,7 @@
 use cortexkit_role_llm_runner as runner;
 use runner::describe::{check_describe, DescribeProblem};
 use runner::errors::{self, SealedHistoryRefusal};
-use runner::harness_move::{Decoder, Encoder, ErrorReason};
+use runner::harness_move::{Compaction, Decoder, Encoder, ErrorReason, Header};
 use runner::history::{HistoryPage, HistoryRequest};
 use runner::read::{ReadPage, ReadRequest, TagReadAnswer};
 use runner::sealed::*;
@@ -244,6 +244,13 @@ fn sealed_history_move_requests_and_answers() {
             .messages,
         1
     );
+    assert!(round_trip::<ImportReply>("import-answer.json")
+        .list
+        .is_some());
+    assert_eq!(
+        round_trip::<ImportReply>("import-answer-no-list.json").list,
+        None
+    );
     let leave = round_trip::<LeaveRequest>("leave-request.json");
     assert_eq!(leave.move_id, "move-one");
     round_trip::<LeaveAnswer>("leave-answer.json");
@@ -362,6 +369,64 @@ fn sealed_history_package_bytes_and_border() {
             .unwrap_err()
             .reason,
         ErrorReason::ThroughMismatch
+    );
+}
+
+#[test]
+fn sealed_history_package_carries_what_the_move_list_needs() {
+    let bytes = sample("export-package-compaction.jsonl");
+    let mut decoded = Decoder::new(bytes.as_bytes()).unwrap();
+    let header = decoded.header().clone();
+    let compaction = header.compaction.clone().unwrap();
+    assert_eq!(compaction.provider, "memory-module");
+    assert_eq!(
+        compaction,
+        Compaction::new("memory-module", "head")
+            .with_view(json!({"version": 7, "checksum": "0".repeat(64), "edits": []}))
+    );
+    let mut writer = Encoder::new(Vec::new(), header.clone()).unwrap();
+    while let Some(row) = decoded.next_entry().unwrap() {
+        writer.write_entry(&row.entry).unwrap();
+    }
+    assert_eq!(writer.finish().unwrap(), bytes.as_bytes());
+
+    let refused = |change: fn(&mut Header)| {
+        let mut header = header.clone();
+        change(&mut header);
+        Encoder::new(Vec::new(), header)
+            .err()
+            .map(|error| error.reason)
+    };
+    let invalid = Some(ErrorReason::InvalidCompaction);
+    let set = |change: fn(&mut Compaction)| {
+        let mut header = header.clone();
+        change(header.compaction.as_mut().unwrap());
+        Encoder::new(Vec::new(), header)
+            .err()
+            .map(|error| error.reason)
+    };
+    assert_eq!(refused(|_| ()), None);
+    assert_eq!(refused(|header| header.compaction = None), None);
+    assert_eq!(refused(|header| header.sealed = None), invalid);
+    // The border's own number is 1140.
+    assert_eq!(header.tag_floor, Some(1152));
+    assert_eq!(refused(|header| header.tag_floor = Some(1140)), None);
+    assert_eq!(refused(|header| header.tag_floor = None), None);
+    assert_eq!(
+        refused(|header| header.tag_floor = Some(1139)),
+        Some(ErrorReason::InvalidTagFloor)
+    );
+    assert_eq!(set(|compaction| compaction.view = None), None);
+    assert_eq!(set(|compaction| compaction.provider.clear()), invalid);
+    assert_eq!(set(|compaction| compaction.preset.clear()), invalid);
+    assert_eq!(
+        set(|compaction| compaction.view = Some(json!("text"))),
+        invalid
+    );
+    let unknown = bytes.replacen("\"preset\"", "\"extra\":1,\"preset\"", 1);
+    assert_eq!(
+        Decoder::new(unknown.as_bytes()).err().unwrap().reason,
+        ErrorReason::MalformedLine
     );
 }
 

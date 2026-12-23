@@ -19,6 +19,8 @@ All ids and text are made up.
 - `freeze-does-not-fit.json` makes no promise that the last request fits the destination.
 - `freeze-no-seal.json` reports an idle freeze without sealed history.
 - `export-package.jsonl` contains a sealed header and one unsealed entry after its border.
+- `export-package-compaction.jsonl` is the same package of a chat with a compaction provider: its header has `tag_floor`, and names the provider, the preset and the applied view.
+- `import-answer-no-list.json` answers the import of a chat without one.
 - `export-empty-package.jsonl` contains no entries and repeats the border as its newest message.
 - `export-request.json` requests a package containing only the unsealed tail.
 - `export-answer.json` describes the exact bytes of `export-package.jsonl`.
