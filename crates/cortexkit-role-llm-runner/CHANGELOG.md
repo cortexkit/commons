@@ -6,6 +6,7 @@
   - `live_id`: the provisional id under which a message was streamed before its host named it.
   - `joined_sends` (`read::JoinedSend`): the host stored several sent messages in one. Each item names one send with the exact range of its words, so a reader draws each as a message of its own.
 - Both may travel in the `facts` of a move package. `facts` is strict: an importer built with an older version refuses such a package, so both runners of a computer read them before either writes them.
+- Contract text (`CONTRACT.md` §9.31.6, `sealed_history.fresh_head`): the head of a chat that has just moved in says `first_ordinal: 1` until its harness has written a marker.
 
 ## 0.10.66
 
