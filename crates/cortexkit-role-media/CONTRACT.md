@@ -295,8 +295,9 @@ bias packs and realtime calls. Bounds in characters count Unicode scalar values.
   stored row. It doesn't consume call_id. A repeat of a job that was accepted
   returns that job. A queued job whose rule became local_only before its request
   went out fails with the same code. A repeat of `realtime.token` is checked like
-  the first request, so a call can't be renewed after the rule changed; what
-  already runs is not ended. Where the person has set no rule, the provider
+  the first request, on every protocol and before a recorded answer is returned,
+  so a call can't be renewed after the rule changed; what already runs is not
+  ended. Where the person has set no rule, the provider
   applies its own default and names every kind in its packs for which it allows
   remote engines, because a caller reads a missing kind as local_only.
 - [informative] `media.packs.phone`: The phone may cache packs for offline use
@@ -588,7 +589,8 @@ bias packs and realtime calls. Bounds in characters count Unicode scalar values.
   agent or other caller gives unknown_agent without any read/admission), then
   check call_id_reuse, then members, then protocol (`protocol_unsupported`, see
   `media.realtime.protocol`), then on `openai_live` the offer (`media.realtime.offer`),
-  then voice-front availability, then routing admission. For voice_front only, refuse `front_unavailable {reason}` if the
+  then the person's media rule (`media.privacy.enforced`), then voice-front
+  availability, then routing admission. For voice_front only, refuse `front_unavailable {reason}` if the
   head session cannot serve forked questions: `fork_unsupported` means its runner
   does not declare `fork_answer`; `fork_refused` means preparing the fork was
   refused. Unknown reasons are kept and shown, never mapped to another code.
@@ -794,7 +796,8 @@ bias packs and realtime calls. Bounds in characters count Unicode scalar values.
   `vendor_session_id` the vendor's session id, 1 to 256 bytes. No credential or
   pass reaches the caller, and the answer has no `connect_url`. An equal repeat
   (same call_id and the same `offer_sdp`) answers the recorded answer, before or
-  after the call is attached, and creates nothing. A repeat with a different
+  after the call is attached, and creates nothing, unless
+  `media.privacy.enforced` refuses it. A repeat with a different
   offer ends the call and its vendor session and gives call_id_reuse: the
   caller starts a new call with a new call_id. There is no renegotiation: when
   the caller's media connection can't recover without a new offer (for example

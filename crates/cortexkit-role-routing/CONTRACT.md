@@ -1636,8 +1636,9 @@ The answer (`account::AccountForAnswer`):
   Never cross API-key/subscription boundaries, providers, models, owner scopes
   or harnesses; never change the run's
   frozen session plan (the llm-runner contract's §10.1), tool set or renderer.
-  Never offer the exhausted account for this selection. For quota exhaustion,
-  never offer it before its reset; for `signed_out`, follow the signed-out
+  Never offer the exhausted account while its limit holds. For quota exhaustion
+  that is until its reset, or until a later reading proves an earlier one (next
+  paragraph); for `signed_out`, follow the signed-out
   fence above. Never offer an account under a known hold for the relevant
   window or pool.
 - [pinned] The exhausted account is open again before the reset it named when a
@@ -2048,7 +2049,7 @@ What a runner saw on an account, so the provider's headroom stays current.
 | `unknown_consumer` | `route.select`, `route.select_panel`, `route.select_engine` | `{consumer}` | no |
 | `consumer_not_owned` | `route.select`, `route.select_panel` (§1.1), `route.select_engine` | `{consumer}` | no (terminal) |
 | `pin_unavailable` | `route.select` (§5.3) | `{pin, reason, reset_at_ms?}` | when `reset_at_ms` is present; quota rechecks follow §5.3 |
-| `no_route` | `route.select` (§5.3), `route.account_for` (capacity, §5.3.1) | `{reason, reset_at_ms?}` | when `reset_at_ms` is present; required for `concurrency_full`; quota rechecks follow §5.3 |
+| `no_route` | `route.select` (§5.3), `route.account_for` (capacity, §5.3.1) | `{reason, reset_at_ms?, waiting_for?}` | when `reset_at_ms` is present; required for `concurrency_full`; quota rechecks follow §5.3 |
 | `no_engine` | `route.select_engine` (§13) | `{filter}` | no |
 | `engine_not_declared_by_caller` | `route.engine_report`, `route.engine_eval` | `{}` | no |
 | `unknown_decision` | `route.report` (§6), `route.account_for` (§9.1), panel replacement (§11.1), `route.budget_quote`, `route.explain` (§11) | `{}` | no |
