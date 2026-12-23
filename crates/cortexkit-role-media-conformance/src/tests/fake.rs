@@ -371,7 +371,10 @@ impl State {
                 return Ok(());
             }
             if self.check_job_rule(&j.request).is_err() && !self.fault("privacy_queued_job_runs") {
-                let refusal = privacy_local_only();
+                let mut refusal = privacy_local_only();
+                if self.fault("privacy_queued_job_other_code") {
+                    refusal.code = "unsupported".into();
+                }
                 let failure = Failure::new(refusal.code, refusal.detail.class, refusal.message);
                 return self.end(id, j, "failed", Some(json!(failure)));
             }

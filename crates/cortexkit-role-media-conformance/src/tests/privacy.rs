@@ -15,6 +15,11 @@ async fn privacy_cases_reject_faulty_providers_by_case_name() {
         ),
         (JOB, "privacy_refuses_after_admission", "reached routing"),
         (ACCEPTED_JOB, "privacy_queued_job_runs", "expected failed"),
+        (
+            ACCEPTED_JOB,
+            "privacy_queued_job_other_code",
+            "did not fail with permanent privacy_local_only",
+        ),
         (STREAM, "privacy_ignored", "opened with a remote engine"),
         (STREAM, "privacy_refuses_after_admission", "reached routing"),
         (
