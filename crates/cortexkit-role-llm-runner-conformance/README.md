@@ -407,12 +407,15 @@ opaque part keys come from the served envelope, not a reader's invented index.
 | `scoped_session_start_owner_only` | Admit a non-owner carrier's session-creating send under a plain scope, or show a visible session after refusing `scope_owner_mismatch`: the owner must see an empty read and head, and no ready baseline. |
 | `display_without_limits_is_whole` | Cut arguments or a kept non-error tool result without requested limits; the fixture exceeds the app's 16,384-byte result bound but stays below the pre-render provider acceptance limit. Error-result truncation is not exercised. |
 | `read_display_facts_created_at` | Omit or change a recorded host creation time, substitute `written_at` or `completed_at`, or expose it without the opt-in. |
-| `read_display_facts_thinking_opt_in` | Serve `thinking` on a default `session.read` without `include_display_facts`, or on raw `session.history`. |
-| `read_display_facts_thinking_model_only` | Serve `thinking` outside a `gemini-steps` `model` entry or with a non-assistant role. |
-| `read_display_facts_thinking_non_empty` | Serve an empty `thinking.text` (or fail role validation). Inapplicable when the runner serves no `thinking`. |
-| `read_display_facts_thinking_part_key` | Name a stored part key of the entry in `thinking.part`. Inapplicable when no `thinking` is served or stored keys are unknown. |
-| `read_display_facts_thinking_projection` | Serve a `session.history` display row that differs from `project_with_facts` with `ProjectionFacts::with_thinking` of the raw or read entry, without limits or with `APP_LIMITS`. Inapplicable when no `thinking` is served. |
-| `read_display_facts_thinking_identity` | Change `message` bytes, `digest`, `part_digests`, `part_keys`, `part_orders` or `history_version` between default and opted-in reads when `thinking` is served. Inapplicable when no `thinking` is served. |
+| `read_display_facts_display_reasoning_opt_in` | Serve `display_reasoning` on a default `session.read` without `include_display_facts`, or on raw `session.history`. |
+| `read_display_facts_display_reasoning_reply_only` | Serve `display_reasoning` on a non-reply entry (user, tool or system role). |
+| `read_display_facts_display_reasoning_non_empty` | Serve a `display_reasoning` block with empty `text`. Inapplicable when no blocks are served. |
+| `read_display_facts_display_reasoning_part_key` | Use a stored part key or a bare number as `display_reasoning` `part`. Inapplicable when no blocks are served or stored keys are unknown. |
+| `read_display_facts_display_reasoning_unique_part` | Repeat a `part` key inside `display_reasoning`. Inapplicable when no blocks are served. |
+| `read_display_facts_display_reasoning_before_order` | Let `display_reasoning` `before` fall between two blocks. Inapplicable when no blocks are served. |
+| `read_display_facts_display_reasoning_before_bound` | Serve `before` past the stored part count when `part_keys` or `part_digests` is served. Inapplicable when no blocks or no keys are served. |
+| `read_display_facts_display_reasoning_projection` | Put a block in the wrong place on a `session.history` display row (or omit it), disagreeing with `project_with_facts` with `ProjectionFacts::with_display_reasoning` of the raw or read entry, without limits or with `APP_LIMITS`. Inapplicable when no blocks are served. |
+| `read_display_facts_display_reasoning_identity` | Change `message` bytes, `digest`, `part_digests`, `part_keys`, `part_orders` or `history_version` between default and opted-in reads when `display_reasoning` is served. Inapplicable when no blocks are served. |
 | `session_retention_release_expect_current` | On a runner declaring `release_expect`, refuse a release whose `expect` equals a fresh head, or answer `pending` without `released` on the head. |
 | `session_retention_release_expect_revision_changed` | Release despite a send after the head read (only `last_ordinal` differs), another incarnation or history_version, or an `expect` without `last_ordinal` on a written transcript; name another code, omit or change `detail.head` from a fresh head read, or record a release while refusing. |
 | `session_retention_release_expect_run_active` | Release a matching head while a send is queued or a held run is active, name another `detail.state`, or record a release while refusing. Paused runs are not exercised. |
@@ -479,18 +482,19 @@ then requires exact values with the opt-in and absence without it. When the
 hook returns false (the default), that case is `Inapplicable` with a reason
 naming the hook, never passed.
 
-The `read_display_facts_thinking_*` cases check a reply's `thinking` display
-fact (`gemini-steps` `model` steps whose host stores reasoning outside `parts`,
-in `cortexkit-role-llm-runner` `CONTRACT.md` §4.2). They script a reasoning reply and read `session.read` both with
-and without `include_display_facts`; they need no seed hook. `opt_in` and
-`model_only` always pass on a conforming runner (also one that never serves
-`thinking`, such as a non-`gemini-steps` runner); the four rules that inspect a
-served fact are `Inapplicable` when no `thinking` fact was served. `serializer_profile(session)`
-must name `gemini-steps` for facts on `gemini-steps` sessions. When a runner
+The `read_display_facts_display_reasoning_*` cases check a reply's
+`display_reasoning` display fact on any serializer profile (`cortexkit-role-llm-runner`
+`CONTRACT.md` §4.2 and §4.7). They script a reasoning reply and read
+`session.read` both with and without `include_display_facts`; they need no seed
+hook. `opt_in` and `reply_only` pass on a conforming runner even when it never
+serves `display_reasoning`. The other seven rules inspect served blocks and are
+`Inapplicable` when no `display_reasoning` blocks were served (`part_key` and
+`before_bound` also when the needed stored keys were not served). When a runner
 declares `read_display_facts`, `display_row_is_the_profile_projection` also
-passes each read entry's `thinking` fact through `ProjectionFacts::with_thinking`
-so display rows with that leading reasoning part are compared against the
-projection of the raw entry with its facts.
+passes each read entry's `display_reasoning` blocks through
+`ProjectionFacts::with_display_reasoning` so display rows carrying those
+reasoning parts are compared against the projection of the raw entry with its
+facts.
 These cases observe public wire replies, not storage. The scoped-start case
 checks that refusal leaves no visible session. The frozen-plan cases check
 that refusal leaves the existing session's head, history and baseline

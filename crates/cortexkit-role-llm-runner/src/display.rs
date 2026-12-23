@@ -2526,10 +2526,12 @@ fn pi_display_role(body: &Value) -> Result<&'static str, ProjectionError> {
     })
 }
 
+type PiFailedNativePart = (&'static str, &'static str);
+
 fn pi_display_blocks(
     body: &Value,
     role: &str,
-) -> Result<(Vec<Value>, Option<(&'static str, &'static str)>), ProjectionError> {
+) -> Result<(Vec<Value>, Option<PiFailedNativePart>), ProjectionError> {
     // Exclusion controls model context, not visibility of a persisted shell run.
     let mut visible = body.clone();
     if role == "bashExecution" {
