@@ -204,15 +204,24 @@ fn prepare_dir(dir: &Path, enforce_directory_mode: bool) -> io::Result<()> {
     } else {
         fs::create_dir_all(dir)?;
     }
-    #[cfg(not(windows))]
-    fs::create_dir_all(dir)?;
     #[cfg(unix)]
-    if enforce_directory_mode || !existed {
-        use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(dir, fs::Permissions::from_mode(0o700))?;
+    {
+        use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+        // Create every missing folder owner-only, not just the last one.
+        // Folders that already exist keep their mode.
+        fs::DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(dir)?;
+        if enforce_directory_mode || !existed {
+            fs::set_permissions(dir, fs::Permissions::from_mode(0o700))?;
+        }
     }
     #[cfg(not(any(unix, windows)))]
-    let _ = (enforce_directory_mode, existed);
+    {
+        fs::create_dir_all(dir)?;
+        let _ = (enforce_directory_mode, existed);
+    }
     Ok(())
 }
 

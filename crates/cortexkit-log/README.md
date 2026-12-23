@@ -11,7 +11,7 @@ Add to `Cargo.toml`:
 
 ```toml
 [dependencies]
-cortexkit-log = "0.3.8"
+cortexkit-log = "0.3.9"
 ```
 
 With a [`Crates`](src/lib.rs) policy, own crates retain their existing logger

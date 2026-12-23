@@ -145,16 +145,25 @@ fn prepare_parent(path: &Path, enforce_directory_mode: bool) -> io::Result<()> {
     } else {
         fs::create_dir_all(parent)?;
     }
-    #[cfg(not(windows))]
-    fs::create_dir_all(parent)?;
-
     #[cfg(unix)]
-    if enforce_directory_mode || !existed {
-        use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(parent, fs::Permissions::from_mode(0o700))?;
+    {
+        use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+        // Create every missing folder owner-only, not just the last one: parents
+        // above it can hold private module data and must not inherit the umask's
+        // group/world-readable mode. Folders that already exist keep their mode.
+        fs::DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(parent)?;
+        if enforce_directory_mode || !existed {
+            fs::set_permissions(parent, fs::Permissions::from_mode(0o700))?;
+        }
     }
     #[cfg(not(any(unix, windows)))]
-    let _ = (enforce_directory_mode, existed);
+    {
+        fs::create_dir_all(parent)?;
+        let _ = (enforce_directory_mode, existed);
+    }
 
     Ok(())
 }

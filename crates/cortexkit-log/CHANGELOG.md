@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.3.9
+
+- On Unix, every missing folder above the log folder is now created with mode
+  0700 instead of inheriting the umask (for example 0755 or 0775), so a module's
+  data folder stays private even when logging opens it first. A folder that
+  already exists keeps its mode, except the log folder itself, which module
+  segment logs still narrow to 0700 as before (`LineSink` still leaves an
+  existing log folder unchanged). Windows is unchanged.
+
 ## 0.3.8
 
 - Hide async-nats connector events by default because the bus client reports
