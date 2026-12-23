@@ -8,7 +8,7 @@
 Cross-platform copy-on-write workspace isolation and change capture, published
 independently from [cortexkit/commons](https://github.com/cortexkit/commons) under
 MIT. Originally derived from oh-my-pi's `pi-iso` isolation platform abstraction
-layer.
+layer. Its copyright and license are in `THIRD-PARTY-NOTICES.md`.
 
 ## Backends
 
