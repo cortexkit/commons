@@ -39,6 +39,40 @@ jobs:
       - name: Test offline fixtures and both workspace release targets
         run: python3 -B .github/actions/third-party-notices/test_notices.py "$RUNNER_TEMP/notices/cargo-about" -v
 
+  release-text:
+    name: Module release text
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v5
+      - name: Test the script
+        run: python3 -B .github/actions/release-text/test_release_text.py -v
+      - name: Prepare a sample module
+        run: |
+          mkdir sample
+          printf '# Sample Plain Name\n\nSample does one thing.\n' > sample/page.md
+          printf '{"requires_core": "0.25.12"}\n' > sample/release-manifest.json
+          printf -- '- One fix.\n' > sample/changes.md
+      - id: text
+        uses: ./.github/actions/release-text
+        with:
+          module-id: sample
+          version: 0.2.0
+          page: sample/page.md
+          manifest: sample/release-manifest.json
+          first-version: 0.1.0
+          changes: sample/changes.md
+      - name: Check the step's outputs
+        env:
+          TITLE: ${{ steps.text.outputs.title }}
+          TEXT_FILE: ${{ steps.text.outputs.text-file }}
+        run: |
+          test "$TITLE" = "Sample Plain Name (Sample) 0.2.0"
+          grep -F "It needs CortexKit 0.25.12 or newer." "$TEXT_FILE"
+          test "$(tail -n 1 "$TEXT_FILE")" = "- One fix."
+
   # Cross-platform matrix is deliberate: cortexkit-paths carries cfg(windows)
   # canonicalization (verbatim \\?\ + UNC strip, drive-letter uppercasing) that
   # only compiles/runs on Windows. Running the matrix on every push validates
