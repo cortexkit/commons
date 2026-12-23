@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.10.63
+
+- `read::ReplyModel` (`{provider, model}`) and `ReadMessage::reply_model` name
+  the model that wrote an assistant reply, as the runner recorded it with that
+  reply (`CONTRACT.md` §4.2). The fact is served only with
+  `include_display_facts` beside `mid`, never inside `message` and outside
+  message and part digests; absent means unknown, never the session's current
+  model or the requested model. `provider` follows the §2.1 provider-id rule
+  and `model` is the provider's own model id without the provider in front
+  (1–256 bytes, no whitespace or control character). `ReplyModel::new` and
+  decoding refuse invalid values. `ReadMessage::with_reply_model` attaches
+  the fact and `ReadMessage::check_reply_model(role)` checks it against the
+  entry's role, allowing it only on an assistant entry. `ReplyModel::display()`
+  gives `<provider>/<model>` for a display row's `model` on a reply the runner
+  didn't write itself (§4.7); shared projections still set no `model`.
+- Move package `facts` (`harness_move::EntryFacts`, §9.29.6) carries
+  `reply_model` and checks it against the package entry's role. `facts` is
+  strict, so an older reader refuses a package carrying `reply_model` (and a
+  `null` or an extra member inside `reply_model`). Both runners of a computer
+  must therefore read `reply_model` before either one of them writes it into a
+  move package. A runner that doesn't serve the fact writes nothing new.
+  Samples are in `read-display-facts.json` and `harness-move-facts-v1`.
+
 ## 0.10.62
 
 - A provider id in a runner's `serves` list may start with a digit, such as

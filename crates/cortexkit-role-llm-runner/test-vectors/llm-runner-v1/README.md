@@ -138,6 +138,13 @@ body, carrying two `left_out` blocks at `before` 1 and 3 (in front of stored par
 `part` keys while stored parts keep their ids (`0`, `1`, `2`) and `text` joins
 only text parts. The `display_reasoning` integration tests consume them.
 
+`read-display-facts.json` also holds `reply_model_page`, an assistant entry
+carrying `reply_model: {provider, model}` (`sample-provider` /
+`sample-answer-model`) naming the model that wrote the reply. The `reply_model`
+integration tests round-trip it, check `ReplyModel::display` gives
+`sample-provider/sample-answer-model`, and check that removing the fact leaves
+the `assistant_page` bytes unchanged.
+
 The role capability remains `llm-runner/v1`; 0.8.0 is a breaking contract
 release. `src/vectors.rs::FILES` is the exact ordered inventory and
 `SHA256SUMS` hashes the raw bytes in that order. The unit tests round-trip the

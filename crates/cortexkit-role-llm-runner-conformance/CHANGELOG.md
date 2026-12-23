@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.19.67
+
+- Require `cortexkit-role-llm-runner` 0.10.63. Cover the optional `reply_model`
+  read display fact (`CONTRACT.md` §4.2) in the existing display-fact checks,
+  without new case names. `read_display_facts_opt_in_envelope` validates a
+  served `reply_model` (decoding refuses an invalid provider or model id and
+  missing or null members, and `check_reply_model` refuses it on a non-assistant
+  entry) and leaves it out when comparing an opted-in entry with the default
+  entry; `read_display_facts_default_absent` refuses `reply_model` on a default
+  read. `display_row_is_the_profile_projection` and the read/display fact
+  agreement checks also validate `reply_model` against the matched display
+  row's role. A runner that never serves `reply_model` passes every one of
+  these cases: absent means unknown. (Where neither the entry's `role` nor a
+  shared serializer profile gives an opted-in `reply_model`'s role, the
+  opt-in envelope check reports `Inapplicable`, as for `model_fallback`.)
+
 ## 0.19.66
 
 - Built with cortexkit-role-llm-runner 0.10.62.

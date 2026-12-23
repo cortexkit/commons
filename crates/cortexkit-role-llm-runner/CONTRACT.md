@@ -954,14 +954,16 @@ pruned_reasoning?, reasoning_pruned?}` (`ReadPage`).
   added in 0.10.63) names the model that wrote a reply, as the runner recorded
   it with that reply. It is served only with `include_display_facts`, and only
   on an assistant entry. `provider` follows the rule for provider ids (§2.1),
-  and `model` is the provider's own id for the model, never empty and without
-  the provider in front. Both are strings to show or compare, never a
-  selection for a send.
+  and `model` is the provider's own id for the model, under the rule for model
+  ids (§2.1), without that provider in front. An id with a slash of its own,
+  such as a gateway's, stays as it is. Both are strings to show or compare,
+  never a selection for a send.
   - Absent means unknown. A runner never fills it from the session's selection,
     from the request, or from a neighbouring reply: those say what was chosen,
     not who answered. A reply that no model wrote (`runner_entry`, a harness's
     own text such as Claude Code's `<synthetic>`, a compaction summary) has
     none.
+  - A recorded id that doesn't follow these rules is left out, not repaired.
   - Each reply has its own, also when the model changed in the middle of a
     turn. A runner whose harness records the model only for a whole run gives
     every reply of the run that model.

@@ -202,6 +202,8 @@ where
             .iter()
             .find(|read| read.mid == entry.mid)
             .ok_or_else(|| format!("host_parts read omitted {}", entry.mid))?;
+        read.check_reply_model(&entry.row.role)
+            .map_err(str::to_owned)?;
         if fallback {
             read.check_model_fallback(&entry.row.role)
                 .map_err(str::to_owned)?;
@@ -530,9 +532,12 @@ where
         let shown = display_walk(&session.route, limits).await?;
         same_entries(what, &raw, &shown)?;
         for (raw, shown) in raw.iter().zip(&shown) {
-            let blocks = read_facts
-                .iter()
-                .find(|read| read.mid == raw.mid)
+            let read = read_facts.iter().find(|read| read.mid == raw.mid);
+            if let Some(read) = read {
+                read.check_reply_model(&shown.row.role)
+                    .map_err(str::to_owned)?;
+            }
+            let blocks = read
                 .map(|read| read.display_reasoning.as_slice())
                 .unwrap_or(&[]);
             check_row_against_projection(

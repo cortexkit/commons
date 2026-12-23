@@ -496,6 +496,14 @@ passes each read entry's `display_reasoning` blocks through
 `ProjectionFacts::with_display_reasoning` so display rows carrying those
 reasoning parts are compared against the projection of the raw entry with its
 facts.
+
+`reply_model` (`cortexkit-role-llm-runner` `CONTRACT.md` §4.2) is covered by the
+existing `read_display_facts_opt_in_envelope`, `read_display_facts_default_absent`
+and `display_row_is_the_profile_projection` cases rather than cases of its own:
+it is checked on opted-in reads for value validity (decode) and an assistant role,
+never served without the opt-in, and checked against matched display rows' roles.
+A runner that never sends `reply_model` passes all three cases; its absence means
+unknown.
 These cases observe public wire replies, not storage. The scoped-start case
 checks that refusal leaves no visible session. The frozen-plan cases check
 that refusal leaves the existing session's head, history and baseline
