@@ -864,22 +864,36 @@ pruned_reasoning?, reasoning_pruned?}` (`ReadPage`).
   A runner fills it with that helper (or an implementation that produces the
   same text) and omits an empty list. A runner never stores or serves the
   summary as an extra message part; served message bytes do not change.
-- [pinned] `thinking?: {part: string, text: string}` (`read::Thinking`, added
-  in 0.10.61) is a reply's reasoning text that the host stores outside the
-  served body. Only a `gemini-steps` entry of kind `model` carries it, and it
-  is served only with `include_display_facts`. `part` is the key that the
-  live `reasoning_delta` of that step names (`thought` on today's host). It is
-  never an index and never the key of a stored part. `text` is never empty.
-  - It counts towards `max_bytes`, like the message. A runner leaves it out
-    when the entry fits into one frame only without it.
+- [pinned] `display_reasoning?: [{part: string, before: u32, text: string}]`
+  (`read::DisplayReasoning`, added in 0.10.61) is reasoning text of a reply
+  that the served body doesn't hold. There are two reasons for that:
+  - the host stores it outside the body, as in a `gemini-steps` entry of kind
+    `model`;
+  - the reply came from another harness, and this one stores only reasoning
+    that it signed itself (`harness_move.display_reasoning`, §9.29.6).
+
+  Rules for both:
+  - It is served only with `include_display_facts`, only on a reply, and never
+    empty. Each item is one block with a `text` that isn't empty.
+  - `part` is a stable key, unlike any other in the list and unlike the key of
+    any stored part. It is never an index. A block that streamed live keeps
+    the key that its `reasoning_delta` named (`thought` on today's
+    Antigravity). Any other one is called `left_out:0`, `left_out:1` and so
+    on, counted through the list.
+  - `before` is the zero-based position, among the stored parts of the message
+    in the order of `part_keys`, of the part that the block stood in front of.
+    If none followed, it is their number. The items are in the order of the
+    reply, so `before` never falls.
+  - The texts count towards `max_bytes`, like the message. A runner leaves the
+    whole member out when the entry fits into one frame only without it.
   - It is no part of the message. The served `message` bytes, `part_keys`,
     `part_digests`, `part_orders`, tag numbers and `session.entries` don't
     change with it, and nothing sent to a model contains it.
   - A later read of the same entry may gain it without a new
     `history_version`. Once a runner has pruned the message's reasoning
     (`archive_prunes_reasoning`), it no longer serves it.
-  - Attach it with `ReadMessage::with_thinking`. `ReadMessage::check_thinking`
-    validates the role, the text and that no known part has its key.
+  - Attach it with `ReadMessage::with_display_reasoning`.
+    `ReadMessage::check_display_reasoning` validates all of this.
 - [pinned] `tool_times?: [{tool_call_id, started_at?, finished_at?, unanswered?,
   call_key?, call_carrier?, schema_pin?, name?, outcome?, output_bytes?}]` (`read::ToolTime`) has one item per tool call,
   in the message's call order. Times and outcomes follow §4.7.1: copy stored
@@ -1783,7 +1797,8 @@ that a model meant as content; it does not tell decoration from content.
   from `role`. `parts` holds Gemini parts in stored order:
   - `{text, thought?, thoughtSignature?}`: text; with `thought: true`,
     reasoning text. Today's host stores a reply's reasoning outside `parts`,
-    so a runner serves it only as the display fact `thinking` (§4.2).
+    so a runner serves it only as the display fact `display_reasoning` (§4.2),
+    with `before` 0.
   - `{functionCall: {id, name, args}, thoughtSignature?}`: a tool call on a
     `model` step. `id` and `name` are always present: the host doesn't serve
     a call without them.
@@ -2179,11 +2194,14 @@ display-ready row for an app's reader on a runner declaring
   | `inlineData` | `file` with `mime` from `mimeType`, the media by ref (§4.2) |
   | anything else | `other {kind}`, `kind` the lexicographically smallest member name other than `thoughtSignature`, or `""` when there is none or the part isn't an object |
 
-  With the display fact `thinking` (§4.2), a `model` row begins with
-  `reasoning {text}` whose `part` is the fact's own. The projected parts
-  follow it and keep their ids. `ProjectionFacts::with_thinking` hands the
-  fact to the projection, so an entry read with its facts and the display row
-  of the same message always agree.
+  With the display fact `display_reasoning` (§4.2), a row of any shape shows
+  each of its blocks as `reasoning {text}` with the block's own `part`, in
+  front of the part that shows the stored part `before`. If that one isn't
+  shown, it stands in front of the next one that is, and at the end if there
+  is none. The projected parts keep their ids and their order.
+  `ProjectionFacts::with_display_reasoning` hands the fact to the projection,
+  so an entry read with its facts and the display row of the same message
+  always agree.
 
   A `thoughtSignature` never shows. A `checkpoint` row is the host's own
   summary of the session: readers draw it as a system note, never as the
@@ -8433,6 +8451,7 @@ Harness names in this section are the coordinator's harness ids: `broca` (Model 
 - [pinned] `harness_move.entry_facts`: `facts` (optional) holds what `session.read` serves beside the message when every display fact is asked for and `row_shape` is `"broca"`, with the message's `tool_times` items as `facts.tool_times`. It leaves out the message, its number, id, role and digests, `part_keys`, which only repeats the entry's part ids, and `originals`, which isn't a display fact and holds values in the source runner's own form. A string part name is a part id of the entry. A number is the zero-based position in the message that `harness_move.result_slots` rebuilds. It must be in range and names a part, not a result, except in `notices`: a notice names the result it went out with, or the tool part itself where the result is stored with its call. An importer maps a number through the slots. `facts` is strict and typed as in the read reply, and never empty. Absent for a message that `session.read` doesn't list. `facts` is for display and reads: nothing in it changes what a model is sent or what anybody may do. A `host_parts` item that only marks the head or tail of a host frame (§9.7.1.1) stays out: its key is derived from the part that holds the frame and isn't a part id of the entry, and a reader makes both marks again from `host_frames`. Items that name a stored part stay.
 - [pinned] `harness_move.text`: text parts travel as stored. A part the source marked host-written (an injected note, not the person's words) keeps that mark.
 - [pinned] `harness_move.reasoning`: a reasoning part is `{text?, summary?, signature?}`. `signature` is `{provider, model, data}`: the provider and exact model that minted it, and the payload in standard base64. A provider payload with no text (redacted thinking, an encrypted reasoning item, a gateway envelope) travels with `signature.data` holding the payload, no `text`, and `summary` when the source stored one. A source that pruned reasoning after a seal (§9.14.1) exports `summary` only.
+- [pinned] `harness_move.display_reasoning`: reasoning never stands in an entry's `facts`. An exporter writes the blocks of `display_reasoning` (§4.2) into `parts` as reasoning parts with only `text`, each in its place. An importer that can't store a reasoning part in its own form, because it has no signature that is usable there (`harness_move.reasoning_import`), leaves it out of the message and keeps its `text`, or its `summary` if it has no text, as `display_reasoning` of that message. A part with neither leaves nothing. So a reply shows the same reasoning after any number of moves.
 - [pinned] `harness_move.reasoning_payload`: `signature.data` is the standard base64 of the UTF-8 bytes below, exactly as the provider sent them. A payload that is itself base64 text is never decoded first.
 
   | Model | The bytes |
@@ -8589,7 +8608,7 @@ Message numbers, `§N§` numbers, message ids and call keys keep counting across
 - [pinned] `sealed_history.versions`: a page's `incarnation` and `history_version` are the chat's own, never a part's. `history_version` rises before a message is first served in the other form: when it is first served as a closed row, when its harness copy was pruned or emptied, and when it is taken back into use. Sealing alone raises nothing.
 - [pinned] `sealed_history.unreadable`: a sealed message that can't be served refuses the page as `sealed_part_unreadable {through, reason}`, with the border of the part that failed. `reason` is `key_unavailable` or `io`, which may pass (retryable), or `missing`, `damaged`, `unsupported` or `mismatch`, which don't. Messages after that part still open. A page is never served with a gap.
 - [pinned] `sealed_history.named_reads`: a read by message id, number, `§N§` number, call key, photo or tool output covers all parts. What the runner can't look up is listed in the answer's `unanswered` where the operation has that member, and refused `sealed_part_unreadable` where it doesn't. It is never reported as unknown.
-- [pinned] `sealed_history.thinking`: a closed row carries a reply's `thinking` (§4.2) as an ordinary reasoning block at the start of its message, because Model Runner's message schema has a place for it. It then has no `thinking` fact, and the ids of the other parts follow `sealed_history.part_ids`. For the same reason `thinking` never stands in the `facts` of a move list.
+- [pinned] `sealed_history.display_reasoning`: a closed row carries the blocks of a reply's `display_reasoning` (§4.2) as ordinary reasoning blocks in their places, because Model Runner's message schema has room for them. It then has no such fact, and the ids of the other parts follow `sealed_history.part_ids`.
 - [pinned] `sealed_history.file_names`: a closed row carries `file_names: [{part, name}]` beside its message for every file whose harness kept a name, because the stored block has no place for one. `part` is the block's position, `name` has 1 to 1,024 bytes; the writer cuts a longer one at a character. Absent when no file has a name. The display form puts the same name into the file part's `filename` (§4.7). It is text to show, never a path.
 - [pinned] `sealed_history.rides`: a notice that rode along on a tool result (the `delivered` list of a tool part) keeps only `sender` and `text` in a closed row of `session.entries`. `send_id`, `forms` and `template` are absent, because a sealed message has no place for them, and the part's digest is that of the shorter form. They serve to place a notice in a coming request, and a closed message is in none. `session.read` loses nothing: the notice's own row keeps its `send_id`, `sender`, `text` and `delivered_as`.
 - [pinned] `sealed_history.tag_read_shape`: the answer of a tag read (§9.6.1) carries `row_shape` when its `entry` is a closed row, and none otherwise. The selector takes no `include_sealed`: only the chat's owner may ask, and a refused number would help nobody. An owner reads the entry's message in the schema that `row_shape` names, and refuses a value it doesn't know. `part` counts the closed row's own blocks (`sealed_history.part_ids`), and the members beside the message stay (`sealed_history.row_facts`).
