@@ -1304,6 +1304,9 @@ impl<'a> ProjectionFacts<'a> {
 /// Project a native body with its recorded facts. A mismatched frame leaves
 /// the native projection unchanged; conflicting frame facts are refused.
 /// A frame must name its own text part, not text grouped into a tool result.
+/// `thinking` leads a `gemini-steps` `model` row with a `reasoning` part under
+/// the fact's own `part` key and the projected parts after it; any other
+/// profile, a non-`model` kind or an empty `text` is refused.
 pub fn project_with_facts(
     profile: &str,
     body: &Value,

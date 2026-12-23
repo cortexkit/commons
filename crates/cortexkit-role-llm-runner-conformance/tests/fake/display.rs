@@ -370,6 +370,90 @@ fn lossy(text: &str, bound: u64) -> String {
 }
 
 impl Module {
+    /// The `thinking` fact this fake's host holds for message `m`, served when
+    /// display facts are requested (or leaked by `default_leak`). Only
+    /// `gemini-steps` `model` replies carry host-stored thinking normally;
+    /// named defect modes break one `thinking` rule each.
+    pub(super) fn thinking_fact(
+        &self,
+        session: &str,
+        m: &Msg,
+        include_display_facts: bool,
+    ) -> Option<cortexkit_role_llm_runner::read::Thinking> {
+        let defects = &self.world.defects;
+        let mode = defects.thinking?;
+        if !include_display_facts && mode != "default_leak" {
+            return None;
+        }
+        let gemini = profiled(session)
+            && !defects.display_pi_profile
+            && !defects.display_opencode_v2_profile
+            && defects.display_gemini_steps_profile;
+        let is_model = gemini && m.body["role"] == "assistant";
+        let is_prompt = gemini && m.body["role"] == "user" && mode == "wrong_kind";
+        if !is_model && !is_prompt {
+            return None;
+        }
+        let stored_reasoning = m.body["content"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|part| part["type"] == "thinking")
+            .filter_map(|part| part["thinking"].as_str())
+            .collect::<Vec<_>>()
+            .join("\n");
+        let text = if is_prompt {
+            "An invented thought outside a model reply.".to_owned()
+        } else if mode == "empty_text" {
+            String::new()
+        } else if stored_reasoning.is_empty() {
+            "An invented host-stored thought.".to_owned()
+        } else {
+            stored_reasoning
+        };
+        let part = if is_model && mode == "stored_part_key" {
+            "0".to_owned()
+        } else {
+            "thought".to_owned()
+        };
+        Some(cortexkit_role_llm_runner::read::Thinking::new(part, text))
+    }
+
+    /// The `thinking` fact a read serves under `max_bytes` paging. It counts
+    /// towards `max_bytes` like the message and is left out when the entry fits
+    /// under the cap only without it (CONTRACT §4.2).
+    pub(super) fn served_thinking(
+        &self,
+        session: &str,
+        m: &Msg,
+        include_display_facts: bool,
+        cap: usize,
+    ) -> Option<cortexkit_role_llm_runner::read::Thinking> {
+        let fact = self.thinking_fact(session, m, include_display_facts)?;
+        let without = m.body.to_string().len();
+        let fact_bytes = serde_json::to_vec(&fact).unwrap().len() + 12;
+        if without <= cap && without + fact_bytes > cap {
+            return None;
+        }
+        Some(fact)
+    }
+
+    /// The `thinking` fact projected into a display row of raw history `entry`.
+    fn display_thinking_fact(
+        &self,
+        session: &str,
+        entry: &HistoryEntry,
+        m: &Msg,
+    ) -> Option<cortexkit_role_llm_runner::read::Thinking> {
+        if self.world.defects.thinking == Some("row_omits_thinking") {
+            return None;
+        }
+        if entry.message["kind"] != json!("model") {
+            return None;
+        }
+        self.thinking_fact(session, m, true)
+    }
+
     /// The display row of `entry`, a raw history entry of `session`.
     fn display_row(
         &self,
@@ -385,13 +469,19 @@ impl Module {
         };
         let project = |limits: Option<&Limits>| {
             if profiled(session) {
-                let fact = sess
-                    .messages
-                    .iter()
-                    .find(|m| m.mid == entry.mid)
+                let message = sess.messages.iter().find(|m| m.mid == entry.mid);
+                let fact = message
                     .and_then(|m| attribution::fact(m, defects))
                     .filter(|_| defects.attribution != Some("display_leak"));
-                display_rows::project_with_attribution(
+                let thinking = message.and_then(|m| self.display_thinking_fact(session, entry, m));
+                let mut projection = display_rows::ProjectionFacts::default();
+                if let Some(fact) = &fact {
+                    projection = projection.with_attribution(fact);
+                }
+                if let Some(thinking) = &thinking {
+                    projection = projection.with_thinking(thinking);
+                }
+                display_rows::project_with_facts(
                     if defects.display_pi_profile {
                         "pi"
                     } else if defects.display_opencode_v2_profile {
@@ -403,7 +493,7 @@ impl Module {
                     },
                     &entry.message,
                     limits,
-                    fact.as_ref(),
+                    &projection,
                 )
                 .unwrap_or_else(|_| DisplayRow::new("unknown", Vec::new()))
             } else {

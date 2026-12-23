@@ -11380,6 +11380,297 @@ async fn read_display_facts_missing_metadata_hook_is_inapplicable_by_name() {
     }
 }
 
+const THINKING_FACT_CASES: &[&str] = &[
+    "read_display_facts_thinking_opt_in",
+    "read_display_facts_thinking_model_only",
+    "read_display_facts_thinking_non_empty",
+    "read_display_facts_thinking_part_key",
+    "read_display_facts_thinking_projection",
+    "read_display_facts_thinking_identity",
+];
+
+fn thinking_fact_subject(defect: Option<&'static str>) -> FakeSubject {
+    let mut subject = FakeSubject::new(Defects {
+        thinking: defect,
+        display_gemini_steps_profile: true,
+        ..Defects::default()
+    });
+    subject.capabilities.extend([
+        Capability::ReadDisplayFacts,
+        Capability::ClientMessageId,
+        Capability::HostHistory,
+        Capability::HistoryDisplay,
+    ]);
+    subject
+}
+
+#[tokio::test]
+async fn thinking_fact_faithful_gemini_runner_passes_all_thinking_cases() {
+    let report = run(&thinking_fact_subject(Some("ok"))).await;
+    for name in THINKING_FACT_CASES {
+        assert_feature_passed(&report, name);
+    }
+    for name in [
+        "display_row_is_the_profile_projection",
+        "read_display_facts_opt_in_envelope",
+        "read_display_facts_default_absent",
+    ] {
+        assert_feature_passed(&report, name);
+    }
+    assert_none_failed_but(&report, &[]);
+}
+
+#[tokio::test]
+async fn thinking_fact_non_gemini_runner_serves_none_and_passes_or_is_inapplicable() {
+    let mut subject = FakeSubject::new(Defects {
+        thinking: Some("ok"),
+        ..Defects::default()
+    });
+    subject.capabilities.extend([
+        Capability::ReadDisplayFacts,
+        Capability::ClientMessageId,
+        Capability::HostHistory,
+        Capability::HistoryDisplay,
+    ]);
+    let report = run(&subject).await;
+    assert_feature_passed(&report, "read_display_facts_thinking_opt_in");
+    assert_feature_passed(&report, "read_display_facts_thinking_model_only");
+    for name in [
+        "read_display_facts_thinking_non_empty",
+        "read_display_facts_thinking_part_key",
+        "read_display_facts_thinking_projection",
+        "read_display_facts_thinking_identity",
+    ] {
+        assert!(
+            matches!(report.outcome(name), Some(CaseOutcome::Inapplicable { .. })),
+            "{name}: {:?}",
+            report.outcome(name)
+        );
+    }
+    assert_none_failed_but(&report, &[]);
+}
+
+async fn assert_thinking_fault(defect: &'static str, case: &'static str, says: &str) {
+    let report = run(&thinking_fact_subject(Some(defect))).await;
+    let reason = failed(&report, case);
+    assert!(reason.contains(says), "{defect}: {reason}");
+    assert!(
+        report.render().contains(&format!("FAIL {case}")),
+        "{defect}: {}",
+        report.render()
+    );
+}
+
+#[tokio::test]
+async fn thinking_fact_default_read_leak_fails_opt_in_by_name() {
+    assert_thinking_fault(
+        "default_leak",
+        "read_display_facts_thinking_opt_in",
+        "without include_display_facts",
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn thinking_fact_on_non_model_step_fails_model_only_by_name() {
+    assert_thinking_fault(
+        "wrong_kind",
+        "read_display_facts_thinking_model_only",
+        "model",
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn thinking_fact_empty_text_fails_non_empty_by_name() {
+    assert_thinking_fault(
+        "empty_text",
+        "read_display_facts_thinking_non_empty",
+        "thinking",
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn thinking_fact_stored_part_key_fails_part_key_by_name() {
+    assert_thinking_fault(
+        "stored_part_key",
+        "read_display_facts_thinking_part_key",
+        "stored part key",
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn thinking_fact_display_row_disagreement_fails_projection_by_name() {
+    assert_thinking_fault(
+        "row_omits_thinking",
+        "read_display_facts_thinking_projection",
+        "gemini-steps's projection",
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn thinking_fact_changed_message_fails_identity_by_name() {
+    assert_thinking_fault(
+        "identity_changed",
+        "read_display_facts_thinking_identity",
+        "thinking changed served message",
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn thinking_fact_counts_toward_max_bytes_and_is_omitted_when_entry_needs_it() {
+    use cortexkit_role_llm_runner::{
+        ops,
+        read::{ReadMessage, ReadPage},
+        run::RunState,
+        send::SendReply,
+    };
+    use cortexkit_role_llm_runner_conformance::{
+        harness::Harness, LlmRunnerSubject, Reply, RunnerRoute, Script, ScriptedPart, ScriptedTurn,
+    };
+    use serde_json::{json, Value};
+
+    async fn read_page(route: &fake::FakeRoute, params: Value) -> ReadPage {
+        let Reply::Response(body) = route.request(ops::SESSION_READ, params).await.unwrap() else {
+            panic!("session.read was refused");
+        };
+        serde_json::from_value(body).unwrap()
+    }
+
+    let subject = thinking_fact_subject(Some("ok"));
+    let root = tempfile::tempdir().unwrap();
+    let handle = subject.spawn(root.path()).await.unwrap();
+    let session = "cf-display-thinking-maxbytes";
+    subject
+        .install_script(
+            session,
+            Script {
+                turns: vec![ScriptedTurn::new(vec![
+                    ScriptedPart::Reasoning("t".repeat(4_000)),
+                    ScriptedPart::Text("An invented short answer.".into()),
+                ])],
+            },
+        )
+        .await
+        .unwrap();
+    let route = subject
+        .session_route(&handle, session, &subject.owner_stamp())
+        .await
+        .unwrap();
+    let mut send = Value::Object(subject.send_fields(session, true));
+    send["prompt"] = json!("short question");
+    send["send_id"] = json!("thinking-max-bytes-send");
+    let reply = route.request(ops::SESSION_SEND, send).await.unwrap();
+    let Reply::Response(body) = reply else {
+        panic!("send was refused: {reply:?}");
+    };
+    let _: SendReply = serde_json::from_value(body).unwrap();
+    for _ in 0..200 {
+        let Reply::Response(head) = route.request(ops::SESSION_HEAD, json!({})).await.unwrap()
+        else {
+            panic!("session.head was refused");
+        };
+        if head["last_run_state"]["state"]
+            .as_str()
+            .is_some_and(|state| RunState::parse(state).is_terminal())
+        {
+            break;
+        }
+        subject.pause().await;
+    }
+
+    let plain = read_page(
+        &route,
+        json!({"from_ordinal": 0, "limit": 10, "max_bytes": 1_000_000}),
+    )
+    .await;
+    let plain_model: &ReadMessage = plain
+        .messages
+        .iter()
+        .find(|m| m.message["kind"] == "model")
+        .expect("a model entry");
+    assert!(plain_model.thinking.is_none());
+    let model_ordinal = plain_model.ordinal;
+
+    // Smallest default-read cap that packs the prompt and the model entry together.
+    let (mut lo, mut hi) = (1_u64, 1_048_576_u64);
+    while lo < hi {
+        let mid = lo + (hi - lo) / 2;
+        let page = read_page(
+            &route,
+            json!({"from_ordinal": 0, "limit": 10, "max_bytes": mid}),
+        )
+        .await;
+        if page.messages.len() >= 2 {
+            hi = mid;
+        } else {
+            lo = mid + 1;
+        }
+    }
+    let cap_min_pair = lo;
+
+    let decorated = read_page(
+        &route,
+        json!({"from_ordinal": 0, "limit": 10, "max_bytes": 1_000_000, "include_display_facts": true}),
+    )
+    .await;
+    let fact = decorated
+        .messages
+        .iter()
+        .find_map(|m| m.thinking.clone())
+        .expect("opted-in model entry carries thinking");
+    let fact_bytes = serde_json::to_vec(&fact).unwrap().len() as u64 + 12;
+    assert!(
+        fact_bytes > 1_000,
+        "fact is large compared with the short prompt"
+    );
+
+    // Counted like the message: one byte under the pair's total leaves the model
+    // for the next page; at the exact total both fit and carry `thinking`.
+    let under = read_page(
+        &route,
+        json!({
+            "from_ordinal": 0, "limit": 10,
+            "max_bytes": cap_min_pair + fact_bytes - 1,
+            "include_display_facts": true
+        }),
+    )
+    .await;
+    assert_eq!(under.messages.len(), 1, "thinking bytes were not counted");
+    assert_eq!(under.next_from_ordinal, Some(model_ordinal));
+
+    let exact = read_page(
+        &route,
+        json!({
+            "from_ordinal": 0, "limit": 10,
+            "max_bytes": cap_min_pair + fact_bytes,
+            "include_display_facts": true
+        }),
+    )
+    .await;
+    assert_eq!(exact.messages.len(), 2, "pair fits at the exact cap");
+    assert!(exact.messages[1].thinking.is_some());
+
+    // Omitted on an entry that fits within the cap only without it, while the
+    // message itself comes whole.
+    let alone = read_page(
+        &route,
+        json!({
+            "from_ordinal": model_ordinal, "limit": 5,
+            "max_bytes": cap_min_pair,
+            "include_display_facts": true
+        }),
+    )
+    .await;
+    assert_eq!(alone.messages.len(), 1);
+    assert_eq!(alone.messages[0].thinking, None);
+    assert_eq!(alone.messages[0].message, plain_model.message);
+}
+
 fn routed_accounts_subject(defects: Defects) -> FakeSubject {
     let mut subject = FakeSubject::new(defects);
     subject.capabilities.insert(Capability::RoutedAccounts);
