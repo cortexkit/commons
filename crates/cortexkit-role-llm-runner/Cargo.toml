@@ -63,3 +63,7 @@ required-features = ["test-vectors"]
 [[test]]
 name = "sealed_history"
 required-features = ["test-vectors"]
+
+[[test]]
+name = "harness_move_facts"
+required-features = ["test-vectors"]

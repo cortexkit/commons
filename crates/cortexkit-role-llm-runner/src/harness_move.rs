@@ -10,9 +10,11 @@
 use serde::{Deserialize, Serialize};
 
 mod codec;
+mod facts;
 mod package;
 
 pub use codec::{CodecError, Decoder, Encoder, ErrorReason};
+pub use facts::EntryFacts;
 pub(crate) use package::object as package_object;
 pub use package::*;
 
