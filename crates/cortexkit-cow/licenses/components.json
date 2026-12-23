@@ -1,0 +1,9 @@
+[
+  {
+    "name": "oh-my-pi (pi-iso, the isolation platform layer)",
+    "version": "main branch, first half of 2026",
+    "license": "MIT",
+    "source": "https://github.com/can1357/oh-my-pi/tree/main/crates/pi-iso",
+    "text_file": "MIT-oh-my-pi.txt"
+  }
+]

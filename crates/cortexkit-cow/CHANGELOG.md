@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.2
+
+- The package carries the license text and copyright of oh-my-pi's `pi-iso`,
+  from which it started (`THIRD-PARTY-NOTICES.md`, `licenses/`). It only named
+  the project before. The code doesn't change.
+
 ## 0.1.1
 
 - Build for 64-bit Linux with musl. The `FICLONE` ioctl request and the
