@@ -11,12 +11,14 @@ use std::{
     },
     path::Path,
     ptr::{copy_nonoverlapping, null, null_mut},
+    time::{Duration, Instant},
 };
 
 use windows_sys::Win32::{
     Foundation::{
-        CloseHandle, LocalFree, ERROR_ALREADY_EXISTS, ERROR_PATH_NOT_FOUND, GENERIC_READ,
-        GENERIC_WRITE, HANDLE, INVALID_HANDLE_VALUE,
+        CloseHandle, LocalFree, ERROR_ACCESS_DENIED, ERROR_ALREADY_EXISTS, ERROR_PATH_NOT_FOUND,
+        ERROR_SHARING_VIOLATION, ERROR_USER_MAPPED_FILE, GENERIC_READ, GENERIC_WRITE, HANDLE,
+        INVALID_HANDLE_VALUE,
     },
     Security::{
         AddAccessAllowedAceEx,
@@ -133,6 +135,9 @@ fn set_posix_delete(file: &impl AsRawHandle) -> io::Result<()> {
     Ok(())
 }
 
+/// How long `durable_replace` waits for programs that have the destination open.
+const REPLACE_WAIT: Duration = Duration::from_secs(1);
+
 pub(super) fn durable_replace(temp: &Path, dest: &Path) -> io::Result<()> {
     let file = std::fs::OpenOptions::new().write(true).open(temp)?;
     // SAFETY: The file is open for write access and remains alive through the
@@ -144,18 +149,32 @@ pub(super) fn durable_replace(temp: &Path, dest: &Path) -> io::Result<()> {
 
     let temp = wide(temp)?;
     let dest = wide(dest)?;
-    // SAFETY: Both paths are NUL-terminated UTF-16 strings valid for this call.
-    if unsafe {
-        MoveFileExW(
-            temp.as_ptr(),
-            dest.as_ptr(),
-            MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH,
-        )
-    } == 0
-    {
-        return Err(io::Error::last_os_error());
+    let start = Instant::now();
+    loop {
+        // SAFETY: Both paths are NUL-terminated UTF-16 strings valid for this call.
+        if unsafe {
+            MoveFileExW(
+                temp.as_ptr(),
+                dest.as_ptr(),
+                MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH,
+            )
+        } != 0
+        {
+            return Ok(());
+        }
+        let error = io::Error::last_os_error();
+        // Windows reports these while somebody has the destination open or mapped,
+        // which usually lasts only as long as one read of the file.
+        let in_use = matches!(
+            error.raw_os_error().map(|code| code as u32),
+            Some(ERROR_SHARING_VIOLATION | ERROR_ACCESS_DENIED | ERROR_USER_MAPPED_FILE)
+        );
+        let remaining = REPLACE_WAIT.saturating_sub(start.elapsed());
+        if !in_use || remaining.is_zero() {
+            return Err(error);
+        }
+        std::thread::sleep(remaining.min(Duration::from_millis(5)));
     }
-    Ok(())
 }
 
 pub(super) fn sync_dir(dir: &Path) -> io::Result<()> {

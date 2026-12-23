@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.14
+
+- On Windows, `durable_replace` waits up to a second for a program that has the
+  destination open, instead of failing at once. If the file stays open, the
+  error is the same as before, and the old file is unchanged.
+
 ## 0.1.13
 
 - Builds for 32-bit Android (`armv7-linux-androideabi`). No behavior changed.

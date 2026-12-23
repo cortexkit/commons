@@ -514,6 +514,10 @@ mod repair;
 #[path = "support/conflicts.rs"]
 mod conflicts;
 
+#[cfg(feature = "file-store")]
+#[path = "support/io_errors.rs"]
+mod io_errors;
+
 #[path = "support/plain_store.rs"]
 mod plain_store;
 

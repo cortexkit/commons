@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.1.3
+
+- On Windows, storing a newer list no longer fails with `LocalStateDamaged`
+  because another thread or program reads the store at that moment, and neither
+  does the reader. Both wait for the other for up to a second.
+- An I/O error of the store no longer counts as damage. The call still fails with
+  `LocalStateDamaged`, but the next `reload` or `accept` reads the whole store
+  again. After a failed read, `current` keeps answering with the list in use.
+  After a failed write it refuses until one of these calls succeeds, because
+  the store may already hold the newer list. A damaged store still needs `repair`.
+
 ## 0.1.2
 
 - Look up the issuer of a publisher certificate that doesn't name it:
