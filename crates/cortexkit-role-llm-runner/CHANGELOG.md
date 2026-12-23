@@ -1,7 +1,10 @@
 # Changelog
 
-## Unreleased
+## 0.10.65
 
+- `errors::HARNESS_NOT_INSTALLED` (`harness_not_installed`) and
+  `errors::HARNESS_BROKEN` (`harness_broken`), both final: the session's harness
+  has no program on this computer, or only one that doesn't work.
 - Contract text (`step.finished.v1`): `tools_digest` and `system_digest` also
   leave out a per-run identification line that the provider doesn't count in
   its cache key. No reader has to change.
