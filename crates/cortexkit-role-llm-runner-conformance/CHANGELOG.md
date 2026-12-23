@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.19.66
+
+- Built with cortexkit-role-llm-runner 0.10.62.
+
 ## 0.19.65
 
 - Require `cortexkit-role-llm-runner` 0.10.61. Check the `display_reasoning`

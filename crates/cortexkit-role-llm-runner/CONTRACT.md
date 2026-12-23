@@ -350,8 +350,10 @@ format stays between the catalog and the runner.
   `{provider, models: "all" | [model], except?: [model], login?: "none"}`:
   - `provider` is the account provider as the vault lists it, such as
     `anthropic`, `anthropic-platform`, `openai-platform` or a company
-    gateway's id. It matches `^[a-z][a-z0-9._-]{0,63}$` and is unique within
-    its list.
+    gateway's id. It matches `^[a-z0-9][a-z0-9._-]{0,63}$` and is unique within
+    its list. Before 0.10.62 it had to start with a letter, and an older reader
+    refuses the whole list for one bad entry: a runner lists `302ai` only when
+    the readers on its computer take it.
   - `models` is the string `"all"` or a non-empty list of unique model ids,
     spelled as the catalog spells them under that provider. A model id is
     1–256 bytes with no whitespace or control character; it may contain `/`.
