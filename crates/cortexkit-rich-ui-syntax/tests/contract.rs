@@ -743,3 +743,33 @@ fn fenced_code_stays_in_its_list_item() {
     };
     assert_eq!(text, "a\n  b\n");
 }
+
+/// A bare address leaves the sentence's punctuation and marks to the sentence.
+#[test]
+fn a_bare_address_ends_before_punctuation_and_marks() {
+    for (source, address) in [
+        ("See https://a.test/x, then", "https://a.test/x"),
+        ("(https://a.test/x)", "https://a.test/x"),
+        ("https://a.test/x_(y).", "https://a.test/x_(y)"),
+        ("(https://a.test/x_(y)).", "https://a.test/x_(y)"),
+        ("**https://a.test/x**", "https://a.test/x"),
+        ("https://a.test/?q=1&r=~b_", "https://a.test/?q=1&r=~b_"),
+    ] {
+        let doc = parse(source, Mode::Reply);
+        let mut nodes = Vec::new();
+        visit(&doc.nodes, &mut nodes);
+        let link = nodes
+            .iter()
+            .find(|node| matches!(node.kind, Kind::Markdown(Markdown::Link { .. })))
+            .unwrap_or_else(|| panic!("no link in {source}"));
+        let Kind::Markdown(Markdown::Link { destination, .. }) = &link.kind else {
+            unreachable!();
+        };
+        assert_eq!(destination, address);
+        assert_eq!(&source[link.span.start..link.span.end], address);
+        let strong = nodes
+            .iter()
+            .any(|node| matches!(node.kind, Kind::Markdown(Markdown::Strong)));
+        assert_eq!(strong, source.starts_with("**"), "{source}");
+    }
+}
