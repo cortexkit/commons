@@ -127,7 +127,7 @@ A single grant keeps `fleet-signature/v1`. The two texts differ in `kind`, so
 neither signature can pass as the other.
 
 An entry can also be the digest of another JCS document that the same card
-approves and that another contract defines, with a `kind` of its own. This
+approves and that another contract defines, one that names its own type. This
 crate can't tell and doesn't need to: it only looks for the record it verifies.
 Whoever verifies the other document does it with `verify_list`: the list has the
 shape above and holds the document's digest, and the signature verifies against
