@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.7
+
+- `Project::shared_repositories` (`sharedRepositories`) in `enumerate`: the GitHub repositories
+  that other computers of the same person have and this one hasn't. `None` means that the
+  handler predates the member, and an empty list that there are none.
+
 ## 0.1.6
 
 - Add optional `approval` to workspace entries (`Workspace::with_approval`), the same

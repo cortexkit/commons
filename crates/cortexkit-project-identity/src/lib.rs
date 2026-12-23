@@ -382,6 +382,12 @@ wire_struct!(Project {
     last_route_activity_ms: Option<i64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     root_records: Option<Vec<RootRecord>>,
+} optional {
+    /// GitHub repositories of this project that other computers of the same
+    /// person have and this one hasn't, as sorted lowercase `owner/repo` keys.
+    /// `None` is a handler that predates the member, and an empty list means none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    shared_repositories: Vec<String>,
 });
 wire_struct!(RootRecord {
     root: String, remotes: Vec<GitRemote>,
@@ -410,6 +416,14 @@ impl Workspace {
     /// Sets the optional approval of the workspace root.
     pub fn with_approval(mut self, approval: Option<Approval>) -> Self {
         self.approval = approval;
+        self
+    }
+}
+
+impl Project {
+    /// Sets the repositories that only other computers of the person have.
+    pub fn with_shared_repositories(mut self, repositories: Option<Vec<String>>) -> Self {
+        self.shared_repositories = repositories;
         self
     }
 }

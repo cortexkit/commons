@@ -697,3 +697,29 @@ fn resolve_remote_unknown_status_preserves_text() {
         round_trip(&reply);
     }
 }
+
+#[test]
+fn shared_repositories_tell_an_older_handler_from_none() {
+    let project =
+        json!({"projectId":"pj-1", "name":"app", "roots":[], "implicit":false, "refKind":"local"});
+    let read = |extra: Option<Value>| {
+        let mut project = project.clone();
+        if let Some(extra) = extra {
+            project["sharedRepositories"] = extra;
+        }
+        let decoded: Project = serde_json::from_value(project.clone()).unwrap();
+        assert_eq!(serde_json::to_value(&decoded).unwrap(), project);
+        decoded
+    };
+    assert_eq!(read(None).shared_repositories, None);
+    assert_eq!(read(Some(json!([]))).shared_repositories, Some(vec![]));
+    let both = vec!["ada/app".to_string(), "ada/site".to_string()];
+    assert_eq!(
+        read(Some(json!(both))).shared_repositories,
+        Some(both.clone())
+    );
+    assert_eq!(
+        read(None).with_shared_repositories(Some(both.clone())),
+        read(Some(json!(both)))
+    );
+}
