@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.68
+
+- Contract §4.4 and §4.7: a tool's pictures on a `gemini-steps` step stand in `functionResponse.parts`, as in Google's own form. Bodies of steps served before stay as they are.
+
 ## 0.10.67
 
 - Two optional read facts (contract §4.2), served with `include_display_facts` and on display rows:

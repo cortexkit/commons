@@ -1870,11 +1870,28 @@ that a model meant as content; it does not tell decoration from content.
   - `{functionCall: {id, name, args}, thoughtSignature?}`: a tool call on a
     `model` step. `id` and `name` are always present: the host doesn't serve
     a call without them.
-  - `{functionResponse: {id, name, response}}`: a tool's result on a `tool`
-    step, whose `toolCallId` equals `id`. `response` is `{output: <string>}`
-    (the tool's text) or `{error: <string>}` (the tool failed or its input
-    was refused). A `tool` step whose call id or name is unknown serves no
-    parts.
+  - `{functionResponse: {id, name, response, parts?}}`: a tool's result on a
+    `tool` step, whose `toolCallId` equals `id`. `response` is `{output:
+    <string>}` (the tool's text) or `{error: <string>}` (the tool failed or
+    its input was refused). A `tool` step whose call id or name is unknown
+    serves no parts.
+    `parts` (added in 0.10.68) is present only when the tool returned media,
+    and is never empty: `[{inlineData: {mimeType, data}}]` in stored order. It
+    is Google's own form and holds nothing but `inlineData`. The result stays
+    one top-level part. The host doesn't store where between the texts a
+    picture stood, so the media come after `response`. The media are part of
+    the stored body in every read mode, and its digests cover them. They are
+    byte-backed media for descriptors and `media_refs` reads (§4.2): each
+    element is `{inlineData: <media_ref>}` there, without `part`, with or
+    without `tool_media: "refs"`. Only a runner declaring `tool_media_refs`
+    serves the member.
+    A host can add lines to the tool's text in which it names the files it
+    keeps for these media. On a step with `parts`, the runner leaves out
+    exactly the lines that it knows, from its host's own record, to be the
+    host's; a line that only looks like one stays. On a step without `parts`
+    it leaves out nothing.
+    A step has the member from its first read on or never gets it, so a step
+    served without it before keeps its body and its digests.
   - `{inlineData: {mimeType, data}}`: a picture or file the sender attached,
     `data` base64, only on `prompt` steps. It is byte-backed media for
     descriptors and `media_refs` reads (§4.2): `data` is the payload, and
@@ -2258,7 +2275,7 @@ display-ready row for an app's reader on a runner declaring
   | `text` without `thought: true` | `text {text}` |
   | `text` with `thought: true` | `reasoning {text}` |
   | `functionCall` | `tool_call {tool_call_id: id, name, arguments}`, `arguments` the compact JSON of `args`, cut by `limits` as on every profile |
-  | `functionResponse` | `tool_result {tool_call_id: id, content, is_error?}`: `{output: s}` gives `content` s; `{error: s}` gives `content` s and `is_error: true`; any other `response` gives its compact JSON, not an error |
+  | `functionResponse` | `tool_result {tool_call_id: id, content, is_error?}`: `{output: s}` gives `content` s; `{error: s}` gives `content` s and `is_error: true`; any other `response` gives its compact JSON, not an error. Each element of `parts` is one entry of `files`, the media by ref (§4.2), in order |
   | `inlineData` | `file` with `mime` from `mimeType`, the media by ref (§4.2) |
   | anything else | `other {kind}`, `kind` the lexicographically smallest member name other than `thoughtSignature`, or `""` when there is none or the part isn't an object |
 
