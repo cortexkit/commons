@@ -8686,6 +8686,10 @@ Message numbers, `§N§` numbers, message ids and call keys keep counting across
 
 #### 9.31.6 Reading
 
+- [pinned] `sealed_history.fresh_head`: between the import and the session's
+  first run, `session.head` follows §4.3 without an exception. Until the
+  harness has written a marker of its own, there is no `cut` and
+  `first_ordinal` is 1, not the first message after the border.
 - [pinned] `sealed_history.current_runner`: every read of the chat goes to the runner that runs it now. It checks the caller as for any read (§4.1), then opens the part itself with the store's library. A caller never gets a part's reference and never reads a store.
 - [pinned] `sealed_history.closed_rows`: the older messages of a chat may come from a store with another row form than the runner's own rows. As long as a runner still has its own row of a sealed message, it serves that one, and for readers sealing changes nothing. It serves a **closed row** when it can't: another module wrote the part, or the runner's own copy was deleted, emptied or never made. So a chat that is only sealed while it runs keeps its rows. At Third-Party Harnesses, closed rows appear after a switch, or once the harness's own copy of a sealed message is gone. At Model Runner, whose own rows and sealed rows have the same shape, they appear only for a part that another module wrote.
 - [pinned] `sealed_history.include`: `session.read` takes `include_sealed: true`. Absent means `false`, and an encoder omits `false`. Without it, a page that would hold a closed row is refused `sealed_history_not_requested {through}`, where `through` is the last closed row at or after the asked position. A reader that doesn't know the other row form then can't take that place for the start of the chat. Pages of ordinary rows are served to every caller as before.
