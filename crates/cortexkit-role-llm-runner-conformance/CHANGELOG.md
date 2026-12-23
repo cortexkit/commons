@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.19.69
+
+- Built with cortexkit-role-llm-runner 0.10.65.
+
 ## 0.19.68
 
 - `read_display_facts_display_reasoning_identity` no longer fails a runner that

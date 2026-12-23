@@ -617,6 +617,14 @@ pub const SESSION_HELD_ELSEWHERE: &str = "session_held_elsewhere";
 /// A session move blocks sends to this session without writing anything.
 /// Keep the message for retry, and target the new session once the move commits.
 pub const SESSION_MOVING: &str = "session_moving";
+/// The session's harness has no program on this computer. Nothing was recorded;
+/// `message` is a sentence for a person, and `detail.subject.harness` names the
+/// harness. Waiting alone doesn't help, but the same request with the same
+/// `send_id` or `request_key` goes on once a program is installed.
+pub const HARNESS_NOT_INSTALLED: &str = "harness_not_installed";
+/// Like [`HARNESS_NOT_INSTALLED`], when the only copy on this computer is known
+/// not to work. `message` gives the reason.
+pub const HARNESS_BROKEN: &str = "harness_broken";
 /// Single-session backup is unavailable; detail carries `reason`.
 pub const BACKUP_UNSUPPORTED: &str = "backup_unsupported";
 /// A conditional `session.release` whose `expect` no longer matches the
@@ -799,6 +807,8 @@ pub const CODES: &[&str] = &[
     SESSION_RELEASED,
     SESSION_HELD_ELSEWHERE,
     SESSION_MOVING,
+    HARNESS_NOT_INSTALLED,
+    HARNESS_BROKEN,
     BACKUP_UNSUPPORTED,
     REVISION_CHANGED,
     RUN_ACTIVE,
@@ -1470,6 +1480,15 @@ mod tests {
         assert!(CODES.contains(&"session_moving"));
         assert!(is_retryable("session_moving"));
         assert!(!is_account_wait("session_moving"));
+    }
+
+    #[test]
+    fn a_missing_harness_program_is_final_until_somebody_installs_one() {
+        for code in ["harness_not_installed", "harness_broken"] {
+            assert!(CODES.contains(&code), "{code}");
+            assert!(!is_retryable(code), "{code}");
+            assert!(!is_account_wait(code), "{code}");
+        }
     }
 
     #[test]

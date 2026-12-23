@@ -18,6 +18,8 @@
     {"code": "account_selection_final", "retryable": false, "account_wait": false},
     {"code": "concurrency_full", "retryable": false, "account_wait": false},
     {"code": "session_moving", "retryable": true, "account_wait": false},
+    {"code": "harness_not_installed", "retryable": false, "account_wait": false, "detail": {"subject": {"harness": "claude-code"}}},
+    {"code": "harness_broken", "retryable": false, "account_wait": false, "detail": {"subject": {"harness": "claude-code"}}},
     {
       "code": "unknown_session",
       "retryable": false
