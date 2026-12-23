@@ -146,14 +146,16 @@ fn provider_tiers_discovery_rejects_malformed_declarations() {
         raw["service_tiers_by_provider"] = malformed;
         assert!(check_describe(&raw).is_err(), "{raw}");
     }
-    for provider in ["", "UPPER", "1direct", "a/b", "a b", "aé", &"a".repeat(65)] {
+    for provider in ["", "UPPER", "-direct", "a/b", "a b", "aé", &"a".repeat(65)] {
         raw["service_tiers_by_provider"] = json!({provider: {}});
         check_description_problem(&raw, "service_tiers_by_provider_invalid_provider");
     }
 
     let max_len = format!("a9._-{}", "z".repeat(59));
-    raw["service_tiers_by_provider"] = json!({max_len: {}});
-    assert!(check_describe(&raw).is_ok());
+    for provider in [max_len.as_str(), "302ai"] {
+        raw["service_tiers_by_provider"] = json!({provider: {}});
+        assert!(check_describe(&raw).is_ok(), "{provider}");
+    }
     raw["service_tiers_by_provider"] = Value::Object(
         (0..1_024)
             .map(|i| (format!("provider-{i}"), json!({})))
