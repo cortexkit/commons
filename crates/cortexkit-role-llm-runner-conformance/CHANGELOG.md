@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.19.62
+
+- Require `cortexkit-role-llm-runner` 0.10.58. No check changed.
+
 ## 0.19.61
 
 - Require `cortexkit-role-llm-runner` 0.10.57. No conformance cases changed.
