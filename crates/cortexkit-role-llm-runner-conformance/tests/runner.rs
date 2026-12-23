@@ -8247,7 +8247,9 @@ async fn live_ids_missing_groups_are_inapplicable_by_name() {
 
 /// A fake declaring the display, client-message-id and live-event groups.
 fn displaying(defects: Defects) -> FakeSubject {
-    let host = defects.display_host.is_some() || defects.model_fallback.is_some();
+    let host = defects.display_host.is_some()
+        || defects.model_fallback.is_some()
+        || defects.reply_model.is_some();
     let mut subject = FakeSubject::new(defects);
     subject.capabilities.extend([
         Capability::HostHistory,
@@ -11967,6 +11969,113 @@ async fn model_fallback_agreement_is_inapplicable_without_facts_or_counterpart()
         report.outcome("model_fallback_agrees_with_display_rows"),
         Some(CaseOutcome::Inapplicable { .. })
     ));
+}
+
+#[tokio::test]
+async fn reply_model_absent_passes_without_being_inapplicable() {
+    let mut subject = displaying(Defects::default());
+    subject.capabilities.insert(Capability::ReadDisplayFacts);
+    let report = run(&subject).await;
+    for name in [
+        "read_display_facts_opt_in_envelope",
+        "read_display_facts_default_absent",
+        "display_row_is_the_profile_projection",
+    ] {
+        assert_eq!(
+            report.outcome(name),
+            Some(&CaseOutcome::Passed),
+            "{name}\n{}",
+            report.render()
+        );
+    }
+    assert_none_failed_but(&report, &[]);
+}
+
+#[tokio::test]
+async fn reply_model_served_passes_read_and_display_cases_with_or_without_profile() {
+    for no_profile in [false, true] {
+        let report = run(&displaying(Defects {
+            reply_model: Some("valid"),
+            display_no_profile: no_profile,
+            ..Defects::default()
+        }))
+        .await;
+        for name in [
+            "read_display_facts_opt_in_envelope",
+            "read_display_facts_default_absent",
+        ] {
+            assert_eq!(
+                report.outcome(name),
+                Some(&CaseOutcome::Passed),
+                "{name}\n{}",
+                report.render()
+            );
+        }
+        if !no_profile {
+            assert_eq!(
+                report.outcome("display_row_is_the_profile_projection"),
+                Some(&CaseOutcome::Passed),
+                "{}",
+                report.render()
+            );
+        }
+        assert_none_failed_but(&report, &[]);
+    }
+}
+
+#[tokio::test]
+async fn reply_model_on_a_user_entry_fails_cases_by_name() {
+    let report = run(&displaying(Defects {
+        reply_model: Some("user"),
+        ..Defects::default()
+    }))
+    .await;
+    for name in [
+        "read_display_facts_opt_in_envelope",
+        "display_row_is_the_profile_projection",
+    ] {
+        assert!(failed(&report, name).contains("reply_model"), "{name}");
+    }
+    assert_eq!(
+        report.outcome("read_display_facts_default_absent"),
+        Some(&CaseOutcome::Passed)
+    );
+}
+
+#[tokio::test]
+async fn reply_model_invalid_model_or_provider_is_refused_by_name() {
+    for (mode, detail) in [
+        ("empty_model", "reply_model.model"),
+        ("bad_provider", "reply_model.provider"),
+    ] {
+        let report = run(&displaying(Defects {
+            reply_model: Some(mode),
+            ..Defects::default()
+        }))
+        .await;
+        assert!(
+            failed(&report, "read_display_facts_opt_in_envelope").contains(detail),
+            "{mode}: {}",
+            report.render()
+        );
+        assert_eq!(
+            report.outcome("read_display_facts_default_absent"),
+            Some(&CaseOutcome::Passed),
+            "{mode}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn reply_model_default_leak_fails_by_name() {
+    let report = run(&displaying(Defects {
+        reply_model: Some("default_leak"),
+        ..Defects::default()
+    }))
+    .await;
+    assert!(failed(&report, "read_display_facts_default_absent").contains("without opt-in"));
+    assert!(failed(&report, "read_display_facts_opt_in_envelope")
+        .contains("opt-in changed other envelope members"));
 }
 
 const TOOL_RESULT_CUT_CASES: &[&str] = &[

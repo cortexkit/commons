@@ -121,6 +121,7 @@ where
                 || entry.get("tool_times").is_some()
                 || entry.get("host_parts").is_some()
                 || entry.get("model_fallback").is_some()
+                || entry.get("reply_model").is_some()
                 || entry.get("completed_at").is_some()
                 || entry.get("created_at").is_some()
                 || entry.get("reasoning_summaries").is_some()
@@ -142,6 +143,7 @@ where
     let profile = case.subject.serializer_profile(&session.name);
     let mut host_keys_unknown = false;
     let mut fallback_role_unknown = false;
+    let mut reply_model_role_unknown = false;
     for (plain, entry) in entries.iter().zip(shown) {
         let read: ReadMessage = serde_json::from_value(entry.clone())
             .map_err(|error| format!("read display facts do not decode: {error}"))?;
@@ -159,6 +161,22 @@ where
             {
                 Some(role) => read.check_model_fallback(role).map_err(str::to_owned)?,
                 None => fallback_role_unknown = true,
+            }
+        }
+        if read.reply_model.is_some() {
+            let projected = profile
+                .as_deref()
+                .filter(|profile| display::projects(profile))
+                .map(|profile| display::project(profile, &read.message, None))
+                .transpose()
+                .map_err(|error| error.to_string())?;
+            match read
+                .role
+                .as_deref()
+                .or_else(|| projected.as_ref().map(|row| row.role.as_str()))
+            {
+                Some(role) => read.check_reply_model(role).map_err(str::to_owned)?,
+                None => reply_model_role_unknown = true,
             }
         }
         if !read.host_parts.is_empty() {
@@ -232,6 +250,7 @@ where
         stripped.as_object_mut().unwrap().remove("tool_times");
         stripped.as_object_mut().unwrap().remove("host_parts");
         stripped.as_object_mut().unwrap().remove("model_fallback");
+        stripped.as_object_mut().unwrap().remove("reply_model");
         stripped.as_object_mut().unwrap().remove("sender");
         stripped.as_object_mut().unwrap().remove("send_id");
         stripped.as_object_mut().unwrap().remove("completed_at");
@@ -259,6 +278,11 @@ where
     if fallback_role_unknown {
         return Ok(Ending::Inapplicable(
             "model_fallback validation needs a known role or a shared serializer profile".into(),
+        ));
+    }
+    if reply_model_role_unknown {
+        return Ok(Ending::Inapplicable(
+            "reply_model validation needs a known role or a shared serializer profile".into(),
         ));
     }
     Ok(Ending::Passed)

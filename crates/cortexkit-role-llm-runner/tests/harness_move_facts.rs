@@ -96,6 +96,7 @@ fn package_with_every_fact_round_trips() {
         "host_frame",
         "host_frames",
         "model_fallback",
+        "reply_model",
         "runner_entry",
         "tool_calls",
         "reasoning_summaries",
@@ -192,10 +193,118 @@ fn a_repeated_member_is_refused_at_any_depth() {
         r#"{"sender":"a","sender":"b"}"#,
         r#"{"run":{"run_id":"a","run_id":"b","episode":"e","final":true}}"#,
         r#"{"tool_times":[{"tool_call_id":"a","tool_call_id":"b"}]}"#,
+        r#"{"reply_model":{"provider":"sample-provider","provider":"other","model":"sample-model"}}"#,
     ] {
         let error = serde_json::from_str::<EntryFacts>(facts).unwrap_err();
         assert!(error.to_string().contains("repeats"), "{error}");
     }
+}
+
+#[test]
+fn reply_model_package_facts_round_trip_and_refuse_null_or_extra_members() {
+    use cortexkit_role_llm_runner::read::ReplyModel;
+
+    let fact = ReplyModel::new("sample-provider", "sample-model").unwrap();
+    let mut facts = EntryFacts::default();
+    facts.reply_model = Some(fact.clone());
+    let wire = serde_json::to_value(&facts).unwrap();
+    assert_eq!(
+        wire,
+        json!({"reply_model": {"provider": "sample-provider", "model": "sample-model"}})
+    );
+    assert_eq!(serde_json::from_value::<EntryFacts>(wire).unwrap(), facts);
+    assert!(EntryFacts::from_read(
+        facts
+            .clone()
+            .apply_to(ReadMessage::new(1, "m", json!({})))
+            .with_role("assistant")
+    )
+    .is_some());
+
+    // A package refuses null where reply_model or its members would be
+    // omitted, and any extra member inside reply_model, because EntryFacts
+    // compares what it decoded with what it writes.
+    for invalid in [
+        json!({"reply_model": null}),
+        json!({"reply_model": {"provider": null, "model": "sample-model"}}),
+        json!({"reply_model": {"provider": "sample-provider", "model": null}}),
+        json!({"reply_model": {"provider": "sample-provider"}}),
+        json!({"reply_model": {"model": "sample-model"}}),
+        json!({"reply_model": {"provider": "sample-provider", "model": "sample-model", "extra": 1}}),
+        json!({"reply_model": {"provider": "sample-provider", "model": "sample-model", "extra": null}}),
+    ] {
+        assert!(
+            serde_json::from_value::<EntryFacts>(invalid.clone()).is_err(),
+            "{invalid}"
+        );
+        let entry = json!({
+            "source_entry": 1, "source_mid": "msg-1", "role": "assistant",
+            "parts": [{"kind": "text", "id": "a", "text": "One."}],
+            "facts": invalid.clone()
+        });
+        let file: Value = serde_json::from_str(sample("refusals.json")).unwrap();
+        let text = format!("{}\n{entry}\n", file["header"]);
+        let error = Decoder::new(text.as_bytes())
+            .and_then(Decoder::finish)
+            .expect_err("package must refuse invalid reply_model");
+        assert_eq!(
+            (error.line, error.reason.as_str()),
+            (2, "malformed_line"),
+            "{invalid}"
+        );
+    }
+}
+
+#[test]
+fn reply_model_in_package_is_assistant_only_and_checked_on_encode() {
+    use cortexkit_role_llm_runner::read::ReplyModel;
+
+    let fact = ReplyModel::new("sample-provider", "sample-model").unwrap();
+    for (role, ok) in [
+        ("assistant", true),
+        ("user", false),
+        ("tool", false),
+        ("system", false),
+    ] {
+        let entry = json!({
+            "source_entry": 1, "source_mid": "msg-1", "role": role,
+            "parts": [{"kind": "text", "id": "a", "text": "One."}],
+            "facts": {"reply_model": {"provider": "sample-provider", "model": "sample-model"}}
+        });
+        let file: Value = serde_json::from_str(sample("refusals.json")).unwrap();
+        let mut header = file["header"].clone();
+        header["through"] = json!({"mid": "msg-1", "source_entry": 1});
+        let text = format!("{header}\n{entry}\n");
+        if ok {
+            Decoder::new(text.as_bytes())
+                .and_then(Decoder::finish)
+                .unwrap();
+        } else {
+            let error = Decoder::new(text.as_bytes())
+                .and_then(Decoder::finish)
+                .unwrap_err();
+            assert_eq!(
+                (error.line, error.reason.as_str()),
+                (2, "invalid_facts"),
+                "{role}"
+            );
+        }
+    }
+
+    // The encoder also refuses a reply_model mutated in memory to an invalid value.
+    let (header, entries) = package();
+    let entry = entries
+        .iter()
+        .find(|entry| entry.role == cortexkit_role_llm_runner::harness_move::Role::Assistant)
+        .unwrap();
+    let mut refused_entry = entry.clone();
+    let facts = refused_entry.facts.get_or_insert_with(EntryFacts::default);
+    let mut bad = fact;
+    bad.provider = "Not A Provider".into();
+    facts.reply_model = Some(bad);
+    let mut encoder = Encoder::new(Vec::new(), header).unwrap();
+    let error = encoder.write_entry(&refused_entry).unwrap_err();
+    assert_eq!((error.line, error.reason.as_str()), (2, "invalid_facts"));
 }
 
 #[test]

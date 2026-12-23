@@ -221,6 +221,13 @@ pub(crate) fn valid_provider(provider: &str) -> bool {
         && bytes.all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"._-".contains(&b))
 }
 
+/// A model id spelled as the catalog spells it under a provider: 1–256 bytes
+/// with no whitespace or control character (CONTRACT §2.1). A reply's bare
+/// `reply_model.model` follows the same rule (§4.2).
+pub(crate) fn valid_model_id(id: &str) -> bool {
+    (1..=256).contains(&id.len()) && !id.chars().any(|ch| ch.is_whitespace() || ch.is_control())
+}
+
 fn check_entries(entries: &[ServesEntry], field: &str) -> Result<(), ServesError> {
     check_bound(entries.len(), MAX_PROVIDER_ENTRIES, field)?;
     let mut providers = BTreeSet::new();
@@ -256,11 +263,9 @@ fn check_ids(ids: &[String], field: &str) -> Result<(), ServesError> {
     check_bound(ids.len(), MAX_MODELS, field)?;
     let mut unique = BTreeSet::new();
     if ids.is_empty()
-        || ids.iter().any(|id| {
-            !(1..=256).contains(&id.len())
-                || id.chars().any(|ch| ch.is_whitespace() || ch.is_control())
-                || !unique.insert(id)
-        })
+        || ids
+            .iter()
+            .any(|id| !valid_model_id(id) || !unique.insert(id))
     {
         return Err(ServesError::new("serves_invalid_models", field));
     }

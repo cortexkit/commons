@@ -430,6 +430,7 @@ fn host_frame_read_message_wire_round_trips_all_fields() {
             "part_orders": [{"part":"k","order":2}],
             "display_reasoning": [{"part":"thought","before":0,"text":"An invented thought."}],
             "model_fallback": {"requested":"model-1","answered":"model-2"},
+            "reply_model": {"provider":"sample-provider","model":"sample-model"},
             "runner_entry": {"code":"host_stored_no_reply"}
         }).as_object().unwrap().clone(),
     );

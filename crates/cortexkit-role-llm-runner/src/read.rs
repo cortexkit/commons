@@ -676,6 +676,12 @@ pub struct ReadMessage {
     /// Outside stored bytes and digests; validate with [`Self::check_model_fallback`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model_fallback: Option<crate::display::ModelFallback>,
+    /// Model that wrote this assistant reply, as recorded with it, only with
+    /// `include_display_facts` (CONTRACT §4.2). Absent means unknown, never a
+    /// session's model selection. Outside stored bytes and digests; validate
+    /// with [`Self::check_reply_model`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reply_model: Option<ReplyModel>,
     /// Recorded authorship of an entry the runner wrote itself. Served only
     /// with `include_display_facts`, beside the raw body and outside all digests.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -870,6 +876,8 @@ struct ReadMessageFields {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     model_fallback: Option<crate::display::ModelFallback>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    reply_model: Option<ReplyModel>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     runner_entry: Option<crate::display::RunnerEntry>,
     #[serde(default)]
     file_names: Vec<FileName>,
@@ -887,6 +895,68 @@ impl TryFrom<ReadMessageWire> for ReadMessage {
     fn try_from(wire: ReadMessageWire) -> Result<Self, Self::Error> {
         wire.0.check_frame_facts()?;
         Ok(wire.0)
+    }
+}
+
+/// The model that wrote an assistant reply, as the runner recorded it with the
+/// reply (`CONTRACT.md` §4.2, `reply_model`). Served only with
+/// `include_display_facts` and only on an assistant entry; absence means
+/// unknown, never the session's current model.
+///
+/// `provider` follows the provider-id rule of §2.1 and `model` is the
+/// provider's own model id, without the provider in front. Both strings are
+/// for display or comparison, never a model selection for a send.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(try_from = "ReplyModelWire")]
+#[non_exhaustive]
+pub struct ReplyModel {
+    pub provider: String,
+    pub model: String,
+}
+
+#[derive(Deserialize)]
+struct ReplyModelWire {
+    provider: String,
+    model: String,
+}
+
+impl TryFrom<ReplyModelWire> for ReplyModel {
+    type Error = &'static str;
+
+    fn try_from(wire: ReplyModelWire) -> Result<Self, Self::Error> {
+        Self::new(wire.provider, wire.model)
+    }
+}
+
+impl ReplyModel {
+    pub fn new(
+        provider: impl Into<String>,
+        model: impl Into<String>,
+    ) -> Result<Self, &'static str> {
+        let fact = Self {
+            provider: provider.into(),
+            model: model.into(),
+        };
+        fact.check(role::ASSISTANT)?;
+        Ok(fact)
+    }
+
+    /// Check `role` is `assistant` and validate both ids. [`ReplyModel::new`]
+    /// and decoding pass `assistant` because a standalone value has no entry
+    /// role; [`ReadMessage::check_reply_model`] passes the entry's role.
+    pub fn check(&self, role: &str) -> Result<(), &'static str> {
+        if role != role::ASSISTANT {
+            return Err("reply_model is allowed only on an assistant entry");
+        }
+        if !crate::serves::valid_provider(&self.provider) {
+            return Err("reply_model.provider must be a valid provider id");
+        }
+        if !crate::serves::valid_model_id(&self.model) {
+            return Err(
+                "reply_model.model must be 1-256 bytes with no whitespace or control character",
+            );
+        }
+        Ok(())
     }
 }
 
@@ -1240,6 +1310,25 @@ impl ReadMessage {
         Ok(())
     }
 
+    /// Attach the model that wrote this assistant reply (`CONTRACT.md` §4.2).
+    pub fn with_reply_model(mut self, reply_model: ReplyModel) -> Self {
+        self.reply_model = Some(reply_model);
+        self
+    }
+
+    /// Validate `reply_model` against the known role and this entry's `role`
+    /// when served, without interpreting the raw body. Absence is valid on
+    /// every role and means unknown.
+    pub fn check_reply_model(&self, role: &str) -> Result<(), &'static str> {
+        if let Some(fact) = &self.reply_model {
+            fact.check(role)?;
+            if let Some(role) = &self.role {
+                fact.check(role)?;
+            }
+        }
+        Ok(())
+    }
+
     /// Name the files of a closed row (§9.31).
     pub fn with_file_names(mut self, file_names: Vec<FileName>) -> Self {
         self.file_names = file_names;
@@ -1462,6 +1551,7 @@ impl ReadMessage {
             host_parts: Vec::new(),
             part_orders: Vec::new(),
             model_fallback: None,
+            reply_model: None,
             runner_entry: None,
             file_names: Vec::new(),
             display_reasoning: Vec::new(),

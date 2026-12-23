@@ -691,6 +691,9 @@ impl Module {
             && sess.messages.iter().any(|m| m.mid == entry.mid)
         {
             row = row.with_model(self.session_model(session));
+            if defects.reply_model == Some("valid") {
+                row.model = Some(reply_model_fact("valid").display());
+            }
         }
         if let Some(message) = sess.messages.iter().find(|m| m.mid == entry.mid) {
             if let Some(id) = &message.client_message_id {
@@ -1125,6 +1128,18 @@ pub(super) fn gemini_steps_body(id: &str, body: &Value) -> Value {
             .collect()
     };
     json!({"id": id, "kind": kind, "role": role, "parts": parts})
+}
+
+pub(super) fn reply_model_fact(mode: &str) -> cortexkit_role_llm_runner::read::ReplyModel {
+    let mut fact =
+        cortexkit_role_llm_runner::read::ReplyModel::new("test-provider", "test-answering")
+            .unwrap();
+    match mode {
+        "empty_model" => fact.model = String::new(),
+        "bad_provider" => fact.provider = "Bad-Provider".into(),
+        _ => {}
+    }
+    fact
 }
 
 pub(super) fn fallback_fact(mode: &str) -> display_rows::ModelFallback {

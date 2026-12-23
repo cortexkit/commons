@@ -509,6 +509,15 @@ impl ModelFallback {
     }
 }
 
+impl crate::read::ReplyModel {
+    /// The display row's `model` string `<provider>/<model>` for a reply the
+    /// runner didn't write itself (`CONTRACT.md` §4.7). Shared projections
+    /// still leave `model` unset; a runner fills it from this helper.
+    pub fn display(&self) -> String {
+        format!("{}/{}", self.provider, self.model)
+    }
+}
+
 /// One part of a [`DisplayRow`], tagged by `type`. Every part carries
 /// `part`, the runner-defined key of the stored part it comes from, so a live
 /// delta naming a part finds its place in the stored row. The projection helpers

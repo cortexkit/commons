@@ -94,6 +94,7 @@ entry_facts! {
         host_frame: crate::attribution::HostFrame,
         host_frames: Vec<crate::attribution::HostFrame>,
         model_fallback: crate::display::ModelFallback,
+        reply_model: crate::read::ReplyModel,
         runner_entry: crate::display::RunnerEntry,
     }
     flags {
@@ -184,6 +185,7 @@ impl EntryFacts {
             .clone()
             .apply_to(ReadMessage::new(entry.source_entry, "", Value::Null));
         row.check_model_fallback(role).is_ok()
+            && row.check_reply_model(role).is_ok()
             && row.check_host_parts(role, &ids).is_ok()
             && row.check_part_orders(role, &ids).is_ok()
             && self.check_positions(entry, slots)

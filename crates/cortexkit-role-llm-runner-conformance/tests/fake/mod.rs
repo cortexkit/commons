@@ -730,6 +730,9 @@ pub struct Defects {
     /// projection text, read-fact keys, roles or agreement between the two forms.
     pub display_host: Option<&'static str>,
     pub model_fallback: Option<&'static str>,
+    /// Valid `reply_model` on assistant read entries (or deliberately invalid
+    /// value, role or default-read leak when named by the mode).
+    pub reply_model: Option<&'static str>,
     /// Serve native bodies and display rows without naming a shared profile.
     pub display_no_profile: bool,
     /// A cut keeps exactly its bound's bytes, splitting a character and
@@ -5875,6 +5878,13 @@ impl Module {
                             fact.requested = "test/another-requested".into();
                         }
                         entry.model_fallback = Some(fact);
+                    }
+                }
+                if let Some(mode) = self.world.defects.reply_model {
+                    if (request.include_display_facts || mode == "default_leak")
+                        && m.body["role"] == if mode == "user" { "user" } else { "assistant" }
+                    {
+                        entry.reply_model = Some(display::reply_model_fact(mode));
                     }
                 }
                 if !request.include_display_facts
