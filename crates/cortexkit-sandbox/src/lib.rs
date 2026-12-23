@@ -42,6 +42,8 @@ pub const SANDBOX_UNAVAILABLE_EXIT_CODE: i32 = 78;
 #[non_exhaustive]
 pub enum FailureReason {
     BubblewrapMissing,
+    /// The installed bubblewrap doesn't know an option that the launcher needs.
+    BubblewrapTooOld,
     UserNamespacesBlocked,
     LandlockUnavailable,
     ProfileInvalid,
@@ -58,6 +60,7 @@ impl FailureReason {
     pub const fn code(self) -> &'static str {
         match self {
             Self::BubblewrapMissing => "bubblewrap_missing",
+            Self::BubblewrapTooOld => "bubblewrap_too_old",
             Self::UserNamespacesBlocked => "user_namespaces_blocked",
             Self::LandlockUnavailable => "landlock_unavailable",
             Self::ProfileInvalid => "profile_invalid",

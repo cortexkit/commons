@@ -38,8 +38,9 @@ The `--failure-fd` pipe reports these reason codes:
 
 - `profile_invalid` or `profile_version_mismatch`: the launcher could not
   accept the supplied profile or launch arguments.
-- `bubblewrap_missing`, `user_namespaces_blocked`, or `landlock_unavailable`:
-  a required backend could not run.
+- `bubblewrap_missing`, `bubblewrap_too_old` (before 0.8.0),
+  `user_namespaces_blocked`, or `landlock_unavailable`: a required backend could
+  not run.
 - `network_off_unenforceable`: the Linux backend cannot provide the requested
   network isolation. The target did not start.
 - `rule_rejected` or `deny_check_failed`: sandbox setup or verification failed.
