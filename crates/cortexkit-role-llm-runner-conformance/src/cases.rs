@@ -272,7 +272,7 @@ where
             | "read_display_facts_undeclared_refused" => {
                 crate::read_display_facts::run(self, name).await
             }
-            name if crate::read_display_facts::THINKING_CASES.contains(&name) => {
+            name if crate::read_display_facts::DISPLAY_REASONING_CASES.contains(&name) => {
                 crate::read_display_facts::run(self, name).await
             }
             "refresh_added_sender_admitted_at_acceptance"

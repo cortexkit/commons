@@ -369,90 +369,172 @@ fn lossy(text: &str, bound: u64) -> String {
     String::from_utf8_lossy(&text.as_bytes()[..end]).into_owned()
 }
 
-impl Module {
-    /// The `thinking` fact this fake's host holds for message `m`, served when
-    /// display facts are requested (or leaked by `default_leak`). Only
-    /// `gemini-steps` `model` replies carry host-stored thinking normally;
-    /// named defect modes break one `thinking` rule each.
-    pub(super) fn thinking_fact(
-        &self,
-        session: &str,
-        m: &Msg,
-        include_display_facts: bool,
-    ) -> Option<cortexkit_role_llm_runner::read::Thinking> {
-        let defects = &self.world.defects;
-        let mode = defects.thinking?;
-        if !include_display_facts && mode != "default_leak" {
-            return None;
+fn fake_profile_body(m: &Msg, session: &str, defects: &Defects) -> Value {
+    let mut body = m.body.clone();
+    if profiled(session) {
+        if defects.display_pi_profile {
+            body = pi_body(&m.mid, &body);
+        } else if defects.display_opencode_v2_profile {
+            body = opencode_v2_body(&m.mid, &body);
+        } else if defects.display_gemini_steps_profile {
+            body = gemini_steps_body(&m.mid, &body);
         }
-        let gemini = profiled(session)
-            && !defects.display_pi_profile
-            && !defects.display_opencode_v2_profile
-            && defects.display_gemini_steps_profile;
-        let is_model = gemini && m.body["role"] == "assistant";
-        let is_prompt = gemini && m.body["role"] == "user" && mode == "wrong_kind";
-        if !is_model && !is_prompt {
-            return None;
+    }
+    body
+}
+
+/// The served `message` body with reasoning kept outside it removed, and the
+/// matching `display_reasoning` blocks in reply order. Shared by
+/// `read_message` and display rows so their bodies and positions never drift.
+pub(super) fn display_reasoning_body_and_blocks(
+    m: &Msg,
+    session: &str,
+    defects: &Defects,
+) -> (
+    Value,
+    Vec<cortexkit_role_llm_runner::read::DisplayReasoning>,
+) {
+    use cortexkit_role_llm_runner::read::DisplayReasoning;
+
+    let mut body = fake_profile_body(m, session, defects);
+    let mut blocks: Vec<DisplayReasoning> = Vec::new();
+    let enabled = defects.display_reasoning.is_some();
+    let gemini = profiled(session)
+        && !defects.display_pi_profile
+        && !defects.display_opencode_v2_profile
+        && defects.display_gemini_steps_profile;
+    let anthropic = profiled(session)
+        && !defects.display_pi_profile
+        && !defects.display_opencode_v2_profile
+        && !defects.display_gemini_steps_profile;
+
+    let mut stored_count = 0_usize;
+    if enabled && m.body["role"] == "assistant" && (gemini || anthropic) {
+        if gemini {
+            let parts = body["parts"].as_array().cloned().unwrap_or_default();
+            let mut kept = Vec::new();
+            let mut texts = Vec::new();
+            for part in parts {
+                if part["thought"] == json!(true) {
+                    if let Some(text) = part["text"].as_str() {
+                        texts.push(text.to_owned());
+                    }
+                } else {
+                    kept.push(part);
+                }
+            }
+            stored_count = kept.len();
+            body["parts"] = json!(kept);
+            if !texts.is_empty() {
+                blocks.push(DisplayReasoning::new("thought", 0, texts.join("\n")));
+            }
+        } else {
+            let content = body["content"].as_array().cloned().unwrap_or_default();
+            let mut kept = Vec::new();
+            for block in content {
+                if block["type"] == "thinking" {
+                    if let Some(text) = block["thinking"].as_str().filter(|t| !t.is_empty()) {
+                        blocks.push(DisplayReasoning::new(
+                            format!("left_out:{}", blocks.len()),
+                            kept.len() as u32,
+                            text.to_owned(),
+                        ));
+                        continue;
+                    }
+                }
+                kept.push(block);
+            }
+            stored_count = kept.len();
+            body["content"] = json!(kept);
         }
-        let stored_reasoning = m.body["content"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter(|part| part["type"] == "thinking")
-            .filter_map(|part| part["thinking"].as_str())
-            .collect::<Vec<_>>()
-            .join("\n");
-        let text = if is_prompt {
-            "An invented thought outside a model reply.".to_owned()
-        } else if mode == "empty_text" {
-            String::new()
-        } else if stored_reasoning.is_empty() {
-            "An invented host-stored thought.".to_owned()
-        } else {
-            stored_reasoning
-        };
-        let part = if is_model && mode == "stored_part_key" {
-            "0".to_owned()
-        } else {
-            "thought".to_owned()
-        };
-        Some(cortexkit_role_llm_runner::read::Thinking::new(part, text))
+    } else if enabled {
+        stored_count = body
+            .get("parts")
+            .or_else(|| body.get("content"))
+            .and_then(Value::as_array)
+            .map(Vec::len)
+            .unwrap_or(0);
     }
 
-    /// The `thinking` fact a read serves under `max_bytes` paging. Under
-    /// `cortexkit-role-llm-runner/CONTRACT.md` §4.2, `thinking` counts towards
-    /// `max_bytes` like the message and is left out when the entry fits within
-    /// `max_bytes` only without it.
-    pub(super) fn served_thinking(
+    if let Some(mode) = defects.display_reasoning {
+        let is_assistant = m.body["role"] == "assistant" && (gemini || anthropic);
+        if mode == "on_user" && m.body["role"] == "user" && (gemini || anthropic) {
+            blocks = vec![DisplayReasoning::new(
+                "left_out:0",
+                0,
+                "An invented reasoning block on a non-reply entry.",
+            )];
+        } else if is_assistant {
+            match mode {
+                "empty_text" => {
+                    if blocks.is_empty() {
+                        blocks.push(DisplayReasoning::new("left_out:0", 0, "fallback text"));
+                    }
+                    blocks[0].text = String::new();
+                }
+                "stored_part_key" => {
+                    if blocks.is_empty() {
+                        blocks.push(DisplayReasoning::new("thought", 0, "fallback text"));
+                    }
+                    blocks[0].part = "0".into();
+                }
+                "duplicate_part" => {
+                    if blocks.is_empty() {
+                        blocks.push(DisplayReasoning::new("thought", 0, "First text."));
+                    }
+                    let mut repeated = blocks[0].clone();
+                    repeated.text = "Another block with a repeated key.".into();
+                    blocks.insert(1, repeated);
+                }
+                "before_falling" => {
+                    let high = u32::from(stored_count >= 1);
+                    blocks = vec![
+                        DisplayReasoning::new("left_out:0", high, "First block text."),
+                        DisplayReasoning::new("left_out:1", 0, "Second block text."),
+                    ];
+                }
+                "before_past_end" => {
+                    blocks = vec![DisplayReasoning::new(
+                        "left_out:0",
+                        (stored_count + 1) as u32,
+                        "Thought beyond the last stored part.",
+                    )];
+                }
+                _ => {}
+            }
+        }
+    }
+    (body, blocks)
+}
+
+impl Module {
+    /// The `display_reasoning` blocks a read serves. The texts count towards
+    /// `max_bytes` like the message, and the whole member is left out when the
+    /// entry fits within `max_bytes` only without it (`cortexkit-role-llm-runner`
+    /// `CONTRACT.md` §4.2).
+    pub(super) fn served_display_reasoning(
         &self,
         session: &str,
         m: &Msg,
         include_display_facts: bool,
         cap: usize,
-    ) -> Option<cortexkit_role_llm_runner::read::Thinking> {
-        let fact = self.thinking_fact(session, m, include_display_facts)?;
-        let without = m.body.to_string().len();
-        let fact_bytes = serde_json::to_vec(&fact).unwrap().len() + 12;
-        if without <= cap && without + fact_bytes > cap {
-            return None;
+    ) -> Vec<cortexkit_role_llm_runner::read::DisplayReasoning> {
+        let Some(mode) = self.world.defects.display_reasoning else {
+            return Vec::new();
+        };
+        if !include_display_facts && mode != "default_leak" {
+            return Vec::new();
         }
-        Some(fact)
-    }
-
-    /// The `thinking` fact projected into a display row of raw history `entry`.
-    fn display_thinking_fact(
-        &self,
-        session: &str,
-        entry: &HistoryEntry,
-        m: &Msg,
-    ) -> Option<cortexkit_role_llm_runner::read::Thinking> {
-        if self.world.defects.thinking == Some("row_omits_thinking") {
-            return None;
+        let (body, blocks) = display_reasoning_body_and_blocks(m, session, &self.world.defects);
+        if blocks.is_empty() {
+            return blocks;
         }
-        if entry.message["kind"] != json!("model") {
-            return None;
+        let texts_bytes: usize = blocks.iter().map(|block| block.text.len()).sum();
+        let without = body.to_string().len();
+        if without <= cap && without + texts_bytes > cap {
+            return Vec::new();
         }
-        self.thinking_fact(session, m, true)
+        blocks
     }
 
     /// The display row of `entry`, a raw history entry of `session`.
@@ -474,15 +556,17 @@ impl Module {
                 let fact = message
                     .and_then(|m| attribution::fact(m, defects))
                     .filter(|_| defects.attribution != Some("display_leak"));
-                let thinking = message.and_then(|m| self.display_thinking_fact(session, entry, m));
+                let blocks = message
+                    .map(|m| display_reasoning_body_and_blocks(m, session, defects).1)
+                    .unwrap_or_default();
                 let mut projection = display_rows::ProjectionFacts::default();
                 if let Some(fact) = &fact {
                     projection = projection.with_attribution(fact);
                 }
-                if let Some(thinking) = &thinking {
-                    projection = projection.with_thinking(thinking);
+                if !blocks.is_empty() {
+                    projection = projection.with_display_reasoning(&blocks);
                 }
-                display_rows::project_with_facts(
+                let mut row = display_rows::project_with_facts(
                     if defects.display_pi_profile {
                         "pi"
                     } else if defects.display_opencode_v2_profile {
@@ -496,7 +580,18 @@ impl Module {
                     limits,
                     &projection,
                 )
-                .unwrap_or_else(|_| DisplayRow::new("unknown", Vec::new()))
+                .unwrap_or_else(|_| DisplayRow::new("unknown", Vec::new()));
+                if defects.display_reasoning == Some("misplaced_block") && !blocks.is_empty() {
+                    // Put the fact's reasoning blocks at the end instead of
+                    // their `before` places; `row.text` joins only text parts.
+                    let keys: std::collections::HashSet<&str> =
+                        blocks.iter().map(|b| b.part.as_str()).collect();
+                    let (from_blocks, rest): (Vec<_>, Vec<_>) = std::mem::take(&mut row.parts)
+                        .into_iter()
+                        .partition(|part| keys.contains(part.part()));
+                    row.parts = rest.into_iter().chain(from_blocks).collect();
+                }
+                row
             } else {
                 own_row(&entry.message, limits)
             }

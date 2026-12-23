@@ -15,7 +15,7 @@ use cortexkit_role_llm_runner::{
     errors,
     history::{HistoryEntry, HistoryForm, HistoryRequest},
     ops,
-    read::{HostPart, ReadMessage, ReadRequest, Thinking},
+    read::{DisplayReasoning, HostPart, ReadMessage, ReadRequest},
     send::{SendReply, CLIENT_MESSAGE_ID_FIELD},
 };
 use serde_json::{json, Value};
@@ -418,22 +418,19 @@ where
 }
 
 /// Compare a served row with `project_with_facts` of `message` and its
-/// `thinking` fact, taking only the runner-owned fields listed below from the
-/// served row and ignoring host marks, which come from runner knowledge
-/// rather than the shared profile projection.
+/// `display_reasoning` blocks, taking only the runner-owned fields listed
+/// below from the served row and ignoring host marks, which come from runner
+/// knowledge rather than the shared profile projection.
 pub(crate) fn check_row_against_projection(
     profile: &str,
     message: &Value,
     limits: Option<&Limits>,
-    thinking: Option<&Thinking>,
+    display_reasoning: &[DisplayReasoning],
     shown: &DisplayRow,
     call_outcomes: bool,
     context: &str,
 ) -> Result<(), String> {
-    let mut facts = ProjectionFacts::default();
-    if let Some(thinking) = thinking {
-        facts = facts.with_thinking(thinking);
-    }
+    let facts = ProjectionFacts::default().with_display_reasoning(display_reasoning);
     let mut expected = display::project_with_facts(profile, message, limits, &facts)
         .map_err(|e| format!("the body of {context} does not project as {profile}: {e}"))?;
     if let Some(model) = &shown.model {
@@ -489,8 +486,8 @@ pub(crate) fn check_row_against_projection(
 }
 
 /// A served row equals the profile's projection of the same entry's raw body
-/// with its `thinking` fact, with only the fields the runner fills (`model`,
-/// `client_message_id` and `sender`) taken from the served row. Imported rows
+/// with its `display_reasoning` blocks, with only the fields the runner fills
+/// (`model`, `client_message_id` and `sender`) taken from the served row. Imported rows
 /// may lack a recorded model. Checked without limits and with the apps' limits.
 /// Valid host marks and codes are excluded from projection equality: they come
 /// from runner knowledge, not the shared profile projection.
@@ -514,8 +511,8 @@ where
         )));
     }
     let raw = walk_older(&session.route).await?;
-    // `thinking` is only served with `include_display_facts`, so project the raw
-    // entry with that fact from an opted-in read when the group is declared.
+    // `display_reasoning` is only served with `include_display_facts`, so
+    // project the raw entry with its blocks from an opted-in read when declared.
     let read_facts = if case.declared.contains(&Capability::ReadDisplayFacts) {
         host_read_facts(&session.route).await?
     } else {
@@ -533,15 +530,16 @@ where
         let shown = display_walk(&session.route, limits).await?;
         same_entries(what, &raw, &shown)?;
         for (raw, shown) in raw.iter().zip(&shown) {
-            let thinking = read_facts
+            let blocks = read_facts
                 .iter()
                 .find(|read| read.mid == raw.mid)
-                .and_then(|read| read.thinking.as_ref());
+                .map(|read| read.display_reasoning.as_slice())
+                .unwrap_or(&[]);
             check_row_against_projection(
                 &profile,
                 &raw.message,
                 limits.as_ref(),
-                thinking,
+                blocks,
                 &shown.row,
                 call_outcomes,
                 &format!("{what}, entry {}", raw.mid),

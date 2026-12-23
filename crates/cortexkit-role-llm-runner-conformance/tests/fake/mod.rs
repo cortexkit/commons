@@ -383,9 +383,9 @@ pub struct Defects {
     pub finish_length_only_with_cap: bool,
     pub succession: Option<&'static str>,
     pub read_display_facts: Option<&'static str>,
-    /// Enable host-stored `thinking` facts outside `gemini-steps` `parts`, with
-    /// one named defect mode breaking a `thinking` rule.
-    pub thinking: Option<&'static str>,
+    /// Enable `display_reasoning` facts beside replies of supported shared
+    /// profile bodies; one named defect mode breaks a `display_reasoning` rule.
+    pub display_reasoning: Option<&'static str>,
     pub refreshed_senders_wait_for_next_run: bool,
     pub declare_app_readers: bool,
     /// A conformant closed default read admission. For an existing session
@@ -5672,8 +5672,10 @@ impl Module {
         let size = |m: &Msg| {
             m.body.to_string().len()
                 + self
-                    .served_thinking(session, m, request.include_display_facts, cap)
-                    .map_or(0, |fact| serde_json::to_vec(&fact).unwrap().len() + 12)
+                    .served_display_reasoning(session, m, request.include_display_facts, cap)
+                    .iter()
+                    .map(|block| block.text.len())
+                    .sum::<usize>()
         };
         let all: Vec<_> = sess
             .archive
@@ -5881,18 +5883,21 @@ impl Module {
                 {
                     entry.host_parts = vec![cortexkit_role_llm_runner::read::HostPart::new("0")];
                 }
-                if let Some(fact) =
-                    self.served_thinking(session, m, request.include_display_facts, cap)
-                {
-                    if self.world.defects.thinking == Some("identity_changed")
+                let reasoning_blocks =
+                    self.served_display_reasoning(session, m, request.include_display_facts, cap);
+                if !reasoning_blocks.is_empty() {
+                    if self.world.defects.display_reasoning == Some("identity_changed")
                         && request.include_display_facts
                     {
-                        entry.message["parts"]
-                            .as_array_mut()
-                            .expect("gemini parts array")
-                            .push(json!({"text": fact.text, "thought": true}));
+                        if let Some(parts) = entry.message["parts"].as_array_mut() {
+                            parts.push(json!({"text": reasoning_blocks[0].text, "thought": true}));
+                        } else if let Some(content) = entry.message["content"].as_array_mut() {
+                            content.push(
+                                json!({"type": "thinking", "thinking": reasoning_blocks[0].text}),
+                            );
+                        }
                     }
-                    entry = entry.with_thinking(fact);
+                    entry.display_reasoning = reasoning_blocks;
                 }
                 history::served_ordinal(sess, entry, &self.world.defects)
             })
@@ -5962,23 +5967,24 @@ impl Module {
                 entry
             })
             .collect();
-        let mut body = m.body.clone();
-        if profiled(&sess.name) {
-            if self.world.defects.display_pi_profile {
-                body = display::pi_body(&m.mid, &body);
-            } else if self.world.defects.display_opencode_v2_profile {
-                body = display::opencode_v2_body(&m.mid, &body);
-            } else if self.world.defects.display_gemini_steps_profile {
-                body = display::gemini_steps_body(&m.mid, &body);
-                if self.world.defects.thinking.is_some() {
-                    // Today's host stores a reply's reasoning outside `parts`,
-                    // so it never enters the served body or what models see.
-                    if let Some(parts) = body["parts"].as_array_mut() {
-                        parts.retain(|part| part["thought"] != json!(true));
-                    }
-                }
-            }
-        }
+        let (mut body, _) =
+            display::display_reasoning_body_and_blocks(m, &sess.name, &self.world.defects);
+        let reasoning_part_keys =
+            if self.world.defects.display_reasoning.is_some() && profiled(&sess.name) {
+                let count = body
+                    .get("parts")
+                    .or_else(|| body.get("content"))
+                    .and_then(Value::as_array)
+                    .map(Vec::len)
+                    .unwrap_or(0);
+                Some(
+                    (0..count)
+                        .map(|index| index.to_string())
+                        .collect::<Vec<_>>(),
+                )
+            } else {
+                None
+            };
         if self.world.defects.client_id_in_read {
             if let Some(id) = &m.client_message_id {
                 body["client_message_id"] = json!(id);
@@ -6013,6 +6019,9 @@ impl Module {
         let mut message = ReadMessage::new(m.ordinal, &m.mid, body)
             .with_tool_calls(tool_calls)
             .with_written_at(m.written_at);
+        if reasoning_part_keys.is_some() {
+            message.part_keys = reasoning_part_keys;
+        }
         if self.world.serves(groups::MESSAGE_MARKS)
             && self.world.defects.message_marks != Some("drop")
         {
