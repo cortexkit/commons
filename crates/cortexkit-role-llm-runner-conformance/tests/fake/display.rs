@@ -419,9 +419,10 @@ impl Module {
         Some(cortexkit_role_llm_runner::read::Thinking::new(part, text))
     }
 
-    /// The `thinking` fact a read serves under `max_bytes` paging. It counts
-    /// towards `max_bytes` like the message and is left out when the entry fits
-    /// under the cap only without it (CONTRACT §4.2).
+    /// The `thinking` fact a read serves under `max_bytes` paging. Under
+    /// `cortexkit-role-llm-runner/CONTRACT.md` §4.2, `thinking` counts towards
+    /// `max_bytes` like the message and is left out when the entry fits within
+    /// `max_bytes` only without it.
     pub(super) fn served_thinking(
         &self,
         session: &str,
