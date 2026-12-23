@@ -82,10 +82,12 @@ reasons! {
     InvalidFacts => "invalid_facts",
     InvalidCompaction => "invalid_compaction",
     InvalidTagFloor => "invalid_tag_floor",
+    InvalidSourceSession => "invalid_source_session",
+    MissingSourceSession => "missing_source_session",
 }
 
 impl ErrorReason {
-    fn at(self, line: u64) -> CodecError {
+    pub(super) fn at(self, line: u64) -> CodecError {
         CodecError { line, reason: self }
     }
 }
@@ -296,6 +298,9 @@ impl Validator {
         }
         if !valid_harness_name(&header.source.harness) {
             return Err(ErrorReason::InvalidHarness.at(1));
+        }
+        if header.source.session.as_deref() == Some("") {
+            return Err(ErrorReason::InvalidSourceSession.at(1));
         }
         if let Some(compaction) = &header.compaction {
             let view = compaction.view.as_ref().is_none_or(|view| view.is_object());
