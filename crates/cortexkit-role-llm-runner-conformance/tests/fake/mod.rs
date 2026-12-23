@@ -383,6 +383,9 @@ pub struct Defects {
     pub finish_length_only_with_cap: bool,
     pub succession: Option<&'static str>,
     pub read_display_facts: Option<&'static str>,
+    /// Enable host-stored `thinking` facts outside `gemini-steps` `parts`, with
+    /// one named defect mode breaking a `thinking` rule.
+    pub thinking: Option<&'static str>,
     pub refreshed_senders_wait_for_next_run: bool,
     pub declare_app_readers: bool,
     /// A conformant closed default read admission. For an existing session
@@ -5666,7 +5669,12 @@ impl Module {
             .max_bytes
             .unwrap_or(DEFAULT_MAX_BYTES)
             .min(MAXIMUM_MAX_BYTES) as usize;
-        let size = |m: &Msg| m.body.to_string().len();
+        let size = |m: &Msg| {
+            m.body.to_string().len()
+                + self
+                    .served_thinking(session, m, request.include_display_facts, cap)
+                    .map_or(0, |fact| serde_json::to_vec(&fact).unwrap().len() + 12)
+        };
         let all: Vec<_> = sess
             .archive
             .iter()
@@ -5873,6 +5881,19 @@ impl Module {
                 {
                     entry.host_parts = vec![cortexkit_role_llm_runner::read::HostPart::new("0")];
                 }
+                if let Some(fact) =
+                    self.served_thinking(session, m, request.include_display_facts, cap)
+                {
+                    if self.world.defects.thinking == Some("identity_changed")
+                        && request.include_display_facts
+                    {
+                        entry.message["parts"]
+                            .as_array_mut()
+                            .expect("gemini parts array")
+                            .push(json!({"text": fact.text, "thought": true}));
+                    }
+                    entry = entry.with_thinking(fact);
+                }
                 history::served_ordinal(sess, entry, &self.world.defects)
             })
             .collect();
@@ -5949,6 +5970,13 @@ impl Module {
                 body = display::opencode_v2_body(&m.mid, &body);
             } else if self.world.defects.display_gemini_steps_profile {
                 body = display::gemini_steps_body(&m.mid, &body);
+                if self.world.defects.thinking.is_some() {
+                    // Today's host stores a reply's reasoning outside `parts`,
+                    // so it never enters the served body or what models see.
+                    if let Some(parts) = body["parts"].as_array_mut() {
+                        parts.retain(|part| part["thought"] != json!(true));
+                    }
+                }
             }
         }
         if self.world.defects.client_id_in_read {

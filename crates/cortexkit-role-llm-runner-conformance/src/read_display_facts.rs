@@ -5,7 +5,7 @@ use crate::{
     drive::{call, expect_error, expect_field, expect_ok},
     route::RunnerRoute,
     send_helpers::send_and_wait,
-    subject::{LlmRunnerSubject, Script, ScriptedPart, ScriptedTurn},
+    subject::{Capability, LlmRunnerSubject, Script, ScriptedPart, ScriptedTurn},
 };
 use cortexkit_role_llm_runner::{
     capabilities as groups, display, errors, ops,
@@ -47,6 +47,9 @@ where
     }
     if name == "read_display_facts_created_at" {
         return created_at(case).await;
+    }
+    if name.starts_with("read_display_facts_thinking_") {
+        return thinking_case(case, name).await;
     }
     let calls: Vec<_> = (0..3)
         .map(|index| case.mint.call(&format!("display-call-{index}")))
@@ -121,6 +124,7 @@ where
                 || entry.get("completed_at").is_some()
                 || entry.get("created_at").is_some()
                 || entry.get("reasoning_summaries").is_some()
+                || entry.get("thinking").is_some()
         }) {
             return Err("default read exposed display facts without opt-in".into());
         }
@@ -137,6 +141,7 @@ where
     let mut calls_found = false;
     let profile = case.subject.serializer_profile(&session.name);
     let mut host_keys_unknown = false;
+    let mut thinking_keys_unknown = false;
     let mut fallback_role_unknown = false;
     for (plain, entry) in entries.iter().zip(shown) {
         let read: ReadMessage = serde_json::from_value(entry.clone())
@@ -189,6 +194,34 @@ where
                 _ => host_keys_unknown = true,
             }
         }
+        if read.thinking.is_some() {
+            if profile.as_deref().is_some_and(|p| p != "gemini-steps")
+                || read.message.get("kind").and_then(Value::as_str) != Some("model")
+            {
+                return Err("thinking is only allowed on a gemini-steps model entry".into());
+            }
+            let projected = profile
+                .as_deref()
+                .filter(|profile| display::projects(profile))
+                .map(|profile| display::project(profile, &read.message, None))
+                .transpose()
+                .map_err(|error| error.to_string())?;
+            let role = read
+                .role
+                .as_deref()
+                .or_else(|| projected.as_ref().map(|row| row.role.as_str()));
+            let keys = read.served_part_keys().or_else(|| {
+                projected
+                    .as_ref()
+                    .map(|row| row.parts.iter().map(display::DisplayPart::part).collect())
+            });
+            match (role, keys) {
+                (Some(role), Some(keys)) => {
+                    read.check_thinking(role, &keys).map_err(str::to_owned)?
+                }
+                _ => thinking_keys_unknown = true,
+            }
+        }
         if plain["mid"] != entry["mid"]
             || serde_json::to_vec(&plain["message"]).unwrap()
                 != serde_json::to_vec(&entry["message"]).unwrap()
@@ -233,6 +266,7 @@ where
             .as_object_mut()
             .unwrap()
             .remove("reasoning_summaries");
+        stripped.as_object_mut().unwrap().remove("thinking");
         if &stripped != plain {
             return Err("opt-in changed other envelope members".into());
         }
@@ -243,6 +277,11 @@ where
     if host_keys_unknown {
         return Ok(Ending::Inapplicable(
             "host_parts key membership needs a known role and stored keys or a shared serializer profile".into(),
+        ));
+    }
+    if thinking_keys_unknown {
+        return Ok(Ending::Inapplicable(
+            "thinking key membership needs a known role and stored keys or a shared serializer profile".into(),
         ));
     }
     if fallback_role_unknown {
@@ -376,6 +415,434 @@ where
     }
     if !assistant || !user {
         return Err("completion fixture did not expose both assistant and user entries".into());
+    }
+    Ok(Ending::Passed)
+}
+
+// ---- `thinking` on `gemini-steps` `model` replies (CONTRACT §4.2, §4.7) ----
+
+/// The six cases checking the `thinking` display fact.
+pub(crate) const THINKING_CASES: &[&str] = &[
+    "read_display_facts_thinking_opt_in",
+    "read_display_facts_thinking_model_only",
+    "read_display_facts_thinking_non_empty",
+    "read_display_facts_thinking_part_key",
+    "read_display_facts_thinking_projection",
+    "read_display_facts_thinking_identity",
+];
+
+async fn thinking_case<S>(case: &Case<'_, S>, name: &str) -> Result<Ending, String>
+where
+    S: LlmRunnerSubject,
+    S::Route: RunnerRoute,
+{
+    match name {
+        "read_display_facts_thinking_opt_in" => thinking_opt_in(case).await,
+        "read_display_facts_thinking_model_only" => thinking_model_only(case).await,
+        "read_display_facts_thinking_non_empty" => thinking_non_empty(case).await,
+        "read_display_facts_thinking_part_key" => thinking_part_key(case).await,
+        "read_display_facts_thinking_projection" => thinking_projection(case).await,
+        "read_display_facts_thinking_identity" => thinking_identity(case).await,
+        other => Err(format!("unknown thinking display fact case {other}")),
+    }
+}
+
+/// One prompt and one reply carrying scripted reasoning, so a `gemini-steps`
+/// host that stores reasoning outside `parts` has a fact to serve. The label
+/// starts with `display` (`cf-display-thinking-…`) so adapters that choose a
+/// shared profile for display-labelled sessions can pick `gemini-steps`.
+async fn thinking_session<S>(case: &Case<'_, S>) -> Result<crate::cases::Session<S::Route>, String>
+where
+    S: LlmRunnerSubject,
+    S::Route: RunnerRoute,
+{
+    let script = Script {
+        turns: vec![ScriptedTurn::new(vec![
+            ScriptedPart::Reasoning("An invented thought about the blue sample door.".into()),
+            case.mint.text("thinking-answer").0,
+        ])],
+    };
+    let mut session = case.open("display-thinking", script).await?;
+    let prompt = format!(
+        "About the sample door {}",
+        case.mint.next("thinking-prompt")
+    );
+    send_and_wait(case, &mut session, None, &prompt, &serde_json::Map::new()).await?;
+    Ok(session)
+}
+
+/// Every `session.read` message as raw JSON across pages, with the page's
+/// `history_version` (checked constant across the walk).
+async fn read_values<R: RunnerRoute>(
+    route: &R,
+    include_display_facts: bool,
+) -> Result<(u64, Vec<Value>), String> {
+    let mut from = 0;
+    let mut out = Vec::new();
+    let mut version = None;
+    for _ in 0..crate::drive::MAX_PAGES {
+        let request = ReadRequest::range(from)
+            .with_limit(50)
+            .with_include_display_facts(include_display_facts);
+        let page = expect_ok(
+            "session.read",
+            call(
+                route,
+                ops::SESSION_READ,
+                serde_json::to_value(request).expect("read request serializes"),
+            )
+            .await?,
+        )?;
+        let history_version = page["history_version"]
+            .as_u64()
+            .ok_or("read page omitted history_version")?;
+        if version.is_some_and(|seen| seen != history_version) {
+            return Err("history_version changed within one session.read walk".into());
+        }
+        version = Some(history_version);
+        let messages = page["messages"]
+            .as_array()
+            .ok_or("read page has no messages array")?;
+        out.extend(messages.iter().cloned());
+        match page.get("next_from_ordinal").and_then(Value::as_u64) {
+            Some(next) => from = next,
+            None => return Ok((history_version, out)),
+        }
+    }
+    Err("session.read walk did not finish".into())
+}
+
+/// Raw `session.history` entries as JSON, oldest first by cursor walk.
+async fn raw_history_values<R: RunnerRoute>(route: &R) -> Result<Vec<Value>, String> {
+    let mut params = json!({"limit": 50});
+    let mut out = Vec::new();
+    for _ in 0..crate::drive::MAX_PAGES {
+        let page = expect_ok(
+            "session.history",
+            call(route, ops::SESSION_HISTORY, params.clone()).await?,
+        )?;
+        let messages = page["messages"]
+            .as_array()
+            .ok_or("history page omitted messages")?;
+        out.extend(messages.iter().cloned());
+        match page.get("older").and_then(Value::as_str) {
+            Some(cursor) => params["cursor"] = json!(cursor),
+            None => return Ok(out),
+        }
+    }
+    Err("session.history walk did not finish".into())
+}
+
+fn decode_entries(values: &[Value]) -> Result<Vec<ReadMessage>, String> {
+    values
+        .iter()
+        .map(|value| {
+            serde_json::from_value(value.clone())
+                .map_err(|error| format!("read entry with thinking does not decode: {error}"))
+        })
+        .collect()
+}
+
+/// Known role and stored part keys for checking `thinking` without parsing
+/// the native body ourselves: envelope facts first, then the shared profile
+/// projection of the body, as `host_parts` checks obtain them.
+fn known_role_and_keys(
+    read: &ReadMessage,
+    profile: Option<&str>,
+) -> (Option<String>, Option<Vec<String>>) {
+    let projected = profile
+        .filter(|profile| display::projects(profile))
+        .and_then(|profile| display::project(profile, &read.message, None).ok());
+    let role = read
+        .role
+        .clone()
+        .or_else(|| projected.as_ref().map(|row| row.role.clone()));
+    let keys = read
+        .served_part_keys()
+        .map(|keys| keys.into_iter().map(str::to_owned).collect())
+        .or_else(|| {
+            projected.as_ref().map(|row| {
+                row.parts
+                    .iter()
+                    .map(|part| part.part().to_owned())
+                    .collect()
+            })
+        });
+    (role, keys)
+}
+
+async fn thinking_opt_in<S>(case: &Case<'_, S>) -> Result<Ending, String>
+where
+    S: LlmRunnerSubject,
+    S::Route: RunnerRoute,
+{
+    let session = thinking_session(case).await?;
+    let (_, plain) = read_values(&session.route, false).await?;
+    if plain.is_empty() {
+        return Err("thinking fixture produced no read entries".into());
+    }
+    for entry in &plain {
+        if entry.get("thinking").is_some() {
+            return Err(format!(
+                "default session.read served thinking without include_display_facts on {:?}",
+                entry["mid"]
+            ));
+        }
+    }
+    if case.declared.contains(&Capability::HostHistory)
+        || case.declared.contains(&Capability::HistoryDisplay)
+    {
+        for entry in raw_history_values(&session.route).await? {
+            if entry.get("thinking").is_some() {
+                return Err(
+                    "raw session.history served thinking without include_display_facts".into(),
+                );
+            }
+        }
+    }
+    Ok(Ending::Passed)
+}
+
+async fn thinking_model_only<S>(case: &Case<'_, S>) -> Result<Ending, String>
+where
+    S: LlmRunnerSubject,
+    S::Route: RunnerRoute,
+{
+    let session = thinking_session(case).await?;
+    let profile = case.subject.serializer_profile(&session.name);
+    let (_, decorated) = read_values(&session.route, true).await?;
+    let entries = decode_entries(&decorated)?;
+    let mut unknown_profile = false;
+    for read in &entries {
+        if read.thinking.is_none() {
+            continue;
+        }
+        match profile.as_deref() {
+            Some("gemini-steps") => {}
+            Some(other) => {
+                return Err(format!(
+                    "thinking served on a {other} entry, not a gemini-steps model entry"
+                ))
+            }
+            None => unknown_profile = true,
+        }
+        if read.message.get("kind").and_then(Value::as_str) != Some("model") {
+            return Err(format!(
+                "thinking served on a step whose kind is {:?}, not model",
+                read.message.get("kind")
+            ));
+        }
+        if read.role.as_deref().is_some_and(|role| role != "assistant") {
+            return Err(format!(
+                "thinking served with non-assistant read role {:?}",
+                read.role
+            ));
+        }
+    }
+    if unknown_profile {
+        return Ok(Ending::Inapplicable(
+            "the adapter names no serializer profile to confirm a thinking entry is gemini-steps"
+                .into(),
+        ));
+    }
+    Ok(Ending::Passed)
+}
+
+async fn thinking_non_empty<S>(case: &Case<'_, S>) -> Result<Ending, String>
+where
+    S: LlmRunnerSubject,
+    S::Route: RunnerRoute,
+{
+    let session = thinking_session(case).await?;
+    let profile = case.subject.serializer_profile(&session.name);
+    let (_, decorated) = read_values(&session.route, true).await?;
+    let entries = decode_entries(&decorated)?;
+    let mut found = false;
+    let mut role_unknown = false;
+    for read in entries.iter().filter(|read| read.thinking.is_some()) {
+        found = true;
+        // `&[]` stored keys checks role and non-empty text through the shared
+        // validator, leaving stored-key membership to its own case.
+        let role = known_role_and_keys(read, profile.as_deref()).0;
+        match role {
+            Some(role) => read
+                .check_thinking(&role, &[])
+                .map_err(|error| format!("thinking text or role is invalid: {error}"))?,
+            None => role_unknown = true,
+        }
+    }
+    if !found {
+        return Ok(Ending::Inapplicable(
+            "the runner served no thinking fact with include_display_facts".into(),
+        ));
+    }
+    if role_unknown {
+        return Ok(Ending::Inapplicable(
+            "thinking role validation needs an entry role or a shared serializer profile".into(),
+        ));
+    }
+    Ok(Ending::Passed)
+}
+
+async fn thinking_part_key<S>(case: &Case<'_, S>) -> Result<Ending, String>
+where
+    S: LlmRunnerSubject,
+    S::Route: RunnerRoute,
+{
+    let session = thinking_session(case).await?;
+    let profile = case.subject.serializer_profile(&session.name);
+    let (_, decorated) = read_values(&session.route, true).await?;
+    let entries = decode_entries(&decorated)?;
+    let mut found = false;
+    let mut keys_unknown = false;
+    for read in entries.iter().filter(|read| read.thinking.is_some()) {
+        found = true;
+        let fact = read.thinking.as_ref().expect("filtered on thinking");
+        match known_role_and_keys(read, profile.as_deref()).1 {
+            Some(keys) => {
+                if keys.iter().any(|key| key == &fact.part) {
+                    return Err(format!(
+                        "thinking part {:?} is a stored part key of entry {}",
+                        fact.part, read.mid
+                    ));
+                }
+            }
+            None => keys_unknown = true,
+        }
+    }
+    if !found {
+        return Ok(Ending::Inapplicable(
+            "the runner served no thinking fact with include_display_facts".into(),
+        ));
+    }
+    if keys_unknown {
+        return Ok(Ending::Inapplicable(
+            "thinking key membership needs served part keys or a shared serializer profile".into(),
+        ));
+    }
+    Ok(Ending::Passed)
+}
+
+async fn thinking_projection<S>(case: &Case<'_, S>) -> Result<Ending, String>
+where
+    S: LlmRunnerSubject,
+    S::Route: RunnerRoute,
+{
+    let session = thinking_session(case).await?;
+    let Some(profile) = case.subject.serializer_profile(&session.name) else {
+        return Ok(Ending::Inapplicable(
+            "the adapter names no serializer profile for the session's bodies".into(),
+        ));
+    };
+    if !display::projects(&profile) {
+        return Ok(Ending::Inapplicable(format!(
+            "{profile} has no shared display projection in llm-runner"
+        )));
+    }
+    let raw = crate::host_history::walk_older(&session.route).await?;
+    let (_, read_values) = read_values(&session.route, true).await?;
+    let read_entries = decode_entries(&read_values)?;
+    let call_outcomes = case
+        .checked_describe()
+        .await?
+        .declares(groups::CALL_OUTCOMES);
+    let mut found = false;
+    for limits in [None, Some(display::APP_LIMITS)] {
+        let what = match limits {
+            None => "without limits",
+            Some(_) => "with the apps' limits",
+        };
+        let shown = crate::display::display_walk(&session.route, limits).await?;
+        crate::display::same_entries(what, &raw, &shown)?;
+        for (raw, shown) in raw.iter().zip(&shown) {
+            let read = read_entries.iter().find(|read| read.mid == raw.mid);
+            let thinking = read.and_then(|read| read.thinking.as_ref());
+            if thinking.is_some() {
+                found = true;
+            }
+            let context = format!("{what}, entry {}", raw.mid);
+            crate::display::check_row_against_projection(
+                &profile,
+                &raw.message,
+                limits.as_ref(),
+                thinking,
+                &shown.row,
+                call_outcomes,
+                &context,
+            )?;
+            if let Some(read) = read {
+                if read.message != raw.message {
+                    return Err(format!(
+                        "thinking changed message between session.read and raw session.history on {}",
+                        raw.mid
+                    ));
+                }
+                crate::display::check_row_against_projection(
+                    &profile,
+                    &read.message,
+                    limits.as_ref(),
+                    thinking,
+                    &shown.row,
+                    call_outcomes,
+                    &format!("{context} (projected from session.read)"),
+                )?;
+            }
+        }
+    }
+    if !found {
+        return Ok(Ending::Inapplicable(
+            "the runner served no thinking fact with include_display_facts".into(),
+        ));
+    }
+    Ok(Ending::Passed)
+}
+
+async fn thinking_identity<S>(case: &Case<'_, S>) -> Result<Ending, String>
+where
+    S: LlmRunnerSubject,
+    S::Route: RunnerRoute,
+{
+    let session = thinking_session(case).await?;
+    let (plain_version, plain_values) = read_values(&session.route, false).await?;
+    let (opted_version, opted_values) = read_values(&session.route, true).await?;
+    let plain = decode_entries(&plain_values)?;
+    let opted = decode_entries(&opted_values)?;
+    if plain_version != opted_version {
+        return Err(format!(
+            "serving thinking moved history_version from {plain_version} to {opted_version}"
+        ));
+    }
+    if plain.len() != opted.len() {
+        return Err("asking for thinking changed the read's message count".into());
+    }
+    for (plain_entry, opted_entry) in plain.iter().zip(&opted) {
+        if plain_entry.mid != opted_entry.mid {
+            return Err("asking for thinking changed entry order or ids".into());
+        }
+        if plain_entry.message != opted_entry.message
+            || serde_json::to_vec(&plain_entry.message).unwrap()
+                != serde_json::to_vec(&opted_entry.message).unwrap()
+        {
+            return Err(format!(
+                "thinking changed served message bytes on {}",
+                opted_entry.mid
+            ));
+        }
+        if plain_entry.digest != opted_entry.digest
+            || plain_entry.part_digests != opted_entry.part_digests
+            || plain_entry.part_keys != opted_entry.part_keys
+            || plain_entry.part_orders != opted_entry.part_orders
+        {
+            return Err(format!(
+                "thinking changed digest, part digests, part keys or part orders on {}",
+                opted_entry.mid
+            ));
+        }
+    }
+    if !opted.iter().any(|read| read.thinking.is_some()) {
+        return Ok(Ending::Inapplicable(
+            "the runner served no thinking fact with include_display_facts".into(),
+        ));
     }
     Ok(Ending::Passed)
 }

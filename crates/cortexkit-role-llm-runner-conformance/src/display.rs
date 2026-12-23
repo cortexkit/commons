@@ -8,11 +8,14 @@
 
 use cortexkit_role_llm_runner::{
     delivery_order::{DeliveryOrder, Mode},
-    display::{self, DisplayEntry, DisplayPage, DisplayPart, Limits, APP_LIMITS},
+    display::{
+        self, DisplayEntry, DisplayPage, DisplayPart, DisplayRow, Limits, ProjectionFacts,
+        APP_LIMITS,
+    },
     errors,
     history::{HistoryEntry, HistoryForm, HistoryRequest},
     ops,
-    read::{HostPart, ReadMessage, ReadRequest},
+    read::{HostPart, ReadMessage, ReadRequest, Thinking},
     send::{SendReply, CLIENT_MESSAGE_ID_FIELD},
 };
 use serde_json::{json, Value};
@@ -362,7 +365,7 @@ fn mids(entries: &[DisplayEntry]) -> Vec<&str> {
 }
 
 /// The display walk serves exactly the raw walk's entries, in order.
-fn same_entries(what: &str, raw: &[HistoryEntry], shown: &[DisplayEntry]) -> Check {
+pub(crate) fn same_entries(what: &str, raw: &[HistoryEntry], shown: &[DisplayEntry]) -> Check {
     let raw_mids: Vec<&str> = raw.iter().map(|e| e.mid.as_str()).collect();
     if raw_mids != mids(shown) {
         return Err(format!(
@@ -414,8 +417,79 @@ where
     Ok(session)
 }
 
-/// A served row equals the profile's projection of the same entry's raw
-/// body, with only the fields the runner fills (`model`,
+/// Compare a served row with `project_with_facts` of `message` and its
+/// `thinking` fact, taking only the runner-owned fields listed below from the
+/// served row and ignoring host marks, which come from runner knowledge
+/// rather than the shared profile projection.
+pub(crate) fn check_row_against_projection(
+    profile: &str,
+    message: &Value,
+    limits: Option<&Limits>,
+    thinking: Option<&Thinking>,
+    shown: &DisplayRow,
+    call_outcomes: bool,
+    context: &str,
+) -> Result<(), String> {
+    let mut facts = ProjectionFacts::default();
+    if let Some(thinking) = thinking {
+        facts = facts.with_thinking(thinking);
+    }
+    let mut expected = display::project_with_facts(profile, message, limits, &facts)
+        .map_err(|e| format!("the body of {context} does not project as {profile}: {e}"))?;
+    if let Some(model) = &shown.model {
+        expected = expected.with_model(model.clone());
+    }
+    expected.client_message_id = shown.client_message_id.clone();
+    expected.sender = shown.sender.clone();
+    // Fallback facts come from durable runner knowledge, not projection.
+    expected.model_fallback = shown.model_fallback.clone();
+    // The rich-UI catalog is selected when the run is admitted, and
+    // output references capture the request that wrote the entry.
+    // Neither identity is in the native body; dedicated cases check them.
+    expected.output_refs = shown.output_refs.clone();
+    expected.rich_ui = shown.rich_ui.clone();
+    // Under call_identity the runner adds a tool call's key and, for a
+    // dispatched provider tool, its pin. The stored body carries
+    // neither, so they're copied here and the call_identity cases
+    // check their values. Stored tool times and unanswered outcomes
+    // are runner metadata too; this projection check cannot infer them
+    // from the raw body.
+    for (call, served) in expected
+        .tool_calls_mut()
+        .zip(shown.parts.iter().filter_map(|part| match part {
+            DisplayPart::ToolCall(call) => Some(call),
+            _ => None,
+        }))
+    {
+        call.call_key = served.call_key.clone();
+        call.call_carrier = served.call_carrier.clone();
+        call.schema_pin = served.schema_pin.clone();
+        call.started_at = served.started_at;
+        call.finished_at = served.finished_at;
+        if call_outcomes {
+            call.outcome = served.outcome.clone();
+            call.output_bytes = served.output_bytes;
+        }
+        call.unanswered = served.unanswered.clone();
+        call.output_refs = served.output_refs.clone();
+    }
+    let mut unmarked = shown.clone();
+    unmarked.parts = unmarked
+        .parts
+        .into_iter()
+        .map(|part| part.with_host(false))
+        .collect();
+    if unmarked != expected {
+        return Err(format!(
+            "{context}: the display row is {unmarked:?}, but {profile}'s projection of its raw \
+             body with its facts is {expected:?}"
+        ));
+    }
+    Ok(())
+}
+
+/// A served row equals the profile's projection of the same entry's raw body
+/// with its `thinking` fact, with only the fields the runner fills (`model`,
 /// `client_message_id` and `sender`) taken from the served row. Imported rows
 /// may lack a recorded model. Checked without limits and with the apps' limits.
 /// Valid host marks and codes are excluded from projection equality: they come
@@ -440,6 +514,13 @@ where
         )));
     }
     let raw = walk_older(&session.route).await?;
+    // `thinking` is only served with `include_display_facts`, so project the raw
+    // entry with that fact from an opted-in read when the group is declared.
+    let read_facts = if case.declared.contains(&Capability::ReadDisplayFacts) {
+        host_read_facts(&session.route).await?
+    } else {
+        Vec::new()
+    };
     let call_outcomes = case
         .checked_describe()
         .await?
@@ -452,63 +533,19 @@ where
         let shown = display_walk(&session.route, limits).await?;
         same_entries(what, &raw, &shown)?;
         for (raw, shown) in raw.iter().zip(&shown) {
-            let mut expected =
-                display::project(&profile, &raw.message, limits.as_ref()).map_err(|e| {
-                    format!(
-                        "the raw body of {} does not project as {profile}: {e}",
-                        raw.mid
-                    )
-                })?;
-            if let Some(model) = &shown.row.model {
-                expected = expected.with_model(model.clone());
-            }
-            expected.client_message_id = shown.row.client_message_id.clone();
-            expected.sender = shown.row.sender.clone();
-            // Fallback facts come from durable runner knowledge, not projection.
-            expected.model_fallback = shown.row.model_fallback.clone();
-            // The rich-UI catalog is selected when the run is admitted, and
-            // output references capture the request that wrote the entry.
-            // Neither identity is in the native body; dedicated cases check them.
-            expected.output_refs = shown.row.output_refs.clone();
-            expected.rich_ui = shown.row.rich_ui.clone();
-            // Under call_identity the runner adds a tool call's key and, for a
-            // dispatched provider tool, its pin. The stored body carries
-            // neither, so they're copied here and the call_identity cases
-            // check their values. Stored tool times and unanswered outcomes
-            // are runner metadata too; this projection check cannot infer them
-            // from the raw body.
-            for (call, served) in expected
-                .tool_calls_mut()
-                .zip(shown.row.parts.iter().filter_map(|part| match part {
-                    DisplayPart::ToolCall(call) => Some(call),
-                    _ => None,
-                }))
-            {
-                call.call_key = served.call_key.clone();
-                call.call_carrier = served.call_carrier.clone();
-                call.schema_pin = served.schema_pin.clone();
-                call.started_at = served.started_at;
-                call.finished_at = served.finished_at;
-                if call_outcomes {
-                    call.outcome = served.outcome.clone();
-                    call.output_bytes = served.output_bytes;
-                }
-                call.unanswered = served.unanswered.clone();
-                call.output_refs = served.output_refs.clone();
-            }
-            let mut unmarked = shown.row.clone();
-            unmarked.parts = unmarked
-                .parts
-                .into_iter()
-                .map(|part| part.with_host(false))
-                .collect();
-            if unmarked != expected {
-                return Err(format!(
-                    "{what}, the display row of {} is {:?}, but {profile}'s projection of its raw \
-                     body is {expected:?}",
-                    raw.mid, shown.row
-                ));
-            }
+            let thinking = read_facts
+                .iter()
+                .find(|read| read.mid == raw.mid)
+                .and_then(|read| read.thinking.as_ref());
+            check_row_against_projection(
+                &profile,
+                &raw.message,
+                limits.as_ref(),
+                thinking,
+                &shown.row,
+                call_outcomes,
+                &format!("{what}, entry {}", raw.mid),
+            )?;
         }
     }
     Ok(Ending::Passed)
