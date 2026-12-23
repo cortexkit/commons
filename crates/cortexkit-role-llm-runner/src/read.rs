@@ -683,6 +683,17 @@ pub struct ReadMessage {
     /// On a closed row, the names a person's files had in the harness (§9.31).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub file_names: Vec<FileName>,
+    /// A reply's reasoning text that the host stores outside the served body,
+    /// only on a `gemini-steps` `model` entry and only with
+    /// `include_display_facts` (CONTRACT §4.2). Absent when there is none, never
+    /// `null`; outside stored message bytes, part keys and digests. Validate
+    /// with [`Self::check_thinking`] against the known role and stored keys.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_thinking"
+    )]
+    pub thinking: Option<Thinking>,
 }
 
 /// The name of one file in a closed row, which the stored block can't hold.
@@ -702,6 +713,33 @@ impl FileName {
             name: name.into(),
         }
     }
+}
+
+/// A reply's reasoning text stored outside its served body, not an extra
+/// message part (CONTRACT §4.2). `part` is the key that the live
+/// `reasoning_delta` of that step names (`thought` on today's host), never an
+/// index and never the key of a stored part. `text` is never empty.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[non_exhaustive]
+pub struct Thinking {
+    pub part: String,
+    pub text: String,
+}
+
+impl Thinking {
+    pub fn new(part: impl Into<String>, text: impl Into<String>) -> Self {
+        Self {
+            part: part.into(),
+            text: text.into(),
+        }
+    }
+}
+
+/// Refuse an explicit `null` on `thinking`; the member is absent when none.
+fn deserialize_thinking<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<Thinking>, D::Error> {
+    Thinking::deserialize(deserializer).map(Some)
 }
 
 // Match ReadMessage's wire fields while ignoring unknown members. The
@@ -786,6 +824,12 @@ struct ReadMessageFields {
     runner_entry: Option<crate::display::RunnerEntry>,
     #[serde(default)]
     file_names: Vec<FileName>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_thinking"
+    )]
+    thinking: Option<Thinking>,
 }
 
 #[derive(Deserialize)]
@@ -1222,6 +1266,30 @@ impl ReadMessage {
         Ok(())
     }
 
+    /// Attach the reply's host-stored thinking fact beside the raw body (§4.2).
+    pub fn with_thinking(mut self, thinking: Thinking) -> Self {
+        self.thinking = Some(thinking);
+        self
+    }
+
+    /// Validate `thinking` against the entry's known role and stored part keys.
+    /// Absent `thinking` makes no claim. The opaque body cannot supply the keys.
+    pub fn check_thinking(&self, role: &str, part_keys: &[&str]) -> Result<(), &'static str> {
+        let Some(thinking) = &self.thinking else {
+            return Ok(());
+        };
+        if role != "assistant" || self.role.as_deref().is_some_and(|role| role != "assistant") {
+            return Err("thinking is allowed only on an assistant entry");
+        }
+        if thinking.text.is_empty() {
+            return Err("thinking text must not be empty");
+        }
+        if part_keys.contains(&thinking.part.as_str()) {
+            return Err("thinking part must not be a stored part key");
+        }
+        Ok(())
+    }
+
     pub fn with_completed_at(mut self, completed_at: u64) -> Self {
         self.completed_at = Some(completed_at);
         self
@@ -1323,6 +1391,7 @@ impl ReadMessage {
             model_fallback: None,
             runner_entry: None,
             file_names: Vec::new(),
+            thinking: None,
         }
     }
 

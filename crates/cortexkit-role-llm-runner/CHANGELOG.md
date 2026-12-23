@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.10.61
+
+- A `gemini-steps` runner can now show a reply's reasoning that the host stores
+  outside the message's `parts` (CONTRACT §4.2, §4.7): attach `read::Thinking`
+  with `ReadMessage::with_thinking`, and validate it with
+  `ReadMessage::check_thinking`. Readers ask for it with `include_display_facts`
+  and hand it to `display::project_with_facts` through
+  `display::ProjectionFacts::with_thinking`, which leads a `gemini-steps`
+  `model` row with that `reasoning` part and keeps the projected parts' keys, so
+  an entry read with its facts and the `session.history` display row agree.
+  `thinking` never changes message bytes, digests or part keys, is left out of a
+  move package's `facts`, and on a closed row is carried as a leading reasoning
+  block of the message (`sealed_history.thinking`). `read-display-facts.json`
+  adds `thinking_page` and `thinking_row`.
+
 ## 0.10.60
 
 - §9.29.3: a send that can't start a turn by itself no longer holds a frozen

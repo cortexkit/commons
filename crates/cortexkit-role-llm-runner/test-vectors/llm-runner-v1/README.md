@@ -125,6 +125,14 @@ exact two-newline separators, untrimmed UTF-8 text, multiple rides, and text
 placement in one-text, image/text, trailing-image and empty content lists.
 System-form rides use the existing `turn-system-rendering.json` vectors.
 
+`read-display-facts.json` also holds `thinking_page` and `thinking_row`:
+a `gemini-steps` `model` read entry carrying the `thinking` display fact beside
+its body (with invented text and no reasoning inside `parts`), and the display
+row it projects to through `display::project_with_facts` with
+`ProjectionFacts::with_thinking`. The row begins with `reasoning` under the
+fact's `part` key (`thought`), keeps the stored parts' ids (`0`, `1`), and joins
+only its text parts into `text`. The `thinking` integration tests consume them.
+
 The role capability remains `llm-runner/v1`; 0.8.0 is a breaking contract
 release. `src/vectors.rs::FILES` is the exact ordered inventory and
 `SHA256SUMS` hashes the raw bytes in that order. The unit tests round-trip the
