@@ -818,6 +818,22 @@ Placement no longer reads these, but `route.account_for`, a runner's
   admission it returns the same `no_route` reason and timestamp. A runner
   receiving it mid-run pauses as it does for an account limit and resumes the
   same run on its held account at the named time.
+- [pinned] The same refusal may carry `waiting_for: "saved_reset"`. Then no
+  place is missing: every account that could serve is at a limit that its
+  provider confirmed, and the router waits while a saved reset of one of them is
+  being used. `route.select` and `route.account_for` in every mode may answer it.
+  `reset_at_ms` is at least one second ahead, normally five. The router answers
+  this way for at most 60 seconds per need; after that it gives an account or its
+  ordinary refusal. The caller waits and asks again as for a full place. The
+  member only says why: a caller that ignores it, or doesn't know its value,
+  behaves the same. No account counts as used up because of this refusal, and a
+  repeated question may offer other accounts than the first one did.
+- [pinned] An interactive head turn gets this refusal, too, but only with
+  `waiting_for: "saved_reset"`. For full places alone it is still never refused.
+- [pinned] Work that nobody waits for never causes a saved reset to be used:
+  neither the class `background` nor a consumer that declares no class (§16.1.1).
+  While a reset is being used for somebody else, such work may get the same
+  refusal and wait with the others.
 - [pinned] When a slot frees, priority is `interactive`, then `blocking`, then
   `worker`, then `background`. Within a class, work is first come, first served
   by first refusal time, which the router records. A lower class is refused
@@ -1624,6 +1640,19 @@ The answer (`account::AccountForAnswer`):
   never offer it before its reset; for `signed_out`, follow the signed-out
   fence above. Never offer an account under a known hold for the relevant
   window or pool.
+- [pinned] The exhausted account is open again before the reset it named when a
+  reading taken after the refusal shows that window at most half used. After a
+  confirmed limit only a reset does that: the provider's own, or a saved one that
+  was used. A reading just below the limit is no proof, because readings lag
+  behind. The router may then offer that account to the same run, also when it is
+  the only account, so an `offer` can name the account that the run is already on.
+  A runner accepts it like any other offer.
+- [pinned] While a saved reset is being used (§5.3.1), the answer is
+  `{"kind":"hold","routing_code":"account_pool_exhausted",
+  "detail":{"waiting_for":"saved_reset"},"until_ms":<at least one second ahead>}`.
+  The runner keeps the run and asks again at `until_ms` with a new
+  `selection_id`. A runner that doesn't know the member treats the hold as any
+  other.
 - [pinned] Reserve an offer once per `selection_id`. A retry with the same
   id returns the identical offer, including its decision and expiry, and
   never reserves twice. The offered `decision_id` links to
