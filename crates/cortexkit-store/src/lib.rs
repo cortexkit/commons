@@ -36,11 +36,12 @@
 //! can't bring removed data back. It removes through [`SqliteStore::remove`].
 //! A store that has adopted the journal refuses a plain [`open_sqlite`].
 
+pub use cortexkit_lease::LeaseError;
 pub use cortexkit_store_types::{
     postgres_database_name, sqlite_store_path, Isolation, StorageBackend, StorageDescriptor,
 };
 
-use cortexkit_lease::{LeaseError, LeaseKey, LeaseStore};
+use cortexkit_lease::{LeaseKey, LeaseStore};
 
 /// An ordered schema migration: DDL and/or seed `INSERT`s applied exactly once.
 ///
@@ -99,13 +100,18 @@ pub enum StoreError {
     Lease(LeaseError),
     /// The descriptor asked for a backend this build was not compiled with.
     UnsupportedBackend(String),
-    /// A migration or schema-version operation failed.
+    /// A migration or schema-version operation failed (other than full storage
+    /// or a damaged file, which are [`StoreError::StorageFull`] and [`StoreError::Damaged`]).
     Migration(String),
     /// A backend (database driver) operation failed.
     Backend(String),
     /// SQLite could not complete the operation because storage was full (`SQLITE_FULL`).
     /// Callers that handle [`StoreError::Backend`] as a backend failure should also handle this variant.
     StorageFull(String),
+    /// SQLite reported that the database file is damaged or is not a database
+    /// (`SQLITE_CORRUPT` or `SQLITE_NOTADB`, extended codes included).
+    /// Callers that handle [`StoreError::Backend`] as a backend failure should also handle this variant.
+    Damaged(String),
     /// Recorded schema versions could not be read safely.
     SchemaVersionsUnavailable { reason: String },
     /// An io failure preparing the store location.
@@ -158,9 +164,16 @@ impl StoreError {
         matches!(self, Self::StorageFull(_))
     }
 
+    /// Whether SQLite reported that the database file is damaged or not a database.
+    pub fn is_damaged(&self) -> bool {
+        matches!(self, Self::Damaged(_))
+    }
+
     #[cfg(feature = "sqlite")]
     fn with_backend_context(mut self, context: std::fmt::Arguments<'_>) -> Self {
-        if let Self::Backend(message) | Self::StorageFull(message) = &mut self {
+        if let Self::Backend(message) | Self::StorageFull(message) | Self::Damaged(message) =
+            &mut self
+        {
             *message = format!("{context}: {message}");
         }
         self
@@ -176,7 +189,7 @@ impl std::fmt::Display for StoreError {
                 "storage backend '{b}' is not supported by this build (missing feature)"
             ),
             StoreError::Migration(m) => write!(f, "migration: {m}"),
-            StoreError::Backend(m) | StoreError::StorageFull(m) => {
+            StoreError::Backend(m) | StoreError::StorageFull(m) | StoreError::Damaged(m) => {
                 write!(f, "storage backend: {m}")
             }
             StoreError::SchemaVersionsUnavailable { reason } => {
@@ -300,10 +313,37 @@ mod sqlite_backend {
     }
 
     fn map_sqlite_error(error: rusqlite::Error) -> StoreError {
-        if error.sqlite_error_code() == Some(rusqlite::ErrorCode::DiskFull) {
-            StoreError::StorageFull(error.to_string())
-        } else {
-            StoreError::Backend(error.to_string())
+        match error.sqlite_error_code() {
+            Some(rusqlite::ErrorCode::DiskFull) => StoreError::StorageFull(error.to_string()),
+            Some(rusqlite::ErrorCode::DatabaseCorrupt | rusqlite::ErrorCode::NotADatabase) => {
+                StoreError::Damaged(error.to_string())
+            }
+            _ => StoreError::Backend(error.to_string()),
+        }
+    }
+
+    /// Full storage and a damaged file during a migration surface as
+    /// `StorageFull` and `Damaged` so callers can tell them apart from bad
+    /// migration SQL, keeping the migration context in their text. Every other
+    /// failure stays `Migration`.
+    fn map_migration_error(
+        error: rusqlite::Error,
+        context: Option<std::fmt::Arguments<'_>>,
+    ) -> StoreError {
+        match map_sqlite_error(error) {
+            StoreError::StorageFull(message) => StoreError::StorageFull(match context {
+                Some(context) => format!("{context}: {message}"),
+                None => format!("migration: {message}"),
+            }),
+            StoreError::Damaged(message) => StoreError::Damaged(match context {
+                Some(context) => format!("{context}: {message}"),
+                None => format!("migration: {message}"),
+            }),
+            StoreError::Backend(message) => StoreError::Migration(match context {
+                Some(context) => format!("{context}: {message}"),
+                None => message,
+            }),
+            other => other,
         }
     }
 
@@ -337,6 +377,82 @@ mod sqlite_backend {
                     outcomes => panic!("unexpected results for SQLite code {code}: {outcomes:?}"),
                 }
             }
+        }
+    }
+
+    #[cfg(test)]
+    mod error_mapping_tests {
+        use super::*;
+
+        fn sqlite_error(code: c_int) -> rusqlite::Error {
+            rusqlite::Error::SqliteFailure(ffi::Error::new(code), None)
+        }
+
+        #[test]
+        fn corrupt_and_notadb_primary_and_extended_codes_map_to_damaged() {
+            for code in [
+                ffi::SQLITE_CORRUPT,
+                ffi::SQLITE_CORRUPT_VTAB,
+                ffi::SQLITE_CORRUPT_SEQUENCE,
+                ffi::SQLITE_CORRUPT_INDEX,
+                ffi::SQLITE_NOTADB,
+            ] {
+                let error = map_sqlite_error(sqlite_error(code));
+                let StoreError::Damaged(message) = &error else {
+                    panic!("code {code} must map to Damaged, got {error:?}");
+                };
+                assert!(error.is_damaged());
+                assert!(!error.is_storage_full());
+                assert_eq!(error.to_string(), format!("storage backend: {message}"));
+
+                let contextual = error.with_backend_context(format_args!("reading store"));
+                assert!(contextual.is_damaged());
+                assert!(
+                    contextual
+                        .to_string()
+                        .starts_with("storage backend: reading store: "),
+                    "{contextual}"
+                );
+            }
+        }
+
+        #[test]
+        fn migration_mapping_singles_out_full_and_damaged() {
+            let full = map_migration_error(sqlite_error(ffi::SQLITE_FULL), None);
+            assert!(full.is_storage_full());
+            assert!(full.to_string().contains("migration"), "{full}");
+
+            for code in [
+                ffi::SQLITE_CORRUPT,
+                ffi::SQLITE_CORRUPT_VTAB,
+                ffi::SQLITE_NOTADB,
+            ] {
+                let damaged = map_migration_error(
+                    sqlite_error(code),
+                    Some(format_args!("namespace 'ns' migration 3")),
+                );
+                assert!(damaged.is_damaged());
+                assert!(damaged.to_string().contains("migration"), "{damaged}");
+            }
+
+            let bad_sql = map_migration_error(
+                sqlite_error(ffi::SQLITE_ERROR),
+                Some(format_args!("namespace 'ns' migration 3")),
+            );
+            assert!(
+                matches!(&bad_sql, StoreError::Migration(message)
+                    if message.starts_with("namespace 'ns' migration 3:")),
+                "{bad_sql:?}"
+            );
+            assert!(!bad_sql.is_storage_full());
+            assert!(!bad_sql.is_damaged());
+
+            let plain = map_migration_error(sqlite_error(ffi::SQLITE_ERROR), None);
+            assert!(
+                matches!(&plain, StoreError::Migration(message)
+                    if message == &sqlite_error(ffi::SQLITE_ERROR).to_string()),
+                "{plain:?}"
+            );
         }
     }
 
@@ -1515,6 +1631,12 @@ mod sqlite_backend {
         /// temporary copy of a backup that a restore tool migrates and verifies
         /// before moving it into place.
         ///
+        /// This is also supported for a second live database belonging to the same
+        /// module and sharing the store's lock: two files open and written under one
+        /// lease. To keep both open at once, call `open_scratch` before
+        /// [`StoreLease::open_live`] (which consumes this guard); both stores hold
+        /// the shared lease until both are dropped.
+        ///
         /// The database gets the same treatment as [`open_sqlite_with`] gives a live
         /// store: busy timeout, WAL, foreign keys, owner-only file modes (and an
         /// owner-only directory when it has one of its own), and a read pool sized
@@ -1791,7 +1913,7 @@ mod sqlite_backend {
                  PRIMARY KEY (namespace, version)\
              )",
         )
-        .map_err(|e| StoreError::Migration(e.to_string()))?;
+        .map_err(|e| map_migration_error(e, None))?;
 
         let current: u32 = conn
             .query_row(
@@ -1799,7 +1921,7 @@ mod sqlite_backend {
                 rusqlite::params![namespace],
                 |r| r.get(0),
             )
-            .map_err(|e| StoreError::Migration(e.to_string()))?;
+            .map_err(|e| map_migration_error(e, None))?;
 
         let mut ordered: Vec<&Migration> = migrations.iter().collect();
         ordered.sort_by_key(|m| m.version);
@@ -1810,23 +1932,47 @@ mod sqlite_backend {
             if m.version <= current {
                 continue;
             }
-            let tx = conn
-                .transaction()
-                .map_err(|e| StoreError::Migration(e.to_string()))?;
+            let tx = conn.transaction().map_err(|e| {
+                map_migration_error(
+                    e,
+                    Some(format_args!(
+                        "namespace '{namespace}' migration {}",
+                        m.version
+                    )),
+                )
+            })?;
             tx.execute_batch(m.statements).map_err(|e| {
-                StoreError::Migration(format!(
-                    "namespace '{namespace}' migration {}: {e}",
-                    m.version
-                ))
+                map_migration_error(
+                    e,
+                    Some(format_args!(
+                        "namespace '{namespace}' migration {}",
+                        m.version
+                    )),
+                )
             })?;
             tx.execute(
                 "INSERT INTO cortexkit_schema_version (namespace, version, applied_at_unix) \
                  VALUES (?1, ?2, ?3)",
                 rusqlite::params![namespace, m.version, now_unix()],
             )
-            .map_err(|e| StoreError::Migration(e.to_string()))?;
-            tx.commit()
-                .map_err(|e| StoreError::Migration(e.to_string()))?;
+            .map_err(|e| {
+                map_migration_error(
+                    e,
+                    Some(format_args!(
+                        "namespace '{namespace}' migration {}",
+                        m.version
+                    )),
+                )
+            })?;
+            tx.commit().map_err(|e| {
+                map_migration_error(
+                    e,
+                    Some(format_args!(
+                        "namespace '{namespace}' migration {}",
+                        m.version
+                    )),
+                )
+            })?;
             applied += 1;
         }
         Ok(MigrationOutcome {
