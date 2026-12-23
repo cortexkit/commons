@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.19.71
+
+- Checks `live_id` and `joined_sends` on read entries and display rows, against `cortexkit-role-llm-runner` 0.10.67.
+
 ## 0.19.70
 
 - Built with cortexkit-role-llm-runner 0.10.66.

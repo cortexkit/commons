@@ -971,6 +971,50 @@ pruned_reasoning?, reasoning_pruned?}` (`ReadPage`).
     one.
   - Attach it with `ReadMessage::with_reply_model`;
     `ReadMessage::check_reply_model` validates it against the entry's role.
+- [pinned] `live_id?: string` (added in 0.10.67) is the provisional id under
+  which the runner streamed this message before its host named it (§7.1,
+  `live_ids`). It lets a reader that knows a reply's live words by that id find
+  the stored message later, also when it missed the `message_started` that
+  joined the two. It is served only with `include_display_facts`, by a runner
+  that declares `live_ids`.
+  - The runner keeps it with the message for as long as it holds the message,
+    also across its own restarts, and serves it on every entry that was
+    streamed that way.
+  - Absent means that the message was never streamed under another id, or that
+    it was written before the runner kept them.
+  - It follows `live::validate_live_id`. It isn't a second key: no operation
+    accepts it in place of `mid`.
+- [pinned] `joined_sends?: [{part: u32, start: u64, end: u64, sender: string,
+  send_id?, client_message_id?, speaks_for?, notice?}]` (`read::JoinedSend`,
+  added in 0.10.67). A host can write several sent messages into one stored
+  message. Then the entry carries this list, with one item for each of them. It
+  is served only with `include_display_facts`, on a user entry, by a runner that
+  declares `message_senders`.
+  - `part` is the zero-based stored top-level part, as for `host_frames`
+    (§9.7.1.1). `start` and `end` are the UTF-8 byte range of that send's exact
+    words in the text of that part; `end` is exclusive, and a range is never
+    empty. Both lie on character borders.
+  - The other members have the meaning and the rules of the entry's own members
+    of the same name, for that one send. `sender` is required.
+  - The list has at least two items, ordered by `part`, then `start`, and they
+    never overlap. Bytes of such a part outside every range are the host's own:
+    a separator, or a frame. A part that also has a `host_frames` item has
+    exactly one item here, which covers exactly the words between the frame's
+    head and tail.
+  - Each item is a separate message from its sender, and a reader draws it as
+    one. It never splits a text itself, by line breaks or by looking for words.
+  - The entry's own `sender`, `send_id`, `client_message_id`, `speaks_for` and
+    `notice` name one of the sends, for readers that don't know the list. So a
+    reader that looks for a send by `send_id` or `client_message_id` looks
+    through the list, too.
+  - A runner sets an item only from its own durable intake record. If it can't
+    place the words of every send exactly, it leaves the whole list out.
+  - `ReadMessage::check_joined_sends` validates the list against the entry's
+    role and the texts of its parts; `read::JoinedSend::words` gives one item's
+    words.
+- [pinned] `live_id` and `joined_sends` are outside every checksum and never
+  move `history_version`. They change no body bytes, identity, digests, tag
+  numbering, compaction or grants.
 - [pinned] `runner_entry?: {code: string}` (added in 0.9.6) marks an entry
   that the runner wrote itself, not the model or the person. It is served
   only with `include_display_facts`, with the same value as the display row
@@ -2275,6 +2319,12 @@ display-ready row for an app's reader on a runner declaring
   `session.history` entries. Absence proves nothing, just as on display
   rows. The fact is outside every checksum and never moves
   `history_version`; it never enters a stored body or a default read.
+- [pinned] A display row carries `live_id` and `joined_sends` (§4.2) with the
+  same values, under the same declarations. Ranges count in the stored text of
+  the part. Where the row's projection took a host frame off that text
+  (§9.7.1.1), the item's words are the whole text of the part that keeps the
+  stored key. The row's `text` and parts stay as they are without the list: a
+  reader that knows it draws one message per item instead of the row's text.
 - [pinned] The sender guarantee is positive only. An absent `sender`
   claims nothing: the message may not come from a send (a model turn, a
   runner-written notice, or a person typing in an adopted host's own UI,
@@ -8476,7 +8526,7 @@ Harness names in this section are the coordinator's harness ids: `broca` (Model 
 - [pinned] `harness_move.lines`: the package is UTF-8 JSON Lines: a header object on the first line, then one entry object per line, oldest message first, each line ending in `\n`.
 - [pinned] `harness_move.header`: `{format: "harness-move/v1", package_id, source: {runner_module, harness, session_ref, session?, model: {provider, model}}, through: {mid, source_entry}, entries, media: {count, bytes}, summary?, created_at_ms}`. `summary` is optional: the compaction provider's newest summary as the source served it. It is for display only and never part of what any model is sent: the destination's first view comes from the compaction provider's own move (compaction contract MV6).
 - [pinned] `harness_move.entry`: `{source_entry, source_mid, role, parts, at_ms?, run?, facts?}`. `source_entry` is an integer (§9.29.4). `role` is `user`, `assistant`, `tool` or `system`. `parts` are the compaction contract's neutral parts (W4), in order, with the rules below. `at_ms` is present only when the source stored the time, and is never invented. `run` is the source run id, for display continuity only.
-- [pinned] `harness_move.entry_facts`: `facts` (optional) holds what `session.read` serves beside the message when every display fact is asked for and `row_shape` is `"broca"`, with the message's `tool_times` items as `facts.tool_times`. It leaves out the message, its number, id, role and digests, `part_keys`, which only repeats the entry's part ids, and `originals`, which isn't a display fact and holds values in the source runner's own form. A string part name is a part id of the entry. A number is the zero-based position in the message that `harness_move.result_slots` rebuilds. It must be in range and names a part, not a result, except in `notices`: a notice names the result it went out with, or the tool part itself where the result is stored with its call. An importer maps a number through the slots. `facts` is strict and typed as in the read reply, and never empty. Absent for a message that `session.read` doesn't list. `facts` is for display and reads: nothing in it changes what a model is sent or what anybody may do. A `host_parts` item that only marks the head or tail of a host frame (§9.7.1.1) stays out: its key is derived from the part that holds the frame and isn't a part id of the entry, and a reader makes both marks again from `host_frames`. Items that name a stored part stay. `facts` is strict, so an importer refuses a member that its version doesn't know. When a version adds one, both runners of a computer read it before either writes it (§2.1).
+- [pinned] `harness_move.entry_facts`: `facts` (optional) holds what `session.read` serves beside the message when every display fact is asked for and `row_shape` is `"broca"`, with the message's `tool_times` items as `facts.tool_times`. It leaves out the message, its number, id, role and digests, `part_keys`, which only repeats the entry's part ids, and `originals`, which isn't a display fact and holds values in the source runner's own form. A string part name is a part id of the entry. A number, also in `joined_sends`, is the zero-based position in the message that `harness_move.result_slots` rebuilds. It must be in range and names a part, not a result, except in `notices`: a notice names the result it went out with, or the tool part itself where the result is stored with its call. An importer maps a number through the slots. `facts` is strict and typed as in the read reply, and never empty. Absent for a message that `session.read` doesn't list. `facts` is for display and reads: nothing in it changes what a model is sent or what anybody may do. A `host_parts` item that only marks the head or tail of a host frame (§9.7.1.1) stays out: its key is derived from the part that holds the frame and isn't a part id of the entry, and a reader makes both marks again from `host_frames`. Items that name a stored part stay. `facts` is strict, so an importer refuses a member that its version doesn't know. When a version adds one, both runners of a computer read it before either writes it (§2.1).
 - [pinned] `harness_move.text`: text parts travel as stored. A part the source marked host-written (an injected note, not the person's words) keeps that mark.
 - [pinned] `harness_move.reasoning`: a reasoning part is `{text?, summary?, signature?}`. `signature` is `{provider, model, data}`: the provider and exact model that minted it, and the payload in standard base64. A provider payload with no text (redacted thinking, an encrypted reasoning item, a gateway envelope) travels with `signature.data` holding the payload, no `text`, and `summary` when the source stored one. A source that pruned reasoning after a seal (§9.14.1) exports `summary` only.
 - [pinned] `harness_move.display_reasoning`: reasoning never stands in an entry's `facts`. An exporter writes the blocks of `display_reasoning` (§4.2) into `parts` as reasoning parts with only `text`, each in its place. An importer that can't store a reasoning part in its own form, because it has no signature that is usable there (`harness_move.reasoning_import`), leaves it out of the message and keeps its `text`, or its `summary` if it has no text, as `display_reasoning` of that message. A part with neither leaves nothing. So a reply shows the same reasoning after any number of moves.

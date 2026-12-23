@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.10.67
+
+- Two optional read facts (contract §4.2), served with `include_display_facts` and on display rows:
+  - `live_id`: the provisional id under which a message was streamed before its host named it.
+  - `joined_sends` (`read::JoinedSend`): the host stored several sent messages in one. Each item names one send with the exact range of its words, so a reader draws each as a message of its own.
+- Both may travel in the `facts` of a move package. `facts` is strict: an importer built with an older version refuses such a package, so both runners of a computer read them before either writes them.
+
 ## 0.10.66
 
 - Contract §9.31.4 `sealed_history.refreeze`: after a wrap-up, the coordinator freezes again under a new `request_key`, and the source answers the later border before the export.
