@@ -3,7 +3,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 use std::{fmt, marker::PhantomData};
 
-use super::{ErrorReason, FORMAT};
+use super::{EntryFacts, ErrorReason, FORMAT};
 use crate::tool_result_limit::ResultCut;
 
 // Package objects are closed: accepting an unknown field would drop history
@@ -112,6 +112,9 @@ objects! { []
         pub at_ms: Option<i64>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub run: Option<String>,
+        /// Absent for a message that `session.read` doesn't list.
+        #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+        pub facts: Option<EntryFacts>,
     }
     /// Opaque standard-base64 provider data. Its presence does not authorize replay.
     Signature {
@@ -187,6 +190,7 @@ impl Entry {
             parts,
             at_ms: None,
             run: None,
+            facts: None,
         }
     }
 }

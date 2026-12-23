@@ -79,6 +79,7 @@ reasons! {
     MissingResultTarget => "missing_result_target",
     DuplicateResultSlot => "duplicate_result_slot",
     ResultSlotOutOfRange => "result_slot_out_of_range",
+    InvalidFacts => "invalid_facts",
 }
 
 impl ErrorReason {
@@ -236,7 +237,10 @@ impl<W: Write> Encoder<W> {
         let result = self
             .validator
             .entry(&self.header, entry, line)
-            .and_then(|_| write_line(&mut self.writer, entry, line));
+            .and_then(|_| match &entry.facts {
+                Some(facts) if !facts.is_readable() => Err(ErrorReason::InvalidFacts.at(line)),
+                _ => write_line(&mut self.writer, entry, line),
+            });
         match result {
             Ok(()) => self.lines = line,
             Err(error) => self.error = Some(error),
@@ -340,6 +344,9 @@ impl Validator {
                     .map_err(|why| why.at(line))?,
                 _ => {}
             }
+        }
+        if (entry.facts.as_ref()).is_some_and(|facts| !facts.check(entry, &slots)) {
+            return Err(ErrorReason::InvalidFacts.at(line));
         }
         self.reached_through = entry.source_entry == header.through.source_entry
             && entry.source_mid == header.through.mid;

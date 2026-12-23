@@ -62,6 +62,29 @@ pub mod sealed_history {
     pub const SHA256SUMS: &str = include_str!("../test-vectors/sealed-history-v1/SHA256SUMS");
 }
 
+/// A move package whose entries carry facts, and the facts a decoder refuses.
+pub mod harness_move_facts {
+    pub const DIR: &str = "harness-move-facts-v1";
+
+    /// Every sample and its README, in checksum-manifest order.
+    pub const FILES: &[(&str, &str)] = &[
+        (
+            "README.md",
+            include_str!("../test-vectors/harness-move-facts-v1/README.md"),
+        ),
+        (
+            "package.jsonl",
+            include_str!("../test-vectors/harness-move-facts-v1/package.jsonl"),
+        ),
+        (
+            "refusals.json",
+            include_str!("../test-vectors/harness-move-facts-v1/refusals.json"),
+        ),
+    ];
+
+    pub const SHA256SUMS: &str = include_str!("../test-vectors/harness-move-facts-v1/SHA256SUMS");
+}
+
 /// Exact send-state notice bodies, subjects, headers and message ids.
 pub mod send_state {
     pub const DIR: &str = "send-state-v1";

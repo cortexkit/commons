@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.10.58
+
+- §9.31.6: in `session.entries`, a closed row's `delivered` list carries only
+  `sender` and `text`. `send_id`, `forms` and `template` are absent there, and
+  the part's digest is that of the shorter form (`sealed_history.rides`).
+- §9.29.6: an entry of a move package may carry `facts`, what `session.read`
+  serves beside the message, so a moved chat looks the same
+  (`harness_move.entry_facts`). `harness_move::EntryFacts` holds them:
+  `from_read` takes them from a read row and `apply_to` puts them beside one.
+  A package whose facts don't fit their entry is refused `invalid_facts`.
+  Samples are in `test-vectors/harness-move-facts-v1`.
+- §9.29.7: an importer leaves out what its store has no place for and names it
+  in the list. Only a package that contradicts itself is refused
+  (`harness_move.import_leaves_out`).
+
 ## 0.10.57
 
 - Add wire types and checks for sealed history, so a harness move can leave
