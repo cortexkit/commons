@@ -176,9 +176,11 @@ impl fmt::Display for PartsError {
 impl std::error::Error for PartsError {}
 
 /// Check the reference fields and the contiguous ordinal and tag ranges. Only
-/// the store can verify the contents at an opaque locator and position.
+/// the store can verify the contents at an opaque locator and position. An
+/// empty list is valid: nothing of the chat is closed yet (CONTRACT §9.31,
+/// `sealed_history.list`).
 pub fn check_parts(parts: &[SealedPart]) -> Result<(), PartsError> {
-    if !(1..=256).contains(&parts.len()) {
+    if parts.len() > 256 {
         return Err(PartsError::Length);
     }
     let mut first = Some(1);
@@ -237,7 +239,8 @@ impl fmt::Display for SuccessorError {
 impl std::error::Error for SuccessorError {}
 
 /// Check a newly frozen list against the chat's saved list. An empty `saved`
-/// slice means this chat has no previously saved parts.
+/// slice means this chat has no previously saved parts. After a list with parts,
+/// an empty one is refused as [`SuccessorError::Removed`].
 pub fn check_successor(saved: &[SealedPart], new: &[SealedPart]) -> Result<(), SuccessorError> {
     if !saved.is_empty() {
         check_parts(saved).map_err(SuccessorError::Saved)?;

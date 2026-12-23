@@ -3,6 +3,7 @@
 ## 0.10.66
 
 - Contract §9.31.4 `sealed_history.refreeze`: after a wrap-up, the coordinator freezes again under a new `request_key`, and the source answers the later border before the export.
+- An empty list of sealed parts is valid: nothing of the chat is closed yet, and the package holds it from its first message on. So a young chat without a summary moves on the same path as every other. `sealed::check_parts` and the package codec accept it.
 - `harness_move::Source::session` and `Source::with_session`: a sealed package names the session as its runner does (`sealed_history.source_session`). `Header::source_session` answers it, or `missing_source_session` for an importer in another module. New reasons `invalid_source_session` and `missing_source_session`.
 
 ## 0.10.65

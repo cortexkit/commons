@@ -3,6 +3,7 @@ use cortexkit_role_compaction::move_list::{
 };
 use cortexkit_role_compaction::read::SessionRef;
 use cortexkit_role_compaction::rules::{EditCost, ProviderRules, SignedParts};
+use cortexkit_role_compaction::view::{Edit, EditOp, View};
 use cortexkit_role_compaction::{
     notice::NoticeRequest,
     setup::{ModelRef, SetupRequest},
@@ -158,6 +159,62 @@ fn sealed_history_move_list_rejects_bad_newest() {
     list.newest.digest = "ff".repeat(32).into();
     assert_ne!(list.newest.digest, list.messages[0].entry.digest);
     assert_eq!(move_list::check(&list), Ok(()));
+}
+
+/// The whole chat moves: no border, and the first entry is number 1.
+#[test]
+fn sealed_history_move_list_without_a_border() {
+    let mut value: Value = serde_json::from_slice(&sample("move-single.json")).unwrap();
+    value.as_object_mut().unwrap().remove("sealed_through");
+    let row = &mut value["messages"][0];
+    row["entry"]["ordinal"] = json!(1);
+    row["source"][0]["ordinal"] = json!(1);
+    value["newest"]["ordinal"] = json!(1);
+    value["source_newest"]["ordinal"] = json!(1);
+    let view = |edits: Vec<Edit>| Some(View::seal(3, edits));
+    let cut = |through: &str| {
+        Edit::new(
+            3,
+            EditOp::Cut {
+                through: through.to_owned(),
+            },
+        )
+    };
+
+    let mut list: MoveList = serde_json::from_value(value.clone()).unwrap();
+    list.view = None;
+    assert_eq!(list.border(), None);
+    assert_eq!(move_list::check(&list), Ok(()));
+    let written = serde_json::to_value(&list).unwrap();
+    assert!(written.get("sealed_through").is_none());
+    assert_eq!(serde_json::from_value::<MoveList>(written).unwrap(), list);
+
+    // A view can drop results long before anything is summarized.
+    list.view = view(vec![]);
+    assert_eq!(move_list::check(&list), Ok(()));
+    list.view = view(vec![cut("msg-first")]);
+    let refused = move_list::check(&list).unwrap_err();
+    assert_eq!(refused, CheckError::CutWithoutBorder);
+    assert_eq!(refused.code(), "list_unreadable");
+
+    // With a border the same view is fine.
+    let mut sealed = decode::<MoveList>("move-single.json");
+    assert!(sealed.border().is_some());
+    sealed.view = view(vec![cut("msg-1650")]);
+    assert_eq!(move_list::check(&sealed), Ok(()));
+
+    list.view = None;
+    list.messages.clear();
+    assert_eq!(move_list::check(&list), Err(CheckError::NewestMismatch));
+
+    // "No border" has one form on the wire.
+    for border in [
+        json!(null),
+        json!({"ordinal": 0, "mid": "", "tag_checkpoint": 0}),
+    ] {
+        value["sealed_through"] = border;
+        assert!(serde_json::from_value::<MoveList>(value.clone()).is_err());
+    }
 }
 
 #[test]

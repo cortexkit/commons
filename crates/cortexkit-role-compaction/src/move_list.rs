@@ -10,7 +10,7 @@ use crate::part::PartBody;
 use crate::read::{Cursor, Entry, SessionRef};
 use crate::rules::ProviderRules;
 use crate::setup::ModelRef;
-use crate::view::View;
+use crate::view::{EditOp, View};
 use crate::SealedThrough;
 
 pub const LIST_VERSION: u64 = 2;
@@ -84,6 +84,15 @@ fn source_runner_entries<'de, D: Deserializer<'de>>(d: D) -> Result<bool, D::Err
     Ok(value)
 }
 
+/// Stands for an absent `sealed_through`. Entry numbers start at 1.
+fn no_border() -> SealedThrough {
+    SealedThrough::new(0, "", 0)
+}
+
+fn is_no_border(border: &SealedThrough) -> bool {
+    border.ordinal == 0
+}
+
 fn border<'de, D: Deserializer<'de>>(d: D) -> Result<SealedThrough, D::Error> {
     #[derive(Deserialize)]
     #[serde(deny_unknown_fields)]
@@ -95,6 +104,11 @@ fn border<'de, D: Deserializer<'de>>(d: D) -> Result<SealedThrough, D::Error> {
         tag_checkpoint: u64,
     }
     let fields: Fields = object(d)?;
+    if fields.ordinal == 0 {
+        return Err(serde::de::Error::custom(
+            "sealed_through is left out when nothing is sealed",
+        ));
+    }
     Ok(SealedThrough::new(
         fields.ordinal,
         fields.mid,
@@ -107,7 +121,9 @@ objects! {
     MoveList {
         #[serde(deserialize_with = "crate::integer::required")]
         list_version: u64,
-        #[serde(deserialize_with = "border")]
+        /// The border. When nothing of the chat is sealed yet, the list leaves it
+        /// out, and this has ordinal 0 and an empty `mid`: see [`MoveList::border`].
+        #[serde(default = "no_border", deserialize_with = "border", skip_serializing_if = "is_no_border")]
         sealed_through: SealedThrough,
         session: SessionRef,
         source_harness: String,
@@ -187,6 +203,22 @@ pub struct MoveContext {
 }
 
 impl MoveList {
+    /// The last sealed entry, or `None` when nothing of the chat is sealed yet and
+    /// `messages` holds all of it.
+    pub fn border(&self) -> Option<&SealedThrough> {
+        (!is_no_border(&self.sealed_through)).then_some(&self.sealed_through)
+    }
+
+    /// Build the list of a chat of which nothing is sealed yet.
+    pub fn without_border(
+        context: MoveContext,
+        source_newest: EntryRef,
+        newest: Cursor,
+        messages: Vec<MoveRow>,
+    ) -> Self {
+        Self::new(context, no_border(), source_newest, newest, messages)
+    }
+
     /// Build a list with destination entries and no applied source view.
     pub fn new(
         context: MoveContext,
@@ -274,12 +306,24 @@ impl SourceAttachment {
 pub enum CheckError {
     ListVersionUnsupported,
     SourceRunnerEntriesNotTrue,
-    DestinationOrder { row: usize },
-    SourceIncomplete { row: Option<usize> },
-    PartMapping { row: usize },
-    UnmappedPart { row: usize },
-    MessageIdRepeated { row: usize },
+    DestinationOrder {
+        row: usize,
+    },
+    SourceIncomplete {
+        row: Option<usize>,
+    },
+    PartMapping {
+        row: usize,
+    },
+    UnmappedPart {
+        row: usize,
+    },
+    MessageIdRepeated {
+        row: usize,
+    },
     NewestMismatch,
+    /// The view cuts, so something is closed, but no border says what.
+    CutWithoutBorder,
 }
 
 impl CheckError {
@@ -291,7 +335,8 @@ impl CheckError {
             | Self::DestinationOrder { .. }
             | Self::PartMapping { .. }
             | Self::UnmappedPart { .. }
-            | Self::NewestMismatch => LIST_UNREADABLE,
+            | Self::NewestMismatch
+            | Self::CutWithoutBorder => LIST_UNREADABLE,
             Self::SourceIncomplete { .. } => SOURCE_INCOMPLETE,
             Self::MessageIdRepeated { .. } => MESSAGE_ID_REPEATED,
         }
@@ -314,6 +359,15 @@ pub fn check(list: &MoveList) -> Result<(), CheckError> {
         return Err(CheckError::ListVersionUnsupported);
     }
     check_source_runner_entries(list.source_runner_entries)?;
+    if list.border().is_none() {
+        if list.messages.is_empty() {
+            return Err(CheckError::NewestMismatch);
+        }
+        let mut edits = list.view.iter().flat_map(|view| &view.edits);
+        if edits.any(|edit| matches!(edit.op, EditOp::Cut { .. })) {
+            return Err(CheckError::CutWithoutBorder);
+        }
+    }
     let mut destination = list.sealed_through.ordinal;
     let mut mids = HashSet::from([list.sealed_through.mid.as_str()]);
     let mut source = (

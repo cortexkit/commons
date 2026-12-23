@@ -131,7 +131,14 @@ fn sealed_history_parts_coverage_and_bounds() {
         Err(PartsError::First { index: 2 }),
         "bad-gap.json"
     );
-    assert_eq!(check_parts(&[]), Err(PartsError::Length));
+    // Nothing is closed yet. After parts, an empty list would lose them.
+    assert_eq!(check_parts(&[]), Ok(()));
+    assert_eq!(check_successor(&[], &[]), Ok(()));
+    assert_eq!(check_successor(&[], &parts), Ok(()));
+    assert_eq!(
+        check_successor(&parts, &[]),
+        Err(SuccessorError::Removed { index: 0 })
+    );
     assert_eq!(
         check_parts(&vec![parts[0].clone(); 257]),
         Err(PartsError::Length)
@@ -348,6 +355,29 @@ fn sealed_history_package_bytes_and_border() {
         decoded.finish().unwrap();
         assert_eq!(writer.finish().unwrap(), bytes, "{name}");
     }
+    // A young chat: no part, so the package begins with message 1.
+    let young = |ordinal: u64| {
+        let mut value: Value =
+            serde_json::from_str(sample("export-package.jsonl").lines().next().unwrap()).unwrap();
+        value["sealed"]["parts"] = json!([]);
+        value.as_object_mut().unwrap().remove("tag_floor");
+        value["through"] = json!({"mid": "msg-first", "source_entry": 1});
+        value["entries"] = json!(1);
+        value["media"] = json!({"count": 0, "bytes": 0});
+        let entry = json!({"source_entry": ordinal, "source_mid": "msg-first", "role": "user", "parts": []});
+        format!("{value}\n{entry}\n")
+    };
+    let first = young(1);
+    let mut decoded = Decoder::new(first.as_bytes()).unwrap();
+    assert!(decoded.header().sealed.as_ref().unwrap().parts.is_empty());
+    assert_eq!(decoded.next_entry().unwrap().unwrap().entry.source_entry, 1);
+    assert!(decoded.next_entry().unwrap().is_none());
+    decoded.finish().unwrap();
+    let mut decoded = Decoder::new(young(0).leak().as_bytes()).unwrap();
+    assert_eq!(
+        decoded.next_entry().unwrap_err().reason,
+        ErrorReason::EntryOrder
+    );
     let too_early = sample("export-package.jsonl").replace(
         "\"source_entry\":1651,\"source_mid\"",
         "\"source_entry\":1650,\"source_mid\"",

@@ -192,6 +192,7 @@ A runner may keep the closed messages of a session in sealed parts and leave the
 | SH6 | Without such a move, a cut may still go back before `sealed_through`. The runner then takes the entries after the new cut back into use, and the next notice and Setup carry the smaller value, or none. SH4 applies in the other direction: those entries have their earlier kind of part ids again. |
 | SH7 | A move with sealed history hands the provider a list of version 2 (W5.9), through MV8's pages. Everything the provider stored up to the border keeps its ordinal and mid; only the session's name changes. MV4's map covers only the entries after the border, and MV6's checkpoint is the highest number the model has seen, as before. |
 | SH8 | Such a move needs no summary of its own. The entries in use keep the reductions that the source's applied view already has: the list carries that view, and the provider carries its edits over to the new part ids. An edit it can't carry over exactly leaves the original part in place, and the provider's answer counts it. |
+| SH9 | A chat of which nothing is sealed yet moves the same way: its list has no `sealed_through` and holds every entry. The provider still answers a first view, with a cut only where a summary exists already. |
 
 # Part B: wire reference
 
@@ -1188,7 +1189,7 @@ The bytes MV8 serves for a move with sealed history (SH7) are one UTF-8 JSON obj
 | Field | Type | Meaning |
 |---|---|---|
 | `list_version` | integer | `2`. Any other value is refused. |
-| `sealed_through` | `SealedThrough` | `{ordinal, mid, tag_checkpoint}`: the border. |
+| `sealed_through` | `SealedThrough`, optional | `{ordinal, mid, tag_checkpoint}`: the border. Absent when nothing of the chat is sealed yet; it is never sent with ordinal 0. |
 | `session` | `SessionRef` | `{runner, harness, session}`: the destination. |
 | `source_harness`, `source_session` | string | The session the chat leaves. The runner of the source isn't named, because nothing depends on it. |
 | `source_runner_entries` | boolean | Always `true`: `messages` carries the destination's own entries. Any other value is refused. |
@@ -1212,14 +1213,15 @@ One row:
 
 Rules, checked by `move_list::check` in this crate:
 
-1. The first row's `entry.ordinal` is the border's ordinal + 1, and each next one is one higher.
-2. A source entry is listed in every row that took something from it, always with the same `mid`. Read row by row, the source ordinals never go down and never jump: the first is the border's ordinal + 1, each next one is the same (only in a later row, never twice in one row) or one higher, and the last entry is `source_newest`. Anything else is `source_incomplete`, never "nothing to carry". Rows without `source` may stand anywhere, and mean that the destination added them. A row whose own compact form has no parts, because it only holds results that joined their calls' parts in an earlier row, still lists the source entry they came from, with empty `parts`.
+1. The first row's `entry.ordinal` is the border's ordinal + 1, or 1 without a border, and each next one is one higher.
+2. A source entry is listed in every row that took something from it, always with the same `mid`. Read row by row, the source ordinals never go down and never jump: the first is the border's ordinal + 1 (1 without a border), each next one is the same (only in a later row, never twice in one row) or one higher, and the last entry is `source_newest`. Anything else is `source_incomplete`, never "nothing to carry". Rows without `source` may stand anywhere, and mean that the destination added them. A row whose own compact form has no parts, because it only holds results that joined their calls' parts in an earlier row, still lists the source entry they came from, with empty `parts`.
 3. Every `to` names a part of the same row's `entry`, and no destination part is named by two source parts. A source part is listed once in a row. It is listed in several rows only when it became parts in each of them, for example a text part that was split in two. An attachment's `to` names attachments of the parts that its own source part's `to` names, not parts of the entry.
 4. A part without any counterpart is listed once, with an empty `to`, in the first row that lists its entry. A source entry without any destination row is listed in the row before it, or in the first row if there is none, with an empty `to` for each of its parts. A reader also accepts such an entry alone in a row, because it can't tell it from an entry whose row exists and whose parts all have no counterpart.
 5. No `mid` in `messages` repeats another one in the list or the border's.
 6. `newest` names the last row's `ordinal` and `mid`, or the border's when `messages` is empty. Its digest can't be checked from the list.
+7. Without a border `messages` holds the whole chat and isn't empty. `view` still stands in the list when the source applies one, because it can drop tool results long before anything is summarized, but it holds no cut: a cut means that something is closed, and then the list needs a border. Otherwise the list is `list_unreadable`.
 
-What the list can't show is checked by the side that knows it: the source guarantees that the list ends at its newest entry, that every source part is listed, and that entries without a destination row are attached as rule 4 says. The destination guarantees that no `mid` exists before the border (runner contract, `sealed_history.unique_mids`).
+What the list can't show is checked by the side that knows it: the source guarantees that the list ends at its newest entry, that every source part is listed, and that entries without a destination row are attached as rule 4 says. The destination guarantees that no `mid` exists before the border (runner contract, `sealed_history.unique_mids`). A coordinator never installs a list without a border for a chat that already moved with one (runner contract, `sealed_history.successor`).
 
 **What the provider refuses before anything is written.** The coordinator shows these names as they are, and the source session stays in place:
 

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.6
+
+- A move list of a chat of which nothing is sealed yet leaves `sealed_through` out and holds every entry (W5.9, rule 7; SH9). `MoveList::border` answers `None` for it, and `MoveList::without_border` builds one. A view with a cut in such a list is refused as `list_unreadable` (`CheckError::CutWithoutBorder`).
+
 ## 0.5.5
 
 - Setup and notices can report the last entry served with sealed part ids.
