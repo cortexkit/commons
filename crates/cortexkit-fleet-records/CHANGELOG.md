@@ -3,10 +3,12 @@
 ## 0.2.2
 
 - One device signature can cover the 2 to 32 grants of one card
-  (`fleet-signature-list/v1`), so a person checks once and not once per
+  (`signature-list/v1`), so a person checks once and not once per
   permission. The container carries the list as the optional member
-  `record_digests`; `verify` reads both forms. `list_signing_input` builds the
-  text to sign and `encode_list_container` the container. A single grant,
+  `digests`; `verify` reads both forms. `list_signing_input` builds the
+  text to sign and `encode_list_container` the container. The list can also hold
+  the digest of another document that the same card approves;
+  `verify_list` checks it for its reader. A single grant,
   revokes, settings and results are unchanged.
 - Earlier versions refuse such a container. Update every reader before anything
   signs a list.
