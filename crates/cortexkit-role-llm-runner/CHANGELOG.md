@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.10.58
+
+- §9.31.6: in `session.entries`, a closed row's `delivered` list carries only
+  `sender` and `text`. `send_id`, `forms` and `template` are absent there, and
+  the part's digest is that of the shorter form (`sealed_history.rides`).
+
 ## 0.10.57
 
 - Add wire types and checks for sealed history, so a harness move can leave
