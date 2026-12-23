@@ -1260,6 +1260,9 @@ pub struct ProjectionFacts<'a> {
     /// Prefer the keys from part digests to the envelope's `part_keys`.
     /// Without these, the projection uses the profile's default keys.
     pub part_keys: Option<&'a [String]>,
+    /// A reply's host-stored thinking from `ReadMessage::thinking`, only on a
+    /// `gemini-steps` entry of kind `model` (CONTRACT §4.2, §4.7).
+    pub thinking: Option<&'a crate::read::Thinking>,
 }
 
 impl<'a> ProjectionFacts<'a> {
@@ -1283,6 +1286,12 @@ impl<'a> ProjectionFacts<'a> {
         self
     }
 
+    /// Hand the entry's `thinking` display fact to the projection.
+    pub fn with_thinking(mut self, fact: &'a crate::read::Thinking) -> Self {
+        self.thinking = Some(fact);
+        self
+    }
+
     pub fn check(&self) -> Result<(), &'static str> {
         attribution::check_host_frames(
             self.attribution.is_some(),
@@ -1302,6 +1311,21 @@ pub fn project_with_facts(
     facts: &ProjectionFacts<'_>,
 ) -> Result<DisplayRow, ProjectionError> {
     facts.check().map_err(ProjectionError::new)?;
+    if let Some(thinking) = facts.thinking {
+        if profile != GEMINI_STEPS {
+            return Err(ProjectionError::new(
+                "thinking is only projected on gemini-steps bodies",
+            ));
+        }
+        if body.get("kind").and_then(Value::as_str) != Some("model") {
+            return Err(ProjectionError::new(
+                "thinking is only projected on a gemini-steps model step",
+            ));
+        }
+        if thinking.text.is_empty() {
+            return Err(ProjectionError::new("thinking text must not be empty"));
+        }
+    }
     let frames = facts
         .host_frames
         .or_else(|| facts.host_frame.map(std::slice::from_ref));
@@ -1310,6 +1334,7 @@ pub fn project_with_facts(
             if facts.host_frame.is_some() {
                 row.host_frame = row.host_frames.take().and_then(|mut frames| frames.pop());
             }
+            prepend_thinking(&mut row, facts.thinking);
             return Ok(row);
         }
     }
@@ -1357,7 +1382,20 @@ pub fn project_with_facts(
             }
         }
     }
+    prepend_thinking(&mut row, facts.thinking);
     Ok(row)
+}
+
+/// Lead a `gemini-steps` `model` row with the fact's reasoning part. The
+/// projected parts keep their keys, `text` joins only text parts, and reasoning
+/// text is uncut by `limits` exactly as stored reasoning parts are.
+fn prepend_thinking(row: &mut DisplayRow, thinking: Option<&crate::read::Thinking>) {
+    if let Some(fact) = thinking {
+        row.parts.insert(
+            0,
+            DisplayPart::Reasoning(TextPart::new(fact.part.clone(), fact.text.clone())),
+        );
+    }
 }
 
 fn stored_content<'a>(profile: &str, body: &'a Value) -> Option<Cow<'a, Value>> {

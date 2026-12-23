@@ -143,10 +143,14 @@ fn facts_move_from_one_read_row_to_another() {
         assert_eq!(moved, own);
     }
 
-    // Digests, part keys and originals alone aren't facts.
+    // Digests, part keys, originals and thinking alone aren't facts.
     let mut bare = ReadMessage::new(1, "msg-1", json!({})).with_role("user");
     bare.part_keys = Some(vec!["0".into()]);
     bare.originals = Some(Vec::new());
+    bare.thinking = Some(cortexkit_role_llm_runner::read::Thinking::new(
+        "thought",
+        "An invented thought.",
+    ));
     assert_eq!(EntryFacts::from_read(bare), None);
 }
 

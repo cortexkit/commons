@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.19.65
+
+- Require `cortexkit-role-llm-runner` 0.10.61. Check the `thinking` display fact
+  of `gemini-steps` `model` replies: served only with `include_display_facts`,
+  only on a `gemini-steps` `model` entry, with non-empty `text` and a `part` key
+  that no stored part uses, `session.history` display rows matching the
+  projection of the raw and read entries with their facts (without limits and
+  with the apps' limits), and unchanged message, digests and part keys. The new
+  cases are `read_display_facts_thinking_opt_in`,
+  `read_display_facts_thinking_model_only`,
+  `read_display_facts_thinking_non_empty`,
+  `read_display_facts_thinking_part_key`,
+  `read_display_facts_thinking_projection` and
+  `read_display_facts_thinking_identity`; the rules that need a served
+  `thinking` fact are `Inapplicable` when a runner serves none.
+  `read_display_facts_default_absent` and `read_display_facts_opt_in_envelope`
+  also cover `thinking`, and `display_row_is_the_profile_projection` projects
+  raw entries with their `thinking` fact.
+
 ## 0.19.64
 
 - Built with cortexkit-role-llm-runner 0.10.60. No new check.

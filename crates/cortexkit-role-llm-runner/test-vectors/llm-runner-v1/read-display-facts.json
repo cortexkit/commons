@@ -176,6 +176,44 @@
     "history_version": 1,
     "incarnation": "log-1"
   },
+  "thinking_page": {
+    "messages": [{
+      "ordinal": 3,
+      "mid": "m3",
+      "message": {
+        "id": "step-3",
+        "kind": "model",
+        "role": "model",
+        "parts": [
+          {"text": "The sample door is blue."},
+          {"functionCall": {"id": "call-blue-1", "name": "sample_paint", "args": {"colour": "blue"}}}
+        ],
+        "status": 3,
+        "createdAt": 1797287655469,
+        "finishedAt": 1797287655516,
+        "stopReason": 2,
+        "toolCallId": "",
+        "toolName": "",
+        "trajectoryId": ""
+      },
+      "role": "assistant",
+      "written_at": 1797287655469,
+      "completed_at": 1797287655516,
+      "part_keys": ["0", "1"],
+      "thinking": {"part": "thought", "text": "An invented thought about a blue door."}
+    }],
+    "history_version": 1,
+    "incarnation": "log-1"
+  },
+  "thinking_row": {
+    "role": "assistant",
+    "text": "The sample door is blue.",
+    "parts": [
+      {"type": "reasoning", "part": "thought", "text": "An invented thought about a blue door."},
+      {"type": "text", "part": "0", "text": "The sample door is blue."},
+      {"type": "tool_call", "part": "1", "tool_call_id": "call-blue-1", "name": "sample_paint", "arguments": "{\"colour\":\"blue\"}"}
+    ]
+  },
   "undeclared_refusal": {
     "code": "invalid_params",
     "detail": {
