@@ -682,6 +682,21 @@ pub struct ReadMessage {
     /// with [`Self::check_reply_model`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reply_model: Option<ReplyModel>,
+    /// Provisional id under which this message was streamed before its host
+    /// named it, only with `include_display_facts` on a runner declaring
+    /// `live_ids` (CONTRACT §4.2). Absent makes no claim. It joins a reader's
+    /// live words to the stored message and is never accepted in place of `mid`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub live_id: Option<String>,
+    /// The sent messages that the host wrote into this one stored user message,
+    /// each with the exact range of its words (CONTRACT §4.2). The entry's own
+    /// `sender`, `send_id`, `client_message_id`, `speaks_for` and `notice` name
+    /// the one that was handed over first. Served only with
+    /// `include_display_facts` on a runner declaring `message_senders`. Empty
+    /// means absent; a served list has at least two items. Outside stored bytes
+    /// and digests; validate with [`Self::check_joined_sends`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub joined_sends: Vec<JoinedSend>,
     /// Recorded authorship of an entry the runner wrote itself. Served only
     /// with `include_display_facts`, beside the raw body and outside all digests.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -877,6 +892,10 @@ struct ReadMessageFields {
     model_fallback: Option<crate::display::ModelFallback>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     reply_model: Option<ReplyModel>,
+    #[serde(default, deserialize_with = "crate::live::deserialize_live_id")]
+    live_id: Option<String>,
+    #[serde(default, deserialize_with = "deserialize_joined_sends")]
+    joined_sends: Vec<JoinedSend>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     runner_entry: Option<crate::display::RunnerEntry>,
     #[serde(default)]
@@ -1005,6 +1024,239 @@ impl PartOrder {
             order,
         }
     }
+}
+
+/// One of several sent messages that a host wrote into one stored user message
+/// (`CONTRACT.md` §4.2, `joined_sends`). A reader draws each item as a message
+/// of its own.
+///
+/// `part` is the zero-based stored top-level part, and `start..end` the UTF-8
+/// byte range of this send's exact words in that part's text. The other members
+/// have the meaning of the entry's own members of the same name, and decode like
+/// them: an id that the entry's own member accepts never costs a reader the page.
+/// [`ReadMessage::check_joined_sends`] validates the ids too, and everything
+/// that needs the whole list or the stored text.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(try_from = "JoinedSendWire")]
+#[non_exhaustive]
+pub struct JoinedSend {
+    pub part: u32,
+    /// First byte of the words.
+    pub start: u64,
+    /// The byte after the last one of the words.
+    pub end: u64,
+    /// The attested module id of whoever sent this message, in the form of the
+    /// entry's own [`ReadMessage::sender`]. Never empty.
+    pub sender: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub send_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub client_message_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub speaks_for: Option<crate::message_marks::SpeaksFor>,
+    /// Positive automatic-message mark; false is absent on the wire.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub notice: bool,
+}
+
+#[derive(Deserialize)]
+struct JoinedSendWire {
+    part: u32,
+    start: u64,
+    end: u64,
+    sender: String,
+    #[serde(default)]
+    send_id: Option<String>,
+    #[serde(default)]
+    client_message_id: Option<String>,
+    #[serde(default)]
+    speaks_for: Option<crate::message_marks::SpeaksFor>,
+    #[serde(default)]
+    notice: bool,
+}
+
+impl TryFrom<JoinedSendWire> for JoinedSend {
+    type Error = &'static str;
+
+    fn try_from(wire: JoinedSendWire) -> Result<Self, Self::Error> {
+        let item = Self {
+            part: wire.part,
+            start: wire.start,
+            end: wire.end,
+            sender: wire.sender,
+            send_id: wire.send_id,
+            client_message_id: wire.client_message_id,
+            speaks_for: wire.speaks_for,
+            notice: wire.notice,
+        };
+        item.check_decoded()?;
+        Ok(item)
+    }
+}
+
+impl JoinedSend {
+    pub fn new(part: u32, start: u64, end: u64, sender: impl Into<String>) -> Self {
+        Self {
+            part,
+            start,
+            end,
+            sender: sender.into(),
+            send_id: None,
+            client_message_id: None,
+            speaks_for: None,
+            notice: false,
+        }
+    }
+
+    pub fn with_send_id(mut self, send_id: impl Into<String>) -> Self {
+        self.send_id = Some(send_id.into());
+        self
+    }
+
+    pub fn with_client_message_id(mut self, client_message_id: impl Into<String>) -> Self {
+        self.client_message_id = Some(client_message_id.into());
+        self
+    }
+
+    pub fn with_speaks_for(mut self, speaks_for: crate::message_marks::SpeaksFor) -> Self {
+        self.speaks_for = Some(speaks_for);
+        self
+    }
+
+    pub fn with_notice(mut self, notice: bool) -> Self {
+        self.notice = notice;
+        self
+    }
+
+    /// This send's words in `part_text`, the whole stored text of `part`.
+    /// `None` when the range is empty, reaches outside the text or cuts a
+    /// character. For a display row, whose text can lack a host frame or a relay
+    /// header, use [`crate::display::DisplayRow::joined_send_words`].
+    pub fn words<'a>(&self, part_text: &'a str) -> Option<&'a str> {
+        if self.start >= self.end {
+            return None;
+        }
+        part_text.get(usize::try_from(self.start).ok()?..usize::try_from(self.end).ok()?)
+    }
+
+    /// What decoding refuses in one item, beyond missing members and wrong types.
+    fn check_decoded(&self) -> Result<(), &'static str> {
+        if self.start >= self.end {
+            return Err("joined_sends range must not be empty");
+        }
+        if self.sender.is_empty() {
+            return Err("joined_sends.sender must not be empty");
+        }
+        Ok(())
+    }
+
+    /// Check what this item shows on its own, without its list or the stored
+    /// text, including the form of its ids.
+    pub fn check(&self) -> Result<(), &'static str> {
+        self.check_decoded()?;
+        if self.send_id.as_deref() == Some("") {
+            return Err("joined_sends.send_id must not be empty");
+        }
+        if self
+            .client_message_id
+            .as_deref()
+            .is_some_and(|id| !crate::display::client_message_id_valid(id))
+        {
+            return Err("joined_sends.client_message_id must be 1-64 characters of [A-Za-z0-9_-]");
+        }
+        if let Some(speaker) = &self.speaks_for {
+            if !crate::message_marks::agent_id_valid(&speaker.agent_id) {
+                return Err("joined_sends.speaks_for.agent_id must be 1-128 printable ASCII bytes");
+            }
+            if speaker
+                .name
+                .as_deref()
+                .is_some_and(|name| !crate::message_marks::agent_name_valid(name))
+            {
+                return Err("joined_sends.speaks_for.name must be 1-64 printable ASCII bytes");
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Check the items and their order. An empty list makes no claim.
+pub(crate) fn check_joined_list(items: &[JoinedSend]) -> Result<(), &'static str> {
+    if items.len() == 1 {
+        return Err("joined_sends must have at least two items");
+    }
+    for item in items {
+        item.check_decoded()?;
+    }
+    for pair in items.windows(2) {
+        if (pair[0].part, pair[0].start) > (pair[1].part, pair[1].start) {
+            return Err("joined_sends must be ordered by part, then start");
+        }
+        if pair[0].part == pair[1].part && pair[1].start < pair[0].end {
+            return Err("joined_sends ranges must not overlap");
+        }
+    }
+    Ok(())
+}
+
+/// Check a list against its message: the role, the text of every top-level part
+/// (`None` for a part without text) and the entry's host frames. Frames count by
+/// their recorded bytes, so the rule also holds for a code this version doesn't know.
+pub(crate) fn check_joined_ranges<T: AsRef<str>>(
+    items: &[JoinedSend],
+    role: &str,
+    part_texts: &[Option<T>],
+    frames: &[crate::attribution::HostFrame],
+) -> Result<(), &'static str> {
+    if items.is_empty() {
+        return Ok(());
+    }
+    check_joined_list(items)?;
+    if role != role::USER {
+        return Err("joined_sends are allowed only on a user entry");
+    }
+    let text = |part: u32| {
+        part_texts
+            .get(part as usize)
+            .and_then(Option::as_ref)
+            .map(T::as_ref)
+            .ok_or("joined_sends must name a stored text part")
+    };
+    for item in items {
+        let text = text(item.part)?;
+        if item.end > text.len() as u64 {
+            return Err("joined_sends range reaches past the text of its part");
+        }
+        if item.words(text).is_none() {
+            return Err("joined_sends range must start and end between characters");
+        }
+    }
+    for frame in frames {
+        let mut framed = items.iter().filter(|item| item.part == frame.part);
+        let (Some(item), None) = (framed.next(), framed.next()) else {
+            return Err("joined_sends must have exactly one item for a part with a host frame");
+        };
+        let length = text(frame.part)?.len() as u64;
+        if item.start != u64::from(frame.head_bytes)
+            || length.checked_sub(u64::from(frame.tail_bytes)) != Some(item.end)
+        {
+            return Err("joined_sends must cover exactly the words inside a host frame");
+        }
+    }
+    Ok(())
+}
+
+pub(crate) fn deserialize_joined_sends<'de, D: Deserializer<'de>>(
+    d: D,
+) -> Result<Vec<JoinedSend>, D::Error> {
+    let items = Vec::deserialize(d)?;
+    if items.is_empty() {
+        return Err(serde::de::Error::custom(
+            "joined_sends must have at least two items",
+        ));
+    }
+    check_joined_list(&items).map_err(serde::de::Error::custom)?;
+    Ok(items)
 }
 
 /// A notice beside its carrying message, not a stored content part.
@@ -1329,6 +1581,63 @@ impl ReadMessage {
         Ok(())
     }
 
+    /// Attach the provisional id this message was streamed under
+    /// (`CONTRACT.md` §4.2). [`crate::live::validate_live_id`] gives its form.
+    pub fn with_live_id(mut self, live_id: impl Into<String>) -> Self {
+        self.live_id = Some(live_id.into());
+        self
+    }
+
+    /// Attach the sends that the host joined into this stored message
+    /// (`CONTRACT.md` §4.2), from the runner's own intake record. Without the
+    /// exact words of every one of them, attach none.
+    pub fn with_joined_sends(mut self, joined_sends: Vec<JoinedSend>) -> Self {
+        self.joined_sends = joined_sends;
+        self
+    }
+
+    /// Validate `joined_sends` against the known role, this entry's `role` when
+    /// served, and the text of every stored top-level part, in stored order
+    /// (`None` for a part without text). The opaque body can't supply the texts:
+    /// [`crate::display::stored_part_texts`] takes them out of a body of a known
+    /// profile. An empty list makes no claim.
+    ///
+    /// Checks each item, their number and order, that no ranges overlap, that
+    /// each range holds whole characters of its part's text, that a part with a
+    /// host frame has exactly one item with exactly the framed words, and that
+    /// the entry's own `sender`, `send_id`, `client_message_id`, `speaks_for`
+    /// and `notice` are together those of an item. They name the one that was
+    /// handed over first. The list doesn't record that order, so a wrong choice
+    /// among the items isn't found here.
+    pub fn check_joined_sends<T: AsRef<str>>(
+        &self,
+        role: &str,
+        part_texts: &[Option<T>],
+    ) -> Result<(), &'static str> {
+        if self.joined_sends.is_empty() {
+            return Ok(());
+        }
+        for item in &self.joined_sends {
+            item.check()?;
+        }
+        let role = self
+            .role
+            .as_deref()
+            .filter(|served| *served != role::USER)
+            .unwrap_or(role);
+        check_joined_ranges(&self.joined_sends, role, part_texts, self.host_frames())?;
+        if !self.joined_sends.iter().any(|item| {
+            self.sender.as_ref() == Some(&item.sender)
+                && self.send_id == item.send_id
+                && self.client_message_id == item.client_message_id
+                && self.speaks_for == item.speaks_for
+                && self.notice == item.notice
+        }) {
+            return Err("the entry's own send members must name one of its joined_sends");
+        }
+        Ok(())
+    }
+
     /// Name the files of a closed row (§9.31).
     pub fn with_file_names(mut self, file_names: Vec<FileName>) -> Self {
         self.file_names = file_names;
@@ -1552,6 +1861,8 @@ impl ReadMessage {
             part_orders: Vec::new(),
             model_fallback: None,
             reply_model: None,
+            live_id: None,
+            joined_sends: Vec::new(),
             runner_entry: None,
             file_names: Vec::new(),
             display_reasoning: Vec::new(),

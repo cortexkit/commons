@@ -702,6 +702,7 @@ impl Module {
             if let Some(sender) = message.sender.as_ref().filter(|_| row.role == "user") {
                 row = row.with_sender(sender);
             }
+            self.add_joined_facts_to_row(session, message, &entry.message, &mut row);
         }
         let affected = !defects.message_senders_join_only
             || sess.messages.iter().any(|message| {

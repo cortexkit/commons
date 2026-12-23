@@ -445,6 +445,10 @@ impl Module {
         if request.form() == cortexkit_role_llm_runner::history::HistoryForm::Display {
             return self.display_reply(session, sess, &page, request.limits.as_ref());
         }
-        respond(page)
+        let mut reply = respond(page);
+        if let Reply::Response(page) = &mut reply {
+            self.leak_into_raw_history(session, page);
+        }
+        reply
     }
 }

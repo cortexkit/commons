@@ -192,6 +192,30 @@
     "history_version": 1,
     "incarnation": "log-1"
   },
+  "live_id_page": {
+    "messages": [
+      {
+        "ordinal": 3,
+        "mid": "m2",
+        "message": {
+          "role": "assistant",
+          "content": [
+            {"type": "text", "text": "An invented answer."},
+            {
+              "type": "redacted_reasoning",
+              "provider_format": "open_ai_responses",
+              "data": "{\"type\":\"reasoning\",\"summary\":[{\"type\":\"summary_text\",\"text\":\"An invented summary.\"}],\"encrypted_content\":\"invented-opaque-bytes\"}"
+            }
+          ]
+        },
+        "role": "assistant",
+        "written_at": 100,
+        "live_id": "live-7f3a"
+      }
+    ],
+    "history_version": 1,
+    "incarnation": "log-1"
+  },
   "display_reasoning_page": {
     "messages": [{
       "ordinal": 3,

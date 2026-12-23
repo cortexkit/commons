@@ -416,6 +416,9 @@ opaque part keys come from the served envelope, not a reader's invented index.
 | `read_display_facts_display_reasoning_before_bound` | Serve `before` past the stored part count when `part_keys` or `part_digests` is served. Inapplicable when no blocks or no keys are served. |
 | `read_display_facts_display_reasoning_projection` | Put a block in the wrong place on a `session.history` display row (or omit it), disagreeing with `project_with_facts` with `ProjectionFacts::with_display_reasoning` of the raw or read entry, without limits or with `APP_LIMITS`. Inapplicable when no blocks are served. |
 | `read_display_facts_display_reasoning_identity` | Change `message` bytes, `digest`, `part_digests`, `part_keys` or `history_version` between default and opted-in reads when `display_reasoning` is served. Inapplicable when no blocks are served. |
+| `read_display_facts_live_id` | Serve a malformed `live_id`, a stored `mid` as one, the same one on two messages, one that a later read loses, or any without declaring `live_ids`. A runner that serves none passes. |
+| `read_display_facts_joined_sends` | Serve a `joined_sends` list that breaks a rule of `CONTRACT.md` §4.2 (`ReadMessage::check_joined_sends`), or any without declaring `message_senders`. A runner that serves none passes. Inapplicable when a list is served and the adapter names no shared serializer profile, because the ranges need the texts of the parts. |
+| `read_display_facts_live_id_and_joined_sends_on_rows` | Serve a display row whose `live_id` or `joined_sends` differ from the opted-in read entry, or that doesn't hold the words of every item, or serve either member on raw `session.history`. |
 | `session_retention_release_expect_current` | On a runner declaring `release_expect`, refuse a release whose `expect` equals a fresh head, or answer `pending` without `released` on the head. |
 | `session_retention_release_expect_revision_changed` | Release despite a send after the head read (only `last_ordinal` differs), another incarnation or history_version, or an `expect` without `last_ordinal` on a written transcript; name another code, omit or change `detail.head` from a fresh head read, or record a release while refusing. |
 | `session_retention_release_expect_run_active` | Release a matching head while a send is queued or a held run is active, name another `detail.state`, or record a release while refusing. Paused runs are not exercised. |
@@ -504,6 +507,12 @@ it is checked on opted-in reads for value validity (decode) and an assistant rol
 never served without the opt-in, and checked against matched display rows' roles.
 A runner that never sends `reply_model` passes all three cases; its absence means
 unknown.
+
+`live_id` and `joined_sends` have three cases of their own, and
+`read_display_facts_default_absent` refuses both on a default read. The kit can't
+make a host join sends or name a message late, so the cases check only what the
+runner serves for one prompt and one reply. A runner whose host does either adds
+its own test for that situation with `ReadMessage::check_joined_sends`.
 These cases observe public wire replies, not storage. The scoped-start case
 checks that refusal leaves no visible session. The frozen-plan cases check
 that refusal leaves the existing session's head, history and baseline

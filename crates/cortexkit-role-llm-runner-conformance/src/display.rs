@@ -442,6 +442,9 @@ pub(crate) fn check_row_against_projection(
     expected.sender = shown.sender.clone();
     // Fallback facts come from durable runner knowledge, not projection.
     expected.model_fallback = shown.model_fallback.clone();
+    // So do these two. A case of their own compares them with the read entry.
+    expected.live_id = shown.live_id.clone();
+    expected.joined_sends = shown.joined_sends.clone();
     // The rich-UI catalog is selected when the run is admitted, and
     // output references capture the request that wrote the entry.
     // Neither identity is in the native body; dedicated cases check them.

@@ -12127,6 +12127,126 @@ async fn reply_model_default_leak_fails_by_name() {
         .contains("opt-in changed other envelope members"));
 }
 
+const LIVE_ID_CASE: &str = "read_display_facts_live_id";
+const JOINED_SENDS_CASE: &str = "read_display_facts_joined_sends";
+const JOINED_ROWS_CASE: &str = "read_display_facts_live_id_and_joined_sends_on_rows";
+
+fn joining(mode: Option<&'static str>) -> FakeSubject {
+    let mut subject = displaying(Defects {
+        joined_sends: mode,
+        declare_message_senders: true,
+        ..Defects::default()
+    });
+    subject
+        .capabilities
+        .extend([Capability::ReadDisplayFacts, Capability::LiveIds]);
+    subject
+}
+
+#[tokio::test]
+async fn joined_sends_and_live_id_absent_or_right_pass_every_case() {
+    for mode in [None, Some("valid")] {
+        for profile in ["anthropic", "pi", "opencode-v2", "gemini-steps"] {
+            let mut subject = joining(mode);
+            subject.defects.display_pi_profile = profile == "pi";
+            subject.defects.display_opencode_v2_profile = profile == "opencode-v2";
+            subject.defects.display_gemini_steps_profile = profile == "gemini-steps";
+            let report = run(&subject).await;
+            for name in [
+                LIVE_ID_CASE,
+                JOINED_SENDS_CASE,
+                JOINED_ROWS_CASE,
+                "read_display_facts_opt_in_envelope",
+                "read_display_facts_default_absent",
+                "display_row_is_the_profile_projection",
+            ] {
+                assert_feature_passed(&report, name);
+            }
+            // The fake's bodies of the other profiles don't keep every scripted
+            // tool argument, which unrelated display cases need.
+            if profile == "anthropic" {
+                assert_none_failed_but(&report, &[]);
+            }
+        }
+    }
+}
+
+#[tokio::test]
+async fn joined_sends_and_live_id_absent_need_neither_group() {
+    let mut subject = displaying(Defects::default());
+    subject.capabilities.insert(Capability::ReadDisplayFacts);
+    let report = run(&subject).await;
+    for name in [LIVE_ID_CASE, JOINED_SENDS_CASE, JOINED_ROWS_CASE] {
+        assert_feature_passed(&report, name);
+    }
+    assert_none_failed_but(&report, &[]);
+}
+
+#[tokio::test]
+async fn joined_sends_and_live_id_faults_fail_exactly_their_case() {
+    for (mode, case, says) in [
+        ("live_id_bad_form", LIVE_ID_CASE, "0x21"),
+        ("live_id_is_mid", LIVE_ID_CASE, "is the mid of a stored"),
+        ("live_id_repeated", LIVE_ID_CASE, "carry the same live_id"),
+        ("live_id_lost_later", LIVE_ID_CASE, "lost or changed"),
+        ("overlap", JOINED_SENDS_CASE, "must not overlap"),
+        ("one_item", JOINED_SENDS_CASE, "at least two items"),
+        ("past_text", JOINED_SENDS_CASE, "past the text"),
+        ("not_user", JOINED_SENDS_CASE, "only on a user entry"),
+        ("names_no_send", JOINED_SENDS_CASE, "must name one"),
+        ("row_drops_live_id", JOINED_ROWS_CASE, "live_id of"),
+        (
+            "row_drops_joined_sends",
+            JOINED_ROWS_CASE,
+            "joined_sends of",
+        ),
+        ("row_other_range", JOINED_ROWS_CASE, "joined_sends of"),
+        ("row_other_text", JOINED_ROWS_CASE, "doesn't hold the words"),
+        ("raw_history_leak", JOINED_ROWS_CASE, "raw session.history"),
+        (
+            "default_leak",
+            "read_display_facts_default_absent",
+            "without opt-in",
+        ),
+    ] {
+        let report = run(&joining(Some(mode))).await;
+        let reason = failed(&report, case);
+        assert!(reason.contains(says), "{mode}: {reason}");
+        assert_none_failed_but(&report, &[case]);
+    }
+}
+
+#[tokio::test]
+async fn joined_sends_and_live_id_undeclared_fail_exactly_their_case() {
+    // These two modes serve right facts, but only in the session of one case.
+    let mut subject = joining(Some("live_id_undeclared"));
+    subject.capabilities.remove(&Capability::LiveIds);
+    let report = run(&subject).await;
+    assert!(failed(&report, LIVE_ID_CASE).contains("does not declare live_ids"));
+    assert_none_failed_but(&report, &[LIVE_ID_CASE]);
+
+    let mut subject = joining(Some("joined_undeclared"));
+    subject.defects.declare_message_senders = false;
+    let report = run(&subject).await;
+    assert!(failed(&report, JOINED_SENDS_CASE).contains("does not declare message_senders"));
+    assert_none_failed_but(&report, &[JOINED_SENDS_CASE]);
+}
+
+#[tokio::test]
+async fn joined_sends_without_a_shared_profile_are_inapplicable_by_name() {
+    let mut subject = joining(Some("valid"));
+    subject.defects.display_no_profile = true;
+    let report = run(&subject).await;
+    assert!(
+        matches!(report.outcome(JOINED_SENDS_CASE),
+            Some(CaseOutcome::Inapplicable { reason }) if reason.contains("serializer profile")),
+        "{}",
+        report.render()
+    );
+    assert_feature_passed(&report, JOINED_ROWS_CASE);
+    assert_none_failed_but(&report, &[]);
+}
+
 const TOOL_RESULT_CUT_CASES: &[&str] = &[
     "tool_result_cut_over_bytes",
     "tool_result_cut_note_starts_its_line",

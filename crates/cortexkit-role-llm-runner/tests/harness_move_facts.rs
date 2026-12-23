@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 
 use cortexkit_role_llm_runner::harness_move::{Decoder, Encoder, Entry, EntryFacts, Header};
-use cortexkit_role_llm_runner::read::{HostPart, ReadMessage, ToolTime};
+use cortexkit_role_llm_runner::read::{HostPart, JoinedSend, ReadMessage, ToolTime};
 use cortexkit_role_llm_runner::vectors::harness_move_facts::{DIR, FILES, SHA256SUMS};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -97,6 +97,7 @@ fn package_with_every_fact_round_trips() {
         "host_frames",
         "model_fallback",
         "reply_model",
+        "live_id",
         "runner_entry",
         "tool_calls",
         "reasoning_summaries",
@@ -104,6 +105,7 @@ fn package_with_every_fact_round_trips() {
         "tool_times",
         "host_parts",
         "part_orders",
+        "joined_sends",
         "file_names",
     ];
     assert_eq!(carried, all.map(String::from).into());
@@ -327,6 +329,8 @@ fn an_encoder_refuses_facts_that_no_reader_accepts() {
     };
     refused(|facts| *facts = EntryFacts::default());
     refused(|facts| facts.host_parts = vec![HostPart::new("nowhere")]);
+    refused(|facts| facts.live_id = Some("live 1".into()));
+    refused(|facts| facts.joined_sends = vec![JoinedSend::new(0, 0, 4, "chat-gateway")]);
     refused(|facts| {
         facts.tool_times = vec![ToolTime::new("call-1").with_call_carrier("Not A Module")];
     });

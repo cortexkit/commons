@@ -82,6 +82,7 @@ mod held_calls;
 mod history;
 mod history_intake;
 mod host_start;
+mod joined_sends;
 mod keep_warm;
 mod live_ids;
 mod media;
@@ -736,6 +737,9 @@ pub struct Defects {
     /// Valid `reply_model` on assistant read entries (or deliberately invalid
     /// value, role or default-read leak when named by the mode).
     pub reply_model: Option<&'static str>,
+    /// Serve `live_id` on replies and `joined_sends` on user messages, right
+    /// (`valid`) or with the fault that the mode names.
+    pub joined_sends: Option<&'static str>,
     /// Serve native bodies and display rows without naming a shared profile.
     pub display_no_profile: bool,
     /// A cut keeps exactly its bound's bytes, splitting a character and
@@ -872,6 +876,8 @@ struct World {
     routed_methods: Vec<String>,
     host_created_at: Mutex<BTreeMap<(String, String), u64>>,
     read_tool_times: Mutex<BTreeMap<String, Vec<cortexkit_role_llm_runner::read::ToolTime>>>,
+    /// Reads that served a `live_id` under the `live_id_lost_later` fault.
+    joined_reads: AtomicUsize,
     step_event_policy: cortexkit_role_llm_runner::step_events::StepEvents,
     step_publications: Mutex<
         BTreeMap<String, Vec<cortexkit_role_llm_runner_conformance::step_events::PublishedStep>>,
@@ -5890,6 +5896,7 @@ impl Module {
                         entry.reply_model = Some(display::reply_model_fact(mode));
                     }
                 }
+                self.add_joined_facts(session, m, request.include_display_facts, &mut entry);
                 if let Some(mode) = self.world.defects.part_orders {
                     if (request.include_display_facts || mode == "default_leak")
                         && m.body["role"] == "assistant"
@@ -7651,6 +7658,7 @@ impl FakeSubject {
                     routed_methods: self.routed_methods.clone(),
                     host_created_at: Mutex::new(BTreeMap::new()),
                     read_tool_times: Mutex::new(BTreeMap::new()),
+                    joined_reads: AtomicUsize::new(0),
                     step_event_policy: self.step_event_policy.clone(),
                     step_publications: Mutex::new(BTreeMap::new()),
                     held_replies: Mutex::new(BTreeMap::new()),

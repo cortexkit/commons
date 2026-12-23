@@ -130,6 +130,17 @@ pub struct DisplayRow {
     /// no claim; outside stored bytes and digests. See CONTRACT §4.7.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model_fallback: Option<ModelFallback>,
+    /// Provisional id under which this message was streamed before its host
+    /// named it, as on [`crate::read::ReadMessage::live_id`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub live_id: Option<String>,
+    /// The sends that the host wrote into this one user message, with the same
+    /// values as [`crate::read::ReadMessage::joined_sends`]. A reader draws one
+    /// message per item instead of this row's `text`. Ranges count in the stored
+    /// text, which `parts` may not show whole: get the words from
+    /// [`Self::joined_send_words`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub joined_sends: Vec<crate::read::JoinedSend>,
     /// The runner wrote this entry, as recorded when it did so. Never inferred from text.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub runner_entry: Option<RunnerEntry>,
@@ -197,6 +208,10 @@ struct DisplayRowFields {
     model: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     model_fallback: Option<ModelFallback>,
+    #[serde(default, deserialize_with = "crate::live::deserialize_live_id")]
+    live_id: Option<String>,
+    #[serde(default, deserialize_with = "crate::read::deserialize_joined_sends")]
+    joined_sends: Vec<crate::read::JoinedSend>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     runner_entry: Option<RunnerEntry>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -278,6 +293,8 @@ impl DisplayRow {
             parts,
             model: None,
             model_fallback: None,
+            live_id: None,
+            joined_sends: Vec::new(),
             runner_entry: None,
             client_message_id: None,
             sender: None,
@@ -322,6 +339,111 @@ impl DisplayRow {
             fallback.check(&self.role)?;
         }
         Ok(())
+    }
+
+    /// Attach the provisional id this message was streamed under (CONTRACT §4.2).
+    pub fn with_live_id(mut self, live_id: impl Into<String>) -> Self {
+        self.live_id = Some(live_id.into());
+        self
+    }
+
+    /// Attach the sends that the host joined into this message (CONTRACT §4.2).
+    /// [`project_with_facts`] does this too, after checking the list against the
+    /// stored body.
+    pub fn with_joined_sends(mut self, joined_sends: Vec<crate::read::JoinedSend>) -> Self {
+        self.joined_sends = joined_sends;
+        self
+    }
+
+    /// The words of each of [`Self::joined_sends`], in list order. `part_keys`
+    /// are the keys served with the row ([`DisplayEntry::part_keys`]); pass them
+    /// whenever the entry has them.
+    ///
+    /// Ranges count in the stored text. Where the row shows that text without its
+    /// host frame, the words are the whole part that keeps the stored key; where
+    /// it hides a relay header, the header's bytes are taken off the range.
+    ///
+    /// `None` when the row has no such list, or when any item's words can't be
+    /// found on it. Then draw the row's `text` as one message, so nothing is lost.
+    pub fn joined_send_words(&self, part_keys: Option<&[String]>) -> Option<Vec<&str>> {
+        if self.joined_sends.is_empty() {
+            return None;
+        }
+        let framed = self.framed_words()?;
+        let is_frame_edge = |key: &str| {
+            framed
+                .iter()
+                .any(|(_, at)| self.parts[at - 1].part() == key || self.parts[at + 1].part() == key)
+        };
+        let mut seen: HashSet<&str> = HashSet::new();
+        // A user row shows every stored part, so without served keys the row's
+        // own keys are the stored ones in order.
+        let served: Vec<&str> = match part_keys {
+            Some(keys) => keys.iter().map(String::as_str).collect(),
+            None => self.parts.iter().map(DisplayPart::part).collect(),
+        };
+        let stored_keys: Vec<&str> = served
+            .into_iter()
+            .filter(|key| !is_frame_edge(key) && seen.insert(key))
+            .collect();
+        let text_with_key = |key: &str| {
+            self.parts.iter().find_map(|part| match part {
+                DisplayPart::Text(text) if text.part == key => Some(text.text.as_str()),
+                _ => None,
+            })
+        };
+        self.joined_sends
+            .iter()
+            .map(|item| {
+                if let Some((_, at)) = framed.iter().find(|(part, _)| *part == item.part) {
+                    return match &self.parts[*at] {
+                        DisplayPart::Text(text) if !text.text.is_empty() => {
+                            Some(text.text.as_str())
+                        }
+                        _ => None,
+                    };
+                }
+                // Unless a frame was taken off, most profiles key a row's parts by
+                // index, even when the runner serves other stored keys.
+                let text = stored_keys
+                    .get(item.part as usize)
+                    .and_then(|key| text_with_key(key))
+                    .or_else(|| text_with_key(&item.part.to_string()))?;
+                let hidden = match &self.attribution {
+                    Some(relay) if relay.part == item.part => u64::from(relay.header_bytes),
+                    _ => 0,
+                };
+                let mut shown = item.clone();
+                shown.start = item.start.checked_sub(hidden)?;
+                shown.end = item.end.checked_sub(hidden)?;
+                shown.words(text)
+            })
+            .collect()
+    }
+
+    /// The stored part index and the row position of the words of each host
+    /// frame, whose head and tail are the host parts directly around them.
+    /// `None` when a frame's three parts aren't on the row.
+    fn framed_words(&self) -> Option<Vec<(u32, usize)>> {
+        let is_edge = |part: &DisplayPart, fact: &HostFrame, bytes: u32| {
+            matches!(part, DisplayPart::Text(text) if text.host
+                && text.host_code.as_deref() == Some(fact.code.as_str())
+                && text.text.len() == bytes as usize)
+        };
+        let mut from = 0;
+        self.host_frames()
+            .iter()
+            .map(|fact| {
+                let head = self.parts.get(from..)?.windows(3).position(|window| {
+                    is_edge(&window[0], fact, fact.head_bytes)
+                        && matches!(&window[1], DisplayPart::Text(text) if !text.host)
+                        && is_edge(&window[2], fact, fact.tail_bytes)
+                })?;
+                let words = from + head + 1;
+                from = words + 2;
+                Some((fact.part, words))
+            })
+            .collect()
     }
 
     pub fn with_runner_entry(mut self, entry: RunnerEntry) -> Self {
@@ -1272,6 +1394,11 @@ pub struct ProjectionFacts<'a> {
     /// `display_reasoning` blocks from `ReadMessage::display_reasoning`, placed
     /// on any profile row by stored part position (`CONTRACT.md` §4.2 and §4.7).
     pub display_reasoning: Option<&'a [crate::read::DisplayReasoning]>,
+    /// `ReadMessage::live_id`, carried to the row unchanged.
+    pub live_id: Option<&'a str>,
+    /// `ReadMessage::joined_sends`. The row carries the whole list or, when it
+    /// doesn't fit the stored body, none of it.
+    pub joined_sends: Option<&'a [crate::read::JoinedSend]>,
 }
 
 impl<'a> ProjectionFacts<'a> {
@@ -1301,12 +1428,37 @@ impl<'a> ProjectionFacts<'a> {
         self
     }
 
+    pub fn with_live_id(mut self, live_id: &'a str) -> Self {
+        self.live_id = Some(live_id);
+        self
+    }
+
+    /// Hand the entry's `joined_sends` display fact to the projection. An empty
+    /// list is the same as none.
+    pub fn with_joined_sends(mut self, items: &'a [crate::read::JoinedSend]) -> Self {
+        self.joined_sends = Some(items);
+        self
+    }
+
+    /// Check what the facts show without the stored body.
     pub fn check(&self) -> Result<(), &'static str> {
         attribution::check_host_frames(
             self.attribution.is_some(),
             self.host_frame,
             self.host_frames,
-        )
+        )?;
+        if self
+            .live_id
+            .is_some_and(|live_id| crate::live::validate_live_id(live_id).is_err())
+        {
+            return Err("live_id must be 1-128 bytes of ASCII 0x21-0x7E");
+        }
+        crate::read::check_joined_list(self.joined_sends.unwrap_or_default())
+    }
+
+    fn frames(&self) -> Option<&'a [HostFrame]> {
+        self.host_frames
+            .or_else(|| self.host_frame.map(std::slice::from_ref))
     }
 }
 
@@ -1315,6 +1467,11 @@ impl<'a> ProjectionFacts<'a> {
 /// A frame must name its own text part, not text grouped into a tool result.
 /// `display_reasoning` blocks are placed as `reasoning` parts by their `before`
 /// stored-part positions on any profile this crate projects.
+///
+/// `live_id` and `joined_sends` are carried to the row and change neither its
+/// `text` nor its parts. A malformed one is refused. A `joined_sends` list that
+/// doesn't fit the stored body is left out as a whole, so the row's `text` still
+/// shows every word.
 pub fn project_with_facts(
     profile: &str,
     body: &Value,
@@ -1322,10 +1479,60 @@ pub fn project_with_facts(
     facts: &ProjectionFacts<'_>,
 ) -> Result<DisplayRow, ProjectionError> {
     facts.check().map_err(ProjectionError::new)?;
+    let mut row = project_shown_facts(profile, body, limits, facts)?;
+    row.live_id = facts.live_id.map(str::to_owned);
+    if let Some(items) = facts.joined_sends.filter(|items| !items.is_empty()) {
+        let frames = facts.frames().unwrap_or_default();
+        if stored_part_texts(profile, body).is_ok_and(|texts| {
+            crate::read::check_joined_ranges(items, &row.role, &texts, frames).is_ok()
+        }) {
+            row.joined_sends = items.to_vec();
+        }
+    }
+    Ok(row)
+}
+
+/// The text of each stored top-level part of `body`, in stored order, and `None`
+/// for a part that isn't text. The positions are those of a numeric `part` in
+/// `host_frames`, `attribution` and `joined_sends`, and a body whose content is
+/// one string has that string as part 0. Pass the texts to
+/// [`crate::read::ReadMessage::check_joined_sends`].
+pub fn stored_part_texts(
+    profile: &str,
+    body: &Value,
+) -> Result<Vec<Option<String>>, ProjectionError> {
+    let content = stored_content(profile, body).ok_or_else(|| {
+        ProjectionError::new(format!(
+            "the body has no {profile} content to take text from"
+        ))
+    })?;
+    Ok(match content.as_ref() {
+        Value::String(text) => vec![Some(text.clone())],
+        Value::Array(parts) => parts
+            .iter()
+            .map(|part| {
+                // Only gemini-steps parts have no `type`; there, `thought` marks
+                // text that is reasoning.
+                let is_text = match part.get("type") {
+                    Some(kind) => kind == "text",
+                    None => profile == GEMINI_STEPS && part["thought"] != true,
+                };
+                is_text.then(|| part["text"].as_str().map(str::to_owned))?
+            })
+            .collect(),
+        _ => Vec::new(),
+    })
+}
+
+/// The row with the facts that show in its text and parts.
+fn project_shown_facts(
+    profile: &str,
+    body: &Value,
+    limits: Option<&Limits>,
+    facts: &ProjectionFacts<'_>,
+) -> Result<DisplayRow, ProjectionError> {
     let reasoning_blocks = facts.display_reasoning.filter(|blocks| !blocks.is_empty());
-    let frames = facts
-        .host_frames
-        .or_else(|| facts.host_frame.map(std::slice::from_ref));
+    let frames = facts.frames();
     // Host-frame splitting is for user text parts and rewrites part keys; a
     // display_reasoning row uses the base projection so stored positions and
     // the ranges below stay in one-to-one step.

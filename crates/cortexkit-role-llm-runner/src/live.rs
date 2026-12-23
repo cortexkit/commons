@@ -68,6 +68,17 @@ pub fn validate_live_id(live_id: &str) -> Result<(), LiveIdError> {
     Ok(())
 }
 
+/// Decode an optional `live_id` of a stored message, refusing a malformed one.
+pub(crate) fn deserialize_live_id<'de, D: serde::Deserializer<'de>>(
+    d: D,
+) -> Result<Option<String>, D::Error> {
+    let live_id = Option::<String>::deserialize(d)?;
+    if let Some(live_id) = &live_id {
+        validate_live_id(live_id).map_err(serde::de::Error::custom)?;
+    }
+    Ok(live_id)
+}
+
 /// The event types, as `type` spells them.
 pub mod event_types {
     pub const SESSION_REFRESH_FAILED: &str = "session_refresh_failed";
