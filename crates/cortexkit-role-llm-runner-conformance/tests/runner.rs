@@ -11455,6 +11455,48 @@ async fn display_reasoning_fact_faithful_anthropic_runner_passes_all_cases() {
     assert_none_failed_but(&report, &[]);
 }
 
+/// `part_orders` is a display fact of its own (§4.2), so a plain read lacks it
+/// whether or not the runner serves `display_reasoning`.
+#[tokio::test]
+async fn part_orders_on_opted_in_reads_only_is_no_changed_identity() {
+    let identity = "read_display_facts_display_reasoning_identity";
+    for (blocks, passes) in [(Some("ok"), true), (None, false)] {
+        let mut subject = display_reasoning_subject(blocks, false);
+        subject.defects.part_orders = Some("served");
+        let report = run(&subject).await;
+        assert_none_failed_but(&report, &[]);
+        if passes {
+            assert_feature_passed(&report, identity);
+        } else {
+            assert!(
+                matches!(
+                    report.outcome(identity),
+                    Some(CaseOutcome::Inapplicable { .. })
+                ),
+                "{}",
+                report.render()
+            );
+        }
+        assert_feature_passed(&report, "read_display_facts_default_absent");
+    }
+}
+
+#[tokio::test]
+async fn part_orders_on_a_default_read_fail_by_name() {
+    let mut subject = display_reasoning_subject(None, false);
+    subject.defects.part_orders = Some("default_leak");
+    let report = run(&subject).await;
+    assert!(
+        matches!(
+            report.outcome("read_display_facts_default_absent"),
+            Some(CaseOutcome::Failed { .. })
+        ),
+        "{}",
+        report.render()
+    );
+    assert_none_failed_but(&report, &["read_display_facts_default_absent"]);
+}
+
 #[tokio::test]
 async fn display_reasoning_fact_runner_serving_none_passes_opt_in_and_reply_only() {
     let mut subject = display_reasoning_subject(None, true);

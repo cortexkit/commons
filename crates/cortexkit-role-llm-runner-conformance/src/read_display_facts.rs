@@ -122,6 +122,7 @@ where
                 || entry.get("host_parts").is_some()
                 || entry.get("model_fallback").is_some()
                 || entry.get("reply_model").is_some()
+                || entry.get("part_orders").is_some()
                 || entry.get("completed_at").is_some()
                 || entry.get("created_at").is_some()
                 || entry.get("reasoning_summaries").is_some()
@@ -251,6 +252,7 @@ where
         stripped.as_object_mut().unwrap().remove("host_parts");
         stripped.as_object_mut().unwrap().remove("model_fallback");
         stripped.as_object_mut().unwrap().remove("reply_model");
+        stripped.as_object_mut().unwrap().remove("part_orders");
         stripped.as_object_mut().unwrap().remove("sender");
         stripped.as_object_mut().unwrap().remove("send_id");
         stripped.as_object_mut().unwrap().remove("completed_at");
@@ -909,6 +911,11 @@ where
     let (opted_version, opted_values) = read_values(&session.route, true).await?;
     let plain = decode_entries(&plain_values)?;
     let opted = decode_entries(&opted_values)?;
+    if !opted.iter().any(|read| !read.display_reasoning.is_empty()) {
+        return Ok(Ending::Inapplicable(
+            "the runner served no display_reasoning blocks".into(),
+        ));
+    }
     if plain_version != opted_version {
         return Err(format!(
             "serving display_reasoning moved history_version from {plain_version} to {opted_version}"
@@ -933,18 +940,12 @@ where
         if plain_entry.digest != opted_entry.digest
             || plain_entry.part_digests != opted_entry.part_digests
             || plain_entry.part_keys != opted_entry.part_keys
-            || plain_entry.part_orders != opted_entry.part_orders
         {
             return Err(format!(
-                "display_reasoning changed digest, part digests, part keys or part orders on {}",
+                "display_reasoning changed digest, part digests or part keys on {}",
                 opted_entry.mid
             ));
         }
-    }
-    if !opted.iter().any(|read| !read.display_reasoning.is_empty()) {
-        return Ok(Ending::Inapplicable(
-            "the runner served no display_reasoning blocks".into(),
-        ));
     }
     Ok(Ending::Passed)
 }

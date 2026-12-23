@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.19.68
+
+- `read_display_facts_display_reasoning_identity` no longer fails a runner that
+  serves `part_orders` (group `block_order`). It compared `part_orders` between a
+  default read and one with display facts, but the contract serves them only
+  with display facts (`CONTRACT.md` §4.2). The case now also ends as
+  `Inapplicable` before it compares anything when no `display_reasoning` block
+  is served, as its description says.
+- `read_display_facts_opt_in_envelope` allows `part_orders` on the opted-in
+  read, and `read_display_facts_default_absent` refuses them on a default read.
+- Built with cortexkit-role-llm-runner 0.10.64.
+
 ## 0.19.67
 
 - Require `cortexkit-role-llm-runner` 0.10.63. Cover the optional `reply_model`
