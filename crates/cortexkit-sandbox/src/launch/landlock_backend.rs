@@ -653,12 +653,24 @@ fn apply_scope(scope: Scope) -> Result<bool, String> {
     // Keep optional ABI 6 scoping separate from mandatory filesystem rights:
     // an older kernel must not downgrade the filesystem enforcement check
     // merely because it cannot mediate signals or abstract sockets.
+    if native_abi().is_none_or(|abi| abi < SIGNAL_ABI as u32) {
+        return Ok(false);
+    }
+    // Every Landlock layer refuses links and renames between two folders unless
+    // it handles `Refer` and grants it, also a layer that restricts no other
+    // file access. This one grants it everywhere; the layer with the path rules
+    // decides.
+    let root = open_filesystem_root().map_err(|error| error.to_string())?;
     let status = Ruleset::default()
         .set_compatibility(CompatLevel::BestEffort)
+        .handle_access(AccessFs::Refer)
+        .map_err(|error| format!("failed to configure Landlock renames: {error}"))?
         .scope(scope)
         .map_err(|error| format!("failed to configure Landlock scope {scope:?}: {error}"))?
         .create()
         .map_err(|error| format!("failed to create Landlock scope {scope:?}: {error}"))?
+        .add_rule(PathBeneath::new(root, AccessFs::Refer))
+        .map_err(|error| format!("failed to allow renames in Landlock scope {scope:?}: {error}"))?
         .restrict_self()
         .map_err(|error| format!("failed to apply Landlock scope {scope:?}: {error}"))?;
     Ok(status.ruleset == RulesetStatus::FullyEnforced)
@@ -1214,6 +1226,57 @@ mod tests {
                 assert_eq!(ran.stdout, b"from-child\n", "ABI {abi}: {ran:?}");
             });
             assert_eq!(fs::read_to_string(kept).unwrap(), "text", "ABI {abi}");
+        }
+    }
+
+    /// A deny-list profile leaves writing open, so a move between two folders of
+    /// the project must work with every layer that a launch can add.
+    #[test]
+    fn a_file_moves_between_folders_with_every_scope_applied() {
+        if native_abi().is_none_or(|abi| abi < 2) {
+            return;
+        }
+        for (signals, sockets) in [(false, false), (true, false), (false, true), (true, true)] {
+            let temp = tempfile::tempdir().unwrap();
+            let root = temp.path().canonicalize().unwrap();
+            let (project, keys) = (root.join("work/project"), root.join("home/keys"));
+            fs::create_dir_all(project.join("folder")).unwrap();
+            fs::create_dir_all(&keys).unwrap();
+            fs::write(keys.join("key"), "secret").unwrap();
+            fs::write(project.join("old"), "old").unwrap();
+            let mut profile = SandboxProfile::build(
+                Vec::new(),
+                Vec::new(),
+                Vec::new(),
+                Vec::new(),
+                Vec::new(),
+                Vec::new(),
+                Vec::new(),
+                root.join("home"),
+            )
+            .unwrap();
+            profile.reads = ReadPolicy::DenyList;
+            profile.read_deny = vec![keys.clone()];
+            profile.scope_signals = signals;
+            std::thread::spawn(move || {
+                apply(&profile, &[]).unwrap();
+                if sockets {
+                    scope_abstract_sockets().unwrap();
+                }
+                let case = format!("signals {signals}, sockets {sockets}");
+                fs::read_to_string(keys.join("key")).unwrap_err();
+                fs::write(project.join("new"), "new").unwrap();
+                for name in ["old", "new"] {
+                    fs::rename(project.join(name), project.join("folder").join(name))
+                        .unwrap_or_else(|error| panic!("{case}, {name}: {error}"));
+                    assert_eq!(
+                        fs::read_to_string(project.join("folder").join(name)).unwrap(),
+                        name
+                    );
+                }
+            })
+            .join()
+            .unwrap();
         }
     }
 
