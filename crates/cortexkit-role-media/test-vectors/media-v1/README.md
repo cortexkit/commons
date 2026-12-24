@@ -53,14 +53,14 @@ vectors deliberately include entries with both record/raw and with neither.
 Realtime vectors keep the original watch event without tool and add ask, hand_off
 and an unknown tool. Refusal vectors include both known front_unavailable reasons
 and an unknown reason, all preserved verbatim as permanent refusals.
-Realtime token answers cover absent and HTTPS connect_url members; the URL
+Realtime token answers name their protocol and cover absent and HTTPS connect_url members; the URL
 over-length recipe fills to total_bytes, including the prefix. Stream invalid
 data expands decoded_bytes copies of byte, then standard padded base64-encodes
 them; each invalid frame refuses on data without consuming retry_seq.
 
 | File | Gemini Live examples |
 | --- | --- |
-| `gemini-live.json` | Protocol offer and answer, protocol refusal, relayed tool and its three fixed results, report and acknowledgement, final reports, a `say` push, incomplete usage, examples rejected for invalid lengths, counts, or member values, and a conflicting report repeat. |
+| `gemini-live.json` | Protocol offer and answer, protocol refusal, requests that offer no protocol, requests with an unknown purpose and their refusal, relayed tool and its three fixed results, tool names with and without the vendor's prefix, report and acknowledgement, final reports, a `say` push, incomplete usage, examples rejected for invalid lengths, counts, or member values, and a conflicting report repeat. |
 
 Each `refused` row starts with the named `source`. Replace the value at `pointer`
 with `value`, delete it for `remove`, repeat the string `repeat` or the array
@@ -68,6 +68,12 @@ member `array_item` `count` times, or generate `distinct` strings named `p0`,
 `p1`, and so on. The expected refusal is permanent, with code `invalid_params`
 unless the row supplies a `code`, and with the stated `field`. A row marked
 `decode_refused` fails decoding before validation.
+
+Both `token_requests_offering_none` are valid and end in `protocol_unsupported`.
+Both `token_requests_unknown_purpose` give the refusal `purpose_unsupported`. The
+two `tool_requests_same_tool` ask for the same tool, so either one is an equal
+repeat of the other. In `tool_names`, `name` is what the vendor sent and
+`function_result_name` the name the caller returns its result under.
 
 For `padding`, use compact JSON with no trailing newline. For tool arguments,
 replace the argument object with `{"padding":""}`. For the report, replace

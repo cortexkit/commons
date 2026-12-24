@@ -1,4 +1,4 @@
-use cortexkit_role_media::errors::{protocol_unsupported, Refusal};
+use cortexkit_role_media::errors::{protocol_unsupported, purpose_unsupported, Refusal};
 use cortexkit_role_media::realtime::*;
 use cortexkit_role_media::usage::{check_usage_record, UsageRecord};
 use cortexkit_role_media::CheckResult;
@@ -18,18 +18,15 @@ fn round_trip<T: DeserializeOwned + Serialize>(sample: &Value) -> T {
 #[test]
 fn gemini_live_token_wire_and_redaction() {
     let v = vectors();
-    let mut request: TokenRequest = round_trip(&v["token_request"]);
+    let request: TokenRequest = round_trip(&v["token_request"]);
     request.validate().unwrap();
     assert!(request.offers_protocol(&CallProtocol::GeminiLive));
     assert!(request.offers_protocol(&CallProtocol::new("future_protocol")));
-    request.protocols = None;
-    assert!(request.offers_protocol(&CallProtocol::OpenAiRealtime));
-    assert!(!request.offers_protocol(&CallProtocol::GeminiLive));
     let mut null_offer = v["token_request"].clone();
     null_offer["protocols"] = Value::Null;
     assert!(serde_json::from_value::<TokenRequest>(null_offer).is_err());
     let answer: TokenAnswer = round_trip(&v["token_answer"]);
-    assert_eq!(answer.protocol, Some(CallProtocol::GeminiLive));
+    assert_eq!(answer.protocol, CallProtocol::GeminiLive);
     answer.validate().unwrap();
     let debug = format!("{answer:?}");
     assert!(!debug.contains(&answer.token));
@@ -55,6 +52,65 @@ fn gemini_live_token_wire_and_redaction() {
             _ => unreachable!(),
         };
         assert!(!accepted, "{source} accepted a future request field");
+    }
+}
+
+#[test]
+fn gemini_live_absent_or_empty_protocols_offer_none() {
+    let samples = vectors()["token_requests_offering_none"].clone();
+    let samples = samples.as_array().unwrap();
+    assert_eq!(samples.len(), 2);
+    for sample in samples {
+        let request: TokenRequest = round_trip(sample);
+        request.validate().unwrap();
+        for protocol in ["gemini_live", "openai_live", "openai_realtime"] {
+            assert!(
+                !request.offers_protocol(&CallProtocol::new(protocol)),
+                "{sample} offers {protocol}"
+            );
+        }
+    }
+}
+
+#[test]
+fn gemini_live_unknown_purpose_decodes_and_is_unsupported() {
+    let v = vectors();
+    let refusal: Refusal = round_trip(&v["purpose_unsupported"]);
+    assert_eq!(refusal, purpose_unsupported());
+    let samples = v["token_requests_unknown_purpose"].as_array().unwrap();
+    assert_eq!(samples.len(), 2);
+    for sample in samples {
+        let request: TokenRequest = round_trip(sample);
+        assert!(matches!(request.purpose, RealtimePurpose::Unknown(_)));
+        let error = request.validate().unwrap_err();
+        assert_eq!(error.code, refusal.code);
+        assert_eq!(error.field.as_deref(), Some("purpose"));
+    }
+}
+
+#[test]
+fn gemini_live_tool_prefix_is_ignored() {
+    let v = vectors();
+    let names = v["tool_names"].as_array().unwrap();
+    assert!(names.len() > 1);
+    for row in names {
+        assert_eq!(
+            tool_name_without_prefix(row["name"].as_str().unwrap()),
+            row["function_result_name"],
+            "{row}"
+        );
+    }
+    let requests: Vec<ToolCallRequest> = v["tool_requests_same_tool"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(round_trip)
+        .collect();
+    assert_eq!(requests.len(), 2);
+    assert_ne!(requests[0].name, requests[1].name);
+    for request in requests {
+        request.validate().unwrap();
+        assert_eq!(request.tool(), WatchTool::HandOff);
     }
 }
 
@@ -247,7 +303,12 @@ fn refusal_vectors(sources: &[&str]) {
         exercised += 1;
         let sample = expand(source, &v[source], recipe, false);
         if recipe["decode_refused"] == true {
-            assert!(serde_json::from_value::<UsageRecord>(sample).is_err());
+            let refused = match source {
+                "token_answer" => serde_json::from_value::<TokenAnswer>(sample).is_err(),
+                "usage_record" => serde_json::from_value::<UsageRecord>(sample).is_err(),
+                _ => panic!("unknown decode vector {source}"),
+            };
+            assert!(refused, "decoded {recipe}");
             continue;
         }
         let refused =

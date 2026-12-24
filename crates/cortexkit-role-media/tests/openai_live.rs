@@ -33,7 +33,7 @@ fn exact<T: DeserializeOwned + Serialize>(file: &str, name: &str) -> T {
 }
 
 #[test]
-fn openai_live_earlier_samples_keep_their_bytes() {
+fn openai_live_samples_of_other_calls_keep_their_bytes() {
     exact::<TokenRequest>(REALTIME, "token_request")
         .validate()
         .unwrap();
@@ -50,8 +50,8 @@ fn openai_live_earlier_samples_keep_their_bytes() {
         .validate()
         .unwrap();
     // The Gemini Live call_ended sample is left out: its usage events are
-    // free-form JSON objects, which serde_json re-encodes with sorted keys in
-    // 0.2.1 as well, so its text never matched byte for byte.
+    // free-form JSON objects, which serde_json re-encodes with sorted keys, so
+    // its text doesn't match byte for byte.
     check_usage_record(&exact::<UsageRecord>(GEMINI_LIVE, "usage_record")).unwrap();
 }
 
@@ -66,17 +66,17 @@ fn openai_live_token_wire_and_redaction() {
     let built = TokenRequest::new(
         request.call_id.clone(),
         request.agent_id.clone(),
-        request.purpose,
+        request.purpose.clone(),
         request.model.clone(),
         request.decision_id.clone(),
     )
-    .with_protocols(vec![CallProtocol::OpenAiRealtime, CallProtocol::OpenAiLive])
+    .with_protocols(vec![CallProtocol::GeminiLive, CallProtocol::OpenAiLive])
     .with_offer_sdp(offer);
     assert_eq!(built, request);
 
     let answer: TokenAnswer = exact(OPENAI_LIVE, "token_answer");
     answer.validate().unwrap();
-    assert_eq!(answer.protocol, Some(CallProtocol::OpenAiLive));
+    assert_eq!(answer.protocol, CallProtocol::OpenAiLive);
     assert!(answer.token.is_empty() && answer.token_ref.is_empty());
     let answer_sdp = answer.answer_sdp.clone().unwrap();
     assert!(!format!("{answer:?}").contains(&answer_sdp));

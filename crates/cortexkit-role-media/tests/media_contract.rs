@@ -156,8 +156,8 @@ fn media_contract_describe_same_kind_model_different_providers() {
 }
 
 #[test]
-fn media_contract_describe_dictation_model_once_per_kind() {
-    let engine = json!({"kind":"transcribe","provider":"fixture","model":"dictation",
+fn media_contract_describe_model_once_per_kind() {
+    let engine = json!({"kind":"transcribe","provider":"fixture","model":"speech",
         "local":false,"formats":["audio/wav"],"latency_class":"realtime"});
     let mut stream = engine.clone();
     stream["kind"] = json!("stream_transcribe");
@@ -291,7 +291,10 @@ fn media_contract_all_open_enums_round_trip_unknown() {
         AuthMethod,
         Unit,
         MeasurementRole,
-        WatchType
+        WatchType,
+        WatchTool,
+        CallProtocol,
+        RealtimePurpose
     );
     for value in vector("refusals.json").as_array().unwrap() {
         let refusal: Refusal = round_trip(value);
@@ -1243,13 +1246,17 @@ fn media_contract_token_connect_url_absent() {
     let answer: TokenAnswer = round_trip(&v["token_answer"]);
     assert_eq!(answer.connect_url, None);
     assert_eq!(
-        serde_json::to_value(TokenAnswer::new(
-            answer.token,
-            answer.token_ref,
-            answer.expires_at_ms,
-            answer.provider,
-            answer.model,
-        ))
+        serde_json::to_value(
+            TokenAnswer::new(
+                answer.token,
+                answer.token_ref,
+                answer.expires_at_ms,
+                answer.provider,
+                answer.model,
+                answer.protocol,
+            )
+            .with_interaction_id(answer.interaction_id.unwrap())
+        )
         .unwrap(),
         v["token_answer"]
     );
@@ -1259,7 +1266,7 @@ fn media_contract_token_connect_url_absent() {
 fn media_contract_token_connect_url_valid() {
     let v = vector("realtime.json");
     let answer: TokenAnswer = round_trip(&v["token_answer_with_connect_url"]);
-    let url = "https://api.openai.com/v1/realtime/calls";
+    let url = "https://example.invalid/v1/live";
     assert_eq!(answer.connect_url.as_deref(), Some(url));
     assert!(!format!("{answer:?}").contains(&answer.token));
     let built = TokenAnswer::new(
@@ -1268,7 +1275,9 @@ fn media_contract_token_connect_url_valid() {
         answer.expires_at_ms,
         answer.provider.clone(),
         answer.model.clone(),
+        answer.protocol.clone(),
     )
+    .with_interaction_id(answer.interaction_id.clone().unwrap())
     .with_connect_url(url.into());
     assert_eq!(built, answer);
     assert!(!format!("{built:?}").contains(&built.token));

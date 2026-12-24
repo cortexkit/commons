@@ -125,6 +125,17 @@ pub fn protocol_unsupported(protocol: &CallProtocol, model: &str) -> Refusal {
     )
 }
 
+/// Refusal for a `realtime.token` request whose purpose the contract doesn't
+/// define (`media.realtime.token`).
+pub fn purpose_unsupported() -> Refusal {
+    Refusal::new(
+        "unsupported".into(),
+        "The requested purpose is not supported".into(),
+        RefusalDetail::new(RefusalClass::Permanent)
+            .with_members(BTreeMap::from([("field".into(), "purpose".into())])),
+    )
+}
+
 /// The person allows only local engines for this kind of media and the engine
 /// that would run is remote (`media.privacy.enforced`).
 pub const PRIVACY_LOCAL_ONLY: &str = "privacy_local_only";

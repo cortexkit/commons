@@ -27,7 +27,10 @@ test-vectors = []
 
 [dependencies]
 cortexkit-role-budget = { version = "0.1.0", path = "../cortexkit-role-budget" }
-cortexkit-role-media = { version = "0.2.0", path = "../cortexkit-role-media" }
+# No `path`: this crate re-exports media's engine types, so moving to media 0.3
+# would be a breaking release here, and those types did not change. Until the
+# next breaking release this comes from crates.io, not from the workspace.
+cortexkit-role-media = { version = "0.2.0" }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["raw_value"] }
 

@@ -13,6 +13,7 @@
   {"code":"job_not_done","message":"Job failed","detail":{"class":"permanent","status":"failed"}},
   {"code":"routing_refused","message":"Reselect engine","detail":{"class":"permanent","routing_code":"unknown_decision"}},
   {"code":"unsupported","message":"Unsupported member","detail":{"class":"permanent","field":"input.language"}},
+  {"code":"unsupported","message":"The requested purpose is not supported","detail":{"class":"permanent","field":"purpose"}},
   {"code":"input_too_large","message":"Input exceeds limit","detail":{"class":"permanent","field":"input.audio","limit":"max_input_bytes"}},
   {"code":"object_mismatch","message":"Object facts differ","detail":{"class":"permanent","field":"input.audio"}},
   {"code":"unknown_object","message":"Unknown object","detail":{"class":"permanent"}},

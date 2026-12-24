@@ -4,20 +4,16 @@ use serde_json::Value;
 
 use crate::{check_caller_id, encoded_len, errors::Failure, CheckError, CheckResult};
 
-open_enum!(CallProtocol { OpenAiRealtime => "openai_realtime", GeminiLive => "gemini_live", OpenAiLive => "openai_live" });
+open_enum!(CallProtocol { GeminiLive => "gemini_live", OpenAiLive => "openai_live" });
 
 /// Byte bound of `offer_sdp` and `answer_sdp` (`media.realtime.offer`).
 pub const SDP_MAX: usize = 65_536;
 /// Upper bound of `video_ms` on call_ended (`media.realtime.video`).
 pub const VIDEO_MS_MAX: u64 = 86_400_000;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[serde(rename_all = "snake_case")]
-#[non_exhaustive]
-pub enum RealtimePurpose {
-    VoiceFront,
-    Dictation,
-}
+// An unknown purpose decodes, so that a provider can refuse it by name
+// (`TokenRequest::validate`) instead of failing to read the request.
+open_enum!(RealtimePurpose { VoiceFront => "voice_front" });
 
 #[derive(Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[non_exhaustive]
@@ -28,6 +24,9 @@ pub struct TokenRequest {
     pub purpose: RealtimePurpose,
     pub model: String,
     pub decision_id: String,
+    /// The call protocols the caller can carry. An absent or empty list offers
+    /// none, so the provider refuses with
+    /// [`crate::errors::protocol_unsupported`].
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
@@ -106,10 +105,17 @@ impl TokenRequest {
         }
     }
 
+    /// Check the members. A purpose other than `voice_front` gives the code
+    /// `unsupported` and field `purpose`; refuse it with
+    /// [`crate::errors::purpose_unsupported`]. Every other error is
+    /// `invalid_params`.
     pub fn validate(&self) -> CheckResult {
         check_caller_id(&self.call_id, "call_id")?;
+        if self.purpose.as_str() != "voice_front" {
+            return Err(CheckError::new("unsupported").with_field("purpose"));
+        }
         if let Some(protocols) = &self.protocols {
-            if !(1..=8).contains(&protocols.len())
+            if protocols.len() > 8
                 || protocols
                     .iter()
                     .map(CallProtocol::as_str)
@@ -124,14 +130,10 @@ impl TokenRequest {
     }
 
     pub fn offers_protocol(&self, protocol: &CallProtocol) -> bool {
-        self.protocols.as_ref().map_or_else(
-            || protocol.as_str() == "openai_realtime",
-            |offered| {
-                offered
-                    .iter()
-                    .any(|entry| entry.as_str() == protocol.as_str())
-            },
-        )
+        self.protocols
+            .iter()
+            .flatten()
+            .any(|entry| entry.as_str() == protocol.as_str())
     }
 }
 
@@ -153,12 +155,8 @@ pub struct TokenAnswer {
         deserialize_with = "deserialize_connect_url"
     )]
     pub connect_url: Option<String>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "deserialize_present"
-    )]
-    pub protocol: Option<CallProtocol>,
+    /// Always present: an answer without it does not decode.
+    pub protocol: CallProtocol,
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
@@ -205,6 +203,7 @@ impl TokenAnswer {
         expires_at_ms: u64,
         provider: String,
         model: String,
+        protocol: CallProtocol,
     ) -> Self {
         Self {
             token,
@@ -213,7 +212,7 @@ impl TokenAnswer {
             provider,
             model,
             connect_url: None,
-            protocol: None,
+            protocol,
             interaction_id: None,
             answer_sdp: None,
             vendor_session_id: None,
@@ -228,18 +227,20 @@ impl TokenAnswer {
         answer_sdp: String,
         vendor_session_id: String,
     ) -> Self {
-        let mut answer = Self::new(String::new(), String::new(), expires_at_ms, provider, model)
-            .with_protocol(CallProtocol::OpenAiLive);
+        let mut answer = Self::new(
+            String::new(),
+            String::new(),
+            expires_at_ms,
+            provider,
+            model,
+            CallProtocol::OpenAiLive,
+        );
         answer.answer_sdp = Some(answer_sdp);
         answer.vendor_session_id = Some(vendor_session_id);
         answer
     }
     pub fn with_connect_url(mut self, connect_url: String) -> Self {
         self.connect_url = Some(connect_url);
-        self
-    }
-    pub fn with_protocol(mut self, protocol: CallProtocol) -> Self {
-        self.protocol = Some(protocol);
         self
     }
     pub fn with_interaction_id(mut self, interaction_id: String) -> Self {
@@ -291,10 +292,10 @@ impl TokenAnswer {
         Ok(())
     }
     fn is_gemini_live(&self) -> bool {
-        self.protocol.as_ref().map(CallProtocol::as_str) == Some("gemini_live")
+        self.protocol.as_str() == "gemini_live"
     }
     fn is_openai_live(&self) -> bool {
-        self.protocol.as_ref().map(CallProtocol::as_str) == Some("openai_live")
+        self.protocol.as_str() == "openai_live"
     }
 }
 impl std::fmt::Debug for TokenAnswer {
@@ -306,12 +307,12 @@ impl std::fmt::Debug for TokenAnswer {
             .field("expires_at_ms", &self.expires_at_ms)
             .field("provider", &self.provider)
             .field("model", &self.model);
-        if self.is_gemini_live() && self.connect_url.is_some() {
-            debug.field("connect_url", &"[REDACTED]");
-        } else {
-            debug.field("connect_url", &self.connect_url);
-        }
+        // The URL contains the pass, so it is as secret as the token.
         debug
+            .field(
+                "connect_url",
+                &self.connect_url.as_ref().map(|_| "[REDACTED]"),
+            )
             .field("protocol", &self.protocol)
             .field("interaction_id", &self.interaction_id)
             .field(
@@ -409,6 +410,20 @@ pub const ASK_TIMEOUT_RESULT: &str = "Lookup timed out. Offer to look into it pr
 pub const HAND_OFF_TIMEOUT_RESULT: &str = "Delivery not confirmed.";
 pub const HAND_OFF_EMPTY_RESULT: &str = "Nothing new to pass on.";
 
+/// The prefix Google may put in front of a function's name in a `gemini_live`
+/// `function_call` event (`media.realtime.tool_call`).
+pub const GEMINI_TOOL_PREFIX: &str = "thinker:";
+
+/// The function's own name: `thinker:hand_off` and `hand_off` both give
+/// `hand_off`.
+///
+/// A caller returns its `function_result` to the vendor under this name, because
+/// the vendor closes the connection with an error when the result carries the
+/// prefixed one.
+pub fn tool_name_without_prefix(name: &str) -> &str {
+    name.strip_prefix(GEMINI_TOOL_PREFIX).unwrap_or(name)
+}
+
 wire_struct!(
     #[serde(deny_unknown_fields)]
     ToolCallRequest {
@@ -421,6 +436,12 @@ wire_struct!(
 );
 
 impl ToolCallRequest {
+    /// The tool the caller asks for, without the vendor's prefix. Use it instead
+    /// of `name` to run the tool, to fill the watch event and to compare a repeat.
+    pub fn tool(&self) -> WatchTool {
+        WatchTool::new(tool_name_without_prefix(self.name.as_str()))
+    }
+
     pub fn validate(&self) -> CheckResult {
         check_caller_id(&self.call_id, "call_id")?;
         if !(1..=256).contains(&self.tool_call_id.len()) {
