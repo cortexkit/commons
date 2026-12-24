@@ -1,14 +1,15 @@
 # Fleet guard core v1
 
-This contract describes `cortexkit-fleet-guard` 0.2.0. It builds on the contract of
-`cortexkit-fleet-records`, which defines records, signatures and what a removal reaches, and on
-`cingulate-grant`, which defines the payload of a grant.
+This contract describes `cortexkit-fleet-guard` 0.3.0. It builds on the contract of
+`cortexkit-fleet-records`, which defines records, signatures, what a removal reaches and which
+denies are in force, and on `cingulate-grant`, which defines the payload of a grant and of a
+deny.
 
 Words used here: the **module** guards something and embeds this crate. The **carrier** delivers
 records to it and takes its answers. A **grant** is a `fleet-grant/v1`, a **removal** a
-`fleet-revoke/v1`. The guard takes no other kind of record: not the settings and results that
-`cortexkit-fleet-records` defines, and in this version not its denies and lifts
-(`fleet-deny/v1`, `fleet-deny-lift/v1`) either.
+`fleet-revoke/v1`, a **deny** a `fleet-deny/v1` and a **lift** a `fleet-deny-lift/v1`. The guard
+takes no other kind of record, so not the settings and results that `cortexkit-fleet-records`
+defines.
 
 ## Steps
 
@@ -17,7 +18,8 @@ and gives a `Step`: the new state, everything in effect, the answers to report, 
 
 - The module calls one step at a time, saves `state` and `in_effect` together, and only then
   sends the reply and the answers.
-- `state` is `None` when nothing has to be saved. `in_effect` is always the whole set. It's
+- `state` is `None` when nothing has to be saved. `in_effect` is always the whole set, of what
+  is allowed and of what is denied. It's
   `None` only for the two steps that can't change it, `answered` and `signed`.
 - `answers` holds the answer about a delivered record, and every other answer that the carrier
   hasn't taken over yet (`answered`). An answer has the members of the carrier's report call
@@ -42,15 +44,15 @@ The checks run in this order, and the first one that fails decides.
 | # | Check | Refusal | Class |
 | --- | --- | --- | --- |
 | 1 | At most 107,350 bytes, a well-formed container, a canonical record | `record_undecodable` | final |
-| 2 | The kind is a grant or a removal | `kind_invalid` | final |
+| 2 | The kind is a grant, a removal, a deny or a lift | `kind_invalid` | final |
 | 3 | `issuer` is this module | `issuer_invalid` | final |
 | 4 | The record names this computer | `wrong_computer` | final |
 | 4 | A grant lists its computers | `grant_fleet_scope` | final |
 | 5 | This computer has a fleet | `no_current_fleet` | retry |
 | 5 | The record belongs to it | `fleet_mismatch` | retry |
-| 6 | A device signed the grant | `signer_kind_invalid` | final |
-| 7 | The payload is there, matches the record, and can be read | `payload_mismatch` | final |
-| 8 | No proven record and no own removal has this id with another digest | `record_conflict` | final |
+| 6 | A device signed the grant or the lift | `signer_kind_invalid` | final |
+| 7 | The payload is there and matches the record, and a grant's can be read | `payload_mismatch` | final |
+| 8 | No proven record and no own one has this id with another digest | `record_conflict` | final |
 | 9 | The signature is good, as far as it can be checked now | `signature_invalid` | final |
 | 10 | No other record under this id still waits for its check, unless this one is proven now | `record_unsettled` | retry |
 | 11 | There's room (below) | `state_full` | retry |
@@ -59,6 +61,10 @@ The checks run in this order, and the first one that fails decides.
 - **`retry`:** the cause can go away. Report a temporary failure, so that the record comes again.
 - Behind `fleet_mismatch` there's mostly a key book that's a moment old. The layer around the
   guard reads it anew and repeats the step once before it reports the failure.
+
+**A deny whose payload this version can't read is taken in all the same,** as long as the
+payload matches the record: its id, issuer, computers and digest. It's then an unread deny (see
+"What is denied"). Refusing it would lose what a person forbade.
 
 None of these is answered. Until the signature is checked, a container can be anybody's, and an
 answer would vouch for it.
@@ -69,8 +75,8 @@ in. Another record under its id is a conflict for good.
 This is different while nobody could check the record that is here. It gives way to one with a
 good signature. If the new one can't be checked either, the new one is refused as
 `record_unsettled`: either of them may be the false one. That refusal must not be final. Someone
-could otherwise send a false record under the id of a removal before the keys are there, the
-removal would be refused for good, and the permission would stay. So keep delivering the
+could otherwise send a false record under the id of a removal or a deny before the keys are
+there, the genuine one would be refused for good, and the permission would stay. So keep delivering the
 refused one. Once the keys are there, the genuine record counts and the false one is gone,
 whichever came first.
 
@@ -82,11 +88,15 @@ the record, as if it had never come.
 
 | What the guard found | Class | State and reason |
 | --- | --- | --- |
-| A removal, or a grant of which something counts | can change | `applied` |
+| A removal, a deny that counts, or a grant of which something counts | can change | `applied` |
+| A lift, and every deny that it names is here | can change | `applied` |
+| A lift that names a deny that isn't here yet | asked again | `waiting`, `deny_unknown` |
+| An unread deny | asked again | `waiting`, `guard_unavailable` |
+| A deny that a lift has ended | ended | `removed` |
 | No key book | asked again | `waiting`, `guard_unavailable` |
 | The signer isn't known | asked again | `waiting`, `signer_unknown` |
 | `vocabulary_unknown`: a row with action groups, which this version can't resolve | asked again | `waiting`, `guard_unavailable` |
-| The signing device was removed after it signed | final for this container | `refused`, `signer_removed` |
+| The device that signed a grant was removed after it signed | final for this container | `refused`, `signer_removed` |
 | Dated more than five minutes ahead | asked again | `refused`, `issued_in_future` |
 | Delivery time longer than seven days | final | `refused`, `window_too_long` |
 | Proven only after its delivery time | final | `refused`, `window_ended` |
@@ -95,6 +105,8 @@ the record, as if it had never come.
 | Another grant replaced it | ended | `superseded`, with the id of the earliest one that did |
 | Removals took all of it away | ended | `removed` |
 | Its expiry has passed | ended | `expired` |
+
+An unread deny that a lift has ended is `removed` like any other.
 
 "Asked again" happens at each `recheck`. If several lines fit, a final refusal comes first, then
 `superseded`, `removed`, `expired`, and then the module's own word.
@@ -130,6 +142,43 @@ with a key, not only the first. A row with `methods` allows these methods and no
 `next_expiry` names the next moment at which time alone changes something: an expiry, or the
 moment from which a record that is dated ahead counts. Call `recheck` then.
 
+## What is denied
+
+`InEffect::denies` holds every deny in force, as `denies_in_force` of `cortexkit-fleet-records`
+defines it: proven or made here, of the current fleet, for this computer, and not ended by a
+proven lift. Each has its id, its digest and its payload. Denies have no expiry, and nothing
+but a lift ends one.
+
+**`InEffect::denied` answers the one question that a module asks:** does a deny stand against
+this request? It compares each deny with the request by `cingulate_grant::covers`, never with a
+permission. `Yes` and `CannotTell` are both a no, and it gives the deny that decided, the one
+with the smallest id if there are several, `Yes` before `CannotTell`.
+
+- **Ask it before anything else, once for each target of the request.** A deny wins over every
+  permission from a record, also a later one, over every permission that the module keeps for
+  itself, and over what a person has just allowed once. One denied target refuses the whole
+  request. Don't show a card for it: only a lift can change the answer.
+- **It counts while the guard is paused, too.** A pause stops permissions, never a no: a deny
+  from before can only be too strict.
+
+**An unread deny counts for nothing yet**, because nobody here can tell what it forbids. It
+stays in the state, and a later version of the module reads it from there.
+`InEffect::unread_denies` holds the ids of those that would be in force. Say it in the module's
+health, for example "One 'Don't allow' needs a newer version."
+
+**Denies leave grants alone.** They stay in `rows`, get the same answers, and count again after
+the lift.
+
+**A lift is checked again after it was proven,** at each `recheck` with keys: a lift from a
+device that has been removed is accepted or refused by the known time of the removal, so it can
+stop counting. Then its denies count again, and it's answered like a record whose signer isn't
+known. Without keys the last result stays. No other proven record is checked again.
+
+**A deny that a person says on this computer** counts in the same step (`forbid`), before
+anybody has signed it, and stays like an own removal until its signed container is delivered.
+The guard never makes a lift: Approvals prepares it, a device signs it, and it arrives like any
+other record.
+
 ## Fleets and the pause
 
 Only records of the current fleet are in effect, answered and handed out. Those of another fleet
@@ -148,23 +197,27 @@ value for that, the fleet that it last caught up with:
 ## The mark
 
 `State::mark` is 64 lowercase hex characters: the SHA-256 of a random number, and of the id and
-digest of each removal and each accepted grant with `replaces`, sorted by id. The random number
-is new after each pause that `opened` starts. Store the mark in `fleet-guard.mark` beside the
-state, after the state itself, and keep the file out of every backup.
+digest of each removal, each deny, each lift and each accepted grant with `replaces`, sorted by
+id. Unread denies are in it, too. While there is no deny and no lift, it's the same mark as in
+0.2. The random number is new after each pause that `opened` starts. Store the mark in
+`fleet-guard.mark` beside the state, after the state itself, and keep the file out of every
+backup.
 
 ## Handing back
 
-`records_held` returns the delivered bytes, never encoded again, in the order of arrival: all
-removals, and grants up to and including `deliver_until_ms`. A page ends at the given number of
+`records_held` returns the delivered bytes, never encoded again: first all removals, then all
+denies, then all lifts, then the grants up to and including `deliver_until_ms`, each of the four
+in the order of arrival. A page ends at the given number of
 containers or bytes, but holds at least one container. The cursor is opaque and stays valid
 after a restart. A changed one is `cursor_invalid` (final). Without a current fleet the page is
 empty.
 
 ## Reading one record
 
-`record` gives the signed container of one grant by its id: the delivered bytes, never encoded
+`record` gives the signed container of one grant or one deny by its id: the delivered bytes, never encoded
 again. It also gives one whose delivery time has ended, that counts no more, or that waits, as
-long as it belongs to the current fleet. A device can then sign the same permission anew. Of a
+long as it belongs to the current fleet. A device can then sign the same permission anew, or
+lift the deny. Of a
 record that nobody could check yet it gives the container that came first, and says so with
 `proven: false`. An id that the state doesn't hold gives nothing.
 
@@ -187,15 +240,22 @@ Both only read: they take the state and `Env` and change nothing.
 
 | Refusal | Class | From | Cause |
 | --- | --- | --- | --- |
-| `no_current_fleet` | retry | `prepare`, `remove` | There's no fleet that the record could belong to. |
+| `no_current_fleet` | retry | `prepare`, `remove`, `forbid` | There's no fleet that the record could belong to. |
 | `vocabulary_unknown` | final | `prepare` | A row has action groups. |
 | `grant_invalid` | final | `prepare` | The payload's rules refuse `field`. |
 | `removal_invalid` | final | `remove` | No cancel or more than 64, a malformed one, or more than 16 KiB. |
-| `record_conflict` | final | `remove` | The random source gave an id that's known already. |
-| `state_full` | retry | `remove` | There's no room for another removal. |
+| `deny_invalid` | final | `forbid` | The payload's rules refuse `field`. |
+| `record_conflict` | final | `remove`, `forbid` | The random source gave an id that's known already. |
+| `state_full` | retry | `remove`, `forbid` | There's no room for another one. |
 
-A prepared grant can be delivered for seven days. `prepare` stores nothing. A removal is for the
-whole fleet or for this computer only, the two scopes that the carrier signs.
+A prepared grant can be delivered for seven days. `prepare` stores nothing. A removal and a deny
+are for the whole fleet or for this computer only, the two scopes that the carrier signs.
+
+`records_to_sign` lists the own removals and denies that nobody has signed yet, removals first,
+each with its kind, its record and, for a deny, its payload. `signed` takes the id of either.
+
+**One deny for each choice of the person.** A deny is lifted whole, so rows that a person could
+want back one by one belong into denies of their own.
 
 ## Limits
 
@@ -205,17 +265,19 @@ A state takes in at most:
 | --- | --- | --- |
 | Proven grants | 16,384 | 32 MiB |
 | Removals, delivered and own | 16,384 | 16 MiB |
+| Denies and lifts, delivered and own | 4,096 | 8 MiB |
 | Containers that couldn't be checked yet | 1,024 | 8 MiB |
 
-The bytes are those of the containers, and of the record for an own removal. Beyond that a new
+The bytes are those of the containers. For an own removal they are those of the record, for an
+own deny those of the record and the payload. Beyond that a new
 one is refused with `state_full`. **Nothing is dropped to make room for it**, with one
 exception: unchecked grants whose delivery time has ended, which can't count any more.
 
-The three are separate on purpose. Neither grants nor containers that nobody has vouched for can
-take the room of a removal. The signed container of an own removal always finds room, and so
-does a container that was unchecked and turns out to be good.
+The four are separate on purpose. Neither grants nor containers that nobody has vouched for can
+take the room of a removal or a deny. The signed container of an own removal or deny always
+finds room, and so does a container that was unchecked and turns out to be good.
 
-`State::usage` tells how full each of the three is, with its limits, so that a module can say so
+`State::usage` tells how full each of the four is, with its limits, so that a module can say so
 in its health, for example from three quarters on, before `state_full` keeps a new permission out.
 
 Proven grants aren't dropped when they end, because `replaces` and the answers depend on them.
@@ -225,11 +287,12 @@ a grant in effect back to removed ones.
 
 ## The stored state
 
-`State` serializes to one JSON object with the member `format`, now 1. Any other number is
-refused before anything else is read, and so is a state with an unknown member or a damaged
-record. A version that has to remember something new, for example another kind of record, raises
-the number. The other members belong to this crate.
+`State` serializes to one JSON object with the member `format`. It's 2 while the state holds a
+deny or a lift, also one that nobody could check yet, and otherwise 1, byte for byte as 0.2
+writes it. So a module can go back to its version before this one until the first deny arrives.
+Any other number is refused before anything else is read, and so is a state with an unknown
+member or a damaged record. A version that has to remember something new raises the number. The
+other members belong to this crate.
 
-`Step`, `InEffect`, `Row`, `Answer`, `Record`, `Waiting`, `Usage` and `Refusal` can grow without
-breaking a caller. A later kind of record can take rows out of `in_effect`. Since that is
-always the whole set, a caller needs no change for it.
+`Step`, `InEffect`, `DenyInForce`, `Row`, `Answer`, `Record`, `Waiting`, `RecordToSign`, `Usage`
+and `Refusal` can grow without breaking a caller.

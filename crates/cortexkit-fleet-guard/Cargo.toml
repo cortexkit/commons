@@ -1,6 +1,6 @@
 [package]
 name = "cortexkit-fleet-guard"
-version = "0.2.0"
+version = "0.3.0"
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
@@ -12,7 +12,7 @@ include = ["Cargo.toml", "README.md", "CONTRACT.md", "CHANGELOG.md", "src/**", "
 [dependencies]
 base64 = "0.22"
 cingulate-grant = "0.6.0"
-cortexkit-fleet-records = { path = "../cortexkit-fleet-records", version = "0.2.3" }
+cortexkit-fleet-records = { path = "../cortexkit-fleet-records", version = "0.2.4" }
 serde = { version = "1", features = ["derive", "rc"] }
 serde_json = { version = "1", features = ["raw_value"] }
 sha2 = "0.10"
