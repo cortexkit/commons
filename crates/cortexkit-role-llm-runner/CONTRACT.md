@@ -486,6 +486,7 @@ format stays between the catalog and the runner.
 | `template_datetime` | `session.send` with plan template `datetime` slots; no added op | §9.7 |
 | `app_readers` | Plan-named read admission; adds no operation of its own | §9.19 |
 | `hook_plan_id` | No added op or describe member; `plan_id` on every step-transform hook call | §11.2 |
+| `pre_user_replace` | `changed_by` in `session.read`, `session.history` and the live stream; takes `user_grants` for `pre_user` | §11.2 |
 | `send_status` | `session.send_status` | §9.8 |
 | `call_input_receipt` | `session.call_input_receipt` | §9.30 |
 | `send_promote` | `session.promote`; only where `steer` is declared | §9.24 |
@@ -3111,6 +3112,10 @@ run.
     reads, as the ordinary message it is for the model. The runner stores every
     message that it keeps of a run before it sends `run_finished`. So what isn't
     stored when the run's end arrives, the model doesn't have.
+  - **A reply whose tool has already run stays.** Some harnesses start a tool
+    while the reply is still arriving. When a call of the unfinished reply was
+    dispatched, the model has to know what was done. The reply is then kept with
+    that call and its result, and served as an ordinary message.
 - [pinned] A reader may show the part that it had seen in the live stream, apart
   from the conversation, and say that the model doesn't have it, but only when
   the runner declares `stopped_reply`. These rules say nothing about a reply that
@@ -9699,11 +9704,35 @@ on the rides and usable-window ceiling defined by that contract (§6).
   call, on all four hooks: the identity (§10.1) of the plan whose
   `step_transform_items` it is working through for that call. While a newer
   plan is accepted but still waits (§10.2), the calls carry the identity of
-  the plan they are made under, never the newer plan's. A runner without the
+  the plan they are made under, never the newer plan's. That is the plan in
+  force for the step; it can change between two steps of one run. A runner without the
   group may leave the member out, but whatever it sends has this meaning. A
   provider that can't work without the id lists `hook_plan_id` in its
   `runner_groups`, and the launch then fails on a runner without the group,
   naming it.
+- [pinned] **A provider that the user allowed may change the user's own
+  message.** A runner declaring `pre_user_replace` takes user grants for
+  `pre_user` (step-transform §5) and keeps the three rules that follow. A
+  runner without the group refuses a plan with such a grant (`invalid_params
+  {field: "plan.user_grants"}`).
+- [pinned] **Hooks first, then the store** (`replaced_text_dropped`). The runner
+  asks the `pre_user` hooks before it writes a message anywhere, and a harness
+  gets only the text after them. Where a queued or waiting message has to be
+  stored before its hooks can run, the runner replaces its text under the same
+  id as soon as they have answered. Once a granted `replace` changed the
+  message, nothing keeps the text from before the last granted provider: no
+  store, queue, record of a hook, `originals`, page, search, export, event or
+  log. `originals` of later hooks begin with the text after that provider. A
+  digest that the runner keeps to recognise a repeated `send_id` may stay, and
+  is never served.
+- [pinned] **The change is visible** (`message_changed_by`). A user message that
+  a granted `replace` changed carries `changed_by: ["<module id>", …]` in
+  `session.read`, in `session.history` and on the stored message of the live
+  stream, in the order in which they changed it. It doesn't say what changed.
+  The reduction owner is never in it, and the member is absent on every other
+  message. It travels with a harness move.
+- [pinned] A module that the user has not allowed is in no plan. So the runner
+  goes by the plan alone, and never asks whether a provider was allowed.
 
 ### 11.3 Tool calls and `call_key`
 
