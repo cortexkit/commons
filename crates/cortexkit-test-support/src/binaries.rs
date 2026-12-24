@@ -602,7 +602,7 @@ fn publish_with_pruner(
             write_publication_record(&staging, &content_digest(&staged, dev_name)?)?;
         }
         seal_dir(&staging)?;
-        match fs::rename(&staging, &dir) {
+        match rename_sealed(&staging, &dir) {
             Ok(()) => Ok(true),
             // Another process published the same build first; its file is
             // checked below like any reused one.
@@ -864,6 +864,25 @@ fn seal_dir(dir: &Path) -> io::Result<()> {
     Ok(())
 }
 
+/// Renames a sealed directory. macOS 15 refuses that with `EACCES`, while newer
+/// versions and Linux allow it. There the directory is writable by its owner for
+/// the moment of the rename, and sealed again under its new name. Nobody looks at
+/// the seal of an entry, so another process can use it in that moment.
+fn rename_sealed(from: &Path, to: &Path) -> io::Result<()> {
+    let renamed = fs::rename(from, to);
+    #[cfg(unix)]
+    if let Err(error) = &renamed {
+        use std::os::unix::fs::PermissionsExt;
+        if error.kind() == io::ErrorKind::PermissionDenied && from.is_dir() && !to.exists() {
+            fs::set_permissions(from, fs::Permissions::from_mode(0o755))?;
+            let renamed = fs::rename(from, to);
+            seal_dir(if renamed.is_ok() { to } else { from })?;
+            return renamed;
+        }
+    }
+    renamed
+}
+
 /// Prefix for a directory moved out of its content address before deletion.
 /// Readers only ever see a complete entry at its address or nothing; a
 /// partially deleted entry under its address would be reused by every later
@@ -909,7 +928,7 @@ fn move_aside(dir: &Path, root: &Path) -> io::Result<PathBuf> {
         if aside.exists() {
             continue;
         }
-        match fs::rename(dir, &aside) {
+        match rename_sealed(dir, &aside) {
             Ok(()) => return Ok(aside),
             Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
             Err(error) => return Err(error),

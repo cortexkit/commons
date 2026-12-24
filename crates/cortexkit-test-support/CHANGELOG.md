@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.19
+
+- Tests that start a program of their own work on macOS 15. It refuses to rename a
+  write-protected folder, so every published copy failed with "could not publish … Permission
+  denied (os error 13)" there.
+
 ## 0.1.18
 
 - The hosted macOS runner returned EIO from `fcopyfile`, with no ENOSPC. The
