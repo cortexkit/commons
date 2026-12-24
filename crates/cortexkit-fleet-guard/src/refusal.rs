@@ -26,7 +26,11 @@ pub enum Refusal {
     GrantFleetScope,
     SignerKindInvalid,
     PayloadMismatch,
+    /// A proven record, or a removal made here, has this id already.
     RecordConflict,
+    /// Another record under this id still waits for its check, and this one can't be checked
+    /// either. Whichever of them is genuine counts once the keys are there.
+    RecordUnsettled,
     SignatureInvalid,
     StateFull,
     CursorInvalid,
@@ -52,6 +56,7 @@ impl Refusal {
             Self::SignerKindInvalid => "signer_kind_invalid",
             Self::PayloadMismatch => "payload_mismatch",
             Self::RecordConflict => "record_conflict",
+            Self::RecordUnsettled => "record_unsettled",
             Self::SignatureInvalid => "signature_invalid",
             Self::StateFull => "state_full",
             Self::CursorInvalid => "cursor_invalid",
@@ -63,7 +68,10 @@ impl Refusal {
 
     pub const fn class(&self) -> Class {
         match self {
-            Self::NoCurrentFleet | Self::FleetMismatch | Self::StateFull => Class::Retry,
+            Self::NoCurrentFleet
+            | Self::FleetMismatch
+            | Self::RecordUnsettled
+            | Self::StateFull => Class::Retry,
             _ => Class::Final,
         }
     }

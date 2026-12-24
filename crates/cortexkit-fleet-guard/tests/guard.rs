@@ -6,7 +6,9 @@ use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use common::*;
 use cortexkit_fleet_guard::{
     cingulate_grant::{GrantPayload, Holder, RecordFacts},
-    cortexkit_fleet_records::{Computers, Record, Setting, SettingSubject},
+    cortexkit_fleet_records::{
+        fingerprint, Computers, Deny, DenyLift, LiftedDeny, Record, Setting, SettingSubject,
+    },
     Class, Draft, Mark, PageLimit, Refusal, Scope, State, LEFT_OUT_OF_BACKUPS, MARK_FILE,
 };
 use serde_json::{json, Value};
@@ -73,12 +75,167 @@ fn a_record_that_nobody_vouched_for_gives_way_to_a_signed_one() {
         module.deliver(&stranger),
         [told(1, "waiting: signer_unknown")]
     );
-    // Two that nobody can check: the first one stays.
+    // Two that nobody can check: the first one stays, and the second one may come again.
     let second = hammer(1).sign_with(&lost_phone());
-    assert_eq!(module.refuses(&second), "record_conflict");
+    assert_eq!(module.refuses(&second), "record_unsettled");
     assert_eq!(module.deliver(&hammer(1).sign()), [told(1, "applied")]);
     assert_eq!(module.held(), [hammer(1).sign()]);
     assert_eq!(module.refuses(&stranger), "record_conflict");
+}
+
+/// Delivers a genuine and a false record under one id while neither can be checked, lets the
+/// keys arrive, and delivers both again, as a carrier does after a `retry`. The false one has
+/// to be gone in every order. Returns the module for a look at what is allowed.
+fn after_the_keys(
+    unchecked: &Module,
+    book: &Book,
+    genuine: &[u8],
+    false_one: &[u8],
+    genuine_first: bool,
+    recheck: bool,
+) -> Module {
+    let mut module = unchecked.clone();
+    let (first, second) = if genuine_first {
+        (genuine, false_one)
+    } else {
+        (false_one, genuine)
+    };
+    module.deliver(first);
+    let refused = module
+        .guard
+        .record_deliver(&module.state, second, &module.env())
+        .unwrap_err();
+    assert_eq!(refused, Refusal::RecordUnsettled);
+    assert_eq!(refused.class(), Class::Retry);
+    module.restart();
+
+    module.keys = Some(book.clone());
+    if recheck {
+        module.recheck();
+    }
+    module.deliver(genuine);
+    assert!(module.held().contains(&genuine.to_vec()));
+    assert!(!module.held().contains(&false_one.to_vec()));
+    // Against the proven one it's a conflict for good.
+    let refused = module
+        .guard
+        .record_deliver(&module.state, false_one, &module.env())
+        .unwrap_err();
+    assert_eq!(refused, Refusal::RecordConflict);
+    assert_eq!(refused.class(), Class::Final);
+    module
+}
+
+#[test]
+fn a_false_record_cannot_push_a_genuine_removal_or_grant_aside_before_the_keys_are_there() {
+    // The genuine records come from the second phone. Either there's no key book at all, or
+    // there's one that doesn't know this phone yet.
+    let mut complete = Book::new();
+    complete.register(&lost_phone());
+    let mut no_book = Module::new();
+    no_book.deliver(&hammer(1).sign());
+    let unknown_signer = no_book.clone();
+    no_book.keys = None;
+
+    // What was proven stays in effect while the keys can't be read.
+    no_book.recheck();
+    assert_eq!(no_book.allowed(), [LOOK, USE]);
+
+    let genuine_removal = by_device(
+        &removal_record(2, vec![whole_grant(1)], NOW),
+        &lost_phone(),
+        None,
+    );
+    let harmless = by_device(
+        &removal_record(2, vec![whole_grant(9)], NOW),
+        &lost_phone(),
+        None,
+    );
+    let genuine_grant = GrantSpec::new(2, vec![folder("/work")]).sign_with(&lost_phone());
+    let greedy = GrantSpec::new(2, vec![tools(SAW, &["tool.look"])]).sign_with(&lost_phone());
+    // The false ones have other content under the same id and a signature that no key made.
+    type Case<'a> = (&'a [u8], [Vec<u8>; 2], &'a [&'a str]);
+    let cases: [Case<'_>; 2] = [
+        (&genuine_removal, [forged(&harmless), forged(&greedy)], &[]),
+        (
+            &genuine_grant,
+            [forged(&greedy), forged(&harmless)],
+            &[OPEN, LOOK, USE],
+        ),
+    ];
+    for unchecked in [&no_book, &unknown_signer] {
+        for (genuine, false_ones, allowed) in &cases {
+            for false_one in false_ones {
+                for genuine_first in [false, true] {
+                    for recheck in [false, true] {
+                        let module = after_the_keys(
+                            unchecked,
+                            &complete,
+                            genuine,
+                            false_one,
+                            genuine_first,
+                            recheck,
+                        );
+                        assert_eq!(module.allowed(), *allowed);
+                        assert!(module.all_answers().contains(&told(2, "applied")));
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn a_false_record_of_a_signer_who_stays_unknown_gives_way_too() {
+    // Nothing is wrong with the false one's signature. Only its key is never registered.
+    let mut module = Module::new();
+    module.deliver(&hammer(1).sign());
+    let false_one = by_device(
+        &removal_record(2, vec![whole_grant(9)], NOW),
+        &lost_phone(),
+        None,
+    );
+    let genuine = removal(2, vec![whole_grant(1)], NOW);
+    let book = module.keys.take().unwrap();
+    for genuine_first in [false, true] {
+        for recheck in [false, true] {
+            let after =
+                after_the_keys(&module, &book, &genuine, &false_one, genuine_first, recheck);
+            assert_eq!(after.allowed(), [""; 0]);
+        }
+    }
+}
+
+#[test]
+fn denies_and_lifts_are_kinds_that_this_version_does_not_take() {
+    let module = Module::new();
+    let deny = Record::Deny(Deny {
+        id: id(1),
+        fleet_id: FLEET.into(),
+        issuer: "toolshed".into(),
+        computers: Computers::Fleet,
+        payload_digest: fingerprint(b"1"),
+        issued_at_ms: NOW,
+    });
+    let lift = Record::DenyLift(DenyLift {
+        id: id(2),
+        fleet_id: FLEET.into(),
+        issuer: "toolshed".into(),
+        computers: Computers::Fleet,
+        lifts: vec![LiftedDeny {
+            deny_id: id(1),
+            deny_digest: deny.canonical_digest().unwrap(),
+        }],
+        issued_at_ms: NOW,
+    });
+    assert_eq!(
+        module.refuses(&by_device(&deny, &phone(), Some(b"1"))),
+        "kind_invalid"
+    );
+    assert_eq!(
+        module.refuses(&by_device(&lift, &phone(), None)),
+        "kind_invalid"
+    );
 }
 
 #[test]
@@ -106,7 +263,7 @@ fn the_cheap_checks_leave_no_trace() {
                 guard: "toolshed".into(),
                 key: "a".into(),
             },
-            value_digest: cortexkit_fleet_guard::cortexkit_fleet_records::fingerprint(b"1"),
+            value_digest: fingerprint(b"1"),
             supersedes: None,
             generation: 1,
             issued_at_ms: NOW,
@@ -180,6 +337,7 @@ fn refusals_say_whether_another_try_makes_sense() {
     for refusal in [
         Refusal::NoCurrentFleet,
         Refusal::FleetMismatch,
+        Refusal::RecordUnsettled,
         Refusal::StateFull,
     ] {
         assert_eq!(refusal.class(), Class::Retry, "{refusal}");

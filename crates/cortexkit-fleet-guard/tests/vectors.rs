@@ -118,6 +118,27 @@ fn cases() -> Vec<Case> {
     late.deliver_until_ms = NOW - 1;
     late.issued_at_ms = NOW - 2;
     let card = sign_card(&[hammer(1), GrantSpec::new(3, vec![folder("/work")])]);
+    let genuine_removal = removal(2, vec![whole_grant(1)], NOW);
+    let false_removal = forged(&removal(2, vec![whole_grant(9)], NOW));
+    let genuine_grant = GrantSpec::new(2, vec![folder("/work")]).sign();
+    let false_grant = forged(&GrantSpec::new(2, vec![tools(SAW, &["tool.look"])]).sign());
+    let removal_by_stranger = |what| by_device(&removal_record(2, what, NOW), &lost_phone(), None);
+    // Both come while the keys can't be read. The refused one comes again once they can.
+    let before_the_keys = |first: &[u8], second: &[u8], again: &[u8]| {
+        vec![
+            deliver(hammer(1).sign()),
+            Play {
+                key_book: Some(false),
+                ..deliver(first.to_vec())
+            },
+            deliver(second.to_vec()),
+            Play {
+                key_book: Some(true),
+                ..play(Call::Recheck)
+            },
+            deliver(again.to_vec()),
+        ]
+    };
     vec![
         case(
             "a grant counts, and a second delivery gets the same answer",
@@ -223,6 +244,27 @@ fn cases() -> Vec<Case> {
                 deliver(forged(&hammer(1).sign())),
                 deliver(hammer(1).sign()),
                 deliver(GrantSpec::new(1, vec![folder("/work")]).sign()),
+            ],
+        ),
+        case(
+            "a false record that came before the keys doesn't keep a genuine removal out",
+            before_the_keys(&false_removal, &genuine_removal, &genuine_removal),
+        ),
+        case(
+            "a false record that came after a genuine removal, but before the keys",
+            before_the_keys(&genuine_removal, &false_removal, &false_removal),
+        ),
+        case(
+            "a false record that came before the keys doesn't keep a genuine grant out",
+            before_the_keys(&false_grant, &genuine_grant, &genuine_grant),
+        ),
+        case(
+            "a record of an unknown signer gives way only to a proven one",
+            vec![
+                deliver(removal_by_stranger(vec![whole_grant(9)])),
+                deliver(removal_by_stranger(vec![whole_grant(8)])),
+                deliver(genuine_removal.clone()),
+                deliver(removal_by_stranger(vec![whole_grant(9)])),
             ],
         ),
     ]

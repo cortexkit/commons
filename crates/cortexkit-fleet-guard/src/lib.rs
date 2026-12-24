@@ -21,8 +21,8 @@ pub use held::Grant;
 pub use prepare::{Draft, Prepared, Scope};
 pub use refusal::{Class, Refusal};
 pub use state::{
-    Mark, State, MAX_GRANTS, MAX_GRANT_BYTES, MAX_REMOVALS, MAX_REMOVAL_BYTES, MAX_UNVERIFIED,
-    MAX_UNVERIFIED_BYTES, STATE_FORMAT,
+    Mark, PartUsage, State, Usage, MAX_GRANTS, MAX_GRANT_BYTES, MAX_REMOVALS, MAX_REMOVAL_BYTES,
+    MAX_UNVERIFIED, MAX_UNVERIFIED_BYTES, STATE_FORMAT,
 };
 
 /// 32 lowercase hex characters, like every id in a fleet record.

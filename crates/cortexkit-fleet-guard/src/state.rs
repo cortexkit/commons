@@ -159,11 +159,55 @@ impl fmt::Display for Mark {
     }
 }
 
-#[derive(Clone, Copy, Eq, PartialEq)]
-enum Room {
-    Grants,
-    Removals,
-    Unverified,
+/// How full a state is, see [`State::usage`].
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[non_exhaustive]
+pub struct Usage {
+    /// Proven grants, also those that have ended.
+    pub grants: PartUsage,
+    /// Proven removals, and the ones made on this computer.
+    pub removals: PartUsage,
+    /// Containers whose signature couldn't be checked yet. Several can belong to one record.
+    pub unverified: PartUsage,
+}
+
+/// How full one part is. When either number would go over its limit, the part refuses the next
+/// record as [`Refusal::StateFull`].
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[non_exhaustive]
+pub struct PartUsage {
+    pub records: usize,
+    pub max_records: usize,
+    pub bytes: usize,
+    pub max_bytes: usize,
+}
+
+impl PartUsage {
+    fn empty(max_records: usize, max_bytes: usize) -> Self {
+        Self {
+            records: 0,
+            max_records,
+            bytes: 0,
+            max_bytes,
+        }
+    }
+
+    fn add(&mut self, bytes: usize) {
+        self.records += 1;
+        self.bytes += bytes;
+    }
+}
+
+impl Usage {
+    /// Containers whose signature couldn't be checked yet have limits of their own, and so do
+    /// grants: neither can take up the room of a removal.
+    fn part(&mut self, removal: bool, proven: bool) -> &mut PartUsage {
+        match (proven, removal) {
+            (false, _) => &mut self.unverified,
+            (true, true) => &mut self.removals,
+            (true, false) => &mut self.grants,
+        }
+    }
 }
 
 impl State {
@@ -274,44 +318,42 @@ impl State {
         }
     }
 
-    /// Whether one more container fits. What nobody has signed for has limits of its own, and
-    /// so have grants: neither can take up the room of a removal.
+    /// How much of its room each part of this state has used up, whatever fleet the records
+    /// belong to.
+    ///
+    /// A module can report it in its health while there's still room, for example from three
+    /// quarters on. At the limit new permissions are refused as `state_full`.
+    pub fn usage(&self) -> Usage {
+        let mut usage = Usage {
+            grants: PartUsage::empty(MAX_GRANTS, MAX_GRANT_BYTES),
+            removals: PartUsage::empty(MAX_REMOVALS, MAX_REMOVAL_BYTES),
+            unverified: PartUsage::empty(MAX_UNVERIFIED, MAX_UNVERIFIED_BYTES),
+        };
+        for entry in self.records.values() {
+            let part = usage.part(entry.held.is_removal(), entry.phase.proven());
+            for arrival in &entry.arrivals {
+                if let Some(container) = self.containers.get(arrival) {
+                    part.add(container.text.len());
+                }
+            }
+        }
+        for own in self.own.values() {
+            usage.removals.add(own.record.len());
+        }
+        usage
+    }
+
+    /// Whether one more container fits.
     pub(crate) fn check_room(
         &self,
         removal: bool,
         proven: bool,
         bytes: usize,
     ) -> Result<(), Refusal> {
-        let room = |removal, proven| match (proven, removal) {
-            (false, _) => Room::Unverified,
-            (true, true) => Room::Removals,
-            (true, false) => Room::Grants,
-        };
-        let wanted = room(removal, proven);
-        let (max_count, max_bytes) = match wanted {
-            Room::Grants => (MAX_GRANTS, MAX_GRANT_BYTES),
-            Room::Removals => (MAX_REMOVALS, MAX_REMOVAL_BYTES),
-            Room::Unverified => (MAX_UNVERIFIED, MAX_UNVERIFIED_BYTES),
-        };
-        let mut count = 1;
-        let mut total = bytes;
-        for entry in self.records.values() {
-            let taken = room(entry.held.is_removal(), entry.phase.proven());
-            if taken == wanted {
-                count += entry.arrivals.len();
-                total += entry
-                    .arrivals
-                    .iter()
-                    .filter_map(|arrival| self.containers.get(arrival))
-                    .map(|container| container.text.len())
-                    .sum::<usize>();
-            }
-        }
-        if wanted == Room::Removals {
-            count += self.own.len();
-            total += self.own.values().map(|own| own.record.len()).sum::<usize>();
-        }
-        if count > max_count || total > max_bytes {
+        let mut usage = self.usage();
+        let part = usage.part(removal, proven);
+        part.add(bytes);
+        if part.records > part.max_records || part.bytes > part.max_bytes {
             return Err(Refusal::StateFull);
         }
         Ok(())
