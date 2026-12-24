@@ -36,6 +36,7 @@ use std::{
 
 use fs2::FileExt;
 
+mod held;
 #[cfg(all(test, any(unix, windows)))]
 mod private_handle_tests;
 #[cfg(unix)]
@@ -807,14 +808,7 @@ impl FileLeaseStore {
         file_name: &OsStr,
         open: impl FnOnce(&Path) -> io::Result<File>,
     ) -> io::Result<bool> {
-        let valid_name = file_name
-            .to_str()
-            .and_then(|name| name.strip_suffix(LEASE_FILE_SUFFIX))
-            .is_some_and(|hash| {
-                hash.len() == LEASE_HASH_HEX_LEN
-                    && hash.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
-            });
-        if !valid_name {
+        if !is_lease_file_name(file_name) {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
                 "expected a lease file name (16 lowercase hex digits followed by .lease)",
@@ -831,6 +825,42 @@ impl FileLeaseStore {
             return Ok(false);
         }
         unlink_locked_lease_file(&file, &path)
+    }
+
+    /// Whether somebody holds any lease in this directory exclusively right now,
+    /// as a module that writes a store does. This asks the operating system and
+    /// takes no lock, not even for a moment, so a module that starts meanwhile
+    /// always gets its lease. No file is created or changed, and a missing
+    /// directory holds no lease.
+    ///
+    /// The answer can be out of date as soon as it is returned. To rely on
+    /// something read from the guarded store, ask again afterwards. Holders of a
+    /// [shared](LeaseStore::acquire_shared) lease are not reported.
+    ///
+    /// An operating system that can't answer gives an error, never `false`:
+    /// this works on Linux (which needs a readable `/proc`), Apple platforms and
+    /// Windows. Two holders can't be seen: one on another computer that shares
+    /// the directory over a network, and on Linux one outside this process's PID
+    /// namespace (asking from inside a container about a module outside it).
+    pub fn any_held(&self) -> io::Result<bool> {
+        let dir = if self.base_dir.as_os_str().is_empty() {
+            Path::new(".")
+        } else {
+            &self.base_dir
+        };
+        let entries = match std::fs::read_dir(dir) {
+            Ok(entries) => entries,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(false),
+            Err(error) => return Err(error),
+        };
+        let mut leases = Vec::new();
+        for entry in entries {
+            let entry = entry?;
+            if is_lease_file_name(&entry.file_name()) && entry.file_type()?.is_file() {
+                leases.push(entry.path());
+            }
+        }
+        held::any_locked(&leases)
     }
 
     /// Stable per-key lock-file path: a deterministic hash of the namespaced
@@ -893,6 +923,15 @@ impl FileLeaseStore {
 const LEASE_FILE_SUFFIX: &str = ".lease";
 const LEASE_HASH_HEX_LEN: usize = 16;
 const LEASE_OPEN_ATTEMPTS: usize = 8;
+
+fn is_lease_file_name(name: &OsStr) -> bool {
+    name.to_str()
+        .and_then(|name| name.strip_suffix(LEASE_FILE_SUFFIX))
+        .is_some_and(|hash| {
+            hash.len() == LEASE_HASH_HEX_LEN
+                && hash.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+        })
+}
 
 fn open_lease_file(path: &Path, create: bool) -> io::Result<File> {
     let mut options = OpenOptions::new();

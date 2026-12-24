@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.7.1
+
+- Check the store of a module that isn't running. The contract said that a
+  store with `-wal` or `-shm` files beside it is in use, but a module that ended
+  leaves them behind, so most stopped modules' stores were never checked. A
+  check now asks the operating system who holds the store, without taking a
+  lock, before and after it reads.
+- Add `store::Store`, whose `read` does this and gives the module a SQLite URI
+  that changes no file, `store::NotRead` with the finding to report when a store
+  isn't read, and `store::READ_PRAGMAS`. The crate itself contains no SQLite.
+- Add the finding id `store.not_checked` for a store that nobody has in use but
+  that can't be read without changing its files. `store.in_use` stays for a
+  store that is or may be in use.
+
 ## 0.7.0
 
 - A finding can say more than its one-line summary: `with_detail` adds an

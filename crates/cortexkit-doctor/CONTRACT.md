@@ -4,7 +4,8 @@ A module diagnoses its own on-disk state. `ck doctor` finds the module program
 in the daemon configuration and runs it directly, without a daemon connection.
 The module can apply an approved fix, and `ck` can build a sanitized report
 for public review. Module callbacks own any store access; the doctor library
-does not read stores or vaults, or use the network.
+does not read stores or vaults, or use the network. It can tell a callback
+whether somebody has a store in use (see §1).
 
 Rules marked **[pinned]** are binding requirements of `doctor/v1`. The module
 helper, runner helper, and conformance kit run on Windows, Linux, and macOS.
@@ -19,18 +20,70 @@ is unchanged and does not emit template ids.
   nothing, even when the module is running. It opens stores read-only, never
   takes a lease or lock the running module could need, never migrates a store,
   and never creates or writes a file, including SQLite `-wal` and `-shm`
-  files. If a store needs the running module's lock to be read, the check
-  returns the `info` finding `store.in_use` instead of waiting. A check reports
-  on-disk state, not live process state, and must finish within 10 seconds.
-  For a SQLite store, the check reads `user_version` from header bytes 60–63
-  (zero-based) and opens SQLite only with `immutable=1` when neither `-wal` nor
-  `-shm` exists; otherwise it returns `store.in_use` because even a `mode=ro`
-  reader in WAL mode can write its read mark to `-shm` while the module runs.
+  files. A check reports on-disk state, not live process state, and must
+  finish within 10 seconds.
   The runner clears the environment and sets only `XDG_DATA_HOME`,
   `XDG_CONFIG_HOME`, `XDG_STATE_HOME`, and `CORTEXKIT_DOCTOR_READS` (see
   below), leaving `HOME` unset; checks must
   not look for stores outside those roots, including a module's old storage
   location.
+- [pinned] A check reads a SQLite store only if nobody has it in use.
+  `-wal` and `-shm` files beside a store don't show that somebody has: a module
+  that ended leaves them behind on many systems. The check asks the operating
+  system who holds the store and never takes a lock to find out, not even for a
+  moment, because a module that starts in that moment would refuse to start. If
+  the store is or may be in use, the check returns the `info` finding
+  `store.in_use` instead of waiting. That is the case when:
+  - somebody holds a `cortexkit-lease` lease exclusively, in the database's
+    folder or in the other folder where the module takes it;
+  - another process has the database open in SQLite without the lease, such as
+    a backup or a person with `sqlite3`;
+  - the store is on a network file system, where a module on another computer
+    could have it open;
+  - the `-wal` file has content but there is no lease file, or a `-wal` or
+    `-journal` file with content lies beside a link to the database.
+- [pinned] After reading, the check asks again and compares the length and
+  times of the database, its `-wal`, `-shm` and `-journal` files, and the lease
+  files with those before. If somebody holds the store or a file has changed,
+  the check drops everything it learned from the store, errors included, and
+  returns `store.in_use`.
+- [pinned] A store nobody has in use is opened as follows, by a `file:` URI:
+
+  | Files beside the database | Opened with |
+  | --- | --- |
+  | `-wal` absent or empty | `mode=ro&immutable=1`, which takes no lock |
+  | `-wal` with content, `-shm` present | `mode=ro&readonly_shm=1`; SQLite reads both files and writes neither |
+  | `-wal` with content, no `-shm` | Not opened: SQLite would create the `-shm` |
+  | `-wal` with content, database under 512 bytes | Not opened: SQLite could delete the `-wal` |
+  | `-journal` whose first byte isn't zero | Not opened: SQLite would have to undo the interrupted write |
+
+  `immutable=1` is never used while the `-wal` has content, because it shows
+  the store without its newest changes. For a store that isn't opened, for a
+  link to a database outside the link's folder, and when the operating system
+  can't say who holds the store, the check returns the `info` finding
+  `store.not_checked` with the reason as its summary. Stopping the module
+  doesn't help there. If the `-wal` is absent or empty, a check that needs only
+  `user_version` may read header bytes 60–63 (zero-based) of the database
+  instead of opening SQLite, under the same rules.
+- [pinned] The connection is opened read-only, sets
+  `SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE`, `busy_timeout=0`, `temp_store=MEMORY` and
+  `trusted_schema=OFF`, and is closed before the check asks again. With
+  `readonly_shm=1` SQLite holds shared locks on the store meanwhile. A module
+  that starts then can still take its lease and open, read and write its
+  store; only an operation that needs the whole store to itself, such as
+  changing the journal mode, has to wait for the check to end.
+- Asking can't show everything. A program that has a rollback-journal store
+  open without the lease and isn't reading or writing at that moment isn't seen
+  on Unix; if it writes during the check, the comparison shows that. On Linux a
+  holder outside the check's PID namespace isn't seen, for example a module on
+  the host when the check runs in a container. Holders of a shared lease aren't
+  reported. On Windows, where SQLite's shared locks can't be asked about, any
+  other process that keeps the database file open for longer than a fifth of a
+  second counts as using it.
+- `cortexkit_doctor::store::Store::read` implements these rules on Windows,
+  Linux, and macOS. The module opens the URI it is given with its own SQLite,
+  and reports `NotRead::finding()` when the store wasn't read. Reading a store
+  other than through this function is allowed if the rules are kept.
 - [pinned] `<program> doctor check --full --json` emits the same `CheckOutput`
   document and includes the quick findings. A full check may take up to 30
   minutes and changes nothing; the same read-only and `store.in_use` rules

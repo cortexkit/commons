@@ -1,6 +1,6 @@
 [package]
 name = "cortexkit-doctor"
-version = "0.7.0"
+version = "0.7.1"
 rust-version = "1.91"
 edition.workspace = true
 license.workspace = true
@@ -33,18 +33,22 @@ sha2 = "0.10"
 serde_jcs = "0.2"
 
 [target.'cfg(any(unix, windows))'.dependencies]
+cortexkit-lease = { version = "0.1.15", path = "../cortexkit-lease" }
 cortexkit-store-types = { version = "0.2.2", path = "../cortexkit-store-types" }
 libc = "0.2"
 subc-presence = { version = "0.2", optional = true }
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = [
-    "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_Console",
+    "Wdk_Foundation", "Wdk_Storage_FileSystem", "Win32_Foundation", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_Console",
     "Win32_System_IO", "Win32_System_JobObjects", "Win32_System_Pipes",
     "Win32_System_Threading",
 ] }
 
 [target.'cfg(any(unix, windows))'.dev-dependencies]
+cortexkit-store = { version = "0.5.7", path = "../cortexkit-store" }
+fs2 = "0.4"
+rusqlite = { version = "0.43", features = ["bundled"] }
 tempfile = "3"
 
 [[bin]]

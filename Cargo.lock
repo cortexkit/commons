@@ -801,14 +801,18 @@ dependencies = [
 
 [[package]]
 name = "cortexkit-doctor"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
  "chrono",
+ "cortexkit-lease",
  "cortexkit-log",
+ "cortexkit-store",
  "cortexkit-store-types",
+ "fs2",
  "hmac 0.12.1",
  "libc",
  "regex",
+ "rusqlite",
  "ryu-js 0.2.2",
  "serde",
  "serde_jcs",
@@ -821,7 +825,7 @@ dependencies = [
 
 [[package]]
 name = "cortexkit-doctor-conformance"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
  "cortexkit-doctor",
  "libc",
@@ -873,7 +877,7 @@ dependencies = [
 
 [[package]]
 name = "cortexkit-lease"
-version = "0.1.14"
+version = "0.1.15"
 dependencies = [
  "fs2",
  "libc",
