@@ -114,6 +114,10 @@ checksum = "{package['checksum']}"
         self.std_lock.parent.mkdir(parents=True, exist_ok=True)
         self.std_lock.write_text("version = 4\n\n" + "\n".join(records), encoding="utf-8")
 
+    def lock_std_crate(self, name, version):
+        with self.std_lock.open("a", encoding="utf-8") as lock:
+            lock.write(f'\n[[package]]\nname = "{name}"\nversion = "{version}"\n')
+
     def library(self, name, license_id="MIT", text: str | None = MIT, filename="LICENSE", repository=PROJECT,
                 authors='["Example Maintainer"]'):
         path = self.root / name
@@ -331,7 +335,29 @@ license = "MIT"
     def test_std_notices_fail_by_crate_and_license(self):
         self.workspace([])
         self.std_doc.write_text(STD_HTML.replace("GPL-3.0-only OR MIT", "GPL-3.0-only"), encoding="utf-8")
+        self.lock_std_crate("dual-example", "1.2.3")
         with self.assertRaisesRegex(notices.NoticesError, "dual-example 1.2.3: license GPL-3.0-only is not accepted"):
+            self.generate()
+
+    def test_std_crates_of_its_own_tests_are_left_out_only_when_the_lock_file_lacks_them(self):
+        entry = """<h3>📦 gmp-example-1.7.1</h3>
+<p><b>URL:</b> https://crates.io/crates/gmp-example/1.7.1</p>
+<p><b>License:</b> LGPL-3.0+</p>
+</body>"""
+        self.std_doc.write_text(STD_HTML.replace("</body>", entry), encoding="utf-8")
+        self.workspace([])
+        output = self.generate()
+        self.assertNotIn("gmp-example", output)
+        self.assertIn("## Rust standard library (Rust 1.88.0)", output)
+
+        refusal = r"gmp-example 1\.7\.1: license LGPL-3\.0\+ is not accepted"
+        self.lock_std_crate("gmp-example", "1.7.1")
+        with self.assertRaisesRegex(notices.NoticesError, refusal):
+            self.generate()
+        # Without rust-src nobody can tell, so the crate still stops the release.
+        self.rust_version = "1.100.0"
+        self.std_lock.unlink()
+        with self.assertRaisesRegex(notices.NoticesError, refusal):
             self.generate()
 
     def test_std_notices_explain_missing_and_unreadable_inputs(self):
@@ -355,6 +381,7 @@ license = "MIT"
 <p><b>License:</b> MPL-2.0</p>
 '''
         self.std_doc.write_text(STD_HTML.replace("</body>", extra + "</body>"), encoding="utf-8")
+        self.lock_std_crate("mpl-example", "1.2.3")
         output = self.generate()
         self.assertIn("[mpl-example](https://crates.io/crates/mpl-example/1.2.3) 1.2.3 — MPL-2.0\n"
                       "  Authors: Example MPL Authors\n"

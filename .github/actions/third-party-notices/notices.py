@@ -616,6 +616,23 @@ def std_backtrace_entries(sysroot, rust_version, target, entries):
     return additions
 
 
+def std_test_only(sysroot, entry):
+    """Whether Rust lists this crate only for the standard library's own tests.
+
+    Since Rust 1.101 the list also names crates that only the tests of compiler-builtins use, among them
+    two under the LGPL and one without its complete license text. The standard library's lockfile names every crate that can be built into a program,
+    so a crate it doesn't have is not in one. Without the lockfile (rust-src) nothing is left out.
+    """
+    lock_path = sysroot / "lib" / "rustlib" / "src" / "rust" / "library" / "Cargo.lock"
+    if not entry.version or not lock_path.is_file():
+        return False
+    try:
+        locked = {(package["name"], package["version"]) for package in load_toml(lock_path)["package"]}
+    except (KeyError, OSError, UnicodeError, tomllib.TOMLDecodeError) as error:
+        raise NoticesError(f"cannot read Rust standard-library lockfile {lock_path}: {error}") from error
+    return (entry.name, entry.version) not in locked
+
+
 def load_standard_library(policy, target):
     rust_env = {**os.environ, "RUSTUP_AUTO_INSTALL": "0"}
     version = command(["rustc", "--version"], env=rust_env).stdout.split()
@@ -635,9 +652,11 @@ def load_standard_library(policy, target):
     for entry in sorted(entries, key=lambda e: (bool(e.version), e.name, e.version)):
         try:
             selected = std_licenses(entry, policy)
+            texts, standard, unmatched = std_entry_texts(directory, entry, policy, selected)
         except NoticesError as error:
+            if std_test_only(sysroot, entry):
+                continue
             raise NoticesError(f"{path}: {error}") from error
-        texts, standard, unmatched = std_entry_texts(directory, entry, policy, selected)
         resolved.append((entry, selected, texts, standard, unmatched))
     return version[1], resolved
 
