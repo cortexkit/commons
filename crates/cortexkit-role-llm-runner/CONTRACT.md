@@ -487,6 +487,7 @@ format stays between the catalog and the runner.
 | `app_readers` | Plan-named read admission; adds no operation of its own | §9.19 |
 | `hook_plan_id` | No added op or describe member; `plan_id` on every step-transform hook call | §11.2 |
 | `pre_user_replace` | `changed_by` in `session.read`, `session.history` and the live stream; takes `user_grants` for `pre_user` | §11.2 |
+| `hooks_at_acceptance` | A refreshed plan's hooks count from its acceptance on, not only once the rest of the plan does; requires `session_change` | §10.2 |
 | `send_status` | `session.send_status` | §9.8 |
 | `call_input_receipt` | `session.call_input_receipt` | §9.30 |
 | `send_promote` | `session.promote`; only where `steer` is declared | §9.24 |
@@ -9015,6 +9016,33 @@ every request, answer and refusal.
   never refuses `rung_unsupported`. A runner without `delivery_order` has no
   senders, so the sender exception changes nothing for it. The reader
   exception likewise changes nothing for a runner without `app_readers`.
+
+**Hooks at acceptance** (group `hooks_at_acceptance`).
+
+A person who takes back what a module may do with a chat must not have to wait
+until the prompt is built anew.
+
+- [pinned] Once a runner accepts `session.refresh` and makes that acceptance
+  durable, the refreshed plan's `step_transform_items` and `user_grants` decide
+  the hooks: `pre_user` for every message it accepts from then on, and all hooks
+  of every run that starts from then on, whatever the policy rung, also while the
+  rest of the plan is pending. The latest accepted refresh generation counts
+  (`session_change::hook_plan`).
+- [pinned] A run keeps the hooks it started with until its end, also across a
+  restart of the runner. A message whose hooks have run isn't given to them
+  again.
+- [pinned] These stay with the applied plan until it changes: the reduction owner
+  (`compaction_item`), the operations that a tool's own catalog allows on its
+  results, and `plan_id`, which names the plan whose tools and system text the
+  model sees. So a provider that was added can be asked under a `plan_id` whose
+  plan doesn't name it yet, and whoever describes plans answers for the accepted
+  plan, too.
+- [pinned] A `tools` filter that names a tool the model doesn't have yet matches
+  nothing.
+- [pinned] Neither member is a `session_change` surface. `pending`,
+  `applied_generation`, `effective` and `applies_from_next_run` stay as they are.
+- [pinned] A runner without the group changes its hooks together with the rest of
+  the plan. The group requires `session_change`.
 
 **`session.refresh {plan, policy, generation, refetch?}`** (`RefreshRequest`, strict).
 
