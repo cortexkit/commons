@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.5.8
+
+- Add `prepare_sqlite_connection(&Connection)` for a writable `rusqlite` 0.43
+  connection the caller opened itself to a store's database file. It applies the
+  per-connection settings store writers get (`busy_timeout` of 5 seconds,
+  `foreign_keys = ON`, and on Apple platforms `fullfsync` and
+  `checkpoint_fullfsync` for `DriveCacheFlush::Full`) without migrating, taking
+  a lease or changing the journal mode, and store writer opens now apply those
+  settings through it. Read-only connections do not need it.
+- Add `sqlite_error_is_storage_full(&rusqlite::Error)` and
+  `sqlite_error_is_damaged(&rusqlite::Error)` so callers with their own SQLite
+  errors can classify a borrowed error with the same rules as
+  `StoreError::is_storage_full()` and `StoreError::is_damaged()` (`SQLITE_FULL`;
+  `SQLITE_CORRUPT` and `SQLITE_NOTADB` with extended codes) instead of matching
+  message texts. Store error mapping uses the same two functions.
+
 ## 0.5.7
 
 - Report SQLite damage or a non-database file (`SQLITE_CORRUPT` and

@@ -1,9 +1,10 @@
 #![cfg(feature = "sqlite")]
 
 use cortexkit_store::{
-    open_sqlite, Isolation, LeaseError, Migration, SqliteStore, StorageBackend, StorageDescriptor,
-    StoreError,
+    open_sqlite, sqlite_error_is_damaged, sqlite_error_is_storage_full, Isolation, LeaseError,
+    Migration, SqliteStore, StorageBackend, StorageDescriptor, StoreError,
 };
+use rusqlite::ffi;
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -309,4 +310,180 @@ fn lease_error_is_exported_at_the_crate_root() {
         StoreError::Lease(other) => panic!("expected Held lease error, got {other:?}"),
         other => panic!("expected lease error, got {other:?}"),
     }
+}
+
+/// Maps a `rusqlite::Error` through the store's public error boundary so its
+/// `StoreError` answers can be compared with the borrowed-error predicates.
+fn store_error_from(store: &SqliteStore, error: rusqlite::Error) -> StoreError {
+    store
+        .with_conn(|_| Err::<(), rusqlite::Error>(error))
+        .expect_err("closure returns the given error")
+}
+
+#[test]
+fn sqlite_error_predicates_match_store_error_classification() {
+    let db = TestDb::new();
+    let store = open_sqlite(&db.descriptor).expect("open store");
+
+    let mut codes: Vec<i32> = (0..=28).collect();
+    codes.extend([
+        ffi::SQLITE_CORRUPT_VTAB,
+        ffi::SQLITE_CORRUPT_SEQUENCE,
+        ffi::SQLITE_CORRUPT_INDEX,
+        ffi::SQLITE_BUSY_RECOVERY,
+        ffi::SQLITE_BUSY_SNAPSHOT,
+        ffi::SQLITE_BUSY_TIMEOUT,
+        ffi::SQLITE_IOERR_READ,
+        ffi::SQLITE_IOERR_SHORT_READ,
+        ffi::SQLITE_IOERR_WRITE,
+        ffi::SQLITE_IOERR_FSYNC,
+        ffi::SQLITE_IOERR_CORRUPTFS,
+        ffi::SQLITE_CONSTRAINT_CHECK,
+        ffi::SQLITE_CONSTRAINT_FOREIGNKEY,
+        ffi::SQLITE_CONSTRAINT_NOTNULL,
+        ffi::SQLITE_CONSTRAINT_UNIQUE,
+        ffi::SQLITE_READONLY_CANTLOCK,
+        ffi::SQLITE_READONLY_ROLLBACK,
+        ffi::SQLITE_READONLY_DBMOVED,
+        ffi::SQLITE_CANTOPEN_ISDIR,
+        // Arbitrary extended codes above FULL and CORRUPT also classify by primary code.
+        ffi::SQLITE_FULL + (0x40 << 8),
+        ffi::SQLITE_CORRUPT + (0x40 << 8),
+    ]);
+
+    for code in codes {
+        let error = rusqlite::Error::SqliteFailure(ffi::Error::new(code), None);
+        let full = sqlite_error_is_storage_full(&error);
+        let damaged = sqlite_error_is_damaged(&error);
+
+        let primary = code & 0xff;
+        assert_eq!(
+            full,
+            primary == ffi::SQLITE_FULL,
+            "storage full for code {code}"
+        );
+        assert_eq!(
+            damaged,
+            primary == ffi::SQLITE_CORRUPT || primary == ffi::SQLITE_NOTADB,
+            "damaged for code {code}"
+        );
+        assert!(!(full && damaged), "never both for code {code}");
+
+        // `error` is still alive after borrowing and moves into `StoreError` mapping.
+        let mapped = store_error_from(&store, error);
+        assert_eq!(mapped.is_storage_full(), full, "code {code}: {mapped:?}");
+        assert_eq!(mapped.is_damaged(), damaged, "code {code}: {mapped:?}");
+    }
+}
+
+#[test]
+fn sqlite_error_predicates_use_codes_not_message_text() {
+    let db = TestDb::new();
+    let store = open_sqlite(&db.descriptor).expect("open store");
+
+    let non_sqlite_errors = [
+        rusqlite::Error::QueryReturnedNoRows,
+        rusqlite::Error::ExecuteReturnedResults,
+        rusqlite::Error::IntegralValueOutOfRange(0, i64::MAX),
+        rusqlite::Error::InvalidParameterName("full corrupt notadb".into()),
+        rusqlite::Error::ToSqlConversionFailure(Box::new(std::io::Error::other(
+            "SQLITE_FULL: database or disk is full; database disk image is malformed",
+        ))),
+        rusqlite::Error::FromSqlConversionFailure(
+            0,
+            rusqlite::types::Type::Blob,
+            Box::new(std::io::Error::other(
+                "SQLITE_NOTADB SQLITE_CORRUPT database is full",
+            )),
+        ),
+        rusqlite::Error::SqlInputError {
+            error: ffi::Error::new(ffi::SQLITE_ERROR),
+            msg: "SQLITE_CORRUPT database disk image is malformed".into(),
+            sql: "NOT SQL".into(),
+            offset: 0,
+        },
+    ];
+    for error in non_sqlite_errors {
+        assert!(!sqlite_error_is_storage_full(&error), "{error:?}");
+        assert!(!sqlite_error_is_damaged(&error), "{error:?}");
+        let mapped = store_error_from(&store, error);
+        assert!(!mapped.is_storage_full(), "{mapped:?}");
+        assert!(!mapped.is_damaged(), "{mapped:?}");
+    }
+
+    // Even with a SQLite code attached, misleading message text does not win.
+    for (code, text) in [
+        (
+            ffi::SQLITE_BUSY,
+            "SQLITE_FULL database or disk is full, database disk image is malformed",
+        ),
+        (
+            ffi::SQLITE_IOERR_CORRUPTFS,
+            "database disk image is malformed: database or disk is full",
+        ),
+    ] {
+        let error = rusqlite::Error::SqliteFailure(ffi::Error::new(code), Some(text.to_owned()));
+        assert!(!sqlite_error_is_storage_full(&error), "code {code}");
+        assert!(!sqlite_error_is_damaged(&error), "code {code}");
+        let mapped = store_error_from(&store, error);
+        assert!(!mapped.is_storage_full(), "code {code}: {mapped:?}");
+        assert!(!mapped.is_damaged(), "code {code}: {mapped:?}");
+    }
+}
+
+#[test]
+fn sqlite_error_predicates_classify_real_caller_errors() {
+    // A file that is not a database fails a plain query with SQLITE_NOTADB.
+    let bad_db = TestDb::new();
+    fs::create_dir_all(&bad_db.root).unwrap();
+    fs::write(bad_db.path(), vec![b'x'; 8192]).unwrap();
+    let conn = rusqlite::Connection::open(bad_db.path()).unwrap();
+    let error = conn
+        .query_row("SELECT count(*) FROM sqlite_schema", [], |row| {
+            row.get::<_, i64>(0)
+        })
+        .expect_err("query over non-database bytes fails");
+    assert!(sqlite_error_is_damaged(&error), "{error:?}");
+    assert!(!sqlite_error_is_storage_full(&error), "{error:?}");
+    assert_eq!(
+        error.sqlite_error_code(),
+        Some(rusqlite::ErrorCode::NotADatabase)
+    );
+    drop(conn);
+
+    // A write past the page limit on a plain caller connection fails with SQLITE_FULL.
+    let full_db = TestDb::new();
+    fs::create_dir_all(&full_db.root).unwrap();
+    let conn = rusqlite::Connection::open(full_db.path()).unwrap();
+    conn.execute_batch("CREATE TABLE u (id INTEGER PRIMARY KEY, payload BLOB);")
+        .unwrap();
+    conn.execute("INSERT INTO u (id) VALUES (1)", []).unwrap();
+
+    // An ordinary constraint failure is neither full storage nor damage.
+    let error = conn
+        .execute("INSERT INTO u (id) VALUES (1)", [])
+        .expect_err("duplicate primary key fails");
+    assert!(!sqlite_error_is_storage_full(&error), "{error:?}");
+    assert!(!sqlite_error_is_damaged(&error), "{error:?}");
+
+    let pages: u32 = conn
+        .pragma_query_value(None, "page_count", |row| row.get(0))
+        .unwrap();
+    let limit: u32 = conn
+        .pragma_update_and_check(None, "max_page_count", pages, |row| row.get(0))
+        .unwrap();
+    assert_eq!(limit, pages);
+
+    let error = conn
+        .execute(
+            "INSERT INTO u (id, payload) VALUES (2, randomblob(200000))",
+            [],
+        )
+        .expect_err("insert past max_page_count fails");
+    assert_eq!(
+        error.sqlite_error_code(),
+        Some(rusqlite::ErrorCode::DiskFull)
+    );
+    assert!(sqlite_error_is_storage_full(&error), "{error:?}");
+    assert!(!sqlite_error_is_damaged(&error), "{error:?}");
 }
