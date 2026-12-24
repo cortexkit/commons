@@ -184,6 +184,7 @@ class TableTests(unittest.TestCase):
             "magic-context": ("ck-mc", *projects),
             "basal": ("ck-basal", *projects),
             "occipital": ("ck-occipital", *projects),
+            "motor": ("ck-motor", *projects),
             "aft": ("ck-aft", *tools),
             "thalamus-harness": ("ck-thalamus-harness", *tools),
             "mcp-stdio-adapter": ("ck-mcp-stdio-adapter", *tools),
@@ -198,7 +199,6 @@ class TableTests(unittest.TestCase):
             "plexus": ("ck-plexus", "Service Connections", "io.cortexkit.plexus"),
             "fusiform": ("ck-fusiform", "Model Catalog", "io.cortexkit.fusiform"),
             "synapse": ("ck-synapse", "Local AI Engine", "io.cortexkit.synapse"),
-            "motor": ("ck-motor", "Remote Builds", "io.cortexkit.motor"),
             "wernicke": ("ck-wernicke", "Chat Bots", "io.cortexkit.wernicke"),
         }
         self.assertEqual({m.id: (m.program, m.name, m.identifier) for m in self.modules.values()}, expected)
@@ -221,7 +221,7 @@ class TableTests(unittest.TestCase):
         for module in self.modules.values():
             expected = {"LocalNetwork": special.get(module.id, network)}
             if module.identifier == "io.cortexkit.projects":
-                expected |= projects
+                expected = {**projects, "LocalNetwork": "CortexKit connects to a computer in your network that you set up for it."}
             elif module.identifier == "io.cortexkit.code-tools":
                 expected = {**projects, **dict.fromkeys(command, "A command that a Fonso runs asks for this.")}
             elif module.id == "synapse":
