@@ -8641,6 +8641,16 @@ async fn gemini_steps_tool_media_kit_rejects_empty_parts_and_bad_ref_shapes() {
             "media_refs_media_are_refs",
             "carry part",
         ),
+        (
+            "gemini_inline_drops_parts",
+            "tool_media_refs_requested",
+            "presence or element count differs",
+        ),
+        (
+            "gemini_tool_media_changes_text",
+            "tool_media_refs_requested",
+            "changed a gemini-steps message",
+        ),
     ] {
         let mut subject = gemini_tool_media_subject(true);
         subject.defects.media = Some(defect);

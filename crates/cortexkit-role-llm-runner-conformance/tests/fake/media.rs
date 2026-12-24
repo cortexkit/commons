@@ -559,6 +559,23 @@ pub fn page_with_tool_media(
     if matches!(mode, None | Some(MediaMode::Inline)) {
         for message in &mut page.messages {
             flatten_tool_output(&mut message.message, defects, false);
+            if defects.media == Some("gemini_inline_drops_parts") {
+                if let Some(Value::Object(response)) =
+                    message.message.pointer_mut("/parts/0/functionResponse")
+                {
+                    response.remove("parts");
+                }
+            }
+        }
+    }
+    if tool_media && defects.media == Some("gemini_tool_media_changes_text") {
+        for message in &mut page.messages {
+            if let Some(output) = message
+                .message
+                .pointer_mut("/parts/0/functionResponse/response")
+            {
+                *output = json!({"output": "different text"});
+            }
         }
     }
     if mode == Some(MediaMode::MediaRefs)
