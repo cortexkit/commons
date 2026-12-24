@@ -21,6 +21,7 @@ use crate::{
     },
     route::RunnerRoute,
     send_helpers::{params, send, send_and_wait},
+    step_ref::expect_steer_ref,
     subject::{Capability, LlmRunnerSubject, Script, ScriptedPart, ScriptedTurn},
 };
 
@@ -243,7 +244,8 @@ where
 /// receipt: no `delivered` at all on a `guaranteed` runner, absent or
 /// `pending` on a `confirm` one. Once the run's next step carried it, a
 /// re-send and `session.send_status` answer `delivered: {as: step, ref}`,
-/// with `run_id` the joined run exactly when the runner declares `run_ops`.
+/// `ref` the `mid` of the stored message, with `run_id` the joined run exactly
+/// when the runner declares `run_ops`.
 pub(crate) async fn steer_list_waits_for_step<S>(case: &Case<'_, S>) -> Result<Ending, String>
 where
     S: LlmRunnerSubject,
@@ -332,14 +334,12 @@ where
     let what = "a re-send of the list once a step carried it";
     let resent = send_exact(&session.route, what, &send).await?;
     expect_joined_step(what, &resent, &joined, run_ops)?;
+    expect_steer_ref(what, &resent, &messages, &marker, Some(&joined))?;
     if case.declared.contains(&Capability::SendStatus) {
         let status = send_status(&session.route, &send_id).await?;
-        expect_joined_step(
-            "session.send_status of the list once a step carried it",
-            &status,
-            &joined,
-            run_ops,
-        )?;
+        let what = "session.send_status of the list once a step carried it";
+        expect_joined_step(what, &status, &joined, run_ops)?;
+        expect_steer_ref(what, &status, &messages, &marker, Some(&joined))?;
     }
     Ok(Ending::Passed)
 }
@@ -471,7 +471,8 @@ fn expect_not_yet(what: &str, reply: &SendReply, confirm: bool) -> Result<(), St
 
 /// `reply` answers a steer that a step of run `joined` carried:
 /// `delivered: {as: step, ref}`, with `run_id` that run when the runner
-/// declares `run_ops` and no `run_id` when it does not.
+/// declares `run_ops` and no `run_id` when it does not. [`expect_steer_ref`]
+/// checks what `ref` names.
 fn expect_joined_step(
     what: &str,
     reply: &SendReply,

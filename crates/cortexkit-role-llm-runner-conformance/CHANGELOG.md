@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.19.77
+
+- The kit now checks what the `ref` of a `delivered: {as: "step", ref}` receipt names (contract §9 and §9.7). Until now it accepted any text there, for example the id of the run, and in `guaranteed_steer_never_pending_or_unknown` even a receipt without `ref`. A runner that passed before can fail now. What a runner has to serve:
+  - **A steer that became a message of its own:** `ref` is the `mid` that `session.read` serves for the user message with the steered text. It is required. The run's id, the `mid` of another row and an id that no row has all fail, and the failure says which of them it was.
+  - **A send that went out with a tool result, whose receipt has `call_key`:** `ref` is the `mid` of the row that holds the result of that call, not the `call_key`. It may be missing only until the runner has stored that row. `call_key` is there from the first receipt on.
+  - A `ref` that was given once never changes. The only change the kit accepts in a final receipt is that a send with a `call_key` gains its missing `ref`.
+- Checked for steers in `steer_without_run_ops_reports_state_and_step`, `guaranteed_steer_never_pending_or_unknown`, `resend_steer_delivered_stable`, `steer_list_receipt_waits_for_step`, `delivery_order_steer_receipt_durable_across_restart`, `send_status_answers_as_a_resend_after_restart`, `send_promote_active_next_step` and `message_senders_rows_name_their_sender`.
+- Checked for sends with a tool result, on a runner that declares `notices`, in `delivery_order_first_possible_mode`, `delivery_order_result_before_staging`, `notices_no_transcript_entry` and `cleared_ride_confirmed_route`.
+- No new case name, capability or hook: an adapter compiles unchanged.
+
 ## 0.19.76
 
 - Follows `cortexkit-role-llm-runner` 0.10.73 and checks that runners with `keeps_program_data` set to `false` keep none of it without changing what hooks receive or may do.

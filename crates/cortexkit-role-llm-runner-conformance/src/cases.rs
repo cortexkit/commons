@@ -24,6 +24,7 @@ use crate::{
         send_params, wait_run_end, Mint, RunEnd, MAX_POLLS,
     },
     route::{RunnerRoute, SubscribeOutcome},
+    step_ref::expect_steer_ref,
     subject::{Capability, LlmRunnerSubject, Script, ScriptedPart, ScriptedTurn},
 };
 
@@ -2298,9 +2299,20 @@ where
                 ));
             }
         }
+        // A step receipt names the stored message. Every receipt given earlier
+        // equals the final one, so checking the final one covers them all.
+        if final_receipt.r#as() == DeliveredAs::Step {
+            let (_, messages) = read_all(&session.route).await?;
+            expect_steer_ref(
+                what,
+                &final_reply,
+                &messages,
+                &steer_prompt,
+                Some(&held_run_id),
+            )?;
+        }
         // A turn receipt names a run the suite observed, not necessarily the
-        // held run: the runner may render the steer in a later episode. Step
-        // references are opaque stored row ids, not necessarily transcript mids.
+        // held run: the runner may render the steer in a later episode.
         let latest = head(&session.route).await?.last_run_state;
         for receipt in held_replies
             .iter()
@@ -2381,7 +2393,7 @@ where
                             .await?,
                     )?,
                 )?;
-                Ok::<_, String>(reply)
+                Ok::<_, String>((reply, running.run_id))
             }
             .await;
             let released = self
@@ -2389,13 +2401,13 @@ where
                 .release_tool_call(&held.arguments)
                 .await
                 .map_err(|e| format!("releasing the held call: {e}"));
-            let reply = observed?;
+            let observed = observed?;
             released?;
-            Ok::<_, String>(reply)
+            Ok::<_, String>(observed)
         };
         let (sent, observed) = join(self.send_raw(&session, &prompt, &send_id, None), probe).await;
-        expect_ok("session.send", sent?)?;
-        let reply = observed?;
+        let first: SendReply = decode("session.send", expect_ok("session.send", sent?)?)?;
+        let (reply, held_run_id) = observed?;
         if !matches!(reply.state.as_str(), states::ACTIVE | states::FINISHED) {
             return Err(format!(
                 "session.send steer answered state {:?}, not active or finished",
@@ -2412,19 +2424,23 @@ where
                 delivered.r#as
             ));
         }
-        if !delivered
-            .r#ref
-            .as_deref()
-            .is_some_and(|reference| !reference.is_empty())
-        {
-            return Err("session.send steer delivered step without a non-empty ref".into());
-        }
         if reply.run_id.is_some() {
             return Err(format!(
                 "session.send steer answered run_id {:?} without declaring run_ops",
                 reply.run_id
             ));
         }
+        // The steer was answered while its turn was held, before a step could
+        // store it, so its row is read once the turn has ended.
+        wait_run_end(self.subject, &session.route, self.declared, None, &first).await?;
+        let (_, messages) = read_all(&session.route).await?;
+        expect_steer_ref(
+            "session.send steer",
+            &reply,
+            &messages,
+            &steer_prompt,
+            Some(&held_run_id),
+        )?;
         Ok(Ending::Passed)
     }
 
@@ -2436,6 +2452,7 @@ where
             ));
         }
         let (session, _, _) = self.sent_session("steer-stable").await?;
+        let before = head(&session.route).await?.last_run_state;
         let steer_id = self.mint.next("steer");
         let prompt = self.mint.next("prompt");
         let first_reply_raw = expect_ok(
@@ -2465,6 +2482,22 @@ where
         for pair in receipts.windows(2) {
             check_delivered_move(pair[0], pair[1]).map_err(|e| format!("re-send {e}"))?;
         }
+        // The session was idle, so the steer starts a run and most runners
+        // answer a turn. One that answers a step has stored the message by the
+        // time that run ends.
+        if receipts[2].is_some_and(|receipt| receipt.r#as() == DeliveredAs::Step) {
+            let before = before.as_ref().map(|run| run.run_id.as_str());
+            let run =
+                wait_run_end(self.subject, &session.route, self.declared, before, &retry2).await?;
+            let (_, messages) = read_all(&session.route).await?;
+            expect_steer_ref(
+                "session.send steer retry 2",
+                &retry2,
+                &messages,
+                &prompt,
+                Some(&run.run_id),
+            )?;
+        }
         Ok(Ending::Passed)
     }
 }
@@ -2475,8 +2508,9 @@ where
 /// also go from absent to `pending`, because on a `confirm` runner an
 /// absent receipt already means `pending` and a re-send states it. `step`,
 /// `turn` and `unknown` are final: once one appears, every later answer
-/// carries it unchanged, `ref` included. Any other change, to or from an
-/// `as` the role does not define included, is refused.
+/// carries it unchanged, `ref` included. The one exception is a `ref` that a
+/// ride's receipt gains later ([`gains_ride_ref`]). Any other change, to or
+/// from an `as` the role does not define included, is refused.
 ///
 /// The one rule both the retry case and the steer re-send case apply.
 pub(crate) fn delivered_move_allowed(
@@ -2492,8 +2526,18 @@ pub(crate) fn delivered_move_allowed(
     match before.map(Delivered::r#as) {
         None => is_final(after) || after.r#as() == DeliveredAs::Pending,
         Some(DeliveredAs::Pending) => is_final(after),
-        Some(_) => false,
+        Some(_) => before.is_some_and(|before| gains_ride_ref(before, after)),
     }
+}
+
+/// `after` is the step receipt `before` of a ride (a send that went out with a
+/// tool result, so its receipt has a `call_key`), and only a `ref` was added.
+/// `ref` names the stored tool result, and a runner may answer before it has
+/// stored that row. A `ref` that was given once never changes.
+fn gains_ride_ref(before: &Delivered, after: &Delivered) -> bool {
+    let mut without_ref = after.clone();
+    without_ref.r#ref = None;
+    before.r#as() == DeliveredAs::Step && before.call_key.is_some() && *before == without_ref
 }
 
 /// `step`, `turn` and `unknown`: the receipts that never change once given.
@@ -2505,7 +2549,7 @@ fn is_final(receipt: &Delivered) -> bool {
 }
 
 /// [`delivered_move_allowed`], failing with both receipts named.
-fn check_delivered_move(before: Option<&Delivered>, after: Option<&Delivered>) -> Check {
+pub(crate) fn check_delivered_move(before: Option<&Delivered>, after: Option<&Delivered>) -> Check {
     if delivered_move_allowed(before, after) {
         return Ok(());
     }
@@ -2771,6 +2815,27 @@ mod tests {
             "{error}"
         );
         assert!(error.contains("final"), "{error}");
+    }
+
+    #[test]
+    fn only_a_ride_receipt_may_gain_its_ref_later() {
+        let step = Delivered::new(delivered_as::STEP);
+        let ride = step.clone().with_call_key("key-1");
+        let named = ride.clone().with_ref("row-1");
+        assert!(allowed(&Some(ride.clone()), &Some(named.clone())));
+        for (before, after) in [
+            // A steer has no call_key, and its ref is required from the start.
+            (step.clone(), step.with_ref("row-1")),
+            (named.clone(), ride.clone()),
+            (named.clone(), ride.clone().with_ref("row-2")),
+            (ride, named.clone().with_call_key("key-2")),
+            (named, Delivered::new(delivered_as::UNKNOWN)),
+        ] {
+            assert!(
+                !allowed(&Some(before.clone()), &Some(after.clone())),
+                "{before:?} -> {after:?}"
+            );
+        }
     }
 
     #[test]

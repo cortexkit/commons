@@ -104,6 +104,8 @@ mod send_identity;
 mod service_tier;
 mod session_change;
 mod step_events;
+mod step_refs;
+pub use step_refs::StepRefFault;
 mod stopped_usage;
 mod system_text_default;
 mod tag_read;
@@ -567,6 +569,8 @@ pub struct Defects {
     /// A re-send of a delivered steer changes its receipt.
     pub resend_steer_unstable: bool,
     pub send_turn_receipt: Option<SendTurnReceipt>,
+    /// Name the wrong thing in the `ref` of step receipts.
+    pub step_ref: Option<StepRefFault>,
     /// Answer a steer into a running turn with `state: "step"` instead of
     /// the turn's `active` or `finished` state.
     pub steer_reply_state_step: bool,
@@ -1686,6 +1690,8 @@ pub struct Module {
     call_outcomes_stale_seen: Mutex<BTreeSet<(String, String)>>,
     // Deferred idle starts, recording whether a head poll has seen the old run.
     succession_idle_starts: Mutex<BTreeMap<String, bool>>,
+    /// The queued sends that were already answered after their delivery.
+    delivered_answers: Mutex<BTreeSet<String>>,
     /// Request tracing, not session state: distinguish attempted explicit
     /// starts from the legacy fixtures' implicitly existing host sessions.
     host_start_attempts: Mutex<BTreeSet<String>>,
@@ -1849,6 +1855,7 @@ impl Module {
             call_outcomes_stale_seen: Mutex::new(BTreeSet::new()),
             host_start_attempts: Mutex::new(BTreeSet::new()),
             succession_idle_starts: Mutex::new(BTreeMap::new()),
+            delivered_answers: Mutex::new(BTreeSet::new()),
             sender_observer: Mutex::new(None),
             user_command_gate: Mutex::new(()),
             replayed: AtomicBool::new(false),
@@ -4553,7 +4560,17 @@ impl Module {
                 .with_run_id(&run.run_id)
                 .with_submission_id(format!("sub-{}", run.run_id));
         }
-        respond(reply)
+        let mut reply = respond(reply);
+        if send.steered_into_running {
+            step_refs::apply(
+                defects.step_ref,
+                &sessions[session],
+                &send.run_id,
+                send.resend_count > 0,
+                &mut reply,
+            );
+        }
+        reply
     }
 
     /// A fork of a managed session is never enrolled: its sends and its
@@ -5545,13 +5562,7 @@ impl Module {
             if queued.state == "retracted" {
                 return Ok(refuse(errors::SEND_RETRACTED, None));
             }
-            return Ok(ordered_reply(
-                &self.world.defects,
-                self.world.serves(groups::RUN_OPS),
-                &sess,
-                queued,
-                self.ordered_fault(session, OrderedAnswer::Resend),
-            ));
+            return Ok(self.ordered_answer(session, &sess, queued, OrderedAnswer::Resend));
         }
         let (text, system) = match &wanted.template {
             None => (request.prompt_text().to_owned(), false),
@@ -5637,13 +5648,40 @@ impl Module {
             self.deliver_idle(session)?;
         }
         let sess = self.sessions.lock().unwrap()[session].clone();
-        Ok(ordered_reply(
-            &self.world.defects,
+        Ok(self.ordered_answer(session, &sess, &sess.ordered[&id], OrderedAnswer::First))
+    }
+
+    /// [`ordered_reply`] with the faults that the configuration asks for.
+    fn ordered_answer(
+        &self,
+        session: &str,
+        sess: &Sess,
+        queued: &Queued,
+        answer: OrderedAnswer,
+    ) -> Reply {
+        let defects = &self.world.defects;
+        let mut reply = ordered_reply(
+            defects,
             self.world.serves(groups::RUN_OPS),
-            &sess,
-            &sess.ordered[&id],
-            self.ordered_fault(session, OrderedAnswer::First),
-        ))
+            sess,
+            queued,
+            self.ordered_fault(session, answer),
+        );
+        if let Some(delivery) = &queued.delivery {
+            let answered_before = !self
+                .delivered_answers
+                .lock()
+                .unwrap()
+                .insert(format!("{session} {}", queued.send_id));
+            step_refs::apply(
+                defects.step_ref,
+                sess,
+                &delivery.run_id,
+                answered_before,
+                &mut reply,
+            );
+        }
+        reply
     }
 
     /// The deliberately wrong receipt `answer` gives on `session`, when the
@@ -6796,13 +6834,7 @@ impl Module {
             {
                 return respond(SendReply::new("pending").with_submission_id(&queued.send_id));
             }
-            return ordered_reply(
-                &self.world.defects,
-                self.world.serves(groups::RUN_OPS),
-                &sess,
-                queued,
-                self.ordered_fault(session, OrderedAnswer::Status),
-            );
+            return self.ordered_answer(session, &sess, queued, OrderedAnswer::Status);
         }
         match sess.sends.get(&request.send_id) {
             // The status path alone forgets the receipt the send's reply
