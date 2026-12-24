@@ -48,6 +48,9 @@ pub const CASES: &[&str] = &[
     "stream_realtime_renewal_lapse",
     "gemini_live_protocol_before_admission",
     "gemini_live_token_repeat",
+    "gemini_live_renewal_refused",
+    "gemini_live_renewal_other_account",
+    "gemini_live_unattached_lapse",
     "gemini_live_tool_idempotency",
     "gemini_live_tool_deadline",
     "gemini_live_report_once",
@@ -979,10 +982,7 @@ async fn no_effect<S: MediaSubject>(
     )
 }
 
-fn check_admission_trace(
-    r: &RecordingRoutingPeer,
-    call_models: &[(String, bool)],
-) -> Result<(), String> {
+fn check_admission_trace(r: &RecordingRoutingPeer, call_models: &[String]) -> Result<(), String> {
     use std::collections::{BTreeMap, BTreeSet};
     let mut pins: BTreeMap<String, (Value, Value, String, u64)> = BTreeMap::new();
     let mut finished = BTreeSet::new();
@@ -993,22 +993,17 @@ fn check_admission_trace(
                 .as_str()
                 .ok_or("missing conversation_key")?
                 .to_string();
-            let call_model = call_models.iter().find(|(model, _)| v["model"] == *model);
             require(
                 v["provider"] == "fixture"
                     && if key.starts_with("stream:") {
                         v["model"] == "stream"
                     } else {
-                        call_model.is_some()
+                        call_models.iter().any(|model| v["model"] == *model)
                     },
                 "admission or renewal named the wrong engine",
             )?;
             let id = v["admission_id"].as_str().ok_or("missing admission_id")?;
             if v["mode"] == "renew" {
-                require(
-                    call_model.is_none_or(|(_, caller_renews)| !caller_renews),
-                    "the provider renewed a gemini_live admission itself",
-                )?;
                 let previous = pins.get(&key).ok_or("renewal before admission")?;
                 require(
                     v["decision_id"].is_null()
@@ -1027,6 +1022,10 @@ fn check_admission_trace(
                     ),
                 );
             } else {
+                require(
+                    !key.starts_with("call:") || !pins.contains_key(&key),
+                    "a call was admitted twice",
+                )?;
                 require(
                     v["decision_id"] == "decision",
                     "first admission lost decision",
@@ -1123,7 +1122,7 @@ async fn admission_lifecycle<S: MediaSubject>(
     }
     for live in calls {
         live_calls::admission_lifecycle(&live).await?;
-        call_models.push((live.model.clone(), live.is_gemini()));
+        call_models.push(live.model.clone());
     }
     check_admission_trace(r, &call_models)
 }

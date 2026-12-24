@@ -331,7 +331,7 @@ bias packs and realtime calls. Bounds in characters count Unicode scalar values.
   renewed by the caller's repeats alone (`media.realtime.token_ref`), never by the
   provider itself. Renewal mode is renew, latest
   expected_pin, no decision_id, id `<admission_id>/renew/<n>` from 1 kept with
-  work. A renewal extends the same account pin, routing's hold on the account
+  work. A refused renewal uses up its number. A renewal extends the same account pin, routing's hold on the account
   chosen at admission, so the work keeps that account; observes still use the
   original admission id.
   Attempt 1, stream and token admissions carry the decision, later attempts
@@ -342,20 +342,26 @@ bias packs and realtime calls. Bounds in characters count Unicode scalar values.
   stop and fail with records, attached calls end with records. Use
   routing_refused with the last routing_code or admission_lapsed if unanswered;
   finish once. Queued admissions lapsed during a surviving restart also fail.
+  A call that was never attached ends without a failure when its admission
+  lapses: a later call_ended gets the plain ended answer. The provider may send
+  one run_finished for it, or none.
 - [pinned] `media.admission.keys`: Jobs use job_id as conversation_key and
   `<job_id>/<attempt>` as admission_id. Streams use `stream:` plus lowercase
   SHA-256 of RFC 8785 JSON `{principal, stream_id}`; admission adds `/s/` and
   32 random lowercase hex characters (106 total). Calls use `call:` plus the
-  hash of `{call_id, principal}`; each token request adds `/t/` and 32 fresh
-  random hex characters (104 total), reused only for transport retries. A
+  hash of `{call_id, principal}`; the call's first token request adds `/t/` and
+  32 random lowercase hex characters (104 total), and the call keeps that
+  admission for all its repeats. A
   refused stream open may reopen with a new admission. Later job
   admission refusal ends the job without an attempt record.
 - [pinned] `media.admission.refusal`: Account refusals become routing_refused
   with detail.routing_code. Only account_hold, account_pool_exhausted and
   account_selection_unavailable are transient. Retry delay is until_ms or
   reset_at_ms less now when supplied. Unknown decision requires reselection;
-  refused initial submits may reuse the client id. A decision serves one
-  job/stream or one call's token requests and is reported once by the caller.
+  refused initial submits may reuse the client id. A renewal that routing answers
+  with another account or credential has no routing_code; its routing_refused is
+  transient. A decision serves one job, stream or call and is reported once by the
+  caller.
 
 ## Usage and feed
 
@@ -693,7 +699,7 @@ bias packs and realtime calls. Bounds in characters count Unicode scalar values.
   writes no record either way. Unknown calls return an
   ended answer without `failure`, write/release nothing and mark ended for at
   least 3,600 seconds, preventing later attach or token. Silence timeout also
-  ends recorded calls.
+  ends recorded calls, without a `failure`.
   Every end path writes ended records according to `media.usage.attempt` and
   releases once. Recorded/ended calls, admission, vendor session, recorded
   answer and authentication key survive restart and remain at least 3,600

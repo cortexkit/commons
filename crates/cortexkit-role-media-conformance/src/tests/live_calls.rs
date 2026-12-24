@@ -129,6 +129,17 @@ async fn live_calls_repeat_other_call_needs_configurable_engines() {
     );
 }
 
+/// The provider may release the admission of a call that ends before it was
+/// attached, or leave it to lapse, as the conforming fixture does.
+#[tokio::test]
+async fn live_calls_unattached_end_may_release_at_once() {
+    let subject = Fake::new(Some("unattached_end_releases_at_once"), true, true).with_gemini_live();
+    assert_eq!(
+        run_case(&subject, "call_ended_unrecorded").await,
+        Outcome::Passed
+    );
+}
+
 macro_rules! rejects_faults {
     ($($test:ident: $case:literal { $($fault:literal on $protocols:expr => $message:literal),+ $(,)? })*) => {$(
         #[tokio::test]
@@ -187,10 +198,17 @@ rejects_faults! {
         "call_usage_record_principal" on BOTH => "different principals reused a call usage record id",
     }
     live_calls_ended_unrecorded: "call_ended_unrecorded" {
-        "call_ended_unrecorded" on BOTH => "without effect reached routing",
+        "call_ended_unrecorded" on &[OPENAI] => "without effect reached routing",
+        "call_ended_unrecorded" on &[GEMINI] => "something else than its release",
+        "unattached_end_releases_every_time" on &[GEMINI] => "released its admission twice",
+        "unattached_end_writes_record" on &[GEMINI] => "unattached call wrote usage",
     }
     live_calls_never_reattach: "ended_call_never_reattaches" {
         "ended_call_never_reattaches" on BOTH => "accepted instead of call_id_reuse",
+        "restart_end_without_failure" on BOTH => "ended answered without failure",
+        "restart_failure_other_code" on BOTH => "expected an ended answer with module_restarted",
+        "caller_end_becomes_restart_failure" on BOTH => "changed the ended answer",
+        "restart_failure_answered_once" on BOTH => "changed the ended answer",
     }
     live_calls_repeat_other_call: "live_call_token_repeat_other_call" {
         "live_call_repeat_other_model_answered" on BOTH => "other model: realtime.token accepted instead of call_id_reuse",
@@ -205,6 +223,11 @@ rejects_faults! {
     live_calls_one_record: "call_end_writes_one_record" {
         "call_end_writes_one_record" on BOTH => "end must write one vendor-stated usage record",
         "ended_call_not_released" on BOTH => "observations:",
+        "restart_end_without_failure" on BOTH => "ended answered without failure",
+        "restart_failure_other_code" on BOTH => "expected an ended answer with module_restarted",
+        "caller_end_becomes_restart_failure" on BOTH => "changed the ended answer",
+        "restart_failure_answered_once" on BOTH => "changed the ended answer",
+        "call_usage_restart_writes_record" on BOTH => "without effect reached routing",
     }
     live_calls_usage_per_billed_model: "call_usage_per_billed_model" {
         "call_usage_per_billed_model" on &[OPENAI_COMPANION] => "missing call usage records",
@@ -231,13 +254,43 @@ rejects_faults! {
     live_calls_admission_lifecycle: "stream_realtime_admission_lifecycle" {
         "live_call_not_renewed" on &[OPENAI] => "attached call did not renew",
         "gemini_live_renewed_by_provider" on &[GEMINI] => "renewed a gemini_live admission itself",
-        "gemini_live_repeat_does_not_renew" on &[GEMINI] => "ended with its first permission",
+        "gemini_live_renewed_at_call_started" on &[GEMINI] => "renewed a gemini_live admission itself",
+        "gemini_live_repeat_admitted_again" on &[GEMINI] => "a repeat made another admission",
+        "gemini_live_repeat_does_not_renew" on &[GEMINI] => "did not renew the call's admission exactly once",
+        "gemini_live_repeat_renews_twice" on &[GEMINI] => "did not renew the call's admission exactly once",
+        "gemini_live_renewal_not_applied" on &[GEMINI] => "ended with its first permission",
+        "gemini_live_renewal_keeps_first_pin" on &[GEMINI] => "expect the pin of the latest answer",
+        "gemini_live_renewal_carries_decision" on &[GEMINI] => "carried a decision_id",
+        "gemini_live_renewal_reuses_id" on &[GEMINI] => "not numbered after",
         "ended_call_not_released" on &[GEMINI] => "did not release its admission once",
         "ended_call_not_released" on &[OPENAI] => "observations:",
     }
     live_calls_renewal_lapse: "stream_realtime_renewal_lapse" {
         "ended_call_not_released" on BOTH => "observations:",
         "lapse_keeps_vendor_session" on &[OPENAI] => "kept its vendor session",
+    }
+    live_calls_gemini_token_repeat: "gemini_live_token_repeat" {
+        "gemini_live_repeat_admitted_again" on &[GEMINI] => "a repeat made another admission",
+        "live_call_repeat_other_decision_refused" on &[GEMINI] => "refused without asking routing",
+        "gemini_live_repeat_decision_unbounded" on &[GEMINI] => "accepted instead of invalid_params",
+        "gemini_live_repeat_revokes_earlier_tokens" on &[GEMINI] => "a repeat ended an earlier token",
+    }
+    live_calls_gemini_renewal_refused: "gemini_live_renewal_refused" {
+        "gemini_live_refused_renewal_hides_code" on &[GEMINI] => "lost routing's code or class",
+        "gemini_live_ungranted_renewal_answered" on &[GEMINI] => "although its renewal was not granted",
+        "gemini_live_ungranted_renewal_admits_again" on &[GEMINI] => "a repeat made another admission",
+        "gemini_live_ungranted_renewal_ends_call" on &[GEMINI] => "repeat after a renewal that was not granted",
+        "gemini_live_ungranted_renewal_extends_call" on &[GEMINI] => "not granted extended the call",
+    }
+    live_calls_gemini_renewal_other_account: "gemini_live_renewal_other_account" {
+        "gemini_live_other_account_accepted" on &[GEMINI] => "although its renewal was not granted",
+        "gemini_live_other_credential_accepted" on &[GEMINI] => "although its renewal was not granted",
+        "gemini_live_ungranted_renewal_ends_call" on &[GEMINI] => "repeat after a renewal that was not granted",
+    }
+    live_calls_gemini_unattached_lapse: "gemini_live_unattached_lapse" {
+        "gemini_live_lapsed_call_admitted_again" on &[GEMINI] => "accepted instead of call_id_reuse",
+        "gemini_live_unattached_lapse_recorded" on &[GEMINI] => "never attached was recorded",
+        "gemini_live_renewal_not_applied" on &[GEMINI] => "ended with its first permission",
     }
     live_calls_gemini_protocol: "gemini_live_protocol_before_admission" {
         "protocol_refusal_admitted" on &[GEMINI] => "changed routing, usage or the vendor",

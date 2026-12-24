@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.3.2
+
+- A `gemini_live` call keeps the admission of its first token. Every repeat of
+  `realtime.token`, before and after `call_started`, must send routing exactly one
+  renewal of it: numbered `<admission_id>/renew/<n>` from 1, with the pin of the
+  latest answer and without `decision_id`. A provider that admits the call again, as
+  0.3.1 demanded, now fails `stream_realtime_admission_lifecycle` and
+  `gemini_live_token_repeat`. So does one that renews by itself, on a timer or at
+  `call_started`.
+- `gemini_live_token_repeat` also sends the first request's `decision_id`, another
+  one, and one that is too long, which must give `invalid_params`.
+- `gemini_live_renewal_refused` and `gemini_live_renewal_other_account` are new:
+  when routing refuses the renewal, or answers another account or credential, the
+  repeat gives `routing_refused` and no token. The call keeps the time it had, and
+  the next granted repeat works.
+- `gemini_live_unattached_lapse` is new: a call whose admission lapses before
+  `call_started` has ended without a record, and a repeat gives `call_id_reuse`.
+- `call_end_writes_one_record` and `ended_call_never_reattaches`: a call that ran
+  when the provider restarted must answer every `call_ended` with `failure` code
+  `module_restarted`. One that had ended before the restart answers as before, with
+  no `failure`. 0.3.1 refused that `failure`.
+- `call_ended_unrecorded` accepts a provider that releases the admission of an
+  unattached `gemini_live` call at once, and one that leaves it to lapse. It refuses
+  a second release and any record.
+- `realtime_token_uses_requested_model` looks at the call's admission, no longer at
+  the last request to routing, which can be a renewal.
+
 ## 0.3.1
 
 - Run `openai_live` usage cases with routed-model seconds by default; adapters

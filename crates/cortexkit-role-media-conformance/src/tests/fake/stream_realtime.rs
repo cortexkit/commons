@@ -30,6 +30,9 @@ struct VendorCall {
     model: Value,
     agent_id: Value,
     decision_id: Value,
+    /// The one admission of a `gemini_live` call. An `openai_live` call keeps it in
+    /// `calls`, where the fixture renews it by itself.
+    lease: Option<Lease>,
 }
 struct HeldAudio {
     frame: Value,
@@ -118,7 +121,10 @@ struct Lease {
     key: String,
     admission: String,
     pin: Value,
+    account: Value,
     renewal: u64,
+    /// When the fixture renews next. On `gemini_live`, which it doesn't renew, when
+    /// the call lapses.
     next: u64,
 }
 struct Call {
@@ -126,6 +132,8 @@ struct Call {
     request: Value,
     answer: Value,
     ended: bool,
+    /// Why the provider ended the call; none while it runs or if the caller did.
+    failure: Option<Value>,
     silence: u64,
     gemini: gemini::GeminiCall,
     live: Option<LiveCall>,
@@ -198,6 +206,13 @@ impl State {
                             .into_iter()
                             .chain(c.gemini.deadlines())
                     }),
+            )
+            .chain(
+                self.extra
+                    .vendor_calls
+                    .iter()
+                    .filter(|(key, _)| !self.extra.calls.contains_key(key))
+                    .filter_map(|(_, call)| Some(call.lease.as_ref()?.next)),
             )
             .collect()
     }
@@ -303,6 +318,7 @@ impl State {
                 if self.fault("call_usage_repeat_writes_record") {
                     self.duplicate_call_usage(&key);
                 }
+                self.end_unattached(&key)?;
                 self.end_call_key(&key)?;
                 if self.fault("calls_scoped_by_principal") {
                     let keys: Vec<_> = self
@@ -319,8 +335,20 @@ impl State {
                 if self.fault("call_ended_unrecorded") {
                     self.extra_observe("unrecorded", "run_finished")?;
                 }
+                let once = self.fault("restart_failure_answered_once");
+                let failure = self.extra.calls.get_mut(&key).and_then(|call| {
+                    if once {
+                        call.failure.take()
+                    } else {
+                        call.failure.clone()
+                    }
+                });
                 self.extra.ended.insert(key);
-                Ok(json!({"call_id":id,"status":"ended"}))
+                let mut answer = json!({"call_id":id,"status":"ended"});
+                if let Some(failure) = failure {
+                    answer["failure"] = failure;
+                }
+                Ok(answer)
             }
             _ => Err(SubjectError::new("unknown extra method")),
         }
@@ -378,13 +406,15 @@ impl State {
         };
         let unique = self.id("").parse::<u64>().unwrap();
         let admission = format!("{key}/{}/{unique:032x}", if stream { "s" } else { "t" });
-        let pin = self.routing.call("route.account_for",json!({"provider":"fixture","model":req["model"],"decision_id":req["decision_id"],"conversation_key":key,"admission_id":admission,"hold_wait_max_s":0})).map_err(|e| self.routing_refusal(e))?["pin"].clone();
+        let answer = self.routing.call("route.account_for",json!({"provider":"fixture","model":req["model"],"decision_id":req["decision_id"],"conversation_key":key,"admission_id":admission,"hold_wait_max_s":0})).map_err(|e| self.routing_refusal(e))?;
+        let pin = answer["pin"].clone();
         let next = self.now()
             + ((pin["admission_valid_until_ms"].as_u64().unwrap() - self.now()) * 3 / 4).max(1);
         Ok(Lease {
             key,
             admission,
             pin,
+            account: answer["account"].clone(),
             renewal: 0,
             next,
         })
@@ -465,6 +495,13 @@ impl State {
         if req.get("decision_id").is_none() && !self.fault("realtime_token_requires_decision") {
             return Err(refuse("invalid_params", Some("decision_id")));
         }
+        if req["decision_id"]
+            .as_str()
+            .is_some_and(|id| id.chars().count() > 256)
+            && !self.fault("gemini_live_repeat_decision_unbounded")
+        {
+            return Err(refuse("invalid_params", Some("decision_id")));
+        }
         let repeats = self.extra.vendor_calls.contains_key(&key);
         if repeats
             && req["purpose"] != "voice_front"
@@ -536,7 +573,22 @@ impl State {
         if !self.fault("realtime_front_unavailable") {
             self.front_ready(&req)?;
         }
-        let mut lease = self.extra_admit(p, &id, &req, false)?;
+        let renewable = self
+            .extra
+            .vendor_calls
+            .get(&key)
+            .and_then(|call| call.lease.clone())
+            .filter(|_| !self.fault("gemini_live_repeat_admitted_again"));
+        let lease = match renewable {
+            Some(lease) => self.renew_by_repeat(&key, lease, &req)?,
+            None => {
+                let mut lease = self.extra_admit(p, &id, &req, false)?;
+                if !is_live {
+                    lease.next = lease.pin["admission_valid_until_ms"].as_u64().unwrap();
+                }
+                lease
+            }
+        };
         if self.fault("realtime_token_uses_requested_model") {
             req["model"] = json!("another-model");
         }
@@ -563,22 +615,23 @@ impl State {
             Some(_) if self.fault("gemini_live_token_repeat") => {
                 self.id("fixture-reattached-interaction-")
             }
-            Some(interaction) => interaction.id,
+            Some(interaction) => {
+                self.extra.vendor_calls.get_mut(&key).unwrap().lease = Some(lease.clone());
+                interaction.id
+            }
             None => {
                 let id = self.id("fixture-interaction-");
-                self.record_vendor_call(&key, &id, &req);
+                self.record_vendor_call(&key, &id, &req, Some(lease.clone()));
                 id
             }
         };
-        // The caller renews a gemini_live call by asking again, so its permission
-        // lasts as long as the newest token's admission.
-        if !self.fault("gemini_live_renewed_by_provider") {
-            lease.next = lease.pin["admission_valid_until_ms"].as_u64().unwrap();
+        if let Some(call) = self.extra.calls.get_mut(&key) {
+            call.token.lease = lease.clone();
         }
-        if !self.fault("gemini_live_repeat_does_not_renew") {
-            if let Some(call) = self.extra.calls.get_mut(&key) {
-                call.token.lease.next = lease.next;
-            }
+        if self.fault("gemini_live_repeat_revokes_earlier_tokens") {
+            self.extra
+                .tokens
+                .retain(|_, token| token.principal != p || token.request["call_id"] != id.as_str());
         }
         self.extra.tokens.insert(
             reference.clone(),
@@ -601,7 +654,145 @@ impl State {
         }
         Ok(answer)
     }
-    fn record_vendor_call(&mut self, key: &(String, String), id: &str, req: &Value) {
+    /// Renew the admission of a `gemini_live` call for the caller's repeat. If it
+    /// isn't granted for the call's own account, the repeat fails and the call keeps
+    /// the permission it had.
+    fn renew_by_repeat(
+        &mut self,
+        key: &(String, String),
+        mut lease: Lease,
+        req: &Value,
+    ) -> SubjectResult<Lease> {
+        if self.fault("gemini_live_repeat_does_not_renew") {
+            return Ok(lease);
+        }
+        lease.renewal += 1;
+        let number = if self.fault("gemini_live_renewal_reuses_id") {
+            1
+        } else {
+            lease.renewal
+        };
+        let mut params = json!({"provider":"fixture","model":req["model"],"conversation_key":lease.key,"admission_id":format!("{}/renew/{number}",lease.admission),"mode":"renew","expected_pin":{"id":lease.pin["id"],"generation":lease.pin["generation"]},"hold_wait_max_s":0});
+        if self.fault("gemini_live_renewal_carries_decision") {
+            params["decision_id"] = req["decision_id"].clone();
+        }
+        if self.fault("gemini_live_repeat_renews_twice") {
+            let answer = self.routing.call("route.account_for", params)?;
+            lease.pin = answer["pin"].clone();
+            lease.renewal += 1;
+            params = json!({"provider":"fixture","model":req["model"],"conversation_key":lease.key,"admission_id":format!("{}/renew/{}",lease.admission,lease.renewal),"mode":"renew","expected_pin":{"id":lease.pin["id"],"generation":lease.pin["generation"]},"hold_wait_max_s":0});
+        }
+        let granted = self
+            .routing
+            .call("route.account_for", params)
+            .map_err(|e| self.routing_refusal(e))
+            .and_then(|answer| {
+                let same = |member| answer["account"][member] == lease.account[member];
+                if (same("account_id") || self.fault("gemini_live_other_account_accepted"))
+                    && (same("credential_id")
+                        || self.fault("gemini_live_other_credential_accepted"))
+                {
+                    Ok(answer["pin"].clone())
+                } else {
+                    Err(refuse("routing_refused", None))
+                }
+            });
+        // A refused renewal used its number, so the next one takes another.
+        self.extra.vendor_calls.get_mut(key).unwrap().lease = Some(lease.clone());
+        match granted {
+            Ok(pin) => {
+                if !self.fault("gemini_live_renewal_not_applied") {
+                    lease.next = pin["admission_valid_until_ms"].as_u64().unwrap();
+                }
+                if lease.renewal == 1 || !self.fault("gemini_live_renewal_keeps_first_pin") {
+                    lease.pin = pin;
+                }
+                Ok(lease)
+            }
+            Err(_) if self.fault("gemini_live_ungranted_renewal_answered") => Ok(lease),
+            Err(mut error) => {
+                if self.fault("gemini_live_refused_renewal_hides_code") {
+                    error = refuse("routing_refused", None);
+                }
+                if self.fault("gemini_live_ungranted_renewal_admits_again") {
+                    return self.extra_admit(&key.0, &key.1, req, false);
+                }
+                if self.fault("gemini_live_ungranted_renewal_ends_call") {
+                    self.end_call_key(key)?;
+                    self.extra.ended.insert(key.clone());
+                }
+                if self.fault("gemini_live_ungranted_renewal_extends_call") {
+                    lease.next = self.now() + 1_000;
+                    self.extra.vendor_calls.get_mut(key).unwrap().lease = Some(lease.clone());
+                    if let Some(call) = self.extra.calls.get_mut(key) {
+                        call.token.lease = lease;
+                    }
+                }
+                Err(error)
+            }
+        }
+    }
+    /// The caller ends a call that was never attached. The fixture leaves its
+    /// admission to lapse; a provider may as well release it at once.
+    fn end_unattached(&mut self, key: &(String, String)) -> SubjectResult<()> {
+        if self.extra.calls.contains_key(key) {
+            return Ok(());
+        }
+        let Some(call) = self.extra.vendor_calls.get(key).cloned() else {
+            return Ok(());
+        };
+        let Some(lease) = call.lease else {
+            return Ok(());
+        };
+        let first = !self.extra.ended.contains(key);
+        if first && self.fault("unattached_end_releases_at_once")
+            || self.fault("unattached_end_releases_every_time")
+        {
+            self.extra_observe(&lease.admission, "run_finished")?;
+        }
+        if first && self.fault("unattached_end_writes_record") {
+            self.record_unattached(key, &call.model);
+        }
+        Ok(())
+    }
+    fn record_unattached(&mut self, key: &(String, String), model: &Value) {
+        let request = json!({"model":model,"decision_id":"decision","agent_id":"agent"});
+        self.extra_record(&key.0, ("call_id", &key.1), &request, "ended", None, None);
+    }
+    /// End the `gemini_live` calls whose admission lapsed before `call_started`.
+    fn lapse_unattached(&mut self) {
+        let lapsed: Vec<_> = self
+            .extra
+            .vendor_calls
+            .iter()
+            .filter(|(key, call)| {
+                !self.extra.calls.contains_key(key)
+                    && !self.extra.ended.contains(key)
+                    && call
+                        .lease
+                        .as_ref()
+                        .is_some_and(|lease| lease.next <= self.now())
+            })
+            .map(|(key, call)| (key.clone(), call.model.clone()))
+            .collect();
+        for (key, model) in lapsed {
+            if self.fault("gemini_live_lapsed_call_admitted_again") {
+                self.extra.vendor_calls.get_mut(&key).unwrap().lease = None;
+                continue;
+            }
+            if self.fault("gemini_live_unattached_lapse_recorded") {
+                self.record_unattached(&key, &model);
+            }
+            self.extra.ended.insert(key);
+        }
+    }
+    fn record_vendor_call(
+        &mut self,
+        key: &(String, String),
+        id: &str,
+        req: &Value,
+        lease: Option<Lease>,
+    ) {
         self.extra.vendor_calls.insert(
             key.clone(),
             VendorCall {
@@ -609,6 +800,7 @@ impl State {
                 model: req["model"].clone(),
                 agent_id: req["agent_id"].clone(),
                 decision_id: req["decision_id"].clone(),
+                lease,
             },
         );
     }
@@ -686,7 +878,7 @@ impl State {
     ) -> SubjectResult<Value> {
         let offer = req["offer_sdp"].as_str().unwrap_or("").to_string();
         let (session, answer_sdp) = self.extra.vendor.create_live_session(&offer)?;
-        self.record_vendor_call(&key, &session, &req);
+        self.record_vendor_call(&key, &session, &req, None);
         let mut answer = serde_json::to_value(TokenAnswer::openai_live(
             expiry,
             "fixture".into(),
@@ -713,6 +905,7 @@ impl State {
             request: json!({"call_id":key.1,"vendor_session_id":session}),
             answer: answer.clone(),
             ended: false,
+            failure: None,
             // The vendor carries the media, so the fixture never ends a live call for silence.
             silence: u64::MAX,
             gemini: gemini::GeminiCall::default(),
@@ -804,7 +997,7 @@ impl State {
         if self.extra.ended.contains(&key) && !self.fault("ended_call_never_reattaches") {
             return Err(refuse("call_id_reuse", None));
         }
-        let t = self
+        let mut t = self
             .extra
             .tokens
             .get(req["token_ref"].as_str().unwrap_or(""))
@@ -823,6 +1016,21 @@ impl State {
             return Err(refuse("vendor_call_mismatch", None));
         }
         self.extra_observe(&t.admission, "admission_started")?;
+        // The call may have been renewed since this token was given.
+        if let Some(lease) = self
+            .extra
+            .vendor_calls
+            .get(&key)
+            .and_then(|call| call.lease.clone())
+        {
+            t.lease = lease;
+        }
+        if self.fault("gemini_live_renewed_at_call_started") {
+            self.renew_extra(&mut t.lease, &t.request)?;
+        }
+        if self.fault("gemini_live_renewed_by_provider") {
+            t.lease.next = self.now() + (t.lease.next - self.now()) * 3 / 4;
+        }
         let answer = json!({"call_id":id,"vendor_session_id":session});
         self.extra.calls.insert(
             key,
@@ -831,6 +1039,7 @@ impl State {
                 request: req,
                 answer: answer.clone(),
                 ended: false,
+                failure: None,
                 silence: self.now() + 3000,
                 gemini: gemini::GeminiCall::default(),
                 live: None,
@@ -979,6 +1188,9 @@ impl State {
                 let misplaced_tool = self.fault("realtime_watch_tool_outside_call");
                 if let Some(events) = self.extra.watches.get_mut(key) {
                     let mut event = json!({"type":"ended","call_id":key.1,"at_ms":now});
+                    if let Some(failure) = &c.failure {
+                        event["failure"] = failure.clone();
+                    }
                     if misplaced_tool {
                         event["tool"] = json!("ask");
                     }
@@ -1006,6 +1218,7 @@ impl State {
             }
             self.extra.streams.insert(key, st);
         }
+        self.lapse_unattached();
         let calls = std::mem::take(&mut self.extra.calls);
         let mut ended = Vec::new();
         for (key, mut c) in calls {
@@ -1033,6 +1246,19 @@ impl State {
         for k in keys {
             if self.fault("call_usage_restart_writes_record") && self.extra.calls[&k].ended {
                 self.duplicate_call_usage(&k);
+            }
+            let ran = !self.extra.calls[&k].ended;
+            if ran && !self.fault("restart_end_without_failure")
+                || self.fault("caller_end_becomes_restart_failure")
+            {
+                self.extra.calls.get_mut(&k).unwrap().failure = Some(failed(
+                    if self.fault("restart_failure_other_code") {
+                        "engine_crashed"
+                    } else {
+                        "module_restarted"
+                    },
+                    "transient",
+                ));
             }
             self.end_call_key(&k)?;
         }

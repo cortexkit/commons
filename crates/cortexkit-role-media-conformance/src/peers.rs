@@ -7,6 +7,11 @@ use std::{
     sync::{Arc, Mutex},
 };
 
+/// The account and credential of every admission, and of every renewal the kit
+/// didn't script otherwise.
+pub(crate) const FIXTURE_ACCOUNT: &str = "fixture-account";
+pub(crate) const FIXTURE_CREDENTIAL: &str = "fixture-credential";
+
 #[derive(Clone, Debug, Default)]
 struct RoutingState {
     now: u64,
@@ -14,6 +19,7 @@ struct RoutingState {
     refuse_next: Option<Value>,
     refuse_renewals: bool,
     pins: BTreeMap<String, Value>,
+    other_renewal_account: Option<(String, String)>,
     admission_ttl_ms: Option<u64>,
 }
 
@@ -39,6 +45,17 @@ impl RecordingRoutingPeer {
     }
     pub fn refuse_renewals(&self, value: bool) {
         self.0.lock().unwrap().refuse_renewals = value;
+    }
+    /// Answer the next renewal with this account and credential. The pin in that answer
+    /// is the call's present one, unchanged, so the provider's next renewal expects
+    /// the same pin whether or not it kept the answer.
+    pub(crate) fn answer_next_renewal_as(&self, account_id: &str, credential_id: &str) {
+        self.0.lock().unwrap().other_renewal_account =
+            Some((account_id.into(), credential_id.into()));
+    }
+    /// The pin of the latest admission or renewal granted for this conversation.
+    pub(crate) fn latest_pin(&self, conversation_key: &str) -> Option<Value> {
+        self.0.lock().unwrap().pins.get(conversation_key).cloned()
     }
     /// Change the validity duration of subsequent admissions and renewals.
     pub fn set_admission_ttl_ms(&self, ms: u64) {
@@ -83,13 +100,21 @@ impl RecordingRoutingPeer {
                 ));
             }
         }
+        let other_account = (params["mode"] == "renew")
+            .then(|| state.other_renewal_account.take())
+            .flatten();
         let ttl = state.admission_ttl_ms.unwrap_or(1_000);
-        let pin = json!({"id":format!("pin:{key}"),"generation":state.calls.len(),
+        let mut pin = json!({"id":format!("pin:{key}"),"generation":state.calls.len(),
             "affinity_expires_at_ms":state.now + 10_000,"admission_valid_until_ms":state.now + ttl,
             "lease_valid_until_ms":state.now + ttl,"mode":params.get("mode").cloned().unwrap_or(json!("admit"))});
+        let mut account = (FIXTURE_ACCOUNT.to_string(), FIXTURE_CREDENTIAL.to_string());
+        if let Some(other) = other_account {
+            pin = state.pins[key].clone();
+            account = other;
+        }
         state.pins.insert(key.into(), pin.clone());
         Ok(json!({"admission":{"id":id,"state":"admitted"},
-            "account":{"provider":params["provider"],"account_id":"fixture-account","credential_id":"fixture-credential","method":"api_key"},
+            "account":{"provider":params["provider"],"account_id":account.0,"credential_id":account.1,"method":"api_key"},
             "pin":pin,"reason":{"code":"decision","decision_id":params.get("decision_id").cloned().unwrap_or(json!("allocation")),"policy_version":"fixture","quota_age_band":"fresh"}}))
     }
 }

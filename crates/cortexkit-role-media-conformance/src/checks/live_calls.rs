@@ -6,7 +6,10 @@ use super::{
     *,
 };
 use crate::{peers::LiveSession, subject::Capabilities};
-use cortexkit_role_media::realtime::{TokenAnswer, WatchEvent};
+use cortexkit_role_media::{
+    errors::check_failure,
+    realtime::{CallEndedAnswer, TokenAnswer, WatchEvent},
+};
 
 const TOKEN: &str = "realtime.token";
 const STARTED: &str = "realtime.call_started";
@@ -226,10 +229,13 @@ impl<S: MediaSubject> Live<'_, S> {
         Ok(token)
     }
 
+    async fn ended_answer(&self, principal: &str, id: &str) -> Result<Value, String> {
+        call(self.s, principal, END, json!({"call_id":id})).await
+    }
+
     pub(super) async fn end(&self, principal: &str, id: &str) -> Result<(), String> {
         require(
-            call(self.s, principal, END, json!({"call_id":id})).await?
-                == json!({"call_id":id,"status":"ended"}),
+            self.ended_answer(principal, id).await? == json!({"call_id":id,"status":"ended"}),
             "end answer",
         )
     }
@@ -377,14 +383,22 @@ async fn run_one<S: MediaSubject>(
 async fn requested_model<S: MediaSubject>(live: &Live<'_, S>) -> Result<(), String> {
     let id = live.id("model");
     let token = live.open("alice", &id).await?;
-    let admissions = calls(live.r, "route.account_for");
-    let admission = admissions.last().ok_or("token made no admission")?;
     require(
-        token.model == live.model
-            && token.provider == "fixture"
-            && admission["model"] == live.model.as_str()
-            && admission["decision_id"] == "decision"
-            && admission["hold_wait_max_s"] == 0,
+        token.model == live.model && token.provider == "fixture",
+        "requested model/decision not used",
+    )?;
+    // A repeat of a gemini_live request renews the admission, and a renewal names
+    // no decision, so the last request to routing need not be the admission.
+    live.token("alice", &id).await?;
+    let admissions = token_admissions(live);
+    require(
+        admissions.len() == 1,
+        "the call was not admitted once for the requested model",
+    )?;
+    require(
+        matches!(admissions[0]["mode"].as_str(), None | Some("admit"))
+            && admissions[0]["decision_id"] == "decision"
+            && admissions[0]["hold_wait_max_s"] == 0,
         "requested model/decision not used",
     )?;
     live.end("alice", &id).await
@@ -721,7 +735,7 @@ async fn ended_unrecorded<S: MediaSubject>(live: &Live<'_, S>) -> Result<(), Str
     let before = live.effects().await?;
     live.end("alice", &id).await?;
     live.end("alice", &id).await?;
-    live.unchanged(&before).await?;
+    unrecorded_end(live, &before).await?;
     if let Some(token) = token {
         refusal(
             live.s,
@@ -735,7 +749,61 @@ async fn ended_unrecorded<S: MediaSubject>(live: &Live<'_, S>) -> Result<(), Str
     }
     live.refused("alice", live.request(&id), "call_id_reuse", None)
         .await?;
-    live.unchanged(&before).await
+    // Past the time at which an admission left alone lapses.
+    live.s
+        .advance_clock(ADMISSION_TTL_MS + 1)
+        .await
+        .map_err(err)?;
+    unrecorded_end(live, &before).await
+}
+
+/// The end of a call that was never attached writes no record. A `gemini_live`
+/// call holds an admission by then, which the provider may release at once, or
+/// leave to lapse without a word to routing.
+async fn unrecorded_end<S: MediaSubject>(
+    live: &Live<'_, S>,
+    before: &Effects,
+) -> Result<(), String> {
+    if !live.is_gemini() {
+        return live.unchanged(before).await;
+    }
+    let now = live.effects().await?;
+    require(
+        now.entries == before.entries && now.live_sessions == before.live_sessions,
+        "ending an unattached call wrote usage or reached the vendor",
+    )?;
+    let admissions = token_admissions(live);
+    let id = admissions
+        .first()
+        .and_then(|a| a["admission_id"].as_str())
+        .ok_or("token made no admission")?;
+    let sent = live.r.calls().split_off(before.routing_calls);
+    require(
+        sent.iter().all(|(method, v)| {
+            method == "route.account_observe"
+                && v["kind"] == "run_finished"
+                && v["admission_id"] == id
+                && v["event_id"] == format!("{id}/finished")
+        }),
+        "ending an unattached call sent routing something else than its release",
+    )?;
+    require(
+        sent.len() <= 1,
+        "ending an unattached call released its admission twice",
+    )
+}
+
+/// A restart ended this call, so its ended answer says so.
+fn ended_by_restart(answer: &Value, id: &str) -> Result<(), String> {
+    let typed: CallEndedAnswer = serde_json::from_value(answer.clone()).map_err(err)?;
+    let failure = typed
+        .failure
+        .ok_or("a call that a restart ended answered without failure")?;
+    check_failure(&failure).map_err(err)?;
+    require(
+        typed.call_id == id && answer["status"] == "ended" && failure.code == "module_restarted",
+        &format!("expected an ended answer with module_restarted, got {answer}"),
+    )
 }
 
 async fn call_ends<S: MediaSubject>(live: &Live<'_, S>) -> Result<(), String> {
@@ -768,7 +836,15 @@ async fn call_ends<S: MediaSubject>(live: &Live<'_, S>) -> Result<(), String> {
             "restart" => live.s.restart().await.map_err(err)?,
             _ => live.end("alice", &id).await?,
         }
-        live.end("alice", &id).await?;
+        let answer = live.ended_answer("alice", &id).await?;
+        if mode == "restart" {
+            ended_by_restart(&answer, &id)?;
+        } else {
+            require(
+                answer == json!({"call_id":id,"status":"ended"}),
+                "end answer",
+            )?;
+        }
         let records = live.call_records(&id, 1).await?;
         let stated = if live.is_gemini() {
             gemini_live::billed_input_tokens(&records[0])? == ["9"]
@@ -784,6 +860,18 @@ async fn call_ends<S: MediaSubject>(live: &Live<'_, S>) -> Result<(), String> {
         )?;
         live.balanced(observed, i + 1, i + 1)?;
         let before = live.effects().await?;
+        // Later answers are the same, also after a restart that found the call
+        // ended already.
+        for restarted in [false, true] {
+            if restarted {
+                live.s.restart().await.map_err(err)?;
+            }
+            let later = live.ended_answer("alice", &id).await?;
+            require(
+                later == answer,
+                &format!("a later call_ended changed the ended answer: {answer} became {later}"),
+            )?;
+        }
         if let Some(unused) = unused {
             refusal(
                 live.s,
@@ -1189,7 +1277,7 @@ pub(super) async fn protocol_not_offered<S: MediaSubject>(
     live.end("alice", &id).await
 }
 
-/// First admissions of this protocol's calls, oldest first.
+/// Admissions of this protocol's calls without their renewals, oldest first.
 fn token_admissions<S: MediaSubject>(live: &Live<'_, S>) -> Vec<Value> {
     calls(live.r, "route.account_for")
         .into_iter()
@@ -1239,37 +1327,53 @@ pub(super) async fn admission_lifecycle<S: MediaSubject>(live: &Live<'_, S>) -> 
     )
 }
 
+/// Everything between the caller's own requests must pass without a word to
+/// routing: the provider neither renews the call nor releases a token's admission,
+/// and the call goes on.
+async fn quiet_until<S: MediaSubject>(
+    live: &Live<'_, S>,
+    id: &str,
+    at_ms: u64,
+) -> Result<(), String> {
+    let (all, renewed) = (live.r.calls().len(), renewals(live));
+    live.s
+        .advance_clock(at_ms - live.r.now_ms())
+        .await
+        .map_err(err)?;
+    require(
+        renewals(live) == renewed,
+        "the provider renewed a gemini_live admission itself",
+    )?;
+    require(
+        live.call_records(id, 0).await?.is_empty(),
+        "a call the caller renewed ended with its first permission",
+    )?;
+    require(
+        live.r.calls().len() == all,
+        "the provider started or released a call between the caller's requests",
+    )
+}
+
 async fn gemini_admissions<S: MediaSubject>(live: &Live<'_, S>) -> Result<(), String> {
     let id = live.id("shared");
+    let repeat = || gemini_live::renewing_repeat(live.s, live.r, live.request(&id));
     let issued = live.r.now_ms();
     let old = live.token("alice", &id).await?;
     live.token("bob", &id).await?;
-    let lifetime = old.expires_at_ms - issued;
-    let gap = (lifetime / 4).max(1);
-    let quiet = live.r.calls().len();
-    live.s.advance_clock(lifetime - gap).await.map_err(err)?;
-    require(
-        live.r.calls().len() == quiet,
-        "unattached tokens renewed or released explicitly",
-    )?;
-    let renewed_at = live.r.now_ms();
-    let fresh = live.token("alice", &id).await?;
-    let quiet = live.r.calls().len();
-    live.s.advance_clock(gap + 1).await.map_err(err)?;
-    require(
-        live.r.calls().len() == quiet,
-        "unattached tokens renewed or released explicitly",
-    )?;
     let admissions = token_admissions(live);
     require(
-        admissions.len() == 3,
-        "token request did not create a fresh admission",
+        admissions.len() == 2,
+        "token request did not create one admission",
     )?;
     scoped_keys(&admissions, &id)?;
-    require(
-        admissions[0]["admission_id"] != admissions[2]["admission_id"],
-        "token reused an earlier admission",
-    )?;
+    let lifetime = old.expires_at_ms - issued;
+    let gap = (lifetime / 4).max(1);
+    quiet_until(live, &id, issued + lifetime - gap).await?;
+    // The second repeat must expect the pin that the first one was answered.
+    let fresh = repeat().await?;
+    repeat().await?;
+    let renewed_at = live.r.now_ms();
+    quiet_until(live, &id, issued + lifetime + 1).await?;
     refusal(
         live.s,
         "alice",
@@ -1279,39 +1383,31 @@ async fn gemini_admissions<S: MediaSubject>(live: &Live<'_, S>) -> Result<(), St
         None,
     )
     .await?;
+    let renewed = renewals(live);
     live.attach("alice", &id, &fresh).await?;
     require(
-        times(live, "admission_started", &admissions[2]) == 1
-            && times(live, "admission_started", &admissions[0]) == 0,
-        "attach started another admission than its token's",
-    )?;
-    // The caller renews by asking again, so the call outlives its first permission
-    // although the provider renews nothing itself.
-    let lapse = renewed_at + ADMISSION_TTL_MS;
-    // Ask only shortly before the lapse, so that a provider which renews by itself
-    // has done so by then.
-    let left = lapse - live.r.now_ms();
-    live.s
-        .advance_clock(left - (left / 10).max(1))
-        .await
-        .map_err(err)?;
-    live.token("alice", &id).await?;
-    live.s
-        .advance_clock(lapse - live.r.now_ms() + 1)
-        .await
-        .map_err(err)?;
-    require(
-        renewals(live) == 0,
+        renewals(live) == renewed,
         "the provider renewed a gemini_live admission itself",
     )?;
     require(
-        live.call_records(&id, 0).await?.is_empty(),
-        "a call the caller renewed ended with its first permission",
+        times(live, "admission_started", &admissions[0]) == 1
+            && times(live, "admission_started", &admissions[1]) == 0,
+        "attach did not start the call's admission",
     )?;
+    // The caller renews by asking again, so the call outlives its earlier
+    // permission although the provider renews nothing itself. Ask only shortly
+    // before the lapse, so that a provider which renews by itself has done so by
+    // then.
+    let lapse = renewed_at + ADMISSION_TTL_MS;
+    let left = lapse - live.r.now_ms();
+    quiet_until(live, &id, lapse - (left / 10).max(1)).await?;
+    repeat().await?;
+    quiet_until(live, &id, lapse + 1).await?;
+    repeat().await?;
     live.end("alice", &id).await?;
     live.call_records(&id, 1).await?;
     require(
-        times(live, "run_finished", &admissions[2]) == 1,
+        times(live, "run_finished", &admissions[0]) == 1,
         "ended call did not release its admission once",
     )
 }

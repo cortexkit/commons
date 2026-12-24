@@ -1,4 +1,8 @@
 use super::*;
+use crate::{
+    peers::{FIXTURE_ACCOUNT, FIXTURE_CREDENTIAL},
+    subject::SubjectResult,
+};
 use cortexkit_role_media::{
     describe::LatencyClass,
     realtime::{
@@ -13,6 +17,12 @@ const TOKEN: &str = "realtime.token";
 const TOOL: &str = "realtime.tool_call";
 const REPORT: &str = "realtime.call_report";
 const END: &str = "realtime.call_ended";
+const ADMISSION_TTL_MS: u64 = 1_000;
+
+const TOKEN_REPEAT: &str = "gemini_live_token_repeat";
+const RENEWAL_REFUSED: &str = "gemini_live_renewal_refused";
+const RENEWAL_OTHER_ACCOUNT: &str = "gemini_live_renewal_other_account";
+const UNATTACHED_LAPSE: &str = "gemini_live_unattached_lapse";
 
 pub(super) fn engine(model: &str) -> Engine {
     Engine::new(
@@ -90,6 +100,266 @@ async fn refused_token<S: MediaSubject>(s: &S, params: Value, code: &str) -> Res
     }
 }
 
+/// What the provider asked routing for this conversation, oldest first.
+fn asked(routing: &RecordingRoutingPeer, key: &str) -> Vec<Value> {
+    calls(routing, "route.account_for")
+        .into_iter()
+        .filter(|a| a["conversation_key"] == key)
+        .collect()
+}
+
+/// Repeat the token request of alice's call, and check that the provider asked
+/// routing for exactly one renewal of the call's one admission. Whether the
+/// repeat itself succeeded is for the caller to judge.
+async fn send_repeat<S: MediaSubject>(
+    s: &S,
+    routing: &RecordingRoutingPeer,
+    request: Value,
+) -> Result<SubjectResult<Value>, String> {
+    let call_id = request["call_id"].as_str().ok_or("call_id missing")?;
+    let canonical = format!("{{\"call_id\":\"{call_id}\",\"principal\":\"alice\"}}");
+    let key = format!("call:{}", sha256(canonical.as_bytes()));
+    let before = asked(routing, &key);
+    let (admission, pin) = before
+        .first()
+        .zip(routing.latest_pin(&key))
+        .ok_or("the call's first token made no admission under the call's key")?;
+    let model = request["model"].clone();
+    let result = s.call_as("alice", Request::new(TOKEN, request)).await;
+    let sent = asked(routing, &key).split_off(before.len());
+    if let (Err(error), true) = (&result, sent.is_empty()) {
+        return Err(format!(
+            "a repeat was refused without asking routing: {error}; {:?}",
+            error.refusal
+        ));
+    }
+    require(
+        sent.iter().all(|a| a["mode"] == "renew"),
+        "a repeat made another admission",
+    )?;
+    require(
+        sent.len() == 1,
+        "a repeat did not renew the call's admission exactly once",
+    )?;
+    let renewal = &sent[0];
+    // Everything before this repeat but the admission itself is a renewal. A
+    // refused one used its number too, since routing wants a fresh id each time.
+    let id = admission["admission_id"].as_str().unwrap_or("");
+    require(
+        renewal["admission_id"] == format!("{id}/renew/{}", before.len()),
+        "a renewal is not numbered after the call's admission and earlier renewals",
+    )?;
+    require(
+        renewal["decision_id"].is_null(),
+        "a renewal carried a decision_id",
+    )?;
+    require(
+        renewal["expected_pin"] == json!({"id":pin["id"],"generation":pin["generation"]}),
+        "a renewal did not expect the pin of the latest answer",
+    )?;
+    require(
+        renewal["provider"] == admission["provider"]
+            && renewal["model"] == model
+            && renewal["hold_wait_max_s"] == 0,
+        "a renewal named another engine or waits for a hold",
+    )?;
+    Ok(result)
+}
+
+/// A repeat that routing grants: one renewal, and a token answer.
+pub(super) async fn renewing_repeat<S: MediaSubject>(
+    s: &S,
+    routing: &RecordingRoutingPeer,
+    request: Value,
+) -> Result<TokenAnswer, String> {
+    let response = send_repeat(s, routing, request)
+        .await?
+        .map_err(|e| format!("a granted repeat was refused: {e}; {:?}", e.refusal))?;
+    decode_token(response)
+}
+
+/// Repeats before and after the call is attached. Each may name the first
+/// request's decision or another one, and none ends an earlier token.
+async fn token_repeat<S: MediaSubject>(
+    s: &S,
+    routing: &RecordingRoutingPeer,
+    request: Value,
+    first: TokenAnswer,
+) -> Result<(), String> {
+    let mut last = first.clone();
+    for attached in [false, true] {
+        if attached {
+            attach(s, &first)
+                .await
+                .map_err(|e| format!("a repeat ended an earlier token: {e}"))?;
+        }
+        let mut too_long = request.clone();
+        too_long["decision_id"] = json!("é".repeat(257));
+        let before = routing.calls().len();
+        refusal(
+            s,
+            "alice",
+            TOKEN,
+            too_long,
+            "invalid_params",
+            Some("decision_id"),
+        )
+        .await?;
+        require(
+            routing.calls().len() == before,
+            "a repeat with invalid members reached routing",
+        )?;
+        for decision in [
+            request["decision_id"].clone(),
+            json!("later-decision"),
+            json!("é".repeat(256)),
+        ] {
+            let mut again = request.clone();
+            again["decision_id"] = decision;
+            let repeat = renewing_repeat(s, routing, again).await?;
+            same_interaction_fresh_pass(&first, &repeat)?;
+            same_interaction_fresh_pass(&last, &repeat)?;
+            last = repeat;
+        }
+    }
+    end(s, None).await?;
+    refused_token(s, request, "call_id_reuse").await?;
+    Ok(())
+}
+
+/// A repeat whose renewal routing refuses, or grants for another account or
+/// credential than the call runs on, gives no token and changes nothing else.
+async fn renewal_not_granted<S: MediaSubject>(
+    s: &S,
+    routing: &RecordingRoutingPeer,
+    request: Value,
+    first: TokenAnswer,
+    refused: bool,
+) -> Result<(), String> {
+    let other_accounts = [
+        ("other-account", FIXTURE_CREDENTIAL),
+        (FIXTURE_ACCOUNT, "other-credential"),
+    ];
+    let ungranted: Vec<_> = if refused {
+        vec![None]
+    } else {
+        other_accounts.into_iter().map(Some).collect()
+    };
+    let mut last = first.clone();
+    for attached in [false, true] {
+        if attached {
+            attach(s, &first)
+                .await
+                .map_err(|e| format!("a repeat ended an earlier token: {e}"))?;
+            s.open_watch("alice", CALL).await.map_err(err)?;
+            report(s, report_body(1, "kit_turn", 3)).await?;
+        }
+        for other in &ungranted {
+            refused_repeat(s, routing, request.clone(), *other).await?;
+            let repeat = renewing_repeat(s, routing, request.clone())
+                .await
+                .map_err(|e| format!("repeat after a renewal that was not granted: {e}"))?;
+            same_interaction_fresh_pass(&last, &repeat)?;
+            last = repeat;
+        }
+    }
+    // The call keeps the permission it had: not less, and not more.
+    s.advance_clock(ADMISSION_TTL_MS / 2).await.map_err(err)?;
+    refused_repeat(s, routing, request, ungranted[0]).await?;
+    require(
+        drain_watch(s, &last)
+            .await?
+            .iter()
+            .all(|e| e.event_type.as_str() != "ended")
+            && usage_snapshot(s).await?.is_empty(),
+        "a renewal that was not granted ended the call",
+    )?;
+    s.advance_clock(ADMISSION_TTL_MS / 2 + 1)
+        .await
+        .map_err(err)?;
+    wait_watch(s, &last, "ended")
+        .await
+        .map_err(|e| format!("a renewal that was not granted extended the call: {e}"))?;
+    ended_record(s, "3", true).await?;
+    Ok(())
+}
+
+/// `other` is the account and credential routing answers; without it routing
+/// refuses.
+async fn refused_repeat<S: MediaSubject>(
+    s: &S,
+    routing: &RecordingRoutingPeer,
+    request: Value,
+    other: Option<(&str, &str)>,
+) -> Result<(), String> {
+    const ROUTING_CODE: &str = "account_selection_unavailable";
+    match other {
+        Some((account, credential)) => routing.answer_next_renewal_as(account, credential),
+        None => routing
+            .refuse_next(json!({"code":ROUTING_CODE,"message":"fixture refusal","detail":{}})),
+    }
+    let before = routing.calls().len();
+    let body = send_repeat(s, routing, request)
+        .await?
+        .err()
+        .ok_or("a repeat gave a token although its renewal was not granted")?
+        .refusal
+        .ok_or("token request did not give a wire refusal")?;
+    require(
+        body["code"] == "routing_refused" && body["detail"]["class"].is_string(),
+        &format!("expected routing_refused, got {body}"),
+    )?;
+    if other.is_none() {
+        require(
+            body["detail"]["routing_code"] == ROUTING_CODE
+                && body["detail"]["class"] == "transient",
+            &format!("refused renewal lost routing's code or class: {body}"),
+        )?;
+    }
+    require(
+        routing.calls().len() == before + 1,
+        "a renewal that was not granted started or released the call's admission",
+    )
+}
+
+/// Without `call_started`, repeats alone keep the call. Once its admission
+/// lapses the call has ended, and nothing was recorded.
+async fn unattached_lapse<S: MediaSubject>(
+    s: &S,
+    routing: &RecordingRoutingPeer,
+    request: Value,
+) -> Result<(), String> {
+    let early = ADMISSION_TTL_MS * 3 / 5;
+    s.advance_clock(early).await.map_err(err)?;
+    renewing_repeat(s, routing, request.clone()).await?;
+    s.advance_clock(ADMISSION_TTL_MS - early + 1)
+        .await
+        .map_err(err)?;
+    renewing_repeat(s, routing, request.clone())
+        .await
+        .map_err(|e| format!("a renewed call ended with its first permission: {e}"))?;
+    let before = calls(routing, "route.account_for");
+    s.advance_clock(ADMISSION_TTL_MS + 1).await.map_err(err)?;
+    refused_token(s, request, "call_id_reuse").await?;
+    require(
+        calls(routing, "route.account_for") == before,
+        "a lapsed call was renewed or admitted again",
+    )?;
+    end(s, None).await?;
+    require(
+        usage_snapshot(s).await?.is_empty() && events(routing, "admission_started").is_empty(),
+        "a call that was never attached was recorded",
+    )?;
+    let released = events(routing, "run_finished");
+    require(
+        released.len() <= 1
+            && released
+                .iter()
+                .all(|v| v["admission_id"] == before[0]["admission_id"]),
+        "a lapsed admission was released twice",
+    )
+}
+
 pub(super) async fn run<S: MediaSubject>(
     s: &S,
     routing: &RecordingRoutingPeer,
@@ -110,17 +380,21 @@ pub(super) async fn run<S: MediaSubject>(
         // tool's deadline.
         routing.set_admission_ttl_ms(60_000);
     }
+    if matches!(
+        name,
+        RENEWAL_REFUSED | RENEWAL_OTHER_ACCOUNT | UNATTACHED_LAPSE
+    ) {
+        routing.set_admission_ttl_ms(ADMISSION_TTL_MS);
+    }
     let first = token(s, request.clone()).await?;
-    if name == "gemini_live_token_repeat" {
-        let retry = token(s, request.clone()).await?;
-        same_interaction_fresh_pass(&first, &retry)?;
-        attach(s, &first).await?;
-        let reconnect = token(s, request.clone()).await?;
-        same_interaction_fresh_pass(&first, &reconnect)?;
-        same_interaction_fresh_pass(&retry, &reconnect)?;
-        end(s, None).await?;
-        refused_token(s, request, "call_id_reuse").await?;
-        return Ok(());
+    match name {
+        TOKEN_REPEAT => return token_repeat(s, routing, request, first).await,
+        RENEWAL_REFUSED | RENEWAL_OTHER_ACCOUNT => {
+            let refused = name == RENEWAL_REFUSED;
+            return renewal_not_granted(s, routing, request, first, refused).await;
+        }
+        UNATTACHED_LAPSE => return unattached_lapse(s, routing, request).await,
+        _ => {}
     }
     attach(s, &first).await?;
     match name {
