@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.9
+
+- On Linux 6.12 and newer, a file can be renamed or linked into another folder
+  again (`git mv file folder/` answered "Invalid cross-device link"). The
+  Landlock layer that limits signals and abstract sockets had refused it.
+
 ## 0.3.8
 
 - Work on Linux 5.13 to 6.1 (Landlock ABI 1 and 2: Debian 12, Ubuntu 22.04 with
