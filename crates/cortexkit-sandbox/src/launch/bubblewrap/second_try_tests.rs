@@ -688,10 +688,18 @@ fn bubblewrap_second_try_gives_the_command_the_same_surroundings() {
     if bubblewrap_missing() {
         return;
     }
+    // The shell reads its own state before it starts anything: it blocks its
+    // signals for a moment around every child, and that child would see it.
     let script = r#"
+        state=
+        while read -r name value; do
+            case $name in
+                Sig[BIC]*: | NoNewPrivs: | Seccomp:) state+="$name $value"$'\n' ;;
+            esac
+        done </proc/self/status
         cat
         for fd in /proc/$$/fd/*; do echo "fd ${fd##*/}"; done
-        grep -E '^(Sig(Blk|Ign|Cgt)|NoNewPrivs|Seccomp):' /proc/$$/status
+        printf %s "$state"
         cat /proc/$$/cgroup
         read -r -a stat </proc/$$/stat; echo "group ${stat[4]} session ${stat[5]}"
         pwd; umask
