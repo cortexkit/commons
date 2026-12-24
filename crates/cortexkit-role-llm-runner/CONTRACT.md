@@ -9034,14 +9034,16 @@ until the prompt is built anew.
 - [pinned] **In a run that is going on, taking away counts at once and adding
   waits for the next run.** A run starts with the hooks of the latest accepted
   plan. While it goes on, the runner asks a hook only if both the plan that the
-  run started with and the latest accepted one have it: the same provider and the
-  same hook, and for a tool's call or result a `tools` filter that matches in
-  both. What widens a hook (`reads_structured`, an entry of `user_grants`) counts
-  only if both have it. Everything else, such as the order, the time limit and
-  what happens when the provider fails, is the run's
+  run started with and the latest accepted one have it: the same provider, hook
+  and `phase`, and for a tool's call or result a `tools` filter that covers this
+  tool in both. The provider may do only what both list: an operation counts only
+  if both subscriptions name it, and `reads_structured` and an entry of
+  `user_grants` only if both have it. Everything else (`preset`, `params`,
+  `budget_ms`, `on_unavailable`, the order and `plan_id`) is the run's
   (`session_change::hooks_in_force`). The runner checks this right before each
-  hook call, also after a restart. A hook call that has gone out already ends by
-  its own rules. A message whose hooks have run isn't given to them again.
+  hook call, also after a restart, so a hook that was taken away and given back
+  during the run is asked again. The answer to a hook call that had gone out
+  before still counts. A message whose hooks have run isn't given to them again.
   A turn can last for hours, and a person who takes a permission away expects
   the module to stop seeing the chat now.
 - [pinned] When a runner adds the time limits of hooks to the time it waits for
