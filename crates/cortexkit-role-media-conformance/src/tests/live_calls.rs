@@ -140,6 +140,19 @@ async fn live_calls_unattached_end_may_release_at_once() {
     );
 }
 
+/// A call that nobody renews may lapse beside the one that goes on. The provider
+/// may finish it once then, or say nothing, as the conforming fixture does.
+#[tokio::test]
+async fn live_calls_a_lapsed_call_may_be_finished_once() {
+    let subject = Fake::new(Some("unattached_lapse_releases_once"), true, true).with_gemini_live();
+    for case in [
+        "stream_realtime_admission_lifecycle",
+        "gemini_live_unattached_lapse",
+    ] {
+        assert_eq!(run_case(&subject, case).await, Outcome::Passed, "{case}");
+    }
+}
+
 macro_rules! rejects_faults {
     ($($test:ident: $case:literal { $($fault:literal on $protocols:expr => $message:literal),+ $(,)? })*) => {$(
         #[tokio::test]
@@ -259,6 +272,7 @@ rejects_faults! {
         "gemini_live_repeat_does_not_renew" on &[GEMINI] => "did not renew the call's admission exactly once",
         "gemini_live_repeat_renews_twice" on &[GEMINI] => "did not renew the call's admission exactly once",
         "gemini_live_renewal_not_applied" on &[GEMINI] => "ended with its first permission",
+        "unattached_lapse_releases_twice" on &[GEMINI] => "between the caller's requests",
         "gemini_live_renewal_keeps_first_pin" on &[GEMINI] => "expect the pin of the latest answer",
         "gemini_live_renewal_carries_decision" on &[GEMINI] => "carried a decision_id",
         "gemini_live_renewal_reuses_id" on &[GEMINI] => "not numbered after",
