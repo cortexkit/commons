@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.3.8
+
+- Work on Linux 5.13 to 6.1 (Landlock ABI 1 and 2: Debian 12, Ubuntu 22.04 with
+  its first kernel). Until now every launch with an allow-list for writing was
+  refused there with `landlock_unavailable`, also under bubblewrap. What those
+  versions can't stop, truncating a file by name without write access, a system
+  call filter now refuses, so the write allow-list holds as on newer kernels.
+  Side effects on these kernels only: `truncate(2)` and `O_RDONLY | O_TRUNC` are
+  refused inside the writable folders too, `openat2` and `io_uring` answer
+  `ENOSYS`, and on ABI 1 a move between two folders answers `EXDEV`.
+- `NativeSupport::required_landlock_abi` and `LandlockReport::required_abi` are
+  now 1.
+
 ## 0.3.7
 
 - On Linux, set bubblewrap up once more if it ended without having started

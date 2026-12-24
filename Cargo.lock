@@ -1308,7 +1308,7 @@ dependencies = [
 
 [[package]]
 name = "cortexkit-sandbox"
-version = "0.3.7"
+version = "0.3.8"
 dependencies = [
  "landlock",
  "libc",

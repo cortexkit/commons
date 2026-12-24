@@ -293,7 +293,7 @@ fn launcher_legacy_refuses_missing_mount_assertion_before_probing() {
 
 #[cfg(target_os = "linux")]
 #[test]
-#[ignore = "requires native Landlock ABI 3 or newer"]
+#[ignore = "requires native Landlock"]
 fn landlock_default_output_and_target_exec_status_are_exact() {
     let root = tempfile::tempdir().unwrap();
     let mut profile = profile(root.path());
@@ -1726,7 +1726,7 @@ fn bubblewrap_refuses_replaceable_read_only_control_alias() {
 
 #[cfg(target_os = "linux")]
 #[test]
-#[ignore = "requires native Landlock ABI 3 or newer"]
+#[ignore = "requires native Landlock"]
 fn landlock_direct_controls_and_handoff() {
     let root = tempfile::tempdir().unwrap();
     let root = root.path().canonicalize().unwrap();
@@ -1787,7 +1787,7 @@ fn assert_network_off_refuses_unavailable_bubblewrap() {
 
 #[cfg(target_os = "linux")]
 #[test]
-#[ignore = "requires native Landlock ABI 3 or newer"]
+#[ignore = "requires native Landlock"]
 fn landlock_direct_listing_does_not_grant_file_reads() {
     let root = tempfile::tempdir().unwrap();
     let root = root.path().canonicalize().unwrap();
@@ -1936,7 +1936,7 @@ fn bubblewrap_target_exec_failures() {
 
 #[cfg(target_os = "linux")]
 #[test]
-#[ignore = "requires native Landlock ABI 3 or newer"]
+#[ignore = "requires native Landlock"]
 fn landlock_direct_target_exec_failures() {
     let root = tempfile::tempdir().unwrap();
     assert_target_exec_failures(&profile(&root.path().canonicalize().unwrap()));

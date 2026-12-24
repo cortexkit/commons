@@ -29,6 +29,8 @@ mod parity;
 mod seatbelt;
 #[cfg(all(target_os = "linux", any(test, feature = "test-support")))]
 pub mod test_support;
+#[cfg(target_os = "linux")]
+mod truncate_filter;
 
 #[cfg(feature = "test-support")]
 pub use seatbelt::{
