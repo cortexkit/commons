@@ -30,6 +30,10 @@
   where the caller renews by asking for a token again. `connect_url` is where a
   caller opens a `gemini_live` call. Debug output of a token answer never prints
   it.
+- Contract: a provider that is short of space may give up, before it refuses with
+  `queue_full`, inputs of ended jobs and open uploads without an append for 600
+  seconds (`media.objects.retention`). A caller that gets `unknown_object` or
+  `upload_gone` uploads again.
 - `cortexkit-role-routing` 0.10 keeps re-exporting media 0.2's engine types, so
   a program that uses it together with media 0.3 has two separate Rust `Engine`
   types until routing's next breaking release. Their JSON is the same.

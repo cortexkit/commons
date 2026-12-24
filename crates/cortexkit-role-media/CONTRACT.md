@@ -50,7 +50,9 @@ bias packs and realtime calls. Bounds in characters count Unicode scalar values.
   A code this contract doesn't define,
   such as a provider's own, takes the class its refusal or failure carries,
   and a caller never infers a class from such a code. Queue-full refusals
-  include `retry_after_ms`. `front_unavailable {reason}` is permanent; its open
+  include `retry_after_ms`. A provider short of space that gives up objects early
+  (`media.objects.retention`) does that first, and refuses with `queue_full` only
+  when it isn't enough. `front_unavailable {reason}` is permanent; its open
   reason string is kept and shown verbatim, including unknown values.
 - [pinned] `media.refusal.spend_limit`: a paid job, stream or call that a
   spending limit the person set (`budget/v1`) stops uses code
@@ -177,7 +179,8 @@ bias packs and realtime calls. Bounds in characters count Unicode scalar values.
   upload_sha256_mismatch, unknown_upload, upload_gone for append/commit on a
   known lost upload, and invalid_params `{field: "upload_id"}` for append to a
   committed upload. Refusals change nothing; partial objects are never usable.
-  Open uploads become gone on restart or after 3,600 seconds without append.
+  Open uploads become gone on restart or after 3,600 seconds without append, and
+  earlier only as `media.objects.retention` allows.
 - [pinned] `media.objects.read`: read `{object_id, offset, length}` returns
   `{data}`. Length is 1 through 2,097,152 inclusive, else invalid_params length.
   Reads past the end return existing bytes; offset equal to size returns empty
@@ -186,6 +189,12 @@ bias packs and realtime calls. Bounds in characters count Unicode scalar values.
   3,600 seconds after commit; job inputs/results at least that long after the
   later of job end and last result/read; stream output objects at least that
   long after the later of stream answer and last read.
+  A provider that is short of space may give up two kinds of objects early,
+  oldest first, before it refuses with `queue_full`: inputs of jobs that have
+  ended, and open uploads without an append for at least 600 seconds. It never
+  gives up an object that a queued or running job names. A read of a given-up
+  object, and a submit that names it, then get `unknown_object`; an append to or
+  commit of a given-up upload gets `upload_gone`. The caller uploads again.
 
 ## Jobs
 

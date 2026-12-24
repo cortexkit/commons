@@ -1799,21 +1799,24 @@ async fn run_objects_and_routing<S: MediaSubject>(
                 vec![ScriptStep::Output(transcript("object input"))],
             )
             .await?;
-            let mut req = request("object", "transcribe");
+            // Conflicting facts come before the job: once a job that used the object
+            // has ended, a provider short of space may give the object up.
+            let mut req = request("mismatch", "transcribe");
             req["input"]["audio"] = object.clone();
-            let job = submit(s, req.clone()).await?;
-            expect_status(s, &job, "done").await?;
-            req["client_job_id"] = json!("mismatch");
             req["input"]["audio"]["mime"] = json!("audio/L16;rate=16000;channels=1");
             refusal(
                 s,
                 "alice",
                 "media.submit",
-                req,
+                req.clone(),
                 "object_mismatch",
                 Some("input.audio"),
             )
             .await?;
+            req["client_job_id"] = json!("object");
+            req["input"]["audio"] = object;
+            let job = submit(s, req).await?;
+            expect_status(s, &job, "done").await?;
             refusal(
                 s,
                 "bob",

@@ -30,6 +30,9 @@
   refused (`openai_live_offer_change_ends_call`).
 - `stream_realtime_admission_lifecycle` also checks that a provider never renews a
   `gemini_live` admission itself, and that a repeated token does renew the call.
+- `objects_retained_for_one_hour` and `committed_upload_is_object` send the
+  request with conflicting object facts before the job that uses the object, since
+  a provider short of space may give up an ended job's inputs.
 
 ## 0.2.20
 
