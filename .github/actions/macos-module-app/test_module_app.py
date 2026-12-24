@@ -293,11 +293,13 @@ class TableTests(unittest.TestCase):
 
 
 class AppTests(Case):
-    def test_the_oldest_macos_comes_from_the_program(self):
+    def test_the_oldest_macos_is_the_programs_or_the_one_that_cortexkit_supports(self):
         for content, expected in [
-            (mach_o(), "13.4"),
-            (mach_o(minos=(14, 0, 2)), "14.0.2"),
-            (mach_o(command=0x24, minos=(11, 0, 0)), "11.0"),
+            (mach_o(), "15.0"),
+            (mach_o(minos=(9, 9, 9)), "15.0"),
+            (mach_o(minos=(15, 0, 0)), "15.0"),
+            (mach_o(minos=(15, 4, 1)), "15.4.1"),
+            (mach_o(command=0x24, minos=(26, 0, 0)), "26.0"),
         ]:
             with self.subTest(expected=expected):
                 self.program.write_bytes(content)
@@ -337,7 +339,7 @@ class AppTests(Case):
             "CFBundleShortVersionString": VERSION,
             "CFBundleIconFile": "CortexKit.icns",
             "LSUIElement": True,
-            "LSMinimumSystemVersion": "13.4",
+            "LSMinimumSystemVersion": "15.0",
             "NSLocalNetworkUsageDescription": "CortexKit loads its list of models through the proxy that's set on this Mac.",
         })
 
@@ -358,7 +360,7 @@ class CheckTests(Case):
     def setUp(self):
         super().setUp()
         module = module_app.find_module(MODULE)
-        self.info = module_app.info_plist(module, VERSION, "13.4")
+        self.info = module_app.info_plist(module, VERSION, "15.0")
 
     def pack(self, changes=None, extra=(), modes=None):
         """Write the ZIP. A change to None leaves a file out; extra are further (name, bytes, mode)."""
@@ -666,7 +668,7 @@ class RealToolsTests(Case):
         # shasum wrote and read these files in the owners' workflows.
         subprocess.run(["shasum", "-a", "256", "-c", f"{ARCHIVE}.sha256"], cwd=self.out, check=True, capture_output=True)
         info = plistlib.loads((app / "Contents/Info.plist").read_bytes())
-        self.assertEqual(info["LSMinimumSystemVersion"], "13.4")
+        self.assertEqual(info["LSMinimumSystemVersion"], "15.0")
         self.refused("failed", *self.check("--team-id", TEAM))
         self.refused("isn't overwritten", *self.build("--identity", "ad-hoc"))
 
