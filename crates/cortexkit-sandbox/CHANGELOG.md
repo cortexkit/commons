@@ -12,6 +12,9 @@
   `ENOSYS`, and on ABI 1 a move between two folders answers `EXDEV`.
 - `NativeSupport::required_landlock_abi` and `LandlockReport::required_abi` are
   now 1.
+- On Linux 6.12 and newer, a file can be renamed or linked into another folder
+  again (`git mv file folder/` answered "Invalid cross-device link"). The
+  Landlock layer that limits signals and abstract sockets had refused it.
 
 ## 0.3.7
 
