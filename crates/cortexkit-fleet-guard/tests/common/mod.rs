@@ -9,14 +9,17 @@ use std::{cell::Cell, collections::BTreeMap};
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use cortexkit_fleet_guard::{
     cingulate_grant::{
-        Action, Decision, Effect, GrantInput, GrantPayload, Group, Holder, Resource, ResourceKind,
-        RowInput, Subject, SubjectKind,
+        canonicalize, AccessRequest, Action, Decision, DenyAction, DenyComputers, DenyHolder,
+        DenyInput, DenyPayload, DenyRowInput, DenySubject, Effect, GrantInput, GrantPayload, Group,
+        Holder, RequestedSubject, Resource, ResourceKind, RowInput, Subject, SubjectKind,
     },
     cortexkit_fleet_records::{
         encode_container, encode_list_container, fingerprint, list_signing_input, signing_input,
-        Computers, DeviceKey, Grant as GrantRecord, KeyBook, Record as WireRecord, Revoke, Signer,
+        Computers, Deny, DenyLift, DeviceKey, Grant as GrantRecord, KeyBook, LiftedDeny,
+        Record as WireRecord, Revoke, Signer,
     },
-    AnswerState, Cancel, Env, Grant, Guard, InEffect, Mark, Record, Review, Rules, State, Step,
+    AnswerState, Cancel, Env, Forbid, Grant, Guard, InEffect, Mark, Record, RecordToSign, Review,
+    Rules, Scope, State, Step,
 };
 use ed25519_dalek::Signer as _;
 use p256::ecdsa::{Signature, SigningKey};
@@ -34,6 +37,11 @@ pub const SAW: &str = "@example/saw";
 /// Another id for every number, in the form that records need.
 pub fn id(number: u64) -> String {
     format!("{number:032x}")
+}
+
+/// The number that an id was made from.
+pub fn number(id: &str) -> u64 {
+    u64::from_str_radix(id, 16).unwrap()
 }
 
 // --- the module's own half ---
@@ -367,19 +375,189 @@ pub fn removal(number: u64, cancels: Vec<Cancel>, issued_at_ms: u64) -> Vec<u8> 
     )
 }
 
-/// Signs a removal the way this computer's carrier does.
-pub fn by_computer(record: &[u8]) -> Vec<u8> {
-    let Ok(WireRecord::Revoke(revoke)) = WireRecord::decode(record) else {
-        panic!("not a removal");
-    };
+/// Signs an own removal or deny the way this computer's carrier does.
+pub fn by_computer(own: &RecordToSign) -> Vec<u8> {
+    let record = WireRecord::decode(&own.record).unwrap();
+    signed_here(&record, own.payload.as_deref())
+}
+
+pub fn signed_here(record: &WireRecord, payload: Option<&[u8]>) -> Vec<u8> {
     let signer = Signer::Computer {
         box_id: HERE.into(),
     };
-    revoke
-        .sign_with(&signer, |text| {
-            Ok::<_, std::convert::Infallible>(computer_key().sign(text).to_bytes())
+    let signature = computer_key().sign(&signing_input(record, &signer));
+    encode_container(record, &signer, &signature.to_bytes(), payload).unwrap()
+}
+
+/// Describes a deny; every member can be changed before it's signed.
+#[derive(Clone)]
+pub struct DenySpec {
+    pub id: String,
+    pub issuer: String,
+    pub fleet_id: String,
+    pub computers: Computers,
+    pub rows: Vec<DenyRowInput>,
+    pub issued_at_ms: u64,
+    /// Changes the payload to something that `DenyPayload` doesn't write.
+    pub edit: Option<fn(&mut Value)>,
+}
+
+impl DenySpec {
+    pub fn new(number: u64, rows: Vec<DenyRowInput>) -> Self {
+        Self {
+            id: id(number),
+            issuer: ToolShed::ISSUER.into(),
+            fleet_id: FLEET.into(),
+            computers: Computers::Fleet,
+            rows,
+            issued_at_ms: NOW - 1_000 + number % 1_000,
+            edit: None,
+        }
+    }
+
+    /// A deny from a later version: it names a kind of resource that nobody here knows.
+    pub fn unread(number: u64) -> Self {
+        Self::new(number, vec![no_folder("/work")]).edited(|payload| {
+            payload["rows"][0]["resource"]["kind"] = "calendar".into();
         })
-        .unwrap()
+    }
+
+    pub fn edited(mut self, edit: fn(&mut Value)) -> Self {
+        self.edit = Some(edit);
+        self
+    }
+
+    pub fn dated(mut self, at_ms: u64) -> Self {
+        self.issued_at_ms = at_ms;
+        self
+    }
+
+    pub fn payload(&self) -> Vec<u8> {
+        let payload = DenyPayload::encode(DenyInput {
+            deny_id: self.id.clone(),
+            issuer: self.issuer.clone(),
+            computers: match &self.computers {
+                Computers::Listed(ids) => DenyComputers::Listed(ids.clone()),
+                Computers::Fleet => DenyComputers::Fleet,
+            },
+            rows: self.rows.clone(),
+        })
+        .unwrap();
+        let Some(edit) = self.edit else {
+            return payload.canonical_bytes().to_vec();
+        };
+        let mut value = serde_json::from_slice(payload.canonical_bytes()).unwrap();
+        edit(&mut value);
+        canonicalize(&serde_json::to_vec(&value).unwrap()).unwrap()
+    }
+
+    pub fn parts(&self) -> (WireRecord, Vec<u8>) {
+        let payload = self.payload();
+        (self.record_for(&payload), payload)
+    }
+
+    /// The record that carries exactly these bytes as its payload.
+    pub fn record_for(&self, payload: &[u8]) -> WireRecord {
+        WireRecord::Deny(Deny {
+            id: self.id.clone(),
+            fleet_id: self.fleet_id.clone(),
+            issuer: self.issuer.clone(),
+            computers: self.computers.clone(),
+            payload_digest: fingerprint(payload),
+            issued_at_ms: self.issued_at_ms,
+        })
+    }
+
+    pub fn sign(&self) -> Vec<u8> {
+        self.sign_with(&phone())
+    }
+
+    pub fn sign_with(&self, key: &SigningKey) -> Vec<u8> {
+        let (record, payload) = self.parts();
+        by_device(&record, key, Some(&payload))
+    }
+
+    pub fn sign_here(&self) -> Vec<u8> {
+        let (record, payload) = self.parts();
+        signed_here(&record, Some(&payload))
+    }
+
+    /// Has the right shape, and a signature that no key made.
+    pub fn unsigned(&self) -> Vec<u8> {
+        let (record, payload) = self.parts();
+        encode_container(&record, &device(&phone()), &[0], Some(&payload)).unwrap()
+    }
+
+    /// The entry of a lift that ends this deny.
+    pub fn named(&self) -> LiftedDeny {
+        LiftedDeny {
+            deny_id: self.id.clone(),
+            deny_digest: self.parts().0.canonical_digest().unwrap(),
+        }
+    }
+}
+
+pub fn lift_record(number: u64, lifts: Vec<LiftedDeny>, issued_at_ms: u64) -> WireRecord {
+    WireRecord::DenyLift(DenyLift {
+        id: id(number),
+        fleet_id: FLEET.into(),
+        issuer: ToolShed::ISSUER.into(),
+        computers: Computers::Fleet,
+        lifts,
+        issued_at_ms,
+    })
+}
+
+/// A lift of these denies, in ascending order of their numbers, signed by the phone.
+pub fn lift(number: u64, denies: &[&DenySpec], issued_at_ms: u64) -> Vec<u8> {
+    let lifts = denies.iter().map(|deny| deny.named()).collect();
+    by_device(&lift_record(number, lifts, issued_at_ms), &phone(), None)
+}
+
+/// No agent may do these things with a package's tools. `None` stands for everything.
+pub fn no_tools(package: &str, actions: Option<&[&str]>) -> DenyRowInput {
+    DenyRowInput {
+        holder: DenyHolder::EveryAgent,
+        subject: DenySubject {
+            kind: SubjectKind::Package,
+            id: package.into(),
+        },
+        resource: None,
+        actions: actions.map(|ids| {
+            ids.iter()
+                .map(|id| DenyAction {
+                    id: (*id).into(),
+                    label: action(id).label,
+                })
+                .collect()
+        }),
+    }
+}
+
+/// No agent may do anything with a folder.
+pub fn no_folder(path: &str) -> DenyRowInput {
+    DenyRowInput {
+        subject: DenySubject {
+            kind: SubjectKind::Ability,
+            id: "folders".into(),
+        },
+        resource: folder(path).resource,
+        ..no_tools(HAMMER, None)
+    }
+}
+
+/// An agent is about to do something with a package's tool.
+pub fn using<'a>(package: &'a str, action_id: &'a str) -> AccessRequest<'a> {
+    AccessRequest {
+        agent_id: "agent_example",
+        project_root: Some("/work"),
+        subject: RequestedSubject {
+            kind: SubjectKind::Package,
+            id: package,
+        },
+        resource: None,
+        action_id,
+    }
 }
 
 pub fn whole_grant(number: u64) -> Cancel {
@@ -522,6 +700,50 @@ impl Module {
         self.save(step)
     }
 
+    pub fn forbid(&mut self, rows: Vec<DenyRowInput>) -> (Vec<Told>, String) {
+        let no = Forbid {
+            rows,
+            scope: Scope::Fleet,
+        };
+        let step = self
+            .guard
+            .forbid(&self.state, no, &self.env(), &mut self.random())
+            .unwrap();
+        self.save(step)
+    }
+
+    pub fn to_sign(&self) -> Vec<RecordToSign> {
+        self.guard.records_to_sign(&self.state, &self.env())
+    }
+
+    /// The numbers of the denies in force that can be read.
+    pub fn denies(&self) -> Vec<u64> {
+        self.in_effect
+            .denies
+            .iter()
+            .map(|d| number(&d.id))
+            .collect()
+    }
+
+    pub fn unread(&self) -> Vec<u64> {
+        self.in_effect
+            .unread_denies
+            .iter()
+            .map(|id| number(id))
+            .collect()
+    }
+
+    pub fn denied(&self, request: &AccessRequest<'_>) -> Option<u64> {
+        self.in_effect.denied(request).map(|deny| number(&deny.id))
+    }
+
+    /// From now on the key book says that the phone was removed at this time.
+    pub fn lose_phone(&mut self, removed_at_ms: u64) {
+        let phone = fingerprint(&public_key(&phone()));
+        let book = self.keys.as_mut().unwrap();
+        book.devices.get_mut(&phone).unwrap().removed_after = Some(removed_at_ms);
+    }
+
     /// What happens when the process starts, with whatever lies in the store and beside it.
     pub fn start(&mut self) -> Vec<Told> {
         let step = self.guard.opened(
@@ -644,6 +866,18 @@ pub fn answer_state(answer: &str) -> AnswerState {
 /// A saved state with these containers in it, written by hand. It takes no signatures, so a
 /// test can have thousands of records.
 pub fn saved(entries: &[(&str, &[u8])]) -> State {
+    let new = |container: &[u8]| {
+        let value: Value = serde_json::from_slice(container).unwrap();
+        value["record"]["kind"]
+            .as_str()
+            .unwrap()
+            .starts_with("fleet-deny")
+    };
+    let format = if entries.iter().any(|(_, container)| new(container)) {
+        2
+    } else {
+        1
+    };
     let records: Vec<Value> = entries
         .iter()
         .enumerate()
@@ -662,7 +896,7 @@ pub fn saved(entries: &[(&str, &[u8])]) -> State {
         })
         .collect();
     serde_json::from_value(json!({
-        "format": 1,
+        "format": format,
         "next_arrival": entries.len(),
         "caught_up": FLEET,
         "records": records,

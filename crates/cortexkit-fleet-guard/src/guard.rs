@@ -1,10 +1,10 @@
-use cortexkit_fleet_records::{self as records, Refusal as WireRefusal};
+use cortexkit_fleet_records::{self as records, Kind, Refusal as WireRefusal};
 
 use crate::{
     effect::{evaluate, Evaluation},
     held::{Grant, Held, KINDS},
     state::{Phase, State, Wait},
-    Answer, Env, InEffect, Mark, Page, PageLimit, Record, Refusal, RemovalToSign, RevokeId, Step,
+    Answer, Env, InEffect, Mark, OwnKind, Page, PageLimit, Record, RecordToSign, Refusal, Step,
     Waiting,
 };
 
@@ -63,7 +63,9 @@ impl<R: Rules> Guard<R> {
         let text = std::str::from_utf8(container).map_err(|_| Refusal::RecordUndecodable)?;
         let held = Held::from_delivery(text, R::ISSUER, env)?;
         let id = held.id.clone();
-        let mut next = old.clone();
+        // Stored lifts are looked at before the container, or a good container of a lift would
+        // be thrown away for one whose device has just turned out to be removed.
+        let mut next = begin(old, env);
 
         let own = next.own.get(&id);
         if own.is_some_and(|own| own.held.digest != held.digest) {
@@ -94,10 +96,11 @@ impl<R: Rules> Guard<R> {
             settle(&mut next, &id, env);
             return Ok(self.finish(old, next, Some(&id), (), env));
         }
-        // The signed form of an own removal takes the place of the one that already counts,
-        // so there's always room for it.
-        if own.is_none() {
-            let fits = |state: &State| state.check_room(held.is_removal(), proven, text.len());
+        // The proven signed form of an own record takes the place of the one that already
+        // counts, so there's always room for it. An unchecked one can be anybody's: without
+        // the limit, false copies under that id could fill the state.
+        if own.is_none() || !proven {
+            let fits = |state: &State| state.check_room(held.kind(), proven, text.len());
             if !proven && fits(&next).is_err() {
                 next.drop_unverifiable(env.now_ms);
             }
@@ -116,8 +119,9 @@ impl<R: Rules> Guard<R> {
         Ok(self.finish(old, next, Some(&id), (), env))
     }
 
-    /// The containers that this computer can hand back: grants that may still be delivered,
-    /// and every removal, as they came and in the order in which they came.
+    /// The containers that this computer can hand back, as they came: all removals, then all
+    /// denies, all lifts, and the grants that may still be delivered. Each of the four is in
+    /// the order of arrival.
     ///
     /// Without a current fleet there's nothing to hand out. A page holds at least one
     /// container, also when that one is larger than `limit.bytes`.
@@ -128,33 +132,38 @@ impl<R: Rules> Guard<R> {
         limit: PageLimit,
         env: &Env<'_>,
     ) -> Result<Page, Refusal> {
-        let from = match cursor {
-            None => 0,
-            Some(cursor) => cursor
-                .parse::<u64>()
-                .ok()
-                // Exactly the text that a page gave, not another spelling of the number.
-                .filter(|after| after.to_string() == cursor)
-                .and_then(|after| after.checked_add(1))
-                .ok_or(Refusal::CursorInvalid)?,
+        let (first_kind, from) = match cursor {
+            None => (0, 0),
+            Some(cursor) => position(cursor).ok_or(Refusal::CursorInvalid)?,
         };
+        let handed_out = KINDS
+            .iter()
+            .enumerate()
+            .skip(first_kind)
+            .flat_map(|(at, kind)| {
+                let from = if at == first_kind { from } else { 0 };
+                state
+                    .containers
+                    .range(from..)
+                    .filter(move |(_, container)| {
+                        state.records.get(&container.id).is_some_and(|entry| {
+                            entry.held.kind() == *kind
+                                && entry.held.counts_here(env)
+                                && entry
+                                    .held
+                                    .grant()
+                                    .is_none_or(|grant| env.now_ms <= grant.deliver_until_ms)
+                        })
+                    })
+                    .map(move |(arrival, container)| (at, arrival, container))
+            });
         let mut page = Page {
             containers: Vec::new(),
             next_cursor: None,
         };
         let mut bytes = 0;
         let mut last = None;
-        for (arrival, container) in state.containers.range(from..) {
-            let handed_out = state.records.get(&container.id).is_some_and(|entry| {
-                entry.held.counts_here(env)
-                    && entry
-                        .held
-                        .grant()
-                        .is_none_or(|grant| env.now_ms <= grant.deliver_until_ms)
-            });
-            if !handed_out {
-                continue;
-            }
+        for (at, arrival, container) in handed_out {
             bytes += container.text.len();
             if !page.containers.is_empty()
                 && (page.containers.len() >= limit.containers || bytes > limit.bytes)
@@ -163,29 +172,29 @@ impl<R: Rules> Guard<R> {
                 break;
             }
             page.containers.push(container.text.as_bytes().to_vec());
-            last = Some(arrival.to_string());
+            last = Some(cursor_after(at, *arrival));
         }
         Ok(page)
     }
 
-    /// The signed container of one grant of the current fleet, as it was delivered. `None` for
-    /// an id that the state doesn't hold, and for the id of a removal.
+    /// The signed container of one grant or one deny of the current fleet, as it was delivered.
+    /// `None` for an id that the state doesn't hold, and for the id of a removal or a lift.
     ///
-    /// It also gives a grant whose delivery time has ended, that counts no more, or that
-    /// waits, so that a device can sign the same permission anew.
+    /// It also gives one whose delivery time has ended, that counts no more, or that waits, so
+    /// that a device can sign the same permission anew, or lift the deny.
     ///
     /// **Look at [`Record::proven`].** When it's `false`, nobody has checked the signature yet,
     /// and the container can be anybody's. Of several such containers, the first one comes.
     pub fn record(&self, state: &State, id: &str, env: &Env<'_>) -> Option<Record> {
         let entry = state.records.get(id)?;
-        let grant = entry.held.grant()?;
-        if !entry.held.in_current_fleet(env) {
+        let given = matches!(entry.held.kind(), Kind::Grant | Kind::Deny);
+        if !given || !entry.held.in_current_fleet(env) {
             return None;
         }
         let container = state.containers.get(entry.arrivals.first()?)?;
         Some(Record {
             container: container.text.as_bytes().to_vec(),
-            digest: grant.digest().into(),
+            digest: entry.held.digest.clone(),
             proven: entry.phase.proven(),
         })
     }
@@ -217,7 +226,7 @@ impl<R: Rules> Guard<R> {
         fleet_id: Option<&str>,
         env: &Env<'_>,
     ) -> Result<Step<()>, Refusal> {
-        let mut next = old.clone();
+        let mut next = begin(old, env);
         if let Some(fleet) = env.fleet().filter(|current| fleet_id == Some(current)) {
             next.caught_up = Some(fleet.into());
         }
@@ -284,28 +293,36 @@ impl<R: Rules> Guard<R> {
         quiet(old, next)
     }
 
-    /// The carrier has taken this own removal over for signing. It keeps counting here: only
-    /// its signed container, once delivered, takes its place.
-    pub fn signed(&self, old: &State, revoke: &RevokeId) -> Step<()> {
+    /// The carrier has taken this own removal or deny over for signing. It keeps counting here:
+    /// only its signed container, once delivered, takes its place.
+    pub fn signed(&self, old: &State, id: &str) -> Step<()> {
         let mut next = old.clone();
-        if let Some(own) = next.own.get_mut(revoke.as_str()) {
+        if let Some(own) = next.own.get_mut(id) {
             own.signed = true;
         }
         quiet(old, next)
     }
 
-    /// The own removals that the carrier hasn't taken over yet, for the current fleet. Send
-    /// the bytes exactly as they are, again and again, until [`Self::signed`] is called.
-    pub fn removals_to_sign(&self, state: &State, env: &Env<'_>) -> Vec<RemovalToSign> {
-        state
+    /// The own removals, and then the own denies, that the carrier hasn't taken over yet, for
+    /// the current fleet. Send the bytes exactly as they are, again and again, until
+    /// [`Self::signed`] is called.
+    pub fn records_to_sign(&self, state: &State, env: &Env<'_>) -> Vec<RecordToSign> {
+        let mut records: Vec<_> = state
             .own
             .values()
             .filter(|own| !own.signed && own.held.counts_here(env))
-            .map(|own| RemovalToSign {
+            .map(|own| RecordToSign {
+                kind: match own.held.kind() {
+                    Kind::Deny => OwnKind::Deny,
+                    _ => OwnKind::Removal,
+                },
                 id: own.held.id.to_string(),
                 record: own.record.as_bytes().to_vec(),
+                payload: own.payload.as_ref().map(|text| text.as_bytes().to_vec()),
             })
-            .collect()
+            .collect();
+        records.sort_by_key(|own| own.kind == OwnKind::Deny);
+        records
     }
 
     pub(crate) fn finish<T>(
@@ -339,6 +356,33 @@ impl<R: Rules> Guard<R> {
             reply,
         }
     }
+}
+
+/// The cursor of a page whose last container has this kind and this place in the arrivals.
+fn cursor_after(kind: usize, arrival: u64) -> String {
+    format!("{kind}.{arrival}")
+}
+
+/// Where the page after this cursor begins. `None` for any text that no page gave, also for
+/// another spelling of the same numbers.
+fn position(cursor: &str) -> Option<(usize, u64)> {
+    let (kind, arrival) = cursor.split_once('.')?;
+    let (kind, arrival) = (kind.parse().ok()?, arrival.parse().ok()?);
+    if kind >= KINDS.len() || cursor_after(kind, arrival) != cursor {
+        return None;
+    }
+    Some((kind, arrival.checked_add(1)?))
+}
+
+/// The new state of a step that doesn't look at everything again. With keys, the lifts are
+/// looked at even so: a deny has to count again in the very step in which its lift stops
+/// counting.
+pub(crate) fn begin(old: &State, env: &Env<'_>) -> State {
+    let mut next = old.clone();
+    if env.keys.is_some() {
+        settle_each(&mut next, env, |held| held.kind() == Kind::DenyLift);
+    }
+    next
 }
 
 /// A step that touches bookkeeping only, so that permissions can't have changed.
@@ -393,10 +437,10 @@ fn check(container: &str, held: &Held, env: &Env<'_>) -> Result<Phase, Refusal> 
     }
 }
 
-/// Checks the copies of one unsettled record again. The first one that holds stays alone;
-/// copies with a bad signature go, and with the last of them the record.
+/// Checks the copies of one open record again. The first one that holds stays alone; copies
+/// with a bad signature go, and with the last of them the record.
 fn settle(state: &mut State, id: &str, env: &Env<'_>) {
-    let Some(entry) = state.records.get(id).filter(|entry| entry.unsettled()) else {
+    let Some(entry) = state.records.get(id).filter(|entry| entry.open()) else {
         return;
     };
     // What was proven stays proven while the key book is away.
@@ -446,18 +490,24 @@ fn settle(state: &mut State, id: &str, env: &Env<'_>) {
 }
 
 fn settle_all(state: &mut State, env: &Env<'_>) {
-    let unsettled: Vec<_> = state
+    settle_each(state, env, |_| true);
+}
+
+fn settle_each(state: &mut State, env: &Env<'_>, which: impl Fn(&Held) -> bool) {
+    let open: Vec<_> = state
         .records
         .values()
-        .filter(|entry| entry.unsettled() && entry.held.counts_here(env))
+        // With another fleet or on another computer the check would fail for a reason that
+        // says nothing about the record.
+        .filter(|entry| entry.open() && which(&entry.held) && entry.held.counts_here(env))
         .map(|entry| entry.held.id.clone())
         .collect();
-    for id in unsettled {
+    for id in open {
         settle(state, &id, env);
     }
 }
 
-/// Lets go of an own removal once its signed container counts.
+/// Lets go of an own record once its signed container counts.
 fn release_own(state: &mut State, id: &str) {
     if state.records.get(id).is_some_and(|entry| entry.accepted()) {
         state.own.remove(id);

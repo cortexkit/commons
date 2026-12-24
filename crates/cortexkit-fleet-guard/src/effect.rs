@@ -1,20 +1,20 @@
-//! Works out what the held records allow now, and what each of them is answered with.
+//! Works out what the held records allow and deny now, and what each of them is answered with.
 //!
 //! Everything here follows from the state, the rules and the `Env`. Nothing depends on the
 //! order in which records arrived, so any order ends in the same permissions and answers.
 
 use std::{
-    collections::{BTreeMap, HashMap, HashSet},
+    collections::{BTreeMap, BTreeSet, HashMap, HashSet},
     sync::Arc,
 };
 
 use cingulate_grant::{Action, Row as PayloadRow};
-use cortexkit_fleet_records::{result, Cancel};
+use cortexkit_fleet_records::{denies_in_force, result, Cancel};
 
 use crate::{
     held::{Body, Grant, Held},
-    state::{Outcome, OwnRemoval, Phase, State, Wait},
-    Env, GrantRef, InEffect, Review, Row, Rules, Waiting,
+    state::{Outcome, Phase, State, Wait},
+    DenyInForce, Env, GrantRef, InEffect, Review, Row, Rules, Waiting,
 };
 
 /// `cortexkit-fleet-records` accepts a record that is dated up to this far ahead.
@@ -88,6 +88,8 @@ pub(crate) fn evaluate<R: Rules>(rules: &R, state: &mut State, env: &Env<'_>) ->
         }
     }
 
+    let denied = Denied::collect(state, env);
+
     let mut outcomes = Vec::with_capacity(here.len());
     let mut waiting = Vec::new();
     let mut giving = Vec::new();
@@ -115,6 +117,27 @@ pub(crate) fn evaluate<R: Rules>(rules: &R, state: &mut State, env: &Env<'_>) ->
             (Phase::Unsettled(wait), _) => unsettled(*wait),
             (Phase::Refused { reason, .. }, _) => Outcome::because(result::State::Refused, reason),
             (_, Body::Removal(_)) => Outcome::of(result::State::Applied),
+            (_, Body::Deny(deny)) => {
+                if !denied.in_force.contains(&*held.id) {
+                    Outcome::of(result::State::Removed)
+                } else if deny.payload.is_none() {
+                    Outcome::because(result::State::Waiting, "guard_unavailable")
+                } else {
+                    Outcome::of(result::State::Applied)
+                }
+            }
+            (_, Body::Lift(lift)) => {
+                let here = lift.lifts.iter().all(|entry| {
+                    denied
+                        .here
+                        .contains(&(entry.deny_id.as_str(), entry.deny_digest.as_str()))
+                });
+                if here {
+                    Outcome::of(result::State::Applied)
+                } else {
+                    Outcome::because(result::State::Waiting, "deny_unknown")
+                }
+            }
             (_, Body::Grant(grant)) => {
                 let rows = live.remove(grant.id()).unwrap_or_default();
                 if let Some((_, by)) = replaced.get(grant.id()) {
@@ -157,6 +180,8 @@ pub(crate) fn evaluate<R: Rules>(rules: &R, state: &mut State, env: &Env<'_>) ->
     Evaluation {
         in_effect: InEffect {
             rows: join(&giving, paused),
+            denies: denied.denies,
+            unread_denies: denied.unread,
         },
         outcomes,
         waiting,
@@ -246,7 +271,7 @@ impl<'a> Cancels<'a> {
             .map(|entry| &entry.held);
         // A removal made here counts before it has a signature: the person who made it sits at
         // this computer and must not have to wait for the network.
-        let own = state.own.values().map(|own: &OwnRemoval| &own.held);
+        let own = state.own.values().map(|own| &own.held);
         let mut cancels = Self {
             latest: HashMap::new(),
             grants: HashSet::new(),
@@ -350,6 +375,75 @@ impl<'a> Cancels<'a> {
         }
         seen.retain(|id| self.grants.contains(id));
         seen.into_iter().collect()
+    }
+}
+
+/// The denies on this computer, as far as somebody has vouched for them.
+struct Denied<'a> {
+    /// The id and digest of each deny that is here. One that nobody could check yet isn't in
+    /// it: such a container must not change what is said about a proven lift.
+    here: HashSet<(&'a str, &'a str)>,
+    in_force: BTreeSet<String>,
+    /// What is in force and can be read, sorted by id.
+    denies: Vec<DenyInForce>,
+    /// The ids of what is in force and can't be read, sorted.
+    unread: Vec<String>,
+}
+
+impl<'a> Denied<'a> {
+    fn collect(state: &'a State, env: &Env<'_>) -> Self {
+        // As with removals, what a person says here counts before it has a signature. While its
+        // signed container waits for a check, both forms are here, and they count once.
+        let own = state.own.values().map(|own| (&own.held, true));
+        let delivered = state
+            .records
+            .values()
+            .filter(|entry| entry.phase.proven())
+            .map(|entry| (&entry.held, entry.phase == Phase::Accepted));
+        let mut here = HashSet::new();
+        let mut counting = BTreeMap::new();
+        let mut lifts = Vec::new();
+        for (held, counts) in delivered
+            .chain(own)
+            .filter(|(held, _)| held.counts_here(env))
+        {
+            match &held.body {
+                Body::Deny(deny) => {
+                    here.insert((&*held.id, held.digest.as_str()));
+                    if counts {
+                        counting.insert(&*held.id, (held, deny));
+                    }
+                }
+                Body::Lift(lift) if counts => lifts.push(lift.clone()),
+                _ => {}
+            }
+        }
+        let records: Vec<_> = counting
+            .values()
+            .map(|(_, deny)| deny.record.clone())
+            .collect();
+        let in_force = denies_in_force(&records, &lifts);
+        let mut denies = Vec::new();
+        let mut unread = Vec::new();
+        for (id, (held, deny)) in counting {
+            if !in_force.contains(id) {
+                continue;
+            }
+            match &deny.payload {
+                Some(payload) => denies.push(DenyInForce {
+                    id: id.into(),
+                    digest: held.digest.clone(),
+                    payload: payload.clone(),
+                }),
+                None => unread.push(id.into()),
+            }
+        }
+        Self {
+            here,
+            in_force,
+            denies,
+            unread,
+        }
     }
 }
 

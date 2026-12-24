@@ -7,8 +7,8 @@ use std::time::{Duration, Instant};
 use common::*;
 use cortexkit_fleet_guard::{
     cortexkit_fleet_records::{encode_container, MAX_CONTAINER_BYTES},
-    Refusal, Scope, State, MAX_GRANTS, MAX_GRANT_BYTES, MAX_REMOVALS, MAX_REMOVAL_BYTES,
-    MAX_UNVERIFIED, MAX_UNVERIFIED_BYTES,
+    Forbid, Refusal, Scope, State, MAX_DENIES, MAX_DENY_BYTES, MAX_GRANTS, MAX_GRANT_BYTES,
+    MAX_REMOVALS, MAX_REMOVAL_BYTES, MAX_UNVERIFIED, MAX_UNVERIFIED_BYTES,
 };
 
 /// A grant with as many bytes in its payload as the format allows, roughly.
@@ -70,7 +70,7 @@ fn a_container_of_the_largest_size_works() {
 }
 
 #[test]
-fn a_full_state_refuses_grants_and_still_takes_removals() {
+fn a_full_state_refuses_grants_and_still_takes_removals_and_denies() {
     let mut module = Module::new();
     let row = || vec![tools(HAMMER, &["tool.look"])];
     module.state = full(
@@ -91,9 +91,11 @@ fn a_full_state_refuses_grants_and_still_takes_removals() {
         NOW + 200_000,
     ));
     assert_eq!(module.allowed(), [""; 0]);
+    module.deliver(&deny(2_000_001).sign());
+    assert_eq!(module.denies(), [2_000_001]);
     let (_, own) = module.remove(vec![whole_grant(5)]);
     assert_eq!(
-        module.guard.removals_to_sign(&module.state, &module.env())[0].id,
+        module.guard.records_to_sign(&module.state, &module.env())[0].id,
         own
     );
 }
@@ -123,8 +125,7 @@ fn a_state_full_of_removals_refuses_the_next_one_and_keeps_all() {
     );
     assert_eq!(refused.unwrap_err(), Refusal::StateFull);
     // The signed form of a removal that already counts needs no place of its own.
-    let signed =
-        by_computer(&module.guard.removals_to_sign(&module.state, &module.env())[0].record);
+    let signed = by_computer(&module.to_sign()[0]);
     let number = u64::from_str_radix(&own, 16).unwrap();
     assert!(module.deliver(&signed).contains(&told(number, "applied")));
     let all = serde_json::to_value(&module.state).unwrap();
@@ -132,6 +133,60 @@ fn a_state_full_of_removals_refuses_the_next_one_and_keeps_all() {
         all["records"].as_array().unwrap().len(),
         containers.len() + 1
     );
+}
+
+fn deny(number: u64) -> DenySpec {
+    DenySpec::new(number, vec![no_tools(HAMMER, None)])
+}
+
+fn many_denies(count: usize) -> State {
+    let denies = (0..count as u64).map(|number| deny(number).unsigned());
+    full("accepted", denies.collect())
+}
+
+#[test]
+fn a_state_full_of_denies_refuses_the_next_one_and_keeps_all() {
+    let mut module = Module::new();
+    module.state = many_denies(MAX_DENIES - 1);
+    // One place is left, and an own deny takes it.
+    let (_, own) = module.forbid(vec![no_tools(SAW, None)]);
+    let no = Forbid {
+        rows: vec![no_tools(SAW, None)],
+        scope: Scope::Fleet,
+    };
+    let refused = module
+        .guard
+        .forbid(&module.state, no, &module.env(), &mut module.random());
+    assert_eq!(refused.unwrap_err(), Refusal::StateFull);
+    // A lift needs a place in the same part.
+    for container in [deny(5_000_001).sign(), lift(5_000_002, &[&deny(1)], NOW)] {
+        assert_eq!(module.refuses(&container), "state_full");
+    }
+    assert_eq!(module.denies().len(), MAX_DENIES);
+
+    // The other parts have room of their own.
+    module.remove(vec![whole_grant(1)]);
+    module.deliver(&removal(5_000_003, vec![whole_grant(1)], NOW));
+    module.deliver(&GrantSpec::new(5_000_004, vec![folder("/work")]).sign());
+
+    // The signed form of a deny that already counts needs no place of its own.
+    let signed = by_computer(module.to_sign().last().unwrap());
+    let answers = module.deliver(&signed);
+    assert!(answers.contains(&told(number(&own), "applied")));
+    assert_eq!(module.state.usage().denies.records, MAX_DENIES);
+}
+
+#[test]
+fn a_deny_that_turns_out_to_be_good_always_finds_room() {
+    let mut module = Module::new();
+    module.state = many_denies(MAX_DENIES);
+    let keys = module.keys.take();
+    module.deliver(&deny(5_000_001).sign());
+    assert_eq!(module.state.usage().unverified.records, 1);
+    module.keys = keys;
+    module.recheck();
+    assert!(module.denies().contains(&5_000_001));
+    assert_eq!(module.state.usage().denies.records, MAX_DENIES + 1);
 }
 
 #[test]
@@ -150,13 +205,26 @@ fn unverified_records_have_their_own_room_and_make_way_when_they_are_late() {
     assert!(module
         .deliver(&known.sign())
         .contains(&told(1_000_001, "applied")));
+    module.deliver(&deny(1_000_003).sign());
+    assert_eq!(module.denies(), [1_000_003]);
+
+    // Whatever comes under the id of an own record needs room as well, until it's proven.
+    let (_, own) = module.forbid(vec![no_folder("/private")]);
+    let signed = by_computer(&module.to_sign()[0]);
+    let keys = module.keys.take();
+    assert_eq!(module.refuses(&signed), "state_full");
+    assert_eq!(module.denies(), [number(&own), 1_000_003]);
+    module.keys = keys;
+    module.deliver(&signed);
+    assert_eq!(module.denies(), [number(&own), 1_000_003]);
+    assert!(module.held().contains(&signed));
 
     module.now = NOW + DAY + 1;
     let mut fresh = GrantSpec::new(1_000_002, vec![folder("/work")]);
     fresh.deliver_until_ms = NOW + 2 * DAY;
     let answers = module.deliver(&fresh.sign_with(&lost_phone()));
     assert!(answers.contains(&told(1_000_002, "waiting: signer_unknown")));
-    assert_eq!(module.all_answers().len(), 2);
+    assert_eq!(module.all_answers().len(), 4);
 }
 
 #[test]
@@ -191,6 +259,16 @@ fn bytes_are_counted_too() {
     );
     let next = padded(removal(9_999, vec![whole_grant(1)], NOW), 100_000);
     assert_eq!(module.refuses(&next), "state_full");
+
+    module.state = full(
+        "accepted",
+        some(MAX_DENY_BYTES / 100_000, &|n| {
+            padded(deny(n).unsigned(), 100_000)
+        }),
+    );
+    let next = padded(deny(9_999).sign(), 100_000);
+    assert_eq!(module.refuses(&next), "state_full");
+    module.deliver(&deny(9_998).sign());
 
     module.state = full(
         "signer_unknown",
@@ -271,6 +349,9 @@ fn the_usage_tells_how_full_each_part_is_before_a_record_is_refused() {
     assert_eq!(usage.grants.max_bytes, 33_554_432);
     assert_eq!(usage.removals.max_records, 16_384);
     assert_eq!(usage.removals.max_bytes, 16_777_216);
+    assert_eq!(part(usage.denies), (0, 0));
+    assert_eq!(usage.denies.max_records, 4_096);
+    assert_eq!(usage.denies.max_bytes, 8_388_608);
     assert_eq!(usage.unverified.max_records, 1_024);
     assert_eq!(usage.unverified.max_bytes, 8_388_608);
 
@@ -284,7 +365,7 @@ fn the_usage_tells_how_full_each_part_is_before_a_record_is_refused() {
         module.deliver(container);
     }
     module.remove(vec![whole_grant(1)]);
-    let own = module.guard.removals_to_sign(&module.state, &module.env());
+    let own = module.guard.records_to_sign(&module.state, &module.env());
     let usage = module.state.usage();
     assert_eq!(part(usage.grants), (1, grant.len()));
     assert_eq!(
@@ -292,6 +373,23 @@ fn the_usage_tells_how_full_each_part_is_before_a_record_is_refused() {
         (2, signed.len() + own[0].record.len())
     );
     assert_eq!(part(usage.unverified), (2, waiting.len() + copy.len()));
+
+    // A deny and a lift share a part, and an own deny counts with its payload.
+    let (denied, lifting) = (deny(4).sign(), lift(5, &[&deny(4)], NOW));
+    module.deliver(&denied);
+    module.deliver(&lifting);
+    module.deliver(&deny(6).sign_with(&lost_phone()));
+    module.forbid(vec![no_tools(SAW, None)]);
+    let own = module.to_sign().pop().unwrap();
+    let after = module.state.usage();
+    let own_bytes = own.record.len() + own.payload.unwrap().len();
+    assert_eq!(
+        part(after.denies),
+        (3, denied.len() + lifting.len() + own_bytes)
+    );
+    assert_eq!(after.unverified.records, 3);
+    assert_eq!(after.removals, usage.removals);
+    assert_eq!(after.grants, usage.grants);
 
     // The last place is still free at one record below the limit, and gone at the limit.
     let row = || vec![tools(HAMMER, &["tool.look"])];

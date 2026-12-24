@@ -1,4 +1,4 @@
-//! The same records give the same permissions and answers, however they arrive.
+//! The same records give the same permissions, denies and answers, however they arrive.
 
 mod common;
 
@@ -7,21 +7,34 @@ use std::collections::BTreeSet;
 use common::*;
 use cortexkit_fleet_guard::{
     cortexkit_fleet_records::{
-        effective, Computers, GrantFacts, Record, RemovalFacts, Revoke, RowFacts,
+        effective, Computers, GrantFacts, LiftedDeny, Record, RemovalFacts, Revoke, RowFacts,
     },
-    Cancel, Mark,
+    Cancel, DenyInForce, Mark,
 };
 
 #[derive(Clone)]
 enum Event {
     Deliver(Vec<u8>),
+    /// Delivers a container that is refused once the keys are there.
+    Offer(Vec<u8>),
+    /// From now on this is the key book. The module tells the guard with a recheck.
+    Keys(Book),
     Recheck,
     Restart,
 }
 
 /// Everything that must not depend on the order. The order of arrival itself is kept on
 /// purpose, for `records_held`, so the containers are compared as a set.
-type End = (Vec<String>, Vec<Told>, BTreeSet<Vec<u8>>, Option<Mark>);
+type End = (
+    Vec<String>,
+    Vec<Told>,
+    BTreeSet<Vec<u8>>,
+    Option<Mark>,
+    Denied,
+);
+
+/// The denies in force, and the numbers of the unread ones.
+type Denied = (Vec<DenyInForce>, Vec<u64>);
 
 struct Orders {
     events: Vec<(Event, usize)>,
@@ -38,6 +51,7 @@ impl Orders {
                 module.all_answers(),
                 module.held().into_iter().collect(),
                 module.state.mark(),
+                (module.in_effect.denies.clone(), module.unread()),
             );
             let expected = self.expected.get_or_insert_with(|| end.clone());
             assert_eq!(*expected, end);
@@ -54,6 +68,19 @@ impl Orders {
                 Event::Deliver(container) => {
                     next.deliver(&container);
                 }
+                Event::Offer(container) => {
+                    let step = next
+                        .guard
+                        .record_deliver(&next.state, &container, &next.env());
+                    match step {
+                        Ok(step) => drop(next.save(step)),
+                        Err(refusal) => assert_eq!(refusal.code(), "signature_invalid"),
+                    }
+                }
+                Event::Keys(book) => {
+                    next.keys = Some(book);
+                    next.recheck();
+                }
                 Event::Recheck => {
                     next.recheck();
                 }
@@ -67,13 +94,18 @@ impl Orders {
     }
 }
 
+/// Each record arrives twice, and each other event happens once.
 fn every_order(module: &Module, records: &[Vec<u8>], more: &[Event]) -> (usize, End) {
+    let twice = records
+        .iter()
+        .map(|record| (Event::Deliver(record.clone()), 2));
+    let once = more.iter().map(|event| (event.clone(), 1));
+    every_order_of(module, twice.chain(once).collect())
+}
+
+fn every_order_of(module: &Module, events: Vec<(Event, usize)>) -> (usize, End) {
     let mut orders = Orders {
-        events: records
-            .iter()
-            .map(|record| (Event::Deliver(record.clone()), 2))
-            .chain(more.iter().map(|event| (event.clone(), 1)))
-            .collect(),
+        events,
         expected: None,
         seen: 0,
     };
@@ -178,6 +210,175 @@ fn records_that_do_not_count_in_every_order() {
             told(1, "refused: package_not_installed"),
             told(2, "refused: package_not_installed"),
             told(3, "refused: window_ended")
+        ]
+    );
+}
+
+fn deny_hammer(number: u64) -> DenySpec {
+    DenySpec::new(number, vec![no_tools(HAMMER, Some(&["tool.use"]))])
+}
+
+/// The numbers of the denies in force, and of the unread ones.
+fn denied(end: &End) -> (Vec<u64>, Vec<u64>) {
+    let (denies, unread) = &end.4;
+    let denies = denies.iter().map(|deny| number(&deny.id)).collect();
+    (denies, unread.clone())
+}
+
+#[test]
+fn all_four_kinds_in_every_order() {
+    let [old, new] = old_and_new();
+    let (lifted, stays) = (deny_hammer(3), deny_hammer(4));
+    let records = [
+        old,
+        new,
+        lifted.sign(),
+        stays.sign_here(),
+        lift(5, &[&lifted], NOW),
+        removal(6, vec![whole_grant(2)], NOW),
+    ];
+    let once = records.map(|record| (Event::Deliver(record), 1));
+    let (seen, end) = every_order_of(&Module::new(), once.to_vec());
+    assert_eq!(seen, 720);
+    assert_eq!(denied(&end), (vec![4], vec![]));
+    assert_eq!(
+        end.1,
+        [
+            told(1, "superseded by 2"),
+            told(2, "removed"),
+            told(3, "removed"),
+            told(4, "applied"),
+            told(5, "applied"),
+            told(6, "applied"),
+        ]
+    );
+}
+
+#[test]
+fn denies_and_their_lift_in_every_order_with_restart_and_recheck() {
+    let (read, unread) = (deny_hammer(1), DenySpec::unread(2));
+    // Another unread one that nobody lifts, and a lift that waits for a deny that never comes.
+    let records = [read.sign(), unread.sign(), lift(3, &[&read, &unread], NOW)];
+    let more = [
+        Event::Recheck,
+        Event::Restart,
+        Event::Deliver(DenySpec::unread(4).sign()),
+    ];
+    let (_, end) = every_order(&Module::new(), &records[1..], &more);
+    assert_eq!(denied(&end), (vec![], vec![4]));
+    assert_eq!(
+        end.1,
+        [
+            told(2, "removed"),
+            told(3, "waiting: deny_unknown"),
+            told(4, "waiting: guard_unavailable"),
+        ]
+    );
+    let (seen, end) = every_order(&Module::new(), &records, &more[..1]);
+    assert_eq!(seen, 630);
+    assert_eq!(denied(&end), (vec![], vec![]));
+    assert!(end.1.iter().all(|told| told.0 < 3 || told.1 == "applied"));
+}
+
+#[test]
+fn keys_that_come_late_and_forged_copies_in_every_order() {
+    // The deny is from this computer and the lift from a phone that is registered late.
+    let (lifted, stays) = (deny_hammer(1), deny_hammer(2));
+    let lift = by_device(
+        &lift_record(3, vec![lifted.named()], NOW),
+        &lost_phone(),
+        None,
+    );
+    let mut complete = Book::new();
+    complete.register(&lost_phone());
+    let once = |event| (event, 1);
+    let events = vec![
+        once(Event::Deliver(lifted.sign_here())),
+        once(Event::Offer(forged(&lift))),
+        once(Event::Deliver(lift)),
+        once(Event::Offer(forged(&stays.sign()))),
+        once(Event::Deliver(stays.sign())),
+        once(Event::Keys(complete)),
+    ];
+    let mut module = Module::new();
+    let mut ends = Vec::new();
+    // Either there's no key book at all, or one that knows nobody.
+    for keys in [None, Some(Book::default())] {
+        module.keys = keys;
+        let (seen, end) = every_order_of(&module, events.clone());
+        assert_eq!(seen, 720);
+        assert_eq!(denied(&end), (vec![2], vec![]));
+        assert_eq!(end.2.len(), 3);
+        ends.push(end);
+    }
+    assert_eq!(ends[0], ends[1]);
+}
+
+#[test]
+fn an_own_deny_its_container_and_its_lift_in_every_order() {
+    let mut module = Module::new();
+    let (_, lifted) = module.forbid(vec![no_tools(HAMMER, None)]);
+    let (_, stays) = module.forbid(vec![no_tools(SAW, None)]);
+    let to_sign = module.to_sign();
+    let digest = Record::decode(&to_sign[0].record)
+        .unwrap()
+        .canonical_digest()
+        .unwrap();
+    let named = LiftedDeny {
+        deny_id: lifted.clone(),
+        deny_digest: digest,
+    };
+    let lift = by_device(&lift_record(1, vec![named], NOW), &phone(), None);
+    let [first, second] = [&to_sign[0], &to_sign[1]].map(by_computer);
+    module.keys = None;
+    let events = [
+        Event::Deliver(first),
+        Event::Deliver(second.clone()),
+        Event::Offer(forged(&second)),
+        Event::Deliver(lift),
+        Event::Keys(Book::new()),
+        Event::Restart,
+    ];
+    let (seen, end) = every_order_of(&module, events.map(|event| (event, 1)).to_vec());
+    assert_eq!(seen, 720);
+    assert_eq!(denied(&end), (vec![number(&stays)], vec![]));
+    assert_eq!(
+        end.1,
+        [
+            told(1, "applied"),
+            told(number(&lifted), "removed"),
+            told(number(&stays), "applied"),
+        ]
+    );
+}
+
+#[test]
+fn a_lift_whose_device_turns_out_to_be_removed_in_every_order() {
+    let deny = deny_hammer(1);
+    let mut module = Module::new();
+    module.lose_phone(NOW);
+    let removed = module.keys.clone().unwrap();
+    // This one was signed before the removal, so it goes on.
+    let earlier = DenySpec::new(2, vec![no_tools(SAW, None)]);
+    let records = [
+        deny.sign_here(),
+        lift(3, &[&deny], NOW),
+        earlier.sign_here(),
+        lift(4, &[&earlier], NOW - 1),
+    ];
+    let mut events: Vec<_> = records.map(|record| (Event::Deliver(record), 1)).to_vec();
+    events.push((Event::Keys(removed), 1));
+    events.push((Event::Restart, 1));
+    let (seen, end) = every_order_of(&Module::new(), events);
+    assert_eq!(seen, 720);
+    assert_eq!(denied(&end), (vec![1], vec![]));
+    assert_eq!(
+        end.1,
+        [
+            told(1, "applied"),
+            told(2, "removed"),
+            told(3, "waiting: signer_unknown"),
+            told(4, "applied"),
         ]
     );
 }

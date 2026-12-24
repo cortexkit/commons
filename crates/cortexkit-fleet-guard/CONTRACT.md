@@ -35,7 +35,10 @@ and gives a `Step`: the new state, everything in effect, the answers to report, 
 The result depends on what arrived, not on its order or on how often it came. Only two things
 follow the arrival: the order in which `records_held` lists containers, and which of two
 different records under one id was there first. The second matters only while both are of equal
-standing: a proven record always wins against one that nobody could check.
+standing: a proven record always wins against one that nobody could check. There is one
+exception, and it errs towards no: of a lift that two devices signed, the container that was
+proven first stays. If its device turns out to have been removed before, the denies count again
+until the other container is delivered once more.
 
 ## Taking in a container
 
@@ -275,7 +278,8 @@ exception: unchecked grants whose delivery time has ended, which can't count any
 
 The four are separate on purpose. Neither grants nor containers that nobody has vouched for can
 take the room of a removal or a deny. The signed container of an own removal or deny always
-finds room, and so does a container that was unchecked and turns out to be good.
+finds room once its signature can be checked, and so does a container that was unchecked and
+turns out to be good. The own record counts all the while.
 
 `State::usage` tells how full each of the four is, with its limits, so that a module can say so
 in its health, for example from three quarters on, before `state_full` keeps a new permission out.

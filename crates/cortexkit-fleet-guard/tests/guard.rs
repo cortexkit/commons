@@ -6,9 +6,7 @@ use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use common::*;
 use cortexkit_fleet_guard::{
     cingulate_grant::{GrantPayload, Holder, RecordFacts},
-    cortexkit_fleet_records::{
-        fingerprint, Computers, Deny, DenyLift, LiftedDeny, Record, Setting, SettingSubject,
-    },
+    cortexkit_fleet_records::{fingerprint, Computers, Record, Setting, SettingSubject},
     Class, Draft, Mark, PageLimit, Refusal, Scope, State, LEFT_OUT_OF_BACKUPS, MARK_FILE,
 };
 use serde_json::{json, Value};
@@ -207,38 +205,6 @@ fn a_false_record_of_a_signer_who_stays_unknown_gives_way_too() {
 }
 
 #[test]
-fn denies_and_lifts_are_kinds_that_this_version_does_not_take() {
-    let module = Module::new();
-    let deny = Record::Deny(Deny {
-        id: id(1),
-        fleet_id: FLEET.into(),
-        issuer: "toolshed".into(),
-        computers: Computers::Fleet,
-        payload_digest: fingerprint(b"1"),
-        issued_at_ms: NOW,
-    });
-    let lift = Record::DenyLift(DenyLift {
-        id: id(2),
-        fleet_id: FLEET.into(),
-        issuer: "toolshed".into(),
-        computers: Computers::Fleet,
-        lifts: vec![LiftedDeny {
-            deny_id: id(1),
-            deny_digest: deny.canonical_digest().unwrap(),
-        }],
-        issued_at_ms: NOW,
-    });
-    assert_eq!(
-        module.refuses(&by_device(&deny, &phone(), Some(b"1"))),
-        "kind_invalid"
-    );
-    assert_eq!(
-        module.refuses(&by_device(&lift, &phone(), None)),
-        "kind_invalid"
-    );
-}
-
-#[test]
 fn the_cheap_checks_leave_no_trace() {
     let module = Module::new();
     let good = hammer(1);
@@ -375,7 +341,7 @@ fn a_forged_copy_cannot_block_the_genuine_one() {
 }
 
 #[test]
-fn the_delivered_bytes_come_back_in_the_order_of_arrival() {
+fn the_delivered_bytes_come_back_removals_first_and_then_in_the_order_of_arrival() {
     let mut module = Module::new();
     let mut spaced = b" \n".to_vec();
     spaced.extend(hammer(5).sign());
@@ -387,8 +353,8 @@ fn the_delivered_bytes_come_back_in_the_order_of_arrival() {
         GrantSpec::new(2, vec![tools(SAW, &["tool.look"])]),
         GrantSpec::new(1, vec![tools(SAW, &["tool.use"])]),
     ]);
-    let order = [&spaced, &short_lived.sign(), &taken, &card[0], &card[1]].map(Clone::clone);
-    for container in &order {
+    let order = [&taken, &spaced, &short_lived.sign(), &card[0], &card[1]].map(Clone::clone);
+    for container in [&order[1], &order[2], &order[0], &order[3], &order[4]] {
         module.deliver(container);
     }
     module.deliver(&taken);
@@ -417,7 +383,7 @@ fn the_delivered_bytes_come_back_in_the_order_of_arrival() {
     module.now = NOW + 11;
     assert_eq!(
         module.held(),
-        [&order[0], &order[2], &order[3], &order[4]].map(Clone::clone)
+        [&order[0], &order[1], &order[3], &order[4]].map(Clone::clone)
     );
     module.now = NOW + 2 * DAY;
     assert_eq!(module.held(), [taken]);
@@ -429,7 +395,18 @@ fn the_delivered_bytes_come_back_in_the_order_of_arrival() {
         bytes: 1,
     };
     assert_eq!(page(&module, None, tiny).containers, order[..1]);
-    for wrong in ["", "-1", "01", "+1", "x", "18446744073709551615"] {
+    for wrong in [
+        "",
+        "1",
+        "x.1",
+        "0.-1",
+        "0.01",
+        "00.1",
+        "0.+1",
+        "0.1.1",
+        "4.1",
+        "0.18446744073709551615",
+    ] {
         assert_eq!(
             module
                 .guard
@@ -772,7 +749,7 @@ fn records_of_another_fleet_rest_until_it_is_the_current_one_again() {
     assert_eq!(module.held(), Vec::<Vec<u8>>::new());
     assert!(module
         .guard
-        .removals_to_sign(&module.state, &module.env())
+        .records_to_sign(&module.state, &module.env())
         .is_empty());
     module.fleet = Some(FLEET.into());
     assert_eq!(module.recheck(), [told(1, "applied")]);
@@ -794,7 +771,7 @@ fn records_of_another_fleet_rest_until_it_is_the_current_one_again() {
     );
     assert_eq!(module.held(), [hammer(1).sign()]);
     assert_eq!(
-        module.guard.removals_to_sign(&module.state, &module.env())[0].id,
+        module.guard.records_to_sign(&module.state, &module.env())[0].id,
         own
     );
     module.caught_up(Some(FLEET));
@@ -830,7 +807,7 @@ fn a_removal_made_here_counts_at_once_and_stays_until_it_is_signed() {
     assert_ne!(module.state.mark(), mark);
 
     module.restart();
-    let to_sign = module.guard.removals_to_sign(&module.state, &module.env());
+    let to_sign = module.guard.records_to_sign(&module.state, &module.env());
     assert_eq!(to_sign.len(), 1);
     assert_eq!(to_sign[0].id, own);
     let step = module.guard.signed(&module.state, &own);
@@ -838,14 +815,14 @@ fn a_removal_made_here_counts_at_once_and_stays_until_it_is_signed() {
     module.save(step);
     assert!(module
         .guard
-        .removals_to_sign(&module.state, &module.env())
+        .records_to_sign(&module.state, &module.env())
         .is_empty());
     // It isn't here in its signed form yet, so it goes on counting by itself.
     module.recheck();
     assert_eq!(module.allowed(), [""; 0]);
 
     let mark = module.state.mark();
-    let signed = by_computer(&to_sign[0].record);
+    let signed = by_computer(&to_sign[0]);
     let number = u64::from_str_radix(&own, 16).unwrap();
     assert!(module.deliver(&signed).contains(&told(number, "applied")));
     assert_eq!(module.allowed(), [""; 0]);
@@ -871,7 +848,7 @@ fn a_removal_can_be_for_this_computer_only_and_has_to_be_valid() {
         );
         step.map(|step| {
             let state = step.state.unwrap();
-            let record = &module.guard.removals_to_sign(&state, &module.env())[0].record;
+            let record = &module.guard.records_to_sign(&state, &module.env())[0].record;
             serde_json::from_slice::<Value>(record).unwrap()["computers"].clone()
         })
     };
@@ -983,12 +960,12 @@ fn a_state_with_another_format_is_not_read() {
     assert_eq!(good["format"], 1);
 
     let mut newer = good.clone();
-    newer["format"] = json!(2);
+    newer["format"] = json!(3);
     // The number decides, whatever else a later version may have written.
     newer["records"] = json!("something else");
     assert_eq!(
         read(&newer),
-        "fleet guard state has format 2, but this version reads only 1"
+        "fleet guard state has format 3, but this version reads only 1 and 2"
     );
     let mut none = good.clone();
     none.as_object_mut().unwrap().remove("format");

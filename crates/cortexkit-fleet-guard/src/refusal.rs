@@ -26,7 +26,7 @@ pub enum Refusal {
     GrantFleetScope,
     SignerKindInvalid,
     PayloadMismatch,
-    /// A proven record, or a removal made here, has this id already.
+    /// A proven record, or a removal or a deny made here, has this id already.
     RecordConflict,
     /// Another record under this id still waits for its check, and this one can't be checked
     /// either. Whichever of them is genuine counts once the keys are there.
@@ -40,6 +40,10 @@ pub enum Refusal {
     },
     VocabularyUnknown,
     RemovalInvalid,
+    /// `field` is the path that the payload's own rules refuse, for example `rows[0].actions`.
+    DenyInvalid {
+        field: String,
+    },
 }
 
 impl Refusal {
@@ -63,6 +67,7 @@ impl Refusal {
             Self::GrantInvalid { .. } => "grant_invalid",
             Self::VocabularyUnknown => "vocabulary_unknown",
             Self::RemovalInvalid => "removal_invalid",
+            Self::DenyInvalid { .. } => "deny_invalid",
         }
     }
 
@@ -80,7 +85,7 @@ impl Refusal {
 impl fmt::Display for Refusal {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(self.code())?;
-        if let Self::GrantInvalid { field } = self {
+        if let Self::GrantInvalid { field } | Self::DenyInvalid { field } = self {
             write!(f, " at {field}")?;
         }
         Ok(())
