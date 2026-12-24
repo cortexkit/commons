@@ -55,8 +55,8 @@ const GEMINI_ONLY: &[&str] = &[
     "call_started_refuses_swapped_vendor_call",
     "call_started_refuses_other_principal",
 ];
-/// The kit can script a companion model's billing only on the provider's own
-/// vendor connection.
+/// Only `openai_live` has a vendor fixture that scripts per-model billing.
+/// Without a companion, this case still checks for duplicate routed records.
 const OPENAI_ONLY: &[&str] = &[DUPLICATE_MODEL];
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -73,6 +73,7 @@ pub(super) struct Live<'a, S> {
     pub(super) vendor: &'a RecordingVendor,
     protocol: Protocol,
     pub(super) model: String,
+    companion_model: Option<String>,
 }
 
 /// Everything a refused request must leave alone.
@@ -116,17 +117,22 @@ pub(super) fn all<'a, S: MediaSubject>(
 ) -> Vec<Live<'a, S>> {
     let capabilities = s.capabilities();
     [
-        (Protocol::GeminiLive, capabilities.gemini_live_model),
-        (Protocol::OpenAiLive, capabilities.openai_live_model),
+        (Protocol::GeminiLive, capabilities.gemini_live_model, None),
+        (
+            Protocol::OpenAiLive,
+            capabilities.openai_live_model,
+            capabilities.openai_live_companion_model,
+        ),
     ]
     .into_iter()
-    .filter_map(|(protocol, model)| {
+    .filter_map(|(protocol, model, companion_model)| {
         Some(Live {
             s,
             r,
             vendor,
             protocol,
             model: model?,
+            companion_model,
         })
     })
     .collect()
@@ -910,40 +916,45 @@ async fn repeat_other_call<S: MediaSubject>(
     )
 }
 
-/// One billed-usage script of an `openai_live` call: the routed model's
-/// measurements, the companion model's, and whether the companion billed.
+/// One call's routed-model measurements, companion measurements, and whether
+/// the companion billed.
 type ModelUsage = (&'static str, Value, Value, bool);
 
 async fn call_usage<S: MediaSubject>(live: &Live<'_, S>) -> Result<(), String> {
-    let tokens = json!([{"role":"input_audio","unit":"token","quantity":"120","measure":"billed","source":"vendor_reply"}]);
     let billed = json!([{"role":"input_audio","unit":"second","quantity":"3.125","measure":"billed","source":"vendor_reply"}]);
-    let measured = json!([{"role":"input_audio","unit":"second","quantity":"3.125","measure":"observed","source":"provider_measured"}]);
-    let zero = json!([{"role":"input_audio","unit":"second","quantity":"0.000","measure":"billed","source":"vendor_reply"}]);
+    let companion_model = live.companion_model.as_deref();
     let rows: Vec<ModelUsage> = if live.is_gemini() {
         // The kit's report events carry the routed model's usage only.
         vec![("reported", Value::Null, Value::Null, false)]
-    } else {
+    } else if companion_model.is_some() {
+        let tokens = json!([{"role":"input_audio","unit":"token","quantity":"120","measure":"billed","source":"vendor_reply"}]);
+        let measured = json!([{"role":"input_audio","unit":"second","quantity":"3.125","measure":"observed","source":"provider_measured"}]);
+        let zero = json!([{"role":"input_audio","unit":"second","quantity":"0.000","measure":"billed","source":"vendor_reply"}]);
         vec![
             ("billed", tokens, billed, true),
             ("observed", json!([]), measured, false),
             ("zero", json!([]), zero, false),
         ]
+    } else {
+        vec![("billed", billed, Value::Null, false)]
     };
     let observed = live.observed();
     for (i, (name, routed, companion, has_companion)) in rows.into_iter().enumerate() {
         let id = live.id(name);
         let token = live.open("alice", &id).await?;
+        let session = live.vendor_id(&token)?;
         if live.is_gemini() {
             gemini_live::report_tokens(live.s, &id, 120).await?;
         } else {
+            let usage = match companion_model {
+                Some(model) => json!({"models":[
+                    {"provider":"fixture","model":live.model,"measurements":routed},
+                    {"provider":"fixture","model":model,"measurements":companion}
+                ]}),
+                None => routed.clone(),
+            };
             live.vendor
-                .script_live_usage(
-                    &live.vendor_id(&token)?,
-                    json!({"models":[
-                        {"provider":"fixture","model":live.model,"measurements":routed},
-                        {"provider":"fixture","model":"companion-transcribe","measurements":companion}
-                    ]}),
-                )
+                .script_live_usage(&session, usage)
                 .map_err(err)?;
         }
         live.end("alice", &id).await?;
@@ -956,6 +967,15 @@ async fn call_usage<S: MediaSubject>(live: &Live<'_, S>) -> Result<(), String> {
             .filter(|record| record["call_id"] == id.as_str())
             .collect();
         require(written.len() == count, "call usage record count")?;
+        if !live.is_gemini() {
+            require(
+                live.vendor
+                    .live_sessions()
+                    .iter()
+                    .any(|item| item.vendor_session_id == session && item.closed),
+                "the call's billed vendor session was not closed",
+            )?;
+        }
         let routed_record = written
             .iter()
             .find(|record| record["model"] == live.model.as_str())
@@ -968,10 +988,10 @@ async fn call_usage<S: MediaSubject>(live: &Live<'_, S>) -> Result<(), String> {
             },
             "routed model quantities changed",
         )?;
-        if has_companion {
+        if let Some(model) = companion_model.filter(|_| has_companion) {
             let companion_record = written
                 .iter()
-                .find(|record| record["model"] == "companion-transcribe")
+                .find(|record| record["model"] == model)
                 .ok_or("missing companion-model record")?;
             require(
                 companion_record["measurements"] == companion,
@@ -992,10 +1012,14 @@ async fn call_usage<S: MediaSubject>(live: &Live<'_, S>) -> Result<(), String> {
         }
         let before = feed(live.s).await?;
         live.end("alice", &id).await?;
+        require(
+            feed(live.s).await? == before,
+            "repeat end changed call usage records",
+        )?;
         live.s.restart().await.map_err(err)?;
         require(
             feed(live.s).await? == before,
-            "call redelivery changed record ids or content",
+            "restart changed call usage records",
         )?;
         live.balanced(observed, i + 1, i + 1)?;
     }

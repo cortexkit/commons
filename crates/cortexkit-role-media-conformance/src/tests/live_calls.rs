@@ -7,6 +7,10 @@ type Setup = fn(Fake) -> Fake;
 
 const GEMINI: (&str, Setup) = ("gemini_live", Fake::with_gemini_live);
 const OPENAI: (&str, Setup) = ("openai_live", Fake::with_openai_live);
+const OPENAI_COMPANION: (&str, Setup) = (
+    "openai_live with a companion",
+    Fake::with_openai_live_companion,
+);
 const BOTH: &[(&str, Setup)] = &[GEMINI, OPENAI];
 
 const CASES_ON_BOTH: &[&str] = &[
@@ -67,6 +71,16 @@ async fn live_calls_conforming_provider_passes_on_each_protocol_alone() {
                     "{case} on {protocol}"
                 );
             }
+        }
+    }
+}
+
+#[tokio::test]
+async fn live_calls_openai_usage_passes_with_and_without_companion() {
+    for (provider, setup) in [OPENAI, OPENAI_COMPANION] {
+        for case in ["call_usage_per_billed_model", "call_usage_duplicate_model"] {
+            let outcome = run_case(&setup(Fake::new(None, true, true)), case).await;
+            assert_eq!(outcome, Outcome::Passed, "{case} on {provider}");
         }
     }
 }
@@ -193,11 +207,16 @@ rejects_faults! {
         "ended_call_not_released" on BOTH => "observations:",
     }
     live_calls_usage_per_billed_model: "call_usage_per_billed_model" {
-        "call_usage_per_billed_model" on &[OPENAI] => "missing call usage records",
+        "call_usage_per_billed_model" on &[OPENAI_COMPANION] => "missing call usage records",
         "call_usage_loses_decision" on BOTH => "admission decision",
+        "call_usage_extra_model" on &[OPENAI] => "call usage record count",
+        "call_usage_wrong_model" on &[OPENAI] => "missing routed-model record",
+        "call_usage_seconds_as_tokens" on &[OPENAI] => "routed model quantities changed",
+        "call_usage_repeat_writes_record" on &[OPENAI] => "repeat end changed call usage records",
+        "call_usage_restart_writes_record" on &[OPENAI] => "restart changed call usage records",
     }
     live_calls_usage_duplicate_model: "call_usage_duplicate_model" {
-        "call_usage_duplicate_model" on &[OPENAI] => "invalid_usage_record: model",
+        "call_usage_duplicate_model" on &[OPENAI, OPENAI_COMPANION] => "invalid_usage_record: model",
     }
     live_calls_other_protocol_members: "call_ended_refuses_other_protocol_members" {
         "call_ended_refuses_other_protocol_members" on BOTH => "accepted instead of invalid_params",

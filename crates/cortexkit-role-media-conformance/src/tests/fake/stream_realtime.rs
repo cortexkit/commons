@@ -11,6 +11,7 @@ pub(super) struct Extras {
     pub packs: BTreeMap<(String, String), Value>,
     pub front_unavailable: BTreeMap<String, String>,
     pub openai_live_model: Option<String>,
+    pub openai_live_companion_model: Option<&'static str>,
     vendor_calls: BTreeMap<(String, String), VendorCall>,
     streams: BTreeMap<(String, String), Stream>,
     seen: BTreeSet<(String, String)>,
@@ -298,6 +299,9 @@ impl State {
                 }
                 if params.get("video_ms").is_some() {
                     self.live_video(&key, params.clone())?;
+                }
+                if self.fault("call_usage_repeat_writes_record") {
+                    self.duplicate_call_usage(&key);
                 }
                 self.end_call_key(&key)?;
                 if self.fault("calls_scoped_by_principal") {
@@ -834,6 +838,16 @@ impl State {
         );
         Ok(answer)
     }
+    fn duplicate_call_usage(&mut self, key: &(String, String)) {
+        let record = self.usage.iter().find_map(|entry| {
+            let record = &entry["record"];
+            (record["principal"] == key.0 && record["call_id"] == key.1).then(|| record.clone())
+        });
+        if let Some(record) = record {
+            self.usage
+                .push(json!({"seq":self.usage.len()+1,"record":record}));
+        }
+    }
     fn end_call_key(&mut self, key: &(String, String)) -> SubjectResult<()> {
         if let Some(mut c) = self.extra.calls.remove(key) {
             if !c.ended {
@@ -843,6 +857,19 @@ impl State {
                     .and_then(|live| self.extra.vendor.live_usage(&live.session))
                     .unwrap_or(json!([]));
                 let models = billed.get("models").and_then(Value::as_array);
+                let companion_model = self.extra.openai_live_companion_model;
+                if c.live.is_some() && companion_model.is_none() {
+                    let seconds_only = billed.as_array().is_some_and(|measurements| {
+                        measurements
+                            .iter()
+                            .all(|m| m["role"] != "input_audio" || m["unit"] == "second")
+                    });
+                    if !seconds_only {
+                        return Err(SubjectError::new(
+                            "the vendor bills the routed model alone in seconds",
+                        ));
+                    }
+                }
                 let mut usage = models.map_or_else(
                     || billed.clone(),
                     |models| {
@@ -875,10 +902,17 @@ impl State {
                 if self.fault("call_end_writes_one_record") {
                     usage[0]["quantity"] = json!("2");
                 }
+                if self.fault("call_usage_seconds_as_tokens") {
+                    usage[0]["unit"] = json!("token");
+                }
+                let mut request = c.token.request.clone();
+                if self.fault("call_usage_wrong_model") {
+                    request["model"] = json!("other-model");
+                }
                 self.extra_record(
                     &key.0,
                     ("call_id", &key.1),
-                    &c.token.request,
+                    &request,
                     "ended",
                     None,
                     Some(usage),
@@ -891,9 +925,23 @@ impl State {
                 {
                     self.usage.last_mut().unwrap()["record"]["incomplete"] = json!(true);
                 }
+                if self.fault("call_usage_extra_model") {
+                    request["model"] = json!("extra-model");
+                    let usage = self.usage.last().unwrap()["record"]["measurements"].clone();
+                    self.extra_record(
+                        &key.0,
+                        ("call_id", &key.1),
+                        &request,
+                        "ended",
+                        None,
+                        Some(usage),
+                    );
+                }
+                if models.is_none() && self.fault("call_usage_duplicate_model") {
+                    self.duplicate_call_usage(key);
+                }
                 for model in models.into_iter().flatten() {
-                    if model["provider"] == "fixture" && model["model"] == c.token.request["model"]
-                    {
+                    if !companion_model.is_some_and(|name| model["model"] == name) {
                         continue;
                     }
                     let billed = model["measurements"].as_array().unwrap().iter().any(|m| {
@@ -983,6 +1031,9 @@ impl State {
     pub(super) fn extra_restart(&mut self) -> SubjectResult<()> {
         let keys: Vec<_> = self.extra.calls.keys().cloned().collect();
         for k in keys {
+            if self.fault("call_usage_restart_writes_record") && self.extra.calls[&k].ended {
+                self.duplicate_call_usage(&k);
+            }
             self.end_call_key(&k)?;
         }
         let streams = std::mem::take(&mut self.extra.streams);

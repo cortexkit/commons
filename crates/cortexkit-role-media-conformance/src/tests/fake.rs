@@ -156,6 +156,17 @@ impl Fake {
         self.state.get_mut().unwrap().extra.openai_live_model = Some(MODEL.into());
         self
     }
+    pub(super) fn with_openai_live_companion(mut self) -> Self {
+        const MODEL: &str = "fixture-transcriber";
+        self = self.with_openai_live();
+        self.capabilities = self.capabilities.with_openai_live_companion_model(MODEL);
+        self.state
+            .get_mut()
+            .unwrap()
+            .extra
+            .openai_live_companion_model = Some(MODEL);
+        self
+    }
     pub(super) fn new(fault: Option<&'static str>, retries: bool, survives: bool) -> Self {
         Self {
             state: Mutex::new(State {
