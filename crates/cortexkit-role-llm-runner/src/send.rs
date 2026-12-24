@@ -79,8 +79,10 @@ pub struct Delivered {
     /// One of [`delivered_as`]; any other value decodes as a plain string.
     #[serde(rename = "as")]
     pub r#as: String,
-    /// An opaque string: a stored row id, or the run id when `as` is `turn`.
-    /// Required when `as` is `step`, including on a runner without `run_ops`.
+    /// The run id when `as` is `turn`. For `step`, the `mid` that `session.read`
+    /// serves for the stored message, or for the row with the carrying result of
+    /// a tool-result ride. Required for `step`, including on a runner without
+    /// `run_ops`; only a ride leaves it out until that row is stored.
     #[serde(rename = "ref", default, skip_serializing_if = "Option::is_none")]
     pub r#ref: Option<String>,
     /// For a tool-result ride, the carrying result's runner call identity.

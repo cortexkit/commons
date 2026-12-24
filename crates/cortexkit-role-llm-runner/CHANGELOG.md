@@ -3,6 +3,7 @@
 ## 0.10.73
 
 - §11.3.1 clarifies that a runner may keep none of a tool result's program data, while hooks that ask for it still get it.
+- §9 says which id a `step` receipt has in `ref`: the `mid` that `session.read` serves for the message, or for a ride the `mid` of the row with the carrying result. It said "a stored row id", and runners gave a run id or the key of a call there, which nobody could use. A ride's `ref` may come later than its receipt, once the row is stored.
 
 ## 0.10.72
 
