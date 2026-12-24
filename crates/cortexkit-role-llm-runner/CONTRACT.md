@@ -7731,12 +7731,14 @@ froze for a run to every assistant reply the run writes.
   recorded with that send, never by a member of the request. A run that it
   only steered isn't its own. Everybody else is refused before any work as
   `scope_owner_mismatch`. `run.status` follows the rule above.
+  `run.admission` is a runner's own operation: this contract fixes only who
+  may read it, not its request or answer.
 - [pinned] `app_readers.awaited_account` (added in 0.10.69): `awaits.person.on`
   names an account of the person, often by its email address. It goes only to
   the session's owner, the listed readers and the local operator tools named
-  above, whether or not the plan carries `readers`. Everybody else who may read
-  `run.status` or `session.head` gets `awaits` without `on`; it is never an
-  empty string.
+  above, whether or not the plan carries `readers`. This holds for every answer
+  and every event that carries `awaits`. Everybody else who may read one of
+  them gets `awaits` without `on`; it is never an empty string.
 - [pinned] `readers` participates in the plan's identity. Like `senders`, it
   is admission policy, not model input: both follow the single at-acceptance
   rule in §10.2, not the next-run rule. `app_readers::check_plan` validates
@@ -8647,8 +8649,8 @@ Message numbers, `§N§` numbers, message ids and call keys keep counting across
 - [pinned] `sealed_history.offer`: a coordinator asks for a move with sealed parts only when the source declares the group, the destination's `reads` contains the store of every part of the chat and the source's own `store`, and the chat's compaction provider declares `compaction-sealed-history/v1` (compaction contract A15). For a chat that doesn't depend on its parts (`sealed_history.depends`), it may use the moves of §9.29 instead. For a chat that does, it never may (`sealed_history_required`, below).
 - [pinned] `sealed_history.formats` (added in 0.10.69): a store's files name the formats of their records, and a runner refuses a part with a name that it doesn't know. A person must not wait for a move that ends there, so both sides say their names before anything stops:
   - The describe answer's `sealed_history` carries `formats`: an object with one list for each store in `reads`, of every name that this build can read in a part of that store. Each list has 1–64 distinct names that match `^[a-z][a-z0-9./-]{0,63}$`; their order means nothing. A `formats` with a list for another store, or without one for a store in `reads`, is an `invalid_sealed_history`. A runner older than this rule has no `formats` at all.
-  - `session.head` carries `sealed_formats`, in the same form, for a chat that the runner can seal: for each store of the chat's parts, and for its own, every name that a reader would need if the chat moved now. This includes the names that the seal and the export of this build would add. It is absent when the runner can't tell.
-  - A coordinator offers a harness only when, for every store in `sealed_formats`, the destination's `formats` has all the names. A missing `formats` or `sealed_formats` counts as "can't". It says so to the person before the move starts, and which of the two programs needs an update when it knows.
+  - `session.head` carries `sealed_formats`, in the same form, for a chat that the runner can seal: for each store of the chat's parts, and for its own, every name that a reader would need if the chat moved now. This includes the names that the seal and the export of this build would add. It is absent when the runner can't tell. A person waits for this answer, so a runner gives the names without reading through the chat, or leaves the member out.
+  - A coordinator offers a harness only when, for every store in `sealed_formats`, the destination's `formats` has all the names. A missing `formats` or `sealed_formats` counts as "can't". It says so to the person before the move starts, and which of the two programs needs an update when it knows. When source and destination are the same runner module, the coordinator doesn't compare: one program is on both sides, and it already reads this chat with all its parts.
   - The `sealed` member of the `harness_move.freeze` answer repeats them as `formats`, computed from the frozen session. When it names more than `session.head` did, because a runner was updated in between, the coordinator compares again and aborts before the export if the destination lacks one.
   - `sealed::missing_format` does the comparison. The import's own refusal, `sealed_part_unreadable {reason: "unsupported"}`, stays as the last safety.
 - [pinned] `sealed_history.needed_names` (added in 0.10.69): only names that a reader of *closed* messages needs count. A seal writes them down with the part, and a reader opens the part when it knows those. A name of a record that no closed message holds, such as a new kind of record for messages in use, doesn't stop an older reader. A part without that statement needs every name of its session.
