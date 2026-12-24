@@ -709,10 +709,12 @@ fn bubblewrap_second_try_gives_the_command_the_same_surroundings() {
         let ran = running.finish();
         assert_eq!((ran.code, ran.starts), (Some(0), 1), "{ran:?}");
         assert!(ran.stdout.starts_with("typed before the start\n"));
-        // The descriptor's number can differ between the two launches.
-        assert!(ran.stdout.contains(&format!("fd {number}\n")), "{ran:?}");
+        // The descriptor's number can differ between the two launches, and with
+        // it its place in the shell's sorted list.
+        let line = format!("fd {number}\n");
+        assert_eq!(ran.stdout.matches(&line).count(), 1, "{ran:?}");
         ran.assert_tries(if change == Change::None { 1 } else { 2 });
-        ran.stdout.replace(&format!("fd {number}\n"), "fd kept\n")
+        ran.stdout.replace(&line, "")
     };
     assert_eq!(look(Change::Swap), look(Change::None));
 }
