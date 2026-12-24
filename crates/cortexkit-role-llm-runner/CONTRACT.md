@@ -487,6 +487,7 @@ format stays between the catalog and the runner.
 | `app_readers` | Plan-named read admission; adds no operation of its own | §9.19 |
 | `hook_plan_id` | No added op or describe member; `plan_id` on every step-transform hook call | §11.2 |
 | `pre_user_replace` | `changed_by` in `session.read`, `session.history` and the live stream; takes `user_grants` for `pre_user` | §11.2 |
+| `saved_output` | The whole text of a result that was cut is saved in a file for up to seven days, and the note names it. Adds no operation | §11.3.1 |
 | `hooks_at_acceptance` | A refreshed plan's hooks count from its acceptance on, not only once the rest of the plan does; requires `session_change` | §10.2 |
 | `send_status` | `session.send_status` | §9.8 |
 | `call_input_receipt` | `session.call_input_receipt` | §9.30 |
@@ -9957,9 +9958,58 @@ tool-provider defines.
   `<B>` is `1 byte` when `bytes_omitted` is 1 and `<n> bytes` otherwise,
   where `<n>` is `bytes_omitted`; `<L>` is `lines_omitted`; every number is
   in plain decimal digits (`tool_result_limit::cut_note`). The note names no
-  file and no way to read the rest. Under the shared limits, the note and its
+  file and no way to read the rest, unless the runner saved the output (**The
+  saved output** below). Under the shared limits, the note and its
   `\n` don't count, like any text the runner adds; under a host's own limit
   (§11.3.1), they count.
+- [pinned] **The saved output** (group `saved_output`). When the final cut
+  leaves out text of a tool's result, the runner writes the whole text to a
+  file and names the file in the note. This is for the rare large answer of a
+  tool that keeps no copy of its own.
+  - **What.** The text parts of the result as they are after the last hook, in
+    order, each on a new line, with what hooks added; for a refusal its
+    message. No images, no `structuredContent`, and nothing from before a hook.
+    When **The hook bound** cut the text before a hook saw it, no file is
+    written, because the runner has the rest only from before the hook. The
+    same holds for a hook that the runner skipped because of that bound.
+  - **When.** Only if the session's plan offers a tool with the capability tag
+    `output.read/v1` (tool-provider §4), and the calls of that tool run on the
+    runner's own computer (§9.25). Otherwise a path in the note would lead
+    nowhere: then there is no file, and the note is the one above. No file is
+    written either for a session with `retention_policy.keep: "none"` (§9.14).
+  - **Where.** `<CortexKit data folder>/tool-outputs/<module id of the
+    runner>/<session folder>/<file>`. `saved_output::session_folder` makes the
+    folder's name from the `(harness, session)` that the runner's routes carry,
+    and `saved_output::file_name` the file's from the `call_key`: both are
+    digests, so nothing that a tool or a host chose becomes part of a path.
+    Folders belong to the person alone (0700, files 0600; on Windows the
+    account, Administrators and SYSTEM). No link is followed on the way.
+  - **How.** The runner writes a new file beside the final name, then renames
+    it over that name, before it stores the result. The same call again, after
+    a crash for example, replaces its own file. If anything fails, the result
+    goes on without a file and with the note above; a saved output never delays
+    or fails a call.
+  - **The note** then is the note line above with one more sentence before the
+    closing bracket: `The output is saved in <path> until <date> at the latest;
+    read it with a line range.` If a line of the text is longer than 2,000
+    characters, the last half reads `it has very long lines, so search it or
+    cut it with a command.` `<path>` is absolute, `<date>` is `YYYY-MM-DD` in
+    UTC. `tool_result_limit::cut_note_saved` builds it. Under a host's own
+    limit the longer note counts like the short one, and if it doesn't fit, the
+    short one is used and the file is removed again.
+  - **How long.** The runner removes a file after seven days, and the oldest
+    files earlier when its folder is over 200,000,000 bytes. It removes a
+    session's folder together with the session's rows (§9.1, §9.14). It looks at its start
+    and after each file it writes, and never touches another runner's folder.
+  - **Who reads.** Only calls of the same `(harness, session)`. A provider with
+    the tag computes the folder's name from its own route, never from an
+    argument, and refuses every other path below `tool-outputs`. A chat that
+    goes on in another harness, a fork and a side question have another
+    session: there the provider answers in words that the output was saved for
+    another part of this chat. A move carries no saved outputs.
+  - **It isn't a store.** Backups leave `tool-outputs` out. A runner that keeps
+    its chats encrypted still writes this file in plain text, because the
+    tool has to read it, and says so in its documentation.
 - [pinned] **What the cut keeps.** `isError`, `errorCode`, `held` and
   `structuredContent` are unchanged: a failed result stays failed with its own
   code, and a held first reply stays pending with its late answer still
