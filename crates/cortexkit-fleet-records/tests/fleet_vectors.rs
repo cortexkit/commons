@@ -5,9 +5,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use cortexkit_fleet_records::{
     bucket_key, denies_in_force, effective, encode_list_container, fingerprint, list_signing_input,
-    result, select_setting, signing_input, vectors, verify, verify_list, Context, DeviceKey,
-    EffectiveSet, GrantFacts, KeyBook, Kind, Record, Refusal, RemovalFacts, SettingSubject, Signer,
-    MAX_CONTAINER_BYTES,
+    result, select_setting, signing_input, vectors, verify, verify_list, verify_tapped, Context,
+    DeviceKey, EffectiveSet, GrantFacts, KeyBook, Kind, Record, Refusal, RemovalFacts,
+    SettingSubject, Signer, MAX_CONTAINER_BYTES,
 };
 use serde::Deserialize;
 
@@ -27,7 +27,7 @@ struct DenyFixtures {
     in_force: Vec<InForceCase>,
 }
 
-/// The document root that `vectors.json` and `deny-vectors.json` share.
+/// The document root that `vectors.json`, `deny-vectors.json` and `tap-vectors.json` share.
 #[derive(Deserialize)]
 struct WireFixtures {
     schema: String,
@@ -43,6 +43,8 @@ struct WireFixtures {
 #[derive(Deserialize)]
 struct Keys {
     devices: BTreeMap<String, String>,
+    #[serde(default)]
+    tap_devices: BTreeMap<String, String>,
     computers: BTreeMap<String, Vec<String>>,
 }
 
@@ -58,6 +60,17 @@ struct Book<'a> {
     registered_at_ms: u64,
     removed_after: Option<u64>,
     hide_device_keys: bool,
+    hide_tap_keys: bool,
+}
+
+impl Book<'_> {
+    fn known(&self, public_key: &str) -> DeviceKey {
+        DeviceKey {
+            public_key: URL_SAFE_NO_PAD.decode(public_key).unwrap(),
+            registered_at_ms: self.registered_at_ms,
+            removed_after: self.removed_after,
+        }
+    }
 }
 
 impl KeyBook for Book<'_> {
@@ -65,13 +78,14 @@ impl KeyBook for Book<'_> {
         if self.hide_device_keys {
             return None;
         }
-        Some(DeviceKey {
-            public_key: URL_SAFE_NO_PAD
-                .decode(self.keys.devices.get(fingerprint)?)
-                .unwrap(),
-            registered_at_ms: self.registered_at_ms,
-            removed_after: self.removed_after,
-        })
+        Some(self.known(self.keys.devices.get(fingerprint)?))
+    }
+
+    fn tap_device(&self, fingerprint: &str) -> Option<DeviceKey> {
+        if self.hide_tap_keys {
+            return None;
+        }
+        Some(self.known(self.keys.tap_devices.get(fingerprint)?))
     }
 
     fn computer(&self, id: &str) -> Vec<[u8; 32]> {
@@ -85,9 +99,19 @@ impl KeyBook for Book<'_> {
     }
 }
 
+#[derive(Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd)]
+#[serde(rename_all = "snake_case")]
+enum Function {
+    Verify,
+    VerifyTapped,
+    ResultVerify,
+}
+
 #[derive(Deserialize)]
 struct WireCase {
     name: String,
+    /// Named by every case of `tap-vectors.json`, and only there.
+    function: Option<Function>,
     context: Overrides,
     expected: String,
     kind: Kind,
@@ -169,6 +193,8 @@ struct Overrides {
     #[serde(default)]
     hide_device_keys: bool,
     #[serde(default)]
+    hide_tap_keys: bool,
+    #[serde(default)]
     common_verifier: bool,
     record_id: Option<String>,
     record_digest: Option<String>,
@@ -215,7 +241,7 @@ fn check_wire_cases(data: &WireFixtures) -> (BTreeSet<&'static str>, Vec<Kind>) 
     let mut names = BTreeSet::new();
     let mut refusals = BTreeSet::new();
     let mut noncanonical = Vec::new();
-    for (digest, key) in &data.keys.devices {
+    for (digest, key) in data.keys.devices.iter().chain(&data.keys.tap_devices) {
         assert_eq!(&fingerprint(&URL_SAFE_NO_PAD.decode(key).unwrap()), digest);
     }
     for case in &data.wire {
@@ -226,9 +252,17 @@ fn check_wire_cases(data: &WireFixtures) -> (BTreeSet<&'static str>, Vec<Kind>) 
             registered_at_ms: config.registered_at_ms.unwrap_or(data.registered_at_ms),
             removed_after: config.removed_after,
             hide_device_keys: config.hide_device_keys,
+            hide_tap_keys: config.hide_tap_keys,
         };
         let now_ms = config.now_ms.unwrap_or(data.now_ms);
-        let checked = if case.kind == Kind::Result && !config.common_verifier {
+        let function =
+            case.function
+                .unwrap_or(if case.kind == Kind::Result && !config.common_verifier {
+                    Function::ResultVerify
+                } else {
+                    Function::Verify
+                });
+        let checked = if function == Function::ResultVerify {
             result::verify(
                 case.container.as_bytes(),
                 &result::ResultContext {
@@ -252,6 +286,11 @@ fn check_wire_cases(data: &WireFixtures) -> (BTreeSet<&'static str>, Vec<Kind>) 
             )
             .map(|record| (Record::Result(record), None, None))
         } else {
+            let verify = if function == Function::VerifyTapped {
+                verify_tapped
+            } else {
+                verify
+            };
             verify(
                 case.container.as_bytes(),
                 &Context {
@@ -386,6 +425,49 @@ fn fleet_deny_vectors_wire_cases() {
 }
 
 #[test]
+fn fleet_tap_vectors_wire_cases() {
+    let data: WireFixtures = serde_json::from_str(vectors::TAP_VECTORS_JSON).unwrap();
+    assert_eq!(data.schema, "fleet-records-taps/v1");
+    let functions: BTreeSet<_> = data
+        .wire
+        .iter()
+        .map(|case| case.function.expect("each case names its function"))
+        .collect();
+    assert_eq!(
+        functions,
+        BTreeSet::from([
+            Function::Verify,
+            Function::VerifyTapped,
+            Function::ResultVerify
+        ])
+    );
+    let (refusals, noncanonical) = check_wire_cases(&data);
+    assert_eq!(noncanonical, [Kind::Grant]);
+    // Every refusal of the verification table.
+    assert_eq!(
+        refusals,
+        BTreeSet::from([
+            "record_invalid",
+            "record_not_canonical",
+            "kind_unexpected",
+            "fleet_mismatch",
+            "not_addressed",
+            "fleet_scope_refused",
+            "signer_form_refused",
+            "signer_unknown",
+            "signer_removed",
+            "signature_invalid",
+            "issued_in_future",
+            "window_too_long",
+            "expired",
+            "payload_missing",
+            "payload_not_canonical",
+            "payload_digest_mismatch",
+        ])
+    );
+}
+
+#[test]
 fn fleet_deny_vectors_in_force_cases_in_any_order() {
     let mut names = BTreeSet::new();
     for case in deny_fixtures().in_force {
@@ -427,6 +509,7 @@ fn fleet_vectors_distinct_devices_verify_the_same_grant_and_bucket_key() {
         registered_at_ms: data.registered_at_ms,
         removed_after: None,
         hide_device_keys: false,
+        hide_tap_keys: false,
     };
     let context = Context {
         expected_kinds: &[Kind::Grant],
@@ -461,6 +544,7 @@ fn fleet_list_vectors_verify_each_grant_by_itself() {
         registered_at_ms: data.registered_at_ms,
         removed_after: None,
         hide_device_keys: false,
+        hide_tap_keys: false,
     };
     let mut shapes = Vec::new();
     for list in &data.lists {
@@ -555,6 +639,7 @@ fn fleet_list_vectors_wire_cases() {
             registered_at_ms: data.registered_at_ms,
             removed_after: config.removed_after,
             hide_device_keys: config.hide_device_keys,
+            hide_tap_keys: config.hide_tap_keys,
         };
         let now_ms = config.now_ms.unwrap_or(data.now_ms);
         let mut container = case.container.clone().into_bytes();

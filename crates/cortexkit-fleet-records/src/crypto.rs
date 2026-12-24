@@ -21,7 +21,25 @@ pub struct DeviceKey {
 /// Supplies trusted bindings, not keys carried by a record or vouched for by a peer.
 pub trait KeyBook {
     /// Returns trusted registration and removal history, including removed keys.
+    ///
+    /// Only keys that ask for the person's face, finger or password for every signature
+    /// belong here. A device's key that signs without that check goes into
+    /// [`tap_device`](Self::tap_device) instead: nothing in a signature shows which kind
+    /// of key made it.
     fn device(&self, fingerprint: &str) -> Option<DeviceKey>;
+    /// Returns a device's second key, the one that signs after a tap and without checking
+    /// the person, with its history, including removed keys.
+    ///
+    /// A book without such keys leaves this out: the default knows none. A key that this
+    /// and [`device`](Self::device) both return counts as unknown for every record.
+    ///
+    /// `removed_after` is the later of two removals: the key's own, and the removal or
+    /// replacement of the device's first key that it was registered with. Leave out a key
+    /// whose first key isn't known.
+    fn tap_device(&self, fingerprint: &str) -> Option<DeviceKey> {
+        let _ = fingerprint;
+        None
+    }
     /// Returns trusted key versions for the box, or an empty vector if unknown.
     fn computer(&self, box_id: &str) -> Vec<[u8; 32]>;
 }

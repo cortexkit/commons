@@ -1,12 +1,13 @@
 # Fleet records v1
 
-This contract describes `cortexkit-fleet-records` 0.2.3. Its permission
+This contract describes `cortexkit-fleet-records` 0.2.4. Its permission
 record containers and signatures are incompatible with 0.1.0. Versions before
 0.2.2 refuse a container with `digests` as `record_invalid`. Versions before
 0.2.3 refuse a canonical `fleet-deny/v1` or `fleet-deny-lift/v1` record as
 `kind_unexpected`, and a result with the reason `deny_unknown` as
-`record_invalid`. Update every reader before anything writes either of these kinds
-or a result with this reason.
+`record_invalid`. Versions before 0.2.4 refuse a result with the reason
+`needs_check` as `record_invalid`. Update every reader before anything writes either
+of these kinds or a result with either of these reasons.
 
 Fleet records carry signed permission decisions and settings across machines.
 A grant allows, a revoke takes a grant back, a deny forbids until a lift ends it.

@@ -9,7 +9,9 @@ with Python `cryptography` and its OpenSSL backend.
 evaluators; it hasn't changed since crate 0.2.0. `list-vectors.json` holds the
 cases for one signature over several digests, which crate 0.2.2 added.
 `deny-vectors.json` holds the cases for denies and their lifts, which crate 0.2.3
-added. The three files are independent, and each brings its own keys.
+added. `tap-vectors.json` holds the cases for keys that sign after a tap, without
+checking the person, which crate 0.2.4 added. The four files are independent, and
+each brings its own keys.
 
 `vectors.json` contains three case lists:
 
@@ -133,6 +135,38 @@ In `in_force`, the names say what is special about a lift: its date (`lift_at_*`
 `two_records_with_one_id_*`, two different denies share an id. The id stays in
 force until both of them are lifted.
 
+## Grants signed by a tap
+
+`tap-vectors.json` has the same document root as `deny-vectors.json`, without
+`in_force`. `keys` has a second list of device keys, `tap_devices`: the keys that sign
+after a tap. One key stands in both lists.
+
+Each case in `wire` also names the `function` to call: `verify`, `verify_tapped`, or
+`result_verify` for the result verifier. `result_binding` names the grant of
+`tap_grant_p256`. In `context`, `registered_at_ms` and `removed_after` apply to the
+device keys of both lists, `hide_device_keys` makes the lookup in `devices` return no
+key, and `hide_tap_keys` the one in `tap_devices`, like a key book without the second
+list.
+
+A case whose name ends in `_through_verify` passes the container of the case without
+that ending to `verify`. The signatures in the refused cases are good unless the case is
+about the signature. What the cases ask of a verifier:
+
+| Case name | Through `verify_tapped` | Through `verify` | What to check |
+|---|---|---|---|
+| `tap_grant_p256`, `tap_grant_rsa` | `verified` | `signer_unknown` | `verify` never uses a key from the second list. |
+| `first_key_grant_*` | `signer_unknown` | `verified` | `verify_tapped` never uses a key from the first list. |
+| `*_by_key_in_both_lists` | `signer_unknown` | `signer_unknown` | A key in both lists is unknown, also for a revoke. |
+| `no_tap_list_*` | `signer_unknown` | as without a second list | A book without the second list knows no tap, and `verify` gives the same answers as before. |
+| `tap_setting`, `tap_revoke`, `tap_deny`, `tap_lift`, `tap_grant_in_list*` | `signer_form_refused` | `signer_unknown` | A tap counts only for a grant with a signature of its own. |
+| `computer_revoke`, `computer_deny` | `signer_form_refused` | `verified` | A computer doesn't tap. |
+| `*_signer_form_precedes_*` | `signer_form_refused` | | The form is refused before the key, its removal or the signature is looked at. |
+| `tap_key_unpaired_*`, `tap_key_reregistered_*` | as for the grant of a first key | | The removal history of the second key counts. |
+| `result_waiting_needs_check`, `result_*_with_needs_check` | | | Through `result_verify`: only `waiting` allows the reason `needs_check`. |
+
+The other cases repeat the remaining checks of the verification table for a tapped
+grant, with the exact boundaries of its three time limits.
+
 ## Reference files
 
 `rfc8785/input/` and `rfc8785/output/` contain six byte-for-byte reference
@@ -141,6 +175,6 @@ upstream copyright notice and Apache 2.0 license are in `rfc8785/`. These
 pairs are used to verify `serde_jcs` 0.2.0 with `serde_json`'s
 `float_roundtrip` feature for the detached JSON parser.
 
-SHA256SUMS pins the bytes of this guide, the three case files, and the reference files.
+SHA256SUMS pins the bytes of this guide, the four case files, and the reference files.
 
 [reference]: https://github.com/cyberphone/json-canonicalization/tree/19d51d7fe467d4706a3ff08adf8a748f29fc21e0/testdata

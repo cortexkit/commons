@@ -34,13 +34,22 @@ deny but never a lift, and `verify` enforces that. Pass the verified denies and
 lifts to `denies_in_force`. A deny in force wins over every grant and over the
 guard's local allows, so check it before `effective`.
 
+A device can have a second key that signs after a tap, without asking for the
+person's face, finger or password. Return such keys from `KeyBook::tap_device`, never
+from `KeyBook::device`; a book without such keys keeps the default, which knows none.
+`verify` refuses their signatures as `signer_unknown`. Only then call `verify_tapped`,
+which accepts a grant with a signature of its own and nothing else. It doesn't decide whether a tap is
+enough for that permission: ask the library that defines the payload whether the
+permission is an everyday one, and this computer's own setting whether it accepts a
+tap. If it asks for more, report `waiting` with the reason `needs_check`.
+
 `bucket_key` and `result_key` construct storage keys. Two verified containers
 for the same record can differ just in which device signed it or in the
 signature bytes (for example, the two P-256 S forms). For a create-only grant,
 revoke, deny or lift key, keep the first verified container: either verifies for the same
 record. Settings still use compare-and-set. A result can report `waiting`
-when the signer is unknown, the guard is unavailable, or a lift's deny isn't here
-yet; retry the record
+when the signer is unknown, the guard is unavailable, a lift's deny isn't here
+yet, or a tapped grant needs a signature with the device's first key; retry the record
 when the prerequisite changes. Readers keep the latest verified revision.
 
 The `test-vectors` feature embeds the published
