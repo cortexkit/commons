@@ -130,8 +130,35 @@ differs between them. The wire names `signed_parts`, `signed_floor`,
 | RD4 | The runner's hard model-request limit is its own usable window (W3.4). It rides with `over_limit` only on an exact count above that window before sending, or after the model provider refuses a request for length. After a length refusal the ride carries the provider's count, and the runner applies the answer and resends the step once; a second length refusal or an unanswered ride ends the run `error` with `provider_code: context_overflow` and the provider's numbers. An estimate may trigger the soft window-budget ride (W3.5), never a refusal, an `over_limit` ride, or a pre-send `context_ceiling`. |
 | RD5 | Setup lists the causes the runner can detect (`detects`). A cause the runner cannot detect is unknown to the provider, never "did not happen". A runner lists `cache_expired` only for routes where it can meet RD3; a route that cannot leaves it out. If `cache_expired` is absent from `detects`, the provider treats expiry as unknown. If it is listed but absent from a ride's causes, expiry was not proven for that ride; that does not certify the cache is warm. |
 | RD6 | A one-step fallback is not a model change: a resend to another model after a refusal, or a model provider's own server-side fallback. The session's model stays as it was in the conditions, and no ride happens. |
-| RD7 | Before sending, a runner that states `media` checks the request against those limits. When it breaks one, the runner rides with `media_over_limit` (W5.3), naming each broken limit in `media_over`, and applies the answer. When the answer is `nothing`, or the request still breaks a limit, the runner's last resort (W4.5a) replaces media items with a note, oldest first, until the request fits, and sends. It never replaces media in a person's message that the model has not yet answered: when that alone breaks a limit, the send is refused `media_too_large` (`llm-runner/v1` §9.12). Outside this rule a runner never removes or replaces media in a request on its own. A media item that can't be sent at all (an unsupported type, or one item over the model provider's per-item limit) is not a stated limit: removing other items can't help it, so the runner replaces that item with the note (W4.5a) without a ride. |
+| RD7 | Before sending, a runner that states `media` checks the request against those limits. When it breaks one, the runner rides with `media_over_limit` (W5.3), naming each broken limit in `media_over`, and applies the answer. When the answer is `nothing`, or the request still breaks a limit, the runner's last resort (W4.5a) replaces media items with a note, in the order below the table, and sends. It never replaces media in a person's message that the model has not yet answered: when that alone breaks a limit, the send is refused `media_too_large` (`llm-runner/v1` §9.12). Outside this rule a runner never removes or replaces media in a request on its own. A media item that can't be sent at all (an unsupported type, or one item over the model provider's per-item limit) is not a stated limit: removing other items can't help it, so the runner replaces that item with the note (W4.5a) without a ride. |
 | RD8 | When the model provider refuses a request for its media (too many items, a request too large), the runner rides with `media_over_limit`, applies the answer, uses its last resort if needed, and resends the step once. A second media refusal ends the run `error` with `provider_code: media_limit_exceeded`. A runner whose host runs the model loop rides at once after the refusal; it meets the resend rule when the host's next request for the step, its own retry or the next run, carries the applied view and notes. If the host makes no further request, the run ends `error` with `provider_code: media_limit_exceeded`. A media refusal is never `context_overflow`, and its ride never carries `over_limit`. |
+
+**The order of RD7's last resort.** The choice follows from the transcript under
+the applied view alone, so a runner needs to remember nothing, and a restart
+changes nothing. The steps below keep it the same from request to request, so
+that the model provider's cache survives. A runner may also keep out what it has
+once replaced, until a view removes the item, and choose only among the rest.
+
+1. **Wide images first.** When `long_edge_above` is the only limit still broken,
+   counted after the items that can't be sent at all are gone, the runner looks
+   at the images with a side over `px`. If they are at most a quarter of `above`
+   (rounded down) and none of them must stay, it replaces exactly those, all of
+   them. One wide screenshot then doesn't push out a new old image with every
+   image that arrives. With several broken rules, each is held against its own
+   `above`; if one of them has more wide images, step 2 applies to all. An image
+   whose size can't be read doesn't count as wide.
+2. **Otherwise oldest first, in steps.** The runner replaces the oldest items, and
+   the number it replaces is the number by which the request is over the limit,
+   rounded up to a multiple of a quarter of the limit (rounded down, at least
+   one). For `request_bytes` the same goes for the bytes. At a limit of 100
+   images, the 101st makes the oldest 25 go, and the next change comes with the
+   126th. Replacing only what is over would move the border, and lose the cache
+   behind it, with every new image. When several limits are broken, the one that
+   needs the most decides.
+
+A media item in a person's message that the model hasn't answered yet always
+stays, also when that leaves a step incomplete, as long as the request fits. A
+wide image in such a message therefore makes step 2 apply for that one request.
 
 ## A10. A person's message (`pre_user`)
 
