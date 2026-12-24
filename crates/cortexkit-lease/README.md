@@ -11,10 +11,13 @@ Add to `Cargo.toml`:
 
 ```toml
 [dependencies]
-cortexkit-lease = "0.1.11"
+cortexkit-lease = "0.1.15"
 ```
 
 Start with `LeaseKey` and `LeaseStore`; see the [crate source](src/lib.rs) for acquisition and fencing semantics, owner-only file/directory helpers (`protect_file`, `create_private_dir`), and durable file replacement (`durable_replace`).
+
+`FileLeaseStore::any_held` tells whether somebody holds a lease in a directory
+exclusively. It takes no lock, so it never keeps a starting writer out.
 
 Use `LeaseHandle::remove` on a held exclusive file lease. If you only know the
 file name, pass it (not a path) to `FileLeaseStore::remove_if_free`. This method

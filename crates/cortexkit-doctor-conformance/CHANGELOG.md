@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.7.1
+
+- Pin `cortexkit-doctor` 0.7.1, whose contract lets a check read the store of a
+  module that isn't running. Rule names, codes and checks are unchanged.
+
 ## 0.7.0
 
 - Pin `cortexkit-doctor` 0.7.0, whose findings can carry `detail`, `commands`

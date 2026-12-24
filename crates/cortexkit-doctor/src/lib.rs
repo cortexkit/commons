@@ -53,6 +53,9 @@
 //! [`redact_secrets`] is the shared pattern pass for report strings. It is not
 //! a replacement for reviewing free text before publication.
 //!
+//! `store::Store` (Unix and Windows) lets a check read the SQLite store of a
+//! module that isn't running, without changing it or taking its lease.
+//!
 //! [`build_report`] projects validated doctor results and raw log tails into
 //! canonical JSON using a per-report [`ReportContext`] and [`ReportInput`].
 
@@ -67,6 +70,8 @@ mod run_error;
 #[cfg(any(unix, windows))]
 pub mod runner;
 mod secrets;
+#[cfg(any(unix, windows))]
+pub mod store;
 mod wire;
 
 pub use evidence::{Evidence, EvidenceKind, EvidenceValue, PathCategory};

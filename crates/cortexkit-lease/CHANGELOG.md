@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.15
+
+- Add `FileLeaseStore::any_held`, which tells whether somebody holds a lease in
+  a directory exclusively. It asks the operating system and takes no lock, so
+  asking never makes a module that starts meanwhile miss its lease. The lock
+  itself is unchanged.
+
 ## 0.1.14
 
 - On Windows, `durable_replace` waits up to a second for a program that has the
