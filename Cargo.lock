@@ -1204,6 +1204,7 @@ name = "cortexkit-role-llm-runner"
 version = "0.10.71"
 dependencies = [
  "base64 0.22.1",
+ "cortexkit-lease",
  "cortexkit-rich-ui-syntax 0.4.2",
  "cortexkit-role-budget 0.1.11",
  "cortexkit-role-tool-provider",
@@ -1211,6 +1212,7 @@ dependencies = [
  "serde_jcs",
  "serde_json",
  "sha2 0.10.9",
+ "tempfile",
 ]
 
 [[package]]

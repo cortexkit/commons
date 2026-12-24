@@ -138,6 +138,35 @@ pub mod send_state {
     pub const SHA256SUMS: &str = include_str!("../test-vectors/send-state-v1/SHA256SUMS");
 }
 
+/// Folder and file names of saved tool outputs, the note that names a file, and
+/// the text a file holds.
+pub mod saved_output {
+    pub const DIR: &str = "saved-output-v1";
+
+    /// Every sample and its README, in checksum-manifest order.
+    pub const FILES: &[(&str, &str)] = &[
+        (
+            "README.md",
+            include_str!("../test-vectors/saved-output-v1/README.md"),
+        ),
+        (
+            "names.json",
+            include_str!("../test-vectors/saved-output-v1/names.json"),
+        ),
+        (
+            "notes.json",
+            include_str!("../test-vectors/saved-output-v1/notes.json"),
+        ),
+        (
+            "texts.json",
+            include_str!("../test-vectors/saved-output-v1/texts.json"),
+        ),
+    ];
+
+    /// SHA-256 pins for every member of [`FILES`].
+    pub const SHA256SUMS: &str = include_str!("../test-vectors/saved-output-v1/SHA256SUMS");
+}
+
 /// The vectors' directory name, inside `test-vectors/`.
 pub const DIR: &str = "llm-runner-v1";
 

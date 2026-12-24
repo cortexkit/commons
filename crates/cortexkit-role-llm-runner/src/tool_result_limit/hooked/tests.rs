@@ -1,5 +1,9 @@
 use super::*;
-use serde_json::json;
+use serde_json::{json, Value};
+use std::{
+    path::{Path, PathBuf},
+    time::{Duration, UNIX_EPOCH},
+};
 
 /// 1.5 MB in lines of 100 bytes.
 const LINES: usize = 15_000;
@@ -191,13 +195,15 @@ fn a_hook_is_unavailable_when_added_text_alone_is_over_the_bound() {
     hooked
         .append(1, &"\n".repeat(HOOK_BLOCKS_MAX_BYTES / 2))
         .unwrap();
-    let before = hooked.clone();
+    let mut before = hooked.clone();
     assert_eq!(
         hooked.blocks_for_hook(),
         Err(AddedTextTooLong {
             bytes: HOOK_BLOCKS_MAX_BYTES + 4
         })
     );
+    // Only the mark that a hook wasn't asked is new.
+    before.hook_skipped = true;
     assert_eq!(hooked, before);
     // With room for the added text alone, only that is left of the blocks.
     let mut hooked = HookedResult::new(reply(&["one", "two"]));
@@ -536,4 +542,228 @@ fn a_replace_drops_the_second_version_before_the_cut() {
     assert!(!serde_json::to_string(&finished.result)
         .unwrap()
         .contains("key-123"));
+}
+
+/// Stands for a runner's writer: one file in a folder of its own.
+struct Files {
+    folder: tempfile::TempDir,
+}
+
+impl Files {
+    fn new() -> Self {
+        Self {
+            folder: tempfile::tempdir().unwrap(),
+        }
+    }
+
+    fn path(&self) -> PathBuf {
+        self.folder.path().join("whole.txt")
+    }
+
+    fn save(&self, text: &str) -> Option<SavedOutput> {
+        std::fs::write(self.path(), text).unwrap();
+        SavedOutput::new(self.path(), UNIX_EPOCH + Duration::from_secs(86_400))
+    }
+
+    fn whole(&self) -> String {
+        std::fs::read_to_string(self.path()).unwrap()
+    }
+
+    fn note(&self, cut: &ResultCut, long_lines: bool) -> String {
+        let until = UNIX_EPOCH + Duration::from_secs(8 * 86_400);
+        cut_note_saved(cut, self.path().to_str().unwrap(), until, long_lines)
+    }
+}
+
+fn never(_: &str) -> Option<SavedOutput> {
+    panic!("nothing may be saved")
+}
+
+#[test]
+fn the_files_text_matches_the_samples() {
+    let (_, samples) = crate::vectors::saved_output::FILES
+        .iter()
+        .find(|(name, _)| *name == "texts.json")
+        .unwrap();
+    let samples: Value = serde_json::from_str(samples).unwrap();
+    let samples = samples["texts"].as_array().unwrap();
+    assert_eq!(samples.len(), 4);
+    for case in samples {
+        let parts: Vec<&str> = case["parts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|part| part.as_str().unwrap())
+            .collect();
+        assert_eq!(whole_text(&reply(&parts).content, &[]), case["text"]);
+    }
+}
+
+#[test]
+fn a_cut_result_is_saved_whole_with_what_hooks_left_and_added() {
+    let files = Files::new();
+    let long = "0123456789\n".repeat(5_000);
+    let mut sample = reply(&["the key is key-123", &long, "end"]);
+    sample.content.insert(1, ContentPart::image(image()));
+    sample.content.push(unknown("data"));
+    let mut hooked = HookedResult::new(sample);
+    hooked.replace(0, "the key is [hidden]").unwrap();
+    hooked.append(2, " [reviewed]").unwrap();
+    let plain = hooked.clone().finish();
+    let finished = hooked.finish_saving(|text| files.save(text));
+
+    assert_eq!(
+        files.whole(),
+        format!("the key is [hidden]\n{long}end [reviewed]")
+    );
+    let saved = finished.saved.unwrap();
+    assert_eq!(Path::new(&saved.path), files.path());
+    let cut = finished.cut.unwrap();
+    assert_eq!(finished.cut, plain.cut, "under the shared limits");
+    let mut expected = plain.result;
+    *expected.content.last_mut().unwrap() =
+        ContentPart::text(format!("\n{}", files.note(&cut, false)));
+    assert_eq!(finished.result, expected, "only the note differs");
+}
+
+#[test]
+fn nothing_is_saved_when_no_text_is_missing() {
+    let finished = HookedResult::new(reply(&["short"])).finish_saving(never);
+    assert_eq!((finished.cut, finished.saved), (None, None));
+
+    // The cut drops a part that isn't text, which a file wouldn't hold.
+    let mut sample = reply(&["short"]);
+    sample.content.push(unknown(&"x".repeat(60_000)));
+    let finished = HookedResult::new(sample.clone()).finish_saving(never);
+    assert_eq!(finished, HookedResult::new(sample).finish());
+    assert!(finished.cut.is_some());
+
+    let host = &CLAUDE_CODE_TEXT_ERROR_LIMIT;
+    let render = |message: &str| json!({"message": message}).to_string();
+    let finished =
+        HookedResult::refusal("denied").finish_refusal_rendered_saving(host, render, never);
+    assert_eq!(finished.into_message(), "denied");
+}
+
+#[test]
+fn nothing_is_saved_when_a_hook_didnt_see_all_of_it() {
+    // The hook bound cut the text.
+    let big = big();
+    let mut hooked = HookedResult::new(reply(&[&big]));
+    assert!(hooked.blocks_for_hook().unwrap().cut.is_some());
+    assert_eq!(hooked.clone().finish_saving(never), hooked.finish());
+
+    // The text an earlier hook added left the next one no room.
+    let long = "x".repeat(60_000);
+    let mut hooked = HookedResult::new(reply(&[&long]));
+    hooked.blocks_for_hook().unwrap();
+    hooked
+        .append(0, &"\n".repeat(HOOK_BLOCKS_MAX_BYTES / 2))
+        .unwrap();
+    hooked.blocks_for_hook().unwrap_err();
+    assert_eq!(hooked.clone().finish_saving(never), hooked.finish());
+
+    let host = &CLAUDE_CODE_TEXT_ERROR_LIMIT;
+    let render = |message: &str| json!({"message": message}).to_string();
+    let mut hooked = HookedResult::refusal(big);
+    hooked.blocks_for_hook().unwrap();
+    assert_eq!(
+        hooked
+            .clone()
+            .finish_refusal_rendered_saving(host, render, never),
+        hooked.finish_refusal_rendered(host, render)
+    );
+}
+
+#[test]
+fn a_failed_save_gives_the_result_without_a_file() {
+    let host = &CLAUDE_CODE_TEXT_ERROR_LIMIT;
+    let render = |message: &str| json!({"message": message}).to_string();
+    let long = "e\u{1F600}\n".repeat(20_000);
+    let hooked = HookedResult::new(reply(&[&long, "tail"]).with_error("scripted"));
+    assert_eq!(
+        hooked.clone().finish_saving(|_| None),
+        hooked.clone().finish()
+    );
+    assert_eq!(
+        hooked
+            .clone()
+            .finish_for_host_saving(Some(host), None, |_| None),
+        hooked.finish_for_host(Some(host), None)
+    );
+    let refusal = HookedResult::refusal(long);
+    assert_eq!(
+        refusal
+            .clone()
+            .finish_refusal_rendered_saving(host, render, |_| None),
+        refusal.finish_refusal_rendered(host, render)
+    );
+}
+
+#[test]
+fn the_longer_note_counts_toward_a_hosts_limit() {
+    let host = &CLAUDE_CODE_TEXT_ERROR_LIMIT;
+    let render = |message: &str| json!({"message": message}).to_string();
+    // One long line, so the cut keeps as many characters as fit.
+    let long = "e".repeat(20_000);
+
+    let files = Files::new();
+    let finished = HookedResult::new(reply(&[&long, "tail"]).with_error("scripted"))
+        .finish_for_host_saving(Some(host), None, |text| files.save(text));
+    let cut = finished.cut.unwrap();
+    assert!(finished.fits_host && finished.saved.is_some());
+    let received = texts(&finished.result).join("\n");
+    assert_eq!(received.len(), host.max, "no room is wasted");
+    assert!(received.ends_with(&format!("e\n\n{}", files.note(&cut, true))));
+    assert_eq!(files.whole(), format!("{long}\ntail"));
+
+    for rendered in [false, true] {
+        let files = Files::new();
+        let mut hooked = HookedResult::refusal(long.as_str());
+        hooked.append(0, " (added)").unwrap();
+        let save = |text: &str| files.save(text);
+        let finished = if rendered {
+            hooked.finish_refusal_rendered_saving(host, render, save)
+        } else {
+            hooked.finish_for_host_saving(Some(host), None, save)
+        };
+        let cut = finished.cut.unwrap();
+        assert!(finished.fits_host && finished.saved.is_some());
+        let message = finished.into_message();
+        assert!(message.ends_with(&format!(" (added)\n{}", files.note(&cut, true))));
+        let received = if rendered { render(&message) } else { message };
+        assert_eq!(received.len(), host.max, "no room is wasted");
+        assert_eq!(files.whole(), format!("{long} (added)"));
+    }
+}
+
+#[test]
+fn a_note_that_doesnt_fit_the_host_leaves_no_file() {
+    let render = |message: &str| json!({"message": message}).to_string();
+    let long = "e".repeat(20_000);
+    // Room for the short note and little more.
+    let tight = &HostErrorLimit::new(HostUnit::Utf8Bytes, 120, "\n");
+    let files = Files::new();
+    let save = |text: &str| files.save(text);
+
+    let reply = HookedResult::new(reply(&[&long]).with_error("scripted"));
+    let refusal = HookedResult::refusal(long.as_str());
+    for (saving, plain) in [
+        (
+            reply
+                .clone()
+                .finish_for_host_saving(Some(tight), None, save),
+            reply.finish_for_host(Some(tight), None),
+        ),
+        (
+            refusal
+                .clone()
+                .finish_refusal_rendered_saving(tight, render, save),
+            refusal.finish_refusal_rendered(tight, render),
+        ),
+    ] {
+        assert!(plain.fits_host && plain.cut.is_some());
+        assert_eq!(saving, plain, "byte for byte the result without a file");
+    }
+    assert!(!files.path().exists());
 }

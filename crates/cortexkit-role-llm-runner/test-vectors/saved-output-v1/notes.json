@@ -1,0 +1,59 @@
+{
+  "_about": "The note of a cut result whose whole text was saved. `until_unix_s` is when the file goes at the latest, in seconds since 1970; the note names that day in UTC.",
+  "notes": [
+    {
+      "name": "many lines",
+      "lines_omitted": 12,
+      "bytes_omitted": 3456,
+      "path": "/home/ada/.local/share/cortexkit/tool-outputs/runner-a/8f/1c.txt",
+      "until_unix_s": 1784725500,
+      "long_lines": false,
+      "note": "[The runner cut this result: 12 more lines (3456 bytes) were left out. The output is saved in /home/ada/.local/share/cortexkit/tool-outputs/runner-a/8f/1c.txt until 2026-07-22 at the latest; read it with a line range.]"
+    },
+    {
+      "name": "one line",
+      "lines_omitted": 1,
+      "bytes_omitted": 80,
+      "path": "/home/ada/.local/share/cortexkit/tool-outputs/runner-a/8f/1c.txt",
+      "until_unix_s": 1784764799,
+      "long_lines": false,
+      "note": "[The runner cut this result: 1 more line (80 bytes) was left out. The output is saved in /home/ada/.local/share/cortexkit/tool-outputs/runner-a/8f/1c.txt until 2026-07-22 at the latest; read it with a line range.]"
+    },
+    {
+      "name": "one byte of a long line",
+      "lines_omitted": 0,
+      "bytes_omitted": 1,
+      "path": "/home/ada/.local/share/cortexkit/tool-outputs/runner-a/8f/1c.txt",
+      "until_unix_s": 1784764800,
+      "long_lines": true,
+      "note": "[The runner cut this result: 0 more lines (1 byte) were left out. The output is saved in /home/ada/.local/share/cortexkit/tool-outputs/runner-a/8f/1c.txt until 2026-07-23 at the latest; it has very long lines, so search it or cut it with a command.]"
+    },
+    {
+      "name": "a leap day and a Windows path",
+      "lines_omitted": 2,
+      "bytes_omitted": 9,
+      "path": "C:\\Users\\Ada Lovelace\\AppData\\Local\\cortexkit\\tool-outputs\\runner-a\\8f\\1c.txt",
+      "until_unix_s": 1835438400,
+      "long_lines": false,
+      "note": "[The runner cut this result: 2 more lines (9 bytes) were left out. The output is saved in C:\\Users\\Ada Lovelace\\AppData\\Local\\cortexkit\\tool-outputs\\runner-a\\8f\\1c.txt until 2028-02-29 at the latest; read it with a line range.]"
+    },
+    {
+      "name": "the last day of a year",
+      "lines_omitted": 2,
+      "bytes_omitted": 9,
+      "path": "/home/ada/.local/share/cortexkit/tool-outputs/runner-a/8f/1c.txt",
+      "until_unix_s": 1798761599,
+      "long_lines": true,
+      "note": "[The runner cut this result: 2 more lines (9 bytes) were left out. The output is saved in /home/ada/.local/share/cortexkit/tool-outputs/runner-a/8f/1c.txt until 2026-12-31 at the latest; it has very long lines, so search it or cut it with a command.]"
+    },
+    {
+      "name": "the first of March in a year without a leap day",
+      "lines_omitted": 2,
+      "bytes_omitted": 9,
+      "path": "/home/ada/.local/share/cortexkit/tool-outputs/runner-a/8f/1c.txt",
+      "until_unix_s": 4107542400,
+      "long_lines": false,
+      "note": "[The runner cut this result: 2 more lines (9 bytes) were left out. The output is saved in /home/ada/.local/share/cortexkit/tool-outputs/runner-a/8f/1c.txt until 2100-03-01 at the latest; read it with a line range.]"
+    }
+  ]
+}

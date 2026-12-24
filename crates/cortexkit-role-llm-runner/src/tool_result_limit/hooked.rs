@@ -212,7 +212,20 @@ impl std::error::Error for NoSuchBlock {}
 ///    `answer::apply_to_result` applies a checked answer in one call. A hook
 ///    that is unavailable under `pass` changes nothing: go on with the next.
 /// 3. Store and show only what [`Self::finish`], [`Self::finish_for_host`] or
-///    [`Self::finish_refusal_rendered`] returns.
+///    [`Self::finish_refusal_rendered`] returns. A runner with the group
+///    `saved_output` calls the `_saving` form of the same function when the
+///    session's plan has a tool that can open the file.
+///
+/// # Saving the whole text
+///
+/// The `_saving` forms take `save`: it gets the whole text, writes it to a
+/// file and returns where it is, usually with
+/// `saved_output::SavedOutputs::save`. It is called at most once, and only
+/// when the cut leaves out text and the hook bound has cut nothing before. The
+/// note then names the file, and [`FinishedResult::saved`] holds it. When
+/// `save` returns `None`, or the longer note doesn't fit the host's limit, the
+/// result is the one the plain form gives, and a file that `save` wrote is
+/// removed again.
 ///
 /// While it exists nothing of the result may be stored, logged or shown: it
 /// holds text that a hook may still remove. Its [`Debug`] output names no
@@ -226,6 +239,9 @@ pub struct HookedResult {
     added: Vec<Added>,
     /// What the hook bound left out.
     bound: Option<ResultCut>,
+    /// A hook wasn't asked because of the hook bound, so it saw none of the
+    /// text and no file may hold it.
+    hook_skipped: bool,
     replaced: bool,
     refusal: bool,
     /// Whether the hook asked last was sent the structured data.
@@ -241,6 +257,7 @@ impl std::fmt::Debug for HookedResult {
         f.debug_struct("HookedResult")
             .field("parts", &self.result.content.len())
             .field("bound", &self.bound)
+            .field("hook_skipped", &self.hook_skipped)
             .field("replaced", &self.replaced)
             .field("refusal", &self.refusal)
             .finish_non_exhaustive()
@@ -254,6 +271,7 @@ impl HookedResult {
             added: vec![Added::default(); result.content.len()],
             result,
             bound: None,
+            hook_skipped: false,
             replaced: false,
             refusal: false,
             data_given: false,
@@ -281,8 +299,10 @@ impl HookedResult {
     /// nothing is gone, unless a hook added text to it. The indexes in the
     /// hook's answer count the blocks returned here.
     ///
-    /// On an error the result is unchanged; don't call the hook, and treat it as
-    /// unavailable ([`Self::hook_unavailable`]).
+    /// On an error the result's text is unchanged; don't call the hook, and
+    /// treat it as unavailable ([`Self::hook_unavailable`]). The whole text is
+    /// then not saved either, because this hook might have removed something
+    /// from it.
     ///
     /// This is for a hook that doesn't read structured data: when it replaces
     /// text, the result loses its `structuredContent`, because the text it took
@@ -330,7 +350,9 @@ impl HookedResult {
     }
 
     fn blocks_within_bound(&mut self) -> Result<HookBlocks, AddedTextTooLong> {
-        if let Some((plan, cut)) = plan_for_hook(&self.result.content, &self.added)? {
+        let planned = plan_for_hook(&self.result.content, &self.added);
+        self.hook_skipped |= planned.is_err();
+        if let Some((plan, cut)) = planned? {
             let content = std::mem::take(&mut self.result.content);
             let added = std::mem::take(&mut self.added);
             (self.result.content, self.added) = apply_plan(content, added, plan);
@@ -438,6 +460,12 @@ impl HookedResult {
         self.finish_for_host(None, None)
     }
 
+    /// Finish as [`Self::finish`] does and save the whole text of a cut
+    /// result with `save` ([Saving the whole text](Self#saving-the-whole-text)).
+    pub fn finish_saving(self, save: impl FnOnce(&str) -> Option<SavedOutput>) -> FinishedResult {
+        self.finish_for_host_saving(None, None, save)
+    }
+
     /// Finish as [`Self::finish`] does, for a host with its own limit for
     /// failed results, for successful ones, or both, which applies as in
     /// [`cut_for_host_limits`]. The text hooks added counts toward a host's
@@ -445,10 +473,38 @@ impl HookedResult {
     /// result's own text is kept and [`FinishedResult::fits_host`] is `false`:
     /// the host will shorten the result.
     pub fn finish_for_host(
-        mut self,
+        self,
         failed: Option<&HostErrorLimit>,
         succeeded: Option<&HostErrorLimit>,
     ) -> FinishedResult {
+        self.finish_content(failed, succeeded, None)
+    }
+
+    /// Finish as [`Self::finish_for_host`] does and save the whole text of a
+    /// cut result with `save`
+    /// ([Saving the whole text](Self#saving-the-whole-text)). The longer note
+    /// counts toward the host's limit like the short one.
+    pub fn finish_for_host_saving(
+        self,
+        failed: Option<&HostErrorLimit>,
+        succeeded: Option<&HostErrorLimit>,
+        save: impl FnOnce(&str) -> Option<SavedOutput>,
+    ) -> FinishedResult {
+        let mut save = Some(save);
+        self.finish_content(
+            failed,
+            succeeded,
+            Some(&mut |text| save.take().and_then(|save| save(text))),
+        )
+    }
+
+    fn finish_content(
+        mut self,
+        failed: Option<&HostErrorLimit>,
+        succeeded: Option<&HostErrorLimit>,
+        save: Option<Save<'_>>,
+    ) -> FinishedResult {
+        let save = save.filter(|_| self.has_whole_text());
         self.drop_second_version();
         let limit = if self.result.is_error == Some(true) {
             failed
@@ -460,21 +516,29 @@ impl HookedResult {
             .content
             .iter()
             .all(|part| matches!(part, ContentPart::Text { .. }));
-        let (cut, fits_host) = cut_around(
+        let outcome = cut_around(
             &mut self.result,
             self.added,
             self.bound,
             limit.filter(|_| only_text),
             self.refusal,
+            save,
         );
         FinishedResult {
             result: self.result,
-            cut,
+            cut: outcome.cut,
             replaced: self.replaced,
             data_changed: self.data_changed,
             data_checked: !self.data_unseen,
-            fits_host,
+            fits_host: outcome.fits_host,
+            saved: outcome.saved,
         }
+    }
+
+    /// Whether every hook saw all of the text that is here now, so that a file
+    /// may hold it.
+    fn has_whole_text(&self) -> bool {
+        self.bound.is_none() && !self.hook_skipped
     }
 
     /// Finish a [`Self::refusal`] that the runner hands to its host rendered,
@@ -491,20 +555,56 @@ impl HookedResult {
         limit: &HostErrorLimit,
         render: impl Fn(&str) -> String,
     ) -> FinishedResult {
+        self.finish_message(limit, render, None)
+    }
+
+    /// Finish as [`Self::finish_refusal_rendered`] does and save the whole
+    /// message of a cut refusal with `save`
+    /// ([Saving the whole text](Self#saving-the-whole-text)). The longer note
+    /// counts toward `limit`, rendered like the rest of the message.
+    pub fn finish_refusal_rendered_saving(
+        self,
+        limit: &HostErrorLimit,
+        render: impl Fn(&str) -> String,
+        save: impl FnOnce(&str) -> Option<SavedOutput>,
+    ) -> FinishedResult {
+        let mut save = Some(save);
+        self.finish_message(
+            limit,
+            render,
+            Some(&mut |text| save.take().and_then(|save| save(text))),
+        )
+    }
+
+    fn finish_message(
+        self,
+        limit: &HostErrorLimit,
+        render: impl Fn(&str) -> String,
+        save: Option<Save<'_>>,
+    ) -> FinishedResult {
         if !self.refusal {
-            return self.finish_for_host(Some(limit), None);
+            return self.finish_content(Some(limit), None, save);
         }
+        let save = save.filter(|_| self.has_whole_text());
         let mut result = self.result;
         let added = self.added.into_iter().next().unwrap_or_default();
         let mut message = match result.content.pop() {
             Some(ContentPart::Text { text }) => text,
             _ => String::new(),
         };
-        let (cut, fits_host) = if added.is_empty() && self.bound.is_none() {
-            cut_refusal_for_host_rendered_checked(&mut message, limit, render)
+        let whole = save.is_some().then(|| message.clone());
+        let (mut cut, mut fits_host) = if added.is_empty() && self.bound.is_none() {
+            cut_refusal_for_host_rendered_checked(&mut message, limit, &render)
         } else {
-            cut_hooked_refusal(&mut message, &added, self.bound, limit, render)
+            cut_hooked_refusal(&mut message, &added, self.bound, limit, &render)
         };
+        let mut saved = None;
+        if let (Some(_), Some(save), Some(own)) = (cut, save, whole) {
+            if let Some((file, text, with_file)) = save_refusal(&own, &added, limit, render, save) {
+                message = text;
+                (cut, fits_host, saved) = (Some(with_file), true, Some(file));
+            }
+        }
         result.content.push(ContentPart::text(message));
         FinishedResult {
             result,
@@ -513,6 +613,7 @@ impl HookedResult {
             data_changed: self.data_changed,
             data_checked: !self.data_unseen,
             fits_host,
+            saved,
         }
     }
 
@@ -547,11 +648,7 @@ fn cut_hooked_refusal(
     render: impl Fn(&str) -> String,
 ) -> (Option<ResultCut>, bool) {
     let fits = |text: &str| limit.unit.measure(&render(text)) <= limit.max;
-    let with_note = |kept: &str, cut: &ResultCut| {
-        let text = added.around(kept);
-        let note = note_after(&text, cut);
-        text + &note
-    };
+    let with_note = |kept: &str, cut: &ResultCut| message_with(added, kept, cut_note(cut));
     let own = ResultCut::new(result::text_lines(message), message.len());
     if within_limits(own.bytes_omitted, own.lines_omitted) {
         let whole = match &bound {
@@ -575,6 +672,46 @@ fn cut_hooked_refusal(
     }
     let fits_host = fits(message);
     (Some(all), fits_host)
+}
+
+/// A refusal's message as it is stored: what is kept of its own text, with the
+/// text hooks added around it, and then the note.
+fn message_with(added: &Added, kept: &str, note: String) -> String {
+    let text = added.around(kept);
+    let note = note_after(&text, note);
+    text + &note
+}
+
+/// Save the whole message of a cut refusal and cut it again with the note that
+/// names the file. Returns the file, the message and what it leaves out.
+/// `None` when nothing was saved, or when not even the longer note alone fits
+/// the host's limit; the file is then removed again.
+fn save_refusal(
+    own: &str,
+    added: &Added,
+    limit: &HostErrorLimit,
+    render: impl Fn(&str) -> String,
+    save: Save<'_>,
+) -> Option<(SavedOutput, String, ResultCut)> {
+    let whole = added.around(own);
+    let saved = save(&whole)?;
+    let long_lines = saved_output::has_long_line(&whole);
+    let with_note = |kept: &str, cut: &ResultCut| {
+        let note = cut_note_saved(cut, &saved.path, saved.until, long_lines);
+        message_with(added, kept, note)
+    };
+    let fits = |text: &str| limit.unit.measure(&render(text)) <= limit.max;
+    let all = ResultCut::new(result::text_lines(own), own.len());
+    let (keep, cut) = rendered_refusal_prefix(own, all, |kept, cut| fits(&with_note(kept, cut)))
+        .unwrap_or((0, all));
+    let message = with_note(&own[..keep], &cut);
+    if fits(&message) {
+        return Some((saved, message, cut));
+    }
+    // No note names the file. If removing it fails, the runner's next cleaning
+    // still finds it.
+    let _ = saved.remove();
+    None
 }
 
 /// A result after its last hook and the cut: the only form of it that a
@@ -602,6 +739,8 @@ pub struct FinishedResult {
     /// `false` only when the text hooks added and the note are over the host's
     /// limit by themselves, so the host will shorten the result.
     pub fits_host: bool,
+    /// The file with the whole text, when the note names one.
+    pub saved: Option<SavedOutput>,
 }
 
 impl FinishedResult {

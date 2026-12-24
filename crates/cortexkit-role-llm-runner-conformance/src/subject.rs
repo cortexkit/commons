@@ -172,6 +172,12 @@ pub enum Capability {
     FinishReason,
     /// Phase and deadlines for the active model step in `run.status`.
     StepLiveness,
+    /// The whole text of a cut tool result in a file that the note names
+    /// (llm-runner §11.3.1). It goes with [`Self::ToolResultCut`]. The adapter
+    /// implements [`LlmRunnerSubject::offer_output_read`],
+    /// [`LlmRunnerSubject::saved_output_place`] and
+    /// [`LlmRunnerSubject::stored_tool_result`].
+    SavedOutput,
     /// Durable session spend on `session.head`.
     SessionUsage,
     /// `session.send` with `delivery_order`, plan-named senders and plan
@@ -373,6 +379,7 @@ impl Capability {
         Self::RunUsage,
         Self::FinishReason,
         Self::StepLiveness,
+        Self::SavedOutput,
         Self::SessionUsage,
         Self::DeliveryOrder,
         Self::TemplateDatetime,
@@ -480,6 +487,7 @@ impl Capability {
             Self::RunUsage => groups::RUN_USAGE,
             Self::FinishReason => groups::FINISH_REASON,
             Self::StepLiveness => groups::STEP_LIVENESS,
+            Self::SavedOutput => groups::SAVED_OUTPUT,
             Self::SessionUsage => groups::SESSION_USAGE,
             Self::DeliveryOrder => groups::DELIVERY_ORDER,
             Self::TemplateDatetime => groups::TEMPLATE_DATETIME,
@@ -3179,13 +3187,37 @@ pub trait LlmRunnerSubject: Harness {
 
     /// The result the runner has stored for this call, cut or not, from its
     /// store or a real `session.read`; `None` when it has none yet. Required
-    /// by [`Capability::ToolResultHooksFirst`].
+    /// by [`Capability::ToolResultHooksFirst`] and [`Capability::SavedOutput`].
     async fn stored_tool_result(
         &self,
         _handle: &Self::Handle,
         _session: &str,
         _tool_call_id: &str,
     ) -> Result<Option<StoredToolResult>, HarnessError> {
+        Ok(None)
+    }
+
+    /// Before `session`'s first send, put a tool with the capability tag
+    /// `output.read/v1` into every plan the adapter builds for it, whose calls
+    /// run on the runner's own computer. The tool is never called. Without
+    /// this call no plan may offer such a tool: a cut result's note then names
+    /// no file, as every other case expects. `false` (the default) means the
+    /// adapter can't, which fails the `saved_output_` cases. Required by
+    /// [`Capability::SavedOutput`].
+    async fn offer_output_read(&self, _session: &str) -> Result<bool, HarnessError> {
+        Ok(false)
+    }
+
+    /// Where the runner saves the outputs of `session`: its data folder, its
+    /// module id, and the harness and session of the session's routes. The kit
+    /// reads and lists that folder, and in one case puts a file of its own
+    /// there. Use a data folder that only this run uses. Required by
+    /// [`Capability::SavedOutput`].
+    async fn saved_output_place(
+        &self,
+        _handle: &Self::Handle,
+        _session: &str,
+    ) -> Result<Option<crate::SavedOutputPlace>, HarnessError> {
         Ok(None)
     }
 

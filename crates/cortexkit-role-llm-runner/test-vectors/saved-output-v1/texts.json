@@ -1,0 +1,63 @@
+{
+  "_about": "The text a file holds, from the result's text parts after the last hook, and when a line counts as very long: `character` repeated `count` times, then `after`.",
+  "texts": [
+    {
+      "name": "each part starts on a new line",
+      "parts": [
+        "one",
+        "two\n",
+        "three"
+      ],
+      "text": "one\ntwo\nthree"
+    },
+    {
+      "name": "an empty part adds nothing",
+      "parts": [
+        "one",
+        "",
+        "two"
+      ],
+      "text": "one\ntwo"
+    },
+    {
+      "name": "a part that begins with a line break keeps it",
+      "parts": [
+        "one",
+        "\ntwo"
+      ],
+      "text": "one\n\ntwo"
+    },
+    {
+      "name": "a carriage return doesn't end a line by itself",
+      "parts": [
+        "one\r\n",
+        "two\r",
+        "three"
+      ],
+      "text": "one\r\ntwo\r\nthree"
+    }
+  ],
+  "long_lines": [
+    {
+      "name": "2,000 characters aren't too many",
+      "character": "ü",
+      "count": 2000,
+      "after": "\n",
+      "long_lines": false
+    },
+    {
+      "name": "2,001 characters are",
+      "character": "ü",
+      "count": 2001,
+      "after": "",
+      "long_lines": true
+    },
+    {
+      "name": "the line break doesn't count",
+      "character": "x",
+      "count": 2000,
+      "after": "\r\nshort",
+      "long_lines": false
+    }
+  ]
+}

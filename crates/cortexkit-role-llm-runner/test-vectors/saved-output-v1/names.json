@@ -1,0 +1,67 @@
+{
+  "_about": "Folder and file names of saved outputs. Each is the first 32 lowercase hexadecimal digits of the SHA-256 over `hashed`, which joins every part as its length in UTF-8 bytes, a colon and the part. A file name also ends with .txt.",
+  "session_folders": [
+    {
+      "name": "a plain session",
+      "harness": "harness-a",
+      "session": "session-1",
+      "hashed": "9:harness-a9:session-1",
+      "folder": "e962718be3c94f8e0679f4cfef027e81"
+    },
+    {
+      "name": "the same letters split elsewhere",
+      "harness": "harness-",
+      "session": "asession-1",
+      "hashed": "8:harness-10:asession-1",
+      "folder": "d35c1f09656f2bdabd3bc0255d3977eb"
+    },
+    {
+      "name": "another harness",
+      "harness": "harness-b",
+      "session": "session-1",
+      "hashed": "9:harness-b9:session-1",
+      "folder": "6ac00e113f34adc57a4717fe5b128da9"
+    },
+    {
+      "name": "letters outside ASCII count in UTF-8 bytes",
+      "harness": "harness-a",
+      "session": "sitzung-ü-日本",
+      "hashed": "9:harness-a17:sitzung-ü-日本",
+      "folder": "714f512b99b094b2b830111714a9ecee"
+    },
+    {
+      "name": "nothing of a session id becomes part of a path",
+      "harness": "harness-a",
+      "session": "../../etc:passwd",
+      "hashed": "9:harness-a16:../../etc:passwd",
+      "folder": "4d0dbf370f1df559fa350cd0cfa9ea81"
+    },
+    {
+      "name": "an empty session id",
+      "harness": "harness-a",
+      "session": "",
+      "hashed": "9:harness-a0:",
+      "folder": "1850070e7858b003397428f88a743562"
+    }
+  ],
+  "file_names": [
+    {
+      "name": "a call",
+      "call_key": "call-0001",
+      "hashed": "9:call-0001",
+      "file": "5b9ed1596ed2026772cedf4d3f41f648.txt"
+    },
+    {
+      "name": "a separator in the key",
+      "call_key": "a/b\\c:1",
+      "hashed": "7:a/b\\c:1",
+      "file": "e6b162125f0d0183c0d7f15c62baa010.txt"
+    },
+    {
+      "name": "the longest key",
+      "call_key": "kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk",
+      "hashed": "256:kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk",
+      "file": "d7f2d605d194ce798fb702cde557962d.txt"
+    }
+  ]
+}

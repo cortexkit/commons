@@ -175,6 +175,18 @@ An adapter that expects an envelope uses `cut_legacy_envelope` and
 `project_legacy_envelope`, for which `{}` is missing content, not standalone
 JSON.
 
+A runner that declares `saved_output` also saves the whole text of a cut
+result in a file for up to seven days and names the file in the note, so that
+a tool with the tag `output.read/v1` can open it. Turn on the crate's feature
+`saved-output-files` for the writer, `saved_output::SavedOutputs`, and finish
+each result with a `finish_*_saving` function of
+`tool_result_limit::HookedResult`. Call `clean` when the runner starts and
+after each saved result is stored, and `forget` when a session's rows go. The
+file holds plain text; a runner that encrypts its chats says so in its
+documentation. A tool provider needs no feature: `saved_output::opens` says
+whether a path is an output of the session its route is bound to. See CONTRACT
+§11.3.1.
+
 A runner whose providers don't fit yet may keep the earlier rule (deprecated `enforce` and
 its helpers): output over 65,536 bytes (`LEGACY_DISCARD_BYTES`) becomes a
 whole error result with reason `tool_result_too_large`, measured `bytes` and

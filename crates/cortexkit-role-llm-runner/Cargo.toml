@@ -21,6 +21,9 @@ publish = true
 # Compiles the vectors in this crate's `test-vectors/` into the
 # crate as the public `vectors` module.
 test-vectors = []
+# The writer of saved tool outputs (`saved_output::SavedOutputs`). Only runners
+# write files; every other user of this crate does without the dependency.
+saved-output-files = ["dep:cortexkit-lease"]
 
 [dependencies]
 base64 = "0.22"
@@ -28,6 +31,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 serde_jcs = "0.2"
 sha2 = "0.10"
+cortexkit-lease = { version = "0.1.14", path = "../cortexkit-lease", optional = true }
 cortexkit-rich-ui-syntax = { version = "0.4.0", path = "../cortexkit-rich-ui-syntax" }
 cortexkit-role-budget = { version = "0.1.0", path = "../cortexkit-role-budget" }
 cortexkit-role-tool-provider = { version = "0.15.40", path = "../cortexkit-role-tool-provider" }
@@ -35,6 +39,7 @@ cortexkit-role-tool-provider = { version = "0.15.40", path = "../cortexkit-role-
 [dev-dependencies]
 cortexkit-rich-ui-syntax = { version = "0.4.0", path = "../cortexkit-rich-ui-syntax", features = ["test-vectors"] }
 cortexkit-role-tool-provider = { version = "0.15.40", path = "../cortexkit-role-tool-provider", features = ["test-vectors"] }
+tempfile = "3"
 
 [[test]]
 name = "vectors_feature"

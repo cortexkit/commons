@@ -739,6 +739,29 @@ The replaced word is searched for in the same places as above, and in
 `hold_next_model_stream` the two about a stopped reply, which compare the next
 model request with that of a session whose reply wasn't stopped.
 
+### The saved output
+
+A runner that declares `saved_output` (llm-runner §11.3.1) lists
+`Capability::SavedOutput` with `tool_result_cut`. The `saved_output_*` cases
+need two hooks beside `stored_tool_result`:
+
+- `offer_output_read` puts a tool with the tag `output.read/v1` into the
+  session's plan before its first send. Offer one in no other session: every
+  other case expects the note that names no file.
+- `saved_output_place` says where the runner saves that session's outputs: its
+  data folder, its module id, and the harness and session of the routes. Give
+  the runner a data folder of its own for the run.
+
+The kit reads the folder itself and takes from the role crate only the names
+and the note, which that crate's samples pin. The cases for text after hooks,
+for a repeated call and for the hook bound need scripted hooks
+(`install_post_tool_hooks`) and are inapplicable without them. The case for
+`keep: "none"` needs `session_retention`.
+
+What the cases don't check: how long files stay and how large the folder gets,
+the removal with the session's rows, access lists on Windows, and links on the
+way. The tests of the shared writer cover those.
+
 ### Program data is not model input
 
 The `tool_result_cut_program_data_*` cases send raw legacy envelopes to the

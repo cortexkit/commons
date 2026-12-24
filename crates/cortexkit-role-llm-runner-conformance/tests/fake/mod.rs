@@ -97,6 +97,8 @@ pub use post_tool_hooks::HookFault;
 mod promote;
 mod rich_ui;
 mod run_reads;
+mod saved_output;
+pub use saved_output::SaveFault;
 mod sealed_formats;
 mod send_identity;
 mod service_tier;
@@ -882,6 +884,7 @@ pub struct Defects {
 /// its kills.
 struct World {
     post_tool_hooks: post_tool_hooks::State,
+    saved_output: saved_output::State,
     serves_reads: AtomicUsize,
     pre_delivery_next: Mutex<BTreeMap<String, String>>,
     tool_input_cap: Option<usize>,
@@ -7478,6 +7481,11 @@ pub struct FakeSubject {
     pub hook_fault: Option<(HookFault, &'static str)>,
     /// Let the kit see the store and `session.entries`, and kill the runner.
     pub hook_views: bool,
+    /// The rule of saved outputs this runner breaks, and the case in whose
+    /// sessions.
+    pub save_fault: Option<(SaveFault, &'static str)>,
+    /// Whether the adapter offers a reader, and says where outputs are saved.
+    pub save_views: (bool, bool),
     pub notice_yield_group: bool,
     pub sequential_step_tool_calls: bool,
     pub no_user_command_menu: bool,
@@ -7661,6 +7669,8 @@ impl FakeSubject {
             call_yield_fixture: None,
             hook_fault: None,
             hook_views: true,
+            save_fault: None,
+            save_views: (true, true),
             notice_yield_group: false,
             sequential_step_tool_calls: false,
             no_user_command_menu: false,
@@ -7752,6 +7762,7 @@ impl FakeSubject {
             .get_or_insert_with(|| {
                 Arc::new(World {
                     post_tool_hooks: post_tool_hooks::State::new(self.hook_fault),
+                    saved_output: saved_output::State::new(self.save_fault),
                     pre_delivery_next: Mutex::new(BTreeMap::new()),
                     tool_input_cap: self.tool_input_cap,
                     tool_input_refusals: self.tool_input_refusals.clone(),
@@ -8251,6 +8262,18 @@ impl LlmRunnerSubject for FakeSubject {
         tool_call_id: &str,
     ) -> Result<Option<cortexkit_role_llm_runner_conformance::StoredToolResult>, HarnessError> {
         Ok(Self::stored_result(handle, session, tool_call_id))
+    }
+
+    async fn offer_output_read(&self, session: &str) -> Result<bool, HarnessError> {
+        Ok(self.offer_reader(session))
+    }
+
+    async fn saved_output_place(
+        &self,
+        handle: &FakeHandle,
+        session: &str,
+    ) -> Result<Option<cortexkit_role_llm_runner_conformance::SavedOutputPlace>, HarnessError> {
+        Ok(self.place_of(handle, session))
     }
 
     async fn post_tool_durable_state(
