@@ -1,0 +1,56 @@
+{
+  "refusals": [
+    {
+      "retryable": false,
+      "refusal": {
+        "code": "invalid_params",
+        "message": "scope.epoch must be an unsigned integer",
+        "detail": {
+          "field": "scope.epoch"
+        }
+      }
+    },
+    {
+      "retryable": false,
+      "refusal": {
+        "code": "scope_unknown",
+        "message": "No live scope with this ref"
+      }
+    },
+    {
+      "retryable": false,
+      "refusal": {
+        "code": "scope_epoch_stale",
+        "message": "The scope has another epoch"
+      }
+    },
+    {
+      "retryable": false,
+      "refusal": {
+        "code": "plan_unknown",
+        "message": "No such plan is kept for this session"
+      }
+    },
+    {
+      "retryable": true,
+      "refusal": {
+        "code": "not_ready",
+        "message": "Still starting",
+        "detail": {
+          "retry_after_ms": 500
+        }
+      }
+    }
+  ],
+  "unknown": {
+    "retryable": false,
+    "refusal": {
+      "code": "code_of_a_later_version",
+      "message": "Something else",
+      "detail": {
+        "later_member": true
+      }
+    },
+    "read_detail_as": {}
+  }
+}

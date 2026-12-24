@@ -53,6 +53,7 @@ Shared Rust crates for the [CortexKit](https://github.com/cortexkit) fleet: role
 | [cortexkit-role-step-transform-provider](crates/cortexkit-role-step-transform-provider/README.md) | Wire contract and vectors for step-transform hooks and operations. | [Published](https://crates.io/crates/cortexkit-role-step-transform-provider) |
 | [cortexkit-role-tool-provider](crates/cortexkit-role-tool-provider/README.md) | Wire contract and vectors for tool catalogs, calls, results, and withdrawal. | [Published](https://crates.io/crates/cortexkit-role-tool-provider) |
 | [cortexkit-role-tool-provider-conformance](crates/cortexkit-role-tool-provider-conformance/README.md) | Conformance runner for a live tool provider. | [Published](https://crates.io/crates/cortexkit-role-tool-provider-conformance) |
+| [cortexkit-session-description](crates/cortexkit-session-description/README.md) | Wire contract and vectors for `session-description/v1`: what a live session is, for display and for choosing a rule. | Not published |
 | [cortexkit-store](crates/cortexkit-store/README.md) | SQLite storage opening, migrations, and single-writer ownership. | [Published](https://crates.io/crates/cortexkit-store) |
 | [cortexkit-store-postgres](crates/cortexkit-store-postgres/README.md) | PostgreSQL storage opening, migrations, and single-writer leases. | Not published |
 | [cortexkit-store-types](crates/cortexkit-store-types/README.md) | Dependency-light storage descriptors and isolation types. | [Published](https://crates.io/crates/cortexkit-store-types) |

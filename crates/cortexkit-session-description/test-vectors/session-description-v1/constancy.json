@@ -1,0 +1,655 @@
+{
+  "scope": {
+    "ref": "scope-one",
+    "epoch": 3
+  },
+  "plan_id": "1111111111111111111111111111111111111111111111111111111111111111",
+  "first": {
+    "plan_id": "1111111111111111111111111111111111111111111111111111111111111111",
+    "role": {
+      "kind": "worker",
+      "contract": "example/worker.code@1",
+      "package": "example-package/coder",
+      "read_only": false
+    },
+    "agent": {
+      "agent_id": "agent-one",
+      "name": "Willow"
+    },
+    "project": {
+      "project_id": "project-one",
+      "name": "Garden planner"
+    },
+    "session": {
+      "runner": "example-runner",
+      "harness": "example-harness",
+      "session": "session-one"
+    },
+    "program": null,
+    "step_transforms": [
+      {
+        "provider": "command-check",
+        "subscriptions": [
+          {
+            "hook": "pre_tool",
+            "phase": "validate",
+            "tools": [
+              "bash",
+              "write"
+            ],
+            "on_unavailable": "refuse"
+          },
+          {
+            "hook": "post_tool",
+            "phase": null,
+            "tools": null,
+            "on_unavailable": "pass"
+          }
+        ]
+      },
+      {
+        "provider": "example-notes",
+        "subscriptions": [
+          {
+            "hook": "pre_user",
+            "phase": null,
+            "tools": null,
+            "on_unavailable": "pass"
+          }
+        ]
+      }
+    ]
+  },
+  "later": [
+    {
+      "name": "the same answer again",
+      "answer": {
+        "plan_id": "1111111111111111111111111111111111111111111111111111111111111111",
+        "role": {
+          "kind": "worker",
+          "contract": "example/worker.code@1",
+          "package": "example-package/coder",
+          "read_only": false
+        },
+        "agent": {
+          "agent_id": "agent-one",
+          "name": "Willow"
+        },
+        "project": {
+          "project_id": "project-one",
+          "name": "Garden planner"
+        },
+        "session": {
+          "runner": "example-runner",
+          "harness": "example-harness",
+          "session": "session-one"
+        },
+        "program": null,
+        "step_transforms": [
+          {
+            "provider": "command-check",
+            "subscriptions": [
+              {
+                "hook": "pre_tool",
+                "phase": "validate",
+                "tools": [
+                  "bash",
+                  "write"
+                ],
+                "on_unavailable": "refuse"
+              },
+              {
+                "hook": "post_tool",
+                "phase": null,
+                "tools": null,
+                "on_unavailable": "pass"
+              }
+            ]
+          },
+          {
+            "provider": "example-notes",
+            "subscriptions": [
+              {
+                "hook": "pre_user",
+                "phase": null,
+                "tools": null,
+                "on_unavailable": "pass"
+              }
+            ]
+          }
+        ]
+      },
+      "allowed": true
+    },
+    {
+      "name": "agent and project were renamed",
+      "answer": {
+        "plan_id": "1111111111111111111111111111111111111111111111111111111111111111",
+        "role": {
+          "kind": "worker",
+          "contract": "example/worker.code@1",
+          "package": "example-package/coder",
+          "read_only": false
+        },
+        "agent": {
+          "agent_id": "agent-one",
+          "name": "Birch"
+        },
+        "project": {
+          "project_id": "project-one",
+          "name": "Orchard"
+        },
+        "session": {
+          "runner": "example-runner",
+          "harness": "example-harness",
+          "session": "session-one"
+        },
+        "program": null,
+        "step_transforms": [
+          {
+            "provider": "command-check",
+            "subscriptions": [
+              {
+                "hook": "pre_tool",
+                "phase": "validate",
+                "tools": [
+                  "bash",
+                  "write"
+                ],
+                "on_unavailable": "refuse"
+              },
+              {
+                "hook": "post_tool",
+                "phase": null,
+                "tools": null,
+                "on_unavailable": "pass"
+              }
+            ]
+          },
+          {
+            "provider": "example-notes",
+            "subscriptions": [
+              {
+                "hook": "pre_user",
+                "phase": null,
+                "tools": null,
+                "on_unavailable": "pass"
+              }
+            ]
+          }
+        ]
+      },
+      "allowed": true
+    },
+    {
+      "name": "the project's name became known",
+      "answer": {
+        "plan_id": "1111111111111111111111111111111111111111111111111111111111111111",
+        "role": {
+          "kind": "worker",
+          "contract": "example/worker.code@1",
+          "package": "example-package/coder",
+          "read_only": false
+        },
+        "agent": {
+          "agent_id": "agent-one",
+          "name": "Willow"
+        },
+        "project": {
+          "project_id": "project-one",
+          "name": null
+        },
+        "session": {
+          "runner": "example-runner",
+          "harness": "example-harness",
+          "session": "session-one"
+        },
+        "program": null,
+        "step_transforms": [
+          {
+            "provider": "command-check",
+            "subscriptions": [
+              {
+                "hook": "pre_tool",
+                "phase": "validate",
+                "tools": [
+                  "bash",
+                  "write"
+                ],
+                "on_unavailable": "refuse"
+              },
+              {
+                "hook": "post_tool",
+                "phase": null,
+                "tools": null,
+                "on_unavailable": "pass"
+              }
+            ]
+          },
+          {
+            "provider": "example-notes",
+            "subscriptions": [
+              {
+                "hook": "pre_user",
+                "phase": null,
+                "tools": null,
+                "on_unavailable": "pass"
+              }
+            ]
+          }
+        ]
+      },
+      "allowed": true
+    },
+    {
+      "name": "another role contract",
+      "answer": {
+        "plan_id": "1111111111111111111111111111111111111111111111111111111111111111",
+        "role": {
+          "kind": "worker",
+          "contract": "example/worker.review@1",
+          "package": "example-package/coder",
+          "read_only": false
+        },
+        "agent": {
+          "agent_id": "agent-one",
+          "name": "Willow"
+        },
+        "project": {
+          "project_id": "project-one",
+          "name": "Garden planner"
+        },
+        "session": {
+          "runner": "example-runner",
+          "harness": "example-harness",
+          "session": "session-one"
+        },
+        "program": null,
+        "step_transforms": [
+          {
+            "provider": "command-check",
+            "subscriptions": [
+              {
+                "hook": "pre_tool",
+                "phase": "validate",
+                "tools": [
+                  "bash",
+                  "write"
+                ],
+                "on_unavailable": "refuse"
+              },
+              {
+                "hook": "post_tool",
+                "phase": null,
+                "tools": null,
+                "on_unavailable": "pass"
+              }
+            ]
+          },
+          {
+            "provider": "example-notes",
+            "subscriptions": [
+              {
+                "hook": "pre_user",
+                "phase": null,
+                "tools": null,
+                "on_unavailable": "pass"
+              }
+            ]
+          }
+        ]
+      },
+      "allowed": false
+    },
+    {
+      "name": "read_only changed",
+      "answer": {
+        "plan_id": "1111111111111111111111111111111111111111111111111111111111111111",
+        "role": {
+          "kind": "worker",
+          "contract": "example/worker.code@1",
+          "package": "example-package/coder",
+          "read_only": true
+        },
+        "agent": {
+          "agent_id": "agent-one",
+          "name": "Willow"
+        },
+        "project": {
+          "project_id": "project-one",
+          "name": "Garden planner"
+        },
+        "session": {
+          "runner": "example-runner",
+          "harness": "example-harness",
+          "session": "session-one"
+        },
+        "program": null,
+        "step_transforms": [
+          {
+            "provider": "command-check",
+            "subscriptions": [
+              {
+                "hook": "pre_tool",
+                "phase": "validate",
+                "tools": [
+                  "bash",
+                  "write"
+                ],
+                "on_unavailable": "refuse"
+              },
+              {
+                "hook": "post_tool",
+                "phase": null,
+                "tools": null,
+                "on_unavailable": "pass"
+              }
+            ]
+          },
+          {
+            "provider": "example-notes",
+            "subscriptions": [
+              {
+                "hook": "pre_user",
+                "phase": null,
+                "tools": null,
+                "on_unavailable": "pass"
+              }
+            ]
+          }
+        ]
+      },
+      "allowed": false
+    },
+    {
+      "name": "another agent",
+      "answer": {
+        "plan_id": "1111111111111111111111111111111111111111111111111111111111111111",
+        "role": {
+          "kind": "worker",
+          "contract": "example/worker.code@1",
+          "package": "example-package/coder",
+          "read_only": false
+        },
+        "agent": {
+          "agent_id": "agent-two",
+          "name": "Willow"
+        },
+        "project": {
+          "project_id": "project-one",
+          "name": "Garden planner"
+        },
+        "session": {
+          "runner": "example-runner",
+          "harness": "example-harness",
+          "session": "session-one"
+        },
+        "program": null,
+        "step_transforms": [
+          {
+            "provider": "command-check",
+            "subscriptions": [
+              {
+                "hook": "pre_tool",
+                "phase": "validate",
+                "tools": [
+                  "bash",
+                  "write"
+                ],
+                "on_unavailable": "refuse"
+              },
+              {
+                "hook": "post_tool",
+                "phase": null,
+                "tools": null,
+                "on_unavailable": "pass"
+              }
+            ]
+          },
+          {
+            "provider": "example-notes",
+            "subscriptions": [
+              {
+                "hook": "pre_user",
+                "phase": null,
+                "tools": null,
+                "on_unavailable": "pass"
+              }
+            ]
+          }
+        ]
+      },
+      "allowed": false
+    },
+    {
+      "name": "another project",
+      "answer": {
+        "plan_id": "1111111111111111111111111111111111111111111111111111111111111111",
+        "role": {
+          "kind": "worker",
+          "contract": "example/worker.code@1",
+          "package": "example-package/coder",
+          "read_only": false
+        },
+        "agent": {
+          "agent_id": "agent-one",
+          "name": "Willow"
+        },
+        "project": {
+          "project_id": "project-two",
+          "name": "Garden planner"
+        },
+        "session": {
+          "runner": "example-runner",
+          "harness": "example-harness",
+          "session": "session-one"
+        },
+        "program": null,
+        "step_transforms": [
+          {
+            "provider": "command-check",
+            "subscriptions": [
+              {
+                "hook": "pre_tool",
+                "phase": "validate",
+                "tools": [
+                  "bash",
+                  "write"
+                ],
+                "on_unavailable": "refuse"
+              },
+              {
+                "hook": "post_tool",
+                "phase": null,
+                "tools": null,
+                "on_unavailable": "pass"
+              }
+            ]
+          },
+          {
+            "provider": "example-notes",
+            "subscriptions": [
+              {
+                "hook": "pre_user",
+                "phase": null,
+                "tools": null,
+                "on_unavailable": "pass"
+              }
+            ]
+          }
+        ]
+      },
+      "allowed": false
+    },
+    {
+      "name": "the session became known only now",
+      "answer": {
+        "plan_id": "1111111111111111111111111111111111111111111111111111111111111111",
+        "role": {
+          "kind": "worker",
+          "contract": "example/worker.code@1",
+          "package": "example-package/coder",
+          "read_only": false
+        },
+        "agent": {
+          "agent_id": "agent-one",
+          "name": "Willow"
+        },
+        "project": {
+          "project_id": "project-one",
+          "name": "Garden planner"
+        },
+        "session": null,
+        "program": null,
+        "step_transforms": [
+          {
+            "provider": "command-check",
+            "subscriptions": [
+              {
+                "hook": "pre_tool",
+                "phase": "validate",
+                "tools": [
+                  "bash",
+                  "write"
+                ],
+                "on_unavailable": "refuse"
+              },
+              {
+                "hook": "post_tool",
+                "phase": null,
+                "tools": null,
+                "on_unavailable": "pass"
+              }
+            ]
+          },
+          {
+            "provider": "example-notes",
+            "subscriptions": [
+              {
+                "hook": "pre_user",
+                "phase": null,
+                "tools": null,
+                "on_unavailable": "pass"
+              }
+            ]
+          }
+        ]
+      },
+      "allowed": false
+    },
+    {
+      "name": "a subscription is gone",
+      "answer": {
+        "plan_id": "1111111111111111111111111111111111111111111111111111111111111111",
+        "role": {
+          "kind": "worker",
+          "contract": "example/worker.code@1",
+          "package": "example-package/coder",
+          "read_only": false
+        },
+        "agent": {
+          "agent_id": "agent-one",
+          "name": "Willow"
+        },
+        "project": {
+          "project_id": "project-one",
+          "name": "Garden planner"
+        },
+        "session": {
+          "runner": "example-runner",
+          "harness": "example-harness",
+          "session": "session-one"
+        },
+        "program": null,
+        "step_transforms": [
+          {
+            "provider": "command-check",
+            "subscriptions": [
+              {
+                "hook": "pre_tool",
+                "phase": "validate",
+                "tools": [
+                  "bash",
+                  "write"
+                ],
+                "on_unavailable": "refuse"
+              }
+            ]
+          },
+          {
+            "provider": "example-notes",
+            "subscriptions": [
+              {
+                "hook": "pre_user",
+                "phase": null,
+                "tools": null,
+                "on_unavailable": "pass"
+              }
+            ]
+          }
+        ]
+      },
+      "allowed": false
+    },
+    {
+      "name": "the providers changed places",
+      "answer": {
+        "plan_id": "1111111111111111111111111111111111111111111111111111111111111111",
+        "role": {
+          "kind": "worker",
+          "contract": "example/worker.code@1",
+          "package": "example-package/coder",
+          "read_only": false
+        },
+        "agent": {
+          "agent_id": "agent-one",
+          "name": "Willow"
+        },
+        "project": {
+          "project_id": "project-one",
+          "name": "Garden planner"
+        },
+        "session": {
+          "runner": "example-runner",
+          "harness": "example-harness",
+          "session": "session-one"
+        },
+        "program": null,
+        "step_transforms": [
+          {
+            "provider": "example-notes",
+            "subscriptions": [
+              {
+                "hook": "pre_user",
+                "phase": null,
+                "tools": null,
+                "on_unavailable": "pass"
+              }
+            ]
+          },
+          {
+            "provider": "command-check",
+            "subscriptions": [
+              {
+                "hook": "pre_tool",
+                "phase": "validate",
+                "tools": [
+                  "bash",
+                  "write"
+                ],
+                "on_unavailable": "refuse"
+              },
+              {
+                "hook": "post_tool",
+                "phase": null,
+                "tools": null,
+                "on_unavailable": "pass"
+              }
+            ]
+          }
+        ]
+      },
+      "allowed": false
+    }
+  ]
+}
