@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.3.0
+
+- **A shared "Don't allow".** The guard takes in denies (`fleet-deny/v1`) and their lifts
+  (`fleet-deny-lift/v1`). `InEffect` has `denies`, always the whole set, and `denied`, which
+  answers whether one stands against a request. **Ask it before anything else, for every target
+  of a request:** a deny wins over every permission, also your module's own, and it counts while
+  the guard is paused. Without this call a shared "Don't allow" does nothing in your module.
+- New: `Guard::forbid` for a "Don't allow" that a person says on this computer. It counts in
+  the same step.
+- **Breaking:** `removals_to_sign` is `records_to_sign` now and gives removals and denies, each
+  with its kind.
+- A deny that this version can't read stays in the state for a later version.
+  `InEffect::unread_denies` names it; say so in your module's health.
+- `records_held` hands back removals, denies, lifts and grants in this order.
+- The stored state has format 2 while it holds a deny or a lift, and format 1 otherwise.
+
 ## 0.2.0
 
 - Permissions for emails and websites count. Before, a permission with a resource of the kind
