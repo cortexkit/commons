@@ -4,7 +4,8 @@ use crate::{
     effect::{evaluate, Evaluation},
     held::{Grant, Held, KINDS},
     state::{Phase, State, Wait},
-    Answer, Env, InEffect, Mark, Page, PageLimit, Refusal, RemovalToSign, RevokeId, Step,
+    Answer, Env, InEffect, Mark, Page, PageLimit, Record, Refusal, RemovalToSign, RevokeId, Step,
+    Waiting,
 };
 
 /// What only the module can say about a grant.
@@ -165,6 +166,42 @@ impl<R: Rules> Guard<R> {
             last = Some(arrival.to_string());
         }
         Ok(page)
+    }
+
+    /// The signed container of one grant of the current fleet, as it was delivered. `None` for
+    /// an id that the state doesn't hold, and for the id of a removal.
+    ///
+    /// It also gives a grant whose delivery time has ended, that counts no more, or that
+    /// waits, so that a device can sign the same permission anew.
+    ///
+    /// **Look at [`Record::proven`].** When it's `false`, nobody has checked the signature yet,
+    /// and the container can be anybody's. Of several such containers, the first one comes.
+    pub fn record(&self, state: &State, id: &str, env: &Env<'_>) -> Option<Record> {
+        let entry = state.records.get(id)?;
+        let grant = entry.held.grant()?;
+        if !entry.held.in_current_fleet(env) {
+            return None;
+        }
+        let container = state.containers.get(entry.arrivals.first()?)?;
+        Some(Record {
+            container: container.text.as_bytes().to_vec(),
+            digest: grant.digest().into(),
+            proven: entry.phase.proven(),
+        })
+    }
+
+    /// The grants of the current fleet for this computer that don't count now and still can,
+    /// sorted by id. One that is replaced, removed, expired or refused for good isn't here,
+    /// and neither is an unchecked one that no key can help any more.
+    ///
+    /// **Look at [`Waiting::proven`].** When it's `false`, nobody has checked the signature
+    /// yet, and the payload is only the claim of whoever sent it. Never show it as something
+    /// that the person approved, and never offer to confirm it.
+    ///
+    /// Containers are checked again only by a step. So call [`Self::recheck`] first when the
+    /// keys, the fleet, the time or the module itself have changed.
+    pub fn waiting(&self, state: &State, env: &Env<'_>) -> Vec<Waiting> {
+        evaluate(&self.rules, &mut state.clone(), env).waiting
     }
 
     /// Everything that the fleet had for this computer has been delivered.
@@ -362,6 +399,10 @@ fn settle(state: &mut State, id: &str, env: &Env<'_>) {
     let Some(entry) = state.records.get(id).filter(|entry| entry.unsettled()) else {
         return;
     };
+    // What was proven stays proven while the key book is away.
+    if env.keys.is_none() && entry.phase.proven() {
+        return;
+    }
     let held = entry.held.clone();
     let mut wait = None;
     let mut settled = None;
@@ -371,7 +412,8 @@ fn settle(state: &mut State, id: &str, env: &Env<'_>) {
             continue;
         };
         match check(&container.text, &held, env) {
-            Ok(Phase::Unsettled(next)) => {
+            // A copy that is only dated ahead has a good signature, so it's settled, too.
+            Ok(Phase::Unsettled(next)) if next != Wait::IssuedInFuture => {
                 wait = Some(wait.map_or(next, |other: Wait| other.min(next)));
             }
             Ok(phase) => {

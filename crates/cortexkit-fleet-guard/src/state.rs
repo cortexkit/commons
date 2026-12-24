@@ -9,7 +9,7 @@ use serde::{de::Error as _, Deserialize, Deserializer, Serialize, Serializer};
 use sha2::{Digest, Sha256};
 
 use crate::{
-    held::{Body, Held},
+    held::{Body, Grant, Held},
     Answer, Refusal,
 };
 
@@ -65,6 +65,18 @@ impl Phase {
     /// Whether a trusted key made the signature. Until then the record can be anybody's.
     pub fn proven(&self) -> bool {
         matches!(self, Self::Unsettled(Wait::IssuedInFuture)) || !matches!(self, Self::Unsettled(_))
+    }
+
+    /// Whether a grant in this phase counts or still can, as far as that depends on its
+    /// signature and its own times. A removal, a replacement or its expiry can end it anyway.
+    pub fn can_count(&self, grant: &Grant, now_ms: u64) -> bool {
+        match self {
+            Self::Verified | Self::Accepted => true,
+            Self::Refused { .. } | Self::Unsettled(Wait::SignerRemoved) => false,
+            // The length of the delivery time is checked only once the record is due.
+            Self::Unsettled(Wait::IssuedInFuture) => !grant.window_too_long(),
+            Self::Unsettled(Wait::KeyBookMissing | Wait::SignerUnknown) => grant.provable(now_ms),
+        }
     }
 }
 

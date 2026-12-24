@@ -88,9 +88,15 @@ assert_eq!(refused.code(), "record_undecodable");
 | A card asks for a permission | `prepare`, then the person approves, and the signed grant is delivered |
 | A person takes a permission away | `remove`, and send `removals_to_sign` until `signed` |
 | The carrier has taken an answer over | `answered` |
+| A device asks for one signed grant, for example to sign the same permission anew | `record` |
+| A person wants to see what doesn't count yet, and why | `waiting` |
 
 An answer is repeated in every step until `answered` is called. That's how a carrier that was
 stopped gets it later.
+
+`record` and `waiting` only read. Both say with `proven: false` that nobody has checked the
+signature yet. **Never show such a grant as something that the person approved, and never offer
+to confirm it:** what it says is only the claim of whoever sent it.
 
 `State::default()` is the state of a guard that never ran. Random bytes come from the caller,
 as a closure that fills a buffer. Give it a good source: ids must not repeat.

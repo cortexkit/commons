@@ -14,9 +14,9 @@ use cortexkit_fleet_guard::{
     },
     cortexkit_fleet_records::{
         encode_container, encode_list_container, fingerprint, list_signing_input, signing_input,
-        Computers, DeviceKey, Grant as GrantRecord, KeyBook, Record, Revoke, Signer,
+        Computers, DeviceKey, Grant as GrantRecord, KeyBook, Record as WireRecord, Revoke, Signer,
     },
-    AnswerState, Cancel, Env, Grant, Guard, InEffect, Mark, Review, Rules, State, Step,
+    AnswerState, Cancel, Env, Grant, Guard, InEffect, Mark, Record, Review, Rules, State, Step,
 };
 use ed25519_dalek::Signer as _;
 use p256::ecdsa::{Signature, SigningKey};
@@ -275,7 +275,7 @@ impl GrantSpec {
         self
     }
 
-    pub fn parts(&self) -> (Record, Vec<u8>) {
+    pub fn parts(&self) -> (WireRecord, Vec<u8>) {
         let payload = GrantPayload::encode(
             GrantInput {
                 grant_id: self.id.clone(),
@@ -289,7 +289,7 @@ impl GrantSpec {
             self.issued_at_ms as i64,
         )
         .unwrap();
-        let record = Record::Grant(GrantRecord {
+        let record = WireRecord::Grant(GrantRecord {
             id: self.id.clone(),
             fleet_id: self.fleet_id.clone(),
             issuer: self.issuer.clone(),
@@ -317,7 +317,7 @@ impl GrantSpec {
     }
 }
 
-pub fn by_device(record: &Record, key: &SigningKey, payload: Option<&[u8]>) -> Vec<u8> {
+pub fn by_device(record: &WireRecord, key: &SigningKey, payload: Option<&[u8]>) -> Vec<u8> {
     let signer = device(key);
     let signature: Signature = key.sign(&signing_input(record, &signer));
     encode_container(record, &signer, signature.to_der().as_bytes(), payload).unwrap()
@@ -348,8 +348,8 @@ pub fn sign_card(grants: &[GrantSpec]) -> Vec<Vec<u8>> {
         .collect()
 }
 
-pub fn removal_record(number: u64, cancels: Vec<Cancel>, issued_at_ms: u64) -> Record {
-    Record::Revoke(Revoke {
+pub fn removal_record(number: u64, cancels: Vec<Cancel>, issued_at_ms: u64) -> WireRecord {
+    WireRecord::Revoke(Revoke {
         id: id(number),
         fleet_id: FLEET.into(),
         issuer: ToolShed::ISSUER.into(),
@@ -369,7 +369,7 @@ pub fn removal(number: u64, cancels: Vec<Cancel>, issued_at_ms: u64) -> Vec<u8> 
 
 /// Signs a removal the way this computer's carrier does.
 pub fn by_computer(record: &[u8]) -> Vec<u8> {
-    let Ok(Record::Revoke(revoke)) = Record::decode(record) else {
+    let Ok(WireRecord::Revoke(revoke)) = WireRecord::decode(record) else {
         panic!("not a removal");
     };
     let signer = Signer::Computer {
@@ -551,6 +551,22 @@ impl Module {
             .answers
             .iter()
             .map(Told::of)
+            .collect()
+    }
+
+    pub fn record(&self, number: u64) -> Option<Record> {
+        self.guard.record(&self.state, &id(number), &self.env())
+    }
+
+    /// Record number, reason, and whether its signature was checked.
+    pub fn waiting(&self) -> Vec<(u64, String, bool)> {
+        self.guard
+            .waiting(&self.state, &self.env())
+            .into_iter()
+            .map(|entry| {
+                let number = u64::from_str_radix(&entry.id, 16).unwrap();
+                (number, entry.reason, entry.proven)
+            })
             .collect()
     }
 

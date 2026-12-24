@@ -93,7 +93,8 @@
                 }
               }
             ]
-          }
+          },
+          "expected_waiting": []
         },
         {
           "call": {
@@ -142,7 +143,8 @@
                 }
               }
             ]
-          }
+          },
+          "expected_waiting": []
         }
       ]
     },
@@ -163,7 +165,8 @@
               }
             ],
             "rows": []
-          }
+          },
+          "expected_waiting": []
         },
         {
           "call": {
@@ -183,7 +186,8 @@
               }
             ],
             "rows": []
-          }
+          },
+          "expected_waiting": []
         }
       ]
     },
@@ -264,7 +268,8 @@
                 }
               }
             ]
-          }
+          },
+          "expected_waiting": []
         },
         {
           "call": {
@@ -317,7 +322,8 @@
                 }
               }
             ]
-          }
+          },
+          "expected_waiting": []
         }
       ]
     },
@@ -398,7 +404,8 @@
                 }
               }
             ]
-          }
+          },
+          "expected_waiting": []
         },
         {
           "call": {
@@ -479,7 +486,8 @@
                 }
               }
             ]
-          }
+          },
+          "expected_waiting": []
         }
       ]
     },
@@ -534,7 +542,8 @@
                 }
               }
             ]
-          }
+          },
+          "expected_waiting": []
         },
         {
           "call": {
@@ -620,7 +629,8 @@
                 }
               }
             ]
-          }
+          },
+          "expected_waiting": []
         }
       ]
     },
@@ -642,7 +652,15 @@
               }
             ],
             "rows": []
-          }
+          },
+          "expected_waiting": [
+            {
+              "digest": "0fc34c711c168724fd8f17493aac481898137955c0ba14d24f770ce89d16d5d2",
+              "id": "00000000000000000000000000000001",
+              "proven": false,
+              "reason": "signer_unknown"
+            }
+          ]
         }
       ]
     },
@@ -665,7 +683,15 @@
               }
             ],
             "rows": []
-          }
+          },
+          "expected_waiting": [
+            {
+              "digest": "0fc34c711c168724fd8f17493aac481898137955c0ba14d24f770ce89d16d5d2",
+              "id": "00000000000000000000000000000001",
+              "proven": false,
+              "reason": "guard_unavailable"
+            }
+          ]
         },
         {
           "call": "recheck",
@@ -713,7 +739,8 @@
                 }
               }
             ]
-          }
+          },
+          "expected_waiting": []
         }
       ]
     },
@@ -735,7 +762,15 @@
               }
             ],
             "rows": []
-          }
+          },
+          "expected_waiting": [
+            {
+              "digest": "f185e5014e6bd81be784f850ab7642f805f4a496afbdd7f7000c2d2f9754e6db",
+              "id": "00000000000000000000000000000001",
+              "proven": true,
+              "reason": "guard_unavailable"
+            }
+          ]
         }
       ]
     },
@@ -758,7 +793,15 @@
               }
             ],
             "rows": []
-          }
+          },
+          "expected_waiting": [
+            {
+              "digest": "0fc34c711c168724fd8f17493aac481898137955c0ba14d24f770ce89d16d5d2",
+              "id": "00000000000000000000000000000001",
+              "proven": true,
+              "reason": "package_not_installed"
+            }
+          ]
         },
         {
           "call": "recheck",
@@ -808,7 +851,8 @@
                 }
               }
             ]
-          }
+          },
+          "expected_waiting": []
         }
       ]
     },
@@ -830,7 +874,8 @@
               }
             ],
             "rows": []
-          }
+          },
+          "expected_waiting": []
         }
       ]
     },
@@ -852,7 +897,8 @@
               }
             ],
             "rows": []
-          }
+          },
+          "expected_waiting": []
         }
       ]
     },
@@ -907,7 +953,8 @@
                 }
               }
             ]
-          }
+          },
+          "expected_waiting": []
         },
         {
           "call": "recheck",
@@ -921,7 +968,8 @@
               }
             ],
             "rows": []
-          }
+          },
+          "expected_waiting": []
         }
       ]
     },
@@ -976,7 +1024,8 @@
                 }
               }
             ]
-          }
+          },
+          "expected_waiting": []
         },
         {
           "call": {
@@ -1027,7 +1076,8 @@
                 }
               }
             ]
-          }
+          },
+          "expected_waiting": []
         },
         {
           "call": {
@@ -1078,7 +1128,8 @@
                 }
               }
             ]
-          }
+          },
+          "expected_waiting": []
         },
         {
           "call": {
@@ -1129,7 +1180,8 @@
                 }
               }
             ]
-          }
+          },
+          "expected_waiting": []
         }
       ]
     },
@@ -1239,7 +1291,8 @@
                 }
               }
             ]
-          }
+          },
+          "expected_waiting": []
         },
         {
           "call": {
@@ -1305,7 +1358,8 @@
                 }
               }
             ]
-          }
+          },
+          "expected_waiting": []
         },
         {
           "call": {
@@ -1361,7 +1415,8 @@
                 }
               }
             ]
-          }
+          },
+          "expected_waiting": []
         },
         {
           "call": {
@@ -1420,7 +1475,8 @@
                 }
               }
             ]
-          }
+          },
+          "expected_waiting": []
         },
         {
           "call": {
@@ -1440,7 +1496,8 @@
               }
             ],
             "rows": []
-          }
+          },
+          "expected_waiting": []
         }
       ]
     },
@@ -1495,7 +1552,8 @@
                 }
               }
             ]
-          }
+          },
+          "expected_waiting": []
         },
         {
           "call": {
@@ -1551,7 +1609,8 @@
                 }
               }
             ]
-          }
+          },
+          "expected_waiting": []
         },
         {
           "call": {
@@ -1581,7 +1640,8 @@
               }
             ],
             "rows": []
-          }
+          },
+          "expected_waiting": []
         },
         {
           "call": {
@@ -1647,7 +1707,8 @@
                 }
               }
             ]
-          }
+          },
+          "expected_waiting": []
         },
         {
           "call": {
@@ -1703,7 +1764,15 @@
                 }
               }
             ]
-          }
+          },
+          "expected_waiting": [
+            {
+              "digest": "f5bc05e02141fcdffb1337f231549e5b5dbc006ffa62a80aaab84d9c32591745",
+              "id": "00000000000000000000000000000002",
+              "proven": false,
+              "reason": "guard_unavailable"
+            }
+          ]
         },
         {
           "call": {
@@ -1762,7 +1831,8 @@
                 }
               }
             ]
-          }
+          },
+          "expected_waiting": []
         },
         {
           "call": {
@@ -1848,7 +1918,8 @@
                 }
               }
             ]
-          }
+          },
+          "expected_waiting": []
         }
       ]
     },
@@ -1870,7 +1941,8 @@
               }
             ],
             "rows": []
-          }
+          },
+          "expected_waiting": []
         },
         {
           "call": {
@@ -1896,7 +1968,8 @@
               }
             ],
             "rows": []
-          }
+          },
+          "expected_waiting": []
         },
         {
           "call": {

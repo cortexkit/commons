@@ -11,7 +11,7 @@ use cortexkit_fleet_records::{
 use serde::Deserialize;
 use serde_json::value::RawValue;
 
-use crate::{Env, Refusal};
+use crate::{prepare::DELIVERY_WINDOW_MS, Env, Refusal};
 
 pub(crate) const KINDS: &[Kind] = &[Kind::Grant, Kind::Revoke];
 
@@ -46,6 +46,16 @@ impl Grant {
     pub(crate) fn expires_at_ms(&self) -> Option<u64> {
         // The payload's decoder accepts no negative time.
         self.payload.expires_at_ms().map(i64::unsigned_abs)
+    }
+
+    /// Whether a key that arrives now could still make the grant count: it has to be proven
+    /// within its delivery time, and that time must not be longer than a verifier allows.
+    pub(crate) fn provable(&self, now_ms: u64) -> bool {
+        now_ms <= self.deliver_until_ms && !self.window_too_long()
+    }
+
+    pub(crate) fn window_too_long(&self) -> bool {
+        self.deliver_until_ms > self.issued_at_ms.saturating_add(DELIVERY_WINDOW_MS)
     }
 
     /// This version has no vocabulary of action groups, so it can't tell what such a row allows.
@@ -218,10 +228,14 @@ impl Held {
         matches!(self.body, Body::Removal(_))
     }
 
+    pub fn in_current_fleet(&self, env: &Env<'_>) -> bool {
+        env.fleet() == Some(&self.fleet_id)
+    }
+
     /// Whether the record belongs to the current fleet and names this computer. The computer
     /// is asked again after the delivery, because a store can be restored on another one.
     pub fn counts_here(&self, env: &Env<'_>) -> bool {
-        env.fleet() == Some(&self.fleet_id)
+        self.in_current_fleet(env)
             && match &self.computers {
                 Computers::Fleet => true,
                 Computers::Listed(ids) => ids

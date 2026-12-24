@@ -14,7 +14,7 @@ use cortexkit_fleet_records::{result, Cancel};
 use crate::{
     held::{Body, Grant, Held},
     state::{Outcome, OwnRemoval, Phase, State, Wait},
-    Env, GrantRef, InEffect, Review, Row, Rules,
+    Env, GrantRef, InEffect, Review, Row, Rules, Waiting,
 };
 
 /// `cortexkit-fleet-records` accepts a record that is dated up to this far ahead.
@@ -23,6 +23,8 @@ const CLOCK_SKEW_MS: u64 = 5 * 60 * 1_000;
 pub(crate) struct Evaluation {
     pub in_effect: InEffect,
     pub outcomes: Vec<(Arc<Held>, Outcome)>,
+    /// The grants that don't count now and still can, sorted by id.
+    pub waiting: Vec<Waiting>,
     /// The next moment at which time alone changes something.
     pub next_change_ms: Option<u64>,
 }
@@ -87,6 +89,7 @@ pub(crate) fn evaluate<R: Rules>(rules: &R, state: &mut State, env: &Env<'_>) ->
     }
 
     let mut outcomes = Vec::with_capacity(here.len());
+    let mut waiting = Vec::new();
     let mut giving = Vec::new();
     let mut next_change_ms = None;
     for held in &here {
@@ -100,6 +103,14 @@ pub(crate) fn evaluate<R: Rules>(rules: &R, state: &mut State, env: &Env<'_>) ->
                 env,
             );
         }
+        // An unchecked grant is answered `waiting` even when it has ended meanwhile, so whether
+        // it has ended is looked at here and not read from the answer.
+        let can_count = held.grant().is_some_and(|grant| {
+            !replaced.contains_key(grant.id())
+                && live.get(grant.id()).is_some_and(|rows| !rows.is_empty())
+                && !expired(grant, env)
+                && entry.phase.can_count(grant, env.now_ms)
+        });
         let outcome = match (&entry.phase, &held.body) {
             (Phase::Unsettled(wait), _) => unsettled(*wait),
             (Phase::Refused { reason, .. }, _) => Outcome::because(result::State::Refused, reason),
@@ -130,6 +141,15 @@ pub(crate) fn evaluate<R: Rules>(rules: &R, state: &mut State, env: &Env<'_>) ->
                 }
             }
         };
+        if let (Some(grant), Some(reason), true) = (held.grant(), &outcome.reason, can_count) {
+            waiting.push(Waiting {
+                id: grant.id().into(),
+                digest: grant.digest().into(),
+                payload: grant.payload().clone(),
+                reason: reason.clone(),
+                proven: entry.phase.proven(),
+            });
+        }
         outcomes.push((held.clone(), outcome));
     }
 
@@ -139,6 +159,7 @@ pub(crate) fn evaluate<R: Rules>(rules: &R, state: &mut State, env: &Env<'_>) ->
             rows: join(&giving, paused),
         },
         outcomes,
+        waiting,
         next_change_ms,
     }
 }
