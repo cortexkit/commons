@@ -1,13 +1,17 @@
-//! Writes the two records that come from here: a grant for a card, and a removal.
+//! Writes the records that come from here: a grant for a card, a removal, and a deny.
 
-use cingulate_grant::{Decision, GrantInput, GrantPayload, RowInput};
+use cingulate_grant::{
+    Decision, DenyInput, DenyPayload, DenyRowInput, GrantInput, GrantPayload, RowInput,
+};
 use cortexkit_fleet_records::{
-    fingerprint, Cancel, Computers, Grant as GrantRecord, Record, Revoke,
+    fingerprint, Cancel, Computers, Deny, Grant as GrantRecord, Record, Revoke,
 };
 
 use crate::{
-    held::Held, state::OwnRemoval, Env, GrantId, Guard, MachineId, Refusal, RevokeId, Rules, State,
-    Step,
+    guard::begin,
+    held::{deny_computers, Held},
+    state::OwnRecord,
+    DenyId, Env, GrantId, Guard, MachineId, Refusal, RevokeId, Rules, State, Step,
 };
 
 /// How long a prepared grant can be delivered: the longest that a verifier allows.
@@ -52,12 +56,19 @@ pub struct Prepared {
     pub payload: Vec<u8>,
 }
 
-/// Where a removal made on this computer counts.
+/// Where a removal or a deny made on this computer counts.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[non_exhaustive]
 pub enum Scope {
     ThisComputer,
     Fleet,
+}
+
+/// What a person says "Don't allow" to.
+#[derive(Clone, Debug)]
+pub struct Forbid {
+    pub rows: Vec<DenyRowInput>,
+    pub scope: Scope,
 }
 
 impl<R: Rules> Guard<R> {
@@ -125,39 +136,97 @@ impl<R: Rules> Guard<R> {
         random: &mut dyn FnMut(&mut [u8]),
     ) -> Result<Step<RevokeId>, Refusal> {
         let fleet_id = env.fleet().ok_or(Refusal::NoCurrentFleet)?;
-        let id = random_id(random);
-        if old.records.contains_key(id.as_str()) || old.own.contains_key(id.as_str()) {
-            // Only a broken random source gets here. Going on would drop the other record.
-            return Err(Refusal::RecordConflict);
-        }
+        let id = unused_id(old, random)?;
         let record = Record::Revoke(Revoke {
             id: id.clone(),
             fleet_id: fleet_id.into(),
             issuer: R::ISSUER.into(),
-            computers: match scope {
-                Scope::ThisComputer => Computers::Listed(vec![env.machine_id.into()]),
-                Scope::Fleet => Computers::Fleet,
-            },
+            computers: scope.computers(env),
             cancels: what,
             issued_at_ms: env.now_ms,
-        })
-        .canonical_bytes()
-        .ok()
-        .and_then(|bytes| String::from_utf8(bytes).ok())
-        .ok_or(Refusal::RemovalInvalid)?;
-        old.check_room(true, true, record.len())?;
-        let held = Held::from_record(&record)?;
-        let mut next = old.clone();
-        next.own.insert(
-            held.id.clone(),
-            OwnRemoval {
-                held: held.into(),
-                record: record.into(),
-                signed: false,
-            },
-        );
+        });
+        let record = text(record.canonical_bytes().ok()).ok_or(Refusal::RemovalInvalid)?;
+        let mut next = begin(old, env);
+        keep_own(&mut next, record, None)?;
         Ok(self.finish(old, next, None, id, env))
     }
+
+    /// Writes down a "Don't allow" that a person says on this computer. It counts here at
+    /// once, before anybody has signed it, also while the guard is paused, and stays until its
+    /// signed container is delivered.
+    ///
+    /// Only a lift from a device can end it, and it ends the whole deny. So give rows that a
+    /// person could want back one by one in calls of their own.
+    pub fn forbid(
+        &self,
+        old: &State,
+        no: Forbid,
+        env: &Env<'_>,
+        random: &mut dyn FnMut(&mut [u8]),
+    ) -> Result<Step<DenyId>, Refusal> {
+        let fleet_id = env.fleet().ok_or(Refusal::NoCurrentFleet)?;
+        let id = unused_id(old, random)?;
+        let invalid = |field: &str| Refusal::DenyInvalid {
+            field: field.into(),
+        };
+        let computers = no.scope.computers(env);
+        let payload = DenyPayload::encode(DenyInput {
+            deny_id: id.clone(),
+            issuer: R::ISSUER.into(),
+            computers: deny_computers(&computers),
+            rows: no.rows,
+        })
+        .map_err(|refusal| invalid(&refusal.field))?;
+        let record = Record::Deny(Deny {
+            id: id.clone(),
+            fleet_id: fleet_id.into(),
+            issuer: R::ISSUER.into(),
+            computers,
+            payload_digest: payload.payload_digest(),
+            issued_at_ms: env.now_ms,
+        });
+        let record = text(record.canonical_bytes().ok()).ok_or_else(|| invalid("$"))?;
+        let payload = text(Some(payload.canonical_bytes().to_vec())).ok_or_else(|| invalid("$"))?;
+        let mut next = begin(old, env);
+        keep_own(&mut next, record, Some(payload))?;
+        Ok(self.finish(old, next, None, id, env))
+    }
+}
+
+impl Scope {
+    fn computers(self, env: &Env<'_>) -> Computers {
+        match self {
+            Self::ThisComputer => Computers::Listed(vec![env.machine_id.into()]),
+            Self::Fleet => Computers::Fleet,
+        }
+    }
+}
+
+fn text(bytes: Option<Vec<u8>>) -> Option<String> {
+    bytes.and_then(|bytes| String::from_utf8(bytes).ok())
+}
+
+/// Puts a record that was made here into the state, where it counts from now on.
+fn keep_own(state: &mut State, record: String, payload: Option<String>) -> Result<(), Refusal> {
+    let held = Held::from_own(&record, payload.as_deref())?;
+    let own = OwnRecord {
+        held: held.into(),
+        record: record.into(),
+        payload: payload.map(Into::into),
+        signed: false,
+    };
+    state.check_room(own.held.kind(), true, own.bytes())?;
+    state.own.insert(own.held.id.clone(), own);
+    Ok(())
+}
+
+fn unused_id(state: &State, random: &mut dyn FnMut(&mut [u8])) -> Result<String, Refusal> {
+    let id = random_id(random);
+    if state.records.contains_key(id.as_str()) || state.own.contains_key(id.as_str()) {
+        // Only a broken random source gets here. Going on would drop the other record.
+        return Err(Refusal::RecordConflict);
+    }
+    Ok(id)
 }
 
 pub(crate) fn random_id(random: &mut dyn FnMut(&mut [u8])) -> String {

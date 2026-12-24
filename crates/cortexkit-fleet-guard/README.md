@@ -3,8 +3,8 @@
 A guard is a module that enforces permissions which a person signed once for several
 computers. This crate is the half that every guard has in common. It checks the signed
 records of [`cortexkit-fleet-records`](https://crates.io/crates/cortexkit-fleet-records),
-keeps them exactly as they came, answers them, and works out what is allowed on this computer
-now. The module says whether it knows the actions, saves the state, asks the person, and acts.
+keeps them exactly as they came, answers them, and works out what is allowed and what is denied
+on this computer now. The module says whether it knows the actions, saves the state, asks the person, and acts.
 
 It is only the deciding part: no store, no async, no clock, no network and no randomness.
 Every call takes the old state and gives the new one with a list of what to do, so it works
@@ -86,9 +86,11 @@ assert_eq!(refused.code(), "record_undecodable");
 | The carrier delivers a container, asks for the held ones, or says that all were delivered | `record_deliver`, `records_held`, `records_caught_up` |
 | An installation, an update, new keys, another fleet, or the time from `next_expiry` | `recheck` |
 | A card asks for a permission | `prepare`, then the person approves, and the signed grant is delivered |
-| A person takes a permission away | `remove`, and send `removals_to_sign` until `signed` |
+| An agent wants to do something | `InEffect::denied` first, for every target, and only then the permissions |
+| A person takes a permission away | `remove`, and send `records_to_sign` until `signed` |
+| A person says "Don't allow" | `forbid`, and send `records_to_sign` until `signed` |
 | The carrier has taken an answer over | `answered` |
-| A device asks for one signed grant, for example to sign the same permission anew | `record` |
+| A device asks for one signed grant or deny, for example to sign the same permission anew | `record` |
 | A person wants to see what doesn't count yet, and why | `waiting` |
 
 An answer is repeated in every step until `answered` is called. That's how a carrier that was
@@ -96,17 +98,100 @@ stopped gets it later.
 
 `record` and `waiting` only read. Both say with `proven: false` that nobody has checked the
 signature yet. **Never show such a grant as something that the person approved, and never offer
-to confirm it:** what it says is only the claim of whoever sent it.
+to confirm it:** what it says is only the claim of whoever sent it. The same goes for a deny.
 
 `State::default()` is the state of a guard that never ran. Random bytes come from the caller,
 as a closure that fills a buffer. Give it a good source: ids must not repeat.
 
+## "Don't allow"
+
+A person can say "Don't allow" once, and it counts on all of their computers. Such a **deny** is
+a signed record like a permission, and it arrives the same way. `InEffect` holds every deny that
+counts now, and `denied` tells whether one of them stands against a request.
+
+**Ask it before anything else, once for every target of the request.** A deny wins over every
+permission: over one from a record, over one that your module keeps for itself, and over what a
+person has just allowed once. If one target is denied, refuse the whole request, and don't show a
+card for it. A module that never asks doesn't notice a shared "Don't allow" at all.
+
+```rust
+use cortexkit_fleet_guard::cingulate_grant::{
+    AccessRequest, DenyHolder, DenyRowInput, DenySubject, RequestedResource, RequestedSubject,
+    Resource, ResourceKind, SubjectKind,
+};
+use cortexkit_fleet_guard::{
+    Env, Forbid, Grant, Guard, InEffect, Refusal, Review, Rules, Scope, State,
+};
+
+struct Mailbox;
+
+impl Rules for Mailbox {
+    const ISSUER: &'static str = "mailbox";
+
+    fn review(&self, _: &Grant) -> Review {
+        Review::Known
+    }
+}
+
+/// Whether an agent may send this email. `allowed` stands for the module's look at `rows`, at
+/// its own permissions, and for a card.
+fn may_send(in_effect: &InEffect, to: &[&str], allowed: impl Fn(&str) -> bool) -> bool {
+    let denied = to.iter().any(|key| {
+        let request = AccessRequest {
+            agent_id: "agent_example",
+            project_root: Some("/work"),
+            subject: RequestedSubject { kind: SubjectKind::Ability, id: "mail" },
+            resource: Some(RequestedResource { kind: ResourceKind::Email, key }),
+            action_id: "mail.send",
+        };
+        in_effect.denied(&request).is_some()
+    });
+    !denied && to.iter().all(|key| allowed(key))
+}
+
+# fn main() -> Result<(), Refusal> {
+// A person says: no agent may send email to anyone at example.com.
+let no = Forbid {
+    rows: vec![DenyRowInput {
+        holder: DenyHolder::EveryAgent,
+        subject: DenySubject { kind: SubjectKind::Ability, id: "mail".into() },
+        resource: Some(Resource {
+            kind: ResourceKind::Email,
+            key: "domain:example.com".into(),
+            label: "anyone at example.com".into(),
+        }),
+        actions: None,
+    }],
+    scope: Scope::Fleet,
+};
+let computer = "0000000000000000000000000000000a";
+let env = Env::new(Some("fleet-one"), computer, None, 1_800_000_000_000);
+let mut random = |bytes: &mut [u8]| bytes.fill(7); // A real module draws them.
+let step = Guard::new(Mailbox).forbid(&State::default(), no, &env, &mut random)?;
+let in_effect = step.in_effect.unwrap_or_default();
+
+let anyone = |_: &str| true;
+assert!(may_send(&in_effect, &["exact:ben@example.org"], anyone));
+assert!(!may_send(&in_effect, &["exact:ben@example.org", "exact:anna@example.com"], anyone));
+# Ok(())
+# }
+```
+
+- **It counts while the guard is paused, too.** A pause stops permissions, never a no.
+- **Only a lift ends it.** A person signs the lift on a device, and it arrives like any other
+  record. It ends a deny whole. So use one `forbid` for each choice that a person could want back
+  by itself.
+- **A deny that your version can't read** stays in the state until a later version reads it.
+  Until then it forbids nothing here. `unread_denies` names it: say so in your module's health,
+  for example "One 'Don't allow' needs a newer version."
+
 ## Restores, and what stays out of backups
 
-A state that comes back from a backup would bring back permissions that were removed since,
-and nothing inside it can tell. So a small file lies **beside** the store, `fleet-guard.mark`
+A state that comes back from a backup would bring back permissions that were removed since, and
+lack the denies that came since, and nothing inside it can tell. So a small file lies **beside** the store, `fleet-guard.mark`
 (`MARK_FILE`). It holds the state's mark, which changes with everything that takes a permission
-away: with each removal, and with a grant that replaces others.
+away: with each removal, each deny, and with a grant that replaces others. It changes with each
+lift, too.
 
 - Write it after each save that changes the mark: first the state, then the file.
 - Read it at the start with `Mark::parse` and pass it to `opened`. If it's missing or differs,

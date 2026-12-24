@@ -3,9 +3,9 @@
 use std::sync::Arc;
 
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
-use cingulate_grant::{GrantPayload, RecordFacts};
+use cingulate_grant::{DenyComputers, DenyPayload, DenyRecordFacts, GrantPayload, RecordFacts};
 use cortexkit_fleet_records::{
-    self as records, fingerprint, Cancel, Computers, DeviceKey, KeyBook, Kind, Record,
+    self as records, fingerprint, Cancel, Computers, DenyLift, DeviceKey, KeyBook, Kind, Record,
     Refusal as WireRefusal, MAX_CONTAINER_BYTES,
 };
 use serde::Deserialize;
@@ -13,7 +13,21 @@ use serde_json::value::RawValue;
 
 use crate::{prepare::DELIVERY_WINDOW_MS, Env, Refusal};
 
-pub(crate) const KINDS: &[Kind] = &[Kind::Grant, Kind::Revoke];
+/// The kinds that the guard takes in, in the order in which it hands them back.
+pub(crate) const KINDS: &[Kind] = &[Kind::Revoke, Kind::Deny, Kind::DenyLift, Kind::Grant];
+
+/// The codes of `DenyPayload::decode` that say that the payload isn't the record's own. Any
+/// other code, also one that a later version of that crate adds, means that the payload
+/// belongs to the record and that only this version can't read it.
+const NOT_ITS_PAYLOAD: &[&str] = &[
+    "payload_too_large",
+    "invalid_json",
+    "payload_not_canonical",
+    "payload_digest_mismatch",
+    "deny_id_mismatch",
+    "issuer_mismatch",
+    "computers_mismatch",
+];
 
 /// A grant that a module is asked about: the signed payload, already checked against its record.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -71,6 +85,17 @@ impl Grant {
 pub(crate) enum Body {
     Grant(Box<Grant>),
     Removal(Vec<Cancel>),
+    Deny(Box<Deny>),
+    Lift(DenyLift),
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct Deny {
+    pub record: records::Deny,
+    /// `None` for an unread deny: this version can't tell what it forbids. The stored state
+    /// doesn't say so, it only has the payload's text. So every load reads it anew, and a
+    /// module that was updated meanwhile may be able to.
+    pub payload: Option<DenyPayload>,
 }
 
 /// The facts of one record. They say nothing about its signature.
@@ -114,6 +139,8 @@ impl Held {
         let (record_issuer, fleet_id) = match &record {
             Record::Grant(grant) => (&grant.issuer, &grant.fleet_id),
             Record::Revoke(revoke) => (&revoke.issuer, &revoke.fleet_id),
+            Record::Deny(deny) => (&deny.issuer, &deny.fleet_id),
+            Record::DenyLift(lift) => (&lift.issuer, &lift.fleet_id),
             _ => return Err(Refusal::KindInvalid),
         };
         // `open` reads two members. The full shape rules, and the checks that need no key,
@@ -158,10 +185,11 @@ impl Held {
         Self::new(record, digest, payload)
     }
 
-    /// Reads a removal that this computer made and that has no signature yet.
-    pub fn from_record(record: &str) -> Result<Self, Refusal> {
+    /// Reads a removal or a deny that this computer made and that has no signature yet.
+    pub fn from_own(record: &str, payload: Option<&str>) -> Result<Self, Refusal> {
         let decoded = Record::decode(record.as_bytes()).map_err(|_| Refusal::RecordUndecodable)?;
-        Self::new(decoded, fingerprint(record.as_bytes()), None)
+        let payload = payload.map(|text| text.as_bytes().to_vec());
+        Self::new(decoded, fingerprint(record.as_bytes()), payload)
     }
 
     fn new(record: Record, digest: String, payload: Option<Vec<u8>>) -> Result<Self, Refusal> {
@@ -213,6 +241,25 @@ impl Held {
                 issued_at_ms: record.issued_at_ms,
                 body: Body::Removal(record.cancels),
             }),
+            Record::Deny(record) => Ok(Self {
+                id: record.id.as_str().into(),
+                digest,
+                fleet_id: record.fleet_id.clone(),
+                computers: record.computers.clone(),
+                issued_at_ms: record.issued_at_ms,
+                body: Body::Deny(Box::new(Deny {
+                    payload: read_deny(&record, payload.as_deref())?,
+                    record,
+                })),
+            }),
+            Record::DenyLift(record) => Ok(Self {
+                id: record.id.as_str().into(),
+                digest,
+                fleet_id: record.fleet_id.clone(),
+                computers: record.computers.clone(),
+                issued_at_ms: record.issued_at_ms,
+                body: Body::Lift(record),
+            }),
             _ => Err(Refusal::KindInvalid),
         }
     }
@@ -220,12 +267,17 @@ impl Held {
     pub fn grant(&self) -> Option<&Grant> {
         match &self.body {
             Body::Grant(grant) => Some(grant),
-            Body::Removal(_) => None,
+            _ => None,
         }
     }
 
-    pub fn is_removal(&self) -> bool {
-        matches!(self.body, Body::Removal(_))
+    pub fn kind(&self) -> Kind {
+        match self.body {
+            Body::Grant(_) => Kind::Grant,
+            Body::Removal(_) => Kind::Revoke,
+            Body::Deny(_) => Kind::Deny,
+            Body::Lift(_) => Kind::DenyLift,
+        }
     }
 
     pub fn in_current_fleet(&self, env: &Env<'_>) -> bool {
@@ -242,6 +294,33 @@ impl Held {
                     .binary_search_by(|id| id.as_str().cmp(env.machine_id))
                     .is_ok(),
             }
+    }
+}
+
+fn read_deny(
+    record: &records::Deny,
+    payload: Option<&[u8]>,
+) -> Result<Option<DenyPayload>, Refusal> {
+    let read = DenyPayload::decode(
+        payload.ok_or(Refusal::PayloadMismatch)?,
+        DenyRecordFacts {
+            id: &record.id,
+            issuer: &record.issuer,
+            computers: &deny_computers(&record.computers),
+            payload_digest: &record.payload_digest,
+        },
+    );
+    match read {
+        Ok(payload) => Ok(Some(payload)),
+        Err(refusal) if NOT_ITS_PAYLOAD.contains(&refusal.code) => Err(Refusal::PayloadMismatch),
+        Err(_) => Ok(None),
+    }
+}
+
+pub(crate) fn deny_computers(computers: &Computers) -> DenyComputers {
+    match computers {
+        Computers::Listed(ids) => DenyComputers::Listed(ids.clone()),
+        Computers::Fleet => DenyComputers::Fleet,
     }
 }
 

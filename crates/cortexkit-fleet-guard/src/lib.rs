@@ -9,8 +9,10 @@ mod prepare;
 mod refusal;
 mod state;
 
-use cingulate_grant::{Action, GrantPayload, Holder, Resource, Subject};
-use serde::{Deserialize, Serialize};
+use cingulate_grant::{
+    covers, AccessRequest, Action, Covers, DenyPayload, GrantPayload, Holder, Resource, Subject,
+};
+use serde::{ser::Error as _, Deserialize, Serialize, Serializer};
 
 pub use cingulate_grant;
 pub use cortexkit_fleet_records;
@@ -18,11 +20,11 @@ pub use cortexkit_fleet_records::{result::State as AnswerState, Cancel};
 pub use env::Env;
 pub use guard::{Guard, Review, Rules};
 pub use held::Grant;
-pub use prepare::{Draft, Prepared, Scope};
+pub use prepare::{Draft, Forbid, Prepared, Scope};
 pub use refusal::{Class, Refusal};
 pub use state::{
-    Mark, PartUsage, State, Usage, MAX_GRANTS, MAX_GRANT_BYTES, MAX_REMOVALS, MAX_REMOVAL_BYTES,
-    MAX_UNVERIFIED, MAX_UNVERIFIED_BYTES, STATE_FORMAT,
+    Mark, PartUsage, State, Usage, MAX_DENIES, MAX_DENY_BYTES, MAX_GRANTS, MAX_GRANT_BYTES,
+    MAX_REMOVALS, MAX_REMOVAL_BYTES, MAX_UNVERIFIED, MAX_UNVERIFIED_BYTES, STATE_FORMAT,
 };
 
 /// 32 lowercase hex characters, like every id in a fleet record.
@@ -30,13 +32,16 @@ pub type GrantId = String;
 /// 32 lowercase hex characters, like every id in a fleet record.
 pub type RevokeId = String;
 /// 32 lowercase hex characters, like every id in a fleet record.
+pub type DenyId = String;
+/// 32 lowercase hex characters, like every id in a fleet record.
 pub type MachineId = String;
 
 /// The name of the file beside the store that holds [`State::mark`].
 pub const MARK_FILE: &str = "fleet-guard.mark";
 
 /// The files that must stay out of every backup. If the mark file came back together with
-/// an old state, the two would match, and the guard couldn't tell that removals are missing.
+/// an old state, the two would match, and the guard couldn't tell that removals and denies are
+/// missing.
 pub const LEFT_OUT_OF_BACKUPS: &[&str] = &[MARK_FILE];
 
 /// What one step decided.
@@ -45,7 +50,7 @@ pub const LEFT_OUT_OF_BACKUPS: &[&str] = &[MARK_FILE];
 pub struct Step<T> {
     /// The state to save, or `None` when the old one still says everything.
     pub state: Option<State>,
-    /// Everything that is allowed now, never a difference. `None` when the step can't have
+    /// Everything that is allowed and denied now, never a difference. `None` when the step can't have
     /// changed it. Save it together with `state`.
     pub in_effect: Option<InEffect>,
     /// What to report once both are saved: the answer about a delivered record, and every
@@ -55,12 +60,66 @@ pub struct Step<T> {
     pub reply: T,
 }
 
-/// Every permission from records of the current fleet that counts on this computer.
+/// Every permission and every "Don't allow" from records of the current fleet that counts on
+/// this computer.
+///
+/// **Ask [`Self::denied`] before you look at `rows`** or at anything else that could allow the
+/// request.
 #[derive(Clone, Debug, Default, Eq, PartialEq, Serialize)]
 #[non_exhaustive]
 pub struct InEffect {
     /// Sorted by row key, which can occur more than once, see [`Row`].
     pub rows: Vec<Row>,
+    /// Every deny in force, sorted by id. They count while `rows` are paused, too.
+    pub denies: Vec<DenyInForce>,
+    /// The ids of the denies that would be in force, but that this version can't read, sorted.
+    /// Nobody here can tell what they forbid, so [`Self::denied`] doesn't know them. Say in the
+    /// module's health that they need a newer version.
+    pub unread_denies: Vec<DenyId>,
+}
+
+impl InEffect {
+    /// The deny that stands against this request, if there is one.
+    ///
+    /// Ask it before anything else, for every target of a request. One denied target refuses
+    /// the whole request, whatever allows it: a permission from a record, one that the module
+    /// keeps for itself, or a person who has just allowed it once. Don't show a card for it,
+    /// because only a lift can change the answer.
+    ///
+    /// A deny that could mean this request, while the facts don't settle it, counts as a no,
+    /// too. Of several, the one that surely covers the request is given before one that only
+    /// could, and then the one with the smallest id.
+    #[must_use]
+    pub fn denied(&self, request: &AccessRequest<'_>) -> Option<&DenyInForce> {
+        let mut perhaps = None;
+        for deny in &self.denies {
+            match covers(&deny.payload, request) {
+                Covers::Yes => return Some(deny),
+                Covers::CannotTell => perhaps = perhaps.or(Some(deny)),
+                Covers::No => {}
+            }
+        }
+        perhaps
+    }
+}
+
+/// A "Don't allow" that counts on this computer. It has no end of its own: only a lift from a
+/// person's device ends it.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+#[non_exhaustive]
+pub struct DenyInForce {
+    pub id: DenyId,
+    /// SHA-256 of the record's bytes. A lift names a deny by both, id and digest.
+    pub digest: String,
+    /// What it forbids. Serialized, it's the JSON object that was signed.
+    #[serde(serialize_with = "signed_object")]
+    pub payload: DenyPayload,
+}
+
+fn signed_object<S: Serializer>(payload: &DenyPayload, serializer: S) -> Result<S::Ok, S::Error> {
+    serde_json::from_slice::<serde_json::Value>(payload.canonical_bytes())
+        .map_err(S::Error::custom)?
+        .serialize(serializer)
 }
 
 /// One holder, one subject, and what is allowed with it.
@@ -139,7 +198,7 @@ pub struct Page {
     pub next_cursor: Option<String>,
 }
 
-/// One signed grant, see [`Guard::record`].
+/// One signed grant or deny, see [`Guard::record`].
 #[derive(Clone, Debug, Eq, PartialEq)]
 #[non_exhaustive]
 pub struct Record {
@@ -170,11 +229,22 @@ pub struct Waiting {
     pub proven: bool,
 }
 
-/// An own removal that still needs the signature of this computer.
+/// The kinds of records that a guard makes and its computer signs.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[non_exhaustive]
+pub enum OwnKind {
+    Removal,
+    Deny,
+}
+
+/// An own removal or deny that still needs the signature of this computer.
 #[derive(Clone, Debug, Eq, PartialEq)]
 #[non_exhaustive]
-pub struct RemovalToSign {
-    pub id: RevokeId,
-    /// The canonical `fleet-revoke/v1` record.
+pub struct RecordToSign {
+    pub kind: OwnKind,
+    pub id: String,
+    /// The canonical `fleet-revoke/v1` or `fleet-deny/v1` record.
     pub record: Vec<u8>,
+    /// The canonical payload that belongs into the container of a deny. `None` for a removal.
+    pub payload: Option<Vec<u8>>,
 }

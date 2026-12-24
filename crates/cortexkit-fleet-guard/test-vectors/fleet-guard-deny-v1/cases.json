@@ -1,0 +1,2890 @@
+{
+  "schema": "fleet-guard-deny-vectors/v1",
+  "issuer": "toolshed",
+  "machine_id": "0000000000000000000000000000000a",
+  "fleet_id": "fleet-one",
+  "now_ms": 1800000000000,
+  "keys": {
+    "devices": [
+      {
+        "fingerprint": "c8f193e678e762f9c4b28fc9e11a6e43d5cd792d2e1e376e56b80a76f22744ac",
+        "public_key_b64url": "BB4YUy_UdUwC8wQdnHXOszuD_9gax85P6ILMscmLxYlupGwxHE4v9A3ZajZT5uRURdMt_khuztdcepDGoYiBwKM",
+        "registered_at_ms": 1
+      },
+      {
+        "fingerprint": "77e8e22a3b5b0bd98c423dc4660dd188457c7003434e186ab7056ebdc0cc1b9b",
+        "public_key_b64url": "BDrasV1mJWvxXNcWA1s_BBRE5RL-0d1k1Lp1WX0g42bxVG0skKg-uroBWVCZ5fP_u9M4THSU3mdZ_dXmXvrpzGc",
+        "registered_at_ms": 1
+      }
+    ],
+    "computers": [
+      {
+        "box_id": "0000000000000000000000000000000a",
+        "public_keys_b64url": [
+          "_RckOFqgx1tk-3jNYC-h2ZH96_drE8WO1wLqyDXp9hg"
+        ]
+      }
+    ]
+  },
+  "rules": {
+    "installed": [
+      "@example/hammer",
+      "@example/saw"
+    ],
+    "actions": {
+      "folder.open": {
+        "definition_digest": "0ba290258aa0d565a9d5ad8c5d8bcdca0d1044366f1307ee0fb6bc1158b48902",
+        "label": "Open the folder"
+      },
+      "tool.look": {
+        "definition_digest": "61b3dad3e439a74245f69ccc613bf9e7af1b9720143622d01e2c2cc30ba44026",
+        "label": "Look at the tool"
+      },
+      "tool.use": {
+        "definition_digest": "c188d96399c89245d9e129671a51ffa384e91fdb7827533dc9f6dfd45985e102",
+        "label": "Use the tool"
+      }
+    }
+  },
+  "requests": {
+    "look at the hammer": {
+      "agent_id": "agent_example",
+      "project_root": "/work",
+      "subject": {
+        "kind": "package",
+        "id": "@example/hammer"
+      },
+      "action_id": "tool.look"
+    },
+    "open the folder": {
+      "agent_id": "agent_example",
+      "project_root": "/work",
+      "subject": {
+        "kind": "ability",
+        "id": "folders"
+      },
+      "resource": {
+        "kind": "folder",
+        "key": "/work"
+      },
+      "action_id": "folder.open"
+    },
+    "use the hammer": {
+      "agent_id": "agent_example",
+      "project_root": "/work",
+      "subject": {
+        "kind": "package",
+        "id": "@example/hammer"
+      },
+      "action_id": "tool.use"
+    },
+    "use the hammer, in no known project": {
+      "agent_id": "agent_example",
+      "subject": {
+        "kind": "package",
+        "id": "@example/hammer"
+      },
+      "action_id": "tool.use"
+    },
+    "use the saw": {
+      "agent_id": "agent_example",
+      "project_root": "/work",
+      "subject": {
+        "kind": "package",
+        "id": "@example/saw"
+      },
+      "action_id": "tool.use"
+    }
+  },
+  "cases": [
+    {
+      "name": "a deny wins over a grant, and its lift ends it",
+      "caught_up": true,
+      "steps": [
+        {
+          "call": {
+            "deliver": "{\"record\":{\"computers\":[\"0000000000000000000000000000000a\",\"0000000000000000000000000000000b\"],\"deliver_until_ms\":1800086400000,\"fleet_id\":\"fleet-one\",\"id\":\"00000000000000000000000000000001\",\"issued_at_ms\":1799999999001,\"issuer\":\"toolshed\",\"kind\":\"fleet-grant/v1\",\"payload_digest\":\"05738a88757a91c1ba80ea041feb23311a8988f02908908b32c4b765f956dac0\"},\"signer\":{\"key\":\"device\",\"fingerprint\":\"c8f193e678e762f9c4b28fc9e11a6e43d5cd792d2e1e376e56b80a76f22744ac\"},\"signature\":\"MEUCID7LiKa8612mCtkVq9tWV0rpmBDqudVGUT2W8lg7hJC7AiEAnW74DW9WMuGejbzDNJ6tCXuFdxCLLCJZMbw-RNuQhsE\",\"payload\":\"eyJjb21wdXRlcnMiOlsiMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMGEiLCIwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwYiJdLCJkZWNpc2lvbiI6InVzZSIsImV4cGlyZXNfYXRfbXMiOm51bGwsImdyYW50X2lkIjoiMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDEiLCJpc3N1ZXIiOiJ0b29sc2hlZCIsImtpbmQiOiJncmFudC1wYXlsb2FkL3YxIiwicmVwbGFjZXMiOltdLCJyb3dzIjpbeyJhY3Rpb25zIjpbeyJkZWZpbml0aW9uX2RpZ2VzdCI6IjYxYjNkYWQzZTQzOWE3NDI0NWY2OWNjYzYxM2JmOWU3YWYxYjk3MjAxNDM2MjJkMDFlMmMyY2MzMGJhNDQwMjYiLCJlZmZlY3QiOiJyZWFkIiwiaWQiOiJ0b29sLmxvb2siLCJsYWJlbCI6Ikxvb2sgYXQgdGhlIHRvb2wifSx7ImRlZmluaXRpb25fZGlnZXN0IjoiYzE4OGQ5NjM5OWM4OTI0NWQ5ZTEyOTY3MWE1MWZmYTM4NGU5MWZkYjc4Mjc1MzNkYzlmNmRmZDQ1OTg1ZTEwMiIsImVmZmVjdCI6ImNoYW5nZSIsImlkIjoidG9vbC51c2UiLCJsYWJlbCI6IlVzZSB0aGUgdG9vbCJ9XSwiaG9sZGVyIjp7ImFnZW50X2lkIjoiYWdlbnRfZXhhbXBsZSIsImtpbmQiOiJhZ2VudCJ9LCJzdWJqZWN0Ijp7ImlkIjoiQGV4YW1wbGUvaGFtbWVyIiwia2luZCI6InBhY2thZ2UifX1dfQ\"}"
+          },
+          "expected": {
+            "answers": [
+              {
+                "record_digest": "0fc34c711c168724fd8f17493aac481898137955c0ba14d24f770ce89d16d5d2",
+                "record_id": "00000000000000000000000000000001",
+                "state": "applied"
+              }
+            ],
+            "denied": {
+              "look at the hammer": null,
+              "open the folder": null,
+              "use the hammer": null,
+              "use the hammer, in no known project": null,
+              "use the saw": null
+            },
+            "denies": [],
+            "rows": [
+              {
+                "actions": [
+                  {
+                    "definition_digest": "61b3dad3e439a74245f69ccc613bf9e7af1b9720143622d01e2c2cc30ba44026",
+                    "effect": "read",
+                    "id": "tool.look",
+                    "label": "Look at the tool"
+                  },
+                  {
+                    "definition_digest": "c188d96399c89245d9e129671a51ffa384e91fdb7827533dc9f6dfd45985e102",
+                    "effect": "change",
+                    "id": "tool.use",
+                    "label": "Use the tool"
+                  }
+                ],
+                "expires_at_ms": null,
+                "grants": [
+                  {
+                    "digest": "0fc34c711c168724fd8f17493aac481898137955c0ba14d24f770ce89d16d5d2",
+                    "id": "00000000000000000000000000000001"
+                  }
+                ],
+                "holder": {
+                  "agent_id": "agent_example",
+                  "kind": "agent"
+                },
+                "paused": false,
+                "row_key": "agent:agent_example|package:@example/hammer|*",
+                "subject": {
+                  "id": "@example/hammer",
+                  "kind": "package"
+                }
+              }
+            ],
+            "to_sign": [],
+            "unread_denies": []
+          },
+          "expected_waiting": []
+        },
+        {
+          "call": {
+            "deliver": "{\"record\":{\"computers\":\"fleet\",\"fleet_id\":\"fleet-one\",\"id\":\"00000000000000000000000000000002\",\"issued_at_ms\":1799999999002,\"issuer\":\"toolshed\",\"kind\":\"fleet-deny/v1\",\"payload_digest\":\"942b358363fb29d40e1d4082aa34e7e77d18824dc31c8571e7129495f31c64b9\"},\"signer\":{\"key\":\"device\",\"fingerprint\":\"c8f193e678e762f9c4b28fc9e11a6e43d5cd792d2e1e376e56b80a76f22744ac\"},\"signature\":\"MEQCIBCm5YFcX59d0v_fJfEXrpJg4NtZONWZZbs4DZzt4IhuAiBtQJBrpFtXyY5gFyKs7OpG0nHyTtFhTQA-0bY0UBlNsA\",\"payload\":\"eyJjb21wdXRlcnMiOiJmbGVldCIsImRlbnlfaWQiOiIwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMiIsImlzc3VlciI6InRvb2xzaGVkIiwia2luZCI6ImRlbnktcGF5bG9hZC92MSIsInJvd3MiOlt7ImFjdGlvbnMiOlt7ImlkIjoidG9vbC51c2UiLCJsYWJlbCI6IlVzZSB0aGUgdG9vbCJ9XSwiaG9sZGVyIjp7ImtpbmQiOiJldmVyeV9hZ2VudCJ9LCJzdWJqZWN0Ijp7ImlkIjoiQGV4YW1wbGUvaGFtbWVyIiwia2luZCI6InBhY2thZ2UifX1dfQ\"}"
+          },
+          "expected": {
+            "answers": [
+              {
+                "record_digest": "0fc34c711c168724fd8f17493aac481898137955c0ba14d24f770ce89d16d5d2",
+                "record_id": "00000000000000000000000000000001",
+                "state": "applied"
+              },
+              {
+                "record_digest": "00c07e446b8d00cf8546924c0361c81bd4aeef7440f4c8962e2567ac9b51b541",
+                "record_id": "00000000000000000000000000000002",
+                "state": "applied"
+              }
+            ],
+            "denied": {
+              "look at the hammer": null,
+              "open the folder": null,
+              "use the hammer": "00000000000000000000000000000002",
+              "use the hammer, in no known project": "00000000000000000000000000000002",
+              "use the saw": null
+            },
+            "denies": [
+              {
+                "digest": "00c07e446b8d00cf8546924c0361c81bd4aeef7440f4c8962e2567ac9b51b541",
+                "id": "00000000000000000000000000000002",
+                "payload": {
+                  "computers": "fleet",
+                  "deny_id": "00000000000000000000000000000002",
+                  "issuer": "toolshed",
+                  "kind": "deny-payload/v1",
+                  "rows": [
+                    {
+                      "actions": [
+                        {
+                          "id": "tool.use",
+                          "label": "Use the tool"
+                        }
+                      ],
+                      "holder": {
+                        "kind": "every_agent"
+                      },
+                      "subject": {
+                        "id": "@example/hammer",
+                        "kind": "package"
+                      }
+                    }
+                  ]
+                }
+              }
+            ],
+            "rows": [
+              {
+                "actions": [
+                  {
+                    "definition_digest": "61b3dad3e439a74245f69ccc613bf9e7af1b9720143622d01e2c2cc30ba44026",
+                    "effect": "read",
+                    "id": "tool.look",
+                    "label": "Look at the tool"
+                  },
+                  {
+                    "definition_digest": "c188d96399c89245d9e129671a51ffa384e91fdb7827533dc9f6dfd45985e102",
+                    "effect": "change",
+                    "id": "tool.use",
+                    "label": "Use the tool"
+                  }
+                ],
+                "expires_at_ms": null,
+                "grants": [
+                  {
+                    "digest": "0fc34c711c168724fd8f17493aac481898137955c0ba14d24f770ce89d16d5d2",
+                    "id": "00000000000000000000000000000001"
+                  }
+                ],
+                "holder": {
+                  "agent_id": "agent_example",
+                  "kind": "agent"
+                },
+                "paused": false,
+                "row_key": "agent:agent_example|package:@example/hammer|*",
+                "subject": {
+                  "id": "@example/hammer",
+                  "kind": "package"
+                }
+              }
+            ],
+            "to_sign": [],
+            "unread_denies": []
+          },
+          "expected_waiting": []
+        },
+        {
+          "call": {
+            "deliver": "{\"record\":{\"computers\":\"fleet\",\"fleet_id\":\"fleet-one\",\"id\":\"00000000000000000000000000000003\",\"issued_at_ms\":1800000000000,\"issuer\":\"toolshed\",\"kind\":\"fleet-deny-lift/v1\",\"lifts\":[{\"deny_digest\":\"00c07e446b8d00cf8546924c0361c81bd4aeef7440f4c8962e2567ac9b51b541\",\"deny_id\":\"00000000000000000000000000000002\"}]},\"signer\":{\"key\":\"device\",\"fingerprint\":\"c8f193e678e762f9c4b28fc9e11a6e43d5cd792d2e1e376e56b80a76f22744ac\"},\"signature\":\"MEQCIBDpstGQK4peUS3csCAMi9WDJ_q6xVGsVeMjNrgvHkBoAiABSxGsWZ9Ho6MGCEonYCFoTqzst2twrnWmqqTYsC3-Jw\"}"
+          },
+          "expected": {
+            "answers": [
+              {
+                "record_digest": "0fc34c711c168724fd8f17493aac481898137955c0ba14d24f770ce89d16d5d2",
+                "record_id": "00000000000000000000000000000001",
+                "state": "applied"
+              },
+              {
+                "record_digest": "00c07e446b8d00cf8546924c0361c81bd4aeef7440f4c8962e2567ac9b51b541",
+                "record_id": "00000000000000000000000000000002",
+                "state": "removed"
+              },
+              {
+                "record_digest": "2488f791f21fda3d758b31bc2def3bc6b02859fbc001848a92363bdfb3a22d51",
+                "record_id": "00000000000000000000000000000003",
+                "state": "applied"
+              }
+            ],
+            "denied": {
+              "look at the hammer": null,
+              "open the folder": null,
+              "use the hammer": null,
+              "use the hammer, in no known project": null,
+              "use the saw": null
+            },
+            "denies": [],
+            "rows": [
+              {
+                "actions": [
+                  {
+                    "definition_digest": "61b3dad3e439a74245f69ccc613bf9e7af1b9720143622d01e2c2cc30ba44026",
+                    "effect": "read",
+                    "id": "tool.look",
+                    "label": "Look at the tool"
+                  },
+                  {
+                    "definition_digest": "c188d96399c89245d9e129671a51ffa384e91fdb7827533dc9f6dfd45985e102",
+                    "effect": "change",
+                    "id": "tool.use",
+                    "label": "Use the tool"
+                  }
+                ],
+                "expires_at_ms": null,
+                "grants": [
+                  {
+                    "digest": "0fc34c711c168724fd8f17493aac481898137955c0ba14d24f770ce89d16d5d2",
+                    "id": "00000000000000000000000000000001"
+                  }
+                ],
+                "holder": {
+                  "agent_id": "agent_example",
+                  "kind": "agent"
+                },
+                "paused": false,
+                "row_key": "agent:agent_example|package:@example/hammer|*",
+                "subject": {
+                  "id": "@example/hammer",
+                  "kind": "package"
+                }
+              }
+            ],
+            "to_sign": [],
+            "unread_denies": []
+          },
+          "expected_waiting": []
+        }
+      ]
+    },
+    {
+      "name": "a deny that came first wins over a later grant, too",
+      "caught_up": true,
+      "steps": [
+        {
+          "call": {
+            "deliver": "{\"record\":{\"computers\":\"fleet\",\"fleet_id\":\"fleet-one\",\"id\":\"00000000000000000000000000000002\",\"issued_at_ms\":1799999999002,\"issuer\":\"toolshed\",\"kind\":\"fleet-deny/v1\",\"payload_digest\":\"942b358363fb29d40e1d4082aa34e7e77d18824dc31c8571e7129495f31c64b9\"},\"signer\":{\"key\":\"device\",\"fingerprint\":\"c8f193e678e762f9c4b28fc9e11a6e43d5cd792d2e1e376e56b80a76f22744ac\"},\"signature\":\"MEQCIBCm5YFcX59d0v_fJfEXrpJg4NtZONWZZbs4DZzt4IhuAiBtQJBrpFtXyY5gFyKs7OpG0nHyTtFhTQA-0bY0UBlNsA\",\"payload\":\"eyJjb21wdXRlcnMiOiJmbGVldCIsImRlbnlfaWQiOiIwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMiIsImlzc3VlciI6InRvb2xzaGVkIiwia2luZCI6ImRlbnktcGF5bG9hZC92MSIsInJvd3MiOlt7ImFjdGlvbnMiOlt7ImlkIjoidG9vbC51c2UiLCJsYWJlbCI6IlVzZSB0aGUgdG9vbCJ9XSwiaG9sZGVyIjp7ImtpbmQiOiJldmVyeV9hZ2VudCJ9LCJzdWJqZWN0Ijp7ImlkIjoiQGV4YW1wbGUvaGFtbWVyIiwia2luZCI6InBhY2thZ2UifX1dfQ\"}"
+          },
+          "expected": {
+            "answers": [
+              {
+                "record_digest": "00c07e446b8d00cf8546924c0361c81bd4aeef7440f4c8962e2567ac9b51b541",
+                "record_id": "00000000000000000000000000000002",
+                "state": "applied"
+              }
+            ],
+            "denied": {
+              "look at the hammer": null,
+              "open the folder": null,
+              "use the hammer": "00000000000000000000000000000002",
+              "use the hammer, in no known project": "00000000000000000000000000000002",
+              "use the saw": null
+            },
+            "denies": [
+              {
+                "digest": "00c07e446b8d00cf8546924c0361c81bd4aeef7440f4c8962e2567ac9b51b541",
+                "id": "00000000000000000000000000000002",
+                "payload": {
+                  "computers": "fleet",
+                  "deny_id": "00000000000000000000000000000002",
+                  "issuer": "toolshed",
+                  "kind": "deny-payload/v1",
+                  "rows": [
+                    {
+                      "actions": [
+                        {
+                          "id": "tool.use",
+                          "label": "Use the tool"
+                        }
+                      ],
+                      "holder": {
+                        "kind": "every_agent"
+                      },
+                      "subject": {
+                        "id": "@example/hammer",
+                        "kind": "package"
+                      }
+                    }
+                  ]
+                }
+              }
+            ],
+            "rows": [],
+            "to_sign": [],
+            "unread_denies": []
+          },
+          "expected_waiting": []
+        },
+        {
+          "call": {
+            "deliver": "{\"record\":{\"computers\":[\"0000000000000000000000000000000a\",\"0000000000000000000000000000000b\"],\"deliver_until_ms\":1800086400000,\"fleet_id\":\"fleet-one\",\"id\":\"00000000000000000000000000000001\",\"issued_at_ms\":1799999999001,\"issuer\":\"toolshed\",\"kind\":\"fleet-grant/v1\",\"payload_digest\":\"05738a88757a91c1ba80ea041feb23311a8988f02908908b32c4b765f956dac0\"},\"signer\":{\"key\":\"device\",\"fingerprint\":\"c8f193e678e762f9c4b28fc9e11a6e43d5cd792d2e1e376e56b80a76f22744ac\"},\"signature\":\"MEUCID7LiKa8612mCtkVq9tWV0rpmBDqudVGUT2W8lg7hJC7AiEAnW74DW9WMuGejbzDNJ6tCXuFdxCLLCJZMbw-RNuQhsE\",\"payload\":\"eyJjb21wdXRlcnMiOlsiMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMGEiLCIwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwYiJdLCJkZWNpc2lvbiI6InVzZSIsImV4cGlyZXNfYXRfbXMiOm51bGwsImdyYW50X2lkIjoiMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDEiLCJpc3N1ZXIiOiJ0b29sc2hlZCIsImtpbmQiOiJncmFudC1wYXlsb2FkL3YxIiwicmVwbGFjZXMiOltdLCJyb3dzIjpbeyJhY3Rpb25zIjpbeyJkZWZpbml0aW9uX2RpZ2VzdCI6IjYxYjNkYWQzZTQzOWE3NDI0NWY2OWNjYzYxM2JmOWU3YWYxYjk3MjAxNDM2MjJkMDFlMmMyY2MzMGJhNDQwMjYiLCJlZmZlY3QiOiJyZWFkIiwiaWQiOiJ0b29sLmxvb2siLCJsYWJlbCI6Ikxvb2sgYXQgdGhlIHRvb2wifSx7ImRlZmluaXRpb25fZGlnZXN0IjoiYzE4OGQ5NjM5OWM4OTI0NWQ5ZTEyOTY3MWE1MWZmYTM4NGU5MWZkYjc4Mjc1MzNkYzlmNmRmZDQ1OTg1ZTEwMiIsImVmZmVjdCI6ImNoYW5nZSIsImlkIjoidG9vbC51c2UiLCJsYWJlbCI6IlVzZSB0aGUgdG9vbCJ9XSwiaG9sZGVyIjp7ImFnZW50X2lkIjoiYWdlbnRfZXhhbXBsZSIsImtpbmQiOiJhZ2VudCJ9LCJzdWJqZWN0Ijp7ImlkIjoiQGV4YW1wbGUvaGFtbWVyIiwia2luZCI6InBhY2thZ2UifX1dfQ\"}"
+          },
+          "expected": {
+            "answers": [
+              {
+                "record_digest": "0fc34c711c168724fd8f17493aac481898137955c0ba14d24f770ce89d16d5d2",
+                "record_id": "00000000000000000000000000000001",
+                "state": "applied"
+              },
+              {
+                "record_digest": "00c07e446b8d00cf8546924c0361c81bd4aeef7440f4c8962e2567ac9b51b541",
+                "record_id": "00000000000000000000000000000002",
+                "state": "applied"
+              }
+            ],
+            "denied": {
+              "look at the hammer": null,
+              "open the folder": null,
+              "use the hammer": "00000000000000000000000000000002",
+              "use the hammer, in no known project": "00000000000000000000000000000002",
+              "use the saw": null
+            },
+            "denies": [
+              {
+                "digest": "00c07e446b8d00cf8546924c0361c81bd4aeef7440f4c8962e2567ac9b51b541",
+                "id": "00000000000000000000000000000002",
+                "payload": {
+                  "computers": "fleet",
+                  "deny_id": "00000000000000000000000000000002",
+                  "issuer": "toolshed",
+                  "kind": "deny-payload/v1",
+                  "rows": [
+                    {
+                      "actions": [
+                        {
+                          "id": "tool.use",
+                          "label": "Use the tool"
+                        }
+                      ],
+                      "holder": {
+                        "kind": "every_agent"
+                      },
+                      "subject": {
+                        "id": "@example/hammer",
+                        "kind": "package"
+                      }
+                    }
+                  ]
+                }
+              }
+            ],
+            "rows": [
+              {
+                "actions": [
+                  {
+                    "definition_digest": "61b3dad3e439a74245f69ccc613bf9e7af1b9720143622d01e2c2cc30ba44026",
+                    "effect": "read",
+                    "id": "tool.look",
+                    "label": "Look at the tool"
+                  },
+                  {
+                    "definition_digest": "c188d96399c89245d9e129671a51ffa384e91fdb7827533dc9f6dfd45985e102",
+                    "effect": "change",
+                    "id": "tool.use",
+                    "label": "Use the tool"
+                  }
+                ],
+                "expires_at_ms": null,
+                "grants": [
+                  {
+                    "digest": "0fc34c711c168724fd8f17493aac481898137955c0ba14d24f770ce89d16d5d2",
+                    "id": "00000000000000000000000000000001"
+                  }
+                ],
+                "holder": {
+                  "agent_id": "agent_example",
+                  "kind": "agent"
+                },
+                "paused": false,
+                "row_key": "agent:agent_example|package:@example/hammer|*",
+                "subject": {
+                  "id": "@example/hammer",
+                  "kind": "package"
+                }
+              }
+            ],
+            "to_sign": [],
+            "unread_denies": []
+          },
+          "expected_waiting": []
+        }
+      ]
+    },
+    {
+      "name": "a lift that came before its deny",
+      "caught_up": true,
+      "steps": [
+        {
+          "call": {
+            "deliver": "{\"record\":{\"computers\":\"fleet\",\"fleet_id\":\"fleet-one\",\"id\":\"00000000000000000000000000000003\",\"issued_at_ms\":1800000000000,\"issuer\":\"toolshed\",\"kind\":\"fleet-deny-lift/v1\",\"lifts\":[{\"deny_digest\":\"00c07e446b8d00cf8546924c0361c81bd4aeef7440f4c8962e2567ac9b51b541\",\"deny_id\":\"00000000000000000000000000000002\"}]},\"signer\":{\"key\":\"device\",\"fingerprint\":\"c8f193e678e762f9c4b28fc9e11a6e43d5cd792d2e1e376e56b80a76f22744ac\"},\"signature\":\"MEQCIBDpstGQK4peUS3csCAMi9WDJ_q6xVGsVeMjNrgvHkBoAiABSxGsWZ9Ho6MGCEonYCFoTqzst2twrnWmqqTYsC3-Jw\"}"
+          },
+          "expected": {
+            "answers": [
+              {
+                "reason": "deny_unknown",
+                "record_digest": "2488f791f21fda3d758b31bc2def3bc6b02859fbc001848a92363bdfb3a22d51",
+                "record_id": "00000000000000000000000000000003",
+                "state": "waiting"
+              }
+            ],
+            "denied": {
+              "look at the hammer": null,
+              "open the folder": null,
+              "use the hammer": null,
+              "use the hammer, in no known project": null,
+              "use the saw": null
+            },
+            "denies": [],
+            "rows": [],
+            "to_sign": [],
+            "unread_denies": []
+          },
+          "expected_waiting": []
+        },
+        {
+          "call": {
+            "deliver": "{\"record\":{\"computers\":\"fleet\",\"fleet_id\":\"fleet-one\",\"id\":\"00000000000000000000000000000002\",\"issued_at_ms\":1799999999002,\"issuer\":\"toolshed\",\"kind\":\"fleet-deny/v1\",\"payload_digest\":\"942b358363fb29d40e1d4082aa34e7e77d18824dc31c8571e7129495f31c64b9\"},\"signer\":{\"key\":\"device\",\"fingerprint\":\"c8f193e678e762f9c4b28fc9e11a6e43d5cd792d2e1e376e56b80a76f22744ac\"},\"signature\":\"MEQCIBCm5YFcX59d0v_fJfEXrpJg4NtZONWZZbs4DZzt4IhuAiBtQJBrpFtXyY5gFyKs7OpG0nHyTtFhTQA-0bY0UBlNsA\",\"payload\":\"eyJjb21wdXRlcnMiOiJmbGVldCIsImRlbnlfaWQiOiIwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMiIsImlzc3VlciI6InRvb2xzaGVkIiwia2luZCI6ImRlbnktcGF5bG9hZC92MSIsInJvd3MiOlt7ImFjdGlvbnMiOlt7ImlkIjoidG9vbC51c2UiLCJsYWJlbCI6IlVzZSB0aGUgdG9vbCJ9XSwiaG9sZGVyIjp7ImtpbmQiOiJldmVyeV9hZ2VudCJ9LCJzdWJqZWN0Ijp7ImlkIjoiQGV4YW1wbGUvaGFtbWVyIiwia2luZCI6InBhY2thZ2UifX1dfQ\"}"
+          },
+          "expected": {
+            "answers": [
+              {
+                "record_digest": "00c07e446b8d00cf8546924c0361c81bd4aeef7440f4c8962e2567ac9b51b541",
+                "record_id": "00000000000000000000000000000002",
+                "state": "removed"
+              },
+              {
+                "record_digest": "2488f791f21fda3d758b31bc2def3bc6b02859fbc001848a92363bdfb3a22d51",
+                "record_id": "00000000000000000000000000000003",
+                "state": "applied"
+              }
+            ],
+            "denied": {
+              "look at the hammer": null,
+              "open the folder": null,
+              "use the hammer": null,
+              "use the hammer, in no known project": null,
+              "use the saw": null
+            },
+            "denies": [],
+            "rows": [],
+            "to_sign": [],
+            "unread_denies": []
+          },
+          "expected_waiting": []
+        }
+      ]
+    },
+    {
+      "name": "after a lift, a new deny forbids the same again, and the old one stays lifted",
+      "caught_up": true,
+      "steps": [
+        {
+          "call": {
+            "deliver": "{\"record\":{\"computers\":\"fleet\",\"fleet_id\":\"fleet-one\",\"id\":\"00000000000000000000000000000002\",\"issued_at_ms\":1799999999002,\"issuer\":\"toolshed\",\"kind\":\"fleet-deny/v1\",\"payload_digest\":\"942b358363fb29d40e1d4082aa34e7e77d18824dc31c8571e7129495f31c64b9\"},\"signer\":{\"key\":\"device\",\"fingerprint\":\"c8f193e678e762f9c4b28fc9e11a6e43d5cd792d2e1e376e56b80a76f22744ac\"},\"signature\":\"MEQCIBCm5YFcX59d0v_fJfEXrpJg4NtZONWZZbs4DZzt4IhuAiBtQJBrpFtXyY5gFyKs7OpG0nHyTtFhTQA-0bY0UBlNsA\",\"payload\":\"eyJjb21wdXRlcnMiOiJmbGVldCIsImRlbnlfaWQiOiIwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMiIsImlzc3VlciI6InRvb2xzaGVkIiwia2luZCI6ImRlbnktcGF5bG9hZC92MSIsInJvd3MiOlt7ImFjdGlvbnMiOlt7ImlkIjoidG9vbC51c2UiLCJsYWJlbCI6IlVzZSB0aGUgdG9vbCJ9XSwiaG9sZGVyIjp7ImtpbmQiOiJldmVyeV9hZ2VudCJ9LCJzdWJqZWN0Ijp7ImlkIjoiQGV4YW1wbGUvaGFtbWVyIiwia2luZCI6InBhY2thZ2UifX1dfQ\"}"
+          },
+          "expected": {
+            "answers": [
+              {
+                "record_digest": "00c07e446b8d00cf8546924c0361c81bd4aeef7440f4c8962e2567ac9b51b541",
+                "record_id": "00000000000000000000000000000002",
+                "state": "applied"
+              }
+            ],
+            "denied": {
+              "look at the hammer": null,
+              "open the folder": null,
+              "use the hammer": "00000000000000000000000000000002",
+              "use the hammer, in no known project": "00000000000000000000000000000002",
+              "use the saw": null
+            },
+            "denies": [
+              {
+                "digest": "00c07e446b8d00cf8546924c0361c81bd4aeef7440f4c8962e2567ac9b51b541",
+                "id": "00000000000000000000000000000002",
+                "payload": {
+                  "computers": "fleet",
+                  "deny_id": "00000000000000000000000000000002",
+                  "issuer": "toolshed",
+                  "kind": "deny-payload/v1",
+                  "rows": [
+                    {
+                      "actions": [
+                        {
+                          "id": "tool.use",
+                          "label": "Use the tool"
+                        }
+                      ],
+                      "holder": {
+                        "kind": "every_agent"
+                      },
+                      "subject": {
+                        "id": "@example/hammer",
+                        "kind": "package"
+                      }
+                    }
+                  ]
+                }
+              }
+            ],
+            "rows": [],
+            "to_sign": [],
+            "unread_denies": []
+          },
+          "expected_waiting": []
+        },
+        {
+          "call": {
+            "deliver": "{\"record\":{\"computers\":\"fleet\",\"fleet_id\":\"fleet-one\",\"id\":\"00000000000000000000000000000003\",\"issued_at_ms\":1800000000000,\"issuer\":\"toolshed\",\"kind\":\"fleet-deny-lift/v1\",\"lifts\":[{\"deny_digest\":\"00c07e446b8d00cf8546924c0361c81bd4aeef7440f4c8962e2567ac9b51b541\",\"deny_id\":\"00000000000000000000000000000002\"}]},\"signer\":{\"key\":\"device\",\"fingerprint\":\"c8f193e678e762f9c4b28fc9e11a6e43d5cd792d2e1e376e56b80a76f22744ac\"},\"signature\":\"MEQCIBDpstGQK4peUS3csCAMi9WDJ_q6xVGsVeMjNrgvHkBoAiABSxGsWZ9Ho6MGCEonYCFoTqzst2twrnWmqqTYsC3-Jw\"}"
+          },
+          "expected": {
+            "answers": [
+              {
+                "record_digest": "00c07e446b8d00cf8546924c0361c81bd4aeef7440f4c8962e2567ac9b51b541",
+                "record_id": "00000000000000000000000000000002",
+                "state": "removed"
+              },
+              {
+                "record_digest": "2488f791f21fda3d758b31bc2def3bc6b02859fbc001848a92363bdfb3a22d51",
+                "record_id": "00000000000000000000000000000003",
+                "state": "applied"
+              }
+            ],
+            "denied": {
+              "look at the hammer": null,
+              "open the folder": null,
+              "use the hammer": null,
+              "use the hammer, in no known project": null,
+              "use the saw": null
+            },
+            "denies": [],
+            "rows": [],
+            "to_sign": [],
+            "unread_denies": []
+          },
+          "expected_waiting": []
+        },
+        {
+          "call": {
+            "deliver": "{\"record\":{\"computers\":\"fleet\",\"fleet_id\":\"fleet-one\",\"id\":\"00000000000000000000000000000004\",\"issued_at_ms\":1799999999004,\"issuer\":\"toolshed\",\"kind\":\"fleet-deny/v1\",\"payload_digest\":\"f9b701bd74e41559faf52041802fe56b59fed0ae1efdf7c68d5d9f76b6dc9bf0\"},\"signer\":{\"key\":\"device\",\"fingerprint\":\"c8f193e678e762f9c4b28fc9e11a6e43d5cd792d2e1e376e56b80a76f22744ac\"},\"signature\":\"MEUCIQDTHwK1nq17Fuu_HCEeoA76c7vxi4hfAs9-ap28ePozqwIgLZPwafLZev5WS-3Y6sKSzNGuLs4u2-MTG3Xh7e5-1UQ\",\"payload\":\"eyJjb21wdXRlcnMiOiJmbGVldCIsImRlbnlfaWQiOiIwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwNCIsImlzc3VlciI6InRvb2xzaGVkIiwia2luZCI6ImRlbnktcGF5bG9hZC92MSIsInJvd3MiOlt7ImFjdGlvbnMiOlt7ImlkIjoidG9vbC51c2UiLCJsYWJlbCI6IlVzZSB0aGUgdG9vbCJ9XSwiaG9sZGVyIjp7ImtpbmQiOiJldmVyeV9hZ2VudCJ9LCJzdWJqZWN0Ijp7ImlkIjoiQGV4YW1wbGUvaGFtbWVyIiwia2luZCI6InBhY2thZ2UifX1dfQ\"}"
+          },
+          "expected": {
+            "answers": [
+              {
+                "record_digest": "00c07e446b8d00cf8546924c0361c81bd4aeef7440f4c8962e2567ac9b51b541",
+                "record_id": "00000000000000000000000000000002",
+                "state": "removed"
+              },
+              {
+                "record_digest": "2488f791f21fda3d758b31bc2def3bc6b02859fbc001848a92363bdfb3a22d51",
+                "record_id": "00000000000000000000000000000003",
+                "state": "applied"
+              },
+              {
+                "record_digest": "a86d9482030ee2a9dd856cbbf24c80dbed0e4bbe2c39138d514576128bfbbb68",
+                "record_id": "00000000000000000000000000000004",
+                "state": "applied"
+              }
+            ],
+            "denied": {
+              "look at the hammer": null,
+              "open the folder": null,
+              "use the hammer": "00000000000000000000000000000004",
+              "use the hammer, in no known project": "00000000000000000000000000000004",
+              "use the saw": null
+            },
+            "denies": [
+              {
+                "digest": "a86d9482030ee2a9dd856cbbf24c80dbed0e4bbe2c39138d514576128bfbbb68",
+                "id": "00000000000000000000000000000004",
+                "payload": {
+                  "computers": "fleet",
+                  "deny_id": "00000000000000000000000000000004",
+                  "issuer": "toolshed",
+                  "kind": "deny-payload/v1",
+                  "rows": [
+                    {
+                      "actions": [
+                        {
+                          "id": "tool.use",
+                          "label": "Use the tool"
+                        }
+                      ],
+                      "holder": {
+                        "kind": "every_agent"
+                      },
+                      "subject": {
+                        "id": "@example/hammer",
+                        "kind": "package"
+                      }
+                    }
+                  ]
+                }
+              }
+            ],
+            "rows": [],
+            "to_sign": [],
+            "unread_denies": []
+          },
+          "expected_waiting": []
+        },
+        {
+          "call": {
+            "deliver": "{\"record\":{\"computers\":\"fleet\",\"fleet_id\":\"fleet-one\",\"id\":\"00000000000000000000000000000002\",\"issued_at_ms\":1799999999002,\"issuer\":\"toolshed\",\"kind\":\"fleet-deny/v1\",\"payload_digest\":\"942b358363fb29d40e1d4082aa34e7e77d18824dc31c8571e7129495f31c64b9\"},\"signer\":{\"key\":\"device\",\"fingerprint\":\"c8f193e678e762f9c4b28fc9e11a6e43d5cd792d2e1e376e56b80a76f22744ac\"},\"signature\":\"MEQCIBCm5YFcX59d0v_fJfEXrpJg4NtZONWZZbs4DZzt4IhuAiBtQJBrpFtXyY5gFyKs7OpG0nHyTtFhTQA-0bY0UBlNsA\",\"payload\":\"eyJjb21wdXRlcnMiOiJmbGVldCIsImRlbnlfaWQiOiIwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMiIsImlzc3VlciI6InRvb2xzaGVkIiwia2luZCI6ImRlbnktcGF5bG9hZC92MSIsInJvd3MiOlt7ImFjdGlvbnMiOlt7ImlkIjoidG9vbC51c2UiLCJsYWJlbCI6IlVzZSB0aGUgdG9vbCJ9XSwiaG9sZGVyIjp7ImtpbmQiOiJldmVyeV9hZ2VudCJ9LCJzdWJqZWN0Ijp7ImlkIjoiQGV4YW1wbGUvaGFtbWVyIiwia2luZCI6InBhY2thZ2UifX1dfQ\"}"
+          },
+          "expected": {
+            "answers": [
+              {
+                "record_digest": "00c07e446b8d00cf8546924c0361c81bd4aeef7440f4c8962e2567ac9b51b541",
+                "record_id": "00000000000000000000000000000002",
+                "state": "removed"
+              },
+              {
+                "record_digest": "2488f791f21fda3d758b31bc2def3bc6b02859fbc001848a92363bdfb3a22d51",
+                "record_id": "00000000000000000000000000000003",
+                "state": "applied"
+              },
+              {
+                "record_digest": "a86d9482030ee2a9dd856cbbf24c80dbed0e4bbe2c39138d514576128bfbbb68",
+                "record_id": "00000000000000000000000000000004",
+                "state": "applied"
+              }
+            ],
+            "denied": {
+              "look at the hammer": null,
+              "open the folder": null,
+              "use the hammer": "00000000000000000000000000000004",
+              "use the hammer, in no known project": "00000000000000000000000000000004",
+              "use the saw": null
+            },
+            "denies": [
+              {
+                "digest": "a86d9482030ee2a9dd856cbbf24c80dbed0e4bbe2c39138d514576128bfbbb68",
+                "id": "00000000000000000000000000000004",
+                "payload": {
+                  "computers": "fleet",
+                  "deny_id": "00000000000000000000000000000004",
+                  "issuer": "toolshed",
+                  "kind": "deny-payload/v1",
+                  "rows": [
+                    {
+                      "actions": [
+                        {
+                          "id": "tool.use",
+                          "label": "Use the tool"
+                        }
+                      ],
+                      "holder": {
+                        "kind": "every_agent"
+                      },
+                      "subject": {
+                        "id": "@example/hammer",
+                        "kind": "package"
+                      }
+                    }
+                  ]
+                }
+              }
+            ],
+            "rows": [],
+            "to_sign": [],
+            "unread_denies": []
+          },
+          "expected_waiting": []
+        }
+      ]
+    },
+    {
+      "name": "a lift that is dated before the deny, and one that names another digest",
+      "caught_up": true,
+      "steps": [
+        {
+          "call": {
+            "deliver": "{\"record\":{\"computers\":\"fleet\",\"fleet_id\":\"fleet-one\",\"id\":\"00000000000000000000000000000002\",\"issued_at_ms\":1799999999002,\"issuer\":\"toolshed\",\"kind\":\"fleet-deny/v1\",\"payload_digest\":\"942b358363fb29d40e1d4082aa34e7e77d18824dc31c8571e7129495f31c64b9\"},\"signer\":{\"key\":\"device\",\"fingerprint\":\"c8f193e678e762f9c4b28fc9e11a6e43d5cd792d2e1e376e56b80a76f22744ac\"},\"signature\":\"MEQCIBCm5YFcX59d0v_fJfEXrpJg4NtZONWZZbs4DZzt4IhuAiBtQJBrpFtXyY5gFyKs7OpG0nHyTtFhTQA-0bY0UBlNsA\",\"payload\":\"eyJjb21wdXRlcnMiOiJmbGVldCIsImRlbnlfaWQiOiIwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMiIsImlzc3VlciI6InRvb2xzaGVkIiwia2luZCI6ImRlbnktcGF5bG9hZC92MSIsInJvd3MiOlt7ImFjdGlvbnMiOlt7ImlkIjoidG9vbC51c2UiLCJsYWJlbCI6IlVzZSB0aGUgdG9vbCJ9XSwiaG9sZGVyIjp7ImtpbmQiOiJldmVyeV9hZ2VudCJ9LCJzdWJqZWN0Ijp7ImlkIjoiQGV4YW1wbGUvaGFtbWVyIiwia2luZCI6InBhY2thZ2UifX1dfQ\"}"
+          },
+          "expected": {
+            "answers": [
+              {
+                "record_digest": "00c07e446b8d00cf8546924c0361c81bd4aeef7440f4c8962e2567ac9b51b541",
+                "record_id": "00000000000000000000000000000002",
+                "state": "applied"
+              }
+            ],
+            "denied": {
+              "look at the hammer": null,
+              "open the folder": null,
+              "use the hammer": "00000000000000000000000000000002",
+              "use the hammer, in no known project": "00000000000000000000000000000002",
+              "use the saw": null
+            },
+            "denies": [
+              {
+                "digest": "00c07e446b8d00cf8546924c0361c81bd4aeef7440f4c8962e2567ac9b51b541",
+                "id": "00000000000000000000000000000002",
+                "payload": {
+                  "computers": "fleet",
+                  "deny_id": "00000000000000000000000000000002",
+                  "issuer": "toolshed",
+                  "kind": "deny-payload/v1",
+                  "rows": [
+                    {
+                      "actions": [
+                        {
+                          "id": "tool.use",
+                          "label": "Use the tool"
+                        }
+                      ],
+                      "holder": {
+                        "kind": "every_agent"
+                      },
+                      "subject": {
+                        "id": "@example/hammer",
+                        "kind": "package"
+                      }
+                    }
+                  ]
+                }
+              }
+            ],
+            "rows": [],
+            "to_sign": [],
+            "unread_denies": []
+          },
+          "expected_waiting": []
+        },
+        {
+          "call": {
+            "deliver": "{\"record\":{\"computers\":\"fleet\",\"fleet_id\":\"fleet-one\",\"id\":\"00000000000000000000000000000003\",\"issued_at_ms\":1799999999001,\"issuer\":\"toolshed\",\"kind\":\"fleet-deny-lift/v1\",\"lifts\":[{\"deny_digest\":\"00c07e446b8d00cf8546924c0361c81bd4aeef7440f4c8962e2567ac9b51b541\",\"deny_id\":\"00000000000000000000000000000002\"}]},\"signer\":{\"key\":\"device\",\"fingerprint\":\"c8f193e678e762f9c4b28fc9e11a6e43d5cd792d2e1e376e56b80a76f22744ac\"},\"signature\":\"MEUCICcbFvAaYPl6vuE2TrpLIz18vtMdSskuXq8tdr16HF7kAiEA4DUaYv2YLh0g8QnJzoElnsOrNU0SinqbmTPKCZ87nYI\"}"
+          },
+          "expected": {
+            "answers": [
+              {
+                "record_digest": "00c07e446b8d00cf8546924c0361c81bd4aeef7440f4c8962e2567ac9b51b541",
+                "record_id": "00000000000000000000000000000002",
+                "state": "applied"
+              },
+              {
+                "record_digest": "5d8ea1f6cb9e63233e6f97577fcd628aecb020a0db96b24e93b0b9ef5dd7ea7d",
+                "record_id": "00000000000000000000000000000003",
+                "state": "applied"
+              }
+            ],
+            "denied": {
+              "look at the hammer": null,
+              "open the folder": null,
+              "use the hammer": "00000000000000000000000000000002",
+              "use the hammer, in no known project": "00000000000000000000000000000002",
+              "use the saw": null
+            },
+            "denies": [
+              {
+                "digest": "00c07e446b8d00cf8546924c0361c81bd4aeef7440f4c8962e2567ac9b51b541",
+                "id": "00000000000000000000000000000002",
+                "payload": {
+                  "computers": "fleet",
+                  "deny_id": "00000000000000000000000000000002",
+                  "issuer": "toolshed",
+                  "kind": "deny-payload/v1",
+                  "rows": [
+                    {
+                      "actions": [
+                        {
+                          "id": "tool.use",
+                          "label": "Use the tool"
+                        }
+                      ],
+                      "holder": {
+                        "kind": "every_agent"
+                      },
+                      "subject": {
+                        "id": "@example/hammer",
+                        "kind": "package"
+                      }
+                    }
+                  ]
+                }
+              }
+            ],
+            "rows": [],
+            "to_sign": [],
+            "unread_denies": []
+          },
+          "expected_waiting": []
+        },
+        {
+          "call": {
+            "deliver": "{\"record\":{\"computers\":\"fleet\",\"fleet_id\":\"fleet-one\",\"id\":\"00000000000000000000000000000004\",\"issued_at_ms\":1800000000000,\"issuer\":\"toolshed\",\"kind\":\"fleet-deny-lift/v1\",\"lifts\":[{\"deny_digest\":\"67679dca50ad09dc22dd5bb698a17a2081620a7ae11d17662d6b44ab91cb13eb\",\"deny_id\":\"00000000000000000000000000000002\"}]},\"signer\":{\"key\":\"device\",\"fingerprint\":\"c8f193e678e762f9c4b28fc9e11a6e43d5cd792d2e1e376e56b80a76f22744ac\"},\"signature\":\"MEUCIQChACKr2Cwkvk8b-DeAnKzswyrBV-ZVNcRLrIB1OTuNNwIgLceiIkBg4FuZisB7V7HCX2gTxGU_cFUb9SwTOdxJuQo\"}"
+          },
+          "expected": {
+            "answers": [
+              {
+                "record_digest": "00c07e446b8d00cf8546924c0361c81bd4aeef7440f4c8962e2567ac9b51b541",
+                "record_id": "00000000000000000000000000000002",
+                "state": "applied"
+              },
+              {
+                "record_digest": "5d8ea1f6cb9e63233e6f97577fcd628aecb020a0db96b24e93b0b9ef5dd7ea7d",
+                "record_id": "00000000000000000000000000000003",
+                "state": "applied"
+              },
+              {
+                "reason": "deny_unknown",
+                "record_digest": "e3e9781bc3c96e706040f15df52fcc9aa38f7da9945578a6697c076a0a2bb423",
+                "record_id": "00000000000000000000000000000004",
+                "state": "waiting"
+              }
+            ],
+            "denied": {
+              "look at the hammer": null,
+              "open the folder": null,
+              "use the hammer": "00000000000000000000000000000002",
+              "use the hammer, in no known project": "00000000000000000000000000000002",
+              "use the saw": null
+            },
+            "denies": [
+              {
+                "digest": "00c07e446b8d00cf8546924c0361c81bd4aeef7440f4c8962e2567ac9b51b541",
+                "id": "00000000000000000000000000000002",
+                "payload": {
+                  "computers": "fleet",
+                  "deny_id": "00000000000000000000000000000002",
+                  "issuer": "toolshed",
+                  "kind": "deny-payload/v1",
+                  "rows": [
+                    {
+                      "actions": [
+                        {
+                          "id": "tool.use",
+                          "label": "Use the tool"
+                        }
+                      ],
+                      "holder": {
+                        "kind": "every_agent"
+                      },
+                      "subject": {
+                        "id": "@example/hammer",
+                        "kind": "package"
+                      }
+                    }
+                  ]
+                }
+              }
+            ],
+            "rows": [],
+            "to_sign": [],
+            "unread_denies": []
+          },
+          "expected_waiting": []
+        }
+      ]
+    },
+    {
+      "name": "a lift from a device that turns out to have been removed before",
+      "caught_up": true,
+      "steps": [
+        {
+          "call": {
+            "deliver": "{\"record\":{\"computers\":\"fleet\",\"fleet_id\":\"fleet-one\",\"id\":\"00000000000000000000000000000002\",\"issued_at_ms\":1799999999002,\"issuer\":\"toolshed\",\"kind\":\"fleet-deny/v1\",\"payload_digest\":\"942b358363fb29d40e1d4082aa34e7e77d18824dc31c8571e7129495f31c64b9\"},\"signer\":{\"key\":\"computer\",\"box_id\":\"0000000000000000000000000000000a\"},\"signature\":\"mm3Vl1wAfDOmjMDvL37wpS5Pu3ca0ufacd-UMlLe9u6KbuzfijXQK1tekKBv_YHuL4ZaBWMlhxgOgbF1RFFSCw\",\"payload\":\"eyJjb21wdXRlcnMiOiJmbGVldCIsImRlbnlfaWQiOiIwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMiIsImlzc3VlciI6InRvb2xzaGVkIiwia2luZCI6ImRlbnktcGF5bG9hZC92MSIsInJvd3MiOlt7ImFjdGlvbnMiOlt7ImlkIjoidG9vbC51c2UiLCJsYWJlbCI6IlVzZSB0aGUgdG9vbCJ9XSwiaG9sZGVyIjp7ImtpbmQiOiJldmVyeV9hZ2VudCJ9LCJzdWJqZWN0Ijp7ImlkIjoiQGV4YW1wbGUvaGFtbWVyIiwia2luZCI6InBhY2thZ2UifX1dfQ\"}"
+          },
+          "expected": {
+            "answers": [
+              {
+                "record_digest": "00c07e446b8d00cf8546924c0361c81bd4aeef7440f4c8962e2567ac9b51b541",
+                "record_id": "00000000000000000000000000000002",
+                "state": "applied"
+              }
+            ],
+            "denied": {
+              "look at the hammer": null,
+              "open the folder": null,
+              "use the hammer": "00000000000000000000000000000002",
+              "use the hammer, in no known project": "00000000000000000000000000000002",
+              "use the saw": null
+            },
+            "denies": [
+              {
+                "digest": "00c07e446b8d00cf8546924c0361c81bd4aeef7440f4c8962e2567ac9b51b541",
+                "id": "00000000000000000000000000000002",
+                "payload": {
+                  "computers": "fleet",
+                  "deny_id": "00000000000000000000000000000002",
+                  "issuer": "toolshed",
+                  "kind": "deny-payload/v1",
+                  "rows": [
+                    {
+                      "actions": [
+                        {
+                          "id": "tool.use",
+                          "label": "Use the tool"
+                        }
+                      ],
+                      "holder": {
+                        "kind": "every_agent"
+                      },
+                      "subject": {
+                        "id": "@example/hammer",
+                        "kind": "package"
+                      }
+                    }
+                  ]
+                }
+              }
+            ],
+            "rows": [],
+            "to_sign": [],
+            "unread_denies": []
+          },
+          "expected_waiting": []
+        },
+        {
+          "call": {
+            "deliver": "{\"record\":{\"computers\":\"fleet\",\"fleet_id\":\"fleet-one\",\"id\":\"00000000000000000000000000000003\",\"issued_at_ms\":1800000000000,\"issuer\":\"toolshed\",\"kind\":\"fleet-deny-lift/v1\",\"lifts\":[{\"deny_digest\":\"00c07e446b8d00cf8546924c0361c81bd4aeef7440f4c8962e2567ac9b51b541\",\"deny_id\":\"00000000000000000000000000000002\"}]},\"signer\":{\"key\":\"device\",\"fingerprint\":\"c8f193e678e762f9c4b28fc9e11a6e43d5cd792d2e1e376e56b80a76f22744ac\"},\"signature\":\"MEQCIBDpstGQK4peUS3csCAMi9WDJ_q6xVGsVeMjNrgvHkBoAiABSxGsWZ9Ho6MGCEonYCFoTqzst2twrnWmqqTYsC3-Jw\"}"
+          },
+          "expected": {
+            "answers": [
+              {
+                "record_digest": "00c07e446b8d00cf8546924c0361c81bd4aeef7440f4c8962e2567ac9b51b541",
+                "record_id": "00000000000000000000000000000002",
+                "state": "removed"
+              },
+              {
+                "record_digest": "2488f791f21fda3d758b31bc2def3bc6b02859fbc001848a92363bdfb3a22d51",
+                "record_id": "00000000000000000000000000000003",
+                "state": "applied"
+              }
+            ],
+            "denied": {
+              "look at the hammer": null,
+              "open the folder": null,
+              "use the hammer": null,
+              "use the hammer, in no known project": null,
+              "use the saw": null
+            },
+            "denies": [],
+            "rows": [],
+            "to_sign": [],
+            "unread_denies": []
+          },
+          "expected_waiting": []
+        },
+        {
+          "call": "recheck",
+          "removed": {
+            "c8f193e678e762f9c4b28fc9e11a6e43d5cd792d2e1e376e56b80a76f22744ac": 1800000000000
+          },
+          "expected": {
+            "answers": [
+              {
+                "record_digest": "00c07e446b8d00cf8546924c0361c81bd4aeef7440f4c8962e2567ac9b51b541",
+                "record_id": "00000000000000000000000000000002",
+                "state": "applied"
+              },
+              {
+                "reason": "signer_unknown",
+                "record_digest": "2488f791f21fda3d758b31bc2def3bc6b02859fbc001848a92363bdfb3a22d51",
+                "record_id": "00000000000000000000000000000003",
+                "state": "waiting"
+              }
+            ],
+            "denied": {
+              "look at the hammer": null,
+              "open the folder": null,
+              "use the hammer": "00000000000000000000000000000002",
+              "use the hammer, in no known project": "00000000000000000000000000000002",
+              "use the saw": null
+            },
+            "denies": [
+              {
+                "digest": "00c07e446b8d00cf8546924c0361c81bd4aeef7440f4c8962e2567ac9b51b541",
+                "id": "00000000000000000000000000000002",
+                "payload": {
+                  "computers": "fleet",
+                  "deny_id": "00000000000000000000000000000002",
+                  "issuer": "toolshed",
+                  "kind": "deny-payload/v1",
+                  "rows": [
+                    {
+                      "actions": [
+                        {
+                          "id": "tool.use",
+                          "label": "Use the tool"
+                        }
+                      ],
+                      "holder": {
+                        "kind": "every_agent"
+                      },
+                      "subject": {
+                        "id": "@example/hammer",
+                        "kind": "package"
+                      }
+                    }
+                  ]
+                }
+              }
+            ],
+            "rows": [],
+            "to_sign": [],
+            "unread_denies": []
+          },
+          "expected_waiting": []
+        }
+      ]
+    },
+    {
+      "name": "a lift from before the removal of its device goes on",
+      "caught_up": true,
+      "steps": [
+        {
+          "call": {
+            "deliver": "{\"record\":{\"computers\":\"fleet\",\"fleet_id\":\"fleet-one\",\"id\":\"00000000000000000000000000000002\",\"issued_at_ms\":1799999999002,\"issuer\":\"toolshed\",\"kind\":\"fleet-deny/v1\",\"payload_digest\":\"942b358363fb29d40e1d4082aa34e7e77d18824dc31c8571e7129495f31c64b9\"},\"signer\":{\"key\":\"computer\",\"box_id\":\"0000000000000000000000000000000a\"},\"signature\":\"mm3Vl1wAfDOmjMDvL37wpS5Pu3ca0ufacd-UMlLe9u6KbuzfijXQK1tekKBv_YHuL4ZaBWMlhxgOgbF1RFFSCw\",\"payload\":\"eyJjb21wdXRlcnMiOiJmbGVldCIsImRlbnlfaWQiOiIwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMiIsImlzc3VlciI6InRvb2xzaGVkIiwia2luZCI6ImRlbnktcGF5bG9hZC92MSIsInJvd3MiOlt7ImFjdGlvbnMiOlt7ImlkIjoidG9vbC51c2UiLCJsYWJlbCI6IlVzZSB0aGUgdG9vbCJ9XSwiaG9sZGVyIjp7ImtpbmQiOiJldmVyeV9hZ2VudCJ9LCJzdWJqZWN0Ijp7ImlkIjoiQGV4YW1wbGUvaGFtbWVyIiwia2luZCI6InBhY2thZ2UifX1dfQ\"}"
+          },
+          "expected": {
+            "answers": [
+              {
+                "record_digest": "00c07e446b8d00cf8546924c0361c81bd4aeef7440f4c8962e2567ac9b51b541",
+                "record_id": "00000000000000000000000000000002",
+                "state": "applied"
+              }
+            ],
+            "denied": {
+              "look at the hammer": null,
+              "open the folder": null,
+              "use the hammer": "00000000000000000000000000000002",
+              "use the hammer, in no known project": "00000000000000000000000000000002",
+              "use the saw": null
+            },
+            "denies": [
+              {
+                "digest": "00c07e446b8d00cf8546924c0361c81bd4aeef7440f4c8962e2567ac9b51b541",
+                "id": "00000000000000000000000000000002",
+                "payload": {
+                  "computers": "fleet",
+                  "deny_id": "00000000000000000000000000000002",
+                  "issuer": "toolshed",
+                  "kind": "deny-payload/v1",
+                  "rows": [
+                    {
+                      "actions": [
+                        {
+                          "id": "tool.use",
+                          "label": "Use the tool"
+                        }
+                      ],
+                      "holder": {
+                        "kind": "every_agent"
+                      },
+                      "subject": {
+                        "id": "@example/hammer",
+                        "kind": "package"
+                      }
+                    }
+                  ]
+                }
+              }
+            ],
+            "rows": [],
+            "to_sign": [],
+            "unread_denies": []
+          },
+          "expected_waiting": []
+        },
+        {
+          "call": {
+            "deliver": "{\"record\":{\"computers\":\"fleet\",\"fleet_id\":\"fleet-one\",\"id\":\"00000000000000000000000000000003\",\"issued_at_ms\":1800000000000,\"issuer\":\"toolshed\",\"kind\":\"fleet-deny-lift/v1\",\"lifts\":[{\"deny_digest\":\"00c07e446b8d00cf8546924c0361c81bd4aeef7440f4c8962e2567ac9b51b541\",\"deny_id\":\"00000000000000000000000000000002\"}]},\"signer\":{\"key\":\"device\",\"fingerprint\":\"c8f193e678e762f9c4b28fc9e11a6e43d5cd792d2e1e376e56b80a76f22744ac\"},\"signature\":\"MEQCIBDpstGQK4peUS3csCAMi9WDJ_q6xVGsVeMjNrgvHkBoAiABSxGsWZ9Ho6MGCEonYCFoTqzst2twrnWmqqTYsC3-Jw\"}"
+          },
+          "expected": {
+            "answers": [
+              {
+                "record_digest": "00c07e446b8d00cf8546924c0361c81bd4aeef7440f4c8962e2567ac9b51b541",
+                "record_id": "00000000000000000000000000000002",
+                "state": "removed"
+              },
+              {
+                "record_digest": "2488f791f21fda3d758b31bc2def3bc6b02859fbc001848a92363bdfb3a22d51",
+                "record_id": "00000000000000000000000000000003",
+                "state": "applied"
+              }
+            ],
+            "denied": {
+              "look at the hammer": null,
+              "open the folder": null,
+              "use the hammer": null,
+              "use the hammer, in no known project": null,
+              "use the saw": null
+            },
+            "denies": [],
+            "rows": [],
+            "to_sign": [],
+            "unread_denies": []
+          },
+          "expected_waiting": []
+        },
+        {
+          "call": "recheck",
+          "removed": {
+            "c8f193e678e762f9c4b28fc9e11a6e43d5cd792d2e1e376e56b80a76f22744ac": 1800000000001
+          },
+          "expected": {
+            "answers": [
+              {
+                "record_digest": "00c07e446b8d00cf8546924c0361c81bd4aeef7440f4c8962e2567ac9b51b541",
+                "record_id": "00000000000000000000000000000002",
+                "state": "removed"
+              },
+              {
+                "record_digest": "2488f791f21fda3d758b31bc2def3bc6b02859fbc001848a92363bdfb3a22d51",
+                "record_id": "00000000000000000000000000000003",
+                "state": "applied"
+              }
+            ],
+            "denied": {
+              "look at the hammer": null,
+              "open the folder": null,
+              "use the hammer": null,
+              "use the hammer, in no known project": null,
+              "use the saw": null
+            },
+            "denies": [],
+            "rows": [],
+            "to_sign": [],
+            "unread_denies": []
+          },
+          "expected_waiting": []
+        }
+      ]
+    },
+    {
+      "name": "without a key book the last result about a lift stays",
+      "caught_up": true,
+      "steps": [
+        {
+          "call": {
+            "deliver": "{\"record\":{\"computers\":\"fleet\",\"fleet_id\":\"fleet-one\",\"id\":\"00000000000000000000000000000002\",\"issued_at_ms\":1799999999002,\"issuer\":\"toolshed\",\"kind\":\"fleet-deny/v1\",\"payload_digest\":\"942b358363fb29d40e1d4082aa34e7e77d18824dc31c8571e7129495f31c64b9\"},\"signer\":{\"key\":\"computer\",\"box_id\":\"0000000000000000000000000000000a\"},\"signature\":\"mm3Vl1wAfDOmjMDvL37wpS5Pu3ca0ufacd-UMlLe9u6KbuzfijXQK1tekKBv_YHuL4ZaBWMlhxgOgbF1RFFSCw\",\"payload\":\"eyJjb21wdXRlcnMiOiJmbGVldCIsImRlbnlfaWQiOiIwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMiIsImlzc3VlciI6InRvb2xzaGVkIiwia2luZCI6ImRlbnktcGF5bG9hZC92MSIsInJvd3MiOlt7ImFjdGlvbnMiOlt7ImlkIjoidG9vbC51c2UiLCJsYWJlbCI6IlVzZSB0aGUgdG9vbCJ9XSwiaG9sZGVyIjp7ImtpbmQiOiJldmVyeV9hZ2VudCJ9LCJzdWJqZWN0Ijp7ImlkIjoiQGV4YW1wbGUvaGFtbWVyIiwia2luZCI6InBhY2thZ2UifX1dfQ\"}"
+          },
+          "expected": {
+            "answers": [
+              {
+                "record_digest": "00c07e446b8d00cf8546924c0361c81bd4aeef7440f4c8962e2567ac9b51b541",
+                "record_id": "00000000000000000000000000000002",
+                "state": "applied"
+              }
+            ],
+            "denied": {
+              "look at the hammer": null,
+              "open the folder": null,
+              "use the hammer": "00000000000000000000000000000002",
+              "use the hammer, in no known project": "00000000000000000000000000000002",
+              "use the saw": null
+            },
+            "denies": [
+              {
+                "digest": "00c07e446b8d00cf8546924c0361c81bd4aeef7440f4c8962e2567ac9b51b541",
+                "id": "00000000000000000000000000000002",
+                "payload": {
+                  "computers": "fleet",
+                  "deny_id": "00000000000000000000000000000002",
+                  "issuer": "toolshed",
+                  "kind": "deny-payload/v1",
+                  "rows": [
+                    {
+                      "actions": [
+                        {
+                          "id": "tool.use",
+                          "label": "Use the tool"
+                        }
+                      ],
+                      "holder": {
+                        "kind": "every_agent"
+                      },
+                      "subject": {
+                        "id": "@example/hammer",
+                        "kind": "package"
+                      }
+                    }
+                  ]
+                }
+              }
+            ],
+            "rows": [],
+            "to_sign": [],
+            "unread_denies": []
+          },
+          "expected_waiting": []
+        },
+        {
+          "call": {
+            "deliver": "{\"record\":{\"computers\":\"fleet\",\"fleet_id\":\"fleet-one\",\"id\":\"00000000000000000000000000000003\",\"issued_at_ms\":1800000000000,\"issuer\":\"toolshed\",\"kind\":\"fleet-deny-lift/v1\",\"lifts\":[{\"deny_digest\":\"00c07e446b8d00cf8546924c0361c81bd4aeef7440f4c8962e2567ac9b51b541\",\"deny_id\":\"00000000000000000000000000000002\"}]},\"signer\":{\"key\":\"device\",\"fingerprint\":\"c8f193e678e762f9c4b28fc9e11a6e43d5cd792d2e1e376e56b80a76f22744ac\"},\"signature\":\"MEQCIBDpstGQK4peUS3csCAMi9WDJ_q6xVGsVeMjNrgvHkBoAiABSxGsWZ9Ho6MGCEonYCFoTqzst2twrnWmqqTYsC3-Jw\"}"
+          },
+          "expected": {
+            "answers": [
+              {
+                "record_digest": "00c07e446b8d00cf8546924c0361c81bd4aeef7440f4c8962e2567ac9b51b541",
+                "record_id": "00000000000000000000000000000002",
+                "state": "removed"
+              },
+              {
+                "record_digest": "2488f791f21fda3d758b31bc2def3bc6b02859fbc001848a92363bdfb3a22d51",
+                "record_id": "00000000000000000000000000000003",
+                "state": "applied"
+              }
+            ],
+            "denied": {
+              "look at the hammer": null,
+              "open the folder": null,
+              "use the hammer": null,
+              "use the hammer, in no known project": null,
+              "use the saw": null
+            },
+            "denies": [],
+            "rows": [],
+            "to_sign": [],
+            "unread_denies": []
+          },
+          "expected_waiting": []
+        },
+        {
+          "call": "recheck",
+          "key_book": false,
+          "removed": {
+            "c8f193e678e762f9c4b28fc9e11a6e43d5cd792d2e1e376e56b80a76f22744ac": 1800000000000
+          },
+          "expected": {
+            "answers": [
+              {
+                "record_digest": "00c07e446b8d00cf8546924c0361c81bd4aeef7440f4c8962e2567ac9b51b541",
+                "record_id": "00000000000000000000000000000002",
+                "state": "removed"
+              },
+              {
+                "record_digest": "2488f791f21fda3d758b31bc2def3bc6b02859fbc001848a92363bdfb3a22d51",
+                "record_id": "00000000000000000000000000000003",
+                "state": "applied"
+              }
+            ],
+            "denied": {
+              "look at the hammer": null,
+              "open the folder": null,
+              "use the hammer": null,
+              "use the hammer, in no known project": null,
+              "use the saw": null
+            },
+            "denies": [],
+            "rows": [],
+            "to_sign": [],
+            "unread_denies": []
+          },
+          "expected_waiting": []
+        },
+        {
+          "call": "recheck",
+          "key_book": true,
+          "expected": {
+            "answers": [
+              {
+                "record_digest": "00c07e446b8d00cf8546924c0361c81bd4aeef7440f4c8962e2567ac9b51b541",
+                "record_id": "00000000000000000000000000000002",
+                "state": "applied"
+              },
+              {
+                "reason": "signer_unknown",
+                "record_digest": "2488f791f21fda3d758b31bc2def3bc6b02859fbc001848a92363bdfb3a22d51",
+                "record_id": "00000000000000000000000000000003",
+                "state": "waiting"
+              }
+            ],
+            "denied": {
+              "look at the hammer": null,
+              "open the folder": null,
+              "use the hammer": "00000000000000000000000000000002",
+              "use the hammer, in no known project": "00000000000000000000000000000002",
+              "use the saw": null
+            },
+            "denies": [
+              {
+                "digest": "00c07e446b8d00cf8546924c0361c81bd4aeef7440f4c8962e2567ac9b51b541",
+                "id": "00000000000000000000000000000002",
+                "payload": {
+                  "computers": "fleet",
+                  "deny_id": "00000000000000000000000000000002",
+                  "issuer": "toolshed",
+                  "kind": "deny-payload/v1",
+                  "rows": [
+                    {
+                      "actions": [
+                        {
+                          "id": "tool.use",
+                          "label": "Use the tool"
+                        }
+                      ],
+                      "holder": {
+                        "kind": "every_agent"
+                      },
+                      "subject": {
+                        "id": "@example/hammer",
+                        "kind": "package"
+                      }
+                    }
+                  ]
+                }
+              }
+            ],
+            "rows": [],
+            "to_sign": [],
+            "unread_denies": []
+          },
+          "expected_waiting": []
+        }
+      ]
+    },
+    {
+      "name": "of a lift with two signers the first stays, and the other one can come again",
+      "caught_up": true,
+      "steps": [
+        {
+          "call": {
+            "deliver": "{\"record\":{\"computers\":\"fleet\",\"fleet_id\":\"fleet-one\",\"id\":\"00000000000000000000000000000002\",\"issued_at_ms\":1799999999002,\"issuer\":\"toolshed\",\"kind\":\"fleet-deny/v1\",\"payload_digest\":\"942b358363fb29d40e1d4082aa34e7e77d18824dc31c8571e7129495f31c64b9\"},\"signer\":{\"key\":\"computer\",\"box_id\":\"0000000000000000000000000000000a\"},\"signature\":\"mm3Vl1wAfDOmjMDvL37wpS5Pu3ca0ufacd-UMlLe9u6KbuzfijXQK1tekKBv_YHuL4ZaBWMlhxgOgbF1RFFSCw\",\"payload\":\"eyJjb21wdXRlcnMiOiJmbGVldCIsImRlbnlfaWQiOiIwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMiIsImlzc3VlciI6InRvb2xzaGVkIiwia2luZCI6ImRlbnktcGF5bG9hZC92MSIsInJvd3MiOlt7ImFjdGlvbnMiOlt7ImlkIjoidG9vbC51c2UiLCJsYWJlbCI6IlVzZSB0aGUgdG9vbCJ9XSwiaG9sZGVyIjp7ImtpbmQiOiJldmVyeV9hZ2VudCJ9LCJzdWJqZWN0Ijp7ImlkIjoiQGV4YW1wbGUvaGFtbWVyIiwia2luZCI6InBhY2thZ2UifX1dfQ\"}"
+          },
+          "expected": {
+            "answers": [
+              {
+                "record_digest": "00c07e446b8d00cf8546924c0361c81bd4aeef7440f4c8962e2567ac9b51b541",
+                "record_id": "00000000000000000000000000000002",
+                "state": "applied"
+              }
+            ],
+            "denied": {
+              "look at the hammer": null,
+              "open the folder": null,
+              "use the hammer": "00000000000000000000000000000002",
+              "use the hammer, in no known project": "00000000000000000000000000000002",
+              "use the saw": null
+            },
+            "denies": [
+              {
+                "digest": "00c07e446b8d00cf8546924c0361c81bd4aeef7440f4c8962e2567ac9b51b541",
+                "id": "00000000000000000000000000000002",
+                "payload": {
+                  "computers": "fleet",
+                  "deny_id": "00000000000000000000000000000002",
+                  "issuer": "toolshed",
+                  "kind": "deny-payload/v1",
+                  "rows": [
+                    {
+                      "actions": [
+                        {
+                          "id": "tool.use",
+                          "label": "Use the tool"
+                        }
+                      ],
+                      "holder": {
+                        "kind": "every_agent"
+                      },
+                      "subject": {
+                        "id": "@example/hammer",
+                        "kind": "package"
+                      }
+                    }
+                  ]
+                }
+              }
+            ],
+            "rows": [],
+            "to_sign": [],
+            "unread_denies": []
+          },
+          "expected_waiting": []
+        },
+        {
+          "call": {
+            "deliver": "{\"record\":{\"computers\":\"fleet\",\"fleet_id\":\"fleet-one\",\"id\":\"00000000000000000000000000000003\",\"issued_at_ms\":1800000000000,\"issuer\":\"toolshed\",\"kind\":\"fleet-deny-lift/v1\",\"lifts\":[{\"deny_digest\":\"00c07e446b8d00cf8546924c0361c81bd4aeef7440f4c8962e2567ac9b51b541\",\"deny_id\":\"00000000000000000000000000000002\"}]},\"signer\":{\"key\":\"device\",\"fingerprint\":\"c8f193e678e762f9c4b28fc9e11a6e43d5cd792d2e1e376e56b80a76f22744ac\"},\"signature\":\"MEQCIBDpstGQK4peUS3csCAMi9WDJ_q6xVGsVeMjNrgvHkBoAiABSxGsWZ9Ho6MGCEonYCFoTqzst2twrnWmqqTYsC3-Jw\"}"
+          },
+          "expected": {
+            "answers": [
+              {
+                "record_digest": "00c07e446b8d00cf8546924c0361c81bd4aeef7440f4c8962e2567ac9b51b541",
+                "record_id": "00000000000000000000000000000002",
+                "state": "removed"
+              },
+              {
+                "record_digest": "2488f791f21fda3d758b31bc2def3bc6b02859fbc001848a92363bdfb3a22d51",
+                "record_id": "00000000000000000000000000000003",
+                "state": "applied"
+              }
+            ],
+            "denied": {
+              "look at the hammer": null,
+              "open the folder": null,
+              "use the hammer": null,
+              "use the hammer, in no known project": null,
+              "use the saw": null
+            },
+            "denies": [],
+            "rows": [],
+            "to_sign": [],
+            "unread_denies": []
+          },
+          "expected_waiting": []
+        },
+        {
+          "call": {
+            "deliver": "{\"record\":{\"computers\":\"fleet\",\"fleet_id\":\"fleet-one\",\"id\":\"00000000000000000000000000000003\",\"issued_at_ms\":1800000000000,\"issuer\":\"toolshed\",\"kind\":\"fleet-deny-lift/v1\",\"lifts\":[{\"deny_digest\":\"00c07e446b8d00cf8546924c0361c81bd4aeef7440f4c8962e2567ac9b51b541\",\"deny_id\":\"00000000000000000000000000000002\"}]},\"signer\":{\"key\":\"device\",\"fingerprint\":\"77e8e22a3b5b0bd98c423dc4660dd188457c7003434e186ab7056ebdc0cc1b9b\"},\"signature\":\"MEQCIHBpwhE8xZTVHpTfXpWpeGtb33UePeVG0YSWay1pFVaxAiBeOkenm6tb_Tofht3UVLxNd2gPUL_NBl-v89YkL5-bwQ\"}"
+          },
+          "expected": {
+            "answers": [
+              {
+                "record_digest": "00c07e446b8d00cf8546924c0361c81bd4aeef7440f4c8962e2567ac9b51b541",
+                "record_id": "00000000000000000000000000000002",
+                "state": "removed"
+              },
+              {
+                "record_digest": "2488f791f21fda3d758b31bc2def3bc6b02859fbc001848a92363bdfb3a22d51",
+                "record_id": "00000000000000000000000000000003",
+                "state": "applied"
+              }
+            ],
+            "denied": {
+              "look at the hammer": null,
+              "open the folder": null,
+              "use the hammer": null,
+              "use the hammer, in no known project": null,
+              "use the saw": null
+            },
+            "denies": [],
+            "rows": [],
+            "to_sign": [],
+            "unread_denies": []
+          },
+          "expected_waiting": []
+        },
+        {
+          "call": "recheck",
+          "removed": {
+            "c8f193e678e762f9c4b28fc9e11a6e43d5cd792d2e1e376e56b80a76f22744ac": 1800000000000
+          },
+          "expected": {
+            "answers": [
+              {
+                "record_digest": "00c07e446b8d00cf8546924c0361c81bd4aeef7440f4c8962e2567ac9b51b541",
+                "record_id": "00000000000000000000000000000002",
+                "state": "applied"
+              },
+              {
+                "reason": "signer_unknown",
+                "record_digest": "2488f791f21fda3d758b31bc2def3bc6b02859fbc001848a92363bdfb3a22d51",
+                "record_id": "00000000000000000000000000000003",
+                "state": "waiting"
+              }
+            ],
+            "denied": {
+              "look at the hammer": null,
+              "open the folder": null,
+              "use the hammer": "00000000000000000000000000000002",
+              "use the hammer, in no known project": "00000000000000000000000000000002",
+              "use the saw": null
+            },
+            "denies": [
+              {
+                "digest": "00c07e446b8d00cf8546924c0361c81bd4aeef7440f4c8962e2567ac9b51b541",
+                "id": "00000000000000000000000000000002",
+                "payload": {
+                  "computers": "fleet",
+                  "deny_id": "00000000000000000000000000000002",
+                  "issuer": "toolshed",
+                  "kind": "deny-payload/v1",
+                  "rows": [
+                    {
+                      "actions": [
+                        {
+                          "id": "tool.use",
+                          "label": "Use the tool"
+                        }
+                      ],
+                      "holder": {
+                        "kind": "every_agent"
+                      },
+                      "subject": {
+                        "id": "@example/hammer",
+                        "kind": "package"
+                      }
+                    }
+                  ]
+                }
+              }
+            ],
+            "rows": [],
+            "to_sign": [],
+            "unread_denies": []
+          },
+          "expected_waiting": []
+        },
+        {
+          "call": {
+            "deliver": "{\"record\":{\"computers\":\"fleet\",\"fleet_id\":\"fleet-one\",\"id\":\"00000000000000000000000000000003\",\"issued_at_ms\":1800000000000,\"issuer\":\"toolshed\",\"kind\":\"fleet-deny-lift/v1\",\"lifts\":[{\"deny_digest\":\"00c07e446b8d00cf8546924c0361c81bd4aeef7440f4c8962e2567ac9b51b541\",\"deny_id\":\"00000000000000000000000000000002\"}]},\"signer\":{\"key\":\"device\",\"fingerprint\":\"77e8e22a3b5b0bd98c423dc4660dd188457c7003434e186ab7056ebdc0cc1b9b\"},\"signature\":\"MEQCIHBpwhE8xZTVHpTfXpWpeGtb33UePeVG0YSWay1pFVaxAiBeOkenm6tb_Tofht3UVLxNd2gPUL_NBl-v89YkL5-bwQ\"}"
+          },
+          "expected": {
+            "answers": [
+              {
+                "record_digest": "00c07e446b8d00cf8546924c0361c81bd4aeef7440f4c8962e2567ac9b51b541",
+                "record_id": "00000000000000000000000000000002",
+                "state": "removed"
+              },
+              {
+                "record_digest": "2488f791f21fda3d758b31bc2def3bc6b02859fbc001848a92363bdfb3a22d51",
+                "record_id": "00000000000000000000000000000003",
+                "state": "applied"
+              }
+            ],
+            "denied": {
+              "look at the hammer": null,
+              "open the folder": null,
+              "use the hammer": null,
+              "use the hammer, in no known project": null,
+              "use the saw": null
+            },
+            "denies": [],
+            "rows": [],
+            "to_sign": [],
+            "unread_denies": []
+          },
+          "expected_waiting": []
+        }
+      ]
+    },
+    {
+      "name": "a removed device still denies",
+      "caught_up": true,
+      "steps": [
+        {
+          "call": {
+            "deliver": "{\"record\":{\"computers\":\"fleet\",\"fleet_id\":\"fleet-one\",\"id\":\"00000000000000000000000000000002\",\"issued_at_ms\":1799999999002,\"issuer\":\"toolshed\",\"kind\":\"fleet-deny/v1\",\"payload_digest\":\"942b358363fb29d40e1d4082aa34e7e77d18824dc31c8571e7129495f31c64b9\"},\"signer\":{\"key\":\"device\",\"fingerprint\":\"c8f193e678e762f9c4b28fc9e11a6e43d5cd792d2e1e376e56b80a76f22744ac\"},\"signature\":\"MEQCIBCm5YFcX59d0v_fJfEXrpJg4NtZONWZZbs4DZzt4IhuAiBtQJBrpFtXyY5gFyKs7OpG0nHyTtFhTQA-0bY0UBlNsA\",\"payload\":\"eyJjb21wdXRlcnMiOiJmbGVldCIsImRlbnlfaWQiOiIwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMiIsImlzc3VlciI6InRvb2xzaGVkIiwia2luZCI6ImRlbnktcGF5bG9hZC92MSIsInJvd3MiOlt7ImFjdGlvbnMiOlt7ImlkIjoidG9vbC51c2UiLCJsYWJlbCI6IlVzZSB0aGUgdG9vbCJ9XSwiaG9sZGVyIjp7ImtpbmQiOiJldmVyeV9hZ2VudCJ9LCJzdWJqZWN0Ijp7ImlkIjoiQGV4YW1wbGUvaGFtbWVyIiwia2luZCI6InBhY2thZ2UifX1dfQ\"}"
+          },
+          "removed": {
+            "c8f193e678e762f9c4b28fc9e11a6e43d5cd792d2e1e376e56b80a76f22744ac": 1799999995000
+          },
+          "expected": {
+            "answers": [
+              {
+                "record_digest": "00c07e446b8d00cf8546924c0361c81bd4aeef7440f4c8962e2567ac9b51b541",
+                "record_id": "00000000000000000000000000000002",
+                "state": "applied"
+              }
+            ],
+            "denied": {
+              "look at the hammer": null,
+              "open the folder": null,
+              "use the hammer": "00000000000000000000000000000002",
+              "use the hammer, in no known project": "00000000000000000000000000000002",
+              "use the saw": null
+            },
+            "denies": [
+              {
+                "digest": "00c07e446b8d00cf8546924c0361c81bd4aeef7440f4c8962e2567ac9b51b541",
+                "id": "00000000000000000000000000000002",
+                "payload": {
+                  "computers": "fleet",
+                  "deny_id": "00000000000000000000000000000002",
+                  "issuer": "toolshed",
+                  "kind": "deny-payload/v1",
+                  "rows": [
+                    {
+                      "actions": [
+                        {
+                          "id": "tool.use",
+                          "label": "Use the tool"
+                        }
+                      ],
+                      "holder": {
+                        "kind": "every_agent"
+                      },
+                      "subject": {
+                        "id": "@example/hammer",
+                        "kind": "package"
+                      }
+                    }
+                  ]
+                }
+              }
+            ],
+            "rows": [],
+            "to_sign": [],
+            "unread_denies": []
+          },
+          "expected_waiting": []
+        }
+      ]
+    },
+    {
+      "name": "a deny with a kind of resource that this version doesn't know, and its lift",
+      "caught_up": true,
+      "steps": [
+        {
+          "call": {
+            "deliver": "{\"record\":{\"computers\":[\"0000000000000000000000000000000a\",\"0000000000000000000000000000000b\"],\"deliver_until_ms\":1800086400000,\"fleet_id\":\"fleet-one\",\"id\":\"00000000000000000000000000000001\",\"issued_at_ms\":1799999999001,\"issuer\":\"toolshed\",\"kind\":\"fleet-grant/v1\",\"payload_digest\":\"05738a88757a91c1ba80ea041feb23311a8988f02908908b32c4b765f956dac0\"},\"signer\":{\"key\":\"device\",\"fingerprint\":\"c8f193e678e762f9c4b28fc9e11a6e43d5cd792d2e1e376e56b80a76f22744ac\"},\"signature\":\"MEUCID7LiKa8612mCtkVq9tWV0rpmBDqudVGUT2W8lg7hJC7AiEAnW74DW9WMuGejbzDNJ6tCXuFdxCLLCJZMbw-RNuQhsE\",\"payload\":\"eyJjb21wdXRlcnMiOlsiMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMGEiLCIwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwYiJdLCJkZWNpc2lvbiI6InVzZSIsImV4cGlyZXNfYXRfbXMiOm51bGwsImdyYW50X2lkIjoiMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDEiLCJpc3N1ZXIiOiJ0b29sc2hlZCIsImtpbmQiOiJncmFudC1wYXlsb2FkL3YxIiwicmVwbGFjZXMiOltdLCJyb3dzIjpbeyJhY3Rpb25zIjpbeyJkZWZpbml0aW9uX2RpZ2VzdCI6IjYxYjNkYWQzZTQzOWE3NDI0NWY2OWNjYzYxM2JmOWU3YWYxYjk3MjAxNDM2MjJkMDFlMmMyY2MzMGJhNDQwMjYiLCJlZmZlY3QiOiJyZWFkIiwiaWQiOiJ0b29sLmxvb2siLCJsYWJlbCI6Ikxvb2sgYXQgdGhlIHRvb2wifSx7ImRlZmluaXRpb25fZGlnZXN0IjoiYzE4OGQ5NjM5OWM4OTI0NWQ5ZTEyOTY3MWE1MWZmYTM4NGU5MWZkYjc4Mjc1MzNkYzlmNmRmZDQ1OTg1ZTEwMiIsImVmZmVjdCI6ImNoYW5nZSIsImlkIjoidG9vbC51c2UiLCJsYWJlbCI6IlVzZSB0aGUgdG9vbCJ9XSwiaG9sZGVyIjp7ImFnZW50X2lkIjoiYWdlbnRfZXhhbXBsZSIsImtpbmQiOiJhZ2VudCJ9LCJzdWJqZWN0Ijp7ImlkIjoiQGV4YW1wbGUvaGFtbWVyIiwia2luZCI6InBhY2thZ2UifX1dfQ\"}"
+          },
+          "expected": {
+            "answers": [
+              {
+                "record_digest": "0fc34c711c168724fd8f17493aac481898137955c0ba14d24f770ce89d16d5d2",
+                "record_id": "00000000000000000000000000000001",
+                "state": "applied"
+              }
+            ],
+            "denied": {
+              "look at the hammer": null,
+              "open the folder": null,
+              "use the hammer": null,
+              "use the hammer, in no known project": null,
+              "use the saw": null
+            },
+            "denies": [],
+            "rows": [
+              {
+                "actions": [
+                  {
+                    "definition_digest": "61b3dad3e439a74245f69ccc613bf9e7af1b9720143622d01e2c2cc30ba44026",
+                    "effect": "read",
+                    "id": "tool.look",
+                    "label": "Look at the tool"
+                  },
+                  {
+                    "definition_digest": "c188d96399c89245d9e129671a51ffa384e91fdb7827533dc9f6dfd45985e102",
+                    "effect": "change",
+                    "id": "tool.use",
+                    "label": "Use the tool"
+                  }
+                ],
+                "expires_at_ms": null,
+                "grants": [
+                  {
+                    "digest": "0fc34c711c168724fd8f17493aac481898137955c0ba14d24f770ce89d16d5d2",
+                    "id": "00000000000000000000000000000001"
+                  }
+                ],
+                "holder": {
+                  "agent_id": "agent_example",
+                  "kind": "agent"
+                },
+                "paused": false,
+                "row_key": "agent:agent_example|package:@example/hammer|*",
+                "subject": {
+                  "id": "@example/hammer",
+                  "kind": "package"
+                }
+              }
+            ],
+            "to_sign": [],
+            "unread_denies": []
+          },
+          "expected_waiting": []
+        },
+        {
+          "call": {
+            "deliver": "{\"record\":{\"computers\":\"fleet\",\"fleet_id\":\"fleet-one\",\"id\":\"00000000000000000000000000000002\",\"issued_at_ms\":1799999999002,\"issuer\":\"toolshed\",\"kind\":\"fleet-deny/v1\",\"payload_digest\":\"56d79cdd005bf56186159355552dec7ac03afc7d8a834438c9a4bc2d563773ad\"},\"signer\":{\"key\":\"device\",\"fingerprint\":\"c8f193e678e762f9c4b28fc9e11a6e43d5cd792d2e1e376e56b80a76f22744ac\"},\"signature\":\"MEUCIAyvH0x0931FdKzG2H3vgsQFWeWje4Vwe1Z3IYreXvYFAiEArN9we8dklmO_lGM0oR4DzS_PnlAgYym0YiC-MFKsO5g\",\"payload\":\"eyJjb21wdXRlcnMiOiJmbGVldCIsImRlbnlfaWQiOiIwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMiIsImlzc3VlciI6InRvb2xzaGVkIiwia2luZCI6ImRlbnktcGF5bG9hZC92MSIsInJvd3MiOlt7ImhvbGRlciI6eyJraW5kIjoiZXZlcnlfYWdlbnQifSwicmVzb3VyY2UiOnsia2V5IjoiL3dvcmsiLCJraW5kIjoiY2FsZW5kYXIiLCJsYWJlbCI6IkEgZm9sZGVyIn0sInN1YmplY3QiOnsiaWQiOiJmb2xkZXJzIiwia2luZCI6ImFiaWxpdHkifX1dfQ\"}"
+          },
+          "expected": {
+            "answers": [
+              {
+                "record_digest": "0fc34c711c168724fd8f17493aac481898137955c0ba14d24f770ce89d16d5d2",
+                "record_id": "00000000000000000000000000000001",
+                "state": "applied"
+              },
+              {
+                "reason": "guard_unavailable",
+                "record_digest": "175f09f0e6055c79008538dce6fcdc73a3f18e20a82b08cf9e31566141c4e358",
+                "record_id": "00000000000000000000000000000002",
+                "state": "waiting"
+              }
+            ],
+            "denied": {
+              "look at the hammer": null,
+              "open the folder": null,
+              "use the hammer": null,
+              "use the hammer, in no known project": null,
+              "use the saw": null
+            },
+            "denies": [],
+            "rows": [
+              {
+                "actions": [
+                  {
+                    "definition_digest": "61b3dad3e439a74245f69ccc613bf9e7af1b9720143622d01e2c2cc30ba44026",
+                    "effect": "read",
+                    "id": "tool.look",
+                    "label": "Look at the tool"
+                  },
+                  {
+                    "definition_digest": "c188d96399c89245d9e129671a51ffa384e91fdb7827533dc9f6dfd45985e102",
+                    "effect": "change",
+                    "id": "tool.use",
+                    "label": "Use the tool"
+                  }
+                ],
+                "expires_at_ms": null,
+                "grants": [
+                  {
+                    "digest": "0fc34c711c168724fd8f17493aac481898137955c0ba14d24f770ce89d16d5d2",
+                    "id": "00000000000000000000000000000001"
+                  }
+                ],
+                "holder": {
+                  "agent_id": "agent_example",
+                  "kind": "agent"
+                },
+                "paused": false,
+                "row_key": "agent:agent_example|package:@example/hammer|*",
+                "subject": {
+                  "id": "@example/hammer",
+                  "kind": "package"
+                }
+              }
+            ],
+            "to_sign": [],
+            "unread_denies": [
+              "00000000000000000000000000000002"
+            ]
+          },
+          "expected_waiting": []
+        },
+        {
+          "call": {
+            "deliver": "{\"record\":{\"computers\":\"fleet\",\"fleet_id\":\"fleet-one\",\"id\":\"00000000000000000000000000000003\",\"issued_at_ms\":1800000000000,\"issuer\":\"toolshed\",\"kind\":\"fleet-deny-lift/v1\",\"lifts\":[{\"deny_digest\":\"175f09f0e6055c79008538dce6fcdc73a3f18e20a82b08cf9e31566141c4e358\",\"deny_id\":\"00000000000000000000000000000002\"}]},\"signer\":{\"key\":\"device\",\"fingerprint\":\"c8f193e678e762f9c4b28fc9e11a6e43d5cd792d2e1e376e56b80a76f22744ac\"},\"signature\":\"MEUCIQDtn5aq-r4Poy6nQ1MuDDSUdZx5dsATZSUXg_PhtWaBFQIgE1ZYPzlqizRz4ooE-yUzIlZP6R8lDL4PJilaJUyVDE8\"}"
+          },
+          "expected": {
+            "answers": [
+              {
+                "record_digest": "0fc34c711c168724fd8f17493aac481898137955c0ba14d24f770ce89d16d5d2",
+                "record_id": "00000000000000000000000000000001",
+                "state": "applied"
+              },
+              {
+                "record_digest": "175f09f0e6055c79008538dce6fcdc73a3f18e20a82b08cf9e31566141c4e358",
+                "record_id": "00000000000000000000000000000002",
+                "state": "removed"
+              },
+              {
+                "record_digest": "f32bcbd7b63643050ed1deed21f80fad09baa47ea80a9a46e9a180e8bb327936",
+                "record_id": "00000000000000000000000000000003",
+                "state": "applied"
+              }
+            ],
+            "denied": {
+              "look at the hammer": null,
+              "open the folder": null,
+              "use the hammer": null,
+              "use the hammer, in no known project": null,
+              "use the saw": null
+            },
+            "denies": [],
+            "rows": [
+              {
+                "actions": [
+                  {
+                    "definition_digest": "61b3dad3e439a74245f69ccc613bf9e7af1b9720143622d01e2c2cc30ba44026",
+                    "effect": "read",
+                    "id": "tool.look",
+                    "label": "Look at the tool"
+                  },
+                  {
+                    "definition_digest": "c188d96399c89245d9e129671a51ffa384e91fdb7827533dc9f6dfd45985e102",
+                    "effect": "change",
+                    "id": "tool.use",
+                    "label": "Use the tool"
+                  }
+                ],
+                "expires_at_ms": null,
+                "grants": [
+                  {
+                    "digest": "0fc34c711c168724fd8f17493aac481898137955c0ba14d24f770ce89d16d5d2",
+                    "id": "00000000000000000000000000000001"
+                  }
+                ],
+                "holder": {
+                  "agent_id": "agent_example",
+                  "kind": "agent"
+                },
+                "paused": false,
+                "row_key": "agent:agent_example|package:@example/hammer|*",
+                "subject": {
+                  "id": "@example/hammer",
+                  "kind": "package"
+                }
+              }
+            ],
+            "to_sign": [],
+            "unread_denies": []
+          },
+          "expected_waiting": []
+        }
+      ]
+    },
+    {
+      "name": "a pause stops permissions and not a deny",
+      "caught_up": false,
+      "steps": [
+        {
+          "call": {
+            "deliver": "{\"record\":{\"computers\":[\"0000000000000000000000000000000a\",\"0000000000000000000000000000000b\"],\"deliver_until_ms\":1800086400000,\"fleet_id\":\"fleet-one\",\"id\":\"00000000000000000000000000000001\",\"issued_at_ms\":1799999999001,\"issuer\":\"toolshed\",\"kind\":\"fleet-grant/v1\",\"payload_digest\":\"05738a88757a91c1ba80ea041feb23311a8988f02908908b32c4b765f956dac0\"},\"signer\":{\"key\":\"device\",\"fingerprint\":\"c8f193e678e762f9c4b28fc9e11a6e43d5cd792d2e1e376e56b80a76f22744ac\"},\"signature\":\"MEUCID7LiKa8612mCtkVq9tWV0rpmBDqudVGUT2W8lg7hJC7AiEAnW74DW9WMuGejbzDNJ6tCXuFdxCLLCJZMbw-RNuQhsE\",\"payload\":\"eyJjb21wdXRlcnMiOlsiMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMGEiLCIwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwYiJdLCJkZWNpc2lvbiI6InVzZSIsImV4cGlyZXNfYXRfbXMiOm51bGwsImdyYW50X2lkIjoiMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDEiLCJpc3N1ZXIiOiJ0b29sc2hlZCIsImtpbmQiOiJncmFudC1wYXlsb2FkL3YxIiwicmVwbGFjZXMiOltdLCJyb3dzIjpbeyJhY3Rpb25zIjpbeyJkZWZpbml0aW9uX2RpZ2VzdCI6IjYxYjNkYWQzZTQzOWE3NDI0NWY2OWNjYzYxM2JmOWU3YWYxYjk3MjAxNDM2MjJkMDFlMmMyY2MzMGJhNDQwMjYiLCJlZmZlY3QiOiJyZWFkIiwiaWQiOiJ0b29sLmxvb2siLCJsYWJlbCI6Ikxvb2sgYXQgdGhlIHRvb2wifSx7ImRlZmluaXRpb25fZGlnZXN0IjoiYzE4OGQ5NjM5OWM4OTI0NWQ5ZTEyOTY3MWE1MWZmYTM4NGU5MWZkYjc4Mjc1MzNkYzlmNmRmZDQ1OTg1ZTEwMiIsImVmZmVjdCI6ImNoYW5nZSIsImlkIjoidG9vbC51c2UiLCJsYWJlbCI6IlVzZSB0aGUgdG9vbCJ9XSwiaG9sZGVyIjp7ImFnZW50X2lkIjoiYWdlbnRfZXhhbXBsZSIsImtpbmQiOiJhZ2VudCJ9LCJzdWJqZWN0Ijp7ImlkIjoiQGV4YW1wbGUvaGFtbWVyIiwia2luZCI6InBhY2thZ2UifX1dfQ\"}"
+          },
+          "expected": {
+            "answers": [
+              {
+                "record_digest": "0fc34c711c168724fd8f17493aac481898137955c0ba14d24f770ce89d16d5d2",
+                "record_id": "00000000000000000000000000000001",
+                "state": "applied"
+              }
+            ],
+            "denied": {
+              "look at the hammer": null,
+              "open the folder": null,
+              "use the hammer": null,
+              "use the hammer, in no known project": null,
+              "use the saw": null
+            },
+            "denies": [],
+            "rows": [
+              {
+                "actions": [
+                  {
+                    "definition_digest": "61b3dad3e439a74245f69ccc613bf9e7af1b9720143622d01e2c2cc30ba44026",
+                    "effect": "read",
+                    "id": "tool.look",
+                    "label": "Look at the tool"
+                  },
+                  {
+                    "definition_digest": "c188d96399c89245d9e129671a51ffa384e91fdb7827533dc9f6dfd45985e102",
+                    "effect": "change",
+                    "id": "tool.use",
+                    "label": "Use the tool"
+                  }
+                ],
+                "expires_at_ms": null,
+                "grants": [
+                  {
+                    "digest": "0fc34c711c168724fd8f17493aac481898137955c0ba14d24f770ce89d16d5d2",
+                    "id": "00000000000000000000000000000001"
+                  }
+                ],
+                "holder": {
+                  "agent_id": "agent_example",
+                  "kind": "agent"
+                },
+                "paused": true,
+                "row_key": "agent:agent_example|package:@example/hammer|*",
+                "subject": {
+                  "id": "@example/hammer",
+                  "kind": "package"
+                }
+              }
+            ],
+            "to_sign": [],
+            "unread_denies": []
+          },
+          "expected_waiting": []
+        },
+        {
+          "call": {
+            "deliver": "{\"record\":{\"computers\":\"fleet\",\"fleet_id\":\"fleet-one\",\"id\":\"00000000000000000000000000000002\",\"issued_at_ms\":1799999999002,\"issuer\":\"toolshed\",\"kind\":\"fleet-deny/v1\",\"payload_digest\":\"942b358363fb29d40e1d4082aa34e7e77d18824dc31c8571e7129495f31c64b9\"},\"signer\":{\"key\":\"device\",\"fingerprint\":\"c8f193e678e762f9c4b28fc9e11a6e43d5cd792d2e1e376e56b80a76f22744ac\"},\"signature\":\"MEQCIBCm5YFcX59d0v_fJfEXrpJg4NtZONWZZbs4DZzt4IhuAiBtQJBrpFtXyY5gFyKs7OpG0nHyTtFhTQA-0bY0UBlNsA\",\"payload\":\"eyJjb21wdXRlcnMiOiJmbGVldCIsImRlbnlfaWQiOiIwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMiIsImlzc3VlciI6InRvb2xzaGVkIiwia2luZCI6ImRlbnktcGF5bG9hZC92MSIsInJvd3MiOlt7ImFjdGlvbnMiOlt7ImlkIjoidG9vbC51c2UiLCJsYWJlbCI6IlVzZSB0aGUgdG9vbCJ9XSwiaG9sZGVyIjp7ImtpbmQiOiJldmVyeV9hZ2VudCJ9LCJzdWJqZWN0Ijp7ImlkIjoiQGV4YW1wbGUvaGFtbWVyIiwia2luZCI6InBhY2thZ2UifX1dfQ\"}"
+          },
+          "expected": {
+            "answers": [
+              {
+                "record_digest": "0fc34c711c168724fd8f17493aac481898137955c0ba14d24f770ce89d16d5d2",
+                "record_id": "00000000000000000000000000000001",
+                "state": "applied"
+              },
+              {
+                "record_digest": "00c07e446b8d00cf8546924c0361c81bd4aeef7440f4c8962e2567ac9b51b541",
+                "record_id": "00000000000000000000000000000002",
+                "state": "applied"
+              }
+            ],
+            "denied": {
+              "look at the hammer": null,
+              "open the folder": null,
+              "use the hammer": "00000000000000000000000000000002",
+              "use the hammer, in no known project": "00000000000000000000000000000002",
+              "use the saw": null
+            },
+            "denies": [
+              {
+                "digest": "00c07e446b8d00cf8546924c0361c81bd4aeef7440f4c8962e2567ac9b51b541",
+                "id": "00000000000000000000000000000002",
+                "payload": {
+                  "computers": "fleet",
+                  "deny_id": "00000000000000000000000000000002",
+                  "issuer": "toolshed",
+                  "kind": "deny-payload/v1",
+                  "rows": [
+                    {
+                      "actions": [
+                        {
+                          "id": "tool.use",
+                          "label": "Use the tool"
+                        }
+                      ],
+                      "holder": {
+                        "kind": "every_agent"
+                      },
+                      "subject": {
+                        "id": "@example/hammer",
+                        "kind": "package"
+                      }
+                    }
+                  ]
+                }
+              }
+            ],
+            "rows": [
+              {
+                "actions": [
+                  {
+                    "definition_digest": "61b3dad3e439a74245f69ccc613bf9e7af1b9720143622d01e2c2cc30ba44026",
+                    "effect": "read",
+                    "id": "tool.look",
+                    "label": "Look at the tool"
+                  },
+                  {
+                    "definition_digest": "c188d96399c89245d9e129671a51ffa384e91fdb7827533dc9f6dfd45985e102",
+                    "effect": "change",
+                    "id": "tool.use",
+                    "label": "Use the tool"
+                  }
+                ],
+                "expires_at_ms": null,
+                "grants": [
+                  {
+                    "digest": "0fc34c711c168724fd8f17493aac481898137955c0ba14d24f770ce89d16d5d2",
+                    "id": "00000000000000000000000000000001"
+                  }
+                ],
+                "holder": {
+                  "agent_id": "agent_example",
+                  "kind": "agent"
+                },
+                "paused": true,
+                "row_key": "agent:agent_example|package:@example/hammer|*",
+                "subject": {
+                  "id": "@example/hammer",
+                  "kind": "package"
+                }
+              }
+            ],
+            "to_sign": [],
+            "unread_denies": []
+          },
+          "expected_waiting": []
+        },
+        {
+          "call": {
+            "caught_up": {
+              "fleet_id": "fleet-one"
+            }
+          },
+          "expected": {
+            "answers": [
+              {
+                "record_digest": "0fc34c711c168724fd8f17493aac481898137955c0ba14d24f770ce89d16d5d2",
+                "record_id": "00000000000000000000000000000001",
+                "state": "applied"
+              },
+              {
+                "record_digest": "00c07e446b8d00cf8546924c0361c81bd4aeef7440f4c8962e2567ac9b51b541",
+                "record_id": "00000000000000000000000000000002",
+                "state": "applied"
+              }
+            ],
+            "denied": {
+              "look at the hammer": null,
+              "open the folder": null,
+              "use the hammer": "00000000000000000000000000000002",
+              "use the hammer, in no known project": "00000000000000000000000000000002",
+              "use the saw": null
+            },
+            "denies": [
+              {
+                "digest": "00c07e446b8d00cf8546924c0361c81bd4aeef7440f4c8962e2567ac9b51b541",
+                "id": "00000000000000000000000000000002",
+                "payload": {
+                  "computers": "fleet",
+                  "deny_id": "00000000000000000000000000000002",
+                  "issuer": "toolshed",
+                  "kind": "deny-payload/v1",
+                  "rows": [
+                    {
+                      "actions": [
+                        {
+                          "id": "tool.use",
+                          "label": "Use the tool"
+                        }
+                      ],
+                      "holder": {
+                        "kind": "every_agent"
+                      },
+                      "subject": {
+                        "id": "@example/hammer",
+                        "kind": "package"
+                      }
+                    }
+                  ]
+                }
+              }
+            ],
+            "rows": [
+              {
+                "actions": [
+                  {
+                    "definition_digest": "61b3dad3e439a74245f69ccc613bf9e7af1b9720143622d01e2c2cc30ba44026",
+                    "effect": "read",
+                    "id": "tool.look",
+                    "label": "Look at the tool"
+                  },
+                  {
+                    "definition_digest": "c188d96399c89245d9e129671a51ffa384e91fdb7827533dc9f6dfd45985e102",
+                    "effect": "change",
+                    "id": "tool.use",
+                    "label": "Use the tool"
+                  }
+                ],
+                "expires_at_ms": null,
+                "grants": [
+                  {
+                    "digest": "0fc34c711c168724fd8f17493aac481898137955c0ba14d24f770ce89d16d5d2",
+                    "id": "00000000000000000000000000000001"
+                  }
+                ],
+                "holder": {
+                  "agent_id": "agent_example",
+                  "kind": "agent"
+                },
+                "paused": false,
+                "row_key": "agent:agent_example|package:@example/hammer|*",
+                "subject": {
+                  "id": "@example/hammer",
+                  "kind": "package"
+                }
+              }
+            ],
+            "to_sign": [],
+            "unread_denies": []
+          },
+          "expected_waiting": []
+        }
+      ]
+    },
+    {
+      "name": "a deny that surely covers a request is named before one that only could",
+      "caught_up": true,
+      "steps": [
+        {
+          "call": {
+            "deliver": "{\"record\":{\"computers\":\"fleet\",\"fleet_id\":\"fleet-one\",\"id\":\"00000000000000000000000000000005\",\"issued_at_ms\":1799999999005,\"issuer\":\"toolshed\",\"kind\":\"fleet-deny/v1\",\"payload_digest\":\"51c7267987c5a394c7940d40fd72a9ccc8537cd0c25a6eba55cd16205ef7836e\"},\"signer\":{\"key\":\"device\",\"fingerprint\":\"c8f193e678e762f9c4b28fc9e11a6e43d5cd792d2e1e376e56b80a76f22744ac\"},\"signature\":\"MEUCIBAvGtmbbBwIF-jhAwzSS0weGHW0RW3n4Ddrc5AVCW14AiEAlAajun8gOooZmVdoHR00Zp_cbtuzwQRnzkWtOJuvG7Y\",\"payload\":\"eyJjb21wdXRlcnMiOiJmbGVldCIsImRlbnlfaWQiOiIwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwNSIsImlzc3VlciI6InRvb2xzaGVkIiwia2luZCI6ImRlbnktcGF5bG9hZC92MSIsInJvd3MiOlt7ImhvbGRlciI6eyJraW5kIjoicHJvamVjdCIsInByb2plY3Rfcm9vdCI6Ii93b3JrIn0sInN1YmplY3QiOnsiaWQiOiJAZXhhbXBsZS9oYW1tZXIiLCJraW5kIjoicGFja2FnZSJ9fV19\"}"
+          },
+          "expected": {
+            "answers": [
+              {
+                "record_digest": "04bd69e673c40b22aaf4b523adc0dee412e54c1fe75fc564f8709a09513696f5",
+                "record_id": "00000000000000000000000000000005",
+                "state": "applied"
+              }
+            ],
+            "denied": {
+              "look at the hammer": "00000000000000000000000000000005",
+              "open the folder": null,
+              "use the hammer": "00000000000000000000000000000005",
+              "use the hammer, in no known project": "00000000000000000000000000000005",
+              "use the saw": null
+            },
+            "denies": [
+              {
+                "digest": "04bd69e673c40b22aaf4b523adc0dee412e54c1fe75fc564f8709a09513696f5",
+                "id": "00000000000000000000000000000005",
+                "payload": {
+                  "computers": "fleet",
+                  "deny_id": "00000000000000000000000000000005",
+                  "issuer": "toolshed",
+                  "kind": "deny-payload/v1",
+                  "rows": [
+                    {
+                      "holder": {
+                        "kind": "project",
+                        "project_root": "/work"
+                      },
+                      "subject": {
+                        "id": "@example/hammer",
+                        "kind": "package"
+                      }
+                    }
+                  ]
+                }
+              }
+            ],
+            "rows": [],
+            "to_sign": [],
+            "unread_denies": []
+          },
+          "expected_waiting": []
+        },
+        {
+          "call": {
+            "deliver": "{\"record\":{\"computers\":\"fleet\",\"fleet_id\":\"fleet-one\",\"id\":\"00000000000000000000000000000006\",\"issued_at_ms\":1799999999006,\"issuer\":\"toolshed\",\"kind\":\"fleet-deny/v1\",\"payload_digest\":\"45b35d7a53da2c0cc9a4e7f881e523fcc9b322bf80a94c199497d77a96b1af0d\"},\"signer\":{\"key\":\"device\",\"fingerprint\":\"c8f193e678e762f9c4b28fc9e11a6e43d5cd792d2e1e376e56b80a76f22744ac\"},\"signature\":\"MEUCIQChh93Acxk-hkikiaFGCaHEIBBK2l2hbQPVfP4KOcobtwIgaXZ5aZtG2-MvUrDoX9A3g2q5PXqIQAfm55PfOrPpcqg\",\"payload\":\"eyJjb21wdXRlcnMiOiJmbGVldCIsImRlbnlfaWQiOiIwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwNiIsImlzc3VlciI6InRvb2xzaGVkIiwia2luZCI6ImRlbnktcGF5bG9hZC92MSIsInJvd3MiOlt7ImFjdGlvbnMiOlt7ImlkIjoidG9vbC51c2UiLCJsYWJlbCI6IlVzZSB0aGUgdG9vbCJ9XSwiaG9sZGVyIjp7ImtpbmQiOiJldmVyeV9hZ2VudCJ9LCJzdWJqZWN0Ijp7ImlkIjoiQGV4YW1wbGUvaGFtbWVyIiwia2luZCI6InBhY2thZ2UifX1dfQ\"}"
+          },
+          "expected": {
+            "answers": [
+              {
+                "record_digest": "04bd69e673c40b22aaf4b523adc0dee412e54c1fe75fc564f8709a09513696f5",
+                "record_id": "00000000000000000000000000000005",
+                "state": "applied"
+              },
+              {
+                "record_digest": "ed78e4b1909e0786d984b372193c63aae66523089dee78a180d9740012cb9f3b",
+                "record_id": "00000000000000000000000000000006",
+                "state": "applied"
+              }
+            ],
+            "denied": {
+              "look at the hammer": "00000000000000000000000000000005",
+              "open the folder": null,
+              "use the hammer": "00000000000000000000000000000005",
+              "use the hammer, in no known project": "00000000000000000000000000000006",
+              "use the saw": null
+            },
+            "denies": [
+              {
+                "digest": "04bd69e673c40b22aaf4b523adc0dee412e54c1fe75fc564f8709a09513696f5",
+                "id": "00000000000000000000000000000005",
+                "payload": {
+                  "computers": "fleet",
+                  "deny_id": "00000000000000000000000000000005",
+                  "issuer": "toolshed",
+                  "kind": "deny-payload/v1",
+                  "rows": [
+                    {
+                      "holder": {
+                        "kind": "project",
+                        "project_root": "/work"
+                      },
+                      "subject": {
+                        "id": "@example/hammer",
+                        "kind": "package"
+                      }
+                    }
+                  ]
+                }
+              },
+              {
+                "digest": "ed78e4b1909e0786d984b372193c63aae66523089dee78a180d9740012cb9f3b",
+                "id": "00000000000000000000000000000006",
+                "payload": {
+                  "computers": "fleet",
+                  "deny_id": "00000000000000000000000000000006",
+                  "issuer": "toolshed",
+                  "kind": "deny-payload/v1",
+                  "rows": [
+                    {
+                      "actions": [
+                        {
+                          "id": "tool.use",
+                          "label": "Use the tool"
+                        }
+                      ],
+                      "holder": {
+                        "kind": "every_agent"
+                      },
+                      "subject": {
+                        "id": "@example/hammer",
+                        "kind": "package"
+                      }
+                    }
+                  ]
+                }
+              }
+            ],
+            "rows": [],
+            "to_sign": [],
+            "unread_denies": []
+          },
+          "expected_waiting": []
+        }
+      ]
+    },
+    {
+      "name": "what is refused changes nothing",
+      "caught_up": true,
+      "steps": [
+        {
+          "call": {
+            "deliver": "{\"record\":{\"computers\":\"fleet\",\"fleet_id\":\"fleet-one\",\"id\":\"00000000000000000000000000000003\",\"issued_at_ms\":1800000000000,\"issuer\":\"toolshed\",\"kind\":\"fleet-deny-lift/v1\",\"lifts\":[{\"deny_digest\":\"00c07e446b8d00cf8546924c0361c81bd4aeef7440f4c8962e2567ac9b51b541\",\"deny_id\":\"00000000000000000000000000000002\"}]},\"signer\":{\"key\":\"computer\",\"box_id\":\"0000000000000000000000000000000a\"},\"signature\":\"fW9_o43E9tFpdolmkrqQb5_v1uGTKzfgStAlcWIe0aSvkn8mJbF0yv97uMDpyNbzpnymWZeDqoRAIKn1Ou48DQ\"}"
+          },
+          "expected": {
+            "refused": {
+              "class": "final",
+              "code": "signer_kind_invalid"
+            }
+          }
+        },
+        {
+          "call": {
+            "deliver": "{\"payload\":\"eyJjb21wdXRlcnMiOiJmbGVldCIsImRlbnlfaWQiOiIwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMiIsImlzc3VlciI6InRvb2xzaGVkIiwia2luZCI6ImRlbnktcGF5bG9hZC92MSIsInJvd3MiOlt7ImFjdGlvbnMiOlt7ImlkIjoidG9vbC51c2UiLCJsYWJlbCI6IlVzZSB0aGUgdG9vbCJ9XSwiaG9sZGVyIjp7ImtpbmQiOiJldmVyeV9hZ2VudCJ9LCJzdWJqZWN0Ijp7ImlkIjoiQGV4YW1wbGUvaGFtbWVyIiwia2luZCI6InBhY2thZ2UifX1dfQ\",\"record\":{\"computers\":\"fleet\",\"fleet_id\":\"fleet-one\",\"id\":\"00000000000000000000000000000002\",\"issued_at_ms\":1799999999002,\"issuer\":\"toolshed\",\"kind\":\"fleet-deny/v1\",\"payload_digest\":\"942b358363fb29d40e1d4082aa34e7e77d18824dc31c8571e7129495f31c64b9\"},\"signature\":\"MEQCIBCm5YFcX59d0v_fJfEXrpJg4NtZONWZZbs4DZzt4IhuAiBtQJBrpFtXyY5gFyKs7OpG0nHyTtFhTQA-0bY0UBlNsQ\",\"signer\":{\"fingerprint\":\"c8f193e678e762f9c4b28fc9e11a6e43d5cd792d2e1e376e56b80a76f22744ac\",\"key\":\"device\"}}"
+          },
+          "expected": {
+            "refused": {
+              "class": "final",
+              "code": "signature_invalid"
+            }
+          }
+        },
+        {
+          "call": {
+            "deliver": "{\"record\":{\"computers\":\"fleet\",\"fleet_id\":\"fleet-one\",\"id\":\"00000000000000000000000000000002\",\"issued_at_ms\":1799999999002,\"issuer\":\"toolshed\",\"kind\":\"fleet-deny/v1\",\"payload_digest\":\"942b358363fb29d40e1d4082aa34e7e77d18824dc31c8571e7129495f31c64b9\"},\"signer\":{\"key\":\"device\",\"fingerprint\":\"c8f193e678e762f9c4b28fc9e11a6e43d5cd792d2e1e376e56b80a76f22744ac\"},\"signature\":\"MEQCIBCm5YFcX59d0v_fJfEXrpJg4NtZONWZZbs4DZzt4IhuAiBtQJBrpFtXyY5gFyKs7OpG0nHyTtFhTQA-0bY0UBlNsA\",\"payload\":\"eyJjb21wdXRlcnMiOiJmbGVldCIsImRlbnlfaWQiOiIwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwNCIsImlzc3VlciI6InRvb2xzaGVkIiwia2luZCI6ImRlbnktcGF5bG9hZC92MSIsInJvd3MiOlt7ImFjdGlvbnMiOlt7ImlkIjoidG9vbC51c2UiLCJsYWJlbCI6IlVzZSB0aGUgdG9vbCJ9XSwiaG9sZGVyIjp7ImtpbmQiOiJldmVyeV9hZ2VudCJ9LCJzdWJqZWN0Ijp7ImlkIjoiQGV4YW1wbGUvaGFtbWVyIiwia2luZCI6InBhY2thZ2UifX1dfQ\"}"
+          },
+          "expected": {
+            "refused": {
+              "class": "final",
+              "code": "payload_mismatch"
+            }
+          }
+        },
+        {
+          "call": {
+            "deliver": "{\"record\":{\"computers\":\"fleet\",\"fleet_id\":\"fleet-one\",\"id\":\"00000000000000000000000000000002\",\"issued_at_ms\":1799999999002,\"issuer\":\"toolshed\",\"kind\":\"fleet-deny/v1\",\"payload_digest\":\"942b358363fb29d40e1d4082aa34e7e77d18824dc31c8571e7129495f31c64b9\"},\"signer\":{\"key\":\"device\",\"fingerprint\":\"c8f193e678e762f9c4b28fc9e11a6e43d5cd792d2e1e376e56b80a76f22744ac\"},\"signature\":\"MEQCIBCm5YFcX59d0v_fJfEXrpJg4NtZONWZZbs4DZzt4IhuAiBtQJBrpFtXyY5gFyKs7OpG0nHyTtFhTQA-0bY0UBlNsA\",\"payload\":\"eyJjb21wdXRlcnMiOiJmbGVldCIsImRlbnlfaWQiOiIwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMiIsImlzc3VlciI6InRvb2xzaGVkIiwia2luZCI6ImRlbnktcGF5bG9hZC92MSIsInJvd3MiOlt7ImFjdGlvbnMiOlt7ImlkIjoidG9vbC51c2UiLCJsYWJlbCI6IlVzZSB0aGUgdG9vbCJ9XSwiaG9sZGVyIjp7ImtpbmQiOiJldmVyeV9hZ2VudCJ9LCJzdWJqZWN0Ijp7ImlkIjoiQGV4YW1wbGUvaGFtbWVyIiwia2luZCI6InBhY2thZ2UifX1dfQ\"}"
+          },
+          "expected": {
+            "answers": [
+              {
+                "record_digest": "00c07e446b8d00cf8546924c0361c81bd4aeef7440f4c8962e2567ac9b51b541",
+                "record_id": "00000000000000000000000000000002",
+                "state": "applied"
+              }
+            ],
+            "denied": {
+              "look at the hammer": null,
+              "open the folder": null,
+              "use the hammer": "00000000000000000000000000000002",
+              "use the hammer, in no known project": "00000000000000000000000000000002",
+              "use the saw": null
+            },
+            "denies": [
+              {
+                "digest": "00c07e446b8d00cf8546924c0361c81bd4aeef7440f4c8962e2567ac9b51b541",
+                "id": "00000000000000000000000000000002",
+                "payload": {
+                  "computers": "fleet",
+                  "deny_id": "00000000000000000000000000000002",
+                  "issuer": "toolshed",
+                  "kind": "deny-payload/v1",
+                  "rows": [
+                    {
+                      "actions": [
+                        {
+                          "id": "tool.use",
+                          "label": "Use the tool"
+                        }
+                      ],
+                      "holder": {
+                        "kind": "every_agent"
+                      },
+                      "subject": {
+                        "id": "@example/hammer",
+                        "kind": "package"
+                      }
+                    }
+                  ]
+                }
+              }
+            ],
+            "rows": [],
+            "to_sign": [],
+            "unread_denies": []
+          },
+          "expected_waiting": []
+        },
+        {
+          "call": {
+            "deliver": "{\"record\":{\"computers\":\"fleet\",\"fleet_id\":\"fleet-one\",\"id\":\"00000000000000000000000000000002\",\"issued_at_ms\":1799999999002,\"issuer\":\"toolshed\",\"kind\":\"fleet-deny/v1\",\"payload_digest\":\"9505722074d4356ea8acc7040f585c9ee6f338950118326d4d0fa75238663c12\"},\"signer\":{\"key\":\"device\",\"fingerprint\":\"c8f193e678e762f9c4b28fc9e11a6e43d5cd792d2e1e376e56b80a76f22744ac\"},\"signature\":\"MEUCIQDTWd1R35I97RAOjY279bXYTpSUmpNr8Shx-bnkfFr-BgIgIK_NMNJ9LLsT3e9lfGJKHCtoB2vl2P3B3lU3p5X3b-E\",\"payload\":\"eyJjb21wdXRlcnMiOiJmbGVldCIsImRlbnlfaWQiOiIwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMiIsImlzc3VlciI6InRvb2xzaGVkIiwia2luZCI6ImRlbnktcGF5bG9hZC92MSIsInJvd3MiOlt7ImhvbGRlciI6eyJraW5kIjoiZXZlcnlfYWdlbnQifSwic3ViamVjdCI6eyJpZCI6IkBleGFtcGxlL3NhdyIsImtpbmQiOiJwYWNrYWdlIn19XX0\"}"
+          },
+          "expected": {
+            "refused": {
+              "class": "final",
+              "code": "record_conflict"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "a false deny that came before the keys doesn't keep the genuine one out",
+      "caught_up": true,
+      "steps": [
+        {
+          "call": {
+            "deliver": "{\"payload\":\"eyJjb21wdXRlcnMiOiJmbGVldCIsImRlbnlfaWQiOiIwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMiIsImlzc3VlciI6InRvb2xzaGVkIiwia2luZCI6ImRlbnktcGF5bG9hZC92MSIsInJvd3MiOlt7ImhvbGRlciI6eyJraW5kIjoiZXZlcnlfYWdlbnQifSwic3ViamVjdCI6eyJpZCI6IkBleGFtcGxlL3NhdyIsImtpbmQiOiJwYWNrYWdlIn19XX0\",\"record\":{\"computers\":\"fleet\",\"fleet_id\":\"fleet-one\",\"id\":\"00000000000000000000000000000002\",\"issued_at_ms\":1799999999002,\"issuer\":\"toolshed\",\"kind\":\"fleet-deny/v1\",\"payload_digest\":\"9505722074d4356ea8acc7040f585c9ee6f338950118326d4d0fa75238663c12\"},\"signature\":\"MEUCIQDTWd1R35I97RAOjY279bXYTpSUmpNr8Shx-bnkfFr-BgIgIK_NMNJ9LLsT3e9lfGJKHCtoB2vl2P3B3lU3p5X3b-A\",\"signer\":{\"fingerprint\":\"c8f193e678e762f9c4b28fc9e11a6e43d5cd792d2e1e376e56b80a76f22744ac\",\"key\":\"device\"}}"
+          },
+          "key_book": false,
+          "expected": {
+            "answers": [
+              {
+                "reason": "guard_unavailable",
+                "record_digest": "67679dca50ad09dc22dd5bb698a17a2081620a7ae11d17662d6b44ab91cb13eb",
+                "record_id": "00000000000000000000000000000002",
+                "state": "waiting"
+              }
+            ],
+            "denied": {
+              "look at the hammer": null,
+              "open the folder": null,
+              "use the hammer": null,
+              "use the hammer, in no known project": null,
+              "use the saw": null
+            },
+            "denies": [],
+            "rows": [],
+            "to_sign": [],
+            "unread_denies": []
+          },
+          "expected_waiting": []
+        },
+        {
+          "call": {
+            "deliver": "{\"record\":{\"computers\":\"fleet\",\"fleet_id\":\"fleet-one\",\"id\":\"00000000000000000000000000000002\",\"issued_at_ms\":1799999999002,\"issuer\":\"toolshed\",\"kind\":\"fleet-deny/v1\",\"payload_digest\":\"942b358363fb29d40e1d4082aa34e7e77d18824dc31c8571e7129495f31c64b9\"},\"signer\":{\"key\":\"device\",\"fingerprint\":\"c8f193e678e762f9c4b28fc9e11a6e43d5cd792d2e1e376e56b80a76f22744ac\"},\"signature\":\"MEQCIBCm5YFcX59d0v_fJfEXrpJg4NtZONWZZbs4DZzt4IhuAiBtQJBrpFtXyY5gFyKs7OpG0nHyTtFhTQA-0bY0UBlNsA\",\"payload\":\"eyJjb21wdXRlcnMiOiJmbGVldCIsImRlbnlfaWQiOiIwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMiIsImlzc3VlciI6InRvb2xzaGVkIiwia2luZCI6ImRlbnktcGF5bG9hZC92MSIsInJvd3MiOlt7ImFjdGlvbnMiOlt7ImlkIjoidG9vbC51c2UiLCJsYWJlbCI6IlVzZSB0aGUgdG9vbCJ9XSwiaG9sZGVyIjp7ImtpbmQiOiJldmVyeV9hZ2VudCJ9LCJzdWJqZWN0Ijp7ImlkIjoiQGV4YW1wbGUvaGFtbWVyIiwia2luZCI6InBhY2thZ2UifX1dfQ\"}"
+          },
+          "expected": {
+            "refused": {
+              "class": "retry",
+              "code": "record_unsettled"
+            }
+          }
+        },
+        {
+          "call": "recheck",
+          "key_book": true,
+          "expected": {
+            "answers": [],
+            "denied": {
+              "look at the hammer": null,
+              "open the folder": null,
+              "use the hammer": null,
+              "use the hammer, in no known project": null,
+              "use the saw": null
+            },
+            "denies": [],
+            "rows": [],
+            "to_sign": [],
+            "unread_denies": []
+          },
+          "expected_waiting": []
+        },
+        {
+          "call": {
+            "deliver": "{\"record\":{\"computers\":\"fleet\",\"fleet_id\":\"fleet-one\",\"id\":\"00000000000000000000000000000002\",\"issued_at_ms\":1799999999002,\"issuer\":\"toolshed\",\"kind\":\"fleet-deny/v1\",\"payload_digest\":\"942b358363fb29d40e1d4082aa34e7e77d18824dc31c8571e7129495f31c64b9\"},\"signer\":{\"key\":\"device\",\"fingerprint\":\"c8f193e678e762f9c4b28fc9e11a6e43d5cd792d2e1e376e56b80a76f22744ac\"},\"signature\":\"MEQCIBCm5YFcX59d0v_fJfEXrpJg4NtZONWZZbs4DZzt4IhuAiBtQJBrpFtXyY5gFyKs7OpG0nHyTtFhTQA-0bY0UBlNsA\",\"payload\":\"eyJjb21wdXRlcnMiOiJmbGVldCIsImRlbnlfaWQiOiIwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMiIsImlzc3VlciI6InRvb2xzaGVkIiwia2luZCI6ImRlbnktcGF5bG9hZC92MSIsInJvd3MiOlt7ImFjdGlvbnMiOlt7ImlkIjoidG9vbC51c2UiLCJsYWJlbCI6IlVzZSB0aGUgdG9vbCJ9XSwiaG9sZGVyIjp7ImtpbmQiOiJldmVyeV9hZ2VudCJ9LCJzdWJqZWN0Ijp7ImlkIjoiQGV4YW1wbGUvaGFtbWVyIiwia2luZCI6InBhY2thZ2UifX1dfQ\"}"
+          },
+          "expected": {
+            "answers": [
+              {
+                "record_digest": "00c07e446b8d00cf8546924c0361c81bd4aeef7440f4c8962e2567ac9b51b541",
+                "record_id": "00000000000000000000000000000002",
+                "state": "applied"
+              }
+            ],
+            "denied": {
+              "look at the hammer": null,
+              "open the folder": null,
+              "use the hammer": "00000000000000000000000000000002",
+              "use the hammer, in no known project": "00000000000000000000000000000002",
+              "use the saw": null
+            },
+            "denies": [
+              {
+                "digest": "00c07e446b8d00cf8546924c0361c81bd4aeef7440f4c8962e2567ac9b51b541",
+                "id": "00000000000000000000000000000002",
+                "payload": {
+                  "computers": "fleet",
+                  "deny_id": "00000000000000000000000000000002",
+                  "issuer": "toolshed",
+                  "kind": "deny-payload/v1",
+                  "rows": [
+                    {
+                      "actions": [
+                        {
+                          "id": "tool.use",
+                          "label": "Use the tool"
+                        }
+                      ],
+                      "holder": {
+                        "kind": "every_agent"
+                      },
+                      "subject": {
+                        "id": "@example/hammer",
+                        "kind": "package"
+                      }
+                    }
+                  ]
+                }
+              }
+            ],
+            "rows": [],
+            "to_sign": [],
+            "unread_denies": []
+          },
+          "expected_waiting": []
+        }
+      ]
+    },
+    {
+      "name": "a deny that is said here counts at once, and once after its delivery",
+      "caught_up": true,
+      "steps": [
+        {
+          "call": {
+            "deliver": "{\"record\":{\"computers\":[\"0000000000000000000000000000000a\",\"0000000000000000000000000000000b\"],\"deliver_until_ms\":1800086400000,\"fleet_id\":\"fleet-one\",\"id\":\"00000000000000000000000000000001\",\"issued_at_ms\":1799999999001,\"issuer\":\"toolshed\",\"kind\":\"fleet-grant/v1\",\"payload_digest\":\"05738a88757a91c1ba80ea041feb23311a8988f02908908b32c4b765f956dac0\"},\"signer\":{\"key\":\"device\",\"fingerprint\":\"c8f193e678e762f9c4b28fc9e11a6e43d5cd792d2e1e376e56b80a76f22744ac\"},\"signature\":\"MEUCID7LiKa8612mCtkVq9tWV0rpmBDqudVGUT2W8lg7hJC7AiEAnW74DW9WMuGejbzDNJ6tCXuFdxCLLCJZMbw-RNuQhsE\",\"payload\":\"eyJjb21wdXRlcnMiOlsiMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMGEiLCIwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwYiJdLCJkZWNpc2lvbiI6InVzZSIsImV4cGlyZXNfYXRfbXMiOm51bGwsImdyYW50X2lkIjoiMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDEiLCJpc3N1ZXIiOiJ0b29sc2hlZCIsImtpbmQiOiJncmFudC1wYXlsb2FkL3YxIiwicmVwbGFjZXMiOltdLCJyb3dzIjpbeyJhY3Rpb25zIjpbeyJkZWZpbml0aW9uX2RpZ2VzdCI6IjYxYjNkYWQzZTQzOWE3NDI0NWY2OWNjYzYxM2JmOWU3YWYxYjk3MjAxNDM2MjJkMDFlMmMyY2MzMGJhNDQwMjYiLCJlZmZlY3QiOiJyZWFkIiwiaWQiOiJ0b29sLmxvb2siLCJsYWJlbCI6Ikxvb2sgYXQgdGhlIHRvb2wifSx7ImRlZmluaXRpb25fZGlnZXN0IjoiYzE4OGQ5NjM5OWM4OTI0NWQ5ZTEyOTY3MWE1MWZmYTM4NGU5MWZkYjc4Mjc1MzNkYzlmNmRmZDQ1OTg1ZTEwMiIsImVmZmVjdCI6ImNoYW5nZSIsImlkIjoidG9vbC51c2UiLCJsYWJlbCI6IlVzZSB0aGUgdG9vbCJ9XSwiaG9sZGVyIjp7ImFnZW50X2lkIjoiYWdlbnRfZXhhbXBsZSIsImtpbmQiOiJhZ2VudCJ9LCJzdWJqZWN0Ijp7ImlkIjoiQGV4YW1wbGUvaGFtbWVyIiwia2luZCI6InBhY2thZ2UifX1dfQ\"}"
+          },
+          "expected": {
+            "answers": [
+              {
+                "record_digest": "0fc34c711c168724fd8f17493aac481898137955c0ba14d24f770ce89d16d5d2",
+                "record_id": "00000000000000000000000000000001",
+                "state": "applied"
+              }
+            ],
+            "denied": {
+              "look at the hammer": null,
+              "open the folder": null,
+              "use the hammer": null,
+              "use the hammer, in no known project": null,
+              "use the saw": null
+            },
+            "denies": [],
+            "rows": [
+              {
+                "actions": [
+                  {
+                    "definition_digest": "61b3dad3e439a74245f69ccc613bf9e7af1b9720143622d01e2c2cc30ba44026",
+                    "effect": "read",
+                    "id": "tool.look",
+                    "label": "Look at the tool"
+                  },
+                  {
+                    "definition_digest": "c188d96399c89245d9e129671a51ffa384e91fdb7827533dc9f6dfd45985e102",
+                    "effect": "change",
+                    "id": "tool.use",
+                    "label": "Use the tool"
+                  }
+                ],
+                "expires_at_ms": null,
+                "grants": [
+                  {
+                    "digest": "0fc34c711c168724fd8f17493aac481898137955c0ba14d24f770ce89d16d5d2",
+                    "id": "00000000000000000000000000000001"
+                  }
+                ],
+                "holder": {
+                  "agent_id": "agent_example",
+                  "kind": "agent"
+                },
+                "paused": false,
+                "row_key": "agent:agent_example|package:@example/hammer|*",
+                "subject": {
+                  "id": "@example/hammer",
+                  "kind": "package"
+                }
+              }
+            ],
+            "to_sign": [],
+            "unread_denies": []
+          },
+          "expected_waiting": []
+        },
+        {
+          "call": {
+            "forbid": {
+              "rows": [
+                {
+                  "holder": {
+                    "kind": "every_agent"
+                  },
+                  "subject": {
+                    "id": "@example/hammer",
+                    "kind": "package"
+                  }
+                }
+              ],
+              "scope": "fleet",
+              "random_hex": "0000000000000000000000000000ab00"
+            }
+          },
+          "expected": {
+            "answers": [
+              {
+                "record_digest": "0fc34c711c168724fd8f17493aac481898137955c0ba14d24f770ce89d16d5d2",
+                "record_id": "00000000000000000000000000000001",
+                "state": "applied"
+              }
+            ],
+            "denied": {
+              "look at the hammer": "0000000000000000000000000000ab00",
+              "open the folder": null,
+              "use the hammer": "0000000000000000000000000000ab00",
+              "use the hammer, in no known project": "0000000000000000000000000000ab00",
+              "use the saw": null
+            },
+            "denies": [
+              {
+                "digest": "2b1d43cac584617481d7fc0d07b554fc509d5ddef3840bf14efc249726fae7e6",
+                "id": "0000000000000000000000000000ab00",
+                "payload": {
+                  "computers": "fleet",
+                  "deny_id": "0000000000000000000000000000ab00",
+                  "issuer": "toolshed",
+                  "kind": "deny-payload/v1",
+                  "rows": [
+                    {
+                      "holder": {
+                        "kind": "every_agent"
+                      },
+                      "subject": {
+                        "id": "@example/hammer",
+                        "kind": "package"
+                      }
+                    }
+                  ]
+                }
+              }
+            ],
+            "rows": [
+              {
+                "actions": [
+                  {
+                    "definition_digest": "61b3dad3e439a74245f69ccc613bf9e7af1b9720143622d01e2c2cc30ba44026",
+                    "effect": "read",
+                    "id": "tool.look",
+                    "label": "Look at the tool"
+                  },
+                  {
+                    "definition_digest": "c188d96399c89245d9e129671a51ffa384e91fdb7827533dc9f6dfd45985e102",
+                    "effect": "change",
+                    "id": "tool.use",
+                    "label": "Use the tool"
+                  }
+                ],
+                "expires_at_ms": null,
+                "grants": [
+                  {
+                    "digest": "0fc34c711c168724fd8f17493aac481898137955c0ba14d24f770ce89d16d5d2",
+                    "id": "00000000000000000000000000000001"
+                  }
+                ],
+                "holder": {
+                  "agent_id": "agent_example",
+                  "kind": "agent"
+                },
+                "paused": false,
+                "row_key": "agent:agent_example|package:@example/hammer|*",
+                "subject": {
+                  "id": "@example/hammer",
+                  "kind": "package"
+                }
+              }
+            ],
+            "to_sign": [
+              {
+                "id": "0000000000000000000000000000ab00",
+                "kind": "deny",
+                "payload": "{\"computers\":\"fleet\",\"deny_id\":\"0000000000000000000000000000ab00\",\"issuer\":\"toolshed\",\"kind\":\"deny-payload/v1\",\"rows\":[{\"holder\":{\"kind\":\"every_agent\"},\"subject\":{\"id\":\"@example/hammer\",\"kind\":\"package\"}}]}",
+                "record": "{\"computers\":\"fleet\",\"fleet_id\":\"fleet-one\",\"id\":\"0000000000000000000000000000ab00\",\"issued_at_ms\":1800000000000,\"issuer\":\"toolshed\",\"kind\":\"fleet-deny/v1\",\"payload_digest\":\"bf4b5265ad964ad663a7d130de4d82ccd104938704e80534353cbb84522c1934\"}"
+              }
+            ],
+            "unread_denies": []
+          },
+          "expected_waiting": []
+        },
+        {
+          "call": {
+            "deliver": "{\"record\":{\"computers\":\"fleet\",\"fleet_id\":\"fleet-one\",\"id\":\"0000000000000000000000000000ab00\",\"issued_at_ms\":1800000000000,\"issuer\":\"toolshed\",\"kind\":\"fleet-deny/v1\",\"payload_digest\":\"bf4b5265ad964ad663a7d130de4d82ccd104938704e80534353cbb84522c1934\"},\"signer\":{\"key\":\"computer\",\"box_id\":\"0000000000000000000000000000000a\"},\"signature\":\"6WDs1_qS1UI-cf5JKqubv9pyogEvgSdvACEg2CVpFD3lqce2qII1BTowXKK0YJ0TIhSsW2fM-VEfmzNasuzaAw\",\"payload\":\"eyJjb21wdXRlcnMiOiJmbGVldCIsImRlbnlfaWQiOiIwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwYWIwMCIsImlzc3VlciI6InRvb2xzaGVkIiwia2luZCI6ImRlbnktcGF5bG9hZC92MSIsInJvd3MiOlt7ImhvbGRlciI6eyJraW5kIjoiZXZlcnlfYWdlbnQifSwic3ViamVjdCI6eyJpZCI6IkBleGFtcGxlL2hhbW1lciIsImtpbmQiOiJwYWNrYWdlIn19XX0\"}"
+          },
+          "expected": {
+            "answers": [
+              {
+                "record_digest": "0fc34c711c168724fd8f17493aac481898137955c0ba14d24f770ce89d16d5d2",
+                "record_id": "00000000000000000000000000000001",
+                "state": "applied"
+              },
+              {
+                "record_digest": "2b1d43cac584617481d7fc0d07b554fc509d5ddef3840bf14efc249726fae7e6",
+                "record_id": "0000000000000000000000000000ab00",
+                "state": "applied"
+              }
+            ],
+            "denied": {
+              "look at the hammer": "0000000000000000000000000000ab00",
+              "open the folder": null,
+              "use the hammer": "0000000000000000000000000000ab00",
+              "use the hammer, in no known project": "0000000000000000000000000000ab00",
+              "use the saw": null
+            },
+            "denies": [
+              {
+                "digest": "2b1d43cac584617481d7fc0d07b554fc509d5ddef3840bf14efc249726fae7e6",
+                "id": "0000000000000000000000000000ab00",
+                "payload": {
+                  "computers": "fleet",
+                  "deny_id": "0000000000000000000000000000ab00",
+                  "issuer": "toolshed",
+                  "kind": "deny-payload/v1",
+                  "rows": [
+                    {
+                      "holder": {
+                        "kind": "every_agent"
+                      },
+                      "subject": {
+                        "id": "@example/hammer",
+                        "kind": "package"
+                      }
+                    }
+                  ]
+                }
+              }
+            ],
+            "rows": [
+              {
+                "actions": [
+                  {
+                    "definition_digest": "61b3dad3e439a74245f69ccc613bf9e7af1b9720143622d01e2c2cc30ba44026",
+                    "effect": "read",
+                    "id": "tool.look",
+                    "label": "Look at the tool"
+                  },
+                  {
+                    "definition_digest": "c188d96399c89245d9e129671a51ffa384e91fdb7827533dc9f6dfd45985e102",
+                    "effect": "change",
+                    "id": "tool.use",
+                    "label": "Use the tool"
+                  }
+                ],
+                "expires_at_ms": null,
+                "grants": [
+                  {
+                    "digest": "0fc34c711c168724fd8f17493aac481898137955c0ba14d24f770ce89d16d5d2",
+                    "id": "00000000000000000000000000000001"
+                  }
+                ],
+                "holder": {
+                  "agent_id": "agent_example",
+                  "kind": "agent"
+                },
+                "paused": false,
+                "row_key": "agent:agent_example|package:@example/hammer|*",
+                "subject": {
+                  "id": "@example/hammer",
+                  "kind": "package"
+                }
+              }
+            ],
+            "to_sign": [],
+            "unread_denies": []
+          },
+          "expected_waiting": []
+        }
+      ]
+    },
+    {
+      "name": "a lift ends a deny that was said here",
+      "caught_up": true,
+      "steps": [
+        {
+          "call": {
+            "forbid": {
+              "rows": [
+                {
+                  "holder": {
+                    "kind": "every_agent"
+                  },
+                  "subject": {
+                    "id": "@example/hammer",
+                    "kind": "package"
+                  }
+                }
+              ],
+              "scope": "fleet",
+              "random_hex": "0000000000000000000000000000ab00"
+            }
+          },
+          "expected": {
+            "answers": [],
+            "denied": {
+              "look at the hammer": "0000000000000000000000000000ab00",
+              "open the folder": null,
+              "use the hammer": "0000000000000000000000000000ab00",
+              "use the hammer, in no known project": "0000000000000000000000000000ab00",
+              "use the saw": null
+            },
+            "denies": [
+              {
+                "digest": "2b1d43cac584617481d7fc0d07b554fc509d5ddef3840bf14efc249726fae7e6",
+                "id": "0000000000000000000000000000ab00",
+                "payload": {
+                  "computers": "fleet",
+                  "deny_id": "0000000000000000000000000000ab00",
+                  "issuer": "toolshed",
+                  "kind": "deny-payload/v1",
+                  "rows": [
+                    {
+                      "holder": {
+                        "kind": "every_agent"
+                      },
+                      "subject": {
+                        "id": "@example/hammer",
+                        "kind": "package"
+                      }
+                    }
+                  ]
+                }
+              }
+            ],
+            "rows": [],
+            "to_sign": [
+              {
+                "id": "0000000000000000000000000000ab00",
+                "kind": "deny",
+                "payload": "{\"computers\":\"fleet\",\"deny_id\":\"0000000000000000000000000000ab00\",\"issuer\":\"toolshed\",\"kind\":\"deny-payload/v1\",\"rows\":[{\"holder\":{\"kind\":\"every_agent\"},\"subject\":{\"id\":\"@example/hammer\",\"kind\":\"package\"}}]}",
+                "record": "{\"computers\":\"fleet\",\"fleet_id\":\"fleet-one\",\"id\":\"0000000000000000000000000000ab00\",\"issued_at_ms\":1800000000000,\"issuer\":\"toolshed\",\"kind\":\"fleet-deny/v1\",\"payload_digest\":\"bf4b5265ad964ad663a7d130de4d82ccd104938704e80534353cbb84522c1934\"}"
+              }
+            ],
+            "unread_denies": []
+          },
+          "expected_waiting": []
+        },
+        {
+          "call": {
+            "deliver": "{\"record\":{\"computers\":\"fleet\",\"fleet_id\":\"fleet-one\",\"id\":\"00000000000000000000000000000003\",\"issued_at_ms\":1800000000000,\"issuer\":\"toolshed\",\"kind\":\"fleet-deny-lift/v1\",\"lifts\":[{\"deny_digest\":\"2b1d43cac584617481d7fc0d07b554fc509d5ddef3840bf14efc249726fae7e6\",\"deny_id\":\"0000000000000000000000000000ab00\"}]},\"signer\":{\"key\":\"device\",\"fingerprint\":\"c8f193e678e762f9c4b28fc9e11a6e43d5cd792d2e1e376e56b80a76f22744ac\"},\"signature\":\"MEYCIQC2H80p64_fJT4le-ifbx89dahwZ6NDmhPWCOBbPtvFjAIhANhcSW2uSikuzSOJBPfteNDnrCXIrTc2DQ64-smbUfOQ\"}"
+          },
+          "expected": {
+            "answers": [
+              {
+                "record_digest": "128f627b22f857a6968bfd275fb3bdc2353971632b75bb0d0bd7eed3e9d28d39",
+                "record_id": "00000000000000000000000000000003",
+                "state": "applied"
+              }
+            ],
+            "denied": {
+              "look at the hammer": null,
+              "open the folder": null,
+              "use the hammer": null,
+              "use the hammer, in no known project": null,
+              "use the saw": null
+            },
+            "denies": [],
+            "rows": [],
+            "to_sign": [
+              {
+                "id": "0000000000000000000000000000ab00",
+                "kind": "deny",
+                "payload": "{\"computers\":\"fleet\",\"deny_id\":\"0000000000000000000000000000ab00\",\"issuer\":\"toolshed\",\"kind\":\"deny-payload/v1\",\"rows\":[{\"holder\":{\"kind\":\"every_agent\"},\"subject\":{\"id\":\"@example/hammer\",\"kind\":\"package\"}}]}",
+                "record": "{\"computers\":\"fleet\",\"fleet_id\":\"fleet-one\",\"id\":\"0000000000000000000000000000ab00\",\"issued_at_ms\":1800000000000,\"issuer\":\"toolshed\",\"kind\":\"fleet-deny/v1\",\"payload_digest\":\"bf4b5265ad964ad663a7d130de4d82ccd104938704e80534353cbb84522c1934\"}"
+              }
+            ],
+            "unread_denies": []
+          },
+          "expected_waiting": []
+        },
+        {
+          "call": {
+            "deliver": "{\"record\":{\"computers\":\"fleet\",\"fleet_id\":\"fleet-one\",\"id\":\"0000000000000000000000000000ab00\",\"issued_at_ms\":1800000000000,\"issuer\":\"toolshed\",\"kind\":\"fleet-deny/v1\",\"payload_digest\":\"bf4b5265ad964ad663a7d130de4d82ccd104938704e80534353cbb84522c1934\"},\"signer\":{\"key\":\"computer\",\"box_id\":\"0000000000000000000000000000000a\"},\"signature\":\"6WDs1_qS1UI-cf5JKqubv9pyogEvgSdvACEg2CVpFD3lqce2qII1BTowXKK0YJ0TIhSsW2fM-VEfmzNasuzaAw\",\"payload\":\"eyJjb21wdXRlcnMiOiJmbGVldCIsImRlbnlfaWQiOiIwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwYWIwMCIsImlzc3VlciI6InRvb2xzaGVkIiwia2luZCI6ImRlbnktcGF5bG9hZC92MSIsInJvd3MiOlt7ImhvbGRlciI6eyJraW5kIjoiZXZlcnlfYWdlbnQifSwic3ViamVjdCI6eyJpZCI6IkBleGFtcGxlL2hhbW1lciIsImtpbmQiOiJwYWNrYWdlIn19XX0\"}"
+          },
+          "expected": {
+            "answers": [
+              {
+                "record_digest": "128f627b22f857a6968bfd275fb3bdc2353971632b75bb0d0bd7eed3e9d28d39",
+                "record_id": "00000000000000000000000000000003",
+                "state": "applied"
+              },
+              {
+                "record_digest": "2b1d43cac584617481d7fc0d07b554fc509d5ddef3840bf14efc249726fae7e6",
+                "record_id": "0000000000000000000000000000ab00",
+                "state": "removed"
+              }
+            ],
+            "denied": {
+              "look at the hammer": null,
+              "open the folder": null,
+              "use the hammer": null,
+              "use the hammer, in no known project": null,
+              "use the saw": null
+            },
+            "denies": [],
+            "rows": [],
+            "to_sign": [],
+            "unread_denies": []
+          },
+          "expected_waiting": []
+        }
+      ]
+    }
+  ]
+}

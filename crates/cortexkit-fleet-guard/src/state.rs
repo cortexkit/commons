@@ -4,7 +4,7 @@ use std::{
     sync::Arc,
 };
 
-use cortexkit_fleet_records::result;
+use cortexkit_fleet_records::{result, Kind};
 use serde::{de::Error as _, Deserialize, Deserializer, Serialize, Serializer};
 use sha2::{Digest, Sha256};
 
@@ -13,9 +13,14 @@ use crate::{
     Answer, Refusal,
 };
 
-/// The number that a stored [`State`] carries. A later version that has to remember
+/// The highest number that a stored [`State`] carries. A later version that has to remember
 /// something else raises it, and this version then refuses the state as a whole.
-pub const STATE_FORMAT: u64 = 1;
+///
+/// A state has this number while it holds a deny or a lift. Otherwise it has the number 1 and
+/// the very form that versions before 0.3 write, so that a module can still go back to one.
+pub const STATE_FORMAT: u64 = 2;
+/// The number of a state without a deny or a lift.
+const FORMAT_WITHOUT_DENIES: u64 = 1;
 
 /// The most verified grants a state takes in.
 pub const MAX_GRANTS: usize = 16_384;
@@ -25,6 +30,11 @@ pub const MAX_GRANT_BYTES: usize = 32 * 1024 * 1024;
 pub const MAX_REMOVALS: usize = 16_384;
 /// The most bytes that those removals may have together.
 pub const MAX_REMOVAL_BYTES: usize = 16 * 1024 * 1024;
+/// The most denies and lifts a state takes in together: delivered and verified ones, and this
+/// computer's own.
+pub const MAX_DENIES: usize = 4_096;
+/// The most bytes that those denies and lifts may have together.
+pub const MAX_DENY_BYTES: usize = 8 * 1024 * 1024;
 /// The most containers whose signature couldn't be checked yet.
 pub const MAX_UNVERIFIED: usize = 1_024;
 /// The most bytes that those containers may have together.
@@ -51,8 +61,12 @@ pub(crate) enum Phase {
     Unsettled(Wait),
     /// A grant with a good signature that arrived in time, whose rows don't make sense yet.
     Verified,
-    /// A removal that counts, or a grant whose rows made sense here at least once. Only from
-    /// then on does a grant's `replaces` count, and it counts for good.
+    /// A removal or a deny that counts, a lift whose signer is good now, or a grant whose rows
+    /// made sense here at least once. Only from then on does a grant's `replaces` count, and it
+    /// counts for good.
+    ///
+    /// A lift is the only one of them that goes back to [`Self::Unsettled`], see
+    /// [`Entry::open`].
     Accepted,
     /// Final. `accepted` says whether the grant had replaced others before.
     Refused {
@@ -110,8 +124,10 @@ impl Entry {
         )
     }
 
-    pub fn unsettled(&self) -> bool {
-        matches!(self.phase, Phase::Unsettled(_))
+    /// Whether the signature still has to be looked at. For a lift that never ends: when its
+    /// device turns out to have been removed before the lift's date, it stops counting.
+    pub fn open(&self) -> bool {
+        matches!(self.phase, Phase::Unsettled(_)) || self.held.kind() == Kind::DenyLift
     }
 }
 
@@ -121,12 +137,20 @@ pub(crate) struct Container {
     pub text: Arc<str>,
 }
 
-/// A removal made on this computer. It leaves when its signed container arrives.
+/// A removal or a deny made on this computer. It leaves when its signed container arrives.
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) struct OwnRemoval {
+pub(crate) struct OwnRecord {
     pub held: Arc<Held>,
     pub record: Arc<str>,
+    /// The canonical payload of a deny. A removal has none.
+    pub payload: Option<Arc<str>>,
     pub signed: bool,
+}
+
+impl OwnRecord {
+    pub fn bytes(&self) -> usize {
+        self.record.len() + self.payload.as_ref().map_or(0, |payload| payload.len())
+    }
 }
 
 /// Everything the guard has to remember, to be saved as one value.
@@ -144,7 +168,7 @@ pub struct State {
     pub(crate) caught_up: Option<String>,
     pub(crate) records: BTreeMap<Arc<str>, Entry>,
     pub(crate) containers: BTreeMap<u64, Container>,
-    pub(crate) own: BTreeMap<Arc<str>, OwnRemoval>,
+    pub(crate) own: BTreeMap<Arc<str>, OwnRecord>,
 }
 
 /// What stands in the mark file beside the store, see [`crate::MARK_FILE`].
@@ -179,6 +203,8 @@ pub struct Usage {
     pub grants: PartUsage,
     /// Proven removals, and the ones made on this computer.
     pub removals: PartUsage,
+    /// Proven denies and lifts, and the denies made on this computer.
+    pub denies: PartUsage,
     /// Containers whose signature couldn't be checked yet. Several can belong to one record.
     pub unverified: PartUsage,
 }
@@ -212,12 +238,13 @@ impl PartUsage {
 
 impl Usage {
     /// Containers whose signature couldn't be checked yet have limits of their own, and so do
-    /// grants: neither can take up the room of a removal.
-    fn part(&mut self, removal: bool, proven: bool) -> &mut PartUsage {
-        match (proven, removal) {
-            (false, _) => &mut self.unverified,
-            (true, true) => &mut self.removals,
-            (true, false) => &mut self.grants,
+    /// grants: neither can take up the room of a removal or a deny.
+    fn part(&mut self, kind: Kind, proven: bool) -> &mut PartUsage {
+        match kind {
+            _ if !proven => &mut self.unverified,
+            Kind::Revoke => &mut self.removals,
+            Kind::Deny | Kind::DenyLift => &mut self.denies,
+            _ => &mut self.grants,
         }
     }
 }
@@ -226,9 +253,10 @@ impl State {
     /// What the mark file has to say once this state is saved, or `None` before
     /// [`crate::Guard::opened`] ran for the first time.
     ///
-    /// It follows from a random number and from what took permissions away: the removals, and
-    /// the accepted grants that replace others. So a state that was restored from before one of
-    /// them has another mark than the file, while the order in which they came makes no difference.
+    /// It follows from a random number, from what took permissions away, and from what ended a
+    /// deny: the removals, the denies, the lifts that count, and the accepted grants that
+    /// replace others. So a state that was restored from before one of them has another mark
+    /// than the file, while the order in which they came makes no difference.
     pub fn mark(&self) -> Option<Mark> {
         let base = self.mark_base.as_ref()?;
         let taking_away = self
@@ -243,7 +271,7 @@ impl State {
             })
             .map(|entry| &entry.held)
             .chain(self.own.values().map(|own| &own.held))
-            // An own removal and its signed container can be here at the same time.
+            // An own record and its signed container can be here at the same time.
             .map(|held| (&*held.id, held.digest.as_str()))
             .collect::<BTreeSet<_>>();
         let mut hash = Sha256::new();
@@ -339,10 +367,11 @@ impl State {
         let mut usage = Usage {
             grants: PartUsage::empty(MAX_GRANTS, MAX_GRANT_BYTES),
             removals: PartUsage::empty(MAX_REMOVALS, MAX_REMOVAL_BYTES),
+            denies: PartUsage::empty(MAX_DENIES, MAX_DENY_BYTES),
             unverified: PartUsage::empty(MAX_UNVERIFIED, MAX_UNVERIFIED_BYTES),
         };
         for entry in self.records.values() {
-            let part = usage.part(entry.held.is_removal(), entry.phase.proven());
+            let part = usage.part(entry.held.kind(), entry.phase.proven());
             for arrival in &entry.arrivals {
                 if let Some(container) = self.containers.get(arrival) {
                     part.add(container.text.len());
@@ -350,25 +379,33 @@ impl State {
             }
         }
         for own in self.own.values() {
-            usage.removals.add(own.record.len());
+            usage.part(own.held.kind(), true).add(own.bytes());
         }
         usage
     }
 
     /// Whether one more container fits.
-    pub(crate) fn check_room(
-        &self,
-        removal: bool,
-        proven: bool,
-        bytes: usize,
-    ) -> Result<(), Refusal> {
+    pub(crate) fn check_room(&self, kind: Kind, proven: bool, bytes: usize) -> Result<(), Refusal> {
         let mut usage = self.usage();
-        let part = usage.part(removal, proven);
+        let part = usage.part(kind, proven);
         part.add(bytes);
         if part.records > part.max_records || part.bytes > part.max_bytes {
             return Err(Refusal::StateFull);
         }
         Ok(())
+    }
+}
+
+impl State {
+    fn format(&self) -> u64 {
+        let new = |held: &Held| matches!(held.kind(), Kind::Deny | Kind::DenyLift);
+        if self.records.values().any(|entry| new(&entry.held))
+            || self.own.values().any(|own| new(&own.held))
+        {
+            STATE_FORMAT
+        } else {
+            FORMAT_WITHOUT_DENIES
+        }
     }
 }
 
@@ -413,6 +450,8 @@ struct Stored {
     caught_up: Option<String>,
     records: Vec<StoredEntry>,
     own_removals: Vec<StoredOwn>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    own_denies: Vec<StoredOwn>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -435,13 +474,26 @@ struct StoredContainer {
 #[serde(deny_unknown_fields)]
 struct StoredOwn {
     record: Arc<str>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    payload: Option<Arc<str>>,
     signed: bool,
 }
 
 impl Serialize for State {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let own = |kind: Kind| {
+            self.own
+                .values()
+                .filter(|own| own.held.kind() == kind)
+                .map(|own| StoredOwn {
+                    record: own.record.clone(),
+                    payload: own.payload.clone(),
+                    signed: own.signed,
+                })
+                .collect()
+        };
         Stored {
-            format: STATE_FORMAT,
+            format: self.format(),
             next_arrival: self.next_arrival,
             mark_base: self.mark_base.clone(),
             caught_up: self.caught_up.clone(),
@@ -463,14 +515,8 @@ impl Serialize for State {
                         .collect(),
                 })
                 .collect(),
-            own_removals: self
-                .own
-                .values()
-                .map(|own| StoredOwn {
-                    record: own.record.clone(),
-                    signed: own.signed,
-                })
-                .collect(),
+            own_removals: own(Kind::Revoke),
+            own_denies: own(Kind::Deny),
         }
         .serialize(serializer)
     }
@@ -482,11 +528,15 @@ impl<'de> Deserialize<'de> for State {
         // state of a later version may use the same member names with another meaning.
         let value = serde_json::Value::deserialize(deserializer)?;
         match value.get("format") {
-            Some(format) if format.as_u64() == Some(STATE_FORMAT) => {}
+            Some(format)
+                if [FORMAT_WITHOUT_DENIES, STATE_FORMAT]
+                    .map(Some)
+                    .contains(&format.as_u64()) => {}
             Some(format) => {
                 return Err(D::Error::custom(format!(
-                "fleet guard state has format {format}, but this version reads only {STATE_FORMAT}"
-            )))
+                    "fleet guard state has format {format}, but this version reads only \
+                     {FORMAT_WITHOUT_DENIES} and {STATE_FORMAT}"
+                )))
             }
             None => return Err(D::Error::custom("fleet guard state has no format number")),
         }
@@ -511,28 +561,44 @@ impl Stored {
             state.restore_entry(entry)?;
         }
         for own in self.own_removals {
-            let held = Held::from_record(&own.record)
-                .ok()
-                .filter(Held::is_removal)
-                .ok_or("a removal of this computer can't be read")?;
-            let id = held.id.clone();
-            let known = state.own.insert(
-                id.clone(),
-                OwnRemoval {
-                    held: held.into(),
-                    record: own.record,
-                    signed: own.signed,
-                },
-            );
-            if known.is_some() {
-                return Err(format!("removal {id} occurs twice"));
-            }
+            state.restore_own(own, Kind::Revoke)?;
+        }
+        for own in self.own_denies {
+            state.restore_own(own, Kind::Deny)?;
+        }
+        if self.format == FORMAT_WITHOUT_DENIES && state.format() != self.format {
+            return Err(format!(
+                "format {} can't hold a deny or a lift",
+                self.format
+            ));
         }
         Ok(state)
     }
 }
 
 impl State {
+    fn restore_own(&mut self, own: StoredOwn, kind: Kind) -> Result<(), String> {
+        let held = Held::from_own(&own.record, own.payload.as_deref())
+            .ok()
+            .filter(|held| held.kind() == kind)
+            .filter(|_| own.payload.is_some() == (kind == Kind::Deny))
+            .ok_or("a record of this computer can't be read")?;
+        let id = held.id.clone();
+        let known = self.own.insert(
+            id.clone(),
+            OwnRecord {
+                held: held.into(),
+                record: own.record,
+                payload: own.payload,
+                signed: own.signed,
+            },
+        );
+        if known.is_some() {
+            return Err(format!("record {id} of this computer occurs twice"));
+        }
+        Ok(())
+    }
+
     fn restore_entry(&mut self, entry: StoredEntry) -> Result<(), String> {
         let mut held: Option<Held> = None;
         let mut arrivals = Vec::with_capacity(entry.containers.len());
@@ -562,11 +628,11 @@ impl State {
         let held = held.ok_or("a record has no container")?;
         let fits = match (&held.body, &entry.phase) {
             (_, Phase::Unsettled(_)) => true,
-            (Body::Removal(_), phase) => *phase == Phase::Accepted,
             (Body::Grant(_), _) => true,
+            (_, phase) => *phase == Phase::Accepted,
         };
         if !fits {
-            return Err(format!("removal {} has a grant's phase", held.id));
+            return Err(format!("record {} has the phase of a grant", held.id));
         }
         let id = held.id.clone();
         let known = self.records.insert(
