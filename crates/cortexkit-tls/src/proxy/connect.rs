@@ -3,7 +3,6 @@
 use std::fmt;
 use std::future::Future;
 use std::io;
-use std::net::SocketAddr;
 use std::pin::Pin;
 use std::sync::Arc;
 use std::task::{Context, Poll};
@@ -13,10 +12,11 @@ use rustls::crypto::CryptoProvider;
 use rustls::pki_types::ServerName;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, ReadBuf};
 use tokio::net::TcpStream;
-use tokio::time::{timeout, timeout_at, Instant};
+use tokio::time::{timeout_at, Instant};
 use tokio_rustls::client::TlsStream;
 use tokio_rustls::TlsConnector;
 
+use super::dial::{dial, within};
 use super::error::Failure;
 use super::exchange::{Exchange, Step, ANSWER_LIMIT};
 use super::{without_brackets, Proxy, ProxyError, ProxyKind};
@@ -39,6 +39,9 @@ const LIMITS: Limits = Limits {
 /// The proxy is the one of [`for_target`](super::for_target). It resolves the name of
 /// the server; nothing here does. If it fails, so does the connection: there is no
 /// direct attempt.
+///
+/// If a name has several addresses, IPv6 and IPv4 take turns, and the next one is tried
+/// when the one before fails or stays silent for 250 ms. The first that opens is used.
 ///
 /// Every step has a limit: 10 seconds to find the addresses of a name, 10 seconds for
 /// each address, and 30 seconds for each answer of the proxy.
@@ -212,27 +215,6 @@ async fn encrypt(
         .connect(name, stream)
         .await?;
     Ok(ProxyStream(Inner::Tls(Box::new(stream))))
-}
-
-/// Tries every address of the host, each within the limit.
-async fn dial(host: &str, port: u16, limit: Duration) -> io::Result<TcpStream> {
-    let addresses: Vec<SocketAddr> = within(limit, tokio::net::lookup_host((host, port)))
-        .await?
-        .collect();
-    let mut last = io::Error::new(io::ErrorKind::NotFound, "the name has no address");
-    for address in addresses {
-        match within(limit, TcpStream::connect(address)).await {
-            Ok(stream) => return Ok(stream),
-            Err(error) => last = error,
-        }
-    }
-    Err(last)
-}
-
-async fn within<T>(limit: Duration, step: impl Future<Output = io::Result<T>>) -> io::Result<T> {
-    timeout(limit, step)
-        .await
-        .unwrap_or_else(|_| Err(io::ErrorKind::TimedOut.into()))
 }
 
 /// An open connection to the server, direct or through a proxy.
