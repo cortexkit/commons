@@ -7721,9 +7721,22 @@ froze for a run to every assistant reply the run writes.
   `run.cancel` (owner-only unless `run_cancel_by_interrupt` admits a sender
   holding the interrupt grant), `session.retract` (owner-only unless
   `retract_own_send` admits a send's recorded sender), or another sender's
-  `session.send_status`. Other reads, such as `run.result` and `run.tool_calls`, keep
-  their own admission rules; `readers` restricts only the six operations
-  above and `session.send_status`.
+  `session.send_status`.
+- [pinned] `app_readers.run_reads` (added in 0.10.69): when the plan carries
+  `readers`, even an empty list, `run.result`, `run.tool_calls` and
+  `run.admission` admit the same principals as `session.read`. A run id is no
+  secret, because every run event carries it, and these answers hold the
+  chat's text and the arguments of its tool calls. A plan-named sender keeps
+  the three for a run that its own send opened, by the sender the runner
+  recorded with that send, never by a member of the request. A run that it
+  only steered isn't its own. Everybody else is refused before any work as
+  `scope_owner_mismatch`. `run.status` follows the rule above.
+- [pinned] `app_readers.awaited_account` (added in 0.10.69): `awaits.person.on`
+  names an account of the person, often by its email address. It goes only to
+  the session's owner, the listed readers and the local operator tools named
+  above, whether or not the plan carries `readers`. Everybody else who may read
+  `run.status` or `session.head` gets `awaits` without `on`; it is never an
+  empty string.
 - [pinned] `readers` participates in the plan's identity. Like `senders`, it
   is admission policy, not model input: both follow the single at-acceptance
   rule in §10.2, not the next-run rule. `app_readers::check_plan` validates
@@ -8632,6 +8645,13 @@ Message numbers, `§N§` numbers, message ids and call keys keep counting across
 
 - [pinned] `sealed_history.group`: a runner that declares `sealed_history` in `role.describe.capabilities` also includes `sealed_history: {store, reads}` in the describe answer. `store` names the store this runner writes its parts in: `broca` for Model Runner, `thalamus-harness` for Third-Party Harnesses. `reads` lists the stores whose parts it can open, 1–16 distinct names, and always contains `store`. Names match `^[a-z][a-z0-9-]{0,31}$`. `check_describe` refuses the member without the group (`sealed_history_undeclared`), the group without the member (`sealed_history_missing`), and a malformed member (`invalid_sealed_history`).
 - [pinned] `sealed_history.offer`: a coordinator asks for a move with sealed parts only when the source declares the group, the destination's `reads` contains the store of every part of the chat and the source's own `store`, and the chat's compaction provider declares `compaction-sealed-history/v1` (compaction contract A15). For a chat that doesn't depend on its parts (`sealed_history.depends`), it may use the moves of §9.29 instead. For a chat that does, it never may (`sealed_history_required`, below).
+- [pinned] `sealed_history.formats` (added in 0.10.69): a store's files name the formats of their records, and a runner refuses a part with a name that it doesn't know. A person must not wait for a move that ends there, so both sides say their names before anything stops:
+  - The describe answer's `sealed_history` carries `formats`: an object with one list for each store in `reads`, of every name that this build can read in a part of that store. Each list has 1–64 distinct names that match `^[a-z][a-z0-9./-]{0,63}$`; their order means nothing. A `formats` with a list for another store, or without one for a store in `reads`, is an `invalid_sealed_history`. A runner older than this rule has no `formats` at all.
+  - `session.head` carries `sealed_formats`, in the same form, for a chat that the runner can seal: for each store of the chat's parts, and for its own, every name that a reader would need if the chat moved now. This includes the names that the seal and the export of this build would add. It is absent when the runner can't tell.
+  - A coordinator offers a harness only when, for every store in `sealed_formats`, the destination's `formats` has all the names. A missing `formats` or `sealed_formats` counts as "can't". It says so to the person before the move starts, and which of the two programs needs an update when it knows.
+  - The `sealed` member of the `harness_move.freeze` answer repeats them as `formats`, computed from the frozen session. When it names more than `session.head` did, because a runner was updated in between, the coordinator compares again and aborts before the export if the destination lacks one.
+  - `sealed::missing_format` does the comparison. The import's own refusal, `sealed_part_unreadable {reason: "unsupported"}`, stays as the last safety.
+- [pinned] `sealed_history.needed_names` (added in 0.10.69): only names that a reader of *closed* messages needs count. A seal writes them down with the part, and a reader opens the part when it knows those. A name of a record that no closed message holds, such as a new kind of record for messages in use, doesn't stop an older reader. A part without that statement needs every name of its session.
 - [pinned] `sealed_history.ops`: the group adds `sealed_history.leave` and `sealed_history.release_part`, and the members this section names on `harness_move.freeze`, `harness_move.export`, `harness_move.import`, `session.read` and `session.history`. Those requests are strict, so a caller sends the members only to a runner that declares the group.
 
 #### 9.31.2 A part's reference
@@ -8665,7 +8685,7 @@ Message numbers, `§N§` numbers, message ids and call keys keep counting across
 
 #### 9.31.4 The move
 
-- [pinned] `sealed_history.freeze`: `harness_move.freeze` takes an optional `sealed: {to: {harness, model: {provider, model}}, input_limit?}`. It asks the source to prepare a move with sealed parts. `input_limit` is the number of input tokens the new model accepts, when the coordinator knows it. With `idle: true` the answer then carries `sealed: {parts, fits}`. The source finishes sealing up to the border before it answers `idle: true`.
+- [pinned] `sealed_history.freeze`: `harness_move.freeze` takes an optional `sealed: {to: {harness, model: {provider, model}}, input_limit?}`. It asks the source to prepare a move with sealed parts. `input_limit` is the number of input tokens the new model accepts, when the coordinator knows it. With `idle: true` the answer then carries `sealed: {parts, fits, formats?}` (`formats`: `sealed_history.formats`). The source finishes sealing up to the border before it answers `idle: true`.
 - [pinned] `sealed_history.seal_first`: a source that still has many messages to seal does that before the freeze takes hold, because a long chat can need minutes. It then answers `{idle: false, queued, sealing: {done, total}}`, counted in messages. While an answer carries `sealing`, the session isn't frozen: it accepts and runs sends as usual, and `abort` has nothing to lift. The source freezes the session in the same step that first answers without `sealing`; from then on §9.29.3 applies, and only the messages that became closed in the meantime are left to seal.
 - [pinned] `sealed_history.refreeze` (added in 0.10.66): a `harness_move.freeze` with `sealed`, the same `move_id` and a new `request_key`, on a session that this move already holds, is another step boundary. The source applies a view that it accepted meanwhile and that still fits, seals up to that view's cut, and answers the later border and list. The coordinator calls it after a wrap-up has finished and before the export. It uses only the newest answer: after the second freeze, an answer under the older `request_key` may name either border. A package that was exported before the new freeze is gone (`harness_move_package_gone`), and the coordinator exports again under a new `request_key`. A source of an older version refuses the second freeze or answers the first border again; then the first border holds.
 - [pinned] `sealed_history.freeze_without`: when the source can't seal the chat, `idle: true` comes without `sealed`. That is its only meaning: a source that can seal the chat but has nothing closed yet answers an empty list. When a view with a cut is applied but no message can stay before the cut, for example because the first call would be torn from its result, the source can't seal the chat. For a chat that doesn't depend on its parts the coordinator may continue with §9.29. For a chat that does, the source instead refuses `sealed_history_unavailable {reason}` and the freeze is lifted by `abort` as usual.
