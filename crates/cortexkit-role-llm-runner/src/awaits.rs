@@ -100,6 +100,16 @@ impl RunAwaits {
         }
     }
 
+    /// The wait as shown to a reader who may not see which account it is
+    /// about: the same value without `person.on`, which often is the person's
+    /// email address. `app_readers::sees_awaited_account` says who may.
+    pub fn without_account(mut self) -> Self {
+        if let Some(person) = &mut self.person {
+            person.on = None;
+        }
+        self
+    }
+
     /// A false answer means malformed data, not a refusal. Also checks values
     /// constructed in memory; decoding refuses the same bounded-field violations.
     pub fn well_formed(&self) -> bool {
@@ -541,6 +551,21 @@ mod tests {
         assert!(serde_json::from_value::<RunAwaits>(boundary)
             .unwrap()
             .well_formed());
+    }
+
+    #[test]
+    fn without_account_leaves_out_only_the_account() {
+        let full = json!({"party":"person","reason":"account_free","since_ms":10,"next_ms":20,
+            "deadline_ms":30,"attempt":2,"person":{"action":"sign_in","on":"ada@example.com"},
+            "message":{"text":"Signed out.","from":"provider"}});
+        let mut expected = full.clone();
+        expected["person"].as_object_mut().unwrap().remove("on");
+        let wait: RunAwaits = serde_json::from_value(full).unwrap();
+        let hidden = wait.without_account();
+        assert_eq!(serde_json::to_value(&hidden).unwrap(), expected);
+        assert_eq!(hidden.clone().without_account(), hidden);
+        let runner = RunAwaits::new(AwaitParty::Runner, 10);
+        assert_eq!(runner.clone().without_account(), runner);
     }
 
     #[test]

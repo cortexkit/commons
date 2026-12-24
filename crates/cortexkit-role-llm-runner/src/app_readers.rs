@@ -2,8 +2,12 @@
 //!
 //! Principals are strings, matched exactly against the route's attested opener,
 //! just like [`crate::delivery_order::PlanSender::module`]. A present `readers`
-//! list restricts the six session reads in CONTRACT §9.19 and `send.status`;
+//! list restricts the session reads in CONTRACT §9.19, the three answers about
+//! one run (`run.result`, `run.tool_calls`, `run.admission`) and `send.status`;
 //! absence keeps that runner's current read admission.
+//!
+//! [`admit`] decides who may read at all. [`sees_awaited_account`] decides
+//! whether that reader may also see which account a wait is about.
 
 use serde_json::{Map, Value};
 
@@ -55,6 +59,11 @@ pub struct ReadAdmission {
     /// The `send.status` request names this caller's own send, or one of
     /// its current plan predecessor's sends under `sender_succession`.
     pub own_send: bool,
+    /// The run that `run.result`, `run.tool_calls` or `run.admission` names
+    /// was opened by this caller's own send, by the sender that the runner
+    /// recorded with that send. False for a run that the caller only steered,
+    /// and never taken from a member of the request.
+    pub opened_run: bool,
 }
 
 impl ReadAdmission {
@@ -74,6 +83,11 @@ impl ReadAdmission {
         self.own_send = own_send;
         self
     }
+
+    pub fn with_opened_run(mut self, opened_run: bool) -> Self {
+        self.opened_run = opened_run;
+        self
+    }
 }
 
 /// May `caller` read through `op` under this session's admission policy?
@@ -89,8 +103,15 @@ impl ReadAdmission {
 /// an unlisted non-implicit caller returns false (`scope_owner_mismatch`, before
 /// any work). Listed readers gain no writes, and `send.status` remains limited
 /// to the owner and named senders reading their own or their current plan
-/// predecessor's sends whenever a `readers` list is present. Any other operation returns false: its admission
-/// is decided by its own rule, not here.
+/// predecessor's sends whenever a `readers` list is present.
+///
+/// `run.result`, `run.tool_calls` and `run.admission` admit the callers of
+/// `session.read`, because they hold the chat's text and tool arguments, and
+/// every run event carries the run id that they take. A named sender also
+/// reads them for a run that its own send opened ([`ReadAdmission::opened_run`]).
+///
+/// Any other operation returns false: its admission is decided by its own
+/// rule, not here.
 pub fn admit(
     effective: &Map<String, Value>,
     pending: Option<&Map<String, Value>>,
@@ -109,8 +130,12 @@ pub fn admit(
             | ops::ROLE_DESCRIBE
             | ops::SESSION_SUBSCRIBE
     );
+    let run_read = matches!(
+        op,
+        ops::RUN_RESULT | ops::RUN_TOOL_CALLS | ops::RUN_ADMISSION
+    );
     let send_status = matches!(op, ops::SESSION_SEND_STATUS | ops::SEND_STATUS);
-    if !read && !send_status {
+    if !read && !run_read && !send_status {
         return Ok(false);
     }
     let plan = session_change::admission_plan(effective, pending);
@@ -120,11 +145,16 @@ pub fn admit(
     if caller == owner {
         return Ok(true);
     }
+    let named_sender = || -> Result<bool, &'static str> {
+        Ok(crate::delivery_order::plan_senders(plan)?
+            .iter()
+            .any(|sender| sender.module == caller))
+    };
     if send_status {
-        return Ok(facts.own_send
-            && crate::delivery_order::plan_senders(plan)?
-                .iter()
-                .any(|sender| sender.module == caller));
+        return Ok(facts.own_send && named_sender()?);
+    }
+    if run_read && facts.opened_run && named_sender()? {
+        return Ok(true);
     }
     let provider = effective
         .get("compaction_item")
@@ -134,6 +164,29 @@ pub fn admit(
         return Ok(true);
     }
     Ok(readers.iter().any(|reader| reader == caller))
+}
+
+/// May `caller` see `awaits.person.on`, the account that a wait is about?
+///
+/// Only the owner, the listed readers and the admitted local operator tools
+/// may, with or without a `readers` list in the plan. The compaction provider,
+/// a named sender and everybody whom a plan without `readers` lets read may
+/// not. For them, serve [`crate::awaits::RunAwaits::without_account`] in every
+/// answer and event that carries `awaits`.
+///
+/// This doesn't admit a read; [`admit`] does. `effective` and `pending` are
+/// the same plans as there.
+pub fn sees_awaited_account(
+    effective: &Map<String, Value>,
+    pending: Option<&Map<String, Value>>,
+    caller: &str,
+    owner: &str,
+    facts: ReadAdmission,
+) -> Result<bool, &'static str> {
+    let readers = plan_readers(session_change::admission_plan(effective, pending))?;
+    Ok(caller == owner
+        || facts.local_operator
+        || readers.is_some_and(|readers| readers.iter().any(|reader| reader == caller)))
 }
 
 #[cfg(test)]
@@ -187,6 +240,149 @@ mod tests {
                 "{case}"
             );
         }
+    }
+
+    const RUN_READS: [&str; 3] = [ops::RUN_RESULT, ops::RUN_TOOL_CALLS, ops::RUN_ADMISSION];
+
+    #[test]
+    fn run_answers_admit_the_readers_of_the_session() {
+        let plan = json!({"readers":["reader-a"], "senders":[{"module":"sender-b"}],
+            "compaction_item":{"provider":"active-provider"}});
+        for op in RUN_READS.into_iter().chain([ops::SESSION_READ]) {
+            for (caller, expected) in [
+                ("owner", true),
+                ("reader-a", true),
+                ("active-provider", true),
+                ("sender-b", false),
+                ("stranger", false),
+            ] {
+                assert_eq!(
+                    admit(
+                        plan.as_object().unwrap(),
+                        None,
+                        caller,
+                        "owner",
+                        op,
+                        ReadAdmission::new(true)
+                    ),
+                    Ok(expected),
+                    "{op} {caller}"
+                );
+            }
+            let facts = ReadAdmission::new(false).with_local_operator(true);
+            assert_eq!(
+                admit(plan.as_object().unwrap(), None, "tool", "owner", op, facts),
+                Ok(true),
+                "{op}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_named_sender_reads_only_the_runs_its_send_opened() {
+        let named = json!({"readers":[], "senders":[{"module":"sender-b"}]});
+        let removed = json!({"readers":[], "senders":[]});
+        let (named, removed) = (named.as_object().unwrap(), removed.as_object().unwrap());
+        let opened = ReadAdmission::new(true).with_opened_run(true);
+        for op in RUN_READS {
+            for (pending, caller, facts, expected) in [
+                (None, "sender-b", opened, true),
+                // A run that it steered, or whose send it can ask about.
+                (None, "sender-b", ReadAdmission::new(true), false),
+                (
+                    None,
+                    "sender-b",
+                    ReadAdmission::new(true).with_own_send(true),
+                    false,
+                ),
+                // Only a sender that the accepted plan still names.
+                (Some(removed), "sender-b", opened, false),
+                (None, "stranger", opened, false),
+            ] {
+                assert_eq!(
+                    admit(named, pending, caller, "owner", op, facts),
+                    Ok(expected),
+                    "{op} {caller} {facts:?}"
+                );
+            }
+        }
+        for op in [ops::SESSION_READ, ops::RUN_STATUS, ops::SESSION_SEND_STATUS] {
+            assert_eq!(
+                admit(named, None, "sender-b", "owner", op, opened),
+                Ok(false),
+                "{op}"
+            );
+        }
+    }
+
+    #[test]
+    fn run_answers_without_a_list_keep_the_current_admission() {
+        for op in RUN_READS {
+            for current in [false, true] {
+                assert_eq!(
+                    admit(
+                        &Map::new(),
+                        None,
+                        "anyone",
+                        "owner",
+                        op,
+                        ReadAdmission::new(current)
+                    ),
+                    Ok(current),
+                    "{op}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn the_awaited_account_goes_to_owner_listed_readers_and_local_operators() {
+        let listed = json!({"readers":["reader-a"], "senders":[{"module":"sender-b"}],
+            "compaction_item":{"provider":"active-provider"}});
+        let listed = listed.as_object().unwrap();
+        let absent = Map::new();
+        // Being admitted to read, or having opened the run, isn't enough.
+        let facts = ReadAdmission::new(true)
+            .with_own_send(true)
+            .with_opened_run(true);
+        for (plan, caller, expected) in [
+            (listed, "owner", true),
+            (listed, "reader-a", true),
+            (listed, "active-provider", false),
+            (listed, "sender-b", false),
+            (listed, "stranger", false),
+            (&absent, "owner", true),
+            (&absent, "reader-a", false),
+        ] {
+            assert_eq!(
+                sees_awaited_account(plan, None, caller, "owner", facts),
+                Ok(expected),
+                "{caller}"
+            );
+        }
+        for plan in [listed, &absent] {
+            let operator = ReadAdmission::default().with_local_operator(true);
+            assert_eq!(
+                sees_awaited_account(plan, None, "tool", "owner", operator),
+                Ok(true)
+            );
+        }
+        assert_eq!(
+            sees_awaited_account(listed, Some(&absent), "reader-a", "owner", facts),
+            Ok(false),
+            "an accepted plan's list applies at once"
+        );
+        let malformed = json!({"readers":"reader-a"});
+        assert_eq!(
+            sees_awaited_account(
+                malformed.as_object().unwrap(),
+                None,
+                "owner",
+                "owner",
+                facts
+            ),
+            Err(PLAN_READERS_FIELD)
+        );
     }
 
     #[test]

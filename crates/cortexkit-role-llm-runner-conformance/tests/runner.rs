@@ -1705,6 +1705,17 @@ fn assert_passed(report: &FakeReport, case: &str) {
     {
         return;
     }
+    if RUN_READ_CASES
+        .iter()
+        .chain(SEALED_FORMAT_CASES)
+        .any(|name| *name == case)
+        && matches!(report.outcome(case), Some(CaseOutcome::Inapplicable { reason })
+            if reason.starts_with("runner does not declare ")
+                || reason == "adapter supplies no named-principal routes"
+                || reason.starts_with("adapter prepares no "))
+    {
+        return;
+    }
     if case == "read_below_host_marker"
         && matches!(report.outcome(case), Some(CaseOutcome::Inapplicable { .. }))
     {
@@ -4703,6 +4714,239 @@ async fn app_readers_allowing_reader_send_fails_by_name() {
         &[],
     )
     .await;
+}
+
+const RUN_READ_CASES: &[&str] = &[
+    "app_readers_listed_reader_gets_run_answers",
+    "app_readers_unlisted_reader_refused_run_answers",
+    "app_readers_sender_gets_only_runs_it_opened",
+    "app_readers_awaited_account_hidden",
+];
+
+fn run_reads_subject(run_reads: Option<&'static str>, account: &'static str) -> FakeSubject {
+    let mut subject = admission_subject(Defects {
+        declare_app_readers: true,
+        run_reads,
+        awaited_account: Some(account),
+        ..Defects::default()
+    });
+    subject.capabilities.insert(Capability::RunToolCalls);
+    subject.capabilities.insert(Capability::RunStatus);
+    subject.advertise_status = true;
+    subject
+}
+
+#[tokio::test]
+async fn run_reads_correct_runner_passes_all_cases() {
+    let report = run(&run_reads_subject(None, "valid")).await;
+    for name in RUN_READ_CASES {
+        assert_eq!(
+            report.outcome(name),
+            Some(&CaseOutcome::Passed),
+            "{}",
+            report.render()
+        );
+    }
+    assert_none_failed_but(&report, &[]);
+}
+
+#[tokio::test]
+async fn run_reads_faulty_runners_fail_by_name() {
+    let [listed, unlisted, sender, account] = RUN_READ_CASES else {
+        unreachable!()
+    };
+    for (run_reads, awaited, failing, text) in [
+        (
+            Some("every_caller"),
+            "valid",
+            &[*unlisted, *sender][..],
+            "not refused",
+        ),
+        (
+            Some("tool_calls_open"),
+            "valid",
+            &[*unlisted, *sender],
+            "run.tool_calls",
+        ),
+        (
+            Some("listed_refused"),
+            "valid",
+            &[*listed, *account],
+            "scope_owner_mismatch",
+        ),
+        (
+            Some("opener_refused"),
+            "valid",
+            &[*sender],
+            "for the run that its send opened",
+        ),
+        (
+            Some("steerer_admitted"),
+            "valid",
+            &[*sender],
+            "for a run that it only steered",
+        ),
+        (
+            Some("every_sender"),
+            "valid",
+            &[*sender],
+            "for the owner's run",
+        ),
+        (
+            Some("unknown_run_first"),
+            "valid",
+            &[*unlisted],
+            "for a run that doesn't exist",
+        ),
+        (None, "empty", &[*account], "person.on"),
+        (None, "person_dropped", &[*account], "expected Some"),
+        (
+            None,
+            "hidden_from_listed",
+            &[*account],
+            "the listed reader's session.head",
+        ),
+        (
+            None,
+            "session.head",
+            &[*account],
+            "session.head carries awaits.person.on",
+        ),
+        (
+            None,
+            "run.status",
+            &[*account],
+            "run.status carries awaits.person.on",
+        ),
+        (
+            None,
+            "run.result",
+            &[*account],
+            "run.result carries awaits.person.on",
+        ),
+        (
+            None,
+            "session.subscribe",
+            &[*account],
+            "session.subscribe carries awaits.person.on",
+        ),
+    ] {
+        let report = run(&run_reads_subject(run_reads, awaited)).await;
+        for name in failing {
+            let reason = failed(&report, name);
+            assert!(
+                reason.contains(text),
+                "{name} {run_reads:?} {awaited}: {reason}"
+            );
+        }
+        assert_none_failed_but(&report, failing);
+    }
+}
+
+#[tokio::test]
+async fn run_reads_without_groups_or_fixtures_are_inapplicable() {
+    let undeclared = run(&admission_subject(Defects::default())).await;
+    for name in RUN_READ_CASES {
+        assert!(
+            matches!(undeclared.outcome(name), Some(CaseOutcome::Inapplicable { reason })
+                if reason == "runner does not declare app_readers"),
+            "{}",
+            undeclared.render()
+        );
+    }
+    // An adapter written before the hook compiles unchanged and isn't judged.
+    let no_hook = run(&admission_subject(Defects {
+        declare_app_readers: true,
+        ..Defects::default()
+    }))
+    .await;
+    assert!(
+        matches!(no_hook.outcome("app_readers_awaited_account_hidden"), Some(CaseOutcome::Inapplicable { reason })
+            if reason.contains("prepare_awaited_account")),
+        "{}",
+        no_hook.render()
+    );
+}
+
+const SEALED_FORMAT_CASES: &[&str] = &[
+    "sealed_history_formats_cover_reads",
+    "sealed_history_head_and_freeze_formats_agree",
+];
+
+fn sealed_formats_subject(mode: &'static str) -> FakeSubject {
+    FakeSubject::new(Defects {
+        sealed_formats: Some(mode),
+        ..Defects::default()
+    })
+}
+
+#[tokio::test]
+async fn sealed_formats_correct_runner_passes_and_undeclared_is_inapplicable() {
+    let report = run(&sealed_formats_subject("valid")).await;
+    for name in SEALED_FORMAT_CASES {
+        assert_eq!(
+            report.outcome(name),
+            Some(&CaseOutcome::Passed),
+            "{}",
+            report.render()
+        );
+    }
+    assert_none_failed_but(&report, &[]);
+
+    let undeclared = run(&FakeSubject::new(Defects::default())).await;
+    for name in SEALED_FORMAT_CASES {
+        assert!(
+            matches!(undeclared.outcome(name), Some(CaseOutcome::Inapplicable { reason })
+                if reason == "runner does not declare sealed_history"),
+            "{}",
+            undeclared.render()
+        );
+    }
+    let no_hook = run(&sealed_formats_subject("no_hook")).await;
+    assert!(
+        matches!(no_hook.outcome(SEALED_FORMAT_CASES[1]), Some(CaseOutcome::Inapplicable { reason })
+            if reason.contains("prepare_sealed_move")),
+        "{}",
+        no_hook.render()
+    );
+    assert_none_failed_but(&no_hook, &[]);
+}
+
+#[tokio::test]
+async fn sealed_formats_faulty_runners_fail_by_name() {
+    let [cover, agree] = SEALED_FORMAT_CASES else {
+        unreachable!()
+    };
+    for (mode, name, text) in [
+        ("describe_without_formats", cover, "has no formats"),
+        ("head_without_formats", agree, "has no sealed_formats"),
+        ("freeze_without_formats", agree, "without formats"),
+        ("freeze_names_more", agree, "row/v5"),
+        ("freeze_names_less", agree, "session.head names the formats"),
+        (
+            "own_store_left_out",
+            agree,
+            "no list for the store \"maple\"",
+        ),
+        (
+            "part_store_left_out",
+            agree,
+            "no list for the store \"cedar\"",
+        ),
+    ] {
+        let report = run(&sealed_formats_subject(mode)).await;
+        let reason = failed(&report, name);
+        assert!(reason.contains(text), "{mode}: {reason}");
+        assert_none_failed_but(&report, &[*name]);
+    }
+    // An invalid describe answer stops every case that reads it, so only the
+    // named case is checked.
+    let report = run(&sealed_formats_subject("describe_store_left_out")).await;
+    let reason = failed(&report, cover);
+    assert!(
+        reason.contains("invalid_sealed_history") && reason.contains("cedar"),
+        "{reason}"
+    );
 }
 
 #[tokio::test]

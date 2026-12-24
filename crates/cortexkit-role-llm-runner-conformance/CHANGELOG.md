@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.19.73
+
+- Against `cortexkit-role-llm-runner` 0.10.69.
+- New cases for runners declaring `app_readers` (contract §9.19):
+  - `app_readers_listed_reader_gets_run_answers`, `app_readers_unlisted_reader_refused_run_answers` and `app_readers_sender_gets_only_runs_it_opened` check who gets `run.result` and `run.tool_calls`. `run.admission` is a runner's own operation with no request in the contract, so the kit never sends it.
+  - `app_readers_awaited_account_hidden` checks that only the owner and the listed readers see `awaits.person.on`. It needs the new hook `prepare_awaited_account`.
+- New cases for runners declaring `sealed_history` (contract §9.31.1):
+  - `sealed_history_formats_cover_reads` fails a runner whose describe answer has no `formats`, or not one list for every store in `reads`.
+  - `sealed_history_head_and_freeze_formats_agree` compares `sealed_formats` on `session.head` with `formats` of the freeze answer. It needs the new hook `prepare_sealed_move`.
+- Both hooks default to `None`, which makes their case not applicable. An existing adapter compiles unchanged.
+
 ## 0.19.72
 
 - Against `cortexkit-role-llm-runner` 0.10.68.

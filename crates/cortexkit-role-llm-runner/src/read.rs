@@ -2139,6 +2139,15 @@ pub struct HeadMeta {
     /// is not a snapshot change: the value survives cuts and reverts.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reasoning_pruned: Option<crate::archive_prunes_reasoning::ReasoningPruned>,
+    /// On a runner declaring `sealed_history`, for a chat it can seal: every
+    /// format name that a reader would need if the chat moved now, for each
+    /// store of the chat's parts and for the runner's own
+    /// (`sealed_history.formats`, CONTRACT §9.31.1). It includes the names
+    /// that the seal and the export of this build would add. Absent when the
+    /// runner can't tell; compare with [`crate::sealed::missing_format`], which
+    /// never takes absence for "nothing needed".
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sealed_formats: Option<crate::sealed::Formats>,
 }
 
 /// Host degradation under `restart_survival`. Other values remain readable
@@ -2393,7 +2402,13 @@ impl HeadMeta {
             retention_state: None,
             released: None,
             reasoning_pruned: None,
+            sealed_formats: None,
         }
+    }
+
+    pub fn with_sealed_formats(mut self, formats: crate::sealed::Formats) -> Self {
+        self.sealed_formats = Some(formats);
+        self
     }
 
     pub fn with_last_ordinal(mut self, last_ordinal: u64) -> Self {
@@ -2525,6 +2540,9 @@ impl HeadMeta {
 
     /// Check ordinal bounds, marker metadata and the required record identity.
     /// A marker limits model input, not the path available to readers.
+    ///
+    /// A malformed `sealed_formats` doesn't count here. It only stops a move,
+    /// in [`crate::sealed::missing_format`], and the chat stays readable.
     pub fn snapshot_consistent(&self) -> bool {
         if !self.incarnation_valid() {
             return false;

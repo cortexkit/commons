@@ -283,6 +283,12 @@ where
             | "app_readers_listed_reader_admitted"
             | "app_readers_unlisted_reader_refused"
             | "app_readers_reader_cannot_send" => crate::admission::run(self, name).await,
+            name if crate::run_reads::CASES.contains(&name) => {
+                crate::run_reads::run(self, name).await
+            }
+            name if crate::sealed_formats::CASES.contains(&name) => {
+                crate::sealed_formats::run(self, name).await
+            }
             "run_result_completed_final_text" => passed(self.run_result_final_text().await),
             "run_result_text_parts_joined_unchanged" => passed(self.run_result_joined().await),
             "run_result_completed_no_text_is_empty" => passed(self.run_result_no_text().await),

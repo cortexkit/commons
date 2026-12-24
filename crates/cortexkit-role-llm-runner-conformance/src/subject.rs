@@ -1700,6 +1700,40 @@ pub trait LlmRunnerSubject: Harness {
         None
     }
 
+    /// Arrange that the first run of `session` waits for a person on a named
+    /// account of theirs, such as a sign-in that expired, and return the label
+    /// that the session's owner must see in `awaits.person.on` (1 to 120
+    /// characters). The kit calls this after it installed an empty script and
+    /// before the session's first send. The run may stay in that wait or end
+    /// with it; the kit doesn't resolve it. The runner must produce the wait
+    /// itself: never edit an answer to add the label.
+    ///
+    /// `None` keeps `app_readers_awaited_account_hidden` not applicable.
+    async fn prepare_awaited_account(
+        &self,
+        _session: &str,
+    ) -> Result<Option<String>, HarnessError> {
+        Ok(None)
+    }
+
+    /// Make the idle `session` a chat that the runner can seal and whose
+    /// format names it can tell, for example with an applied view that closes
+    /// its first messages, and return the `sealed` member for
+    /// `harness_move.freeze`: a destination that the runner accepts. The kit
+    /// reads `session.head`, freezes until the answer is idle and then aborts
+    /// the move, all on the owner's route. No update of the runner and no
+    /// other work may happen in between.
+    ///
+    /// `None` keeps `sealed_history_head_and_freeze_formats_agree` not
+    /// applicable.
+    async fn prepare_sealed_move(
+        &self,
+        _handle: &Self::Handle,
+        _session: &str,
+    ) -> Result<Option<cortexkit_role_llm_runner::sealed::FreezeSealedRequest>, HarnessError> {
+        Ok(None)
+    }
+
     /// Whether the adapter can run the session-usage fixtures. Defaults keep
     /// existing adapters inapplicable until they opt into these observations.
     fn session_usage_fixtures(&self) -> bool {
