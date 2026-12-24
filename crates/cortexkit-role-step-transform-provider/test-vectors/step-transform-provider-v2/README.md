@@ -10,12 +10,12 @@ Malformed known variants do not decode.
 |---|---|
 | `role-describe.json` | required v2 major/ops, discovery extensions and runner groups |
 | `declare.json` | preset/params preflight, declaration bounds and malformed policies |
-| `subscriptions.json` | frozen bounds, admission precedence, reduction ownership and provider ordering |
+| `subscriptions.json` | frozen bounds, admission precedence, who may plan a `replace`, and the order of providers per hook and tool |
 | `hook-plan-id.json` | the plan a hook call is made under, on all four hooks, and the runner group a provider names for it |
-| `hook-requests.json` | all four hooks, phases, text blocks, a `post_tool` request with and without `cut`, prompt mark/delivery, trace and malformed subjects |
-| `hook-answers.json` | operations, phase authorization, tool limits and unsupported answers |
+| `hook-requests.json` | all four hooks, phases, text blocks, a `post_tool` request with and without `cut` and structured data, prompt mark/delivery, trace and malformed subjects |
+| `hook-answers.json` | operations on text and on structured data, phase authorization, tool limits and unsupported answers |
 | `subject-fields.json` | opaque whole messages, subject identity pairing and 1-based ordinals |
-| `grants.json` | user-tier post_tool replace grants only in the dedicated plan field |
+| `grants.json` | user-tier `replace` grants on `pre_user` and `post_tool`, only in the dedicated plan field, and invalid grants |
 | `routes.json` | session route hooks, non-session per-call refusal and session-independent preflight |
 | `errors.json` | provider codes and shared runner result reasons |
 

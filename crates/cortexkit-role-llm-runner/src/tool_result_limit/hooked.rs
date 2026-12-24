@@ -3,6 +3,7 @@
 
 use super::*;
 use cortexkit_role_tool_provider::result::{HeldReply, ImageContent};
+use serde_json::{Map, Value};
 
 /// The most a hook is sent of a result: the length of its `blocks` as compact
 /// JSON, inclusive (CONTRACT §11.3.1, "The hook bound").
@@ -92,7 +93,9 @@ fn plan_for_hook(
 /// part that is neither text nor an image. A member that this crate doesn't
 /// know goes, too.
 ///
-/// [`HookedResult`]'s `finish` functions apply this. Call it yourself only for
+/// [`HookedResult`]'s `finish` functions apply this, but keep
+/// `structuredContent` that every replacing hook was sent
+/// ([`HookedResult::request_with_data`]). Call it yourself only for
 /// a result you didn't take through a [`HookedResult`]. If you keep program
 /// data outside the [`ToolResult`], such as a legacy reply's envelope, drop it
 /// when [`FinishedResult::replaced`] is `true`.
@@ -126,7 +129,7 @@ pub fn without_second_version(result: ToolResult, replaced: bool) -> ToolResult 
 }
 
 /// What one `post_tool` call is sent of the result: the hook request's
-/// `blocks` and `cut` members.
+/// `blocks`, `cut`, `structured` and `structured_omitted` members.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct HookBlocks {
@@ -134,7 +137,26 @@ pub struct HookBlocks {
     /// Present when the end of the tool's text is missing from `blocks`: all
     /// that the hook bound left out so far, for this hook and earlier ones.
     pub cut: Option<ResultCut>,
+    /// The result's `structuredContent` as earlier hooks left it, only from
+    /// [`HookedResult::request_with_data`].
+    pub structured: Option<Map<String, Value>>,
+    /// The data didn't fit beside `blocks`. It isn't in the result any more.
+    pub structured_omitted: bool,
 }
+
+/// `replace_structured` for a hook that wasn't given any data. Nothing was
+/// changed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct NoStructuredData;
+
+impl std::fmt::Display for NoStructuredData {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("the hook was sent no structured data")
+    }
+}
+
+impl std::error::Error for NoStructuredData {}
 
 /// The text that earlier hooks added is over [`HOOK_BLOCKS_MAX_BYTES`] by
 /// itself. The next hook isn't called and counts as unavailable, so its
@@ -159,7 +181,7 @@ impl std::fmt::Display for AddedTextTooLong {
 
 impl std::error::Error for AddedTextTooLong {}
 
-/// An operation named a block that the result doesn't have. Nothing was
+/// An operation named a block that the result or message doesn't have. Nothing was
 /// changed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
@@ -167,7 +189,7 @@ pub struct NoSuchBlock;
 
 impl std::fmt::Display for NoSuchBlock {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("the result has no text block at that index")
+        f.write_str("there is no text block at that index")
     }
 }
 
@@ -183,7 +205,8 @@ impl std::error::Error for NoSuchBlock {}
 /// 1. Select the model-facing output, then build it: [`Self::new`] for a
 ///    `tool-result/v1` reply (or `ToolResult::new(parts)` with the parts of
 ///    [`project_legacy`]), [`Self::refusal`] for a refusal's message.
-/// 2. For each hook in plan order, send [`Self::blocks_for_hook`]. Check the
+/// 2. For each hook in its order, send [`Self::blocks_for_hook`], or
+///    [`Self::request_with_data`] to one that reads structured data. Check the
 ///    answer, then apply each of its operations with [`Self::prepend`],
 ///    [`Self::append`] or [`Self::replace`]. The step-transform crate's
 ///    `answer::apply_to_result` applies a checked answer in one call. A hook
@@ -205,6 +228,12 @@ pub struct HookedResult {
     bound: Option<ResultCut>,
     replaced: bool,
     refusal: bool,
+    /// Whether the hook asked last was sent the structured data.
+    data_given: bool,
+    /// Whether `structuredContent` isn't the tool's own any more.
+    data_changed: bool,
+    /// Whether a hook was asked that hasn't seen the data.
+    data_unseen: bool,
 }
 
 impl std::fmt::Debug for HookedResult {
@@ -227,6 +256,9 @@ impl HookedResult {
             bound: None,
             replaced: false,
             refusal: false,
+            data_given: false,
+            data_changed: false,
+            data_unseen: false,
         }
     }
 
@@ -249,8 +281,55 @@ impl HookedResult {
     /// nothing is gone, unless a hook added text to it. The indexes in the
     /// hook's answer count the blocks returned here.
     ///
-    /// On an error the result is unchanged; don't call the hook.
+    /// On an error the result is unchanged; don't call the hook, and treat it as
+    /// unavailable ([`Self::hook_unavailable`]).
+    ///
+    /// This is for a hook that doesn't read structured data: when it replaces
+    /// text, the result loses its `structuredContent`, because the text it took
+    /// out can stand there unseen.
     pub fn blocks_for_hook(&mut self) -> Result<HookBlocks, AddedTextTooLong> {
+        let sent = self.blocks_within_bound()?;
+        self.data_given = false;
+        self.data_unseen = true;
+        Ok(sent)
+    }
+
+    /// The same for a hook whose subscription has `reads_structured` (group
+    /// `hook_structured`): also the result's `structuredContent`, when it has
+    /// any. The text has the first claim on [`HOOK_BLOCKS_MAX_BYTES`]. Data
+    /// that doesn't fit beside it is left out whole, from the request and from
+    /// the result, because the provider asked to check it and couldn't.
+    pub fn request_with_data(&mut self) -> Result<HookBlocks, AddedTextTooLong> {
+        let mut sent = self.blocks_within_bound()?;
+        self.data_given = false;
+        if let Some(data) = &self.result.structured_content {
+            let bytes = serde_json::to_vec(data)
+                .expect("a JSON object serializes")
+                .len();
+            if hook_blocks_bytes(&sent.blocks) + bytes <= HOOK_BLOCKS_MAX_BYTES {
+                sent.structured = Some(data.clone());
+                self.data_given = true;
+            } else {
+                sent.structured_omitted = true;
+                self.set_data(None);
+            }
+        }
+        Ok(sent)
+    }
+
+    /// The hook asked last was unavailable, and its subscription says `pass`.
+    /// The result stays as it is, but no program may get its data
+    /// ([`FinishedResult::data_checked`]).
+    pub fn hook_unavailable(&mut self) {
+        self.data_unseen = true;
+    }
+
+    fn set_data(&mut self, data: Option<Map<String, Value>>) {
+        self.data_changed |= self.result.structured_content != data;
+        self.result.structured_content = data;
+    }
+
+    fn blocks_within_bound(&mut self) -> Result<HookBlocks, AddedTextTooLong> {
         if let Some((plan, cut)) = plan_for_hook(&self.result.content, &self.added)? {
             let content = std::mem::take(&mut self.result.content);
             let added = std::mem::take(&mut self.added);
@@ -270,6 +349,8 @@ impl HookedResult {
         Ok(HookBlocks {
             blocks,
             cut: self.bound,
+            structured: None,
+            structured_omitted: false,
         })
     }
 
@@ -326,6 +407,28 @@ impl HookedResult {
         *own = value;
         *added = Added::default();
         self.replaced |= changed;
+        if changed && !self.data_given {
+            self.set_data(None);
+        }
+        Ok(())
+    }
+
+    /// Whether the hook asked last was sent the structured data, so that its
+    /// answer may replace it.
+    pub fn data_given(&self) -> bool {
+        self.data_given
+    }
+
+    /// Replace the result's structured data, or remove it with `None`. Only the
+    /// hook that was sent the data may, and it may do so once in an answer.
+    pub fn replace_structured(
+        &mut self,
+        value: Option<Map<String, Value>>,
+    ) -> Result<(), NoStructuredData> {
+        if !self.data_given {
+            return Err(NoStructuredData);
+        }
+        self.set_data(value);
         Ok(())
     }
 
@@ -368,6 +471,8 @@ impl HookedResult {
             result: self.result,
             cut,
             replaced: self.replaced,
+            data_changed: self.data_changed,
+            data_checked: !self.data_unseen,
             fits_host,
         }
     }
@@ -405,6 +510,8 @@ impl HookedResult {
             result,
             cut,
             replaced: self.replaced,
+            data_changed: self.data_changed,
+            data_checked: !self.data_unseen,
             fits_host,
         }
     }
@@ -422,8 +529,11 @@ impl HookedResult {
                 Some(ContentPart::Text { .. } | ContentPart::Image(_))
             )
         });
-        let result = std::mem::replace(&mut self.result, ToolResult::new(Vec::new()));
+        let mut result = std::mem::replace(&mut self.result, ToolResult::new(Vec::new()));
+        // Data that is still here was seen by every hook that replaced text.
+        let data = result.structured_content.take();
         self.result = without_second_version(result, true);
+        self.result.structured_content = data;
     }
 }
 
@@ -481,6 +591,14 @@ pub struct FinishedResult {
     /// Whether a hook's `replace` changed the text. If so, drop every copy of
     /// the reply that you keep outside `result`.
     pub replaced: bool,
+    /// Whether `structuredContent` is no longer what the tool sent: a hook
+    /// changed or removed it, or it was left out. If so, drop every copy of it
+    /// that you keep outside `result`.
+    pub data_changed: bool,
+    /// Whether every hook that was asked was sent the structured data and
+    /// answered. An executor gives a program the data only then, and otherwise
+    /// the text alone (step-transform §7).
+    pub data_checked: bool,
     /// `false` only when the text hooks added and the note are over the host's
     /// limit by themselves, so the host will shorten the result.
     pub fits_host: bool,

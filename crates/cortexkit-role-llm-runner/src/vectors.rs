@@ -239,6 +239,14 @@ pub const FILES: &[(&str, &str)] = &[
         include_str!("../test-vectors/llm-runner-v1/joined-sends.json"),
     ),
     (
+        "changed-by.json",
+        include_str!("../test-vectors/llm-runner-v1/changed-by.json"),
+    ),
+    (
+        "hooks-at-acceptance.json",
+        include_str!("../test-vectors/llm-runner-v1/hooks-at-acceptance.json"),
+    ),
+    (
         "app-readers/admission.json",
         include_str!("../test-vectors/llm-runner-v1/app-readers/admission.json"),
     ),

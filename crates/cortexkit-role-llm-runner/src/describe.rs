@@ -92,6 +92,12 @@ pub mod problem_names {
         "run_cancel_by_interrupt_without_run_cancel";
     pub const RUN_CANCEL_BY_INTERRUPT_WITHOUT_DELIVERY_ORDER: &str =
         "run_cancel_by_interrupt_without_delivery_order";
+    pub const PRE_USER_REPLACE_WITHOUT_PLANS: &str = "pre_user_replace_without_plans";
+    /// The group is about the `pre_user` hook, which `step_hooks` must list.
+    pub const PRE_USER_REPLACE_WITHOUT_PRE_USER_HOOK: &str =
+        "pre_user_replace_without_pre_user_hook";
+    pub const HOOKS_AT_ACCEPTANCE_WITHOUT_SESSION_CHANGE: &str =
+        "hooks_at_acceptance_without_session_change";
     pub const RETRACT_OWN_SEND_WITHOUT_RETRACT: &str = "retract_own_send_without_retract";
     /// `step_hooks` names the same hook more than once.
     pub const DUPLICATE_STEP_HOOK: &str = "duplicate_step_hook";
@@ -1202,10 +1208,27 @@ pub fn check_describe(raw: &Value) -> Result<RoleDescribe, Vec<DescribeProblem>>
             capabilities::SESSION_CHANGE,
             problem_names::REFRESH_RELAUNCH_WITHOUT_SESSION_CHANGE,
         ),
+        (
+            capabilities::PRE_USER_REPLACE,
+            capabilities::PLANS,
+            problem_names::PRE_USER_REPLACE_WITHOUT_PLANS,
+        ),
+        (
+            capabilities::HOOKS_AT_ACCEPTANCE,
+            capabilities::SESSION_CHANGE,
+            problem_names::HOOKS_AT_ACCEPTANCE_WITHOUT_SESSION_CHANGE,
+        ),
     ] {
         if describe.declares(group) && !describe.declares(dependency) {
             problems.push(DescribeProblem::Undecodable(problem.into()));
         }
+    }
+    if describe.declares(capabilities::PRE_USER_REPLACE)
+        && !describe.serves_step_hooks([step_hooks::PRE_USER])
+    {
+        problems.push(DescribeProblem::Undecodable(
+            problem_names::PRE_USER_REPLACE_WITHOUT_PRE_USER_HOOK.into(),
+        ));
     }
     match (
         describe.declares(capabilities::ARCHIVE_PRUNES_REASONING),
@@ -2679,6 +2702,49 @@ mod step_hooks_tests {
         assert!(problems.contains(&DescribeProblem::Undecodable(
             problem_names::DUPLICATE_STEP_HOOK.into()
         )));
+    }
+
+    #[test]
+    fn the_hook_groups_need_what_they_build_on() {
+        let problems = |capabilities: &[&str], hooks: &[&str]| -> Vec<String> {
+            let mut raw = raw(Some(json!(hooks)));
+            raw["capabilities"] = json!(capabilities);
+            let ops = [
+                crate::ops::SESSION_SEND,
+                crate::ops::SESSION_READ,
+                crate::ops::SESSION_REFRESH,
+                crate::ops::SESSION_REFRESH_POLICY,
+                crate::ops::SESSION_FLUSH_PREFIX,
+            ];
+            let served = raw["majors"][0]["ops"].as_array_mut().unwrap();
+            served.extend(ops.map(Value::from));
+            match check_describe(&raw) {
+                Ok(_) => Vec::new(),
+                Err(problems) => problems
+                    .into_iter()
+                    .map(|problem| match problem {
+                        DescribeProblem::Undecodable(name) => name,
+                        other => panic!("{other:?}"),
+                    })
+                    .collect(),
+            }
+        };
+        use capabilities::{HOOKS_AT_ACCEPTANCE, PLANS, PRE_USER_REPLACE, SESSION_CHANGE};
+        let user = [step_hooks::PRE_USER];
+        assert!(problems(&[PRE_USER_REPLACE, PLANS], &user).is_empty());
+        assert_eq!(
+            problems(&[PRE_USER_REPLACE], &user),
+            [problem_names::PRE_USER_REPLACE_WITHOUT_PLANS]
+        );
+        assert_eq!(
+            problems(&[PRE_USER_REPLACE, PLANS], &[step_hooks::POST_TOOL]),
+            [problem_names::PRE_USER_REPLACE_WITHOUT_PRE_USER_HOOK]
+        );
+        assert!(problems(&[HOOKS_AT_ACCEPTANCE, SESSION_CHANGE], &user).is_empty());
+        assert_eq!(
+            problems(&[HOOKS_AT_ACCEPTANCE], &user),
+            [problem_names::HOOKS_AT_ACCEPTANCE_WITHOUT_SESSION_CHANGE]
+        );
     }
 
     #[test]

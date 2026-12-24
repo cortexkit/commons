@@ -110,6 +110,7 @@ entry_facts! {
         host_parts: crate::read::HostPart,
         part_orders: crate::read::PartOrder,
         joined_sends: crate::read::JoinedSend,
+        changed_by: String,
         file_names: crate::read::FileName,
     }
     left_out {
@@ -189,6 +190,7 @@ impl EntryFacts {
         row.check_model_fallback(role).is_ok()
             && row.check_reply_model(role).is_ok()
             && (row.joined_sends.is_empty() || role == role::USER)
+            && row.check_changed_by(role).is_ok()
             && row.check_host_parts(role, &ids).is_ok()
             && row.check_part_orders(role, &ids).is_ok()
             && self.check_positions(entry, slots)

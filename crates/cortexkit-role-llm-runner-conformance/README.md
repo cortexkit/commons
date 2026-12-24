@@ -713,6 +713,32 @@ that reaches a hook, the interim answer of a held call and a host's own limit
 that the added text fills have no live case; the shared library's tests cover
 their arithmetic.
 
+### Hooks that a person allows and takes back
+
+Four role groups have cases here: `pre_user_replace` (llm-runner §11.2),
+`hooks_at_acceptance` (§10.2), `hook_structured` (§11.3.1) and `stopped_reply`
+(§6.2), declared as `Capability::PreUserReplace`, `HooksAtAcceptance`,
+`HookStructured` and `StoppedReply`. Until an
+adapter declares one, its cases are inapplicable.
+`post_tool_replace_asked_last` goes with `ToolResultHooksFirst`.
+
+- `install_step_hooks` puts the kit's `ScriptedHookProvider`s into every plan
+  that the adapter builds for the session from then on, and none of an earlier
+  call. The kit checks the plan of `send_fields` and refuses to grade one that
+  doesn't carry them. Serve each module as a real provider that stays up after a
+  later call, and give `receive()` the params of every `transform.hook` request.
+- `step_hooks_refresh_plan` gives a refresh plan with the providers installed
+  last and another description of the scripted tool, which makes the change wait
+  for a rebuild. With both descriptions the kit sees which plan's tools a model
+  request carries.
+- `submit_picture_message` brings in a message with a picture between two texts
+  the way a person does it, because `session.send` can't carry one.
+
+The replaced word is searched for in the same places as above, and in
+`session.head`. `kill_runner` serves the two restart cases, and
+`hold_next_model_stream` the two about a stopped reply, which compare the next
+model request with that of a session whose reply wasn't stopped.
+
 ### Program data is not model input
 
 The `tool_result_cut_program_data_*` cases send raw legacy envelopes to the

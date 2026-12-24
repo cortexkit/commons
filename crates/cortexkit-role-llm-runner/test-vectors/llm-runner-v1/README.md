@@ -164,6 +164,21 @@ or display row decodes with; `at: "check"` one that only
 or the text of its parts. `reason` is the exact text. All words and ids are made
 up. The `joined_sends` integration tests consume both files.
 
+`changed-by.json` holds a user message that two granted modules changed before
+it was stored: the read entry, the history entry, the display row (without its
+`parts`) and the two live events, each with the same `changed_by`. A picture
+stands between its two texts. Each `refused` case has one fault, as in
+`joined-sends.json`. The `changed_by` integration tests consume it.
+
+`hooks-at-acceptance.json` says which plan decides the hooks of a new message or
+run while a refresh waits: `providers` are the step-transform items to call and
+`user_grants` the grants that count, both from the latest accepted plan;
+`reduction_owner` and `plan_id` are those of the plan in force. Each `in_force`
+case has the plan a run started with, the plan accepted since, the hooks that may
+still be `asked` for each hook call with the `ops` they may answer with, and the
+`user_grants` that still count: what was taken away is gone at once, what was added waits for the next run. The
+`session_change` unit tests consume it.
+
 The role capability remains `llm-runner/v1`; 0.8.0 is a breaking contract
 release. `src/vectors.rs::FILES` is the exact ordered inventory and
 `SHA256SUMS` hashes the raw bytes in that order. The unit tests round-trip the

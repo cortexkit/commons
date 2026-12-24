@@ -20,6 +20,12 @@
 //! Already admitted sends stay admitted. Use [`admission_plan`] to select
 //! admission policy independently of the model-facing effective plan.
 //!
+//! On a runner declaring `hooks_at_acceptance`, that refresh's step-transform
+//! items and user grants decide the hooks of new messages and new runs from
+//! acceptance on, too. Use [`hook_plan`] to select them. In a run that is going
+//! on, what the refresh takes away counts at once and what it adds waits for
+//! the next run: [`hooks_in_force`].
+//!
 //! After a lost reply, the owner reads `session.baseline`: its
 //! `accepted_generation`, `applied_generation`, `pending` and `effective`
 //! ([`crate::baseline::Baseline`]) recover the durable change state, not the
@@ -584,10 +590,278 @@ pub fn admission_plan<'a>(
     pending.unwrap_or(effective)
 }
 
+/// Which plan decides the hooks of a new message or a new run
+/// (CONTRACT §10.2, "Hooks at acceptance"). Made by [`hook_plan`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct HookPlan<'a> {
+    /// The latest accepted plan: the source of `step_transform_items` and of
+    /// `user_grants`, and of nothing else.
+    pub hooks: &'a Map<String, Value>,
+    /// The plan in force: the source of everything else that a hook call
+    /// needs, such as the reduction owner, the operations that a tool's catalog
+    /// entry accepts on its results, the session's tools and the `plan_id`.
+    pub applied: &'a Map<String, Value>,
+}
+
+impl<'a> HookPlan<'a> {
+    /// The step-transform items to call, in plan order; empty when the latest
+    /// accepted plan has none. The step-transform crate's `hook_order` gives
+    /// the order for one hook, and its `plan_user_grants` reads the grants from
+    /// [`Self::hooks`].
+    pub fn step_transform_items(&self) -> &'a [Value] {
+        self.hooks
+            .get("step_transform_items")
+            .and_then(Value::as_array)
+            .map_or(&[], Vec::as_slice)
+    }
+
+    /// The session's compaction provider, which alone may rewrite what was
+    /// written: that of the plan in force, not of a plan that still waits.
+    pub fn reduction_owner(&self) -> Option<&'a str> {
+        self.applied
+            .get("compaction_item")?
+            .get("provider")?
+            .as_str()
+    }
+
+    /// The `plan_id` of the hook calls: the identity of the plan whose tools
+    /// and system text the model sees. A module that a refresh added is asked
+    /// under the id of a plan that doesn't name it yet.
+    pub fn plan_id(&self) -> String {
+        crate::content_digest::content_digest(&Value::Object(self.applied.clone()))
+    }
+}
+
+/// The plans that decide the hooks of a message accepted now, and of a run
+/// that starts now, on a runner declaring `hooks_at_acceptance`.
+///
+/// `effective` and `pending` are those of [`admission_plan`]: the plan in
+/// force, and the latest durably accepted refresh plan while the rest of it
+/// waits. Without a pending one both sources are `effective`. A runner without
+/// the group calls the hooks of `effective` alone.
+///
+/// Ask for each accepted message, for its `pre_user` hooks, and when a run
+/// starts. Keep the plan that a run got its hooks from with the run, across a
+/// restart too, and ask [`hooks_in_force`] before every later hook call of the
+/// run. Don't give a message whose hooks have run to them again.
+pub fn hook_plan<'a>(
+    effective: &'a Map<String, Value>,
+    pending: Option<&'a Map<String, Value>>,
+) -> HookPlan<'a> {
+    HookPlan {
+        hooks: pending.unwrap_or(effective),
+        applied: effective,
+    }
+}
+
+/// The hooks that may still be asked in a run that is going on, and the grants
+/// that still count (CONTRACT §10.2). Made by [`hooks_in_force`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct HooksInForce<'a> {
+    run: &'a Map<String, Value>,
+    accepted: &'a Map<String, Value>,
+}
+
+/// One subscription to call.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct HookInForce<'a> {
+    /// The item's index in the run plan's `step_transform_items`.
+    pub item_index: usize,
+    /// The run plan's item, with its `provider`, `preset` and `params`.
+    pub item: &'a Value,
+    /// The run plan's subscription. Its order, time limit and `on_unavailable`
+    /// count. Don't read `tools`, `ops` or `reads_structured` here.
+    pub subscription: &'a Value,
+    /// The operations that the provider may answer with: those that both plans
+    /// name for this tool. An answer with any other is disallowed.
+    pub ops: Vec<&'a str>,
+    /// Whether the provider gets a result's structured data: only when both
+    /// plans say `reads_structured` for this tool.
+    pub reads_structured: bool,
+}
+
+/// What of a run's hooks is left. `run_plan` is the plan the run got its hooks
+/// from when it started ([`HookPlan::hooks`] at that time), `accepted_plan` the
+/// latest accepted one, which is the same plan until a refresh is accepted.
+///
+/// Call this right before each `post_assistant`, `pre_tool` and `post_tool`
+/// call, also after a restart, and for the time limits of hooks that a runner
+/// adds to the time it waits for a tool. What a person took away since the run
+/// started is gone from it, and what they added is not in it: that waits for
+/// the next run. A message that the runner accepts during the run gets its
+/// `pre_user` hooks from [`hook_plan`].
+pub fn hooks_in_force<'a>(
+    run_plan: &'a Map<String, Value>,
+    accepted_plan: &'a Map<String, Value>,
+) -> HooksInForce<'a> {
+    HooksInForce {
+        run: run_plan,
+        accepted: accepted_plan,
+    }
+}
+
+fn members<'a>(value: Option<&'a Value>, member: &str) -> &'a [Value] {
+    value
+        .and_then(|value| value.get(member))
+        .and_then(Value::as_array)
+        .map_or(&[], Vec::as_slice)
+}
+
+fn list<'a>(plan: &'a Map<String, Value>, member: &str) -> &'a [Value] {
+    plan.get(member)
+        .and_then(Value::as_array)
+        .map_or(&[], Vec::as_slice)
+}
+
+/// Whether a planned subscription is for this hook call. An absent `tools`
+/// covers every tool.
+fn covers(subscription: &Value, hook: &str, phase: Option<&str>, tool: Option<&str>) -> bool {
+    subscription["hook"] == hook
+        && subscription.get("phase").and_then(Value::as_str) == phase
+        && subscription.get("tools").is_none_or(|_| {
+            members(Some(subscription), "tools")
+                .iter()
+                .any(|name| tool.is_some_and(|tool| name == tool))
+        })
+}
+
+impl<'a> HooksInForce<'a> {
+    /// The subscriptions to call for `hook`, in the run plan's order. `phase`
+    /// is there on `pre_tool` alone, and `tool` on `pre_tool` and `post_tool`.
+    ///
+    /// The run plan's subscription is in the list only if the accepted plan
+    /// subscribes the same provider to the same hook, and on `pre_tool` the same
+    /// phase, with a `tools` filter that covers the tool as well. The order in
+    /// which granted providers come first or last stays that of the run, too:
+    /// use the run plan's grants with the step-transform crate's `hook_order`,
+    /// and [`Self::grants`] to check the answers.
+    pub fn asked(
+        &self,
+        hook: &str,
+        phase: Option<&str>,
+        tool: Option<&str>,
+    ) -> Vec<HookInForce<'a>> {
+        let mut asked = Vec::new();
+        for (item_index, item) in list(self.run, "step_transform_items").iter().enumerate() {
+            for subscription in members(Some(item), "subscriptions") {
+                if !covers(subscription, hook, phase, tool) {
+                    continue;
+                }
+                let accepted: Vec<&Value> = list(self.accepted, "step_transform_items")
+                    .iter()
+                    .filter(|other| other["provider"] == item["provider"])
+                    .flat_map(|other| members(Some(other), "subscriptions"))
+                    .filter(|other| covers(other, hook, phase, tool))
+                    .collect();
+                if accepted.is_empty() {
+                    continue;
+                }
+                let reads = |subscription: &Value| subscription["reads_structured"] == true;
+                let both_name = |op: &&Value| {
+                    accepted
+                        .iter()
+                        .any(|other| members(Some(other), "ops").contains(op))
+                };
+                let ops = members(Some(subscription), "ops").iter().filter(both_name);
+                asked.push(HookInForce {
+                    item_index,
+                    item,
+                    subscription,
+                    ops: ops.filter_map(Value::as_str).collect(),
+                    reads_structured: reads(subscription)
+                        && accepted.iter().any(|other| reads(other)),
+                });
+            }
+        }
+        asked
+    }
+
+    /// The user grants that both plans have, as a plan's `user_grants` member
+    /// alone: hand it to the step-transform crate's `plan_user_grants`. A grant
+    /// for `post_tool` keeps the tools that both name.
+    pub fn grants(&self) -> Map<String, Value> {
+        let accepted = list(self.accepted, "user_grants");
+        let mut both = Vec::new();
+        for grant in list(self.run, "user_grants") {
+            let same = |other: &&Value| {
+                other["module"] == grant["module"] && other["hook"] == grant["hook"]
+            };
+            if !accepted.iter().any(|other| same(&other)) {
+                continue;
+            }
+            let mut kept = grant.clone();
+            if let Some(tools) = kept.get_mut("tools").and_then(Value::as_array_mut) {
+                tools.retain(|tool| {
+                    accepted
+                        .iter()
+                        .filter(same)
+                        .any(|other| members(Some(other), "tools").contains(tool))
+                });
+            }
+            both.push(kept);
+        }
+        Map::from_iter([("user_grants".to_owned(), Value::Array(both))])
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::{baseline::BaselineReply, capabilities, errors, ops, vectors};
+
+    #[test]
+    fn the_latest_accepted_plan_decides_the_hooks_and_nothing_else() {
+        let file = vectors::load("hooks-at-acceptance.json");
+        for case in vectors::cases(&file, "plans") {
+            let name = case["name"].as_str().unwrap();
+            let effective = case["effective"].as_object().unwrap();
+            let pending = case.get("pending").and_then(Value::as_object);
+            let plan = hook_plan(effective, pending);
+            let providers: Vec<&Value> = plan
+                .step_transform_items()
+                .iter()
+                .map(|item| &item["provider"])
+                .collect();
+            assert_eq!(serde_json::json!(providers), case["providers"], "{name}");
+            let grants = plan.hooks.get("user_grants").unwrap_or(&Value::Null);
+            assert_eq!(*grants, case["user_grants"], "{name}");
+            assert_eq!(plan.reduction_owner(), case["reduction_owner"].as_str());
+            assert_eq!(plan.plan_id(), case["plan_id"].as_str().unwrap(), "{name}");
+        }
+    }
+
+    #[test]
+    fn a_run_going_on_keeps_only_the_hooks_that_the_accepted_plan_still_has() {
+        let file = vectors::load("hooks-at-acceptance.json");
+        for case in vectors::cases(&file, "in_force") {
+            let name = case["name"].as_str().unwrap();
+            let hooks = hooks_in_force(
+                case["run_plan"].as_object().unwrap(),
+                case["accepted_plan"].as_object().unwrap(),
+            );
+            for call in case["calls"].as_array().unwrap() {
+                let asked: Vec<Value> = hooks
+                    .asked(
+                        call["hook"].as_str().unwrap(),
+                        call.get("phase").and_then(Value::as_str),
+                        call.get("tool").and_then(Value::as_str),
+                    )
+                    .into_iter()
+                    .map(|hook| {
+                        serde_json::json!({"provider": hook.item["provider"],
+                            "budget_ms": hook.subscription["budget_ms"],
+                            "ops": hook.ops,
+                            "reads_structured": hook.reads_structured})
+                    })
+                    .collect();
+                assert_eq!(Value::Array(asked), call["asked"], "{name}: {call}");
+            }
+            assert_eq!(hooks.grants()["user_grants"], case["user_grants"], "{name}");
+        }
+    }
 
     #[test]
     fn tool_versions_refetch_is_gated_and_part_of_repeat_identity() {

@@ -141,6 +141,12 @@ pub struct DisplayRow {
     /// [`Self::joined_send_words`].
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub joined_sends: Vec<crate::read::JoinedSend>,
+    /// The modules that the user allowed to change messages and that changed
+    /// this one with a `replace` before it was stored, in the order in which
+    /// they did (CONTRACT §11.2). It doesn't say what changed. Empty means
+    /// absent.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub changed_by: Vec<String>,
     /// The runner wrote this entry, as recorded when it did so. Never inferred from text.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub runner_entry: Option<RunnerEntry>,
@@ -212,6 +218,11 @@ struct DisplayRowFields {
     live_id: Option<String>,
     #[serde(default, deserialize_with = "crate::read::deserialize_joined_sends")]
     joined_sends: Vec<crate::read::JoinedSend>,
+    #[serde(
+        default,
+        deserialize_with = "crate::hooked_message::deserialize_changed_by"
+    )]
+    changed_by: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     runner_entry: Option<RunnerEntry>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -295,6 +306,7 @@ impl DisplayRow {
             model_fallback: None,
             live_id: None,
             joined_sends: Vec::new(),
+            changed_by: Vec::new(),
             runner_entry: None,
             client_message_id: None,
             sender: None,
@@ -352,6 +364,13 @@ impl DisplayRow {
     /// stored body.
     pub fn with_joined_sends(mut self, joined_sends: Vec<crate::read::JoinedSend>) -> Self {
         self.joined_sends = joined_sends;
+        self
+    }
+
+    /// Name the modules that changed this user message before it was stored
+    /// ([`crate::hooked_message::FinishedMessage::changed_by`]).
+    pub fn with_changed_by(mut self, changed_by: Vec<String>) -> Self {
+        self.changed_by = changed_by;
         self
     }
 
@@ -1399,6 +1418,8 @@ pub struct ProjectionFacts<'a> {
     /// `ReadMessage::joined_sends`. The row carries the whole list or, when it
     /// doesn't fit the stored body, none of it.
     pub joined_sends: Option<&'a [crate::read::JoinedSend]>,
+    /// `ReadMessage::changed_by`, carried to the row unchanged.
+    pub changed_by: Option<&'a [String]>,
 }
 
 impl<'a> ProjectionFacts<'a> {
@@ -1440,6 +1461,13 @@ impl<'a> ProjectionFacts<'a> {
         self
     }
 
+    /// Hand the entry's `changed_by` to the projection. An empty list is the
+    /// same as none.
+    pub fn with_changed_by(mut self, modules: &'a [String]) -> Self {
+        self.changed_by = Some(modules);
+        self
+    }
+
     /// Check what the facts show without the stored body.
     pub fn check(&self) -> Result<(), &'static str> {
         attribution::check_host_frames(
@@ -1452,6 +1480,9 @@ impl<'a> ProjectionFacts<'a> {
             .is_some_and(|live_id| crate::live::validate_live_id(live_id).is_err())
         {
             return Err("live_id must be 1-128 bytes of ASCII 0x21-0x7E");
+        }
+        if let Some(modules) = self.changed_by.filter(|modules| !modules.is_empty()) {
+            crate::hooked_message::check_changed_by(modules)?;
         }
         crate::read::check_joined_list(self.joined_sends.unwrap_or_default())
     }
@@ -1468,8 +1499,8 @@ impl<'a> ProjectionFacts<'a> {
 /// `display_reasoning` blocks are placed as `reasoning` parts by their `before`
 /// stored-part positions on any profile this crate projects.
 ///
-/// `live_id` and `joined_sends` are carried to the row and change neither its
-/// `text` nor its parts. A malformed one is refused. A `joined_sends` list that
+/// `live_id`, `joined_sends` and `changed_by` are carried to the row and change
+/// neither its `text` nor its parts. A malformed one is refused. A `joined_sends` list that
 /// doesn't fit the stored body is left out as a whole, so the row's `text` still
 /// shows every word.
 pub fn project_with_facts(
@@ -1481,6 +1512,7 @@ pub fn project_with_facts(
     facts.check().map_err(ProjectionError::new)?;
     let mut row = project_shown_facts(profile, body, limits, facts)?;
     row.live_id = facts.live_id.map(str::to_owned);
+    row.changed_by = facts.changed_by.unwrap_or_default().to_vec();
     if let Some(items) = facts.joined_sends.filter(|items| !items.is_empty()) {
         let frames = facts.frames().unwrap_or_default();
         if stored_part_texts(profile, body).is_ok_and(|texts| {

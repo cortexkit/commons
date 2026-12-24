@@ -13,12 +13,12 @@
 //! or recorded ([`check_answer`]), and the runner then treats the hook as
 //! unavailable for that call: the subscription's `on_unavailable` decides.
 
-use cortexkit_role_llm_runner::tool_result_limit::HookedResult;
-use serde::{Deserialize, Serialize};
+use cortexkit_role_llm_runner::{hooked_message::HookedMessage, tool_result_limit::HookedResult};
+use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 
 use crate::{
-    grant::UserGrant,
+    grant::{is_granted, UserGrant},
     hook::Subject,
     subscription::{Hook, Op, Phase},
 };
@@ -57,7 +57,26 @@ pub enum Operation, "op" {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         note: Option<String>,
     },
+    /// Replace a tool result's structured data with `value`, or remove it when
+    /// `value` is absent. It touches no block. Any JSON decodes, so that
+    /// nothing is lost, but only an object is allowed ([`check_answer`]): an
+    /// explicit null isn't a way to remove the data.
+    ReplaceStructured => "replace_structured" {
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            deserialize_with = "present_value"
+        )]
+        value: Option<Value>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        note: Option<String>,
+    },
 }
+}
+
+/// An absent `value` never reaches this; an explicit null is a value.
+fn present_value<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<Value>, D::Error> {
+    Value::deserialize(deserializer).map(Some)
 }
 
 impl Operation {
@@ -66,19 +85,25 @@ impl Operation {
             Self::Prepend { .. } => Op::Prepend,
             Self::Append { .. } => Op::Append,
             Self::Replace { .. } => Op::Replace,
+            Self::ReplaceStructured { .. } => Op::ReplaceStructured,
             Self::Unknown { name, .. } => Op::Unknown(name.clone()),
         }
     }
 
-    /// The text-block index for a known operation; `None` for an unknown
-    /// operation.
+    /// The text-block index of an operation on text; `None` for
+    /// `replace_structured` and for an unknown operation.
     pub fn block(&self) -> Option<u32> {
         match self {
             Self::Prepend { block, .. }
             | Self::Append { block, .. }
             | Self::Replace { block, .. } => Some(*block),
-            Self::Unknown { .. } => None,
+            Self::ReplaceStructured { .. } | Self::Unknown { .. } => None,
         }
+    }
+
+    /// Whether this crate can apply the operation to a text block.
+    fn is_on_text(&self) -> bool {
+        self.block().is_some()
     }
 
     /// Apply the operation to one block's text.
@@ -87,7 +112,9 @@ impl Operation {
             Self::Prepend { text: before, .. } => text.insert_str(0, before),
             Self::Append { text: after, .. } => text.push_str(after),
             Self::Replace { value, .. } => value.clone_into(text),
-            Self::Unknown { .. } => unreachable!("unknown operations are checked before applying"),
+            Self::ReplaceStructured { .. } | Self::Unknown { .. } => {
+                unreachable!("only operations on text are applied to a block")
+            }
         }
     }
 }
@@ -221,9 +248,18 @@ pub enum AnswerProblem {
     OpNotAcceptedByTool,
     /// An operation's `block` is not an index into the subject's `blocks`.
     BlockOutOfRange,
-    /// A `replace` on `post_tool` that no user-tier grant in the frozen
-    /// plan's `user_grants` covers ([`check_post_tool_grant`]).
+    /// A `replace` that no user-tier grant in the frozen plan's `user_grants`
+    /// covers: on `post_tool` ([`check_post_tool_grant`]), or on `pre_user`
+    /// by a provider that isn't the reduction owner either
+    /// ([`check_pre_user_grant`]).
     ReplaceNotGranted,
+    /// A `replace_structured` whose `value` isn't an object, which a tool
+    /// result's structured data always is.
+    StructuredNotObject,
+    /// A `replace_structured` although the request had no `structured`.
+    StructuredNotSent,
+    /// More than one `replace_structured` in one answer.
+    StructuredReplacedTwice,
 }
 
 impl AnswerProblem {
@@ -234,19 +270,24 @@ impl AnswerProblem {
             Self::OpNotAcceptedByTool => "op_not_accepted_by_tool",
             Self::BlockOutOfRange => "block_out_of_range",
             Self::ReplaceNotGranted => "replace_not_granted",
+            Self::StructuredNotObject => "structured_not_object",
+            Self::StructuredNotSent => "structured_not_sent",
+            Self::StructuredReplacedTwice => "structured_replaced_twice",
         }
     }
 }
 
 /// Check `answer` against the hook it answers, the operations the
 /// session's subscription names, on `post_tool` the operations the tool
-/// accepts on its result, and each operation's block index against the
-/// subject's `blocks`. `tool_result_ops` of `None` means the tool accepts
+/// accepts on its result, each operation's block index against the subject's
+/// `blocks`, and a `replace_structured` against its `structured`. A tool that
+/// accepts `replace` accepts `replace_structured`. `tool_result_ops` of `None` means the tool accepts
 /// every operation, the default `tool-provider/v1` gives.
 ///
 /// Run this check before applying or recording an answer, and also run
-/// [`check_post_tool_grant`] where applicable. Reduction ownership must
-/// already have been enforced at subscription admission. The apply helpers
+/// [`check_pre_user_grant`] on `pre_user` and [`check_post_tool_grant`] on
+/// `post_tool`. Who may plan a `replace` must already have been checked at
+/// admission. The apply helpers
 /// receive neither authorization context: decoding or successfully applying
 /// operations is not authorization.
 pub fn check_answer(
@@ -275,6 +316,7 @@ pub fn check_answer(
     }
     if let HookAnswer::Ops { ops } = answer {
         let blocks = subject.blocks().map_or(0, <[String]>::len);
+        let mut structured_replaced = false;
         for operation in ops {
             let op = operation.op();
             if matches!(op, Op::Unknown(_)) {
@@ -283,10 +325,24 @@ pub fn check_answer(
             if !subscribed_ops.contains(&op) {
                 return Err(AnswerProblem::OpNotSubscribed);
             }
+            let accepted_as = match op {
+                Op::ReplaceStructured => Op::Replace,
+                op => op,
+            };
             if subject.hook() == Hook::PostTool
-                && tool_result_ops.is_some_and(|accepted| !accepted.contains(&op))
+                && tool_result_ops.is_some_and(|accepted| !accepted.contains(&accepted_as))
             {
                 return Err(AnswerProblem::OpNotAcceptedByTool);
+            }
+            if let Operation::ReplaceStructured { value, .. } = operation {
+                check_data_value(value.as_ref())?;
+                if subject.structured().is_none() {
+                    return Err(AnswerProblem::StructuredNotSent);
+                }
+                if std::mem::replace(&mut structured_replaced, true) {
+                    return Err(AnswerProblem::StructuredReplacedTwice);
+                }
+                continue;
             }
             if operation
                 .block()
@@ -299,11 +355,45 @@ pub fn check_answer(
     Ok(())
 }
 
+/// Absent removes the data; anything else must be an object.
+fn check_data_value(value: Option<&Value>) -> Result<(), AnswerProblem> {
+    match value {
+        None | Some(Value::Object(_)) => Ok(()),
+        Some(_) => Err(AnswerProblem::StructuredNotObject),
+    }
+}
+
+/// Check a `pre_user` answer from `provider`: a `replace` is allowed only to
+/// the session's reduction owner and to a provider with a user-tier grant for
+/// `pre_user` in the plan whose hooks count for the message. Admission refuses
+/// a plan that subscribes anybody else to `replace`
+/// ([`crate::subscription::check_reduction`]); this check holds whatever was
+/// admitted. Answers on other hooks, and answers without a `replace`, pass.
+pub fn check_pre_user_grant(
+    subject: &Subject,
+    provider: &str,
+    reduction_owner: Option<&str>,
+    grants: &[UserGrant],
+    answer: &HookAnswer,
+) -> Result<(), AnswerProblem> {
+    let (Subject::PreUser { .. }, HookAnswer::Ops { ops }) = (subject, answer) else {
+        return Ok(());
+    };
+    let replaces = ops.iter().any(|operation| operation.op() == Op::Replace);
+    if replaces
+        && reduction_owner != Some(provider)
+        && !is_granted(grants, provider, &Hook::PreUser, None)
+    {
+        return Err(AnswerProblem::ReplaceNotGranted);
+    }
+    Ok(())
+}
+
 /// Check a `post_tool` answer from `provider` against the user-tier grants
 /// frozen in the plan's `user_grants` ([`crate::grant::plan_user_grants`]):
-/// a `replace` is allowed only when a grant names the provider, the
-/// `post_tool` hook and the subject's tool. Answers on other hooks, and
-/// answers without a `replace`, pass this check.
+/// a `replace` or `replace_structured` is allowed only when a grant names the
+/// provider, the `post_tool` hook and the subject's tool. Answers on other
+/// hooks, and answers without either, pass this check.
 pub fn check_post_tool_grant(
     subject: &Subject,
     provider: &str,
@@ -313,12 +403,10 @@ pub fn check_post_tool_grant(
     let (Subject::PostTool { tool, .. }, HookAnswer::Ops { ops }) = (subject, answer) else {
         return Ok(());
     };
-    let replaces = ops.iter().any(|operation| operation.op() == Op::Replace);
-    if replaces
-        && !grants
-            .iter()
-            .any(|grant| grant.allows_post_tool_replace(provider, tool))
-    {
+    let replaces = ops
+        .iter()
+        .any(|operation| matches!(operation.op(), Op::Replace | Op::ReplaceStructured));
+    if replaces && !is_granted(grants, provider, &Hook::PostTool, Some(tool)) {
         return Err(AnswerProblem::ReplaceNotGranted);
     }
     Ok(())
@@ -329,7 +417,7 @@ pub fn check_post_tool_grant(
 /// blocks never changes. An index outside `blocks` is refused, and nothing
 /// is applied.
 pub fn apply_ops(blocks: &[String], ops: &[Operation]) -> Result<Vec<String>, AnswerProblem> {
-    if ops.iter().any(|op| matches!(op, Operation::Unknown { .. })) {
+    if !ops.iter().all(Operation::is_on_text) {
         return Err(AnswerProblem::AnswerNotAllowed);
     }
     if ops.iter().any(|op| {
@@ -356,7 +444,7 @@ pub fn apply_to_parts<P>(
     ops: &[Operation],
 ) -> Result<(), AnswerProblem> {
     let mut texts: Vec<&mut String> = parts.iter_mut().filter_map(&mut text_of).collect();
-    if ops.iter().any(|op| matches!(op, Operation::Unknown { .. })) {
+    if !ops.iter().all(Operation::is_on_text) {
         return Err(AnswerProblem::AnswerNotAllowed);
     }
     if ops
@@ -371,18 +459,20 @@ pub fn apply_to_parts<P>(
     Ok(())
 }
 
-/// Apply a checked `post_tool` answer's `ops` in order to the result the
-/// runner holds for the call. The result remembers which text hooks added,
-/// which its final cut keeps whole, and which is the tool's own or came
-/// through a `replace`, which the cut may shorten (llm-runner §11.3.1). Block
-/// indexes count the `blocks` that [`HookedResult::blocks_for_hook`] returned
-/// for this hook. An operation that can't be applied is refused, and then
-/// none is.
-pub fn apply_to_result(result: &mut HookedResult, ops: &[Operation]) -> Result<(), AnswerProblem> {
-    if ops.iter().any(|op| matches!(op, Operation::Unknown { .. })) {
+/// Apply a checked `pre_user` answer's `ops` in order to the message the runner
+/// holds while the granted providers answer. A `replace` that changes the text
+/// puts `provider` into the message's `changed_by` (llm-runner §11.2). Block
+/// indexes count the blocks that [`HookedMessage::blocks_for_hook`] returned.
+/// An operation that can't be applied is refused, and then none is.
+pub fn apply_to_message<P>(
+    message: &mut HookedMessage<P>,
+    provider: &str,
+    ops: &[Operation],
+) -> Result<(), AnswerProblem> {
+    if !ops.iter().all(Operation::is_on_text) {
         return Err(AnswerProblem::AnswerNotAllowed);
     }
-    let blocks = result.block_count();
+    let blocks = message.block_count();
     if ops
         .iter()
         .any(|op| op.block().is_none_or(|block| block as usize >= blocks))
@@ -391,6 +481,52 @@ pub fn apply_to_result(result: &mut HookedResult, ops: &[Operation]) -> Result<(
     }
     for op in ops {
         match op {
+            Operation::Prepend { block, text, .. } => message.prepend(*block as usize, text),
+            Operation::Append { block, text, .. } => message.append(*block as usize, text),
+            Operation::Replace { block, value, .. } => {
+                message.replace(provider, *block as usize, value.as_str())
+            }
+            Operation::ReplaceStructured { .. } | Operation::Unknown { .. } => {
+                unreachable!("only operations on text pass the check above")
+            }
+        }
+        .expect("every block index was checked above");
+    }
+    Ok(())
+}
+
+/// Apply a checked `post_tool` answer's `ops` in order to the result the
+/// runner holds for the call. The result remembers which text hooks added,
+/// which its final cut keeps whole, and which is the tool's own or came
+/// through a `replace`, which the cut may shorten (llm-runner §11.3.1). Block
+/// indexes count the `blocks` that [`HookedResult::blocks_for_hook`] returned
+/// for this hook, and a `replace_structured` needs
+/// [`HookedResult::request_with_data`]. An operation that can't be applied is refused, and then
+/// none is.
+pub fn apply_to_result(result: &mut HookedResult, ops: &[Operation]) -> Result<(), AnswerProblem> {
+    if ops.iter().any(|op| matches!(op, Operation::Unknown { .. })) {
+        return Err(AnswerProblem::AnswerNotAllowed);
+    }
+    let blocks = result.block_count();
+    for op in ops {
+        if let Operation::ReplaceStructured { value, .. } = op {
+            check_data_value(value.as_ref())?;
+            if !result.data_given() {
+                return Err(AnswerProblem::StructuredNotSent);
+            }
+        } else if op.block().is_none_or(|block| block as usize >= blocks) {
+            return Err(AnswerProblem::BlockOutOfRange);
+        }
+    }
+    for op in ops {
+        match op {
+            Operation::ReplaceStructured { value, .. } => {
+                let data = value.as_ref().and_then(Value::as_object).cloned();
+                result
+                    .replace_structured(data)
+                    .expect("the hook was sent the data, as checked above");
+                Ok(())
+            }
             Operation::Prepend { block, text, .. } => result.prepend(*block as usize, text),
             Operation::Append { block, text, .. } => result.append(*block as usize, text),
             Operation::Replace { block, value, .. } => {
@@ -694,6 +830,128 @@ mod tests {
     }
 
     #[test]
+    fn a_message_takes_the_same_operations_as_its_blocks() {
+        let parts = vec![
+            serde_json::json!({"type": "text", "text": "call 555-0100"}),
+            serde_json::json!({"type": "image", "source": "555-0100"}),
+            serde_json::json!({"type": "text", "text": "now"}),
+        ];
+        let own = [text("call 555-0100"), text("now")];
+        let ops = [
+            Operation::Replace {
+                block: 0,
+                value: "call [phone]".into(),
+                note: None,
+            },
+            append(1, "!"),
+            Operation::Prepend {
+                block: 1,
+                text: "- ".into(),
+                note: None,
+            },
+        ];
+        let mut held = HookedMessage::new(parts.clone(), text_part, None);
+        apply_to_message(&mut held, "acme-hide", &ops).unwrap();
+        assert_eq!(held.blocks_for_hook(), apply_ops(&own, &ops).unwrap());
+        assert_eq!(
+            apply_to_message(&mut held, "acme-tags", &[append(0, "x"), append(2, "y")]),
+            Err(AnswerProblem::BlockOutOfRange)
+        );
+        let unknown = serde_json::from_value(serde_json::json!({"op": "later"})).unwrap();
+        assert_eq!(
+            apply_to_message(&mut held, "acme-tags", &[append(0, "x"), unknown]),
+            Err(AnswerProblem::AnswerNotAllowed)
+        );
+        apply_to_message(&mut held, "acme-tags", &[append(1, "?")]).unwrap();
+        let finished = held.finish();
+        assert_eq!(finished.changed_by, ["acme-hide"], "an append isn't named");
+        assert_eq!(finished.parts[0]["text"], "call [phone]");
+        assert_eq!(finished.parts[1], parts[1]);
+        assert_eq!(finished.parts[2]["text"], "- now!?");
+    }
+
+    #[test]
+    fn a_result_takes_a_replace_structured_only_from_a_hook_that_was_sent_the_data() {
+        let reply = serde_json::json!({"content": [{"type": "text", "text": "key"}],
+            "structuredContent": {"token": "key"}});
+        let held = HookedResult::new(serde_json::from_value(reply).unwrap());
+        let op = |value: Option<Value>| Operation::ReplaceStructured { value, note: None };
+        let hidden = serde_json::json!({"token": "[hidden]"});
+        let ops = [append(0, "!"), op(Some(hidden.clone()))];
+
+        let mut unread = held.clone();
+        unread.blocks_for_hook().unwrap();
+        let before = unread.clone();
+        let refused = apply_to_result(&mut unread, &ops);
+        assert_eq!(refused, Err(AnswerProblem::StructuredNotSent));
+        assert_eq!(unread, before, "a refused list applies nothing");
+
+        let mut read = held;
+        read.request_with_data().unwrap();
+        for value in [Value::Null, serde_json::json!(["key"])] {
+            let before = read.clone();
+            let refused = apply_to_result(&mut read, &[append(0, "x"), op(Some(value))]);
+            assert_eq!(refused, Err(AnswerProblem::StructuredNotObject));
+            assert_eq!(read, before);
+        }
+        apply_to_result(&mut read, &ops).unwrap();
+        let stored = read.clone().finish().result.structured_content;
+        assert_eq!(stored.as_ref(), hidden.as_object());
+        apply_to_result(&mut read, &[op(None)]).unwrap();
+        assert_eq!(read.finish().result.structured_content, None);
+        // It isn't an operation on text.
+        assert_eq!(
+            apply_ops(&[text("key")], &[op(None)]),
+            Err(AnswerProblem::AnswerNotAllowed)
+        );
+        let mut message = HookedMessage::new(vec![text("key")], |t| Some(t), None);
+        assert_eq!(
+            apply_to_message(&mut message, "acme-hide", &[op(None)]),
+            Err(AnswerProblem::AnswerNotAllowed)
+        );
+    }
+
+    #[test]
+    fn a_pre_user_replace_needs_a_user_grant_or_the_reduction_owner() {
+        let subject = Subject::PreUser {
+            blocks: vec![text("call 555-0100")],
+            mark: None,
+            delivery: None,
+            at_ms: None,
+        };
+        let replace = HookAnswer::Ops {
+            ops: vec![Operation::Replace {
+                block: 0,
+                value: "call [phone]".into(),
+                note: None,
+            }],
+        };
+        let check = |provider: &str, owner: Option<&str>, grants: &[UserGrant], answer| {
+            check_pre_user_grant(&subject, provider, owner, grants, answer)
+        };
+        let granted = [UserGrant::pre_user("acme-hide")];
+        let on_results = [UserGrant::post_tool("acme-hide", vec!["read".into()])];
+        let refused = Err(AnswerProblem::ReplaceNotGranted);
+        assert_eq!(check("acme-hide", None, &granted, &replace), Ok(()));
+        assert_eq!(check("acme-tags", None, &granted, &replace), refused);
+        assert_eq!(check("acme-hide", None, &on_results, &replace), refused);
+        assert_eq!(check("fold", Some("fold"), &[], &replace), Ok(()));
+        assert_eq!(check("fold", None, &[], &replace), refused);
+        let append_only = HookAnswer::Ops {
+            ops: vec![append(0, "x")],
+        };
+        assert_eq!(check("acme-tags", None, &[], &append_only), Ok(()));
+        let other = Subject::PostAssistant {
+            step_id: "st".into(),
+            blocks: vec![text("x")],
+        };
+        assert_eq!(
+            check_pre_user_grant(&other, "acme-tags", None, &[], &replace),
+            Ok(())
+        );
+    }
+
+    #[test]
     fn a_post_tool_replace_needs_a_user_grant() {
         let subject = Subject::post_tool("st", "read", "call_1", vec![text("long output")], false);
         let replace = HookAnswer::Ops {
@@ -703,11 +961,7 @@ mod tests {
                 note: None,
             }],
         };
-        let grants = [UserGrant::new(
-            "acme-trim",
-            Hook::PostTool,
-            vec!["read".into()],
-        )];
+        let grants = [UserGrant::post_tool("acme-trim", vec!["read".into()])];
         assert_eq!(
             check_post_tool_grant(&subject, "acme-trim", &grants, &replace),
             Ok(())
@@ -719,6 +973,20 @@ mod tests {
         );
         assert_eq!(
             check_post_tool_grant(&subject, "acme-trim", &[], &replace),
+            Err(AnswerProblem::ReplaceNotGranted)
+        );
+        let data = HookAnswer::Ops {
+            ops: vec![Operation::ReplaceStructured {
+                value: None,
+                note: None,
+            }],
+        };
+        assert_eq!(
+            check_post_tool_grant(&subject, "acme-trim", &grants, &data),
+            Ok(())
+        );
+        assert_eq!(
+            check_post_tool_grant(&subject, "acme-trim", &[], &data),
             Err(AnswerProblem::ReplaceNotGranted)
         );
         let append_only = HookAnswer::Ops {

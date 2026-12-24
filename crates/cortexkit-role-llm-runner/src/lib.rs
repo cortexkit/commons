@@ -45,6 +45,7 @@ pub mod fork_answer;
 pub mod harness_move;
 pub mod head_selection;
 pub mod history;
+pub mod hooked_message;
 pub mod host_start;
 pub mod live;
 pub mod message_marks;
@@ -540,6 +541,21 @@ pub mod capabilities {
     /// §11.2). Adds no op: it describes calls the runner makes. A provider
     /// that needs the id lists this name in its `runner_groups`.
     pub const HOOK_PLAN_ID: &str = "hook_plan_id";
+    /// A `post_tool` hook that asks for it gets a result's structured data, too,
+    /// and may replace it (CONTRACT §11.3.1). Adds no op. A provider that needs
+    /// the data lists this name in its `runner_groups`.
+    pub const HOOK_STRUCTURED: &str = "hook_structured";
+    /// The runner takes the user's grants to `replace` on the `pre_user` hook:
+    /// the granted providers are asked first, nothing of the text from before
+    /// them is kept, and the message carries `changed_by` (CONTRACT §11.2).
+    /// Without it a plan with such a grant is refused. Requires [`PLANS`] and
+    /// `pre_user` among the runner's `step_hooks`.
+    pub const PRE_USER_REPLACE: &str = "pre_user_replace";
+    /// A refreshed plan's step-transform items and user grants decide the
+    /// hooks from its acceptance on, while the rest of the plan may still wait
+    /// (CONTRACT §10.2, [`crate::session_change::hook_plan`]). Requires
+    /// [`SESSION_CHANGE`].
+    pub const HOOKS_AT_ACCEPTANCE: &str = "hooks_at_acceptance";
     /// The unfinished reply of a stopped step is neither kept nor sent to the
     /// model, and the model isn't told of the stop (CONTRACT §6.2). A reader
     /// tells a person that the model doesn't have such a part only when the
@@ -739,6 +755,9 @@ pub mod capabilities {
         (SENDER_SUCCESSION, &[ops::SESSION_SEND]),
         (APP_READERS, &[]),
         (HOOK_PLAN_ID, &[]),
+        (HOOK_STRUCTURED, &[]),
+        (PRE_USER_REPLACE, &[ops::SESSION_READ]),
+        (HOOKS_AT_ACCEPTANCE, &[ops::SESSION_REFRESH]),
         (STOPPED_REPLY, &[]),
         (SEND_STATUS, &[ops::SESSION_SEND_STATUS, ops::SEND_STATUS]),
         (CALL_INPUT_RECEIPT, &[ops::SESSION_CALL_INPUT_RECEIPT]),

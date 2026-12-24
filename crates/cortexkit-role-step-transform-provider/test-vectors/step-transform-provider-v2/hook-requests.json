@@ -159,6 +159,47 @@
           "bytes_omitted": 1460200
         }
       }
+    },
+    {
+      "name": "post_tool with structured data, for a hook that reads it",
+      "request": {
+        "preset": "head",
+        "params": {},
+        "hook": "post_tool",
+        "step_id": "st_88",
+        "tool": "read",
+        "tool_call_id": "call_4",
+        "call_key": "dispatch:816",
+        "blocks": [
+          "1 match"
+        ],
+        "is_error": false,
+        "structured": {
+          "matches": [
+            {
+              "path": "a.txt",
+              "line": 3
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "post_tool whose structured data didn't fit",
+      "request": {
+        "preset": "head",
+        "params": {},
+        "hook": "post_tool",
+        "step_id": "st_88",
+        "tool": "read",
+        "tool_call_id": "call_4",
+        "call_key": "dispatch:816",
+        "blocks": [
+          "1 match"
+        ],
+        "is_error": false,
+        "structured_omitted": true
+      }
     }
   ],
   "tolerated": [
@@ -261,6 +302,42 @@
         "hook": "post_assistant",
         "step_id": "st_88",
         "blocks": "x"
+      }
+    },
+    {
+      "name": "post_tool with null as structured data",
+      "request": {
+        "preset": "head",
+        "params": {},
+        "hook": "post_tool",
+        "step_id": "st_88",
+        "tool": "read",
+        "tool_call_id": "call_4",
+        "call_key": "dispatch:816",
+        "blocks": [
+          "1 match"
+        ],
+        "is_error": false,
+        "structured": null
+      }
+    },
+    {
+      "name": "post_tool with an array as structured data",
+      "request": {
+        "preset": "head",
+        "params": {},
+        "hook": "post_tool",
+        "step_id": "st_88",
+        "tool": "read",
+        "tool_call_id": "call_4",
+        "call_key": "dispatch:816",
+        "blocks": [
+          "1 match"
+        ],
+        "is_error": false,
+        "structured": [
+          1
+        ]
       }
     }
   ],

@@ -136,6 +136,50 @@
         "subscriptions": []
       },
       "effective_on_unavailable": []
+    },
+    {
+      "name": "pre_user and post_tool with empty ops: the provider only reads",
+      "declaration": {
+        "subscriptions": [
+          {
+            "hook": "pre_user",
+            "ops": [],
+            "budget_ms": 500
+          },
+          {
+            "hook": "post_tool",
+            "tools": [
+              "read"
+            ],
+            "ops": [],
+            "on_unavailable": "pass",
+            "budget_ms": 500
+          }
+        ]
+      },
+      "effective_on_unavailable": [
+        "refuse",
+        "pass"
+      ]
+    },
+    {
+      "name": "post_tool with structured data",
+      "declaration": {
+        "subscriptions": [
+          {
+            "hook": "post_tool",
+            "ops": [
+              "replace",
+              "replace_structured"
+            ],
+            "budget_ms": 500,
+            "reads_structured": true
+          }
+        ]
+      },
+      "effective_on_unavailable": [
+        "refuse"
+      ]
     }
   ],
   "malformed": [
@@ -183,19 +227,6 @@
         ]
       },
       "problem": "ops_on_pre_tool"
-    },
-    {
-      "name": "no ops on pre_user",
-      "declaration": {
-        "subscriptions": [
-          {
-            "hook": "pre_user",
-            "ops": [],
-            "budget_ms": 100
-          }
-        ]
-      },
-      "problem": "no_ops"
     },
     {
       "name": "tools on pre_user",
@@ -320,6 +351,53 @@
         ]
       },
       "problem": "unknown_value"
+    },
+    {
+      "name": "replace_structured without reads_structured",
+      "declaration": {
+        "subscriptions": [
+          {
+            "hook": "post_tool",
+            "ops": [
+              "replace",
+              "replace_structured"
+            ],
+            "budget_ms": 500
+          }
+        ]
+      },
+      "problem": "replace_structured_unread"
+    },
+    {
+      "name": "reads_structured on post_assistant",
+      "declaration": {
+        "subscriptions": [
+          {
+            "hook": "post_assistant",
+            "ops": [
+              "append"
+            ],
+            "budget_ms": 500,
+            "reads_structured": true
+          }
+        ]
+      },
+      "problem": "reads_structured_outside_post_tool"
+    },
+    {
+      "name": "reads_structured on pre_tool",
+      "declaration": {
+        "subscriptions": [
+          {
+            "hook": "pre_tool",
+            "phase": "validate",
+            "ops": [],
+            "budget_ms": 500,
+            "reads_structured": true
+          }
+        ]
+      },
+      "problem": "reads_structured_outside_post_tool"
     }
   ],
   "undecodable": [

@@ -103,6 +103,63 @@
           ]
         }
       }
+    },
+    {
+      "name": "ops: replace a result's text and its structured data",
+      "answer": {
+        "answer": "ops",
+        "ops": [
+          {
+            "op": "replace",
+            "block": 0,
+            "value": "[hidden]"
+          },
+          {
+            "op": "replace_structured",
+            "value": {
+              "token": "[hidden]"
+            },
+            "note": "a key"
+          }
+        ]
+      }
+    },
+    {
+      "name": "ops: remove the structured data",
+      "answer": {
+        "answer": "ops",
+        "ops": [
+          {
+            "op": "replace_structured"
+          }
+        ]
+      }
+    },
+    {
+      "name": "ops: an array decodes, and is a disallowed answer",
+      "answer": {
+        "answer": "ops",
+        "ops": [
+          {
+            "op": "replace_structured",
+            "value": [
+              1
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "ops: an explicit null decodes, and is a disallowed answer",
+      "answer": {
+        "answer": "ops",
+        "ops": [
+          {
+            "op": "replace_structured",
+            "value": null
+          }
+        ]
+      }
     }
   ],
   "tolerated": [
@@ -641,6 +698,342 @@
         "replace"
       ],
       "problem": "block_out_of_range"
+    },
+    {
+      "name": "replace_structured with an object",
+      "request": {
+        "preset": "head",
+        "params": {},
+        "hook": "post_tool",
+        "step_id": "st_88",
+        "tool": "read",
+        "tool_call_id": "call_4",
+        "call_key": "dispatch:816",
+        "blocks": [
+          "1 match"
+        ],
+        "is_error": false,
+        "structured": {
+          "token": "key"
+        }
+      },
+      "answer": {
+        "answer": "ops",
+        "ops": [
+          {
+            "op": "replace_structured",
+            "value": {
+              "token": "[hidden]"
+            }
+          }
+        ]
+      },
+      "subscribed_ops": [
+        "replace",
+        "replace_structured"
+      ],
+      "problem": null
+    },
+    {
+      "name": "replace_structured without a value",
+      "request": {
+        "preset": "head",
+        "params": {},
+        "hook": "post_tool",
+        "step_id": "st_88",
+        "tool": "read",
+        "tool_call_id": "call_4",
+        "call_key": "dispatch:816",
+        "blocks": [
+          "1 match"
+        ],
+        "is_error": false,
+        "structured": {
+          "token": "key"
+        }
+      },
+      "answer": {
+        "answer": "ops",
+        "ops": [
+          {
+            "op": "replace_structured"
+          }
+        ]
+      },
+      "subscribed_ops": [
+        "replace",
+        "replace_structured"
+      ],
+      "problem": null
+    },
+    {
+      "name": "replace_structured with an array",
+      "request": {
+        "preset": "head",
+        "params": {},
+        "hook": "post_tool",
+        "step_id": "st_88",
+        "tool": "read",
+        "tool_call_id": "call_4",
+        "call_key": "dispatch:816",
+        "blocks": [
+          "1 match"
+        ],
+        "is_error": false,
+        "structured": {
+          "token": "key"
+        }
+      },
+      "answer": {
+        "answer": "ops",
+        "ops": [
+          {
+            "op": "replace_structured",
+            "value": [
+              "key"
+            ]
+          }
+        ]
+      },
+      "subscribed_ops": [
+        "replace",
+        "replace_structured"
+      ],
+      "problem": "structured_not_object"
+    },
+    {
+      "name": "replace_structured with an explicit null",
+      "request": {
+        "preset": "head",
+        "params": {},
+        "hook": "post_tool",
+        "step_id": "st_88",
+        "tool": "read",
+        "tool_call_id": "call_4",
+        "call_key": "dispatch:816",
+        "blocks": [
+          "1 match"
+        ],
+        "is_error": false,
+        "structured": {
+          "token": "key"
+        }
+      },
+      "answer": {
+        "answer": "ops",
+        "ops": [
+          {
+            "op": "replace_structured",
+            "value": null
+          }
+        ]
+      },
+      "subscribed_ops": [
+        "replace",
+        "replace_structured"
+      ],
+      "problem": "structured_not_object"
+    },
+    {
+      "name": "replace_structured on a request without data",
+      "request": {
+        "preset": "head",
+        "params": {},
+        "hook": "post_tool",
+        "step_id": "st_88",
+        "tool": "read",
+        "tool_call_id": "call_4",
+        "call_key": "dispatch:816",
+        "blocks": [
+          "1 match"
+        ],
+        "is_error": false
+      },
+      "answer": {
+        "answer": "ops",
+        "ops": [
+          {
+            "op": "replace_structured",
+            "value": {}
+          }
+        ]
+      },
+      "subscribed_ops": [
+        "replace",
+        "replace_structured"
+      ],
+      "problem": "structured_not_sent"
+    },
+    {
+      "name": "replace_structured when the data was left out",
+      "request": {
+        "preset": "head",
+        "params": {},
+        "hook": "post_tool",
+        "step_id": "st_88",
+        "tool": "read",
+        "tool_call_id": "call_4",
+        "call_key": "dispatch:816",
+        "blocks": [
+          "1 match"
+        ],
+        "is_error": false,
+        "structured_omitted": true
+      },
+      "answer": {
+        "answer": "ops",
+        "ops": [
+          {
+            "op": "replace_structured",
+            "value": {}
+          }
+        ]
+      },
+      "subscribed_ops": [
+        "replace",
+        "replace_structured"
+      ],
+      "problem": "structured_not_sent"
+    },
+    {
+      "name": "replace_structured twice",
+      "request": {
+        "preset": "head",
+        "params": {},
+        "hook": "post_tool",
+        "step_id": "st_88",
+        "tool": "read",
+        "tool_call_id": "call_4",
+        "call_key": "dispatch:816",
+        "blocks": [
+          "1 match"
+        ],
+        "is_error": false,
+        "structured": {
+          "token": "key"
+        }
+      },
+      "answer": {
+        "answer": "ops",
+        "ops": [
+          {
+            "op": "replace_structured",
+            "value": {}
+          },
+          {
+            "op": "replace_structured"
+          }
+        ]
+      },
+      "subscribed_ops": [
+        "replace",
+        "replace_structured"
+      ],
+      "problem": "structured_replaced_twice"
+    },
+    {
+      "name": "replace_structured outside the subscription",
+      "request": {
+        "preset": "head",
+        "params": {},
+        "hook": "post_tool",
+        "step_id": "st_88",
+        "tool": "read",
+        "tool_call_id": "call_4",
+        "call_key": "dispatch:816",
+        "blocks": [
+          "1 match"
+        ],
+        "is_error": false,
+        "structured": {
+          "token": "key"
+        }
+      },
+      "answer": {
+        "answer": "ops",
+        "ops": [
+          {
+            "op": "replace_structured",
+            "value": {}
+          }
+        ]
+      },
+      "subscribed_ops": [
+        "replace"
+      ],
+      "problem": "op_not_subscribed"
+    },
+    {
+      "name": "a tool that accepts replace accepts replace_structured",
+      "request": {
+        "preset": "head",
+        "params": {},
+        "hook": "post_tool",
+        "step_id": "st_88",
+        "tool": "read",
+        "tool_call_id": "call_4",
+        "call_key": "dispatch:816",
+        "blocks": [
+          "1 match"
+        ],
+        "is_error": false,
+        "structured": {
+          "token": "key"
+        }
+      },
+      "answer": {
+        "answer": "ops",
+        "ops": [
+          {
+            "op": "replace_structured",
+            "value": {}
+          }
+        ]
+      },
+      "subscribed_ops": [
+        "replace",
+        "replace_structured"
+      ],
+      "tool_result_ops": [
+        "replace"
+      ],
+      "problem": null
+    },
+    {
+      "name": "a tool that takes no replace takes no replace_structured",
+      "request": {
+        "preset": "head",
+        "params": {},
+        "hook": "post_tool",
+        "step_id": "st_88",
+        "tool": "read",
+        "tool_call_id": "call_4",
+        "call_key": "dispatch:816",
+        "blocks": [
+          "1 match"
+        ],
+        "is_error": false,
+        "structured": {
+          "token": "key"
+        }
+      },
+      "answer": {
+        "answer": "ops",
+        "ops": [
+          {
+            "op": "replace_structured",
+            "value": {}
+          }
+        ]
+      },
+      "subscribed_ops": [
+        "replace",
+        "replace_structured"
+      ],
+      "tool_result_ops": [
+        "append"
+      ],
+      "problem": "op_not_accepted_by_tool"
     }
   ],
   "unsupported": [

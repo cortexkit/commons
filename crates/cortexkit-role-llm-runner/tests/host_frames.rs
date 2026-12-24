@@ -398,7 +398,7 @@ fn read_wire_fields() -> Value {
         "tool_calls": [{"tool_call_id":"call-1","indeterminate":true}],
         "role": "user", "written_at": 10, "delivered_as": {"mode":"steer"},
         "sender": "chat-app", "send_id": "send-1", "speaks_for": {"agent_id":"helper"},
-        "notice": true, "keep": true,
+        "notice": true, "keep": true, "changed_by": ["hide-phones", "hide-names"],
         "host_frame": {"part":0,"code":CODE,"head_bytes":52,"tail_bytes":232}
     })
 }
@@ -462,6 +462,7 @@ fn host_frame_display_row_wire_round_trips_all_fields() {
         "live_id": "live-1", "joined_sends": joined_sends_wire(),
         "runner_entry": {"code":"host_stored_no_reply"}, "client_message_id": "client-1",
         "sender": "chat-app", "speaks_for": {"agent_id":"helper"}, "notice": true, "keep": true,
+        "changed_by": ["hide-phones"],
         "rich_ui": {"dialect":"test/v1","catalog_digest":"b".repeat(64)}
     });
     verify_both_frame_wire_forms::<DisplayRow>(wire);

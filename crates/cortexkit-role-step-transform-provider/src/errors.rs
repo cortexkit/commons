@@ -125,10 +125,11 @@ pub mod runner_codes {
     /// The runner's refusal of a malformed session plan. Admission is the
     /// plan check before the runner accepts the session (CONTRACT.md §4).
     /// It refuses malformed step-transform subscriptions and a `replace` on
-    /// `pre_user` or `post_assistant` assigned to anyone but the reduction
-    /// owner: the session's compaction provider, which alone may remove or
-    /// rewrite history (CONTRACT.md §5). This prevents another transform
-    /// from erasing content it may only prepend or append to. The detail
+    /// `pre_user` or `post_assistant` planned for a provider that may not have
+    /// it: only the reduction owner, the session's compaction provider, may,
+    /// and on `pre_user` also a provider with a user grant (CONTRACT.md §5).
+    /// This prevents another transform from erasing content it may only
+    /// prepend or append to. The detail
     /// names [`PLAN_STEP_TRANSFORM_ITEMS`] as its `field` and identifies the
     /// invalid subscription (`subscription::InvalidSubscriptionDetail`).
     pub const INVALID_PARAMS: &str = errors::INVALID_PARAMS;
@@ -140,6 +141,10 @@ pub mod runner_codes {
     /// example `ops_on_pre_tool` or `replace_not_reduction_owner`), so the
     /// plan composer can find and correct that subscription (CONTRACT.md §4).
     pub const PLAN_STEP_TRANSFORM_ITEMS: &str = "plan.step_transform_items";
+    /// The `detail.field` value of an `invalid_params` refusal for the plan's
+    /// user grants: a malformed or invalid one, or a grant on `pre_user` that
+    /// the runner doesn't take (CONTRACT.md §5).
+    pub const PLAN_USER_GRANTS: &str = "plan.user_grants";
     /// The runner refuses this at admission, the plan check before accepting
     /// a session, when a provider's current declaration no longer covers the
     /// plan: a hook or preset is gone, or planned tools, operations,

@@ -106,6 +106,7 @@ fn package_with_every_fact_round_trips() {
         "host_parts",
         "part_orders",
         "joined_sends",
+        "changed_by",
         "file_names",
     ];
     assert_eq!(carried, all.map(String::from).into());
@@ -330,6 +331,7 @@ fn an_encoder_refuses_facts_that_no_reader_accepts() {
     refused(|facts| *facts = EntryFacts::default());
     refused(|facts| facts.host_parts = vec![HostPart::new("nowhere")]);
     refused(|facts| facts.live_id = Some("live 1".into()));
+    refused(|facts| facts.changed_by = vec!["hide-phones".into(), "hide-phones".into()]);
     refused(|facts| facts.joined_sends = vec![JoinedSend::new(0, 0, 4, "chat-gateway")]);
     refused(|facts| {
         facts.tool_times = vec![ToolTime::new("call-1").with_call_carrier("Not A Module")];

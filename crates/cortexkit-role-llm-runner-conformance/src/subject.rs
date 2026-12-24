@@ -293,6 +293,25 @@ pub enum Capability {
     /// `tool_result_hooks_first_` cases are then inapplicable, and the verdict
     /// stays what it was.
     ToolResultHooksFirst,
+    /// The role group `pre_user_replace`: a provider with the user's grant may
+    /// change the user's own message (llm-runner §11.2). The adapter implements
+    /// [`LlmRunnerSubject::install_step_hooks`].
+    PreUserReplace,
+    /// The role group `hooks_at_acceptance`: a refreshed plan's hooks count
+    /// from its acceptance on (llm-runner §10.2). The adapter implements
+    /// [`LlmRunnerSubject::install_step_hooks`] and
+    /// [`LlmRunnerSubject::step_hooks_refresh_plan`].
+    HooksAtAcceptance,
+    /// The role group `hook_structured`: a `post_tool` hook that reads
+    /// structured data gets it and may replace it (llm-runner §11.3.1). The
+    /// adapter implements [`LlmRunnerSubject::install_step_hooks`],
+    /// [`LlmRunnerSubject::set_scripted_tool_outcome`] for
+    /// [`ScriptedToolOutcome::ToolResultV1`] and
+    /// [`LlmRunnerSubject::stored_tool_result`].
+    HookStructured,
+    /// The role group `stopped_reply` (llm-runner §6.2). The cases also need
+    /// [`Self::RenderedModelInput`].
+    StoppedReply,
     /// The harness can kill the runner at this point of
     /// `cortexkit_role_llm_runner::points`. Never listed by
     /// [`LlmRunnerSubject::capabilities`]: the conformance driver derives it from
@@ -383,6 +402,10 @@ impl Capability {
         Self::AdmissionReports,
         Self::ForkAnswer,
         Self::ForkEffort,
+        Self::PreUserReplace,
+        Self::HooksAtAcceptance,
+        Self::HookStructured,
+        Self::StoppedReply,
     ];
 
     /// The name the report prints. A group prints as the role spells it.
@@ -485,6 +508,10 @@ impl Capability {
             Self::AdmissionReports => groups::ADMISSION_REPORTS,
             Self::ForkAnswer => groups::FORK_ANSWER,
             Self::ForkEffort => groups::FORK_EFFORT,
+            Self::PreUserReplace => groups::PRE_USER_REPLACE,
+            Self::HooksAtAcceptance => groups::HOOKS_AT_ACCEPTANCE,
+            Self::HookStructured => groups::HOOK_STRUCTURED,
+            Self::StoppedReply => groups::STOPPED_REPLY,
             Self::HoldToolCalls
             | Self::ZeroDrainStop
             | Self::HoldContextCeiling
@@ -3094,6 +3121,58 @@ pub trait LlmRunnerSubject: Harness {
         &self,
         _session: &str,
         _hooks: &[crate::ScriptedPostToolHook],
+    ) -> Result<bool, HarnessError> {
+        Ok(false)
+    }
+
+    /// Put exactly these providers into every plan the adapter builds for
+    /// `session` from now on, in this order, and none of an earlier call: in
+    /// `step_transform_items` one item for each
+    /// [`ScriptedHookProvider::module`](crate::ScriptedHookProvider::module)
+    /// with its [`subscriptions`](crate::ScriptedHookProvider::subscriptions)
+    /// frozen unchanged, and all their
+    /// [`grants`](crate::ScriptedHookProvider::grants) in `user_grants`. The
+    /// plans are the first one of [`Self::send_fields`] and that of
+    /// [`Self::step_hooks_refresh_plan`]. An empty list is a plan without
+    /// providers. When a provider
+    /// [`is_reduction_owner`](crate::ScriptedHookProvider::is_reduction_owner),
+    /// the plan's `compaction_item` names its module.
+    ///
+    /// Serve each module as a real provider that stays up after a later call:
+    /// answer `transform.declare` with its
+    /// [`declaration`](crate::ScriptedHookProvider::declaration), and forward
+    /// every `transform.hook` request's params to
+    /// [`receive`](crate::ScriptedHookProvider::receive) unchanged and send what
+    /// it returns. `false` (the default) means the adapter can't do this for
+    /// these providers, which makes the case inapplicable.
+    async fn install_step_hooks(
+        &self,
+        _session: &str,
+        _providers: &[crate::ScriptedHookProvider],
+    ) -> Result<bool, HarnessError> {
+        Ok(false)
+    }
+
+    /// A plan for a `session.refresh` of `session` that differs from its first
+    /// plan in two things: it has the providers installed last, and the tool
+    /// provider now describes [`crate::SCRIPTED_TOOL`] in other words. `None`
+    /// (the default) makes the `hooks_at_acceptance_` cases inapplicable.
+    fn step_hooks_refresh_plan(&self, _session: &str) -> Option<crate::HookRefreshPlan> {
+        None
+    }
+
+    /// Submit one message of `texts[0]`, the PNG `picture` and `texts[1]`, in
+    /// this order, to a session that has run before, the way a person does it
+    /// in the host's own window or in a client: `session.send` can't carry a
+    /// text behind an upload. The runner takes it in like any message of the
+    /// person's, with its `pre_user` hooks. `false` (the default) means there is
+    /// no such way, which makes `pre_user_replace_picture` inapplicable.
+    async fn submit_picture_message(
+        &self,
+        _handle: &Self::Handle,
+        _session: &str,
+        _texts: &[String; 2],
+        _picture: &[u8],
     ) -> Result<bool, HarnessError> {
         Ok(false)
     }
