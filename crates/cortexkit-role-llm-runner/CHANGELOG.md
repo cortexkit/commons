@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.10.70
+## 0.10.71
 
 - `post_tool` hooks see a tool's whole output, and the runner cuts what they return (contract §11.3.1, `tool_result_limit.hooks_first`). In `tool_result_limit`:
   - `HookedResult` holds a result from its arrival to its storage. `blocks_for_hook` gives the `blocks` and `cut` of the next hook request, within the hook bound; `prepend`, `append` and `replace` take the hook's operations; `finish`, `finish_for_host` and `finish_refusal_rendered` make the final cut. Text a hook added is never cut and doesn't count toward the shared limits, and the counts are those against the tool's whole text. Without a hook the bytes are those of `cut`.
@@ -8,11 +8,14 @@
   - `without_second_version` gives what may be stored and shown of a result that a hook's `replace` changed: `structuredContent`, `held.detail`, an image's `alt` and parts of an unknown kind are left out. The `finish` functions apply it.
   - Contract text (§4.2): a change by a `post_tool` hook never gets `originals`, on `session.read` or `session.history`.
   - `FinishedResult::fits_host` is `false` when the text hooks added and the note alone are over a host's own limit.
-- Provider codes for a connection that ended at its certificate, before the request was sent: `tls_untrusted` (an antivirus program or a company network inspects encrypted connections), `tls_expired` and `tls_wrong_host` (contract §12.2). All three are final. A reader that doesn't know them treats them as final already.
-- `part_orders` may be absent on a closed row (contract §9.31.6, `sealed_history.row_facts`), the same way in every read of one session.
 - The contract now says what a plan's identity is (§10.1): the lowercase hex SHA-256 of the RFC 8785 bytes of the plan as the runner received it. `content_digest::content_digest` computes it. `applied_plan_digest`, `plan_drift` and a repeated refresh use it.
 - New group `stopped_reply` (`capabilities::STOPPED_REPLY`, contract §6.2): the unfinished reply of a step that a person stopped isn't kept, the model isn't told of the stop, and what isn't stored when `run_finished` arrives, the model doesn't have.
 - New group `hook_plan_id` (`capabilities::HOOK_PLAN_ID`, contract §11.2) for a runner that names the plan on every step-transform hook call. It adds no op and no describe member.
+
+## 0.10.70
+
+- Provider codes for a connection that ended at its certificate, before the request was sent: `tls_untrusted` (an antivirus program or a company network inspects encrypted connections), `tls_expired` and `tls_wrong_host` (contract §12.2). All three are final. A reader that doesn't know them treats them as final already.
+- `part_orders` may be absent on a closed row (contract §9.31.6, `sealed_history.row_facts`), the same way in every read of one session.
 
 ## 0.10.69
 

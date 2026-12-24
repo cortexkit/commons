@@ -1,13 +1,17 @@
 # Changelog
 
-## 0.19.74
+## 0.19.75
 
-- Follows `cortexkit-role-llm-runner` 0.10.70.
+- Follows `cortexkit-role-llm-runner` 0.10.71.
 - 13 new cases `tool_result_hooks_first_*` for the order of `post_tool` hooks and the cut (contract §11.3.1, `tool_result_limit.hooks_first`), with a scripted hook provider, `ScriptedPostToolHook`: a key that a hook replaces is nowhere afterwards, also not in `structuredContent`; text a hook adds is never cut; the hook bound for a 1.5 MB result; unavailable hooks; late and handed-back results; a kill between the tool's answer and the hook's.
 - They run only for an adapter that declares the new harness capability `Capability::ToolResultHooksFirst` (`tool_result_hooks_first`), together with `ToolResultCut`. Without it they are inapplicable, so the verdict of a runner that hasn't adopted the order doesn't change, and an existing adapter compiles unchanged.
 - New hooks, all with defaults: `install_post_tool_hooks` and `stored_tool_result`, which a declaring adapter implements, and `post_tool_durable_state`, `session_entries_replies`, `set_tool_reply_custody` and `kill_runner`, without which the report names what wasn't checked.
 - New outcome `ScriptedToolOutcome::ToolResultV1` sends a complete `tool-result/v1` body.
 - New dependency on `cortexkit-role-step-transform-provider` 0.6, re-exported as `step_transform`, for the real hook requests and answers.
+
+## 0.19.74
+
+- Follows `cortexkit-role-llm-runner` 0.10.70. No check changed.
 
 ## 0.19.73
 
