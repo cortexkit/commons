@@ -171,7 +171,10 @@ mod on_windows {
             "tests/windows_program_info.rs",
             readme_block("#![cfg(windows)]"),
         );
-        let program = package.folder.join("target/debug/ck-callosum.exe");
+        // Joined part by part, because some functions of Windows take only backslashes.
+        let program = ["target", "debug", "ck-callosum.exe"]
+            .iter()
+            .fold(package.folder.clone(), |path, part| path.join(part));
         (package, program)
     }
 
