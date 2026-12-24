@@ -8,6 +8,9 @@
 - An ended answer after a restart carries `failure` with code `module_restarted`, if
   the restart ended the call.
 - `call_ended` before `call_started` may release the call's admission at once.
+- The contract says that a refused renewal uses up its number, that a renewal
+  answered with another account is refused as transient, and that neither a lapse
+  before `call_started` nor a silence timeout gives a `failure`.
 
 ## 0.3.0
 

@@ -58,7 +58,24 @@ Live calls run on the protocols you declare: set
 model. `live_call_token_repeat_other_call`, one of them, also installs a second
 realtime model, `<live model>-other`, and a second agent, `other-agent`, that
 `alice` may use. Cases about one protocol need its model. Without the model a case
-needs, it reports `NotApplicable`; with it, missing hooks or behavior are failures. The two
+needs, it reports `NotApplicable`; with it, missing hooks or behavior are failures.
+
+A `gemini_live` call has one admission, made for its first `realtime.token`. The
+kit counts what reaches routing for each repeat: exactly one renewal of that
+admission, and nothing on a timer or at `realtime.call_started`. Three cases change
+what comes back or let time pass, so forward routing's answers whole, with the
+account and credential they name:
+
+- `gemini_live_renewal_refused`: routing refuses the renewal.
+- `gemini_live_renewal_other_account`: routing answers another `account_id`, then
+  another `credential_id`. The pin in that answer is the call's present one.
+- `gemini_live_unattached_lapse`: the admission lapses before `call_started`.
+
+The cases about ending a call also restart the provider, before and after the
+caller's `call_ended`. A call that ran at the restart answers with `failure` code
+`module_restarted` from then on; one the caller had already ended answers as before.
+A provider may release the admission of a call that ends before `call_started`, or
+leave it to lapse; `call_ended_unrecorded` accepts both. The two
 `stream_realtime_` cases always run their stream half. The kit installs a realtime
 fixture with each given model name.
 
@@ -191,7 +208,8 @@ Forward decoded `route.account_for` and `route.account_observe` requests to the
 provided `RecordingRoutingPeer::call`, then wrap its decoded answer in the
 routing wire envelope in a transport adapter. The peer answers synthetic account
 ids, never credentials. Each renewal carries the account pin's id and generation
-from the preceding admission or renewal answer.
+from the preceding admission or renewal answer. A refused renewal keeps its number,
+so the next one takes the number after it.
 `advance_clock` advances the shared peer clock and fires every due provider timer
 before returning. Status polling uses a separate wall clock (30 seconds, every
 50 ms), never advancing provider time to make work finish. The vendor peer keeps
