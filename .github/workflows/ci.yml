@@ -13,6 +13,8 @@ concurrency:
   group: ci-${{ github.ref }}-${{ github.ref == 'refs/heads/master' && github.sha || 'latest' }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/master' }}
 
+# The jobs name the compiler's version, so a new Rust release can't turn a pull
+# request or a release red in the middle of the day. Raise it everywhere at once.
 env:
   CARGO_TERM_COLOR: always
 
@@ -28,7 +30,7 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@v5
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@1.100.1
         with:
           components: rust-src
       - uses: actions/setup-python@v6
@@ -88,7 +90,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@1.100.1
         with:
           components: clippy, rustfmt
           targets: ${{ matrix.os == 'ubuntu-latest' && 'x86_64-pc-windows-gnu,wasm32-unknown-unknown,armv7-linux-androideabi' || '' }}
@@ -202,7 +204,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@1.100.1
 
       # The runner's own PostgreSQL, not a container image: public registries limit
       # anonymous downloads per address, and a refused download failed this job.

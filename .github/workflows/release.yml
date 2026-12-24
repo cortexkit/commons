@@ -89,7 +89,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@1.100.1
 
       # Parse `<crate>-v<version>` from the tag and assert the crate's
       # Cargo.toml version matches — guards against tagging a stale version.
