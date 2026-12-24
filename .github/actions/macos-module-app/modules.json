@@ -1,0 +1,245 @@
+{
+  "apps": [
+    {
+      "name": "CortexKit",
+      "identifier": "io.cortexkit.projects",
+      "modules": {
+        "entorhinal": "ck-entorhinal",
+        "prefrontal": "ck-prefrontal",
+        "engram": "ck-engram",
+        "magic-context": "ck-mc",
+        "basal": "ck-basal",
+        "occipital": "ck-occipital"
+      },
+      "sentences": {
+        "Your Fonsos work on projects in this folder.": [
+          "NSDocumentsFolderUsageDescription",
+          "NSDesktopFolderUsageDescription",
+          "NSDownloadsFolderUsageDescription",
+          "NSFileProviderDomainUsageDescription"
+        ],
+        "Your Fonsos work on projects on this drive.": [
+          "NSRemovableVolumesUsageDescription",
+          "NSNetworkVolumesUsageDescription"
+        ],
+        "CortexKit reaches this address because your settings name it.": [
+          "NSLocalNetworkUsageDescription"
+        ]
+      }
+    },
+    {
+      "name": "Code Tools",
+      "identifier": "io.cortexkit.code-tools",
+      "modules": {
+        "aft": "ck-aft",
+        "thalamus-harness": "ck-thalamus-harness",
+        "mcp-stdio-adapter": "ck-mcp-stdio-adapter"
+      },
+      "sentences": {
+        "Your Fonsos work on projects in this folder.": [
+          "NSDocumentsFolderUsageDescription",
+          "NSDesktopFolderUsageDescription",
+          "NSDownloadsFolderUsageDescription",
+          "NSFileProviderDomainUsageDescription"
+        ],
+        "Your Fonsos work on projects on this drive.": [
+          "NSRemovableVolumesUsageDescription",
+          "NSNetworkVolumesUsageDescription"
+        ],
+        "A command that a Fonso runs asks for this.": [
+          "NSAppDataUsageDescription",
+          "NSAppleEventsUsageDescription",
+          "NSAppleMusicUsageDescription",
+          "NSAudioCaptureUsageDescription",
+          "NSBluetoothAlwaysUsageDescription",
+          "NSBluetoothPeripheralUsageDescription",
+          "NSCalendarsUsageDescription",
+          "NSCalendarsFullAccessUsageDescription",
+          "NSCalendarsWriteOnlyAccessUsageDescription",
+          "NSCameraUsageDescription",
+          "NSContactsUsageDescription",
+          "NSFocusStatusUsageDescription",
+          "NSHomeKitUsageDescription",
+          "NSLocalNetworkUsageDescription",
+          "NSLocationUsageDescription",
+          "NSLocationAlwaysUsageDescription",
+          "NSLocationAlwaysAndWhenInUseUsageDescription",
+          "NSLocationWhenInUseUsageDescription",
+          "NSMicrophoneUsageDescription",
+          "NSMotionUsageDescription",
+          "NSPhotoLibraryUsageDescription",
+          "NSPhotoLibraryAddUsageDescription",
+          "NSRemindersUsageDescription",
+          "NSRemindersFullAccessUsageDescription",
+          "NSSiriUsageDescription",
+          "NSSpeechRecognitionUsageDescription",
+          "NSSystemAdministrationUsageDescription"
+        ]
+      }
+    },
+    {
+      "name": "Connected Devices",
+      "identifier": "io.cortexkit.callosum",
+      "modules": {
+        "callosum": "ck-callosum"
+      },
+      "sentences": {
+        "Your computers and phones find each other on this network.": [
+          "NSLocalNetworkUsageDescription"
+        ]
+      }
+    },
+    {
+      "name": "Model Runner",
+      "identifier": "io.cortexkit.broca",
+      "modules": {
+        "broca": "ck-broca"
+      },
+      "sentences": {
+        "CortexKit reaches the model servers that you set up on this network.": [
+          "NSLocalNetworkUsageDescription"
+        ]
+      }
+    },
+    {
+      "name": "Credential Vault",
+      "identifier": "io.cortexkit.claustrum",
+      "modules": {
+        "claustrum": "ck-claustrum"
+      },
+      "sentences": {
+        "CortexKit reaches this address because your settings name it.": [
+          "NSLocalNetworkUsageDescription"
+        ]
+      }
+    },
+    {
+      "name": "Approvals",
+      "identifier": "io.cortexkit.cingulate",
+      "modules": {
+        "cingulate": "ck-cingulate"
+      },
+      "sentences": {
+        "CortexKit reaches this address because your settings name it.": [
+          "NSLocalNetworkUsageDescription"
+        ]
+      }
+    },
+    {
+      "name": "AI Model Routing",
+      "identifier": "io.cortexkit.striatum",
+      "modules": {
+        "striatum": "ck-striatum"
+      },
+      "sentences": {
+        "CortexKit reaches this address because your settings name it.": [
+          "NSLocalNetworkUsageDescription"
+        ]
+      }
+    },
+    {
+      "name": "Usage Limits",
+      "identifier": "io.cortexkit.insula",
+      "modules": {
+        "insula": "ck-insula"
+      },
+      "sentences": {
+        "CortexKit reaches this address because your settings name it.": [
+          "NSLocalNetworkUsageDescription"
+        ]
+      }
+    },
+    {
+      "name": "Spending Tracker",
+      "identifier": "io.cortexkit.astrocyte",
+      "modules": {
+        "astrocyte": "ck-astrocyte"
+      },
+      "sentences": {
+        "CortexKit reaches this address because your settings name it.": [
+          "NSLocalNetworkUsageDescription"
+        ]
+      }
+    },
+    {
+      "name": "Voice and Media",
+      "identifier": "io.cortexkit.colliculus",
+      "modules": {
+        "colliculus": "ck-colliculus"
+      },
+      "sentences": {
+        "CortexKit reaches this address because your settings name it.": [
+          "NSLocalNetworkUsageDescription"
+        ]
+      }
+    },
+    {
+      "name": "Service Connections",
+      "identifier": "io.cortexkit.plexus",
+      "modules": {
+        "plexus": "ck-plexus"
+      },
+      "sentences": {
+        "CortexKit reaches this address because your settings name it.": [
+          "NSLocalNetworkUsageDescription"
+        ]
+      }
+    },
+    {
+      "name": "Model Catalog",
+      "identifier": "io.cortexkit.fusiform",
+      "modules": {
+        "fusiform": "ck-fusiform"
+      },
+      "sentences": {
+        "CortexKit reaches this address because your settings name it.": [
+          "NSLocalNetworkUsageDescription"
+        ]
+      }
+    },
+    {
+      "name": "Local AI Engine",
+      "identifier": "io.cortexkit.synapse",
+      "modules": {
+        "synapse": "ck-synapse"
+      },
+      "sentences": {
+        "The AI model that you chose lies in this folder.": [
+          "NSDocumentsFolderUsageDescription",
+          "NSDesktopFolderUsageDescription",
+          "NSDownloadsFolderUsageDescription",
+          "NSFileProviderDomainUsageDescription",
+          "NSRemovableVolumesUsageDescription",
+          "NSNetworkVolumesUsageDescription"
+        ],
+        "CortexKit reaches this address because your settings name it.": [
+          "NSLocalNetworkUsageDescription"
+        ]
+      }
+    },
+    {
+      "name": "Remote Builds",
+      "identifier": "io.cortexkit.motor",
+      "modules": {
+        "motor": "ck-motor"
+      },
+      "sentences": {
+        "CortexKit reaches this address because your settings name it.": [
+          "NSLocalNetworkUsageDescription"
+        ]
+      }
+    },
+    {
+      "name": "Chat Bots",
+      "identifier": "io.cortexkit.wernicke",
+      "modules": {
+        "wernicke": "ck-wernicke"
+      },
+      "sentences": {
+        "CortexKit reaches this address because your settings name it.": [
+          "NSLocalNetworkUsageDescription"
+        ]
+      }
+    }
+  ]
+}

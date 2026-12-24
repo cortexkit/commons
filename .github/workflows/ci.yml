@@ -75,6 +75,64 @@ jobs:
           grep -F "It needs CortexKit 0.25.12 or newer." "$TEXT_FILE"
           test "$(tail -n 1 "$TEXT_FILE")" = "- One fix."
 
+  macos-module-app:
+    name: macOS module app (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+      - name: Test the script
+        run: python3 -B .github/actions/macos-module-app/test_module_app.py -v
+      # The step's own inputs and outputs, with a program that only prints its version.
+      - name: Prepare a sample program
+        if: runner.os == 'macOS'
+        run: |
+          mkdir sample
+          printf '#include <stdio.h>\nint main(void) { puts("ck-fusiform 0.2.0"); return 0; }\n' > sample/program.c
+          clang -arch arm64 sample/program.c -o sample/ck-fusiform
+          printf 'Notices of a sample.\n' > sample/THIRD-PARTY-NOTICES.md
+      - id: app
+        if: runner.os == 'macOS'
+        uses: ./.github/actions/macos-module-app
+        with:
+          module-id: fusiform
+          program: sample/ck-fusiform
+          version: 0.2.0
+          notices: sample/THIRD-PARTY-NOTICES.md
+          identity: ad-hoc
+      - if: runner.os == 'macOS'
+        uses: ./.github/actions/macos-module-app
+        with:
+          mode: check
+          module-id: fusiform
+          archive: ${{ steps.app.outputs.archive }}
+          version: 0.2.0
+          notices: sample/THIRD-PARTY-NOTICES.md
+          team-id: ad-hoc
+      - name: Check the step's outputs
+        if: runner.os == 'macOS'
+        env:
+          APP: ${{ steps.app.outputs.app }}
+          ARCHIVE: ${{ steps.app.outputs.archive }}
+          CHECKSUM: ${{ steps.app.outputs.checksum }}
+          NOTARIZED: ${{ steps.app.outputs.notarized }}
+        run: |
+          test "$APP" = "macos-app/Model Catalog.app"
+          test -d "$APP"
+          test "$ARCHIVE" = macos-app/ck-fusiform-darwin-arm64.zip
+          test "$CHECKSUM" = "$ARCHIVE.sha256"
+          (cd macos-app && shasum -a 256 -c ck-fusiform-darwin-arm64.zip.sha256)
+          test "$NOTARIZED" = false
+
   # Cross-platform matrix is deliberate: cortexkit-paths carries cfg(windows)
   # canonicalization (verbatim \\?\ + UNC strip, drive-letter uppercasing) that
   # only compiles/runs on Windows. Running the matrix on every push validates
