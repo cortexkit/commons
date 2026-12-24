@@ -185,9 +185,13 @@ fn history(
 ) -> Result<(), RefusalKind> {
     use HistoryEvidence::*;
     match (purpose, evidence) {
-        (Purpose::ReleaseIndex | Purpose::DeviceRecord | Purpose::PeerCheck, _) => {
-            return Err(RefusalKind::NoHistoryException)
-        }
+        (
+            Purpose::ReleaseIndex
+            | Purpose::DeviceRecord
+            | Purpose::PeerCheck
+            | Purpose::AccountKey,
+            _,
+        ) => return Err(RefusalKind::NoHistoryException),
         (Purpose::HarnessVersions | Purpose::BotPolicy, HarnessOrPolicy { .. })
         | (Purpose::ModelsRelease, ModelCheckpoint { .. })
         | (Purpose::CatalogRoot | Purpose::PublisherCert, CatalogRecord { .. }) => (),
