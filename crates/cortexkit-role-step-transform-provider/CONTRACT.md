@@ -151,8 +151,9 @@ the session and freezes that plan for use.
   to answer this request.
 - [pinned] Shape rules, for declared and planned subscriptions alike:
   `phase` on `pre_tool` and nowhere else; `tools` only on `pre_tool` and
-  `post_tool`; at least one op on the hooks that answer with operations;
-  and `ops` empty on `pre_tool`, whose answers are by phase (§6): `mutate`
+  `post_tool`; on the hooks that answer with operations, `ops` names those that
+  the provider may use, and an empty list means that it only reads and always
+  answers pass; and `ops` empty on `pre_tool`, whose answers are by phase (§6): `mutate`
   answers pass or a rewritten input, `validate` pass or deny, `approve` pass
   or a question. A planned `pre_tool` subscription with an op is refused
   `ops_on_pre_tool`.
@@ -161,6 +162,10 @@ the session and freezes that plan for use.
   means false. The plan composer copies it as declared. `replace_structured`
   needs it on the same subscription. A subscription that breaks either rule is
   malformed.
+- [pinned] A runner without the group `pre_user_replace` (llm-runner §11.2) may
+  still refuse an empty `ops` there as `no_ops`, as earlier versions of this
+  contract asked. So a planner sends such a subscription only to a runner with
+  the group.
 - [pinned] A provider that wants two `pre_tool` phases declares two
   subscriptions.
 - [pinned] The declaration is the source of each subscription's
