@@ -77,6 +77,8 @@ mod output_refs;
 mod plan_mid_run_apply;
 mod plan_notes;
 mod plan_view;
+mod post_tool_hooks;
+pub use post_tool_hooks::{PostToolReply, ScriptedPostToolHook};
 pub mod progress;
 mod promote;
 mod read_contract;
@@ -124,6 +126,7 @@ mod user_commands;
 
 pub use cortexkit_role_harness as harness;
 pub use cortexkit_role_llm_runner as wire;
+pub use cortexkit_role_step_transform_provider as step_transform;
 pub use progress::{SuiteOptions, SuiteProgress};
 pub use report::{CaseOutcome, CaseReport, CaseSpec, SuiteReport, SuiteVerdict, CASES, NARROWINGS};
 pub use route::{envelope, Reply, RouteFailure, RunnerRoute, SubscribeOutcome};
@@ -134,7 +137,7 @@ pub use subject::{
     LlmRunnerSubject, ModelRequestObservation, ModelToolResultObservation, PlanNotesFixture,
     PlanSenderIdentity, RawModelRequestObservation, RefreshPlan, RefreshVariant, Script,
     ScriptedLateEntry, ScriptedPart, ScriptedToolCall, ScriptedToolOutcome, ScriptedTurn,
-    ScriptedUsage, SystemTextDefaultObservation, ToolResultCutObservation,
+    ScriptedUsage, StoredToolResult, SystemTextDefaultObservation, ToolResultCutObservation,
     ToolResultLimitObservation, ToolResultObservation, UserCommandFixture, UserCommandObservation,
 };
 

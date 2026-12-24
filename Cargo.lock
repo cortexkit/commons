@@ -1170,6 +1170,7 @@ dependencies = [
  "cortexkit-rich-ui-syntax 0.4.2",
  "cortexkit-role-harness",
  "cortexkit-role-llm-runner 0.10.70",
+ "cortexkit-role-step-transform-provider",
  "cortexkit-role-tool-provider",
  "futures-util",
  "getrandom 0.4.3",

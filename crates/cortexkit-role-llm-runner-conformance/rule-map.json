@@ -50,5 +50,6 @@
   "fork_answer.code_fork_unsupported": {"case": "fork_answer_base_matches_digest", "bug_shaped": false},
   "fork_answer.code_fork_account_held": {"case": "fork_answer_account_held_refusal", "bug_shaped": false},
   "fork_answer.code_fork_account_blocked": {"case": "fork_answer_account_blocked_refusal", "bug_shaped": false},
-  "fork_answer.retryable": {"case": "fork_answer_base_matches_digest", "bug_shaped": false}
+  "fork_answer.retryable": {"case": "fork_answer_base_matches_digest", "bug_shaped": false},
+  "tool_result_limit.hooks_first": {"case": "tool_result_hooks_first_replaced_key", "bug_shaped": false}
 }

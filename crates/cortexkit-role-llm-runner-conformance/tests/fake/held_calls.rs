@@ -150,10 +150,12 @@ impl Module {
             _ => return Ok(()),
         };
         let held = self.held_status(&session, &run_id);
-        self.commit(
-            &session,
-            json!({"kind":"result", "call_key":key, "content":content}),
-        )?;
+        if !post_tool_hooks::late(self, &session, &run_id, &key, &content)? {
+            self.commit(
+                &session,
+                json!({"kind":"result", "call_key":key, "content":content}),
+            )?;
+        }
         self.record_held_status(&session, &run_id, Vec::new())?;
         if self.world.defects.held_calls_event_stale {
             // Relist even after a clear, so stopping at the first omitted

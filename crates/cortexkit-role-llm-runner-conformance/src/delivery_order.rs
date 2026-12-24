@@ -297,9 +297,37 @@ pub(crate) async fn sender_session_with_person<S: LlmRunnerSubject>(
 where
     S::Route: RunnerRoute,
 {
+    sender_session_with_hooks(case, label, turns, grant, interrupt, person, &[])
+        .await?
+        .ok_or_else(|| "a session without hooks needs no hook fixture".to_owned())
+}
+
+/// [`sender_session_with_person`] with `hooks` in the plan from the first
+/// send on; `None` when the adapter supplies no scripted hooks.
+pub(crate) async fn sender_session_with_hooks<S: LlmRunnerSubject>(
+    case: &Case<'_, S>,
+    label: &str,
+    turns: Vec<ScriptedTurn>,
+    grant: bool,
+    interrupt: bool,
+    person: bool,
+    hooks: &[crate::ScriptedPostToolHook],
+) -> Result<Option<(Session<S::Route>, S::Route)>, String>
+where
+    S::Route: RunnerRoute,
+{
     let mut all = vec![ScriptedTurn::new(vec![case.mint.text("opening-answer").0])];
     all.extend(turns);
     let mut session = case.open(label, Script { turns: all }).await?;
+    if !hooks.is_empty()
+        && !case
+            .subject
+            .install_post_tool_hooks(&session.name, hooks)
+            .await
+            .map_err(|e| format!("install_post_tool_hooks: {e}"))?
+    {
+        return Ok(None);
+    }
     require_declared(&session.route, groups::DELIVERY_ORDER, "delivery_order").await?;
     let identity = sender(case)?;
     let mut entry = PlanSender::new(&identity.module).with_templates(vec![template()]);
@@ -323,7 +351,7 @@ where
         .session_route(case.handle.inner(), &session.name, &identity.stamp)
         .await
         .map_err(|e| format!("opening {} as the plan sender: {e}", session.name))?;
-    Ok((session, route))
+    Ok(Some((session, route)))
 }
 
 /// A `delivery_order` send of `prompt` on `route`, with `order`'s members.
