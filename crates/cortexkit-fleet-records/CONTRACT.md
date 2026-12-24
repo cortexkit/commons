@@ -1,17 +1,22 @@
 # Fleet records v1
 
-This contract describes `cortexkit-fleet-records` 0.2.2. Its permission
+This contract describes `cortexkit-fleet-records` 0.2.3. Its permission
 record containers and signatures are incompatible with 0.1.0. Versions before
-0.2.2 refuse a container with `digests` as `record_invalid`.
+0.2.2 refuse a container with `digests` as `record_invalid`. Versions before
+0.2.3 refuse a canonical `fleet-deny/v1` or `fleet-deny-lift/v1` record as
+`kind_unexpected`, and a result with the reason `deny_unknown` as
+`record_invalid`. Update every reader before anything writes either of these kinds
+or a result with this reason.
 
 Fleet records carry signed permission decisions and settings across machines.
+A grant allows, a revoke takes a grant back, a deny forbids until a lift ends it.
 Computer-signed results report what a guard did with a record. This contract
-does not govern transport, local admission or storage, the grant payload schema,
-or how a person approves or revokes a permission.
+does not govern transport, local admission or storage, the schema of a grant's or
+deny's payload, or how a person approves, revokes, denies or allows again.
 
 ## Encoding and signed container
 
-Grants, revokes and settings use a JSON container
+Grants, revokes, settings, denies and lifts use a JSON container
 `{record, signer, signature, digests?, payload?}`. Results use `{record, signature}`;
 a result must not carry a container signer. `record` is the record object,
 not a quoted string. Its UTF-8 bytes must be RFC 8785 JSON
@@ -22,9 +27,10 @@ need not be canonical, but its entire input is at most 107,350 bytes
 (16 KiB + 87,382 + 1,024 + 2,560 for `digests`). `signature` and, when present, `payload` are
 unpadded base64url. The signature text is at most 512 characters. Size
 violations are `record_invalid` at check 1, before decoding the fields.
-There is no payload on a revoke or result.
+There is no payload on a revoke, lift or result; a container that has one is
+`record_invalid`.
 
-A grant's payload or setting's value is a detached, JCS-encoded JSON value
+A grant's or deny's payload or a setting's value is a detached, JCS-encoded JSON value
 of at most 64 KiB after base64url decoding. Records and detached values allow
 at most 127 nested JSON objects or arrays, counting the root object or array
 as depth one. Exceeding the limit is `record_invalid` for a record and
@@ -43,8 +49,8 @@ contains 1–64 machine ids, sorted bytewise and unique.
 
 ## Record members
 
-The signature binds the record's `kind`, through the record digest for grants,
-revokes and settings and directly for results. A verifier refuses a kind it
+The signature binds the record's `kind`, directly for results and through the
+record digest for all other kinds. A verifier refuses a kind it
 wasn't asked for.
 All members in the following tables are required unless marked optional.
 
@@ -53,14 +59,25 @@ All members in the following tables are required unless marked optional.
 | `fleet-grant/v1` | `id`, `fleet_id`, `issuer`, `computers`, `payload_digest`, `issued_at_ms`, `deliver_until_ms` |
 | `fleet-revoke/v1` | `id`, `fleet_id`, `issuer`, `computers`, `cancels`, `issued_at_ms` |
 | `fleet-setting/v1` | `id`, `fleet_id`, `issuer`, `subject`, `value_digest`, `supersedes`, `generation`, `issued_at_ms` |
+| `fleet-deny/v1` | `id`, `fleet_id`, `issuer`, `computers`, `payload_digest`, `issued_at_ms` |
+| `fleet-deny-lift/v1` | `id`, `fleet_id`, `issuer`, `computers`, `lifts`, `issued_at_ms` |
 | `fleet-record-result/v1` | `fleet_id`, `record_id`, `record_digest`, `machine_id`, `guard`, `state`, `reason?`, `superseded_by?`, `revision`, `at_ms` |
 
-The grant or setting container uses `signer: {key: "device", fingerprint}`.
-A revoke container may also use `{key: "computer", box_id}`. The signer is
+A container names its signer as `signer: {key: "device", fingerprint}` or
+`{key: "computer", box_id}`. The kind decides which of them may sign:
+
+| Kind | Device | Computer |
+| --- | --- | --- |
+| `fleet-grant/v1`, `fleet-setting/v1` | yes | no |
+| `fleet-revoke/v1`, `fleet-deny/v1` | yes | yes |
+| `fleet-deny-lift/v1` | yes | no |
+
+So a computer can take a permission away or forbid something, and never allow it,
+not even by lifting a deny. The signer is
 not a record member and does not change the id. `fleet_id` identifies the fleet;
 `issuer` identifies the guard that minted the permission record and enforces
-it. A grant must list machines. A revoke may use either a list or the literal
-string `"fleet"`. A setting applies to the entire fleet and has no
+it. A grant must list machines. A revoke, deny or lift may use either a list or the
+literal string `"fleet"`. A setting applies to the entire fleet and has no
 `computers` member. Its `subject` is `{guard, key}`. The first generation is
 `1` with `supersedes: null`; a successor names the preceding setting id and
 uses the preceding generation plus one. A setting cannot supersede its own
@@ -73,15 +90,41 @@ with `row_key`, `action_id`, or both. The grant doesn't carry `row_key`.
 The guard derives it from the payload row as
 `<holder>|<subject.kind>:<subject.id>|<resource.key or *>`.
 
+A deny forbids what its detached payload describes. It has no member that
+allows, replaces or ends by itself, and no expiry. A lift's `lifts` list contains
+1–64 objects `{deny_id, deny_digest}`, sorted bytewise by `deny_id` with no id
+twice. `deny_digest` is the SHA-256 digest of the deny's canonical bytes. A lift
+ends each deny whole; it can't narrow one to a row or an action.
+
+A revoke can't name a deny and a lift can't name a grant: `deny_id` in `cancels`
+and `grant_id` in `lifts` are unknown members, so the record is
+`record_invalid`. The library can't tell what an id belongs to. The id of a deny
+under `grant_id`, or of a grant under `deny_id`, matches no record there and has
+no effect.
+
 A result's `record_digest` is the SHA-256 digest of the reported record's
 canonical bytes. `guard` names the reporter. Allowed states are `applied`,
 `applied_overridden`, `waiting`, `refused`, `expired`, `removed`, and `superseded`.
 `waiting` means this computer can't yet resolve the record and requires a
-`reason` of `signer_unknown` or `guard_unavailable`. These reasons are
-retryable, not terminal. With `refused`, `reason` is optional and may be a
+`reason` of `signer_unknown`, `guard_unavailable` or `deny_unknown`. These reasons
+are retryable, not terminal. With `refused`, `reason` is optional and may be a
 refusal code or a guard-defined string that the library does not enumerate.
 With `superseded`, `reason` may be `generation_conflict`.
 Other states omit `reason`.
+`deny_unknown` answers only a lift: a deny that it names isn't here yet. The
+guard keeps the lift and reports `applied` when the deny arrives. A result doesn't
+carry the kind of the record it answers, so the library accepts this reason on any
+`waiting` result. The reader knows which record it asked about. It treats
+`deny_unknown` on anything but a lift like an unknown reason and refuses the
+result.
+
+These states answer a deny or a lift:
+
+| Record | States |
+| --- | --- |
+| Deny | `applied`, `waiting`, `refused`, and `removed` once it is lifted |
+| Lift | `applied`, `waiting`, `refused` |
+
 `superseded_by`, when present with `superseded`, names the winning setting.
 `at_ms` is the report timestamp. Local delivery states such as `queued`,
 `pending` and `unconfirmed` are not signed results. A result has no
@@ -90,7 +133,7 @@ Other states omit `reason`.
 
 ## Keys and signatures
 
-For a grant, revoke or setting, sign the RFC 8785 bytes of
+For every kind but a result, sign the RFC 8785 bytes of
 `{"kind":"fleet-signature/v1","record_digest":"<sha256>","signer":<signer object>}`.
 `record_digest` is exactly 64 lowercase hex characters of SHA-256 of the JCS
 record bytes. `signing_input(record, signer)` builds this envelope. The
@@ -148,15 +191,17 @@ The device fingerprint is lowercase SHA-256 hex of the exact key bytes.
 Computer keys are Ed25519: a 32-byte public key bound to the computer and a
 64-byte signature. `KeyBook::device` supplies locally trusted keys with
 their latest registration time and latest removal, if any. Retain removed
-keys and their removal timestamps so revokes can verify and re-registration
-does not undo a removal. `KeyBook::computer` supplies all trusted Ed25519
+keys and their removal timestamps so revokes, denies and lifts can verify and
+re-registration does not undo a removal. `KeyBook::computer` supplies all trusted Ed25519
 key versions for the box (empty means unknown). Any listed version can
-verify a signature, including one made before key rotation. Do not trust a
+verify a signature, including one made before key rotation. Retain the keys of a
+computer that has left the fleet, so that its revokes and denies still count. Do
+not trust a
 key provided by a record or add a device key based on another computer's claim.
 
 ## Verification order
 
-`verify` checks grants, revokes, and settings. The first failed check wins:
+`verify` checks every kind but results. The first failed check wins:
 
 | # | Check | Refusals |
 |---|---|---|
@@ -165,25 +210,31 @@ key provided by a record or add a device key based on another computer's claim.
 | 3 | The record addresses this machine. A grant scoped to `"fleet"` is always refused. | `not_addressed`, `fleet_scope_refused` |
 | 4 | The signer form is allowed for the kind. | `signer_form_refused` |
 | 5 | The signing key is known. | `signer_unknown` |
-| 6 | For grants and settings, check the device's removal history and current registration. Revokes skip this check. | `signer_removed`, `signer_unknown` |
+| 6 | For grants, settings and lifts, check the device's removal history and current registration. A lift signed before the latest removal passes. Revokes and denies skip this check. | `signer_removed`, `signer_unknown` |
 | 7 | With `digests`, the record's own digest is in the list. The signature over the envelope, or over the list's text, verifies against the registered key. | `signature_invalid` |
 | 8 | `issued_at_ms` is no more than five minutes ahead of the receiver's current time. | `issued_in_future` |
-| 9 | A grant's delivery deadline is at most seven days after `issued_at_ms`. When the caller says this is the first apply, refuse if the current time is strictly after the deadline. | `window_too_long`, `expired` |
-| 10 | For a grant or setting, the detached value is present, JCS-canonical, and matches its signed digest, in that order. | `payload_missing`, `payload_not_canonical`, `payload_digest_mismatch` |
+| 9 | A grant's delivery deadline is at most seven days after `issued_at_ms`. When the caller says this is the first apply, refuse if the current time is strictly after the deadline. No other kind has a delivery deadline: a deny or lift counts whenever it arrives. | `window_too_long`, `expired` |
+| 10 | For a grant, setting or deny, the detached value is present, JCS-canonical, and matches its signed digest, in that order. | `payload_missing`, `payload_not_canonical`, `payload_digest_mismatch` |
 
 A reconnect keeps a device registration's original timestamp. A removal at
 or after the latest registration means the device is unpaired. The table
 shows checks 5 and 6 for device signatures; **Continue** means the signature
 and later checks must still pass. First registration may be after signing.
 
-| Device key state | `issued_at_ms` relative to removal | Grant | Setting | Revoke |
-|---|---|---|---|---|
-| Unknown | No known removal | `signer_unknown` | `signer_unknown` | `signer_unknown` |
-| Registered, never removed | No removal | Continue | Continue | Continue |
-| Removed, still unpaired | Before removal | `signer_removed` | `signer_removed` | Continue |
-| Removed, still unpaired | At or after removal | `signer_unknown` | `signer_unknown` | Continue |
-| Re-registered | Before latest removal | `signer_removed` | `signer_removed` | Continue |
-| Re-registered | At or after latest removal | Continue | Continue | Continue |
+| Device key state | `issued_at_ms` relative to removal | Grant | Setting | Revoke | Deny | Lift |
+|---|---|---|---|---|---|---|
+| Unknown | No known removal | `signer_unknown` | `signer_unknown` | `signer_unknown` | `signer_unknown` | `signer_unknown` |
+| Registered, never removed | No removal | Continue | Continue | Continue | Continue | Continue |
+| Removed, still unpaired | Before removal | `signer_removed` | `signer_removed` | Continue | Continue | Continue |
+| Removed, still unpaired | At or after removal | `signer_unknown` | `signer_unknown` | Continue | Continue | `signer_unknown` |
+| Re-registered | Before latest removal | `signer_removed` | `signer_removed` | Continue | Continue | Continue |
+| Re-registered | At or after latest removal | Continue | Continue | Continue | Continue | Continue |
+
+A lift signed before its device was removed goes on, because otherwise the denies
+that it ended would be back on every computer that joins later. While the device
+stays unpaired, it can't end a deny issued after the removal, not even with a false
+date: a lift dated before its deny doesn't count, and one dated at or after the
+removal is refused.
 
 The guard checks the decoded payload's identity, issuer, and machines against the
 record, validates payload data such as `replaces`, and derives labels and
@@ -204,14 +255,15 @@ resolution replaces `waiting`.
 
 ## Bucket keys
 
-`bucket_key` returns `grant.<id>`, `revoke.<id>`, or `setting.<subject_key>`
-for permission records. `setting_subject_key` is the first 32 lowercase hex
+`bucket_key` returns `grant.<id>`, `revoke.<id>`, `deny.<id>`, `lift.<id>`, or
+`setting.<subject_key>` for permission records. Two different records can share an
+id and so a key; the key alone doesn't identify a deny, its digest does. `setting_subject_key` is the first 32 lowercase hex
 digits of SHA-256 of the JCS `SettingSubject` object `{guard, key}`. For
 results, `bucket_key` delegates to `result_key(id, machine_id)`, which returns
 `<id>.<machine_id>`. These ID-taking helpers return a `KeyError` for a
 malformed ID. Changing the signer or signature does not change the key.
 
-## Effective grants and settings
+## Effective grants
 
 Feed `effective` the accumulated grants and removals applied on this machine,
 including expired or revoked grants that replaced others. A grant stops giving
@@ -228,6 +280,41 @@ this machine, and later expiry or removal of the replacement does not undo
 that removal. Each remaining row and action maps to the set of grant ids
 still giving it. Input order does not matter. Guard-local denials and one-time
 approvals are not fleet grants or removals.
+
+`effective` knows nothing of denies. A guard applies them separately, as follows.
+
+## Denies in force
+
+`denies_in_force(denies, lifts)` returns the ids of the denies that count on this
+computer. A deny is in force unless a lift names exactly its id and its digest and
+is not dated before it: `lift.issued_at_ms >= deny.issued_at_ms`. Input order does
+not matter, and neither does which of the two records arrives first. An app that
+signs a lift dates it no earlier than the denies in it, even when the clock of the
+computer that issued one of them is ahead.
+
+Two different records with one id are both examined. A lift ends only the one whose
+digest it names, and the id is returned while one of them is still in force. The
+guard then applies every record it holds with that id.
+
+The function checks neither signatures nor addresses. Pass it only records that
+`verify` accepted for this computer and this fleet, with the signer rules above. An
+unverified lift would end a deny. A lift from a removed device is accepted or
+refused by the known time of the removal, so two computers agree only when they
+verified the same records with the same removals.
+
+A deny in force wins over every allow: fleet grants, also those issued later, at
+the same time or with a greater id, and the guard's local allows and one-time
+approvals. The guard compares a deny with the request, never with an allow. If any
+target of a request is denied, the guard refuses the whole request. What a payload
+covers is defined by its own schema; when that can't be decided, the request counts
+as denied.
+
+A deny leaves the grants untouched. After its lift they count again, unless they
+were revoked, replaced or expired meanwhile. Nothing brings a lifted deny back: to
+forbid the same thing again, issue a new deny with a new id. Keep denies and lifts
+for good, so that a computer that was away for long reaches the same result.
+
+## Current setting
 
 To mint a setting, read the current setting for the subject and write with
 compare-and-set. If another setting landed first, the write fails and the

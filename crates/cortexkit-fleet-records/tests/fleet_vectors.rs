@@ -4,15 +4,32 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use cortexkit_fleet_records::{
-    bucket_key, effective, encode_list_container, fingerprint, list_signing_input, result,
-    select_setting, signing_input, vectors, verify, verify_list, Context, DeviceKey, EffectiveSet,
-    GrantFacts, KeyBook, Kind, Record, Refusal, RemovalFacts, SettingSubject, Signer,
+    bucket_key, denies_in_force, effective, encode_list_container, fingerprint, list_signing_input,
+    result, select_setting, signing_input, vectors, verify, verify_list, Context, DeviceKey,
+    EffectiveSet, GrantFacts, KeyBook, Kind, Record, Refusal, RemovalFacts, SettingSubject, Signer,
     MAX_CONTAINER_BYTES,
 };
 use serde::Deserialize;
 
 #[derive(Deserialize)]
 struct Fixtures {
+    #[serde(flatten)]
+    root: WireFixtures,
+    effective: Vec<EffectiveCase>,
+    settings: Vec<SettingCase>,
+}
+
+/// Cases for denies, their lifts and the denies that stay in force.
+#[derive(Deserialize)]
+struct DenyFixtures {
+    #[serde(flatten)]
+    root: WireFixtures,
+    in_force: Vec<InForceCase>,
+}
+
+/// The document root that `vectors.json` and `deny-vectors.json` share.
+#[derive(Deserialize)]
+struct WireFixtures {
     schema: String,
     fleet_id: String,
     machine_id: String,
@@ -21,8 +38,6 @@ struct Fixtures {
     keys: Keys,
     result_binding: ResultBinding,
     wire: Vec<WireCase>,
-    effective: Vec<EffectiveCase>,
-    settings: Vec<SettingCase>,
 }
 
 #[derive(Deserialize)]
@@ -180,15 +195,23 @@ struct SettingCase {
     conflicts: BTreeMap<u64, Vec<(String, String)>>,
 }
 
+#[derive(Deserialize)]
+struct InForceCase {
+    name: String,
+    denies: Vec<Record>,
+    lifts: Vec<Record>,
+    expected: BTreeSet<String>,
+}
+
 fn fixtures() -> Fixtures {
     let data: Fixtures = serde_json::from_str(vectors::VECTORS_JSON).unwrap();
-    assert_eq!(data.schema, "fleet-records/v1");
+    assert_eq!(data.root.schema, "fleet-records/v1");
     data
 }
 
-#[test]
-fn fleet_vectors_wire_cases() {
-    let data = fixtures();
+/// Runs every wire case. Returns the refusal codes that occurred and the kinds of
+/// the noncanonical cases.
+fn check_wire_cases(data: &WireFixtures) -> (BTreeSet<&'static str>, Vec<Kind>) {
     let mut names = BTreeSet::new();
     let mut refusals = BTreeSet::new();
     let mut noncanonical = Vec::new();
@@ -297,6 +320,12 @@ fn fleet_vectors_wire_cases() {
             }
         }
     }
+    (refusals, noncanonical)
+}
+
+#[test]
+fn fleet_vectors_wire_cases() {
+    let (refusals, noncanonical) = check_wire_cases(&fixtures().root);
     assert_eq!(
         noncanonical,
         [Kind::Grant, Kind::Revoke, Kind::Setting, Kind::Result]
@@ -325,9 +354,74 @@ fn fleet_vectors_wire_cases() {
     );
 }
 
+fn deny_fixtures() -> DenyFixtures {
+    let data: DenyFixtures = serde_json::from_str(vectors::DENY_VECTORS_JSON).unwrap();
+    assert_eq!(data.root.schema, "fleet-records-denies/v1");
+    data
+}
+
+#[test]
+fn fleet_deny_vectors_wire_cases() {
+    let (refusals, noncanonical) = check_wire_cases(&deny_fixtures().root);
+    assert_eq!(noncanonical, [Kind::Deny, Kind::DenyLift]);
+    // Neither kind has a delivery window, is refused for the scope "fleet", or is
+    // refused because its device was removed later.
+    assert_eq!(
+        refusals,
+        BTreeSet::from([
+            "record_invalid",
+            "record_not_canonical",
+            "kind_unexpected",
+            "fleet_mismatch",
+            "not_addressed",
+            "signer_form_refused",
+            "signer_unknown",
+            "signature_invalid",
+            "issued_in_future",
+            "payload_missing",
+            "payload_not_canonical",
+            "payload_digest_mismatch",
+        ])
+    );
+}
+
+#[test]
+fn fleet_deny_vectors_in_force_cases_in_any_order() {
+    let mut names = BTreeSet::new();
+    for case in deny_fixtures().in_force {
+        let name = case.name;
+        // Each record goes through its bytes, so the cases hold only valid records.
+        let decoded = |record: Record| Record::decode(&record.canonical_bytes().unwrap()).unwrap();
+        let mut denies: Vec<_> = case
+            .denies
+            .into_iter()
+            .map(|record| match decoded(record) {
+                Record::Deny(deny) => deny,
+                _ => panic!("{name}: not a deny"),
+            })
+            .collect();
+        let mut lifts: Vec<_> = case
+            .lifts
+            .into_iter()
+            .map(|record| match decoded(record) {
+                Record::DenyLift(lift) => lift,
+                _ => panic!("{name}: not a lift"),
+            })
+            .collect();
+        for _ in 0..2 {
+            for _ in 0..2 {
+                assert_eq!(denies_in_force(&denies, &lifts), case.expected, "{name}");
+                lifts.reverse();
+            }
+            denies.reverse();
+        }
+        assert!(names.insert(name));
+    }
+}
+
 #[test]
 fn fleet_vectors_distinct_devices_verify_the_same_grant_and_bucket_key() {
-    let data = fixtures();
+    let data = fixtures().root;
     let keys = Book {
         keys: &data.keys,
         registered_at_ms: data.registered_at_ms,

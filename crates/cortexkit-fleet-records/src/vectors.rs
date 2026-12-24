@@ -5,6 +5,9 @@ pub const VECTORS_JSON: &str = include_str!("../test-vectors/fleet-records-v1/ve
 /// Cases for one device signature over a list of digests.
 pub const LIST_VECTORS_JSON: &str =
     include_str!("../test-vectors/fleet-records-v1/list-vectors.json");
+/// Cases for denies, their lifts and the denies that stay in force.
+pub const DENY_VECTORS_JSON: &str =
+    include_str!("../test-vectors/fleet-records-v1/deny-vectors.json");
 pub const README: &str = include_str!("../test-vectors/fleet-records-v1/README.md");
 pub const SHA256SUMS: &str = include_str!("../test-vectors/fleet-records-v1/SHA256SUMS");
 
@@ -20,6 +23,7 @@ macro_rules! reference_file {
 pub const FILES: &[(&str, &str)] = &[
     ("vectors.json", VECTORS_JSON),
     ("list-vectors.json", LIST_VECTORS_JSON),
+    ("deny-vectors.json", DENY_VECTORS_JSON),
     ("README.md", README),
     reference_file!("LICENSE"),
     reference_file!("LICENSE-APACHE-2.0"),

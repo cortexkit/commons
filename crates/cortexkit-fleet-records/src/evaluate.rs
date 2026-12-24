@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::{Cancel, Record, Setting, SettingSubject};
+use crate::{Cancel, Deny, DenyLift, Record, Setting, SettingSubject};
 
 #[derive(Clone, Debug, Eq, PartialEq, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -127,6 +127,46 @@ fn cancels(
             && row_key.as_ref().is_none_or(|key| key == &row.row_key)
             && action_id.as_deref().is_none_or(|id| id == action)
     })
+}
+
+/// The ids of the denies that count on this computer, in any order of input.
+///
+/// A lift ends exactly the deny whose id and canonical digest it names, and only
+/// when it isn't dated before that deny. Two different records can share an id:
+/// each is looked at by itself, and the id is returned while one of them is still
+/// in force. The caller then applies every record it holds with that id.
+///
+/// This function checks no signature, signer, fleet or computer. Pass only
+/// records that [`verify`](crate::verify) has accepted for this computer and its
+/// fleet: an unverified lift would end a deny, and a record addressed to another
+/// computer would count here. A lift from a removed device is accepted or refused
+/// by the known time of that removal, so two computers agree on the same records
+/// only when they verified them with the same removals. A lift accepted before the
+/// removal of its signer was known may be refused when it is verified again.
+pub fn denies_in_force(denies: &[Deny], lifts: &[DenyLift]) -> BTreeSet<String> {
+    let mut lifted_at = BTreeMap::<(&str, &str), u64>::new();
+    for lift in lifts {
+        for entry in &lift.lifts {
+            let latest = lifted_at
+                .entry((&entry.deny_id, &entry.deny_digest))
+                .or_default();
+            *latest = lift.issued_at_ms.max(*latest);
+        }
+    }
+    let lifted = |deny: &Deny| {
+        // A malformed deny has no digest, so nothing can lift it.
+        let Ok(digest) = Record::Deny(deny.clone()).canonical_digest() else {
+            return false;
+        };
+        lifted_at
+            .get(&(deny.id.as_str(), digest.as_str()))
+            .is_some_and(|latest| *latest >= deny.issued_at_ms)
+    };
+    denies
+        .iter()
+        .filter(|deny| !lifted(deny))
+        .map(|deny| deny.id.clone())
+        .collect()
 }
 
 /// The current setting and the generations with more than one distinct record.
