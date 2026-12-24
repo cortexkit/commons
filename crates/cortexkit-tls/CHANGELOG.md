@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.3
+
+- `ProxyError::from_fault` gives a program that connects through `reqwest` or another
+  library the same sentences about its proxy as `proxy::connect`.
+
 ## 0.1.2
 
 - `proxy::connect` and `ConnectOptions` no longer wait 10 seconds for an address that

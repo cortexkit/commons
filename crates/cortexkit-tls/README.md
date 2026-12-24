@@ -191,6 +191,15 @@ let stream = match proxy::for_target("https", host, 443) {
 
 The errors of rustls and of this crate are known by their types. What a proxy answers to `reqwest` is known only by the exact texts of the crate `hyper-util`, versions 0.1.20 to 0.1.22, because its errors for that aren't public. A test makes each of these texts with a real `reqwest` client, so an update that changes one is noticed here, and until then the answer is `Other`, never a wrong one.
 
+For a sentence that names the proxy, such as "The proxy http://proxy.example:8080 from the environment variables refused the connection to this server.":
+
+```rust
+// `error` is from `reqwest`, `proxy` from `for_target`. `None` if it wasn't the proxy's fault.
+if let Some(proxy_error) = ProxyError::from_fault(&proxy, fault(&error)) {
+    println!("{proxy_error}");
+}
+```
+
 Two limits with `reqwest`: a proxy whose answer makes no sense counts as `ProxyRefused`, and for an `http://` address a refusal of the proxy is an ordinary response with a status such as 407, not an error.
 
 ## Two warnings

@@ -4,6 +4,7 @@ use std::fmt;
 use std::io;
 
 use super::{Proxy, ProxyAddress, ProxySource};
+use crate::Fault;
 
 /// What went wrong in the talk with a proxy, without the proxy.
 pub(super) struct Failure {
@@ -152,6 +153,25 @@ impl ProxyError {
             failure.code = ProxyErrorCode::Unsupported;
         }
         failure.of(proxy)
+    }
+
+    /// For a program whose library talks to the proxy itself, such as `reqwest`: the
+    /// error for the [`fault`](crate::fault()) that its error shows, with the same code
+    /// and sentence as from the functions here. It knows no
+    /// [`status`](Self::status), because a [`Fault`] has none. `None` if the fault isn't
+    /// the proxy's.
+    pub fn from_fault(proxy: &Proxy, fault: Fault) -> Option<Self> {
+        let code = match fault {
+            Fault::ProxyUnreachable => ProxyErrorCode::NoAnswer,
+            Fault::ProxyRefused => ProxyErrorCode::Refused,
+            Fault::ProxyWantsSignIn => ProxyErrorCode::SignInRequired,
+            Fault::Untrusted | Fault::Expired | Fault::WrongHost | Fault::Other => return None,
+        };
+        Some(if proxy.address().kind().is_supported() {
+            Failure::new(code).of(proxy)
+        } else {
+            Failure::new(ProxyErrorCode::Unsupported).of(proxy)
+        })
     }
 
     /// What went wrong.
