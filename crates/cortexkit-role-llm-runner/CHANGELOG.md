@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.70
+
+- Provider codes for a connection that ended at its certificate, before the request was sent: `tls_untrusted` (an antivirus program or a company network inspects encrypted connections), `tls_expired` and `tls_wrong_host` (contract §12.2). All three are final. A reader that doesn't know them treats them as final already.
+
 ## 0.10.69
 
 - Who may read a run's answers (contract §9.19, `app_readers.run_reads`). `app_readers::admit` now also decides `run.result`, `run.tool_calls` and `run.admission`; before, it answered `false` for them. With `readers` in the plan they admit the callers of `session.read`, and a named sender for a run that its own send opened: `ReadAdmission::opened_run`, set with `with_opened_run`. Without `readers` the runner's current admission stays.
