@@ -196,6 +196,9 @@ pub mod ops {
     /// Every tool call a run made, in order, without message bodies. In
     /// `run_tool_calls`.
     pub const RUN_TOOL_CALLS: &str = "run.tool_calls";
+    /// A runner's own operation; this contract fixes only who may read it
+    /// (`app_readers.run_reads`, CONTRACT §9.19). In no group.
+    pub const RUN_ADMISSION: &str = "run.admission";
     /// What a re-send of a `send_id` would answer, from the runner's durable
     /// record of the send, without its body. In `send_status`.
     pub const SESSION_SEND_STATUS: &str = "session.send_status";

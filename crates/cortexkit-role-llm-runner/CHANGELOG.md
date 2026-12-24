@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.10.69
+
+- Who may read a run's answers (contract §9.19, `app_readers.run_reads`). `app_readers::admit` now also decides `run.result`, `run.tool_calls` and `run.admission`; before, it answered `false` for them. With `readers` in the plan they admit the callers of `session.read`, and a named sender for a run that its own send opened: `ReadAdmission::opened_run`, set with `with_opened_run`. Without `readers` the runner's current admission stays.
+- `ops::RUN_ADMISSION`: a runner's own operation; this contract fixes only who may read it. It is in no group.
+- Who may see the account that a wait is about (`app_readers.awaited_account`): `app_readers::sees_awaited_account` decides, and `RunAwaits::without_account` gives the wait without `person.on` for everybody else, in every answer and event that carries `awaits`.
+- Format names before a move with sealed parts (contract §9.31.1, `sealed_history.formats`):
+  - `sealed::Formats`, a map from a store to its format names, is optional on the describe member (`SealedHistory::formats`), on `session.head` (`HeadMeta::sealed_formats`) and on the sealed freeze answer (`FreezeSealedAnswer::formats`). Each has a `with_*` setter.
+  - `sealed::check_formats` checks the form. `check_describe` refuses a malformed map, or one that doesn't cover exactly the stores in `reads`, as `invalid_sealed_history`. A malformed one on the head only stops a move; the head itself stays valid.
+  - `sealed::missing_format` compares what a chat needs with what a destination reads. It names the first missing store and name, and a map that is absent on either side is an error, never "nothing is missing".
+- Samples `describe-member-formats.json`, `head-sealed-formats.json` and `freeze-formats.json` in `test-vectors/sealed-history-v1`.
+
 ## 0.10.68
 
 - Contract §4.4 and §4.7: a tool's pictures on a `gemini-steps` step stand in `functionResponse.parts`, as in Google's own form. Bodies of steps served before stay as they are.

@@ -3,6 +3,7 @@
 All ids and text are made up.
 
 - `describe-member.json` advertises one writer and two readable stores.
+- `describe-member-formats.json` also lists the format names that this build can read in each store.
 - `parts.json` names three contiguous ranges across two stores.
 - `parts-grown.json` grows the last saved part and appends a part from the other store.
 - `bad-removed.json` removes a saved part (`Removed` at index 2).
@@ -18,6 +19,8 @@ All ids and text are made up.
 - `freeze-fits.json` reports a known estimate that fits the requested input limit.
 - `freeze-does-not-fit.json` makes no promise that the last request fits the destination.
 - `freeze-no-seal.json` reports an idle freeze without sealed history.
+- `head-sealed-formats.json` is a `session.head` answer with the format names that a reader of this chat needs. The runner of `describe-member-formats.json` has them all.
+- `freeze-formats.json` repeats those names, computed from the frozen session.
 - `export-package.jsonl` contains a sealed header and one unsealed entry after its border.
 - `export-package-compaction.jsonl` is the same package of a chat with a compaction provider: its header has `tag_floor`, and names the provider, the preset and the applied view.
 - `import-answer-no-list.json` answers the import of a chat without one.

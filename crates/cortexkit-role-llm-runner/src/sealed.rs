@@ -5,7 +5,9 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
+mod formats;
 mod wire;
+pub use formats::{check_formats, missing_format, Formats, MissingFormat};
 pub use wire::*;
 
 /// The last message in a sealed range and the highest tag through it.
@@ -99,6 +101,16 @@ impl PartRef {
 pub struct SealedHistory {
     pub store: String,
     pub reads: Vec<String>,
+    /// Every format name that this build can read in a part of each store in
+    /// `reads` (`sealed_history.formats`). Absent on a runner older than
+    /// 0.10.69, which then can't be offered for a move with sealed parts to
+    /// another runner module.
+    #[serde(
+        default,
+        deserialize_with = "formats::present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub formats: Option<Formats>,
 }
 
 impl SealedHistory {
@@ -106,10 +118,18 @@ impl SealedHistory {
         Self {
             store: store.into(),
             reads,
+            formats: None,
         }
     }
 
-    /// Check the store name, the read list and the ability to read one's own store.
+    pub fn with_formats(mut self, formats: Formats) -> Self {
+        self.formats = Some(formats);
+        self
+    }
+
+    /// Check the store name, the read list, the ability to read one's own
+    /// store, and that `formats` has a valid list for exactly the stores in
+    /// `reads`.
     pub fn check(&self) -> Result<(), String> {
         if !valid_store(&self.store) {
             return Err("invalid store name".into());
@@ -128,6 +148,19 @@ impl SealedHistory {
         }
         if !names.contains(&self.store) {
             return Err("reads does not include store".into());
+        }
+        if let Some(formats) = &self.formats {
+            check_formats(formats)?;
+            if let Some(store) = self
+                .reads
+                .iter()
+                .find(|store| !formats.contains_key(*store))
+            {
+                return Err(format!("formats has no list for {store:?}"));
+            }
+            if let Some(store) = formats.keys().find(|store| !names.contains(store)) {
+                return Err(format!("formats has a list for {store:?}, not in reads"));
+            }
         }
         Ok(())
     }

@@ -1,6 +1,6 @@
 use serde::{Deserialize, Deserializer, Serialize};
 
-use super::{PartRef, SealedPart, SealedThrough};
+use super::{Formats, PartRef, SealedPart, SealedThrough};
 use crate::harness_move::{package_object, Model};
 
 /// Row shapes are open strings in answers. Absent means the runner's own rows.
@@ -183,11 +183,27 @@ impl FreezeThrough {
 pub struct FreezeSealedAnswer {
     pub parts: Vec<SealedPart>,
     pub fits: bool,
+    /// The format names a reader of the frozen session needs, in the form of
+    /// `sealed_formats` on `session.head` and checked with
+    /// [`super::check_formats`]. They may be more than the head named, because
+    /// a runner can be updated in between, so the coordinator compares again
+    /// before the export.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub formats: Option<Formats>,
 }
 
 impl FreezeSealedAnswer {
     pub fn new(parts: Vec<SealedPart>, fits: bool) -> Self {
-        Self { parts, fits }
+        Self {
+            parts,
+            fits,
+            formats: None,
+        }
+    }
+
+    pub fn with_formats(mut self, formats: Formats) -> Self {
+        self.formats = Some(formats);
+        self
     }
 }
 

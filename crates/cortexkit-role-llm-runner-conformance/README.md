@@ -981,3 +981,34 @@ For surviving-host adapters only, `crash_at_DispatchIntent`,
 and `restart_resumes_drained_call` are not applicable: those cases cut or
 settle a call that a surviving host can keep in flight. Other crash
 properties, including durable identity and replay, remain applicable.
+
+## Readers of one run's answers
+
+On a runner declaring `app_readers`, the cases
+`app_readers_listed_reader_gets_run_answers`,
+`app_readers_unlisted_reader_refused_run_answers` and
+`app_readers_sender_gets_only_runs_it_opened` check who gets `run.result` and
+`run.tool_calls` (contract §9.19, `app_readers.run_reads`). They need the
+routes of `head_sender_identities` and no new hook. The same rule covers
+`run.admission`, but that is a runner's own operation: the contract doesn't
+define its request, so the kit never sends it. Test it in the runner itself,
+for example against `app_readers::admit`.
+
+`app_readers_awaited_account_hidden` also needs `run_awaits` and the hook
+`prepare_awaited_account`: let the session's first run wait for a person on a
+named account, and return the label that the owner sees in `awaits.person.on`.
+The default returns `None`, and the case is then not applicable.
+
+## Format names before a move
+
+A runner declaring `sealed_history` must pass
+`sealed_history_formats_cover_reads`: its describe answer names the formats it
+can read, for every store in `reads` (contract §9.31.1). A runner without
+`formats` fails, because this kit checks exactly one contract version.
+
+`sealed_history_head_and_freeze_formats_agree` also needs `harness_move` and
+the hook `prepare_sealed_move`: make the session one that the runner can seal,
+and return the `sealed` member for `harness_move.freeze`. The kit compares
+`session.head.sealed_formats` with the idle freeze's `sealed.formats` and then
+aborts the move. The default returns `None`, and the case is then not
+applicable.

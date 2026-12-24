@@ -3,7 +3,7 @@ use runner::describe::{check_describe, DescribeProblem};
 use runner::errors::{self, SealedHistoryRefusal};
 use runner::harness_move::{Compaction, Decoder, Encoder, ErrorReason, Header};
 use runner::history::{HistoryPage, HistoryRequest};
-use runner::read::{ReadPage, ReadRequest, TagReadAnswer};
+use runner::read::{HeadMeta, ReadPage, ReadRequest, TagReadAnswer};
 use runner::sealed::*;
 use runner::vectors::sealed_history::{DIR, FILES, SHA256SUMS};
 use serde::{de::DeserializeOwned, Serialize};
@@ -119,6 +119,168 @@ fn sealed_history_describe_checks_declaration_and_stores() {
             capability: runner::capabilities::SEALED_HISTORY,
             op: runner::ops::SEALED_HISTORY_RELEASE_PART,
         }));
+}
+
+fn formats(value: Value) -> Formats {
+    serde_json::from_value(value).unwrap()
+}
+
+#[test]
+fn sealed_history_describe_formats_cover_exactly_the_readable_stores() {
+    let member = round_trip::<SealedHistory>("describe-member-formats.json");
+    let raw = describe(json!(&member));
+    assert_eq!(check_describe(&raw).unwrap().sealed_history, Some(member));
+
+    let names = |count: usize| (0..count).map(|i| format!("n{i}")).collect::<Vec<_>>();
+    for good in [
+        json!(names(64)),
+        json!(["a"]),
+        json!([format!("a{}", "z".repeat(63))]),
+        json!(["z9./-"]),
+    ] {
+        let mut raw = raw.clone();
+        raw["sealed_history"]["formats"]["maple"] = good.clone();
+        assert!(check_describe(&raw).is_ok(), "{good}");
+    }
+    let ok = json!(["row/v1"]);
+    for bad in [
+        json!(null),
+        json!([]),
+        json!({}),
+        json!({"maple": ok}),
+        json!({"maple": ok, "cedar": ok, "birch": ok}),
+        json!({"maple": ok, "cedar": ok, "Birch": ok}),
+        json!({"maple": ok, "cedar": null}),
+        json!({"maple": ok, "cedar": "row/v1"}),
+        json!({"maple": ok, "cedar": [7]}),
+        json!({"maple": ok, "cedar": []}),
+        json!({"maple": ok, "cedar": names(65)}),
+        json!({"maple": ok, "cedar": ["row/v1", "tool/v1", "row/v1"]}),
+        json!({"maple": ok, "cedar": [""]}),
+        json!({"maple": ok, "cedar": ["Row/v1"]}),
+        json!({"maple": ok, "cedar": ["1row"]}),
+        json!({"maple": ok, "cedar": ["/row"]}),
+        json!({"maple": ok, "cedar": ["row_v1"]}),
+        json!({"maple": ok, "cedar": ["row v1"]}),
+        json!({"maple": ok, "cedar": ["rów"]}),
+        json!({"maple": ok, "cedar": [format!("a{}", "z".repeat(64))]}),
+    ] {
+        let mut raw = raw.clone();
+        raw["sealed_history"]["formats"] = bad.clone();
+        let problems = check_describe(&raw).unwrap_err();
+        assert!(
+            matches!(&problems[..], [DescribeProblem::Undecodable(text)]
+                if text.starts_with("invalid_sealed_history: ")),
+            "{bad}: {problems:?}"
+        );
+    }
+}
+
+#[test]
+fn sealed_history_head_and_freeze_formats_have_the_same_form() {
+    let head = round_trip::<HeadMeta>("head-sealed-formats.json");
+    assert!(head.snapshot_consistent());
+    let needed = head.sealed_formats.clone().unwrap();
+    let frozen = round_trip::<FreezeAnswer>("freeze-formats.json")
+        .sealed
+        .unwrap();
+    assert_eq!(frozen.formats.as_ref(), Some(&needed));
+    assert_eq!(check_formats(&needed), Ok(()));
+    let readable = round_trip::<SealedHistory>("describe-member-formats.json").formats;
+    assert_eq!(missing_format(Some(&needed), readable.as_ref()), Ok(()));
+    assert_eq!(
+        head,
+        head.clone().with_sealed_formats(needed.clone()),
+        "the setter fills the same member"
+    );
+    assert_eq!(
+        FreezeSealedAnswer::new(frozen.parts.clone(), frozen.fits).with_formats(needed),
+        frozen
+    );
+
+    for bad in [
+        json!({}),
+        json!({"Maple": ["row/v1"]}),
+        json!({"maple": []}),
+        json!({"maple": ["row/v1", "row/v1"]}),
+        json!({"maple": ["row v1"]}),
+    ] {
+        assert!(check_formats(&formats(bad.clone())).is_err(), "{bad}");
+        // It stops the move, and the head stays usable for everything else.
+        let head = head.clone().with_sealed_formats(formats(bad.clone()));
+        assert!(head.snapshot_consistent(), "{bad}");
+        assert_eq!(
+            missing_format(head.sealed_formats.as_ref(), readable.as_ref()),
+            Err(MissingFormat::NeededUnknown),
+            "{bad}"
+        );
+    }
+    for (name, path) in [
+        ("head-sealed-formats.json", "/sealed_formats"),
+        ("freeze-formats.json", "/sealed/formats"),
+    ] {
+        let mut raw: Value = serde_json::from_str(sample(name)).unwrap();
+        *raw.pointer_mut(path).unwrap() = json!({"maple": "row/v1"});
+        let refused = if name.starts_with("head") {
+            serde_json::from_value::<HeadMeta>(raw).is_err()
+        } else {
+            serde_json::from_value::<FreezeAnswer>(raw).is_err()
+        };
+        assert!(refused, "{name}");
+    }
+}
+
+#[test]
+fn sealed_history_missing_format_names_the_first_and_never_overlooks_a_missing_map() {
+    let readable = formats(json!({"cedar": ["row/v1", "tool/v1"], "maple": ["row/v2"]}));
+    let missing = |needed: Value| missing_format(Some(&formats(needed)), Some(&readable));
+    let name = |store: &str, name: &str| {
+        Err(MissingFormat::Name {
+            store: store.into(),
+            name: name.into(),
+        })
+    };
+    assert_eq!(missing(json!({"cedar": ["tool/v1", "row/v1"]})), Ok(()));
+    assert_eq!(
+        missing(json!({"cedar": ["row/v1"], "maple": ["row/v2"]})),
+        Ok(())
+    );
+    // The same name in another store doesn't help.
+    assert_eq!(
+        missing(json!({"maple": ["row/v1"]})),
+        name("maple", "row/v1")
+    );
+    assert_eq!(
+        missing(json!({"birch": ["row/v1"]})),
+        name("birch", "row/v1")
+    );
+    // By store, then by name, whatever the order in the lists.
+    assert_eq!(
+        missing(json!({"maple": ["a"], "cedar": ["z", "tool/v1", "c", "d"]})),
+        name("cedar", "c")
+    );
+
+    let needed = formats(json!({"cedar": ["row/v1"]}));
+    let empty = Formats::new();
+    for absent in [None, Some(&empty)] {
+        assert_eq!(
+            missing_format(Some(&needed), absent),
+            Err(MissingFormat::ReadableUnknown)
+        );
+        assert_eq!(
+            missing_format(absent, Some(&readable)),
+            Err(MissingFormat::NeededUnknown)
+        );
+        assert_eq!(
+            missing_format(absent, absent),
+            Err(MissingFormat::BothUnknown)
+        );
+    }
+    // An empty list would otherwise read as "needs nothing of this store".
+    assert_eq!(
+        missing(json!({"birch": []})),
+        Err(MissingFormat::NeededUnknown)
+    );
 }
 
 #[test]

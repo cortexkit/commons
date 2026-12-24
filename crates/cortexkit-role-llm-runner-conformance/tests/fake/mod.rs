@@ -94,6 +94,8 @@ mod output_refs;
 mod plan_mid_run_apply;
 mod promote;
 mod rich_ui;
+mod run_reads;
+mod sealed_formats;
 mod send_identity;
 mod service_tier;
 mod session_change;
@@ -411,6 +413,16 @@ pub struct Defects {
     pub app_readers_reject_listed: bool,
     pub app_readers_admit_unlisted: bool,
     pub app_readers_reader_can_send: bool,
+    /// A runner that breaks the read admission of `run.result` and
+    /// `run.tool_calls` in the named way.
+    pub run_reads: Option<&'static str>,
+    /// The runner's waits can name an account: `valid` hides it from callers
+    /// who may not see it, any other value is a fault. The name of an
+    /// operation means that only this operation doesn't hide it.
+    pub awaited_account: Option<&'static str>,
+    /// Declare `sealed_history` and `harness_move`, and name the formats:
+    /// `valid`, or with the fault that the mode names.
+    pub sealed_formats: Option<&'static str>,
     pub service_tier: ServiceTierDefect,
     pub declare_retract_own_send: bool,
     pub retract_sender_refused: bool,
@@ -999,6 +1011,10 @@ struct World {
     /// The stamp (or `null`) a session's next run's plan carries once the
     /// adapter replanned it.
     rich_ui_replans: Mutex<BTreeMap<String, Value>>,
+    /// Sessions whose waits for a person name an account.
+    awaited_accounts: Mutex<BTreeSet<String>>,
+    /// The move that freezes each session, by session name.
+    moves: Mutex<BTreeMap<String, String>>,
 }
 
 /// Route requests in arrival order: the case marked current when each
@@ -2049,10 +2065,14 @@ impl Module {
             if let Ok(error) = serde_json::from_value::<cortexkit_role_llm_runner::run::RunError>(
                 record["error"].clone(),
             ) {
-                record["awaits"] = json!(errors::ending_awaits(
-                    &error,
-                    record["at"].as_u64().unwrap()
-                ));
+                let mut wait = errors::ending_awaits(&error, record["at"].as_u64().unwrap());
+                if let Some(person) = &mut wait.person {
+                    let accounts = self.world.awaited_accounts.lock().unwrap();
+                    if accounts.contains(session) {
+                        person.on = Some(run_reads::ACCOUNT.into());
+                    }
+                }
+                record["awaits"] = json!(wait);
             }
         }
         step_events::prepare(self, session, &mut record)?;
@@ -3852,6 +3872,11 @@ impl Module {
                 }
             }
         }
+        if matches!(method, ops::RUN_RESULT | ops::RUN_TOOL_CALLS) {
+            if let Some(reply) = run_reads::refused(self, stamp, session, method, &params) {
+                return Ok(reply);
+            }
+        }
         if matches!(
             method,
             ops::SESSION_SEND | ops::SESSION_REFRESH | ops::SESSION_ADOPT
@@ -3945,6 +3970,12 @@ impl Module {
                 Ok(plan_view::read(self, session, &params))
             }
             ops::ROLE_DESCRIBE => Ok(self.describe(&params)),
+            ops::HARNESS_MOVE_FREEZE if self.world.serves(groups::SEALED_HISTORY) => {
+                Ok(sealed_formats::freeze(self, stamp, session, params))
+            }
+            ops::HARNESS_MOVE_ABORT if self.world.serves(groups::SEALED_HISTORY) => {
+                Ok(sealed_formats::abort(self, session))
+            }
             ops::SESSION_BASELINE => Ok(self.baseline(stamp, session, &params)),
             ops::SESSION_USER_COMMAND | ops::SESSION_USER_COMMAND_STATUS => {
                 self.user_command(stamp, session, method, params)
@@ -4227,6 +4258,9 @@ impl Module {
         }
         if self.world.serves(groups::FORK_ANSWER) {
             describe = describe.with_fork_idle_s(2);
+        }
+        if self.world.serves(groups::SEALED_HISTORY) {
+            describe = sealed_formats::describe(self, describe);
         }
         if self.world.serves(groups::SERVICE_TIER) {
             describe = describe.with_service_tiers(service_tier::support());
@@ -6317,6 +6351,9 @@ impl Module {
             head = head.with_last_ordinal(last.ordinal);
         }
         head.history_intake = history_intake::state(&self.world, session);
+        if self.world.serves(groups::SEALED_HISTORY) {
+            head = sealed_formats::head(self, head);
+        }
         if let Some(run) = sess.runs.last() {
             head = head.with_last_run_state(LastRunState {
                 run_id: run.run_id.clone(),
@@ -7314,9 +7351,12 @@ impl RunnerRoute for FakeRoute {
             .lock()
             .unwrap()
             .push((case, method.to_owned()));
-        let result = self
+        let mut result = self
             .module
             .handle(&self.stamp, &self.session, method, params.clone());
+        if let Ok(Reply::Response(body)) = &mut result {
+            run_reads::hide_account(&self.module, &self.stamp, &self.session, method, body);
+        }
         if world.defects.succession == Some("late_idle_start")
             && matches!(method, ops::SESSION_HEAD | ops::SESSION_READ)
         {
@@ -7383,7 +7423,19 @@ impl RunnerRoute for FakeRoute {
         if !self.module.alive.load(Ordering::SeqCst) {
             return Err(RouteFailure::new("the module is not running"));
         }
-        Ok(self.module.subscribe(&self.session, params))
+        let mut outcome = self.module.subscribe(&self.session, params);
+        if let SubscribeOutcome::Events(events) = &mut outcome {
+            for event in events {
+                run_reads::hide_account(
+                    &self.module,
+                    &self.stamp,
+                    &self.session,
+                    ops::SESSION_SUBSCRIBE,
+                    event,
+                );
+            }
+        }
+        Ok(outcome)
     }
 
     async fn observe_message_started(
@@ -7730,6 +7782,13 @@ impl FakeSubject {
                         )
                         .chain(
                             self.defects
+                                .sealed_formats
+                                .into_iter()
+                                .flat_map(|_| [groups::SEALED_HISTORY, groups::HARNESS_MOVE])
+                                .map(str::to_owned),
+                        )
+                        .chain(
+                            self.defects
                                 .declare_retract_own_send
                                 .then(|| groups::RETRACT_OWN_SEND.to_owned()),
                         )
@@ -7849,6 +7908,8 @@ impl FakeSubject {
                     denied: Mutex::new(BTreeSet::new()),
                     rich_ui_answers: Mutex::new(BTreeMap::new()),
                     rich_ui_replans: Mutex::new(BTreeMap::new()),
+                    awaited_accounts: Mutex::new(BTreeSet::new()),
+                    moves: Mutex::new(BTreeMap::new()),
                 })
             })
             .clone()
@@ -8514,6 +8575,18 @@ impl LlmRunnerSubject for FakeSubject {
             ]
         })
     }
+    async fn prepare_awaited_account(&self, session: &str) -> Result<Option<String>, HarnessError> {
+        run_reads::prepare(self, session).await
+    }
+
+    async fn prepare_sealed_move(
+        &self,
+        _handle: &Self::Handle,
+        _session: &str,
+    ) -> Result<Option<cortexkit_role_llm_runner::sealed::FreezeSealedRequest>, HarnessError> {
+        Ok(sealed_formats::prepare(self))
+    }
+
     fn session_usage_fixtures(&self) -> bool {
         true
     }
