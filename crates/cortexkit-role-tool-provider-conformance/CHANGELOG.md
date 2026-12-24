@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.15.47
+
+- Uses `cortexkit-role-tool-provider` 0.15.42, which defines `output.read/v1`.
+
 ## 0.15.46
 
 - Pin `cortexkit-role-tool-provider` 0.15.41. Check removed-tool requests
