@@ -17,10 +17,14 @@ use std::{borrow::Cow, collections::BTreeMap};
 
 /// Highest ABI understood by the pinned landlock crate.
 pub const TARGET_ABI: ABI = ABI::V7;
-/// V2 is required so handled `Refer` rights prevent link-based access widening.
-pub const REQUIRED_REFER_ABI: ABI = ABI::V2;
-/// V3 closes the `truncate(2)` gap in the write allowlist.
-pub const REQUIRED_WRITE_ABI: ABI = ABI::V3;
+/// Links can't widen access on any version: V1 refuses every link and rename
+/// between two folders, and from V2 on the handled `Refer` right decides.
+pub const REQUIRED_REFER_ABI: ABI = ABI::V1;
+/// The oldest version that can hold the write allow-list. Before
+/// [`TRUNCATE_ABI`], a system call filter covers what it leaves open.
+pub const REQUIRED_WRITE_ABI: ABI = ABI::V1;
+/// V3 adds the right to truncate a file by name.
+const TRUNCATE_ABI: ABI = ABI::V3;
 /// V6 adds the signal and abstract Unix socket scopes.
 pub(super) const SIGNAL_ABI: ABI = ABI::V6;
 
@@ -35,7 +39,30 @@ pub(super) fn native_abi() -> Option<u32> {
             1u32,
         )
     };
-    (version > 0).then(|| (version as u32).min(TARGET_ABI as u32))
+    let version = (version > 0).then(|| (version as u32).min(TARGET_ABI as u32));
+    #[cfg(test)]
+    let version = version.map(|version| version.min(KERNEL_ABI.get()));
+    version
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Lets a test see this thread's kernel as an older one. Rights that this
+    /// version doesn't know are then not requested, and so not enforced.
+    static KERNEL_ABI: std::cell::Cell<u32> = const { std::cell::Cell::new(TARGET_ABI as u32) };
+}
+
+fn abi_from(version: u32) -> ABI {
+    match version {
+        0 => ABI::Unsupported,
+        1 => ABI::V1,
+        2 => ABI::V2,
+        3 => ABI::V3,
+        4 => ABI::V4,
+        5 => ABI::V5,
+        6 => ABI::V6,
+        _ => ABI::V7,
+    }
 }
 
 #[derive(Debug)]
@@ -131,6 +158,7 @@ fn apply_split_root_reads<R: RuleSink>(
             allow_refer: true,
             unenforced_reads,
             yama_same_uid_exposed: false,
+            writes_everywhere: false,
         },
         Vec::new(),
     )
@@ -250,6 +278,7 @@ fn apply_allow_list<R: RuleSink>(
             scope_signals: profile.scope_signals,
             allow_refer,
             unenforced_reads: Vec::new(),
+            writes_everywhere: false,
         },
         opened_writes,
     )
@@ -384,6 +413,7 @@ fn apply_signal_only<R: RuleSink>(scope_signals: bool) -> Result<R::Output, Appl
             scope_signals,
             allow_refer: true,
             unenforced_reads: Vec::new(),
+            writes_everywhere: false,
         },
         Vec::new(),
     )
@@ -400,6 +430,8 @@ struct RuleOptions {
     scope_signals: bool,
     allow_refer: bool,
     unenforced_reads: Vec<PathBuf>,
+    /// Set while the rules are added, when one of them grants `/` for writing.
+    writes_everywhere: bool,
 }
 
 trait RuleSink: Sized {
@@ -431,6 +463,7 @@ fn apply_paths<'a, R: RuleSink>(
         write_access &= !AccessFs::Refer;
     }
     let mut rules = R::start(handled_access)?;
+    let mut options = options;
 
     let mut read_paths = read_paths.into_iter().collect::<BTreeMap<_, _>>();
     let write_rules = write_paths
@@ -447,6 +480,7 @@ fn apply_paths<'a, R: RuleSink>(
         );
     for rule in write_rules {
         let (path, opened) = rule?;
+        options.writes_everywhere |= path.as_ref() == Path::new("/");
         let access = if read_paths.remove(path.as_ref()).is_some() {
             read_access | write_access
         } else if opened.is_dir
@@ -488,19 +522,34 @@ fn apply_paths<'a, R: RuleSink>(
     rules.finish(options)
 }
 
-struct KernelRules(Option<RulesetCreated>);
+struct KernelRules {
+    ruleset: Option<RulesetCreated>,
+    /// The rights this kernel knows. Asking for more would make it report a
+    /// ruleset that it enforces only in part.
+    known: BitFlags<AccessFs>,
+}
 
 impl RuleSink for KernelRules {
     type Output = AppliedLandlock;
 
     fn start(handled_access: BitFlags<AccessFs>) -> Result<Self, ApplyError> {
+        let abi = abi_from(native_abi().unwrap_or(0));
+        // `from_all` is empty for an unsupported kernel; `finish` names the cause.
+        let known = if abi == ABI::Unsupported {
+            handled_access
+        } else {
+            AccessFs::from_all(abi)
+        };
         let ruleset = Ruleset::default()
             .set_compatibility(CompatLevel::BestEffort)
-            .handle_access(handled_access)
+            .handle_access(handled_access & known)
             .map_err(|error| format!("failed to configure Landlock filesystem access: {error}"))?
             .create()
             .map_err(|error| format!("failed to create Landlock ruleset: {error}"))?;
-        Ok(Self(Some(ruleset)))
+        Ok(Self {
+            ruleset: Some(ruleset),
+            known,
+        })
     }
 
     fn add(
@@ -510,8 +559,9 @@ impl RuleSink for KernelRules {
         access: BitFlags<AccessFs>,
         purpose: &str,
     ) -> Result<(), ApplyError> {
-        self.0 = Some(
-            self.0
+        let access = access & self.known;
+        self.ruleset = Some(
+            self.ruleset
                 .take()
                 .expect("ruleset under construction")
                 .add_rule(PathBeneath::new(opened.fd, access))
@@ -526,7 +576,7 @@ impl RuleSink for KernelRules {
     }
 
     fn finish(self, options: RuleOptions) -> Result<AppliedLandlock, ApplyError> {
-        apply_filesystem(self.0.expect("ruleset under construction"), options)
+        apply_filesystem(self.ruleset.expect("ruleset under construction"), options)
     }
 }
 
@@ -543,7 +593,8 @@ fn apply_filesystem(
         ));
     }
 
-    let effective_abi = match status.landlock {
+    #[allow(unused_mut)]
+    let mut effective_abi = match status.landlock {
         LandlockStatus::Available { effective_abi, .. } => effective_abi,
         LandlockStatus::NotEnabled => {
             return Err(ApplyError::Unavailable(
@@ -556,11 +607,24 @@ fn apply_filesystem(
             ));
         }
     };
+    #[cfg(test)]
+    {
+        effective_abi = effective_abi.min(abi_from(KERNEL_ABI.get()));
+    }
     validate_required_abi(effective_abi).map_err(ApplyError::Unavailable)?;
     if status.ruleset == RulesetStatus::PartiallyEnforced {
         return Err(ApplyError::Unavailable(
             "Landlock did not fully enforce the mandatory read, write, and refer rights".into(),
         ));
+    }
+
+    if effective_abi < TRUNCATE_ABI && !options.writes_everywhere {
+        super::truncate_filter::install().map_err(|error| {
+            ApplyError::Unavailable(format!(
+                "Landlock {} cannot enforce truncate rights, and the system call filter for them failed: {error}",
+                abi_label(effective_abi)
+            ))
+        })?;
     }
 
     Ok(AppliedLandlock {
@@ -663,17 +727,9 @@ fn access_for_opened_path(access: BitFlags<AccessFs>, is_dir: bool) -> BitFlags<
 }
 
 fn validate_required_abi(effective_abi: ABI) -> Result<(), String> {
-    if effective_abi < REQUIRED_REFER_ABI {
-        return Err(format!(
-            "Landlock {} cannot enforce refer rights; {} or newer is required",
-            abi_label(effective_abi),
-            abi_label(REQUIRED_REFER_ABI)
-        ));
-    }
     if effective_abi < REQUIRED_WRITE_ABI {
         return Err(format!(
-            "Landlock {} cannot enforce truncate rights; {} or newer is required",
-            abi_label(effective_abi),
+            "Landlock {} or newer is required",
             abi_label(REQUIRED_WRITE_ABI)
         ));
     }
@@ -1027,13 +1083,102 @@ mod tests {
         assert!(open_read_rule_path(Path::new("relative"), true).is_err());
     }
 
+    /// Runs on a thread of its own that sees an older kernel, confined to
+    /// writing inside the given folder. Everything may be read.
+    fn on_kernel(abi: u32, writable: &Path, check: impl FnOnce() + Send + 'static) {
+        let writable = writable.to_owned();
+        std::thread::spawn(move || {
+            KERNEL_ABI.set(abi);
+            let applied = apply_paths::<KernelRules>(
+                [(Path::new("/"), false)],
+                [writable.as_path()],
+                SpecialReadGrants::default(),
+                RuleOptions {
+                    yama_same_uid_exposed: false,
+                    scope_signals: false,
+                    allow_refer: true,
+                    unenforced_reads: Vec::new(),
+                    writes_everywhere: false,
+                },
+                Vec::new(),
+            )
+            .unwrap();
+            assert_eq!(applied.effective_abi as u32, abi);
+            check();
+        })
+        .join()
+        .unwrap();
+    }
+
     #[test]
-    fn v1_and_v2_cannot_meet_the_mandatory_floor() {
-        let v1 = validate_required_abi(ABI::V1).expect_err("V1 must refuse");
-        assert!(v1.contains("refer rights"));
-        let v2 = validate_required_abi(ABI::V2).expect_err("V2 must refuse");
-        assert!(v2.contains("truncate rights"));
-        validate_required_abi(ABI::V3).expect("V3 meets mandatory floor");
+    fn an_older_kernel_keeps_every_file_outside_the_writable_folder() {
+        use std::io::{Seek, Write};
+        use std::os::unix::fs::OpenOptionsExt;
+        if native_abi().is_none_or(|abi| abi < 3) {
+            return;
+        }
+        for abi in 1..=3 {
+            let temp = tempfile::tempdir().unwrap();
+            let root = temp.path().canonicalize().unwrap();
+            let (inside, outside) = (root.join("inside"), root.join("outside"));
+            for dir in [&inside, &outside] {
+                fs::create_dir_all(dir.join("sub")).unwrap();
+                fs::write(dir.join("kept"), "text").unwrap();
+            }
+            let kept = outside.join("kept");
+            let paths = (inside.clone(), outside.clone());
+            on_kernel(abi, &inside, move || {
+                let (inside, outside) = paths;
+                let kept = outside.join("kept");
+                let name = CString::new(kept.as_os_str().as_bytes()).unwrap();
+                // SAFETY: the name is a C string.
+                assert_eq!(unsafe { libc::truncate(name.as_ptr(), 0) }, -1, "ABI {abi}");
+                for flags in [
+                    libc::O_RDONLY | libc::O_TRUNC,
+                    libc::O_ACCMODE | libc::O_TRUNC,
+                    libc::O_WRONLY | libc::O_TRUNC,
+                ] {
+                    // SAFETY: as above; on success the test fails.
+                    let raw = unsafe { libc::open(name.as_ptr(), flags) };
+                    assert_eq!(raw, -1, "ABI {abi}, flags {flags:#o}");
+                }
+                assert_eq!(fs::read_to_string(&kept).unwrap(), "text");
+                fs::write(outside.join("new"), "x").unwrap_err();
+                fs::remove_file(&kept).unwrap_err();
+                fs::rename(&kept, inside.join("taken")).unwrap_err();
+                fs::hard_link(&kept, inside.join("linked")).unwrap_err();
+
+                // The usual ways to write go on working inside.
+                let own = inside.join("kept");
+                fs::write(&own, "shorter").unwrap();
+                let mut file = fs::OpenOptions::new()
+                    .write(true)
+                    .custom_flags(libc::O_CLOEXEC)
+                    .open(&own)
+                    .unwrap();
+                file.set_len(2).unwrap();
+                file.rewind().unwrap();
+                file.write_all(b"ok").unwrap();
+                assert_eq!(fs::read_to_string(&own).unwrap(), "ok");
+                fs::rename(&own, inside.join("renamed")).unwrap();
+                // V1 refuses a move between two folders. Programs copy then.
+                let moved = fs::rename(inside.join("renamed"), inside.join("sub/moved"));
+                assert_eq!(moved.is_ok(), abi >= 2, "ABI {abi}: {moved:?}");
+                let ran = std::process::Command::new("/bin/sh")
+                    .args(["-c", "echo from-child > \"$1\" && cat \"$1\"", "sh"])
+                    .arg(inside.join("child"))
+                    .output()
+                    .unwrap();
+                assert_eq!(ran.stdout, b"from-child\n", "ABI {abi}: {ran:?}");
+            });
+            assert_eq!(fs::read_to_string(kept).unwrap(), "text", "ABI {abi}");
+        }
+    }
+
+    #[test]
+    fn a_kernel_without_landlock_cannot_meet_the_floor() {
+        validate_required_abi(ABI::Unsupported).unwrap_err();
+        validate_required_abi(ABI::V1).unwrap();
     }
 
     #[test]
