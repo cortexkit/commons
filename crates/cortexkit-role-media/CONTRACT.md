@@ -327,8 +327,9 @@ bias packs and realtime calls. Bounds in characters count Unicode scalar values.
   Release each admission once and never renew after release.
 - [pinned] `media.admission.renewal`: Renew queued jobs/streams before
   admission_valid_until_ms and running work before lease_valid_until_ms. Do
-  not renew unattached token admissions, nor any admission of a `gemini_live`
-  call, which the caller renews (`media.realtime.token_ref`). Renewal mode is renew, latest
+  not renew unattached token admissions. The admission of a `gemini_live` call is
+  renewed by the caller's repeats alone (`media.realtime.token_ref`), never by the
+  provider itself. Renewal mode is renew, latest
   expected_pin, no decision_id, id `<admission_id>/renew/<n>` from 1 kept with
   work. A renewal extends the same account pin, routing's hold on the account
   chosen at admission, so the work keeps that account; observes still use the
@@ -621,8 +622,8 @@ bias packs and realtime calls. Bounds in characters count Unicode scalar values.
   purpose/provider/model/decision, `interaction_id`, expiry, admission id, pin
   id/generation, account_id and credential_id. Key never leaves provider.
   On `gemini_live` the provider stores one vendor call per (principal,
-  call_id): the first token creates it. Every repeat mints a new token, token_ref
-  and admission, and keeps earlier tokens valid until expiry. Every
+  call_id): the first token creates it. Every repeat mints a new token and token_ref,
+  renews the call's admission, and keeps earlier tokens valid until expiry. Every
   repeat, including a caller's retry after it lost the reply and each renewal,
   answers the same `interaction_id` with a new pass for that interaction. A
   provider that cannot tell whether its own vendor create succeeded ends that
@@ -642,8 +643,16 @@ bias packs and realtime calls. Bounds in characters count Unicode scalar values.
   repeat is answered as before. The comparison comes after the members are
   checked, so an unknown purpose stays `unsupported {field: "purpose"}`, and
   before the offer is looked at. `decision_id` and `protocols` may differ, but
-  `protocols` must still offer the call's protocol. On `gemini_live` each repeat
-  is admitted under its own `decision_id`, and `offer_sdp` is ignored. On
+  `protocols` must still offer the call's protocol. On `gemini_live` a call has one
+  admission, because its vendor call runs on one account's key until it ends. A
+  repeat renews that admission (`media.admission.renewal`), before and after
+  call_started, and makes no new one. Its `decision_id` is checked for length and
+  otherwise unused: a call may outlast the ten minutes of its decision. If routing
+  refuses the renewal, or answers another account or credential, the repeat fails
+  with routing_refused and gives no pass; the call and its earlier permission go on
+  unchanged until the pin lapses. A call whose admission lapses before call_started
+  has ended without a record: a later repeat gives call_id_reuse, and the caller
+  starts a new call. `offer_sdp` is ignored. On
   `openai_live` a repeat makes no admission, and another `offer_sdp` ends the
   call (`media.realtime.offer`). On `gemini_live` a repeat after
   call_started answers a fresh pass for the attached interaction, so the caller
@@ -665,7 +674,7 @@ bias packs and realtime calls. Bounds in characters count Unicode scalar values.
   and releases nothing. Success records principal, answer and token admission,
   and sends started on that admission. It starts no renewal: on `gemini_live`
   the caller renews by repeating `realtime.token` (`media.realtime.token_ref`).
-  Unattached admissions lapse without renewals. On
+  Unattached admissions lapse unless a repeat renews them. On
   `openai_live` there is no call_started: the provider attaches the call itself
   when its vendor create succeeds, with the same records and the same started
   event, and renews the admission while it holds the vendor
@@ -677,7 +686,11 @@ bias packs and realtime calls. Bounds in characters count Unicode scalar values.
   on another protocol is refused `invalid_params {field}` and ends nothing. When the provider ends a call itself
   (for example `spend_limit_reached`, see `media.refusal.spend_limit`), the
   call's `ended` event and its ended answer carry `failure` with that terminal
-  failure; a call ended by the caller carries none. Unknown calls return an
+  failure; a call ended by the caller carries none. A restart that ends a running
+  call is such an end by the provider: every later ended answer for that call
+  carries `failure` with code module_restarted. A call_ended that comes before
+  call_started may release the call's admission at once, or leave it to lapse; it
+  writes no record either way. Unknown calls return an
   ended answer without `failure`, write/release nothing and mark ended for at
   least 3,600 seconds, preventing later attach or token. Silence timeout also
   ends recorded calls.

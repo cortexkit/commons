@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.10.8
+
+- The contract says what `mode: "renew"` answers: the pin's own account and
+  credential, or a refusal, never another account. A pause or limit recorded after
+  the admission doesn't refuse it.
+
 ## 0.10.7
 
 - Works with `cortexkit-role-media` 0.2 and 0.3, whose engine types are the same.

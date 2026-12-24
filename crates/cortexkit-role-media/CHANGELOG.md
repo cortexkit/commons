@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.3.1
+
+- A `gemini_live` call has one admission. A repeated `realtime.token` renews it and
+  no longer makes a new one, so the call stays on the account whose key it runs on,
+  and it can last longer than its routing decision.
+- An ended answer after a restart carries `failure` with code `module_restarted`, if
+  the restart ended the call.
+- `call_ended` before `call_started` may release the call's admission at once.
+
 ## 0.3.0
 
 - Breaking: the call protocol `openai_realtime` is gone. Live calls run on

@@ -1344,6 +1344,11 @@ the routing provider allocates (subscription logins).
   it the request is `invalid_request {field: "expected_pin"}`, and a stale
   generation is `pin_generation_conflict`. Any other mode is
   `invalid_request {field: "mode"}`.
+- [pinned] `renew` answers the pin's own account and credential, or refuses. It
+  never answers another one. A pause or limit recorded after the admission doesn't
+  refuse it, because the work already runs there and the vendor decides whether it
+  goes on. A credential that is gone or needs a new sign-in refuses it, and so does
+  a spending limit.
 - [pinned] `initial_input_bytes` (default 0) and `initial_input_estimated`
   (default false): the input's size, so the allocator avoids an account
   whose window cannot take it.
