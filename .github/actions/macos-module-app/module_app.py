@@ -34,6 +34,7 @@ AD_HOC = "ad-hoc"
 VERSION = re.compile(r"\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.+-]+)?")
 TEAM = re.compile(r"[0-9A-Z]{10}")
 SENTENCE_KEY = re.compile(r"NS[A-Za-z]+UsageDescription")
+BONJOUR_TYPE = re.compile(r"_[a-z0-9-]{1,15}\._(?:tcp|udp)")
 SIGNATURE = "Contents/_CodeSignature/CodeResources"
 # Where macOS looks for the notarization ticket that stapler adds.
 TICKET = "Contents/CodeResources"
@@ -45,6 +46,7 @@ class Module(NamedTuple):
     name: str
     identifier: str
     sentences: dict
+    bonjour: list
 
     @property
     def app(self):
@@ -96,11 +98,15 @@ def read_table(text=None):
                 if key in sentences:
                     raise ValueError(f"{identifier} has two sentences for {key}")
                 sentences[key] = sentence
+        # Apple asks an app to name the services that it offers or looks for on the network.
+        bonjour = app.get("bonjour-services", [])
+        if wrong := [kind for kind in bonjour if not BONJOUR_TYPE.fullmatch(kind)]:
+            raise ValueError(f"{identifier}: {wrong[0]!r} isn't a Bonjour type such as _example._tcp")
         for module_id, program in app["modules"].items():
             if module_id in modules or program in programs:
                 raise ValueError(f"{module_id} ({program}) stands in two apps")
             programs.add(program)
-            modules[module_id] = Module(module_id, program, name, identifier, sentences)
+            modules[module_id] = Module(module_id, program, name, identifier, sentences, bonjour)
     # People who read a permission window don't know our internal names.
     internal = re.compile(rf"\b(?:agents?|{'|'.join(map(re.escape, [*modules, *programs]))})\b", re.IGNORECASE)
     for module in modules.values():
@@ -160,6 +166,7 @@ def info_plist(module, version, minimum):
         # The app has no window, so it must not appear in the Dock.
         "LSUIElement": True,
         "LSMinimumSystemVersion": minimum,
+        **({"NSBonjourServices": module.bonjour} if module.bonjour else {}),
         **module.sentences,
     }
 

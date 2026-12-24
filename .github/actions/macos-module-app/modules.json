@@ -83,6 +83,7 @@
       "modules": {
         "callosum": "ck-callosum"
       },
+      "bonjour-services": ["_cortexkit._tcp"],
       "sentences": {
         "Your computers and phones find each other on this network.": [
           "NSLocalNetworkUsageDescription"
