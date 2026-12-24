@@ -97,7 +97,7 @@ Both are Mozilla's list, from the same source. The check uses `webpki-roots`, wh
 There is one feature, `tokio`, and it's off by default. Without it nothing of Tokio is built, and only `connect`, `ConnectOptions` and their stream are missing:
 
 ```toml
-cortexkit-tls = { version = "0.1.1", features = ["tokio"] }
+cortexkit-tls = { version = "0.1.2", features = ["tokio"] }
 ```
 
 ### The rules
@@ -112,6 +112,8 @@ cortexkit-tls = { version = "0.1.1", features = ["tokio"] }
 - **Scripts that choose a proxy (PAC, automatic detection) aren't run.** A kind of connection that has nothing else goes direct, and `status()` says `OnlyScript` for it, even if the other kind has a proxy. Windows has the detection switched on out of the box, so `OnlyScript(Detection)` is normal there.
 
 HTTP proxies (`CONNECT`) and SOCKS5 are supported, and the proxy resolves the names. A proxy that is itself reached over TLS (`https://`) needs a crypto provider, so only `ConnectOptions` with `proxy_tls` can use it; the others refuse it with a clear error. `ProxyError::code()` tells apart that the proxy didn't answer, wants a sign-in (407), refused with a status such as 403, and [the other cases](https://docs.rs/cortexkit-tls/latest/cortexkit_tls/proxy/enum.ProxyErrorCode.html). In every case nothing of yours was sent to the server, so you may repeat a request.
+
+**If you start a program and hand it the proxy** in `ALL_PROXY` or `HTTPS_PROXY`, write the whole address with its scheme, and a SOCKS5 proxy as `socks5://host:port`. Node's `EnvHttpProxyAgent` ends the program when it reads `socks5h://` or an address without a scheme. With `socks5://` the proxy resolves the names there, too.
 
 Don't use it for local services, pinned servers or links between devices.
 
