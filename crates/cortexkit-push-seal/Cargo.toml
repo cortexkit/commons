@@ -19,7 +19,6 @@ publish = false
 hkdf = "0.13"
 sha2 = "0.11"
 hpke = { version = "0.14", default-features = false, features = ["alloc", "getrandom", "x25519", "chacha"] }
-rand_core = "0.9"
 zeroize = { version = "1", default-features = false }
 
 [dev-dependencies]
