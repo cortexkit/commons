@@ -1,0 +1,24 @@
+[package]
+name = "cortexkit-tls"
+version = "0.1.0"
+description = "A rustls certificate check that falls back to the computer's own certificate list when the built-in one doesn't know the issuer."
+keywords = ["rustls", "tls", "certificates", "proxy", "cortexkit"]
+categories = ["network-programming", "authentication"]
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[dependencies]
+# No crypto provider: the caller passes one.
+rustls = { version = "0.23", default-features = false, features = ["std", "tls12"] }
+rustls-native-certs = "0.8"
+tracing = { version = "0.1", default-features = false, features = ["std"] }
+# Two forms of one list by Mozilla. Always move both to the same version; a test
+# compares them.
+webpki-root-certs = "1.0.12"
+webpki-roots = "1.0.12"
+
+[dev-dependencies]
+rcgen = { version = "0.14", default-features = false, features = ["crypto", "pem", "ring"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
