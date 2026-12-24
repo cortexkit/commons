@@ -523,7 +523,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a86b567e4c83743a1dbb16fb47b5a5963d1137701e75f7698a65ec964318ca8d"
 dependencies = [
  "aft-secret-rules",
- "cortexkit-fleet-records 0.2.3 (registry+https://github.com/rust-lang/crates.io-index)",
+ "cortexkit-fleet-records 0.2.3",
  "hex",
  "serde",
  "serde_jcs",
@@ -854,7 +854,7 @@ version = "0.2.0"
 dependencies = [
  "base64 0.22.1",
  "cingulate-grant",
- "cortexkit-fleet-records 0.2.3",
+ "cortexkit-fleet-records 0.2.4",
  "ed25519-dalek",
  "p256",
  "serde",
@@ -864,7 +864,9 @@ dependencies = [
 
 [[package]]
 name = "cortexkit-fleet-records"
-version = "0.2.4"
+version = "0.2.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3d6ca9e45ae8d9a56b2378f61fe914a3de1c6e8017714a0b1353527f5382424a"
 dependencies = [
  "base64 0.22.1",
  "ed25519-dalek",
@@ -878,9 +880,7 @@ dependencies = [
 
 [[package]]
 name = "cortexkit-fleet-records"
-version = "0.2.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3d6ca9e45ae8d9a56b2378f61fe914a3de1c6e8017714a0b1353527f5382424a"
+version = "0.2.4"
 dependencies = [
  "base64 0.22.1",
  "ed25519-dalek",
