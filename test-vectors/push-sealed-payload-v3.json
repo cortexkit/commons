@@ -1,0 +1,258 @@
+{
+  "corpus_meta": {
+    "aad": "0x03 || key_id",
+    "envelope_version": 3,
+    "hpke_mode": 3,
+    "info_utf8": "cortexkit-push-seal/v3/auth-psk",
+    "key_id_derivation": "first 8 bytes of SHA-256(sender public key)",
+    "key_provenance": "lab: every private key, root and fingerprint is one repeated byte and must never be used outside tests",
+    "layout": "0x03 || key_id (8) || enc (32) || ciphertext (text length + 16)",
+    "producer": "cortexkit-push-seal examples/gen-vectors.rs",
+    "psk_derivation": "HKDF-SHA256(salt = empty, ikm = root, info = \"ck-push-psk-v1\" || fingerprint, 32 bytes)",
+    "psk_id_derivation": "first 8 bytes of SHA-256(\"ck-push-psk-id-v1\" || psk)",
+    "suite": {
+      "aead_id": 3,
+      "kdf_id": 1,
+      "kem_id": 32
+    },
+    "vector_set_version": 1
+  },
+  "keys": {
+    "computer_sender": {
+      "key_id_hex": "d19bf3f082782c87",
+      "pk_hex": "7b4e909bbe7ffe44c465a220037d608ee35897d31ef972f07f74892cb0f73f13",
+      "sk_hex": "1111111111111111111111111111111111111111111111111111111111111111"
+    },
+    "other_sender": {
+      "key_id_hex": "19bd195f8fa9ecb9",
+      "pk_hex": "7b0d47d93427f8311160781c7c733fd89f88970aef490d8aa0ee19a4cb8a1b14",
+      "sk_hex": "3333333333333333333333333333333333333333333333333333333333333333"
+    },
+    "phone_recipient": {
+      "pk_hex": "0faa684ed28867b97f4a6a2dee5df8ce974e76b7018e3f22a1c4cf2678570f20",
+      "sk_hex": "2222222222222222222222222222222222222222222222222222222222222222"
+    }
+  },
+  "must_not_open": [
+    {
+      "envelope_hex": "03d19bf3f082782c87421bc8db0eb57c314d611590eb9d8f399c36fcb0e3f0c4e42538850f0c2fa01d81473f068e6a4b64874b05c51cd2ed0ffb68d251544c8904f300a247094d8a11d252ed",
+      "error": "Aead",
+      "expected_sender_pubkey_hex": "7b4e909bbe7ffe44c465a220037d608ee35897d31ef972f07f74892cb0f73f13",
+      "name": "another-secret",
+      "note": "a correct envelope, opened with the secret of another root",
+      "observed": null,
+      "open_as": "auth-psk",
+      "psk_hex": "7d4baf116f5f741b520d6f75147633ba601a05e3aac6f1b36f95ecd3579aeaba",
+      "psk_id_hex": "4056777d85054d72",
+      "wire_code": "malformed"
+    },
+    {
+      "envelope_hex": "03d19bf3f082782c8747865d249dfe144308d7f32ae546e1aa83a56aaf56972438224b5e55e0594f0130747d0f5ddd0b69d5222587272cfaed96256d0b573339106ca3d0330ffa3689fdb71b",
+      "error": "Aead",
+      "expected_sender_pubkey_hex": "7b4e909bbe7ffe44c465a220037d608ee35897d31ef972f07f74892cb0f73f13",
+      "name": "sealed-with-wrong-psk-id",
+      "note": "sealed with the right psk but the other secret's psk_id; opened with the right pair",
+      "observed": null,
+      "open_as": "auth-psk",
+      "psk_hex": "0baa65c5bca15aa70c7c7b0bb2be0ece5d76ac1b37308b4f00f3b707b5f77491",
+      "psk_id_hex": "c90b8155da799aa7",
+      "wire_code": "malformed"
+    },
+    {
+      "envelope_hex": "0319bd195f8fa9ecb9c0205c1d1f82b96f9c6867daab9bb8ca4d0d448e88913e5549d9302c5d5fd25cbb3b55df61b1367582e08d1cb155354dd94a6d3115cfaee14672d1c68f4cb1c13447d1",
+      "error": "KeyIdMismatch",
+      "expected_sender_pubkey_hex": "7b4e909bbe7ffe44c465a220037d608ee35897d31ef972f07f74892cb0f73f13",
+      "name": "another-sender-key",
+      "note": "sealed by other_sender; its key_id is refused before anything is opened",
+      "observed": "19bd195f8fa9ecb9",
+      "open_as": "auth-psk",
+      "psk_hex": "0baa65c5bca15aa70c7c7b0bb2be0ece5d76ac1b37308b4f00f3b707b5f77491",
+      "psk_id_hex": "c90b8155da799aa7",
+      "wire_code": "key_id_mismatch"
+    },
+    {
+      "envelope_hex": "03d19bf3f082782c87c0205c1d1f82b96f9c6867daab9bb8ca4d0d448e88913e5549d9302c5d5fd25cbb3b55df61b1367582e08d1cb155354dd94a6d3115cfaee14672d1c68f4cb1c13447d1",
+      "error": "Aead",
+      "expected_sender_pubkey_hex": "7b4e909bbe7ffe44c465a220037d608ee35897d31ef972f07f74892cb0f73f13",
+      "name": "another-sender-key-with-forged-key-id",
+      "note": "sealed by other_sender, then given computer_sender's key_id",
+      "observed": null,
+      "open_as": "auth-psk",
+      "psk_hex": "0baa65c5bca15aa70c7c7b0bb2be0ece5d76ac1b37308b4f00f3b707b5f77491",
+      "psk_id_hex": "c90b8155da799aa7",
+      "wire_code": "malformed"
+    },
+    {
+      "envelope_hex": "03d19bf3f082782c879bde637c37c308db51543f4f4b077dc3f794442803e008f3e01f05e6a53ebc0a2d28e2d2b4250fefae686f3260b83a77f58ebf091455cf1da49840f95565493a30b98d",
+      "error": "Aead",
+      "expected_sender_pubkey_hex": "7b4e909bbe7ffe44c465a220037d608ee35897d31ef972f07f74892cb0f73f13",
+      "name": "sealed-with-changed-aad",
+      "note": "the envelope starts with the right version and key_id, but was sealed over an aad whose last bit differs",
+      "observed": null,
+      "open_as": "auth-psk",
+      "psk_hex": "0baa65c5bca15aa70c7c7b0bb2be0ece5d76ac1b37308b4f00f3b707b5f77491",
+      "psk_id_hex": "c90b8155da799aa7",
+      "wire_code": "malformed"
+    },
+    {
+      "envelope_hex": "03d19bf3f082782c8772e6ce676f6837a8499f4767780b5ef36848dc20acab3703389376e049747961cbb9bd4abe1df07a618621f3cfd8c3bc358aff2e861c192da9ea62957518f747e7f1d3",
+      "error": "Aead",
+      "expected_sender_pubkey_hex": "7b4e909bbe7ffe44c465a220037d608ee35897d31ef972f07f74892cb0f73f13",
+      "name": "sealed-with-v2-info",
+      "note": "AuthPSK mode with version 2's info",
+      "observed": null,
+      "open_as": "auth-psk",
+      "psk_hex": "0baa65c5bca15aa70c7c7b0bb2be0ece5d76ac1b37308b4f00f3b707b5f77491",
+      "psk_id_hex": "c90b8155da799aa7",
+      "wire_code": "malformed"
+    },
+    {
+      "envelope_hex": "03d19bf3f082782c879e1dde509a1d0a09a60a1dd5299975fd603c5cc06f861d3e4eb8f0895bd2ca7be4b02ac2a3d1e966ed37712459e3f4d9fdd5265a2dea60a01c15923c42e214237a9f1b",
+      "error": "Aead",
+      "expected_sender_pubkey_hex": "7b4e909bbe7ffe44c465a220037d608ee35897d31ef972f07f74892cb0f73f13",
+      "name": "sealed-in-auth-mode-without-secret",
+      "note": "version 3's info and aad, but HPKE Auth mode and no psk",
+      "observed": null,
+      "open_as": "auth-psk",
+      "psk_hex": "0baa65c5bca15aa70c7c7b0bb2be0ece5d76ac1b37308b4f00f3b707b5f77491",
+      "psk_id_hex": "c90b8155da799aa7",
+      "wire_code": "malformed"
+    },
+    {
+      "envelope_hex": "02d19bf3f082782c87421bc8db0eb57c314d611590eb9d8f399c36fcb0e3f0c4e42538850f0c2fa01d81473f068e6a4b64874b05c51cd2ed0ffb68d251544c8904f300a247094d8a11d252ed",
+      "error": "ModeMismatch",
+      "expected_sender_pubkey_hex": "7b4e909bbe7ffe44c465a220037d608ee35897d31ef972f07f74892cb0f73f13",
+      "name": "v3-envelope-with-version-byte-2-opened-as-v3",
+      "note": "the version 3 open call makes no attempt to open it",
+      "observed": 2,
+      "open_as": "auth-psk",
+      "psk_hex": "0baa65c5bca15aa70c7c7b0bb2be0ece5d76ac1b37308b4f00f3b707b5f77491",
+      "psk_id_hex": "c90b8155da799aa7",
+      "wire_code": "mode_mismatch"
+    },
+    {
+      "envelope_hex": "02d19bf3f082782c87421bc8db0eb57c314d611590eb9d8f399c36fcb0e3f0c4e42538850f0c2fa01d81473f068e6a4b64874b05c51cd2ed0ffb68d251544c8904f300a247094d8a11d252ed",
+      "error": "Aead",
+      "expected_sender_pubkey_hex": "7b4e909bbe7ffe44c465a220037d608ee35897d31ef972f07f74892cb0f73f13",
+      "name": "v3-envelope-with-version-byte-2-opened-as-v2",
+      "note": "the version 2 open call accepts the version byte and fails on the tag",
+      "observed": null,
+      "open_as": "auth",
+      "psk_hex": null,
+      "psk_id_hex": null,
+      "wire_code": "malformed"
+    },
+    {
+      "envelope_hex": "03d19bf3f082782c87635094c93b63015dada31cd7b31de9427c4fbf39014e0ac4c820fcc6b5f6f22c6401b040d6e6be29c637d1fa52ee04b1bc280dd21c1ef4d28bf140e83d9d3f857d78f1",
+      "error": "Aead",
+      "expected_sender_pubkey_hex": "7b4e909bbe7ffe44c465a220037d608ee35897d31ef972f07f74892cb0f73f13",
+      "name": "v2-envelope-with-version-byte-3-opened-as-v3",
+      "note": "the version 3 open call accepts the version byte and fails on the tag",
+      "observed": null,
+      "open_as": "auth-psk",
+      "psk_hex": "0baa65c5bca15aa70c7c7b0bb2be0ece5d76ac1b37308b4f00f3b707b5f77491",
+      "psk_id_hex": "c90b8155da799aa7",
+      "wire_code": "malformed"
+    },
+    {
+      "envelope_hex": "03d19bf3f082782c87635094c93b63015dada31cd7b31de9427c4fbf39014e0ac4c820fcc6b5f6f22c6401b040d6e6be29c637d1fa52ee04b1bc280dd21c1ef4d28bf140e83d9d3f857d78f1",
+      "error": "ModeMismatch",
+      "expected_sender_pubkey_hex": "7b4e909bbe7ffe44c465a220037d608ee35897d31ef972f07f74892cb0f73f13",
+      "name": "v2-envelope-with-version-byte-3-opened-as-v2",
+      "note": "the version 2 open call says that this is a version 3 envelope",
+      "observed": 3,
+      "open_as": "auth",
+      "psk_hex": null,
+      "psk_id_hex": null,
+      "wire_code": "mode_mismatch"
+    },
+    {
+      "envelope_hex": "03d19bf3f082782c87421bc8db0eb57c314d611590eb9d8f399c36fcb0e3f0c4e42538850f0c2fa0",
+      "error": "Malformed",
+      "expected_sender_pubkey_hex": "7b4e909bbe7ffe44c465a220037d608ee35897d31ef972f07f74892cb0f73f13",
+      "name": "cut-inside-enc",
+      "note": "one byte shorter than version, key_id and enc; observed is the length",
+      "observed": 40,
+      "open_as": "auth-psk",
+      "psk_hex": "0baa65c5bca15aa70c7c7b0bb2be0ece5d76ac1b37308b4f00f3b707b5f77491",
+      "psk_id_hex": "c90b8155da799aa7",
+      "wire_code": "malformed"
+    },
+    {
+      "envelope_hex": "03d19bf3f082782c87421bc8db0eb57c314d611590eb9d8f399c36fcb0e3f0c4e42538850f0c2fa01d81473f068e6a4b64874b05c51cd2ed0ffb68d251544c8904f300a247094d8a11d252",
+      "error": "Aead",
+      "expected_sender_pubkey_hex": "7b4e909bbe7ffe44c465a220037d608ee35897d31ef972f07f74892cb0f73f13",
+      "name": "cut-inside-ciphertext",
+      "note": "the last byte of the tag is missing",
+      "observed": null,
+      "open_as": "auth-psk",
+      "psk_hex": "0baa65c5bca15aa70c7c7b0bb2be0ece5d76ac1b37308b4f00f3b707b5f77491",
+      "psk_id_hex": "c90b8155da799aa7",
+      "wire_code": "malformed"
+    }
+  ],
+  "opens": [
+    {
+      "aad_hex": "03d19bf3f082782c87",
+      "ciphertext_hex": "0571e44488d0f8ac70be067129de36d88e497fdb1dcf3772466a3a7446290a385dc75ee7",
+      "enc_hex": "ec4e18fb02155c8cce441d37fd1a8c43b5f93db3f446efe6e5fc76c97a038d47",
+      "envelope_hex": "03d19bf3f082782c87ec4e18fb02155c8cce441d37fd1a8c43b5f93db3f446efe6e5fc76c97a038d470571e44488d0f8ac70be067129de36d88e497fdb1dcf3772466a3a7446290a385dc75ee7",
+      "expected_sender_pubkey_hex": "7b4e909bbe7ffe44c465a220037d608ee35897d31ef972f07f74892cb0f73f13",
+      "info_hex": "636f727465786b69742d707573682d7365616c2f76332f617574682d70736b",
+      "name": "short",
+      "psk_hex": "0baa65c5bca15aa70c7c7b0bb2be0ece5d76ac1b37308b4f00f3b707b5f77491",
+      "psk_id_hex": "c90b8155da799aa7",
+      "text_utf8": "Your build finished."
+    },
+    {
+      "aad_hex": "03d19bf3f082782c87",
+      "ciphertext_hex": "007c951a6f179bbd0d89f1db54b1c161",
+      "enc_hex": "cafe4f6573d6f8a7c963b7ce27e1f791fe106a40f96efd4ccc33320b677f7d7f",
+      "envelope_hex": "03d19bf3f082782c87cafe4f6573d6f8a7c963b7ce27e1f791fe106a40f96efd4ccc33320b677f7d7f007c951a6f179bbd0d89f1db54b1c161",
+      "expected_sender_pubkey_hex": "7b4e909bbe7ffe44c465a220037d608ee35897d31ef972f07f74892cb0f73f13",
+      "info_hex": "636f727465786b69742d707573682d7365616c2f76332f617574682d70736b",
+      "name": "empty",
+      "psk_hex": "0baa65c5bca15aa70c7c7b0bb2be0ece5d76ac1b37308b4f00f3b707b5f77491",
+      "psk_id_hex": "c90b8155da799aa7",
+      "text_utf8": ""
+    },
+    {
+      "aad_hex": "03d19bf3f082782c87",
+      "ciphertext_hex": "744cbe2cdcacfec711bb8f128ff39e9b833de570002d1f1c7cacdd26baf088900af02de9bc0ffedf46dda1f9982dc2c9e6ffcb1517cd30e6893cc0ea20c389a1c867e5931403a2db3c7b740248f01174d3",
+      "enc_hex": "28fe7464a7d477f39da1647cc8ed83e4b16ad2f344db2347d33302465b735e77",
+      "envelope_hex": "03d19bf3f082782c8728fe7464a7d477f39da1647cc8ed83e4b16ad2f344db2347d33302465b735e77744cbe2cdcacfec711bb8f128ff39e9b833de570002d1f1c7cacdd26baf088900af02de9bc0ffedf46dda1f9982dc2c9e6ffcb1517cd30e6893cc0ea20c389a1c867e5931403a2db3c7b740248f01174d3",
+      "expected_sender_pubkey_hex": "7b4e909bbe7ffe44c465a220037d608ee35897d31ef972f07f74892cb0f73f13",
+      "info_hex": "636f727465786b69742d707573682d7365616c2f76332f617574682d70736b",
+      "name": "non-ascii",
+      "psk_hex": "0baa65c5bca15aa70c7c7b0bb2be0ece5d76ac1b37308b4f00f3b707b5f77491",
+      "psk_id_hex": "c90b8155da799aa7",
+      "text_utf8": "Größe geändert — onay bekleniyor, 承認が必要です 🔔"
+    },
+    {
+      "aad_hex": "03d19bf3f082782c87",
+      "ciphertext_hex": "b609cf6e48bb5be0a24efefbcf8d20375e2525b01042e45a85e764bb81e2b6a1b1b9b73e1cdc4120c29b698895db26c7d7ae38476ec1b6ce4305622d808847e50268a234891934def7199db80804aec36d12c5dc975bfee076e05324d401af55dac54fd05d59b11ccbb74f74d4991d2cf1746f59b29bffafdc4844130f616542ab0408a1af7ebcdd80443491f5a331a50a7b26ea500c9aea5da67f9af3757bce23cf4fd288609f0913ec203c314992449dccbd7b89afe2b4e4820201cae698d362431aa04f71134cf10471cb1cd9bde0afc5135c4807639477342332d78ef62e3107acf89360566ef6debfc90175c67ab52c42b6a0e9ae6754cff61d1f0f7fddfc1a675c670eabd0e74727303f3d14718567f9ec315ad264699b57d8cb9c76d21d9729ca9faf390df710d0d6dea179a919f7683474aa754315245e0a1c102a5a6b2bb36923e35a7814eac23017742a615f3f19db66e608ecc0648841b74872c854a2cabd8b69a2f3de48b9f9317493c5b6562be9148a840e78aed8f9b88fe60deb0f4f2c3310660a949c52ffe70889cd7291b44cabe6fbde7c806c2f165a1fb7661b1ebc6b04ee0d37c5477c10f31a1c03b17a401a5347137e31a7a1c885ede0da9d0e792c68fcf307688caa3cb4858925ab3056d1d31ed958ea5fae4a11bc3cc0c062a8ee57eebb58b5e4dce0a8d68ec436ba23458efacca64e3d6d8cbcde682e844145a07355657114e954a4110f042412b5304bf589fbcd1ece8712d155d3c333295592c92da2ff675d3383de31e6164ff049eb8c2dda5cbc0a7573e7166810f3c255cd864796fc1b3edf61f418fe0dac7d6cda54bfe42aeeafb202009ed9bb29dd290c4c065d4cfd9dbeef764531d88cdbc3d9fd09a36e226f308b6fa693e9e52cf0d77bd8c12587409ae752400f45ddea14fb604dd241f1395a2e77fe3311185fe42f3fbf5972f16b72ff156434b9407d22c228928a9fa55102fbc5a3e294f3a282ef5104c8ec51dd740f8d1d0d17f5feaae0aba212ba6035270ca8d843965bd65b24b0930fd2cdb41c290dcc898500b37a382fcc5d729d9f59616be4fe7d39e4d7772ad778cf0336dec1e48fc9405586321a761a7288619c5ddfce55b787d48c573c8943f13e4c875ff656ad404b08e75ca3828c25c4fe9c8b2b35a611165c7bd41677b77da8721fc684334a66858f068d55d481e119f98b621302e63d6b98c98e6746afe1972ba80d56ba85ec9eb56c20574e71cb31d015be9d3fda53ce4d4f85236dfe37570624828079ef6ab7e8742257e28e07d470bed888013e08e451ace257933d15dc5b745e7d893bfc71169112535b0ab2b09abe0893097a062c4933b72a5cb1e3b3389393c4d5c8cf4ed495653a3bb1e9502776855a741bd3491a0329d706b85eb52225325f9747babab5cf1d84afec30c401a42071c337b9ceb5df1d6fca71c3019df51d2d1b39f4ced3f1d68e9d120f7cb5d7c4a57dad53fdf38f309e6a8b0a74a929bce9f9234929b7a78a5ff3094e1a55738d16edcce9437a4d57f26f19af8dfba08715229088da28c9fbd427afcfdd1bdbc3649563f7e3a3712d538414b0b35b44469e550f8811f755a83024512ce502fe1fa10b723fabbb5227fc42562f890ba181bb4b12afc9b26a491a3e4aa7eb63bb7d53a828510a840c043851dcc6e36cbd2dcff4b1b26a98009cc16456a49bd5a11aeb3329f2a7443e7fdc6fb31835820dd15ee5a1fee9b75e1595608c7aaa7e3ca55710d155f0a1e03a3c34cb4d3e82623fafab374b3d70ce01c8d877fa33d8cbb19d2d9f403a22f95408d226d02802d25d52a8233167f02239a4b4b1aedd4bff82b44c0c4100fb9cd9c48ed8040be8138a0fd6018c319e935b1c77c005a93365615a3f942ca8e52406e92bdddbd5c0fdc82a781d3e229684fe5e87a135ce82d1fe7675f46c761e34e68994228422daa20c45d02cc1ba0a32507c60999dc481f160f57391afd9f363a4f4ed02f13ecccdc65df85447b0b605bd6b1b0b0e3c1df64f6003a8b7ba92510eb38ddd0eada48d47ee001ad525bd226e3cd3e9d705392d8697f76d417c44e756f6549c47f2841b6649de242ad2397ecdfddd89c0cf8788fa2a6101590aa7ffb60d583e622934ddf8039e2509cc4badce923ba9920eaa3744ecb897a50c09779afac02e936e2ac473574f0ceaa5998d73747e9bed012a4f8bec7177b42cf2ff4bbebb842fbf9f1b12cf53d387ae52df37028a0c1e58930f809f613a2934b3ccb7154e87da1bec4a153157f70a96bf78d69599eb8ab97b5b22c4405b5787e5b736eeaf1891bf19ab74d8f7a51b6760c7082e8a944e6d46e32d2129a9b3e7a955e80d1869cd97f1437010994e7b4f6a5445d17f72f4f115410db4e842d872d4bd23af4b504511901857aa8628cc01cc86bc35a3e07aa8ddf0671b3546c087858bb7f59b2fd48967c9dd25c9a26afe4df4f7505a277f9d518c7db0c93aca9206574f31990444ca49450c0f523a5ece66b0cc725f92b3886ad905496eb7deee31b94e48cb0454151375decaf888af32148debc9f567533d5e344b316fef04c5b3dec8e36c3713bcc57e91c8ed83305e0f15287020c22d85235771d15a785ba6bbd294d408f0521b6512f7193296c7e14f818c180bfd765a2f1c6bf5eef7936fe12a26e9421e865d49f108e57f89e64b82a2afc51e7a2c8123aaaa65cf238fb021f8a89a83aea5c31563478c03d52ff6514ec095972ae1e40734823343be30542489c7867725b4f2498345593b0784122eabbafb4b893cf7b56e67e51a84d8aecf147154c44309c93c8c8014007550f12ea7ec6fedd496ab008617d420c49bcb6c427f4874e0d4c47abb368f10f2d65467504dce392b7e496069a7f27ae3be35393bc840d06c4c6311295eb3b33bd7",
+      "enc_hex": "6df3f09d7e1d02a3792be87f9b7f1dc766d031fa71e7c5b5880537d85f4c6248",
+      "envelope_hex": "03d19bf3f082782c876df3f09d7e1d02a3792be87f9b7f1dc766d031fa71e7c5b5880537d85f4c6248b609cf6e48bb5be0a24efefbcf8d20375e2525b01042e45a85e764bb81e2b6a1b1b9b73e1cdc4120c29b698895db26c7d7ae38476ec1b6ce4305622d808847e50268a234891934def7199db80804aec36d12c5dc975bfee076e05324d401af55dac54fd05d59b11ccbb74f74d4991d2cf1746f59b29bffafdc4844130f616542ab0408a1af7ebcdd80443491f5a331a50a7b26ea500c9aea5da67f9af3757bce23cf4fd288609f0913ec203c314992449dccbd7b89afe2b4e4820201cae698d362431aa04f71134cf10471cb1cd9bde0afc5135c4807639477342332d78ef62e3107acf89360566ef6debfc90175c67ab52c42b6a0e9ae6754cff61d1f0f7fddfc1a675c670eabd0e74727303f3d14718567f9ec315ad264699b57d8cb9c76d21d9729ca9faf390df710d0d6dea179a919f7683474aa754315245e0a1c102a5a6b2bb36923e35a7814eac23017742a615f3f19db66e608ecc0648841b74872c854a2cabd8b69a2f3de48b9f9317493c5b6562be9148a840e78aed8f9b88fe60deb0f4f2c3310660a949c52ffe70889cd7291b44cabe6fbde7c806c2f165a1fb7661b1ebc6b04ee0d37c5477c10f31a1c03b17a401a5347137e31a7a1c885ede0da9d0e792c68fcf307688caa3cb4858925ab3056d1d31ed958ea5fae4a11bc3cc0c062a8ee57eebb58b5e4dce0a8d68ec436ba23458efacca64e3d6d8cbcde682e844145a07355657114e954a4110f042412b5304bf589fbcd1ece8712d155d3c333295592c92da2ff675d3383de31e6164ff049eb8c2dda5cbc0a7573e7166810f3c255cd864796fc1b3edf61f418fe0dac7d6cda54bfe42aeeafb202009ed9bb29dd290c4c065d4cfd9dbeef764531d88cdbc3d9fd09a36e226f308b6fa693e9e52cf0d77bd8c12587409ae752400f45ddea14fb604dd241f1395a2e77fe3311185fe42f3fbf5972f16b72ff156434b9407d22c228928a9fa55102fbc5a3e294f3a282ef5104c8ec51dd740f8d1d0d17f5feaae0aba212ba6035270ca8d843965bd65b24b0930fd2cdb41c290dcc898500b37a382fcc5d729d9f59616be4fe7d39e4d7772ad778cf0336dec1e48fc9405586321a761a7288619c5ddfce55b787d48c573c8943f13e4c875ff656ad404b08e75ca3828c25c4fe9c8b2b35a611165c7bd41677b77da8721fc684334a66858f068d55d481e119f98b621302e63d6b98c98e6746afe1972ba80d56ba85ec9eb56c20574e71cb31d015be9d3fda53ce4d4f85236dfe37570624828079ef6ab7e8742257e28e07d470bed888013e08e451ace257933d15dc5b745e7d893bfc71169112535b0ab2b09abe0893097a062c4933b72a5cb1e3b3389393c4d5c8cf4ed495653a3bb1e9502776855a741bd3491a0329d706b85eb52225325f9747babab5cf1d84afec30c401a42071c337b9ceb5df1d6fca71c3019df51d2d1b39f4ced3f1d68e9d120f7cb5d7c4a57dad53fdf38f309e6a8b0a74a929bce9f9234929b7a78a5ff3094e1a55738d16edcce9437a4d57f26f19af8dfba08715229088da28c9fbd427afcfdd1bdbc3649563f7e3a3712d538414b0b35b44469e550f8811f755a83024512ce502fe1fa10b723fabbb5227fc42562f890ba181bb4b12afc9b26a491a3e4aa7eb63bb7d53a828510a840c043851dcc6e36cbd2dcff4b1b26a98009cc16456a49bd5a11aeb3329f2a7443e7fdc6fb31835820dd15ee5a1fee9b75e1595608c7aaa7e3ca55710d155f0a1e03a3c34cb4d3e82623fafab374b3d70ce01c8d877fa33d8cbb19d2d9f403a22f95408d226d02802d25d52a8233167f02239a4b4b1aedd4bff82b44c0c4100fb9cd9c48ed8040be8138a0fd6018c319e935b1c77c005a93365615a3f942ca8e52406e92bdddbd5c0fdc82a781d3e229684fe5e87a135ce82d1fe7675f46c761e34e68994228422daa20c45d02cc1ba0a32507c60999dc481f160f57391afd9f363a4f4ed02f13ecccdc65df85447b0b605bd6b1b0b0e3c1df64f6003a8b7ba92510eb38ddd0eada48d47ee001ad525bd226e3cd3e9d705392d8697f76d417c44e756f6549c47f2841b6649de242ad2397ecdfddd89c0cf8788fa2a6101590aa7ffb60d583e622934ddf8039e2509cc4badce923ba9920eaa3744ecb897a50c09779afac02e936e2ac473574f0ceaa5998d73747e9bed012a4f8bec7177b42cf2ff4bbebb842fbf9f1b12cf53d387ae52df37028a0c1e58930f809f613a2934b3ccb7154e87da1bec4a153157f70a96bf78d69599eb8ab97b5b22c4405b5787e5b736eeaf1891bf19ab74d8f7a51b6760c7082e8a944e6d46e32d2129a9b3e7a955e80d1869cd97f1437010994e7b4f6a5445d17f72f4f115410db4e842d872d4bd23af4b504511901857aa8628cc01cc86bc35a3e07aa8ddf0671b3546c087858bb7f59b2fd48967c9dd25c9a26afe4df4f7505a277f9d518c7db0c93aca9206574f31990444ca49450c0f523a5ece66b0cc725f92b3886ad905496eb7deee31b94e48cb0454151375decaf888af32148debc9f567533d5e344b316fef04c5b3dec8e36c3713bcc57e91c8ed83305e0f15287020c22d85235771d15a785ba6bbd294d408f0521b6512f7193296c7e14f818c180bfd765a2f1c6bf5eef7936fe12a26e9421e865d49f108e57f89e64b82a2afc51e7a2c8123aaaa65cf238fb021f8a89a83aea5c31563478c03d52ff6514ec095972ae1e40734823343be30542489c7867725b4f2498345593b0784122eabbafb4b893cf7b56e67e51a84d8aecf147154c44309c93c8c8014007550f12ea7ec6fedd496ab008617d420c49bcb6c427f4874e0d4c47abb368f10f2d65467504dce392b7e496069a7f27ae3be35393bc840d06c4c6311295eb3b33bd7",
+      "expected_sender_pubkey_hex": "7b4e909bbe7ffe44c465a220037d608ee35897d31ef972f07f74892cb0f73f13",
+      "info_hex": "636f727465786b69742d707573682d7365616c2f76332f617574682d70736b",
+      "name": "at-limit",
+      "psk_hex": "0baa65c5bca15aa70c7c7b0bb2be0ece5d76ac1b37308b4f00f3b707b5f77491",
+      "psk_id_hex": "c90b8155da799aa7",
+      "text_utf8": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+    }
+  ],
+  "secrets": {
+    "other": {
+      "fingerprint_hex": "55555555555555555555555555555555",
+      "psk_hex": "7d4baf116f5f741b520d6f75147633ba601a05e3aac6f1b36f95ecd3579aeaba",
+      "psk_id_hex": "4056777d85054d72",
+      "root_hex": "6666666666666666666666666666666666666666666666666666666666666666"
+    },
+    "phone": {
+      "fingerprint_hex": "55555555555555555555555555555555",
+      "psk_hex": "0baa65c5bca15aa70c7c7b0bb2be0ece5d76ac1b37308b4f00f3b707b5f77491",
+      "psk_id_hex": "c90b8155da799aa7",
+      "root_hex": "4444444444444444444444444444444444444444444444444444444444444444"
+    }
+  }
+}
