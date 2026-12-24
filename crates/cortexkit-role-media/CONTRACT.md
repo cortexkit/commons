@@ -71,8 +71,9 @@ bias packs and realtime calls. Bounds in characters count Unicode scalar values.
   so the budget owner matches priced spend to the hold without reading caller ids.
 - [pinned] `media.wire.extension`: Groups, engine kind, latency class, bias unit,
   job status, refusal class, charge basis, authentication method, measurement
-  unit and role, realtime watch type and tool, and front-unavailable reason are
-  open enums: unknown strings decode and re-encode unchanged. Other enums are closed. Request objects reject
+  unit and role, call protocol, realtime purpose, realtime watch type and tool,
+  and front-unavailable reason are open enums: unknown strings decode and
+  re-encode unchanged. Other enums are closed. Request objects reject
   unknown fields. New optional members are sent only to providers declaring the
   group defining them. Times are epoch milliseconds (`_at_ms`) or durations
   (`_ms`, `_s`) on the provider's clock. Provider keys never appear on the wire.
@@ -128,9 +129,7 @@ bias packs and realtime calls. Bounds in characters count Unicode scalar values.
   must not declare such a pair until the router it relies on runs routing 0.7.12
   or later.
 - [pinned] `media.engine.matching`: Submit matches its job kind; streams match
-  stream_transcribe; tokens match only realtime. A transcription model serving
-  dictation tokens is also declared as a realtime-kind engine. The same provider
-  and model may be declared once per kind; duplicate_engine keys on
+  stream_transcribe; tokens match only realtime. The same provider and model may be declared once per kind; duplicate_engine keys on
   `(kind, provider, model)`. MIME type/subtype compare ignoring
   case and every declared parameter must equal the request's parameter. PCM
   declares parameters, for example `audio/L16;rate=16000;channels=1`.
@@ -286,10 +285,10 @@ bias packs and realtime calls. Bounds in characters count Unicode scalar values.
   media rule; a caller's own check only spares the person a refusal. When the
   rule of the kind is local_only and the engine that would run is remote, refuse
   `privacy_local_only` (permanent, no members). The kind is the job's own for
-  `media.submit`, stream_transcribe for `media.stream_transcribe` and for
-  `realtime.token` with purpose dictation, and realtime for `realtime.token`
-  with purpose voice_front. The refusal comes after unknown_agent,
-  call_id_reuse, invalid members, an unsupported model and protocol_unsupported,
+  `media.submit`, stream_transcribe for `media.stream_transcribe` and realtime
+  for `realtime.token`. The refusal comes after unknown_agent,
+  call_id_reuse, invalid members, an unsupported purpose or model and
+  protocol_unsupported,
   so nobody learns the settings of a person whose agent they may not use, and
   before any routing admission, spend check, credential read, vendor call or
   stored row. It doesn't consume call_id. A repeat of a job that was accepted
@@ -316,7 +315,8 @@ bias packs and realtime calls. Bounds in characters count Unicode scalar values.
   Release each admission once and never renew after release.
 - [pinned] `media.admission.renewal`: Renew queued jobs/streams before
   admission_valid_until_ms and running work before lease_valid_until_ms. Do
-  not renew unattached token admissions. Renewal mode is renew, latest
+  not renew unattached token admissions, nor any admission of a `gemini_live`
+  call, which the caller renews (`media.realtime.token_ref`). Renewal mode is renew, latest
   expected_pin, no decision_id, id `<admission_id>/renew/<n>` from 1 kept with
   work. A renewal extends the same account pin, routing's hold on the account
   chosen at admission, so the work keeps that account; observes still use the
@@ -346,9 +346,9 @@ bias packs and realtime calls. Bounds in characters count Unicode scalar values.
 
 ## Usage and feed
 
-- [pinned] `media.usage.attempt`: Each remote job attempt, stream or dictation
-  call writes exactly one immutable record after its engine stops, covering all
-  work. An attached voice-front call writes one ended record per billed model,
+- [pinned] `media.usage.attempt`: Each remote job attempt or stream writes exactly
+  one immutable record after its engine stops, covering all work. An attached
+  call writes one ended record per billed model,
   at most one per (provider, model), all with the same call_id. Always write the
   routed model's record; write a companion model's record only when that model
   billed something. Record checks accept distinct (provider, model) pairs for
@@ -540,7 +540,7 @@ bias packs and realtime calls. Bounds in characters count Unicode scalar values.
   frames for a fifth id answer stream_closed immediately.
 - [pinned] `media.stream.local`: media.stream_transcribe and media.stream_audio
   are mutate management operations, callable only on the computer by local
-  callers. The phone dictates directly to the vendor with a token.
+  callers.
 - [pinned] `media.stream.events`: Partials `{type: "partial", segment, text}`
   replace earlier partials for the segment; finals `{type: "final", segment,
   text, words}` append once in order, segment begins zero and advances by one.
@@ -565,48 +565,50 @@ bias packs and realtime calls. Bounds in characters count Unicode scalar values.
   remote streams write failed module_restarted, unstarted write none; release
   each admission once and keep stream_id remembered.
 - [informative] `media.stream.lane`: Streams use a realtime lane, not the jobs
-  queue. Phone live dictation runs locally or directly with a vendor token;
+  queue. Live dictation on a phone runs on the phone itself;
   recordings are uploaded transcribe jobs.
 
 ## Realtime
 
 - [pinned] `media.realtime.token`: `realtime.token` `{call_id, agent_id, purpose, model,
   decision_id, protocols?, offer_sdp?}` returns `{token?, token_ref?, expires_at_ms,
-  provider, model, connect_url?, protocol?, interaction_id?, answer_sdp?,
+  provider, model, connect_url?, protocol, interaction_id?, answer_sdp?,
   vendor_session_id?}`. `protocols` and `protocol` follow `media.realtime.protocol`;
   `interaction_id` is present exactly when `protocol` is `gemini_live`. `token` and
   `token_ref` are present on every protocol except `openai_live`, where both are
   absent, and `answer_sdp` and `vendor_session_id` are present exactly when
-  `protocol` is `openai_live` (`media.realtime.offer`). The existing agent_id follows media.identity.attribution and
-  feeds caller.agent_id on every voice-front call and dictation usage record,
-  including companion-model records. Optional connect_url is the full HTTPS URL to which the phone
-  posts its WebRTC SDP offer, derived from the same catalog base under which the
-  token was minted (for OpenAI, `<base>/realtime/calls`). It is at most 2,048
-  bytes and its scheme is https only. Readers must accept its absence. Roll out
-  readers first: a provider sends connect_url only once its phone reader accepts
-  that member.
-  Purpose is voice_front/dictation. Admit owner/context_readers first (unknown
+  `protocol` is `openai_live` (`media.realtime.offer`). The agent_id follows
+  media.identity.attribution and feeds caller.agent_id on every call usage
+  record, including companion-model records. On `gemini_live` the optional
+  connect_url is the full HTTPS URL at which the caller opens the vendor call,
+  derived from the same catalog base under which the token was minted. It is at
+  most 2,048 bytes and its scheme is https only. Readers must accept its absence.
+  Roll out readers first: a provider sends connect_url only once its phone reader
+  accepts that member.
+  The only purpose is `voice_front`, a live call that talks for one agent. A
+  request with any other purpose is refused `unsupported {field: "purpose"}`,
+  permanent, where invalid members are checked: before any key, admission or
+  cost, and without consuming call_id. The member is required, so a later
+  purpose can't be mistaken for this one. Admit owner/context_readers first (unknown
   agent or other caller gives unknown_agent without any read/admission), then
   check call_id_reuse, then members, then protocol (`protocol_unsupported`, see
   `media.realtime.protocol`), then on `openai_live` the offer (`media.realtime.offer`),
   then the person's media rule (`media.privacy.enforced`), then voice-front
-  availability, then routing admission. For voice_front only, refuse `front_unavailable {reason}` if the
+  availability, then routing admission. Refuse `front_unavailable {reason}` if the
   head session cannot serve forked questions: `fork_unsupported` means its runner
   does not declare `fork_answer`; `fork_refused` means preparing the fork was
   refused. Unknown reasons are kept and shown, never mapped to another code.
   This refusal holds no admission, writes nothing, records no call and does not
-  consume call_id; the same id may retry. Dictation never gets this refusal.
-  Require decision_id;
+  consume call_id; the same id may retry. Require decision_id;
   unsupported model names model. Answer and admission use requested model.
   Expiry is no later than issue plus token_max_ttl_ms or admission validity.
 - [pinned] `media.realtime.token_ref`: Token_ref is opaque, non-secret and
   authenticated with a provider-held key; it carries call/principal/agent,
-  purpose/provider/model/decision, expiry, token SHA-256 fingerprint, admission
-  id, pin id/generation, account_id and credential_id. Key never leaves provider.
-  Every repeat mints a new token/ref/admission and keeps earlier tokens valid
-  until expiry; on `openai_realtime` it stores nothing. On `gemini_live` the
-  token_ref also carries the `interaction_id`, and the provider stores one
-  vendor call per (principal, call_id): the first token creates it, and every
+  purpose/provider/model/decision, `interaction_id`, expiry, admission id, pin
+  id/generation, account_id and credential_id. Key never leaves provider.
+  On `gemini_live` the provider stores one vendor call per (principal,
+  call_id): the first token creates it. Every repeat mints a new token, token_ref
+  and admission, and keeps earlier tokens valid until expiry. Every
   repeat, including a caller's retry after it lost the reply and each renewal,
   answers the same `interaction_id` with a new pass for that interaction. A
   provider that cannot tell whether its own vendor create succeeded ends that
@@ -622,23 +624,25 @@ bias packs and realtime calls. Bounds in characters count Unicode scalar values.
   answered on `gemini_live` is a pass scoped to that one interaction, and its
   `connect_url` contains the pass: both are secrets under
   `media.realtime.watch`'s no-quote rule. Token is a query, never
-  mutation-replay cached. Ended calls on every protocol, and recorded
-  `openai_realtime` calls, give call_id_reuse, scoped by principal.
+  mutation-replay cached. Ended calls give call_id_reuse on every protocol,
+  scoped by principal.
 - [pinned] `media.realtime.attach`: call_started `{call_id, token_ref,
-  vendor_session_id}` returns `{call_id, vendor_session_id}`. Every purpose
-  attaches for usage. First replay equal recorded requests unchanged even after
+  vendor_session_id}` returns `{call_id, vendor_session_id}`. The caller of a
+  `gemini_live` call sends it to attach the call, so that its usage is recorded.
+  First replay equal recorded requests unchanged even after
   expiry, never reattach; other recorded/ended requests give call_id_reuse.
   Then reject unauthenticated, wrong-call, wrong-principal or expired refs as
-  token_call_mismatch. Then confirm vendor session was opened with the token
-  fingerprint, else vendor_call_mismatch. On `gemini_live` the provider created
-  the vendor call itself, so this step instead requires `vendor_session_id` to
-  equal the call's stored `interaction_id`, else vendor_call_mismatch. On
+  token_call_mismatch. Then require `vendor_session_id` to equal the call's
+  stored `interaction_id`, else vendor_call_mismatch: the provider created the
+  vendor call itself, so it knows the only right id. Refusal records, observes
+  and releases nothing. Success records principal, answer and token admission,
+  and sends started on that admission. It starts no renewal: on `gemini_live`
+  the caller renews by repeating `realtime.token` (`media.realtime.token_ref`).
+  Unattached admissions lapse without renewals. On
   `openai_live` there is no call_started: the provider attaches the call itself
-  when its vendor create succeeds, with the same effects as a successful
-  call_started below, and renews the admission while it holds the vendor
+  when its vendor create succeeds, with the same records and the same started
+  event, and renews the admission while it holds the vendor
   session; a call_started for an `openai_live` call gives token_call_mismatch.
-  Refusal records, observes and releases nothing. Success records principal, answer and token admission, sends started
-  on that admission and renews it. Unattached admissions lapse without renewals.
 - [pinned] `media.realtime.end`: call_ended `{call_id, final?, video_ms?}` returns
   `{call_id, status: "ended", failure?}` idempotently. `final` is allowed only on a
   `gemini_live` call and follows `media.realtime.report`. `video_ms` is allowed
@@ -659,18 +663,17 @@ bias packs and realtime calls. Bounds in characters count Unicode scalar values.
   at_ms, tool?, failure?, say_id?, text?}` with open type started/tool_call/ended/say. The optional open string
   tool is present only when type is tool_call: `ask` is a question forked to the
   head; `hand_off` is a labelled message passed to the head. Unknown tool values
-  are kept. `tool_call` events occur only on `voice_front` calls; providers never
-  send a `tool_call` event for a dictation call. On `openai_live` the provider
+  are kept. On `openai_live` the provider
   sends one for each request for help it receives on its own vendor
   connection: `ask` while its quick copy answers, `hand_off` when it passes the
   request to the agent. The watch is admitted only for
   recorded principal; all others/unknown calls give unknown_call. Refusals, logs,
   Debug and vectors never quote a real token.
-- [pinned] `media.realtime.say`: On a `gemini_live` voice_front call the provider
+- [pinned] `media.realtime.say`: On a `gemini_live` call the provider
   pushes the agent's spoken answer (`voice_front.reply`) as a watch event of type
   `say` carrying `say_id` and `text`; no other type carries those members, and
   `say` never occurs on another protocol (on `openai_live` the provider speaks
-  answers through its own vendor connection), on dictation, or on a call whose model
+  answers through its own vendor connection), or on a call whose model
   accepts no input during the call (for example `google/gemini-live-duplex-1`):
   there the provider holds the agent's answers for a tool the voice calls
   through `media.realtime.tool_call`, and the caller never receives `say`. `say_id` is 1 to 128
@@ -687,16 +690,17 @@ bias packs and realtime calls. Bounds in characters count Unicode scalar values.
   tool. Omitting tool leaves the 0.1.6-shaped wire bytes unchanged.
 
 - [pinned] `media.realtime.protocol`: `protocols` lists the call protocols the
-  caller can carry, 1 to 8 distinct open strings: `openai_realtime` (the phone
-  opens the call with the token, and the provider joins it from its own side),
+  caller can carry, at most 8 distinct open strings:
   `gemini_live` (the provider creates the vendor call, the phone carries it
   alone with the pass, and relays tool calls, `say` answers, usage and the
   transcript through `media.realtime.tool_call`, `media.realtime.say` and
   `media.realtime.report`) and `openai_live` (the provider creates the vendor
   session from the phone's WebRTC offer with its own key and joins it from its
   own server connection, so it sees the transcript, requests for help and usage
-  itself, and the phone carries only audio and video, `media.realtime.offer`). An absent `protocols` means `["openai_realtime"]`,
-  and an absent `protocol` in an answer means `openai_realtime`. The protocol is
+  itself, and the phone carries only audio and video, `media.realtime.offer`).
+  A request without `protocols`, or with an empty list, offers none, so it ends
+  in `protocol_unsupported`. An answer always names its `protocol`; one without
+  it is invalid. The protocol is
   the requested model's; when the request does not offer it, refuse
   `protocol_unsupported {protocol, model}` before any routing admission, vendor
   call or spend. That refusal holds nothing, writes nothing and does not consume
@@ -709,7 +713,7 @@ bias packs and realtime calls. Bounds in characters count Unicode scalar values.
   `token_ref` only on an `openai_live` answer, which only such a request gets.
 - [pinned] `media.realtime.tool_call`: `realtime.tool_call` `{call_id,
   tool_call_id, name, arguments, elapsed_ms}` returns `{result, is_error}`. Only
-  the recorded principal of an attached `gemini_live` voice_front call is
+  the recorded principal of an attached `gemini_live` call is
   admitted; every other caller, call or protocol gets unknown_call.
   `tool_call_id` is the vendor's id for the call, 1 to 256 bytes; `name` is the
   open tool name (`ask`, `hand_off`); `arguments` is the vendor's JSON object
@@ -732,7 +736,14 @@ bias packs and realtime calls. Bounds in characters count Unicode scalar values.
   `tool_call_id`) is idempotent: an equal repeat returns the first answer, or
   waits for it while it is pending, and runs nothing again; a repeat with a
   different `name` or `arguments` is refused `invalid_params {field:
-  "tool_call_id"}`. The provider sends the `tool_call` watch event once per
+  "tool_call_id"}`. Google may put the prefix `thinker:` in front of the
+  function's name in its `function_call` event, for example `thinker:hand_off`.
+  The provider ignores that prefix: `thinker:hand_off` is `hand_off`, also in the
+  watch event and when it compares a repeat. So the caller may send the name
+  either way. The caller returns its `function_result` to the vendor under the
+  name without the prefix (`realtime::tool_name_without_prefix`), because the
+  vendor closes the connection with an error when the result carries the
+  prefixed name. The provider sends the `tool_call` watch event once per
   pair. A call that has ended answers `is_error: true` and runs nothing. The
   caller gives the vendor the same timed-out result itself when no answer
   arrives within 15,000 ms of receipt. `realtime.tool_call` and

@@ -1,8 +1,8 @@
 {
-  "token_request":{"call_id":"call-1","agent_id":"agent-1","purpose":"voice_front","model":"live","decision_id":"d-1"},
-  "token_answer":{"token":"PLACEHOLDER_NOT_A_TOKEN","token_ref":"opaque-reference","expires_at_ms":1000,"provider":"example","model":"live"},
-  "token_answer_with_connect_url":{"token":"PLACEHOLDER_NOT_A_TOKEN","token_ref":"opaque-reference","expires_at_ms":1000,"provider":"openai","model":"live","connect_url":"https://api.openai.com/v1/realtime/calls"},
-  "invalid_connect_urls":["http://api.openai.com/v1/realtime/calls","https://"],
+  "token_request":{"call_id":"call-1","agent_id":"agent-1","purpose":"voice_front","model":"live","decision_id":"d-1","protocols":["gemini_live"]},
+  "token_answer":{"token":"PLACEHOLDER_NOT_A_TOKEN","token_ref":"opaque-reference","expires_at_ms":1000,"provider":"example","model":"live","protocol":"gemini_live","interaction_id":"interaction-example"},
+  "token_answer_with_connect_url":{"token":"PLACEHOLDER_NOT_A_TOKEN","token_ref":"opaque-reference","expires_at_ms":1000,"provider":"example","model":"live","connect_url":"https://example.invalid/v1/live","protocol":"gemini_live","interaction_id":"interaction-example"},
+  "invalid_connect_urls":["http://example.invalid/v1/live","https://"],
   "connect_url_limit":{"max_bytes":2048,"over_length":{"prefix":"https://example.com/","fill":"a","total_bytes":2049}},
   "call_started":{"call_id":"call-1","token_ref":"opaque-reference","vendor_session_id":"vendor-session-1"},
   "started_answer":{"call_id":"call-1","vendor_session_id":"vendor-session-1"},
