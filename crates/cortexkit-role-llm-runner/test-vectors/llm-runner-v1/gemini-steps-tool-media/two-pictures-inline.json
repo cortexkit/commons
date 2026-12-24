@@ -1,0 +1,44 @@
+{
+  "digest": "9aaad82cd182f09b01b61a3ff4d0dbf6cf34b6c28b3318f65d2a27ae1454a3c8",
+  "part_digests": [
+    {
+      "part": "part-tool-0",
+      "digest": "cbf77d6f786c7bf29bd68fa3bdc12634015d49398a53d8cce28d109301b9364d"
+    }
+  ],
+  "ordinal": 4,
+  "mid": "invented-mid-tool-pictures-4",
+  "message": {
+    "id": "step-pictures-2",
+    "kind": "tool",
+    "parts": [
+      {
+        "functionResponse": {
+          "id": "call-sketch-pair",
+          "name": "mcp_sample_sketch",
+          "parts": [
+            {
+              "inlineData": {
+                "data": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=",
+                "mimeType": "image/png"
+              }
+            },
+            {
+              "inlineData": {
+                "data": "R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7",
+                "mimeType": "image/gif"
+              }
+            }
+          ],
+          "response": {
+            "output": "Two sketch previews rendered."
+          }
+        }
+      }
+    ],
+    "role": "user",
+    "toolCallId": "call-sketch-pair",
+    "toolName": "mcp_sample_sketch"
+  },
+  "role": "tool"
+}

@@ -21,6 +21,7 @@ use cortexkit_role_llm_runner::{
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
 
+pub(crate) mod gemini_steps;
 mod tool_media;
 
 type Check = Result<(), String>;
@@ -78,7 +79,7 @@ const PADDING_CHUNK: &[u8; 4] = b"ckPd";
 /// Bytes of a chunk around its data: length, type and CRC, four each.
 const CHUNK_OVERHEAD: usize = 12;
 
-fn png_1x1() -> Vec<u8> {
+pub(crate) fn png_1x1() -> Vec<u8> {
     base64::Engine::decode(&base64::engine::general_purpose::STANDARD, PNG_1X1_BASE64)
         .expect("the 1x1 PNG is valid base64")
 }
@@ -190,11 +191,12 @@ async fn pages<S: LlmRunnerSubject>(
     route: &S::Route,
     media: MediaMode,
     provider_profile: Option<&str>,
+    session_name: &str,
 ) -> Result<Vec<ReadMessage>, String>
 where
     S::Route: RunnerRoute,
 {
-    pages_with_tool_media(case, route, media, provider_profile, false).await
+    pages_with_tool_media(case, route, media, provider_profile, false, session_name).await
 }
 
 async fn pages_with_tool_media<S: LlmRunnerSubject>(
@@ -203,6 +205,7 @@ async fn pages_with_tool_media<S: LlmRunnerSubject>(
     media: MediaMode,
     provider_profile: Option<&str>,
     tool_media: bool,
+    session_name: &str,
 ) -> Result<Vec<ReadMessage>, String>
 where
     S::Route: RunnerRoute,
@@ -210,6 +213,8 @@ where
     if tool_media && !case.declared.contains(&Capability::ToolMediaRefs) {
         return Err("tool_media must never be sent without tool_media_refs".into());
     }
+    let profile = case.subject.serializer_profile(session_name);
+    let tool_media_refs_declared = case.declared.contains(&Capability::ToolMediaRefs);
     let mut all = Vec::new();
     let mut from = 0;
     for _ in 0..16 {
@@ -230,6 +235,12 @@ where
             )?,
         )?;
         for message in &page.messages {
+            gemini_steps::check_function_response_parts(
+                profile.as_deref(),
+                tool_media_refs_declared,
+                media,
+                &message.message,
+            )?;
             if media == MediaMode::Descriptors {
                 if let Some(profile) = provider_profile {
                     message
@@ -401,19 +412,18 @@ where
         &session.route,
         MediaMode::Descriptors,
         profile.as_deref(),
+        &session.name,
     )
     .await?;
     if name == "tool_media_refs_requested" {
-        let owned_broca = case.subject.serializer_profile(&session.name).as_deref()
-            == Some(cortexkit_role_llm_runner::serializer_profile::OWNED_BROCA);
-        return tool_media::check(case, &session.route, &described, owned_broca).await;
+        return tool_media::check(case, &session.route, &described, &session.name).await;
     }
     let mut found = Vec::new();
     for message in &described {
         refs(&message.message, &mut found);
     }
     if name.starts_with("media_refs_") {
-        return check_media_refs(case, &session.route, name, &described).await;
+        return check_media_refs(case, &session.route, name, &described, &session.name).await;
     }
     match name {
         "media_descriptors_provider_rows" => {
@@ -549,7 +559,7 @@ where
             } else {
                 MediaMode::Inline
             };
-            let baseline = pages(case, &session.route, mode, None).await?;
+            let baseline = pages(case, &session.route, mode, None, &session.name).await?;
             for old in &baseline {
                 let new = described
                     .iter()
@@ -643,7 +653,14 @@ where
         )
         .await?;
     send_and_wait(case, &mut session).await?;
-    let described = pages(case, &session.route, MediaMode::Descriptors, None).await?;
+    let described = pages(
+        case,
+        &session.route,
+        MediaMode::Descriptors,
+        None,
+        &session.name,
+    )
+    .await?;
     let mut found = Vec::new();
     for message in &described {
         refs(&message.message, &mut found);
@@ -770,12 +787,13 @@ async fn check_media_refs<S: LlmRunnerSubject>(
     route: &S::Route,
     name: &str,
     described: &[ReadMessage],
+    session_name: &str,
 ) -> Result<Ending, String>
 where
     S::Route: RunnerRoute,
 {
-    let referenced = pages(case, route, MediaMode::MediaRefs, None).await?;
-    let inline = pages(case, route, MediaMode::Inline, None).await?;
+    let referenced = pages(case, route, MediaMode::MediaRefs, None, session_name).await?;
+    let inline = pages(case, route, MediaMode::Inline, None, session_name).await?;
     let mut all_actual = Vec::new();
     let mut all_expected = Vec::new();
     for message in &referenced {

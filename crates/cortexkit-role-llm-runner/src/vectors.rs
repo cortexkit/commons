@@ -949,6 +949,38 @@ pub const FILES: &[(&str, &str)] = &[
         "send-receipts.json",
         include_str!("../test-vectors/llm-runner-v1/send-receipts.json"),
     ),
+    (
+        "gemini-steps-tool-media/README.md",
+        include_str!("../test-vectors/llm-runner-v1/gemini-steps-tool-media/README.md"),
+    ),
+    (
+        "gemini-steps-tool-media/two-pictures-inline.json",
+        include_str!(
+            "../test-vectors/llm-runner-v1/gemini-steps-tool-media/two-pictures-inline.json"
+        ),
+    ),
+    (
+        "gemini-steps-tool-media/two-pictures-media-refs.json",
+        include_str!(
+            "../test-vectors/llm-runner-v1/gemini-steps-tool-media/two-pictures-media-refs.json"
+        ),
+    ),
+    (
+        "gemini-steps-tool-media/two-pictures-display.json",
+        include_str!(
+            "../test-vectors/llm-runner-v1/gemini-steps-tool-media/two-pictures-display.json"
+        ),
+    ),
+    (
+        "gemini-steps-tool-media/error-with-picture.json",
+        include_str!(
+            "../test-vectors/llm-runner-v1/gemini-steps-tool-media/error-with-picture.json"
+        ),
+    ),
+    (
+        "gemini-steps-tool-media/without-parts.json",
+        include_str!("../test-vectors/llm-runner-v1/gemini-steps-tool-media/without-parts.json"),
+    ),
 ];
 
 /// `sha256sum` output over [`FILES`]: one `<hex>  <name>` line per file.

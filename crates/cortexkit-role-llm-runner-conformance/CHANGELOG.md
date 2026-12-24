@@ -3,6 +3,11 @@
 ## 0.19.72
 
 - Against `cortexkit-role-llm-runner` 0.10.68.
+- Accept and check a tool's pictures in `functionResponse.parts` on `gemini-steps` (contract §4.4 and §4.7), without new case names:
+  - The media checks (`media_descriptors_*`, `media_refs_*` and `tool_media_refs_requested`) and `display_row_is_the_profile_projection` accept `functionResponse.parts` and the projected `tool_result` `files`.
+  - Wherever these checks read a `gemini-steps` body, `functionResponse.parts` must be a non-empty array holding only `inlineData` elements and appears only on a runner declaring `tool_media_refs`. In `descriptors` and `media_refs` reads each element is `{inlineData: <media_ref>}` without `part`. On `tool_media_refs_requested` those refs equal descriptors' refs with or without `tool_media: "refs"` and keep the same element counts across inline, `media_refs` and descriptors reads.
+  - `display_row_is_the_profile_projection` also drives a picture tool result on `gemini-steps` when the adapter supplies one, comparing its display row against the profile projection.
+- The fake runner serves `functionResponse.parts` for `gemini-steps` tool results that return images, replacing `inlineData` with `media_ref` in descriptors and `media_refs` reads, with faulty variants for each rule.
 
 ## 0.19.71
 

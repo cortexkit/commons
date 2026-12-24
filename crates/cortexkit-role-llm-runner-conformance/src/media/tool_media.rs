@@ -202,15 +202,22 @@ pub(super) async fn check<S: LlmRunnerSubject>(
     case: &Case<'_, S>,
     route: &S::Route,
     described: &[ReadMessage],
-    owned: bool,
+    session_name: &str,
 ) -> Result<Ending, String>
 where
     S::Route: RunnerRoute,
 {
-    let baseline = pages(case, route, MediaMode::MediaRefs, None).await?;
-    let inline = pages(case, route, MediaMode::Inline, None).await?;
-    let blocks = pages(case, route, MediaMode::Blocks, None).await?;
-    let opted = pages_with_tool_media(case, route, MediaMode::MediaRefs, None, true).await?;
+    let profile = case.subject.serializer_profile(session_name);
+    if profile.as_deref() == Some(cortexkit_role_llm_runner::serializer_profile::GEMINI_STEPS) {
+        return check_gemini_steps(case, route, described, session_name).await;
+    }
+    let owned =
+        profile.as_deref() == Some(cortexkit_role_llm_runner::serializer_profile::OWNED_BROCA);
+    let baseline = pages(case, route, MediaMode::MediaRefs, None, session_name).await?;
+    let inline = pages(case, route, MediaMode::Inline, None, session_name).await?;
+    let blocks = pages(case, route, MediaMode::Blocks, None, session_name).await?;
+    let opted =
+        pages_with_tool_media(case, route, MediaMode::MediaRefs, None, true, session_name).await?;
     let (outside, actual) = split(case.subject, &opted, owned)?;
     let (normal, baseline) = split(case.subject, &baseline, owned)?;
     let (_, inline) = split(case.subject, &inline, owned)?;
@@ -238,9 +245,73 @@ where
                 .into(),
         );
     }
-    let again = pages(case, route, MediaMode::MediaRefs, None).await?;
+    let again = pages(case, route, MediaMode::MediaRefs, None, session_name).await?;
     let (again_outside, again_outputs) = split(case.subject, &again, owned)?;
     if again_outside != normal || again_outputs != baseline {
+        return Err("tool_media changed subsequent reads without the member".into());
+    }
+    Ok(Ending::Passed)
+}
+
+/// `functionResponse.parts` media is a reference in `media_refs` with or
+/// without `tool_media: "refs"`, and stays inline bytes in an inline read.
+async fn check_gemini_steps<S: LlmRunnerSubject>(
+    case: &Case<'_, S>,
+    route: &S::Route,
+    described: &[ReadMessage],
+    session_name: &str,
+) -> Result<Ending, String>
+where
+    S::Route: RunnerRoute,
+{
+    let baseline = pages(case, route, MediaMode::MediaRefs, None, session_name).await?;
+    let inline = pages(case, route, MediaMode::Inline, None, session_name).await?;
+    let opted =
+        pages_with_tool_media(case, route, MediaMode::MediaRefs, None, true, session_name).await?;
+    let mut found = false;
+    for message in &baseline {
+        let served = opted
+            .iter()
+            .find(|entry| entry.mid == message.mid)
+            .ok_or("media_refs with tool_media omitted a message")?;
+        let original = inline
+            .iter()
+            .find(|entry| entry.mid == message.mid)
+            .ok_or("inline read omitted a message")?;
+        let descriptor = described
+            .iter()
+            .find(|entry| entry.mid == message.mid)
+            .ok_or("descriptors omitted a message")?;
+        if gemini_steps::response_parts_lengths(&message.message)
+            != gemini_steps::response_parts_lengths(&original.message)
+            || gemini_steps::response_parts_lengths(&message.message)
+                != gemini_steps::response_parts_lengths(&descriptor.message)
+        {
+            return Err(
+                "gemini-steps functionResponse.parts presence or element count differs across inline, media_refs and descriptors reads"
+                    .into(),
+            );
+        }
+        if served != message {
+            return Err("tool_media changed a gemini-steps message with opt-in".into());
+        }
+        let expected = gemini_steps::function_response_inline_data(&descriptor.message);
+        let actual = gemini_steps::function_response_inline_data(&message.message);
+        if actual != expected {
+            return Err(
+                "gemini-steps functionResponse.parts media_refs differ from descriptors or are missing/out of order"
+                    .into(),
+            );
+        }
+        found |= !actual.is_empty();
+    }
+    if !found {
+        return Err(
+            "tool_media fixture exposed no functionResponse.parts media on gemini-steps".into(),
+        );
+    }
+    let again = pages(case, route, MediaMode::MediaRefs, None, session_name).await?;
+    if again != baseline {
         return Err("tool_media changed subsequent reads without the member".into());
     }
     Ok(Ending::Passed)
