@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.1
+
+- Run `openai_live` usage cases with routed-model seconds by default; adapters
+  can opt into per-model billing fixtures with `with_openai_live_companion_model`.
+
 ## 0.3.0
 
 - Pin cortexkit-role-media 0.3.0.

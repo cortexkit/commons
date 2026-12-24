@@ -64,9 +64,13 @@ fixture with each given model name.
 
 A provider with only `openai_live` has no token and no `realtime.call_started`, so
 the `call_started_` cases and `realtime_token_bound_to_call` need a `gemini_live`
-model. A provider with only `gemini_live` can't run `call_usage_duplicate_model`,
-because the kit scripts a companion model's billing on the provider's own vendor
-connection.
+model. `call_usage_duplicate_model` still requires an `openai_live` model, but
+not a companion. On `openai_live`, the usage cases script billed audio seconds
+for the routed model alone by default. Set
+`Capabilities::with_openai_live_companion_model(model)` if the provider uses a
+companion model that can bill separately. The cases then script routed-model
+audio tokens and companion audio seconds, including observed and zero billed
+companion usage that must not produce companion records.
 
 Route pending `realtime.tool_call` requests concurrently with other traffic
 and let `advance_clock` fire their timeouts. The test agent's conversation runner

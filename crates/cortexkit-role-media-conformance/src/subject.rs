@@ -28,6 +28,9 @@ pub struct Capabilities {
     /// requests for help from `RecordingVendor::live_usage` and
     /// `RecordingVendor::take_tool_calls`.
     pub openai_live_model: Option<String>,
+    /// Also script billing for this companion model on `openai_live` calls.
+    /// Without it, the vendor fixture bills only the routed model, in seconds.
+    pub openai_live_companion_model: Option<String>,
 }
 
 impl Capabilities {
@@ -56,6 +59,10 @@ impl Capabilities {
     }
     pub fn with_openai_live_model(mut self, model: impl Into<String>) -> Self {
         self.openai_live_model = Some(model.into());
+        self
+    }
+    pub fn with_openai_live_companion_model(mut self, model: impl Into<String>) -> Self {
+        self.openai_live_companion_model = Some(model.into());
         self
     }
 }
