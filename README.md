@@ -62,6 +62,7 @@ Shared Rust crates for the [CortexKit](https://github.com/cortexkit) fleet: role
 | [cortexkit-tls](crates/cortexkit-tls/README.md) | For connections to the internet: the rustls certificate check with the built-in list first, then the computer's own, and the proxy from the variables or the computer's network settings. | [Published](https://crates.io/crates/cortexkit-tls) |
 | [cortexkit-trust](crates/cortexkit-trust/README.md) | Checks a signed list of public keys and never goes back to an older one. | [Published](https://crates.io/crates/cortexkit-trust) |
 | [cortexkit-usage-steps](crates/cortexkit-usage-steps/README.md) | Wire contract, vectors and a last-row-wins helper for the live usage step feed. | [Published](https://crates.io/crates/cortexkit-usage-steps) |
+| [cortexkit-windows-program-info](crates/cortexkit-windows-program-info/README.md) | For build scripts: the name, version and icon that Windows shows for a program, and a check of the finished program. | Not published |
 
 ## Use a crate
 

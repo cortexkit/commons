@@ -1,0 +1,26 @@
+[package]
+name = "cortexkit-windows-program-info"
+version = "0.1.0"
+description = "Gives CortexKit's Windows programs their name, version and icon at build time, without a resource compiler."
+keywords = ["windows", "resource", "icon", "version", "cortexkit"]
+categories = ["development-tools::build-utils"]
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+# This test reads a file outside the package, so it only works in the repository.
+exclude = ["tests/macos_names.rs"]
+
+# The functions that read a finished program exist only on Windows. Without this
+# line docs.rs would leave them out.
+[package.metadata.docs.rs]
+default-target = "x86_64-pc-windows-msvc"
+
+# There is no [dependencies] section on purpose: many programs' build scripts use
+# this crate, and each of them would have to build what stands there.
+
+[dev-dependencies]
+serde_json = "1"
+
+[lints.rust]
+unsafe_code = "deny"

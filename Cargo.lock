@@ -1519,6 +1519,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "cortexkit-windows-program-info"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+]
+
+[[package]]
 name = "cortexkit-worktree-include"
 version = "0.1.0"
 dependencies = [

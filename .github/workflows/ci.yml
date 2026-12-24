@@ -219,6 +219,12 @@ jobs:
       - name: Test proxy connections with Tokio
         run: cargo test --locked -p cortexkit-tls --all-features
 
+      # The Windows run of the workspace test builds and reads such a program too, with
+      # the other linker.
+      - name: Test the name, version and icon of a cross-built Windows program
+        if: matrix.os == 'ubuntu-latest'
+        run: cargo test --locked -p cortexkit-windows-program-info --test built_program -- --ignored
+
       # On 32-bit Android, and nowhere else we build for, mode_t is narrower than
       # st_mode. A check needs no Android tools.
       - name: Check the lock library for 32-bit Android
