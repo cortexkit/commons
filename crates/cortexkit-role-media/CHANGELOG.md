@@ -36,11 +36,14 @@
   `upload_gone` uploads again. It never gives up a job's result while
   `media.jobs.idempotent` promises it to be readable, even when an ended job took
   that object as an input.
-- Contract: a repeat of `realtime.token` for a recorded `gemini_live` call with
-  another `model`, `agent_id` or `purpose` is refused with permanent
-  `call_id_reuse`, before any admission, token or vendor call, and the recorded
-  call goes on. A caller that wants another model or agent starts a new call with
-  a new `call_id`. `decision_id` and `protocols` may differ.
+- Contract: a repeat of `realtime.token` for a recorded call with another
+  `model`, `agent_id` or `purpose` is refused with permanent `call_id_reuse`, on
+  `gemini_live` and on `openai_live`, before any admission, token or vendor call,
+  and the recorded call goes on. On `openai_live` this comes before the offer is
+  compared, which still ends the call when it differs. A caller that wants
+  another model or agent starts a new call with a new `call_id`. `decision_id`
+  and `protocols` may differ, but `protocols` must still offer the call's
+  protocol.
 - `cortexkit-role-routing` 0.10 keeps re-exporting media 0.2's engine types, so
   a program that uses it together with media 0.3 has two separate Rust `Engine`
   types until routing's next breaking release. Their JSON is the same.

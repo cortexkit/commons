@@ -11,7 +11,7 @@ pub(super) struct Extras {
     pub packs: BTreeMap<(String, String), Value>,
     pub front_unavailable: BTreeMap<String, String>,
     pub openai_live_model: Option<String>,
-    interactions: BTreeMap<(String, String), Interaction>,
+    vendor_calls: BTreeMap<(String, String), VendorCall>,
     streams: BTreeMap<(String, String), Stream>,
     seen: BTreeSet<(String, String)>,
     waiting: BTreeMap<(String, String), Vec<HeldAudio>>,
@@ -21,13 +21,14 @@ pub(super) struct Extras {
     ended: BTreeSet<(String, String)>,
     watches: BTreeMap<(String, String), Vec<Value>>,
 }
-/// The vendor call of a `gemini_live` call, with the members of the request that
-/// created it, which every repeat must name again.
+/// The vendor's id of a live call, with the members of the request that created it,
+/// which every repeat must name again.
 #[derive(Clone)]
-struct Interaction {
+struct VendorCall {
     id: String,
     model: Value,
     agent_id: Value,
+    decision_id: Value,
 }
 struct HeldAudio {
     frame: Value,
@@ -451,29 +452,6 @@ impl State {
         let key = (p.into(), id.clone());
         let is_live = self.extra.openai_live_model.as_deref() == req["model"].as_str()
             && self.extra.openai_live_model.is_some();
-        if is_live && !self.extra.ended.contains(&key) {
-            let recorded = self.extra.calls.get(&key).and_then(|call| {
-                call.live
-                    .as_ref()
-                    .map(|live| (live.offer_hash.clone(), call.answer.clone()))
-            });
-            if let Some((offer_hash, answer)) = recorded {
-                let offer = req["offer_sdp"].as_str().unwrap_or("");
-                if offer_hash != sha256(offer.as_bytes()) {
-                    if !self.fault("openai_live_offer_change_ends_call") {
-                        self.end_call_key(&key)?;
-                    }
-                    return Err(refuse("call_id_reuse", None));
-                }
-                // The repeat fault falls through and creates a second vendor session.
-                if !self.fault("openai_live_offer_repeat") {
-                    if !self.fault("privacy_live_repeat_unchecked") {
-                        self.check_token_rule(&req)?;
-                    }
-                    return Ok(answer);
-                }
-            }
-        }
         if self.extra.ended.contains(&key) && !self.fault("ended_call_never_reattaches") {
             return Err(refuse("call_id_reuse", None));
         }
@@ -482,6 +460,13 @@ impl State {
         }
         if req.get("decision_id").is_none() && !self.fault("realtime_token_requires_decision") {
             return Err(refuse("invalid_params", Some("decision_id")));
+        }
+        let repeats = self.extra.vendor_calls.contains_key(&key);
+        if repeats
+            && req["purpose"] != "voice_front"
+            && self.fault("live_call_repeat_other_purpose_is_reuse")
+        {
+            return Err(refuse("call_id_reuse", None));
         }
         if req["purpose"] != "voice_front" && !self.fault("realtime_token_refuses_unknown_purpose")
         {
@@ -502,7 +487,7 @@ impl State {
         {
             return Err(refuse("unsupported", Some("model")));
         }
-        self.check_same_gemini_call(&key, &req)?;
+        self.check_same_call(&key, &req)?;
         let mut request: TokenRequest = serde_json::from_value(req.clone())
             .map_err(|_| refuse("invalid_params", Some("params")))?;
         if self.fault("empty_protocols_invalid")
@@ -518,7 +503,9 @@ impl State {
         if request.protocols.is_none() && self.fault("absent_protocols_offer_all") {
             request.protocols = Some(vec![protocol.clone()]);
         }
-        if !request.offers_protocol(&protocol) {
+        if !request.offers_protocol(&protocol)
+            && !(repeats && self.fault("live_call_repeat_protocols_unchecked"))
+        {
             if self.fault("protocol_refusal_admitted") {
                 self.extra_admit(p, &id, &req, false)?;
             }
@@ -532,6 +519,11 @@ impl State {
                 self.extra_admit(p, &id, &req, false)?;
             }
             return Err(SubjectError::refused(json!(offer_sdp_invalid())));
+        }
+        if is_live {
+            if let Some(answer) = self.recorded_live_answer(&key, &req)? {
+                return Ok(answer);
+            }
         }
         if self.fault("privacy_refuses_after_admission") {
             self.extra_admit(p, &id, &req, false)?;
@@ -562,7 +554,7 @@ impl State {
         }
         let reference = self.id("synthetic-ref-");
         let token = self.id("synthetic-token-");
-        let recorded = self.extra.interactions.get(&key).cloned();
+        let recorded = self.extra.vendor_calls.get(&key).cloned();
         let interaction = match recorded {
             Some(_) if self.fault("gemini_live_token_repeat") => {
                 self.id("fixture-reattached-interaction-")
@@ -570,14 +562,7 @@ impl State {
             Some(interaction) => interaction.id,
             None => {
                 let id = self.id("fixture-interaction-");
-                self.extra.interactions.insert(
-                    key.clone(),
-                    Interaction {
-                        id: id.clone(),
-                        model: req["model"].clone(),
-                        agent_id: req["agent_id"].clone(),
-                    },
-                );
+                self.record_vendor_call(&key, &id, &req);
                 id
             }
         };
@@ -612,25 +597,73 @@ impl State {
         }
         Ok(answer)
     }
-    /// Refuse a repeat that names another model or agent than the recorded
-    /// `gemini_live` call. The purpose needs no comparison: the member check has
-    /// already refused every purpose but `voice_front`.
-    fn check_same_gemini_call(&mut self, key: &(String, String), req: &Value) -> SubjectResult<()> {
-        let Some(recorded) = self.extra.interactions.get(key).cloned() else {
+    fn record_vendor_call(&mut self, key: &(String, String), id: &str, req: &Value) {
+        self.extra.vendor_calls.insert(
+            key.clone(),
+            VendorCall {
+                id: id.into(),
+                model: req["model"].clone(),
+                agent_id: req["agent_id"].clone(),
+                decision_id: req["decision_id"].clone(),
+            },
+        );
+    }
+    /// The recorded answer of an `openai_live` call for an equal offer. Another
+    /// offer ends the call.
+    fn recorded_live_answer(
+        &mut self,
+        key: &(String, String),
+        req: &Value,
+    ) -> SubjectResult<Option<Value>> {
+        if self.extra.ended.contains(key) {
+            return Ok(None);
+        }
+        let Some((offer_hash, answer)) = self.extra.calls.get(key).and_then(|call| {
+            let live = call.live.as_ref()?;
+            Some((live.offer_hash.clone(), call.answer.clone()))
+        }) else {
+            return Ok(None);
+        };
+        let offer = req["offer_sdp"].as_str().unwrap_or("");
+        if offer_hash != sha256(offer.as_bytes()) {
+            if !self.fault("openai_live_offer_change_ends_call") {
+                self.end_call_key(key)?;
+            }
+            return Err(refuse("call_id_reuse", None));
+        }
+        // With this fault the caller goes on and creates a second vendor session.
+        if self.fault("openai_live_offer_repeat") {
+            return Ok(None);
+        }
+        if !self.fault("privacy_live_repeat_unchecked") {
+            self.check_token_rule(req)?;
+        }
+        Ok(Some(answer))
+    }
+    /// Refuse a repeat that names another model or agent than the recorded call. The
+    /// purpose needs no comparison: the member check has already refused every
+    /// purpose but `voice_front`.
+    fn check_same_call(&mut self, key: &(String, String), req: &Value) -> SubjectResult<()> {
+        let Some(recorded) = self.extra.vendor_calls.get(key).cloned() else {
             return Ok(());
         };
-        let other_model = req["model"] != recorded.model
-            && !self.fault("gemini_live_repeat_other_model_answered");
+        if req["decision_id"] != recorded.decision_id
+            && self.fault("live_call_repeat_other_decision_refused")
+        {
+            return Err(refuse("call_id_reuse", None));
+        }
+        let other_model =
+            req["model"] != recorded.model && !self.fault("live_call_repeat_other_model_answered");
         let other_agent = req["agent_id"] != recorded.agent_id
-            && !self.fault("gemini_live_repeat_other_agent_answered");
+            && !self.fault("live_call_repeat_other_agent_answered");
         if !other_model && !other_agent {
             return Ok(());
         }
-        if other_model && self.fault("gemini_live_repeat_other_model_ends_call") {
+        if other_model && self.fault("live_call_repeat_other_model_ends_call") {
             self.end_call_key(key)?;
             self.extra.ended.insert(key.clone());
         }
-        if other_agent && self.fault("gemini_live_repeat_other_agent_changes_call") {
+        if other_agent && self.fault("live_call_repeat_other_agent_changes_call") {
             if let Some(call) = self.extra.calls.get_mut(key) {
                 call.token.request["agent_id"] = req["agent_id"].clone();
             }
@@ -649,6 +682,7 @@ impl State {
     ) -> SubjectResult<Value> {
         let offer = req["offer_sdp"].as_str().unwrap_or("").to_string();
         let (session, answer_sdp) = self.extra.vendor.create_live_session(&offer)?;
+        self.record_vendor_call(&key, &session, &req);
         let mut answer = serde_json::to_value(TokenAnswer::openai_live(
             expiry,
             "fixture".into(),

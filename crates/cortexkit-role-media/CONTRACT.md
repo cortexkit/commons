@@ -603,8 +603,8 @@ bias packs and realtime calls. Bounds in characters count Unicode scalar values.
   cost, and without consuming call_id. The member is required, so a later
   purpose can't be mistaken for this one. Admit owner/context_readers first (unknown
   agent or other caller gives unknown_agent without any read/admission), then
-  check call_id_reuse, then members, then on a repeat for a recorded
-  `gemini_live` call whether `model`, `agent_id` and `purpose` are the recorded
+  check call_id_reuse for an ended call, then members, then on a repeat for a
+  recorded call whether `model`, `agent_id` and `purpose` are the recorded
   ones (call_id_reuse too, see `media.realtime.token_ref`), then protocol
   (`protocol_unsupported`, see `media.realtime.protocol`), then on `openai_live` the offer (`media.realtime.offer`),
   then the person's media rule (`media.privacy.enforced`), then voice-front
@@ -629,20 +629,23 @@ bias packs and realtime calls. Bounds in characters count Unicode scalar values.
   call instead (later repeats get call_id_reuse), so it never risks a second paid
   vendor call. On `gemini_live` the caller renews the call permission by
   repeating `realtime.token`; the provider does not renew it on its own. A
-  repeat never creates a second vendor call. A repeat names the same `model`,
-  `agent_id` and `purpose` as the request that created the `gemini_live` call,
-  before and after call_started. With another one it is refused `call_id_reuse`,
-  permanent, before any new admission, token or vendor call: the vendor call
-  already runs with that model and talks for that agent, so a pass for it would
-  not be what the request asks for. The recorded call goes on unchanged, and the
-  next correct repeat is answered as before. The comparison comes after the
-  members are checked, so an unknown purpose stays
-  `unsupported {field: "purpose"}`. `decision_id`, `protocols` and `offer_sdp`
-  may differ: each repeat is admitted under its own `decision_id`, `protocols`
-  must still offer `gemini_live`, and `offer_sdp` is ignored. On `openai_live` the provider
+  repeat never creates a second vendor call. On `openai_live` the provider
   likewise stores one vendor session per (principal, call_id) with the
   SHA-256 of its `offer_sdp` and the recorded answer, under the same
-  cannot-tell rule (`media.realtime.offer`). On `gemini_live` a repeat after
+  cannot-tell rule (`media.realtime.offer`).
+  On every protocol a repeat names the same `model`, `agent_id` and `purpose` as
+  the request that created the vendor call, before and after the call is
+  attached. With another one it is refused `call_id_reuse`, permanent, before any
+  new admission, token or vendor call: the vendor call already runs with that
+  model and talks for that agent, so an answer for it would not be what the
+  request asks for. The recorded call goes on unchanged, and the next correct
+  repeat is answered as before. The comparison comes after the members are
+  checked, so an unknown purpose stays `unsupported {field: "purpose"}`, and
+  before the offer is looked at. `decision_id` and `protocols` may differ, but
+  `protocols` must still offer the call's protocol. On `gemini_live` each repeat
+  is admitted under its own `decision_id`, and `offer_sdp` is ignored. On
+  `openai_live` a repeat makes no admission, and another `offer_sdp` ends the
+  call (`media.realtime.offer`). On `gemini_live` a repeat after
   call_started answers a fresh pass for the attached interaction, so the caller
   can reconnect to the vendor; it sends no second call_started. A token
   answered on `gemini_live` is a pass scoped to that one interaction, and its
@@ -830,9 +833,10 @@ bias packs and realtime calls. Bounds in characters count Unicode scalar values.
   `answer_sdp` is the vendor's WebRTC answer, at most 65,536 bytes, and
   `vendor_session_id` the vendor's session id, 1 to 256 bytes. No credential or
   pass reaches the caller, and the answer has no `connect_url`. An equal repeat
-  (same call_id and the same `offer_sdp`) answers the recorded answer, before or
+  (same call_id and `offer_sdp`, and the members that
+  `media.realtime.token_ref` wants unchanged) answers the recorded answer, before or
   after the call is attached, and creates nothing, unless
-  `media.privacy.enforced` refuses it. A repeat with a different
+  `media.privacy.enforced` refuses it. A repeat that differs from it in the
   offer ends the call and its vendor session and gives call_id_reuse: the
   caller starts a new call with a new call_id. There is no renegotiation: when
   the caller's media connection can't recover without a new offer (for example

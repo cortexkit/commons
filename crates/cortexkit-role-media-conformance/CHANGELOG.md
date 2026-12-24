@@ -17,10 +17,13 @@
   `realtime_front_dictation`.
 - `gemini_live_tool_name_prefix`: `thinker:ask` and `thinker:hand_off` are handled
   as `ask` and `hand_off`, in the answer, the watch event and a repeat.
-- `gemini_live_token_repeat_other_call`: a repeat with another `model` or
-  `agent_id` gives permanent `call_id_reuse` without admission, usage or vendor
-  call, before and after the call is attached, and the call goes on. For this case
-  the kit installs a second realtime model, `<gemini_live model>-other`, and
+- `live_call_token_repeat_other_call`, once per live model: a repeat with another
+  `model` or `agent_id` gives permanent `call_id_reuse`, one with an unknown
+  purpose stays `unsupported`, and one that doesn't offer the call's protocol
+  gives `protocol_unsupported`. None of them makes an admission, writes usage or
+  reaches the vendor, and the call goes on. A repeat with another `decision_id`,
+  or with fewer protocols that still include the call's, is answered. For this
+  case the kit installs a second realtime model, `<live model>-other`, and
   configures a second agent of `alice`, `other-agent`. An adapter without
   `configure_engines` gets `NotApplicable`.
 - `openai_live_protocol_before_admission` is new. It and the `gemini_live` case

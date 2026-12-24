@@ -16,6 +16,10 @@ const ADMISSION_TTL_MS: u64 = 1_000;
 
 const REQUIRES_REALTIME_ENGINE: &str = "realtime_token_requires_realtime_engine";
 const DUPLICATE_MODEL: &str = "call_usage_duplicate_model";
+pub(super) const REPEAT_OTHER_CALL: &str = "live_call_token_repeat_other_call";
+/// A second agent that alice may use, so that a request naming it isn't refused
+/// with `unknown_agent`.
+const OTHER_AGENT: &str = "other-agent";
 
 /// The cases this module runs on every declared protocol.
 pub(super) const CASES: &[&str] = &[
@@ -36,6 +40,7 @@ pub(super) const CASES: &[&str] = &[
     "call_ended_unrecorded",
     "call_ended_refuses_other_protocol_members",
     "ended_call_never_reattaches",
+    REPEAT_OTHER_CALL,
     "call_end_writes_one_record",
     "call_usage_per_billed_model",
     DUPLICATE_MODEL,
@@ -356,6 +361,7 @@ async fn run_one<S: MediaSubject>(
         "call_ended_unrecorded" => ended_unrecorded(live).await,
         "ended_call_never_reattaches" | "call_end_writes_one_record" => call_ends(live).await,
         "call_usage_per_billed_model" | DUPLICATE_MODEL => call_usage(live).await,
+        REPEAT_OTHER_CALL => repeat_other_call(live, engines).await,
         "call_ended_refuses_other_protocol_members" => other_protocol_members(live).await,
         "realtime_watch" => watch(live).await,
         _ => Err("unimplemented live call case".into()),
@@ -788,6 +794,120 @@ async fn call_ends<S: MediaSubject>(live: &Live<'_, S>) -> Result<(), String> {
         live.unchanged(&before).await?;
     }
     Ok(())
+}
+
+/// A repeat that names another model or agent, or that a first request would be
+/// refused for, is refused without any effect, and the recorded call goes on for its
+/// own model and agent.
+async fn repeat_other_call<S: MediaSubject>(
+    live: &Live<'_, S>,
+    engines: &[Engine],
+) -> Result<(), String> {
+    // Install the other model too, so that a request naming it isn't refused with
+    // `unsupported`. Its protocol is up to the provider, which is why the request
+    // offers both.
+    let other_model = format!("{}-other", live.model);
+    let mut installed = engines.to_vec();
+    installed.push(gemini_live::engine(&other_model));
+    live.s.configure_engines(installed).await.map_err(err)?;
+    live.s
+        .configure_principals(Principals::new(
+            "reader",
+            vec![
+                Agent::new("agent", "alice"),
+                Agent::new(OTHER_AGENT, "alice"),
+            ],
+        ))
+        .await
+        .map_err(err)?;
+    live.s
+        .configure_voice_front(OTHER_AGENT, None)
+        .await
+        .map_err(err)?;
+
+    let id = live.id("repeat");
+    let request = live.request(&id);
+    // The decision and the offered protocols may differ, as long as the call's own
+    // protocol is offered.
+    let mut accepted = request.clone();
+    accepted["decision_id"] = json!("later-decision");
+    accepted["protocols"] = json!([live.protocol_name()]);
+    let first = live.token("alice", &id).await?;
+    let mut last = first.clone();
+    // An `openai_live` call is attached as soon as its token is answered.
+    let rounds: &[bool] = if live.is_gemini() {
+        &[false, true]
+    } else {
+        &[true]
+    };
+    for attached in rounds {
+        if *attached {
+            live.attach("alice", &id, &first).await?;
+            live.s.open_watch("alice", &id).await.map_err(err)?;
+        }
+        for (member, other, code, field) in [
+            ("model", json!(other_model), "call_id_reuse", None),
+            ("agent_id", json!(OTHER_AGENT), "call_id_reuse", None),
+            (
+                "purpose",
+                json!("dictation"),
+                "unsupported",
+                Some("purpose"),
+            ),
+            (
+                "protocols",
+                json!(["future_protocol"]),
+                "protocol_unsupported",
+                None,
+            ),
+        ] {
+            let mut changed = request.clone();
+            changed[member] = other;
+            let before = live.effects().await?;
+            let body = live
+                .refused("alice", changed, code, field)
+                .await
+                .map_err(|e| format!("repeat with other {member}: {e}"))?;
+            require(
+                body["detail"]["class"] == "permanent",
+                &format!("refusal of a repeat with other {member} is not permanent"),
+            )?;
+            live.unchanged(&before)
+                .await
+                .map_err(|e| format!("repeat with other {member}: {e}"))?;
+            let repeat = call(live.s, "alice", TOKEN, accepted.clone())
+                .await
+                .and_then(|body| live.check_answer(&accepted, body))
+                .map_err(|e| format!("correct repeat after other {member}: {e}"))?;
+            if live.is_gemini() {
+                gemini_live::same_interaction_fresh_pass(&last, &repeat)?;
+            } else {
+                require(
+                    repeat == first,
+                    "correct repeat changed the recorded answer",
+                )?;
+            }
+            last = repeat;
+        }
+    }
+    require(
+        !live
+            .s
+            .poll_watch("alice", &id)
+            .await
+            .map_err(err)?
+            .iter()
+            .any(|event| event["type"] == "ended"),
+        "refused repeat ended the recorded call",
+    )?;
+    live.end("alice", &id).await?;
+    let records = live.call_records(&id, 1).await?;
+    require(
+        records.len() == 1
+            && records[0]["model"] == live.model.as_str()
+            && records[0]["caller"]["agent_id"] == "agent",
+        "refused repeat changed the recorded call's model or agent",
+    )
 }
 
 /// One billed-usage script of an `openai_live` call: the routed model's

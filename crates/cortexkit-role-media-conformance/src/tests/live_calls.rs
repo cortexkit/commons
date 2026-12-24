@@ -23,6 +23,7 @@ const CASES_ON_BOTH: &[&str] = &[
     "call_ended_unrecorded",
     "call_ended_refuses_other_protocol_members",
     "ended_call_never_reattaches",
+    "live_call_token_repeat_other_call",
     "call_end_writes_one_record",
     "call_usage_per_billed_model",
     "call_id_bounds",
@@ -102,6 +103,18 @@ async fn live_calls_need_a_model_for_their_protocol() {
     }
 }
 
+#[tokio::test]
+async fn live_calls_repeat_other_call_needs_configurable_engines() {
+    let subject = Fake::new(None, true, true)
+        .with_fixed_catalog(None, None)
+        .with_gemini_live();
+    let outcome = run_case(&subject, "live_call_token_repeat_other_call").await;
+    assert!(
+        matches!(outcome, Outcome::NotApplicable(ref reason) if reason.contains("configure_engines")),
+        "{outcome:?}"
+    );
+}
+
 macro_rules! rejects_faults {
     ($($test:ident: $case:literal { $($fault:literal on $protocols:expr => $message:literal),+ $(,)? })*) => {$(
         #[tokio::test]
@@ -164,6 +177,16 @@ rejects_faults! {
     }
     live_calls_never_reattach: "ended_call_never_reattaches" {
         "ended_call_never_reattaches" on BOTH => "accepted instead of call_id_reuse",
+    }
+    live_calls_repeat_other_call: "live_call_token_repeat_other_call" {
+        "live_call_repeat_other_model_answered" on BOTH => "other model: realtime.token accepted instead of call_id_reuse",
+        "live_call_repeat_other_agent_answered" on BOTH => "other agent_id: realtime.token accepted instead of call_id_reuse",
+        "live_call_repeat_other_purpose_is_reuse" on BOTH => "repeat with other purpose: ",
+        "live_call_repeat_protocols_unchecked" on BOTH => "other protocols: realtime.token accepted instead of protocol_unsupported",
+        "live_call_repeat_other_decision_refused" on BOTH => "correct repeat after other model",
+        "live_call_repeat_other_model_ends_call" on &[GEMINI] => "correct repeat after other model",
+        "live_call_repeat_other_model_ends_call" on &[OPENAI] => "repeat with other model: a request without effect",
+        "live_call_repeat_other_agent_changes_call" on BOTH => "changed the recorded call's model or agent",
     }
     live_calls_one_record: "call_end_writes_one_record" {
         "call_end_writes_one_record" on BOTH => "end must write one vendor-stated usage record",
