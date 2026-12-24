@@ -286,8 +286,8 @@ async fn tool_deadline<S: MediaSubject>(s: &S, token: &TokenAnswer) -> Result<()
 /// and gets the same answer, the same watch event and the same repeat handling as
 /// with the name alone.
 async fn tool_name_prefix<S: MediaSubject>(s: &S, token: &TokenAnswer) -> Result<(), String> {
-    // Both are answered at once: the ask's time is up, and there is no person line
-    // to hand off.
+    // Both are answered at once: the ask's time is up, and no report has carried
+    // anything the person said, so there is nothing to hand off.
     for (name, elapsed_ms, result, is_error) in [
         ("ask", 15_000, ASK_TIMEOUT_RESULT, true),
         ("hand_off", 0, HAND_OFF_EMPTY_RESULT, false),
