@@ -37,6 +37,7 @@ struct HubIssuer {
     fields: Vec<(&'static str, Value)>,
     issue_refusal: Option<ErrorBody>,
     reissue_refusal: Mutex<Option<ErrorBody>>,
+    reissue_fields: Vec<(&'static str, Value)>,
     renew_refusal: Option<&'static str>,
     sign_refusal: Mutex<Option<&'static str>>,
     renew_fields: Vec<(&'static str, Value)>,
@@ -97,6 +98,11 @@ impl CredentialTransport for HubIssuer {
                 });
                 for (name, value) in &self.fields {
                     reply[*name] = value.clone();
+                }
+                if issued > 0 {
+                    for (name, value) in &self.reissue_fields {
+                        reply[*name] = value.clone();
+                    }
                 }
                 *issued_count += 1;
                 Ok(reply)
@@ -1319,6 +1325,45 @@ async fn hub_and_box_replacements_are_independent() {
     })
     .await
     .expect("the replaced hub connection must close");
+}
+
+/// The computer changes its hub. The message bus ends the old connection, says
+/// that the key is superseded, and has no new key until the move is done.
+#[tokio::test]
+async fn hub_change_moves_a_live_connection_to_the_new_hub() {
+    use HubUnavailableReason::Moving;
+    let old = Server::start().await;
+    let new = Server::start().await;
+    let new_id = "f".repeat(64);
+    let issuer = Arc::new(HubIssuer {
+        url: old.url.clone(),
+        reissue_url: Mutex::new(Some(new.url.clone())),
+        reissue_fields: vec![("hub", json!({"id": new_id, "generation": "1"}))],
+        fields: vec![("hub", json!({"id": HUB_ID, "generation": "3"}))],
+        reissue_refusal: Mutex::new(Some(hub_unavailable(Some(json!({"reason": "moving"}))))),
+        ..Default::default()
+    });
+    let (_manager, hub) = connect_hub(issuer.clone()).await;
+    let mut changes = hub.connection_changes();
+    assert_eq!(hub.hub().unwrap().id(), HUB_ID);
+
+    *issuer.sign_refusal.lock().unwrap() = Some("ckbus_credential_superseded");
+    hub.client().unwrap().force_reconnect().await.unwrap();
+    wait_for_refused_reissues(&issuer, &changes, 2).await;
+    assert!(matches!(hub.client(), Err(Error::HubUnavailable(Moving))));
+    assert!(!changes.has_changed().unwrap());
+    assert!(new.observed.lock().unwrap().auth.is_empty());
+
+    *issuer.reissue_refusal.lock().unwrap() = None;
+    tokio::time::timeout(TIMEOUT, changes.changed())
+        .await
+        .expect("the client connects to the new hub by itself")
+        .unwrap();
+    hub.client().unwrap().flush().await.unwrap();
+    assert_eq!(hub.hub().unwrap().id(), new_id);
+    let observed = new.observed.lock().unwrap();
+    assert_eq!(observed.auth.len(), 1);
+    assert_eq!(observed.auth[0]["jwt"], "hub-jwt-1");
 }
 
 #[tokio::test]
