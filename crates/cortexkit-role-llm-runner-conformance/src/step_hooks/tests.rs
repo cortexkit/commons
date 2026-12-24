@@ -85,7 +85,7 @@ pub(crate) async fn check_passes(ours: fn(&str) -> bool) {
 
 #[tokio::test]
 async fn a_correct_runner_passes_every_hook_case() {
-    assert_eq!(cases(hook_case).len(), 20);
+    assert_eq!(cases(hook_case).len(), 21);
     check_passes(hook_case).await;
 }
 
