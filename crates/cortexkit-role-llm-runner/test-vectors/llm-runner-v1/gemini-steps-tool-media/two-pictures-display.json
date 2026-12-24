@@ -1,0 +1,34 @@
+{
+  "role": "tool",
+  "text": "",
+  "parts": [
+    {
+      "type": "tool_result",
+      "part": "0",
+      "tool_call_id": "call-sketch-pair",
+      "content": "Two sketch previews rendered.",
+      "files": [
+        {
+          "media": {
+            "type": "media_ref",
+            "kind": "image",
+            "mime": "image/png",
+            "byte_size": 68,
+            "sha256": "5e3d382db4dd83d59aa5742793ad6b7903409e865c83bcbc54835049f043bc15"
+          },
+          "mime": "image/png"
+        },
+        {
+          "media": {
+            "type": "media_ref",
+            "kind": "image",
+            "mime": "image/gif",
+            "byte_size": 42,
+            "sha256": "ef1955ae757c8b966c83248350331bd3a30f658ced11f387f8ebf05ab3368629"
+          },
+          "mime": "image/gif"
+        }
+      ]
+    }
+  ]
+}

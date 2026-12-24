@@ -26,6 +26,23 @@ pub(super) fn profiled(session: &str) -> bool {
         || session.starts_with("cf-part-edit")
 }
 
+/// Whether `session` serves `gemini-steps` bodies when the gemini profile
+/// defect is set. Media cases mint `cf-media` sessions, so include those too
+/// for the kit's media checks to read steps of this profile.
+pub(super) fn gemini_steps_profiled(session: &str, defects: &Defects) -> bool {
+    defects.display_gemini_steps_profile
+        && (profiled(session)
+            || session.starts_with("cf-media-")
+            || session.starts_with("cf-descriptor-largest-first-")
+            || session.starts_with("cf-tool-media-params-"))
+}
+
+/// Whether the fake stores `session`'s intermediate bodies in the Anthropic
+/// block shape that `gemini_steps_body` and the other profile encoders convert.
+pub(super) fn anthropic_shaped(session: &str, defects: &Defects) -> bool {
+    profiled(session) || gemini_steps_profiled(session, defects)
+}
+
 /// The `anthropic-messages` body of an assistant step from the fake's parts.
 pub(super) fn anthropic_assistant(parts: &Value) -> Value {
     let blocks: Vec<Value> = parts
@@ -371,13 +388,13 @@ fn lossy(text: &str, bound: u64) -> String {
 
 fn fake_profile_body(m: &Msg, session: &str, defects: &Defects) -> Value {
     let mut body = m.body.clone();
-    if profiled(session) {
+    if anthropic_shaped(session, defects) {
         if defects.display_pi_profile {
             body = pi_body(&m.mid, &body);
         } else if defects.display_opencode_v2_profile {
             body = opencode_v2_body(&m.mid, &body);
         } else if defects.display_gemini_steps_profile {
-            body = gemini_steps_body(&m.mid, &body);
+            body = gemini_steps_body(&m.mid, &body, defects);
         }
     }
     body
@@ -1091,22 +1108,62 @@ pub(super) fn opencode_v2_body(id: &str, body: &Value) -> Value {
 }
 
 /// Convert the fake's Anthropic bodies to Gemini agent steps for the same
-/// raw-history and display-history comparison.
-pub(super) fn gemini_steps_body(id: &str, body: &Value) -> Value {
+/// raw-history and display-history comparison. A tool result carrying base64
+/// `image` blocks puts them in `functionResponse.parts` in stored order.
+pub(super) fn gemini_steps_body(id: &str, body: &Value, defects: &Defects) -> Value {
     let blocks = body["content"]
         .as_array()
         .map(Vec::as_slice)
         .unwrap_or_default();
     if let Some(result) = blocks.first().filter(|part| part["type"] == "tool_result") {
-        let output = result_text(&result["content"]);
+        let (output, media_parts) = match result["content"].as_array() {
+            Some(items) => {
+                let texts: Vec<&str> = items
+                    .iter()
+                    .filter(|item| item["type"] == "text")
+                    .filter_map(|item| item["text"].as_str())
+                    .collect();
+                let media: Vec<Value> = items
+                    .iter()
+                    .filter(|item| item["type"] == "image" && item["source"]["type"] == "base64")
+                    .map(|item| {
+                        json!({"inlineData": {
+                            "mimeType": item["source"]["media_type"],
+                            "data": item["source"]["data"],
+                        }})
+                    })
+                    .collect();
+                (texts.join("\n"), media)
+            }
+            None => (result_text(&result["content"]), Vec::new()),
+        };
         let response = if result["is_error"] == true {
             json!({"error": output})
         } else {
             json!({"output": output})
         };
+        let mut function_response = json!({
+            "id": result["tool_use_id"],
+            "name": SCRIPTED_TOOL,
+            "response": response,
+        });
+        if !media_parts.is_empty() {
+            function_response["parts"] = json!(media_parts);
+        }
+        // Deliberate faults of `functionResponse.parts`, applied only where
+        // the result has pictures so each breaks one rule on real media.
+        if function_response.get("parts").is_some() {
+            match defects.media {
+                Some("gemini_parts_empty") => function_response["parts"] = json!([]),
+                Some("gemini_part_without_inline_data") => {
+                    function_response["parts"] = json!([{"text": "not a picture"}])
+                }
+                _ => {}
+            }
+        }
         return json!({"id": id, "kind": "tool", "role": "user",
             "toolCallId": result["tool_use_id"], "toolName": SCRIPTED_TOOL,
-            "parts": [{"functionResponse": {"id": result["tool_use_id"], "name": SCRIPTED_TOOL, "response": response}}]
+            "parts": [{"functionResponse": function_response}]
         });
     }
     let (kind, role) = if body["role"] == "assistant" {

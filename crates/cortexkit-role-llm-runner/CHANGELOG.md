@@ -3,6 +3,9 @@
 ## 0.10.68
 
 - Contract §4.4 and §4.7: a tool's pictures on a `gemini-steps` step stand in `functionResponse.parts`, as in Google's own form. Bodies of steps served before stay as they are.
+- `display::gemini_steps` puts each `functionResponse.parts` picture in the `tool_result`'s `files` in stored order, as a `media_ref` with `mime` and no `part`, whether the read served inline bytes or a `media_ref`. A picture it cannot read lands in `unprojected` with its reason instead of being dropped, and `content` and `is_error` stay as they are. A `functionResponse` without `parts` gives the same row as before.
+- `parts` inside `functionResponse` never counts as a top-level part: `top_level_part_count`, `part_digests` rows, `stored_part_texts` and `display_reasoning` positions are unchanged, and digests cover the stored media.
+- Sample vectors for two inline pictures (inline and `media_refs` reads and display row), an error with a picture, and a `functionResponse` without `parts` are in `test-vectors/llm-runner-v1/gemini-steps-tool-media/`, listed in `vectors::FILES` and pinned by `SHA256SUMS`.
 
 ## 0.10.67
 

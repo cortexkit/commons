@@ -1,0 +1,38 @@
+{
+  "digest": "3fa7ebaa108d0eb202c9416b3a31ba63a1708ae704135a350d1bb7ad79210f03",
+  "part_digests": [
+    {
+      "part": "part-error-0",
+      "digest": "354a503440f8bf94b79a28106a0cdad8ea86d1b90760be05e52cc5b5b21b0aa2"
+    }
+  ],
+  "ordinal": 5,
+  "mid": "invented-mid-tool-error-5",
+  "message": {
+    "id": "step-error-picture-5",
+    "kind": "tool",
+    "parts": [
+      {
+        "functionResponse": {
+          "id": "call-sketch-fail",
+          "name": "mcp_sample_sketch",
+          "parts": [
+            {
+              "inlineData": {
+                "data": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=",
+                "mimeType": "image/png"
+              }
+            }
+          ],
+          "response": {
+            "error": "Sketch preview was refused in this sample."
+          }
+        }
+      }
+    ],
+    "role": "user",
+    "toolCallId": "call-sketch-fail",
+    "toolName": "mcp_sample_sketch"
+  },
+  "role": "tool"
+}

@@ -2690,14 +2690,39 @@ pub fn gemini_steps(body: &Value, limits: Option<&Limits>) -> Result<DisplayRow,
                     }
                     _ => (Cow::Owned(response.to_string()), false),
                 };
-                DisplayPart::ToolResult(ToolResultPart::new(
-                    key,
-                    str_of(result, "id"),
-                    is_error,
-                    &content,
-                    vec![],
-                    limits,
-                ))
+                // Nested files have no key of their own; the tool's text stays
+                // visible even when one of its pictures cannot be projected.
+                let mut files = Vec::new();
+                let mut unprojected = Vec::new();
+                match result.get("parts") {
+                    None => {}
+                    Some(Value::Array(elements)) => {
+                        for element in elements {
+                            let file = match element.get("inlineData") {
+                                Some(inline) => gemini_inline_data(inline, String::new()).map(Some),
+                                None => Err(ProjectionError::new(
+                                    projection_reasons::UNSUPPORTED_PART_KIND,
+                                )),
+                            };
+                            tool_file(file, "inlineData", &mut files, &mut unprojected);
+                        }
+                    }
+                    Some(_) => unprojected.push(UnprojectedPart::new(
+                        "inlineData",
+                        projection_reasons::UNSUPPORTED_PART_KIND,
+                    )),
+                }
+                DisplayPart::ToolResult(
+                    ToolResultPart::new(
+                        key,
+                        str_of(result, "id"),
+                        is_error,
+                        &content,
+                        files,
+                        limits,
+                    )
+                    .with_unprojected(unprojected),
+                )
             } else if let Some(inline) = block.get("inlineData") {
                 projected_file(gemini_inline_data(inline, key.clone()), key, "inlineData")
             } else {

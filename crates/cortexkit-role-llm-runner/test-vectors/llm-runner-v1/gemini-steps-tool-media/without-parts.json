@@ -1,0 +1,30 @@
+{
+  "digest": "19e087345d4ad035b6c8e5e4ae7e7c04edbaa001ef62ea07006229d41fe376e0",
+  "part_digests": [
+    {
+      "part": "part-plain-0",
+      "digest": "99ceed632c456e6d57ddf01633a81bcca82486bda1a093a651ffa3fd897f7dba"
+    }
+  ],
+  "ordinal": 6,
+  "mid": "invented-mid-tool-plain-6",
+  "message": {
+    "id": "step-no-pictures-6",
+    "kind": "tool",
+    "parts": [
+      {
+        "functionResponse": {
+          "id": "call-echo-plain",
+          "name": "mcp_sample_echo",
+          "response": {
+            "output": "ECHO_PLAIN_SAMPLE"
+          }
+        }
+      }
+    ],
+    "role": "user",
+    "toolCallId": "call-echo-plain",
+    "toolName": "mcp_sample_echo"
+  },
+  "role": "tool"
+}

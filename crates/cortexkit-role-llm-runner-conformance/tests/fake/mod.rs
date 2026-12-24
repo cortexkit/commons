@@ -103,7 +103,10 @@ mod system_text_default;
 mod tag_read;
 mod tool_routes;
 mod user_commands;
-use display::{anthropic_assistant, live_events, profiled, result_text};
+use display::{
+    anthropic_assistant, anthropic_shaped, gemini_steps_profiled, live_events, profiled,
+    result_text,
+};
 pub use fork_answer::ForkDefect;
 pub use history::LineageDefect;
 pub use service_tier::ServiceTierDefect;
@@ -2503,7 +2506,7 @@ impl Module {
                     sess.retention = Some(retention);
                 }
                 let run_id = text("run_id");
-                let mut body = if profiled(&session) {
+                let mut body = if anthropic_shaped(&session, &self.world.defects) {
                     json!({ "role": "user", "content": [{ "type": "text", "text": text("prompt") }] })
                 } else {
                     json!({ "role": "user", "text": text("prompt") })
@@ -2675,7 +2678,7 @@ impl Module {
                 }
                 // The model request this step answers was made at a step
                 // boundary: a renumbering detected since takes effect now.
-                let body = if profiled(&session) {
+                let body = if anthropic_shaped(&session, &self.world.defects) {
                     anthropic_assistant(&record["parts"])
                 } else {
                     json!({ "role": "assistant", "parts": record["parts"] })
@@ -2739,9 +2742,26 @@ impl Module {
                     .get(&key)
                     .map(|c| c.tool_call_id.clone())
                     .unwrap_or_default();
-                let mut body = if profiled(&session) {
-                    json!({ "role": "user", "content": [{ "type": "tool_result", "tool_use_id": id,
-                            "content": result_text(&content) }] })
+                let mut body = if anthropic_shaped(&session, &self.world.defects) {
+                    let structured_media = self.world.defects.display_gemini_steps_profile
+                        && (content["type"] == "image"
+                            || (content["type"] == "tool_result" && content["content"].is_array()));
+                    if structured_media {
+                        let inner = if content["type"] == "image" {
+                            json!([content])
+                        } else {
+                            content["content"].clone()
+                        };
+                        let mut block =
+                            json!({"type": "tool_result", "tool_use_id": id, "content": inner});
+                        if content["is_error"] == true {
+                            block["is_error"] = json!(true);
+                        }
+                        json!({"role": "user", "content": [block]})
+                    } else {
+                        json!({ "role": "user", "content": [{ "type": "tool_result", "tool_use_id": id,
+                                "content": result_text(&content) }] })
+                    }
                 } else {
                     json!({ "role": "tool", "call_key": key, "tool_call_id": id, "content": content })
                 };
@@ -2784,7 +2804,11 @@ impl Module {
                         }
                     }
                 }
-                if self.world.serves(groups::ATTACHMENTS) {
+                // Gemini steps keep inline bytes in their `inlineData` parts;
+                // `attachments::ingest` would rewrite Anthropic image blocks.
+                if self.world.serves(groups::ATTACHMENTS)
+                    && !gemini_steps_profiled(&session, &self.world.defects)
+                {
                     attachments::ingest(self, &mut body);
                 }
                 if !(profiled(&session)
@@ -9657,18 +9681,20 @@ impl LlmRunnerSubject for FakeSubject {
     }
 
     fn serializer_profile(&self, session: &str) -> Option<String> {
-        (profiled(session) && !self.defects.display_no_profile).then(|| {
-            if self.defects.display_pi_profile {
-                cortexkit_role_llm_runner::serializer_profile::PI
-            } else if self.defects.display_opencode_v2_profile {
-                cortexkit_role_llm_runner::serializer_profile::OPENCODE_V2
-            } else if self.defects.display_gemini_steps_profile {
-                cortexkit_role_llm_runner::serializer_profile::GEMINI_STEPS
-            } else {
-                cortexkit_role_llm_runner::serializer_profile::ANTHROPIC_MESSAGES
-            }
-            .to_owned()
-        })
+        ((profiled(session) || gemini_steps_profiled(session, &self.defects))
+            && !self.defects.display_no_profile)
+            .then(|| {
+                if self.defects.display_pi_profile {
+                    cortexkit_role_llm_runner::serializer_profile::PI
+                } else if self.defects.display_opencode_v2_profile {
+                    cortexkit_role_llm_runner::serializer_profile::OPENCODE_V2
+                } else if self.defects.display_gemini_steps_profile {
+                    cortexkit_role_llm_runner::serializer_profile::GEMINI_STEPS
+                } else {
+                    cortexkit_role_llm_runner::serializer_profile::ANTHROPIC_MESSAGES
+                }
+                .to_owned()
+            })
     }
 
     async fn hold_next_model_stream(

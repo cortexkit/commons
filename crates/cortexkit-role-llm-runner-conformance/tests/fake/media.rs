@@ -55,27 +55,20 @@ pub fn payloads(message: &Value) -> Vec<Payload> {
         for (i, part) in parts.iter().enumerate() {
             let path = format!("/parts/{i}");
             if message["kind"] == "prompt" {
-                let inline = &part["inlineData"];
-                if let (Some(mime), Some(bytes)) = (
-                    inline["mimeType"].as_str(),
-                    inline["data"]
-                        .as_str()
-                        .and_then(|data| STANDARD.decode(data).ok()),
-                ) {
-                    let kind = if mime.starts_with("image/") {
-                        "image"
-                    } else if mime == "application/pdf" {
-                        "pdf"
-                    } else if mime.starts_with("audio/") {
-                        "audio"
-                    } else {
-                        "file"
-                    };
-                    out.push(Payload {
-                        pointer: format!("{path}/inlineData"),
-                        reference: Reference::media(None, kind, mime, &bytes, None),
-                        required: true,
-                    });
+                if let Some(payload) =
+                    inline_data_payload(format!("{path}/inlineData"), &part["inlineData"])
+                {
+                    out.push(payload);
+                }
+            }
+            if let Some(response_parts) = part["functionResponse"]["parts"].as_array() {
+                for (j, element) in response_parts.iter().enumerate() {
+                    if let Some(payload) = inline_data_payload(
+                        format!("{path}/functionResponse/parts/{j}/inlineData"),
+                        &element["inlineData"],
+                    ) {
+                        out.push(payload);
+                    }
                 }
             }
             collect(part, &path, Some(i.to_string()), &mut out);
@@ -84,6 +77,34 @@ pub fn payloads(message: &Value) -> Vec<Payload> {
         collect(message, "", Some("0".into()), &mut out);
     }
     out
+}
+
+/// A `inlineData` payload as a nested media ref (`part: None`): its pointer
+/// names the `inlineData` value itself so replacing it yields `{inlineData:
+/// <media_ref>}` and never a `part` key.
+fn inline_data_payload(pointer: String, inline: &Value) -> Option<Payload> {
+    let (Some(mime), Some(bytes)) = (
+        inline["mimeType"].as_str(),
+        inline["data"]
+            .as_str()
+            .and_then(|data| STANDARD.decode(data).ok()),
+    ) else {
+        return None;
+    };
+    let kind = if mime.starts_with("image/") {
+        "image"
+    } else if mime == "application/pdf" {
+        "pdf"
+    } else if mime.starts_with("audio/") {
+        "audio"
+    } else {
+        "file"
+    };
+    Some(Payload {
+        pointer,
+        reference: Reference::media(None, kind, mime, &bytes, None),
+        required: true,
+    })
 }
 
 /// Payloads of a descriptor message for a runner whose own schema keeps media
@@ -303,7 +324,13 @@ pub fn media_refs_message(
     defects: &Defects,
 ) -> Result<ReadMessage, String> {
     let stored = message.message.clone();
-    let payloads = descriptor_payloads(&stored, defects);
+    let mut payloads = descriptor_payloads(&stored, defects);
+    if defects.media == Some("gemini_refs_inline_bytes") {
+        payloads.retain(|payload| {
+            !(payload.pointer.contains("/functionResponse/parts/")
+                && payload.pointer.ends_with("/inlineData"))
+        });
+    }
     message.digest = Some(content_digest(&stored));
     message.part_digests = Some(
         parts(&stored)
@@ -334,6 +361,27 @@ pub fn media_refs_message(
             }
         }
         corrupt(&mut message.message);
+    }
+    if defects.media == Some("gemini_ref_with_part") {
+        if let Some(top_parts) = message.message["parts"].as_array_mut() {
+            for top_part in top_parts {
+                let response_parts = top_part
+                    .get_mut("functionResponse")
+                    .and_then(|response| response.get_mut("parts"))
+                    .and_then(Value::as_array_mut);
+                if let Some(response_parts) = response_parts {
+                    for element in response_parts {
+                        if element.get("inlineData").is_some()
+                            && element["inlineData"]["type"] == "media_ref"
+                        {
+                            if let Some(inline) = element.get_mut("inlineData") {
+                                inline["part"] = json!("0");
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
     flatten_tool_output(&mut message.message, defects, true);
     if defects.media == Some("refs_envelope_digest")

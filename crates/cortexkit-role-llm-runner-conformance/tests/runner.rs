@@ -8538,6 +8538,118 @@ async fn gemini_steps_display_projection_accepts_tool_steps_and_rejects_user_rel
         .contains("gemini-steps's projection"));
 }
 
+fn gemini_tool_media_subject(declare_tool_media_refs: bool) -> FakeSubject {
+    let mut subject = media_reference_subject(None);
+    subject.defects.display_gemini_steps_profile = true;
+    subject.capabilities.insert(Capability::HistoryDisplay);
+    if declare_tool_media_refs {
+        subject.capabilities.insert(Capability::ToolMediaRefs);
+    }
+    subject
+}
+
+fn assert_gemini_case_failed(report: &SuiteReport, case: &str, says: &str) -> String {
+    let reason = failed(report, case);
+    assert!(reason.contains(says), "{case} (wanted {says:?}): {reason}");
+    assert!(
+        report.render().contains(&format!("FAIL {case}")),
+        "{case} is not reported by name in the rendered report"
+    );
+    reason
+}
+
+#[tokio::test]
+async fn gemini_steps_tool_media_faithful_runner_passes_media_and_display_cases() {
+    let report = run(&gemini_tool_media_subject(true)).await;
+    for name in [
+        "media_descriptors_image_bytes",
+        "media_descriptors_nested_media",
+        "media_descriptors_pairing",
+        "media_descriptors_full_content_digests",
+        "media_descriptors_inline_unchanged",
+        "media_descriptors_provider_rows",
+        "media_refs_media_are_refs",
+        "media_refs_large_payloads_inline",
+        "media_refs_descriptor_digests",
+        "tool_media_refs_requested",
+        "tool_media_refs_invalid_params",
+        "display_row_is_the_profile_projection",
+    ] {
+        assert_passed(&report, name);
+    }
+}
+
+#[tokio::test]
+async fn gemini_steps_tool_media_kit_rejects_element_without_inline_data() {
+    for case_name in [
+        "media_refs_media_are_refs",
+        "media_descriptors_nested_media",
+        "display_row_is_the_profile_projection",
+    ] {
+        let mut subject = gemini_tool_media_subject(true);
+        subject.defects.media = Some("gemini_part_without_inline_data");
+        subject.descriptor_case = Some(case_name);
+        let report = run(&subject).await;
+        assert_gemini_case_failed(&report, case_name, "only inlineData");
+    }
+}
+
+#[tokio::test]
+async fn gemini_steps_tool_media_kit_rejects_parts_without_tool_media_refs() {
+    let subject = gemini_tool_media_subject(false);
+    let report = run(&subject).await;
+    for case_name in [
+        "media_refs_media_are_refs",
+        "media_refs_large_payloads_inline",
+        "media_descriptors_nested_media",
+        "display_row_is_the_profile_projection",
+    ] {
+        assert_gemini_case_failed(&report, case_name, "tool_media_refs");
+    }
+    for name in [
+        "tool_media_refs_requested",
+        "tool_media_refs_invalid_params",
+    ] {
+        assert!(
+            matches!(report.outcome(name), Some(CaseOutcome::Inapplicable { .. })),
+            "{name} must not run on a non-declaring runner: {}",
+            report.render()
+        );
+    }
+}
+
+#[tokio::test]
+async fn gemini_steps_tool_media_kit_rejects_empty_parts_and_bad_ref_shapes() {
+    for (defect, case_name, says) in [
+        (
+            "gemini_parts_empty",
+            "media_refs_media_are_refs",
+            "non-empty array",
+        ),
+        (
+            "gemini_parts_empty",
+            "display_row_is_the_profile_projection",
+            "non-empty array",
+        ),
+        (
+            "gemini_refs_inline_bytes",
+            "media_refs_media_are_refs",
+            "must be a media_ref",
+        ),
+        (
+            "gemini_ref_with_part",
+            "media_refs_media_are_refs",
+            "carry part",
+        ),
+    ] {
+        let mut subject = gemini_tool_media_subject(true);
+        subject.defects.media = Some(defect);
+        subject.descriptor_case = Some(case_name);
+        let report = run(&subject).await;
+        assert_gemini_case_failed(&report, case_name, says);
+    }
+}
+
 #[tokio::test]
 async fn opencode_v2_display_withholds_unfinished_messages() {
     let report = run(&displaying(Defects {

@@ -403,13 +403,25 @@ where
     S: LlmRunnerSubject,
     S::Route: RunnerRoute,
 {
+    written_tool_calls(case, vec![call]).await
+}
+
+async fn written_tool_calls<S>(
+    case: &Case<'_, S>,
+    calls: Vec<ScriptedToolCall>,
+) -> Result<Session<S::Route>, String>
+where
+    S: LlmRunnerSubject,
+    S::Route: RunnerRoute,
+{
+    let mut parts = vec![
+        ScriptedPart::Reasoning(case.mint.next("display-thinking")),
+        case.mint.text("display-text").0,
+    ];
+    parts.extend(calls.into_iter().map(ScriptedPart::ToolCall));
     let script = Script {
         turns: vec![
-            ScriptedTurn::new(vec![
-                ScriptedPart::Reasoning(case.mint.next("display-thinking")),
-                case.mint.text("display-text").0,
-                ScriptedPart::ToolCall(call),
-            ]),
+            ScriptedTurn::new(parts),
             ScriptedTurn::new(vec![case.mint.text("display-closing").0]),
         ],
     };
@@ -515,43 +527,72 @@ where
              compare its rows with one"
         )));
     }
-    let raw = walk_older(&session.route).await?;
-    // `display_reasoning` is only served with `include_display_facts`, so
-    // project the raw entry with its blocks from an opted-in read when declared.
-    let read_facts = if case.declared.contains(&Capability::ReadDisplayFacts) {
-        host_read_facts(&session.route).await?
-    } else {
-        Vec::new()
-    };
+    let mut sessions = vec![session];
+    if profile == cortexkit_role_llm_runner::serializer_profile::GEMINI_STEPS {
+        if let Some(result) = case.subject.media_tool_result(
+            &crate::media::png_1x1(),
+            true,
+            "display_row_is_the_profile_projection",
+        ) {
+            // A picture result reaches functionResponse.parts and the row's
+            // files, which a text-only scripted result never exercises.
+            let mut call = case.mint.call("display-picture-call");
+            call.result = result;
+            sessions.push(written_tool_calls(case, vec![call]).await?);
+        }
+    }
     let call_outcomes = case
         .checked_describe()
         .await?
         .declares(cortexkit_role_llm_runner::capabilities::CALL_OUTCOMES);
-    for limits in [None, Some(APP_LIMITS)] {
-        let what = match limits {
-            None => "without limits",
-            Some(_) => "with the apps' limits",
+    for session in &sessions {
+        let raw = walk_older(&session.route).await?;
+        // `display_reasoning` is only served with `include_display_facts`, so
+        // project the raw entry with its blocks from an opted-in read when declared.
+        let read_facts = if case.declared.contains(&Capability::ReadDisplayFacts) {
+            host_read_facts(&session.route).await?
+        } else {
+            Vec::new()
         };
-        let shown = display_walk(&session.route, limits).await?;
-        same_entries(what, &raw, &shown)?;
-        for (raw, shown) in raw.iter().zip(&shown) {
-            let read = read_facts.iter().find(|read| read.mid == raw.mid);
-            if let Some(read) = read {
-                read.check_reply_model(&shown.row.role)
-                    .map_err(str::to_owned)?;
+        for limits in [None, Some(APP_LIMITS)] {
+            let what = match limits {
+                None => "without limits",
+                Some(_) => "with the apps' limits",
+            };
+            let shown = display_walk(&session.route, limits).await?;
+            same_entries(what, &raw, &shown)?;
+            for (raw, shown) in raw.iter().zip(&shown) {
+                let tool_media_refs = case.declared.contains(&Capability::ToolMediaRefs);
+                crate::media::gemini_steps::check_function_response_parts(
+                    Some(&profile),
+                    tool_media_refs,
+                    cortexkit_role_llm_runner::read::MediaMode::Inline,
+                    &raw.message,
+                )?;
+                let read = read_facts.iter().find(|read| read.mid == raw.mid);
+                if let Some(read) = read {
+                    crate::media::gemini_steps::check_function_response_parts(
+                        Some(&profile),
+                        tool_media_refs,
+                        cortexkit_role_llm_runner::read::MediaMode::Inline,
+                        &read.message,
+                    )?;
+                    read.check_reply_model(&shown.row.role)
+                        .map_err(str::to_owned)?;
+                }
+                let blocks = read
+                    .map(|read| read.display_reasoning.as_slice())
+                    .unwrap_or(&[]);
+                check_row_against_projection(
+                    &profile,
+                    &raw.message,
+                    limits.as_ref(),
+                    blocks,
+                    &shown.row,
+                    call_outcomes,
+                    &format!("{what}, entry {}", raw.mid),
+                )?;
             }
-            let blocks = read
-                .map(|read| read.display_reasoning.as_slice())
-                .unwrap_or(&[]);
-            check_row_against_projection(
-                &profile,
-                &raw.message,
-                limits.as_ref(),
-                blocks,
-                &shown.row,
-                call_outcomes,
-                &format!("{what}, entry {}", raw.mid),
-            )?;
         }
     }
     Ok(Ending::Passed)
