@@ -281,6 +281,18 @@ pub enum Subject, "hook" {
             deserialize_with = "present_cut"
         )]
         cut: Option<ResultCut>,
+        /// The result's structured data as earlier hooks left it, only for a
+        /// subscription with `reads_structured`. Always an object.
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            deserialize_with = "present_data"
+        )]
+        structured: Option<Map<String, Value>>,
+        /// The data didn't fit into the hook bound beside `blocks` and isn't in
+        /// the result any more.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        structured_omitted: bool,
     },
 }
 }
@@ -290,8 +302,15 @@ fn present_cut<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<Resu
     ResultCut::deserialize(deserializer).map(Some)
 }
 
+/// An absent `structured` never reaches this; only an object is data.
+fn present_data<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<Map<String, Value>>, D::Error> {
+    Map::deserialize(deserializer).map(Some)
+}
+
 impl Subject {
-    /// A `post_tool` subject without a `call_key` or `cut`. A runner takes
+    /// A `post_tool` subject without a `call_key`, `cut` or structured data. A runner takes
     /// `blocks` and [`Self::with_cut`]'s value from
     /// [`HookedResult::blocks_for_hook`](cortexkit_role_llm_runner::tool_result_limit::HookedResult::blocks_for_hook),
     /// which keeps them within the hook bound.
@@ -310,6 +329,33 @@ impl Subject {
             blocks,
             is_error,
             cut: None,
+            structured: None,
+            structured_omitted: false,
+        }
+    }
+
+    /// Set a `post_tool` subject's structured data, or that it was left out: the
+    /// `structured` and `structured_omitted` of
+    /// [`HookedResult::request_with_data`](cortexkit_role_llm_runner::tool_result_limit::HookedResult::request_with_data).
+    /// Any other subject comes back unchanged.
+    pub fn with_structured(mut self, data: Option<Map<String, Value>>, omitted: bool) -> Self {
+        if let Self::PostTool {
+            structured,
+            structured_omitted,
+            ..
+        } = &mut self
+        {
+            *structured = data;
+            *structured_omitted = omitted;
+        }
+        self
+    }
+
+    /// The structured data a `post_tool` subject carries.
+    pub fn structured(&self) -> Option<&Map<String, Value>> {
+        match self {
+            Self::PostTool { structured, .. } => structured.as_ref(),
+            _ => None,
         }
     }
 

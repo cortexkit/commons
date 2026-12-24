@@ -37,6 +37,28 @@
         ],
         "ops": [],
         "budget_ms": 200
+      },
+      {
+        "hook": "post_tool",
+        "tools": [
+          "fetch"
+        ],
+        "ops": [
+          "replace",
+          "replace_structured"
+        ],
+        "budget_ms": 500,
+        "reads_structured": true
+      },
+      {
+        "hook": "post_tool",
+        "tools": [
+          "search"
+        ],
+        "ops": [
+          "append"
+        ],
+        "budget_ms": 500
       }
     ]
   },
@@ -317,6 +339,92 @@
         "budget_ms": 500
       },
       "problem": "unknown_value"
+    },
+    {
+      "name": "pre_user with empty ops: the provider only reads",
+      "subscription": {
+        "hook": "pre_user",
+        "ops": [],
+        "on_unavailable": "pass",
+        "budget_ms": 100
+      },
+      "bound_by": 0
+    },
+    {
+      "name": "post_tool with structured data, as declared",
+      "subscription": {
+        "hook": "post_tool",
+        "tools": [
+          "fetch"
+        ],
+        "ops": [
+          "replace",
+          "replace_structured"
+        ],
+        "on_unavailable": "refuse",
+        "budget_ms": 500,
+        "reads_structured": true
+      },
+      "bound_by": 4
+    },
+    {
+      "name": "post_tool without the structured data that the provider could read",
+      "subscription": {
+        "hook": "post_tool",
+        "tools": [
+          "fetch"
+        ],
+        "ops": [
+          "replace"
+        ],
+        "on_unavailable": "refuse",
+        "budget_ms": 500
+      },
+      "bound_by": 4
+    },
+    {
+      "name": "structured data that the declaration doesn't ask for",
+      "subscription": {
+        "hook": "post_tool",
+        "tools": [
+          "search"
+        ],
+        "ops": [
+          "append"
+        ],
+        "on_unavailable": "refuse",
+        "budget_ms": 500,
+        "reads_structured": true
+      },
+      "problem": "subscription_loosened",
+      "field": "reads_structured"
+    },
+    {
+      "name": "replace_structured planned without reads_structured",
+      "subscription": {
+        "hook": "post_tool",
+        "tools": [
+          "fetch"
+        ],
+        "ops": [
+          "replace",
+          "replace_structured"
+        ],
+        "on_unavailable": "refuse",
+        "budget_ms": 500
+      },
+      "problem": "replace_structured_unread"
+    },
+    {
+      "name": "reads_structured planned on pre_user",
+      "subscription": {
+        "hook": "pre_user",
+        "ops": [],
+        "on_unavailable": "pass",
+        "budget_ms": 100,
+        "reads_structured": true
+      },
+      "problem": "reads_structured_outside_post_tool"
     }
   ],
   "undecodable": [
@@ -424,11 +532,95 @@
       "provider": "acme-cap",
       "reduction_owner": "example-compaction",
       "problem": null
+    },
+    {
+      "name": "a provider with a grant for pre_user may replace there",
+      "subscription": {
+        "hook": "pre_user",
+        "ops": [
+          "replace"
+        ],
+        "on_unavailable": "refuse",
+        "budget_ms": 500
+      },
+      "provider": "acme-hide",
+      "reduction_owner": "example-compaction",
+      "user_grants": [
+        {
+          "module": "acme-hide",
+          "hook": "pre_user"
+        }
+      ],
+      "problem": null
+    },
+    {
+      "name": "another provider's grant doesn't help",
+      "subscription": {
+        "hook": "pre_user",
+        "ops": [
+          "replace"
+        ],
+        "on_unavailable": "refuse",
+        "budget_ms": 500
+      },
+      "provider": "acme-tags",
+      "reduction_owner": "example-compaction",
+      "user_grants": [
+        {
+          "module": "acme-hide",
+          "hook": "pre_user"
+        }
+      ],
+      "problem": "replace_not_reduction_owner"
+    },
+    {
+      "name": "a grant for post_tool allows no replace on pre_user",
+      "subscription": {
+        "hook": "pre_user",
+        "ops": [
+          "replace"
+        ],
+        "on_unavailable": "refuse",
+        "budget_ms": 500
+      },
+      "provider": "acme-hide",
+      "reduction_owner": null,
+      "user_grants": [
+        {
+          "module": "acme-hide",
+          "hook": "post_tool",
+          "tools": [
+            "read"
+          ]
+        }
+      ],
+      "problem": "replace_not_reduction_owner"
+    },
+    {
+      "name": "no grant allows a replace on post_assistant",
+      "subscription": {
+        "hook": "post_assistant",
+        "ops": [
+          "replace"
+        ],
+        "on_unavailable": "pass",
+        "budget_ms": 500
+      },
+      "provider": "acme-hide",
+      "reduction_owner": "example-compaction",
+      "user_grants": [
+        {
+          "module": "acme-hide",
+          "hook": "pre_user"
+        }
+      ],
+      "problem": "replace_not_reduction_owner"
     }
   ],
   "order": [
     {
       "name": "plan order: the composer placed the reduction owner first",
+      "hook": "pre_user",
       "providers": [
         "example-compaction",
         "acme-tags",
@@ -444,6 +636,7 @@
     },
     {
       "name": "plan order even when the composer broke its obligation: the runner does not move the owner",
+      "hook": "pre_user",
       "providers": [
         "acme-tags",
         "example-compaction",
@@ -459,6 +652,7 @@
     },
     {
       "name": "no reduction owner: plan order",
+      "hook": "pre_user",
       "providers": [
         "acme-tags",
         "acme-recall"
@@ -472,6 +666,7 @@
     },
     {
       "name": "a reduction owner with no step transforms: plan order",
+      "hook": "pre_user",
       "providers": [
         "acme-tags",
         "acme-recall"
@@ -480,6 +675,274 @@
       "order": [
         0,
         1
+      ],
+      "reduction_owner_first": true
+    },
+    {
+      "name": "pre_user: granted ones first, before the reduction owner too, in plan order and not in the grants' order",
+      "hook": "pre_user",
+      "providers": [
+        "example-compaction",
+        "acme-tags",
+        "acme-hide",
+        "acme-recall",
+        "acme-names"
+      ],
+      "reduction_owner": "example-compaction",
+      "user_grants": [
+        {
+          "module": "acme-names",
+          "hook": "pre_user"
+        },
+        {
+          "module": "acme-hide",
+          "hook": "pre_user"
+        },
+        {
+          "module": "acme-hide",
+          "hook": "post_tool",
+          "tools": [
+            "read"
+          ]
+        },
+        {
+          "module": "example-compaction",
+          "hook": "post_tool",
+          "tools": [
+            "bash"
+          ]
+        }
+      ],
+      "order": [
+        2,
+        4,
+        0,
+        1,
+        3
+      ],
+      "reduction_owner_first": true
+    },
+    {
+      "name": "post_tool: the one granted for this tool last",
+      "hook": "post_tool",
+      "tool": "read",
+      "providers": [
+        "example-compaction",
+        "acme-tags",
+        "acme-hide",
+        "acme-recall",
+        "acme-names"
+      ],
+      "reduction_owner": "example-compaction",
+      "user_grants": [
+        {
+          "module": "acme-names",
+          "hook": "pre_user"
+        },
+        {
+          "module": "acme-hide",
+          "hook": "pre_user"
+        },
+        {
+          "module": "acme-hide",
+          "hook": "post_tool",
+          "tools": [
+            "read"
+          ]
+        },
+        {
+          "module": "example-compaction",
+          "hook": "post_tool",
+          "tools": [
+            "bash"
+          ]
+        }
+      ],
+      "order": [
+        0,
+        1,
+        3,
+        4,
+        2
+      ],
+      "reduction_owner_first": true
+    },
+    {
+      "name": "post_tool: another tool, another provider last, even the reduction owner",
+      "hook": "post_tool",
+      "tool": "bash",
+      "providers": [
+        "example-compaction",
+        "acme-tags",
+        "acme-hide",
+        "acme-recall",
+        "acme-names"
+      ],
+      "reduction_owner": "example-compaction",
+      "user_grants": [
+        {
+          "module": "acme-names",
+          "hook": "pre_user"
+        },
+        {
+          "module": "acme-hide",
+          "hook": "pre_user"
+        },
+        {
+          "module": "acme-hide",
+          "hook": "post_tool",
+          "tools": [
+            "read"
+          ]
+        },
+        {
+          "module": "example-compaction",
+          "hook": "post_tool",
+          "tools": [
+            "bash"
+          ]
+        }
+      ],
+      "order": [
+        1,
+        2,
+        3,
+        4,
+        0
+      ],
+      "reduction_owner_first": true
+    },
+    {
+      "name": "post_tool: a tool that no grant covers: plan order",
+      "hook": "post_tool",
+      "tool": "grep",
+      "providers": [
+        "example-compaction",
+        "acme-tags",
+        "acme-hide",
+        "acme-recall",
+        "acme-names"
+      ],
+      "reduction_owner": "example-compaction",
+      "user_grants": [
+        {
+          "module": "acme-names",
+          "hook": "pre_user"
+        },
+        {
+          "module": "acme-hide",
+          "hook": "pre_user"
+        },
+        {
+          "module": "acme-hide",
+          "hook": "post_tool",
+          "tools": [
+            "read"
+          ]
+        },
+        {
+          "module": "example-compaction",
+          "hook": "post_tool",
+          "tools": [
+            "bash"
+          ]
+        }
+      ],
+      "order": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "reduction_owner_first": true
+    },
+    {
+      "name": "post_assistant: grants change nothing",
+      "hook": "post_assistant",
+      "providers": [
+        "example-compaction",
+        "acme-tags",
+        "acme-hide",
+        "acme-recall",
+        "acme-names"
+      ],
+      "reduction_owner": "example-compaction",
+      "user_grants": [
+        {
+          "module": "acme-names",
+          "hook": "pre_user"
+        },
+        {
+          "module": "acme-hide",
+          "hook": "pre_user"
+        },
+        {
+          "module": "acme-hide",
+          "hook": "post_tool",
+          "tools": [
+            "read"
+          ]
+        },
+        {
+          "module": "example-compaction",
+          "hook": "post_tool",
+          "tools": [
+            "bash"
+          ]
+        }
+      ],
+      "order": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "reduction_owner_first": true
+    },
+    {
+      "name": "pre_tool: grants change nothing",
+      "hook": "pre_tool",
+      "tool": "read",
+      "providers": [
+        "example-compaction",
+        "acme-tags",
+        "acme-hide",
+        "acme-recall",
+        "acme-names"
+      ],
+      "reduction_owner": "example-compaction",
+      "user_grants": [
+        {
+          "module": "acme-names",
+          "hook": "pre_user"
+        },
+        {
+          "module": "acme-hide",
+          "hook": "pre_user"
+        },
+        {
+          "module": "acme-hide",
+          "hook": "post_tool",
+          "tools": [
+            "read"
+          ]
+        },
+        {
+          "module": "example-compaction",
+          "hook": "post_tool",
+          "tools": [
+            "bash"
+          ]
+        }
+      ],
+      "order": [
+        0,
+        1,
+        2,
+        3,
+        4
       ],
       "reduction_owner_first": true
     }
@@ -713,6 +1176,60 @@
             }
           ]
         }
+      }
+    },
+    {
+      "name": "a replace on pre_user without a grant is refused before staleness counts",
+      "provider": "acme-hide",
+      "preset": "default",
+      "reduction_owner": "example-compaction",
+      "declaration": "file",
+      "subscriptions": [
+        {
+          "hook": "pre_user",
+          "ops": [
+            "replace"
+          ],
+          "on_unavailable": "refuse",
+          "budget_ms": 400
+        }
+      ],
+      "expected": {
+        "code": "invalid_params",
+        "detail": {
+          "field": "plan.step_transform_items",
+          "item": 0,
+          "subscription": 0,
+          "problem": "replace_not_reduction_owner"
+        }
+      }
+    },
+    {
+      "name": "the same with a grant is admitted",
+      "provider": "acme-hide",
+      "preset": "default",
+      "reduction_owner": "example-compaction",
+      "user_grants": [
+        {
+          "module": "acme-hide",
+          "hook": "pre_user"
+        }
+      ],
+      "declaration": "file",
+      "subscriptions": [
+        {
+          "hook": "pre_user",
+          "ops": [
+            "replace"
+          ],
+          "on_unavailable": "refuse",
+          "budget_ms": 400
+        }
+      ],
+      "expected": {
+        "bounds": [
+          0
+        ]
       }
     }
   ],

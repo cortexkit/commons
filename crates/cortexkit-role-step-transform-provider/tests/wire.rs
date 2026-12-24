@@ -112,17 +112,20 @@ fn runner_groups_round_trip_and_name_the_unmet_ones() {
 
 #[test]
 fn user_grants_round_trip_in_their_own_field() {
-    let grants = vec![UserGrant::new(
-        "acme-trim",
-        Hook::PostTool,
-        vec!["read".into()],
-    )];
-    let wire = json!([{"module": "acme-trim", "hook": "post_tool", "tools": ["read"]}]);
+    let grants = vec![
+        UserGrant::post_tool("acme-trim", vec!["read".into()]),
+        UserGrant::pre_user("acme-trim"),
+    ];
+    let wire = json!([
+        {"module": "acme-trim", "hook": "post_tool", "tools": ["read"]},
+        {"module": "acme-trim", "hook": "pre_user"}
+    ]);
     exact(&grants, wire.clone());
     let mut plan = Map::new();
     plan.insert(USER_GRANTS_FIELD.into(), wire);
     assert_eq!(plan_user_grants(&plan).unwrap(), grants);
     assert!(grants[0].allows_post_tool_replace("acme-trim", "read"));
+    assert!(grants[1].allows_pre_user_replace("acme-trim"));
 }
 
 #[test]

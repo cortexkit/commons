@@ -1,0 +1,134 @@
+{
+  "body_profile": "anthropic-messages",
+  "read_entry": {
+    "ordinal": 3,
+    "mid": "msg-3",
+    "message": {
+      "role": "user",
+      "content": [
+        {
+          "type": "text",
+          "text": "Call me at [phone]."
+        },
+        {
+          "type": "image",
+          "source": {
+            "type": "base64",
+            "media_type": "image/png",
+            "data": "c2FtcGxl"
+          }
+        },
+        {
+          "type": "text",
+          "text": " Or write."
+        }
+      ]
+    },
+    "role": "user",
+    "written_at": 120,
+    "changed_by": [
+      "hide-phones",
+      "hide-names"
+    ]
+  },
+  "history_entry": {
+    "ordinal": 3,
+    "mid": "msg-3",
+    "message": {
+      "role": "user",
+      "content": [
+        {
+          "type": "text",
+          "text": "Call me at [phone]."
+        },
+        {
+          "type": "image",
+          "source": {
+            "type": "base64",
+            "media_type": "image/png",
+            "data": "c2FtcGxl"
+          }
+        },
+        {
+          "type": "text",
+          "text": " Or write."
+        }
+      ]
+    },
+    "role": "user",
+    "written_at": 120,
+    "changed_by": [
+      "hide-phones",
+      "hide-names"
+    ]
+  },
+  "display_row": {
+    "role": "user",
+    "text": "Call me at [phone]. Or write.",
+    "parts": [],
+    "changed_by": [
+      "hide-phones",
+      "hide-names"
+    ]
+  },
+  "events": [
+    {
+      "type": "message_started",
+      "mid": "msg-3",
+      "changed_by": [
+        "hide-phones",
+        "hide-names"
+      ]
+    },
+    {
+      "type": "message_finished",
+      "mid": "msg-3",
+      "changed_by": [
+        "hide-phones",
+        "hide-names"
+      ]
+    }
+  ],
+  "refused": [
+    {
+      "name": "an empty list",
+      "at": "decode",
+      "changed_by": [],
+      "reason": "changed_by must name at least one module"
+    },
+    {
+      "name": "an empty module id",
+      "at": "decode",
+      "changed_by": [
+        "hide-phones",
+        ""
+      ],
+      "reason": "changed_by must not name an empty module id"
+    },
+    {
+      "name": "a module named twice",
+      "at": "decode",
+      "changed_by": [
+        "hide-phones",
+        "hide-names",
+        "hide-phones"
+      ],
+      "reason": "changed_by must name each module once"
+    },
+    {
+      "name": "null",
+      "at": "decode",
+      "changed_by": null,
+      "reason": "invalid type: null"
+    },
+    {
+      "name": "on an assistant message",
+      "at": "check",
+      "role": "assistant",
+      "changed_by": [
+        "hide-phones"
+      ],
+      "reason": "changed_by is allowed only on a user entry"
+    }
+  ]
+}

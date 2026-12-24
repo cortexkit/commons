@@ -133,6 +133,16 @@ where
             name if name.starts_with(crate::post_tool_hooks::PREFIX) => {
                 crate::post_tool_hooks::run(self, name).await
             }
+            name if name.starts_with(crate::step_hooks::REPLACE)
+                || name.starts_with(crate::step_hooks::ACCEPTANCE)
+                || name.starts_with(crate::step_hooks::STRUCTURED)
+                || name == crate::step_hooks::RESULT_LAST =>
+            {
+                crate::step_hooks::run(self, name).await
+            }
+            name if name.starts_with(crate::stopped_reply::PREFIX) => {
+                crate::stopped_reply::run(self, name).await
+            }
             name if name.starts_with("tool_result_cut_program_data_") => {
                 crate::tool_result_limit::program_data::run(self, name).await
             }

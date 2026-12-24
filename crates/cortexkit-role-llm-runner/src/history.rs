@@ -488,6 +488,12 @@ pub struct HistoryEntry {
     /// Owner-marked notice carrying a person's words; outside bodies and checksums.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub keep: bool,
+    /// The modules that the user allowed to change messages and that changed
+    /// this one with a `replace` before it was stored, in the order in which
+    /// they did (CONTRACT §11.2). It doesn't say what changed. Empty means
+    /// absent.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub changed_by: Vec<String>,
     /// Verified stored relay frame when `sender_attribution` is declared.
     /// Raw history has no display-facts request flag; message bytes stay whole.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -549,6 +555,11 @@ struct HistoryEntryFields {
     notice: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     keep: bool,
+    #[serde(
+        default,
+        deserialize_with = "crate::hooked_message::deserialize_changed_by"
+    )]
+    changed_by: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     attribution: Option<crate::attribution::Attribution>,
     #[serde(
@@ -618,6 +629,13 @@ impl HistoryEntry {
         self
     }
 
+    /// Name the modules that changed this user message before it was stored
+    /// ([`crate::hooked_message::FinishedMessage::changed_by`]).
+    pub fn with_changed_by(mut self, changed_by: Vec<String>) -> Self {
+        self.changed_by = changed_by;
+        self
+    }
+
     pub fn with_part_keys(mut self, keys: Vec<String>) -> Self {
         self.part_keys = Some(keys);
         self
@@ -643,6 +661,7 @@ impl HistoryEntry {
             speaks_for: None,
             notice: false,
             keep: false,
+            changed_by: Vec::new(),
             attribution: None,
             host_frame: None,
             host_frames: None,
@@ -675,6 +694,7 @@ impl HistoryEntry {
             speaks_for: read.speaks_for,
             notice: read.notice,
             keep: read.keep,
+            changed_by: read.changed_by,
             attribution: read.attribution,
             host_frame: read.host_frame,
             host_frames: read.host_frames,
@@ -708,6 +728,7 @@ impl HistoryEntry {
             && self.message == read.message
             && self.part_digests == read.part_digests
             && self.part_keys == read.part_keys
+            && self.changed_by == read.changed_by
     }
 }
 

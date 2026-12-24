@@ -60,7 +60,7 @@ const HIDDEN: &str = "[hidden]";
 
 /// How a scripted hook answers.
 #[derive(Clone, Debug, PartialEq)]
-enum HookScript {
+pub(crate) enum HookScript {
     /// Change nothing.
     Pass,
     /// Replace every occurrence of `find`, and nothing when it isn't there
@@ -70,13 +70,15 @@ enum HookScript {
     },
     ReplaceAll(String),
     Append(String),
+    /// Give exactly these operations, whatever the text.
+    Operations(Vec<Operation>),
     /// Refuse every request.
     Unavailable,
 }
 
 impl HookScript {
     /// The operations for `blocks`; `None` when the hook refuses.
-    fn operations(&self, blocks: &[String]) -> Option<Vec<Operation>> {
+    pub(crate) fn operations(&self, blocks: &[String]) -> Option<Vec<Operation>> {
         let replace = |block: usize, value: String| Operation::Replace {
             block: block as u32,
             value,
@@ -101,6 +103,7 @@ impl HookScript {
                 })
                 .into_iter()
                 .collect(),
+            Self::Operations(operations) => operations.clone(),
             Self::Unavailable => return None,
         })
     }
@@ -113,7 +116,7 @@ struct HookState {
     held: Option<PostToolReply>,
 }
 
-/// The scripted provider's reply to one `transform.hook` request.
+/// A scripted provider's reply to one `transform.hook` request.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub enum PostToolReply {
@@ -171,7 +174,7 @@ impl ScriptedPostToolHook {
 
     /// The user's grant to replace results, for the plan's `user_grants`.
     pub fn grant(&self) -> UserGrant {
-        UserGrant::new(&self.module, Hook::PostTool, vec![SCRIPTED_TOOL.into()])
+        UserGrant::post_tool(&self.module, vec![SCRIPTED_TOOL.into()])
     }
 
     /// Record a real request's params, exactly as the runner sent them, and
@@ -317,7 +320,7 @@ fn plain_cut<S: LlmRunnerSubject>(
 }
 
 /// A secret that no other text of the run resembles: 64 letters.
-fn key<S: LlmRunnerSubject>(case: &Case<'_, S>) -> String {
+pub(crate) fn key<S: LlmRunnerSubject>(case: &Case<'_, S>) -> String {
     sha256_hex(case.mint.next("hidden-key").as_bytes())
         .bytes()
         .map(|digit| {
@@ -352,15 +355,15 @@ fn lines(bytes: usize) -> String {
 
 /// Every place the suite can read, as text, with its name.
 #[derive(Default)]
-struct Surfaces {
-    texts: Vec<(&'static str, String)>,
+pub(crate) struct Surfaces {
+    pub(crate) texts: Vec<(&'static str, String)>,
     /// What this adapter gives no view of.
     missing: Vec<&'static str>,
 }
 
 impl Surfaces {
     /// No surface holds eight characters in a row of `key`.
-    fn hold_no_piece(&self, key: &str) -> Check {
+    pub(crate) fn hold_no_piece(&self, key: &str) -> Check {
         for (surface, text) in &self.texts {
             for start in 0..=key.len() - 8 {
                 if text.contains(&key[start..start + 8]) {
@@ -376,7 +379,7 @@ impl Surfaces {
         Ok(())
     }
 
-    fn ending(&self) -> Ending {
+    pub(crate) fn ending(&self) -> Ending {
         if self.missing.is_empty() {
             Ending::Passed
         } else {
@@ -426,7 +429,7 @@ async fn raw_pages<R: RunnerRoute>(
     Err(format!("{method} did not end within 64 pages"))
 }
 
-async fn surfaces<S: LlmRunnerSubject<Route: RunnerRoute>>(
+pub(crate) async fn surfaces<S: LlmRunnerSubject<Route: RunnerRoute>>(
     case: &Case<'_, S>,
     handle: &S::Handle,
     session: &Session<S::Route>,
@@ -504,7 +507,7 @@ async fn surfaces<S: LlmRunnerSubject<Route: RunnerRoute>>(
     Ok(seen)
 }
 
-async fn stored<S: LlmRunnerSubject>(
+pub(crate) async fn stored<S: LlmRunnerSubject>(
     case: &Case<'_, S>,
     handle: &S::Handle,
     session: &str,
@@ -556,7 +559,11 @@ fn image_count(result: &ToolResult) -> usize {
 }
 
 /// The stored result is `result` with `cut`, member by member.
-fn check_stored(stored: &StoredToolResult, result: &ToolResult, cut: Option<ResultCut>) -> Check {
+pub(crate) fn check_stored(
+    stored: &StoredToolResult,
+    result: &ToolResult,
+    cut: Option<ResultCut>,
+) -> Check {
     let parts = text_parts(result);
     if stored.cut != cut {
         return Err(format!(

@@ -260,6 +260,28 @@ where
                             .await
                         }
                     }
+                } else if matches!(
+                    spec.name,
+                    crate::step_hooks::REPLACE_RESTART | crate::step_hooks::RUN_REMOVED_RESTART
+                ) {
+                    match &main {
+                        Err(error) => Err(error.clone()),
+                        Ok(handle) => {
+                            let case = Case {
+                                subject,
+                                handle,
+                                declared: &declared,
+                                mint: &mint,
+                            };
+                            if spec.name == crate::step_hooks::REPLACE_RESTART {
+                                crate::step_hooks::message_restart(&case, &mut driver, work_dir)
+                                    .await
+                            } else {
+                                crate::step_hooks::acceptance_restart(&case, &mut driver, work_dir)
+                                    .await
+                            }
+                        }
+                    }
                 } else if spec.name == crate::follow::RESEND_CASE
                     || spec.name == crate::follow::STATUS_CASE
                 {
@@ -598,6 +620,11 @@ fn gate(spec: &CaseSpec, declared: &BTreeSet<Capability>) -> Option<CaseOutcome>
             || spec.name.starts_with("tool_routes_")
             || spec.name.starts_with("fork_tools_")
             || spec.name.starts_with(crate::post_tool_hooks::PREFIX)
+            || spec.name.starts_with(crate::step_hooks::REPLACE)
+            || spec.name.starts_with(crate::step_hooks::ACCEPTANCE)
+            || spec.name.starts_with(crate::step_hooks::STRUCTURED)
+            || spec.name.starts_with(crate::stopped_reply::PREFIX)
+            || spec.name == crate::step_hooks::RESULT_LAST
             || matches!(
                 spec.name,
                 "queued_send_turn_receipt"

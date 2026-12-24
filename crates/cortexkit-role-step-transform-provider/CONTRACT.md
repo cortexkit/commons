@@ -17,8 +17,9 @@ codes come from that role's crate so their spellings cannot drift.
   `transcript_reads`. Providers list requirements in `runner_groups`.
 - **Reduction owner**: the session's compaction provider, the only party that
   may remove or rewrite history already written. On `pre_user` and
-  `post_assistant`, non-owners may only prepend or append. `post_tool`
-  replacement is governed separately by user grants; `pre_tool` answers
+  `post_assistant`, non-owners may only prepend or append, except that on
+  `pre_user` a provider with a user grant may also replace (§5). `post_tool`
+  replacement is governed by user grants alone; `pre_tool` answers
   are governed by phase.
 - **Signed thinking**: reasoning blocks carrying a model provider signature;
   changing even one byte invalidates it, so hooks never edit these blocks.
@@ -161,7 +162,8 @@ the session and freezes that plan for use.
   result's structured data (§7). It's allowed only on `post_tool`, and absent
   means false. The plan composer copies it as declared. `replace_structured`
   needs it on the same subscription. A subscription that breaks either rule is
-  malformed.
+  malformed (`reads_structured_outside_post_tool`,
+  `replace_structured_unread`).
 - [pinned] A runner without the group `pre_user_replace` (llm-runner §11.2) may
   still refuse an empty `ops` there as `no_ops`, as earlier versions of this
   contract asked. So a planner sends such a subscription only to a runner with
@@ -244,10 +246,13 @@ the session and freezes that plan for use.
   not an index into `blocks` is a disallowed answer
   (`block_out_of_range`).
 - [pinned] `replace_structured {value?}` changes a tool result's structured
-  data, not a block. With `value`, any JSON, that becomes the data; an explicit
-  null is a value. Without `value` the result has no structured data any more.
-  One answer carries at most one. It's a disallowed answer when the request had
-  no `structured`. `prepend`, `append` and `replace` never touch the data.
+  data, not a block. With `value`, an object as tool-provider §4.5 has it, that
+  becomes the data; any other JSON is a disallowed answer
+  (`structured_not_object`). Without `value` the result has no structured data
+  any more. One answer carries at most one (`structured_replaced_twice`). It's a
+  disallowed answer when the request had no `structured`
+  (`structured_not_sent`), also when an earlier hook that hadn't read the data
+  replaced text and the data went with it. `prepend`, `append` and `replace` never touch the data.
 - [pinned] Several operations, and several providers on one hook, apply in
   order: prepends to one block stack outward (each lands before the text an
   earlier prepend added), appends stack in order, and a
@@ -262,7 +267,7 @@ the session and freezes that plan for use.
   are governed by phase. A planned `pre_user` subscription with a `replace` by
   a provider with neither is refused at admission
   (`replace_not_reduction_owner`), and an answer with one is disallowed
-  (`replace_not_granted`).
+  (`check_pre_user_grant`, `replace_not_granted`).
 - [pinned] Order. The runner calls a hook's providers in the frozen plan's
   order, with two exceptions that it makes itself (`hook_order` takes the hook,
   the call's tool and the grants):
@@ -286,8 +291,8 @@ the session and freezes that plan for use.
   `tools` names the tools whose results it may replace; an empty list allows
   none. When the user allowed it for every tool, the plan composer writes the
   names of all tools in the plan. `tools` is required on `post_tool` and absent
-  on `pre_user`; the other way round the grant is invalid
-  (`plan.user_grants`).
+  on `pre_user`; the other way round the grant is invalid, and so is one for
+  any other hook (`UserGrant::check`, `plan.user_grants`).
   Neither project configuration nor a provider can grant it, and no
   provider has it by default.
 - [pinned] The grant travels in the plan, in the dedicated top-level field
@@ -564,7 +569,7 @@ required string and `detail` arbitrary JSON, omitted when absent.
 | Code | Where |
 |---|---|
 | `invalid_params {field: "plan.step_transform_items", item, subscription, problem}` | admission, for a malformed subscription or a `replace` the provider may not have; tools or ops beyond the declaration are instead stale |
-| `invalid_params {field: "plan.user_grants"}` | admission, for a `user_grants` field that is present but not an array of `{module, hook, tools}` (§5) |
+| `invalid_params {field: "plan.user_grants"}` | admission, for a `user_grants` field that is present but not an array of valid `{module, hook, tools?}` (§5), or that has a grant on `pre_user` on a runner without the group `pre_user_replace` |
 | `plan_stale {differences}` | admission, for a subscription the current declaration no longer covers: `subscription_missing`, `preset_missing` or `subscription_loosened` (§4) |
 | `pre_user_unavailable` | a refusal of a steered or queued send, and a run's `provider_code` |
 | `pre_tool_denied`, `pre_tool_unavailable`, `pre_tool_declined`, `pre_tool_expired`, `post_tool_unavailable` | a tool call's error result |
@@ -577,8 +582,8 @@ required string and `detail` arbitrary JSON, omitted when absent.
   error code is a terminal refusal of that request. Human `message` text is
   not a machine-readable discriminator; structured information goes in detail.
 - [pinned] Public growable types are non-exhaustive and have constructors.
-  Absent optional fields are omitted. Every known operation requires unsigned
-  32-bit `block`; prepend/append require string `text`, replace string `value`,
+  Absent optional fields are omitted. Every known operation on text requires
+  unsigned 32-bit `block`, and `replace_structured` has none; prepend/append require string `text`, replace string `value`,
   each with optional string `note`. Text-block indexes are zero-based; they
   are not entry ordinals.
 

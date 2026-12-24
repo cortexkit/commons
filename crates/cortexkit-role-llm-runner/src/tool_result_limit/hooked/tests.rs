@@ -262,6 +262,99 @@ fn a_replace_that_returns_the_same_text_changes_nothing() {
     assert!(hooked.finish().result.structured_content.is_some());
 }
 
+fn data(value: Value) -> Map<String, Value> {
+    value.as_object().unwrap().clone()
+}
+
+#[test]
+fn a_hook_that_reads_the_data_gets_it_and_its_change_is_stored() {
+    let tools = data(json!({"token": "key", "found": 1}));
+    let hidden = data(json!({"token": "[hidden]", "found": 1}));
+    let mut hooked = HookedResult::new(reply(&["key"]).with_structured_content(tools.clone()));
+    let sent = hooked.request_with_data().unwrap();
+    assert_eq!(
+        (sent.structured, sent.structured_omitted),
+        (Some(tools), false)
+    );
+    hooked.replace(0, "[hidden]").unwrap();
+    hooked.replace_structured(Some(hidden.clone())).unwrap();
+    // The next one gets what the first left.
+    let sent = hooked.request_with_data().unwrap();
+    assert_eq!(sent.structured, Some(hidden.clone()));
+    let finished = hooked.clone().finish();
+    assert_eq!(finished.result.structured_content, Some(hidden));
+    assert!(finished.replaced && finished.data_changed && finished.data_checked);
+
+    hooked.replace_structured(None).unwrap();
+    assert_eq!(hooked.finish().result.structured_content, None);
+}
+
+#[test]
+fn a_hook_that_doesnt_read_the_data_gets_none_and_its_replace_removes_it() {
+    let tools = data(json!({"token": "key"}));
+    let own = reply(&["key"]).with_structured_content(tools.clone());
+    let mut hooked = HookedResult::new(own.clone());
+    let sent = hooked.blocks_for_hook().unwrap();
+    assert_eq!((sent.structured, sent.structured_omitted), (None, false));
+    assert_eq!(hooked.replace_structured(None), Err(NoStructuredData));
+    let finished = hooked.clone().finish();
+    assert_eq!(finished.result.structured_content, Some(tools.clone()));
+    assert!(!finished.data_changed && !finished.data_checked);
+
+    hooked.replace(0, "[hidden]").unwrap();
+    // It is gone at once: a later hook can't bring it back.
+    let sent = hooked.request_with_data().unwrap();
+    assert_eq!((sent.structured, sent.structured_omitted), (None, false));
+    assert_eq!(
+        hooked.replace_structured(Some(tools)),
+        Err(NoStructuredData)
+    );
+    let finished = hooked.finish();
+    assert_eq!(finished.result.structured_content, None);
+    assert!(finished.data_changed);
+}
+
+#[test]
+fn a_replace_by_a_hook_that_saw_the_data_keeps_it_and_nothing_else() {
+    let tools = data(json!({"found": 1}));
+    let mut result = reply(&["key"]).with_structured_content(tools.clone());
+    let mut image = image();
+    image.alt = Some("key".into());
+    result.content.push(ContentPart::image(image));
+    let mut hooked = HookedResult::new(result);
+    hooked.request_with_data().unwrap();
+    hooked.replace(0, "[hidden]").unwrap();
+    hooked.hook_unavailable();
+    let finished = hooked.finish();
+    assert_eq!(finished.result.structured_content, Some(tools));
+    assert!(!finished.data_changed && !finished.data_checked);
+    let ContentPart::Image(kept) = &finished.result.content[1] else {
+        panic!("the image stays");
+    };
+    assert_eq!(kept.alt, None);
+}
+
+#[test]
+fn data_that_doesnt_fit_beside_the_text_is_left_out_whole_and_for_good() {
+    let text = "x".repeat(600_000);
+    // `["x…"]` and `{"d":"y…"}` around their letters.
+    let room = HOOK_BLOCKS_MAX_BYTES - (text.len() + 4) - 8;
+    for (letters, fits) in [(room, true), (room + 1, false)] {
+        let tools = data(json!({"d": "y".repeat(letters)}));
+        let mut hooked = HookedResult::new(reply(&[&text]).with_structured_content(tools));
+        let sent = hooked.request_with_data().unwrap();
+        assert_eq!(sent.blocks[0].len(), text.len(), "the text comes first");
+        assert_eq!(
+            (sent.structured.is_some(), sent.structured_omitted),
+            (fits, !fits)
+        );
+        assert_eq!(hooked.data_given(), fits);
+        let finished = hooked.finish();
+        assert_eq!(finished.result.structured_content.is_some(), fits);
+        assert_eq!(finished.data_changed, !fits);
+    }
+}
+
 #[test]
 fn an_unknown_block_changes_nothing() {
     let mut hooked = HookedResult::new(ToolResult::new(vec![

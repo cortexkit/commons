@@ -1,0 +1,1697 @@
+{
+  "plans": [
+    {
+      "name": "no refresh waits: the plan in force decides everything",
+      "effective": {
+        "compaction_item": {
+          "provider": "fold",
+          "preset": "head",
+          "params": {}
+        },
+        "tool_items": [
+          {
+            "provider": "files"
+          }
+        ],
+        "step_transform_items": [
+          {
+            "provider": "fold",
+            "preset": "default",
+            "params": {},
+            "subscriptions": [
+              {
+                "hook": "pre_user",
+                "ops": [
+                  "append"
+                ],
+                "on_unavailable": "refuse",
+                "budget_ms": 500
+              }
+            ]
+          },
+          {
+            "provider": "hide-phones",
+            "preset": "default",
+            "params": {},
+            "subscriptions": [
+              {
+                "hook": "pre_user",
+                "ops": [
+                  "replace"
+                ],
+                "on_unavailable": "refuse",
+                "budget_ms": 500
+              }
+            ]
+          }
+        ],
+        "user_grants": [
+          {
+            "module": "hide-phones",
+            "hook": "pre_user"
+          }
+        ]
+      },
+      "providers": [
+        "fold",
+        "hide-phones"
+      ],
+      "user_grants": [
+        {
+          "module": "hide-phones",
+          "hook": "pre_user"
+        }
+      ],
+      "reduction_owner": "fold",
+      "plan_id": "a288df49723baa3a8cc2c1d3f0f639ab483140c5f53c800ce1a1ad7b436c30ec"
+    },
+    {
+      "name": "a waiting refresh took a module out: it's asked nothing any more, and its grant is gone",
+      "effective": {
+        "compaction_item": {
+          "provider": "fold",
+          "preset": "head",
+          "params": {}
+        },
+        "tool_items": [
+          {
+            "provider": "files"
+          }
+        ],
+        "step_transform_items": [
+          {
+            "provider": "fold",
+            "preset": "default",
+            "params": {},
+            "subscriptions": [
+              {
+                "hook": "pre_user",
+                "ops": [
+                  "append"
+                ],
+                "on_unavailable": "refuse",
+                "budget_ms": 500
+              }
+            ]
+          },
+          {
+            "provider": "hide-phones",
+            "preset": "default",
+            "params": {},
+            "subscriptions": [
+              {
+                "hook": "pre_user",
+                "ops": [
+                  "replace"
+                ],
+                "on_unavailable": "refuse",
+                "budget_ms": 500
+              }
+            ]
+          }
+        ],
+        "user_grants": [
+          {
+            "module": "hide-phones",
+            "hook": "pre_user"
+          }
+        ]
+      },
+      "pending": {
+        "compaction_item": {
+          "provider": "other-fold",
+          "preset": "head",
+          "params": {}
+        },
+        "tool_items": [
+          {
+            "provider": "files"
+          },
+          {
+            "provider": "web"
+          }
+        ],
+        "step_transform_items": [
+          {
+            "provider": "fold",
+            "preset": "default",
+            "params": {},
+            "subscriptions": [
+              {
+                "hook": "pre_user",
+                "ops": [
+                  "append"
+                ],
+                "on_unavailable": "refuse",
+                "budget_ms": 500
+              }
+            ]
+          }
+        ]
+      },
+      "providers": [
+        "fold"
+      ],
+      "user_grants": null,
+      "reduction_owner": "fold",
+      "plan_id": "a288df49723baa3a8cc2c1d3f0f639ab483140c5f53c800ce1a1ad7b436c30ec"
+    },
+    {
+      "name": "a waiting refresh added a module: it's asked at once, under the id of the plan in force",
+      "effective": {
+        "compaction_item": {
+          "provider": "fold",
+          "preset": "head",
+          "params": {}
+        },
+        "tool_items": [
+          {
+            "provider": "files"
+          }
+        ],
+        "step_transform_items": [
+          {
+            "provider": "fold",
+            "preset": "default",
+            "params": {},
+            "subscriptions": [
+              {
+                "hook": "pre_user",
+                "ops": [
+                  "append"
+                ],
+                "on_unavailable": "refuse",
+                "budget_ms": 500
+              }
+            ]
+          },
+          {
+            "provider": "hide-phones",
+            "preset": "default",
+            "params": {},
+            "subscriptions": [
+              {
+                "hook": "pre_user",
+                "ops": [
+                  "replace"
+                ],
+                "on_unavailable": "refuse",
+                "budget_ms": 500
+              }
+            ]
+          }
+        ],
+        "user_grants": [
+          {
+            "module": "hide-phones",
+            "hook": "pre_user"
+          }
+        ]
+      },
+      "pending": {
+        "compaction_item": {
+          "provider": "fold",
+          "preset": "head",
+          "params": {}
+        },
+        "tool_items": [
+          {
+            "provider": "files"
+          }
+        ],
+        "step_transform_items": [
+          {
+            "provider": "fold",
+            "preset": "default",
+            "params": {},
+            "subscriptions": [
+              {
+                "hook": "pre_user",
+                "ops": [
+                  "append"
+                ],
+                "on_unavailable": "refuse",
+                "budget_ms": 500
+              }
+            ]
+          },
+          {
+            "provider": "hide-phones",
+            "preset": "default",
+            "params": {},
+            "subscriptions": [
+              {
+                "hook": "pre_user",
+                "ops": [
+                  "replace"
+                ],
+                "on_unavailable": "refuse",
+                "budget_ms": 500
+              }
+            ]
+          },
+          {
+            "provider": "tags",
+            "preset": "default",
+            "params": {},
+            "subscriptions": [
+              {
+                "hook": "post_assistant",
+                "ops": [
+                  "append"
+                ],
+                "on_unavailable": "refuse",
+                "budget_ms": 500
+              }
+            ]
+          }
+        ],
+        "user_grants": [
+          {
+            "module": "hide-phones",
+            "hook": "pre_user"
+          }
+        ]
+      },
+      "providers": [
+        "fold",
+        "hide-phones",
+        "tags"
+      ],
+      "user_grants": [
+        {
+          "module": "hide-phones",
+          "hook": "pre_user"
+        }
+      ],
+      "reduction_owner": "fold",
+      "plan_id": "a288df49723baa3a8cc2c1d3f0f639ab483140c5f53c800ce1a1ad7b436c30ec"
+    },
+    {
+      "name": "a waiting refresh has no step-transform items: nobody is asked, not those of the plan in force",
+      "effective": {
+        "compaction_item": {
+          "provider": "fold",
+          "preset": "head",
+          "params": {}
+        },
+        "tool_items": [
+          {
+            "provider": "files"
+          }
+        ],
+        "step_transform_items": [
+          {
+            "provider": "fold",
+            "preset": "default",
+            "params": {},
+            "subscriptions": [
+              {
+                "hook": "pre_user",
+                "ops": [
+                  "append"
+                ],
+                "on_unavailable": "refuse",
+                "budget_ms": 500
+              }
+            ]
+          },
+          {
+            "provider": "hide-phones",
+            "preset": "default",
+            "params": {},
+            "subscriptions": [
+              {
+                "hook": "pre_user",
+                "ops": [
+                  "replace"
+                ],
+                "on_unavailable": "refuse",
+                "budget_ms": 500
+              }
+            ]
+          }
+        ],
+        "user_grants": [
+          {
+            "module": "hide-phones",
+            "hook": "pre_user"
+          }
+        ]
+      },
+      "pending": {
+        "compaction_item": {
+          "provider": "fold",
+          "preset": "head",
+          "params": {}
+        },
+        "tool_items": [
+          {
+            "provider": "files"
+          }
+        ]
+      },
+      "providers": [],
+      "user_grants": null,
+      "reduction_owner": "fold",
+      "plan_id": "a288df49723baa3a8cc2c1d3f0f639ab483140c5f53c800ce1a1ad7b436c30ec"
+    }
+  ],
+  "in_force": [
+    {
+      "name": "no refresh since the run started: everything stays",
+      "run_plan": {
+        "step_transform_items": [
+          {
+            "provider": "hide-phones",
+            "preset": "default",
+            "params": {},
+            "subscriptions": [
+              {
+                "hook": "post_tool",
+                "tools": [
+                  "read",
+                  "bash"
+                ],
+                "reads_structured": true,
+                "ops": [],
+                "on_unavailable": "refuse",
+                "budget_ms": 500
+              },
+              {
+                "hook": "pre_tool",
+                "phase": "validate",
+                "ops": [],
+                "on_unavailable": "refuse",
+                "budget_ms": 300
+              }
+            ]
+          },
+          {
+            "provider": "tags",
+            "preset": "default",
+            "params": {},
+            "subscriptions": [
+              {
+                "hook": "post_tool",
+                "ops": [],
+                "on_unavailable": "refuse",
+                "budget_ms": 200
+              },
+              {
+                "hook": "post_assistant",
+                "ops": [],
+                "on_unavailable": "refuse",
+                "budget_ms": 100
+              }
+            ]
+          }
+        ],
+        "user_grants": [
+          {
+            "module": "hide-phones",
+            "hook": "pre_user"
+          },
+          {
+            "module": "hide-phones",
+            "hook": "post_tool",
+            "tools": [
+              "read",
+              "bash"
+            ]
+          }
+        ]
+      },
+      "accepted_plan": {
+        "step_transform_items": [
+          {
+            "provider": "hide-phones",
+            "preset": "default",
+            "params": {},
+            "subscriptions": [
+              {
+                "hook": "post_tool",
+                "tools": [
+                  "read",
+                  "bash"
+                ],
+                "reads_structured": true,
+                "ops": [],
+                "on_unavailable": "refuse",
+                "budget_ms": 500
+              },
+              {
+                "hook": "pre_tool",
+                "phase": "validate",
+                "ops": [],
+                "on_unavailable": "refuse",
+                "budget_ms": 300
+              }
+            ]
+          },
+          {
+            "provider": "tags",
+            "preset": "default",
+            "params": {},
+            "subscriptions": [
+              {
+                "hook": "post_tool",
+                "ops": [],
+                "on_unavailable": "refuse",
+                "budget_ms": 200
+              },
+              {
+                "hook": "post_assistant",
+                "ops": [],
+                "on_unavailable": "refuse",
+                "budget_ms": 100
+              }
+            ]
+          }
+        ],
+        "user_grants": [
+          {
+            "module": "hide-phones",
+            "hook": "pre_user"
+          },
+          {
+            "module": "hide-phones",
+            "hook": "post_tool",
+            "tools": [
+              "read",
+              "bash"
+            ]
+          }
+        ]
+      },
+      "calls": [
+        {
+          "hook": "post_tool",
+          "tool": "read",
+          "asked": [
+            {
+              "provider": "hide-phones",
+              "budget_ms": 500,
+              "ops": [],
+              "reads_structured": true
+            },
+            {
+              "provider": "tags",
+              "budget_ms": 200,
+              "ops": [],
+              "reads_structured": false
+            }
+          ]
+        },
+        {
+          "hook": "post_tool",
+          "tool": "bash",
+          "asked": [
+            {
+              "provider": "hide-phones",
+              "budget_ms": 500,
+              "ops": [],
+              "reads_structured": true
+            },
+            {
+              "provider": "tags",
+              "budget_ms": 200,
+              "ops": [],
+              "reads_structured": false
+            }
+          ]
+        },
+        {
+          "hook": "pre_tool",
+          "phase": "validate",
+          "tool": "bash",
+          "asked": [
+            {
+              "provider": "hide-phones",
+              "budget_ms": 300,
+              "ops": [],
+              "reads_structured": false
+            }
+          ]
+        },
+        {
+          "hook": "post_assistant",
+          "asked": [
+            {
+              "provider": "tags",
+              "budget_ms": 100,
+              "ops": [],
+              "reads_structured": false
+            }
+          ]
+        }
+      ],
+      "user_grants": [
+        {
+          "module": "hide-phones",
+          "hook": "pre_user"
+        },
+        {
+          "module": "hide-phones",
+          "hook": "post_tool",
+          "tools": [
+            "read",
+            "bash"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "a module was taken away: it's asked nothing more, and the others stay",
+      "run_plan": {
+        "step_transform_items": [
+          {
+            "provider": "hide-phones",
+            "preset": "default",
+            "params": {},
+            "subscriptions": [
+              {
+                "hook": "post_tool",
+                "tools": [
+                  "read",
+                  "bash"
+                ],
+                "reads_structured": true,
+                "ops": [],
+                "on_unavailable": "refuse",
+                "budget_ms": 500
+              },
+              {
+                "hook": "pre_tool",
+                "phase": "validate",
+                "ops": [],
+                "on_unavailable": "refuse",
+                "budget_ms": 300
+              }
+            ]
+          },
+          {
+            "provider": "tags",
+            "preset": "default",
+            "params": {},
+            "subscriptions": [
+              {
+                "hook": "post_tool",
+                "ops": [],
+                "on_unavailable": "refuse",
+                "budget_ms": 200
+              },
+              {
+                "hook": "post_assistant",
+                "ops": [],
+                "on_unavailable": "refuse",
+                "budget_ms": 100
+              }
+            ]
+          }
+        ],
+        "user_grants": [
+          {
+            "module": "hide-phones",
+            "hook": "pre_user"
+          },
+          {
+            "module": "hide-phones",
+            "hook": "post_tool",
+            "tools": [
+              "read",
+              "bash"
+            ]
+          }
+        ]
+      },
+      "accepted_plan": {
+        "step_transform_items": [
+          {
+            "provider": "tags",
+            "preset": "default",
+            "params": {},
+            "subscriptions": [
+              {
+                "hook": "post_tool",
+                "ops": [],
+                "on_unavailable": "refuse",
+                "budget_ms": 200
+              },
+              {
+                "hook": "post_assistant",
+                "ops": [],
+                "on_unavailable": "refuse",
+                "budget_ms": 100
+              }
+            ]
+          }
+        ],
+        "user_grants": []
+      },
+      "calls": [
+        {
+          "hook": "post_tool",
+          "tool": "read",
+          "asked": [
+            {
+              "provider": "tags",
+              "budget_ms": 200,
+              "ops": [],
+              "reads_structured": false
+            }
+          ]
+        },
+        {
+          "hook": "post_tool",
+          "tool": "bash",
+          "asked": [
+            {
+              "provider": "tags",
+              "budget_ms": 200,
+              "ops": [],
+              "reads_structured": false
+            }
+          ]
+        },
+        {
+          "hook": "pre_tool",
+          "phase": "validate",
+          "tool": "bash",
+          "asked": []
+        },
+        {
+          "hook": "post_assistant",
+          "asked": [
+            {
+              "provider": "tags",
+              "budget_ms": 100,
+              "ops": [],
+              "reads_structured": false
+            }
+          ]
+        }
+      ],
+      "user_grants": []
+    },
+    {
+      "name": "one hook of a module was taken away",
+      "run_plan": {
+        "step_transform_items": [
+          {
+            "provider": "hide-phones",
+            "preset": "default",
+            "params": {},
+            "subscriptions": [
+              {
+                "hook": "post_tool",
+                "tools": [
+                  "read",
+                  "bash"
+                ],
+                "reads_structured": true,
+                "ops": [],
+                "on_unavailable": "refuse",
+                "budget_ms": 500
+              },
+              {
+                "hook": "pre_tool",
+                "phase": "validate",
+                "ops": [],
+                "on_unavailable": "refuse",
+                "budget_ms": 300
+              }
+            ]
+          },
+          {
+            "provider": "tags",
+            "preset": "default",
+            "params": {},
+            "subscriptions": [
+              {
+                "hook": "post_tool",
+                "ops": [],
+                "on_unavailable": "refuse",
+                "budget_ms": 200
+              },
+              {
+                "hook": "post_assistant",
+                "ops": [],
+                "on_unavailable": "refuse",
+                "budget_ms": 100
+              }
+            ]
+          }
+        ],
+        "user_grants": [
+          {
+            "module": "hide-phones",
+            "hook": "pre_user"
+          },
+          {
+            "module": "hide-phones",
+            "hook": "post_tool",
+            "tools": [
+              "read",
+              "bash"
+            ]
+          }
+        ]
+      },
+      "accepted_plan": {
+        "step_transform_items": [
+          {
+            "provider": "hide-phones",
+            "preset": "default",
+            "params": {},
+            "subscriptions": [
+              {
+                "hook": "post_tool",
+                "tools": [
+                  "read",
+                  "bash"
+                ],
+                "reads_structured": true,
+                "ops": [],
+                "on_unavailable": "refuse",
+                "budget_ms": 500
+              }
+            ]
+          },
+          {
+            "provider": "tags",
+            "preset": "default",
+            "params": {},
+            "subscriptions": [
+              {
+                "hook": "post_tool",
+                "ops": [],
+                "on_unavailable": "refuse",
+                "budget_ms": 200
+              },
+              {
+                "hook": "post_assistant",
+                "ops": [],
+                "on_unavailable": "refuse",
+                "budget_ms": 100
+              }
+            ]
+          }
+        ],
+        "user_grants": [
+          {
+            "module": "hide-phones",
+            "hook": "pre_user"
+          },
+          {
+            "module": "hide-phones",
+            "hook": "post_tool",
+            "tools": [
+              "read",
+              "bash"
+            ]
+          }
+        ]
+      },
+      "calls": [
+        {
+          "hook": "post_tool",
+          "tool": "read",
+          "asked": [
+            {
+              "provider": "hide-phones",
+              "budget_ms": 500,
+              "ops": [],
+              "reads_structured": true
+            },
+            {
+              "provider": "tags",
+              "budget_ms": 200,
+              "ops": [],
+              "reads_structured": false
+            }
+          ]
+        },
+        {
+          "hook": "post_tool",
+          "tool": "bash",
+          "asked": [
+            {
+              "provider": "hide-phones",
+              "budget_ms": 500,
+              "ops": [],
+              "reads_structured": true
+            },
+            {
+              "provider": "tags",
+              "budget_ms": 200,
+              "ops": [],
+              "reads_structured": false
+            }
+          ]
+        },
+        {
+          "hook": "pre_tool",
+          "phase": "validate",
+          "tool": "bash",
+          "asked": []
+        },
+        {
+          "hook": "post_assistant",
+          "asked": [
+            {
+              "provider": "tags",
+              "budget_ms": 100,
+              "ops": [],
+              "reads_structured": false
+            }
+          ]
+        }
+      ],
+      "user_grants": [
+        {
+          "module": "hide-phones",
+          "hook": "pre_user"
+        },
+        {
+          "module": "hide-phones",
+          "hook": "post_tool",
+          "tools": [
+            "read",
+            "bash"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "another phase of the same hook doesn't stand in for the one taken away",
+      "run_plan": {
+        "step_transform_items": [
+          {
+            "provider": "hide-phones",
+            "preset": "default",
+            "params": {},
+            "subscriptions": [
+              {
+                "hook": "post_tool",
+                "tools": [
+                  "read",
+                  "bash"
+                ],
+                "reads_structured": true,
+                "ops": [],
+                "on_unavailable": "refuse",
+                "budget_ms": 500
+              },
+              {
+                "hook": "pre_tool",
+                "phase": "validate",
+                "ops": [],
+                "on_unavailable": "refuse",
+                "budget_ms": 300
+              }
+            ]
+          },
+          {
+            "provider": "tags",
+            "preset": "default",
+            "params": {},
+            "subscriptions": [
+              {
+                "hook": "post_tool",
+                "ops": [],
+                "on_unavailable": "refuse",
+                "budget_ms": 200
+              },
+              {
+                "hook": "post_assistant",
+                "ops": [],
+                "on_unavailable": "refuse",
+                "budget_ms": 100
+              }
+            ]
+          }
+        ],
+        "user_grants": [
+          {
+            "module": "hide-phones",
+            "hook": "pre_user"
+          },
+          {
+            "module": "hide-phones",
+            "hook": "post_tool",
+            "tools": [
+              "read",
+              "bash"
+            ]
+          }
+        ]
+      },
+      "accepted_plan": {
+        "step_transform_items": [
+          {
+            "provider": "hide-phones",
+            "preset": "default",
+            "params": {},
+            "subscriptions": [
+              {
+                "hook": "pre_tool",
+                "phase": "mutate",
+                "ops": [],
+                "on_unavailable": "refuse",
+                "budget_ms": 300
+              }
+            ]
+          }
+        ],
+        "user_grants": []
+      },
+      "calls": [
+        {
+          "hook": "post_tool",
+          "tool": "read",
+          "asked": []
+        },
+        {
+          "hook": "post_tool",
+          "tool": "bash",
+          "asked": []
+        },
+        {
+          "hook": "pre_tool",
+          "phase": "validate",
+          "tool": "bash",
+          "asked": []
+        },
+        {
+          "hook": "post_assistant",
+          "asked": []
+        }
+      ],
+      "user_grants": []
+    },
+    {
+      "name": "what was added waits: a module, a hook of a known module, and more tools",
+      "run_plan": {
+        "step_transform_items": [
+          {
+            "provider": "tags",
+            "preset": "default",
+            "params": {},
+            "subscriptions": [
+              {
+                "hook": "post_tool",
+                "tools": [
+                  "read"
+                ],
+                "ops": [],
+                "on_unavailable": "refuse",
+                "budget_ms": 200
+              }
+            ]
+          }
+        ],
+        "user_grants": []
+      },
+      "accepted_plan": {
+        "step_transform_items": [
+          {
+            "provider": "hide-phones",
+            "preset": "default",
+            "params": {},
+            "subscriptions": [
+              {
+                "hook": "post_tool",
+                "tools": [
+                  "read",
+                  "bash"
+                ],
+                "reads_structured": true,
+                "ops": [],
+                "on_unavailable": "refuse",
+                "budget_ms": 500
+              },
+              {
+                "hook": "pre_tool",
+                "phase": "validate",
+                "ops": [],
+                "on_unavailable": "refuse",
+                "budget_ms": 300
+              }
+            ]
+          },
+          {
+            "provider": "tags",
+            "preset": "default",
+            "params": {},
+            "subscriptions": [
+              {
+                "hook": "post_tool",
+                "ops": [],
+                "on_unavailable": "refuse",
+                "budget_ms": 200
+              },
+              {
+                "hook": "post_assistant",
+                "ops": [],
+                "on_unavailable": "refuse",
+                "budget_ms": 100
+              }
+            ]
+          }
+        ],
+        "user_grants": [
+          {
+            "module": "hide-phones",
+            "hook": "pre_user"
+          },
+          {
+            "module": "hide-phones",
+            "hook": "post_tool",
+            "tools": [
+              "read",
+              "bash"
+            ]
+          }
+        ]
+      },
+      "calls": [
+        {
+          "hook": "post_tool",
+          "tool": "read",
+          "asked": [
+            {
+              "provider": "tags",
+              "budget_ms": 200,
+              "ops": [],
+              "reads_structured": false
+            }
+          ]
+        },
+        {
+          "hook": "post_tool",
+          "tool": "bash",
+          "asked": []
+        },
+        {
+          "hook": "pre_tool",
+          "phase": "validate",
+          "tool": "bash",
+          "asked": []
+        },
+        {
+          "hook": "post_assistant",
+          "asked": []
+        }
+      ],
+      "user_grants": []
+    },
+    {
+      "name": "a narrower tools filter counts at once, also where the run's covers every tool",
+      "run_plan": {
+        "step_transform_items": [
+          {
+            "provider": "hide-phones",
+            "preset": "default",
+            "params": {},
+            "subscriptions": [
+              {
+                "hook": "post_tool",
+                "tools": [
+                  "read",
+                  "bash"
+                ],
+                "reads_structured": true,
+                "ops": [],
+                "on_unavailable": "refuse",
+                "budget_ms": 500
+              },
+              {
+                "hook": "pre_tool",
+                "phase": "validate",
+                "ops": [],
+                "on_unavailable": "refuse",
+                "budget_ms": 300
+              }
+            ]
+          },
+          {
+            "provider": "tags",
+            "preset": "default",
+            "params": {},
+            "subscriptions": [
+              {
+                "hook": "post_tool",
+                "ops": [],
+                "on_unavailable": "refuse",
+                "budget_ms": 200
+              },
+              {
+                "hook": "post_assistant",
+                "ops": [],
+                "on_unavailable": "refuse",
+                "budget_ms": 100
+              }
+            ]
+          }
+        ],
+        "user_grants": [
+          {
+            "module": "hide-phones",
+            "hook": "pre_user"
+          },
+          {
+            "module": "hide-phones",
+            "hook": "post_tool",
+            "tools": [
+              "read",
+              "bash"
+            ]
+          }
+        ]
+      },
+      "accepted_plan": {
+        "step_transform_items": [
+          {
+            "provider": "hide-phones",
+            "preset": "default",
+            "params": {},
+            "subscriptions": [
+              {
+                "hook": "post_tool",
+                "tools": [
+                  "read"
+                ],
+                "reads_structured": true,
+                "ops": [],
+                "on_unavailable": "refuse",
+                "budget_ms": 500
+              }
+            ]
+          },
+          {
+            "provider": "tags",
+            "preset": "default",
+            "params": {},
+            "subscriptions": [
+              {
+                "hook": "post_tool",
+                "tools": [
+                  "bash"
+                ],
+                "ops": [],
+                "on_unavailable": "refuse",
+                "budget_ms": 200
+              }
+            ]
+          }
+        ],
+        "user_grants": [
+          {
+            "module": "hide-phones",
+            "hook": "post_tool",
+            "tools": [
+              "read"
+            ]
+          }
+        ]
+      },
+      "calls": [
+        {
+          "hook": "post_tool",
+          "tool": "read",
+          "asked": [
+            {
+              "provider": "hide-phones",
+              "budget_ms": 500,
+              "ops": [],
+              "reads_structured": true
+            }
+          ]
+        },
+        {
+          "hook": "post_tool",
+          "tool": "bash",
+          "asked": [
+            {
+              "provider": "tags",
+              "budget_ms": 200,
+              "ops": [],
+              "reads_structured": false
+            }
+          ]
+        },
+        {
+          "hook": "pre_tool",
+          "phase": "validate",
+          "tool": "bash",
+          "asked": []
+        },
+        {
+          "hook": "post_assistant",
+          "asked": []
+        }
+      ],
+      "user_grants": [
+        {
+          "module": "hide-phones",
+          "hook": "post_tool",
+          "tools": [
+            "read"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "reads_structured and a grant count only if both plans have them; the time limit and the order are the run's",
+      "run_plan": {
+        "step_transform_items": [
+          {
+            "provider": "hide-phones",
+            "preset": "default",
+            "params": {},
+            "subscriptions": [
+              {
+                "hook": "post_tool",
+                "tools": [
+                  "read",
+                  "bash"
+                ],
+                "reads_structured": true,
+                "ops": [],
+                "on_unavailable": "refuse",
+                "budget_ms": 500
+              },
+              {
+                "hook": "pre_tool",
+                "phase": "validate",
+                "ops": [],
+                "on_unavailable": "refuse",
+                "budget_ms": 300
+              }
+            ]
+          },
+          {
+            "provider": "tags",
+            "preset": "default",
+            "params": {},
+            "subscriptions": [
+              {
+                "hook": "post_tool",
+                "ops": [],
+                "on_unavailable": "refuse",
+                "budget_ms": 200
+              },
+              {
+                "hook": "post_assistant",
+                "ops": [],
+                "on_unavailable": "refuse",
+                "budget_ms": 100
+              }
+            ]
+          }
+        ],
+        "user_grants": [
+          {
+            "module": "hide-phones",
+            "hook": "pre_user"
+          },
+          {
+            "module": "hide-phones",
+            "hook": "post_tool",
+            "tools": [
+              "read",
+              "bash"
+            ]
+          }
+        ]
+      },
+      "accepted_plan": {
+        "step_transform_items": [
+          {
+            "provider": "tags",
+            "preset": "default",
+            "params": {},
+            "subscriptions": [
+              {
+                "hook": "post_tool",
+                "ops": [],
+                "on_unavailable": "refuse",
+                "budget_ms": 200
+              },
+              {
+                "hook": "post_assistant",
+                "ops": [],
+                "on_unavailable": "refuse",
+                "budget_ms": 100
+              }
+            ]
+          },
+          {
+            "provider": "hide-phones",
+            "preset": "default",
+            "params": {},
+            "subscriptions": [
+              {
+                "hook": "post_tool",
+                "tools": [
+                  "bash",
+                  "read"
+                ],
+                "ops": [],
+                "on_unavailable": "refuse",
+                "budget_ms": 9
+              }
+            ]
+          }
+        ],
+        "user_grants": [
+          {
+            "module": "hide-phones",
+            "hook": "pre_user"
+          }
+        ]
+      },
+      "calls": [
+        {
+          "hook": "post_tool",
+          "tool": "read",
+          "asked": [
+            {
+              "provider": "hide-phones",
+              "budget_ms": 500,
+              "ops": [],
+              "reads_structured": false
+            },
+            {
+              "provider": "tags",
+              "budget_ms": 200,
+              "ops": [],
+              "reads_structured": false
+            }
+          ]
+        },
+        {
+          "hook": "post_tool",
+          "tool": "bash",
+          "asked": [
+            {
+              "provider": "hide-phones",
+              "budget_ms": 500,
+              "ops": [],
+              "reads_structured": false
+            },
+            {
+              "provider": "tags",
+              "budget_ms": 200,
+              "ops": [],
+              "reads_structured": false
+            }
+          ]
+        },
+        {
+          "hook": "pre_tool",
+          "phase": "validate",
+          "tool": "bash",
+          "asked": []
+        },
+        {
+          "hook": "post_assistant",
+          "asked": [
+            {
+              "provider": "tags",
+              "budget_ms": 100,
+              "ops": [],
+              "reads_structured": false
+            }
+          ]
+        }
+      ],
+      "user_grants": [
+        {
+          "module": "hide-phones",
+          "hook": "pre_user"
+        }
+      ]
+    },
+    {
+      "name": "reads_structured is decided per tool",
+      "run_plan": {
+        "step_transform_items": [
+          {
+            "provider": "hide-phones",
+            "preset": "default",
+            "params": {},
+            "subscriptions": [
+              {
+                "hook": "post_tool",
+                "tools": [
+                  "read",
+                  "bash"
+                ],
+                "reads_structured": true,
+                "ops": [],
+                "on_unavailable": "refuse",
+                "budget_ms": 500
+              },
+              {
+                "hook": "pre_tool",
+                "phase": "validate",
+                "ops": [],
+                "on_unavailable": "refuse",
+                "budget_ms": 300
+              }
+            ]
+          },
+          {
+            "provider": "tags",
+            "preset": "default",
+            "params": {},
+            "subscriptions": [
+              {
+                "hook": "post_tool",
+                "ops": [],
+                "on_unavailable": "refuse",
+                "budget_ms": 200
+              },
+              {
+                "hook": "post_assistant",
+                "ops": [],
+                "on_unavailable": "refuse",
+                "budget_ms": 100
+              }
+            ]
+          }
+        ],
+        "user_grants": [
+          {
+            "module": "hide-phones",
+            "hook": "pre_user"
+          },
+          {
+            "module": "hide-phones",
+            "hook": "post_tool",
+            "tools": [
+              "read",
+              "bash"
+            ]
+          }
+        ]
+      },
+      "accepted_plan": {
+        "step_transform_items": [
+          {
+            "provider": "hide-phones",
+            "preset": "default",
+            "params": {},
+            "subscriptions": [
+              {
+                "hook": "post_tool",
+                "tools": [
+                  "read"
+                ],
+                "reads_structured": true,
+                "ops": [],
+                "on_unavailable": "refuse",
+                "budget_ms": 500
+              },
+              {
+                "hook": "post_tool",
+                "tools": [
+                  "bash"
+                ],
+                "ops": [],
+                "on_unavailable": "refuse",
+                "budget_ms": 500
+              }
+            ]
+          }
+        ],
+        "user_grants": []
+      },
+      "calls": [
+        {
+          "hook": "post_tool",
+          "tool": "read",
+          "asked": [
+            {
+              "provider": "hide-phones",
+              "budget_ms": 500,
+              "ops": [],
+              "reads_structured": true
+            }
+          ]
+        },
+        {
+          "hook": "post_tool",
+          "tool": "bash",
+          "asked": [
+            {
+              "provider": "hide-phones",
+              "budget_ms": 500,
+              "ops": [],
+              "reads_structured": false
+            }
+          ]
+        },
+        {
+          "hook": "pre_tool",
+          "phase": "validate",
+          "tool": "bash",
+          "asked": []
+        },
+        {
+          "hook": "post_assistant",
+          "asked": []
+        }
+      ],
+      "user_grants": []
+    },
+    {
+      "name": "an operation counts only if both plans name it for the tool, and a provider that may only read now is still asked",
+      "run_plan": {
+        "step_transform_items": [
+          {
+            "provider": "tags",
+            "preset": "default",
+            "params": {},
+            "subscriptions": [
+              {
+                "hook": "post_tool",
+                "ops": [
+                  "prepend",
+                  "append"
+                ],
+                "on_unavailable": "pass",
+                "budget_ms": 500
+              }
+            ]
+          },
+          {
+            "provider": "hints",
+            "preset": "default",
+            "params": {},
+            "subscriptions": [
+              {
+                "hook": "post_tool",
+                "ops": [
+                  "append"
+                ],
+                "on_unavailable": "pass",
+                "budget_ms": 200
+              }
+            ]
+          }
+        ],
+        "user_grants": []
+      },
+      "accepted_plan": {
+        "step_transform_items": [
+          {
+            "provider": "tags",
+            "preset": "default",
+            "params": {},
+            "subscriptions": [
+              {
+                "hook": "post_tool",
+                "tools": [
+                  "read"
+                ],
+                "ops": [
+                  "append",
+                  "replace"
+                ],
+                "on_unavailable": "pass",
+                "budget_ms": 500
+              },
+              {
+                "hook": "post_tool",
+                "tools": [
+                  "bash"
+                ],
+                "ops": [],
+                "on_unavailable": "pass",
+                "budget_ms": 500
+              }
+            ]
+          },
+          {
+            "provider": "hints",
+            "preset": "default",
+            "params": {},
+            "subscriptions": [
+              {
+                "hook": "post_tool",
+                "ops": [],
+                "on_unavailable": "pass",
+                "budget_ms": 900
+              }
+            ]
+          }
+        ],
+        "user_grants": []
+      },
+      "calls": [
+        {
+          "hook": "post_tool",
+          "tool": "read",
+          "asked": [
+            {
+              "provider": "tags",
+              "budget_ms": 500,
+              "ops": [
+                "append"
+              ],
+              "reads_structured": false
+            },
+            {
+              "provider": "hints",
+              "budget_ms": 200,
+              "ops": [],
+              "reads_structured": false
+            }
+          ]
+        },
+        {
+          "hook": "post_tool",
+          "tool": "bash",
+          "asked": [
+            {
+              "provider": "tags",
+              "budget_ms": 500,
+              "ops": [],
+              "reads_structured": false
+            },
+            {
+              "provider": "hints",
+              "budget_ms": 200,
+              "ops": [],
+              "reads_structured": false
+            }
+          ]
+        }
+      ],
+      "user_grants": []
+    }
+  ]
+}

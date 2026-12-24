@@ -697,6 +697,13 @@ pub struct ReadMessage {
     /// and digests; validate with [`Self::check_joined_sends`].
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub joined_sends: Vec<JoinedSend>,
+    /// The modules that the user allowed to change messages and that changed
+    /// this one with a `replace` before it was stored, in the order in which
+    /// they did (CONTRACT §11.2). It doesn't say what changed. Empty means
+    /// absent. Served on every read, without a request flag; outside stored
+    /// bytes and digests. Validate with [`Self::check_changed_by`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub changed_by: Vec<String>,
     /// Recorded authorship of an entry the runner wrote itself. Served only
     /// with `include_display_facts`, beside the raw body and outside all digests.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -896,6 +903,11 @@ struct ReadMessageFields {
     live_id: Option<String>,
     #[serde(default, deserialize_with = "deserialize_joined_sends")]
     joined_sends: Vec<JoinedSend>,
+    #[serde(
+        default,
+        deserialize_with = "crate::hooked_message::deserialize_changed_by"
+    )]
+    changed_by: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     runner_entry: Option<crate::display::RunnerEntry>,
     #[serde(default)]
@@ -1596,6 +1608,21 @@ impl ReadMessage {
         self
     }
 
+    /// Name the modules that changed this user message before it was stored
+    /// ([`crate::hooked_message::FinishedMessage::changed_by`]).
+    pub fn with_changed_by(mut self, changed_by: Vec<String>) -> Self {
+        self.changed_by = changed_by;
+        self
+    }
+
+    /// Validate `changed_by` against the known role and this entry's `role`
+    /// when served: only a user message has it. Absent makes no claim.
+    pub fn check_changed_by(&self, role: &str) -> Result<(), &'static str> {
+        let served = self.role.as_deref().unwrap_or(role);
+        crate::hooked_message::check_entry(&self.changed_by, role)?;
+        crate::hooked_message::check_entry(&self.changed_by, served)
+    }
+
     /// Validate `joined_sends` against the known role, this entry's `role` when
     /// served, and the text of every stored top-level part, in stored order
     /// (`None` for a part without text). The opaque body can't supply the texts:
@@ -1863,6 +1890,7 @@ impl ReadMessage {
             reply_model: None,
             live_id: None,
             joined_sends: Vec::new(),
+            changed_by: Vec::new(),
             runner_entry: None,
             file_names: Vec::new(),
             display_reasoning: Vec::new(),

@@ -486,7 +486,8 @@ format stays between the catalog and the runner.
 | `template_datetime` | `session.send` with plan template `datetime` slots; no added op | §9.7 |
 | `app_readers` | Plan-named read admission; adds no operation of its own | §9.19 |
 | `hook_plan_id` | No added op or describe member; `plan_id` on every step-transform hook call | §11.2 |
-| `pre_user_replace` | `changed_by` in `session.read`, `session.history` and the live stream; takes `user_grants` for `pre_user` | §11.2 |
+| `hook_structured` | No added op or describe member; a `post_tool` hook that reads structured data gets it and may replace it | §11.3.1 |
+| `pre_user_replace` | `changed_by` in `session.read`, `session.history` and the live stream; takes `user_grants` for `pre_user`; requires `plans` and `pre_user` in `step_hooks` | §11.2 |
 | `saved_output` | The whole text of a result that was cut is saved in a file for up to seven days, and the note names it. Adds no operation | §11.3.1 |
 | `hooks_at_acceptance` | A refreshed plan's hooks count from its acceptance on, not only once the rest of the plan does; requires `session_change` | §10.2 |
 | `send_status` | `session.send_status` | §9.8 |
@@ -765,7 +766,8 @@ pruned_reasoning?, reasoning_pruned?}` (`ReadPage`).
 - [pinned] **The envelope.** A read entry is `{ordinal, mid, message, run?,
   originals?, tool_calls?, role?, written_at?, delivered_as?, digest?,
   part_digests?, part_keys?, rich_ui?, client_message_id?, tool_times?,
-  created_at?, completed_at?, reasoning_summaries?, sender?, speaks_for?, notice?}`. Every
+  created_at?, completed_at?, reasoning_summaries?, sender?, speaks_for?, notice?,
+  changed_by?}`. Every
   runner-neutral fact a consumer relies on rides in the envelope, never only
   inside `message`: the position (`ordinal`, `mid`), who spoke (`role`,
   `read::role`: `user`, `assistant`, `tool`, `system`, decoded open),
@@ -1161,7 +1163,15 @@ pruned_reasoning?, reasoning_pruned?}` (`ReadPage`).
 - [pinned] With `include_originals`, a hooked message carries `originals:
   [{field, value, provider}]` (`Original`), oldest first. A change that a
   `post_tool` hook made to a tool result never gets one, whichever operation
-  it was: nothing of a result from before its last hook is kept (§11.3.1).
+  it was: nothing of a result from before its last hook is kept (§11.3.1). Nor
+  does one of a provider that the user allowed to change messages: when it
+  changed the message, `originals` begin with the text after the last such
+  provider (§11.2).
+- [pinned] `changed_by: ["<module id>", …]` (added in 0.10.71) names the modules
+  that changed this user message before it was stored (§11.2). Every read of the
+  message carries it, without a request flag, on `session.read` and raw
+  `session.history`. It is outside every checksum and never moves
+  `history_version`.
 - [pinned] With `include_rich_ui`, an assistant entry a stamped run wrote
   carries `rich_ui: {dialect, catalog_digest}` (`ReadMessage::rich_ui`)
   beside `mid`, never inside `message` (§9.17). Without the opt-in no entry
@@ -2041,8 +2051,8 @@ display-ready row for an app's reader on a runner declaring
   It follows every
   rule of §4.6, and `DisplayPage::check` checks the ones a page shows.
 - [pinned] A row (`display::DisplayRow`) is `{role, text, parts, model?,
-  model_fallback?, runner_entry?, client_message_id?, sender?, speaks_for?, notice?}`. The optional marks are
-  those of §9.7.3, and `runner_entry` is the read fact of the same name (§4.2); `notice` is served only when true.
+  model_fallback?, runner_entry?, client_message_id?, sender?, speaks_for?, notice?, changed_by?}`. The optional marks are
+  those of §9.7.3, `runner_entry` is the read fact of the same name (§4.2), and `changed_by` is the entry's (§4.2); `notice` is served only when true.
   `parts` keeps the stored message's order; each part
   is `{type, part, ...}`, where `part` is the stored part's key (a content
   block's index for a producer choosing that key convention on
@@ -3724,8 +3734,10 @@ new members.
     lane. An older lenient live decoder reads it as `display_reset`; an older
     strict decoder refuses the unknown type, so event readers accept it
     before any runner declares `reply_method`.
-  - `message_started {mid, live_id?}` and `message_finished {mid}` for every stored
-    message, started first. `message_finished` rides the control frame that
+  - `message_started {mid, live_id?, changed_by?}` and
+    `message_finished {mid, changed_by?}` for every stored
+    message, started first. Both carry the stored entry's `changed_by` (§11.2),
+    with the same value, also on replay. `message_finished` rides the control frame that
     carries the stored message's unit, so a consumer gets the re-read signal
     and the unit together.
     For a user message covered by §4.7's `message_senders` guarantee, the
@@ -9777,7 +9789,11 @@ on the rides and usable-window ceiling defined by that contract (§6).
   `session.read`, in `session.history` and on the stored message of the live
   stream, in the order in which they changed it. It doesn't say what changed.
   The reduction owner is never in it, and the member is absent on every other
-  message. It travels with a harness move.
+  message. An answer of a granted provider that only adds text, or that replaces
+  the text with the same text, doesn't put it into the list.
+  It travels with a harness move, in the entry's `facts` (§9.29.6). Those are
+  strict, so an importer built with a version before 0.10.71 refuses a package
+  that carries it: both runners of a computer read it before either writes it.
 - [pinned] A module that the user has not allowed is in no plan. So the runner
   goes by the plan alone, and never asks whether a provider was allowed.
 

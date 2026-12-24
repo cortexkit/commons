@@ -235,13 +235,22 @@ impl LiveSubscribeRequest {
 
 /// `message_started` and `message_finished`: the message's `mid`, the one
 /// its stored entry carries. Only `message_started` may also name the
-/// provisional `live_id` whose display words the reader rekeys to `mid`.
+/// provisional `live_id` whose display words the reader rekeys to `mid`. Both
+/// carry `changed_by` for a user message that has it.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[non_exhaustive]
 pub struct MessageEvent {
     pub mid: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub live_id: Option<String>,
+    /// As on the stored entry ([`crate::read::ReadMessage::changed_by`]), with
+    /// the same value on both events and on every replay. Empty means absent.
+    #[serde(
+        default,
+        skip_serializing_if = "Vec::is_empty",
+        deserialize_with = "crate::hooked_message::deserialize_changed_by"
+    )]
+    pub changed_by: Vec<String>,
 }
 
 impl MessageEvent {
@@ -249,7 +258,14 @@ impl MessageEvent {
         Self {
             mid: mid.into(),
             live_id: None,
+            changed_by: Vec::new(),
         }
+    }
+
+    /// Name the modules that changed this user message before it was stored.
+    pub fn with_changed_by(mut self, changed_by: Vec<String>) -> Self {
+        self.changed_by = changed_by;
+        self
     }
 
     /// Link a `message_started` to its pre-storage display words.

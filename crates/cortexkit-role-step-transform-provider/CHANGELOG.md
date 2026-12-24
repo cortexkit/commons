@@ -18,6 +18,36 @@
 - Contract text (§5): a runner's attribution record of a `post_tool` operation
   leaves out its `text` or `value`, and `runner_trace` holds none of the
   result's text (§7).
+- User grants on `pre_user` (contract §5), where the user allows a provider to
+  change their own messages:
+  - Breaking: `UserGrant.tools` is an `Option`, required on `post_tool` and
+    absent on `pre_user`. Build a grant with `UserGrant::pre_user` or
+    `UserGrant::post_tool`; `UserGrant::new` is gone. `UserGrant::check` refuses
+    `tools` on `pre_user`, a missing list on `post_tool`, and every other hook,
+    and `plan_user_grants` applies it. `grant::is_granted` asks for one hook.
+  - Breaking: `check_reduction`, `check_item` and
+    `check_item_with_optional_preset` take the plan's grants. A granted provider
+    may plan a `replace` on `pre_user`; on `post_assistant` it stays the
+    reduction owner's.
+  - `answer::check_pre_user_grant` checks an answer's `replace` against the
+    grants, and `grant::check_runner_takes_grants` refuses a grant on `pre_user`
+    for a runner without the group `pre_user_replace`.
+  - Breaking: `hook_order` takes the hook, the call's tool and the grants.
+    Granted providers come first on `pre_user` and last on `post_tool`.
+  - `answer::apply_to_message` applies a checked answer to a runner's
+    `HookedMessage`.
+- Structured data of a tool's result (contract §4, §5, §7, runner group
+  `hook_structured`): `reads_structured` on declared and planned `post_tool`
+  subscriptions, `structured` and `structured_omitted` on the request
+  (`Subject::with_structured`), and `Operation::ReplaceStructured`, which needs
+  the same user grant as `replace`. Its `value` must be an object; anything else
+  is a disallowed answer (`structured_not_object`). `Operation::block` is `None`
+  for it.
+- An empty `ops` is accepted on the hooks that answer with operations: the
+  provider only reads (contract §4). `SubscriptionProblem::NoOps` stays for a
+  runner without `pre_user_replace` that still refuses it.
+- Samples in `grants.json`, `subscriptions.json` and `declare.json`. The
+  checksum list no longer has a line for a file that doesn't exist.
 - Requires `cortexkit-role-llm-runner` 0.10.71.
 - `HookCall.plan_id` (optional string, `with_plan_id`): the plan a hook call is made under, on all four hooks. A runner that always sends it declares the runner group `hook_plan_id`; a provider that needs it names the group in `runner_groups`.
 - Samples in `hook-plan-id.json`.

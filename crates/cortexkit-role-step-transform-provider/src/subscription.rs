@@ -17,11 +17,14 @@
 //! whose `replace` rewrites history and so must run before other providers'
 //! prepends and appends, and which is the only party allowed to remove or
 //! rewrite what was written (CONTRACT.md §5). Only the reduction owner may
-//! `replace` on `pre_user` and `post_assistant`; non-owners may only prepend
-//! or append on those hooks. `post_tool` replacement is governed separately
-//! by user grants, and `pre_tool` answers by phase. Hooks run in the frozen plan's exact order; the plan
-//! composer places the reduction owner first ([`reduction_owner_first`]),
-//! so a later preserving prepend is never wiped by its replace.
+//! `replace` on `post_assistant`; on `pre_user` a provider with a user grant
+//! for that hook may, too ([`check_reduction`]). `post_tool` replacement is
+//! governed by user grants alone, and `pre_tool` answers by phase.
+//!
+//! Hooks run in the frozen plan's order, except that providers with a grant
+//! run first on `pre_user` and last on `post_tool` ([`hook_order`]). The plan
+//! composer places the reduction owner first ([`reduction_owner_first`]), so a
+//! later preserving prepend is never wiped by its replace.
 //!
 //! Validate a received declaration with [`Declaration::check`] before
 //! deriving effective policies, testing hook coverage or bounding planned
@@ -31,7 +34,10 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-use crate::errors::runner_codes;
+use crate::{
+    errors::runner_codes,
+    grant::{is_granted, UserGrant},
+};
 
 /// A hook. Unknown names are preserved but cannot be subscribed or called.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Deserialize, Serialize)]
@@ -113,9 +119,12 @@ pub enum Op {
     Prepend,
     Append,
     Replace,
+    /// Replace or remove a tool result's structured data. Only on `post_tool`,
+    /// on a subscription with `reads_structured`.
+    ReplaceStructured,
     Unknown(String),
 }
-open_string!(Op { Prepend => "prepend", Append => "append", Replace => "replace" });
+open_string!(Op { Prepend => "prepend", Append => "append", Replace => "replace", ReplaceStructured => "replace_structured" });
 
 /// What the runner does when a hook times out, fails, or answers something
 /// it may not. Unknown policies cannot be admitted into a plan.
@@ -165,7 +174,8 @@ pub struct Subscription {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tools: Option<Vec<String>>,
     /// The operations the provider may return. Empty on `pre_tool`, whose
-    /// answers are by phase.
+    /// answers are by phase; on another hook an empty list means that the
+    /// provider only reads and always answers pass.
     pub ops: Vec<Op>,
     /// What the runner does when the hook is unavailable for a call. Always
     /// `pass` on `post_assistant`.
@@ -173,6 +183,10 @@ pub struct Subscription {
     /// The provider's time budget per call, in milliseconds, which the
     /// runner caps with its own engine-wide limit.
     pub budget_ms: u64,
+    /// Whether the provider also gets a result's structured data. Only on
+    /// `post_tool`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub reads_structured: bool,
 }
 
 /// One subscription a provider declares: the bounds a plan may choose
@@ -187,6 +201,7 @@ pub struct DeclaredSubscription {
     /// The tools the provider can act on; absent means every tool.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tools: Option<Vec<String>>,
+    /// Empty where the provider only reads, as in [`Subscription::ops`].
     pub ops: Vec<Op>,
     /// Absent means `refuse`, except on `post_assistant`, which always
     /// passes through ([`DeclaredSubscription::effective_on_unavailable`]).
@@ -195,6 +210,9 @@ pub struct DeclaredSubscription {
     /// The provider's time budget per call, in milliseconds. The runner caps
     /// it with its own engine-wide limit.
     pub budget_ms: u64,
+    /// As in [`Subscription::reads_structured`]. A plan may leave it out.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub reads_structured: bool,
 }
 
 impl DeclaredSubscription {
@@ -206,7 +224,13 @@ impl DeclaredSubscription {
             ops,
             on_unavailable: None,
             budget_ms,
+            reads_structured: false,
         }
+    }
+
+    pub fn with_reads_structured(mut self) -> Self {
+        self.reads_structured = true;
+        self
     }
 
     pub fn with_phase(mut self, phase: Phase) -> Self {
@@ -237,8 +261,8 @@ impl DeclaredSubscription {
     }
 
     /// The fields on which `planned` is looser than this declared
-    /// subscription, in the order `on_unavailable`, `budget_ms`. Empty when
-    /// the planned values are equal or stricter.
+    /// subscription, in the order `on_unavailable`, `budget_ms`,
+    /// `reads_structured`. Empty when the planned values are equal or stricter.
     /// The declaration and planned subscription must already be validated.
     pub fn loosened_fields(&self, planned: &Subscription) -> Vec<LoosenedField> {
         let mut fields = Vec::new();
@@ -250,6 +274,9 @@ impl DeclaredSubscription {
         }
         if planned.budget_ms > self.budget_ms {
             fields.push(LoosenedField::BudgetMs);
+        }
+        if planned.reads_structured && !self.reads_structured {
+            fields.push(LoosenedField::ReadsStructured);
         }
         fields
     }
@@ -270,9 +297,11 @@ pub enum LoosenedField {
     OnUnavailable,
     /// A budget above the declared one.
     BudgetMs,
+    /// Structured data planned where the declaration doesn't ask for it.
+    ReadsStructured,
     Unknown(String),
 }
-open_string!(LoosenedField { Tools => "tools", Ops => "ops", OnUnavailable => "on_unavailable", BudgetMs => "budget_ms" });
+open_string!(LoosenedField { Tools => "tools", Ops => "ops", OnUnavailable => "on_unavailable", BudgetMs => "budget_ms", ReadsStructured => "reads_structured" });
 
 /// The `transform.declare` request: the plan item's preset and params and
 /// the session's composition, verbatim. Decoded leniently.
@@ -351,10 +380,16 @@ pub enum SubscriptionProblem {
     MissingPhase,
     /// `ops` on `pre_tool`, whose answers are by phase.
     OpsOnPreTool,
-    /// No `ops` on a hook that answers with operations.
+    /// No `ops` on a hook that answers with operations. The checks of this
+    /// crate accept that: such a provider only reads. A runner without the
+    /// group `pre_user_replace` may still refuse it by this name.
     NoOps,
     /// `tools` on a hook that does not act on a tool.
     ToolsOutsideToolHooks,
+    /// `reads_structured` on a hook other than `post_tool`.
+    ReadsStructuredOutsidePostTool,
+    /// `replace_structured` on a subscription without `reads_structured`.
+    ReplaceStructuredUnread,
     /// `on_unavailable: refuse` on `post_assistant`, which always passes.
     RefuseOnPostAssistant,
     /// A zero time budget.
@@ -368,8 +403,9 @@ pub enum SubscriptionProblem {
     /// The planned subscription is looser than the declared one on this
     /// field.
     SubscriptionLoosened(LoosenedField),
-    /// `replace` on `pre_user` or `post_assistant` by a provider that is not
-    /// the session's reduction owner, its compaction provider (CONTRACT.md §5).
+    /// `replace` on `post_assistant` by a provider that is not the session's
+    /// reduction owner, its compaction provider, or on `pre_user` by one that
+    /// has no user grant for that hook either (CONTRACT.md §5).
     ReplaceNotReductionOwner,
 }
 
@@ -383,6 +419,8 @@ impl SubscriptionProblem {
             Self::OpsOnPreTool => "ops_on_pre_tool",
             Self::NoOps => "no_ops",
             Self::ToolsOutsideToolHooks => "tools_outside_tool_hooks",
+            Self::ReadsStructuredOutsidePostTool => "reads_structured_outside_post_tool",
+            Self::ReplaceStructuredUnread => "replace_structured_unread",
             Self::RefuseOnPostAssistant => "refuse_on_post_assistant",
             Self::ZeroBudget => "zero_budget",
             Self::SubscriptionMissing => "subscription_missing",
@@ -508,6 +546,7 @@ fn check_shape(
     phase: Option<Phase>,
     tools: Option<&Vec<String>>,
     ops: &[Op],
+    reads_structured: bool,
 ) -> Result<(), SubscriptionProblem> {
     if matches!(hook, Hook::Unknown(_))
         || matches!(phase, Some(Phase::Unknown(_)))
@@ -521,14 +560,17 @@ fn check_shape(
         (_, Some(_)) => return Err(SubscriptionProblem::PhaseOutsidePreTool),
         (_, None) => {}
     }
-    if hook.takes_ops() && ops.is_empty() {
-        return Err(SubscriptionProblem::NoOps);
-    }
     if !hook.takes_ops() && !ops.is_empty() {
         return Err(SubscriptionProblem::OpsOnPreTool);
     }
     if tools.is_some() && !matches!(hook, Hook::PreTool | Hook::PostTool) {
         return Err(SubscriptionProblem::ToolsOutsideToolHooks);
+    }
+    if reads_structured && hook != Hook::PostTool {
+        return Err(SubscriptionProblem::ReadsStructuredOutsidePostTool);
+    }
+    if ops.contains(&Op::ReplaceStructured) && !reads_structured {
+        return Err(SubscriptionProblem::ReplaceStructuredUnread);
     }
     Ok(())
 }
@@ -561,7 +603,13 @@ impl Subscription {
             ops,
             on_unavailable,
             budget_ms,
+            reads_structured: false,
         }
+    }
+
+    pub fn with_reads_structured(mut self) -> Self {
+        self.reads_structured = true;
+        self
     }
 
     pub fn with_phase(mut self, phase: Phase) -> Self {
@@ -582,6 +630,7 @@ impl Subscription {
             self.phase.clone(),
             self.tools.as_ref(),
             &self.ops,
+            self.reads_structured,
         )?;
         match check_policy(
             self.hook.clone(),
@@ -607,6 +656,7 @@ impl Declaration {
                 declared.phase.clone(),
                 declared.tools.as_ref(),
                 &declared.ops,
+                declared.reads_structured,
             );
             if let Err(problem) = shape {
                 problems.push((index, problem));
@@ -632,9 +682,10 @@ impl Declaration {
     /// (absent covers every tool; only absent covers an absent planned list)
     /// and by ops coverage (every planned op must be declared). Finally
     /// require the planned policy and budget to equal or tighten a candidate's
-    /// bounds. Failed bounds report `subscription_loosened`, naming `tools`
+    /// bounds, and a candidate that declares `reads_structured` when the plan
+    /// has it. Failed bounds report `subscription_loosened`, naming `tools`
     /// or `ops` when those filters fail, otherwise the first loosened policy
-    /// or budget field of the first remaining candidate.
+    /// budget or `reads_structured` field of the first remaining candidate.
     pub fn bound(&self, planned: &Subscription) -> Result<usize, SubscriptionProblem> {
         planned.check()?;
         let candidates: Vec<(usize, &DeclaredSubscription)> = self
@@ -682,29 +733,64 @@ fn tools_cover(declared: Option<&Vec<String>>, planned: Option<&Vec<String>>) ->
     }
 }
 
-/// Check the reduction rule for one planned subscription of `provider`:
-/// `replace` on `pre_user` or `post_assistant` belongs to the session's
-/// reduction owner (its compaction provider, CONTRACT.md §5) alone, and
-/// without one it is refused. `replace` on `post_tool` is a separate
-/// user-tier grant carried in the plan's `user_grants`, checked per answer
-/// (`answer::check_post_tool_grant`), not here.
+/// Check who may plan a `replace` that rewrites the conversation. On
+/// `post_assistant` it belongs to the session's reduction owner (its
+/// compaction provider, CONTRACT.md §5) alone, and without one it is refused.
+/// On `pre_user` a provider with a user grant for that hook may plan it, too.
+/// `grants` are those of the plan being admitted
+/// ([`crate::grant::plan_user_grants`]). On `post_tool` a `replace` is checked
+/// per answer and tool (`answer::check_post_tool_grant`), not here.
 pub fn check_reduction(
     planned: &Subscription,
     provider: &str,
     reduction_owner: Option<&str>,
+    grants: &[UserGrant],
 ) -> Result<(), SubscriptionProblem> {
-    let reducing_hook = matches!(planned.hook, Hook::PreUser | Hook::PostAssistant);
-    if reducing_hook && planned.ops.contains(&Op::Replace) && reduction_owner != Some(provider) {
+    let allowed = match planned.hook {
+        Hook::PreUser => {
+            reduction_owner == Some(provider) || is_granted(grants, provider, &planned.hook, None)
+        }
+        Hook::PostAssistant => reduction_owner == Some(provider),
+        _ => true,
+    };
+    if planned.ops.contains(&Op::Replace) && !allowed {
         return Err(SubscriptionProblem::ReplaceNotReductionOwner);
     }
     Ok(())
 }
 
-/// The order in which the runner calls the plan's step-transform items on a
-/// hook: the frozen plan's exact order. The runner never moves an item,
-/// including the reduction owner. Returns indices into `providers`.
-pub fn hook_order(providers: &[&str]) -> Vec<usize> {
-    (0..providers.len()).collect()
+/// The order in which the runner calls the plan's step-transform items on one
+/// hook, as indices into `providers`, which lists the items in plan order.
+/// `tool` is the call's tool on `post_tool` and ignored elsewhere; `grants`
+/// are the plan's user grants.
+///
+/// It is the plan's order, with two exceptions (CONTRACT.md §5):
+///
+/// - on `pre_user`, providers with a grant for that hook come first, before
+///   the reduction owner too, so that nobody else sees or keeps what they
+///   take out;
+/// - on `post_tool`, providers with a grant that covers `tool` come last, so
+///   that nothing is added behind them unseen.
+///
+/// Within each group the plan's order stays. The reduction owner is never
+/// moved for being one. The result lists every item; skip those without a
+/// matching subscription.
+pub fn hook_order(
+    providers: &[&str],
+    hook: &Hook,
+    tool: Option<&str>,
+    grants: &[UserGrant],
+) -> Vec<usize> {
+    let mut order: Vec<usize> = (0..providers.len()).collect();
+    // The sort is stable, so equal keys keep the plan's order.
+    order.sort_by_key(|&index| {
+        let granted = is_granted(grants, providers[index], hook, tool);
+        match hook {
+            Hook::PreUser => !granted,
+            _ => granted,
+        }
+    });
+    order
 }
 
 /// The plan composer's obligation on order: when the session's reduction
@@ -712,7 +798,7 @@ pub fn hook_order(providers: &[&str]) -> Vec<usize> {
 /// step-transform items, it is the first of them, so its `replace` runs
 /// before every preserving prepend or append. The plan composer checks this
 /// when it writes the plan; providers do not enforce it, and the runner
-/// still calls items in plan order ([`hook_order`]). `true` when there is
+/// doesn't correct a plan that breaks it ([`hook_order`]). `true` when there is
 /// no reduction owner or it has no step-transform item.
 pub fn reduction_owner_first(providers: &[&str], reduction_owner: Option<&str>) -> bool {
     match reduction_owner.and_then(|owner| providers.iter().position(|p| *p == owner)) {
@@ -791,9 +877,9 @@ impl ItemAdmissionRefusal {
 /// {field: "preset"}`: it no longer knows the preset.
 ///
 /// Returns the index of the declared subscription that bounds each planned
-/// one. An `invalid_params` problem (a malformed subscription or `replace`
-/// on `pre_user` or `post_assistant` by a provider other than the reduction
-/// owner) wins over any staleness. The first such problem in subscription
+/// one. An `invalid_params` problem (a malformed subscription, or a `replace`
+/// that [`check_reduction`] refuses under the plan's `grants`) wins over any
+/// staleness. The first such problem in subscription
 /// order is reported.
 /// Otherwise every stale subscription is listed, in order. A missing preset
 /// produces one difference per item, even if the item has no subscriptions.
@@ -806,6 +892,7 @@ pub fn check_item(
     declaration: Option<&Declaration>,
     planned: &[Subscription],
     reduction_owner: Option<&str>,
+    grants: &[UserGrant],
 ) -> Result<Vec<usize>, ItemRefusal> {
     check_item_with_optional_preset(
         item,
@@ -814,6 +901,7 @@ pub fn check_item(
         declaration,
         planned,
         reduction_owner,
+        grants,
     )
     .map_err(|refusal| match refusal {
         ItemAdmissionRefusal::InvalidSubscription(detail) => ItemRefusal::InvalidParams(detail),
@@ -849,6 +937,7 @@ pub fn check_item_with_optional_preset(
     declaration: Option<&Declaration>,
     planned: &[Subscription],
     reduction_owner: Option<&str>,
+    grants: &[UserGrant],
 ) -> Result<Vec<usize>, ItemAdmissionRefusal> {
     if preset.is_none() && declaration.is_none() {
         return Err(ItemAdmissionRefusal::InvalidPreset);
@@ -860,7 +949,7 @@ pub fn check_item_with_optional_preset(
         // that is both malformed and stale is reported as malformed.
         let outcome = subscription
             .check()
-            .and_then(|()| check_reduction(subscription, provider, reduction_owner))
+            .and_then(|()| check_reduction(subscription, provider, reduction_owner, grants))
             .and_then(|()| match declaration {
                 Some(declaration) => declaration.bound(subscription),
                 None => Err(SubscriptionProblem::PresetMissing),
@@ -913,6 +1002,11 @@ mod tests {
 
     fn names(problems: &[(usize, SubscriptionProblem)]) -> Vec<&'static str> {
         problems.iter().map(|(_, p)| p.name()).collect()
+    }
+
+    /// The case's `user_grants`, read as a runner reads a plan's.
+    fn grants_of(case: &Value) -> Vec<UserGrant> {
+        crate::grant::plan_user_grants(case.as_object().unwrap()).unwrap()
     }
 
     #[test]
@@ -983,6 +1077,7 @@ mod tests {
                 &planned,
                 case["provider"].as_str().unwrap(),
                 case["reduction_owner"].as_str(),
+                &grants_of(case),
             );
             match case["problem"].as_str() {
                 None => assert_eq!(outcome, Ok(()), "{name}"),
@@ -1002,7 +1097,12 @@ mod tests {
                 .map(|p| p.as_str().unwrap())
                 .collect();
             let expected: Vec<usize> = serde_json::from_value(case["order"].clone()).unwrap();
-            assert_eq!(hook_order(&providers), expected, "{name}");
+            let hook = Hook::parse(case["hook"].as_str().unwrap());
+            assert_eq!(
+                hook_order(&providers, &hook, case["tool"].as_str(), &grants_of(case)),
+                expected,
+                "{name}"
+            );
             assert_eq!(
                 reduction_owner_first(&providers, case["reduction_owner"].as_str()),
                 case["reduction_owner_first"].as_bool().unwrap(),
@@ -1020,6 +1120,7 @@ mod tests {
         declaration: Option<&Declaration>,
         planned: &[Subscription],
         reduction_owner: Option<&str>,
+        grants: &[UserGrant],
     ) -> Value {
         match check_item_with_optional_preset(
             item,
@@ -1028,6 +1129,7 @@ mod tests {
             declaration,
             planned,
             reduction_owner,
+            grants,
         ) {
             Ok(bounds) => serde_json::json!({"bounds": bounds}),
             Err(refusal) => refusal.refusal_body(),
@@ -1056,6 +1158,7 @@ mod tests {
                 declaration,
                 &planned,
                 case["reduction_owner"].as_str(),
+                &grants_of(case),
             );
             assert_eq!(outcome, case["expected"], "{name}");
             if let Some(differences) = outcome["detail"]["differences"].as_array() {
@@ -1104,6 +1207,7 @@ mod tests {
                 declaration.as_ref(),
                 &planned,
                 None,
+                &[],
             );
             let expected = &case["expected"];
             if expected["admitted"] == true {
@@ -1132,7 +1236,15 @@ mod tests {
                 serde_json::from_value(case["subscriptions"].clone()).unwrap();
             let declaration: Option<Declaration> =
                 serde_json::from_value(case["declaration"].clone()).unwrap();
-            let old = check_item(0, provider, preset, declaration.as_ref(), &planned, None);
+            let old = check_item(
+                0,
+                provider,
+                preset,
+                declaration.as_ref(),
+                &planned,
+                None,
+                &[],
+            );
             let new = check_item_with_optional_preset(
                 0,
                 provider,
@@ -1140,6 +1252,7 @@ mod tests {
                 declaration.as_ref(),
                 &planned,
                 None,
+                &[],
             );
             match (old, new) {
                 (Ok(old), Ok(new)) => assert_eq!(old, new),
@@ -1166,11 +1279,19 @@ mod tests {
                 "kind": "preset_missing", "provider": "example-provider", "preset": "worker"
             }]},
         });
-        let refusal = check_item(0, "example-provider", "worker", None, &[], None).unwrap_err();
-        assert_eq!(refusal.refusal_body(), expected);
         let refusal =
-            check_item_with_optional_preset(0, "example-provider", Some("worker"), None, &[], None)
-                .unwrap_err();
+            check_item(0, "example-provider", "worker", None, &[], None, &[]).unwrap_err();
+        assert_eq!(refusal.refusal_body(), expected);
+        let refusal = check_item_with_optional_preset(
+            0,
+            "example-provider",
+            Some("worker"),
+            None,
+            &[],
+            None,
+            &[],
+        )
+        .unwrap_err();
         assert_eq!(refusal.refusal_body(), expected);
     }
 
@@ -1195,6 +1316,7 @@ mod tests {
                     None,
                     subscriptions,
                     None,
+                    &[],
                 )
                 .unwrap_err();
                 assert_eq!(refusal, ItemAdmissionRefusal::InvalidPreset);

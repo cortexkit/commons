@@ -124,22 +124,34 @@
       ]
     },
     {
-      "name": "a grant on another hook allows no post_tool replace",
+      "name": "a grant on pre_user allows replace on messages, and none on a result",
       "plan": {
         "user_grants": [
           {
             "module": "acme-trim",
-            "hook": "pre_user",
-            "tools": [
-              "read"
-            ]
+            "hook": "pre_user"
           }
         ]
       },
       "checks": [
         {
           "module": "acme-trim",
+          "hook": "pre_user",
+          "allowed": true
+        },
+        {
+          "module": "acme-tags",
+          "hook": "pre_user",
+          "allowed": false
+        },
+        {
+          "module": "acme-trim",
           "tool": "read",
+          "allowed": false
+        },
+        {
+          "module": "acme-trim",
+          "hook": "post_assistant",
           "allowed": false
         }
       ]
@@ -162,6 +174,68 @@
           "allowed": false
         }
       ]
+    },
+    {
+      "name": "a grant on post_tool allows no replace on messages",
+      "plan": {
+        "user_grants": [
+          {
+            "module": "acme-trim",
+            "hook": "post_tool",
+            "tools": [
+              "read"
+            ]
+          }
+        ]
+      },
+      "checks": [
+        {
+          "module": "acme-trim",
+          "hook": "pre_user",
+          "allowed": false
+        },
+        {
+          "module": "acme-trim",
+          "tool": "read",
+          "allowed": true
+        }
+      ]
+    },
+    {
+      "name": "one module with a grant for each hook",
+      "plan": {
+        "user_grants": [
+          {
+            "module": "acme-hide",
+            "hook": "pre_user"
+          },
+          {
+            "module": "acme-hide",
+            "hook": "post_tool",
+            "tools": [
+              "read",
+              "bash"
+            ]
+          }
+        ]
+      },
+      "checks": [
+        {
+          "module": "acme-hide",
+          "hook": "pre_user",
+          "allowed": true
+        },
+        {
+          "module": "acme-hide",
+          "tool": "bash",
+          "allowed": true
+        },
+        {
+          "module": "acme-hide",
+          "tool": "grep",
+          "allowed": false
+        }
+      ]
     }
   ],
   "malformed": [
@@ -178,7 +252,7 @@
       }
     },
     {
-      "name": "a grant without tools",
+      "name": "a grant on post_tool without tools",
       "plan": {
         "user_grants": [
           {
@@ -186,7 +260,8 @@
             "hook": "post_tool"
           }
         ]
-      }
+      },
+      "problem": "missing_tools"
     },
     {
       "name": "a grant on an unknown hook",
@@ -200,7 +275,75 @@
             ]
           }
         ]
+      },
+      "problem": "hook_not_grantable"
+    },
+    {
+      "name": "a grant on pre_user with tools",
+      "plan": {
+        "user_grants": [
+          {
+            "module": "acme-trim",
+            "hook": "pre_user",
+            "tools": [
+              "read"
+            ]
+          }
+        ]
+      },
+      "problem": "tools_on_pre_user"
+    },
+    {
+      "name": "a grant on pre_user with an empty tool list",
+      "plan": {
+        "user_grants": [
+          {
+            "module": "acme-trim",
+            "hook": "pre_user",
+            "tools": []
+          }
+        ]
+      },
+      "problem": "tools_on_pre_user"
+    },
+    {
+      "name": "a grant on pre_user with tools null",
+      "plan": {
+        "user_grants": [
+          {
+            "module": "acme-trim",
+            "hook": "pre_user",
+            "tools": null
+          }
+        ]
       }
+    },
+    {
+      "name": "a grant on post_assistant, which nobody can give",
+      "plan": {
+        "user_grants": [
+          {
+            "module": "acme-trim",
+            "hook": "post_assistant"
+          }
+        ]
+      },
+      "problem": "hook_not_grantable"
+    },
+    {
+      "name": "a grant on pre_tool, whose answers are by phase",
+      "plan": {
+        "user_grants": [
+          {
+            "module": "acme-trim",
+            "hook": "pre_tool",
+            "tools": [
+              "read"
+            ]
+          }
+        ]
+      },
+      "problem": "hook_not_grantable"
     }
   ]
 }
