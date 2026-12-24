@@ -98,7 +98,7 @@
         "broca": "ck-broca"
       },
       "sentences": {
-        "CortexKit reaches the model servers that you set up on this network.": [
+        "CortexKit reaches the model servers that you set up on this network, or the internet through its proxy.": [
           "NSLocalNetworkUsageDescription"
         ]
       }
@@ -158,6 +158,14 @@
         "astrocyte": "ck-astrocyte"
       },
       "sentences": {
+        "One of your AI apps keeps its data here, and CortexKit counts what it used.": [
+          "NSDocumentsFolderUsageDescription",
+          "NSDesktopFolderUsageDescription",
+          "NSDownloadsFolderUsageDescription",
+          "NSFileProviderDomainUsageDescription",
+          "NSRemovableVolumesUsageDescription",
+          "NSNetworkVolumesUsageDescription"
+        ],
         "CortexKit reaches this address because your settings name it.": [
           "NSLocalNetworkUsageDescription"
         ]
@@ -194,7 +202,7 @@
         "fusiform": "ck-fusiform"
       },
       "sentences": {
-        "CortexKit reaches this address because your settings name it.": [
+        "CortexKit loads its list of models through the proxy that's set on this Mac.": [
           "NSLocalNetworkUsageDescription"
         ]
       }
