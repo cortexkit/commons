@@ -972,6 +972,13 @@ async fn exercise_with(fake: Fake, name: &str) -> Result<Ending, String> {
     result
 }
 
+/// An adapter that says nothing is held to keeping program data, so a runner
+/// can't lose it unnoticed. This fake says nothing about it.
+#[test]
+fn a_runner_counts_as_one_that_keeps_program_data_unless_it_says_otherwise() {
+    assert!(Fake::new(CONTROL_FAULT, false).keeps_program_data());
+}
+
 macro_rules! defended {
     ($name:ident, $fault:literal) => {
         #[tokio::test]
