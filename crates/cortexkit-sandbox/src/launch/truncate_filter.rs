@@ -104,13 +104,15 @@ pub(super) fn install() -> Result<(), String> {
         len: filter.len() as libc::c_ushort,
         filter: filter.as_mut_ptr(),
     };
+    // `prctl` reads whole registers, so its arguments must have that width.
+    let (one, zero): (libc::c_ulong, libc::c_ulong) = (1, 0);
     // SAFETY: both calls only change this thread; the kernel copies the filter,
     // which outlives the call.
     let installed = unsafe {
-        libc::prctl(libc::PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) == 0
+        libc::prctl(libc::PR_SET_NO_NEW_PRIVS, one, zero, zero, zero) == 0
             && libc::prctl(
                 libc::PR_SET_SECCOMP,
-                libc::SECCOMP_MODE_FILTER,
+                libc::SECCOMP_MODE_FILTER as libc::c_ulong,
                 &program as *const libc::sock_fprog,
             ) == 0
     };
