@@ -3,6 +3,7 @@
 ## 0.10.70
 
 - Provider codes for a connection that ended at its certificate, before the request was sent: `tls_untrusted` (an antivirus program or a company network inspects encrypted connections), `tls_expired` and `tls_wrong_host` (contract §12.2). All three are final. A reader that doesn't know them treats them as final already.
+- `part_orders` may be absent on a closed row (contract §9.31.6, `sealed_history.row_facts`), the same way in every read of one session.
 
 ## 0.10.69
 
