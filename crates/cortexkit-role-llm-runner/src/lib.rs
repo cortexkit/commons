@@ -540,6 +540,11 @@ pub mod capabilities {
     /// §11.2). Adds no op: it describes calls the runner makes. A provider
     /// that needs the id lists this name in its `runner_groups`.
     pub const HOOK_PLAN_ID: &str = "hook_plan_id";
+    /// The unfinished reply of a stopped step is neither kept nor sent to the
+    /// model, and the model isn't told of the stop (CONTRACT §6.2). A reader
+    /// tells a person that the model doesn't have such a part only when the
+    /// runner declares this. Adds no op.
+    pub const STOPPED_REPLY: &str = "stopped_reply";
     /// `send.status`: what a re-send of a `send_id` would answer, read
     /// without re-sending the send's body.
     pub const SEND_STATUS: &str = "send_status";
@@ -734,6 +739,7 @@ pub mod capabilities {
         (SENDER_SUCCESSION, &[ops::SESSION_SEND]),
         (APP_READERS, &[]),
         (HOOK_PLAN_ID, &[]),
+        (STOPPED_REPLY, &[]),
         (SEND_STATUS, &[ops::SESSION_SEND_STATUS, ops::SEND_STATUS]),
         (CALL_INPUT_RECEIPT, &[ops::SESSION_CALL_INPUT_RECEIPT]),
         (

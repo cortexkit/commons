@@ -450,6 +450,7 @@ format stays between the catalog and the runner.
 | `stop_all` | `session.stop_all`; requires `run_cancel_by_interrupt` | §9.22 |
 | `run_cancel` | `run.cancel` | §6.2 |
 | `run_cancel_by_interrupt` | no additional op; requires `run_cancel` and `delivery_order` | §6.2 |
+| `stopped_reply` | No added op; the unfinished reply of a stopped step isn't kept, and the model isn't told of the stop | §6.2 |
 | `dispatch_attribution` | `session.read` (per-call fields) | §5 |
 | `streaming` | `session.read` (`head`), `session.subscribe` | §7 |
 | `steer` | `session.send` with `delivery: "steer"` | §9 |
@@ -3091,6 +3092,30 @@ run.
   first episode.
 - [pinned] A run a caller cancels ends `cancelled`, never `interrupted`
   (§6).
+- [pinned] **What a chat shows as part of the conversation is what the model
+  has.** A runner declaring `stopped_reply` keeps the next three rules for every
+  run that ends `cancelled` while the model is still answering: by `run.cancel`,
+  by `delivery: interrupt`, and by a stop in a host's own window.
+  - **The unfinished reply isn't kept** (`stopped_reply.dropped`). The runner
+    stores nothing of what has arrived of that step: no text, no reasoning, no
+    tool call. No read, page, search or export serves it, it takes no ordinal
+    and no `§N§` number, and its message id isn't used again. Steps that ended
+    before stay, with their calls and results. The usage of the stopped step is
+    reported as before.
+  - **The model isn't told** (`stopped_reply.silent`). The next request carries
+    neither the unfinished part nor a sentence about the stop, also none that a
+    host adds by itself. The runner can't know why the person stopped. What they
+    want instead stands in their next message.
+  - **Reads are the truth** (`stopped_reply.reads`). A host that can't be kept
+    from sending an unfinished part to the model has that part served in the
+    reads, as the ordinary message it is for the model. The runner stores every
+    message that it keeps of a run before it sends `run_finished`. So what isn't
+    stored when the run's end arrives, the model doesn't have.
+- [pinned] A reader may show the part that it had seen in the live stream, apart
+  from the conversation, and say that the model doesn't have it, but only when
+  the runner declares `stopped_reply`. These rules say nothing about a reply that
+  a restart or a lost connection cut, because its step is sent again, nor about
+  one that ended at an output limit (§14.7).
 - [pinned] Opt-in `run_cancel_by_interrupt` requires `run_cancel` and
   `delivery_order`; `check_describe` refuses it without either. It also
   admits `run.cancel` with `at: "now"` (including the default when absent)
