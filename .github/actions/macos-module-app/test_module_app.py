@@ -207,7 +207,8 @@ class TableTests(unittest.TestCase):
         network = "CortexKit reaches this address because your settings name it."
         special = {
             "callosum": "Your computers and phones find each other on this network.",
-            "broca": "CortexKit reaches the model servers that you set up on this network.",
+            "broca": "CortexKit reaches the model servers that you set up on this network, or the internet through its proxy.",
+            "fusiform": "CortexKit loads its list of models through the proxy that's set on this Mac.",
         }
         projects = {**dict.fromkeys(FOLDERS, "Your Fonsos work on projects in this folder."),
                     **dict.fromkeys(VOLUMES, "Your Fonsos work on projects on this drive.")}
@@ -224,6 +225,8 @@ class TableTests(unittest.TestCase):
                 expected = {**projects, "LocalNetwork": "CortexKit connects to a computer in your network that you set up for it."}
             elif module.identifier == "io.cortexkit.code-tools":
                 expected = {**projects, **dict.fromkeys(command, "A command that a Fonso runs asks for this.")}
+            elif module.id == "astrocyte":
+                expected |= dict.fromkeys(FOLDERS + VOLUMES, "One of your AI apps keeps its data here, and CortexKit counts what it used.")
             elif module.id == "synapse":
                 expected |= dict.fromkeys(FOLDERS + VOLUMES, "The AI model that you chose lies in this folder.")
             with self.subTest(module=module.id):
@@ -330,7 +333,7 @@ class AppTests(Case):
             "CFBundleIconFile": "CortexKit.icns",
             "LSUIElement": True,
             "LSMinimumSystemVersion": "13.4",
-            "NSLocalNetworkUsageDescription": "CortexKit reaches this address because your settings name it.",
+            "NSLocalNetworkUsageDescription": "CortexKit loads its list of models through the proxy that's set on this Mac.",
         })
 
     def test_the_icon_has_every_size(self):
