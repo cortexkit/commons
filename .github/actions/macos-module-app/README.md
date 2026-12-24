@@ -57,7 +57,7 @@ A complete example for the module `fusiform`, on a macOS arm64 runner:
     archive: ${{ steps.app.outputs.archive }}
     version: ${{ needs.verify.outputs.version }}
     notices: staging/THIRD-PARTY-NOTICES.md
-    team-id: ${{ vars.APPLE_TEAM_ID }}
+    team-id: 5R5846NBPW # CortexKit's, as in every signature of ours
 - name: Upload the ZIP and its checksum
   uses: actions/upload-artifact@<commit>
   with:
