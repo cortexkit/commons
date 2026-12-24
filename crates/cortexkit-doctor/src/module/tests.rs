@@ -3,7 +3,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use crate::{EvidenceValue, Fix, FixResult, Severity};
+use crate::{EvidenceValue, Fix, FixResult, SetupStepId, Severity};
 
 use super::*;
 
@@ -21,6 +21,46 @@ fn finding(summary: &str, steps: &[&str], count: u64) -> Finding {
     .unwrap();
     let evidence = Evidence::new("count", EvidenceValue::Count(count)).unwrap();
     Finding::new(id, Severity::Warning, summary, vec![evidence], fix).unwrap()
+}
+
+#[test]
+fn module_helper_writes_optional_members_only_for_the_exact_entry() {
+    let plain = finding("History needs attention.", &["Prune history"], 1);
+    let extras = plain
+        .clone()
+        .with_detail("Long history.\nPrune it.")
+        .unwrap()
+        .with_commands(vec!["df -h".into()])
+        .unwrap()
+        .with_setup_step(SetupStepId::new("example.disk_tool").unwrap())
+        .unwrap();
+    let document = |finding: &Finding, reads: Option<&str>| {
+        let output = CheckOutput::new(vec![finding.clone()]).unwrap();
+        check_document(&output, reads.map(OsStr::new)).unwrap()
+    };
+    let old = document(&plain, None);
+    for reads in [
+        None,
+        Some(""),
+        Some("finding-extras"),
+        Some("finding-extras/v2"),
+        Some("finding-extras/v10"),
+        Some("Finding-Extras/v1"),
+        Some("other/v1, finding-extras/v1"),
+        Some("other/v1;finding-extras/v1"),
+    ] {
+        assert_eq!(document(&extras, reads), old, "{reads:?}");
+    }
+    for reads in [
+        "finding-extras/v1",
+        "other/v1,finding-extras/v1",
+        "finding-extras/v1,,other/v1",
+    ] {
+        let new = document(&extras, Some(reads));
+        let decoded = CheckOutput::decode(&new).unwrap();
+        assert_eq!(decoded.findings(), std::slice::from_ref(&extras), "{reads}");
+        assert_eq!(document(&plain, Some(reads)), old, "{reads}");
+    }
 }
 
 enum Reply<T> {

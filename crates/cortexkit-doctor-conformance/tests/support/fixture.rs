@@ -19,7 +19,7 @@ mod fixture {
 
     use cortexkit_doctor::module::{self, FixOutcome, FixRefusal, Hooks, Outcome, PreflightError};
     use cortexkit_doctor::{
-        Finding, FindingId, Fix, LogSource, Manifest, Mode, ModuleId, Severity,
+        Finding, FindingId, Fix, LogSource, Manifest, Mode, ModuleId, SetupStepId, Severity,
     };
 
     pub(super) fn main() -> ExitCode {
@@ -77,6 +77,12 @@ mod fixture {
                 println!("child-output-canary");
                 return ExitCode::SUCCESS;
             }
+            ("check", "unasked-detail" | "unasked-commands" | "unasked-setup-step")
+                if !full_check =>
+            {
+                ignore_what_the_caller_reads()
+            }
+            ("check", "unasked-in-full-check") if full_check => ignore_what_the_caller_reads(),
             ("check", "write-data") if !full_check => {
                 fs::write(data.join("nested/item"), "new").unwrap()
             }
@@ -293,7 +299,31 @@ mod fixture {
         if check_mode == Mode::Full {
             findings.push(finding("history.deep", false, "Rebuild history index"));
         }
+        // Take out one finding, add what the mode is about, and put it back.
+        let first = findings.remove(0);
+        findings.insert(0, with_extras(first, mode));
         findings
+    }
+
+    fn with_extras(mut finding: Finding, mode: &str) -> Finding {
+        let every = matches!(mode, "finding-extras" | "unasked-in-full-check");
+        if every || mode == "unasked-detail" {
+            finding = finding.with_detail("Long history.\nPrune it.").unwrap();
+        }
+        if every || mode == "unasked-commands" {
+            finding = finding.with_commands(vec!["df -h".into()]).unwrap();
+        }
+        if every || mode == "unasked-setup-step" {
+            let step = SetupStepId::new("example.disk_tool").unwrap();
+            finding = finding.with_setup_step(step).unwrap();
+        }
+        finding
+    }
+
+    /// Behave like a module that writes its own documents and doesn't look at
+    /// what the caller reads. This process has no other thread yet.
+    fn ignore_what_the_caller_reads() {
+        std::env::set_var("CORTEXKIT_DOCTOR_READS", "finding-extras/v1");
     }
 
     fn informational(id: &str) -> Finding {

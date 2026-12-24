@@ -19,3 +19,13 @@ evicted, and the drop on the evicted line still counts.
 `timed-out-check.json` uses the same context and user text, but the check
 times out and there are no fixes or tails. Expected reports are canonical
 JSON without a trailing LF. `SHA256SUMS` pins every fixture's bytes.
+
+`check-0.6.1.json` and `check-finding-extras.json` are the stdout of
+`doctor check --json` for one finding, each with a trailing LF. The first was
+written by a module built with `cortexkit-doctor` 0.6.1, before findings could
+carry `detail`, `commands` and `setup_step`. The second is from the first version
+that has them, for a caller that sets
+`CORTEXKIT_DOCTOR_READS=finding-extras/v1`. Without that variable the newer
+module must write exactly the first file. Every reader accepts the first; a
+0.6.1 reader refuses the second with `shape`. Don't record the first again with
+a newer version: it stands for the programs that are already installed.

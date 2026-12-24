@@ -244,6 +244,13 @@ fn project_findings<'a>(
                     needs_stop: fix.needs_stop(),
                     steps,
                 },
+                // These can't hold a secret pattern: a finding refuses one in
+                // each of them, so there is nothing left to redact.
+                detail: finding.detail(),
+                commands: finding.commands(),
+                setup_step: finding
+                    .setup_step()
+                    .map(|id| ReportSetupStep { id: id.as_str() }),
             })
         })
         .collect()
@@ -273,6 +280,19 @@ struct ReportFinding<'a> {
     summary: Cow<'a, str>,
     evidence: Vec<ProjectedEvidence<'a>>,
     fix: ReportFix<'a>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    detail: Option<&'a str>,
+    /// What the module suggested to the person. They stay outside `fix`, whose
+    /// steps are what a program does, because nothing ran these.
+    #[serde(skip_serializing_if = "<[_]>::is_empty")]
+    commands: &'a [String],
+    #[serde(skip_serializing_if = "Option::is_none")]
+    setup_step: Option<ReportSetupStep<'a>>,
+}
+
+#[derive(Serialize)]
+struct ReportSetupStep<'a> {
+    id: &'a str,
 }
 
 #[derive(Serialize)]

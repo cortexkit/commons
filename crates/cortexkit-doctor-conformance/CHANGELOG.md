@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.7.0
+
+- Pin `cortexkit-doctor` 0.7.0, whose findings can carry `detail`, `commands`
+  and `setup_step`.
+- Add the rule `check.unasked_members`. It runs the quick and full checks as an
+  older caller would, without `CORTEXKIT_DOCTOR_READS`, and fails with
+  `unasked_members` if a finding has one of the three. Such a caller would lose
+  the module's whole answer. Modules that use the module helper pass without a
+  change, and so do modules built with an earlier version.
+
 ## 0.6.1
 
 - Pin `cortexkit-doctor` 0.6.1, which names the OS approval step "Verify it's

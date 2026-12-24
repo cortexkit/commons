@@ -133,6 +133,54 @@ fn report_vectors_canonical_and_canaries() {
     );
 }
 
+/// What version 0.6.1 accepts in a finding. It is copied here rather than taken
+/// from the library, because installed programs keep reading this way.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+#[allow(dead_code)]
+struct FindingBeforeExtras {
+    id: String,
+    severity: String,
+    summary: String,
+    evidence: Vec<Value>,
+    fix: Value,
+}
+
+#[test]
+fn report_vectors_recorded_checks_read_by_old_and_new_readers() {
+    let old_bytes = vector("check-0.6.1.json");
+    let new_bytes = vector("check-finding-extras.json");
+    let old_reader = |bytes: &[u8]| {
+        let findings = as_report(bytes)["findings"][0].clone();
+        serde_json::from_value::<FindingBeforeExtras>(findings).map(|_| ())
+    };
+    assert!(old_reader(&old_bytes).is_ok());
+    let refusal = old_reader(&new_bytes).unwrap_err().to_string();
+    assert!(refusal.contains("unknown field"), "{refusal}");
+
+    let old = CheckOutput::decode(&old_bytes).unwrap();
+    let new = CheckOutput::decode(&new_bytes).unwrap();
+    let (before, after) = (&old.findings()[0], &new.findings()[0]);
+    assert_eq!(before.detail(), None);
+    assert!(before.commands().is_empty());
+    assert_eq!(before.setup_step(), None);
+    assert!(after.detail().is_some());
+    assert_eq!(after.commands().len(), 2);
+    assert_eq!(after.setup_step().unwrap().as_str(), "example.search_tool");
+    assert_eq!(before.summary(), after.summary());
+    assert_eq!(before.fix(), after.fix());
+
+    let context = ReportContext::new([0; 32], 0, "/data", "/config", "/tmp");
+    let module_id = ModuleId::new("local-example").unwrap();
+    let report = |check| as_report(&build_local_report(&context, &module_id, check).unwrap());
+    let mut expected = report(&old);
+    assert!(expected["findings"][0].get("commands").is_none());
+    for member in ["detail", "commands", "setup_step"] {
+        expected["findings"][0][member] = as_report(&new_bytes)["findings"][0][member].clone();
+    }
+    assert_eq!(report(&new), expected);
+}
+
 #[test]
 fn report_vectors_run_manifest_rejects_wrong_glob() {
     let bytes = vector("run-manifest.json");

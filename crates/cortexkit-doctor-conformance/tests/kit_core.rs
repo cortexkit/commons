@@ -156,14 +156,15 @@ fn kit_core_passes_a_correct_program_with_independent_homes() {
         "output.valid",
         "check.read_only",
         "check.full",
+        "check.unasked_members",
         "manifest.valid",
         "manifest.digest",
         "cli.help",
     ] {
         assert_eq!(outcome(&runs, rule), Outcome::Passed, "{rule}");
     }
-    assert_eq!(fixture.seeded.len(), 5);
-    assert_eq!(fixture.seeded.iter().collect::<HashSet<_>>().len(), 5);
+    assert_eq!(fixture.seeded.len(), 6);
+    assert_eq!(fixture.seeded.iter().collect::<HashSet<_>>().len(), 6);
     for (data, config) in fixture.seeded {
         assert!(data.is_absolute() && config.is_absolute());
         assert!(!data.exists() && !config.exists());
@@ -196,8 +197,43 @@ fn kit_core_rejects_invalid_full_output_or_writes_during_full_check() {
 }
 
 #[test]
+fn kit_core_accepts_optional_finding_members_from_the_module_helper() {
+    let runs = run(&mut Fixture::new("finding-extras"));
+    assert_eq!(outcome(&runs, "check.unasked_members"), Outcome::Passed);
+    assert!(failures(&runs).is_empty(), "{runs:?}");
+}
+
+#[test]
+fn kit_core_rejects_each_optional_finding_member_nobody_asked_for() {
+    for mode in [
+        "unasked-detail",
+        "unasked-commands",
+        "unasked-setup-step",
+        "unasked-in-full-check",
+    ] {
+        let runs = run(&mut Fixture::new(mode));
+        assert_eq!(
+            failures(&runs),
+            [(
+                "check.unasked_members",
+                Outcome::Failed {
+                    reason: "unasked_members"
+                }
+            )],
+            "{mode}"
+        );
+    }
+}
+
+#[test]
 fn kit_core_reports_missing_doctor_for_check_and_manifest() {
     let runs = run(&mut Fixture::new("no-doctor"));
+    assert_eq!(
+        outcome(&runs, "check.unasked_members"),
+        Outcome::Skipped {
+            reason: "prerequisite_failed"
+        }
+    );
     assert_eq!(
         failures(&runs),
         [

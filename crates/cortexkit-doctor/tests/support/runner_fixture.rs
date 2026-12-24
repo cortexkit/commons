@@ -28,8 +28,8 @@ mod fixture {
 
     use cortexkit_doctor::module::{self, FixOutcome, Hooks, Outcome};
     use cortexkit_doctor::{
-        CheckOutput, Finding, FindingId, Fix, LogSource, Manifest, Mode, ModuleId, Severity,
-        MAX_OUTPUT_BYTES,
+        CheckOutput, Evidence, EvidenceValue, Finding, FindingId, Fix, LogSource, Manifest, Mode,
+        ModuleId, SetupStepId, Severity, MAX_OUTPUT_BYTES,
     };
 
     pub(super) fn main() -> ExitCode {
@@ -91,7 +91,7 @@ mod fixture {
             #[cfg(windows)]
             "fix-break" => return with_grandchild(mode, &home, &executable),
             "quick-only" if args == ["check", "--full", "--json"] => return ExitCode::from(2),
-            "probe" | "no-presence" | "slow" | "quick-only" | "full-only" => {}
+            "probe" | "no-presence" | "slow" | "quick-only" | "full-only" | "finding-extras" => {}
             _ => panic!("unknown fixture mode"),
         }
         run_module(mode, &args)
@@ -127,6 +127,34 @@ mod fixture {
         .unwrap()
     }
 
+    /// The finding of the recorded answers check-0.6.1.json and
+    /// check-finding-extras.json, with all three optional members set.
+    fn finding_with_extras() -> Finding {
+        let id = FindingId::new("search.tool_missing").unwrap();
+        let steps = vec!["Use the built-in search".into()];
+        let fix = Fix::safe(&id, false, steps, 2_000).unwrap();
+        let evidence = Evidence::new("n_files", EvidenceValue::Count(1200)).unwrap();
+        Finding::new(
+            id,
+            Severity::Warning,
+            "Search is slow because ripgrep is missing.",
+            vec![evidence],
+            fix,
+        )
+        .unwrap()
+        .with_detail(
+            "Without ripgrep, every search reads each file.\n\nInstall it to make search fast.",
+        )
+        .unwrap()
+        .with_commands(vec![
+            "sudo apt-get update".into(),
+            "sudo apt-get install -y ripgrep".into(),
+        ])
+        .unwrap()
+        .with_setup_step(SetupStepId::new("example.search_tool").unwrap())
+        .unwrap()
+    }
+
     fn run_module(mode: &str, args: &[OsString]) -> ExitCode {
         let manifest = Manifest::new(
             ModuleId::new("fixture-module").unwrap(),
@@ -158,6 +186,9 @@ mod fixture {
                     thread::sleep(Duration::from_secs(9));
                 }
                 first = false;
+                if mode == "finding-extras" {
+                    return Ok(vec![finding_with_extras()]);
+                }
                 Ok(vec![finding()])
             },
             |_| Ok(()),
