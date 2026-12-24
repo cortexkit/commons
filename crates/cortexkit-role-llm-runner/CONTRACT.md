@@ -1167,7 +1167,7 @@ pruned_reasoning?, reasoning_pruned?}` (`ReadPage`).
   does one of a provider that the user allowed to change messages: when it
   changed the message, `originals` begin with the text after the last such
   provider (§11.2).
-- [pinned] `changed_by: ["<module id>", …]` (added in 0.10.71) names the modules
+- [pinned] `changed_by: ["<module id>", …]` (added in 0.10.72) names the modules
   that changed this user message before it was stored (§11.2). Every read of the
   message carries it, without a request flag, on `session.read` and raw
   `session.history`. It is outside every checksum and never moves
@@ -9792,7 +9792,7 @@ on the rides and usable-window ceiling defined by that contract (§6).
   message. An answer of a granted provider that only adds text, or that replaces
   the text with the same text, doesn't put it into the list.
   It travels with a harness move, in the entry's `facts` (§9.29.6). Those are
-  strict, so an importer built with a version before 0.10.71 refuses a package
+  strict, so an importer built with a version before 0.10.72 refuses a package
   that carries it: both runners of a computer read it before either writes it.
 - [pinned] A module that the user has not allowed is in no plan. So the runner
   goes by the plan alone, and never asks whether a provider was allowed.

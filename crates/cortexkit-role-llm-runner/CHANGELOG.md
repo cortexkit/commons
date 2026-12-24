@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.10.72
+
+- New group `pre_user_replace` (`capabilities::PRE_USER_REPLACE`, contract §11.2): a provider that the user allowed may change the user's own message, and nothing keeps the text from before. It requires `plans` and `pre_user` in `step_hooks`.
+  - `hooked_message::HookedMessage` holds a message while the granted providers answer and gives back only the final one, with its `changed_by`. Parts that aren't text stay as they are.
+  - `changed_by` names the modules that changed a message, on `ReadMessage`, `HistoryEntry`, `DisplayRow` and the live events `message_started` and `message_finished` (contract §4.2, §7.1), always and without a request flag. An unchanged message has no such member. Samples in `changed-by.json`.
+  - It may travel in the `facts` of a move package (contract §9.29.6). `facts` is strict: an importer built with an older version refuses such a package, so both runners of a computer read it before either writes it.
+- New group `hooks_at_acceptance` (`capabilities::HOOKS_AT_ACCEPTANCE`, contract §10.2), requires `session_change`. `session_change::hook_plan` gives the plan whose hooks count for a new message or run, and what stays with the plan in force. `session_change::hooks_in_force` gives what is left of a run's hooks while it goes on: what a refresh takes away counts at once, what it adds waits for the next run. Samples in `hooks-at-acceptance.json`.
+- New group `hook_structured` (`capabilities::HOOK_STRUCTURED`, contract §11.3.1): a `post_tool` hook that reads structured data gets it. In `tool_result_limit`, `HookedResult::request_with_data` gives such a hook the data within the hook bound, `replace_structured` takes its change, and `hook_unavailable` notes a hook that didn't answer. Data that a replacing hook hasn't seen is gone at once, as before; data it has seen stays as it left it. `FinishedResult::data_changed` tells a runner to drop copies it keeps elsewhere, and `data_checked` tells an executor whether a program may get the data.
+- New group `saved_output` (`capabilities::SAVED_OUTPUT`, contract §11.3.1): the whole text of a cut tool result is saved in a file for up to seven days, and the note names it.
+  - `saved_output::session_folder`, `file_name` and `folder` make the names; `opens` tells a tool provider whether a path is a saved output of its route's session, of another one, or none at all.
+  - `saved_output::SavedOutputs` writes the files (`save`), removes a session's (`forget`) and removes old ones (`clean`). It needs the new optional feature `saved-output-files`, which brings in `cortexkit-lease`; without it this crate has no new dependency.
+  - `tool_result_limit::cut_note_saved` is the longer note. `HookedResult::finish_saving`, `finish_for_host_saving` and `finish_refusal_rendered_saving` give the whole text to a callback that saves it, and use the longer note when it fits. Without a file the result is the one of `finish`, `finish_for_host` and `finish_refusal_rendered`. `FinishedResult::saved` holds the file.
+  - Samples in `test-vectors/saved-output-v1`, compiled in as `vectors::saved_output`.
+  - On Windows the files belong to the account alone.
+
 ## 0.10.71
 
 - `post_tool` hooks see a tool's whole output, and the runner cuts what they return (contract §11.3.1, `tool_result_limit.hooks_first`). In `tool_result_limit`:
@@ -10,19 +25,7 @@
   - `FinishedResult::fits_host` is `false` when the text hooks added and the note alone are over a host's own limit.
 - The contract now says what a plan's identity is (§10.1): the lowercase hex SHA-256 of the RFC 8785 bytes of the plan as the runner received it. `content_digest::content_digest` computes it. `applied_plan_digest`, `plan_drift` and a repeated refresh use it.
 - New group `stopped_reply` (`capabilities::STOPPED_REPLY`, contract §6.2): the unfinished reply of a step that a person stopped isn't kept, the model isn't told of the stop, and what isn't stored when `run_finished` arrives, the model doesn't have.
-- New group `pre_user_replace` (`capabilities::PRE_USER_REPLACE`, contract §11.2): a provider that the user allowed may change the user's own message, and nothing keeps the text from before. It requires `plans` and `pre_user` in `step_hooks`.
-  - `hooked_message::HookedMessage` holds a message while the granted providers answer and gives back only the final one, with its `changed_by`. Parts that aren't text stay as they are.
-  - `changed_by` names the modules that changed a message, on `ReadMessage`, `HistoryEntry`, `DisplayRow` and the live events `message_started` and `message_finished` (contract §4.2, §7.1), always and without a request flag. An unchanged message has no such member. Samples in `changed-by.json`.
-  - It may travel in the `facts` of a move package (contract §9.29.6). `facts` is strict: an importer built with an older version refuses such a package, so both runners of a computer read it before either writes it.
-- New group `hooks_at_acceptance` (`capabilities::HOOKS_AT_ACCEPTANCE`, contract §10.2), requires `session_change`. `session_change::hook_plan` gives the plan whose hooks count for a new message or run, and what stays with the plan in force. `session_change::hooks_in_force` gives what is left of a run's hooks while it goes on: what a refresh takes away counts at once, what it adds waits for the next run. Samples in `hooks-at-acceptance.json`.
-- New group `hook_structured` (`capabilities::HOOK_STRUCTURED`, contract §11.3.1): a `post_tool` hook that reads structured data gets it. In `tool_result_limit`, `HookedResult::request_with_data` gives such a hook the data within the hook bound, `replace_structured` takes its change, and `hook_unavailable` notes a hook that didn't answer. Data that a replacing hook hasn't seen is gone at once, as before; data it has seen stays as it left it. `FinishedResult::data_changed` tells a runner to drop copies it keeps elsewhere, and `data_checked` tells an executor whether a program may get the data.
 - New group `hook_plan_id` (`capabilities::HOOK_PLAN_ID`, contract §11.2) for a runner that names the plan on every step-transform hook call. It adds no op and no describe member.
-- New group `saved_output` (`capabilities::SAVED_OUTPUT`, contract §11.3.1): the whole text of a cut tool result is saved in a file for up to seven days, and the note names it.
-  - `saved_output::session_folder`, `file_name` and `folder` make the names; `opens` tells a tool provider whether a path is a saved output of its route's session, of another one, or none at all.
-  - `saved_output::SavedOutputs` writes the files (`save`), removes a session's (`forget`) and removes old ones (`clean`). It needs the new optional feature `saved-output-files`, which brings in `cortexkit-lease`; without it this crate has no new dependency.
-  - `tool_result_limit::cut_note_saved` is the longer note. `HookedResult::finish_saving`, `finish_for_host_saving` and `finish_refusal_rendered_saving` give the whole text to a callback that saves it, and use the longer note when it fits. Without a file the result is the one of `finish`, `finish_for_host` and `finish_refusal_rendered`. `FinishedResult::saved` holds the file.
-  - Samples in `test-vectors/saved-output-v1`, compiled in as `vectors::saved_output`.
-  - On Windows the files belong to the account alone.
 
 ## 0.10.70
 

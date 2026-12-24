@@ -48,7 +48,7 @@
   runner without `pre_user_replace` that still refuses it.
 - Samples in `grants.json`, `subscriptions.json` and `declare.json`. The
   checksum list no longer has a line for a file that doesn't exist.
-- Requires `cortexkit-role-llm-runner` 0.10.71.
+- Requires `cortexkit-role-llm-runner` 0.10.72.
 - `HookCall.plan_id` (optional string, `with_plan_id`): the plan a hook call is made under, on all four hooks. A runner that always sends it declares the runner group `hook_plan_id`; a provider that needs it names the group in `runner_groups`.
 - Samples in `hook-plan-id.json`.
 
