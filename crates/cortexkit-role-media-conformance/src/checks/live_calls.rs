@@ -1329,13 +1329,16 @@ pub(super) async fn admission_lifecycle<S: MediaSubject>(live: &Live<'_, S>) -> 
 
 /// Everything between the caller's own requests must pass without a word to
 /// routing: the provider neither renews the call nor releases a token's admission,
-/// and the call goes on.
+/// and the call goes on. Nobody renews the call of `lapsing`: when it lapses, the
+/// provider may finish it once, or say nothing.
 async fn quiet_until<S: MediaSubject>(
     live: &Live<'_, S>,
     id: &str,
+    lapsing: &Value,
     at_ms: u64,
 ) -> Result<(), String> {
-    let (all, renewed) = (live.r.calls().len(), renewals(live));
+    let finished = |live: &Live<'_, S>| times(live, "run_finished", lapsing);
+    let (all, renewed) = (live.r.calls().len() - finished(live), renewals(live));
     live.s
         .advance_clock(at_ms - live.r.now_ms())
         .await
@@ -1349,7 +1352,7 @@ async fn quiet_until<S: MediaSubject>(
         "a call the caller renewed ended with its first permission",
     )?;
     require(
-        live.r.calls().len() == all,
+        finished(live) <= 1 && live.r.calls().len() - finished(live) == all,
         "the provider started or released a call between the caller's requests",
     )
 }
@@ -1368,12 +1371,12 @@ async fn gemini_admissions<S: MediaSubject>(live: &Live<'_, S>) -> Result<(), St
     scoped_keys(&admissions, &id)?;
     let lifetime = old.expires_at_ms - issued;
     let gap = (lifetime / 4).max(1);
-    quiet_until(live, &id, issued + lifetime - gap).await?;
+    quiet_until(live, &id, &admissions[1], issued + lifetime - gap).await?;
     // The second repeat must expect the pin that the first one was answered.
     let fresh = repeat().await?;
     repeat().await?;
     let renewed_at = live.r.now_ms();
-    quiet_until(live, &id, issued + lifetime + 1).await?;
+    quiet_until(live, &id, &admissions[1], issued + lifetime + 1).await?;
     refusal(
         live.s,
         "alice",
@@ -1400,9 +1403,9 @@ async fn gemini_admissions<S: MediaSubject>(live: &Live<'_, S>) -> Result<(), St
     // then.
     let lapse = renewed_at + ADMISSION_TTL_MS;
     let left = lapse - live.r.now_ms();
-    quiet_until(live, &id, lapse - (left / 10).max(1)).await?;
+    quiet_until(live, &id, &admissions[1], lapse - (left / 10).max(1)).await?;
     repeat().await?;
-    quiet_until(live, &id, lapse + 1).await?;
+    quiet_until(live, &id, &admissions[1], lapse + 1).await?;
     repeat().await?;
     live.end("alice", &id).await?;
     live.call_records(&id, 1).await?;

@@ -773,12 +773,21 @@ impl State {
                         .as_ref()
                         .is_some_and(|lease| lease.next <= self.now())
             })
-            .map(|(key, call)| (key.clone(), call.model.clone()))
+            .filter_map(|(key, call)| {
+                let admission = call.lease.as_ref()?.admission.clone();
+                Some((key.clone(), call.model.clone(), admission))
+            })
             .collect();
-        for (key, model) in lapsed {
+        for (key, model, admission) in lapsed {
             if self.fault("gemini_live_lapsed_call_admitted_again") {
                 self.extra.vendor_calls.get_mut(&key).unwrap().lease = None;
                 continue;
+            }
+            let releases = usize::from(self.fault("unattached_lapse_releases_once"))
+                + 2 * usize::from(self.fault("unattached_lapse_releases_twice"));
+            for _ in 0..releases {
+                // What routing answers changes nothing for a call that is over.
+                let _ = self.extra_observe(&admission, "run_finished");
             }
             if self.fault("gemini_live_unattached_lapse_recorded") {
                 self.record_unattached(&key, &model);
