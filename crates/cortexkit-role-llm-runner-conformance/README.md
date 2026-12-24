@@ -764,6 +764,12 @@ way. The tests of the shared writer cover those.
 
 ### Program data is not model input
 
+If the runner keeps no program data after the hooks finish, override
+`keeps_program_data` to return `false`. Decode the actual stored result in
+`stored_tool_result`, including any `structured_content` the runner did keep;
+the hook cases check that it is absent. A hook that asks for program data must
+still receive it. Leave the default `true` if the runner keeps the data.
+
 The `tool_result_cut_program_data_*` cases send raw legacy envelopes to the
 runner, paired with absent, small, and 60 KiB `structuredContent` payloads.
 For successful replies `ScriptedToolCall.result` is the provider's body, not

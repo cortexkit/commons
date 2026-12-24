@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.19.76
+
+- Follows `cortexkit-role-llm-runner` 0.10.73 and checks that runners with `keeps_program_data` set to `false` keep none of it without changing what hooks receive or may do.
+
 ## 0.19.75
 
 - Follows `cortexkit-role-llm-runner` 0.10.72.

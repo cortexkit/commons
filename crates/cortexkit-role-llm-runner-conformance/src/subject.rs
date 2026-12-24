@@ -3185,6 +3185,13 @@ pub trait LlmRunnerSubject: Harness {
         Ok(false)
     }
 
+    /// Whether the runner keeps program data from tool results. The default is
+    /// `true`. Return `false` if the runner keeps none of it after the hooks
+    /// finish. Hooks that ask for the data still get it.
+    fn keeps_program_data(&self) -> bool {
+        true
+    }
+
     /// The result the runner has stored for this call, cut or not, from its
     /// store or a real `session.read`; `None` when it has none yet. Required
     /// by [`Capability::ToolResultHooksFirst`] and [`Capability::SavedOutput`].

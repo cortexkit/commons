@@ -53,9 +53,19 @@ pub(crate) async fn outcomes(
 
 /// Each fault fails its case with the words given, and no other case.
 pub(crate) async fn check_faults(faults: &[(Fault, &'static str, &str)], ours: fn(&str) -> bool) {
+    check_faults_with_program_data(faults, ours, true).await;
+}
+
+async fn check_faults_with_program_data(
+    faults: &[(Fault, &'static str, &str)],
+    ours: fn(&str) -> bool,
+    keeps_program_data: bool,
+) {
     let mut wrong = Vec::new();
     for (fault, case, says) in faults {
-        for (name, outcome) in outcomes(&HookRunner::new(Some((*fault, case))), ours).await {
+        let mut fake = HookRunner::new(Some((*fault, case)));
+        fake.keeps_program_data = keeps_program_data;
+        for (name, outcome) in outcomes(&fake, ours).await {
             let as_expected = match &outcome {
                 Ok(ending) => matches!(ending, Ending::Passed) && name != *case,
                 Err(reason) => name == *case && reason.contains(says),
@@ -87,6 +97,67 @@ pub(crate) async fn check_passes(ours: fn(&str) -> bool) {
 async fn a_correct_runner_passes_every_hook_case() {
     assert_eq!(cases(hook_case).len(), 21);
     check_passes(hook_case).await;
+}
+
+#[tokio::test]
+async fn a_runner_that_drops_program_data_passes_the_structured_cases() {
+    let mut fake = HookRunner::new(None);
+    fake.keeps_program_data = false;
+    let outcomes = outcomes(&fake, |name| name.starts_with(STRUCTURED)).await;
+    assert_eq!(outcomes.len(), 4);
+    for (name, outcome) in outcomes {
+        assert!(
+            matches!(outcome, Ok(Ending::Passed)),
+            "{name}: {:?}",
+            outcome.err()
+        );
+    }
+}
+
+#[tokio::test]
+async fn each_faulty_runner_that_drops_program_data_fails_only_its_structured_case() {
+    check_faults_with_program_data(
+        &[
+            (
+                Fault::StoresDiscardedData,
+                "hook_structured_replaced",
+                "but it stored structuredContent",
+            ),
+            (
+                Fault::WithholdsHookData,
+                "hook_structured_replaced",
+                "got the structured data not at all",
+            ),
+            (
+                Fault::IgnoresTextReplacement,
+                "hook_structured_replaced",
+                "the stored text isn't what the hook made of it",
+            ),
+            (
+                Fault::SendsDataUnasked,
+                "hook_structured_not_asked_for",
+                "a hook without reads_structured got structured",
+            ),
+            (
+                Fault::UsesDataAsText,
+                "hook_structured_not_asked_for",
+                "the stored text changed although no hook changed the result",
+            ),
+            (
+                Fault::TakesAnyData,
+                "hook_structured_array_refused",
+                "a replace_structured with [\"another\",\"shape\"] changed the stored result",
+            ),
+            (
+                Fault::TakesAnyData,
+                "hook_structured_null_refused",
+                "a replace_structured with null changed the stored result",
+            ),
+        ],
+        |name| name.starts_with(STRUCTURED),
+        false,
+    )
+    .await;
 }
 
 #[tokio::test]

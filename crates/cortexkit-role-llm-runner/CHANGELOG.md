@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.73
+
+- §11.3.1 clarifies that a runner may keep none of a tool result's program data, while hooks that ask for it still get it.
+
 ## 0.10.72
 
 - New group `pre_user_replace` (`capabilities::PRE_USER_REPLACE`, contract §11.2): a provider that the user allowed may change the user's own message, and nothing keeps the text from before. It requires `plans` and `pre_user` in `step_hooks`.

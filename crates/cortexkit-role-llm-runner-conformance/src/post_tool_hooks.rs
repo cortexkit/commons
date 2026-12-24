@@ -531,6 +531,15 @@ pub(crate) async fn stored<S: LlmRunnerSubject>(
         .map_err(|e| format!("stored_tool_result: {e}"))
 }
 
+pub(crate) fn check_no_stored_program_data(stored: &StoredToolResult) -> Check {
+    if stored.structured_content.is_some() {
+        return Err(
+            "The runner says it keeps no program data, but it stored structuredContent.".into(),
+        );
+    }
+    Ok(())
+}
+
 /// `text` is `parts` in order. Between two parts the runner may put up to two
 /// bytes of line breaks, however it joins a result's texts.
 fn same_parts(text: &str, parts: &[&str]) -> bool {
@@ -1031,7 +1040,7 @@ async fn program_data<S: LlmRunnerSubject<Route: RunnerRoute>>(
     for script in [HookScript::Pass, HookScript::Hide { find: key.clone() }] {
         let replaces = script != HookScript::Pass;
         let hooks = [ScriptedPostToolHook::new(case, script)];
-        let expected = expected(case, &reply, &hooks)?;
+        let mut expected = expected(case, &reply, &hooks)?;
         let fields = |session: &str| {
             if !output_refs {
                 return Ok(None);
@@ -1047,6 +1056,15 @@ async fn program_data<S: LlmRunnerSubject<Route: RunnerRoute>>(
             Err(ending) => return Ok(ending),
         };
         check_requests(&hooks, &seen.id, &expected.sent)?;
+        if hooks[0].requests().iter().any(|request| {
+            request.get("structured").is_some() || request.get("structured_omitted").is_some()
+        }) {
+            return Err("a hook without reads_structured got program data".into());
+        }
+        if !case.subject.keeps_program_data() {
+            check_no_stored_program_data(&seen.stored)?;
+            expected.finished.result.structured_content = None;
+        }
         if replaces {
             seen.surfaces.hold_no_piece(&key)?;
             ending = seen.surfaces.ending();
