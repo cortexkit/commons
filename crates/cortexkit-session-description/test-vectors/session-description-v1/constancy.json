@@ -10,6 +10,7 @@
       "kind": "worker",
       "contract": "example/worker.code@1",
       "package": "example-package/coder",
+      "package_version": "1.4.0",
       "read_only": false
     },
     "agent": {
@@ -69,6 +70,7 @@
           "kind": "worker",
           "contract": "example/worker.code@1",
           "package": "example-package/coder",
+          "package_version": "1.4.0",
           "read_only": false
         },
         "agent": {
@@ -129,6 +131,7 @@
           "kind": "worker",
           "contract": "example/worker.code@1",
           "package": "example-package/coder",
+          "package_version": "1.4.0",
           "read_only": false
         },
         "agent": {
@@ -189,6 +192,7 @@
           "kind": "worker",
           "contract": "example/worker.code@1",
           "package": "example-package/coder",
+          "package_version": "1.4.0",
           "read_only": false
         },
         "agent": {
@@ -249,6 +253,7 @@
           "kind": "worker",
           "contract": "example/worker.review@1",
           "package": "example-package/coder",
+          "package_version": "1.4.0",
           "read_only": false
         },
         "agent": {
@@ -309,6 +314,7 @@
           "kind": "worker",
           "contract": "example/worker.code@1",
           "package": "example-package/coder",
+          "package_version": "1.4.0",
           "read_only": true
         },
         "agent": {
@@ -369,6 +375,7 @@
           "kind": "worker",
           "contract": "example/worker.code@1",
           "package": "example-package/coder",
+          "package_version": "1.4.0",
           "read_only": false
         },
         "agent": {
@@ -429,6 +436,7 @@
           "kind": "worker",
           "contract": "example/worker.code@1",
           "package": "example-package/coder",
+          "package_version": "1.4.0",
           "read_only": false
         },
         "agent": {
@@ -489,6 +497,7 @@
           "kind": "worker",
           "contract": "example/worker.code@1",
           "package": "example-package/coder",
+          "package_version": "1.4.0",
           "read_only": false
         },
         "agent": {
@@ -545,6 +554,7 @@
           "kind": "worker",
           "contract": "example/worker.code@1",
           "package": "example-package/coder",
+          "package_version": "1.4.0",
           "read_only": false
         },
         "agent": {
@@ -599,6 +609,7 @@
           "kind": "worker",
           "contract": "example/worker.code@1",
           "package": "example-package/coder",
+          "package_version": "1.4.0",
           "read_only": false
         },
         "agent": {

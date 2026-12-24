@@ -87,7 +87,7 @@ fn full_program_answer() -> SessionDescription {
             Role::new()
                 .with_kind(role_kind::WORKER)
                 .with_contract("example/worker.code@1")
-                .with_package("example-package/coder")
+                .with_package("example-package/coder", "1.4.0")
                 .with_read_only(false),
         )
         .with_agent(Agent::new().with_agent_id("agent-one").with_name("Willow"))
@@ -159,7 +159,7 @@ fn answers_round_trip_with_null_for_what_is_not_known() {
     );
     assert_eq!(
         serde_json::to_value(Role::new()).unwrap(),
-        json!({"kind": null, "contract": null, "package": null, "read_only": null})
+        json!({"kind": null, "contract": null, "package": null, "package_version": null, "read_only": null})
     );
 }
 
