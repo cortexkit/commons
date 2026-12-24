@@ -1166,6 +1166,16 @@ pub mod provider_codes {
     pub const CONTENT_FILTER: &str = "content_filter";
     /// Access terminated: the seat cannot run.
     pub const ACCESS_TERMINATED_ERROR: &str = "access_terminated_error";
+    /// Nobody this computer trusts signed the certificate, usually because a
+    /// program or a company network inspects encrypted connections. Final; the
+    /// request was never sent.
+    pub const TLS_UNTRUSTED: &str = "tls_untrusted";
+    /// The certificate has expired, or this computer's clock is wrong. Final;
+    /// the request was never sent.
+    pub const TLS_EXPIRED: &str = "tls_expired";
+    /// The certificate belongs to another address, as behind a Wi-Fi that wants
+    /// a sign-in first. Final; the request was never sent.
+    pub const TLS_WRONG_HOST: &str = "tls_wrong_host";
     /// Read-only legacy alias. Runners must emit `billing_exhausted` instead.
     pub const INSUFFICIENT_QUOTA: &str = "insufficient_quota";
 
@@ -1205,6 +1215,9 @@ pub mod provider_codes {
         MISALIGNMENT_POLICY_VIOLATION,
         CONTENT_FILTER,
         ACCESS_TERMINATED_ERROR,
+        TLS_UNTRUSTED,
+        TLS_EXPIRED,
+        TLS_WRONG_HOST,
         INSUFFICIENT_QUOTA,
     ];
 }
@@ -1321,6 +1334,9 @@ mod tests {
             "misalignment_policy_violation",
             "content_filter",
             "access_terminated_error",
+            "tls_untrusted",
+            "tls_expired",
+            "tls_wrong_host",
             "insufficient_quota",
         ] {
             assert!(provider_codes::CODES.contains(&code), "{code}");

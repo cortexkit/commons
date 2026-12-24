@@ -10312,6 +10312,9 @@ The provider codes this role names:
 | `misalignment_policy_violation` | a provider content-policy refusal |
 | `content_filter` | the normalized safety finish, treated as a provider policy refusal |
 | `access_terminated_error` | the provider terminated the account's access; the seat is unable to run |
+| `tls_untrusted` | the connection ended at its certificate, which nobody this computer trusts has signed: usually an antivirus program or a company network inspects encrypted connections. `class: "permanent"`; the request was never sent |
+| `tls_expired` | the same, because the certificate has expired; often this computer's clock is wrong. `class: "permanent"`; the request was never sent |
+| `tls_wrong_host` | the same, because the certificate belongs to another address, as behind a Wi-Fi that wants a sign-in first. `class: "permanent"`; the request was never sent |
 | `insufficient_quota` | a legacy alias of `billing_exhausted`, for already recorded run errors only |
 
 Compaction refusals and unavailable providers follow the Refusals and

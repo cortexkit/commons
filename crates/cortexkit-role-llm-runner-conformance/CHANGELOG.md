@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.19.74
+
+- Follows `cortexkit-role-llm-runner` 0.10.70. No check changed.
+
 ## 0.19.73
 
 - Against `cortexkit-role-llm-runner` 0.10.69.
