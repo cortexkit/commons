@@ -9,7 +9,8 @@
         "engram": "ck-engram",
         "magic-context": "ck-mc",
         "basal": "ck-basal",
-        "occipital": "ck-occipital"
+        "occipital": "ck-occipital",
+        "motor": "ck-motor"
       },
       "sentences": {
         "Your Fonsos work on projects in this folder.": [
@@ -22,7 +23,7 @@
           "NSRemovableVolumesUsageDescription",
           "NSNetworkVolumesUsageDescription"
         ],
-        "CortexKit reaches this address because your settings name it.": [
+        "CortexKit connects to a computer in your network that you set up for it.": [
           "NSLocalNetworkUsageDescription"
         ]
       }
@@ -213,18 +214,6 @@
           "NSRemovableVolumesUsageDescription",
           "NSNetworkVolumesUsageDescription"
         ],
-        "CortexKit reaches this address because your settings name it.": [
-          "NSLocalNetworkUsageDescription"
-        ]
-      }
-    },
-    {
-      "name": "Remote Builds",
-      "identifier": "io.cortexkit.motor",
-      "modules": {
-        "motor": "ck-motor"
-      },
-      "sentences": {
         "CortexKit reaches this address because your settings name it.": [
           "NSLocalNetworkUsageDescription"
         ]
