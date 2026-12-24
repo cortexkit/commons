@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.5
+
+- The wire vectors describe Claude Code 2.1.358: new version strings, the header
+  `x-claude-1p-request-class`, the beta `tool-provenance-2026-10-26`, and two betas
+  in another place. The seven cases, their inputs and the shape of the file stay the
+  same, and no Rust code changes.
+
 ## 0.1.4
 
 - Add `anthropic_credit_balance_exhausted_exact` and the observed

@@ -652,7 +652,7 @@ dependencies = [
 
 [[package]]
 name = "cortexkit-anthropic-policy"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "httpdate",
  "serde_json",
