@@ -23,7 +23,7 @@ jobs:
       CK_MUTATE_REQUIRE_NEXTEST: "1"
     steps:
       - uses: actions/checkout@v5
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@1.100.1
       - uses: taiki-e/install-action@nextest
       - run: cargo test -p cortexkit-mutate --locked
 
@@ -31,7 +31,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@1.100.1
         with:
           components: clippy
           targets: x86_64-pc-windows-gnu
