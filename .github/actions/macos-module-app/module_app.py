@@ -128,8 +128,20 @@ def find_module(module_id):
 # The app
 
 
+# CortexKit supports no older macOS. Compilers often write an older one into a
+# program than it was ever tried on.
+OLDEST_SUPPORTED = (15, 0)
+
+
 def minimum_macos(program):
-    """The oldest macOS that the program says it runs on. Mach-O calls it minos."""
+    """The oldest macOS for the app: the one that the program names, or CortexKit's own limit."""
+    needs = max(minos(program), OLDEST_SUPPORTED)
+    major, minor, *patch = needs
+    return f"{major}.{minor}" + (f".{patch[0]}" if patch and patch[0] else "")
+
+
+def minos(program):
+    """The oldest macOS that the program says it runs on, as numbers."""
     with open(program, "rb") as file:
         header = file.read(32)
         if len(header) == 32:
@@ -145,8 +157,7 @@ def minimum_macos(program):
                     # LC_BUILD_VERSION for macOS, or the older LC_VERSION_MIN_MACOSX.
                     version = second if (command, first) == (0x32, 1) else first if command == 0x24 else None
                     if version is not None:
-                        major, minor, patch = version >> 16, version >> 8 & 0xFF, version & 0xFF
-                        return f"{major}.{minor}" + (f".{patch}" if patch else "")
+                        return version >> 16, version >> 8 & 0xFF, version & 0xFF
                     if length < 8:
                         break
                     offset += length
