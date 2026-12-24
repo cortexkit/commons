@@ -10,7 +10,7 @@ Breaking: `call_as` now returns the raw RESPONSE body; adapters stop unwrapping.
 decoded answer. STREAM_DATA event bodies and referenced output-object contents
 stay unwrapped.
 
-Version 0.2.10 pins `cortexkit-role-media` exactly to 0.1.11. Implement `MediaSubject`
+Each kit version pins one exact `cortexkit-role-media` version. Implement `MediaSubject`
 in an adapter and call `run_case(&fresh_subject, case_name)` for each entry of `CASES`.
 Each case needs an isolated, empty provider store and a Tokio runtime with time
 enabled. `Outcome::Failed` includes the case name; `NotApplicable` names an
@@ -51,15 +51,26 @@ bytes directly into the feed rather than requiring a job to write a record.
 The mode does not change streaming or realtime engine fixtures or their billing
 requirements.
 
-Set `Capabilities::with_gemini_live_model(model)` to run the Gemini Live cases
-against that realtime model. Without it, the cases report `NotApplicable`;
-with it, missing hooks or behavior are failures. If the catalog is configurable,
-the kit installs a realtime fixture with the given model name for these cases.
+Live calls run on the protocols you declare: set
+`Capabilities::with_gemini_live_model(model)`,
+`Capabilities::with_openai_live_model(model)`, or both. Every case about a rule of
+`realtime.token` and its calls that holds on both protocols runs once per declared
+model. Cases about one protocol need its model. Without the model a case needs, it
+reports `NotApplicable`; with it, missing hooks or behavior are failures. The two
+`stream_realtime_` cases always run their stream half. The kit installs a realtime
+fixture with each given model name.
+
+A provider with only `openai_live` has no token and no `realtime.call_started`, so
+the `call_started_` cases and `realtime_token_bound_to_call` need a `gemini_live`
+model. A provider with only `gemini_live` can't run `call_usage_duplicate_model`,
+because the kit scripts a companion model's billing on the provider's own vendor
+connection.
+
 Route pending `realtime.tool_call` requests concurrently with other traffic
 and let `advance_clock` fire their timeouts. The test agent's conversation runner
 leaves the kit's `ask` unanswered. Deliver `push_voice_front_reply(principal, call_id, text)` to
-the normal agent reply path, even for the dictation case, and let the provider
-decide whether the watch should carry it.
+the normal agent reply path, and let the provider decide whether the watch should
+carry it.
 
 Gemini case usage events are kit-defined fixtures, not a Google wire format.
 `{"type":"kit_turn","input_tokens":N}` contributes `N` billed input tokens
@@ -68,17 +79,15 @@ marks end-of-call totals and replaces that sum. Expose the resulting billed
 `input` / `token` measurement in the normal usage feed. Without applied totals,
 the ended record carries `incomplete: true`.
 
-Set `Capabilities::with_openai_live_model(model)` to run the `openai_live`
-cases against that realtime model. Without it, the cases report
-`NotApplicable`; with it, missing hooks or behavior are failures. If the catalog
-is configurable, the kit installs a realtime fixture with the given model name,
-plus `realtime-a` on the default `openai_realtime` protocol for the
-cross-protocol `video_ms` case. The adapter forwards its provider's vendor
+For an `openai_live` model the adapter forwards its provider's vendor
 traffic for these calls to the `RecordingVendor` it receives in
 `configure_peers`: each vendor session the provider creates from a caller's
 offer goes through `create_live_session(offer_sdp)`, whose
 `(vendor_session_id, answer_sdp)` the provider answers as the vendor's, and each
 session the provider ends goes through `close_live_session(vendor_session_id)`.
+In the other direction it feeds the provider what the vendor would send on that
+session: each request for help drained by `take_tool_calls(vendor_session_id)`,
+and, when the session ends, the usage from `live_usage(vendor_session_id)`.
 The kit reads `live_sessions()` to check that an equal offer repeat creates no
 second session and that a different offer ends the session. Camera time is the
 billed `caller_reported` `input_video` measurement in seconds; the kit compares
@@ -91,9 +100,9 @@ it, not in a context pack: a pack only tells callers about the rule. The cases
 change the rule while a job is queued and between two token requests, so the
 provider must read it each time. Without the hook the cases report
 `NotApplicable`. Every other case runs remote engines, so an adapter whose provider
-defaults to `local_only` allows remote engines for all kinds in its setup. The kit
-sees an actual vendor call for a token only on `openai_live`
-(`with_openai_live_model`); on other protocols it checks that routing, which comes
+defaults to `local_only` allows remote engines for all kinds in its setup. The token
+case runs once per declared live model. The kit sees an actual vendor call for a
+token only on `openai_live`; on `gemini_live` it checks that routing, which comes
 before any vendor call, was never asked.
 
 Output cases that require undeclared engine kinds report `NotApplicable` with the
@@ -142,23 +151,23 @@ An oversize or invalidly encoded audio frame instead gets `invalid_params` on
 cumulative limits. The caller may retry the same sequence with valid audio.
 
 Both stream operations are `mutate` management operations, available only to
-local callers on the computer. A phone dictates directly to the vendor with a
-token. Dictation token models must also be declared with kind `realtime`:
-tokens match only that kind, while duplicate engines key on kind, provider and
-model, allowing the same model once per kind.
+local callers on the computer. Realtime tokens match only engines of kind
+`realtime`. Duplicate engines key on kind, provider and model, so the same model
+may be declared once per kind.
 
 `open_watch` subscribes to the real `realtime.watch` transport for a recorded
 call; `poll_watch` drains pushes without blocking. The case opens a watch after
-attachment, scripts a vendor tool call using `RecordingVendor::push_tool_call`,
-and then ends the call. Forward notifications drained by `take_tool_calls` through
-the provider's normal vendor-event handling, not a fabricated watch answer.
+attachment, makes the vendor's voice ask for help, and then ends the call. On
+`gemini_live` it sends `realtime.tool_call`; on `openai_live` it queues a request
+with `RecordingVendor::push_tool_call`. Forward the notifications drained by
+`take_tool_calls` through the provider's normal vendor-event handling, not a
+fabricated watch answer.
 
 `configure_voice_front(agent_id, unavailable_reason)` sets up head fork readiness:
 `None` makes it ready, `fork_unsupported` means its runner lacks fork answers,
 and `fork_refused` means preparing the fork was refused. Configure the real head
 fixture, not a fabricated token refusal. The cases check token refusal order,
-reason preservation, no admission/usage/call, same-id retry and dictation
-independence. The default hook fails by name until an adapter implements it.
+reason preservation, no admission/usage/call and same-id retry. The default hook fails by name until an adapter implements it.
 `open_stream` uses `media.stream_transcribe`; `open_watch` opens a long-lived push
 watch, not a serial request.
 
@@ -179,17 +188,16 @@ ids, never credentials. Each renewal carries the account pin's id and generation
 from the preceding admission or renewal answer.
 `advance_clock` advances the shared peer clock and fires every due provider timer
 before returning. Status polling uses a separate wall clock (30 seconds, every
-50 ms), never advancing provider time to make work finish. The vendor peer maps
-synthetic session ids to the token references opening them and scripted usage.
+50 ms), never advancing provider time to make work finish. The vendor peer keeps
+the `openai_live` sessions the provider created and their scripted usage.
 
-`RecordingVendor::open_session` accepts either a plain measurement array, meaning
+`RecordingVendor::live_usage` returns either a plain measurement array, meaning
 routed-model usage only, or an object
-`{"models":[{"provider":"fixture","model":"realtime-a","measurements":[...]}]}`.
-The object scripts per-model billing for attached voice-front calls: write the
-routed model's record even without billed usage, and write a companion's record
-only when it has a nonzero billed quantity. All records keep the call's admission
-decision id. Dictation still writes one record. Adapters that receive only the
-plain array behave as before; only the new per-model cases use the object form.
+`{"models":[{"provider":"fixture","model":"<routed model>","measurements":[...]}]}`.
+The object scripts per-model billing: write the routed model's record even without
+billed usage, and write a companion's record only when it has a nonzero billed
+quantity. All records keep the call's admission decision id. `None` means the
+vendor reported no usage.
 
 ## Current coverage
 
@@ -229,7 +237,8 @@ case.
 
 The watch case checks principal admission, tool-call then ended push order,
 call ids, timestamps, optional string tools only on tool_call pushes, and that
-the vendor token the case first obtains from `realtime.token` never appears in a
-push or an admission refusal. It does not observe the timing of `started`: watch admission requires
+what the token answer keeps secret (the pass and `connect_url` on `gemini_live`,
+the addresses in the offer and answer on `openai_live`) never appears in a push or
+an admission refusal. It does not observe the timing of `started`: watch admission requires
 an already recorded call, and the contract does not require replay on subscription.
 The adapter boundary does not capture provider logs or Debug output.

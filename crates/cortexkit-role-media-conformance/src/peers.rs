@@ -96,9 +96,23 @@ impl RecordingRoutingPeer {
 
 #[derive(Debug, Default)]
 struct VendorState {
-    sessions: BTreeMap<String, (String, Value)>,
+    live_usage: BTreeMap<String, Value>,
     tool_calls: BTreeMap<String, usize>,
     live_sessions: Vec<LiveSession>,
+}
+
+impl VendorState {
+    fn require_session(&self, hook: &str, vendor_session_id: &str) -> SubjectResult<()> {
+        if self
+            .live_sessions
+            .iter()
+            .any(|session| session.vendor_session_id == vendor_session_id)
+        {
+            Ok(())
+        } else {
+            Err(SubjectError::new(format!("{hook}: unknown session")))
+        }
+    }
 }
 
 /// One `openai_live` vendor session a provider created through
@@ -120,35 +134,25 @@ impl RecordingVendor {
     pub fn new() -> Self {
         Self::default()
     }
-    /// Script usage as a measurement array for the routed model, or as
-    /// `{ "models": [{ "provider": ..., "model": ..., "measurements": [...] }] }`
-    /// for a call with model-attributed billing. Legacy arrays keep their meaning.
-    pub fn open_session(&self, session: &str, token_ref: &str, usage: Value) {
-        self.0
-            .lock()
-            .unwrap()
-            .sessions
-            .insert(session.into(), (token_ref.into(), usage));
-    }
-    pub fn session(&self, session: &str) -> Option<(String, Value)> {
-        self.0.lock().unwrap().sessions.get(session).cloned()
-    }
-    /// Queue a synthetic vendor tool-call notification for an open session.
-    pub fn push_tool_call(&self, session: &str) -> SubjectResult<()> {
+    /// Queue a synthetic request for help on a session made by
+    /// [`Self::create_live_session`].
+    pub fn push_tool_call(&self, vendor_session_id: &str) -> SubjectResult<()> {
         let mut state = self.0.lock().unwrap();
-        if !state.sessions.contains_key(session) {
-            return Err(SubjectError::new("push_tool_call: unknown session"));
-        }
-        *state.tool_calls.entry(session.into()).or_default() += 1;
+        state.require_session("push_tool_call", vendor_session_id)?;
+        *state
+            .tool_calls
+            .entry(vendor_session_id.into())
+            .or_default() += 1;
         Ok(())
     }
-    /// Drain notifications for forwarding through the provider's watch transport.
-    pub fn take_tool_calls(&self, session: &str) -> usize {
+    /// Drain the queued requests for help. An adapter feeds each one to its
+    /// provider as the vendor's own event on that session.
+    pub fn take_tool_calls(&self, vendor_session_id: &str) -> usize {
         self.0
             .lock()
             .unwrap()
             .tool_calls
-            .remove(session)
+            .remove(vendor_session_id)
             .unwrap_or(0)
     }
     /// The vendor create of an `openai_live` call. An adapter forwards every
@@ -185,6 +189,26 @@ impl RecordingVendor {
             .ok_or_else(|| SubjectError::new("close_live_session: unknown session"))?;
         session.closed = true;
         Ok(())
+    }
+    /// Script what the vendor bills for a session made by
+    /// [`Self::create_live_session`]: a measurement array for the routed model, or
+    /// `{ "models": [{ "provider": ..., "model": ..., "measurements": [...] }] }`
+    /// for billing by model.
+    pub fn script_live_usage(&self, vendor_session_id: &str, usage: Value) -> SubjectResult<()> {
+        let mut state = self.0.lock().unwrap();
+        state.require_session("script_live_usage", vendor_session_id)?;
+        state.live_usage.insert(vendor_session_id.into(), usage);
+        Ok(())
+    }
+    /// The scripted usage, which an adapter feeds to its provider as the vendor's
+    /// usage report when the session ends. None means the vendor reported none.
+    pub fn live_usage(&self, vendor_session_id: &str) -> Option<Value> {
+        self.0
+            .lock()
+            .unwrap()
+            .live_usage
+            .get(vendor_session_id)
+            .cloned()
     }
     /// Every `openai_live` session created so far, in creation order.
     pub fn live_sessions(&self) -> Vec<LiveSession> {

@@ -1,5 +1,39 @@
 # Changelog
 
+## 0.3.0
+
+- Breaking: the call protocol `openai_realtime` is gone. Live calls run on
+  `gemini_live` or `openai_live`. `CallProtocol::OpenAiRealtime` no longer
+  exists; the string still decodes, as an unknown protocol.
+- Breaking: the realtime purpose `dictation` is gone, and `voice_front` is the
+  only one. `media.stream_transcribe`, live dictation on the computer, does not
+  change. A provider refuses `realtime.token` with any other purpose as
+  permanent `unsupported` with field `purpose`, where it checks the members,
+  before any key, admission or cost. `RealtimePurpose` is now an open enum, so
+  such a request decodes; it is no longer `Copy`. `TokenRequest::validate`
+  reports the purpose, and `errors::purpose_unsupported` builds the refusal.
+- Breaking: a request without `protocols`, or with an empty list, offers no
+  protocol and ends in `protocol_unsupported`. It used to mean
+  `openai_realtime`. Callers must list what they can carry. An empty list is
+  valid now.
+- Breaking: an answer always names its `protocol`, and one without it doesn't
+  decode. `TokenAnswer::protocol` is no longer an `Option`, `TokenAnswer::new`
+  takes the protocol as its last argument, and `with_protocol` is gone.
+- On `gemini_live` Google may prefix a function's name with `thinker:`. A
+  provider ignores the prefix in `realtime.tool_call`, so a caller may send the
+  name either way. A caller returns its `function_result` to the vendor under
+  the name without the prefix, or the vendor closes the connection. Add
+  `realtime::tool_name_without_prefix`, `realtime::GEMINI_TOOL_PREFIX` and
+  `ToolCallRequest::tool`, which a provider uses in place of `name`.
+- Contract: `realtime.call_started` checks the vendor's id only against the
+  call's `interaction_id`, and the provider starts no renewal on `gemini_live`,
+  where the caller renews by asking for a token again. `connect_url` is where a
+  caller opens a `gemini_live` call. Debug output of a token answer never prints
+  it.
+- `cortexkit-role-routing` 0.10 keeps re-exporting media 0.2's engine types, so
+  a program that uses it together with media 0.3 has two separate Rust `Engine`
+  types until routing's next breaking release. Their JSON is the same.
+
 ## 0.2.3
 
 - Contract: the provider itself keeps the person's media rule (new rule

@@ -1,5 +1,36 @@
 # Changelog
 
+## 0.3.0
+
+- Pin cortexkit-role-media 0.3.0.
+- Breaking for adapters: the general cases about live calls run on the models set
+  with `with_gemini_live_model` and `with_openai_live_model`, once per model. An
+  adapter that sets neither gets `NotApplicable` for them. No case uses the
+  realtime models `realtime-a` and `realtime-b` any more.
+- Breaking for adapters: `RecordingVendor::open_session` and `session` are gone.
+  On an `openai_live` session, feed the provider the usage from
+  `RecordingVendor::live_usage`, which the kit sets with `script_live_usage`, and
+  the requests for help from `take_tool_calls`.
+- `realtime_token_refuses_unknown_purpose`: `purpose: "dictation"`, or another
+  unknown purpose, gives permanent `unsupported` with field `purpose`, without
+  admission, usage or vendor call, and the call_id stays usable. It replaces
+  `realtime_front_dictation`.
+- `gemini_live_tool_name_prefix`: `thinker:ask` and `thinker:hand_off` are handled
+  as `ask` and `hand_off`, in the answer, the watch event and a repeat.
+- `openai_live_protocol_before_admission` is new. It and the `gemini_live` case
+  check an absent list, an empty list and a list of other protocols.
+- `realtime_dictation_requires_realtime_engine` is now
+  `realtime_token_requires_realtime_engine`, and
+  `openai_live_video_other_protocol` is now
+  `call_ended_refuses_other_protocol_members`, which also checks `final` on
+  `openai_live`.
+- `realtime_token_refuses_recorded_call` and `gemini_live_no_say_on_dictation` are
+  gone with their rules. A recorded call takes a repeat on both protocols
+  (`gemini_live_token_repeat`, `openai_live_offer_repeat`); only another offer is
+  refused (`openai_live_offer_change_ends_call`).
+- `stream_realtime_admission_lifecycle` also checks that a provider never renews a
+  `gemini_live` admission itself, and that a repeated token does renew the call.
+
 ## 0.2.20
 
 - Pin cortexkit-role-media 0.2.3.

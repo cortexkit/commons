@@ -117,13 +117,14 @@ impl State {
         let duplicate_event = self.fault("gemini_live_tool_idempotency");
         let reset_deadline = self.fault("gemini_live_tool_deadline");
         let late_event = self.fault("gemini_live_ended_unchanged");
+        let prefix_unknown = self.fault("gemini_live_tool_name_prefix");
+        let prefix_differs = self.fault("tool_prefix_is_another_repeat");
+        let prefix_watched = self.fault("tool_prefix_in_watch");
         let call = self
             .extra
             .calls
             .get_mut(&key)
-            .filter(|call| {
-                call.token.interaction.is_some() && call.token.request["purpose"] == "voice_front"
-            })
+            .filter(|call| call.token.interaction.is_some())
             .ok_or_else(|| refuse("unknown_call", None))?;
         let request: ToolCallRequest =
             serde_json::from_value(params).map_err(|_| refuse("invalid_params", Some("params")))?;
@@ -132,7 +133,17 @@ impl State {
             .map_err(|e| refuse(&e.code, e.field.as_deref()))?;
         let watch = self.extra.watches.get_mut(&key);
         let (sender, receiver) = oneshot::channel();
-        let event = || json!({"type":"tool_call","tool":request.name,"call_id":key.1,"at_ms":now});
+        let tool = if prefix_unknown {
+            request.name.clone()
+        } else {
+            request.tool()
+        };
+        let watched = if prefix_watched {
+            request.name.clone()
+        } else {
+            tool.clone()
+        };
+        let event = || json!({"type":"tool_call","tool":watched,"call_id":key.1,"at_ms":now});
         if call.ended {
             if let Some(events) = watch.filter(|_| late_event) {
                 events.push(event());
@@ -142,7 +153,10 @@ impl State {
         }
         let deadline = now + 15_000u64.saturating_sub(request.elapsed_ms);
         if let Some(tool) = call.gemini.tools.get_mut(&request.tool_call_id) {
-            if tool.request.name != request.name || tool.request.arguments != request.arguments {
+            if tool.request.tool() != request.tool()
+                || tool.request.arguments != request.arguments
+                || (prefix_differs && tool.request.name != request.name)
+            {
                 return Err(refuse("invalid_params", Some("tool_call_id")));
             }
             if let Some(events) = watch.filter(|_| duplicate_event) {
@@ -160,7 +174,7 @@ impl State {
             if let Some(events) = watch {
                 events.push(event());
             }
-            let answer = match request.name {
+            let answer = match tool {
                 WatchTool::Ask => None,
                 WatchTool::HandOff => {
                     Some(json!({"result":HAND_OFF_EMPTY_RESULT,"is_error":false}))
@@ -195,10 +209,7 @@ impl State {
             .extra
             .calls
             .get_mut(&key)
-            .filter(|call| {
-                (call.token.interaction.is_some() || (accept_live && call.live.is_some()))
-                    && call.token.request["purpose"] == "voice_front"
-            })
+            .filter(|call| call.token.interaction.is_some() || (accept_live && call.live.is_some()))
             .ok_or_else(|| refuse("unknown_call", None))?;
         let request: CallReportRequest =
             serde_json::from_value(params).map_err(|_| refuse("invalid_params", Some("params")))?;
@@ -219,10 +230,11 @@ impl State {
         if self.fault("gemini_live_final_reports") {
             return Ok(());
         }
+        let accept_other = self.fault("call_ended_refuses_other_protocol_members");
         let Some(call) = self.extra.calls.get_mut(key).filter(|c| !c.ended) else {
             return Ok(());
         };
-        if call.token.interaction.is_none() {
+        if call.token.interaction.is_none() && !accept_other {
             return Err(refuse("invalid_params", Some("final")));
         }
         request
@@ -249,8 +261,6 @@ impl State {
             !call.ended
                 && (call.token.interaction.is_some()
                     || (call.live.is_some() && self.fault("openai_live_no_say")))
-                && (call.token.request["purpose"] == "voice_front"
-                    || self.fault("gemini_live_no_say_on_dictation"))
         });
         if should_send {
             let now = self.now();
