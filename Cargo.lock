@@ -1011,13 +1011,15 @@ dependencies = [
 
 [[package]]
 name = "cortexkit-push-seal"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "hex",
+ "hkdf",
  "hpke",
  "rand_core 0.9.5",
  "serde_json",
- "sha2 0.10.9",
+ "sha2 0.11.0",
+ "zeroize",
 ]
 
 [[package]]
