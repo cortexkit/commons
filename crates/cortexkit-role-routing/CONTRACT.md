@@ -1840,7 +1840,13 @@ What a runner saw on an account, so the provider's headroom stays current.
 - [pinned] The same `event_id` from the same calling principal again applies
   nothing and answers the first observation's `id` with `duplicate: true` and
   empty `effects`.
-- [pinned] Refusals: `invalid_request {field}`, `account_not_authorized`.
+- [pinned] Refusals: `invalid_request {field}`, `account_not_authorized`,
+  `account_selection_unavailable`. The last one is transient: the router can't
+  answer yet whether this caller may report, for example because it hasn't
+  read the module list since its start, or because its store can't be read. It
+  never answers `account_not_authorized` for such a cause. The caller keeps
+  the report and sends it again with the same `event_id`; a lost
+  `run_finished` leaves the run counted as running.
 
 - [pinned] `observe_backoff` adds `kind: "transient_backoff"` and optional
   `decision_id`, `retry_at_ms` (Unix ms), and `provider_code` (1–128 characters,
@@ -2061,7 +2067,7 @@ What a runner saw on an account, so the provider's headroom stays current.
 | `account_pool_exhausted` | `route.account_for` (§9.1) | `{reset_at_ms?}` | when `reset_at_ms` is present; quota rechecks follow §5.3 |
 | `account_pool_reserve_limited` | `route.account_for` (§9.1) | `{}` | no |
 | `account_selection_disabled` | `route.account_for` (§9.1) | `{}` | no (module-wide; use your own credential) |
-| `account_selection_unavailable` | `route.account_for` (§9.1) | `{}` | no (transient) |
+| `account_selection_unavailable` | `route.account_for` (§9.1), `route.account_observe` (§9.2) | `{retry_after_s?}`: seconds, only a hint | no (transient) |
 | `account_unservable` | `route.account_for` (§9.1, including continuation) | `{reason, offered_credential_ids?, eligible_credential_ids?, offered_credential_count?, eligible_credential_count?}` | no (permanent; no sign-in pause) |
 | `admission_conflict` | `route.account_for` (§9.1) | `{}` | no |
 | `pin_generation_conflict` | `route.account_for` (§9.1) | `{}` | no |

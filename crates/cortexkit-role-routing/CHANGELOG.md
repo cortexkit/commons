@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.10.6
+
+- Contract: `route.account_observe` may answer `account_selection_unavailable`
+  while the router can't tell yet whether the caller may report. The caller
+  keeps the report and sends it again with the same `event_id`. The refusal's
+  detail may carry `retry_after_s`, a hint in seconds. The code was already
+  transient, so `retry_class` doesn't change.
+
 ## 0.10.5
 
 - Contract: while a saved reset of a usage limit is being used, `no_route`
