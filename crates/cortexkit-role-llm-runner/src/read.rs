@@ -1925,7 +1925,9 @@ pub struct RunAttribution {
     pub is_final: bool,
 }
 
-/// One hooked field's value before a hook changed it.
+/// One hooked field's value before a hook changed it. A `post_tool` change to
+/// a tool result never has one: nothing of a result from before its last hook
+/// is kept (CONTRACT §11.3.1).
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
 pub struct Original {
     /// The message field the hook changed, as the runner's message schema

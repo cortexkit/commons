@@ -6,6 +6,7 @@
   - `HookedResult` holds a result from its arrival to its storage. `blocks_for_hook` gives the `blocks` and `cut` of the next hook request, within the hook bound; `prepend`, `append` and `replace` take the hook's operations; `finish`, `finish_for_host` and `finish_refusal_rendered` make the final cut. Text a hook added is never cut and doesn't count toward the shared limits, and the counts are those against the tool's whole text. Without a hook the bytes are those of `cut`.
   - `HOOK_BLOCKS_MAX_BYTES` (1,048,576), `hook_blocks_bytes`, which measures `blocks` as compact JSON, and `cut_for_hook`, which makes a result fit that bound.
   - `without_second_version` gives what may be stored and shown of a result that a hook's `replace` changed: `structuredContent`, `held.detail`, an image's `alt` and parts of an unknown kind are left out. The `finish` functions apply it.
+  - Contract text (§4.2): a change by a `post_tool` hook never gets `originals`, on `session.read` or `session.history`.
   - `FinishedResult::fits_host` is `false` when the text hooks added and the note alone are over a host's own limit.
 - Provider codes for a connection that ended at its certificate, before the request was sent: `tls_untrusted` (an antivirus program or a company network inspects encrypted connections), `tls_expired` and `tls_wrong_host` (contract §12.2). All three are final. A reader that doesn't know them treats them as final already.
 - `part_orders` may be absent on a closed row (contract §9.31.6, `sealed_history.row_facts`), the same way in every read of one session.

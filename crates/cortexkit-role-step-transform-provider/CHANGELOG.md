@@ -15,6 +15,9 @@
 - `answer::apply_to_result` applies a checked answer to a runner's
   `HookedResult`, which keeps added text apart from the tool's own for the
   final cut.
+- Contract text (§5): a runner's attribution record of a `post_tool` operation
+  leaves out its `text` or `value`, and `runner_trace` holds none of the
+  result's text (§7).
 - Requires `cortexkit-role-llm-runner` 0.10.70.
 ## Unreleased
 
