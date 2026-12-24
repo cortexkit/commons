@@ -309,6 +309,55 @@ fn caller_that_opens_the_socket_itself_has_an_error_for_that_too() {
 }
 
 #[test]
+fn caller_whose_library_talks_to_the_proxy_gets_the_same_sentences() {
+    let place = "The proxy http://p.example:80 from the environment variables";
+    for (proxy, found, code, end) in [
+        (
+            "p.example",
+            Fault::ProxyUnreachable,
+            NoAnswer,
+            "didn't answer.",
+        ),
+        (
+            "p.example",
+            Fault::ProxyRefused,
+            Refused,
+            "refused the connection to this server.",
+        ),
+        (
+            "p.example",
+            Fault::ProxyWantsSignIn,
+            SignInRequired,
+            "wants a name and password.",
+        ),
+        (
+            "http://name:secret@p.example",
+            Fault::ProxyWantsSignIn,
+            SignInRequired,
+            "didn't accept the name and password.",
+        ),
+    ] {
+        let error = ProxyError::from_fault(&proxy_at(proxy), found).unwrap();
+        assert_eq!((error.code(), error.status()), (code, None));
+        assert_eq!(error.to_string(), format!("{place} {end}"));
+        // Whoever looks through this error later finds the same fault.
+        assert_eq!(fault(&error), found);
+    }
+    for other in [
+        Fault::Untrusted,
+        Fault::Expired,
+        Fault::WrongHost,
+        Fault::Other,
+    ] {
+        assert!(ProxyError::from_fault(&proxy_at("p.example"), other).is_none());
+    }
+    // A library may call a setting that it can't read a refusal.
+    let unreadable = proxy_at("http://p.example:port");
+    let error = ProxyError::from_fault(&unreadable, Fault::ProxyRefused).unwrap();
+    assert_eq!(error.code(), Unsupported);
+}
+
+#[test]
 fn whose_fault_it_was_comes_from_the_code() {
     for (proxy, answer, expected) in [
         ("p.example", "", Fault::ProxyUnreachable),

@@ -1,6 +1,6 @@
 [package]
 name = "cortexkit-tls"
-version = "0.1.2"
+version = "0.1.3"
 description = "A rustls certificate check that falls back to the computer's own certificate list when the built-in one doesn't know the issuer."
 keywords = ["rustls", "tls", "certificates", "proxy", "cortexkit"]
 categories = ["network-programming", "authentication"]
