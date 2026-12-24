@@ -34,6 +34,8 @@ pub enum HookFault {
     CutsAddedText,
     /// Decides about the note before the hook answers.
     NotesBeforeHook,
+    /// Sends a hook the program data that it didn't ask for.
+    SendsDataUnasked,
     /// Sends a hook the whole text, however long.
     NoBound,
     /// Counts from the text the hook was sent, not from the tool's.
@@ -216,7 +218,11 @@ fn advance(
                 let subject = Subject::post_tool("step", SCRIPTED_TOOL, id, request, is_error)
                     .with_call_key(&passing.key)
                     .with_cut(cut);
-                hook.receive(json!(HookCall::new(subject)))
+                let mut call = json!(HookCall::new(subject));
+                if breaks(HookFault::SendsDataUnasked) {
+                    call["structured"] = json!(passing.raw.structured_content);
+                }
+                hook.receive(call)
             }
         };
         let answer = match answer {

@@ -141,6 +141,11 @@ async fn each_faulty_runner_fails_exactly_its_case() {
             "without a replace: structuredContent is gone",
         ),
         (
+            HookFault::SendsDataUnasked,
+            "program_data",
+            "a hook without reads_structured got program data",
+        ),
+        (
             HookFault::DropsDescriptor,
             "program_data",
             "output_refs descriptor disappeared",
