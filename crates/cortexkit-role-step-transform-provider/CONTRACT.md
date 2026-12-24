@@ -408,7 +408,8 @@ the session and freezes that plan for use.
 - [pinned] Optional `plan_id` (string) on **every** hook is the identity of
   the plan whose `step_transform_items` the caller is working through, as
   `llm-runner/v1` §10.1 defines it. It never names a newer plan that is
-  accepted but still waits. A provider treats it as opaque: it compares it, or
+  accepted but still waits. All calls of one run carry the same id, also when
+  its tools change meanwhile. A provider treats it as opaque: it compares it, or
   sends it along to ask which session this is. It is no caller identity and
   gives no authority. The member is absent, never `null`, when the caller
   doesn't send it. A runner that sends it on every hook declares the group

@@ -111,6 +111,11 @@ asks.
   will know a member in a moment answers `not_ready` instead of `null` now and
   a value later. `SessionDescription::same_apart_from_names` compares two
   answers in this way.
+- [pinned] **An owner keeps what it needs to describe a plan for as long as a
+  run under that plan can live,** also after a newer plan was applied and after
+  its own restart. A run that waits for a person can live for days.
+  `plan_unknown` in that time would make a strict reader refuse every call of
+  the run.
 - [pinned] **Without `plan_id`** the answer describes the plan that the owner
   knows to be applied. That can be behind or ahead of a call that is under way,
   and it changes with the plan. A reader keeps such an answer only under the
