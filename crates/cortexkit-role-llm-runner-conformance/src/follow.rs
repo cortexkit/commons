@@ -22,7 +22,7 @@ use cortexkit_role_llm_runner::{
 use serde_json::{json, Map, Value};
 
 use crate::{
-    cases::{Case, Session},
+    cases::{delivered_move_allowed, Case, Session},
     delivery_order::delivered_once,
     drive::{
         call, decode, expect_code, expect_error, expect_field, expect_ok, head, prepare_send,
@@ -30,6 +30,7 @@ use crate::{
     },
     route::{Reply, RunnerRoute},
     send_helpers::{params, require_declared, send_and_wait},
+    step_ref::expect_steer_ref,
     subject::{Capability, LlmRunnerSubject, Script, ScriptedPart, ScriptedTurn},
 };
 
@@ -76,7 +77,8 @@ async fn resend<R: RunnerRoute>(
 }
 
 /// `reply` says the send went into run `joined` as a steer: `delivered:
-/// {as: step, ref}` and `run_id` that run.
+/// {as: step, ref}` and `run_id` that run. Whether `ref` names the right row is
+/// checked once, before the restart: afterwards the receipt must be the same.
 fn expect_step(what: &str, reply: &SendReply, joined: &str) -> Check {
     let step = reply
         .delivered
@@ -98,10 +100,13 @@ fn expect_step(what: &str, reply: &SendReply, joined: &str) -> Check {
     Ok(())
 }
 
-/// `later` carries the same receipt and run as `earlier`: a delivered
-/// send's answer never changes.
+/// `later` carries the same run as `earlier` and a receipt that may follow the
+/// earlier one ([`delivered_move_allowed`]): a delivered send's answer never
+/// changes, apart from the `ref` that a ride's receipt may gain later.
 fn expect_same_receipt(what: &str, earlier: &SendReply, later: &SendReply) -> Check {
-    if (&later.delivered, &later.run_id) != (&earlier.delivered, &earlier.run_id) {
+    if !delivered_move_allowed(earlier.delivered.as_ref(), later.delivered.as_ref())
+        || later.run_id != earlier.run_id
+    {
         return Err(format!(
             "{what} answered delivered {:?} with run_id {:?}, but the send was answered \
              delivered {:?} with run_id {:?} before: a delivered send's answer is final",
@@ -216,7 +221,9 @@ where
     let (_, messages) = read_all(&session.route).await?;
     delivered_once(&messages, &marker, modes::STEER)?;
     let before = resend(&session.route, "a re-send of the delivered steer", &send).await?;
-    expect_step("a re-send of the steer once delivered", &before, &joined)?;
+    let what = "a re-send of the steer once delivered";
+    expect_step(what, &before, &joined)?;
+    expect_steer_ref(what, &before, &messages, &marker, Some(&joined))?;
     if via_status {
         let answered = status(&session.route, &send_id).await?;
         if answered != before {

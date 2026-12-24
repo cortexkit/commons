@@ -526,6 +526,7 @@ mod notice_keep;
 mod notices;
 mod sender_attribution;
 mod step_limits;
+mod step_refs;
 mod subscribe_resume;
 mod tag_read;
 
@@ -2904,10 +2905,8 @@ async fn a_guaranteed_runner_defers_held_turn_receipts_until_release() {
 }
 
 #[tokio::test]
-async fn a_guaranteed_runner_preserves_optional_early_receipts_and_opaque_step_refs() {
+async fn a_guaranteed_runner_preserves_optional_early_turn_receipts() {
     for receipt in [
-        Delivered::new(delivered_as::STEP),
-        Delivered::new(delivered_as::STEP).with_ref("opaque-stored-row-not-a-mid"),
         Delivered::new(delivered_as::TURN),
         Delivered::new(delivered_as::TURN).with_ref("run-1"),
     ] {

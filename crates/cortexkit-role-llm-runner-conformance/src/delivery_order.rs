@@ -20,13 +20,14 @@ use cortexkit_role_llm_runner::{
 use serde_json::{json, Map, Value};
 
 use crate::{
-    cases::{Case, Ending, Session},
+    cases::{check_delivered_move, Case, Ending, Session},
     drive::{
         call, decode, expect_code, expect_error, expect_field, expect_ok, head, read_all,
-        wait_run_end,
+        result_marker, wait_run_end,
     },
     route::{Reply, RunnerRoute},
     send_helpers::{params, require_declared, send_and_wait},
+    step_ref::expect_settled_ride,
     subject::{
         Capability, LlmRunnerSubject, PlanSenderIdentity, Script, ScriptedPart, ScriptedTurn,
     },
@@ -369,6 +370,17 @@ where
     S: LlmRunnerSubject,
     R: RunnerRoute,
 {
+    let params = ordered_params(case, session, prompt, send_id, order);
+    call(route, ops::SESSION_SEND, params).await
+}
+
+fn ordered_params<S: LlmRunnerSubject>(
+    case: &Case<'_, S>,
+    session: &Session<S::Route>,
+    prompt: &str,
+    send_id: &str,
+    order: &DeliveryOrder,
+) -> Value {
     let mut params = params(
         case,
         session,
@@ -383,7 +395,7 @@ where
             .expect("params are an object")
             .remove("prompt");
     }
-    call(route, ops::SESSION_SEND, params).await
+    params
 }
 
 /// What the transcript holds: the head's position and every message.
@@ -804,17 +816,24 @@ where
                 ordered(case, &session, &session.route, &rides, &send_id, &order).await?,
             )?,
         )?;
-        return if holding(&messages, &rides).is_empty()
-            && reply
+        if !holding(&messages, &rides).is_empty()
+            || reply
                 .delivered
                 .as_ref()
                 .and_then(|d| d.call_key.as_ref())
-                .is_some()
+                .is_none()
         {
-            Ok(())
-        } else {
-            Err("tool_result must be a ride with a carrying call_key, not an entry".into())
-        };
+            return Err("tool_result must be a ride with a carrying call_key, not an entry".into());
+        }
+        return expect_settled_ride(
+            &session.route,
+            &reply,
+            &ordered_params(case, &session, &rides, &send_id, &order),
+            case.declared.contains(&Capability::SendStatus),
+            &messages,
+            &result_marker(&held),
+        )
+        .await;
     }
     match holding(&messages, &rides).as_slice() {
         [entry] => match &entry.delivered_as {
@@ -2020,6 +2039,10 @@ where
         false,
     )
     .await?;
+    let opening_run = head(&session.route)
+        .await?
+        .last_run_state
+        .map(|last| last.run_id);
     expect_ok(
         "owner turn",
         call(
@@ -2112,13 +2135,50 @@ where
                 .await?,
             )?,
         )?;
-        return if holding(&messages, &marker).is_empty()
-            && reply.delivered.as_ref().and_then(|d| d.call_key.as_deref()) == Some(key)
+        if !holding(&messages, &marker).is_empty()
+            || reply.delivered.as_ref().and_then(|d| d.call_key.as_deref()) != Some(key)
         {
-            Ok(Ending::Passed)
-        } else {
-            Err("ride did not name the next result after staging".into())
-        };
+            return Err("ride did not name the next result after staging".into());
+        }
+        // This answer came right after the release, so it may still lack the
+        // ref. Once the run has ended the result is stored, and the receipt
+        // may have gained the ref but nothing else.
+        wait_run_end(
+            case.subject,
+            &session.route,
+            case.declared,
+            opening_run.as_deref(),
+            &SendReply::new("active"),
+        )
+        .await?;
+        let (_, messages) = read_all(&session.route).await?;
+        let what = "a re-send of the staged ride after its run ended";
+        let request = ordered_params(
+            case,
+            &session,
+            &marker,
+            &send_id,
+            &DeliveryOrder::new(vec![Mode::ToolResult]),
+        );
+        let settled: SendReply = decode(
+            what,
+            expect_ok(
+                what,
+                call(&session.route, ops::SESSION_SEND, request.clone()).await?,
+            )?,
+        )?;
+        check_delivered_move(reply.delivered.as_ref(), settled.delivered.as_ref())
+            .map_err(|e| format!("{what}: {e}"))?;
+        expect_settled_ride(
+            &session.route,
+            &settled,
+            &request,
+            case.declared.contains(&Capability::SendStatus),
+            &messages,
+            &result_marker(&second),
+        )
+        .await?;
+        return Ok(Ending::Passed);
     }
     match holding(&messages, &marker).as_slice() {
         [entry]

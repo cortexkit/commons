@@ -15,10 +15,11 @@ use serde_json::{json, Map, Value};
 
 use crate::{
     cases::{Case, Ending},
-    drive::{call, decode, expect_ok, read, wait_run_end},
+    drive::{call, decode, expect_ok, read, read_all, wait_run_end},
     live::stream,
     route::{Reply, RouteFailure, RunnerRoute},
     send_helpers::send_and_wait,
+    step_ref::expect_steer_ref,
     subject::{LlmRunnerSubject, Script, ScriptedPart, ScriptedTurn},
 };
 
@@ -211,6 +212,9 @@ where
                 || (started.run_id.is_some() && joined.run_id != started.run_id) {
                 return Err(format!("second sender message did not join the running turn: {joined:?}"));
             }
+            let (_, messages) = read_all(&session.route).await?;
+            expect_steer_ref("a re-send of the joining message once delivered", &joined,
+                &messages, &prompt, started.run_id.as_deref())?;
             wanted.push((prompt, client_id, timing));
         } else {
             unavailable.push("message_senders_join: adapter cannot hold a steerable run open; checked start only".into());

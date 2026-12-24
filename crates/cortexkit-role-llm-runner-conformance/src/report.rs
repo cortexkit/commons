@@ -248,7 +248,7 @@ const STRUCTURED_RESTART: &[Capability] = &[
 const HISTORY: &[Capability] = &[Capability::HostHistory, Queue, TranscriptReads];
 /// Every case, in the order the runner runs them.
 pub const CASES: &[CaseSpec] = &[
-    case("send_promote_active_next_step", PROMOTE, "A queued send is promoted and reaches the active run at its next step exactly once."),
+    case("send_promote_active_next_step", PROMOTE, "A queued send is promoted and reaches the active run at its next step exactly once; its step receipt's ref is the mid of the stored message."),
     case("send_promote_turn_ended_first", PROMOTE, "A send delivered after the turn ended answers delivered without another delivery."),
     case("send_promote_run_ends_before_step", &[Capability::SendPromote, Steer, Queue, TranscriptReads, RunOps, HoldToolCalls, RunCancel], "A promoted send whose run ends before another step starts the next turn and has a turn receipt."),
     case("send_promote_parked", &[Capability::SendPromote, Steer, Queue, TranscriptReads, RunOps], "A queued send without an active run stays pending, then runs when the session can run again."),
@@ -398,9 +398,9 @@ pub const CASES: &[CaseSpec] = &[
         checks: "without notice_with_speaks_for, a supplied name refuses invalid_params naming speaks_for.name before any write",
     },
     case("message_marks_speaks_for_owner_only", &[Capability::MessageMarks, Queue, TranscriptReads], "a non-owner carrier cannot speak for an agent; refusal names speaks_for before any write"),
-    case("notices_no_transcript_entry", NOTICES, "a tool_result ride writes no transcript entry or history rewrite"),
+    case("notices_no_transcript_entry", NOTICES, "a tool_result ride writes no transcript entry or history rewrite; its receipt names the carrying call_key and, as ref, the mid of the row with that call's result, on every answer"),
     case("cleared_ride_confirmed_route", NOTICES,
-        "optional confirmed route records turn_system_cleared on the carrying tool part, display fact and live event, never a transcript entry"),
+        "optional confirmed route records turn_system_cleared on the carrying tool part, display fact and live event, never a transcript entry; the receipt's ref is the mid of the row with the carrying result, on every answer"),
     case("cleared_ride_unconfirmed_falls_through", NOTICES,
         "optional unconfirmed route skips turn_system_cleared and delivers the template as tool_result in list order"),
     case("cleared_ride_free_text_waits", NOTICES,
@@ -689,7 +689,7 @@ pub const CASES: &[CaseSpec] = &[
     case("head_fallback_valid_and_declared", &[],
          "when session.head serves fallback, the round fields are valid and role.describe declares head_fallback"),
     case("message_senders_rows_name_their_sender", &[Capability::HistoryDisplay, Capability::HostHistory, Capability::LiveEvents, Capability::DeliveryOrder, Capability::ClientMessageId, Queue, TranscriptReads],
-         "with message_senders and named-principal routes, sender B's start and join messages name B and their client ids by message_started; model replies have no sender; opted-in raw reads name the sender with read_display_facts; live timing and joins are individually inapplicable without adapter support"),
+         "with message_senders and named-principal routes, sender B's start and join messages name B and their client ids by message_started; the join's step receipt has as ref the mid of its message; model replies have no sender; opted-in raw reads name the sender with read_display_facts; live timing and joins are individually inapplicable without adapter support"),
     case("refresh_added_sender_admitted_at_acceptance", &[],
          "with session_change, delivery_order, queue and transcript_reads, a sender added by a durable refresh is admitted before the next run, also mid-run when held calls are available"),
     case("refresh_removed_sender_refused_at_acceptance", &[],
@@ -738,7 +738,7 @@ pub const CASES: &[CaseSpec] = &[
         "a reported next-send selection follows the runner's recorded switch, not the frozen plan"),
     case("output_refs_unsupported_plan", &[], "a non-advertiser refuses output_refs plan members before any send, refresh or adoption write"),
     case("output_refs_without_compaction_unknown_tag", &[], "when output_refs is declared (otherwise N/A), remove plan.compaction_item from the fixture plan; a reply reference then records unresolved / unknown_tag, remains unchanged after another tool output, and session.output_ref_read refuses unknown_ref before and after"),
-    case("delivery_order_result_before_staging", &[Capability::DeliveryOrder, Queue, TranscriptReads, HoldToolCalls], "a tool result already sent before staging cannot carry a subsequently staged send"),
+    case("delivery_order_result_before_staging", &[Capability::DeliveryOrder, Queue, TranscriptReads, HoldToolCalls], "a tool result already sent before staging cannot carry a subsequently staged send; the ride's receipt names the next call, and once the run has ended its ref is the mid of the row with that call's result"),
     case("output_refs_scanning", &[], "when output_refs is declared and the opening plan has a non-null compaction_item (otherwise N/A), code spans, fences and escaped markers copy no output"),
     case("output_refs_shared_samples", &[], "when output_refs is declared and the opening plan has a non-null compaction_item (otherwise N/A), reply, program and token-slot scanning uses the published scanner samples"),
     case("output_refs_writing_request", &[], "when output_refs is declared and the opening plan has a non-null compaction_item (otherwise N/A), references retain the writing request's meaning after renumbering"),
@@ -941,7 +941,7 @@ pub const CASES: &[CaseSpec] = &[
     case(
         "delivery_order_first_possible_mode",
         &[Capability::DeliveryOrder, Queue, TranscriptReads, HoldToolCalls],
-        "on an idle session [tool_result, steer, idle_start] starts a run through idle_start; during a held call [tool_result, idle_start] goes out with that call's result, recording its call_key",
+        "on an idle session [tool_result, steer, idle_start] starts a run through idle_start; during a held call [tool_result, idle_start] goes out with that call's result, recording its call_key; with notices, the ride's receipt has as ref the mid of the row with that result",
     ),
     CaseSpec {
         name: "delivery_order_undeclared_mode_refused",
@@ -982,7 +982,7 @@ pub const CASES: &[CaseSpec] = &[
     case(
         "delivery_order_steer_receipt_durable_across_restart",
         &[Capability::DeliveryOrder, Queue, TranscriptReads, RunOps, HoldToolCalls, Steer],
-        "on its own state root, a [steer] list sent while a run waits on a held call answers pending with a submission_id and is delivered once as a steer when the call is released; a re-send of its send_id answers delivered step with a ref and run_id the run it joined, and after a harness restart answers the same receipt and run_id"),
+        "on its own state root, a [steer] list sent while a run waits on a held call answers pending with a submission_id and is delivered once as a steer when the call is released; a re-send of its send_id answers delivered step with ref the mid of the stored message and run_id the run it joined, and after a harness restart answers the same receipt and run_id"),
     case("send_status_answers_as_a_resend_after_restart", &[Capability::SendStatus, Capability::DeliveryOrder, Queue, TranscriptReads, RunOps, HoldToolCalls, Steer],
         "the same delivered steer: send.status answers exactly what its re-send answers before the restart, and after a harness restart answers delivered step with the joined run's run_id, never pending, and the same as a re-send then"),
     case("send_status_unknown_send_refused", &[Capability::SendStatus, Queue, TranscriptReads],
@@ -1292,19 +1292,19 @@ pub const CASES: &[CaseSpec] = &[
     case(
         "guaranteed_steer_never_pending_or_unknown",
         &[RunOps, Queue, TranscriptReads],
-        "on a guaranteed runner with hold_tool_calls, a steer and its same-send_id re-send are answered while the held turn is still active, naming that run, with any receipt step or turn; after the run ends, a final re-send must carry step or turn, equal to every earlier receipt",
+        "on a guaranteed runner with hold_tool_calls, a steer and its same-send_id re-send are answered while the held turn is still active, naming that run, with any receipt step or turn; after the run ends, a final re-send must carry step or turn, equal to every earlier receipt, and a step's ref is the mid of the stored message",
     ),
     CaseSpec {
         name: "steer_without_run_ops_reports_state_and_step",
         requires: &[Steer, Queue, TranscriptReads, HoldToolCalls],
         requires_any: &[],
         requires_undeclared_any: &[RunOps],
-        checks: "a steer sent into an active turn answers with state active or finished, delivered.as step and a non-empty ref, without run_id; step is never a state",
+        checks: "a steer sent into an active turn answers with state active or finished, delivered.as step and, as ref, the mid that session.read serves for the steer's message once the turn has ended, without run_id; step is never a state",
     },
     case(
         "resend_steer_delivered_stable",
         SENDS,
-        "a steer re-sent twice with the same send_id carries a delivered receipt that moves only forward: absent or pending to step, turn or unknown, which are final, ref included",
+        "a steer re-sent twice with the same send_id carries a delivered receipt that moves only forward: absent or pending to step, turn or unknown, which are final, ref included; a step's ref is the mid of the stored message",
     ),
     case(
         "queued_send_turn_receipt",
@@ -1329,7 +1329,7 @@ pub const CASES: &[CaseSpec] = &[
     case(
         "steer_list_receipt_waits_for_step",
         &[Capability::DeliveryOrder, Queue, TranscriptReads, Steer, HoldToolCalls],
-        "a [steer, idle_start] list sent while a run waits on a held call answers no final delivered (absent, or pending on a confirm runner) on its reply and session.send_status; once a step carried it, a re-send and session.send_status answer delivered: {as: step, ref}, with run_id the joined run exactly when run_ops is declared",
+        "a [steer, idle_start] list sent while a run waits on a held call answers no final delivered (absent, or pending on a confirm runner) on its reply and session.send_status; once a step carried it, a re-send and session.send_status answer delivered: {as: step, ref}, ref the mid of the stored message, with run_id the joined run exactly when run_ops is declared",
     ),
     case(
         "crash_at_Admitted",
@@ -1503,6 +1503,8 @@ pub const NARROWINGS: &[&str] = &[
     "the suite fails a run with no kill at all, because §14 fails every run in which no kill ended a real process",
     "each send_id case is split in two: send_id_retry_same_answer, send_id_retry_settled_same_answer, send_id_reuse_refused_naming_field and delivery_change_refused check only the reply, never read the transcript, and run on a runner that declares queue or steer (their first send is steer when queue is not declared); send_id_retry_written_once, send_id_reuse_writes_nothing and delivery_change_writes_nothing check what was written and are inapplicable without transcript_reads",
     "send_id_retry_same_answer never waits, so it does not compare its two retries whole: before the send's run ends its state may move on between them; send_id_retry_settled_same_answer makes that comparison after seeing the run end through run.result, so it requires run_ops (skipped without it) and is inapplicable when the send's reply names no run_id",
+    "what a step receipt's ref names is checked where the case can read the rows: the send_id retry cases never read the transcript, and restart_survival_send_handoff gets only the receipts from the adapter, so neither checks it",
+    "a ride's receipt is checked only on a runner that declares notices; on others a tool_result send may still be an entry of its own, whose receipt the suite doesn't check",
     "a delivered receipt may also move from absent to pending, because on a confirm runner an absent receipt already means pending (§9)",
 ];
 

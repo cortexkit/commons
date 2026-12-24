@@ -8,6 +8,7 @@ use crate::{
     },
     route::RunnerRoute,
     send_helpers::{params, require_declared, send, send_and_wait},
+    step_ref::expect_steer_ref,
     subject::{Capability, LlmRunnerSubject, Script, ScriptedPart, ScriptedToolCall, ScriptedTurn},
 };
 use cortexkit_role_harness::CrashDriver;
@@ -374,6 +375,10 @@ where
             != 1
         {
             return Err("promoted words must be stored exactly once".into());
+        }
+        if kind == "step" {
+            let what = "a re-send of the promoted send once a step carried it";
+            expect_steer_ref(what, &after, &messages, &marker, Some(&joined))?;
         }
         Ok(())
     }

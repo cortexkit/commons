@@ -115,6 +115,7 @@ mod signed_tool_change;
 pub use signed_tool_change::{SignedToolChange, SignedToolChangeObservation};
 mod reply_method;
 pub mod step_events;
+mod step_ref;
 mod structured_output;
 mod subject;
 mod system_text_default;

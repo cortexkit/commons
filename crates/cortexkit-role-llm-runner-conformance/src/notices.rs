@@ -3,7 +3,8 @@
 use crate::{
     cases::{Case, Ending},
     drive::{call, decode, expect_ok, head, read, read_all, wait_run_end},
-    subject::{LlmRunnerSubject, ScriptedPart, ScriptedTurn},
+    step_ref::expect_settled_ride,
+    subject::{Capability, LlmRunnerSubject, ScriptedPart, ScriptedTurn},
     RunnerRoute,
 };
 use cortexkit_role_llm_runner::{
@@ -62,7 +63,8 @@ where
     }
     let mut tool = case.mint.call("ride-output");
     tool.hold = true;
-    let output = format!("{}\noriginal ☃", case.mint.next("tool-output"));
+    let output_marker = case.mint.next("tool-output");
+    let output = format!("{output_marker}\noriginal ☃");
     tool.result = json!(output);
     let (mut session, sender_route) = crate::delivery_order::sender_session(
         case,
@@ -279,6 +281,25 @@ where
         {
             return Err("wrong cleared-ride notice_delivered event".into());
         }
+        if name == "cleared_ride_confirmed_route" {
+            let what = "a re-send of the cleared ride";
+            let receipt: SendReply = decode(
+                what,
+                expect_ok(
+                    what,
+                    call(&sender_route, ops::SESSION_SEND, ride_params.clone()).await?,
+                )?,
+            )?;
+            expect_settled_ride(
+                &sender_route,
+                &receipt,
+                &ride_params,
+                case.declared.contains(&Capability::SendStatus),
+                &messages,
+                &output_marker,
+            )
+            .await?;
+        }
         if delivered_cleared {
             if requests
                 .iter()
@@ -371,19 +392,7 @@ where
                 "ride receipt",
                 expect_ok(
                     "ride retry",
-                    call(
-                        &sender_route,
-                        ops::SESSION_SEND,
-                        crate::send_helpers::params(
-                            case,
-                            &session,
-                            None,
-                            &text,
-                            &send_id,
-                            json!({"delivery":["tool_result"]}).as_object().unwrap(),
-                        ),
-                    )
-                    .await?,
+                    call(&sender_route, ops::SESSION_SEND, ride_params.clone()).await?,
                 )?,
             )?;
             if receipt
@@ -410,6 +419,15 @@ where
             if before.history_version != after.history_version {
                 return Err("ride delivery moved history_version".into());
             }
+            expect_settled_ride(
+                &sender_route,
+                &receipt,
+                &ride_params,
+                case.declared.contains(&Capability::SendStatus),
+                &messages,
+                &output_marker,
+            )
+            .await?;
         }
         "notices_stored_output_unchanged" => {
             if stored_output != output {
