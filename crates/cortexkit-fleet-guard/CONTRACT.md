@@ -1,6 +1,6 @@
 # Fleet guard core v1
 
-This contract describes `cortexkit-fleet-guard` 0.1.0. It builds on the contract of
+This contract describes `cortexkit-fleet-guard` 0.2.0. It builds on the contract of
 `cortexkit-fleet-records`, which defines records, signatures and what a removal reaches, and on
 `cingulate-grant`, which defines the payload of a grant.
 
@@ -159,6 +159,27 @@ removals, and grants up to and including `deliver_until_ms`. A page ends at the 
 containers or bytes, but holds at least one container. The cursor is opaque and stays valid
 after a restart. A changed one is `cursor_invalid` (final). Without a current fleet the page is
 empty.
+
+## Reading one record
+
+`record` gives the signed container of one grant by its id: the delivered bytes, never encoded
+again. It also gives one whose delivery time has ended, that counts no more, or that waits, as
+long as it belongs to the current fleet. A device can then sign the same permission anew. Of a
+record that nobody could check yet it gives the container that came first, and says so with
+`proven: false`. An id that the state doesn't hold gives nothing.
+
+## What waits
+
+`waiting` lists every grant of the current fleet that names this computer, doesn't count now and
+still can: those that the table above calls "asked again". A grant that is replaced, removed,
+expired or finally refused isn't in it. Each entry has the id, the digest, the payload, the
+reason from the answer and `proven`; the list is sorted by id.
+
+**`proven: false` means that nobody has checked the signature yet.** What the payload says is
+then only the claim of whoever sent the container. Never show it as something that the person
+approved, and never offer to confirm it.
+
+Both only read: they take the state and `Env` and change nothing.
 
 ## Making records
 
