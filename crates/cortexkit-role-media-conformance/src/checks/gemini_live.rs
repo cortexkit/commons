@@ -1,7 +1,10 @@
 use super::*;
 use cortexkit_role_media::{
     describe::LatencyClass,
-    realtime::{check_watch_event, TokenAnswer, ToolCallAnswer, WatchEvent},
+    realtime::{
+        check_watch_event, TokenAnswer, ToolCallAnswer, WatchEvent, ASK_TIMEOUT_RESULT,
+        HAND_OFF_EMPTY_RESULT,
+    },
     usage::Measure,
 };
 
@@ -22,9 +25,9 @@ pub(super) fn engine(model: &str) -> Engine {
     )
 }
 
-fn token_request(model: &str, purpose: &str) -> Value {
-    json!({"call_id":CALL,"agent_id":"agent","purpose":purpose,"model":model,
-        "decision_id":"decision","protocols":["openai_realtime","gemini_live"]})
+fn token_request(model: &str) -> Value {
+    json!({"call_id":CALL,"agent_id":"agent","purpose":"voice_front","model":model,
+        "decision_id":"decision","protocols":["future_protocol","gemini_live"]})
 }
 
 async fn token<S: MediaSubject>(s: &S, request: Value) -> Result<TokenAnswer, String> {
@@ -42,10 +45,7 @@ fn decode_token(response: Value) -> Result<TokenAnswer, String> {
         serde_json::from_value(result).map_err(|_| "malformed Gemini token answer")?;
     answer.validate().map_err(err)?;
     require(
-        answer
-            .protocol
-            .as_ref()
-            .is_some_and(|p| p.as_str() == "gemini_live")
+        answer.protocol.as_str() == "gemini_live"
             && answer
                 .interaction_id
                 .as_ref()
@@ -93,33 +93,22 @@ async fn refused_token<S: MediaSubject>(s: &S, params: Value, code: &str) -> Res
 pub(super) async fn run<S: MediaSubject>(
     s: &S,
     routing: &RecordingRoutingPeer,
+    vendor: &RecordingVendor,
     model: &str,
     name: &str,
 ) -> Result<(), String> {
     s.configure_voice_front("agent", None).await.map_err(err)?;
-    if name == "gemini_live_no_say_on_dictation" {
-        return run_no_say_on_dictation(s, model).await;
-    }
-    let request = token_request(model, "voice_front");
+    let request = token_request(model);
     if name == "gemini_live_protocol_before_admission" {
-        let before = routing.calls().len();
-        let usage_before = feed(s).await?;
-        let mut unoffered = request.clone();
-        unoffered.as_object_mut().unwrap().remove("protocols");
-        let refusal = refused_token(s, unoffered, "protocol_unsupported").await?;
-        require(
-            refusal["detail"]["protocol"] == "gemini_live" && refusal["detail"]["model"] == model,
-            "protocol refusal did not name the requested model and its protocol",
-        )?;
-        require(
-            routing.calls().len() == before && feed(s).await? == usage_before,
-            "protocol refusal changed routing or usage",
-        )?;
-        let valid = token(s, request).await?;
-        return attach(s, &valid).await;
+        return live_calls::protocol_not_offered(s, routing, vendor, true).await;
     }
     if name == "gemini_live_ended_unchanged" {
         routing.set_admission_ttl_ms(500);
+    }
+    if name == "gemini_live_tool_deadline" {
+        // The provider doesn't renew the call's permission, so it must outlast the
+        // tool's deadline.
+        routing.set_admission_ttl_ms(60_000);
     }
     let first = token(s, request.clone()).await?;
     if name == "gemini_live_token_repeat" {
@@ -135,12 +124,14 @@ pub(super) async fn run<S: MediaSubject>(
     }
     attach(s, &first).await?;
     match name {
-        "gemini_live_tool_idempotency" | "gemini_live_tool_deadline" => {
+        "gemini_live_tool_idempotency"
+        | "gemini_live_tool_deadline"
+        | "gemini_live_tool_name_prefix" => {
             s.open_watch("alice", CALL).await.map_err(err)?;
-            if name == "gemini_live_tool_idempotency" {
-                tool_idempotency(s, &first).await
-            } else {
-                tool_deadline(s, &first).await
+            match name {
+                "gemini_live_tool_idempotency" => tool_idempotency(s, &first).await,
+                "gemini_live_tool_deadline" => tool_deadline(s, &first).await,
+                _ => tool_name_prefix(s, &first).await,
             }
         }
         "gemini_live_report_once" => report_once(s).await,
@@ -148,29 +139,6 @@ pub(super) async fn run<S: MediaSubject>(
         "gemini_live_ended_unchanged" => ended_unchanged(s, routing, &first).await,
         _ => Err("unrecognized Gemini Live case".into()),
     }
-}
-
-async fn run_no_say_on_dictation<S: MediaSubject>(s: &S, model: &str) -> Result<(), String> {
-    let request = token_request(model, "dictation");
-    let response = match s.call_as("alice", Request::new(TOKEN, request)).await {
-        Ok(response) => response,
-        // Describe does not list purposes per engine. A model that refuses dictation
-        // with the unsupported-model refusal has no dictation watch on which to send say.
-        Err(error) => {
-            return require(
-                error.refusal.is_some_and(|body| {
-                    body["code"] == "unsupported"
-                        && body["detail"]["class"] == "permanent"
-                        && body["detail"]["field"] == "model"
-                }),
-                "Gemini dictation token request failed without a permanent unsupported refusal naming model",
-            );
-        }
-    };
-    let token = decode_token(response)?;
-    attach(s, &token).await?;
-    s.open_watch("alice", CALL).await.map_err(err)?;
-    no_say(s, &token).await
 }
 
 fn same_interaction_fresh_pass(first: &TokenAnswer, retry: &TokenAnswer) -> Result<(), String> {
@@ -241,7 +209,7 @@ async fn wait_watch<S: MediaSubject>(
 }
 
 fn is_ask_timeout(answer: &ToolCallAnswer) -> bool {
-    answer.is_error && answer.result == "Lookup timed out. Offer to look into it properly instead."
+    answer.is_error && answer.result == ASK_TIMEOUT_RESULT
 }
 
 fn tool_events(events: &[WatchEvent]) -> usize {
@@ -312,6 +280,62 @@ async fn tool_deadline<S: MediaSubject>(s: &S, token: &TokenAnswer) -> Result<()
         tool_events(&first_events) + tool_events(&drain_watch(s, token).await?) == 1,
         "pending repeat emitted another tool_call event",
     )
+}
+
+/// The vendor may prefix the function's name. The caller may pass that name on,
+/// and gets the same answer, the same watch event and the same repeat handling as
+/// with the name alone.
+async fn tool_name_prefix<S: MediaSubject>(s: &S, token: &TokenAnswer) -> Result<(), String> {
+    // Both are answered at once: the ask's time is up, and there is no person line
+    // to hand off.
+    for (name, elapsed_ms, result, is_error) in [
+        ("ask", 15_000, ASK_TIMEOUT_RESULT, true),
+        ("hand_off", 0, HAND_OFF_EMPTY_RESULT, false),
+    ] {
+        let expected = ToolCallAnswer::new(result.into(), is_error);
+        let request = |form: &str, name: &str| {
+            let mut request = tool_request(elapsed_ms);
+            request["tool_call_id"] = json!(format!("{form}-{name}"));
+            request
+        };
+        let mut plain = request("plain", name);
+        plain["name"] = json!(name);
+        let mut prefixed = request("prefixed", name);
+        prefixed["name"] = json!(format!("thinker:{name}"));
+        require(
+            tool(s, plain).await? == expected,
+            "tool call did not return its fixed result",
+        )?;
+        require(
+            tool(s, prefixed.clone()).await? == expected,
+            "prefixed tool name was not handled as the name without the prefix",
+        )?;
+        prefixed["name"] = json!(name);
+        require(
+            tool(s, prefixed)
+                .await
+                .map_err(|e| format!("the name without the prefix was no equal repeat: {e}"))?
+                == expected,
+            "the name without the prefix was no equal repeat",
+        )?;
+        let mut events = Vec::new();
+        while tool_events(&events) < 2 {
+            events.extend(wait_watch(s, token, "tool_call").await?);
+        }
+        events.extend(drain_watch(s, token).await?);
+        require(
+            tool_events(&events) == 2,
+            "prefixed tool call emitted another number of tool_call events",
+        )?;
+        require(
+            events
+                .iter()
+                .filter(|e| e.event_type.as_str() == "tool_call")
+                .all(|e| e.tool.as_ref().is_some_and(|tool| tool.as_str() == name)),
+            "watch did not name the tool without the prefix",
+        )?;
+    }
+    Ok(())
 }
 
 fn report_body(seq: u64, event_type: &str, input_tokens: u64) -> Value {
@@ -389,19 +413,39 @@ async fn ended_record<S: MediaSubject>(
         },
         "wrong incomplete marker for the applied usage",
     )?;
-    let amounts: Vec<_> = typed
-        .measurements
-        .iter()
-        .filter(|m| {
-            m.role.as_str() == "input" && m.unit.as_str() == "token" && m.measure == Measure::Billed
-        })
-        .map(|m| m.quantity.as_str())
-        .collect();
     require(
-        amounts == [quantity],
+        billed_input_tokens(record)? == [quantity],
         "billed input tokens did not match applied reports",
     )?;
     Ok(record.clone())
+}
+
+/// The billed input tokens a record states, which the kit's report events feed.
+pub(super) fn billed_input_tokens(record: &Value) -> Result<Vec<String>, String> {
+    let typed = serde_json::from_value::<UsageRecord>(record.clone()).map_err(err)?;
+    Ok(typed
+        .measurements
+        .into_iter()
+        .filter(|m| {
+            m.role.as_str() == "input" && m.unit.as_str() == "token" && m.measure == Measure::Billed
+        })
+        .map(|m| m.quantity)
+        .collect())
+}
+
+/// Report one turn of billed input tokens for alice's call.
+pub(super) async fn report_tokens<S: MediaSubject>(
+    s: &S,
+    call_id: &str,
+    input_tokens: u64,
+) -> Result<(), String> {
+    let mut body = report_body(1, "kit_turn", input_tokens);
+    body["call_id"] = json!(call_id);
+    let answer = call(s, "alice", REPORT, body).await?;
+    require(
+        answer["acked_seq"] == 1,
+        "report did not acknowledge its own seq",
+    )
 }
 
 async fn report_once<S: MediaSubject>(s: &S) -> Result<(), String> {
@@ -463,18 +507,5 @@ async fn ended_unchanged<S: MediaSubject>(
     require(
         drain_watch(s, token).await?.is_empty(),
         "ended request emitted another watch event",
-    )
-}
-
-async fn no_say<S: MediaSubject>(s: &S, token: &TokenAnswer) -> Result<(), String> {
-    s.push_voice_front_reply("alice", CALL, "Here is the answer.")
-        .await
-        .map_err(err)?;
-    end(s, None).await?;
-    let mut events = wait_watch(s, token, "ended").await?;
-    events.extend(drain_watch(s, token).await?);
-    require(
-        events.iter().all(|e| e.event_type.as_str() != "say"),
-        "dictation watch pushed say",
     )
 }

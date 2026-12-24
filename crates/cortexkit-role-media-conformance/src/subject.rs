@@ -17,12 +17,16 @@ pub struct Capabilities {
     pub jobs_survive_restart: bool,
     /// Run job cases with local engines and optional, contract-checked usage records.
     pub local_provider: bool,
-    /// Run Gemini Live cases against this realtime model; unset means not applicable.
+    /// Run the cases about live calls, and those about `gemini_live` alone, against
+    /// this realtime model. Without this and `openai_live_model` they are not
+    /// applicable.
     pub gemini_live_model: Option<String>,
-    /// Run `openai_live` cases against this realtime model; unset means not
-    /// applicable. Setting it requires forwarding the provider's vendor creates
-    /// and closes to `RecordingVendor::create_live_session` and
-    /// `RecordingVendor::close_live_session`.
+    /// Run the cases about live calls, and those about `openai_live` alone, against
+    /// this realtime model. Setting it requires forwarding the provider's vendor
+    /// creates and closes to `RecordingVendor::create_live_session` and
+    /// `RecordingVendor::close_live_session`, and feeding it the session's usage and
+    /// requests for help from `RecordingVendor::live_usage` and
+    /// `RecordingVendor::take_tool_calls`.
     pub openai_live_model: Option<String>,
 }
 

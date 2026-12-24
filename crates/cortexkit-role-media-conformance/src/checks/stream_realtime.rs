@@ -25,15 +25,14 @@ pub const CASES: &[&str] = &[
     "context_pack_admission",
     "context_pack_if_version",
     "realtime_token_uses_requested_model",
-    "realtime_dictation_requires_realtime_engine",
+    "realtime_token_requires_realtime_engine",
     "realtime_token_requires_decision",
     "realtime_token_refuses_unadmitted_principal",
     "realtime_token_bound_to_call",
     "realtime_token_within_max_ttl",
-    "realtime_token_refuses_recorded_call",
     "realtime_front_unavailable",
     "realtime_front_check_order",
-    "realtime_front_dictation",
+    "realtime_token_refuses_unknown_purpose",
     "call_started_replay_after_expiry",
     "call_started_refuses_swapped_vendor_call",
     "call_started_refuses_other_principal",
@@ -53,12 +52,13 @@ pub const CASES: &[&str] = &[
     "gemini_live_report_once",
     "gemini_live_final_reports",
     "gemini_live_ended_unchanged",
-    "gemini_live_no_say_on_dictation",
+    "gemini_live_tool_name_prefix",
+    "openai_live_protocol_before_admission",
     "openai_live_offer_before_admission",
     "openai_live_offer_repeat",
     "openai_live_offer_change_ends_call",
     "openai_live_no_call_started",
-    "openai_live_video_other_protocol",
+    "call_ended_refuses_other_protocol_members",
     "openai_live_video_recorded",
     "openai_live_video_missing_incomplete",
     "openai_live_relay_unknown_call",
@@ -151,7 +151,11 @@ async fn open_refused<S: MediaSubject>(
     }
     Ok(v)
 }
-fn balanced(r: &RecordingRoutingPeer, started: usize, released: usize) -> Result<(), String> {
+pub(super) fn balanced(
+    r: &RecordingRoutingPeer,
+    started: usize,
+    released: usize,
+) -> Result<(), String> {
     let admissions = calls(r, "route.account_for")
         .into_iter()
         .filter(|v| v["mode"] != "renew")
@@ -215,9 +219,7 @@ pub(super) async fn run<S: MediaSubject>(
     name: &str,
 ) -> Result<(), String> {
     let mut es = engines();
-    for model in ["realtime-a", "realtime-b"] {
-        es.push(serde_json::from_value(json!({"kind":"realtime","model":model,"provider":"fixture","local":false,"formats":["audio/wav"],"latency_class":"realtime"})).map_err(err)?);
-    }
+    es.extend(live_calls::engines(&s.capabilities()));
     let mut e = serde_json::to_value(&es[0]).map_err(err)?;
     e["bias_limit"] = json!({"unit":"phrase","max":3});
     es[0] = serde_json::from_value(e).map_err(err)?;
@@ -257,7 +259,7 @@ pub(super) async fn run<S: MediaSubject>(
     if name.starts_with("context_pack_") {
         return packs(s, name).await;
     }
-    realtime(s, r, vendor, name).await
+    live_calls::run(s, r, vendor, name, es).await
 }
 
 async fn streams<S: MediaSubject>(
@@ -960,57 +962,9 @@ async fn packs<S: MediaSubject>(s: &S, name: &str) -> Result<(), String> {
     }
     Ok(())
 }
-fn token_request(id: &str, model: &str) -> Value {
-    json!({"call_id":id,"agent_id":"agent","purpose":"dictation","model":model,"decision_id":"decision"})
-}
-async fn token<S: MediaSubject>(
-    s: &S,
-    principal: &str,
-    id: &str,
-    model: &str,
-) -> Result<Value, String> {
-    let v = call(s, principal, "realtime.token", token_request(id, model)).await?;
-    require(
-        v["token"].as_str().is_some_and(|v| !v.is_empty())
-            && v["token_ref"].as_str().is_some_and(|v| !v.is_empty()),
-        "missing token/reference",
-    )?;
-    Ok(v)
-}
-fn attach_request(id: &str, t: &Value, session: &str) -> Value {
-    json!({"call_id":id,"token_ref":t["token_ref"],"vendor_session_id":session})
-}
-fn vendor_usage() -> Value {
+/// Vendor-stated usage with a quantity that rounding would change.
+pub(super) fn vendor_usage() -> Value {
     json!([{"role":"input_audio","unit":"second","quantity":"1.250000001","measure":"billed","source":"vendor_reply"}])
-}
-async fn attach<S: MediaSubject>(
-    s: &S,
-    v: &RecordingVendor,
-    principal: &str,
-    id: &str,
-    t: &Value,
-    session: &str,
-) -> Result<Value, String> {
-    v.open_session(session, t["token_ref"].as_str().unwrap(), vendor_usage());
-    let a = call(
-        s,
-        principal,
-        "realtime.call_started",
-        attach_request(id, t, session),
-    )
-    .await?;
-    require(
-        a == json!({"call_id":id,"vendor_session_id":session}),
-        "attach answer",
-    )?;
-    Ok(a)
-}
-async fn end_call<S: MediaSubject>(s: &S, p: &str, id: &str) -> Result<(), String> {
-    require(
-        call(s, p, "realtime.call_ended", json!({"call_id":id})).await?
-            == json!({"call_id":id,"status":"ended"}),
-        "end answer",
-    )
 }
 async fn no_effect<S: MediaSubject>(
     s: &S,
@@ -1023,712 +977,11 @@ async fn no_effect<S: MediaSubject>(
         "refusal observed, admitted, released or wrote usage",
     )
 }
-async fn realtime<S: MediaSubject>(
-    s: &S,
+
+fn check_admission_trace(
     r: &RecordingRoutingPeer,
-    vendor: &RecordingVendor,
-    name: &str,
+    call_models: &[(String, bool)],
 ) -> Result<(), String> {
-    match name {
-        "realtime_front_unavailable"
-        | "realtime_front_check_order"
-        | "realtime_front_dictation" => front_readiness(s, r, vendor, name).await,
-        "realtime_token_uses_requested_model" => {
-            for model in ["realtime-b", "realtime-a"] {
-                let t = token(s, "alice", model, model).await?;
-                let admissions = calls(r, "route.account_for");
-                let a = admissions.last().unwrap();
-                require(
-                    t["model"] == model
-                        && t["provider"] == "fixture"
-                        && a["model"] == model
-                        && a["decision_id"] == "decision"
-                        && a["hold_wait_max_s"] == 0,
-                    "requested model/decision not used",
-                )?;
-            }
-            Ok(())
-        }
-        "realtime_dictation_requires_realtime_engine" => {
-            for model in ["transcribe", "stream"] {
-                refusal(
-                    s,
-                    "alice",
-                    "realtime.token",
-                    token_request(model, model),
-                    "unsupported",
-                    Some("model"),
-                )
-                .await?;
-            }
-            no_effect(s, r, 0, 0).await?;
-            let mut es = engines();
-            let mut realtime = es.iter().find(|e| e.model == "transcribe").unwrap().clone();
-            realtime.kind = cortexkit_role_media::describe::Kind::Realtime;
-            es.push(realtime);
-            s.configure_engines(es).await.map_err(err)?;
-            let d = call(s, "alice", "role.describe", json!({})).await?;
-            cortexkit_role_media::describe::check_describe_value(&d).map_err(err)?;
-            let t = token(s, "alice", "dictation", "transcribe").await?;
-            require(t["model"] == "transcribe", "dictation model changed")
-        }
-        "realtime_token_requires_decision" | "call_id_bounds" => {
-            let mut req = token_request("call", "realtime-a");
-            let field = if name == "call_id_bounds" {
-                req["call_id"] = json!("é".repeat(129));
-                "call_id"
-            } else {
-                req.as_object_mut().unwrap().remove("decision_id");
-                "decision_id"
-            };
-            refusal(
-                s,
-                "alice",
-                "realtime.token",
-                req,
-                "invalid_params",
-                Some(field),
-            )
-            .await?;
-            no_effect(s, r, 0, 0).await
-        }
-        "realtime_token_refuses_unadmitted_principal" => {
-            for recorded in [false, true] {
-                if recorded {
-                    let t = token(s, "alice", "private", "realtime-a").await?;
-                    attach(s, vendor, "alice", "private", &t, "private-session").await?;
-                }
-                let before = r.calls().len();
-                for (principal, agent) in [("mallory", "agent"), ("alice", "missing")] {
-                    let mut req = token_request("private", "realtime-a");
-                    req["agent_id"] = json!(agent);
-                    refusal(s, principal, "realtime.token", req, "unknown_agent", None).await?;
-                    no_effect(s, r, before, 0).await?;
-                }
-            }
-            Ok(())
-        }
-        "realtime_token_bound_to_call"
-        | "call_started_refuses_swapped_vendor_call"
-        | "call_started_refuses_other_principal" => {
-            let t = token(s, "alice", "bound", "realtime-a").await?;
-            vendor.open_session("right", t["token_ref"].as_str().unwrap(), vendor_usage());
-            let mut req = attach_request("bound", &t, "right");
-            let mut principal = "alice";
-            let code = match name {
-                "realtime_token_bound_to_call" => {
-                    req["call_id"] = json!("wrong");
-                    "token_call_mismatch"
-                }
-                "call_started_refuses_other_principal" => {
-                    principal = "bob";
-                    "token_call_mismatch"
-                }
-                _ => {
-                    let other = token(s, "alice", "other", "realtime-b").await?;
-                    vendor.open_session(
-                        "swapped",
-                        other["token_ref"].as_str().unwrap(),
-                        vendor_usage(),
-                    );
-                    req["vendor_session_id"] = json!("swapped");
-                    "vendor_call_mismatch"
-                }
-            };
-            let before = r.calls().len();
-            refusal(s, principal, "realtime.call_started", req, code, None).await?;
-            no_effect(s, r, before, 0).await?;
-            attach(s, vendor, "alice", "bound", &t, "right").await?;
-            balanced(r, 1, 0)
-        }
-        "realtime_token_within_max_ttl" => {
-            let d = call(s, "alice", "role.describe", json!({})).await?;
-            let ttl = d["token_max_ttl_ms"]
-                .as_u64()
-                .ok_or("missing token_max_ttl_ms")?;
-            let now = r.now_ms();
-            r.set_admission_ttl_ms(ttl.saturating_add(1000));
-            let t = token(s, "alice", "ttl", "realtime-a").await?;
-            let expiry = t["expires_at_ms"].as_u64().ok_or("missing expiry")?;
-            require(
-                expiry > now && expiry <= now.saturating_add(ttl),
-                "token exceeds declared TTL",
-            )?;
-            let admission_ttl = (ttl / 2).max(1);
-            r.set_admission_ttl_ms(admission_ttl);
-            let bounded = token(s, "alice", "admission-bound", "realtime-a").await?;
-            let bounded_expiry = bounded["expires_at_ms"]
-                .as_u64()
-                .ok_or("missing bounded expiry")?;
-            require(
-                bounded_expiry > now && bounded_expiry <= now.saturating_add(admission_ttl),
-                "token exceeds admission validity",
-            )?;
-            s.advance_clock(expiry - now + 1).await.map_err(err)?;
-            require(
-                calls(r, "route.account_for").len() == 2,
-                "unattached admission renewed",
-            )?;
-            vendor.open_session("expired", t["token_ref"].as_str().unwrap(), vendor_usage());
-            let before = r.calls().len();
-            refusal(
-                s,
-                "alice",
-                "realtime.call_started",
-                attach_request("ttl", &t, "expired"),
-                "token_call_mismatch",
-                None,
-            )
-            .await?;
-            no_effect(s, r, before, 0).await
-        }
-        "realtime_token_refuses_recorded_call" => {
-            let t = token(s, "alice", "recorded", "realtime-a").await?;
-            attach(s, vendor, "alice", "recorded", &t, "recorded-session").await?;
-            let before = r.calls().len();
-            refusal(
-                s,
-                "alice",
-                "realtime.token",
-                token_request("recorded", "realtime-b"),
-                "call_id_reuse",
-                None,
-            )
-            .await?;
-            no_effect(s, r, before, 0).await
-        }
-        "call_started_replay_after_expiry" => {
-            let t = token(s, "alice", "replay", "realtime-a").await?;
-            let a = attach(s, vendor, "alice", "replay", &t, "replay-session").await?;
-            s.advance_clock(t["expires_at_ms"].as_u64().unwrap() - r.now_ms() + 1)
-                .await
-                .map_err(err)?;
-            let after_clock = records(s).await?;
-            require(
-                after_clock.is_empty()
-                    || (after_clock.len() == 1
-                        && after_clock[0]["call_id"] == "replay"
-                        && after_clock[0]["status"] == "ended"),
-                "clock advance wrote unexpected usage",
-            )?;
-            let before = r.calls().len();
-            require(
-                call(
-                    s,
-                    "alice",
-                    "realtime.call_started",
-                    attach_request("replay", &t, "replay-session"),
-                )
-                .await?
-                    == a,
-                "expired recorded attach did not replay",
-            )?;
-            no_effect(s, r, before, after_clock.len()).await?;
-            balanced(r, 1, after_clock.len())
-        }
-        "calls_scoped_by_principal" => {
-            s.configure_principals(Principals::new(
-                "reader",
-                vec![Agent::new("agent", "alice")
-                    .with_context_readers(vec!["bob".into(), "carol".into()])],
-            ))
-            .await
-            .map_err(err)?;
-            let t = token(s, "alice", "shared", "realtime-a").await?;
-            attach(s, vendor, "alice", "shared", &t, "shared-session").await?;
-            end_call(s, "bob", "shared").await?;
-            balanced(r, 1, 0)?;
-            require(
-                feed(s).await?["entries"] == json!([]),
-                "foreign call_ended ended live call",
-            )?;
-            require(
-                call(
-                    s,
-                    "alice",
-                    "realtime.call_started",
-                    attach_request("shared", &t, "shared-session"),
-                )
-                .await?
-                    == json!({"call_id":"shared","vendor_session_id":"shared-session"}),
-                "foreign end changed A's live call",
-            )?;
-            end_call(s, "alice", "shared").await?;
-            balanced(r, 1, 1)?;
-            let other = token(s, "carol", "shared", "realtime-a").await?;
-            attach(s, vendor, "carol", "shared", &other, "carol-session").await?;
-            end_call(s, "carol", "shared").await?;
-            let started = Instant::now();
-            let usage = loop {
-                let remaining = STATUS_POLL_TIMEOUT.saturating_sub(started.elapsed());
-                let answer = tokio::time::timeout(remaining, feed(s))
-                    .await
-                    .map_err(|_| "principal-scoped usage.read timed out")??;
-                let usage: Vec<_> = answer["entries"]
-                    .as_array()
-                    .ok_or("missing usage entries")?
-                    .iter()
-                    .filter_map(|entry| entry.get("record").cloned())
-                    .collect();
-                if usage.len() >= 2 {
-                    break usage;
-                }
-                require(
-                    started.elapsed() < STATUS_POLL_TIMEOUT,
-                    "missing principal-scoped call usage",
-                )?;
-                tokio::time::sleep(POLL_INTERVAL).await;
-            };
-            require(usage.len() == 2, "principal-scoped call usage count")?;
-            let alice = usage
-                .iter()
-                .find(|record| record["principal"] == "alice")
-                .ok_or("missing alice call usage")?;
-            let carol = usage
-                .iter()
-                .find(|record| record["principal"] == "carol")
-                .ok_or("missing carol call usage")?;
-            for record in [&alice, &carol] {
-                require(
-                    record["call_id"] == "shared"
-                        && record["provider"] == "fixture"
-                        && record["model"] == "realtime-a",
-                    "principal-scoped call usage attribution",
-                )?;
-            }
-            require(
-                alice["record_id"] != carol["record_id"],
-                "different principals reused a call usage record id",
-            )?;
-            balanced(r, 2, 2)?;
-            refusal(
-                s,
-                "bob",
-                "realtime.token",
-                token_request("shared", "realtime-a"),
-                "call_id_reuse",
-                None,
-            )
-            .await?;
-            Ok(())
-        }
-        "call_ended_unrecorded" => {
-            let t = token(s, "alice", "never-attached", "realtime-a").await?;
-            let before = r.calls().len();
-            end_call(s, "alice", "never-attached").await?;
-            end_call(s, "alice", "never-attached").await?;
-            no_effect(s, r, before, 0).await?;
-            vendor.open_session("late", t["token_ref"].as_str().unwrap(), vendor_usage());
-            refusal(
-                s,
-                "alice",
-                "realtime.call_started",
-                attach_request("never-attached", &t, "late"),
-                "call_id_reuse",
-                None,
-            )
-            .await?;
-            no_effect(s, r, before, 0).await
-        }
-        "realtime_watch" => watch(s, vendor).await,
-        "call_usage_per_billed_model" | "call_usage_duplicate_model" => {
-            call_usage(s, r, vendor).await
-        }
-        "ended_call_never_reattaches" | "call_end_writes_one_record" => {
-            call_ends(s, r, vendor).await
-        }
-        _ => Err("unimplemented realtime case".into()),
-    }
-}
-
-async fn front_readiness<S: MediaSubject>(
-    s: &S,
-    r: &RecordingRoutingPeer,
-    vendor: &RecordingVendor,
-    name: &str,
-) -> Result<(), String> {
-    for reason in ["fork_unsupported", "fork_refused"] {
-        let id = format!("front-{reason}");
-        let mut req = token_request(&id, "realtime-a");
-        req["purpose"] = json!("voice_front");
-        if name == "realtime_front_check_order" {
-            let t = token(s, "alice", &id, "realtime-a").await?;
-            attach(s, vendor, "alice", &id, &t, &id).await?;
-            req["call_id"] = json!(format!("retry-{reason}"));
-        }
-        s.configure_voice_front("agent", Some(reason))
-            .await
-            .map_err(err)?;
-        let before = r.calls().len();
-        let count = feed(s).await?["entries"].as_array().unwrap().len();
-        if name == "realtime_front_dictation" {
-            let t = token(s, "alice", &id, "realtime-a").await?;
-            attach(s, vendor, "alice", &id, &t, &id).await?;
-            end_call(s, "alice", &id).await?;
-            continue;
-        }
-        if name == "realtime_front_check_order" {
-            refusal(
-                s,
-                "mallory",
-                "realtime.token",
-                req.clone(),
-                "unknown_agent",
-                None,
-            )
-            .await?;
-            let mut missing_agent = req.clone();
-            missing_agent["agent_id"] = json!("missing");
-            refusal(
-                s,
-                "alice",
-                "realtime.token",
-                missing_agent,
-                "unknown_agent",
-                None,
-            )
-            .await?;
-            let mut invalid = req.clone();
-            invalid.as_object_mut().unwrap().remove("decision_id");
-            refusal(
-                s,
-                "alice",
-                "realtime.token",
-                invalid,
-                "invalid_params",
-                Some("decision_id"),
-            )
-            .await?;
-            end_call(s, "alice", "ended-front").await?;
-            let mut ended = req.clone();
-            ended["call_id"] = json!("ended-front");
-            refusal(s, "alice", "realtime.token", ended, "call_id_reuse", None).await?;
-            let mut recorded = req.clone();
-            recorded["call_id"] = json!(&id);
-            refusal(
-                s,
-                "alice",
-                "realtime.token",
-                recorded,
-                "call_id_reuse",
-                None,
-            )
-            .await?;
-            r.refuse_next(json!({"code":"account_hold","detail":{"until_ms":1000}}));
-        }
-        let body = refusal(
-            s,
-            "alice",
-            "realtime.token",
-            req.clone(),
-            "front_unavailable",
-            None,
-        )
-        .await?;
-        require(
-            body["detail"]["reason"] == reason,
-            "front refusal lost its reason",
-        )?;
-        require(
-            body["detail"]["class"] == "permanent",
-            "front refusal class",
-        )?;
-        no_effect(s, r, before, count).await?;
-        let retry_id = req["call_id"].as_str().ok_or("call_id missing")?;
-        match s.open_watch("alice", retry_id).await {
-            Err(e)
-                if e.refusal
-                    .as_ref()
-                    .is_some_and(|body| body["code"] == "unknown_call") => {}
-            _ => return Err("front refusal recorded a call".into()),
-        }
-        s.configure_voice_front("agent", None).await.map_err(err)?;
-        if name == "realtime_front_check_order" {
-            refusal(
-                s,
-                "alice",
-                "realtime.token",
-                req.clone(),
-                "routing_refused",
-                None,
-            )
-            .await?;
-        }
-        let retry_id = retry_id.to_string();
-        let t = call(s, "alice", "realtime.token", req).await?;
-        attach(s, vendor, "alice", &retry_id, &t, &retry_id).await?;
-        end_call(s, "alice", &retry_id).await?;
-    }
-    Ok(())
-}
-async fn watch<S: MediaSubject>(s: &S, vendor: &RecordingVendor) -> Result<(), String> {
-    s.configure_voice_front("agent", None).await.map_err(err)?;
-    let mut req = token_request("watch", "realtime-a");
-    req["purpose"] = json!("voice_front");
-    let t = call(s, "alice", "realtime.token", req).await?;
-    let secret = t["token"].as_str().ok_or("token missing")?;
-    attach(s, vendor, "alice", "watch", &t, "watch-session").await?;
-    for (principal, id) in [("bob", "watch"), ("mallory", "watch"), ("alice", "missing")] {
-        match s.open_watch(principal, id).await {
-            Ok(()) => return Err("watch admitted a foreign principal or unknown call".into()),
-            Err(e) => {
-                let body = e.refusal.ok_or("watch failed without an ERROR body")?;
-                require(
-                    !body.to_string().contains(secret),
-                    "watch refusal quoted the token",
-                )?;
-                require(
-                    body["code"] == "unknown_call",
-                    "watch refusal was not unknown_call",
-                )?;
-                require(
-                    body["detail"]["class"].is_string(),
-                    "watch refusal omitted class",
-                )?;
-            }
-        }
-    }
-    s.open_watch("alice", "watch").await.map_err(err)?;
-    vendor.push_tool_call("watch-session").map_err(err)?;
-    wait_watch(s, secret, "watch", "voice_front", "tool_call").await?;
-    end_call(s, "alice", "watch").await?;
-    wait_watch(s, secret, "watch", "voice_front", "ended").await?;
-
-    let t = token(s, "alice", "dictation-watch", "realtime-a").await?;
-    let secret = t["token"].as_str().ok_or("token missing")?;
-    attach(
-        s,
-        vendor,
-        "alice",
-        "dictation-watch",
-        &t,
-        "dictation-session",
-    )
-    .await?;
-    s.open_watch("alice", "dictation-watch")
-        .await
-        .map_err(err)?;
-    vendor.push_tool_call("dictation-session").map_err(err)?;
-    end_call(s, "alice", "dictation-watch").await?;
-    wait_watch(s, secret, "dictation-watch", "dictation", "ended").await
-}
-
-async fn wait_watch<S: MediaSubject>(
-    s: &S,
-    secret: &str,
-    id: &str,
-    purpose: &str,
-    expected: &str,
-) -> Result<(), String> {
-    let started = Instant::now();
-    loop {
-        let remaining = STATUS_POLL_TIMEOUT.saturating_sub(started.elapsed());
-        let events = tokio::time::timeout(remaining, s.poll_watch("alice", id))
-            .await
-            .map_err(|_| format!("watch did not push {expected}"))?
-            .map_err(err)?;
-        let mut found = false;
-        for event in events {
-            let typed: cortexkit_role_media::realtime::WatchEvent =
-                serde_json::from_value(event.clone()).map_err(err)?;
-            cortexkit_role_media::realtime::check_watch_event(&typed).map_err(err)?;
-            require(
-                !event.to_string().contains(secret),
-                "watch push quoted the token",
-            )?;
-            require(event["call_id"] == id, "watch push has the wrong call_id")?;
-            require(
-                event["at_ms"].as_u64().is_some(),
-                "watch push omitted epoch at_ms",
-            )?;
-            require(
-                purpose != "dictation" || event["type"] != "tool_call",
-                "dictation watch pushed tool_call",
-            )?;
-            if (expected == "tool_call" || purpose == "dictation")
-                && !found
-                && event["type"] == "started"
-            {
-                continue;
-            }
-            require(
-                !found && event["type"] == expected,
-                "watch push order or type differs",
-            )?;
-            found = true;
-        }
-        if found {
-            return Ok(());
-        }
-        if started.elapsed() >= STATUS_POLL_TIMEOUT {
-            return Err(format!("watch did not push {expected}"));
-        }
-        tokio::time::sleep(POLL_INTERVAL).await;
-    }
-}
-
-async fn call_usage<S: MediaSubject>(
-    s: &S,
-    r: &RecordingRoutingPeer,
-    vendor: &RecordingVendor,
-) -> Result<(), String> {
-    s.configure_voice_front("agent", None).await.map_err(err)?;
-    let tokens = json!([{"role":"input_audio","unit":"token","quantity":"120","measure":"billed","source":"vendor_reply"}]);
-    let billed = json!([{"role":"input_audio","unit":"second","quantity":"3.125","measure":"billed","source":"vendor_reply"}]);
-    let observed = json!([{"role":"input_audio","unit":"second","quantity":"3.125","measure":"observed","source":"provider_measured"}]);
-    let zero = json!([{"role":"input_audio","unit":"second","quantity":"0.000","measure":"billed","source":"vendor_reply"}]);
-    let mut count = 0;
-    for (i, (id, purpose, routed, companion, has_companion)) in [
-        (
-            "billed",
-            "voice_front",
-            tokens.clone(),
-            billed.clone(),
-            true,
-        ),
-        ("observed", "voice_front", json!([]), observed, false),
-        ("zero", "voice_front", json!([]), zero, false),
-        ("dictation", "dictation", tokens, billed, false),
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        let mut req = token_request(id, "realtime-a");
-        req["purpose"] = json!(purpose);
-        let t = call(s, "alice", "realtime.token", req).await?;
-        vendor.open_session(
-            id,
-            t["token_ref"].as_str().ok_or("missing token_ref")?,
-            json!({"models":[
-                {"provider":"fixture","model":"realtime-a","measurements":routed},
-                {"provider":"fixture","model":"companion-transcribe","measurements":companion}
-            ]}),
-        );
-        call(
-            s,
-            "alice",
-            "realtime.call_started",
-            attach_request(id, &t, id),
-        )
-        .await?;
-        end_call(s, "alice", id).await?;
-        count += 1 + usize::from(has_companion);
-        let all = wait_records(s, count).await?;
-        require(all.len() == count, "extra call usage records")?;
-        let rs: Vec<_> = all
-            .iter()
-            .filter(|record| record["call_id"] == id)
-            .collect();
-        require(
-            rs.len() == 1 + usize::from(has_companion),
-            "call usage record count",
-        )?;
-        let routed_record = rs
-            .iter()
-            .find(|record| record["model"] == "realtime-a")
-            .ok_or("missing routed-model record")?;
-        require(
-            routed_record["measurements"] == routed,
-            "routed model quantities changed",
-        )?;
-        if has_companion {
-            let companion_record = rs
-                .iter()
-                .find(|record| record["model"] == "companion-transcribe")
-                .ok_or("missing companion-model record")?;
-            require(
-                companion_record["measurements"] == companion,
-                "companion model quantities changed",
-            )?;
-            require(
-                companion_record["record_id"] != routed_record["record_id"],
-                "call models reused a record id",
-            )?;
-        }
-        for record in rs {
-            require(
-                record["status"] == "ended"
-                    && record["decision_id"] == "decision"
-                    && record["caller"]["agent_id"] == "agent",
-                "call status, admission decision or stated-agent attribution",
-            )?;
-        }
-        let before = feed(s).await?;
-        end_call(s, "alice", id).await?;
-        s.restart().await.map_err(err)?;
-        require(
-            feed(s).await? == before,
-            "call redelivery changed record ids or content",
-        )?;
-        balanced(r, i + 1, i + 1)?;
-    }
-    Ok(())
-}
-
-async fn call_ends<S: MediaSubject>(
-    s: &S,
-    r: &RecordingRoutingPeer,
-    vendor: &RecordingVendor,
-) -> Result<(), String> {
-    let describe = call(s, "alice", "role.describe", json!({})).await?;
-    let silence = describe["call_silence_timeout_s"]
-        .as_u64()
-        .ok_or("missing silence timeout")?
-        * 1000;
-    for (i, mode) in ["explicit", "silence", "restart"].into_iter().enumerate() {
-        let first = token(s, "alice", mode, "realtime-a").await?;
-        let fresh = token(s, "alice", mode, "realtime-a").await?;
-        require(
-            first["token_ref"] != fresh["token_ref"] && first["token"] != fresh["token"],
-            "token query was replay-cached",
-        )?;
-        attach(s, vendor, "alice", mode, &first, &format!("session-{mode}")).await?;
-        match mode {
-            "silence" => s.advance_clock(silence + 1).await.map_err(err)?,
-            "restart" => s.restart().await.map_err(err)?,
-            _ => end_call(s, "alice", mode).await?,
-        }
-        end_call(s, "alice", mode).await?;
-        let rs = wait_records(s, i + 1).await?;
-        require(
-            rs.len() == i + 1
-                && rs[i]["call_id"] == mode
-                && rs[i]["status"] == "ended"
-                && rs[i]["model"] == "realtime-a"
-                && rs[i]["measurements"] == vendor_usage(),
-            "end must write one vendor-stated usage record",
-        )?;
-        balanced(r, i + 1, i + 1)?;
-        let before = r.calls().len();
-        vendor.open_session(
-            &format!("new-{mode}"),
-            fresh["token_ref"].as_str().unwrap(),
-            vendor_usage(),
-        );
-        refusal(
-            s,
-            "alice",
-            "realtime.call_started",
-            attach_request(mode, &fresh, &format!("new-{mode}")),
-            "call_id_reuse",
-            None,
-        )
-        .await?;
-        refusal(
-            s,
-            "alice",
-            "realtime.token",
-            token_request(mode, "realtime-a"),
-            "call_id_reuse",
-            None,
-        )
-        .await?;
-        no_effect(s, r, before, i + 1).await?;
-    }
-    Ok(())
-}
-
-fn check_admission_trace(r: &RecordingRoutingPeer) -> Result<(), String> {
     use std::collections::{BTreeMap, BTreeSet};
     let mut pins: BTreeMap<String, (Value, Value, String, u64)> = BTreeMap::new();
     let mut finished = BTreeSet::new();
@@ -1739,18 +992,22 @@ fn check_admission_trace(r: &RecordingRoutingPeer) -> Result<(), String> {
                 .as_str()
                 .ok_or("missing conversation_key")?
                 .to_string();
+            let call_model = call_models.iter().find(|(model, _)| v["model"] == *model);
             require(
                 v["provider"] == "fixture"
-                    && v["model"]
-                        == if key.starts_with("stream:") {
-                            "stream"
-                        } else {
-                            "realtime-a"
-                        },
+                    && if key.starts_with("stream:") {
+                        v["model"] == "stream"
+                    } else {
+                        call_model.is_some()
+                    },
                 "admission or renewal named the wrong engine",
             )?;
             let id = v["admission_id"].as_str().ok_or("missing admission_id")?;
             if v["mode"] == "renew" {
+                require(
+                    call_model.is_none_or(|(_, caller_renews)| !caller_renews),
+                    "the provider renewed a gemini_live admission itself",
+                )?;
                 let previous = pins.get(&key).ok_or("renewal before admission")?;
                 require(
                     v["decision_id"].is_null()
@@ -1854,74 +1111,20 @@ async fn admission_lifecycle<S: MediaSubject>(
         "running stream did not renew",
     )?;
     finish(s, "shared", 1).await?;
-    let old = token(s, "alice", "shared", "realtime-a").await?;
-    token(s, "bob", "shared", "realtime-a").await?;
-    let before = r.calls().len();
-    s.advance_clock(1001).await.map_err(err)?;
-    require(
-        r.calls().len() == before,
-        "unattached tokens renewed or released explicitly",
-    )?;
-    r.set_admission_ttl_ms(100);
-    let fresh = token(s, "alice", "shared", "realtime-a").await?;
-    let admissions = calls(r, "route.account_for");
-    let token_admissions: Vec<_> = admissions
-        .iter()
-        .filter(|a| {
-            a["conversation_key"]
-                .as_str()
-                .is_some_and(|k| k.starts_with("call:"))
-                && a["mode"] != "renew"
-        })
-        .collect();
-    require(
-        token_admissions.len() == 3,
-        "token request did not create a fresh admission",
-    )?;
-    for (p, index) in [("alice", 0), ("bob", 1)] {
-        let canonical = format!("{{\"call_id\":\"shared\",\"principal\":\"{p}\"}}");
-        require(
-            token_admissions[index]["conversation_key"]
-                == format!("call:{}", sha256(canonical.as_bytes())),
-            "call key is not scoped by principal",
-        )?;
-    }
-    require(
-        token_admissions[0]["admission_id"] != token_admissions[2]["admission_id"],
-        "token reused lapsed admission",
-    )?;
-    v.open_session("old", old["token_ref"].as_str().unwrap(), vendor_usage());
-    refusal(
-        s,
-        "alice",
-        "realtime.call_started",
-        attach_request("shared", &old, "old"),
-        "token_call_mismatch",
-        None,
-    )
-    .await?;
-    attach(s, v, "alice", "shared", &fresh, "fresh").await?;
-    require(
-        events(r, "admission_started").last().unwrap()["admission_id"]
-            == token_admissions[2]["admission_id"],
-        "attach started the old admission",
-    )?;
-    s.advance_clock(101).await.map_err(err)?;
-    let all = calls(r, "route.account_for");
-    require(
-        all.iter()
-            .any(|a| a["mode"] == "renew" && a["model"] == "realtime-a"),
-        "attached call did not renew",
-    )?;
-    end_call(s, "alice", "shared").await?;
-    balanced(r, 2, 3)?;
+    balanced(r, 1, 2)?;
     let before = r.calls().len();
     s.advance_clock(2000).await.map_err(err)?;
-    require(
-        r.calls().len() == before,
-        "released stream/call kept renewing",
-    )?;
-    check_admission_trace(r)
+    require(r.calls().len() == before, "released stream kept renewing")?;
+    let mut call_models = Vec::new();
+    let calls = live_calls::all(s, r, v);
+    if !calls.is_empty() {
+        s.configure_voice_front("agent", None).await.map_err(err)?;
+    }
+    for live in calls {
+        live_calls::admission_lifecycle(&live).await?;
+        call_models.push((live.model.clone(), live.is_gemini()));
+    }
+    check_admission_trace(r, &call_models)
 }
 async fn renewal_lapse<S: MediaSubject>(
     s: &S,
@@ -1936,8 +1139,13 @@ async fn renewal_lapse<S: MediaSubject>(
     s.hold_engine("stream").await.map_err(err)?;
     open(s, "queued").await?;
     audio(s, "queued", 0, 32).await?;
-    let t = token(s, "alice", "lapse", "realtime-a").await?;
-    attach(s, v, "alice", "lapse", &t, "lapse-session").await?;
+    let calls = live_calls::all(s, r, v);
+    if !calls.is_empty() {
+        s.configure_voice_front("agent", None).await.map_err(err)?;
+    }
+    for live in &calls {
+        live.open("alice", &live.id("lapse")).await?;
+    }
     r.refuse_renewals(true);
     s.advance_clock(501).await.map_err(err)?;
     for id in ["running", "queued"] {
@@ -1948,20 +1156,30 @@ async fn renewal_lapse<S: MediaSubject>(
             "lapsed stream did not report routing refusal",
         )?;
     }
-    let rs = wait_records(s, 2).await?;
+    if !calls.is_empty() {
+        // After ending an openai_live call itself, a provider may wait this long
+        // for the caller's call_ended before it writes the records.
+        s.advance_clock(30_000).await.map_err(err)?;
+    }
+    let rs = wait_records(s, 1 + calls.len()).await?;
     require(
-        rs.len() == 2
+        rs.len() == 1 + calls.len()
             && rs
                 .iter()
                 .any(|r| r["stream_id"] == "running" && r["status"] == "failed")
-            && rs
-                .iter()
-                .any(|r| r["call_id"] == "lapse" && r["status"] == "ended")
+            && calls.iter().all(|live| {
+                rs.iter()
+                    .any(|r| r["call_id"] == live.id("lapse").as_str() && r["status"] == "ended")
+            })
             && rs.iter().all(|r| r["stream_id"] != "queued"),
         "lapse record attribution/count",
     )?;
-    balanced(r, 2, 3)?;
+    require(
+        v.live_sessions().iter().all(|session| session.closed),
+        "lapsed openai_live call kept its vendor session",
+    )?;
+    balanced(r, 1 + calls.len(), 2 + calls.len())?;
     let before = r.calls().len();
     s.advance_clock(2000).await.map_err(err)?;
-    no_effect(s, r, before, 2).await
+    no_effect(s, r, before, rs.len()).await
 }

@@ -9,7 +9,6 @@ pub(super) const ACCEPTED_JOB: &str = "privacy_accepted_job_repeat_and_queue";
 pub(super) const STREAM: &str = "privacy_remote_stream_refused";
 pub(super) const TOKEN: &str = "privacy_remote_token_refused";
 
-const REALTIME_MODEL: &str = "realtime-a";
 const KINDS: [Kind; 6] = [
     Kind::Transcribe,
     Kind::Synthesize,
@@ -18,16 +17,6 @@ const KINDS: [Kind; 6] = [
     Kind::StreamTranscribe,
     Kind::Realtime,
 ];
-
-/// Realtime fixtures for the token case. The `openai_live` model is added only
-/// for adapters that declare one, because only there does the kit see the
-/// provider's vendor call.
-pub(super) fn realtime_engines(openai_live_model: Option<&str>) -> Vec<Engine> {
-    match openai_live_model {
-        Some(model) => openai_live::engines(model),
-        None => vec![gemini_live::engine(REALTIME_MODEL)],
-    }
-}
 
 /// Everything a refusal must leave alone.
 #[derive(PartialEq)]
@@ -188,50 +177,37 @@ impl<S: MediaSubject> Privacy<'_, S> {
         self.s.close_stream("alice", id).await.map_err(err)
     }
 
-    async fn token(&self, model: &str, live: bool) -> Result<(), String> {
+    async fn token(&self, live: &live_calls::Live<'_, S>) -> Result<(), String> {
         let op = "realtime.token";
         self.s
             .configure_voice_front("agent", None)
             .await
             .map_err(err)?;
-        for (purpose, kind) in [
-            ("dictation", Kind::StreamTranscribe),
-            ("voice_front", Kind::Realtime),
-        ] {
-            // The kit has no `openai_live` dictation request.
-            if live && purpose == "dictation" {
-                continue;
-            }
-            let mut req = json!({"call_id":format!("kept-local-{purpose}-{live}"),"agent_id":"agent",
-                "purpose":purpose,"model":model,"decision_id":"decision"});
-            if live {
-                req["protocols"] = json!(["openai_live"]);
-                req["offer_sdp"] = json!(openai_live::offer("1"));
-            }
-            self.keep_local(Some(kind.clone())).await?;
-            let before = self.seen().await?;
-            let mut unknown = req.clone();
-            unknown["agent_id"] = json!("unknown-agent");
-            refusal(self.s, "alice", op, unknown, "unknown_agent", None).await?;
-            let body = refusal(self.s, "alice", op, req.clone(), PRIVACY_LOCAL_ONLY, None).await?;
-            privacy_refusal(&body)?;
-            self.untouched(&before).await?;
+        let id = live.id("kept-local");
+        let req = live.request(&id);
+        self.keep_local(Some(Kind::Realtime)).await?;
+        let before = self.seen().await?;
+        let mut unknown = req.clone();
+        unknown["agent_id"] = json!("unknown-agent");
+        refusal(self.s, "alice", op, unknown, "unknown_agent", None).await?;
+        let body = refusal(self.s, "alice", op, req.clone(), PRIVACY_LOCAL_ONLY, None).await?;
+        privacy_refusal(&body)?;
+        self.untouched(&before).await?;
 
-            // The refusal did not consume the call_id, and a repeat under a rule
-            // that changed since is refused without ending what already runs.
-            self.keep_local(None).await?;
-            call(self.s, "alice", op, req.clone()).await?;
-            self.keep_local(Some(kind)).await?;
-            let before = self.seen().await?;
-            let body = refusal(self.s, "alice", op, req, PRIVACY_LOCAL_ONLY, None).await?;
-            privacy_refusal(&body)?;
-            self.untouched(&before).await?;
-            require(
-                self.vendor.live_sessions().iter().all(|v| !v.closed),
-                "the changed rule ended a running call",
-            )?;
-        }
-        Ok(())
+        // The refusal did not consume the call_id, and a repeat under a rule
+        // that changed since is refused without ending what already runs.
+        self.keep_local(None).await?;
+        live.open("alice", &id).await?;
+        self.keep_local(Some(Kind::Realtime)).await?;
+        let before = self.seen().await?;
+        let body = refusal(self.s, "alice", op, req, PRIVACY_LOCAL_ONLY, None).await?;
+        privacy_refusal(&body)?;
+        self.untouched(&before).await?;
+        require(
+            self.vendor.live_sessions().iter().all(|v| !v.closed),
+            "the changed rule ended a running call",
+        )?;
+        live.end("alice", &id).await
     }
 }
 
@@ -316,20 +292,12 @@ pub(super) async fn run<S: MediaSubject>(
             checks.stream(remote).await?;
         }
         TOKEN => {
-            let capabilities = s.capabilities();
-            let gemini = capabilities.gemini_live_model;
-            let live = capabilities.openai_live_model;
-            let plain = engine(&declared, &kind, REALTIME_MODEL, |e| {
-                Some(&e.model) != gemini.as_ref() && Some(&e.model) != live.as_ref()
-            });
-            if plain.is_none() && live.is_none() {
+            let calls = live_calls::all(s, routing, vendor);
+            if calls.is_empty() {
                 return none();
             }
-            if let Some(plain) = plain {
-                checks.token(&plain.model, false).await?;
-            }
-            if let Some(live) = &live {
-                checks.token(live, true).await?;
+            for live in &calls {
+                checks.token(live).await?;
             }
         }
         _ => return Err("unrecognized privacy case".into()),

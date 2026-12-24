@@ -36,41 +36,9 @@ cases! {
     media_kit_stream_realtime_bias_trim_phrase_limit,
     media_kit_stream_realtime_context_pack_admission,
     media_kit_stream_realtime_context_pack_if_version,
-    media_kit_stream_realtime_realtime_token_uses_requested_model,
-    media_kit_stream_realtime_realtime_dictation_requires_realtime_engine,
-    media_kit_stream_realtime_realtime_token_requires_decision,
-    media_kit_stream_realtime_realtime_token_refuses_unadmitted_principal,
-    media_kit_stream_realtime_realtime_token_bound_to_call,
-    media_kit_stream_realtime_realtime_token_within_max_ttl,
-    media_kit_stream_realtime_realtime_token_refuses_recorded_call,
-    media_kit_stream_realtime_realtime_front_unavailable,
-    media_kit_stream_realtime_realtime_front_check_order,
-    media_kit_stream_realtime_realtime_front_dictation,
-    media_kit_stream_realtime_call_started_replay_after_expiry,
-    media_kit_stream_realtime_call_started_refuses_swapped_vendor_call,
-    media_kit_stream_realtime_call_started_refuses_other_principal,
-    media_kit_stream_realtime_calls_scoped_by_principal,
-    media_kit_stream_realtime_call_ended_unrecorded,
     media_kit_stream_realtime_ended_call_never_reattaches,
-    media_kit_stream_realtime_call_end_writes_one_record,
-    media_kit_stream_realtime_call_usage_per_billed_model,
-    media_kit_stream_realtime_call_id_bounds,
     media_kit_stream_realtime_stream_realtime_admission_lifecycle,
     media_kit_stream_realtime_stream_realtime_renewal_lapse,
-}
-
-#[tokio::test]
-async fn media_kit_stream_realtime_call_usage_duplicate_model() {
-    let case = "call_usage_duplicate_model";
-    assert_eq!(
-        run_case(&Fake::new(None, true, true), case).await,
-        Outcome::Passed
-    );
-    let bad = run_case(&Fake::new(Some(case), true, true), case).await;
-    assert!(
-        matches!(bad, Outcome::Failed(ref reason) if reason.starts_with(&format!("{case}:")) && reason.contains("invalid_usage_record") && reason.contains("model")),
-        "{bad:?}"
-    );
 }
 
 #[tokio::test]
@@ -89,46 +57,6 @@ async fn media_kit_stream_realtime_stream_audio_invalid_data_closes_stream() {
 }
 
 #[tokio::test]
-async fn media_kit_stream_realtime_watch_tool_shape_is_checked() {
-    for fault in [
-        "realtime_watch_tool_not_string",
-        "realtime_watch_tool_outside_call",
-    ] {
-        let bad = run_case(&Fake::new(Some(fault), true, true), "realtime_watch").await;
-        assert!(
-            matches!(bad, Outcome::Failed(ref reason) if reason.starts_with("realtime_watch:")),
-            "{bad:?}"
-        );
-    }
-}
-
-#[tokio::test]
-async fn media_kit_stream_realtime_watch_dictation_tools_are_rejected() {
-    let bad = run_case(
-        &Fake::new(Some("realtime_watch_dictation_tool"), true, true),
-        "realtime_watch",
-    )
-    .await;
-    assert!(
-        matches!(bad, Outcome::Failed(ref reason) if reason.starts_with("realtime_watch:") && reason.contains("dictation watch pushed tool_call")),
-        "{bad:?}"
-    );
-}
-
-#[tokio::test]
-async fn media_kit_stream_realtime_call_usage_ids_include_principal() {
-    let bad = run_case(
-        &Fake::new(Some("call_usage_record_principal"), true, true),
-        "calls_scoped_by_principal",
-    )
-    .await;
-    assert!(
-        matches!(bad, Outcome::Failed(ref reason) if reason.starts_with("calls_scoped_by_principal:") && reason.contains("different principals reused a call usage record id")),
-        "{bad:?}"
-    );
-}
-
-#[tokio::test]
 async fn media_kit_stream_realtime_speech_check_capability() {
     let case = "stream_empty_result_needs_speech_check";
     assert_eq!(
@@ -137,20 +65,6 @@ async fn media_kit_stream_realtime_speech_check_capability() {
     );
     assert!(
         matches!(run_case(&Fake::new(Some(case),true,true).with_speech_check(true),case).await,Outcome::Failed(reason) if reason.starts_with(case))
-    );
-}
-
-#[tokio::test]
-async fn media_kit_stream_realtime_admission_bound_independent_of_ttl() {
-    let case = "realtime_token_within_max_ttl";
-    let bad = run_case(
-        &Fake::new(Some("realtime_token_admission_bound"), true, true),
-        case,
-    )
-    .await;
-    assert!(
-        matches!(bad,Outcome::Failed(ref reason) if reason.starts_with(case) && reason.contains("admission validity")),
-        "{bad:?}"
     );
 }
 

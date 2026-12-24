@@ -6,20 +6,8 @@ use cortexkit_role_media::{
 
 const CALL: &str = "openai-live-example-call";
 const SECOND_CALL: &str = "openai-live-second-call";
-const OTHER_CALL: &str = "openai-live-other-protocol-call";
-/// A realtime model on the default `openai_realtime` protocol, for the
-/// cross-protocol case.
-const OTHER_MODEL: &str = "realtime-a";
 const TOKEN: &str = "realtime.token";
 const END: &str = "realtime.call_ended";
-
-pub(super) fn engines(model: &str) -> Vec<Engine> {
-    let mut engines = vec![gemini_live::engine(model)];
-    if model != OTHER_MODEL {
-        engines.push(gemini_live::engine(OTHER_MODEL));
-    }
-    engines
-}
 
 /// A complete synthetic WebRTC offer. Its only address is from the
 /// documentation range 192.0.2.0/24; `tag` makes offers differ.
@@ -33,7 +21,7 @@ pub(super) fn offer(tag: &str) -> String {
 
 fn token_request(call_id: &str, model: &str, offer: Option<&str>) -> Value {
     let mut request = json!({"call_id":call_id,"agent_id":"agent","purpose":"voice_front",
-        "model":model,"decision_id":"decision","protocols":["openai_realtime","openai_live"]});
+        "model":model,"decision_id":"decision","protocols":["future_protocol","openai_live"]});
     if let Some(offer) = offer {
         request["offer_sdp"] = json!(offer);
     }
@@ -64,12 +52,20 @@ async fn live_token<S: MediaSubject>(
         serde_json::from_value(body).map_err(|_| "malformed openai_live token answer")?;
     answer.validate().map_err(err)?;
     require(
-        answer
-            .protocol
-            .as_ref()
-            .is_some_and(|p| p.as_str() == "openai_live"),
+        answer.protocol.as_str() == "openai_live",
         "token did not select openai_live",
     )?;
+    created_from_offer(vendor, &answer, offer)?;
+    Ok(answer)
+}
+
+/// Require that the answer names a vendor session the provider created from this
+/// very offer.
+pub(super) fn created_from_offer(
+    vendor: &RecordingVendor,
+    answer: &TokenAnswer,
+    offer: &str,
+) -> Result<(), String> {
     let session = vendor
         .live_sessions()
         .into_iter()
@@ -78,8 +74,7 @@ async fn live_token<S: MediaSubject>(
     require(
         session.offer_sha256 == sha256(offer.as_bytes()),
         "vendor session was not created from the caller's offer",
-    )?;
-    Ok(answer)
+    )
 }
 
 async fn end<S: MediaSubject>(s: &S, call_id: &str, video_ms: Option<u64>) -> Result<(), String> {
@@ -211,13 +206,15 @@ pub(super) async fn run<S: MediaSubject>(
 ) -> Result<(), String> {
     s.configure_voice_front("agent", None).await.map_err(err)?;
     match name {
+        "openai_live_protocol_before_admission" => {
+            live_calls::protocol_not_offered(s, routing, vendor, false).await
+        }
         "openai_live_offer_before_admission" => {
             offer_before_admission(s, routing, vendor, model).await
         }
         "openai_live_offer_repeat" => offer_repeat(s, vendor, model).await,
         "openai_live_offer_change_ends_call" => offer_change(s, vendor, model).await,
         "openai_live_no_call_started" => no_call_started(s, vendor, model).await,
-        "openai_live_video_other_protocol" => video_other_protocol(s, vendor).await,
         "openai_live_video_recorded" => video_recorded(s, vendor, model).await,
         "openai_live_video_missing_incomplete" => video_missing(s, vendor, model).await,
         "openai_live_relay_unknown_call" => relay_unknown_call(s, vendor, model).await,
@@ -352,46 +349,6 @@ async fn no_call_started<S: MediaSubject>(
             && vendor.live_sessions().iter().all(|session| !session.closed),
         "refused call_started changed the call",
     )
-}
-
-async fn video_other_protocol<S: MediaSubject>(
-    s: &S,
-    vendor: &RecordingVendor,
-) -> Result<(), String> {
-    let request = json!({"call_id":OTHER_CALL,"agent_id":"agent","purpose":"dictation",
-        "model":OTHER_MODEL,"decision_id":"decision"});
-    let token = call(s, "alice", TOKEN, request).await?;
-    let token_ref = token["token_ref"]
-        .as_str()
-        .ok_or("openai_realtime token omitted token_ref")?;
-    vendor.open_session(
-        "openai-live-other-session",
-        token_ref,
-        json!([{"role":"input_audio","unit":"second","quantity":"1","measure":"billed","source":"vendor_reply"}]),
-    );
-    call(
-        s,
-        "alice",
-        "realtime.call_started",
-        json!({"call_id":OTHER_CALL,"token_ref":token_ref,"vendor_session_id":"openai-live-other-session"}),
-    )
-    .await?;
-    refusal(
-        s,
-        "alice",
-        END,
-        json!({"call_id":OTHER_CALL,"video_ms":1_000}),
-        "invalid_params",
-        Some("video_ms"),
-    )
-    .await?;
-    require(
-        call_records(s, OTHER_CALL).await?.is_empty(),
-        "refused call_ended ended the call",
-    )?;
-    end(s, OTHER_CALL, None).await?;
-    ended_record(s, OTHER_CALL).await?;
-    Ok(())
 }
 
 async fn video_recorded<S: MediaSubject>(

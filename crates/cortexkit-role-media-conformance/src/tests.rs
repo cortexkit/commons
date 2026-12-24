@@ -1,5 +1,6 @@
 mod fake;
 mod gemini_live;
+mod live_calls;
 mod openai_live;
 mod privacy;
 mod stream_realtime;
@@ -37,7 +38,7 @@ async fn media_kit_full_featured_case_count() {
     }
     assert_eq!(
         passed, 121,
-        "100 existing, eight Gemini Live, nine openai_live and four privacy cases"
+        "100 general, eight gemini_live, nine openai_live and four privacy cases"
     );
 }
 
@@ -342,7 +343,6 @@ macro_rules! case_tests {
 }
 case_tests! {
     media_kit_core_wire_extension,
-    media_kit_core_realtime_watch,
     media_kit_core_submit_idempotent_on_client_job_id,
     media_kit_core_submit_agent_id_usage_attribution,
     media_kit_core_submit_refuses_client_job_id_reuse,
@@ -458,7 +458,10 @@ async fn media_kit_local_mode_preserves_stream_and_realtime_cases() {
         "calls_scoped_by_principal",
         "stream_realtime_admission_lifecycle",
     ] {
-        let subject = Fake::new(None, true, true).with_local_provider(true);
+        let subject = Fake::new(None, true, true)
+            .with_local_provider(true)
+            .with_gemini_live()
+            .with_openai_live();
         assert_eq!(run_case(&subject, case).await, Outcome::Passed, "{case}");
     }
 }
@@ -627,19 +630,6 @@ async fn media_kit_wire_unknown_member_is_independently_checked() {
     .await;
     assert!(
         matches!(bad, Outcome::Failed(ref reason) if reason.starts_with("wire_extension:") && reason.contains("accepted instead of invalid_params")),
-        "{bad:?}"
-    );
-}
-
-#[tokio::test]
-async fn media_kit_watch_scope_is_independently_checked() {
-    let bad = run_case(
-        &Fake::new(Some("realtime_watch_scope"), true, true),
-        "realtime_watch",
-    )
-    .await;
-    assert!(
-        matches!(bad, Outcome::Failed(ref reason) if reason.starts_with("realtime_watch:") && reason.contains("foreign principal or unknown call")),
         "{bad:?}"
     );
 }

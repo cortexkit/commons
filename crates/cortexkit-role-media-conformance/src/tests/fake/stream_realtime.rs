@@ -1,5 +1,5 @@
 use super::*;
-use cortexkit_role_media::errors::offer_sdp_invalid;
+use cortexkit_role_media::errors::{offer_sdp_invalid, protocol_unsupported, purpose_unsupported};
 use cortexkit_role_media::realtime::{CallEndedRequest, CallProtocol, TokenAnswer, TokenRequest};
 
 mod gemini;
@@ -10,8 +10,6 @@ pub(super) struct Extras {
     pub speech_check: bool,
     pub packs: BTreeMap<(String, String), Value>,
     pub front_unavailable: BTreeMap<String, String>,
-    pub gemini_model: Option<String>,
-    pub gemini_dictation_error: Option<SubjectError>,
     pub openai_live_model: Option<String>,
     interactions: BTreeMap<(String, String), String>,
     streams: BTreeMap<(String, String), Stream>,
@@ -103,6 +101,7 @@ struct Token {
     expiry: u64,
     admission: String,
     interaction: Option<String>,
+    pass: String,
 }
 #[derive(Clone)]
 struct Lease {
@@ -116,7 +115,6 @@ struct Call {
     token: Token,
     request: Value,
     answer: Value,
-    usage: Value,
     ended: bool,
     silence: u64,
     gemini: gemini::GeminiCall,
@@ -128,6 +126,16 @@ struct LiveCall {
     offer_hash: String,
     attached_at: u64,
     video_ms: Option<u64>,
+}
+
+impl Call {
+    /// Something from the token answer that nothing else may quote.
+    fn secret(&self) -> String {
+        if self.live.is_some() {
+            return self.answer["answer_sdp"].as_str().unwrap_or("").into();
+        }
+        self.token.pass.clone()
+    }
 }
 
 /// Milliseconds as a decimal count of seconds, without trailing zeros.
@@ -304,14 +312,14 @@ impl State {
             _ => Err(SubjectError::new("unknown extra method")),
         }
     }
-    /// Keep `video_ms` for a live call; refuse it on a recorded call of another protocol.
+    /// Keep `video_ms` for an `openai_live` call; refuse it on a `gemini_live` one.
     fn live_video(&mut self, key: &(String, String), params: Value) -> SubjectResult<()> {
         let request: CallEndedRequest = serde_json::from_value(params)
             .map_err(|_| refuse("invalid_params", Some("video_ms")))?;
         request
             .validate()
             .map_err(|e| refuse(&e.code, e.field.as_deref()))?;
-        let accept_other = self.fault("openai_live_video_other_protocol");
+        let accept_other = self.fault("call_ended_refuses_other_protocol_members");
         if let Some(call) = self.extra.calls.get_mut(key).filter(|c| !c.ended) {
             match call.live.as_mut() {
                 Some(live) => live.video_ms = request.video_ms,
@@ -396,6 +404,9 @@ impl State {
         };
         let mut v = json!({"record_id":record_id,"principal":p,"provider":"fixture","model":req["model"],"decision_id":req["decision_id"],"charge_basis":"vendor","credential_ref":"fixture-credential","auth_method":"api_key","started_at_ms":self.now(),"finished_at_ms":self.now(),"status":status,"selectors":{},"measurements":usage.unwrap_or(json!([]))});
         v[work] = json!(id);
+        if work == "call_id" && self.fault("call_usage_loses_decision") {
+            v.as_object_mut().unwrap().remove("decision_id");
+        }
         if let Some(agent_id) = req["agent_id"].as_str() {
             v["caller"] = json!({"agent_id":agent_id,"device":null});
         }
@@ -409,8 +420,7 @@ impl State {
         if self.fault("privacy_ignored") {
             return Ok(());
         }
-        let kind = if req["purpose"] == "dictation" && !self.fault("privacy_dictation_as_realtime")
-        {
+        let kind = if self.fault("privacy_token_as_stream") {
             Kind::StreamTranscribe
         } else {
             Kind::Realtime
@@ -431,8 +441,6 @@ impl State {
         }
         let id = req["call_id"].as_str().unwrap_or("").to_string();
         let key = (p.into(), id.clone());
-        let is_gemini = self.extra.gemini_model.as_deref() == req["model"].as_str()
-            && self.extra.gemini_model.is_some();
         let is_live = self.extra.openai_live_model.as_deref() == req["model"].as_str()
             && self.extra.openai_live_model.is_some();
         if is_live && !self.extra.ended.contains(&key) {
@@ -458,15 +466,7 @@ impl State {
                 }
             }
         }
-        if (self.extra.ended.contains(&key)
-            || (!is_live
-                && self
-                    .extra
-                    .calls
-                    .get(&key)
-                    .is_some_and(|call| !is_gemini || call.token.interaction.is_none())))
-            && !self.fault("realtime_token_refuses_recorded_call")
-        {
+        if self.extra.ended.contains(&key) && !self.fault("ended_call_never_reattaches") {
             return Err(refuse("call_id_reuse", None));
         }
         if !self.fault("call_id_bounds") && !(1..=128).contains(&id.chars().count()) {
@@ -475,10 +475,18 @@ impl State {
         if req.get("decision_id").is_none() && !self.fault("realtime_token_requires_decision") {
             return Err(refuse("invalid_params", Some("decision_id")));
         }
-        if self.fault("realtime_token_uses_requested_model") {
-            req["model"] = json!("realtime-a");
+        if req["purpose"] != "voice_front" && !self.fault("realtime_token_refuses_unknown_purpose")
+        {
+            if self.fault("unknown_purpose_admitted") {
+                self.extra_admit(p, &id, &req, false)?;
+            }
+            return Err(if self.fault("unknown_purpose_invalid_params") {
+                refuse("invalid_params", Some("purpose"))
+            } else {
+                SubjectError::refused(json!(purpose_unsupported()))
+            });
         }
-        if !self.fault("realtime_dictation_requires_realtime_engine")
+        if !self.fault("realtime_token_requires_realtime_engine")
             && !self
                 .engines
                 .iter()
@@ -486,52 +494,35 @@ impl State {
         {
             return Err(refuse("unsupported", Some("model")));
         }
-        if is_gemini {
-            let request: TokenRequest = serde_json::from_value(req.clone())
-                .map_err(|_| refuse("invalid_params", Some("protocols")))?;
-            request
-                .validate()
-                .map_err(|e| refuse(&e.code, e.field.as_deref()))?;
-            if !request.offers_protocol(&CallProtocol::GeminiLive) {
-                if self.fault("gemini_live_protocol_before_admission") {
-                    self.extra_admit(p, &id, &req, false)?;
-                }
-                return Err(SubjectError::refused(json!(
-                    cortexkit_role_media::errors::protocol_unsupported(
-                        &CallProtocol::GeminiLive,
-                        &request.model
-                    )
-                )));
-            }
-            if let Some(error) = self
-                .extra
-                .gemini_dictation_error
-                .as_ref()
-                .filter(|_| req["purpose"] == "dictation")
-            {
-                return Err(error.clone());
-            }
+        let mut request: TokenRequest = serde_json::from_value(req.clone())
+            .map_err(|_| refuse("invalid_params", Some("params")))?;
+        if self.fault("empty_protocols_invalid")
+            && request.protocols.as_ref().is_some_and(Vec::is_empty)
+        {
+            return Err(refuse("invalid_params", Some("protocols")));
         }
-        if is_live {
-            let request: TokenRequest = serde_json::from_value(req.clone())
-                .map_err(|_| refuse("invalid_params", Some("params")))?;
-            request
-                .validate()
-                .map_err(|e| refuse(&e.code, e.field.as_deref()))?;
-            if !request.offers_protocol(&CallProtocol::OpenAiLive) {
-                return Err(SubjectError::refused(json!(
-                    cortexkit_role_media::errors::protocol_unsupported(
-                        &CallProtocol::OpenAiLive,
-                        &request.model
-                    )
-                )));
+        let protocol = if is_live {
+            CallProtocol::OpenAiLive
+        } else {
+            CallProtocol::GeminiLive
+        };
+        if request.protocols.is_none() && self.fault("absent_protocols_offer_all") {
+            request.protocols = Some(vec![protocol.clone()]);
+        }
+        if !request.offers_protocol(&protocol) {
+            if self.fault("protocol_refusal_admitted") {
+                self.extra_admit(p, &id, &req, false)?;
             }
-            if request.check_offer_sdp().is_err() {
-                if self.fault("openai_live_offer_before_admission") {
-                    self.extra_admit(p, &id, &req, false)?;
-                }
-                return Err(SubjectError::refused(json!(offer_sdp_invalid())));
+            return Err(SubjectError::refused(json!(protocol_unsupported(
+                &protocol,
+                &request.model
+            ))));
+        }
+        if is_live && request.check_offer_sdp().is_err() {
+            if self.fault("openai_live_offer_before_admission") {
+                self.extra_admit(p, &id, &req, false)?;
             }
+            return Err(SubjectError::refused(json!(offer_sdp_invalid())));
         }
         if self.fault("privacy_refuses_after_admission") {
             self.extra_admit(p, &id, &req, false)?;
@@ -540,7 +531,10 @@ impl State {
         if !self.fault("realtime_front_unavailable") {
             self.front_ready(&req)?;
         }
-        let lease = self.extra_admit(p, &id, &req, false)?;
+        let mut lease = self.extra_admit(p, &id, &req, false)?;
+        if self.fault("realtime_token_uses_requested_model") {
+            req["model"] = json!("another-model");
+        }
         let admission = lease.admission.clone();
         let mut expiry = self.now()
             + if self.fault("realtime_token_within_max_ttl") {
@@ -559,20 +553,30 @@ impl State {
         }
         let reference = self.id("synthetic-ref-");
         let token = self.id("synthetic-token-");
-        let interaction = if is_gemini {
-            let interaction = self.extra.interactions.get(&key).cloned();
-            if interaction.is_some() && self.fault("gemini_live_token_repeat") {
-                Some(self.id("fixture-reattached-interaction-"))
-            } else if let Some(interaction) = interaction {
-                Some(interaction)
-            } else {
-                let interaction = self.id("fixture-interaction-");
-                self.extra.interactions.insert(key, interaction.clone());
-                Some(interaction)
+        let recorded = self.extra.interactions.get(&key).cloned();
+        let interaction = match recorded {
+            Some(_) if self.fault("gemini_live_token_repeat") => {
+                self.id("fixture-reattached-interaction-")
             }
-        } else {
-            None
+            Some(interaction) => interaction,
+            None => {
+                let interaction = self.id("fixture-interaction-");
+                self.extra
+                    .interactions
+                    .insert(key.clone(), interaction.clone());
+                interaction
+            }
         };
+        // The caller renews a gemini_live call by asking again, so its permission
+        // lasts as long as the newest token's admission.
+        if !self.fault("gemini_live_renewed_by_provider") {
+            lease.next = lease.pin["admission_valid_until_ms"].as_u64().unwrap();
+        }
+        if !self.fault("gemini_live_repeat_does_not_renew") {
+            if let Some(call) = self.extra.calls.get_mut(&key) {
+                call.token.lease.next = lease.next;
+            }
+        }
         self.extra.tokens.insert(
             reference.clone(),
             Token {
@@ -581,14 +585,16 @@ impl State {
                 request: req.clone(),
                 expiry,
                 admission,
-                interaction: interaction.clone(),
+                interaction: Some(interaction.clone()),
+                pass: token.clone(),
             },
         );
-        let mut answer = json!({"token":token,"token_ref":reference,"expires_at_ms":expiry,"model":req["model"],"provider":"fixture"});
-        if let Some(interaction) = interaction {
-            answer["protocol"] = json!("gemini_live");
-            answer["interaction_id"] = json!(interaction);
-            answer["connect_url"] = json!(format!("https://example.invalid/connect?pass={token}"));
+        let mut answer = json!({"token":token,"token_ref":reference,"expires_at_ms":expiry,
+            "model":req["model"],"provider":"fixture","protocol":"gemini_live",
+            "interaction_id":interaction,
+            "connect_url":format!("https://example.invalid/connect?pass={token}")});
+        if self.fault("answer_without_protocol") {
+            answer.as_object_mut().unwrap().remove("protocol");
         }
         Ok(answer)
     }
@@ -604,7 +610,7 @@ impl State {
     ) -> SubjectResult<Value> {
         let offer = req["offer_sdp"].as_str().unwrap_or("").to_string();
         let (session, answer_sdp) = self.extra.vendor.create_live_session(&offer)?;
-        let answer = serde_json::to_value(TokenAnswer::openai_live(
+        let mut answer = serde_json::to_value(TokenAnswer::openai_live(
             expiry,
             "fixture".into(),
             req["model"].as_str().unwrap_or("").into(),
@@ -612,6 +618,9 @@ impl State {
             session.clone(),
         ))
         .map_err(|e| SubjectError::new(e.to_string()))?;
+        if self.fault("answer_without_protocol") {
+            answer.as_object_mut().unwrap().remove("protocol");
+        }
         let admission = lease.admission.clone();
         self.extra_observe(&admission, "admission_started")?;
         let call = Call {
@@ -622,10 +631,10 @@ impl State {
                 expiry,
                 admission,
                 interaction: None,
+                pass: String::new(),
             },
             request: json!({"call_id":key.1,"vendor_session_id":session}),
             answer: answer.clone(),
-            usage: json!([]),
             ended: false,
             // The vendor carries the media, so the fixture never ends a live call for silence.
             silence: u64::MAX,
@@ -641,15 +650,13 @@ impl State {
         Ok(answer)
     }
     fn front_ready(&self, req: &Value) -> SubjectResult<()> {
-        if req["purpose"] == "voice_front" || self.fault("realtime_front_dictation") {
-            if let Some(reason) = req["agent_id"]
-                .as_str()
-                .and_then(|id| self.extra.front_unavailable.get(id))
-            {
-                let mut error = refuse("front_unavailable", None);
-                error.refusal.as_mut().unwrap()["detail"]["reason"] = json!(reason);
-                return Err(error);
-            }
+        if let Some(reason) = req["agent_id"]
+            .as_str()
+            .and_then(|id| self.extra.front_unavailable.get(id))
+        {
+            let mut error = refuse("front_unavailable", None);
+            error.refusal.as_mut().unwrap()["detail"]["reason"] = json!(reason);
+            return Err(error);
         }
         Ok(())
     }
@@ -673,30 +680,33 @@ impl State {
             .ok_or_else(|| refuse("unknown_call", None))?;
         let session = call.request["vendor_session_id"].as_str().unwrap();
         let pending = self.extra.vendor.take_tool_calls(session);
-        let pending = if call.token.request["purpose"] == "voice_front"
-            || self.fault("realtime_watch_dictation_tool")
-        {
-            pending
-        } else {
-            0
-        };
         let now = self.now();
         let wrong_id = self.fault("realtime_watch");
         let invalid_tool = self.fault("realtime_watch_tool_not_string");
+        let quoted = self
+            .fault("realtime_watch_quotes_secret")
+            .then(|| call.secret());
         let events = self
             .extra
             .watches
             .get_mut(&key)
             .ok_or_else(|| refuse("unknown_call", None))?;
         for _ in 0..pending {
-            let mut event =
-                json!({"type":"tool_call","call_id":if wrong_id {"wrong"} else {id},"at_ms":now});
-            if invalid_tool {
+            events.push(json!({"type":"tool_call","call_id":id,"at_ms":now}));
+        }
+        let mut events = std::mem::take(events);
+        for event in &mut events {
+            if wrong_id {
+                event["call_id"] = json!("wrong");
+            }
+            if invalid_tool && event["type"] == "tool_call" {
                 event["tool"] = json!(true);
             }
-            events.push(event);
+            if let Some(quoted) = &quoted {
+                event["note"] = json!(quoted);
+            }
         }
-        Ok(std::mem::take(events))
+        Ok(events)
     }
     fn attach_call(&mut self, p: &str, req: Value) -> SubjectResult<Value> {
         let id = req["call_id"].as_str().unwrap_or("").to_string();
@@ -730,24 +740,11 @@ impl State {
             return Err(refuse("token_call_mismatch", None));
         }
         let session = req["vendor_session_id"].as_str().unwrap_or("");
-        let usage = if let Some(interaction) = &t.interaction {
-            if interaction != session {
-                return Err(refuse("vendor_call_mismatch", None));
-            }
-            json!([])
-        } else {
-            let (reference, usage) = self
-                .extra
-                .vendor
-                .session(session)
-                .ok_or_else(|| refuse("vendor_call_mismatch", None))?;
-            if reference != req["token_ref"]
-                && !self.fault("call_started_refuses_swapped_vendor_call")
-            {
-                return Err(refuse("vendor_call_mismatch", None));
-            }
-            usage
-        };
+        if t.interaction.as_deref() != Some(session)
+            && !self.fault("call_started_refuses_swapped_vendor_call")
+        {
+            return Err(refuse("vendor_call_mismatch", None));
+        }
         self.extra_observe(&t.admission, "admission_started")?;
         let answer = json!({"call_id":id,"vendor_session_id":session});
         self.extra.calls.insert(
@@ -756,7 +753,6 @@ impl State {
                 token: t,
                 request: req,
                 answer: answer.clone(),
-                usage,
                 ended: false,
                 silence: self.now() + 3000,
                 gemini: gemini::GeminiCall::default(),
@@ -768,9 +764,14 @@ impl State {
     fn end_call_key(&mut self, key: &(String, String)) -> SubjectResult<()> {
         if let Some(mut c) = self.extra.calls.remove(key) {
             if !c.ended {
-                let models = c.usage.get("models").and_then(Value::as_array);
+                let billed = c
+                    .live
+                    .as_ref()
+                    .and_then(|live| self.extra.vendor.live_usage(&live.session))
+                    .unwrap_or(json!([]));
+                let models = billed.get("models").and_then(Value::as_array);
                 let mut usage = models.map_or_else(
-                    || c.usage.clone(),
+                    || billed.clone(),
                     |models| {
                         models
                             .iter()
@@ -785,19 +786,18 @@ impl State {
                     usage = c.gemini.measurements();
                 }
                 if let Some(live) = &c.live {
-                    usage = match live.video_ms {
-                        Some(video_ms) => {
-                            let attached = self.now().saturating_sub(live.attached_at);
-                            let ms = if self.fault("openai_live_video_recorded") {
-                                video_ms
-                            } else {
-                                video_ms.min(attached)
-                            };
-                            json!([{"role":"input_video","unit":"second","quantity":seconds(ms),"measure":"billed","source":"caller_reported"}])
-                        }
-                        None => json!([]),
-                    };
-                    self.extra.vendor.close_live_session(&live.session)?;
+                    if let Some(video_ms) = live.video_ms {
+                        let attached = self.now().saturating_sub(live.attached_at);
+                        let ms = if self.fault("openai_live_video_recorded") {
+                            video_ms
+                        } else {
+                            video_ms.min(attached)
+                        };
+                        usage.as_array_mut().unwrap().push(json!({"role":"input_video","unit":"second","quantity":seconds(ms),"measure":"billed","source":"caller_reported"}));
+                    }
+                    if !self.fault("lapse_keeps_vendor_session") {
+                        self.extra.vendor.close_live_session(&live.session)?;
+                    }
                 }
                 if self.fault("call_end_writes_one_record") {
                     usage[0]["quantity"] = json!("2");
@@ -818,41 +818,40 @@ impl State {
                 {
                     self.usage.last_mut().unwrap()["record"]["incomplete"] = json!(true);
                 }
-                if c.token.request["purpose"] == "voice_front" {
-                    for model in models.into_iter().flatten() {
-                        if model["provider"] == "fixture"
-                            && model["model"] == c.token.request["model"]
-                        {
-                            continue;
-                        }
-                        let billed = model["measurements"].as_array().unwrap().iter().any(|m| {
-                            m["measure"] == "billed"
-                                && m["quantity"]
-                                    .as_str()
-                                    .unwrap()
-                                    .bytes()
-                                    .any(|b| matches!(b, b'1'..=b'9'))
-                        });
-                        if !billed || self.fault("call_usage_per_billed_model") {
-                            continue;
-                        }
-                        let mut request = c.token.request.clone();
-                        request["model"] = if self.fault("call_usage_duplicate_model") {
-                            c.token.request["model"].clone()
-                        } else {
-                            model["model"].clone()
-                        };
-                        self.extra_record(
-                            &key.0,
-                            ("call_id", &key.1),
-                            &request,
-                            "ended",
-                            None,
-                            Some(model["measurements"].clone()),
-                        );
+                for model in models.into_iter().flatten() {
+                    if model["provider"] == "fixture" && model["model"] == c.token.request["model"]
+                    {
+                        continue;
                     }
+                    let billed = model["measurements"].as_array().unwrap().iter().any(|m| {
+                        m["measure"] == "billed"
+                            && m["quantity"]
+                                .as_str()
+                                .unwrap()
+                                .bytes()
+                                .any(|b| matches!(b, b'1'..=b'9'))
+                    });
+                    if !billed || self.fault("call_usage_per_billed_model") {
+                        continue;
+                    }
+                    let mut request = c.token.request.clone();
+                    request["model"] = if self.fault("call_usage_duplicate_model") {
+                        c.token.request["model"].clone()
+                    } else {
+                        model["model"].clone()
+                    };
+                    self.extra_record(
+                        &key.0,
+                        ("call_id", &key.1),
+                        &request,
+                        "ended",
+                        None,
+                        Some(model["measurements"].clone()),
+                    );
                 }
-                self.extra_observe(&c.token.admission, "run_finished")?;
+                if !self.fault("ended_call_not_released") {
+                    self.extra_observe(&c.token.admission, "run_finished")?;
+                }
                 c.ended = true;
                 c.gemini.finish_tools(self.now(), true);
                 let now = self.now();
@@ -890,12 +889,16 @@ impl State {
         let mut ended = Vec::new();
         for (key, mut c) in calls {
             c.gemini.finish_tools(self.now(), false);
-            if !c.ended
-                && (c.silence <= self.now()
-                    || (c.token.lease.next <= self.now()
-                        && !self.renew_extra(&mut c.token.lease, &c.token.request)?))
-            {
-                ended.push(key.clone());
+            if !c.ended {
+                let due = c.token.lease.next <= self.now();
+                let provider_renews = c.live.is_some() && !self.fault("live_call_not_renewed")
+                    || self.fault("gemini_live_renewed_by_provider");
+                let lapsed = due
+                    && !(provider_renews
+                        && self.renew_extra(&mut c.token.lease, &c.token.request)?);
+                if lapsed || c.silence <= self.now() {
+                    ended.push(key.clone());
+                }
             }
             self.extra.calls.insert(key, c);
         }

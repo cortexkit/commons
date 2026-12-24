@@ -35,7 +35,7 @@ async fn privacy_cases_reject_faulty_providers_by_case_name() {
         ),
         (
             TOKEN,
-            "privacy_dictation_as_realtime",
+            "privacy_token_as_stream",
             "accepted instead of privacy_local_only",
         ),
         (
@@ -65,9 +65,16 @@ async fn privacy_cases_need_the_rule_hook() {
 }
 
 #[tokio::test]
-async fn privacy_token_case_runs_without_an_openai_live_model() {
-    assert_eq!(
-        run_case(&Fake::new(None, true, true), TOKEN).await,
-        Outcome::Passed
-    );
+async fn privacy_token_case_checks_gemini_live_alone() {
+    let gemini = |fault| Fake::new(fault, true, true).with_gemini_live();
+    assert_eq!(run_case(&gemini(None), TOKEN).await, Outcome::Passed);
+    for fault in ["privacy_ignored", "privacy_token_as_stream"] {
+        let bad = run_case(&gemini(Some(fault)), TOKEN).await;
+        assert!(
+            matches!(bad, Outcome::Failed(ref reason)
+                if reason.starts_with(&format!("{TOKEN}:"))
+                    && reason.contains("accepted instead of privacy_local_only")),
+            "{fault}: {bad:?}"
+        );
+    }
 }

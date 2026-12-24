@@ -11,6 +11,7 @@ use serde_json::{json, Value};
 use std::time::{Duration, Instant};
 
 mod gemini_live;
+mod live_calls;
 mod openai_live;
 mod privacy;
 mod stream_realtime;
@@ -109,15 +110,14 @@ pub const CASES: &[&str] = &[
     "context_pack_admission",
     "context_pack_if_version",
     "realtime_token_uses_requested_model",
-    "realtime_dictation_requires_realtime_engine",
+    "realtime_token_requires_realtime_engine",
     "realtime_token_requires_decision",
     "realtime_token_refuses_unadmitted_principal",
     "realtime_token_bound_to_call",
     "realtime_token_within_max_ttl",
-    "realtime_token_refuses_recorded_call",
     "realtime_front_unavailable",
     "realtime_front_check_order",
-    "realtime_front_dictation",
+    "realtime_token_refuses_unknown_purpose",
     "call_started_replay_after_expiry",
     "call_started_refuses_swapped_vendor_call",
     "call_started_refuses_other_principal",
@@ -137,12 +137,13 @@ pub const CASES: &[&str] = &[
     "gemini_live_report_once",
     "gemini_live_final_reports",
     "gemini_live_ended_unchanged",
-    "gemini_live_no_say_on_dictation",
+    "gemini_live_tool_name_prefix",
+    "openai_live_protocol_before_admission",
     "openai_live_offer_before_admission",
     "openai_live_offer_repeat",
     "openai_live_offer_change_ends_call",
     "openai_live_no_call_started",
-    "openai_live_video_other_protocol",
+    "call_ended_refuses_other_protocol_members",
     "openai_live_video_recorded",
     "openai_live_video_missing_incomplete",
     "openai_live_relay_unknown_call",
@@ -190,6 +191,11 @@ pub async fn run_case<S: MediaSubject>(subject: &S, name: &str) -> Outcome {
     } else {
         None
     };
+    if live_calls::CASES.contains(&name) {
+        if let Some(reason) = live_calls::inapplicable(name, &subject.capabilities()) {
+            return Outcome::NotApplicable(reason);
+        }
+    }
     let routing = RecordingRoutingPeer::new();
     let vendor = RecordingVendor::new();
     let result: Result<Option<String>, String> = async {
@@ -207,11 +213,10 @@ pub async fn run_case<S: MediaSubject>(subject: &S, name: &str) -> Outcome {
         }
         if let Some(model) = &openai_live_model {
             configured.retain(|engine| engine.kind != Kind::Realtime || engine.model != *model);
-            configured.extend(openai_live::engines(model));
+            configured.push(gemini_live::engine(model));
         }
         if name == privacy::TOKEN {
-            let live = subject.capabilities().openai_live_model;
-            configured.extend(privacy::realtime_engines(live.as_deref()));
+            configured.extend(live_calls::engines(&subject.capabilities()));
         }
         if let Err(error) = subject
             .configure_engines(job_mode_engines(subject, configured))
@@ -261,7 +266,7 @@ pub async fn run_case<S: MediaSubject>(subject: &S, name: &str) -> Outcome {
             }
             Ok(())
         } else if let Some(model) = &gemini_model {
-            gemini_live::run(subject, &routing, model, name).await
+            gemini_live::run(subject, &routing, &vendor, model, name).await
         } else if let Some(model) = &openai_live_model {
             openai_live::run(subject, &routing, &vendor, model, name).await
         } else if STREAM_REALTIME_CASES.contains(&name) {

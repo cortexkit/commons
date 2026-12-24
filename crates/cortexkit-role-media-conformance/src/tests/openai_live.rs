@@ -27,10 +27,6 @@ rejects_fault!(
 );
 rejects_fault!(openai_live_no_call_started, "expected token_call_mismatch");
 rejects_fault!(
-    openai_live_video_other_protocol,
-    "realtime.call_ended accepted instead of invalid_params"
-);
-rejects_fault!(
     openai_live_video_recorded,
     "camera time is not the smaller of video_ms and the attached duration"
 );
