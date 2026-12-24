@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.2.3
+
+- Add two record kinds. A deny (`fleet-deny/v1`) forbids something on the
+  computers it names, and any device or computer of the fleet may sign it. A lift
+  (`fleet-deny-lift/v1`) ends 1 to 64 denies, and only a device may sign it:
+  `verify` refuses a computer as `signer_form_refused`.
+- Neither kind expires or has a delivery deadline. A lift signed before its device
+  was removed still counts; one signed at or after the removal doesn't.
+- `denies_in_force` returns the ids of the denies that count. A lift ends only the
+  deny with exactly its id and digest, and only when it isn't dated before it.
+- A `waiting` result can have the reason `deny_unknown`: the lift names a deny that
+  isn't here yet. The reader checks that the result answers a lift.
+- Bucket keys are `deny.<id>` and `lift.<id>`. `deny-vectors.json` holds the
+  cases for both kinds. The existing kinds and vectors are unchanged.
+- Earlier versions refuse both kinds as `kind_unexpected`, and a result with the
+  new reason as `record_invalid`. Update every reader before anything
+  writes either kind or a result with this reason.
+
 ## 0.2.2
 
 - One device signature can cover the 2 to 32 grants of one card

@@ -18,6 +18,10 @@ pub enum Kind {
     Setting,
     #[serde(rename = "fleet-record-result/v1")]
     Result,
+    #[serde(rename = "fleet-deny/v1")]
+    Deny,
+    #[serde(rename = "fleet-deny-lift/v1")]
+    DenyLift,
 }
 
 /// A parsed record, not proof that its signature or policy checks passed.
@@ -33,6 +37,10 @@ pub enum Record {
     Setting(Setting),
     #[serde(rename = "fleet-record-result/v1")]
     Result(ResultRecord),
+    #[serde(rename = "fleet-deny/v1")]
+    Deny(Deny),
+    #[serde(rename = "fleet-deny-lift/v1")]
+    DenyLift(DenyLift),
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -56,6 +64,44 @@ pub struct Revoke {
     pub computers: Computers,
     pub cancels: Vec<Cancel>,
     pub issued_at_ms: u64,
+}
+
+/// Forbids what its detached payload describes, on the computers it names.
+///
+/// It has no expiry and stays in force until a [`DenyLift`] names it.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Deny {
+    pub id: String,
+    pub fleet_id: String,
+    pub issuer: String,
+    pub computers: Computers,
+    pub payload_digest: String,
+    pub issued_at_ms: u64,
+}
+
+/// Lifts one or more denies, each of them whole. Only a device may sign it.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DenyLift {
+    pub id: String,
+    pub fleet_id: String,
+    pub issuer: String,
+    pub computers: Computers,
+    /// 1 to 64 entries in strictly ascending order of `deny_id`.
+    pub lifts: Vec<LiftedDeny>,
+    /// Must not be earlier than the `issued_at_ms` of a deny it lifts, or it
+    /// doesn't count for that deny.
+    pub issued_at_ms: u64,
+}
+
+/// Names the one deny record that a lift ends.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LiftedDeny {
+    pub deny_id: String,
+    /// The deny's [`Record::canonical_digest`].
+    pub deny_digest: String,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -225,7 +271,14 @@ impl Record {
             Self::Revoke(_) => Kind::Revoke,
             Self::Setting(_) => Kind::Setting,
             Self::Result(_) => Kind::Result,
+            Self::Deny(_) => Kind::Deny,
+            Self::DenyLift(_) => Kind::DenyLift,
         }
+    }
+
+    /// Whether a container for this record carries a detached payload.
+    pub(crate) fn has_payload(&self) -> bool {
+        matches!(self, Self::Grant(_) | Self::Setting(_) | Self::Deny(_))
     }
 
     /// Validates the shape and emits the canonical record bytes.
@@ -250,7 +303,12 @@ impl Record {
             .ok_or(Refusal::RecordInvalid)?;
         if !matches!(
             kind,
-            "fleet-grant/v1" | "fleet-revoke/v1" | "fleet-setting/v1" | "fleet-record-result/v1"
+            "fleet-grant/v1"
+                | "fleet-revoke/v1"
+                | "fleet-setting/v1"
+                | "fleet-record-result/v1"
+                | "fleet-deny/v1"
+                | "fleet-deny-lift/v1"
         ) {
             return Err(if canonical_json(bytes) {
                 Refusal::KindUnexpected
@@ -295,6 +353,26 @@ impl Record {
                     && setting.generation <= MAX_SIGNED_INTEGER
             }
             Self::Result(result) => result.valid(),
+            Self::Deny(deny) => {
+                hex(&deny.id, 32)
+                    && deny.computers.valid()
+                    && hex(&deny.payload_digest, 64)
+                    && deny.issued_at_ms <= MAX_SIGNED_INTEGER
+            }
+            Self::DenyLift(lift) => {
+                hex(&lift.id, 32)
+                    && lift.computers.valid()
+                    && (1..=64).contains(&lift.lifts.len())
+                    && lift
+                        .lifts
+                        .iter()
+                        .all(|entry| hex(&entry.deny_id, 32) && hex(&entry.deny_digest, 64))
+                    && lift
+                        .lifts
+                        .windows(2)
+                        .all(|pair| pair[0].deny_id < pair[1].deny_id)
+                    && lift.issued_at_ms <= MAX_SIGNED_INTEGER
+            }
         };
         if valid {
             Ok(())

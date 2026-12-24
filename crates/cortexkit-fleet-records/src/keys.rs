@@ -30,6 +30,8 @@ pub fn bucket_key(record: &Record) -> Result<String, KeyError> {
             checked_id(&setting.id)?;
             format!("setting.{}", setting_subject_key(&setting.subject))
         }
+        Record::Deny(deny) => format!("deny.{}", checked_id(&deny.id)?),
+        Record::DenyLift(lift) => format!("lift.{}", checked_id(&lift.id)?),
         Record::Result(result) => return result_key(&result.record_id, &result.machine_id),
     })
 }

@@ -2,11 +2,12 @@ use std::convert::Infallible;
 
 use base64::{engine::general_purpose::STANDARD, Engine as _};
 use cortexkit_fleet_records::{
-    bucket_key, encode_container, encode_list_container, fingerprint, list_signing_input,
+    bucket_key, denies_in_force, encode_container, encode_list_container, fingerprint,
+    list_signing_input,
     result::{self, ResultContext, ResultRecord, State},
     result_key, setting_subject_key, signing_input, verify, verify_list, Cancel, Computers,
-    Context, DeviceKey, Grant, KeyBook, KeyError, Kind, Record, Refusal, Revoke, Setting,
-    SettingSubject, SignError, Signer, MAX_CONTAINER_BYTES,
+    Context, Deny, DenyLift, DeviceKey, Grant, KeyBook, KeyError, Kind, LiftedDeny, Record,
+    Refusal, Revoke, Setting, SettingSubject, SignError, Signer, MAX_CONTAINER_BYTES,
 };
 use ed25519_dalek::{Signer as _, SigningKey};
 use p256::ecdsa::{Signature as P256Signature, SigningKey as P256Key};
@@ -124,6 +125,31 @@ fn revoke() -> Revoke {
             action_id: None,
         }],
         issued_at_ms: 30,
+    }
+}
+
+fn deny(payload: &[u8]) -> Deny {
+    Deny {
+        id: ID.into(),
+        fleet_id: "test-fleet".into(),
+        issuer: "test-guard".into(),
+        computers: Computers::Fleet,
+        payload_digest: fingerprint(payload),
+        issued_at_ms: 10,
+    }
+}
+
+fn lift(deny: &Deny) -> DenyLift {
+    DenyLift {
+        id: ID2.into(),
+        fleet_id: "test-fleet".into(),
+        issuer: "test-guard".into(),
+        computers: Computers::Fleet,
+        lifts: vec![LiftedDeny {
+            deny_id: deny.id.clone(),
+            deny_digest: Record::Deny(deny.clone()).canonical_digest().unwrap(),
+        }],
+        issued_at_ms: 20,
     }
 }
 
@@ -365,6 +391,47 @@ fn fleet_sign_computer_revoke_round_trips() {
 }
 
 #[test]
+fn fleet_computer_signs_a_deny_but_never_its_lift() {
+    let key = SigningKey::from_bytes(&[0x5a; 32]);
+    let keys = Book(key.verifying_key().to_bytes());
+    let signer = computer_signer(MACHINE);
+    let payload = b"[]";
+    let deny = deny(payload);
+    let context = context(&keys, &[Kind::Deny, Kind::DenyLift]);
+    let sign = |record: &Record, payload| {
+        let signature = key.sign(&signing_input(record, &signer)).to_bytes();
+        encode_container(record, &signer, &signature, payload)
+    };
+
+    let record = Record::Deny(deny.clone());
+    let container = sign(&record, Some(payload)).unwrap();
+    let verified = verify(&container, &context).unwrap();
+    assert_eq!(verified.record, record);
+    assert_eq!(verified.signer, signer);
+    assert_eq!(verified.payload.as_deref(), Some(payload.as_slice()));
+    assert_eq!(
+        verify(&sign(&record, None).unwrap(), &context),
+        Err(Refusal::PayloadMissing)
+    );
+
+    let record = Record::DenyLift(lift(&deny));
+    assert_eq!(
+        verify(&sign(&record, None).unwrap(), &context),
+        Err(Refusal::SignerFormRefused)
+    );
+    assert_eq!(sign(&record, Some(payload)), Err(Refusal::RecordInvalid));
+}
+
+#[test]
+fn fleet_malformed_deny_stays_in_force() {
+    let mut deny = deny(b"[]");
+    let lift = lift(&deny);
+    assert!(denies_in_force(&[deny.clone()], std::slice::from_ref(&lift)).is_empty());
+    deny.payload_digest = "bad".into();
+    assert_eq!(denies_in_force(&[deny], &[lift]), [ID.to_owned()].into());
+}
+
+#[test]
 fn fleet_sign_result_round_trips_and_keeps_latest_revision() {
     let key = SigningKey::from_bytes(&[0x5a; 32]);
     let keys = Book(key.verifying_key().to_bytes());
@@ -441,7 +508,7 @@ fn fleet_waiting_requires_a_listed_reason_and_is_selected_by_revision() {
             .unwrap();
         result::verify(&container, &context).unwrap()
     };
-    for reason in ["signer_unknown", "guard_unavailable"] {
+    for reason in ["signer_unknown", "guard_unavailable", "deny_unknown"] {
         let waiting = ResultRecord {
             state: State::Waiting,
             reason: Some(reason.into()),
@@ -1195,6 +1262,8 @@ fn fleet_encode_list_container_refuses_what_a_verifier_would() {
         Record::Revoke(revoke()),
         Record::Setting(setting(b"[]")),
         Record::Result(answer()),
+        Record::Deny(deny(b"[]")),
+        Record::DenyLift(lift(&deny(b"[]"))),
     ] {
         let mut digests = vec![other.canonical_digest().unwrap(), own.clone()];
         digests.sort();

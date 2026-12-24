@@ -33,6 +33,10 @@ pub struct ResultRecord {
     pub machine_id: String,
     pub guard: String,
     pub state: State,
+    /// Required with [`State::Waiting`]: `signer_unknown`, `guard_unavailable`, or
+    /// `deny_unknown` when a lift names a deny that isn't here yet. This crate can't
+    /// tell which kind of record a result answers. A reader that gets `deny_unknown`
+    /// for anything but a lift treats it like an unknown reason and refuses the result.
     #[serde(
         default,
         deserialize_with = "present",
@@ -61,9 +65,11 @@ impl ResultRecord {
     pub(crate) fn valid(&self) -> bool {
         let reason = match self.state {
             State::Refused => true,
+            // The result doesn't carry the kind of the record it answers, so its reader
+            // checks that `deny_unknown` answers a lift.
             State::Waiting => matches!(
                 self.reason.as_deref(),
-                Some("signer_unknown" | "guard_unavailable")
+                Some("signer_unknown" | "guard_unavailable" | "deny_unknown")
             ),
             State::Superseded => self
                 .reason

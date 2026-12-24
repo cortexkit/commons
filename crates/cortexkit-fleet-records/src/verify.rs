@@ -99,7 +99,7 @@ impl<E: std::error::Error + 'static> std::error::Error for SignError<E> {
     }
 }
 
-/// Receiver-supplied policy and trusted keys for grant, revoke, and setting records.
+/// Receiver-supplied policy and trusted keys for every record kind but results.
 pub struct Context<'a> {
     pub expected_kinds: &'a [Kind],
     pub fleet_id: &'a str,
@@ -195,7 +195,7 @@ impl<'a> Decoded<'a> {
         let payload = payload.as_deref().map(decode_base64).transpose()?;
         let record = Record::decode(bytes)?;
         if (signer.is_none() != matches!(record, Record::Result(_)))
-            || (payload.is_some() && !matches!(record, Record::Grant(_) | Record::Setting(_)))
+            || (payload.is_some() && !record.has_payload())
             || (digests.is_some() && !matches!(record, Record::Grant(_)))
         {
             return Err(Refusal::RecordInvalid);
@@ -217,7 +217,7 @@ fn decode_base64(text: &str) -> Result<Vec<u8>, Refusal> {
         .map_err(|_| Refusal::RecordInvalid)
 }
 
-/// Builds the RFC 8785 signing input for a grant, revoke or setting.
+/// Builds the RFC 8785 signing input for a grant, revoke, setting, deny or lift.
 ///
 /// Pass a decoded or otherwise validated record and a well-formed signer.
 /// Computer results use [`crate::result::sign`] instead.
@@ -273,7 +273,10 @@ fn list_text(digests: &[String], signer: &Signer) -> Vec<u8> {
     .expect("signature lists are JSON-serializable")
 }
 
-/// Packages an externally signed grant, revoke or setting. Does not verify the signature.
+/// Packages an externally signed grant, revoke, setting, deny or lift.
+///
+/// Checks the shape only. It doesn't verify the signature or whether this signer
+/// may sign the record's kind; [`verify`] does.
 pub fn encode_container(
     record: &Record,
     signer: &Signer,
@@ -283,7 +286,7 @@ pub fn encode_container(
     if matches!(record, Record::Result(_))
         || !signer.valid()
         || payload.is_some_and(|bytes| bytes.len() > MAX_PAYLOAD)
-        || (payload.is_some() && !matches!(record, Record::Grant(_) | Record::Setting(_)))
+        || (payload.is_some() && !record.has_payload())
     {
         return Err(Refusal::RecordInvalid);
     }
@@ -420,6 +423,13 @@ pub fn verify(container: &[u8], context: &Context<'_>) -> Result<Verified, Refus
         ),
         Record::Revoke(r) => (&r.fleet_id, Some(&r.computers), r.issued_at_ms, None),
         Record::Setting(s) => (&s.fleet_id, None, s.issued_at_ms, Some(&s.value_digest)),
+        Record::Deny(d) => (
+            &d.fleet_id,
+            Some(&d.computers),
+            d.issued_at_ms,
+            Some(&d.payload_digest),
+        ),
+        Record::DenyLift(l) => (&l.fleet_id, Some(&l.computers), l.issued_at_ms, None),
         Record::Result(_) => return Err(Refusal::KindUnexpected),
     };
 
@@ -442,7 +452,8 @@ pub fn verify(container: &[u8], context: &Context<'_>) -> Result<Verified, Refus
 
     let valid_signature = match &signer {
         Signer::Computer { box_id } => {
-            if record.kind() != Kind::Revoke {
+            // A computer may only take permissions away, so it can't lift a deny.
+            if !matches!(record.kind(), Kind::Revoke | Kind::Deny) {
                 return Err(Refusal::SignerFormRefused);
             }
             let keys = context.keys.computer(box_id);
@@ -456,12 +467,16 @@ pub fn verify(container: &[u8], context: &Context<'_>) -> Result<Verified, Refus
                 .keys
                 .device(fingerprint)
                 .ok_or(Refusal::SignerUnknown)?;
-            if let Some(removed) = key.removed_after.filter(|_| record.kind() != Kind::Revoke) {
-                if removed > issued_at {
-                    return Err(Refusal::SignerRemoved);
-                }
-                if removed >= key.registered_at_ms {
-                    return Err(Refusal::SignerUnknown);
+            if let Some(removed) = key.removed_after {
+                let signed_before_removal = issued_at < removed;
+                match record.kind() {
+                    Kind::Revoke | Kind::Deny => {}
+                    // Otherwise removing a device would bring back, on every computer
+                    // that joins later, all the denies which that device had lifted.
+                    Kind::DenyLift if signed_before_removal => {}
+                    _ if signed_before_removal => return Err(Refusal::SignerRemoved),
+                    _ if removed >= key.registered_at_ms => return Err(Refusal::SignerUnknown),
+                    _ => {}
                 }
             }
             match &digests {

@@ -1,8 +1,8 @@
 # cortexkit-fleet-records
 
-Verifies signed fleet grants, revokes, settings, and computer results. It also
-computes remaining permissions and selects the current setting from verified
-inputs. See [CONTRACT.md](CONTRACT.md) for wire formats, refusal ordering, and
+Verifies signed fleet grants, revokes, settings, denies and their lifts, and
+computer results. It also computes remaining permissions and the denies in force,
+and selects the current setting, from verified inputs. See [CONTRACT.md](CONTRACT.md) for wire formats, refusal ordering, and
 the checks callers still have to perform.
 
 Implement `KeyBook` from trusted local device registrations and computer key
@@ -28,12 +28,19 @@ another document that the same card approves; its reader checks it with
 `verify_list`, and checks itself that the device may still approve.
 `MAX_CONTAINER_BYTES` is the size limit for any container.
 
+A deny forbids something until a device signs its lift. Sign both with
+`signing_input` and package them with `encode_container`; a computer may sign a
+deny but never a lift, and `verify` enforces that. Pass the verified denies and
+lifts to `denies_in_force`. A deny in force wins over every grant and over the
+guard's local allows, so check it before `effective`.
+
 `bucket_key` and `result_key` construct storage keys. Two verified containers
 for the same record can differ just in which device signed it or in the
-signature bytes (for example, the two P-256 S forms). For a create-only grant
-or revoke key, keep the first verified container: either verifies for the same
+signature bytes (for example, the two P-256 S forms). For a create-only grant,
+revoke, deny or lift key, keep the first verified container: either verifies for the same
 record. Settings still use compare-and-set. A result can report `waiting`
-when the signer is unknown or the guard is unavailable; retry the record
+when the signer is unknown, the guard is unavailable, or a lift's deny isn't here
+yet; retry the record
 when the prerequisite changes. Readers keep the latest verified revision.
 
 The `test-vectors` feature embeds the published
