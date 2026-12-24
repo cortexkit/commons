@@ -12,6 +12,7 @@
 //! or recorded ([`check_answer`]), and the runner then treats the hook as
 //! unavailable for that call: the subscription's `on_unavailable` decides.
 
+use cortexkit_role_llm_runner::tool_result_limit::HookedResult;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -369,6 +370,36 @@ pub fn apply_to_parts<P>(
     Ok(())
 }
 
+/// Apply a checked `post_tool` answer's `ops` in order to the result the
+/// runner holds for the call. The result remembers which text was added and
+/// which replaced, so its final cut follows llm-runner §11.3.1. Block indexes
+/// count the `blocks` that [`HookedResult::blocks_for_hook`] returned for this
+/// hook. An operation that can't be applied is refused, and then none is.
+pub fn apply_to_result(result: &mut HookedResult, ops: &[Operation]) -> Result<(), AnswerProblem> {
+    if ops.iter().any(|op| matches!(op, Operation::Unknown { .. })) {
+        return Err(AnswerProblem::AnswerNotAllowed);
+    }
+    let blocks = result.block_count();
+    if ops
+        .iter()
+        .any(|op| op.block().is_none_or(|block| block as usize >= blocks))
+    {
+        return Err(AnswerProblem::BlockOutOfRange);
+    }
+    for op in ops {
+        match op {
+            Operation::Prepend { block, text, .. } => result.prepend(*block as usize, text),
+            Operation::Append { block, text, .. } => result.append(*block as usize, text),
+            Operation::Replace { block, value, .. } => {
+                result.replace(*block as usize, value.as_str())
+            }
+            Operation::Unknown { .. } => unreachable!("unknown operations are refused above"),
+        }
+        .expect("every block index was checked above");
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -621,15 +652,47 @@ mod tests {
     }
 
     #[test]
+    fn a_result_takes_the_same_operations_as_its_blocks() {
+        let own = [text("one"), text("two")];
+        let ops = [
+            append(0, "+"),
+            Operation::Prepend {
+                block: 0,
+                text: "a ".into(),
+                note: None,
+            },
+            append(1, "-"),
+            Operation::Replace {
+                block: 1,
+                value: "2".into(),
+                note: None,
+            },
+            append(1, "!"),
+        ];
+        let reply = serde_json::json!({"content": [
+            {"type": "text", "text": own[0]}, {"type": "text", "text": own[1]}]});
+        let mut held = HookedResult::new(serde_json::from_value(reply).unwrap());
+        apply_to_result(&mut held, &ops).unwrap();
+        assert!(held.replaced());
+        let sent = held.blocks_for_hook().unwrap();
+        assert_eq!(sent.blocks, apply_ops(&own, &ops).unwrap());
+
+        let before = held.clone();
+        assert_eq!(
+            apply_to_result(&mut held, &[append(0, "x"), append(2, "y")]),
+            Err(AnswerProblem::BlockOutOfRange)
+        );
+        let unknown = serde_json::from_value(serde_json::json!({"op": "later"})).unwrap();
+        assert_eq!(
+            apply_to_result(&mut held, &[append(0, "x"), unknown]),
+            Err(AnswerProblem::AnswerNotAllowed)
+        );
+        assert_eq!(held, before, "a refused list applies nothing");
+    }
+
+    #[test]
     fn a_post_tool_replace_needs_a_user_grant() {
-        let subject = Subject::PostTool {
-            step_id: "st".into(),
-            tool: "read".into(),
-            tool_call_id: "call_1".into(),
-            call_key: None,
-            blocks: vec![text("long output")],
-            is_error: false,
-        };
+        let subject = Subject::post_tool("st", "read", "call_1", vec![text("long output")], false);
         let replace = HookAnswer::Ops {
             ops: vec![Operation::Replace {
                 block: 0,

@@ -1,0 +1,504 @@
+//! A tool result on its way through its `post_tool` hooks to the cut
+//! (CONTRACT §11.3.1, "Hooks first, then the cut").
+
+use super::*;
+use cortexkit_role_tool_provider::result::{HeldReply, ImageContent};
+
+/// The most a hook is sent of a result: the length of its `blocks` as compact
+/// JSON, inclusive (CONTRACT §11.3.1, "The hook bound").
+pub const HOOK_BLOCKS_MAX_BYTES: usize = 1_048_576;
+
+/// The quotes around one block and the comma or bracket after it.
+const BLOCK_OVERHEAD: usize = 3;
+
+/// The length of `ch` inside a compact JSON string, as `serde_json` and
+/// JavaScript's `JSON.stringify` write it.
+pub(super) fn json_char_len(ch: char) -> usize {
+    match ch {
+        '"' | '\\' | '\n' | '\r' | '\t' | '\u{8}' | '\u{c}' => 2,
+        '\0'..='\u{1f}' => 6,
+        _ => ch.len_utf8(),
+    }
+}
+
+/// The length in bytes of `blocks` as compact JSON, which
+/// [`HOOK_BLOCKS_MAX_BYTES`] bounds. Nothing is allocated for it.
+pub fn hook_blocks_bytes<T: AsRef<str>>(blocks: &[T]) -> usize {
+    let strings: usize = blocks
+        .iter()
+        .map(|block| Unit::Json.measure(block.as_ref()) + BLOCK_OVERHEAD)
+        .sum();
+    // The opening bracket; the closing one stands where the last block's
+    // comma was counted, so only an empty list still needs it.
+    strings + if blocks.is_empty() { 2 } else { 1 }
+}
+
+/// Make a result's text parts fit [`HOOK_BLOCKS_MAX_BYTES`] as a hook's
+/// `blocks` (CONTRACT §11.3.1, "The hook bound"): the cut of [`cut`] with
+/// that budget, without a line limit and without a note. `None` means they
+/// fit and the result is unchanged; otherwise the counts are what the hook
+/// gets as `cut` and what the final cut must add to its own.
+///
+/// [`HookedResult::blocks_for_hook`] does this before each hook call, keeps
+/// the counts and spares the text earlier hooks added. Use this function only
+/// where a single hook sees a result.
+pub fn cut_for_hook(result: &mut ToolResult) -> Option<ResultCut> {
+    let (plan, cut) = plan_for_hook(&result.content, &[])
+        .expect("only text added by a hook can be over the bound alone")?;
+    let content = std::mem::take(&mut result.content);
+    (result.content, _) = apply_plan(content, Vec::new(), plan);
+    Some(cut)
+}
+
+/// What the hook bound keeps of each part, and what that leaves out; `None`
+/// when everything fits.
+fn plan_for_hook(
+    content: &[ContentPart],
+    added: &[Added],
+) -> Result<Option<(Vec<Keep>, ResultCut)>, AddedTextTooLong> {
+    let sizes = part_sizes(content, added, Some(Unit::Json), BLOCK_OVERHEAD);
+    let taken = 1 + added_units(added, Unit::Json, BLOCK_OVERHEAD);
+    if taken > HOOK_BLOCKS_MAX_BYTES {
+        return Err(AddedTextTooLong { bytes: taken });
+    }
+    let own: usize = sizes.iter().map(|size| size.units + size.overhead).sum();
+    if taken + own <= HOOK_BLOCKS_MAX_BYTES {
+        return Ok(None);
+    }
+    let budget = Budget {
+        bytes: usize::MAX,
+        lines: usize::MAX,
+        room: Some(Room {
+            unit: Unit::Json,
+            left: HOOK_BLOCKS_MAX_BYTES - taken,
+        }),
+    };
+    let plan = plan_cut(content, &sizes, budget);
+    let bytes = sizes.iter().map(|size| size.bytes).sum();
+    let lines = sizes.iter().map(|size| size.lines).sum();
+    let cut = plan_omits(content, &sizes, &plan, bytes, lines);
+    Ok(Some((plan, cut)))
+}
+
+/// What may be stored and shown of a result whose hooks have answered
+/// (CONTRACT §11.3.1, "A replaced result has no second version"). `replaced`
+/// says whether a hook's `replace` changed its text; when it's `false` the
+/// result comes back unchanged.
+///
+/// After a `replace` this stays: the text, the images without `alt`,
+/// `isError`, `errorCode`, and `held` with its `reason` and `yielded`. This
+/// goes, because the text that a hook removed can stand in it and no hook saw
+/// it: `structuredContent`, `held.detail`, an image's `alt`, and every content
+/// part that is neither text nor an image. A member that this crate doesn't
+/// know goes, too.
+///
+/// [`HookedResult`]'s `finish` functions apply this. Call it yourself only for
+/// a result you didn't take through a [`HookedResult`]. If you keep program
+/// data outside the [`ToolResult`], such as a legacy reply's envelope, drop it
+/// when [`FinishedResult::replaced`] is `true`.
+pub fn without_second_version(result: ToolResult, replaced: bool) -> ToolResult {
+    if !replaced {
+        return result;
+    }
+    let content = result
+        .content
+        .into_iter()
+        .filter_map(|part| match part {
+            ContentPart::Text { text } => Some(ContentPart::text(text)),
+            ContentPart::Image(image) => {
+                let mut kept =
+                    ImageContent::new(image.mime_type, image.data, image.width, image.height);
+                kept.id = image.id;
+                Some(ContentPart::image(kept))
+            }
+            _ => None,
+        })
+        .collect();
+    let mut kept = ToolResult::new(content);
+    kept.is_error = result.is_error;
+    kept.error_code = result.error_code;
+    kept.held = result.held.map(|held| {
+        let mut kept = HeldReply::new(held.reason);
+        kept.yielded = held.yielded;
+        kept
+    });
+    kept
+}
+
+/// What one `post_tool` call is sent of the result: the hook request's
+/// `blocks` and `cut` members.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct HookBlocks {
+    pub blocks: Vec<String>,
+    /// Present when the end of the tool's text is missing from `blocks`: all
+    /// that the hook bound left out so far, for this hook and earlier ones.
+    pub cut: Option<ResultCut>,
+}
+
+/// The text that earlier hooks added is over [`HOOK_BLOCKS_MAX_BYTES`] by
+/// itself. The next hook isn't called and counts as unavailable, so its
+/// subscription's `on_unavailable` decides.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct AddedTextTooLong {
+    /// The length of the added text as `blocks` in compact JSON.
+    pub bytes: usize,
+}
+
+impl std::fmt::Display for AddedTextTooLong {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "the text earlier hooks added takes {} bytes, over the {HOOK_BLOCKS_MAX_BYTES} a hook \
+             is sent",
+            self.bytes
+        )
+    }
+}
+
+impl std::error::Error for AddedTextTooLong {}
+
+/// An operation named a block that the result doesn't have. Nothing was
+/// changed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct NoSuchBlock;
+
+impl std::fmt::Display for NoSuchBlock {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("the result has no text block at that index")
+    }
+}
+
+impl std::error::Error for NoSuchBlock {}
+
+/// A tool result between its arrival and its storage: it goes through its
+/// `post_tool` hooks and is then cut (CONTRACT §11.3.1, "Hooks first, then the
+/// cut"). It remembers which text hooks added and which is the result's own,
+/// so the final cut spares the first and counts only the second.
+///
+/// Use one for every result that reaches a model, with or without hooks:
+///
+/// 1. Select the model-facing output, then build it: [`Self::new`] for a
+///    `tool-result/v1` reply (or `ToolResult::new(parts)` with the parts of
+///    [`project_legacy`]), [`Self::refusal`] for a refusal's message.
+/// 2. For each hook in plan order, send [`Self::blocks_for_hook`]. Check the
+///    answer, then apply each of its operations with [`Self::prepend`],
+///    [`Self::append`] or [`Self::replace`]. The step-transform crate's
+///    `answer::apply_to_result` applies a checked answer in one call. A hook
+///    that is unavailable under `pass` changes nothing: go on with the next.
+/// 3. Store and show only what [`Self::finish`], [`Self::finish_for_host`] or
+///    [`Self::finish_refusal_rendered`] returns.
+///
+/// While it exists nothing of the result may be stored, logged or shown: it
+/// holds text that a hook may still remove. Its [`Debug`] output names no
+/// text for that reason. Without a hook call `finish` gives exactly what
+/// [`cut`] gives.
+#[derive(Clone, PartialEq)]
+pub struct HookedResult {
+    /// The result with its own text only.
+    result: ToolResult,
+    /// What hooks added to each of the result's parts.
+    added: Vec<Added>,
+    /// What the hook bound left out.
+    bound: Option<ResultCut>,
+    replaced: bool,
+    refusal: bool,
+}
+
+impl std::fmt::Debug for HookedResult {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("HookedResult")
+            .field("parts", &self.result.content.len())
+            .field("bound", &self.bound)
+            .field("replaced", &self.replaced)
+            .field("refusal", &self.refusal)
+            .finish_non_exhaustive()
+    }
+}
+
+impl HookedResult {
+    /// A provider's reply, uncut: immediate, held or late, failed or not.
+    pub fn new(result: ToolResult) -> Self {
+        Self {
+            added: vec![Added::default(); result.content.len()],
+            result,
+            bound: None,
+            replaced: false,
+            refusal: false,
+        }
+    }
+
+    /// A refusal's message, which is one block. The note then ends that one
+    /// text, as in [`cut_refusal`], and a host's limit for failed results
+    /// applies to it. Keep the refusal's code yourself.
+    pub fn refusal(message: impl Into<String>) -> Self {
+        let mut result = ToolResult::new(vec![ContentPart::text(message)]);
+        result.is_error = Some(true);
+        Self {
+            refusal: true,
+            ..Self::new(result)
+        }
+    }
+
+    /// The `blocks` and `cut` of the next hook request, at most
+    /// [`HOOK_BLOCKS_MAX_BYTES`] as compact JSON. When the text is longer, the
+    /// result's own text is cut to fit, for good: call this once before each
+    /// hook call, right before sending it. A block of which that keeps
+    /// nothing is gone, unless a hook added text to it. The indexes in the
+    /// hook's answer count the blocks returned here.
+    ///
+    /// On an error the result is unchanged; don't call the hook.
+    pub fn blocks_for_hook(&mut self) -> Result<HookBlocks, AddedTextTooLong> {
+        if let Some((plan, cut)) = plan_for_hook(&self.result.content, &self.added)? {
+            let content = std::mem::take(&mut self.result.content);
+            let added = std::mem::take(&mut self.added);
+            (self.result.content, self.added) = apply_plan(content, added, plan);
+            self.bound = Some(self.bound.map_or(cut, |earlier| earlier.plus(cut)));
+        }
+        let blocks = self
+            .result
+            .content
+            .iter()
+            .zip(&self.added)
+            .filter_map(|(part, added)| match part {
+                ContentPart::Text { text } => Some(added.around(text)),
+                _ => None,
+            })
+            .collect();
+        Ok(HookBlocks {
+            blocks,
+            cut: self.bound,
+        })
+    }
+
+    /// How many text blocks the result has now. An operation's `block` must be
+    /// lower.
+    pub fn block_count(&self) -> usize {
+        self.result
+            .content
+            .iter()
+            .filter(|part| matches!(part, ContentPart::Text { .. }))
+            .count()
+    }
+
+    /// Whether a hook's `replace` has changed the text so far.
+    pub fn replaced(&self) -> bool {
+        self.replaced
+    }
+
+    fn block(&mut self, block: usize) -> Result<(&mut String, &mut Added), NoSuchBlock> {
+        self.result
+            .content
+            .iter_mut()
+            .zip(&mut self.added)
+            .filter_map(|(part, added)| match part {
+                ContentPart::Text { text } => Some((text, added)),
+                _ => None,
+            })
+            .nth(block)
+            .ok_or(NoSuchBlock)
+    }
+
+    /// Put `text` before a block, before anything earlier hooks put there. The
+    /// cut never removes it.
+    pub fn prepend(&mut self, block: usize, text: &str) -> Result<(), NoSuchBlock> {
+        self.block(block)?.1.before.insert_str(0, text);
+        Ok(())
+    }
+
+    /// Put `text` after a block, after anything earlier hooks put there. The
+    /// cut never removes it.
+    pub fn append(&mut self, block: usize, text: &str) -> Result<(), NoSuchBlock> {
+        self.block(block)?.1.after.push_str(text);
+        Ok(())
+    }
+
+    /// Replace a block's text, with what earlier hooks added to it. The new
+    /// text is the block's own: it counts toward the limits and can be cut.
+    /// [`Self::replaced`] turns `true` unless `value` is the text that was
+    /// there.
+    pub fn replace(&mut self, block: usize, value: impl Into<String>) -> Result<(), NoSuchBlock> {
+        let value = value.into();
+        let (own, added) = self.block(block)?;
+        let changed = added.around(own) != value;
+        *own = value;
+        *added = Added::default();
+        self.replaced |= changed;
+        Ok(())
+    }
+
+    /// Cut to the shared limits after the last hook, and drop what a `replace`
+    /// makes unsafe to keep ([`without_second_version`]).
+    pub fn finish(self) -> FinishedResult {
+        self.finish_for_host(None, None)
+    }
+
+    /// Finish as [`Self::finish`] does, for a host with its own limit for
+    /// failed results, for successful ones, or both, which applies as in
+    /// [`cut_for_host_limits`]. The text hooks added counts toward a host's
+    /// limit. When it and the note alone are over the limit, nothing of the
+    /// result's own text is kept and [`FinishedResult::fits_host`] is `false`:
+    /// the host will shorten the result.
+    pub fn finish_for_host(
+        mut self,
+        failed: Option<&HostErrorLimit>,
+        succeeded: Option<&HostErrorLimit>,
+    ) -> FinishedResult {
+        self.drop_second_version();
+        let limit = if self.result.is_error == Some(true) {
+            failed
+        } else {
+            succeeded
+        };
+        let only_text = self
+            .result
+            .content
+            .iter()
+            .all(|part| matches!(part, ContentPart::Text { .. }));
+        let (cut, fits_host) = cut_around(
+            &mut self.result,
+            self.added,
+            self.bound,
+            limit.filter(|_| only_text),
+            self.refusal,
+        );
+        FinishedResult {
+            result: self.result,
+            cut,
+            replaced: self.replaced,
+            fits_host,
+        }
+    }
+
+    /// Finish a [`Self::refusal`] that the runner hands to its host rendered,
+    /// as [`cut_refusal_for_host_rendered_checked`] does without hooks:
+    /// `render` turns the final message into the text the host receives, and
+    /// `limit` applies to that. When no prefix of the refusal's own text fits,
+    /// the message is the text hooks added and the note; without added text it
+    /// is what that function falls back to.
+    ///
+    /// On a result that isn't a refusal, `render` isn't used and `limit`
+    /// applies as the `failed` limit of [`Self::finish_for_host`].
+    pub fn finish_refusal_rendered(
+        self,
+        limit: &HostErrorLimit,
+        render: impl Fn(&str) -> String,
+    ) -> FinishedResult {
+        if !self.refusal {
+            return self.finish_for_host(Some(limit), None);
+        }
+        let mut result = self.result;
+        let added = self.added.into_iter().next().unwrap_or_default();
+        let mut message = match result.content.pop() {
+            Some(ContentPart::Text { text }) => text,
+            _ => String::new(),
+        };
+        let (cut, fits_host) = if added.is_empty() && self.bound.is_none() {
+            cut_refusal_for_host_rendered_checked(&mut message, limit, render)
+        } else {
+            cut_hooked_refusal(&mut message, &added, self.bound, limit, render)
+        };
+        result.content.push(ContentPart::text(message));
+        FinishedResult {
+            result,
+            cut,
+            replaced: self.replaced,
+            fits_host,
+        }
+    }
+
+    /// Apply [`without_second_version`], keeping `added` in step with the
+    /// parts that stay.
+    fn drop_second_version(&mut self) {
+        if !self.replaced {
+            return;
+        }
+        let mut parts = self.result.content.iter();
+        self.added.retain(|_| {
+            matches!(
+                parts.next(),
+                Some(ContentPart::Text { .. } | ContentPart::Image(_))
+            )
+        });
+        let result = std::mem::replace(&mut self.result, ToolResult::new(Vec::new()));
+        self.result = without_second_version(result, true);
+    }
+}
+
+/// [`cut_refusal_for_host_rendered_checked`] for a message that hooks added
+/// text to, or that the hook bound already cut.
+fn cut_hooked_refusal(
+    message: &mut String,
+    added: &Added,
+    bound: Option<ResultCut>,
+    limit: &HostErrorLimit,
+    render: impl Fn(&str) -> String,
+) -> (Option<ResultCut>, bool) {
+    let fits = |text: &str| limit.unit.measure(&render(text)) <= limit.max;
+    let with_note = |kept: &str, cut: &ResultCut| {
+        let text = added.around(kept);
+        let note = note_after(&text, cut);
+        text + &note
+    };
+    let own = ResultCut::new(result::text_lines(message), message.len());
+    if within_limits(own.bytes_omitted, own.lines_omitted) {
+        let whole = match &bound {
+            Some(cut) => with_note(message, cut),
+            None => added.around(message),
+        };
+        if fits(&whole) {
+            *message = whole;
+            return (bound, true);
+        }
+    }
+    let all = bound.unwrap_or(ResultCut::new(0, 0)).plus(own);
+    let kept = rendered_refusal_prefix(message, all, |kept, cut| fits(&with_note(kept, cut)));
+    if let Some((keep, cut)) = kept {
+        *message = with_note(&message[..keep], &cut);
+        return (Some(cut), true);
+    }
+    *message = with_note("", &all);
+    if added.is_empty() && !fits(message) {
+        *message = format!("{REFUSAL_TOO_LONG}\n{message}");
+    }
+    let fits_host = fits(message);
+    (Some(all), fits_host)
+}
+
+/// A result after its last hook and the cut: the only form of it that a
+/// runner stores and shows. Receipts and digests are made from it.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct FinishedResult {
+    /// The result as it is stored. Its text parts hold the text hooks added,
+    /// and its last text part ends with the note when there's a `cut`.
+    pub result: ToolResult,
+    /// What was left out of the tool's own text, before the hooks and after
+    /// them together: the facts to store with the result.
+    pub cut: Option<ResultCut>,
+    /// Whether a hook's `replace` changed the text. If so, drop every copy of
+    /// the reply that you keep outside `result`.
+    pub replaced: bool,
+    /// `false` only when the text hooks added and the note are over the host's
+    /// limit by themselves, so the host will shorten the result.
+    pub fits_host: bool,
+}
+
+impl FinishedResult {
+    /// The final message of a [`HookedResult::refusal`].
+    pub fn into_message(self) -> String {
+        self.result
+            .content
+            .into_iter()
+            .filter_map(|part| match part {
+                ContentPart::Text { text } => Some(text),
+                _ => None,
+            })
+            .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests;

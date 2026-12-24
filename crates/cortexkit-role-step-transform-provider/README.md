@@ -13,7 +13,7 @@ comes from the route's scope stamp. Hook bodies carry no caller identity.
 
 ```toml
 [dependencies]
-cortexkit-role-step-transform-provider = "0.5.0"
+cortexkit-role-step-transform-provider = "0.6.0"
 ```
 
 The [contract](CONTRACT.md) is normative. `role.describe` and

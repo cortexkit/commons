@@ -139,6 +139,26 @@
         ],
         "is_error": false
       }
+    },
+    {
+      "name": "post_tool whose text was over the hook bound",
+      "request": {
+        "preset": "head",
+        "params": {},
+        "hook": "post_tool",
+        "step_id": "st_88",
+        "tool": "read",
+        "tool_call_id": "call_3",
+        "call_key": "dispatch:815",
+        "blocks": [
+          "1: first line\n"
+        ],
+        "is_error": false,
+        "cut": {
+          "lines_omitted": 14602,
+          "bytes_omitted": 1460200
+        }
+      }
     }
   ],
   "tolerated": [
@@ -206,6 +226,22 @@
         "blocks": [
           "x"
         ]
+      }
+    },
+    {
+      "name": "post_tool with a null cut",
+      "request": {
+        "preset": "head",
+        "params": {},
+        "hook": "post_tool",
+        "step_id": "st_88",
+        "tool": "read",
+        "tool_call_id": "call_1",
+        "blocks": [
+          "x"
+        ],
+        "is_error": false,
+        "cut": null
       }
     },
     {

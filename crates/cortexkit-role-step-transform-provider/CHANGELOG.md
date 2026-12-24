@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.6.0
+
+- `post_tool` sees a tool's whole text, before the runner cuts it to the
+  model's limits (contract §7). The new optional member `cut`
+  (`tool_result_limit::ResultCut` of `cortexkit-role-llm-runner`) says what is
+  missing when the text was over the hook bound of 1,048,576 bytes. It's
+  absent otherwise; an explicit null doesn't decode. A provider built with an
+  older version ignores it.
+- Breaking for Rust code that builds or fully destructures
+  `Subject::PostTool`: the variant has the new field `cut` and is now
+  `#[non_exhaustive]`, so a later member won't break again. Build it with
+  `Subject::post_tool`, `with_call_key` and `with_cut`, and match it with `..`.
+- `answer::apply_to_result` applies a checked answer to a runner's
+  `HookedResult`, which keeps added text apart from the tool's own for the
+  final cut.
+- Requires `cortexkit-role-llm-runner` 0.10.70.
 ## Unreleased
 
 - `HookCall.plan_id` (optional string, `with_plan_id`): the plan a hook call is made under, on all four hooks. A runner that always sends it declares the runner group `hook_plan_id`; a provider that needs it names the group in `runner_groups`.
