@@ -962,6 +962,7 @@ responsibilities, not behaviors checked by this provider kit.
     | `llm.extract/v1` | extracts typed fields from one item with a model | Model extraction | Extracts typed fields from one item with a model. | activity |
     | `llm.complete/v1` | returns one model completion for a prompt, with no tools, from a model chosen for an iq/eq demand | Model completion | Returns one model answer to a prompt, without tools. | activity |
     | `call.yield/v1` | can hand back a waiting call through `tool.yield` under §4.6 without cancelling the work | Hand back waiting calls | Can hand back a call that is still waiting without cancelling its work. | trait |
+    | `output.read/v1` | opens the files in which a runner saved a cut result of the same session (`cortexkit-role-llm-runner` §11.3.1), and no other session's | Saved outputs | Opens the whole text of an answer that was too long for the chat. | trait |
 
     A title is a plain noun phrase of at most 40 characters. A summary is
     one sentence of at most 120 characters. The title and summary of a
