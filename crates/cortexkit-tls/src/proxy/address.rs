@@ -1,7 +1,7 @@
 //! A proxy's address, as it stands in a variable or in the computer's settings.
 
 use std::fmt;
-use std::net::Ipv6Addr;
+use std::net::{Ipv4Addr, Ipv6Addr};
 
 use percent_encoding::{percent_decode_str, percent_encode, AsciiSet, CONTROLS};
 
@@ -305,7 +305,22 @@ pub(super) fn is_host(host: &str) -> bool {
         && host
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'));
+    if is_name && ends_in_a_number(host) {
+        return host.parse::<Ipv4Addr>().is_ok();
+    }
     is_name || host.parse::<Ipv6Addr>().is_ok()
+}
+
+/// Such a host is an IPv4 address and never a name, says the URL standard. Libraries
+/// refuse `203.0.113.999` for that reason, and some then connect without the proxy.
+fn ends_in_a_number(host: &str) -> bool {
+    let host = host.strip_suffix('.').unwrap_or(host);
+    let last = host.rsplit('.').next().unwrap_or(host);
+    let hex = last.strip_prefix("0x").or_else(|| last.strip_prefix("0X"));
+    match hex {
+        Some(digits) => digits.bytes().all(|b| b.is_ascii_hexdigit()),
+        None => !last.is_empty() && last.bytes().all(|b| b.is_ascii_digit()),
+    }
 }
 
 /// An IPv6 address needs brackets before a port.
