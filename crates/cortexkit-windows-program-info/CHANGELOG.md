@@ -1,0 +1,13 @@
+# Changelog
+
+## 0.1.0
+
+- First version. A build script calls `embed`, and Windows then shows the program's
+  name, version and icon instead of its file name: in Task Manager, in the list of
+  programs that start at login, and in firewall questions. It needs neither `rc.exe`
+  nor `windres`, and does nothing for other systems.
+- `module_name` gives the plain name of a CortexKit module.
+- `check_program`, on Windows, says what is wrong with a finished program's name,
+  version or icon. `version_text` and `icon_count` give the single values.
+- `object` and the example of the same name write the object file for programs that
+  cargo doesn't build, such as Go programs.
