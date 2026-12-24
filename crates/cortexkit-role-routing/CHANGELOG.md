@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.10.7
+
+- Works with `cortexkit-role-media` 0.2 and 0.3, whose engine types are the same.
+  A module that uses media itself should end up with one version of it: after an
+  update, `cargo tree -d -i cortexkit-role-media` shows whether there are two.
+  `cargo update -p cortexkit-role-media@0.3.0 --precise 0.2.3` keeps 0.2.
+- A task may ask for the tool capability `output.read/v1`, a tool that opens the
+  saved whole text of a cut result.
+
 ## 0.10.6
 
 - Contract: `route.account_observe` may answer `account_selection_unavailable`

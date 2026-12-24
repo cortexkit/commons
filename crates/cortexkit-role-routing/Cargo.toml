@@ -9,7 +9,7 @@
 # provider's production build never pulls in the kit.
 [package]
 name = "cortexkit-role-routing"
-version = "0.10.6"
+version = "0.10.7"
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
@@ -27,10 +27,11 @@ test-vectors = []
 
 [dependencies]
 cortexkit-role-budget = { version = "0.1.0", path = "../cortexkit-role-budget" }
-# No `path`: this crate re-exports media's engine types, so moving to media 0.3
-# would be a breaking release here, and those types did not change. Until the
-# next breaking release this comes from crates.io, not from the workspace.
-cortexkit-role-media = { version = "0.2.0" }
+# This crate passes media's `Engine`, `Kind` and `LatencyClass` through in its own
+# types. They are the same in 0.2 and 0.3, so a module may use either; with a
+# range, Cargo can take the version that the module already has. No `path`: with
+# one, only the workspace's version would ever be built and tested.
+cortexkit-role-media = { version = ">=0.2.0, <0.4.0" }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["raw_value"] }
 
