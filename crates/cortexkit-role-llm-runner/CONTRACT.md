@@ -9031,9 +9031,23 @@ until the prompt is built anew.
   of every run that starts from then on, whatever the policy rung, also while the
   rest of the plan is pending. The latest accepted refresh generation counts
   (`session_change::hook_plan`).
-- [pinned] A run keeps the hooks it started with until its end, also across a
-  restart of the runner. A message whose hooks have run isn't given to them
-  again.
+- [pinned] **In a run that is going on, taking away counts at once and adding
+  waits for the next run.** A run starts with the hooks of the latest accepted
+  plan. While it goes on, the runner asks a hook only if both the plan that the
+  run started with and the latest accepted one have it: the same provider and the
+  same hook, and for a tool's call or result a `tools` filter that matches in
+  both. What widens a hook (`reads_structured`, an entry of `user_grants`) counts
+  only if both have it. Everything else, such as the order, the time limit and
+  what happens when the provider fails, is the run's
+  (`session_change::hooks_in_force`). The runner checks this right before each
+  hook call, also after a restart. A hook call that has gone out already ends by
+  its own rules. A message whose hooks have run isn't given to them again.
+  A turn can last for hours, and a person who takes a permission away expects
+  the module to stop seeing the chat now.
+- [pinned] When a runner adds the time limits of hooks to the time it waits for
+  a tool, it counts the hooks in force, not those of the plan whose tools the
+  model sees. Otherwise it would give up on a call that a newly added hook still
+  has.
 - [pinned] These stay with the applied plan until it changes: the reduction owner
   (`compaction_item`), the operations that a tool's own catalog allows on its
   results, and `plan_id`, which names the plan whose tools and system text the
