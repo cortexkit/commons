@@ -86,9 +86,10 @@ impl State {
         }
     }
 
+    /// The suite names a session after its case, followed by `-` and a number.
     fn breaks(&self, session: &str, fault: HookFault) -> bool {
         self.fault
-            .is_some_and(|(broken, case)| broken == fault && session.contains(case))
+            .is_some_and(|(broken, case)| broken == fault && session.contains(&format!("_{case}-")))
     }
 
     fn of(&self, session: &str) -> Vec<ScriptedPostToolHook> {
