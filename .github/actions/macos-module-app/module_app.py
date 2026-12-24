@@ -183,10 +183,14 @@ def assemble(module, program, version, notices, folder):
     shutil.copyfile(ICON, contents / "Resources" / ICON.name)
     shutil.copyfile(notices, contents / "Resources" / NOTICES)
     (contents / "Info.plist").write_bytes(plistlib.dumps(info_plist(module, version, minimum_macos(program))))
-    # Other people on the Mac must be able to start it, whatever this shell's umask is.
+    open_for_everyone(module, app)
+    return app
+
+
+def open_for_everyone(module, app):
+    """Let other people on the Mac read and start the app, whatever this shell's umask is."""
     for path in (app, *app.rglob("*")):
         path.chmod(0o755 if path.is_dir() or path.name == module.program else 0o644)
-    return app
 
 
 def app_files(module):
@@ -219,6 +223,10 @@ def unpack(module, archive, folder):
             if name in seen:
                 raise ValueError(f"{name} is in the ZIP twice")
             seen.add(name)
+            # A ZIP without modes leaves them to the program that unpacks it.
+            needed = 0o555 if entry.is_dir() else 0o444
+            if mode and mode & needed != needed:
+                raise ValueError(f"{name} can't be read by everyone")
             if entry.is_dir():
                 if name.rstrip("/") not in folders:
                     raise ValueError(f"{name} doesn't belong into the app")
@@ -407,8 +415,11 @@ def checksum_line(archive):
     return f"{digest.hexdigest()}  {archive.name}\n"
 
 
-def pack(app, archive):
+def pack(module, app, archive):
     archive.unlink(missing_ok=True)
+    # codesign writes its seal for this account alone. Without it, macOS can't check
+    # the app for anybody else. The signature doesn't cover a file's mode.
+    open_for_everyone(module, app)
     run("ditto", "-c", "-k", "--keepParent", app, archive)
 
 
@@ -502,11 +513,11 @@ def build(args):
         app = assemble(module, args.program, args.version, args.notices, scratch)
         sign(app, signer, args.entitlements)
         archive = scratch / archive_name
-        pack(app, archive)
+        pack(module, app, archive)
         check_archive(module, archive, signer, entitlements, notarized=False, **expected)
         if any(credentials):
             notarize(app, archive, credentials)
-            pack(app, archive)
+            pack(module, app, archive)
             check_archive(module, archive, signer, entitlements, notarized=True, **expected)
         checksum = scratch / f"{archive_name}.sha256"
         checksum.write_text(checksum_line(archive), encoding="ascii")

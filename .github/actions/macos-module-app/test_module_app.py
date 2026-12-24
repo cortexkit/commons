@@ -90,6 +90,9 @@ class FakeMac:
             seal = app / module_app.SIGNATURE
             seal.parent.mkdir()
             seal.write_text("seal")
+            # As the real codesign leaves them on GitHub's Macs.
+            seal.chmod(0o600)
+            seal.parent.chmod(0o700)
             self.entitlements = b""
             if "--entitlements" in command:
                 self.entitlements = Path(command[command.index("--entitlements") + 1]).read_bytes()
@@ -120,7 +123,9 @@ class FakeMac:
         if (tool, action) == ("notarytool", "log"):
             return self.answer("the program isn't signed")
         if (tool, action) == ("stapler", "staple") and not self.staple:
-            (Path(command[-1]) / module_app.TICKET).write_text("ticket")
+            ticket = Path(command[-1]) / module_app.TICKET
+            ticket.write_text("ticket")
+            ticket.chmod(0o600)
         return self.answer(err="no ticket", code=self.staple)
 
     def did(self, *words):
@@ -412,6 +417,11 @@ class CheckTests(Case):
         self.refused("is a link", *self.contents())
         self.pack(modes={program: 0o100644})
         self.refused("isn't executable", *self.contents())
+        # Files and folders that only the first owner could read.
+        for name, mode in ((f"{APP}/{module_app.SIGNATURE}", 0o100600), (f"{APP}/Contents/", 0o040700)):
+            with self.subTest(closed=name):
+                self.pack(modes={name: mode})
+                self.refused("can't be read by everyone", *self.contents())
 
     def test_missing_files_are_refused(self):
         for name in ("Contents/Info.plist", f"Contents/MacOS/{PROGRAM}", "Contents/Resources/CortexKit.icns",
@@ -519,6 +529,9 @@ class SigningTests(Case):
         archive = self.out / "sample-darwin-arm64.zip"
         with zipfile.ZipFile(archive) as content:
             self.assertEqual(content.read(f"{APP}/{module_app.TICKET}"), b"ticket")
+            for entry in content.infolist():
+                started = entry.is_dir() or entry.filename.endswith(f"/{PROGRAM}")
+                self.assertEqual(stat.S_IMODE(entry.external_attr >> 16), 0o755 if started else 0o644, entry.filename)
         self.assertIn(hashlib.sha256(archive.read_bytes()).hexdigest(),
                       (self.out / f"{archive.name}.sha256").read_text(encoding="utf-8"))
         self.assertIn("notarized=true", self.outputs.read_text(encoding="utf-8"))
