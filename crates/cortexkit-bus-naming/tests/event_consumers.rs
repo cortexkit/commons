@@ -570,7 +570,7 @@ fn prefrontal_reads_the_turns_of_other_harnesses_and_nothing_else_of_them() {
         let event = format!("event.thalamus-harness.{turn}");
         assert!(may_fetch_event_body("prefrontal", &format!("{event}.v1")));
         assert!(!may_fetch_event_body("prefrontal", &format!("{event}.v2")));
-        assert!(!may_fetch_event_body("astrocyte", &format!("{event}.v1")));
+        assert!(!may_fetch_event_body("striatum", &format!("{event}.v1")));
     }
     let step = "event.thalamus-harness.step.finished.v1";
     assert!(!may_fetch_event_body("prefrontal", step));
