@@ -9767,6 +9767,14 @@ tool-provider defines.
   fit into it alone, this hook isn't called and counts as unavailable. The
   final `cut` facts and the note count the lines and bytes left out here,
   too.
+- [pinned] **Structured data goes to a hook that reads it**
+  (`hook_structured`). To a `post_tool` subscription with `reads_structured`
+  the runner also sends the result's `structuredContent`, within the same bound
+  as `blocks` (step-transform §7), and applies `replace_structured` to what it
+  stores and shows. The model gets this data in no case. When it didn't fit
+  into the request, the runner leaves it out of the result as well, because the
+  provider asked to check it and couldn't. For a hook that doesn't read the
+  data, or that was unavailable under `pass`, the data stays as it is.
 - [pinned] **Nothing is kept from before the hooks.** Once a hook was asked,
   the runner writes the result only as it is after the last hook and the cut:
   not the text from before in a store, a record of the hook, a page, an event
@@ -9782,7 +9790,9 @@ tool-provider defines.
   Without a `replace` that changed something they stay, as **Program data is
   not model input** says. `isError`, the error code, the images themselves and
   `held` with its `reason` and `yielded` always stay: a late answer is
-  collected by its `call_key`, not by `detail`. A snapshot that the runner
+  collected by its `call_key`, not by `detail`. One exception:
+  `structuredContent` that the same hook was given stays as that hook left it,
+  because it has seen both. A snapshot that the runner
   keeps for `output_refs` (§9.13) is made from the final text.
 - [pinned] **What this doesn't cover.** The tool's provider keeps its own
   copies: a file or a store of its own in which the tool keeps its full

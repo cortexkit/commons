@@ -96,7 +96,7 @@ codes come from that role's crate so their spellings cannot drift.
 | `pre_user` | a user message, or a steered or queued prompt, before it is written | its text | operations |
 | `post_assistant` | an assistant message completes, before it is written | the text of its existing text blocks only; never reasoning, signatures or tool calls | operations |
 | `pre_tool` | a tool call, before it executes, in three phases | what executes | by phase (§6) |
-| `post_tool` | a tool's result, before it is written | the result's text | operations |
+| `post_tool` | a tool's result, before it is written | the result's text, and its structured data for a provider that reads it | operations |
 
 - [pinned] Within a turn the runner runs `post_assistant` and writes its
   result; then for each tool call `pre_tool` in its phases, the tool,
@@ -124,7 +124,8 @@ the session and freezes that plan for use.
 
 - [pinned] The plan's `step_transform_items` name the step-transform
   providers in order, each with its preset, params and `subscriptions:
-  [{hook, phase?, tools?, ops, on_unavailable, budget_ms}]`
+  [{hook, phase?, tools?, ops, on_unavailable, budget_ms,
+  reads_structured?}]`
   (`Subscription`), the shape the plan composer's `fetch-plan-v1` vectors carry.
   The runner calls only matching providers.
 - [pinned] The provider's per-preset/params declaration bounds what a plan
@@ -133,8 +134,8 @@ the session and freezes that plan for use.
   The declaration op is `transform.declare {preset?, params,
   composition?}` (`DeclareRequest`). Its answer is
   `{subscriptions: [{hook, phase?, tools?, ops, on_unavailable?,
-  budget_ms}]}` (`Declaration`), fetched with the plan's other items at
-  admission. `params` defaults to `{}`; `preset` absent selects the default.
+  budget_ms, reads_structured?}]}` (`Declaration`), fetched with the plan's
+  other items at admission. `params` defaults to `{}`; `preset` absent selects the default.
   `composition` is an opaque object, absent before composition exists.
 - [pinned] The plan composer can call `transform.declare {preset,
   params: {}}` on a module-level route before any hook route exists, also
@@ -150,6 +151,11 @@ the session and freezes that plan for use.
   answers pass or a rewritten input, `validate` pass or deny, `approve` pass
   or a question. A planned `pre_tool` subscription with an op is refused
   `ops_on_pre_tool`.
+- [pinned] `reads_structured: true` says that the provider also checks a
+  result's structured data (§7). It's allowed only on `post_tool`, and absent
+  means false. The plan composer copies it as declared. `replace_structured`
+  needs it on the same subscription. A subscription that breaks either rule is
+  malformed.
 - [pinned] A provider that wants two `pre_tool` phases declares two
   subscriptions.
 - [pinned] The declaration is the source of each subscription's
@@ -167,15 +173,16 @@ the session and freezes that plan for use.
   whose `tools` cover the planned tools (absent covers every tool; an absent
   planned list needs an absent declared one), whose `ops` include every
   planned op, and whose `on_unavailable` and `budget_ms` the planned ones
-  equal or tighten: `refuse` is stricter than `pass`, and a budget no
+  equal or tighten, and which declares `reads_structured` when the planned one
+  has it: `refuse` is stricter than `pass`, and a budget no
   greater than the declared one is within bounds (`Declaration::bound`). An
   equal or stricter subscription admits and stays frozen as planned.
 - [pinned] The runner refuses a plan the current declaration no longer
   covers with `plan_stale`, with one entry in `detail.differences` per such
   subscription (`StaleDifference`):
   - `{kind: "subscription_loosened", provider, hook, phase, field}`: the
-    frozen `tools`, `ops`, `on_unavailable` or `budget_ms` (`field`) is looser
-    than declared;
+    frozen `tools`, `ops`, `on_unavailable`, `budget_ms` or `reads_structured`
+    (`field`) goes beyond what is declared;
   - `{kind: "subscription_missing", provider, hook, phase}`: the declaration
     has no subscription with the planned hook and phase;
   - `{kind: "preset_missing", provider, preset}`: the provider no longer
@@ -206,7 +213,8 @@ the session and freezes that plan for use.
 
 - [pinned] `pre_user`, `post_assistant` and `post_tool` answer with
   operations, not a new value: `prepend {block, text}`, `append {block,
-  text}` or `replace {block, value}` (`Operation`), each with an optional
+  text}` or `replace {block, value}`, and `post_tool` also with
+  `replace_structured {value?}` (`Operation`), each with an optional
   short `note`. The runner applies them (`apply_ops`); each operation, with
   the module that returned it and its note, is the attribution record, so
   nothing is diffed.
@@ -222,6 +230,11 @@ the session and freezes that plan for use.
   blocks. No operation adds, removes or reorders blocks. A `block` that is
   not an index into `blocks` is a disallowed answer
   (`block_out_of_range`).
+- [pinned] `replace_structured {value?}` changes a tool result's structured
+  data, not a block. With `value`, any JSON, that becomes the data; an explicit
+  null is a value. Without `value` the result has no structured data any more.
+  One answer carries at most one. It's a disallowed answer when the request had
+  no `structured`. `prepend`, `append` and `replace` never touch the data.
 - [pinned] Several operations, and several providers on one hook, apply in
   order: prepends to one block stack outward (each lands before the text an
   earlier prepend added), appends stack in order, and a
@@ -242,7 +255,8 @@ the session and freezes that plan for use.
   them (`reduction_owner_first`). This is the plan composer's obligation, which
   this contract records; providers do not enforce it, and a runner does
   not reorder a plan that breaks it.
-- [pinned] `replace` on `post_tool` is a separate permission only the user
+- [pinned] `replace` and `replace_structured` on `post_tool` are a separate
+  permission, the same one for both, which only the user
   tier grants, per provider and hook, as `{module, hook, tools}`
   (`UserGrant`): `module` is the provider, `hook` is `post_tool`, `tools`
   the tools whose results it may replace (an empty list allows none).
@@ -256,11 +270,12 @@ the session and freezes that plan for use.
   anywhere else (an item's `params`, a subscription, the composition,
   another field name) grants nothing. A provider must ignore a grant it
   finds anywhere else, and a runner reads only `user_grants`.
-- [pinned] A `post_tool` answer with a `replace` that no frozen grant
-  covers for the answering provider and the call's tool is a disallowed
+- [pinned] A `post_tool` answer with a `replace` or `replace_structured` that
+  no frozen grant covers for the answering provider and the call's tool is a disallowed
   answer (`check_post_tool_grant`, `replace_not_granted`).
 - [pinned] A tool's catalog entry declares the operations it accepts on its
-  result (`result_ops` in `tool-provider/v1`, all three by default). An
+  result (`result_ops` in `tool-provider/v1`, all three by default). A tool
+  that accepts `replace` accepts `replace_structured`. An
   operation the tool does not accept is refused.
 - [pinned] An answer that is not allowed is refused before anything is
   applied or recorded (`check_answer`), never detected afterwards. A
@@ -345,13 +360,37 @@ the session and freezes that plan for use.
   - `pre_tool {step_id, phase, tool, tool_call_id, call_key?, input}`:
     `input` is what would execute after every earlier mutate;
   - `post_tool {step_id, tool, tool_call_id, call_key?, blocks, is_error,
-    cut?}`: the result's text parts; a single string is a one-element
-    `blocks`. This is the result's whole text, before the runner cuts it to
+    cut?, structured?, structured_omitted?}`: the result's text parts; a
+    single string is a one-element `blocks`. This is the result's whole text, before the runner cuts it to
     the model's limits (llm-runner §11.3.1, **Hooks first, then the cut**).
     `cut: {lines_omitted, bytes_omitted}` (`ResultCut`) is there only when
     the text was over the hook bound of 1,048,576 bytes and its end is
     missing from `blocks`. What a tool left out of its own output isn't known
     to the runner and isn't in `cut`.
+- [pinned] **Structured data in `post_tool`.** Many tools answer twice, with a
+  text for the model and with structured data (`structuredContent`,
+  tool-provider §4.5) for programs. A check that reads the text alone misses
+  what stands only in the data. So a runner or executor of the group
+  `hook_structured` sends `structured`, the data as it stands after every
+  earlier hook, to a subscription with `reads_structured`, whenever the result
+  has any. To every other subscription it sends neither member.
+- [pinned] `blocks` and `structured` together are at most 1,048,576 bytes,
+  measured as the compact JSON of each. The text has the first claim, and the
+  data gets what is left. Data that doesn't fit is left out whole, never cut,
+  because half of it isn't valid. The request then says
+  `structured_omitted: true`; the member is absent otherwise.
+- [pinned] **What no hook has seen doesn't reach a program.** An executor is a
+  module that runs a code program and calls the hooks for the program's tool
+  calls. It gives the program a result's structured data only when every hook
+  that covers the tool has answered and has read that data. In every other case
+  the program gets the text alone, as one string: when a hook has no
+  `reads_structured`, when its request had `structured_omitted`, and when it was
+  unavailable under `pass`. The same holds for the data of a failed call: the
+  program gets the code and the text, and no detail. The executor's report for
+  the person or the model says so, once per tool. What a runner keeps is in
+  llm-runner §11.3.1.
+- [pinned] A provider that can't do its work without the data names
+  `hook_structured` in `runner_groups` (§2).
 - [pinned] A provider with a `post_tool` hook must be able to read `blocks` up
   to the hook bound within its `budget_ms`. One that can't doesn't answer in
   time, and `on_unavailable` decides.
