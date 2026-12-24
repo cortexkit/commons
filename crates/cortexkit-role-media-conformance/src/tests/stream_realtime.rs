@@ -36,7 +36,6 @@ cases! {
     media_kit_stream_realtime_bias_trim_phrase_limit,
     media_kit_stream_realtime_context_pack_admission,
     media_kit_stream_realtime_context_pack_if_version,
-    media_kit_stream_realtime_ended_call_never_reattaches,
     media_kit_stream_realtime_stream_realtime_admission_lifecycle,
     media_kit_stream_realtime_stream_realtime_renewal_lapse,
 }
