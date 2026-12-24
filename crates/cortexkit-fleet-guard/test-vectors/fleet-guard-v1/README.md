@@ -31,3 +31,9 @@ surroundings from that step on.
 `expected` holds either `refused` with its code and class, where nothing changes, or the
 `answers` of this step and all `rows` in effect after it. Answers come in the order of their
 record ids. No answer is ever taken over in these cases, so each step repeats all of them.
+
+`expected_waiting` stands beside `expected` in each step that isn't refused. It lists the grants
+that don't count after this step and still can, sorted by id: `id`, `digest`, the `reason` from
+the answer, and `proven`, which is `false` while nobody has checked the signature. The payload of
+such a grant is the one in its container. A reader that only checks answers and rows can leave
+this member out.

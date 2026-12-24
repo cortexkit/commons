@@ -171,9 +171,11 @@ record that nobody could check yet it gives the container that came first, and s
 ## What waits
 
 `waiting` lists every grant of the current fleet that names this computer, doesn't count now and
-still can: those that the table above calls "asked again". A grant that is replaced, removed,
-expired or finally refused isn't in it. Each entry has the id, the digest, the payload, the
-reason from the answer and `proven`; the list is sorted by id.
+still can. Its answer is one that the table above calls "asked again". Left out are unchecked
+grants that no key can help any more: those whose delivery time has ended or is longer than
+seven days. Their answer still says `waiting`. A grant that is replaced, removed, expired or
+finally refused isn't in it either. Each entry has the id, the digest, the payload, the reason
+from the answer and `proven`; the list is sorted by id.
 
 **`proven: false` means that nobody has checked the signature yet.** What the payload says is
 then only the claim of whoever sent the container. Never show it as something that the person
@@ -228,6 +230,6 @@ refused before anything else is read, and so is a state with an unknown member o
 record. A version that has to remember something new, for example another kind of record, raises
 the number. The other members belong to this crate.
 
-`Step`, `InEffect`, `Row`, `Answer`, `Usage` and `Refusal` can grow without breaking a caller. A later kind
-of record can take rows out of `in_effect`. Since that is always the whole set, a caller needs no
-change for it.
+`Step`, `InEffect`, `Row`, `Answer`, `Record`, `Waiting`, `Usage` and `Refusal` can grow without
+breaking a caller. A later kind of record can take rows out of `in_effect`. Since that is
+always the whole set, a caller needs no change for it.

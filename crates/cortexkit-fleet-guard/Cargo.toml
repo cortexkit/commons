@@ -11,7 +11,7 @@ include = ["Cargo.toml", "README.md", "CONTRACT.md", "CHANGELOG.md", "src/**", "
 
 [dependencies]
 base64 = "0.22"
-cingulate-grant = "0.4.1"
+cingulate-grant = "0.6.0"
 cortexkit-fleet-records = { path = "../cortexkit-fleet-records", version = "0.2.3" }
 serde = { version = "1", features = ["derive", "rc"] }
 serde_json = { version = "1", features = ["raw_value"] }

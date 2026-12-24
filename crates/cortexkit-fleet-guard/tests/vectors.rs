@@ -10,7 +10,7 @@ use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use common::*;
 use cortexkit_fleet_guard::{
     cortexkit_fleet_records::{DeviceKey, KeyBook},
-    Class, Env, Guard, Rules, State,
+    Answer, Class, Env, Guard, Row, Rules, State, Waiting,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -70,6 +70,10 @@ struct Play {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     installed: Option<Vec<String>>,
     expected: Value,
+    /// Beside `expected` and not in it, so that a reader that compares all of `expected` with
+    /// answers and rows still works. Missing where the step is refused.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    expected_waiting: Option<Value>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -90,6 +94,7 @@ fn play(call: Call) -> Play {
         key_book: None,
         installed: None,
         expected: Value::Null,
+        expected_waiting: None,
     }
 }
 
@@ -296,8 +301,8 @@ fn build() -> Vectors {
     }
 }
 
-/// What each step of a case gives, in the form of its `expected` member.
-fn run(vectors: &Vectors, case: &Case) -> Vec<Value> {
+/// What each step of a case gives, in the form of its `expected` and `expected_waiting`.
+fn run(vectors: &Vectors, case: &Case) -> Vec<(Value, Option<Value>)> {
     let mut book = Book::default();
     for device in &vectors.keys.devices {
         book.devices.insert(
@@ -344,7 +349,24 @@ fn run(vectors: &Vectors, case: &Case) -> Vec<Value> {
             match step {
                 Ok(step) => {
                     state = step.state.unwrap_or_else(|| state.clone());
-                    json!({"answers": step.answers, "rows": step.in_effect.unwrap().rows})
+                    let rows = step.in_effect.unwrap().rows;
+                    let waiting = guard.waiting(&state, &env);
+                    agree(&case.name, &rows, &waiting, &step.answers);
+                    let waiting = waiting
+                        .iter()
+                        .map(|entry| {
+                            json!({
+                                "id": entry.id,
+                                "digest": entry.digest,
+                                "reason": entry.reason,
+                                "proven": entry.proven,
+                            })
+                        })
+                        .collect();
+                    (
+                        json!({"answers": step.answers, "rows": rows}),
+                        Some(waiting),
+                    )
                 }
                 Err(refusal) => {
                     let class = match refusal.class() {
@@ -352,11 +374,30 @@ fn run(vectors: &Vectors, case: &Case) -> Vec<Value> {
                         Class::Retry => "retry",
                         _ => unreachable!(),
                     };
-                    json!({"refused": {"code": refusal.code(), "class": class}})
+                    let refused = json!({"refused": {"code": refusal.code(), "class": class}});
+                    (refused, None)
                 }
             }
         })
         .collect()
+}
+
+/// What waits, what is in effect and what is answered never contradict each other. This
+/// compares the three with each other and not with `cases.json`, so a mistake shows also when
+/// that file is written anew with wrong results.
+fn agree(case: &str, rows: &[Row], waiting: &[Waiting], answers: &[Answer]) {
+    for entry in waiting {
+        assert!(
+            rows.iter()
+                .flat_map(|row| &row.grants)
+                .all(|grant| grant.id != entry.id),
+            "{case}: {} waits and is in effect",
+            entry.id
+        );
+        let answer = answers.iter().find(|a| a.record_id == entry.id).unwrap();
+        assert_eq!(answer.reason.as_ref(), Some(&entry.reason), "{case}");
+        assert_eq!(answer.record_digest, entry.digest, "{case}");
+    }
 }
 
 #[test]
@@ -366,7 +407,7 @@ fn the_published_cases_give_the_published_results() {
         for index in 0..vectors.cases.len() {
             let results = run(&vectors, &vectors.cases[index]);
             for (play, result) in vectors.cases[index].steps.iter_mut().zip(results) {
-                play.expected = result;
+                (play.expected, play.expected_waiting) = result;
             }
         }
         let mut text = serde_json::to_string_pretty(&vectors).unwrap();
@@ -381,7 +422,7 @@ fn the_published_cases_give_the_published_results() {
         let expected: Vec<_> = case
             .steps
             .iter()
-            .map(|play| play.expected.clone())
+            .map(|play| (play.expected.clone(), play.expected_waiting.clone()))
             .collect();
         assert_eq!(run(&vectors, case), expected, "{}", case.name);
     }

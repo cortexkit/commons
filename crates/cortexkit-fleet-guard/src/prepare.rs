@@ -11,7 +11,7 @@ use crate::{
 };
 
 /// How long a prepared grant can be delivered: the longest that a verifier allows.
-const DELIVERY_WINDOW_MS: u64 = 7 * 24 * 60 * 60 * 1_000;
+pub(crate) const DELIVERY_WINDOW_MS: u64 = 7 * 24 * 60 * 60 * 1_000;
 
 /// What a new card asks for.
 #[derive(Clone, Debug)]

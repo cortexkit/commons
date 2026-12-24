@@ -9,7 +9,7 @@ mod prepare;
 mod refusal;
 mod state;
 
-use cingulate_grant::{Action, Holder, Resource, Subject};
+use cingulate_grant::{Action, GrantPayload, Holder, Resource, Subject};
 use serde::{Deserialize, Serialize};
 
 pub use cingulate_grant;
@@ -137,6 +137,37 @@ pub struct Page {
     pub containers: Vec<Vec<u8>>,
     /// Pass it on to get the next page, also after a restart. `None` at the end.
     pub next_cursor: Option<String>,
+}
+
+/// One signed grant, see [`Guard::record`].
+#[derive(Clone, Debug, Eq, PartialEq)]
+#[non_exhaustive]
+pub struct Record {
+    /// The exact bytes that were delivered.
+    pub container: Vec<u8>,
+    /// SHA-256 of the record in it.
+    pub digest: String,
+    /// `false` means that nobody has checked the signature yet. The container is then only
+    /// the claim of whoever sent it. Never show it as something that the person approved, and
+    /// never offer to confirm it.
+    pub proven: bool,
+}
+
+/// A grant that doesn't count now and still can, see [`Guard::waiting`].
+#[derive(Clone, Debug, Eq, PartialEq)]
+#[non_exhaustive]
+pub struct Waiting {
+    pub id: GrantId,
+    /// SHA-256 of the record's bytes. Together with the id it names one exact record.
+    pub digest: String,
+    /// What the grant would allow. Only a claim while `proven` is `false`.
+    pub payload: GrantPayload,
+    /// Why it doesn't count: the reason from its [`Answer`].
+    pub reason: String,
+    /// `false` means that nobody has checked the signature yet. What the payload says is then
+    /// only the claim of whoever sent the container. Never show it as something that the
+    /// person approved, and never offer to confirm it.
+    pub proven: bool,
 }
 
 /// An own removal that still needs the signature of this computer.
