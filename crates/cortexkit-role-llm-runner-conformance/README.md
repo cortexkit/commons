@@ -672,6 +672,47 @@ answers with a `tool-result/v1` error reply (one text part, `isError: true`,
 over-limit message. An adapter whose `set_scripted_tool_outcome` refuses the
 outcome makes that case inapplicable, never failed.
 
+### Hooks first, then the cut
+
+A runner that calls a result's `post_tool` hooks before it cuts the result
+(llm-runner §11.3.1) declares the harness capability
+`Capability::ToolResultHooksFirst` (printed `tool_result_hooks_first`), with
+`tool_result_cut`. Until it does, the `tool_result_hooks_first_*` cases are
+inapplicable and its verdict stays what it was.
+
+Two hooks are needed:
+
+- `install_post_tool_hooks` puts the kit's `ScriptedPostToolHook`s into the
+  session's plan, in order, before its first send, each with its `declaration()`
+  as the frozen subscription and its `grant()` in `user_grants`. Serve each one
+  as a real step-transform provider: give `request()` the params of every
+  `transform.hook` request and send back what it returns. It may wait, because
+  a case holds the answer to look at the runner meanwhile, or to kill it.
+- `stored_tool_result` decodes the call's result as the runner stored it: text,
+  error state and code, number of images, program data and cut facts.
+
+Three more let the kit look where text from before a hook must not be, and
+kill the runner while a hook has a result. Without them a case passes with the
+unsearched place named, or is inapplicable: `post_tool_durable_state` (the
+bytes on disk), `session_entries_replies` (the compaction contract's
+`session.entries`, which only the session's compaction provider may read) and
+`kill_runner`, with `set_tool_reply_custody` for the tool provider's side.
+
+The expected blocks, text and counts are those of
+`tool_result_limit::HookedResult`, so a runner that uses it needs no other
+arithmetic. The cases search every readable surface for any eight characters in
+a row of the text a hook removed: `session.read` and `session.history` (with
+`include_originals`, too), display rows, events live and replayed,
+`session.entries`, model requests and the store.
+
+What they can't observe: the runner's log files, unless the adapter puts them
+into `post_tool_durable_state`; receipts and digests, which are checked only as
+stored bytes; an export or a save while the session is frozen for a move; and
+the copies of the tool's provider, which the contract leaves out. A refusal
+that reaches a hook, the interim answer of a held call and a host's own limit
+that the added text fills have no live case; the shared library's tests cover
+their arithmetic.
+
 ### Program data is not model input
 
 The `tool_result_cut_program_data_*` cases send raw legacy envelopes to the

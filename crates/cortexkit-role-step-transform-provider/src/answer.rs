@@ -372,10 +372,12 @@ pub fn apply_to_parts<P>(
 }
 
 /// Apply a checked `post_tool` answer's `ops` in order to the result the
-/// runner holds for the call. The result remembers which text was added and
-/// which replaced, so its final cut follows llm-runner §11.3.1. Block indexes
-/// count the `blocks` that [`HookedResult::blocks_for_hook`] returned for this
-/// hook. An operation that can't be applied is refused, and then none is.
+/// runner holds for the call. The result remembers which text hooks added,
+/// which its final cut keeps whole, and which is the tool's own or came
+/// through a `replace`, which the cut may shorten (llm-runner §11.3.1). Block
+/// indexes count the `blocks` that [`HookedResult::blocks_for_hook`] returned
+/// for this hook. An operation that can't be applied is refused, and then
+/// none is.
 pub fn apply_to_result(result: &mut HookedResult, ops: &[Operation]) -> Result<(), AnswerProblem> {
     if ops.iter().any(|op| matches!(op, Operation::Unknown { .. })) {
         return Err(AnswerProblem::AnswerNotAllowed);

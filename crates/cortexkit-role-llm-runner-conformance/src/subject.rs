@@ -284,6 +284,15 @@ pub enum Capability {
     /// [`LlmRunnerSubject::render_refusal_for_host`] when the runner hands
     /// the host a refusal rendered rather than as its plain message.
     ToolResultHostLimit,
+    /// The runner calls a result's `post_tool` hooks before it cuts the
+    /// result (llm-runner §11.3.1, "Hooks first, then the cut"). A harness
+    /// declaration, not a role group; it goes with [`Self::ToolResultCut`].
+    /// The adapter implements [`LlmRunnerSubject::install_post_tool_hooks`]
+    /// and [`LlmRunnerSubject::stored_tool_result`]. Leave it undeclared for a
+    /// runner that still cuts first or has no `post_tool` hook: the
+    /// `tool_result_hooks_first_` cases are then inapplicable, and the verdict
+    /// stays what it was.
+    ToolResultHooksFirst,
     /// The harness can kill the runner at this point of
     /// `cortexkit_role_llm_runner::points`. Never listed by
     /// [`LlmRunnerSubject::capabilities`]: the conformance driver derives it from
@@ -390,6 +399,7 @@ impl Capability {
                 Self::ToolRoutesFixture => "tool_routes_fixture".to_owned(),
                 Self::ToolResultCut => "tool_result_cut".to_owned(),
                 Self::ToolResultHostLimit => "tool_result_host_limit".to_owned(),
+                Self::ToolResultHooksFirst => "tool_result_hooks_first".to_owned(),
                 Self::KillAt(point) => format!("kill_at:{point}"),
                 _ => unreachable!("every other capability is a group"),
             },
@@ -484,6 +494,7 @@ impl Capability {
             | Self::ToolRoutesFixture
             | Self::ToolResultCut
             | Self::ToolResultHostLimit
+            | Self::ToolResultHooksFirst
             | Self::KillAt(_) => return None,
         })
     }
@@ -600,6 +611,60 @@ impl ToolResultCutObservation {
     /// inapplicable without it.
     pub fn with_note_part(mut self, note_part: impl Into<String>) -> Self {
         self.note_part = Some(note_part.into());
+        self
+    }
+}
+
+/// A tool result as the runner stored it after its `post_tool` hooks and the
+/// cut (llm-runner §11.3.1), decoded from the runner's store or its native
+/// transcript, never inferred from the script or from a hook's answer.
+#[derive(Clone, Debug, Default, PartialEq)]
+#[non_exhaustive]
+pub struct StoredToolResult {
+    /// Its text parts, note included, joined as the runner joins them.
+    pub text: String,
+    pub is_error: bool,
+    /// Its error code: a `tool-result/v1` `errorCode`, or the runner's own
+    /// reason, such as `post_tool_unavailable`.
+    pub error_code: Option<String>,
+    /// How many images it has.
+    pub images: usize,
+    /// The program data the runner keeps for it, wherever it keeps that.
+    pub structured_content: Option<Value>,
+    /// The cut facts recorded with it.
+    pub cut: Option<cortexkit_role_llm_runner::tool_result_limit::ResultCut>,
+}
+
+impl StoredToolResult {
+    /// A successful result of `text` alone.
+    pub fn new(text: impl Into<String>) -> Self {
+        Self {
+            text: text.into(),
+            ..Self::default()
+        }
+    }
+
+    pub fn with_error(mut self, code: Option<String>) -> Self {
+        self.is_error = true;
+        self.error_code = code;
+        self
+    }
+
+    pub fn with_images(mut self, images: usize) -> Self {
+        self.images = images;
+        self
+    }
+
+    pub fn with_structured_content(mut self, data: Value) -> Self {
+        self.structured_content = Some(data);
+        self
+    }
+
+    pub fn with_cut(
+        mut self,
+        cut: cortexkit_role_llm_runner::tool_result_limit::ResultCut,
+    ) -> Self {
+        self.cut = Some(cut);
         self
     }
 }
@@ -841,6 +906,13 @@ pub enum ScriptedToolOutcome {
     /// [`LlmRunnerSubject::set_scripted_tool_outcome`], and a case that needs
     /// it is then inapplicable.
     LegacyErrorResult { body: Value },
+    /// Answer the call with exactly this `tool-result/v1` body, which may hold
+    /// several parts, an image, a part of an unknown type, `structuredContent`
+    /// and `isError`. Opt the tool into `tool-result/v1` for this answer. An
+    /// adapter whose provider can't send it returns an error from
+    /// [`LlmRunnerSubject::set_scripted_tool_outcome`], and a case that needs
+    /// it is then inapplicable.
+    ToolResultV1 { body: Value },
 }
 
 /// An entry the scripted provider publishes after its held first reply.
@@ -3005,6 +3077,85 @@ pub trait LlmRunnerSubject: Harness {
         _tool_call_id: &str,
     ) -> Option<ToolResultLimitObservation> {
         None
+    }
+
+    /// Before `session`'s first send, put these providers into every plan the
+    /// adapter builds for it, in this order: a step-transform item for each
+    /// [`ScriptedPostToolHook::module`](crate::ScriptedPostToolHook::module)
+    /// whose subscription freezes
+    /// [`declaration`](crate::ScriptedPostToolHook::declaration) unchanged, and
+    /// [`grant`](crate::ScriptedPostToolHook::grant) in the plan's
+    /// `user_grants`. Serve each module as a real provider: forward every
+    /// `transform.hook` request's params to
+    /// [`request`](crate::ScriptedPostToolHook::request) unchanged and send
+    /// what it returns. `false` (the default) means the adapter can't, which
+    /// makes the `tool_result_hooks_first_` cases with a hook inapplicable.
+    async fn install_post_tool_hooks(
+        &self,
+        _session: &str,
+        _hooks: &[crate::ScriptedPostToolHook],
+    ) -> Result<bool, HarnessError> {
+        Ok(false)
+    }
+
+    /// The result the runner has stored for this call, cut or not, from its
+    /// store or a real `session.read`; `None` when it has none yet. Required
+    /// by [`Capability::ToolResultHooksFirst`].
+    async fn stored_tool_result(
+        &self,
+        _handle: &Self::Handle,
+        _session: &str,
+        _tool_call_id: &str,
+    ) -> Result<Option<StoredToolResult>, HarnessError> {
+        Ok(None)
+    }
+
+    /// Everything the runner has on disk about `session` now, its transcript,
+    /// event log, hook records and tool-call records included, decompressed
+    /// and decrypted so that text in it can be found. Leave out the scripted
+    /// tool provider's own files. The `tool_result_hooks_first_` cases search
+    /// it for text a hook removed. `None` (the default) means the adapter
+    /// can't look, and the report then says that the store wasn't searched.
+    async fn post_tool_durable_state(
+        &self,
+        _handle: &Self::Handle,
+        _session: &str,
+    ) -> Result<Option<Vec<u8>>, HarnessError> {
+        Ok(None)
+    }
+
+    /// Every page of the compaction contract's `session.entries` for
+    /// `session`, as the runner answers them to the session's compaction
+    /// provider, the only party it serves them to. `None` (the default) means
+    /// the adapter can't read them, and the report then says so.
+    async fn session_entries_replies(
+        &self,
+        _handle: &Self::Handle,
+        _session: &str,
+    ) -> Result<Option<Vec<Value>>, HarnessError> {
+        Ok(None)
+    }
+
+    /// Before the first send, make the scripted tool provider keep its reply
+    /// to this call for a repeated question (`reply_custody`), or not.
+    /// Asking for a kept reply doesn't count as an invocation. `false` (the
+    /// default) means the adapter can't, which makes that
+    /// `tool_result_hooks_first_restart_` case inapplicable.
+    async fn set_tool_reply_custody(
+        &self,
+        _session: &str,
+        _arguments: &Value,
+        _keeps_replies: bool,
+    ) -> Result<bool, HarnessError> {
+        Ok(false)
+    }
+
+    /// End the runner's process at once, as a crash does: no orderly stop, no
+    /// further write. The suite drops the handle afterwards and restarts the
+    /// runner on the same root. `false` (the default) means the adapter can't,
+    /// which makes the `tool_result_hooks_first_restart_` cases inapplicable.
+    async fn kill_runner(&self, _handle: &Self::Handle) -> Result<bool, HarnessError> {
+        Ok(false)
     }
 
     /// Locate this call's stored result in a native read message when the

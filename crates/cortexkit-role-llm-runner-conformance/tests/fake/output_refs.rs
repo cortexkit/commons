@@ -267,6 +267,11 @@ pub(super) fn apply(sess: &mut Sess, kind: &str, record: &Value, defects: &Defec
     if kind == "host_compact" && defect == Some("output_refs_compaction") {
         sess.output_refs.sets.clear();
     }
+    if record["drops_descriptor"] == json!(true) {
+        let key = record["call_key"].as_str();
+        let sets = &mut sess.output_refs.sets;
+        sets.retain(|set| set.descriptor.call_key.as_deref() != key);
+    }
     if kind == "deleted" {
         sess.output_refs = State::default();
     }

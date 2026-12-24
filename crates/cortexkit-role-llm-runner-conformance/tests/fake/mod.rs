@@ -92,6 +92,8 @@ mod not_delivered;
 mod notices;
 mod output_refs;
 mod plan_mid_run_apply;
+mod post_tool_hooks;
+pub use post_tool_hooks::HookFault;
 mod promote;
 mod rich_ui;
 mod run_reads;
@@ -879,6 +881,7 @@ pub struct Defects {
 /// and the scripted tool provider live outside the runner, so they survive
 /// its kills.
 struct World {
+    post_tool_hooks: post_tool_hooks::State,
     serves_reads: AtomicUsize,
     pre_delivery_next: Mutex<BTreeMap<String, String>>,
     tool_input_cap: Option<usize>,
@@ -1946,6 +1949,7 @@ impl Module {
                 .filter(|(_, call)| call.run_id == run_id && call.intent && !call.result)
                 .map(|(key, _)| key.clone())
                 .collect();
+            let open = post_tool_hooks::recover(self, &session, &run_id, open)?;
             if open.is_empty() {
                 let pending: Vec<(String, Value)> = self.sessions.lock().unwrap()[&session]
                     .calls
@@ -2001,14 +2005,15 @@ impl Module {
     /// The step-event fixture syncs to observe publication against a real
     /// durability point. A real runner must sync before it replies.
     fn commit(&self, session: &str, mut record: Value) -> Result<(), Killed> {
-        if record["kind"] == "result" && self.world.cuts_results {
+        let hooked = record["hooked"] == json!(true);
+        if record["kind"] == "result" && self.world.cuts_results && !hooked {
             cut_result(
                 &mut record,
                 &self.world.defects,
                 self.world.host_limit.as_ref(),
                 self.world.host_success_limit.as_ref(),
             );
-        } else if record["kind"] == "result" {
+        } else if record["kind"] == "result" && !hooked {
             if let Some(output) = record["content"]
                 .as_str()
                 .filter(|text| text.len() > 65_536)
@@ -2806,6 +2811,9 @@ impl Module {
                 if let Some(data) = record.get("program_data") {
                     body["program_data"] = data.clone();
                 }
+                if let Some(result) = record.get("stored_result") {
+                    body["stored_result"] = result.clone();
+                }
                 if session.contains("tool_result_cut_program_data_") {
                     match self.world.defects.program_data_text_only {
                         None | Some("missing") => {}
@@ -2924,6 +2932,13 @@ impl Module {
                     sess.held_status_events
                         .insert(sess.events.len() - 1, body.as_object().unwrap().clone());
                 }
+            }
+            "yield_notice" => {
+                sess.push(
+                    json!({"role":"user","parts":[{"type":"text","text":record["text"]}]}),
+                    &text("run_id"),
+                    Vec::new(),
+                );
             }
             "tag_read_person" => {
                 let marker = text("marker");
@@ -3088,6 +3103,11 @@ impl Module {
                 let result = match &sess.routed_tool_item {
                     Some(item) => tool_routes::dispatch(&self.world, session, &sess, item, key),
                     None => self.world.dispatch_tool(&call.arguments),
+                };
+                let result = match post_tool_hooks::intake(self, session, run_id, key, result)? {
+                    post_tool_hooks::Intake::Untouched(result) => result,
+                    post_tool_hooks::Intake::Committed => continue,
+                    post_tool_hooks::Intake::Waiting => return Ok(()),
                 };
                 match result {
                     Ok(Some(content)) => {
@@ -7454,6 +7474,10 @@ pub struct FakeSubject {
     /// Number of calls refused by the tool-input cap, not sent to the provider.
     pub tool_input_refusals: Arc<AtomicUsize>,
     pub call_yield_fixture: Option<CallYieldFixture>,
+    /// The hook rule this runner breaks, and the case in whose sessions.
+    pub hook_fault: Option<(HookFault, &'static str)>,
+    /// Let the kit see the store and `session.entries`, and kill the runner.
+    pub hook_views: bool,
     pub notice_yield_group: bool,
     pub sequential_step_tool_calls: bool,
     pub no_user_command_menu: bool,
@@ -7635,6 +7659,8 @@ impl FakeSubject {
             tool_input_cap: None,
             tool_input_refusals: Arc::new(AtomicUsize::new(0)),
             call_yield_fixture: None,
+            hook_fault: None,
+            hook_views: true,
             notice_yield_group: false,
             sequential_step_tool_calls: false,
             no_user_command_menu: false,
@@ -7725,6 +7751,7 @@ impl FakeSubject {
             .unwrap()
             .get_or_insert_with(|| {
                 Arc::new(World {
+                    post_tool_hooks: post_tool_hooks::State::new(self.hook_fault),
                     pre_delivery_next: Mutex::new(BTreeMap::new()),
                     tool_input_cap: self.tool_input_cap,
                     tool_input_refusals: self.tool_input_refusals.clone(),
@@ -8207,6 +8234,58 @@ impl LlmRunnerSubject for FakeSubject {
                             .copied()
                     })
             })
+    }
+
+    async fn install_post_tool_hooks(
+        &self,
+        session: &str,
+        hooks: &[cortexkit_role_llm_runner_conformance::ScriptedPostToolHook],
+    ) -> Result<bool, HarnessError> {
+        Ok(self.install_hooks(session, hooks))
+    }
+
+    async fn stored_tool_result(
+        &self,
+        handle: &FakeHandle,
+        session: &str,
+        tool_call_id: &str,
+    ) -> Result<Option<cortexkit_role_llm_runner_conformance::StoredToolResult>, HarnessError> {
+        Ok(Self::stored_result(handle, session, tool_call_id))
+    }
+
+    async fn post_tool_durable_state(
+        &self,
+        handle: &FakeHandle,
+        session: &str,
+    ) -> Result<Option<Vec<u8>>, HarnessError> {
+        Ok(self.hook_views.then(|| Self::log_of(handle, session)))
+    }
+
+    async fn session_entries_replies(
+        &self,
+        handle: &FakeHandle,
+        session: &str,
+    ) -> Result<Option<Vec<Value>>, HarnessError> {
+        let sessions = handle.0.sessions.lock().unwrap();
+        let entries = sessions.get(session).map_or_else(Vec::new, |sess| {
+            sess.messages.iter().map(|m| m.body.clone()).collect()
+        });
+        Ok(self.hook_views.then_some(entries))
+    }
+
+    async fn set_tool_reply_custody(
+        &self,
+        _session: &str,
+        arguments: &Value,
+        keeps_replies: bool,
+    ) -> Result<bool, HarnessError> {
+        self.keep_replies(arguments, keeps_replies);
+        Ok(true)
+    }
+
+    async fn kill_runner(&self, handle: &FakeHandle) -> Result<bool, HarnessError> {
+        self.kill_now(handle);
+        Ok(self.hook_views)
     }
 
     fn cut_tool_result(
@@ -8760,6 +8839,9 @@ impl LlmRunnerSubject for FakeSubject {
         arguments: &Value,
         entry: cortexkit_role_llm_runner_conformance::ScriptedLateEntry,
     ) -> Result<(), HarnessError> {
+        if self.publish_yielded(arguments, &entry)? {
+            return Ok(());
+        }
         self.publish_late(arguments, entry)
     }
     fn attachment_model_fields(&self, session: &str, accepts: bool) -> Option<Map<String, Value>> {
@@ -9976,6 +10058,7 @@ impl LlmRunnerSubject for FakeSubject {
     }
 
     async fn pause(&self) {
+        self.poll_hooks();
         // Rewrite rides are timed on their own clock, so a case waiting on
         // one moves it without real or Tokio time passing.
         self.world()

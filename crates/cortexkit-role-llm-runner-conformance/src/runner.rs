@@ -239,6 +239,27 @@ where
                             .await
                         }
                     }
+                } else if matches!(
+                    spec.name,
+                    crate::post_tool_hooks::RESTART_KEPT | crate::post_tool_hooks::RESTART_LOST
+                ) {
+                    match &main {
+                        Err(error) => Err(error.clone()),
+                        Ok(handle) => {
+                            crate::post_tool_hooks::restart(
+                                &Case {
+                                    subject,
+                                    handle,
+                                    declared: &declared,
+                                    mint: &mint,
+                                },
+                                &mut driver,
+                                work_dir,
+                                spec.name,
+                            )
+                            .await
+                        }
+                    }
                 } else if spec.name == crate::follow::RESEND_CASE
                     || spec.name == crate::follow::STATUS_CASE
                 {
@@ -576,6 +597,7 @@ fn gate(spec: &CaseSpec, declared: &BTreeSet<Capability>) -> Option<CaseOutcome>
             || spec.name.starts_with("read_display_facts_")
             || spec.name.starts_with("tool_routes_")
             || spec.name.starts_with("fork_tools_")
+            || spec.name.starts_with(crate::post_tool_hooks::PREFIX)
             || matches!(
                 spec.name,
                 "queued_send_turn_receipt"

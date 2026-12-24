@@ -130,6 +130,9 @@ where
             "tool_result_too_large_is_error" | "tool_result_too_large_not_repeated" => {
                 crate::tool_result_limit::run(self, name).await
             }
+            name if name.starts_with(crate::post_tool_hooks::PREFIX) => {
+                crate::post_tool_hooks::run(self, name).await
+            }
             name if name.starts_with("tool_result_cut_program_data_") => {
                 crate::tool_result_limit::program_data::run(self, name).await
             }

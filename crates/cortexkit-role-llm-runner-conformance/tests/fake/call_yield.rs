@@ -15,6 +15,7 @@ struct Pending {
     polls: usize,
     requests: Vec<Value>,
     released: bool,
+    notices: Vec<Value>,
 }
 
 pub(super) struct State {
@@ -92,8 +93,10 @@ impl State {
             yield_requests,
             steer_stored_sequence,
             first_yield_answer_sequence,
+            notices,
             ..
         } = &mut observation;
+        notices.clone_from(&pending.notices);
         *observed_key = call_key;
         *yield_requests = pending.requests.clone();
         *steer_stored_sequence = (sess.sends.contains_key(send_id)
@@ -101,6 +104,23 @@ impl State {
         .then_some(1);
         *first_yield_answer_sequence = pending.released.then_some(2);
         Ok(observation)
+    }
+
+    /// The session whose call with `arguments` the runner asked back.
+    pub(super) fn handed_back(&self, arguments: &Value) -> Option<String> {
+        self.pending
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|(_, pending)| &pending.arguments == arguments && !pending.requests.is_empty())
+            .map(|(session, _)| session.clone())
+    }
+
+    /// Record a notice the runner stored for the handed-back call.
+    pub(super) fn note(&self, session: &str, notice: Value) {
+        if let Some(pending) = self.pending.lock().unwrap().get_mut(session) {
+            pending.notices.push(notice);
+        }
     }
 
     pub(super) fn release(&self, arguments: &Value) {

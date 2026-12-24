@@ -42,6 +42,12 @@ const fn case(
 
 const READS: &[Capability] = &[TranscriptReads, Queue];
 const TOOL_RESULT_CUT: &[Capability] = &[Capability::ToolResultCut, Queue, TranscriptReads];
+const TOOL_RESULT_HOOKS: &[Capability] = &[
+    Capability::ToolResultHooksFirst,
+    Capability::ToolResultCut,
+    Queue,
+    TranscriptReads,
+];
 const TOOL_RESULT_HOST_LIMIT: &[Capability] = &[
     Capability::ToolResultHostLimit,
     Capability::ToolResultCut,
@@ -401,6 +407,19 @@ pub const CASES: &[CaseSpec] = &[
     case("tool_result_cut_refusal", TOOL_RESULT_CUT, "a provider refusal whose one-line message is over 51,200 bytes stays an error whose code isn't tool_result_too_large, its message cut to 51,200 bytes with the note on its own line; inapplicable when the adapter can't script ScriptedToolOutcome::ProviderError, and for a runner declaring tool_result_host_limit, whose refusals tool_result_cut_host_refusal_rendered checks"),
     case("tool_result_cut_host_legacy_error", TOOL_RESULT_HOST_LIMIT, "only the legacy failed reply's selected output string is cut to the host_error_limit, never the JSON wrapper; the kept string, host joiner and exact note fit the host's limit, with both counts recorded; fails when host_error_limit returns None, inapplicable when the adapter can't script ScriptedToolOutcome::LegacyErrorResult"),
     case("tool_result_cut_host_refusal_rendered", TOOL_RESULT_HOST_LIMIT, "a refusal full of escapes and characters outside the BMP, over the host's limit, is stored as exactly the message tool_result_limit::cut_refusal_for_host_rendered gives with the adapter's host_error_limit and render_refusal_for_host (the plain message when that returns None), with both counts recorded, stays an error whose code isn't tool_result_too_large, and its rendering fits the host's limit; fails when host_error_limit returns None, inapplicable when the adapter can't script ScriptedToolOutcome::ProviderError"),
+    case("tool_result_hooks_first_replaced_key", TOOL_RESULT_HOOKS, "a key across the byte where the cut would end is replaced by a post_tool hook that got the whole output; while the hook hasn't answered and afterwards no read, history page, event, session.entries reply, model request or stored byte holds eight characters in a row of it"),
+    case("tool_result_hooks_first_program_data", TOOL_RESULT_HOOKS, "a replace also removes the key that stands in structuredContent, an image's alt and a part of an unknown type, and keeps isError, the error code, the image and the call's output_refs descriptor; without a replace structuredContent stays; inapplicable when the adapter can't script ScriptedToolOutcome::ToolResultV1"),
+    case("tool_result_hooks_first_added_text", TOOL_RESULT_HOOKS, "a line a hook appends to a result over the limits is stored whole, and the omitted counts are those of the tool's text alone"),
+    case("tool_result_hooks_first_short_replacement", TOOL_RESULT_HOOKS, "a 60 KB result that a hook replaces with a short text is stored without a note and without cut"),
+    case("tool_result_hooks_first_hook_bound", TOOL_RESULT_HOOKS, "for a 1.5 MB result the hook gets blocks of at most 1,048,576 bytes as compact JSON and the counts of what is missing in cut, and the final counts are those against the tool's whole output"),
+    case("tool_result_hooks_first_hook_bound_chain", TOOL_RESULT_HOOKS, "after a first hook added text to a 1.5 MB result, the second hook's blocks are within the bound again, with the added text whole and cut counting everything missing"),
+    case("tool_result_hooks_first_unavailable_pass", TOOL_RESULT_HOOKS, "with on_unavailable pass, a result whose hook refused is cut exactly as without hooks"),
+    case("tool_result_hooks_first_unavailable_refuse", TOOL_RESULT_HOOKS, "with on_unavailable refuse, a result whose hook refused is withheld as post_tool_unavailable naming the provider, and nothing of the output is kept or shown"),
+    case("tool_result_hooks_first_late_result", TOOL_RESULT_HOOKS, "the late result of a held call goes whole through its hook before the cut, as in tool_result_hooks_first_replaced_key; inapplicable without held_calls"),
+    case("tool_result_hooks_first_yielded_result", TOOL_RESULT_HOOKS, "the final result of a call handed back on the person's steer goes whole through its hook and the cut before the notice's text is built; inapplicable without call_yield"),
+    case(crate::post_tool_hooks::RESTART_KEPT, TOOL_RESULT_HOOKS, "a runner killed while a hook has a result has nothing of it in its store; after the restart it asks a provider that keeps its replies again, never runs the tool again, and calls the hook with the whole result"),
+    case(crate::post_tool_hooks::RESTART_LOST, TOOL_RESULT_HOOKS, "after the same kill with a provider that keeps no replies, the call is closed outcome_unknown and never run again"),
+    case("tool_result_hooks_first_without_hooks", TOOL_RESULT_HOOKS, "a result of two text parts in a session without a post_tool hook is cut to exactly the bytes and counts of tool_result_limit::cut; inapplicable when the adapter can't script ScriptedToolOutcome::ToolResultV1"),
     case("tool_result_cut_program_data_short", TOOL_RESULT_CUT, "the model receives only the 11-byte content of a legacy envelope, with no cut, whether program data is absent, small, or 60 KiB"),
     case("tool_result_cut_program_data_bytes", TOOL_RESULT_CUT, "legacy envelopes at and one byte over 51,200 bytes of content have exact model text and cut facts independent of program data"),
     case("tool_result_cut_program_data_lines", TOOL_RESULT_CUT, "legacy envelopes at and one CRLF line over 2,000 lines of content have exact model text and cut facts independent of program data"),
@@ -1394,7 +1413,9 @@ pub const NARROWINGS: &[&str] = &[
     "where a tool result's reason sits is the runner's schema (§12.3), so crash_at_DispatchIntent only checks that some message holds the string outcome_unknown",
     "subscribe_from_head_no_gap_no_duplicate compares a replay from the head with a replay from start on an idle session; the live handoff race is not exercised",
     "history_changed for an old history version is checked by retention_honoured, for the expired history version after a fresh send, and by stale_read_cursor_history_changed for a mismatched version; a revert is exercised only through session.history's cases, where the adapter can revert",
-    "replay, not re-invocation (§14, 5) covers the model and tool; step-transform hooks and the compaction protocol are not in this subset",
+    "replay, not re-invocation (§14, 5) covers the model and tool; of the step-transform hooks only post_tool on a tool result is exercised (tool_result_hooks_first), and the compaction protocol is not in this subset",
+    "the tool_result_hooks_first cases search what the adapter can show: without session_entries_replies or post_tool_durable_state the report names the surface that wasn't searched, and the runner's log files, a tool provider's own copies and the live output of a running command are never searched",
+    "the tool_result_hooks_first cases drive one post_tool chain on successful, failed, late and handed-back results; refusals that reach a hook, held interim answers, a host's own limit reached by added text, and a save while the session is frozen for a move are covered by the shared HookedResult's own tests, not by a live case",
     "the crash guarantee that each resume writes one informational record (§14, 8) is not checked: where that record sits is the runner's schema",
     "a call's indeterminate window between a restart and its outcome_unknown close is not observable reliably, so crash_at_DispatchIntent checks the state after the close",
     "a run cut at DispatchIntent is expected to end interrupted, as the role's points list states for that point; StepRecorded accepts either one dispatch with continuation or zero dispatches with interrupted state; ToolResultRecorded checks only that the run has one terminal state that is not cancelled",
