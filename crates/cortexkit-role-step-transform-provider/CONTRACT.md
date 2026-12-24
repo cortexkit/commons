@@ -344,8 +344,17 @@ the session and freezes that plan for use.
     reasoning, signatures or tool calls;
   - `pre_tool {step_id, phase, tool, tool_call_id, call_key?, input}`:
     `input` is what would execute after every earlier mutate;
-  - `post_tool {step_id, tool, tool_call_id, call_key?, blocks, is_error}`:
-    the result's text parts; a single string is a one-element `blocks`.
+  - `post_tool {step_id, tool, tool_call_id, call_key?, blocks, is_error,
+    cut?}`: the result's text parts; a single string is a one-element
+    `blocks`. This is the result's whole text, before the runner cuts it to
+    the model's limits (llm-runner §11.3.1, **Hooks first, then the cut**).
+    `cut: {lines_omitted, bytes_omitted}` (`ResultCut`) is there only when
+    the text was over the hook bound of 1,048,576 bytes and its end is
+    missing from `blocks`. What a tool left out of its own output isn't known
+    to the runner and isn't in `cut`.
+- [pinned] A provider with a `post_tool` hook must be able to read `blocks` up
+  to the hook bound within its `budget_ms`. One that can't doesn't answer in
+  time, and `on_unavailable` decides.
 - [pinned] `blocks` is an array of strings in text-block order. Every text
   subject requires it. `step_id`, `tool`, `tool_call_id`, `call_key` and
   `preset` are strings; `input` is arbitrary JSON; `is_error` is a boolean.
