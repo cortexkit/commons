@@ -23,6 +23,8 @@ use std::sync::{Arc, OnceLock};
 mod address;
 #[cfg(feature = "tokio")]
 mod connect;
+#[cfg(feature = "tokio")]
+mod dial;
 mod error;
 mod exceptions;
 mod exchange;

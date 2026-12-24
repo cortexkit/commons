@@ -14,6 +14,8 @@ use crate::tests::support::Log;
 
 #[cfg(feature = "tokio")]
 mod connecting;
+#[cfg(feature = "tokio")]
+mod dialing;
 mod exchanging;
 
 /// Long enough that no reading of a test reaches it on a busy machine.

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.2
+
+- `proxy::connect` and `ConnectOptions` no longer wait 10 seconds for an address that
+  doesn't answer. After 250 ms they try the next one beside it, IPv6 and IPv4 in turns,
+  and take the first that opens. Before, a network that loses IPv6 packets made every
+  connection wait for each IPv6 address of the server in turn.
+
 ## 0.1.1
 
 - New module `proxy` for networks where programs reach the internet only through a
