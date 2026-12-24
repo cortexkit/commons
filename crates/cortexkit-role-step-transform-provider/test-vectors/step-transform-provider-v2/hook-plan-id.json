@@ -1,0 +1,182 @@
+{
+  "effective_plan": {
+    "step_transform_items": [
+      {
+        "provider": "command-check",
+        "preset": "strict",
+        "params": {
+          "rules": [
+            "no-force-push"
+          ]
+        },
+        "subscriptions": [
+          {
+            "hook": "pre_tool",
+            "phase": "validate",
+            "tools": [
+              "bash"
+            ],
+            "ops": [],
+            "on_unavailable": "refuse",
+            "budget_ms": 2000
+          }
+        ]
+      }
+    ],
+    "composition_digest": "7777777777777777777777777777777777777777777777777777777777777777",
+    "future_member": {
+      "note": "kept, though no reader knows it"
+    }
+  },
+  "effective_plan_id": "0e052a115ba66040f0ee7df5f396b212f7df4b5e09923a8e5c21f09b9ee397dd",
+  "waiting_plan": {
+    "step_transform_items": [
+      {
+        "provider": "command-check",
+        "preset": "relaxed",
+        "params": {
+          "rules": [
+            "no-force-push"
+          ]
+        },
+        "subscriptions": [
+          {
+            "hook": "pre_tool",
+            "phase": "validate",
+            "tools": [
+              "bash"
+            ],
+            "ops": [],
+            "on_unavailable": "refuse",
+            "budget_ms": 2000
+          }
+        ]
+      }
+    ],
+    "composition_digest": "8888888888888888888888888888888888888888888888888888888888888888"
+  },
+  "waiting_plan_id": "7210415a7d43c9a65ebb1183db5061b03c27a0bc1d2aea29e3325939540e6b60",
+  "requests": [
+    {
+      "name": "pre_user names the plan it runs under while a newer one waits",
+      "request": {
+        "preset": "strict",
+        "params": {
+          "rules": [
+            "no-force-push"
+          ]
+        },
+        "plan_id": "0e052a115ba66040f0ee7df5f396b212f7df4b5e09923a8e5c21f09b9ee397dd",
+        "hook": "pre_user",
+        "blocks": [
+          "fix the failing test"
+        ]
+      }
+    },
+    {
+      "name": "post_assistant names the plan it runs under while a newer one waits",
+      "request": {
+        "preset": "strict",
+        "params": {
+          "rules": [
+            "no-force-push"
+          ]
+        },
+        "plan_id": "0e052a115ba66040f0ee7df5f396b212f7df4b5e09923a8e5c21f09b9ee397dd",
+        "hook": "post_assistant",
+        "step_id": "st_1",
+        "blocks": [
+          "Done."
+        ]
+      }
+    },
+    {
+      "name": "pre_tool names the plan it runs under while a newer one waits",
+      "request": {
+        "preset": "strict",
+        "params": {
+          "rules": [
+            "no-force-push"
+          ]
+        },
+        "plan_id": "0e052a115ba66040f0ee7df5f396b212f7df4b5e09923a8e5c21f09b9ee397dd",
+        "hook": "pre_tool",
+        "step_id": "st_1",
+        "phase": "validate",
+        "tool": "bash",
+        "tool_call_id": "call_0",
+        "input": {
+          "command": "ls"
+        }
+      }
+    },
+    {
+      "name": "post_tool names the plan it runs under while a newer one waits",
+      "request": {
+        "preset": "strict",
+        "params": {
+          "rules": [
+            "no-force-push"
+          ]
+        },
+        "plan_id": "0e052a115ba66040f0ee7df5f396b212f7df4b5e09923a8e5c21f09b9ee397dd",
+        "hook": "post_tool",
+        "step_id": "st_1",
+        "tool": "bash",
+        "tool_call_id": "call_0",
+        "call_key": "key-1",
+        "blocks": [
+          "README.md"
+        ],
+        "is_error": false
+      }
+    }
+  ],
+  "without_plan_id": {
+    "preset": "strict",
+    "params": {},
+    "hook": "pre_user",
+    "blocks": [
+      "hello"
+    ]
+  },
+  "provider_that_needs_it": {
+    "answer": {
+      "majors": [
+        {
+          "version": "step-transform-provider/v2",
+          "ops": [
+            "role.describe",
+            "transform.declare",
+            "transform.hook"
+          ],
+          "stability": "alpha"
+        }
+      ],
+      "implementation_version": "0.1.0",
+      "capabilities": [],
+      "runner_groups": [
+        "hook_plan_id"
+      ]
+    },
+    "runners": [
+      {
+        "name": "runner without the group",
+        "declares": [
+          "plans"
+        ],
+        "unmet_runner_groups": [
+          "hook_plan_id"
+        ]
+      },
+      {
+        "name": "runner with the group",
+        "declares": [
+          "plans",
+          "hook_plan_id"
+        ],
+        "unmet_runner_groups": []
+      }
+    ]
+  }
+}

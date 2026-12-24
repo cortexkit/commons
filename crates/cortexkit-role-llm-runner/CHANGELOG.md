@@ -4,6 +4,8 @@
 
 - Provider codes for a connection that ended at its certificate, before the request was sent: `tls_untrusted` (an antivirus program or a company network inspects encrypted connections), `tls_expired` and `tls_wrong_host` (contract §12.2). All three are final. A reader that doesn't know them treats them as final already.
 - `part_orders` may be absent on a closed row (contract §9.31.6, `sealed_history.row_facts`), the same way in every read of one session.
+- The contract now says what a plan's identity is (§10.1): the lowercase hex SHA-256 of the RFC 8785 bytes of the plan as the runner received it. `content_digest::content_digest` computes it. `applied_plan_digest`, `plan_drift` and a repeated refresh use it.
+- New group `hook_plan_id` (`capabilities::HOOK_PLAN_ID`, contract §11.2) for a runner that names the plan on every step-transform hook call. It adds no op and no describe member.
 
 ## 0.10.69
 

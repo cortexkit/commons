@@ -484,6 +484,7 @@ format stays between the catalog and the runner.
 | `delivery_order` | `session.send` with a list in `delivery`, plan-named senders and plan templates | §9.7 |
 | `template_datetime` | `session.send` with plan template `datetime` slots; no added op | §9.7 |
 | `app_readers` | Plan-named read admission; adds no operation of its own | §9.19 |
+| `hook_plan_id` | No added op or describe member; `plan_id` on every step-transform hook call | §11.2 |
 | `send_status` | `session.send_status` | §9.8 |
 | `call_input_receipt` | `session.call_input_receipt` | §9.30 |
 | `send_promote` | `session.promote`; only where `steer` is declared | §9.24 |
@@ -5571,7 +5572,8 @@ without a prompt.
   become the owner.
 - [pinned] The reply is `{owner_bound, applied_plan_digest, last_ordinal?}`
   (`adopt::AdoptReply`), decoded leniently. `owner_bound` is `true`.
-  `applied_plan_digest` is the identity of the plan the session is bound to.
+  `applied_plan_digest` is the identity (§10.1) of the plan the session is
+  bound to.
   `last_ordinal` is the session's last committed ordinal when it was
   adopted, so the caller knows where the transcript stands; it is absent
   when the session has no message yet, as in `session.head` (§4.3).
@@ -8889,6 +8891,16 @@ Message numbers, `§N§` numbers, message ids and call keys keep counting across
   versions for life.
 - [pinned] The plan travels as `plan` on the session's first send, carried
   verbatim (`SendRequest::plan`).
+- [pinned] **A plan's identity** is the lowercase hex SHA-256 of the RFC 8785
+  (JCS) bytes of the plan object as the runner received it. It covers every
+  member, also those the runner doesn't know or never forwards. Nothing is
+  filled in, left out or resolved first: an absent member and an explicit
+  `null` give different identities, while the order of an object's members and
+  the whitespace between them don't count. `content_digest::content_digest`
+  computes it from the plan's JSON value. Wherever this contract compares or
+  names a plan's identity, it is this value: `applied_plan_digest` (§9.5,
+  §9.5.1), `frozen` and `sent` of `plan_drift`, the identical repeat of a
+  refresh (§10.2) and the `plan_id` of a hook call (§11.2).
 - [pinned] The plan's optional `senders` member names the session's other senders and their templates
   (§9.7); absent means the owner alone. Its optional `readers` member
   restricts read admission on a runner declaring `app_readers` (§9.19);
@@ -9658,6 +9670,15 @@ on the rides and usable-window ceiling defined by that contract (§6).
   dispatch.
 - [pinned] The hook shapes are the `step-transform-provider/v1` role's, not
   this crate's.
+- [pinned] A runner declaring `hook_plan_id` sends `plan_id` on every hook
+  call, on all four hooks: the identity (§10.1) of the plan whose
+  `step_transform_items` it is working through for that call. While a newer
+  plan is accepted but still waits (§10.2), the calls carry the identity of
+  the plan they are made under, never the newer plan's. A runner without the
+  group may leave the member out, but whatever it sends has this meaning. A
+  provider that can't work without the id lists `hook_plan_id` in its
+  `runner_groups`, and the launch then fails on a runner without the group,
+  naming it.
 
 ### 11.3 Tool calls and `call_key`
 

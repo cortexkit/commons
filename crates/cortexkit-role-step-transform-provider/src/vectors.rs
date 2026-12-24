@@ -32,6 +32,10 @@ pub const FILES: &[(&str, &str)] = &[
         include_str!("../test-vectors/step-transform-provider-v2/hook-answers.json"),
     ),
     (
+        "hook-plan-id.json",
+        include_str!("../test-vectors/step-transform-provider-v2/hook-plan-id.json"),
+    ),
+    (
         "hook-requests.json",
         include_str!("../test-vectors/step-transform-provider-v2/hook-requests.json"),
     ),
