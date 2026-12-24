@@ -14,6 +14,8 @@ pub enum Purpose {
     BotPolicy,
     DeviceRecord,
     PeerCheck,
+    /// Certifies the signing keys of accounts, for a device that joins one.
+    AccountKey,
     Other(String),
 }
 
@@ -28,6 +30,7 @@ impl Purpose {
             "bot-policy" => Self::BotPolicy,
             "device-record" => Self::DeviceRecord,
             "peer-check" => Self::PeerCheck,
+            "account-key" => Self::AccountKey,
             _ => Self::Other(name.into()),
         }
     }
@@ -42,6 +45,7 @@ impl Purpose {
             Self::BotPolicy => "bot-policy",
             Self::DeviceRecord => "device-record",
             Self::PeerCheck => "peer-check",
+            Self::AccountKey => "account-key",
             Self::Other(name) => name,
         }
     }
@@ -259,7 +263,10 @@ fn parse_cutoff(purpose: &Purpose, value: Value) -> Option<Cutoff> {
             Value::Array(array) if !array.is_empty() => Some(Cutoff::Opaque(value)),
             _ => None,
         },
-        Purpose::ReleaseIndex | Purpose::DeviceRecord | Purpose::PeerCheck => None,
+        Purpose::ReleaseIndex
+        | Purpose::DeviceRecord
+        | Purpose::PeerCheck
+        | Purpose::AccountKey => None,
     }
 }
 

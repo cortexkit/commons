@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.4
+
+- `Purpose::AccountKey` for the keys with the purpose `account-key`, which certify
+  the signing keys of accounts. `for_new` now finds an active one. Before, the
+  crate didn't know the purpose and refused it with `UnknownKey`. As with
+  `device-record`, a closed key has no exception for old records, so an entry
+  with a `cutoff` is refused.
+
 ## 0.1.3
 
 - On Windows, storing a newer list no longer fails with `LocalStateDamaged`

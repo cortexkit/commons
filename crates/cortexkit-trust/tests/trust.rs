@@ -600,3 +600,44 @@ fn a_publisher_certificate_without_an_issuer_id_finds_its_issuer() {
         assert_eq!(found(list.publisher_for_history(&digest)), Err(for_history));
     }
 }
+
+#[test]
+fn only_an_active_account_key_certifies_an_account() {
+    let f = Fixture::new();
+    let key = entry("account-key");
+    let find = |list: &VerifiedKeyList, id: &str| {
+        list.for_new(&Purpose::AccountKey, id)
+            .map(|key| hex::encode(key.as_bytes()))
+            .map_err(|refusal| refusal.kind)
+    };
+    let list = f.list(1, std::slice::from_ref(&key));
+    assert_eq!(
+        find(&list, "test-key-1"),
+        Ok(key["public_key"].as_str().unwrap().into())
+    );
+    assert_eq!(find(&list, "test-key-2"), Err(RefusalKind::UnknownKey));
+    // Another purpose doesn't open it, and it opens no other one.
+    let refusal = list.for_new(&Purpose::DeviceRecord, "test-key-1");
+    assert_eq!(refusal.unwrap_err().kind, RefusalKind::UnknownKey);
+
+    for (state, kind) in [
+        ("retired", RefusalKind::NotActive),
+        ("compromised", RefusalKind::Compromised),
+    ] {
+        let list = f.list(1, &[closed(&key, state, None)]);
+        assert_eq!(find(&list, "test-key-1"), Err(kind));
+        let evidence = HistoryEvidence::HarnessOrPolicy {
+            seq: 1,
+            sha256: [0; 32],
+        };
+        let old = list.for_history(&Purpose::AccountKey, "test-key-1", &evidence);
+        assert_eq!(old.unwrap_err().kind, RefusalKind::NoHistoryException);
+    }
+
+    let with_cutoff = closed(&key, "retired", Some(json!({"seq": 1})));
+    let envelope = f.envelope(&document(1, &[with_cutoff]).to_string());
+    assert_eq!(
+        verify(&envelope, &f.root).unwrap_err(),
+        TrustError::InvalidCutoff
+    );
+}
