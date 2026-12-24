@@ -55,7 +55,9 @@ Live calls run on the protocols you declare: set
 `Capabilities::with_gemini_live_model(model)`,
 `Capabilities::with_openai_live_model(model)`, or both. Every case about a rule of
 `realtime.token` and its calls that holds on both protocols runs once per declared
-model. Cases about one protocol need its model. Without the model a case needs, it
+model. Cases about one protocol need its model. `gemini_live_token_repeat_other_call`
+also installs a second realtime model, `<gemini_live model>-other`, and a second
+agent, `other-agent`, that `alice` may use. Without the model a case needs, it
 reports `NotApplicable`; with it, missing hooks or behavior are failures. The two
 `stream_realtime_` cases always run their stream half. The kit installs a realtime
 fixture with each given model name.

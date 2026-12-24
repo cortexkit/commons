@@ -47,6 +47,7 @@ pub const CASES: &[&str] = &[
     "stream_realtime_renewal_lapse",
     "gemini_live_protocol_before_admission",
     "gemini_live_token_repeat",
+    "gemini_live_token_repeat_other_call",
     "gemini_live_tool_idempotency",
     "gemini_live_tool_deadline",
     "gemini_live_report_once",

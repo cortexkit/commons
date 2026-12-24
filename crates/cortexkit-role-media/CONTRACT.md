@@ -192,7 +192,10 @@ bias packs and realtime calls. Bounds in characters count Unicode scalar values.
   A provider that is short of space may give up two kinds of objects early,
   oldest first, before it refuses with `queue_full`: inputs of jobs that have
   ended, and open uploads without an append for at least 600 seconds. It never
-  gives up an object that a queued or running job names. A read of a given-up
+  gives up an object that a queued or running job names. The same holds for an
+  object that is a job's result, for as long as `media.jobs.idempotent` promises
+  that result to be readable, whatever else used the object: an ended job that
+  took it as an input doesn't make it one to give up. A read of a given-up
   object, and a submit that names it, then get `unknown_object`; an append to or
   commit of a given-up upload gets `upload_gone`. The caller uploads again.
 
@@ -600,8 +603,10 @@ bias packs and realtime calls. Bounds in characters count Unicode scalar values.
   cost, and without consuming call_id. The member is required, so a later
   purpose can't be mistaken for this one. Admit owner/context_readers first (unknown
   agent or other caller gives unknown_agent without any read/admission), then
-  check call_id_reuse, then members, then protocol (`protocol_unsupported`, see
-  `media.realtime.protocol`), then on `openai_live` the offer (`media.realtime.offer`),
+  check call_id_reuse, then members, then on a repeat for a recorded
+  `gemini_live` call whether `model`, `agent_id` and `purpose` are the recorded
+  ones (call_id_reuse too, see `media.realtime.token_ref`), then protocol
+  (`protocol_unsupported`, see `media.realtime.protocol`), then on `openai_live` the offer (`media.realtime.offer`),
   then the person's media rule (`media.privacy.enforced`), then voice-front
   availability, then routing admission. Refuse `front_unavailable {reason}` if the
   head session cannot serve forked questions: `fork_unsupported` means its runner
@@ -624,7 +629,17 @@ bias packs and realtime calls. Bounds in characters count Unicode scalar values.
   call instead (later repeats get call_id_reuse), so it never risks a second paid
   vendor call. On `gemini_live` the caller renews the call permission by
   repeating `realtime.token`; the provider does not renew it on its own. A
-  repeat never creates a second vendor call. On `openai_live` the provider
+  repeat never creates a second vendor call. A repeat names the same `model`,
+  `agent_id` and `purpose` as the request that created the `gemini_live` call,
+  before and after call_started. With another one it is refused `call_id_reuse`,
+  permanent, before any new admission, token or vendor call: the vendor call
+  already runs with that model and talks for that agent, so a pass for it would
+  not be what the request asks for. The recorded call goes on unchanged, and the
+  next correct repeat is answered as before. The comparison comes after the
+  members are checked, so an unknown purpose stays
+  `unsupported {field: "purpose"}`. `decision_id`, `protocols` and `offer_sdp`
+  may differ: each repeat is admitted under its own `decision_id`, `protocols`
+  must still offer `gemini_live`, and `offer_sdp` is ignored. On `openai_live` the provider
   likewise stores one vendor session per (principal, call_id) with the
   SHA-256 of its `offer_sdp` and the recorded answer, under the same
   cannot-tell rule (`media.realtime.offer`). On `gemini_live` a repeat after
