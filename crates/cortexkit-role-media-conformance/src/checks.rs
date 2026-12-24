@@ -132,6 +132,7 @@ pub const CASES: &[&str] = &[
     "stream_realtime_renewal_lapse",
     "gemini_live_protocol_before_admission",
     "gemini_live_token_repeat",
+    "gemini_live_token_repeat_other_call",
     "gemini_live_tool_idempotency",
     "gemini_live_tool_deadline",
     "gemini_live_report_once",
@@ -210,6 +211,9 @@ pub async fn run_case<S: MediaSubject>(subject: &S, name: &str) -> Outcome {
         if let Some(model) = &gemini_model {
             configured.retain(|engine| engine.kind != Kind::Realtime || engine.model != *model);
             configured.push(gemini_live::engine(model));
+            if name == gemini_live::REPEAT_OTHER_CALL {
+                configured.push(gemini_live::engine(&gemini_live::other_model(model)));
+            }
         }
         if let Some(model) = &openai_live_model {
             configured.retain(|engine| engine.kind != Kind::Realtime || engine.model != *model);
@@ -229,7 +233,10 @@ pub async fn run_case<S: MediaSubject>(subject: &S, name: &str) -> Outcome {
             }
             if matches!(
                 name,
-                "wire_extension" | "describe_matches_engine_declaration" | "describe_checker_codes"
+                "wire_extension"
+                    | "describe_matches_engine_declaration"
+                    | "describe_checker_codes"
+                    | gemini_live::REPEAT_OTHER_CALL
             ) {
                 return Ok(Some(format!(
                     "synthetic engine declarations require configure_engines: {error}"
@@ -240,11 +247,13 @@ pub async fn run_case<S: MediaSubject>(subject: &S, name: &str) -> Outcome {
             .configure_peers(routing.clone(), vendor.clone())
             .await
             .map_err(err)?;
+        let mut agents =
+            vec![Agent::new("agent", "alice").with_context_readers(vec!["bob".into()])];
+        if name == gemini_live::REPEAT_OTHER_CALL {
+            agents.push(Agent::new(gemini_live::OTHER_AGENT, "alice"));
+        }
         subject
-            .configure_principals(Principals::new(
-                "reader",
-                vec![Agent::new("agent", "alice").with_context_readers(vec!["bob".into()])],
-            ))
+            .configure_principals(Principals::new("reader", agents))
             .await
             .map_err(err)?;
         if let Some(reason) = declared_inapplicable_reason(subject, name).await? {

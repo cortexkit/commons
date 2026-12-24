@@ -33,7 +33,14 @@
 - Contract: a provider that is short of space may give up, before it refuses with
   `queue_full`, inputs of ended jobs and open uploads without an append for 600
   seconds (`media.objects.retention`). A caller that gets `unknown_object` or
-  `upload_gone` uploads again.
+  `upload_gone` uploads again. It never gives up a job's result while
+  `media.jobs.idempotent` promises it to be readable, even when an ended job took
+  that object as an input.
+- Contract: a repeat of `realtime.token` for a recorded `gemini_live` call with
+  another `model`, `agent_id` or `purpose` is refused with permanent
+  `call_id_reuse`, before any admission, token or vendor call, and the recorded
+  call goes on. A caller that wants another model or agent starts a new call with
+  a new `call_id`. `decision_id` and `protocols` may differ.
 - `cortexkit-role-routing` 0.10 keeps re-exporting media 0.2's engine types, so
   a program that uses it together with media 0.3 has two separate Rust `Engine`
   types until routing's next breaking release. Their JSON is the same.

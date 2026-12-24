@@ -11,7 +11,7 @@ pub(super) struct Extras {
     pub packs: BTreeMap<(String, String), Value>,
     pub front_unavailable: BTreeMap<String, String>,
     pub openai_live_model: Option<String>,
-    interactions: BTreeMap<(String, String), String>,
+    interactions: BTreeMap<(String, String), Interaction>,
     streams: BTreeMap<(String, String), Stream>,
     seen: BTreeSet<(String, String)>,
     waiting: BTreeMap<(String, String), Vec<HeldAudio>>,
@@ -20,6 +20,14 @@ pub(super) struct Extras {
     calls: BTreeMap<(String, String), Call>,
     ended: BTreeSet<(String, String)>,
     watches: BTreeMap<(String, String), Vec<Value>>,
+}
+/// The vendor call of a `gemini_live` call, with the members of the request that
+/// created it, which every repeat must name again.
+#[derive(Clone)]
+struct Interaction {
+    id: String,
+    model: Value,
+    agent_id: Value,
 }
 struct HeldAudio {
     frame: Value,
@@ -494,6 +502,7 @@ impl State {
         {
             return Err(refuse("unsupported", Some("model")));
         }
+        self.check_same_gemini_call(&key, &req)?;
         let mut request: TokenRequest = serde_json::from_value(req.clone())
             .map_err(|_| refuse("invalid_params", Some("params")))?;
         if self.fault("empty_protocols_invalid")
@@ -558,13 +567,18 @@ impl State {
             Some(_) if self.fault("gemini_live_token_repeat") => {
                 self.id("fixture-reattached-interaction-")
             }
-            Some(interaction) => interaction,
+            Some(interaction) => interaction.id,
             None => {
-                let interaction = self.id("fixture-interaction-");
-                self.extra
-                    .interactions
-                    .insert(key.clone(), interaction.clone());
-                interaction
+                let id = self.id("fixture-interaction-");
+                self.extra.interactions.insert(
+                    key.clone(),
+                    Interaction {
+                        id: id.clone(),
+                        model: req["model"].clone(),
+                        agent_id: req["agent_id"].clone(),
+                    },
+                );
+                id
             }
         };
         // The caller renews a gemini_live call by asking again, so its permission
@@ -597,6 +611,31 @@ impl State {
             answer.as_object_mut().unwrap().remove("protocol");
         }
         Ok(answer)
+    }
+    /// Refuse a repeat that names another model or agent than the recorded
+    /// `gemini_live` call. The purpose needs no comparison: the member check has
+    /// already refused every purpose but `voice_front`.
+    fn check_same_gemini_call(&mut self, key: &(String, String), req: &Value) -> SubjectResult<()> {
+        let Some(recorded) = self.extra.interactions.get(key).cloned() else {
+            return Ok(());
+        };
+        let other_model = req["model"] != recorded.model
+            && !self.fault("gemini_live_repeat_other_model_answered");
+        let other_agent = req["agent_id"] != recorded.agent_id
+            && !self.fault("gemini_live_repeat_other_agent_answered");
+        if !other_model && !other_agent {
+            return Ok(());
+        }
+        if other_model && self.fault("gemini_live_repeat_other_model_ends_call") {
+            self.end_call_key(key)?;
+            self.extra.ended.insert(key.clone());
+        }
+        if other_agent && self.fault("gemini_live_repeat_other_agent_changes_call") {
+            if let Some(call) = self.extra.calls.get_mut(key) {
+                call.token.request["agent_id"] = req["agent_id"].clone();
+            }
+        }
+        Err(refuse("call_id_reuse", None))
     }
     /// Create the vendor session from the offer and attach the call at once, as
     /// an `openai_live` provider does before it answers.

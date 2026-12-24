@@ -14,6 +14,17 @@ const TOOL: &str = "realtime.tool_call";
 const REPORT: &str = "realtime.call_report";
 const END: &str = "realtime.call_ended";
 
+pub(super) const REPEAT_OTHER_CALL: &str = "gemini_live_token_repeat_other_call";
+/// A second agent that alice may use, so that a request naming it isn't refused
+/// with `unknown_agent`.
+pub(super) const OTHER_AGENT: &str = "other-agent";
+
+/// A second installed realtime model, so that a request naming it isn't refused
+/// with `unsupported`.
+pub(super) fn other_model(model: &str) -> String {
+    format!("{model}-other")
+}
+
 pub(super) fn engine(model: &str) -> Engine {
     Engine::new(
         Kind::Realtime,
@@ -102,6 +113,9 @@ pub(super) async fn run<S: MediaSubject>(
     if name == "gemini_live_protocol_before_admission" {
         return live_calls::protocol_not_offered(s, routing, vendor, true).await;
     }
+    if name == REPEAT_OTHER_CALL {
+        return repeat_other_call(s, routing, vendor, model).await;
+    }
     if name == "gemini_live_ended_unchanged" {
         routing.set_admission_ttl_ms(500);
     }
@@ -139,6 +153,70 @@ pub(super) async fn run<S: MediaSubject>(
         "gemini_live_ended_unchanged" => ended_unchanged(s, routing, &first).await,
         _ => Err("unrecognized Gemini Live case".into()),
     }
+}
+
+/// A repeat that names another model or agent is refused without any effect, and
+/// the recorded call goes on for its own model and agent.
+async fn repeat_other_call<S: MediaSubject>(
+    s: &S,
+    routing: &RecordingRoutingPeer,
+    vendor: &RecordingVendor,
+    model: &str,
+) -> Result<(), String> {
+    s.configure_voice_front(OTHER_AGENT, None)
+        .await
+        .map_err(err)?;
+    // The other model's protocol is up to the provider. Both protocols and an offer
+    // are in every request, so that none is refused for its protocol instead.
+    let mut request = token_request(model);
+    request["protocols"] = json!(["gemini_live", "openai_live"]);
+    request["offer_sdp"] = json!(openai_live::offer("1"));
+    let first = token(s, request.clone()).await?;
+    let mut last = first.clone();
+    for attached in [false, true] {
+        if attached {
+            attach(s, &first).await?;
+            s.open_watch("alice", CALL).await.map_err(err)?;
+        }
+        for (member, other) in [
+            ("model", json!(other_model(model))),
+            ("agent_id", json!(OTHER_AGENT)),
+        ] {
+            let mut changed = request.clone();
+            changed[member] = other;
+            let admissions = calls(routing, "route.account_for").len();
+            let sessions = vendor.live_sessions().len();
+            let usage = usage_snapshot(s).await?;
+            refused_token(s, changed, "call_id_reuse")
+                .await
+                .map_err(|e| format!("repeat with another {member}: {e}"))?;
+            require(
+                calls(routing, "route.account_for").len() == admissions
+                    && vendor.live_sessions().len() == sessions
+                    && usage_snapshot(s).await? == usage,
+                &format!("refused repeat with another {member} admitted, wrote usage or created a vendor session"),
+            )?;
+            let repeat = token(s, request.clone())
+                .await
+                .map_err(|e| format!("correct repeat after another {member}: {e}"))?;
+            same_interaction_fresh_pass(&last, &repeat)?;
+            last = repeat;
+        }
+    }
+    require(
+        !drain_watch(s, &last)
+            .await?
+            .iter()
+            .any(|event| event.event_type.as_str() == "ended"),
+        "refused repeat ended the recorded call",
+    )?;
+    report(s, report_body(1, "kit_turn", 3)).await?;
+    end(s, None).await?;
+    let record = ended_record(s, "3", true).await?;
+    require(
+        record["model"] == model && record["caller"]["agent_id"] == "agent",
+        "refused repeat changed the recorded call's model or agent",
+    )
 }
 
 fn same_interaction_fresh_pass(first: &TokenAnswer, retry: &TokenAnswer) -> Result<(), String> {
