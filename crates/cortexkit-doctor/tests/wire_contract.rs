@@ -222,6 +222,161 @@ mod wire_contract {
         assert!(CheckOutput::decode(boundary.to_string().as_bytes()).is_ok());
     }
 
+    fn plain_finding() -> Finding {
+        let doc = check_doc();
+        CheckOutput::decode(doc.to_string().as_bytes())
+            .unwrap()
+            .findings()[0]
+            .clone()
+    }
+
+    #[test]
+    fn check_reads_optional_finding_members_without_changing_the_plan_digest() {
+        let finding = plain_finding();
+        assert_eq!(finding.detail(), None);
+        assert!(finding.commands().is_empty());
+        assert_eq!(finding.setup_step(), None);
+
+        let mut doc = check_doc();
+        doc["findings"][0]["detail"] = json!("Première ligne.\n\nDeuxième paragraphe.");
+        doc["findings"][0]["commands"] = json!(["sudo apt-get install -y ripgrep", "rg --version"]);
+        doc["findings"][0]["setup_step"] = json!({"id": "example.search_tool"});
+        let read = CheckOutput::decode(doc.to_string().as_bytes()).unwrap();
+        let built = finding
+            .with_detail("Première ligne.\n\nDeuxième paragraphe.")
+            .unwrap()
+            .with_commands(vec![
+                "sudo apt-get install -y ripgrep".into(),
+                "rg --version".into(),
+            ])
+            .unwrap()
+            .with_setup_step(SetupStepId::new("example.search_tool").unwrap())
+            .unwrap();
+        assert_eq!(read.findings(), std::slice::from_ref(&built));
+        assert_eq!(serde_json::to_value(&read).unwrap(), doc);
+        assert_eq!(built.fix().plan().unwrap().digest(), PLAN_DIGEST);
+        assert_eq!(built.setup_step().unwrap().as_str(), "example.search_tool");
+        assert_eq!(
+            built.indented_detail("  ").as_deref(),
+            Some("  Première ligne.\n  \n  Deuxième paragraphe.")
+        );
+    }
+
+    #[test]
+    fn check_limits_optional_finding_members_when_building_and_reading() {
+        let read = |member: &str, value: Value| {
+            let mut doc = check_doc();
+            doc["findings"][0][member] = value;
+            CheckOutput::decode(doc.to_string().as_bytes()).map(|out| out.findings()[0].clone())
+        };
+        let detail = |text: &str| {
+            let built = plain_finding().with_detail(text);
+            assert_eq!(built, read("detail", json!(text)), "{text:?}");
+            built.map(|_| ())
+        };
+        let commands = |lines: &[&str]| {
+            let built =
+                plain_finding().with_commands(lines.iter().map(|&line| line.into()).collect());
+            assert_eq!(built, read("commands", json!(lines)), "{lines:?}");
+            built.map(|_| ())
+        };
+        let refused = Err(DecodeError::Shape);
+
+        // Characters are counted, not bytes.
+        assert_eq!(detail("é"), Ok(()));
+        assert_eq!(detail(&"é".repeat(1_000)), Ok(()));
+        assert_eq!(detail(&"é".repeat(1_001)), refused);
+        assert_eq!(detail(&"x\n".repeat(501)), refused);
+        assert_eq!(detail(""), refused);
+        assert_eq!(commands(&["é"]), Ok(()));
+        assert_eq!(commands(&["é".repeat(500).as_str(); 4]), Ok(()));
+        assert_eq!(commands(&["ls"; 5]), refused);
+        assert_eq!(commands(&[]), refused);
+        assert_eq!(commands(&["ls", &"é".repeat(501)]), refused);
+        assert_eq!(commands(&["ls", ""]), refused);
+
+        assert_eq!(detail("one\ntwo"), Ok(()));
+        assert_eq!(commands(&["one\ntwo"]), refused);
+        for unseen in [
+            "\0",
+            "\t",
+            "\r",
+            "\u{1b}",
+            "\u{7f}",
+            "\u{85}",
+            "\u{ad}",
+            "\u{200b}",
+            "\u{200e}",
+            "\u{2028}",
+            "\u{2029}",
+            "\u{202e}",
+            "\u{2066}",
+            "\u{3164}",
+            "\u{fe0f}",
+            "\u{feff}",
+            "\u{fff9}",
+            "\u{e0041}",
+        ] {
+            let text = format!("ls {unseen}x");
+            assert_eq!(detail(&text), refused, "{unseen:?}");
+            assert_eq!(commands(&["ls", &text]), refused, "{unseen:?}");
+        }
+        for secret in ["login sk-example", "a\nkey ckh_secret", &"a1".repeat(16)] {
+            assert_eq!(detail(secret), refused, "{secret}");
+            assert_eq!(commands(&["ls", secret]), refused, "{secret}");
+        }
+        assert_eq!(commands(&["login sk-example"]), refused);
+    }
+
+    #[test]
+    fn check_setup_step_is_an_id_and_nothing_else() {
+        let step = |value: Value| {
+            let mut doc = check_doc();
+            doc["findings"][0]["setup_step"] = value;
+            CheckOutput::decode(doc.to_string().as_bytes()).map(|_| ())
+        };
+        assert_eq!(step(json!({"id": "a".repeat(20)})), Ok(()));
+        let longest = "step.".repeat(19) + "x";
+        assert_eq!(longest.len(), 96);
+        assert_eq!(step(json!({ "id": longest })), Ok(()));
+        for bad in [
+            json!({"id": "example.tool", "commands": ["true"]}),
+            json!({"id": "example.tool", "title": "Install the tool"}),
+            json!({"id": "example.tool", "packages": []}),
+            json!({"id": format!("{longest}x")}),
+            json!({"id": ""}),
+            json!({"id": "Example"}),
+            json!({"id": "example tool"}),
+            json!({"id": "sk-example"}),
+            json!({"id": null}),
+            json!({}),
+            json!(["example.tool"]),
+            json!("example.tool"),
+        ] {
+            assert_eq!(step(bad.clone()), Err(DecodeError::Shape), "{bad}");
+        }
+        for bad in ["", "Example", "sk-example", &format!("{longest}x")] {
+            assert_eq!(SetupStepId::new(bad), Err(DecodeError::Shape), "{bad}");
+        }
+    }
+
+    #[test]
+    fn check_still_refuses_null_and_every_other_finding_member() {
+        for (member, value) in [
+            ("detail", Value::Null),
+            ("commands", Value::Null),
+            ("setup_step", Value::Null),
+            ("commands", json!("ls")),
+            ("commands", json!([null])),
+            ("details", json!("text")),
+            ("title", json!("text")),
+        ] {
+            let mut doc = check_doc();
+            doc["findings"][0][member] = value;
+            check_error(&doc, DecodeError::Shape);
+        }
+    }
+
     #[test]
     fn fix_requires_valid_codes_and_optional_evidence_is_never_null() {
         let duplicate = r#"{"schema":"ck.doctor-fix/v1","result":"fixed","\u0072esult":"fixed"}"#;

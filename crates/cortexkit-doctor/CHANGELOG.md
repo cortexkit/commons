@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.7.0
+
+- A finding can say more than its one-line summary: `with_detail` adds an
+  explanation of up to 1,000 characters in paragraphs, and `with_commands` up to
+  four commands for a person to read and type. Nothing runs these commands, and
+  a program that shows them must not run them either.
+- A finding can name a setup step with `with_setup_step(SetupStepId)`. Only the
+  id is sent. The reading program offers the step if it knows the id, with its
+  own title and commands.
+- `Finding::indented_detail` indents every line of the explanation for a
+  terminal, so that none can pass for a line of the program that shows it.
+- Nothing changes between old and new programs. The runner sets
+  `CORTEXKIT_DOCTOR_READS=finding-extras/v1` for `check`, and the module helper
+  writes the new members only when it finds that. Modules can always set them.
+  A module that writes check documents without the helper must look at the
+  variable itself, because `Serialize` writes every member that is set.
+- Reports include the three members when a finding has them.
+- Existing findings, digests, documents and reports are unchanged.
+
 ## 0.6.1
 
 - Name the OS approval step "Verify it's you" in the contract and public

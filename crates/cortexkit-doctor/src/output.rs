@@ -1,6 +1,7 @@
+use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
-use std::{collections::HashSet, fmt, str::FromStr};
+use std::{borrow::Cow, collections::HashSet, fmt, str::FromStr, sync::LazyLock};
 
 use crate::{
     evidence::{decode_evidence, is_id_byte, valid_code, validate_evidence, WireEvidence},
@@ -21,7 +22,7 @@ pub struct FindingId(String);
 impl FindingId {
     pub fn new(id: impl Into<String>) -> Result<Self, DecodeError> {
         let id = id.into();
-        require((1..=96).contains(&id.len()) && id.bytes().all(is_id_byte) && secret_free(&id))?;
+        require(valid_id(&id))?;
         Ok(Self(id))
     }
 
@@ -39,6 +40,49 @@ impl FromStr for FindingId {
 }
 
 impl fmt::Display for FindingId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+fn valid_id(id: &str) -> bool {
+    (1..=96).contains(&id.len()) && id.bytes().all(is_id_byte) && secret_free(id)
+}
+
+/// Name of a setup step that the reading program may know and offer.
+///
+/// It has the grammar of a [`FindingId`] but is a type of its own, because the
+/// two name different things: what is wrong, and what could help. The name is
+/// all a module sends. The reader keeps the title, packages and commands of
+/// each step it knows, so a module's answer can't bring in anything that
+/// somebody later runs as administrator. A reader that doesn't know the name
+/// can only mention it.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
+#[serde(transparent)]
+#[non_exhaustive]
+pub struct SetupStepId(String);
+
+impl SetupStepId {
+    pub fn new(id: impl Into<String>) -> Result<Self, DecodeError> {
+        let id = id.into();
+        require(valid_id(&id))?;
+        Ok(Self(id))
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl FromStr for SetupStepId {
+    type Err = DecodeError;
+
+    fn from_str(id: &str) -> Result<Self, Self::Err> {
+        Self::new(id)
+    }
+}
+
+impl fmt::Display for SetupStepId {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(self.as_str())
     }
@@ -258,7 +302,20 @@ impl Fix {
     }
 }
 
+/// The wire object around a [`SetupStepId`]. It has no other member on purpose;
+/// see that type for the reason.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+struct SetupStep {
+    id: SetupStepId,
+}
+
 /// A diagnostic finding produced by a module's check.
+///
+/// `detail`, `commands` and `setup_step` are optional and came later than the
+/// other members. Readers built before them refuse a whole document that has
+/// one. `Serialize` writes every member that is set, so a module must not
+/// serialize findings itself: the `module` helper leaves these three out
+/// unless the calling program says that it reads them.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[non_exhaustive]
 pub struct Finding {
@@ -267,6 +324,12 @@ pub struct Finding {
     summary: String,
     evidence: Vec<Evidence>,
     fix: Fix,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    detail: Option<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    commands: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    setup_step: Option<SetupStep>,
 }
 
 impl Finding {
@@ -297,7 +360,55 @@ impl Finding {
             summary,
             evidence,
             fix,
+            detail: None,
+            commands: Vec::new(),
+            setup_step: None,
         })
+    }
+
+    /// Add a longer explanation: 1 to 1,000 characters, in paragraphs separated
+    /// by `\n`. Every other character that ends a line or can't be seen is
+    /// refused, and so is text that matches a secret pattern.
+    pub fn with_detail(mut self, detail: impl Into<String>) -> Result<Self, DecodeError> {
+        let detail = detail.into();
+        require(valid_text(&detail, 1_000, true))?;
+        self.detail = Some(detail);
+        Ok(self)
+    }
+
+    /// Add 1 to 4 commands for a person to read and type, each one line of 1 to
+    /// 500 characters. **Nothing runs them**: they are text from a module, and
+    /// neither this crate nor a program that reads them may execute them. Work
+    /// that a program should do belongs in the finding's [`Fix`].
+    ///
+    /// Characters that end a line or can't be seen are refused, so what a
+    /// person reads is what they type. A command that matches a secret pattern
+    /// is refused too; that includes 32 or more hex digits in a row and
+    /// anything that looks like an email address.
+    pub fn with_commands(mut self, commands: Vec<String>) -> Result<Self, DecodeError> {
+        require(
+            (1..=4).contains(&commands.len())
+                && commands.iter().all(|line| valid_text(line, 500, false)),
+        )?;
+        self.commands = commands;
+        Ok(self)
+    }
+
+    /// Name the setup step that could solve this finding on this computer.
+    pub fn with_setup_step(mut self, id: SetupStepId) -> Result<Self, DecodeError> {
+        self.setup_step = Some(SetupStep { id });
+        Ok(self)
+    }
+
+    /// This finding as readers built before the optional members know it.
+    #[cfg(any(unix, windows))]
+    fn without_extras(&self) -> Self {
+        Self {
+            detail: None,
+            commands: Vec::new(),
+            setup_step: None,
+            ..self.clone()
+        }
     }
 
     pub fn id(&self) -> &FindingId {
@@ -315,6 +426,61 @@ impl Finding {
     pub fn fix(&self) -> &Fix {
         &self.fix
     }
+
+    /// The longer explanation, whose lines end with `\n` only. Show it in a
+    /// terminal with [`Finding::indented_detail`].
+    pub fn detail(&self) -> Option<&str> {
+        self.detail.as_deref()
+    }
+
+    /// The explanation with `indent` before every line, for a terminal.
+    ///
+    /// Without the indent, a line of a module's text could look like a line of
+    /// the program that shows it, for example a question or a result. A
+    /// terminal continues a line that is too wide at its left edge, so a
+    /// program that knows the width should wrap the lines of
+    /// [`Finding::detail`] itself and indent each piece.
+    pub fn indented_detail(&self, indent: &str) -> Option<String> {
+        let lines = self.detail()?.split('\n');
+        let lines: Vec<_> = lines.map(|line| format!("{indent}{line}")).collect();
+        Some(lines.join("\n"))
+    }
+
+    /// Commands to show to a person, who decides whether to type them; empty if
+    /// the module sent none. **Never run them.** They are a module's text, not
+    /// a fix that anybody approved. Show each on a line of its own, set apart
+    /// from the program's text, and don't word it as something that ran or
+    /// will run.
+    pub fn commands(&self) -> &[String] {
+        &self.commands
+    }
+
+    /// The setup step the module names. Offer it only if the reading program
+    /// knows this id and has the step's commands itself.
+    pub fn setup_step(&self) -> Option<&SetupStepId> {
+        self.setup_step.as_ref().map(|step| &step.id)
+    }
+}
+
+/// Characters that end a line or that a person can't see: control and format
+/// characters (direction marks among them), the Unicode line and paragraph
+/// separators, and those that Unicode says to ignore when a font can't show
+/// them. Text that a person acts on must not hide anything.
+static UNSEEN: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}]")
+        .expect("valid character class")
+});
+
+fn valid_text(text: &str, max_chars: usize, line_feeds: bool) -> bool {
+    let visible = if line_feeds {
+        Cow::Owned(text.replace('\n', ""))
+    } else {
+        Cow::Borrowed(text)
+    };
+    !text.is_empty()
+        && text.chars().take(max_chars + 1).count() <= max_chars
+        && !UNSEEN.is_match(&visible)
+        && secret_free(text)
 }
 
 fn valid_summary(s: &str) -> bool {
@@ -357,7 +523,19 @@ impl CheckOutput {
         &self.findings
     }
 
+    #[cfg(any(unix, windows))]
+    pub(crate) fn without_finding_extras(&self) -> Self {
+        Self {
+            schema: self.schema,
+            findings: self.findings.iter().map(Finding::without_extras).collect(),
+        }
+    }
+
     /// Validate framing, shape and every plan digest, in that order.
+    ///
+    /// A finding may carry `detail`, `commands` and `setup_step`; any other
+    /// unknown member is refused. The commands are for a person to read and
+    /// type, never for the reading program to run: see [`Finding::commands`].
     pub fn decode(input: &[u8]) -> Result<Self, DecodeError> {
         #[derive(Deserialize)]
         #[serde(deny_unknown_fields)]
@@ -390,18 +568,42 @@ struct WireFinding {
     summary: String,
     evidence: Vec<Object<WireEvidence>>,
     fix: Object<WireFix>,
+    #[serde(default, deserialize_with = "present")]
+    detail: Option<String>,
+    #[serde(default, deserialize_with = "present")]
+    commands: Option<Vec<String>>,
+    #[serde(default, deserialize_with = "present")]
+    setup_step: Option<Object<WireSetupStep>>,
 }
 
 impl WireFinding {
     fn validate(self) -> Result<Finding, DecodeError> {
-        Finding::from_parts(
+        let mut finding = Finding::from_parts(
             FindingId::new(self.id)?,
             self.severity,
             self.summary,
             decode_evidence(self.evidence)?,
             self.fix.0.validate()?,
-        )
+        )?;
+        if let Some(detail) = self.detail {
+            finding = finding.with_detail(detail)?;
+        }
+        if let Some(commands) = self.commands {
+            finding = finding.with_commands(commands)?;
+        }
+        if let Some(Object(step)) = self.setup_step {
+            finding = finding.with_setup_step(SetupStepId::new(step.id)?)?;
+        }
+        Ok(finding)
     }
+}
+
+// A title or a command beside the id would let a module's text reach a step
+// that runs as administrator, so the document is refused, not just the member.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct WireSetupStep {
+    id: String,
 }
 
 #[derive(Deserialize)]

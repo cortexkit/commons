@@ -13,7 +13,7 @@ use serde::Serialize;
 
 use crate::{
     CheckOutput, DecodeError, Evidence, Finding, FindingId, FixOutput, Manifest, Mode, ModuleId,
-    MAX_OUTPUT_BYTES,
+    FINDING_EXTRAS, MAX_OUTPUT_BYTES, READS_VARIABLE,
 };
 use command::{Command, Help};
 
@@ -85,6 +85,10 @@ impl FixOutcome {
 /// saved handle. It is a process entry point, not an in-process query API.
 /// The check callback receives [`Mode::Quick`] or [`Mode::Full`] on every
 /// call, including both rechecks for a fix.
+///
+/// Findings may always carry a detail, commands and a setup step. The caller
+/// says in `CORTEXKIT_DOCTOR_READS` whether it reads them, and `run` leaves them
+/// out for a caller that doesn't.
 pub fn run(
     args: &[impl AsRef<OsStr>],
     check: impl FnMut(Mode) -> Result<Vec<Finding>, CheckError>,
@@ -141,7 +145,11 @@ pub fn run_with(
     let written = match command {
         Command::Manifest => stdout.write_all(manifest.as_bytes()).is_ok(),
         Command::Check(mode) => {
-            checked(|| check(mode)).is_ok_and(|(_, bytes)| stdout.write_all(&bytes).is_ok())
+            // This is the only place that looks at the variable. Everything
+            // below takes its value as an argument, so tests can supply one.
+            let reads = std::env::var_os(READS_VARIABLE);
+            checked(|| check(mode), reads.as_deref())
+                .is_ok_and(|(_, bytes)| stdout.write_all(&bytes).is_ok())
         }
         Command::Fix(id, digest, mode) => {
             let request = FixRequest {
@@ -173,6 +181,22 @@ fn json_line(value: &impl Serialize) -> Option<Vec<u8>> {
     Some(bytes)
 }
 
+/// The check document for a caller whose `CORTEXKIT_DOCTOR_READS` is `reads`.
+///
+/// A program built before the optional finding members refuses a document that
+/// has one, and with it every finding of the module. It never sets the variable,
+/// so without the exact entry it gets the document it has always got.
+fn check_document(output: &CheckOutput, reads: Option<&OsStr>) -> Option<Vec<u8>> {
+    let reads_extras = reads
+        .and_then(OsStr::to_str)
+        .is_some_and(|reads| reads.split(',').any(|entry| entry == FINDING_EXTRAS));
+    if reads_extras {
+        json_line(output)
+    } else {
+        json_line(&output.without_finding_extras())
+    }
+}
+
 #[derive(Debug)]
 enum Stop {
     Refused(&'static str),
@@ -199,10 +223,11 @@ fn callback<T>(call: impl FnOnce() -> T) -> Result<T, Stop> {
 
 fn checked(
     check: impl FnOnce() -> Result<Vec<Finding>, CheckError>,
+    reads: Option<&OsStr>,
 ) -> Result<(CheckOutput, Vec<u8>), Stop> {
     let findings = callback(check)?.map_err(|_| Stop::Failed("check_failed"))?;
     let output = CheckOutput::new(findings).map_err(|_| Stop::Failed("check_failed"))?;
-    let bytes = json_line(&output).ok_or(Stop::Failed("check_failed"))?;
+    let bytes = check_document(&output, reads).ok_or(Stop::Failed("check_failed"))?;
     Ok((output, bytes))
 }
 
@@ -256,7 +281,8 @@ impl FixRequest<'_> {
         &self,
         check: &mut impl FnMut(Mode) -> Result<Vec<Finding>, CheckError>,
     ) -> Result<Finding, Stop> {
-        let (output, _) = checked(|| check(self.mode))?;
+        // A fix answers without findings, so there are no members to ask for.
+        let (output, _) = checked(|| check(self.mode), None)?;
         let finding = output
             .findings()
             .iter()

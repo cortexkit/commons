@@ -27,7 +27,8 @@ is unchanged and does not emit template ids.
   `-shm` exists; otherwise it returns `store.in_use` because even a `mode=ro`
   reader in WAL mode can write its read mark to `-shm` while the module runs.
   The runner clears the environment and sets only `XDG_DATA_HOME`,
-  `XDG_CONFIG_HOME`, and `XDG_STATE_HOME`, leaving `HOME` unset; checks must
+  `XDG_CONFIG_HOME`, `XDG_STATE_HOME`, and `CORTEXKIT_DOCTOR_READS` (see
+  below), leaving `HOME` unset; checks must
   not look for stores outside those roots, including a module's old storage
   location.
 - [pinned] `<program> doctor check --full --json` emits the same `CheckOutput`
@@ -45,6 +46,46 @@ is unchanged and does not emit template ids.
   `Severity` is `error`, `warning`, or `info`. A summary contains 1 to 200
   Unicode scalar values and no characters in U+0000–U+001F or U+007F–U+009F.
   One plain sentence is guidance, not an additional validation rule.
+- [pinned] A `Finding` may also have `detail`, `commands`, and `setup_step`,
+  each absent when not given:
+  - `detail` is a longer explanation: a string of 1 to 1,000 Unicode scalar
+    values, where U+000A separates lines.
+  - `commands` is an array of 1 to 4 strings, each one line of 1 to 500 Unicode
+    scalar values. **They are for a person to read and type. No program runs
+    them**: not the module helper, not the runner, and not a program that shows
+    them. They are text a module sent, bound to no digest and approved by
+    nobody. What a program should do belongs in `fix`.
+  - `setup_step` is an object with exactly one member, `id`, in the grammar of
+    `FindingId` (the type is `SetupStepId`). It names a step that the reading
+    program may know. That program keeps each step's title, packages, and
+    commands itself, and offers the step only for an id that it knows. For any
+    other id it can only tell the person about it. Any other member is refused,
+    so that a module's answer can never bring in a command that somebody later
+    runs as administrator. A module names a step only when it can solve the
+    finding on this computer.
+- [pinned] Apart from U+000A in `detail`, both texts refuse every character
+  that ends a line or can't be seen: general categories Cc, Cf (including
+  direction marks), Zl, and Zp, and characters with the Unicode property
+  Default_Ignorable_Code_Point. Both, and the setup step's id, also refuse text
+  that matches a [secret pattern](#7-redaction-and-value-projection). That
+  includes a run of 32 or more hex digits, so a command can't contain a
+  checksum, and text that looks like an email address.
+- [pinned] A program that shows `detail` in a terminal indents every line of
+  it, including the pieces of a line that it wraps or that is wider than the
+  terminal. Otherwise a line of a module's text could look like a line of the
+  program itself. `Finding::indented_detail` indents the lines but doesn't know
+  the terminal's width. The program sets `commands` apart from its own text too,
+  and doesn't present them as something that ran or will run.
+- [pinned] Readers built before these three members refuse a document that has
+  one, and lose all of the module's findings with it. So the caller says what it
+  reads: the environment variable `CORTEXKIT_DOCTOR_READS` holds a
+  comma-separated list without spaces, and the entry `finding-extras/v1` stands
+  for the three members. A module writes them only when that exact entry is in
+  the list. Without it, the module's output is byte for byte what it would be if
+  the finding never had them. The module helper does this where it writes the
+  document, so a module sets the members without checking anything. A module
+  that writes its own documents has to look at the variable. Modules built
+  before the variable ignore it, and readers accept their findings as before.
 - [pinned] The evidence member of `Finding` is required. It contains 0 to 16 `Evidence`
   entries, each an object with `name`, `kind`, and `value`. Names are unique
   within the list and match `[a-z0-9_]{1,64}` subject to the secret check.
@@ -61,7 +102,8 @@ is unchanged and does not emit template ids.
   The timeout is an integer from 1,000 to 600,000 milliseconds.
 - [pinned] `plan_digest` hashes the RFC 8785 canonical JSON
   of `{id, steps, needs_stop, class, timeout_ms}` with
-  SHA-256. `is_digest` accepts only `sha256:` followed by 64 lowercase hex
+  SHA-256. `detail`, `commands`, and `setup_step` don't change it.
+  `is_digest` accepts only `sha256:` followed by 64 lowercase hex
   digits. `CheckOutput::decode` recomputes the digest, so even a timeout-only
   change invalidates it. The digest binds the described operation, not its
   evidence. The fix flow binds the confirmed finding.
@@ -307,8 +349,10 @@ arguments, limits, and output interpretation as `check`.
   applicable nonempty value: `XDG_STATE_HOME`; on Windows, `LOCALAPPDATA` or
   `USERPROFILE` with `AppData/Local` appended; then `HOME` with `.local/state`
   appended. An unresolved or relative home refuses to run with `home_relative`.
-  The runner passes no other variables to `check` or `manifest`. For `fix`
-  it also preserves these prompt
+  For `check` in either mode the runner also sets
+  `CORTEXKIT_DOCTOR_READS=finding-extras/v1` (see §1). It passes no other
+  variables to `check` or `manifest`. A fix returns no findings, so it doesn't
+  get that variable. For `fix` the runner also preserves these prompt
   variables when set: on Linux `DBUS_SESSION_BUS_ADDRESS`, `XDG_RUNTIME_DIR`,
   `DISPLAY`, and `WAYLAND_DISPLAY`; on macOS none. macOS itself can add
   `__CF_USER_TEXT_ENCODING` at process startup; the runner does not pass it.
@@ -626,7 +670,10 @@ as `signal` and a normal exit code as `exit_code`.
   the check outcome is `ok`. Findings stay in check order and keep `id`,
   `severity`, `summary`, projected `evidence`, and `fix` with `class`,
   `needs_stop`, and `steps`. Class `none` has empty `steps`. The report
-  includes neither the plan digest nor timeout.
+  includes neither the plan digest nor timeout. `detail`, `commands`, and
+  `setup_step` follow unchanged when the finding has them, and are absent
+  otherwise. The caller renders `commands` as what the module suggested to the
+  person, never as something that ran or will run.
 - [pinned] `fix_results` stay in input order and contain `finding_id`,
   `outcome`, optional `code`, `exit_code` or `signal`, and projected
   `evidence`. The outcome is `fixed`, `refused`, or `failed` from a
@@ -697,6 +744,10 @@ or emits the original value to resolve a collision.
 - [pinned] `output.valid` checks that the quick check output decodes.
   `check.read_only` checks that the quick check leaves all three homes unchanged.
   `check.full` checks that a full check decodes and leaves all three homes unchanged.
+  `check.unasked_members` runs the quick and full checks without
+  `CORTEXKIT_DOCTOR_READS` and fails with `unasked_members` if a finding has
+  `detail`, `commands`, or `setup_step`. It leaves out a mode whose own rule
+  failed, and is `skipped` when both did.
   None of these rules uses the stand-in. `fix.stale_digest` and
   `fix.no_presence_prompt` use the quick fixable id; `fix.module_running` uses the
   `needs_stop` id. `fix.full_recheck` uses the full-only fixable id. A named
@@ -725,4 +776,5 @@ or emits the original value to resolve a collision.
 
 Shared fixtures belong under `test-vectors/doctor-v1/` at the repository
 root, with a `SHA256SUMS` file. They cover manifests, raw log tails, fixed
-report contexts, expected reports, and redaction canaries.
+report contexts, expected reports, redaction canaries, and one check answer
+with and without the optional finding members.

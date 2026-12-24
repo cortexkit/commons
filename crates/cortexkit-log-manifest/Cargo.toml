@@ -1,6 +1,6 @@
 [package]
 name = "cortexkit-log-manifest"
-version = "0.3.4"
+version = "0.3.5"
 rust-version = "1.91"
 edition.workspace = true
 license.workspace = true
@@ -11,7 +11,7 @@ readme = "README.md"
 
 [dependencies]
 clap = { version = "4", features = ["derive"] }
-cortexkit-doctor = { path = "../cortexkit-doctor", version = "0.6.0", default-features = false }
+cortexkit-doctor = { path = "../cortexkit-doctor", version = "0.7.0", default-features = false }
 proc-macro2 = { version = "1", features = ["span-locations"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

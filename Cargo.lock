@@ -801,7 +801,7 @@ dependencies = [
 
 [[package]]
 name = "cortexkit-doctor"
-version = "0.6.1"
+version = "0.7.0"
 dependencies = [
  "chrono",
  "cortexkit-log",
@@ -821,7 +821,7 @@ dependencies = [
 
 [[package]]
 name = "cortexkit-doctor-conformance"
-version = "0.6.1"
+version = "0.7.0"
 dependencies = [
  "cortexkit-doctor",
  "libc",
@@ -919,7 +919,7 @@ dependencies = [
 
 [[package]]
 name = "cortexkit-log-manifest"
-version = "0.3.4"
+version = "0.3.5"
 dependencies = [
  "clap",
  "cortexkit-doctor",

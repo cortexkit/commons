@@ -20,7 +20,10 @@ the shared manifest invocation, and the help rule, with an empty state home
 alongside the seeded data and config homes.
 `output.valid` validates the quick check document, and `check.read_only` compares
 all three home trees before and after a separate quick check. `check.full` validates
-the full check document and runs the same before-and-after comparison. The
+the full check document and runs the same before-and-after comparison.
+`check.unasked_members` runs both checks without telling the program that the
+caller reads a finding's `detail`, `commands` and `setup_step`, and fails if a
+finding has one of them; it skips a check whose document is already invalid. The
 comparison includes relative paths, entry types, exact link targets, file
 sizes, and SHA-256 of regular files. It does not follow symlinks or junctions.
 The two manifest rules inspect the same manifest invocation: `manifest.digest` is

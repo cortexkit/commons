@@ -103,6 +103,7 @@ pub fn run(adapter: &mut impl Adapter) -> Vec<RuleResult> {
             },
         ),
     };
+    let unasked_members = check_unasked_members(adapter, check.is_ok(), full.is_ok());
     let fixes = fix_rules::run(adapter, check.is_ok(), full.is_ok());
     let mut results = vec![
         RuleResult {
@@ -116,6 +117,10 @@ pub fn run(adapter: &mut impl Adapter) -> Vec<RuleResult> {
         RuleResult {
             name: "check.full",
             outcome: verdict(full),
+        },
+        RuleResult {
+            name: "check.unasked_members",
+            outcome: unasked_members,
         },
     ];
     results.extend(fixes);
@@ -154,6 +159,44 @@ fn check_help(adapter: &mut impl Adapter) -> Result<(), &'static str> {
         }
     }
     Ok(())
+}
+
+/// Every other check in the kit says that it reads the optional finding members.
+/// Programs built before those members don't, and they refuse a document that
+/// has one, so a module must leave them out then.
+fn check_unasked_members(
+    adapter: &mut impl Adapter,
+    quick_valid: bool,
+    full_valid: bool,
+) -> Outcome {
+    // A mode whose document is already invalid has failed under its own rule.
+    let modes: Vec<_> = [(Mode::Quick, quick_valid), (Mode::Full, full_valid)]
+        .into_iter()
+        .filter_map(|(mode, valid)| valid.then_some(mode))
+        .collect();
+    if modes.is_empty() {
+        return Outcome::Skipped {
+            reason: "prerequisite_failed",
+        };
+    }
+    verdict(Scratch::new(adapter).and_then(|scratch| {
+        for mode in modes {
+            let check = runner::check_without_reads_probe(
+                adapter.program(),
+                mode,
+                &scratch.runner_options(),
+            )
+            .map_err(run_failure)?;
+            if check.findings().iter().any(|finding| {
+                finding.detail().is_some()
+                    || !finding.commands().is_empty()
+                    || finding.setup_step().is_some()
+            }) {
+                return Err("unasked_members");
+            }
+        }
+        Ok(())
+    }))
 }
 
 fn check_read_only(adapter: &mut impl Adapter, mode: Mode) -> Result<(), &'static str> {

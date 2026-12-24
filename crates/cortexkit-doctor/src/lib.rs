@@ -23,6 +23,12 @@
 //! - [`Finding::new`] takes `(FindingId, Severity, summary, Vec<Evidence>, Fix)`.
 //!   Its getters are `id()`, `severity()`, `summary()`, `evidence()` and `fix()`.
 //!   [`CheckOutput::new`] takes `Vec<Finding>`, read with `findings()`.
+//! - A finding can also carry a longer explanation (`with_detail(text)`), commands
+//!   for a person to read and type (`with_commands(Vec<String>)`; nothing runs
+//!   them) and the name of a setup step (`with_setup_step(SetupStepId)`). Read
+//!   them with `detail()`, `indented_detail(indent)`, `commands()` and
+//!   `setup_step()`. The module helper writes them only for a caller that reads
+//!   them, so a module can always set them.
 //! - A [`FixOutput`] is constructed with `fixed()`, `refused(code)` or
 //!   `failed(code)`, and optionally `with_evidence(Vec<Evidence>)`. Its getters
 //!   are `result()` (a [`FixResult`]), `code()` and `evidence()`.
@@ -69,7 +75,7 @@ pub use manifest::{
 };
 pub use output::{
     is_digest, plan_digest, CheckOutput, Finding, FindingId, Fix, FixClass, FixOutput, FixResult,
-    ModuleId, Plan, Severity,
+    ModuleId, Plan, SetupStepId, Severity,
 };
 pub use report::{build_local_report, build_report, ReportContext, ReportError, ReportInput};
 pub use run_error::{Crash, RunError};
@@ -84,6 +90,14 @@ pub enum Mode {
     /// The 30-minute read-only check, including all quick findings.
     Full,
 }
+
+/// Environment variable in which the caller lists, separated by commas, what its
+/// decoder reads beyond the original documents.
+#[cfg(any(unix, windows))]
+const READS_VARIABLE: &str = "CORTEXKIT_DOCTOR_READS";
+/// Entry of that list for `detail`, `commands` and `setup_step` in a finding.
+#[cfg(any(unix, windows))]
+const FINDING_EXTRAS: &str = "finding-extras/v1";
 
 #[cfg(any(unix, windows))]
 const QUICK_CHECK_LIMIT: std::time::Duration = std::time::Duration::from_secs(10);

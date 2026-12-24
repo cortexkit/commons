@@ -8,6 +8,8 @@ use std::process::Command;
 use std::time::{Duration, Instant};
 
 use cortexkit_doctor::runner::{self, Cancel, Crash, Limits, Options, RunError};
+#[cfg(feature = "test-vectors")]
+use cortexkit_doctor::CheckOutput;
 use cortexkit_doctor::{
     DecodeError, Finding, FixOutput, FixResult, LogSource, Manifest, Mode, ModuleId, Template,
     MAX_OUTPUT_BYTES,
@@ -263,6 +265,48 @@ fn runner_helper_full_fix_uses_full_flag_and_allowance() {
     assert_eq!(fix.result(), FixResult::Fixed);
 }
 
+/// The recorded answers are what version 0.6.1 wrote for this finding, and what
+/// this version writes for it when the caller reads the optional members.
+#[cfg(feature = "test-vectors")]
+#[test]
+fn runner_helper_only_a_caller_that_asks_gets_the_optional_finding_members() {
+    let vectors = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../test-vectors/doctor-v1");
+    let old = fs::read(vectors.join("check-0.6.1.json")).unwrap();
+    let new = fs::read(vectors.join("check-finding-extras.json")).unwrap();
+    let fixture = Fixture::new();
+    let program = fixture.program("finding-extras");
+    let stdout = |full: bool, reads: Option<&str>| {
+        let mut command = Command::new(&program);
+        command
+            .args(["doctor", "check"])
+            .args(full.then_some("--full"))
+            .arg("--json")
+            .env_clear()
+            .env("XDG_DATA_HOME", &fixture.data)
+            .env("XDG_CONFIG_HOME", &fixture.config)
+            .env("XDG_STATE_HOME", &fixture.state)
+            .stdin(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null());
+        if let Some(reads) = reads {
+            command.env("CORTEXKIT_DOCTOR_READS", reads);
+        }
+        let output = command.output().unwrap();
+        assert!(output.status.success());
+        output.stdout
+    };
+    for full in [false, true] {
+        assert_eq!(stdout(full, None), old);
+        assert_eq!(stdout(full, Some("other/v1")), old);
+        assert_eq!(stdout(full, Some("finding-extras/v1")), new);
+    }
+
+    let checked = runner::check(&program, Mode::Quick, &fixture.options()).unwrap();
+    assert_eq!(checked, CheckOutput::decode(&new).unwrap());
+    // The digest of the plan the person sees still selects the fix.
+    let fixed = fix(&program, &checked.findings()[0], &fixture.options()).unwrap();
+    assert_eq!(fixed.result(), FixResult::Fixed);
+}
+
 #[test]
 fn runner_helper_launch_error_preserves_io_kind() {
     let fixture = Fixture::new();
@@ -334,6 +378,7 @@ fn runner_helper_environment() {
     const HOME: &str = "CK_DOCTOR_RUNNER_ENV_CASE";
     const MARKER: &str = "CORTEXKIT_DOCTOR_CONFORMANCE";
     const SWITCH: &str = "CORTEXKIT_DOCTOR_TEST_PRESENCE";
+    const READS: &str = "CORTEXKIT_DOCTOR_READS";
     if std::env::var_os("CK_DOCTOR_RUNNER_RELATIVE_CASE").is_some() {
         assert_eq!(
             runner::check("unused", Mode::Quick, &Options::new()),
@@ -378,8 +423,16 @@ fn runner_helper_environment() {
             };
             vars
         };
+        // A check returns findings, so it alone is told which of their members
+        // this version reads.
+        let mut expected_check = expected.clone();
+        expected_check.insert(READS.into(), "finding-extras/v1".into());
         let finding = finding(&program, &options);
-        assert_eq!(env(), expected);
+        assert_eq!(env(), expected_check);
+        runner::check(&program, Mode::Full, &options).unwrap();
+        assert_eq!(env(), expected_check);
+        runner::check_cancellable(&program, Mode::Quick, &options, &Cancel::new()).unwrap();
+        assert_eq!(env(), expected_check);
         runner::manifest(&program, &options).unwrap();
         assert_eq!(env(), expected);
         let explicit = root.join("explicit-state");
@@ -404,6 +457,8 @@ fn runner_helper_environment() {
                 .with_conformance_fix_marker()
                 .with_force_setsid(false);
             runner::check(&program, Mode::Quick, &options).unwrap();
+            assert_eq!(env(), expected_check);
+            runner::check_without_reads_probe(&program, Mode::Quick, &options).unwrap();
             assert_eq!(env(), expected);
             runner::manifest(&program, &options).unwrap();
             assert_eq!(env(), expected);
@@ -433,6 +488,7 @@ fn runner_helper_environment() {
             .env("OTHER", "not passed")
             .env(MARKER, "not passed")
             .env(SWITCH, "not passed")
+            .env(READS, "not passed")
             .envs(fixture_prompt_env(root));
         if override_state {
             command
