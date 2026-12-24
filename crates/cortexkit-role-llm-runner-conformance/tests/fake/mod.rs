@@ -7479,6 +7479,7 @@ pub struct FakeSubject {
     pub call_yield_fixture: Option<CallYieldFixture>,
     /// The hook rule this runner breaks, and the case in whose sessions.
     pub hook_fault: Option<(HookFault, &'static str)>,
+    pub keeps_program_data: bool,
     /// Let the kit see the store and `session.entries`, and kill the runner.
     pub hook_views: bool,
     /// The rule of saved outputs this runner breaks, and the case in whose
@@ -7668,6 +7669,7 @@ impl FakeSubject {
             tool_input_refusals: Arc::new(AtomicUsize::new(0)),
             call_yield_fixture: None,
             hook_fault: None,
+            keeps_program_data: true,
             hook_views: true,
             save_fault: None,
             save_views: (true, true),
@@ -7761,7 +7763,10 @@ impl FakeSubject {
             .unwrap()
             .get_or_insert_with(|| {
                 Arc::new(World {
-                    post_tool_hooks: post_tool_hooks::State::new(self.hook_fault),
+                    post_tool_hooks: post_tool_hooks::State::new(
+                        self.hook_fault,
+                        self.keeps_program_data,
+                    ),
                     saved_output: saved_output::State::new(self.save_fault),
                     pre_delivery_next: Mutex::new(BTreeMap::new()),
                     tool_input_cap: self.tool_input_cap,
@@ -8253,6 +8258,10 @@ impl LlmRunnerSubject for FakeSubject {
         hooks: &[cortexkit_role_llm_runner_conformance::ScriptedPostToolHook],
     ) -> Result<bool, HarnessError> {
         Ok(self.install_hooks(session, hooks))
+    }
+
+    fn keeps_program_data(&self) -> bool {
+        self.keeps_program_data
     }
 
     async fn stored_tool_result(

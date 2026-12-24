@@ -99,8 +99,16 @@ pub(crate) enum Fault {
     AsksAddedInRun,
     /// Sends a hook the structured data whether or not it reads it.
     SendsDataUnasked,
+    /// Leaves the structured data out of a request to a hook that reads it.
+    WithholdsHookData,
     /// Keeps the tool's structured data beside a replaced one.
     KeepsToolsData,
+    /// Stores the program data even in the mode that drops it.
+    StoresDiscardedData,
+    /// Applies a hook's replacement of program data but not of text.
+    IgnoresTextReplacement,
+    /// Substitutes the program data for the tool's text.
+    UsesDataAsText,
     /// Takes any JSON as structured data.
     TakesAnyData,
     /// Stores what a stopped step had streamed.
@@ -187,6 +195,7 @@ pub(crate) struct HookRunner {
     pub(crate) streams_tools: bool,
     /// Whether the adapter supplies the fixtures of these cases.
     pub(crate) fixtures: bool,
+    pub(crate) keeps_program_data: bool,
 }
 
 pub(crate) struct Handle {
@@ -249,6 +258,7 @@ impl HookRunner {
             fault,
             streams_tools: true,
             fixtures: true,
+            keeps_program_data: true,
         }
     }
 
@@ -274,7 +284,12 @@ impl HookRunner {
     ) -> Result<Vec<Operation>, ()> {
         let provider = &world.served[module];
         let subject = call.subject.clone();
-        let PostToolReply::Answer(answer) = provider.receive(json!(call)) else {
+        let mut request = json!(call);
+        if self.breaks(session, Fault::WithholdsHookData) {
+            // The request encoder drops the data; answer validation still sees it.
+            request.as_object_mut().unwrap().remove("structured");
+        }
+        let PostToolReply::Answer(answer) = provider.receive(request) else {
             return Err(());
         };
         let answer: HookAnswer = serde_json::from_value(answer).unwrap();
@@ -628,13 +643,20 @@ impl HookRunner {
                         panic!("no case makes this hook refuse");
                     };
                     any_data = Some(answer["ops"][1]["value"].clone());
+                    let append = serde_json::from_value(answer["ops"][0].clone()).unwrap();
+                    apply_to_result(&mut held, &[append]).unwrap();
                     continue;
                 }
                 let ops = self.ask(world, session, module, &planned, call, |answer| {
                     check_post_tool_grant(&subject, module, &grants, answer).is_ok()
                 });
                 match ops {
-                    Ok(ops) => apply_to_result(&mut held, &ops).unwrap(),
+                    Ok(mut ops) => {
+                        if self.breaks(session, Fault::IgnoresTextReplacement) {
+                            ops.retain(|op| !matches!(op, Operation::Replace { .. }));
+                        }
+                        apply_to_result(&mut held, &ops).unwrap();
+                    }
                     Err(()) if planned.on_unavailable == OnUnavailable::Pass => {
                         held.hook_unavailable()
                     }
@@ -648,12 +670,18 @@ impl HookRunner {
             data = tools_data.map(Value::Object);
         }
         let data = any_data.or(data);
-        let sess = world.sessions.get_mut(session).unwrap();
-        sess.data.extend(data.map(|data| (id.to_owned(), data)));
-        let text = match &finished.content[..] {
-            [ContentPart::Text { text }] => text.clone(),
-            other => panic!("one text stays one text: {other:?}"),
+        let text = if self.breaks(session, Fault::UsesDataAsText) {
+            data.as_ref().unwrap()["word"].as_str().unwrap().to_owned()
+        } else {
+            match &finished.content[..] {
+                [ContentPart::Text { text }] => text.clone(),
+                other => panic!("one text stays one text: {other:?}"),
+            }
         };
+        if self.keeps_program_data || self.breaks(session, Fault::StoresDiscardedData) {
+            let sess = world.sessions.get_mut(session).unwrap();
+            sess.data.extend(data.map(|data| (id.to_owned(), data)));
+        }
         json!({"type": "tool_result", "tool_use_id": id, "content": text})
     }
 
@@ -1263,6 +1291,10 @@ impl LlmRunnerSubject for HookRunner {
         drop(world);
         self.drive(session);
         Ok(true)
+    }
+
+    fn keeps_program_data(&self) -> bool {
+        self.keeps_program_data
     }
 
     async fn stored_tool_result(

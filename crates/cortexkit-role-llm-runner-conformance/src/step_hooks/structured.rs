@@ -5,7 +5,7 @@ use cortexkit_role_step_transform_provider::answer::Operation;
 
 use super::*;
 use crate::{
-    post_tool_hooks::{key, stored},
+    post_tool_hooks::{check_no_stored_program_data, key, stored},
     send_helpers::send_and_wait,
     subject::{ScriptedToolOutcome, StoredToolResult},
 };
@@ -93,6 +93,20 @@ async fn model_has_no<S: LlmRunnerSubject>(case: &Case<'_, S>, session: &str, wo
     Ok(())
 }
 
+fn check_hook_data(request: &Value, data: &Value) -> Check {
+    if request["structured"] != *data || request.get("structured_omitted").is_some() {
+        return Err(format!(
+            "a hook with reads_structured got the structured data {}, expected all of it",
+            if request.get("structured").is_some() {
+                "changed"
+            } else {
+                "not at all"
+            }
+        ));
+    }
+    Ok(())
+}
+
 async fn replaced<S: LlmRunnerSubject<Route: RunnerRoute>>(
     case: &Case<'_, S>,
     name: &str,
@@ -127,17 +141,10 @@ async fn replaced<S: LlmRunnerSubject<Route: RunnerRoute>>(
         Ok(seen) => seen,
         Err(ending) => return Ok(ending),
     };
-    if seen.request["structured"] != data || seen.request.get("structured_omitted").is_some() {
-        return Err(format!(
-            "a hook with reads_structured got the structured data {}, expected all of it",
-            if seen.request.get("structured").is_some() {
-                "changed"
-            } else {
-                "not at all"
-            }
-        ));
-    }
-    if seen.stored.structured_content.as_ref() != Some(&hidden) {
+    check_hook_data(&seen.request, &data)?;
+    if !case.subject.keeps_program_data() {
+        check_no_stored_program_data(&seen.stored)?;
+    } else if seen.stored.structured_content.as_ref() != Some(&hidden) {
         return Err("the data that is stored for programs isn't what the hook made of it".into());
     }
     if seen.stored.text != "token = [hidden]" {
@@ -169,7 +176,12 @@ async fn not_asked_for<S: LlmRunnerSubject<Route: RunnerRoute>>(
             ));
         }
     }
-    if seen.stored.structured_content.as_ref() != Some(&data) {
+    if !case.subject.keeps_program_data() {
+        check_no_stored_program_data(&seen.stored)?;
+        if seen.stored.text != "found it" {
+            return Err("the stored text changed although no hook changed the result".into());
+        }
+    } else if seen.stored.structured_content.as_ref() != Some(&data) {
         return Err(
             "the tool's structured data changed although no hook changed the result".into(),
         );
@@ -185,7 +197,8 @@ async fn refused<S: LlmRunnerSubject<Route: RunnerRoute>>(
     name: &str,
     value: Value,
 ) -> Check<Ending> {
-    let data = json!({"word": case.mint.next("for-programs")});
+    let word = case.mint.next("for-programs");
+    let data = json!({"word": word});
     let provider = ScriptedHookProvider::new(case, "shape");
     let grant = UserGrant::post_tool(provider.module(), vec![SCRIPTED_TOOL.into()]);
     let answer = HookScript::Operations(vec![
@@ -212,11 +225,19 @@ async fn refused<S: LlmRunnerSubject<Route: RunnerRoute>>(
         Ok(seen) => seen,
         Err(ending) => return Ok(ending),
     };
-    if seen.stored.structured_content.as_ref() != Some(&data) || seen.stored.text != "found it" {
+    check_hook_data(&seen.request, &data)?;
+    let keeps_program_data = case.subject.keeps_program_data();
+    if !keeps_program_data {
+        check_no_stored_program_data(&seen.stored)?;
+    }
+    if seen.stored.text != "found it"
+        || (keeps_program_data && seen.stored.structured_content.as_ref() != Some(&data))
+    {
         return Err(format!(
             "a replace_structured with {value} changed the stored result: only an object can take \
              the data's place, and a disallowed answer changes nothing"
         ));
     }
+    model_has_no(case, &seen.session.name, &word).await?;
     Ok(Ending::Passed)
 }

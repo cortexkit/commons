@@ -83,6 +83,40 @@ async fn a_runner_that_calls_hooks_first_passes_every_case() {
 }
 
 #[tokio::test]
+async fn a_runner_that_drops_program_data_passes_the_hooks_first_cases() {
+    let mut fake = hooking(None);
+    fake.keeps_program_data = false;
+    for (name, outcome) in outcomes(&fake).await {
+        assert!(
+            matches!(outcome, Ok(Ending::Passed)),
+            "{name}: {:?}",
+            outcome.err()
+        );
+    }
+}
+
+#[tokio::test]
+async fn keeping_unwanted_program_data_fails_only_the_hooks_first_program_data_case() {
+    let mut fake = hooking(Some((HookFault::KeepsProgramData, "program_data")));
+    fake.keeps_program_data = false;
+    for (name, outcome) in outcomes(&fake).await {
+        if name == "tool_result_hooks_first_program_data" {
+            assert!(
+                matches!(&outcome, Err(reason) if reason.contains("but it stored structuredContent")),
+                "{name}: {:?}",
+                outcome.err()
+            );
+        } else {
+            assert!(
+                matches!(outcome, Ok(Ending::Passed)),
+                "{name}: {:?}",
+                outcome.err()
+            );
+        }
+    }
+}
+
+#[tokio::test]
 async fn each_faulty_runner_fails_exactly_its_case() {
     let mut wrong = Vec::new();
     for (fault, case, says) in [

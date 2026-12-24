@@ -24,7 +24,7 @@ pub enum HookFault {
     CutsFirst,
     /// Writes the reply to its log before it calls the hook.
     LogsRawReply,
-    /// Keeps `structuredContent` after a `replace`.
+    /// Keeps `structuredContent` after a `replace` or in a mode that drops it.
     KeepsProgramData,
     /// Drops `structuredContent` whenever a hook was called.
     AlwaysDropsProgramData,
@@ -70,6 +70,7 @@ struct Passing {
 
 pub(super) struct State {
     fault: Option<(HookFault, &'static str)>,
+    keeps_program_data: bool,
     hooks: Mutex<BTreeMap<String, Vec<ScriptedPostToolHook>>>,
     waiting: Mutex<Vec<Passing>>,
     /// Whether the provider keeps its reply to a call, by the arguments.
@@ -77,9 +78,10 @@ pub(super) struct State {
 }
 
 impl State {
-    pub(super) fn new(fault: Option<(HookFault, &'static str)>) -> Self {
+    pub(super) fn new(fault: Option<(HookFault, &'static str)>, keeps_program_data: bool) -> Self {
         Self {
             fault,
+            keeps_program_data,
             hooks: Mutex::default(),
             waiting: Mutex::default(),
             custody: Mutex::default(),
@@ -300,7 +302,10 @@ fn finish(module: &Module, passing: &Passing) -> (ToolResult, Option<ResultCut>,
             .structured_content
             .clone_from(&passing.raw.structured_content);
     }
-    if breaks(HookFault::AlwaysDropsProgramData) {
+    if breaks(HookFault::AlwaysDropsProgramData)
+        || (!module.world.post_tool_hooks.keeps_program_data
+            && !breaks(HookFault::KeepsProgramData))
+    {
         result.structured_content = None;
     }
     (result, omitted, replaced)

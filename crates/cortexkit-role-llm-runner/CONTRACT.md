@@ -9849,12 +9849,17 @@ rides (§9.7) never count toward the limits, whether rendered as appended text o
 as system messages. Images and structuredContent are excluded exactly as
 tool-provider defines.
 
+A runner may keep none of a result's program data. Then nothing of it is
+stored, served or shown, and hooks still get it as described below. The rules
+on keeping it apply to a runner that keeps it.
+
 - [pinned] **Program data is not model input.** For otherwise identical valid
   replies, adding, removing or changing `structuredContent` must not change
   any model-facing bytes, part order, media selection, error status, size
-  decision, cut note or omitted counts. Preserve program data separately,
-  unchanged. This holds for short and long results, legacy and negotiated
-  calls, errors, late replies, new imports, and later rendering or replay.
+  decision, cut note or omitted counts. A runner that keeps program data
+  preserves it separately, unchanged. This holds for short and long results,
+  legacy and negotiated calls, errors, late replies, new imports, and later
+  rendering or replay.
   The no-cut path must use the same selection as the cut path. Never use
   program data as a fallback, a diagnostic excerpt or an input to a second
   renderer. A missing or malformed model payload in a legacy envelope gives
@@ -9868,8 +9873,9 @@ tool-provider defines.
   `structuredContent` containing a unique marker. For `hello world` (11 bytes)
   and 60 KiB of program data, the model gets only `hello world`, no note.
   Repeat on failures, missing and malformed content, valid empty and media
-  cases, and at and over each limit. Check that the program receives the
-  original data and that a replay never reintroduces the marker.
+  cases, and at and over each limit. If the runner keeps program data, check
+  that the program receives the original data; otherwise, check that it
+  receives none. Check that a replay never reintroduces the marker.
 
 - [pinned] **Hooks first, then the cut** (`tool_result_limit.hooks_first`).
   The runner selects the model-facing output, runs the result's `post_tool`
@@ -9911,8 +9917,8 @@ tool-provider defines.
   as `blocks` (step-transform §7), and applies `replace_structured` to what it
   stores and shows. The model gets this data in no case. When it didn't fit
   into the request, the runner leaves it out of the result as well, because the
-  provider asked to check it and couldn't. For a hook that doesn't read the
-  data, or that was unavailable under `pass`, the data stays as it is.
+  provider asked to check it and couldn't. A hook that doesn't read the data,
+  or that was unavailable under `pass`, doesn't change it.
 - [pinned] **Nothing is kept from before the hooks.** Once a hook was asked,
   the runner writes the result only as it is after the last hook and the cut:
   not the text from before in a store, a record of the hook, a page, an event
@@ -9930,13 +9936,14 @@ tool-provider defines.
   of what it stores and shows: `structuredContent`, `held.detail`, an image's
   `alt`, and every content part that is neither text nor an image. A plugin
   that hides secrets must be able to rely on nothing else carrying the text.
-  Without a `replace` that changed something they stay, as **Program data is
-  not model input** says. `isError`, the error code, the images themselves and
-  `held` with its `reason` and `yielded` always stay: a late answer is
-  collected by its `call_key`, not by `detail`. One exception:
-  `structuredContent` that the same hook was given stays as that hook left it,
-  because it has seen both. A snapshot that the runner
-  keeps for `output_refs` (§9.13) is made from the final text.
+  Without a `replace` that changed something these members stay, except
+  `structuredContent` when the runner keeps no program data.
+  `isError`, the error code, the images themselves and `held` with its `reason`
+  and `yielded` always stay: a late answer is collected by its `call_key`, not
+  by `detail`. If a runner keeps program data and the same hook was given
+  `structuredContent`, it keeps that data as the hook left it, because the hook
+  has seen both. A snapshot that the runner keeps for `output_refs` (§9.13) is
+  made from the final text.
 - [pinned] **What this doesn't cover.** The tool's provider keeps its own
   copies: a file or a store of its own in which the tool keeps its full
   output, its reply kept for a repeated question (`reply_custody`), and its
@@ -10049,10 +10056,11 @@ tool-provider defines.
     whether a path belongs to a session, need no feature.
     `test-vectors/saved-output-v1/` pins the names, the note and the text of
     a file for other languages.
-- [pinned] **What the cut keeps.** `isError`, `errorCode`, `held` and
-  `structuredContent` are unchanged: a failed result stays failed with its own
-  code, and a held first reply stays pending with its late answer still
-  collected. The runner records `{lines_omitted, bytes_omitted}` with the
+- [pinned] **What the cut keeps.** `isError`, `errorCode` and `held` are
+  unchanged: a failed result stays failed with its own code, and a held first
+  reply stays pending with its late answer still collected. The cut doesn't
+  change any `structuredContent` the runner keeps. The runner records
+  `{lines_omitted, bytes_omitted}` with the
   stored result and serves it as the display tool result's `cut` member, so
   apps and the Spending Tracker never parse the note. The runner never re-runs
   the call because of its size.
