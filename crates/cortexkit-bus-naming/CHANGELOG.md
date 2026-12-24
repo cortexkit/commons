@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.33
+
+- Add `event.thalamus-harness.turn_started.v1` and `turn_ended.v1` to
+  `m_prefrontal`, so that Alfonso can show which quick session is working. Third-Party
+  Harnesses sends both already, so the reader gets them from the first moment.
+
 ## 0.5.32
 
 - The hub's `fleet-records` bucket takes the keys `deny.<id>` and `lift.<id>` for
