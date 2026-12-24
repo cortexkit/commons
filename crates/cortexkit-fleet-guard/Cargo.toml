@@ -1,0 +1,22 @@
+[package]
+name = "cortexkit-fleet-guard"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish = true
+description = "The store-free core of a guard that keeps signed fleet permission records and works out what they allow."
+include = ["Cargo.toml", "README.md", "CONTRACT.md", "CHANGELOG.md", "src/**", "tests/**", "test-vectors/**"]
+
+[dependencies]
+base64 = "0.22"
+cingulate-grant = "0.4.1"
+cortexkit-fleet-records = { path = "../cortexkit-fleet-records", version = "0.2.2" }
+serde = { version = "1", features = ["derive", "rc"] }
+serde_json = { version = "1", features = ["raw_value"] }
+sha2 = "0.10"
+
+[dev-dependencies]
+p256 = { version = "0.13", default-features = false, features = ["ecdsa", "std"] }
+ed25519-dalek = "2.2"

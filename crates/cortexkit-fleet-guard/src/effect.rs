@@ -1,0 +1,422 @@
+//! Works out what the held records allow now, and what each of them is answered with.
+//!
+//! Everything here follows from the state, the rules and the `Env`. Nothing depends on the
+//! order in which records arrived, so any order ends in the same permissions and answers.
+
+use std::{
+    collections::{BTreeMap, HashMap, HashSet},
+    sync::Arc,
+};
+
+use cingulate_grant::{Action, Row as PayloadRow};
+use cortexkit_fleet_records::{result, Cancel};
+
+use crate::{
+    held::{Body, Grant, Held},
+    state::{Outcome, OwnRemoval, Phase, State, Wait},
+    Env, GrantRef, InEffect, Review, Row, Rules,
+};
+
+/// `cortexkit-fleet-records` accepts a record that is dated up to this far ahead.
+const CLOCK_SKEW_MS: u64 = 5 * 60 * 1_000;
+
+pub(crate) struct Evaluation {
+    pub in_effect: InEffect,
+    pub outcomes: Vec<(Arc<Held>, Outcome)>,
+    /// The next moment at which time alone changes something.
+    pub next_change_ms: Option<u64>,
+}
+
+/// The actions of one payload row that nothing has taken away: the row's and their positions.
+type LiveRow = (usize, Vec<usize>);
+
+pub(crate) fn evaluate<R: Rules>(rules: &R, state: &mut State, env: &Env<'_>) -> Evaluation {
+    let here: Vec<Arc<Held>> = state
+        .records
+        .values()
+        .filter(|entry| entry.held.counts_here(env))
+        .map(|entry| entry.held.clone())
+        .collect();
+    let grants: Vec<&Grant> = here.iter().filter_map(|held| held.grant()).collect();
+    let mut not_yet = HashMap::new();
+
+    // A removal, a replacement or an expiry doesn't keep a grant from being accepted. If it
+    // did, a grant that arrives after its removal would leave in place what it replaces, and
+    // the same two records in the other order would not.
+    for grant in &grants {
+        let waits = state
+            .records
+            .get(grant.id())
+            .is_some_and(|entry| entry.phase == Phase::Verified);
+        if waits && !grant.has_groups() {
+            ask(rules, state, grant, &mut not_yet);
+        }
+    }
+
+    let accepted: HashMap<&str, &Grant> = grants
+        .iter()
+        .filter(|grant| {
+            state
+                .records
+                .get(grant.id())
+                .is_some_and(|entry| entry.accepted())
+        })
+        .map(|grant| (grant.id(), *grant))
+        .collect();
+    let replaced = replacements(&accepted);
+    let cancels = Cancels::collect(state, env);
+
+    let mut live = HashMap::<&str, Vec<LiveRow>>::new();
+    for grant in &grants {
+        if !replaced.contains_key(grant.id()) {
+            live.insert(grant.id(), cancels.surviving(grant, &accepted));
+        }
+    }
+
+    // Rows that made sense before can stop doing so, for example when a module loses a part
+    // of itself. A grant that has ended isn't asked about: its answer is settled.
+    for grant in &grants {
+        let counts = state
+            .records
+            .get(grant.id())
+            .is_some_and(|entry| entry.phase == Phase::Accepted);
+        let ended = expired(grant, env) || live.get(grant.id()).is_none_or(Vec::is_empty);
+        if counts && !ended {
+            ask(rules, state, grant, &mut not_yet);
+        }
+    }
+
+    let mut outcomes = Vec::with_capacity(here.len());
+    let mut giving = Vec::new();
+    let mut next_change_ms = None;
+    for held in &here {
+        let Some(entry) = state.records.get(&held.id) else {
+            continue;
+        };
+        if entry.phase == Phase::Unsettled(Wait::IssuedInFuture) {
+            sooner(
+                &mut next_change_ms,
+                held.issued_at_ms.saturating_sub(CLOCK_SKEW_MS),
+                env,
+            );
+        }
+        let outcome = match (&entry.phase, &held.body) {
+            (Phase::Unsettled(wait), _) => unsettled(*wait),
+            (Phase::Refused { reason, .. }, _) => Outcome::because(result::State::Refused, reason),
+            (_, Body::Removal(_)) => Outcome::of(result::State::Applied),
+            (_, Body::Grant(grant)) => {
+                let rows = live.remove(grant.id()).unwrap_or_default();
+                if let Some((_, by)) = replaced.get(grant.id()) {
+                    Outcome {
+                        superseded_by: Some((*by).into()),
+                        ..Outcome::of(result::State::Superseded)
+                    }
+                } else if rows.is_empty() {
+                    Outcome::of(result::State::Removed)
+                } else if expired(grant, env) {
+                    Outcome::of(result::State::Expired)
+                } else {
+                    if let Some(end) = grant.expires_at_ms() {
+                        sooner(&mut next_change_ms, end, env);
+                    }
+                    if grant.has_groups() {
+                        Outcome::because(result::State::Waiting, "guard_unavailable")
+                    } else if let Some(reason) = not_yet.get(grant.id()) {
+                        Outcome::because(result::State::Refused, *reason)
+                    } else {
+                        giving.push((&**grant, rows));
+                        Outcome::of(result::State::Applied)
+                    }
+                }
+            }
+        };
+        outcomes.push((held.clone(), outcome));
+    }
+
+    let paused = state.caught_up.as_deref() != env.fleet();
+    Evaluation {
+        in_effect: InEffect {
+            rows: join(&giving, paused),
+        },
+        outcomes,
+        next_change_ms,
+    }
+}
+
+fn ask<R: Rules>(
+    rules: &R,
+    state: &mut State,
+    grant: &Grant,
+    not_yet: &mut HashMap<String, &'static str>,
+) {
+    let Some(entry) = state.records.get_mut(grant.id()) else {
+        return;
+    };
+    let accepted = entry.accepted();
+    not_yet.remove(grant.id());
+    match rules.review(grant) {
+        Review::Known => entry.phase = Phase::Accepted,
+        Review::NotYet(reason) => {
+            not_yet.insert(grant.id().into(), reason);
+        }
+        Review::Never(reason) => {
+            entry.phase = Phase::Refused {
+                reason: reason.into(),
+                accepted,
+            };
+        }
+    }
+}
+
+fn unsettled(wait: Wait) -> Outcome {
+    match wait {
+        Wait::IssuedInFuture => Outcome::because(result::State::Refused, "issued_in_future"),
+        Wait::KeyBookMissing => Outcome::because(result::State::Waiting, "guard_unavailable"),
+        Wait::SignerUnknown => Outcome::because(result::State::Waiting, "signer_unknown"),
+        Wait::SignerRemoved => Outcome::because(result::State::Refused, "signer_removed"),
+    }
+}
+
+fn expired(grant: &Grant, env: &Env<'_>) -> bool {
+    grant.expires_at_ms().is_some_and(|end| env.now_ms >= end)
+}
+
+fn sooner(next: &mut Option<u64>, at_ms: u64, env: &Env<'_>) {
+    if at_ms > env.now_ms {
+        *next = Some(next.map_or(at_ms, |earlier| earlier.min(at_ms)));
+    }
+}
+
+/// Replaced grant to its replacement. Of several, the earliest one is named.
+fn replacements<'a>(accepted: &HashMap<&'a str, &'a Grant>) -> HashMap<&'a str, (u64, &'a str)> {
+    let mut replaced = HashMap::new();
+    for grant in accepted.values() {
+        for id in grant.payload().replaces() {
+            let by = (grant.issued_at_ms(), grant.id());
+            let first = replaced.entry(id.as_str()).or_insert(by);
+            *first = (*first).min(by);
+        }
+    }
+    replaced
+}
+
+#[derive(Clone, Copy, Eq, Hash, PartialEq)]
+enum Target<'a> {
+    Grant(&'a str),
+    Subject(&'a str),
+}
+
+/// What removals name, with the time of the latest removal that names it.
+///
+/// This gives the same result as `cortexkit_fleet_records::effective`, which compares every
+/// grant with every removal. Both numbers only grow over the years, so here each action
+/// takes a few lookups instead, however many removals there are.
+struct Cancels<'a> {
+    latest: HashMap<(Target<'a>, Option<&'a str>, Option<&'a str>), u64>,
+    grants: HashSet<&'a str>,
+}
+
+impl<'a> Cancels<'a> {
+    fn collect(state: &'a State, env: &Env<'_>) -> Self {
+        let delivered = state
+            .records
+            .values()
+            .filter(|entry| entry.phase == Phase::Accepted)
+            .map(|entry| &entry.held);
+        // A removal made here counts before it has a signature: the person who made it sits at
+        // this computer and must not have to wait for the network.
+        let own = state.own.values().map(|own: &OwnRemoval| &own.held);
+        let mut cancels = Self {
+            latest: HashMap::new(),
+            grants: HashSet::new(),
+        };
+        for held in delivered.chain(own).filter(|held| held.counts_here(env)) {
+            let Body::Removal(what) = &held.body else {
+                continue;
+            };
+            for cancel in what {
+                let (target, row_key, action_id) = match cancel {
+                    Cancel::Grant {
+                        grant_id,
+                        row_key,
+                        action_id,
+                    } => {
+                        cancels.grants.insert(grant_id);
+                        (Target::Grant(grant_id), row_key, action_id)
+                    }
+                    Cancel::Subject {
+                        subject,
+                        row_key,
+                        action_id,
+                    } => (Target::Subject(subject), row_key, action_id),
+                };
+                let latest = cancels
+                    .latest
+                    .entry((target, row_key.as_deref(), action_id.as_deref()))
+                    .or_default();
+                *latest = (*latest).max(held.issued_at_ms);
+            }
+        }
+        cancels
+    }
+
+    /// The latest removal of this row and action that names the target.
+    fn latest(&self, target: Target<'_>, row_key: &str, action_id: &str) -> Option<u64> {
+        [
+            (None, None),
+            (Some(row_key), None),
+            (None, Some(action_id)),
+            (Some(row_key), Some(action_id)),
+        ]
+        .into_iter()
+        .filter_map(|(row, action)| self.latest.get(&(target, row, action)).copied())
+        .max()
+    }
+
+    fn surviving(&self, grant: &Grant, accepted: &HashMap<&str, &Grant>) -> Vec<LiveRow> {
+        let ancestors = self.cancelled_ancestors(grant, accepted);
+        let mut live = Vec::new();
+        for (index, row) in grant.payload().rows().iter().enumerate() {
+            let subject = Target::Subject(&grant.subjects[index]);
+            // Whoever removes a grant by its id means that very grant, whatever the clocks
+            // say. A subject, or a grant that this one replaced, is taken away only from
+            // grants that were given before the removal.
+            let cancelled = |action: &str| {
+                self.latest(Target::Grant(grant.id()), row.row_key(), action)
+                    .is_some()
+                    || ancestors
+                        .iter()
+                        .map(|id| Target::Grant(id))
+                        .chain([subject])
+                        .filter_map(|target| self.latest(target, row.row_key(), action))
+                        .any(|removed_at| grant.issued_at_ms() < removed_at)
+            };
+            let actions: Vec<usize> = row
+                .actions()
+                .iter()
+                .enumerate()
+                .filter(|(_, action)| !cancelled(&action.id))
+                .map(|(index, _)| index)
+                .collect();
+            // Which actions a group holds isn't known here, but a removal of the whole row
+            // reaches them, too. No action has an empty id.
+            let groups_live = !row.groups().is_empty() && !cancelled("");
+            if !actions.is_empty() || groups_live {
+                live.push((index, actions));
+            }
+        }
+        live
+    }
+
+    /// The grants that this one replaced, directly or not, as far as a removal names them.
+    fn cancelled_ancestors<'g>(
+        &self,
+        grant: &'g Grant,
+        accepted: &HashMap<&str, &'g Grant>,
+    ) -> Vec<&'g str> {
+        // A grant that never counted here hands nothing on, but its own removal still does.
+        let mut seen = HashSet::new();
+        let mut pending: Vec<&str> = Vec::new();
+        if !self.grants.is_empty() {
+            pending.extend(grant.payload().replaces().iter().map(String::as_str));
+        }
+        while let Some(id) = pending.pop() {
+            if seen.insert(id) {
+                if let Some(replaced) = accepted.get(id) {
+                    pending.extend(replaced.payload().replaces().iter().map(String::as_str));
+                }
+            }
+        }
+        seen.retain(|id| self.grants.contains(id));
+        seen.into_iter().collect()
+    }
+}
+
+/// Joins equal rows of several grants.
+///
+/// Two grants can share a row key and still allow different things: the key doesn't hold the
+/// destination, the methods or the resource's words. Such rows stay apart, and so do actions
+/// that other grants give, because a row's expiry has to be right for each of its actions.
+fn join(giving: &[(&Grant, Vec<LiveRow>)], paused: bool) -> Vec<Row> {
+    let mut by_key = BTreeMap::<&str, Vec<(usize, &PayloadRow, &[usize])>>::new();
+    for (grant_index, (grant, live)) in giving.iter().enumerate() {
+        for (row_index, actions) in live {
+            let row = &grant.payload().rows()[*row_index];
+            by_key
+                .entry(row.row_key())
+                .or_default()
+                .push((grant_index, row, actions));
+        }
+    }
+    let mut rows = Vec::new();
+    for sources in by_key.into_values() {
+        let single = sources.len() == 1;
+        let mut variants = BTreeMap::<String, (&PayloadRow, BTreeMap<String, Given<'_>>)>::new();
+        for (grant_index, row, actions) in sources {
+            let variant = if single {
+                String::new()
+            } else {
+                json(&(row.holder(), row.subject(), row.resource(), row.methods()))
+            };
+            let (_, given) = variants
+                .entry(variant)
+                .or_insert_with(|| (row, BTreeMap::new()));
+            for action in actions.iter().map(|&index| &row.actions()[index]) {
+                let key = if single {
+                    action.id.clone()
+                } else {
+                    json(action)
+                };
+                given
+                    .entry(key)
+                    .or_insert_with(|| Given {
+                        action,
+                        by: Vec::new(),
+                    })
+                    .by
+                    .push(grant_index);
+            }
+        }
+        for (row, given) in variants.into_values() {
+            let mut same_grants = BTreeMap::<Vec<usize>, Vec<Action>>::new();
+            for Given { action, by } in given.into_values() {
+                same_grants.entry(by).or_default().push(action.clone());
+            }
+            for (by, actions) in same_grants {
+                let grants: Vec<&Grant> = by.iter().map(|&index| giving[index].0).collect();
+                rows.push(Row {
+                    row_key: row.row_key().into(),
+                    holder: row.holder().clone(),
+                    subject: row.subject().clone(),
+                    resource: row.resource().cloned(),
+                    methods: row.methods().map(<[String]>::to_vec),
+                    actions,
+                    // One grant without an end is enough to keep the row for good.
+                    expires_at_ms: grants
+                        .iter()
+                        .map(|grant| grant.expires_at_ms())
+                        .collect::<Option<Vec<_>>>()
+                        .and_then(|ends| ends.into_iter().max()),
+                    grants: grants
+                        .iter()
+                        .map(|grant| GrantRef {
+                            id: grant.id().into(),
+                            digest: grant.digest().into(),
+                        })
+                        .collect(),
+                    paused,
+                });
+            }
+        }
+    }
+    rows
+}
+
+struct Given<'a> {
+    action: &'a Action,
+    by: Vec<usize>,
+}
+
+fn json(value: &impl serde::Serialize) -> String {
+    serde_json::to_string(value).expect("payload parts are plain JSON values")
+}

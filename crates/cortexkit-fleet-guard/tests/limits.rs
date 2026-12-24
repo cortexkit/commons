@@ -1,0 +1,262 @@
+//! How large one record and all of them together may be.
+
+mod common;
+
+use std::time::{Duration, Instant};
+
+use common::*;
+use cortexkit_fleet_guard::{
+    cortexkit_fleet_records::{encode_container, MAX_CONTAINER_BYTES},
+    Refusal, Scope, State, MAX_GRANTS, MAX_GRANT_BYTES, MAX_REMOVALS, MAX_REMOVAL_BYTES,
+    MAX_UNVERIFIED, MAX_UNVERIFIED_BYTES,
+};
+
+/// A grant with as many bytes in its payload as the format allows, roughly.
+fn large(number: u64) -> GrantSpec {
+    let rows = (0..60)
+        .map(|row| folder(&format!("/{row:02}{}", "x".repeat(230))))
+        .map(|mut row| {
+            let first = row.actions[0].clone();
+            row.actions.extend((0..1).map(|extra| {
+                let mut action = first.clone();
+                action.id = format!("folder.open.{extra}{}", "y".repeat(110));
+                action
+            }));
+            row
+        })
+        .collect();
+    GrantSpec::new(number, rows)
+}
+
+fn unsigned_removal(number: u64, words: usize) -> Vec<u8> {
+    let cancel = cortexkit_fleet_guard::Cancel::Subject {
+        subject: format!("package:{}", "z".repeat(words)),
+        row_key: None,
+        action_id: None,
+    };
+    encode_container(
+        &removal_record(number, vec![cancel], NOW),
+        &device(&phone()),
+        &[0],
+        None,
+    )
+    .unwrap()
+}
+
+fn full(phase: &str, containers: Vec<Vec<u8>>) -> State {
+    let entries: Vec<_> = containers
+        .iter()
+        .map(|container| (phase, container.as_slice()))
+        .collect();
+    saved(&entries)
+}
+
+#[test]
+fn a_container_of_the_largest_size_works() {
+    let mut module = Module::new();
+    let mut container = large(1).sign();
+    assert!(container.len() > 50_000, "{}", container.len());
+    // Whitespace counts for the size, and comes back like every other byte.
+    container.resize(MAX_CONTAINER_BYTES, b' ');
+    assert_eq!(container.len(), 107_350);
+    assert_eq!(
+        module.deliver(&container),
+        [told(1, "refused: definition_unknown")]
+    );
+    module.restart();
+    assert_eq!(module.held(), std::slice::from_ref(&container));
+    container.push(b' ');
+    assert_eq!(module.refuses(&container), "record_undecodable");
+}
+
+#[test]
+fn a_full_state_refuses_grants_and_still_takes_removals() {
+    let mut module = Module::new();
+    let row = || vec![tools(HAMMER, &["tool.look"])];
+    module.state = full(
+        "accepted",
+        (0..MAX_GRANTS as u64)
+            .map(|number| GrantSpec::new(number, row()).unsigned())
+            .collect(),
+    );
+    let one_more = GrantSpec::new(1_000_000, row()).sign();
+    assert_eq!(module.refuses(&one_more), "state_full");
+    // What is here already is answered as ever.
+    assert!(module
+        .deliver(&GrantSpec::new(3, row()).unsigned())
+        .contains(&told(3, "applied")));
+    module.deliver(&removal(
+        2_000_000,
+        vec![whole_subject(HAMMER)],
+        NOW + 200_000,
+    ));
+    assert_eq!(module.allowed(), [""; 0]);
+    let (_, own) = module.remove(vec![whole_grant(5)]);
+    assert_eq!(
+        module.guard.removals_to_sign(&module.state, &module.env())[0].id,
+        own
+    );
+}
+
+#[test]
+fn a_state_full_of_removals_refuses_the_next_one_and_keeps_all() {
+    let mut module = Module::new();
+    module.deliver(&GrantSpec::new(9_000_000, vec![folder("/work")]).sign());
+    let grant = module.held().remove(0);
+    let containers: Vec<_> = (0..MAX_REMOVALS as u64 - 1)
+        .map(|number| unsigned_removal(number, 1))
+        .chain([grant])
+        .collect();
+    module.state = full("accepted", containers.clone());
+    // One place is left, and an own removal takes it.
+    let (_, own) = module.remove(vec![whole_grant(9_000_000)]);
+    assert_eq!(
+        module.refuses(&removal(3_000_000, vec![whole_grant(1)], NOW)),
+        "state_full"
+    );
+    let refused = module.guard.remove(
+        &module.state,
+        vec![whole_grant(1)],
+        Scope::Fleet,
+        &module.env(),
+        &mut module.random(),
+    );
+    assert_eq!(refused.unwrap_err(), Refusal::StateFull);
+    // The signed form of a removal that already counts needs no place of its own.
+    let signed =
+        by_computer(&module.guard.removals_to_sign(&module.state, &module.env())[0].record);
+    let number = u64::from_str_radix(&own, 16).unwrap();
+    assert!(module.deliver(&signed).contains(&told(number, "applied")));
+    let all = serde_json::to_value(&module.state).unwrap();
+    assert_eq!(
+        all["records"].as_array().unwrap().len(),
+        containers.len() + 1
+    );
+}
+
+#[test]
+fn unverified_records_have_their_own_room_and_make_way_when_they_are_late() {
+    let mut module = Module::new();
+    let stranger = |number| {
+        let (record, payload) = GrantSpec::new(number, vec![folder("/work")]).parts();
+        encode_container(&record, &device(&lost_phone()), &[0], Some(&payload)).unwrap()
+    };
+    module.state = full(
+        "signer_unknown",
+        (0..MAX_UNVERIFIED as u64).map(stranger).collect(),
+    );
+    assert_eq!(module.refuses(&stranger(1_000_000)), "state_full");
+    let known = GrantSpec::new(1_000_001, vec![folder("/work")]);
+    assert!(module
+        .deliver(&known.sign())
+        .contains(&told(1_000_001, "applied")));
+
+    module.now = NOW + DAY + 1;
+    let mut fresh = GrantSpec::new(1_000_002, vec![folder("/work")]);
+    fresh.deliver_until_ms = NOW + 2 * DAY;
+    let answers = module.deliver(&fresh.sign_with(&lost_phone()));
+    assert!(answers.contains(&told(1_000_002, "waiting: signer_unknown")));
+    assert_eq!(module.all_answers().len(), 2);
+}
+
+#[test]
+fn bytes_are_counted_too() {
+    let padded = |container: Vec<u8>, bytes: usize| {
+        let mut container = container;
+        container.resize(bytes, b' ');
+        container
+    };
+    let grant = |number| GrantSpec::new(number, vec![folder("/work")]);
+    let some = |count: usize, make: &dyn Fn(u64) -> Vec<u8>| (0..count as u64).map(make).collect();
+
+    let mut module = Module::new();
+    module.state = full(
+        "accepted",
+        some(MAX_GRANT_BYTES / 100_000, &|n| {
+            padded(grant(n).unsigned(), 100_000)
+        }),
+    );
+    assert_eq!(
+        module.refuses(&padded(grant(9_999).sign(), 100_000)),
+        "state_full"
+    );
+    // A small one still finds room.
+    module.deliver(&grant(9_998).sign());
+
+    module.state = full(
+        "accepted",
+        some(MAX_REMOVAL_BYTES / 100_000, &|n| {
+            padded(unsigned_removal(n, 1), 100_000)
+        }),
+    );
+    let next = padded(removal(9_999, vec![whole_grant(1)], NOW), 100_000);
+    assert_eq!(module.refuses(&next), "state_full");
+
+    module.state = full(
+        "signer_unknown",
+        some(MAX_UNVERIFIED_BYTES / 100_000, &|n| {
+            padded(grant(n).unsigned(), 100_000)
+        }),
+    );
+    let next = padded(grant(9_999).sign_with(&lost_phone()), 100_000);
+    assert_eq!(module.refuses(&next), "state_full");
+}
+
+/// A set of the kinds that could cost more with every record: many grants and many removals of
+/// one subject, removals of single grants, and one long line of replacements.
+fn mixed(count: u64) -> State {
+    let mut containers = Vec::new();
+    for number in 0..count / 4 {
+        let row = || vec![tools(HAMMER, &["tool.look", "tool.use"])];
+        let mut link = GrantSpec::new(10_000 + number, row());
+        if number > 0 {
+            link = link.replacing(&[10_000 + number - 1]);
+        }
+        let by_id = removal_record(30_000 + number, vec![whole_grant(10_000 + number)], 5);
+        let mut by_subject = unsigned_removal(40_000 + number, 1);
+        if number % 2 == 0 {
+            let record = removal_record(40_000 + number, vec![whole_subject(HAMMER)], 5 + number);
+            by_subject = encode_container(&record, &device(&phone()), &[0], None).unwrap();
+        }
+        containers.push(GrantSpec::new(20_000 + number, row()).unsigned());
+        containers.push(link.unsigned());
+        containers.push(encode_container(&by_id, &device(&phone()), &[0], None).unwrap());
+        containers.push(by_subject);
+    }
+    full("accepted", containers)
+}
+
+#[test]
+fn a_thousand_records_do_not_cost_the_square_of_their_number() {
+    let module = Module::new();
+    let time = |state: &State| {
+        // The fastest of several runs: other work on the machine only ever adds time.
+        (0..7)
+            .map(|_| {
+                let start = Instant::now();
+                let step = module.guard.recheck(state, &module.env());
+                assert!(!step.answers.is_empty());
+                start.elapsed()
+            })
+            .min()
+            .unwrap()
+            .max(Duration::from_micros(1))
+    };
+    let few = time(&mixed(1_000));
+    let many = time(&mixed(8_000));
+    // Eight times the records take about eight times as long; the square would be 64 times.
+    assert!(many < few * 28, "1,000: {few:?}, 8,000: {many:?}");
+}
+
+#[test]
+fn a_thousand_records_arrive_one_after_the_other() {
+    let mut module = Module::new();
+    for number in 0..500 {
+        let folder = folder(&format!("/{number}"));
+        module.deliver(&GrantSpec::new(number, vec![folder]).sign());
+        module.deliver(&removal(1_000 + number, vec![whole_grant(number / 2)], NOW));
+    }
+    module.restart();
+    assert_eq!(module.held().len(), 1_000);
+    assert_eq!(module.allowed().len(), 250);
+}
