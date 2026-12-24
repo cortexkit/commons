@@ -451,9 +451,19 @@ the session and freezes that plan for use.
   ends calls after a fixed time, the runner refuses a plan whose hooks leave a
   tool no time to run, with the problem `hook_budgets_over_call_limit` on the
   first subscription that goes over it.
-- [pinned] `tool_call_id` is the model's display id, not unique. `call_key`
-  is the runner's dispatch key; usually absent on `pre_tool` because it is
-  minted after the hook from the dispatch intent, and present on `post_tool`.
+- [pinned] **Which call is it?** `step_id` is opaque and unique in the session,
+  also after a restart and over several runs. Within a step no two calls that
+  reach a hook have the same `tool_call_id`: when a model gives an id twice in
+  one step, the runner refuses the second call and asks no hook for it. So
+  `(step_id, tool_call_id)` names one call in every phase of `pre_tool` and in
+  `post_tool`, also when the result comes days later, and a provider that keeps
+  something from one hook to the next joins by that pair. A module that runs a
+  code program sends the run's id as `step_id` and an id of its own for each
+  call.
+- [pinned] `tool_call_id` alone is the model's display id and may repeat in
+  other steps. `call_key` is the runner's dispatch key; usually absent on
+  `pre_tool` because it is minted after the hook from the dispatch intent, and
+  present on `post_tool`.
 - [pinned] Answers (`HookAnswer`) are `{answer: "pass"}`, `{answer: "ops",
   ops}`, `{answer: "mutate", input, note?}`, `{answer: "deny", text}` or
   `{answer: "ask", ask}`, constrained by §§5–6.
