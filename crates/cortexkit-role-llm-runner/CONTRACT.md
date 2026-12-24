@@ -10588,7 +10588,13 @@ The provider codes this role names:
 | `tls_untrusted` | the connection ended at its certificate, which nobody this computer trusts has signed: usually an antivirus program or a company network inspects encrypted connections. `class: "permanent"`; the request was never sent |
 | `tls_expired` | the same, because the certificate has expired; often this computer's clock is wrong. `class: "permanent"`; the request was never sent |
 | `tls_wrong_host` | the same, because the certificate belongs to another address, as behind a Wi-Fi that wants a sign-in first. `class: "permanent"`; the request was never sent |
+| `proxy_unreachable` | the proxy that is set on this computer can't be reached or doesn't answer. `class: "transient"`; the request was never sent, and the runner tries again as after any failed connection |
+| `proxy_refused` | the proxy doesn't connect to this server. `class: "permanent"`; the request was never sent |
+| `proxy_wants_sign_in` | the proxy wants a sign-in that it didn't get, such as with the status 407. `class: "permanent"`; the request was never sent |
 | `insufficient_quota` | a legacy alias of `billing_exhausted`, for already recorded run errors only |
+
+The message of a `proxy_…` error may name the proxy's host and port, never the
+name or password for it.
 
 Compaction refusals and unavailable providers follow the Refusals and
 Failures and restarts sections of `cortexkit-role-compaction/CONTRACT.md`

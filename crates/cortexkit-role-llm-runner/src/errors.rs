@@ -1176,6 +1176,16 @@ pub mod provider_codes {
     /// The certificate belongs to another address, as behind a Wi-Fi that wants
     /// a sign-in first. Final; the request was never sent.
     pub const TLS_WRONG_HOST: &str = "tls_wrong_host";
+    /// The proxy that is set on this computer can't be reached or doesn't
+    /// answer. Transient; the request was never sent. The message may name the
+    /// proxy's host and port, never a name or password for it.
+    pub const PROXY_UNREACHABLE: &str = "proxy_unreachable";
+    /// The proxy doesn't connect to this server. Final; the request was never
+    /// sent.
+    pub const PROXY_REFUSED: &str = "proxy_refused";
+    /// The proxy wants a sign-in that it didn't get, such as with the status
+    /// 407. Final; the request was never sent.
+    pub const PROXY_WANTS_SIGN_IN: &str = "proxy_wants_sign_in";
     /// Read-only legacy alias. Runners must emit `billing_exhausted` instead.
     pub const INSUFFICIENT_QUOTA: &str = "insufficient_quota";
 
@@ -1218,6 +1228,9 @@ pub mod provider_codes {
         TLS_UNTRUSTED,
         TLS_EXPIRED,
         TLS_WRONG_HOST,
+        PROXY_UNREACHABLE,
+        PROXY_REFUSED,
+        PROXY_WANTS_SIGN_IN,
         INSUFFICIENT_QUOTA,
     ];
 }
@@ -1337,6 +1350,9 @@ mod tests {
             "tls_untrusted",
             "tls_expired",
             "tls_wrong_host",
+            "proxy_unreachable",
+            "proxy_refused",
+            "proxy_wants_sign_in",
             "insufficient_quota",
         ] {
             assert!(provider_codes::CODES.contains(&code), "{code}");
