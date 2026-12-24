@@ -49,7 +49,7 @@ asks.
 ```json
 {
   "plan_id": "1111111111111111111111111111111111111111111111111111111111111111",
-  "role": {"kind": "worker", "contract": "example/worker.code@1", "package": null, "read_only": false},
+  "role": {"kind": "worker", "contract": "example/worker.code@1", "package": null, "package_version": null, "read_only": false},
   "agent": {"agent_id": "agent-one", "name": "Willow"},
   "project": {"project_id": "project-one", "name": "Garden planner"},
   "session": {"runner": "example-runner", "harness": "example-harness", "session": "session-one"},
@@ -78,12 +78,18 @@ asks.
   A built-in role and a package that replaces it have the same `contract`.
   `package` is `null` for a built-in role as well as when the owner doesn't
   know; a rule that covers a kind of work therefore looks at `contract`.
+  `package` is the name without the version, which stands in
+  `package_version`, so a rule about a package holds over its updates.
 - [pinned] `role.read_only` is read from the plan's tools: true when none of
   them runs commands or changes files.
 - [pinned] `agent` is the agent itself, or the one a worker works for. It is
   attribution only, never authority.
-- [pinned] `session` says where the session runs: the runner's module id, and
-  the harness and session that its routes are bound with.
+- [pinned] `session` says where the session runs, with the owner's names. A
+  runner may bind its routes to a provider with names of its own, so a reader
+  doesn't look for these on a route. To join a program's conversation to that
+  of its session, it compares scopes: the stamp on the program's route names
+  the parent scope, and the runner's route to the provider stands under that
+  scope.
 - [pinned] `program` is `{run_id}` when the scope is a code program's run, and
   otherwise `null`. All other members then describe the session that started
   the program.

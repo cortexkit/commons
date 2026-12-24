@@ -73,6 +73,10 @@ pub struct Role {
     /// built-in role.
     #[serde(deserialize_with = "present")]
     pub package: Option<String>,
+    /// The version of `package`, apart from its name, so that a rule about a
+    /// package holds over its updates. `null` whenever `package` is.
+    #[serde(deserialize_with = "present")]
+    pub package_version: Option<String>,
     /// True when none of the plan's tools runs commands or changes files.
     #[serde(deserialize_with = "present")]
     pub read_only: Option<bool>,
@@ -98,8 +102,9 @@ pub struct Project {
     pub name: Option<String>,
 }
 
-/// Where the session runs: the runner's module id, and the harness and
-/// session its routes are bound with.
+/// Where the session runs, with the owner's names for the runner, the harness
+/// and the session. A runner may bind its routes to other modules with names of
+/// its own, so these are for display and for asking the owner.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct Session {
@@ -218,8 +223,9 @@ impl Role {
         self
     }
 
-    pub fn with_package(mut self, package: impl Into<String>) -> Self {
+    pub fn with_package(mut self, package: impl Into<String>, version: impl Into<String>) -> Self {
         self.package = Some(package.into());
+        self.package_version = Some(version.into());
         self
     }
 
