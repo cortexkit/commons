@@ -59,6 +59,12 @@ jobs:
         run: >-
           CK_HOOK_REQUIRE_BACKEND=bubblewrap cargo test --locked -p cortexkit-sandbox --all-features
           --test launch_hooks caller_bubblewrap_distinguishes_setup_and_target_outcomes -- --exact
+      - name: Change files while bubblewrap is being set up
+        # Needs the test build of the library, whose hook changes a file between
+        # the plan and the mount. The cases fail if they can't reach bubblewrap.
+        run: >-
+          CK_HOOK_REQUIRE_BACKEND=bubblewrap cargo test --locked -p cortexkit-sandbox --all-features
+          --lib second_try::tests::bubblewrap_
 
   landlock:
     name: Sandbox acceptance (Linux direct Landlock fallback)

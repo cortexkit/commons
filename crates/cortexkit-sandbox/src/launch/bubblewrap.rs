@@ -1,8 +1,8 @@
 use super::{
-    after_apply, apply_linux_sandbox, canonicalize_mount_profile, check_denies, exec_target,
-    landlock_backend, landlock_error, read_profile_fd, report_landlock, version_mismatch,
-    AppliedChecks, Fault, LaunchArgs, LaunchEvent, LaunchHooks, LaunchProfile, MountPlan,
-    ReasonDelivery, Rejected,
+    after_apply, apply_linux_sandbox, canonicalize_mount_profile, canonicalize_rules, check_denies,
+    exec_target, landlock_backend, landlock_error, read_profile_fd, report_landlock,
+    version_mismatch, AppliedChecks, Fault, LaunchArgs, LaunchEvent, LaunchHooks, LaunchProfile,
+    MountPlan, ReasonDelivery, Rejected,
 };
 use crate::profile::session::SessionDirs;
 use crate::{
@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use std::ffi::OsString;
 use std::fs::File;
 use std::io::{self, Seek};
-use std::os::fd::{AsRawFd, FromRawFd, RawFd};
+use std::os::fd::{FromRawFd, RawFd};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -21,6 +21,8 @@ mod mounts;
 use mounts::{Mount, Snapshot};
 mod handoff;
 mod plan;
+mod second_try;
+use second_try::Plan;
 mod session;
 mod user_owned;
 
@@ -102,6 +104,7 @@ fn launch_with_probe(
         args,
         LaunchProfile { profile, rules },
         reentry_prefix,
+        defer_mount_assertions,
         reasons,
         hooks,
     )
@@ -393,49 +396,36 @@ fn exec_bwrap(
     args: &LaunchArgs,
     launch_profile: LaunchProfile,
     reentry_prefix: &[OsString],
+    defer_mount_assertions: bool,
     reasons: ReasonDelivery,
     hooks: &mut dyn LaunchHooks,
 ) -> Result<(), Fault> {
     let executable = std::env::current_exe().map_err(Rejected::rule)?;
-    let LaunchProfile { profile, rules } = launch_profile;
-    let read_only_files = rules
-        .as_ref()
-        .map_or(&[][..], |rules| rules.read_only_files.as_slice());
-    let session = rules
-        .as_ref()
-        .filter(|rules| rules.deny_app_launch)
-        .map(|_| SessionDirs::of_launcher());
-    let mut snapshot =
-        Snapshot::take_with_rules(&profile, &executable, read_only_files, session.as_ref())
-            .map_err(Rejected::rule)?;
-    if let Some(rules) = &rules {
-        snapshot.add_user_owned_files(&profile, &rules.user_owned_files);
+    let plan = Plan::take(launch_profile, executable)?;
+    let ended = run_bwrap(plan, args, reentry_prefix, defer_mount_assertions, reasons);
+    // Once the target takes over, the supervisor has already closed them.
+    if !matches!(ended, Err(Fault::AfterPipeClosed(_))) {
+        handoff::close_kept(&args.keep_fds);
     }
-    let die_with_parent = profile.die_with_parent;
-    let network = profile.network;
-    let inner = prepare_inner(profile, &snapshot, rules.as_ref());
-    let handoff = handoff::Handoff::new().map_err(Rejected::rule)?;
-    let profile_fd = write_inner_launch(inner, handoff.payload_signals())?;
-    let inputs = plan::MountInputs::new(&snapshot).map_err(Rejected::rule)?;
-    let reentry = plan::Reentry {
-        executable: &executable,
-        prefix: reentry_prefix,
-        target: &args.command,
-        profile_fd: profile_fd.as_raw_fd(),
-        setup_fd: handoff.writer_fd(),
-        mount_args_fd: inputs.args_fd(),
-        keep_fds: &args.keep_fds,
-        reasons,
-    };
-    let mut command = plan::command(network, die_with_parent, &reentry, |_| {});
-    handoff.supervise(
-        &mut command,
-        args.failure_fd,
-        network,
-        &args.keep_fds,
-        reasons,
-        hooks,
-    )
+    Err(Fault::Inner(ended?.report(hooks)))
+}
+
+/// Start bubblewrap, and once more if it ended without having started anything.
+/// That happens when another program replaces or deletes a planned file before
+/// bubblewrap has mounted it.
+fn run_bwrap(
+    first: Plan,
+    args: &LaunchArgs,
+    reentry_prefix: &[OsString],
+    defer_mount_assertions: bool,
+    reasons: ReasonDelivery,
+) -> Result<handoff::SetupFailure, Fault> {
+    let ended = first.run(args, reentry_prefix, reasons)?;
+    if !ended.nothing_ran {
+        return Ok(ended.failure);
+    }
+    let second = first.again(defer_mount_assertions)?;
+    Ok(second.run(args, reentry_prefix, reasons)?.failure)
 }
 
 fn write_inner_launch(

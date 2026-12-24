@@ -30,7 +30,18 @@ On a launch
 failure, the launcher writes one `FailureReason` code and a newline to the
 failure channel if supplied, and exits 78. On successful exec the failure
 channel closes empty, before the target exits. A target exiting 78 is therefore
-not itself a launch failure. The launcher does not log the command line or
+not itself a launch failure.
+
+On Linux another program can replace or delete a file of the profile while
+bubblewrap is mounting it, and bubblewrap then gives up. If it has started
+nothing, neither the target nor the launcher inside the sandbox, the launcher
+checks all paths again and tries once more. A file that is gone counts as
+absent, unless the profile requires it. A name that has become a link or a
+folder refuses the launch, and so does anything else that would give the target
+more than the first try did. bubblewrap's message about the first try stays on
+stderr even if the second one succeeds.
+
+The launcher does not log the command line or
 environment. `die_with_parent` opts into bubblewrap's corresponding flag;
 no backend creates a PID namespace or a new process group.
 
@@ -59,7 +70,8 @@ re-entered process constructs its own hooks; no callback state is carried across
   events instead of the standalone launcher's stderr reports.
 - `before_bubblewrap` sees the canonical mount policy after a successful
   bubblewrap probe and before the mount snapshot. It can prepare files, but
-  cannot edit the selected policy.
+  cannot edit the selected policy. It runs once, even if bubblewrap has to be
+  set up a second time.
 - `after_apply` runs in the confined process after the library's deny checks,
   if enabled, and before target exec. Callers that select `DenyChecks::Caller`
   must verify every applicable path listed in `AppliedChecks` themselves; all

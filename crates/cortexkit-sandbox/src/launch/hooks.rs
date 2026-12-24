@@ -174,6 +174,8 @@ pub trait LaunchHooks {
 
     /// Called only in Outer, after a successful bubblewrap probe and before
     /// collecting the mount snapshot. May prepare files, but cannot edit the plan.
+    /// Called once, even if bubblewrap has to be set up a second time because a
+    /// file changed before it was mounted.
     /// `run_launcher_with` requires each `denied_when_mounts_apply` path to
     /// exist and already be canonical after this hook. Symlinks and other
     /// noncanonical spellings refuse launch; checks use the declared paths
@@ -204,7 +206,8 @@ pub trait LaunchHooks {
     }
 
     /// Called in Outer when Inner reports a failure or the child exits before
-    /// acknowledging setup. The default uses the child's own exit code, or 78
+    /// acknowledging setup. If bubblewrap was tried twice, this is called only
+    /// for the second try. The default uses the child's own exit code, or 78
     /// if it died by signal and therefore has no exit code.
     fn on_inner_failure(&mut self, failure: &InnerFailure) -> ExitCode {
         let code = failure

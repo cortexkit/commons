@@ -17,6 +17,37 @@ pub(super) struct Handoff {
     sigquit: IgnoredSignal,
 }
 
+/// bubblewrap ended before the re-entered launcher acknowledged its setup.
+pub(super) struct SetupFailure {
+    failure: InnerFailure,
+    /// The setup pipe was closed by all its holders without a single byte. The
+    /// re-entered launcher holds this pipe until it starts the target, and
+    /// writes to it before that. So the target has not run and can't run later.
+    pub(super) silent: bool,
+}
+
+impl SetupFailure {
+    pub(super) fn exit_code(&self) -> Option<i32> {
+        self.failure.status.code()
+    }
+
+    pub(super) fn report(&self, hooks: &mut dyn LaunchHooks) -> LaunchFailure {
+        LaunchFailure {
+            reason: self.failure.reason,
+            exit_code: hooks.on_inner_failure(&self.failure),
+        }
+    }
+}
+
+/// The supervisor must not keep extra copies of the target's descriptors: whoever
+/// waits for the end of a pipe would wait for the supervisor too.
+pub(super) fn close_kept(keep_fds: &[RawFd]) {
+    for &fd in keep_fds {
+        // SAFETY: the launcher owns the kept descriptors and is done with them.
+        unsafe { libc::close(fd) };
+    }
+}
+
 impl Handoff {
     pub(super) fn new() -> io::Result<Self> {
         let mut fds = [-1; 2];
@@ -52,6 +83,9 @@ impl Handoff {
         self.writer.as_raw_fd()
     }
 
+    /// Run bubblewrap. If the target starts, exit with its status and never
+    /// return. Otherwise the kept descriptors are still open on return, so that
+    /// the caller can start bubblewrap once more.
     pub(super) fn supervise(
         self,
         command: &mut Command,
@@ -59,8 +93,7 @@ impl Handoff {
         network: NetworkPolicy,
         keep_fds: &[RawFd],
         reasons: ReasonDelivery,
-        hooks: &mut dyn LaunchHooks,
-    ) -> Result<(), Fault> {
+    ) -> Result<SetupFailure, Fault> {
         let Self {
             mut reader, writer, ..
         } = self;
@@ -95,19 +128,20 @@ impl Handoff {
             )
         })?;
         drop(writer);
-        // The supervisor must not keep an extra copy after bwrap takes over.
-        for &fd in keep_fds {
-            unsafe { libc::close(fd) };
-        }
         let early_reason = if network == NetworkPolicy::Off {
             // Namespace setup can fail even after the initial probe succeeded.
             FailureReason::NetworkOffUnenforceable
         } else {
             FailureReason::RuleRejected
         };
-        let (bytes, exited) = watch_setup(&mut reader, &mut child, early_reason)?;
+        let Watched {
+            bytes,
+            exited,
+            closed,
+        } = watch_setup(&mut reader, &mut child, early_reason)?;
         drop(reader);
         if bytes == COMPLETE {
+            close_kept(keep_fds);
             if let Some(fd) = failure_fd {
                 // The caller must receive EOF before the target exits.
                 unsafe { libc::close(fd) };
@@ -133,18 +167,25 @@ impl Handoff {
                 ReasonDelivery::Caller => bytes == FAILED,
             },
         };
-        Err(Fault::Inner(LaunchFailure {
-            reason: failure.reason,
-            exit_code: hooks.on_inner_failure(&failure),
-        }))
+        Ok(SetupFailure {
+            failure,
+            silent: closed && bytes.is_empty(),
+        })
     }
+}
+
+struct Watched {
+    bytes: Vec<u8>,
+    exited: Option<ExitStatus>,
+    /// Reading reached the end, so no process can write to the pipe any more.
+    closed: bool,
 }
 
 fn watch_setup(
     reader: &mut File,
     child: &mut Child,
     early_reason: FailureReason,
-) -> Result<(Vec<u8>, Option<ExitStatus>), Rejected> {
+) -> Result<Watched, Rejected> {
     let read = |reader: &mut File, bytes: &mut Vec<u8>| {
         drain_setup(reader, bytes).map_err(|error| {
             Rejected::new(
@@ -158,15 +199,23 @@ fn watch_setup(
         if read(reader, &mut bytes)? {
             // EOF can arrive as soon as the target execs. Do not wait for a
             // long-lived target before closing the supervisor's failure pipe.
-            return Ok((bytes, None));
+            return Ok(Watched {
+                bytes,
+                exited: None,
+                closed: true,
+            });
         }
         if let Some(status) = child.try_wait().map_err(|error| {
             Rejected::new(early_reason, format!("cannot wait for bubblewrap: {error}"))
         })? {
             // A surviving writer can keep the descriptor open, but the child
             // cannot write anything else. Drain what is ready without waiting.
-            read(reader, &mut bytes)?;
-            return Ok((bytes, Some(status)));
+            let closed = read(reader, &mut bytes)?;
+            return Ok(Watched {
+                bytes,
+                exited: Some(status),
+                closed,
+            });
         }
         let mut fd = libc::pollfd {
             fd: reader.as_raw_fd(),
@@ -257,12 +306,9 @@ mod tests {
                     NetworkPolicy::Inherit,
                     &[],
                     ReasonDelivery::FailureFd,
-                    &mut DefaultHooks,
                 )
-                .unwrap_err();
-            let Fault::Inner(failure) = failure else {
-                panic!("expected a forwarded failure")
-            };
+                .unwrap()
+                .report(&mut DefaultHooks);
             assert_eq!(failure.reason, FailureReason::TargetExecFailed);
             assert_eq!(failure.exit_code, ExitCode::from(43));
             return;
@@ -288,12 +334,9 @@ mod tests {
                         NetworkPolicy::Inherit,
                         &[],
                         ReasonDelivery::Caller,
-                        &mut Hooks(reported),
                     )
-                    .unwrap_err();
-                let Fault::Inner(failure) = failure else {
-                    panic!("expected a forwarded failure");
-                };
+                    .unwrap()
+                    .report(&mut Hooks(reported));
                 assert_eq!(failure.exit_code, ExitCode::from(52));
             }
             return;
@@ -345,12 +388,9 @@ mod tests {
                     NetworkPolicy::Inherit,
                     &[],
                     ReasonDelivery::FailureFd,
-                    &mut hooks,
                 )
-                .unwrap_err();
-            let Fault::Inner(failure) = failure else {
-                panic!("expected a forwarded failure")
-            };
+                .unwrap()
+                .report(&mut hooks);
             assert!(hooks.called);
             assert_eq!(failure.exit_code, ExitCode::from(52));
             return;
@@ -371,7 +411,6 @@ mod tests {
                 NetworkPolicy::Off,
                 &[4],
                 ReasonDelivery::FailureFd,
-                &mut DefaultHooks,
             )
             .unwrap();
     }
