@@ -535,6 +535,11 @@ pub mod capabilities {
     pub const SENDER_SUCCESSION: &str = "sender_succession";
     /// Optional plan-named read admission. Adds no read operation of its own.
     pub const APP_READERS: &str = "app_readers";
+    /// Every step-transform hook call names the plan it is made under
+    /// (`plan_id`), so a provider can ask for whom it is working (CONTRACT
+    /// §11.2). Adds no op: it describes calls the runner makes. A provider
+    /// that needs the id lists this name in its `runner_groups`.
+    pub const HOOK_PLAN_ID: &str = "hook_plan_id";
     /// `send.status`: what a re-send of a `send_id` would answer, read
     /// without re-sending the send's body.
     pub const SEND_STATUS: &str = "send_status";
@@ -728,6 +733,7 @@ pub mod capabilities {
         (TEMPLATE_DATETIME, &[ops::SESSION_SEND]),
         (SENDER_SUCCESSION, &[ops::SESSION_SEND]),
         (APP_READERS, &[]),
+        (HOOK_PLAN_ID, &[]),
         (SEND_STATUS, &[ops::SESSION_SEND_STATUS, ops::SEND_STATUS]),
         (CALL_INPUT_RECEIPT, &[ops::SESSION_CALL_INPUT_RECEIPT]),
         (

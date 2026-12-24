@@ -48,6 +48,12 @@ pub struct HookCall {
         deserialize_with = "present_message"
     )]
     pub runner_trace: Option<Value>,
+    /// The identity of the plan whose step-transform items the caller is
+    /// working through, never of a newer plan that still waits. A runner that
+    /// declares `hook_plan_id` sends it on every hook. Providers compare it or
+    /// ask with it, and never interpret it. It says nothing about who calls.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plan_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub preset: Option<String>,
     #[serde(default)]
@@ -64,6 +70,7 @@ impl HookCall {
             message: None,
             subject_part: None,
             runner_trace: None,
+            plan_id: None,
             preset: None,
             params: Map::new(),
             subject,
@@ -88,6 +95,11 @@ impl HookCall {
 
     pub fn with_runner_trace(mut self, trace: Value) -> Self {
         self.runner_trace = Some(trace);
+        self
+    }
+
+    pub fn with_plan_id(mut self, plan_id: impl Into<String>) -> Self {
+        self.plan_id = Some(plan_id.into());
         self
     }
 
@@ -321,6 +333,56 @@ mod tests {
             assert!(hooks.contains(&hook), "{hook:?} has no request vector");
         }
     }
+    #[test]
+    fn every_hook_names_the_plan_it_runs_under() {
+        use cortexkit_role_llm_runner::content_digest::content_digest;
+
+        let file = vectors::load("hook-plan-id.json");
+        let under = file["effective_plan_id"].as_str().unwrap();
+        assert_eq!(content_digest(&file["effective_plan"]), under);
+        let waiting = file["waiting_plan_id"].as_str().unwrap();
+        assert_eq!(content_digest(&file["waiting_plan"]), waiting);
+        assert_ne!(under, waiting);
+        let mut hooks = Vec::new();
+        for case in vectors::cases(&file, "requests") {
+            let name = case["name"].as_str().unwrap();
+            let call = vectors::round_trip::<HookCall>(name, &case["request"]);
+            assert_eq!(call.plan_id.as_deref(), Some(under), "{name}");
+            hooks.push(call.subject.hook());
+        }
+        assert_eq!(hooks.len(), Hook::ALL.len());
+        assert!(Hook::ALL.iter().all(|hook| hooks.contains(hook)));
+
+        let without = &file["without_plan_id"];
+        let call = vectors::round_trip::<HookCall>("without plan_id", without);
+        assert_eq!(call.plan_id, None);
+        let named = serde_json::to_value(call.with_plan_id(under)).unwrap();
+        assert_eq!(named["plan_id"], under);
+    }
+
+    #[test]
+    fn a_provider_that_needs_the_plan_id_is_unmet_on_a_runner_without_the_group() {
+        use crate::describe::check_describe;
+        use cortexkit_role_llm_runner::capabilities::{group_ops, HOOK_PLAN_ID};
+
+        assert_eq!(group_ops(HOOK_PLAN_ID), Some(&[][..]));
+        let file = vectors::load("hook-plan-id.json");
+        let need = &file["provider_that_needs_it"];
+        let provider = check_describe(&need["answer"]).unwrap();
+        assert_eq!(provider.runner_groups, [HOOK_PLAN_ID]);
+        for runner in need["runners"].as_array().unwrap() {
+            let declares: Vec<String> = serde_json::from_value(runner["declares"].clone()).unwrap();
+            let unmet: Vec<String> =
+                serde_json::from_value(runner["unmet_runner_groups"].clone()).unwrap();
+            assert_eq!(
+                provider.unmet_runner_groups(&declares),
+                unmet,
+                "{}",
+                runner["name"]
+            );
+        }
+    }
+
     #[test]
     fn hook_request_vectors_round_trip() {
         let file = vectors::load("hook-requests.json");

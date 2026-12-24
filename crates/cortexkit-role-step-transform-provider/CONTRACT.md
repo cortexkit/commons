@@ -405,6 +405,15 @@ the session and freezes that plan for use.
   `params` defaults to `{}`; absent `preset` selects the provider's default.
   Optional `runner_trace` is opaque JSON on **every** hook, never identity
   or authority. Omission is distinct from an explicitly supplied JSON null.
+- [pinned] Optional `plan_id` (string) on **every** hook is the identity of
+  the plan whose `step_transform_items` the caller is working through, as
+  `llm-runner/v1` §10.1 defines it. It never names a newer plan that is
+  accepted but still waits. A provider treats it as opaque: it compares it, or
+  sends it along to ask which session this is. It is no caller identity and
+  gives no authority. The member is absent, never `null`, when the caller
+  doesn't send it. A runner that sends it on every hook declares the group
+  `hook_plan_id`; a provider that can't work without it lists
+  that group in `runner_groups` (§2), and the launch then fails naming it.
 - [pinned] Optional `subject_mid` (stable message id, string) and
   `subject_ordinal` (`u64`) come together or not at all. Optional `message`
   is the whole new message in the runner's own schema and requires both.

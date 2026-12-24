@@ -1,10 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- `HookCall.plan_id` (optional string, `with_plan_id`): the plan a hook call is made under, on all four hooks. A runner that always sends it declares the runner group `hook_plan_id`; a provider that needs it names the group in `runner_groups`.
+- Samples in `hook-plan-id.json`.
+
 ## 0.5.2
 
 - Update the llm-runner dependency to 0.10. No hook or wire shape changes.
-
-## Unreleased
 
 ## 0.5.1
 
