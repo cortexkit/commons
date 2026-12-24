@@ -9733,8 +9733,63 @@ tool-provider defines.
   cases, and at and over each limit. Check that the program receives the
   original data and that a replay never reintroduces the marker.
 
+- [pinned] **Hooks first, then the cut** (`tool_result_limit.hooks_first`).
+  The runner selects the model-facing output, runs the result's `post_tool`
+  hooks on all of its text, and measures and cuts what they return. A cut
+  never decides what a hook sees, except for **The hook bound** below:
+  otherwise a plugin that hides secrets would get half of a key and not
+  recognise it. This holds for immediate, held and late results, for failed
+  results and refusals that reach a hook, and under a host's own limit. It
+  holds for the final result of a call that was handed back (`call_yield`):
+  its hooks run and the cut is made before the notice's text is built. And
+  for a result that is saved while the session is frozen for a harness move:
+  hooks and cut come before the save.
+- [pinned] **What hooks add isn't cut away.** Text that a hook's `prepend` or
+  `append` put on a block doesn't count toward the shared limits and is never
+  cut, like any text the runner adds. After the cut it stands where it was
+  put: before or after what is left of its own block. A block of which the
+  cut keeps nothing stays when a hook added text to it, and consists of that
+  text. Text that came through a `replace` is the block's text: it counts and
+  can be cut, together with what earlier hooks had added to that block. The
+  note stays the last part. Under a host's own limit, added text counts,
+  because that limit is measured on what the host receives; the cut makes
+  room for it.
+- [pinned] **The hook bound.** Before each hook call the runner makes sure
+  that `blocks`, as compact JSON, is at most 1,048,576 bytes
+  (`HOOK_BLOCKS_MAX_BYTES`), because a request has to fit into a frame of the
+  service. When it's more, the runner first cuts the result's own text by the
+  rules of **The cut** with this budget and without a line limit, adds no
+  note, and gives the hook the counts in `cut` (step-transform §7). The bound
+  holds anew for each hook of a chain. If what earlier hooks added doesn't
+  fit into it alone, this hook isn't called and counts as unavailable. The
+  final `cut` facts and the note count the lines and bytes left out here,
+  too.
+- [pinned] **Nothing is kept from before the hooks.** Once a hook was asked,
+  the runner writes the result only as it is after the last hook and the cut:
+  not the text from before in a store, a record of the hook, a page, an event
+  or a log. A result whose hooks haven't answered isn't shown anywhere.
+  Receipts and digests of what the model got are made from the final bytes.
+- [pinned] **A replaced result has no second version.** A hook sees `blocks`
+  alone, but the same text can stand in the result's other members, such as
+  `structuredContent`. So when a hook's `replace` changed a result, the
+  runner leaves every other member of it that carries text or program data
+  out of what it stores and shows. Without a `replace` they stay, as **Program
+  data is not model input** says. `isError`, the error code, `held`, media and
+  `output_refs` always stay.
+- [pinned] **What this doesn't cover.** The tool's provider keeps its own
+  copies: the full output behind `output_refs`, its reply kept for a repeated
+  question (`reply_custody`), and its own log. And the live output that a
+  running command shows isn't a result and passes no hook. A page that
+  explains such a plugin to a person says both.
+- [pinned] **A restart between the tool's answer and the hook's.** Nothing of
+  the answer is in the runner's store then. The runner asks the provider
+  again where that keeps its replies, and runs the hooks again. Where it
+  doesn't, the call ends as `outcome_unknown`, as after any lost reply, and
+  isn't run again by itself.
+
 - [pinned] **The cut.** A result over either limit is cut once, at intake,
-  before its model-facing representation is stored, by `tool_result_limit::cut`
+  after the result's `post_tool` hooks and before its model-facing
+  representation is stored, by `tool_result_limit::cut`
   (or `cut_refusal` for a refusal). Each provider shapes its own output to fit and gives the
   model its own way to read the rest; the runner's cut is only the backstop
   for what still exceeds the limits. The cut keeps the start of the result:
