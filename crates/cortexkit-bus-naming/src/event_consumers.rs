@@ -67,6 +67,8 @@ pub const EVENT_CONSUMERS: &[EventConsumer] = &[
             "event.cingulate.card_settled.v1.prefrontal",
             "event.plexus.plugin_access_changed.v1",
             "event.plexus.plugin_skills_changed.v1",
+            "event.thalamus-harness.turn_started.v1",
+            "event.thalamus-harness.turn_ended.v1",
         ],
     },
     EventConsumer {
@@ -991,6 +993,8 @@ mod tests {
                 "ck.box_readers.event.cingulate.card_settled.v1.prefrontal",
                 "ck.box_readers.event.plexus.plugin_access_changed.v1",
                 "ck.box_readers.event.plexus.plugin_skills_changed.v1",
+                "ck.box_readers.event.thalamus-harness.turn_started.v1",
+                "ck.box_readers.event.thalamus-harness.turn_ended.v1",
             ]
         );
     }

@@ -49,6 +49,8 @@ fn reviewed_readers_and_basal_share_the_bootstrap_pull_configuration() {
                 format!("ck.{account}.event.cingulate.card_settled.v1.prefrontal"),
                 format!("ck.{account}.event.plexus.plugin_access_changed.v1"),
                 format!("ck.{account}.event.plexus.plugin_skills_changed.v1"),
+                format!("ck.{account}.event.thalamus-harness.turn_started.v1"),
+                format!("ck.{account}.event.thalamus-harness.turn_ended.v1"),
             ]
         );
         let astrocyte = specs
@@ -559,6 +561,19 @@ fn only_the_reviewed_readers_receive_a_model_list_trust_change() {
     assert!(may_fetch_event_body("astrocyte", subject));
     assert!(may_fetch_event_body("colliculus", subject));
     assert!(!may_fetch_event_body("striatum", subject));
+}
+
+#[test]
+fn prefrontal_reads_the_turns_of_other_harnesses_and_nothing_else_of_them() {
+    use cortexkit_bus_naming::may_fetch_event_body;
+    for turn in ["turn_started", "turn_ended"] {
+        let event = format!("event.thalamus-harness.{turn}");
+        assert!(may_fetch_event_body("prefrontal", &format!("{event}.v1")));
+        assert!(!may_fetch_event_body("prefrontal", &format!("{event}.v2")));
+        assert!(!may_fetch_event_body("astrocyte", &format!("{event}.v1")));
+    }
+    let step = "event.thalamus-harness.step.finished.v1";
+    assert!(!may_fetch_event_body("prefrontal", step));
 }
 
 #[test]
