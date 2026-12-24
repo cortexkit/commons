@@ -103,6 +103,11 @@ codes come from that role's crate so their spellings cannot drift.
   `post_tool`, and writes the result. `pre_user` runs on every user message
   and every steered or queued prompt, before the write and within the send's
   deadline.
+- [pinned] `post_tool` gets only what a tool's provider returned: its result,
+  its refusal, or a late answer. A result that the runner writes itself, for
+  example for a call that `pre_tool` denied, a tool the session doesn't have or
+  a call that never ran, isn't given to the hook, because no tool's output is
+  in it.
 - [pinned] A hook's output is fields on the one record it transforms,
   written before anything carrying it is sent, applied once and never
   changed afterwards. Resume replays hook outputs and never calls a hook
@@ -430,6 +435,12 @@ the session and freezes that plan for use.
   get `invalid_params {field: "message"}`, never truncation. Hooks without
   `message` acquire no size policy from this rule. The cap leaves room below
   the daemon's 4 MiB per-connection queue budget.
+- [pinned] **Hook time is part of the call.** The time that a call may take
+  includes the `budget_ms` of every `pre_tool` and `post_tool` subscription
+  that covers its tool, added up after the runner's own cap. Where a harness
+  ends calls after a fixed time, the runner refuses a plan whose hooks leave a
+  tool no time to run, with the problem `hook_budgets_over_call_limit` on the
+  first subscription that goes over it.
 - [pinned] `tool_call_id` is the model's display id, not unique. `call_key`
   is the runner's dispatch key; usually absent on `pre_tool` because it is
   minted after the hook from the dispatch intent, and present on `post_tool`.
