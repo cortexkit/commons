@@ -9,9 +9,15 @@
 //! [`client_config`] gives complete settings, [`verifier`] the check alone, and
 //! [`all_roots`] one list for libraries that take nothing else.
 //!
-//! Don't use it for signatures, pinned servers or local connections: whoever
+//! [`proxy`] finds the proxy from the computer's network settings, for networks where
+//! nothing else leads to the internet.
+//!
+//! [`fault`] says whose fault a failed connection was: the certificate's or the proxy's.
+//!
+//! Don't use the check for signatures, pinned servers or local connections: whoever
 //! administers the computer can add to the list that it trusts.
-#![forbid(unsafe_code)]
+// Only the two files that ask macOS and Windows for their proxy settings allow it.
+#![deny(unsafe_code)]
 #![warn(missing_docs)]
 
 use std::sync::Arc;
@@ -22,9 +28,13 @@ use rustls::pki_types::CertificateDer;
 use rustls::ClientConfig;
 
 mod computer_list;
+mod fault;
+pub mod proxy;
 #[cfg(test)]
 mod tests;
 mod verifier;
+
+pub use fault::{fault, Fault};
 
 use computer_list::ComputerList;
 use verifier::{built_in_certificates, built_in_roots, FallbackVerifier};

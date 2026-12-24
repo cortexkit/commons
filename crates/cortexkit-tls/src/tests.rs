@@ -15,7 +15,7 @@ use crate::computer_list::{load_native, ComputerList, Loaded};
 use crate::verifier::{built_in_certificates, built_in_roots, FallbackVerifier};
 
 #[path = "../tests/support/mod.rs"]
-mod support;
+pub(crate) mod support;
 
 use support::{connect, connect_with, provider, Authority, Log};
 

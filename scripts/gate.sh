@@ -162,6 +162,8 @@ fast() {
 
 lint() {
     run_step 'Clippy (default target)' cargo clippy --workspace --all-targets --locked -- -D warnings
+    # Its feature `tokio` is off by default, so the workspace build leaves it out.
+    run_step 'Clippy (proxy connections with Tokio)' cargo clippy -p cortexkit-tls --all-targets --all-features --locked -- -D warnings
     if [ -z "${GATE_CI_OS:-}" ] || [ "$GATE_CI_OS" = ubuntu-latest ]; then
         run_step 'Clippy (Windows GNU target)' cargo clippy --workspace --all-targets --locked --target x86_64-pc-windows-gnu -- -D warnings
         # A package-only build can enable different features from a workspace build.
@@ -173,6 +175,7 @@ test_stage() {
     # Keep these invocations intact: package selection affects feature unification.
     run_step 'Workspace tests (all targets)' cargo test --workspace --all-targets --locked
     run_step 'Shipped vector feature tests' cargo test --locked -p cortexkit-role-agent-data -p cortexkit-role-compaction-provider -p cortexkit-role-step-transform-provider -p cortexkit-role-llm-runner@0.10 -p cortexkit-role-tool-provider -p cortexkit-anthropic-policy -p cortexkit-chatgpt-policy -p cortexkit-role-agent-inbox -p cortexkit-role-agent-orchestrator -p cortexkit-role-classifier -p cortexkit-role-routing -p cortexkit-model-batch -p cortexkit-role-extractor -p cortexkit-rich-ui-syntax@0.4 -p cortexkit-llm-tools -p cortexkit-role-media@0.3 -p cortexkit-doctor -p cortexkit-fleet-records -p cortexkit-session-description --features test-vectors
+    run_step 'Proxy connections with Tokio' cargo test --locked -p cortexkit-tls --all-features
     run_step 'Mutation runner positive controls (nextest required)' env CK_MUTATE_REQUIRE_NEXTEST=1 cargo test -p cortexkit-mutate --locked
 }
 
