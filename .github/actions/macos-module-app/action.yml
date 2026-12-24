@@ -1,0 +1,111 @@
+name: macOS module app
+description: Make the signed app of a module's macOS release, or check a finished ZIP. Runs on macOS arm64.
+inputs:
+  mode:
+    description: build or check
+    default: build
+  module-id:
+    description: Module id as in modules.json, such as striatum.
+    required: true
+  version:
+    description: >-
+      Version without the v, such as 0.1.0. Build mode needs it. In check mode the
+      default is the version that the app names.
+    default: ''
+  notices:
+    description: >-
+      Path of the program's THIRD-PARTY-NOTICES.md. Build mode needs it. In check
+      mode, the notices in the app must be the same.
+    default: ''
+  entitlements:
+    description: Path of a property list with exactly the app's entitlements. The default is none.
+    default: ''
+  program:
+    description: Path of the program, for build mode. Its file name must be the one in modules.json.
+    default: ''
+  output:
+    description: Folder that receives the app, the ZIP and its checksum file.
+    default: macos-app
+  asset-name:
+    description: Start of the ZIP's name, before -darwin-arm64.zip. The default is the program's name.
+    default: ''
+  identity:
+    description: >-
+      Name or SHA-1 fingerprint of a Developer ID Application certificate in the
+      keychain, or ad-hoc for a build without one. The default is the only such
+      certificate there.
+    default: ''
+  api-key-path:
+    description: Path of an App Store Connect API key. Without the three api inputs, nothing is notarized.
+    default: ''
+  api-key-id:
+    description: Id of that key.
+    default: ''
+  api-issuer-id:
+    description: Issuer id of that key.
+    default: ''
+  archive:
+    description: Path of the finished ZIP, for check mode.
+    default: ''
+  team-id:
+    description: Apple team that must have signed, or ad-hoc. Check mode needs it.
+    default: ''
+  notarized:
+    description: Set to false to check a ZIP that Apple hasn't notarized, such as a rehearsal.
+    default: 'true'
+outputs:
+  app:
+    description: Path of the app.
+    value: ${{ steps.app.outputs.app }}
+  archive:
+    description: Path of the ZIP.
+    value: ${{ steps.app.outputs.archive }}
+  checksum:
+    description: Path of the ZIP's .sha256 file.
+    value: ${{ steps.app.outputs.checksum }}
+  notarized:
+    description: Whether Apple notarized the app, true or false.
+    value: ${{ steps.app.outputs.notarized }}
+runs:
+  using: composite
+  steps:
+    # This step handles what customers start, so a moved tag must not change what runs here.
+    - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+      with:
+        python-version: '3.11'
+    - name: Build or check the app
+      id: app
+      shell: bash
+      working-directory: ${{ github.workspace }}
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+        MODE: ${{ inputs.mode }}
+        MODULE_ID: ${{ inputs.module-id }}
+        VERSION: ${{ inputs.version }}
+        NOTICES: ${{ inputs.notices }}
+        ENTITLEMENTS: ${{ inputs.entitlements }}
+        PROGRAM: ${{ inputs.program }}
+        OUTPUT: ${{ inputs.output }}
+        ASSET_NAME: ${{ inputs.asset-name }}
+        IDENTITY: ${{ inputs.identity }}
+        API_KEY_PATH: ${{ inputs.api-key-path }}
+        API_KEY_ID: ${{ inputs.api-key-id }}
+        API_ISSUER_ID: ${{ inputs.api-issuer-id }}
+        ARCHIVE: ${{ inputs.archive }}
+        TEAM_ID: ${{ inputs.team-id }}
+        NOTARIZED: ${{ inputs.notarized }}
+      run: |
+        case "$MODE" in
+          build)
+            python -B "$ACTION_PATH/module_app.py" build --module-id "$MODULE_ID" --version "$VERSION" \
+              --notices "$NOTICES" --entitlements "$ENTITLEMENTS" --program "$PROGRAM" --output "$OUTPUT" \
+              --asset-name "$ASSET_NAME" --identity "$IDENTITY" --api-key-path "$API_KEY_PATH" \
+              --api-key-id "$API_KEY_ID" --api-issuer-id "$API_ISSUER_ID"
+            ;;
+          check)
+            python -B "$ACTION_PATH/module_app.py" check --module-id "$MODULE_ID" --version "$VERSION" \
+              --notices "$NOTICES" --entitlements "$ENTITLEMENTS" --archive "$ARCHIVE" \
+              --team-id "$TEAM_ID" --notarized "$NOTARIZED"
+            ;;
+          *) echo "mode must be build or check, not '$MODE'" >&2; exit 1 ;;
+        esac

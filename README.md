@@ -81,6 +81,10 @@ See `scripts/gate.sh --help` for prerequisites and CI-only coverage.
 
 Use the [third-party notices action](.github/actions/third-party-notices/) to generate license notices before packaging and verify them in the finished ZIP before publishing.
 
+## macOS apps
+
+Use the [macOS module app action](.github/actions/macos-module-app/) to turn a module's program into a signed app, so that macOS shows a readable name and a reason when it asks for a permission.
+
 ## License
 
 [MIT](LICENSE).
