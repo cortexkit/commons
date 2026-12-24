@@ -10,7 +10,7 @@ use std::sync::Arc;
 use rcgen::date_time_ymd;
 use rustls::{ClientConfig, RootCertStore, ServerConfig};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::{TcpListener, TcpStream};
+use tokio::net::{TcpListener, TcpSocket, TcpStream};
 use tokio_rustls::{TlsAcceptor, TlsConnector};
 
 use super::{fault, Fault, HYPER_UTIL};
@@ -34,9 +34,13 @@ async fn proxy(steps: Steps) -> String {
     place
 }
 
-async fn nobody() -> String {
-    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    listener.local_addr().unwrap().to_string()
+/// A place where nobody answers, and the socket that has to live as long as it's used:
+/// it holds the port without listening on it. A port that is given back can become that
+/// of a proxy in another case.
+fn nobody() -> (String, TcpSocket) {
+    let socket = TcpSocket::new_v4().unwrap();
+    socket.bind("127.0.0.1:0".parse().unwrap()).unwrap();
+    (socket.local_addr().unwrap().to_string(), socket)
 }
 
 fn config(authority: &Authority) -> ClientConfig {
@@ -89,6 +93,8 @@ async fn every_known_text_comes_from_a_real_reqwest_client() {
     }
     let refused_by_socks: [Steps; 8] = refused!(1 2 3 4 5 6 7 8);
 
+    let (http_nobody, _http_port) = nobody();
+    let (socks_nobody, _socks_port) = nobody();
     let mut cases = vec![
         (
             proxy(&[(
@@ -102,14 +108,11 @@ async fn every_known_text_comes_from_a_real_reqwest_client() {
             proxy(&[(REQUEST, b"HTTP/1.1 403 Forbidden\r\n\r\n")]).await,
             Fault::ProxyRefused,
         ),
-        (nobody().await, Fault::ProxyUnreachable),
+        (http_nobody, Fault::ProxyUnreachable),
         (proxy(&[(REQUEST, b"")]).await, Fault::ProxyUnreachable),
         // Hanging up with a part of the question unread resets the connection.
         (proxy(&[(1, b"")]).await, Fault::ProxyUnreachable),
-        (
-            format!("socks5h://{}", nobody().await),
-            Fault::ProxyUnreachable,
-        ),
+        (format!("socks5h://{socks_nobody}"), Fault::ProxyUnreachable),
         (
             format!("socks5h://{}", proxy(&[(1, b"")]).await),
             Fault::ProxyUnreachable,
@@ -246,12 +249,13 @@ async fn certificates_fault_is_known_from_reqwest_and_from_a_bare_handshake() {
 
 #[tokio::test]
 async fn connection_that_fails_without_a_proxy_is_something_else() {
+    let (place, _port) = nobody();
     let error = reqwest::Client::builder()
         .use_preconfigured_tls(config(&Authority::new("Company")))
         .no_proxy()
         .build()
         .unwrap()
-        .get(format!("https://{}/", nobody().await))
+        .get(format!("https://{place}/"))
         .send()
         .await
         .unwrap_err();
