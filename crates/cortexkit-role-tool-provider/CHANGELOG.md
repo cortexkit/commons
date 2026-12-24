@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.15.42
+
+- Add the per-tool catalog tag `output.read/v1` (`OUTPUT_READ_TOOL_TAG`, a
+  trait) for a tool that opens the files in which a runner saved a cut result
+  of the same session. Which files those are is in the `llm-runner/v1`
+  contract, §11.3.1.
+
 ## 0.15.41
 
 - Add `tool-catalog-removed/v1` and `params.removed: true`. Full catalogs

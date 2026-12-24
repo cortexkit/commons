@@ -159,6 +159,12 @@ pub const CAPABILITY_INFO: &[CapabilityInfo] = &[
         "Can hand back a call that is still waiting without cancelling its work.",
         Trait,
     ),
+    entry(
+        "output.read/v1",
+        "Saved outputs",
+        "Opens the whole text of an answer that was too long for the chat.",
+        Trait,
+    ),
 ];
 
 /// Looks up a defined tag; namespaced and unknown tags have no shared entry.
@@ -214,7 +220,7 @@ mod tests {
             groups(&["example:one/v1", "tool.view/v1", "example:two/v1"]),
             ["example:one/v1", "example:two/v1"]
         );
-        assert!(groups(&["tool.view/v1", "call.yield/v1"]).is_empty());
+        assert!(groups(&["tool.view/v1", "call.yield/v1", "output.read/v1"]).is_empty());
         assert!(groups(&[]).is_empty());
         assert_eq!(
             groups(&["code.read/v1", "code.edit/v1"]),

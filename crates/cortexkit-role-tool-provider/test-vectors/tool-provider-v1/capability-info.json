@@ -120,6 +120,12 @@
       "title": "Hand back waiting calls",
       "summary": "Can hand back a call that is still waiting without cancelling its work.",
       "kind": "trait"
+    },
+    {
+      "tag": "output.read/v1",
+      "title": "Saved outputs",
+      "summary": "Opens the whole text of an answer that was too long for the chat.",
+      "kind": "trait"
     }
   ],
   "groups": [
@@ -149,7 +155,8 @@
       "name": "only traits",
       "tool_tags": [
         "tool.view/v1",
-        "call.yield/v1"
+        "call.yield/v1",
+        "output.read/v1"
       ],
       "groups": []
     },

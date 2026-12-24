@@ -133,6 +133,11 @@ pub const SESSION_NOTICES_V1: &str = "session-notices/v1";
 /// Per-tool catalog tag for a tool that can hand back a waiting call.
 pub const CALL_YIELD_TOOL_TAG: &str = "call.yield/v1";
 
+/// Per-tool catalog tag for a tool that opens the files in which a runner
+/// saved a cut result. It opens only those of the session its route is bound
+/// to; §11.3.1 of the `cortexkit-role-llm-runner` contract has the rules.
+pub const OUTPUT_READ_TOOL_TAG: &str = "output.read/v1";
+
 /// Provider manifest opt-in for stopping all work on a session's behalf.
 pub const STOP_SESSION_V1: &str = "stop-session/v1";
 
@@ -456,6 +461,9 @@ pub const DEFINED_CAPABILITY_TAGS: &[&str] = &[
     "llm.complete/v1",
     // Hands a waiting call back without cancelling its work.
     "call.yield/v1",
+    // Opens the whole text of a result that a runner cut and saved, for the
+    // session that made the call and for no other.
+    "output.read/v1",
 ];
 
 /// Why a capability tag is not acceptable in a catalog.
