@@ -481,7 +481,9 @@ fn a_module_that_starts_during_checks_always_gets_its_store() {
     let fixture = Fixture::new();
     let mut checked = 0;
     let mut starts = 0;
-    while starts < STARTS {
+    // On a slow computer the module can have its store in use at every look, so
+    // go on until one check has read it while the module ran.
+    while starts < STARTS || (checked == 0 && starts < 20 * STARTS) {
         // The role ends after three starts and leaves a log behind, so checks
         // meet the store in every state.
         let mut module = Second::spawn("starts-often", &fixture.database);
