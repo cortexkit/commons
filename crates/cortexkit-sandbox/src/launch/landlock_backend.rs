@@ -1145,13 +1145,6 @@ mod tests {
             {
                 let answer = libc::syscall(libc::SYS_open, name.as_ptr(), read_and_truncate);
                 refused("open", answer, libc::EACCES);
-                // The same call by its x32 number.
-                let answer = libc::syscall(
-                    0x4000_0000 | libc::SYS_open,
-                    name.as_ptr(),
-                    read_and_truncate,
-                );
-                refused("x32 open", answer, libc::ENOSYS);
             }
         }
     }

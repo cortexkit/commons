@@ -127,3 +127,91 @@ pub(super) fn install() -> Result<(), String> {
 pub(super) fn install() -> Result<(), String> {
     Err("no system call filter for this processor".into())
 }
+
+#[cfg(all(test, any(target_arch = "x86_64", target_arch = "aarch64")))]
+mod tests {
+    use super::*;
+
+    /// What the filter answers to this call, computed here. Making the call
+    /// itself would tell less: a machine with a filter of its own can end the
+    /// program for some of them.
+    fn answer(arch: u32, call: u32, arguments: [u32; 6]) -> u32 {
+        const RETURN: u32 = libc::BPF_RET | libc::BPF_K;
+        const LOAD: u32 = libc::BPF_LD | libc::BPF_W | libc::BPF_ABS;
+        const AND: u32 = libc::BPF_ALU | libc::BPF_AND | libc::BPF_K;
+        const EQUAL: u32 = libc::BPF_JMP | libc::BPF_JEQ | libc::BPF_K;
+        const AT_LEAST: u32 = libc::BPF_JMP | libc::BPF_JGE | libc::BPF_K;
+        let read = |offset: u32| match offset {
+            NR => call,
+            ARCH => arch,
+            _ => arguments[(offset as usize - 16) / 8],
+        };
+        let filter = program();
+        let (mut at, mut value) = (0, 0);
+        loop {
+            let step = filter[at];
+            at += 1;
+            let holds = match u32::from(step.code) {
+                RETURN => return step.k,
+                LOAD => {
+                    value = read(step.k);
+                    continue;
+                }
+                AND => {
+                    value &= step.k;
+                    continue;
+                }
+                EQUAL => value == step.k,
+                AT_LEAST => value >= step.k,
+                other => panic!("unknown instruction {other:#x}"),
+            };
+            at += usize::from(if holds { step.jt } else { step.jf });
+        }
+    }
+
+    fn refused(errno: i32) -> u32 {
+        libc::SECCOMP_RET_ERRNO | errno as u32
+    }
+
+    #[test]
+    fn a_call_of_another_architecture_is_refused_whatever_its_number() {
+        const I386: u32 = 0x4000_0003;
+        const ARM: u32 = 0x4000_0028;
+        for arch in [I386, ARM, 0] {
+            for call in [0, 5, libc::SYS_read as u32, libc::SYS_truncate as u32] {
+                assert_eq!(answer(arch, call, [0; 6]), refused(libc::ENOSYS));
+            }
+        }
+        #[cfg(target_arch = "x86_64")]
+        for call in [libc::SYS_read, libc::SYS_open, libc::SYS_truncate] {
+            let x32 = 0x4000_0000 | call as u32;
+            assert_eq!(answer(NATIVE_ARCH, x32, [0; 6]), refused(libc::ENOSYS));
+        }
+    }
+
+    #[test]
+    fn an_open_is_refused_only_when_it_truncates_without_write_access() {
+        let open = |flags: i32| {
+            let mut arguments = [0; 6];
+            arguments[2] = flags as u32;
+            answer(NATIVE_ARCH, libc::SYS_openat as u32, arguments)
+        };
+        let other = libc::O_CREAT | libc::O_CLOEXEC | libc::O_NOFOLLOW;
+        for flags in [libc::O_RDONLY, libc::O_ACCMODE] {
+            assert_eq!(open(flags | libc::O_TRUNC), refused(libc::EACCES));
+            assert_eq!(open(flags | libc::O_TRUNC | other), refused(libc::EACCES));
+            assert_eq!(open(flags | other), libc::SECCOMP_RET_ALLOW);
+        }
+        // Landlock checks these two itself.
+        for flags in [libc::O_WRONLY, libc::O_RDWR] {
+            assert_eq!(open(flags | libc::O_TRUNC), libc::SECCOMP_RET_ALLOW);
+        }
+        for call in [libc::SYS_ftruncate, libc::SYS_read, libc::SYS_unlinkat] {
+            let arguments = [libc::O_TRUNC as u32; 6];
+            assert_eq!(
+                answer(NATIVE_ARCH, call as u32, arguments),
+                libc::SECCOMP_RET_ALLOW
+            );
+        }
+    }
+}
