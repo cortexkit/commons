@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.32
+
+- The hub's `fleet-records` bucket takes the keys `deny.<id>` and `lift.<id>` for
+  the two new record kinds of `cortexkit-fleet-records` 0.2.3. The module that
+  carries these records between computers may write both. Approvals may write a
+  lift, which a person's device has signed, but not a deny.
+
 ## 0.5.31
 
 - Add `event.plexus.plugin_skills_changed.v1` to `m_prefrontal`. Its reader takes

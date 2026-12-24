@@ -292,6 +292,10 @@ not matter, and neither does which of the two records arrives first. An app that
 signs a lift dates it no earlier than the denies in it, even when the clock of the
 computer that issued one of them is ahead.
 
+A lift addresses the same computers as the denies in it. Denies for different
+computers are lifted by one lift each. Otherwise a computer gets a lift for a deny
+that never comes, and reports `waiting` for good.
+
 Two different records with one id are both examined. A lift ends only the one whose
 digest it names, and the id is returned while one of them is still in force. The
 guard then applies every record it holds with that id.
@@ -300,7 +304,9 @@ The function checks neither signatures nor addresses. Pass it only records that
 `verify` accepted for this computer and this fleet, with the signer rules above. An
 unverified lift would end a deny. A lift from a removed device is accepted or
 refused by the known time of the removal, so two computers agree only when they
-verified the same records with the same removals.
+verified the same records with the same removals. So when a guard learns that a
+device was removed, it verifies its stored lifts of that device again and drops
+the ones that are refused now. Their denies count again.
 
 A deny in force wins over every allow: fleet grants, also those issued later, at
 the same time or with a greater id, and the guard's local allows and one-time

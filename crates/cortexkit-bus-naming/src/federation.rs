@@ -740,6 +740,8 @@ pub fn leaf_user_grant(box_id: &BoxId, hub_name: &HubName) -> LeafUserGrant {
         format!("{HUB_API_PREFIX}.$KV.{SPEND_TOTALS_BUCKET}.{box_id}"),
         format!("{HUB_API_PREFIX}.$KV.{FLEET_RECORDS_BUCKET}.grant.*"),
         format!("{HUB_API_PREFIX}.$KV.{FLEET_RECORDS_BUCKET}.revoke.*"),
+        format!("{HUB_API_PREFIX}.$KV.{FLEET_RECORDS_BUCKET}.deny.*"),
+        format!("{HUB_API_PREFIX}.$KV.{FLEET_RECORDS_BUCKET}.lift.*"),
         format!("{HUB_API_PREFIX}.$KV.{FLEET_RECORDS_BUCKET}.setting.*"),
         format!("{HUB_API_PREFIX}.$KV.{FLEET_RECORD_RESULTS_BUCKET}.*.{box_id}"),
         format!("{HUB_API_PREFIX}.$KV.{PLEXUS_WATCHES_BUCKET}.>"),
@@ -917,6 +919,8 @@ pub fn hub_module_grant(box_id: &BoxId, module_id: &str) -> Option<HubUserGrant>
             vec![
                 format!("{HUB_API_PREFIX}.$KV.{FLEET_RECORDS_BUCKET}.grant.*"),
                 format!("{HUB_API_PREFIX}.$KV.{FLEET_RECORDS_BUCKET}.revoke.*"),
+                format!("{HUB_API_PREFIX}.$KV.{FLEET_RECORDS_BUCKET}.deny.*"),
+                format!("{HUB_API_PREFIX}.$KV.{FLEET_RECORDS_BUCKET}.lift.*"),
                 format!("{HUB_API_PREFIX}.$KV.{FLEET_RECORDS_BUCKET}.setting.*"),
                 format!("{HUB_API_PREFIX}.$KV.{FLEET_RECORD_RESULTS_BUCKET}.*.{box_id}"),
                 format!("$JS.FC.{FLEET_RECORDS_STREAM}.*.*"),
@@ -927,6 +931,7 @@ pub fn hub_module_grant(box_id: &BoxId, module_id: &str) -> Option<HubUserGrant>
             &[FLEET_RECORDS_STREAM, FLEET_RECORD_RESULTS_STREAM],
             vec![
                 format!("{HUB_API_PREFIX}.$KV.{FLEET_RECORDS_BUCKET}.grant.*"),
+                format!("{HUB_API_PREFIX}.$KV.{FLEET_RECORDS_BUCKET}.lift.*"),
                 format!("{HUB_API_PREFIX}.$KV.{FLEET_RECORDS_BUCKET}.setting.*"),
             ],
         ),
@@ -1014,7 +1019,7 @@ mod tests {
             "$JS.hub.API.CONSUMER.DELETE.KV_vault-manifest-active.>",
             "$JS.FC.KV_vault-manifest-active.*.*",
         ];
-        // The fleet carrier and outbox both read both buckets and write grants and settings.
+        // The fleet carrier and outbox both read both buckets and write grants, lifts and settings.
         let fleet_shared = [
             "$JS.hub.API.STREAM.INFO.KV_fleet-records",
             "$JS.hub.API.DIRECT.GET.KV_fleet-records",
@@ -1024,6 +1029,7 @@ mod tests {
             "$JS.hub.API.DIRECT.GET.KV_fleet-record-results.>",
             "$JS.hub.API.$KV.fleet-records.grant.*",
             "$JS.hub.API.$KV.fleet-records.setting.*",
+            "$JS.hub.API.$KV.fleet-records.lift.*",
         ];
         let box_id = BoxId::parse(SAMPLE_BOX).unwrap();
         let grants = HUB_MODULES.map(|module| (module, hub_module_grant(&box_id, module).unwrap()));
@@ -1077,10 +1083,10 @@ mod tests {
                     "{module}: {subject}"
                 );
             };
-            for prefix in ["grant", "revoke", "setting"] {
+            for prefix in ["grant", "revoke", "deny", "lift", "setting"] {
                 check(
                     &format!("{record}.{prefix}.{OTHER_BOX}"),
-                    carrier || (outbox && prefix != "revoke"),
+                    carrier || (outbox && !matches!(prefix, "revoke" | "deny")),
                 );
                 check(&format!("{record}.{prefix}.{OTHER_BOX}.extra"), false);
             }
