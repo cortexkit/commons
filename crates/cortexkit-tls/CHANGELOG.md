@@ -9,6 +9,7 @@
 - A proxy address such as `http://203.0.113.999:8080` counts as a setting that can't be
   used, and connections fail. Before, `for_target` took it for a name, `reqwest`
   couldn't read it and connected without the proxy.
+- README: how to hand a SOCKS5 proxy to a Node program.
 
 ## 0.1.1
 
