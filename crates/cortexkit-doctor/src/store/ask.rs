@@ -153,13 +153,22 @@ fn statfs(path: &Path) -> io::Result<libc::statfs> {
 #[cfg(windows)]
 pub(super) fn on_network(database: &Path) -> io::Result<bool> {
     use std::os::windows::io::AsRawHandle;
+    use std::path::{Component, Prefix};
     use windows_sys::Win32::Storage::FileSystem::{
         FileRemoteProtocolInfo, GetFileInformationByHandleEx, FILE_REMOTE_PROTOCOL_INFO,
     };
 
+    // The path is canonical, so it names the server even if the store was given
+    // with the drive letter of a network drive.
+    if let Some(Component::Prefix(prefix)) = database.components().next() {
+        if matches!(prefix.kind(), Prefix::UNC(..) | Prefix::VerbatimUNC(..)) {
+            return Ok(true);
+        }
+    }
     let file = attributes_only(database)?;
     let mut answer = FILE_REMOTE_PROTOCOL_INFO::default();
-    // Windows answers this question only for a file it reaches over a network.
+    // Windows answers this question only for a file it reaches over a network,
+    // but not every version answers it for each of them.
     // SAFETY: the handle is open and the buffer of the given size is writable.
     Ok(unsafe {
         GetFileInformationByHandleEx(
@@ -191,5 +200,16 @@ mod tests {
     fn a_filesystem_that_is_not_local_counts_as_a_network_one() {
         assert!(on_network(Path::new("/System/Volumes/Data/home")).unwrap());
         assert!(!on_network(&std::env::temp_dir()).unwrap());
+    }
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_path_that_names_a_server_is_on_a_network() {
+        assert!(on_network(Path::new(r"\\?\UNC\server.example\share\store.db")).unwrap());
+        assert!(!on_network(&std::env::current_exe().unwrap().canonicalize().unwrap()).unwrap());
     }
 }
