@@ -214,6 +214,10 @@ jobs:
       - name: Test
         run: cargo test --workspace --all-targets --locked
 
+      # `tokio` is off by default, so the workspace test above leaves out its tests.
+      - name: Test proxy connections with Tokio
+        run: cargo test --locked -p cortexkit-tls --all-features
+
       # On 32-bit Android, and nowhere else we build for, mode_t is narrower than
       # st_mode. A check needs no Android tools.
       - name: Check the lock library for 32-bit Android
