@@ -9753,7 +9753,10 @@ tool-provider defines.
   can be cut, together with what earlier hooks had added to that block. The
   note stays the last part. Under a host's own limit, added text counts,
   because that limit is measured on what the host receives; the cut makes
-  room for it.
+  room for it. When what hooks added and the note alone are over the host's
+  limit, nothing of the tool's own text is kept, the added text and the note
+  stay whole, and the runner's cut reports that the result doesn't fit the
+  host.
 - [pinned] **The hook bound.** Before each hook call the runner makes sure
   that `blocks`, as compact JSON, is at most 1,048,576 bytes
   (`HOOK_BLOCKS_MAX_BYTES`), because a request has to fit into a frame of the
@@ -9772,13 +9775,19 @@ tool-provider defines.
 - [pinned] **A replaced result has no second version.** A hook sees `blocks`
   alone, but the same text can stand in the result's other members, such as
   `structuredContent`. So when a hook's `replace` changed a result, the
-  runner leaves every other member of it that carries text or program data
-  out of what it stores and shows. Without a `replace` they stay, as **Program
-  data is not model input** says. `isError`, the error code, `held`, media and
-  `output_refs` always stay.
+  runner leaves everything else in it that carries text or program data out
+  of what it stores and shows: `structuredContent`, `held.detail`, an image's
+  `alt`, and every content part that is neither text nor an image. A plugin
+  that hides secrets must be able to rely on nothing else carrying the text.
+  Without a `replace` that changed something they stay, as **Program data is
+  not model input** says. `isError`, the error code, the images themselves and
+  `held` with its `reason` and `yielded` always stay: a late answer is
+  collected by its `call_key`, not by `detail`. A snapshot that the runner
+  keeps for `output_refs` (§9.13) is made from the final text.
 - [pinned] **What this doesn't cover.** The tool's provider keeps its own
-  copies: the full output behind `output_refs`, its reply kept for a repeated
-  question (`reply_custody`), and its own log. And the live output that a
+  copies: a file or a store of its own in which the tool keeps its full
+  output, its reply kept for a repeated question (`reply_custody`), and its
+  own log. And the live output that a
   running command shows isn't a result and passes no hook. A page that
   explains such a plugin to a person says both.
 - [pinned] **A restart between the tool's answer and the hook's.** Nothing of
