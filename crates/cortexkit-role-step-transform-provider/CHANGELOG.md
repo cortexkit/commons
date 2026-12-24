@@ -18,9 +18,7 @@
 - Contract text (§5): a runner's attribution record of a `post_tool` operation
   leaves out its `text` or `value`, and `runner_trace` holds none of the
   result's text (§7).
-- Requires `cortexkit-role-llm-runner` 0.10.70.
-## Unreleased
-
+- Requires `cortexkit-role-llm-runner` 0.10.71.
 - `HookCall.plan_id` (optional string, `with_plan_id`): the plan a hook call is made under, on all four hooks. A runner that always sends it declares the runner group `hook_plan_id`; a provider that needs it names the group in `runner_groups`.
 - Samples in `hook-plan-id.json`.
 
