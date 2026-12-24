@@ -246,29 +246,44 @@ the session and freezes that plan for use.
   `replace` sees the block's text as it stands at that point.
 - [pinned] Exclusivity. The session has at most one reduction owner, its
   compaction provider: the only party that may remove or rewrite what was
-  written. On `pre_user` and `post_assistant`, `replace` belongs to the
-  reduction owner alone; without one, nobody has it (`check_reduction`).
-  On those two hooks, non-owners may only prepend or append. `post_tool`
-  replacement is governed separately by user grants; `pre_tool` answers
-  are governed by phase.
+  written. On `post_assistant`, `replace` belongs to the reduction owner
+  alone; without one, nobody has it. On `pre_user` it belongs to the reduction
+  owner and to each provider with a user grant for that hook (`check_reduction`
+  takes the grants). On `post_tool` it is governed by user grants alone.
+  Everybody else may only prepend or append on these hooks. `pre_tool` answers
+  are governed by phase. A planned `pre_user` subscription with a `replace` by
+  a provider with neither is refused at admission
+  (`replace_not_reduction_owner`), and an answer with one is disallowed
+  (`replace_not_granted`).
 - [pinned] Order. The runner calls a hook's providers in the frozen plan's
-  exact order (`hook_order`) and never moves an item, the reduction owner
-  included.
+  order, with two exceptions that it makes itself (`hook_order` takes the hook,
+  the call's tool and the grants):
+  - on `pre_user`, providers with a grant for that hook come before all others,
+    the reduction owner included, so that nobody else sees or keeps what they
+    take out;
+  - on `post_tool`, providers with a grant that covers the call's tool come
+    after all others, so that nothing is added behind them unseen.
+  Within each group the plan's order stays. So one provider can be first on a
+  message and last on a result, although it stands in the plan once.
 - [pinned] The plan composer places the reduction owner, when it has a
   step-transform item, first among the step-transform items, so its
   `replace` runs before every preserving prepend or append and never wipes
   them (`reduction_owner_first`). This is the plan composer's obligation, which
-  this contract records; providers do not enforce it, and a runner does
-  not reorder a plan that breaks it.
-- [pinned] `replace` and `replace_structured` on `post_tool` are a separate
-  permission, the same one for both, which only the user
-  tier grants, per provider and hook, as `{module, hook, tools}`
-  (`UserGrant`): `module` is the provider, `hook` is `post_tool`, `tools`
-  the tools whose results it may replace (an empty list allows none).
+  this contract records; providers do not enforce it, and a runner doesn't
+  correct a plan that breaks it. The order of calls is that of the rule before.
+- [pinned] `replace` on `pre_user`, and `replace` and `replace_structured` on
+  `post_tool` (one permission for both), are separate permissions, which only
+  the user tier grants, per provider and hook, as `{module, hook, tools?}`
+  (`UserGrant`): `module` is the provider, `hook` is `pre_user` or `post_tool`.
+  `tools` names the tools whose results it may replace; an empty list allows
+  none. When the user allowed it for every tool, the plan composer writes the
+  names of all tools in the plan. `tools` is required on `post_tool` and absent
+  on `pre_user`; the other way round the grant is invalid
+  (`plan.user_grants`).
   Neither project configuration nor a provider can grant it, and no
   provider has it by default.
 - [pinned] The grant travels in the plan, in the dedicated top-level field
-  `user_grants: [{module, hook, tools}]` and nowhere else
+  `user_grants: [{module, hook, tools?}]` and nowhere else
   (`USER_GRANTS_FIELD`, `plan_user_grants`). The plan composer fills it
   exclusively from the user tier, and it is frozen with the plan at
   admission. Ordinary plan fields never carry a grant: a grant-shaped value
@@ -408,8 +423,9 @@ the session and freezes that plan for use.
 - [pinned] Optional `plan_id` (string) on **every** hook is the identity of
   the plan whose `step_transform_items` the caller is working through, as
   `llm-runner/v1` §10.1 defines it. It never names a newer plan that is
-  accepted but still waits. All calls of one run carry the same id, also when
-  its tools change meanwhile. A provider treats it as opaque: it compares it, or
+  accepted but still waits. It can change within a run, from one step to the
+  next, on a runner that takes a new plan into force there; all hook calls of
+  one step carry the same id. A provider treats it as opaque: it compares it, or
   sends it along to ask which session this is. It is no caller identity and
   gives no authority. The member is absent, never `null`, when the caller
   doesn't send it. A runner that sends it on every hook declares the group
@@ -454,7 +470,8 @@ the session and freezes that plan for use.
 - [pinned] **Which call is it?** `step_id` is opaque and unique in the session,
   also after a restart and over several runs. Within a step no two calls that
   reach a hook have the same `tool_call_id`: when a model gives an id twice in
-  one step, the runner refuses the second call and asks no hook for it. So
+  one step, the runner refuses the second call, or answers it with the result
+  of the first when both are the same call, and asks no hook for it. So
   `(step_id, tool_call_id)` names one call in every phase of `pre_tool` and in
   `post_tool`, also when the result comes days later, and a provider that keeps
   something from one hook to the next joins by that pair. A module that runs a
