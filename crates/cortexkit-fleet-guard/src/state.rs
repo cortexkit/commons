@@ -1,0 +1,532 @@
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fmt,
+    sync::Arc,
+};
+
+use cortexkit_fleet_records::result;
+use serde::{de::Error as _, Deserialize, Deserializer, Serialize, Serializer};
+use sha2::{Digest, Sha256};
+
+use crate::{
+    held::{Body, Held},
+    Answer, Refusal,
+};
+
+/// The number that a stored [`State`] carries. A later version that has to remember
+/// something else raises it, and this version then refuses the state as a whole.
+pub const STATE_FORMAT: u64 = 1;
+
+/// The most verified grants a state takes in.
+pub const MAX_GRANTS: usize = 16_384;
+/// The most bytes that the containers of verified grants may have together.
+pub const MAX_GRANT_BYTES: usize = 32 * 1024 * 1024;
+/// The most removals a state takes in: delivered and verified ones, and this computer's own.
+pub const MAX_REMOVALS: usize = 16_384;
+/// The most bytes that those removals may have together.
+pub const MAX_REMOVAL_BYTES: usize = 16 * 1024 * 1024;
+/// The most containers whose signature couldn't be checked yet.
+pub const MAX_UNVERIFIED: usize = 1_024;
+/// The most bytes that those containers may have together.
+pub const MAX_UNVERIFIED_BYTES: usize = 8 * 1024 * 1024;
+
+/// What a record waits for before it can be settled. When copies of one record wait for
+/// different reasons, the smallest one is the record's, so that their order doesn't matter.
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum Wait {
+    /// For its own time: it's dated more than five minutes ahead. The only one of these that
+    /// comes after the signature check, so such a record is proven.
+    IssuedInFuture,
+    KeyBookMissing,
+    SignerUnknown,
+    /// The signing device was removed after it signed. Another device may have signed the
+    /// same record, so this rules out the copy and not the record.
+    SignerRemoved,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub(crate) enum Phase {
+    Unsettled(Wait),
+    /// A grant with a good signature that arrived in time, whose rows don't make sense yet.
+    Verified,
+    /// A removal that counts, or a grant whose rows made sense here at least once. Only from
+    /// then on does a grant's `replaces` count, and it counts for good.
+    Accepted,
+    /// Final. `accepted` says whether the grant had replaced others before.
+    Refused {
+        reason: String,
+        accepted: bool,
+    },
+}
+
+impl Phase {
+    /// Whether a trusted key made the signature. Until then the record can be anybody's.
+    pub fn proven(&self) -> bool {
+        matches!(self, Self::Unsettled(Wait::IssuedInFuture)) || !matches!(self, Self::Unsettled(_))
+    }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Outcome {
+    pub state: result::State,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub superseded_by: Option<String>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct Entry {
+    pub held: Arc<Held>,
+    pub phase: Phase,
+    /// Where the containers stand in the order of arrival. Several exist only while none of
+    /// them is proven: a copy that turns out to be forged must not have displaced the real one.
+    pub arrivals: Vec<u64>,
+    /// The last answer that was taken over for reporting.
+    pub answered: Option<Outcome>,
+}
+
+impl Entry {
+    /// Whether the record is proven and counted here at least once.
+    pub fn accepted(&self) -> bool {
+        matches!(
+            self.phase,
+            Phase::Accepted | Phase::Refused { accepted: true, .. }
+        )
+    }
+
+    pub fn unsettled(&self) -> bool {
+        matches!(self.phase, Phase::Unsettled(_))
+    }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct Container {
+    pub id: Arc<str>,
+    pub text: Arc<str>,
+}
+
+/// A removal made on this computer. It leaves when its signed container arrives.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct OwnRemoval {
+    pub held: Arc<Held>,
+    pub record: Arc<str>,
+    pub signed: bool,
+}
+
+/// Everything the guard has to remember, to be saved as one value.
+///
+/// It's serializable, holds its own format number and refuses to be read when it doesn't
+/// know the number or finds something damaged. Keep it as it is: the JSON form belongs to
+/// this crate and is described in `CONTRACT.md` only as far as a store has to know it.
+/// [`Default`] is the state of a guard that never ran.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct State {
+    pub(crate) next_arrival: u64,
+    pub(crate) mark_base: Option<String>,
+    /// The fleet that the guard last caught up with. Permissions of any other fleet, and all
+    /// of them after a restore, are paused.
+    pub(crate) caught_up: Option<String>,
+    pub(crate) records: BTreeMap<Arc<str>, Entry>,
+    pub(crate) containers: BTreeMap<u64, Container>,
+    pub(crate) own: BTreeMap<Arc<str>, OwnRemoval>,
+}
+
+/// What stands in the mark file beside the store, see [`crate::MARK_FILE`].
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Mark(String);
+
+impl Mark {
+    /// Reads the content of the mark file. `None` for anything that isn't a mark: a damaged
+    /// file counts like a missing one.
+    pub fn parse(text: &str) -> Option<Self> {
+        let text = text.trim_end_matches(['\r', '\n']);
+        (text.len() == 64 && text.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')))
+            .then(|| Self(text.into()))
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl fmt::Display for Mark {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum Room {
+    Grants,
+    Removals,
+    Unverified,
+}
+
+impl State {
+    /// What the mark file has to say once this state is saved, or `None` before
+    /// [`crate::Guard::opened`] ran for the first time.
+    ///
+    /// It follows from a random number and from what took permissions away: the removals, and
+    /// the accepted grants that replace others. So a state that was restored from before one of
+    /// them has another mark than the file, while the order in which they came makes no difference.
+    pub fn mark(&self) -> Option<Mark> {
+        let base = self.mark_base.as_ref()?;
+        let taking_away = self
+            .records
+            .values()
+            .filter(|entry| {
+                entry.accepted()
+                    && entry
+                        .held
+                        .grant()
+                        .is_none_or(|grant| !grant.payload().replaces().is_empty())
+            })
+            .map(|entry| &entry.held)
+            .chain(self.own.values().map(|own| &own.held))
+            // An own removal and its signed container can be here at the same time.
+            .map(|held| (&*held.id, held.digest.as_str()))
+            .collect::<BTreeSet<_>>();
+        let mut hash = Sha256::new();
+        hash.update(base);
+        for (id, digest) in taking_away {
+            hash.update(id);
+            hash.update(digest);
+        }
+        Some(Mark(format!("{:x}", hash.finalize())))
+    }
+
+    pub(crate) fn insert(&mut self, held: Held, phase: Phase, container: &str) {
+        let id = held.id.clone();
+        let arrival = self.arrive(&id, container);
+        self.records.insert(
+            id,
+            Entry {
+                held: held.into(),
+                phase,
+                arrivals: vec![arrival],
+                answered: None,
+            },
+        );
+    }
+
+    fn arrive(&mut self, id: &Arc<str>, container: &str) -> u64 {
+        let arrival = self.next_arrival;
+        self.next_arrival += 1;
+        self.containers.insert(
+            arrival,
+            Container {
+                id: id.clone(),
+                text: container.into(),
+            },
+        );
+        arrival
+    }
+
+    /// Adds another copy of a record whose signature isn't checked yet.
+    pub(crate) fn add_copy(&mut self, id: &str, container: &str) {
+        let Some(id) = self.records.get(id).map(|entry| entry.held.id.clone()) else {
+            return;
+        };
+        let arrival = self.arrive(&id, container);
+        if let Some(entry) = self.records.get_mut(&id) {
+            entry.arrivals.push(arrival);
+        }
+    }
+
+    pub(crate) fn has_copy(&self, entry: &Entry, container: &str) -> bool {
+        entry.arrivals.iter().any(|arrival| {
+            self.containers
+                .get(arrival)
+                .is_some_and(|held| &*held.text == container)
+        })
+    }
+
+    pub(crate) fn drop_record(&mut self, id: &str) {
+        if let Some(entry) = self.records.remove(id) {
+            for arrival in entry.arrivals {
+                self.containers.remove(&arrival);
+            }
+        }
+    }
+
+    /// Drops the grants that nobody has vouched for and whose delivery time has ended: even
+    /// with the right key they couldn't count any more. Otherwise records of a signer who
+    /// never becomes known would fill the room of the unverified for good.
+    pub(crate) fn drop_unverifiable(&mut self, now_ms: u64) {
+        let late: Vec<_> = self
+            .records
+            .values()
+            .filter(|entry| {
+                !entry.phase.proven()
+                    && entry
+                        .held
+                        .grant()
+                        .is_some_and(|grant| now_ms > grant.deliver_until_ms)
+            })
+            .map(|entry| entry.held.id.clone())
+            .collect();
+        for id in late {
+            self.drop_record(&id);
+        }
+    }
+
+    /// Whether one more container fits. What nobody has signed for has limits of its own, and
+    /// so have grants: neither can take up the room of a removal.
+    pub(crate) fn check_room(
+        &self,
+        removal: bool,
+        proven: bool,
+        bytes: usize,
+    ) -> Result<(), Refusal> {
+        let room = |removal, proven| match (proven, removal) {
+            (false, _) => Room::Unverified,
+            (true, true) => Room::Removals,
+            (true, false) => Room::Grants,
+        };
+        let wanted = room(removal, proven);
+        let (max_count, max_bytes) = match wanted {
+            Room::Grants => (MAX_GRANTS, MAX_GRANT_BYTES),
+            Room::Removals => (MAX_REMOVALS, MAX_REMOVAL_BYTES),
+            Room::Unverified => (MAX_UNVERIFIED, MAX_UNVERIFIED_BYTES),
+        };
+        let mut count = 1;
+        let mut total = bytes;
+        for entry in self.records.values() {
+            let taken = room(entry.held.is_removal(), entry.phase.proven());
+            if taken == wanted {
+                count += entry.arrivals.len();
+                total += entry
+                    .arrivals
+                    .iter()
+                    .filter_map(|arrival| self.containers.get(arrival))
+                    .map(|container| container.text.len())
+                    .sum::<usize>();
+            }
+        }
+        if wanted == Room::Removals {
+            count += self.own.len();
+            total += self.own.values().map(|own| own.record.len()).sum::<usize>();
+        }
+        if count > max_count || total > max_bytes {
+            return Err(Refusal::StateFull);
+        }
+        Ok(())
+    }
+}
+
+impl Outcome {
+    pub fn of(state: result::State) -> Self {
+        Self {
+            state,
+            reason: None,
+            superseded_by: None,
+        }
+    }
+
+    pub fn because(state: result::State, reason: impl Into<String>) -> Self {
+        Self {
+            reason: Some(reason.into()),
+            ..Self::of(state)
+        }
+    }
+
+    pub fn answer(self, held: &Held) -> Answer {
+        Answer {
+            record_id: held.id.to_string(),
+            record_digest: held.digest.clone(),
+            state: self.state,
+            reason: self.reason,
+            superseded_by: self.superseded_by,
+        }
+    }
+}
+
+// The stored form. Records are kept as the delivered text, so the facts beside them are read
+// from that text again on every load and can't drift away from it.
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Stored {
+    format: u64,
+    next_arrival: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    mark_base: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    caught_up: Option<String>,
+    records: Vec<StoredEntry>,
+    own_removals: Vec<StoredOwn>,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct StoredEntry {
+    phase: Phase,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    answered: Option<Outcome>,
+    containers: Vec<StoredContainer>,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct StoredContainer {
+    arrival: u64,
+    container: Arc<str>,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct StoredOwn {
+    record: Arc<str>,
+    signed: bool,
+}
+
+impl Serialize for State {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        Stored {
+            format: STATE_FORMAT,
+            next_arrival: self.next_arrival,
+            mark_base: self.mark_base.clone(),
+            caught_up: self.caught_up.clone(),
+            records: self
+                .records
+                .values()
+                .map(|entry| StoredEntry {
+                    phase: entry.phase.clone(),
+                    answered: entry.answered.clone(),
+                    containers: entry
+                        .arrivals
+                        .iter()
+                        .filter_map(|&arrival| {
+                            Some(StoredContainer {
+                                arrival,
+                                container: self.containers.get(&arrival)?.text.clone(),
+                            })
+                        })
+                        .collect(),
+                })
+                .collect(),
+            own_removals: self
+                .own
+                .values()
+                .map(|own| StoredOwn {
+                    record: own.record.clone(),
+                    signed: own.signed,
+                })
+                .collect(),
+        }
+        .serialize(serializer)
+    }
+}
+
+impl<'de> Deserialize<'de> for State {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        // The number is looked at before anything else, wherever it stands in the object: a
+        // state of a later version may use the same member names with another meaning.
+        let value = serde_json::Value::deserialize(deserializer)?;
+        match value.get("format") {
+            Some(format) if format.as_u64() == Some(STATE_FORMAT) => {}
+            Some(format) => {
+                return Err(D::Error::custom(format!(
+                "fleet guard state has format {format}, but this version reads only {STATE_FORMAT}"
+            )))
+            }
+            None => return Err(D::Error::custom("fleet guard state has no format number")),
+        }
+        let stored: Stored = serde_json::from_value(value).map_err(damaged)?;
+        stored.restore().map_err(damaged)
+    }
+}
+
+fn damaged<E: serde::de::Error>(cause: impl fmt::Display) -> E {
+    E::custom(format!("fleet guard state is damaged: {cause}"))
+}
+
+impl Stored {
+    fn restore(self) -> Result<State, String> {
+        let mut state = State {
+            next_arrival: self.next_arrival,
+            mark_base: self.mark_base,
+            caught_up: self.caught_up,
+            ..State::default()
+        };
+        for entry in self.records {
+            state.restore_entry(entry)?;
+        }
+        for own in self.own_removals {
+            let held = Held::from_record(&own.record)
+                .ok()
+                .filter(Held::is_removal)
+                .ok_or("a removal of this computer can't be read")?;
+            let id = held.id.clone();
+            let known = state.own.insert(
+                id.clone(),
+                OwnRemoval {
+                    held: held.into(),
+                    record: own.record,
+                    signed: own.signed,
+                },
+            );
+            if known.is_some() {
+                return Err(format!("removal {id} occurs twice"));
+            }
+        }
+        Ok(state)
+    }
+}
+
+impl State {
+    fn restore_entry(&mut self, entry: StoredEntry) -> Result<(), String> {
+        let mut held: Option<Held> = None;
+        let mut arrivals = Vec::with_capacity(entry.containers.len());
+        for StoredContainer { arrival, container } in entry.containers {
+            let read = Held::from_stored(&container)
+                .map_err(|refusal| format!("a container can't be read ({refusal})"))?;
+            if held.as_ref().is_some_and(|held| *held != read) {
+                return Err(format!(
+                    "record {} has containers of another record",
+                    read.id
+                ));
+            }
+            let id = read.id.clone();
+            held.get_or_insert(read);
+            let taken = self.containers.insert(
+                arrival,
+                Container {
+                    id,
+                    text: container,
+                },
+            );
+            if taken.is_some() || arrival >= self.next_arrival {
+                return Err(format!("arrival number {arrival} is wrong"));
+            }
+            arrivals.push(arrival);
+        }
+        let held = held.ok_or("a record has no container")?;
+        let fits = match (&held.body, &entry.phase) {
+            (_, Phase::Unsettled(_)) => true,
+            (Body::Removal(_), phase) => *phase == Phase::Accepted,
+            (Body::Grant(_), _) => true,
+        };
+        if !fits {
+            return Err(format!("removal {} has a grant's phase", held.id));
+        }
+        let id = held.id.clone();
+        let known = self.records.insert(
+            id.clone(),
+            Entry {
+                held: held.into(),
+                phase: entry.phase,
+                arrivals,
+                answered: entry.answered,
+            },
+        );
+        if known.is_some() {
+            return Err(format!("record {id} occurs twice"));
+        }
+        Ok(())
+    }
+}

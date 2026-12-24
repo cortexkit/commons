@@ -13,6 +13,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "aft-secret-rules"
+version = "0.63.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1b4e1fb48d7c9806f649c6606af253facd61fbae868b4232f4526e91d4c88a39"
+dependencies = [
+ "idna",
+ "serde",
+ "serde_json",
+ "zeroize",
+]
+
+[[package]]
 name = "ahash"
 version = "0.8.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -505,6 +517,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "cingulate-grant"
+version = "0.4.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "fa346e3139d181f2e4a484e4c34fb965a3da7362c80ec577f2a0532c999af77c"
+dependencies = [
+ "aft-secret-rules",
+ "hex",
+ "serde",
+ "serde_jcs",
+ "serde_json",
+ "sha2 0.10.9",
+]
+
+[[package]]
 name = "cipher"
 version = "0.5.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -805,6 +831,20 @@ dependencies = [
  "serde_json_canonicalizer",
  "sha2 0.10.9",
  "uuid",
+]
+
+[[package]]
+name = "cortexkit-fleet-guard"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "cingulate-grant",
+ "cortexkit-fleet-records",
+ "ed25519-dalek",
+ "p256",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
 ]
 
 [[package]]

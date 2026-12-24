@@ -1,0 +1,1258 @@
+{
+  "schema": "fleet-guard-vectors/v1",
+  "issuer": "toolshed",
+  "machine_id": "0000000000000000000000000000000a",
+  "fleet_id": "fleet-one",
+  "now_ms": 1800000000000,
+  "keys": {
+    "devices": [
+      {
+        "fingerprint": "c8f193e678e762f9c4b28fc9e11a6e43d5cd792d2e1e376e56b80a76f22744ac",
+        "public_key_b64url": "BB4YUy_UdUwC8wQdnHXOszuD_9gax85P6ILMscmLxYlupGwxHE4v9A3ZajZT5uRURdMt_khuztdcepDGoYiBwKM",
+        "registered_at_ms": 1
+      }
+    ],
+    "computers": [
+      {
+        "box_id": "0000000000000000000000000000000a",
+        "public_keys_b64url": [
+          "_RckOFqgx1tk-3jNYC-h2ZH96_drE8WO1wLqyDXp9hg"
+        ]
+      }
+    ]
+  },
+  "rules": {
+    "installed": [
+      "@example/hammer",
+      "@example/saw"
+    ],
+    "actions": {
+      "folder.open": {
+        "definition_digest": "0ba290258aa0d565a9d5ad8c5d8bcdca0d1044366f1307ee0fb6bc1158b48902",
+        "label": "Open the folder"
+      },
+      "tool.look": {
+        "definition_digest": "61b3dad3e439a74245f69ccc613bf9e7af1b9720143622d01e2c2cc30ba44026",
+        "label": "Look at the tool"
+      },
+      "tool.use": {
+        "definition_digest": "c188d96399c89245d9e129671a51ffa384e91fdb7827533dc9f6dfd45985e102",
+        "label": "Use the tool"
+      }
+    }
+  },
+  "cases": [
+    {
+      "name": "a grant counts, and a second delivery gets the same answer",
+      "caught_up": true,
+      "steps": [
+        {
+          "call": {
+            "deliver": "{\"record\":{\"computers\":[\"0000000000000000000000000000000a\",\"0000000000000000000000000000000b\"],\"deliver_until_ms\":1800086400000,\"fleet_id\":\"fleet-one\",\"id\":\"00000000000000000000000000000001\",\"issued_at_ms\":1799999999001,\"issuer\":\"toolshed\",\"kind\":\"fleet-grant/v1\",\"payload_digest\":\"05738a88757a91c1ba80ea041feb23311a8988f02908908b32c4b765f956dac0\"},\"signer\":{\"key\":\"device\",\"fingerprint\":\"c8f193e678e762f9c4b28fc9e11a6e43d5cd792d2e1e376e56b80a76f22744ac\"},\"signature\":\"MEUCID7LiKa8612mCtkVq9tWV0rpmBDqudVGUT2W8lg7hJC7AiEAnW74DW9WMuGejbzDNJ6tCXuFdxCLLCJZMbw-RNuQhsE\",\"payload\":\"eyJjb21wdXRlcnMiOlsiMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMGEiLCIwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwYiJdLCJkZWNpc2lvbiI6InVzZSIsImV4cGlyZXNfYXRfbXMiOm51bGwsImdyYW50X2lkIjoiMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDEiLCJpc3N1ZXIiOiJ0b29sc2hlZCIsImtpbmQiOiJncmFudC1wYXlsb2FkL3YxIiwicmVwbGFjZXMiOltdLCJyb3dzIjpbeyJhY3Rpb25zIjpbeyJkZWZpbml0aW9uX2RpZ2VzdCI6IjYxYjNkYWQzZTQzOWE3NDI0NWY2OWNjYzYxM2JmOWU3YWYxYjk3MjAxNDM2MjJkMDFlMmMyY2MzMGJhNDQwMjYiLCJlZmZlY3QiOiJyZWFkIiwiaWQiOiJ0b29sLmxvb2siLCJsYWJlbCI6Ikxvb2sgYXQgdGhlIHRvb2wifSx7ImRlZmluaXRpb25fZGlnZXN0IjoiYzE4OGQ5NjM5OWM4OTI0NWQ5ZTEyOTY3MWE1MWZmYTM4NGU5MWZkYjc4Mjc1MzNkYzlmNmRmZDQ1OTg1ZTEwMiIsImVmZmVjdCI6ImNoYW5nZSIsImlkIjoidG9vbC51c2UiLCJsYWJlbCI6IlVzZSB0aGUgdG9vbCJ9XSwiaG9sZGVyIjp7ImFnZW50X2lkIjoiYWdlbnRfZXhhbXBsZSIsImtpbmQiOiJhZ2VudCJ9LCJzdWJqZWN0Ijp7ImlkIjoiQGV4YW1wbGUvaGFtbWVyIiwia2luZCI6InBhY2thZ2UifX1dfQ\"}"
+          },
+          "expected": {
+            "answers": [
+              {
+                "record_digest": "0fc34c711c168724fd8f17493aac481898137955c0ba14d24f770ce89d16d5d2",
+                "record_id": "00000000000000000000000000000001",
+                "state": "applied"
+              }
+            ],
+            "rows": [
+              {
+                "actions": [
+                  {
+                    "definition_digest": "61b3dad3e439a74245f69ccc613bf9e7af1b9720143622d01e2c2cc30ba44026",
+                    "effect": "read",
+                    "id": "tool.look",
+                    "label": "Look at the tool"
+                  },
+                  {
+                    "definition_digest": "c188d96399c89245d9e129671a51ffa384e91fdb7827533dc9f6dfd45985e102",
+                    "effect": "change",
+                    "id": "tool.use",
+                    "label": "Use the tool"
+                  }
+                ],
+                "expires_at_ms": null,
+                "grants": [
+                  {
+                    "digest": "0fc34c711c168724fd8f17493aac481898137955c0ba14d24f770ce89d16d5d2",
+                    "id": "00000000000000000000000000000001"
+                  }
+                ],
+                "holder": {
+                  "agent_id": "agent_example",
+                  "kind": "agent"
+                },
+                "paused": false,
+                "row_key": "agent:agent_example|package:@example/hammer|*",
+                "subject": {
+                  "id": "@example/hammer",
+                  "kind": "package"
+                }
+              }
+            ]
+          }
+        },
+        {
+          "call": {
+            "deliver": "{\"record\":{\"computers\":[\"0000000000000000000000000000000a\",\"0000000000000000000000000000000b\"],\"deliver_until_ms\":1800086400000,\"fleet_id\":\"fleet-one\",\"id\":\"00000000000000000000000000000001\",\"issued_at_ms\":1799999999001,\"issuer\":\"toolshed\",\"kind\":\"fleet-grant/v1\",\"payload_digest\":\"05738a88757a91c1ba80ea041feb23311a8988f02908908b32c4b765f956dac0\"},\"signer\":{\"key\":\"device\",\"fingerprint\":\"c8f193e678e762f9c4b28fc9e11a6e43d5cd792d2e1e376e56b80a76f22744ac\"},\"signature\":\"MEUCID7LiKa8612mCtkVq9tWV0rpmBDqudVGUT2W8lg7hJC7AiEAnW74DW9WMuGejbzDNJ6tCXuFdxCLLCJZMbw-RNuQhsE\",\"payload\":\"eyJjb21wdXRlcnMiOlsiMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMGEiLCIwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwYiJdLCJkZWNpc2lvbiI6InVzZSIsImV4cGlyZXNfYXRfbXMiOm51bGwsImdyYW50X2lkIjoiMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDEiLCJpc3N1ZXIiOiJ0b29sc2hlZCIsImtpbmQiOiJncmFudC1wYXlsb2FkL3YxIiwicmVwbGFjZXMiOltdLCJyb3dzIjpbeyJhY3Rpb25zIjpbeyJkZWZpbml0aW9uX2RpZ2VzdCI6IjYxYjNkYWQzZTQzOWE3NDI0NWY2OWNjYzYxM2JmOWU3YWYxYjk3MjAxNDM2MjJkMDFlMmMyY2MzMGJhNDQwMjYiLCJlZmZlY3QiOiJyZWFkIiwiaWQiOiJ0b29sLmxvb2siLCJsYWJlbCI6Ikxvb2sgYXQgdGhlIHRvb2wifSx7ImRlZmluaXRpb25fZGlnZXN0IjoiYzE4OGQ5NjM5OWM4OTI0NWQ5ZTEyOTY3MWE1MWZmYTM4NGU5MWZkYjc4Mjc1MzNkYzlmNmRmZDQ1OTg1ZTEwMiIsImVmZmVjdCI6ImNoYW5nZSIsImlkIjoidG9vbC51c2UiLCJsYWJlbCI6IlVzZSB0aGUgdG9vbCJ9XSwiaG9sZGVyIjp7ImFnZW50X2lkIjoiYWdlbnRfZXhhbXBsZSIsImtpbmQiOiJhZ2VudCJ9LCJzdWJqZWN0Ijp7ImlkIjoiQGV4YW1wbGUvaGFtbWVyIiwia2luZCI6InBhY2thZ2UifX1dfQ\"}"
+          },
+          "expected": {
+            "answers": [
+              {
+                "record_digest": "0fc34c711c168724fd8f17493aac481898137955c0ba14d24f770ce89d16d5d2",
+                "record_id": "00000000000000000000000000000001",
+                "state": "applied"
+              }
+            ],
+            "rows": [
+              {
+                "actions": [
+                  {
+                    "definition_digest": "61b3dad3e439a74245f69ccc613bf9e7af1b9720143622d01e2c2cc30ba44026",
+                    "effect": "read",
+                    "id": "tool.look",
+                    "label": "Look at the tool"
+                  },
+                  {
+                    "definition_digest": "c188d96399c89245d9e129671a51ffa384e91fdb7827533dc9f6dfd45985e102",
+                    "effect": "change",
+                    "id": "tool.use",
+                    "label": "Use the tool"
+                  }
+                ],
+                "expires_at_ms": null,
+                "grants": [
+                  {
+                    "digest": "0fc34c711c168724fd8f17493aac481898137955c0ba14d24f770ce89d16d5d2",
+                    "id": "00000000000000000000000000000001"
+                  }
+                ],
+                "holder": {
+                  "agent_id": "agent_example",
+                  "kind": "agent"
+                },
+                "paused": false,
+                "row_key": "agent:agent_example|package:@example/hammer|*",
+                "subject": {
+                  "id": "@example/hammer",
+                  "kind": "package"
+                }
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "a removal that came first wins",
+      "caught_up": true,
+      "steps": [
+        {
+          "call": {
+            "deliver": "{\"record\":{\"cancels\":[{\"grant_id\":\"00000000000000000000000000000001\"}],\"computers\":\"fleet\",\"fleet_id\":\"fleet-one\",\"id\":\"00000000000000000000000000000009\",\"issued_at_ms\":1800000000000,\"issuer\":\"toolshed\",\"kind\":\"fleet-revoke/v1\"},\"signer\":{\"key\":\"device\",\"fingerprint\":\"c8f193e678e762f9c4b28fc9e11a6e43d5cd792d2e1e376e56b80a76f22744ac\"},\"signature\":\"MEQCIBZmTJtNPv-7TuhkwgnB9shoF8v_x2snnkMWwNrqjEUzAiAhVI_ytazk_HGdYd8rhEcQUz29dP7Ird7lz_bdPDFpYw\"}"
+          },
+          "expected": {
+            "answers": [
+              {
+                "record_digest": "50d1732b05a3cdade637eacf11b8d7f68e2951ba01001cf16ce8e4ad3cf78e3c",
+                "record_id": "00000000000000000000000000000009",
+                "state": "applied"
+              }
+            ],
+            "rows": []
+          }
+        },
+        {
+          "call": {
+            "deliver": "{\"record\":{\"computers\":[\"0000000000000000000000000000000a\",\"0000000000000000000000000000000b\"],\"deliver_until_ms\":1800086400000,\"fleet_id\":\"fleet-one\",\"id\":\"00000000000000000000000000000001\",\"issued_at_ms\":1799999999001,\"issuer\":\"toolshed\",\"kind\":\"fleet-grant/v1\",\"payload_digest\":\"05738a88757a91c1ba80ea041feb23311a8988f02908908b32c4b765f956dac0\"},\"signer\":{\"key\":\"device\",\"fingerprint\":\"c8f193e678e762f9c4b28fc9e11a6e43d5cd792d2e1e376e56b80a76f22744ac\"},\"signature\":\"MEUCID7LiKa8612mCtkVq9tWV0rpmBDqudVGUT2W8lg7hJC7AiEAnW74DW9WMuGejbzDNJ6tCXuFdxCLLCJZMbw-RNuQhsE\",\"payload\":\"eyJjb21wdXRlcnMiOlsiMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMGEiLCIwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwYiJdLCJkZWNpc2lvbiI6InVzZSIsImV4cGlyZXNfYXRfbXMiOm51bGwsImdyYW50X2lkIjoiMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDEiLCJpc3N1ZXIiOiJ0b29sc2hlZCIsImtpbmQiOiJncmFudC1wYXlsb2FkL3YxIiwicmVwbGFjZXMiOltdLCJyb3dzIjpbeyJhY3Rpb25zIjpbeyJkZWZpbml0aW9uX2RpZ2VzdCI6IjYxYjNkYWQzZTQzOWE3NDI0NWY2OWNjYzYxM2JmOWU3YWYxYjk3MjAxNDM2MjJkMDFlMmMyY2MzMGJhNDQwMjYiLCJlZmZlY3QiOiJyZWFkIiwiaWQiOiJ0b29sLmxvb2siLCJsYWJlbCI6Ikxvb2sgYXQgdGhlIHRvb2wifSx7ImRlZmluaXRpb25fZGlnZXN0IjoiYzE4OGQ5NjM5OWM4OTI0NWQ5ZTEyOTY3MWE1MWZmYTM4NGU5MWZkYjc4Mjc1MzNkYzlmNmRmZDQ1OTg1ZTEwMiIsImVmZmVjdCI6ImNoYW5nZSIsImlkIjoidG9vbC51c2UiLCJsYWJlbCI6IlVzZSB0aGUgdG9vbCJ9XSwiaG9sZGVyIjp7ImFnZW50X2lkIjoiYWdlbnRfZXhhbXBsZSIsImtpbmQiOiJhZ2VudCJ9LCJzdWJqZWN0Ijp7ImlkIjoiQGV4YW1wbGUvaGFtbWVyIiwia2luZCI6InBhY2thZ2UifX1dfQ\"}"
+          },
+          "expected": {
+            "answers": [
+              {
+                "record_digest": "0fc34c711c168724fd8f17493aac481898137955c0ba14d24f770ce89d16d5d2",
+                "record_id": "00000000000000000000000000000001",
+                "state": "removed"
+              },
+              {
+                "record_digest": "50d1732b05a3cdade637eacf11b8d7f68e2951ba01001cf16ce8e4ad3cf78e3c",
+                "record_id": "00000000000000000000000000000009",
+                "state": "applied"
+              }
+            ],
+            "rows": []
+          }
+        }
+      ]
+    },
+    {
+      "name": "a removal by subject leaves the other row",
+      "caught_up": true,
+      "steps": [
+        {
+          "call": {
+            "deliver": "{\"record\":{\"computers\":[\"0000000000000000000000000000000a\",\"0000000000000000000000000000000b\"],\"deliver_until_ms\":1800086400000,\"fleet_id\":\"fleet-one\",\"id\":\"00000000000000000000000000000002\",\"issued_at_ms\":1799999999002,\"issuer\":\"toolshed\",\"kind\":\"fleet-grant/v1\",\"payload_digest\":\"652fe0f7014f083c1afe1f3d3fb512fe8d854023a1573d7551d196dadce9bc70\"},\"signer\":{\"key\":\"device\",\"fingerprint\":\"c8f193e678e762f9c4b28fc9e11a6e43d5cd792d2e1e376e56b80a76f22744ac\"},\"signature\":\"MEUCIQDBVH5KmA2eLpxnU_pAQ3BakWNhknDIDvOE6hByzWW3MwIgfMo02XxrlwZMgykniGYxbdPT4iGU0OAcUJu6Cwcw2_I\",\"payload\":\"eyJjb21wdXRlcnMiOlsiMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMGEiLCIwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwYiJdLCJkZWNpc2lvbiI6InVzZSIsImV4cGlyZXNfYXRfbXMiOm51bGwsImdyYW50X2lkIjoiMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDIiLCJpc3N1ZXIiOiJ0b29sc2hlZCIsImtpbmQiOiJncmFudC1wYXlsb2FkL3YxIiwicmVwbGFjZXMiOlsiMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDEiXSwicm93cyI6W3siYWN0aW9ucyI6W3siZGVmaW5pdGlvbl9kaWdlc3QiOiIwYmEyOTAyNThhYTBkNTY1YTlkNWFkOGM1ZDhiY2RjYTBkMTA0NDM2NmYxMzA3ZWUwZmI2YmMxMTU4YjQ4OTAyIiwiZWZmZWN0IjoicmVhZCIsImlkIjoiZm9sZGVyLm9wZW4iLCJsYWJlbCI6Ik9wZW4gdGhlIGZvbGRlciJ9XSwiaG9sZGVyIjp7ImFnZW50X2lkIjoiYWdlbnRfZXhhbXBsZSIsImtpbmQiOiJhZ2VudCJ9LCJyZXNvdXJjZSI6eyJrZXkiOiIvd29yayIsImtpbmQiOiJmb2xkZXIiLCJsYWJlbCI6IkEgZm9sZGVyIn0sInN1YmplY3QiOnsiaWQiOiJmb2xkZXJzIiwia2luZCI6ImFiaWxpdHkifX0seyJhY3Rpb25zIjpbeyJkZWZpbml0aW9uX2RpZ2VzdCI6IjYxYjNkYWQzZTQzOWE3NDI0NWY2OWNjYzYxM2JmOWU3YWYxYjk3MjAxNDM2MjJkMDFlMmMyY2MzMGJhNDQwMjYiLCJlZmZlY3QiOiJyZWFkIiwiaWQiOiJ0b29sLmxvb2siLCJsYWJlbCI6Ikxvb2sgYXQgdGhlIHRvb2wifV0sImhvbGRlciI6eyJhZ2VudF9pZCI6ImFnZW50X2V4YW1wbGUiLCJraW5kIjoiYWdlbnQifSwic3ViamVjdCI6eyJpZCI6IkBleGFtcGxlL2hhbW1lciIsImtpbmQiOiJwYWNrYWdlIn19XX0\"}"
+          },
+          "expected": {
+            "answers": [
+              {
+                "record_digest": "8b0f760092b74d4ca90e43dcfa256029cf72cdf1d63cabfe694fc9decab76dc7",
+                "record_id": "00000000000000000000000000000002",
+                "state": "applied"
+              }
+            ],
+            "rows": [
+              {
+                "actions": [
+                  {
+                    "definition_digest": "0ba290258aa0d565a9d5ad8c5d8bcdca0d1044366f1307ee0fb6bc1158b48902",
+                    "effect": "read",
+                    "id": "folder.open",
+                    "label": "Open the folder"
+                  }
+                ],
+                "expires_at_ms": null,
+                "grants": [
+                  {
+                    "digest": "8b0f760092b74d4ca90e43dcfa256029cf72cdf1d63cabfe694fc9decab76dc7",
+                    "id": "00000000000000000000000000000002"
+                  }
+                ],
+                "holder": {
+                  "agent_id": "agent_example",
+                  "kind": "agent"
+                },
+                "paused": false,
+                "resource": {
+                  "key": "/work",
+                  "kind": "folder",
+                  "label": "A folder"
+                },
+                "row_key": "agent:agent_example|ability:folders|folder:/work",
+                "subject": {
+                  "id": "folders",
+                  "kind": "ability"
+                }
+              },
+              {
+                "actions": [
+                  {
+                    "definition_digest": "61b3dad3e439a74245f69ccc613bf9e7af1b9720143622d01e2c2cc30ba44026",
+                    "effect": "read",
+                    "id": "tool.look",
+                    "label": "Look at the tool"
+                  }
+                ],
+                "expires_at_ms": null,
+                "grants": [
+                  {
+                    "digest": "8b0f760092b74d4ca90e43dcfa256029cf72cdf1d63cabfe694fc9decab76dc7",
+                    "id": "00000000000000000000000000000002"
+                  }
+                ],
+                "holder": {
+                  "agent_id": "agent_example",
+                  "kind": "agent"
+                },
+                "paused": false,
+                "row_key": "agent:agent_example|package:@example/hammer|*",
+                "subject": {
+                  "id": "@example/hammer",
+                  "kind": "package"
+                }
+              }
+            ]
+          }
+        },
+        {
+          "call": {
+            "deliver": "{\"record\":{\"cancels\":[{\"subject\":\"package:@example/hammer\"}],\"computers\":\"fleet\",\"fleet_id\":\"fleet-one\",\"id\":\"00000000000000000000000000000009\",\"issued_at_ms\":1800000000000,\"issuer\":\"toolshed\",\"kind\":\"fleet-revoke/v1\"},\"signer\":{\"key\":\"device\",\"fingerprint\":\"c8f193e678e762f9c4b28fc9e11a6e43d5cd792d2e1e376e56b80a76f22744ac\"},\"signature\":\"MEUCIALUOREvunn-Y0GZPhX3erXPLGAnAV0UthlMaSF7WZ8CAiEA3ISRSxi_HQZMMfL6fslT9-FvVIxllvlxGIHQJPREVUY\"}"
+          },
+          "expected": {
+            "answers": [
+              {
+                "record_digest": "8b0f760092b74d4ca90e43dcfa256029cf72cdf1d63cabfe694fc9decab76dc7",
+                "record_id": "00000000000000000000000000000002",
+                "state": "applied"
+              },
+              {
+                "record_digest": "6809615faf384a4b6812b4a2ba536f299e965aa499c27542367833030b028a2c",
+                "record_id": "00000000000000000000000000000009",
+                "state": "applied"
+              }
+            ],
+            "rows": [
+              {
+                "actions": [
+                  {
+                    "definition_digest": "0ba290258aa0d565a9d5ad8c5d8bcdca0d1044366f1307ee0fb6bc1158b48902",
+                    "effect": "read",
+                    "id": "folder.open",
+                    "label": "Open the folder"
+                  }
+                ],
+                "expires_at_ms": null,
+                "grants": [
+                  {
+                    "digest": "8b0f760092b74d4ca90e43dcfa256029cf72cdf1d63cabfe694fc9decab76dc7",
+                    "id": "00000000000000000000000000000002"
+                  }
+                ],
+                "holder": {
+                  "agent_id": "agent_example",
+                  "kind": "agent"
+                },
+                "paused": false,
+                "resource": {
+                  "key": "/work",
+                  "kind": "folder",
+                  "label": "A folder"
+                },
+                "row_key": "agent:agent_example|ability:folders|folder:/work",
+                "subject": {
+                  "id": "folders",
+                  "kind": "ability"
+                }
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "a newer grant takes the place of the older one, whichever comes first",
+      "caught_up": true,
+      "steps": [
+        {
+          "call": {
+            "deliver": "{\"record\":{\"computers\":[\"0000000000000000000000000000000a\",\"0000000000000000000000000000000b\"],\"deliver_until_ms\":1800086400000,\"fleet_id\":\"fleet-one\",\"id\":\"00000000000000000000000000000002\",\"issued_at_ms\":1799999999002,\"issuer\":\"toolshed\",\"kind\":\"fleet-grant/v1\",\"payload_digest\":\"652fe0f7014f083c1afe1f3d3fb512fe8d854023a1573d7551d196dadce9bc70\"},\"signer\":{\"key\":\"device\",\"fingerprint\":\"c8f193e678e762f9c4b28fc9e11a6e43d5cd792d2e1e376e56b80a76f22744ac\"},\"signature\":\"MEUCIQDBVH5KmA2eLpxnU_pAQ3BakWNhknDIDvOE6hByzWW3MwIgfMo02XxrlwZMgykniGYxbdPT4iGU0OAcUJu6Cwcw2_I\",\"payload\":\"eyJjb21wdXRlcnMiOlsiMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMGEiLCIwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwYiJdLCJkZWNpc2lvbiI6InVzZSIsImV4cGlyZXNfYXRfbXMiOm51bGwsImdyYW50X2lkIjoiMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDIiLCJpc3N1ZXIiOiJ0b29sc2hlZCIsImtpbmQiOiJncmFudC1wYXlsb2FkL3YxIiwicmVwbGFjZXMiOlsiMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDEiXSwicm93cyI6W3siYWN0aW9ucyI6W3siZGVmaW5pdGlvbl9kaWdlc3QiOiIwYmEyOTAyNThhYTBkNTY1YTlkNWFkOGM1ZDhiY2RjYTBkMTA0NDM2NmYxMzA3ZWUwZmI2YmMxMTU4YjQ4OTAyIiwiZWZmZWN0IjoicmVhZCIsImlkIjoiZm9sZGVyLm9wZW4iLCJsYWJlbCI6Ik9wZW4gdGhlIGZvbGRlciJ9XSwiaG9sZGVyIjp7ImFnZW50X2lkIjoiYWdlbnRfZXhhbXBsZSIsImtpbmQiOiJhZ2VudCJ9LCJyZXNvdXJjZSI6eyJrZXkiOiIvd29yayIsImtpbmQiOiJmb2xkZXIiLCJsYWJlbCI6IkEgZm9sZGVyIn0sInN1YmplY3QiOnsiaWQiOiJmb2xkZXJzIiwia2luZCI6ImFiaWxpdHkifX0seyJhY3Rpb25zIjpbeyJkZWZpbml0aW9uX2RpZ2VzdCI6IjYxYjNkYWQzZTQzOWE3NDI0NWY2OWNjYzYxM2JmOWU3YWYxYjk3MjAxNDM2MjJkMDFlMmMyY2MzMGJhNDQwMjYiLCJlZmZlY3QiOiJyZWFkIiwiaWQiOiJ0b29sLmxvb2siLCJsYWJlbCI6Ikxvb2sgYXQgdGhlIHRvb2wifV0sImhvbGRlciI6eyJhZ2VudF9pZCI6ImFnZW50X2V4YW1wbGUiLCJraW5kIjoiYWdlbnQifSwic3ViamVjdCI6eyJpZCI6IkBleGFtcGxlL2hhbW1lciIsImtpbmQiOiJwYWNrYWdlIn19XX0\"}"
+          },
+          "expected": {
+            "answers": [
+              {
+                "record_digest": "8b0f760092b74d4ca90e43dcfa256029cf72cdf1d63cabfe694fc9decab76dc7",
+                "record_id": "00000000000000000000000000000002",
+                "state": "applied"
+              }
+            ],
+            "rows": [
+              {
+                "actions": [
+                  {
+                    "definition_digest": "0ba290258aa0d565a9d5ad8c5d8bcdca0d1044366f1307ee0fb6bc1158b48902",
+                    "effect": "read",
+                    "id": "folder.open",
+                    "label": "Open the folder"
+                  }
+                ],
+                "expires_at_ms": null,
+                "grants": [
+                  {
+                    "digest": "8b0f760092b74d4ca90e43dcfa256029cf72cdf1d63cabfe694fc9decab76dc7",
+                    "id": "00000000000000000000000000000002"
+                  }
+                ],
+                "holder": {
+                  "agent_id": "agent_example",
+                  "kind": "agent"
+                },
+                "paused": false,
+                "resource": {
+                  "key": "/work",
+                  "kind": "folder",
+                  "label": "A folder"
+                },
+                "row_key": "agent:agent_example|ability:folders|folder:/work",
+                "subject": {
+                  "id": "folders",
+                  "kind": "ability"
+                }
+              },
+              {
+                "actions": [
+                  {
+                    "definition_digest": "61b3dad3e439a74245f69ccc613bf9e7af1b9720143622d01e2c2cc30ba44026",
+                    "effect": "read",
+                    "id": "tool.look",
+                    "label": "Look at the tool"
+                  }
+                ],
+                "expires_at_ms": null,
+                "grants": [
+                  {
+                    "digest": "8b0f760092b74d4ca90e43dcfa256029cf72cdf1d63cabfe694fc9decab76dc7",
+                    "id": "00000000000000000000000000000002"
+                  }
+                ],
+                "holder": {
+                  "agent_id": "agent_example",
+                  "kind": "agent"
+                },
+                "paused": false,
+                "row_key": "agent:agent_example|package:@example/hammer|*",
+                "subject": {
+                  "id": "@example/hammer",
+                  "kind": "package"
+                }
+              }
+            ]
+          }
+        },
+        {
+          "call": {
+            "deliver": "{\"record\":{\"computers\":[\"0000000000000000000000000000000a\",\"0000000000000000000000000000000b\"],\"deliver_until_ms\":1800086400000,\"fleet_id\":\"fleet-one\",\"id\":\"00000000000000000000000000000001\",\"issued_at_ms\":1799999999001,\"issuer\":\"toolshed\",\"kind\":\"fleet-grant/v1\",\"payload_digest\":\"05738a88757a91c1ba80ea041feb23311a8988f02908908b32c4b765f956dac0\"},\"signer\":{\"key\":\"device\",\"fingerprint\":\"c8f193e678e762f9c4b28fc9e11a6e43d5cd792d2e1e376e56b80a76f22744ac\"},\"signature\":\"MEUCID7LiKa8612mCtkVq9tWV0rpmBDqudVGUT2W8lg7hJC7AiEAnW74DW9WMuGejbzDNJ6tCXuFdxCLLCJZMbw-RNuQhsE\",\"payload\":\"eyJjb21wdXRlcnMiOlsiMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMGEiLCIwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwYiJdLCJkZWNpc2lvbiI6InVzZSIsImV4cGlyZXNfYXRfbXMiOm51bGwsImdyYW50X2lkIjoiMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDEiLCJpc3N1ZXIiOiJ0b29sc2hlZCIsImtpbmQiOiJncmFudC1wYXlsb2FkL3YxIiwicmVwbGFjZXMiOltdLCJyb3dzIjpbeyJhY3Rpb25zIjpbeyJkZWZpbml0aW9uX2RpZ2VzdCI6IjYxYjNkYWQzZTQzOWE3NDI0NWY2OWNjYzYxM2JmOWU3YWYxYjk3MjAxNDM2MjJkMDFlMmMyY2MzMGJhNDQwMjYiLCJlZmZlY3QiOiJyZWFkIiwiaWQiOiJ0b29sLmxvb2siLCJsYWJlbCI6Ikxvb2sgYXQgdGhlIHRvb2wifSx7ImRlZmluaXRpb25fZGlnZXN0IjoiYzE4OGQ5NjM5OWM4OTI0NWQ5ZTEyOTY3MWE1MWZmYTM4NGU5MWZkYjc4Mjc1MzNkYzlmNmRmZDQ1OTg1ZTEwMiIsImVmZmVjdCI6ImNoYW5nZSIsImlkIjoidG9vbC51c2UiLCJsYWJlbCI6IlVzZSB0aGUgdG9vbCJ9XSwiaG9sZGVyIjp7ImFnZW50X2lkIjoiYWdlbnRfZXhhbXBsZSIsImtpbmQiOiJhZ2VudCJ9LCJzdWJqZWN0Ijp7ImlkIjoiQGV4YW1wbGUvaGFtbWVyIiwia2luZCI6InBhY2thZ2UifX1dfQ\"}"
+          },
+          "expected": {
+            "answers": [
+              {
+                "record_digest": "0fc34c711c168724fd8f17493aac481898137955c0ba14d24f770ce89d16d5d2",
+                "record_id": "00000000000000000000000000000001",
+                "state": "superseded",
+                "superseded_by": "00000000000000000000000000000002"
+              },
+              {
+                "record_digest": "8b0f760092b74d4ca90e43dcfa256029cf72cdf1d63cabfe694fc9decab76dc7",
+                "record_id": "00000000000000000000000000000002",
+                "state": "applied"
+              }
+            ],
+            "rows": [
+              {
+                "actions": [
+                  {
+                    "definition_digest": "0ba290258aa0d565a9d5ad8c5d8bcdca0d1044366f1307ee0fb6bc1158b48902",
+                    "effect": "read",
+                    "id": "folder.open",
+                    "label": "Open the folder"
+                  }
+                ],
+                "expires_at_ms": null,
+                "grants": [
+                  {
+                    "digest": "8b0f760092b74d4ca90e43dcfa256029cf72cdf1d63cabfe694fc9decab76dc7",
+                    "id": "00000000000000000000000000000002"
+                  }
+                ],
+                "holder": {
+                  "agent_id": "agent_example",
+                  "kind": "agent"
+                },
+                "paused": false,
+                "resource": {
+                  "key": "/work",
+                  "kind": "folder",
+                  "label": "A folder"
+                },
+                "row_key": "agent:agent_example|ability:folders|folder:/work",
+                "subject": {
+                  "id": "folders",
+                  "kind": "ability"
+                }
+              },
+              {
+                "actions": [
+                  {
+                    "definition_digest": "61b3dad3e439a74245f69ccc613bf9e7af1b9720143622d01e2c2cc30ba44026",
+                    "effect": "read",
+                    "id": "tool.look",
+                    "label": "Look at the tool"
+                  }
+                ],
+                "expires_at_ms": null,
+                "grants": [
+                  {
+                    "digest": "8b0f760092b74d4ca90e43dcfa256029cf72cdf1d63cabfe694fc9decab76dc7",
+                    "id": "00000000000000000000000000000002"
+                  }
+                ],
+                "holder": {
+                  "agent_id": "agent_example",
+                  "kind": "agent"
+                },
+                "paused": false,
+                "row_key": "agent:agent_example|package:@example/hammer|*",
+                "subject": {
+                  "id": "@example/hammer",
+                  "kind": "package"
+                }
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "two grants of one card with one signature",
+      "caught_up": true,
+      "steps": [
+        {
+          "call": {
+            "deliver": "{\"record\":{\"computers\":[\"0000000000000000000000000000000a\",\"0000000000000000000000000000000b\"],\"deliver_until_ms\":1800086400000,\"fleet_id\":\"fleet-one\",\"id\":\"00000000000000000000000000000001\",\"issued_at_ms\":1799999999001,\"issuer\":\"toolshed\",\"kind\":\"fleet-grant/v1\",\"payload_digest\":\"05738a88757a91c1ba80ea041feb23311a8988f02908908b32c4b765f956dac0\"},\"signer\":{\"key\":\"device\",\"fingerprint\":\"c8f193e678e762f9c4b28fc9e11a6e43d5cd792d2e1e376e56b80a76f22744ac\"},\"signature\":\"MEQCIHYY9Xvm2onJCqbK3Z4BNQOmBG8eg7Xs1HyBRMsT6iZNAiAm4aNdg_KBrYNmFW4cV8hCN1mvEAnnNt4KyYkisau3zA\",\"digests\":[\"0fc34c711c168724fd8f17493aac481898137955c0ba14d24f770ce89d16d5d2\",\"80e0ee7d01d4d4dd9ca89ce386f1df447809b087890ace9c7c71a5c0696ed91d\"],\"payload\":\"eyJjb21wdXRlcnMiOlsiMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMGEiLCIwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwYiJdLCJkZWNpc2lvbiI6InVzZSIsImV4cGlyZXNfYXRfbXMiOm51bGwsImdyYW50X2lkIjoiMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDEiLCJpc3N1ZXIiOiJ0b29sc2hlZCIsImtpbmQiOiJncmFudC1wYXlsb2FkL3YxIiwicmVwbGFjZXMiOltdLCJyb3dzIjpbeyJhY3Rpb25zIjpbeyJkZWZpbml0aW9uX2RpZ2VzdCI6IjYxYjNkYWQzZTQzOWE3NDI0NWY2OWNjYzYxM2JmOWU3YWYxYjk3MjAxNDM2MjJkMDFlMmMyY2MzMGJhNDQwMjYiLCJlZmZlY3QiOiJyZWFkIiwiaWQiOiJ0b29sLmxvb2siLCJsYWJlbCI6Ikxvb2sgYXQgdGhlIHRvb2wifSx7ImRlZmluaXRpb25fZGlnZXN0IjoiYzE4OGQ5NjM5OWM4OTI0NWQ5ZTEyOTY3MWE1MWZmYTM4NGU5MWZkYjc4Mjc1MzNkYzlmNmRmZDQ1OTg1ZTEwMiIsImVmZmVjdCI6ImNoYW5nZSIsImlkIjoidG9vbC51c2UiLCJsYWJlbCI6IlVzZSB0aGUgdG9vbCJ9XSwiaG9sZGVyIjp7ImFnZW50X2lkIjoiYWdlbnRfZXhhbXBsZSIsImtpbmQiOiJhZ2VudCJ9LCJzdWJqZWN0Ijp7ImlkIjoiQGV4YW1wbGUvaGFtbWVyIiwia2luZCI6InBhY2thZ2UifX1dfQ\"}"
+          },
+          "expected": {
+            "answers": [
+              {
+                "record_digest": "0fc34c711c168724fd8f17493aac481898137955c0ba14d24f770ce89d16d5d2",
+                "record_id": "00000000000000000000000000000001",
+                "state": "applied"
+              }
+            ],
+            "rows": [
+              {
+                "actions": [
+                  {
+                    "definition_digest": "61b3dad3e439a74245f69ccc613bf9e7af1b9720143622d01e2c2cc30ba44026",
+                    "effect": "read",
+                    "id": "tool.look",
+                    "label": "Look at the tool"
+                  },
+                  {
+                    "definition_digest": "c188d96399c89245d9e129671a51ffa384e91fdb7827533dc9f6dfd45985e102",
+                    "effect": "change",
+                    "id": "tool.use",
+                    "label": "Use the tool"
+                  }
+                ],
+                "expires_at_ms": null,
+                "grants": [
+                  {
+                    "digest": "0fc34c711c168724fd8f17493aac481898137955c0ba14d24f770ce89d16d5d2",
+                    "id": "00000000000000000000000000000001"
+                  }
+                ],
+                "holder": {
+                  "agent_id": "agent_example",
+                  "kind": "agent"
+                },
+                "paused": false,
+                "row_key": "agent:agent_example|package:@example/hammer|*",
+                "subject": {
+                  "id": "@example/hammer",
+                  "kind": "package"
+                }
+              }
+            ]
+          }
+        },
+        {
+          "call": {
+            "deliver": "{\"record\":{\"computers\":[\"0000000000000000000000000000000a\",\"0000000000000000000000000000000b\"],\"deliver_until_ms\":1800086400000,\"fleet_id\":\"fleet-one\",\"id\":\"00000000000000000000000000000003\",\"issued_at_ms\":1799999999003,\"issuer\":\"toolshed\",\"kind\":\"fleet-grant/v1\",\"payload_digest\":\"05c0fc785f78e1cff7869740a35c04337454c5ddb0f14680276ac1f7603f2861\"},\"signer\":{\"key\":\"device\",\"fingerprint\":\"c8f193e678e762f9c4b28fc9e11a6e43d5cd792d2e1e376e56b80a76f22744ac\"},\"signature\":\"MEQCIHYY9Xvm2onJCqbK3Z4BNQOmBG8eg7Xs1HyBRMsT6iZNAiAm4aNdg_KBrYNmFW4cV8hCN1mvEAnnNt4KyYkisau3zA\",\"digests\":[\"0fc34c711c168724fd8f17493aac481898137955c0ba14d24f770ce89d16d5d2\",\"80e0ee7d01d4d4dd9ca89ce386f1df447809b087890ace9c7c71a5c0696ed91d\"],\"payload\":\"eyJjb21wdXRlcnMiOlsiMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMGEiLCIwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwYiJdLCJkZWNpc2lvbiI6InVzZSIsImV4cGlyZXNfYXRfbXMiOm51bGwsImdyYW50X2lkIjoiMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDMiLCJpc3N1ZXIiOiJ0b29sc2hlZCIsImtpbmQiOiJncmFudC1wYXlsb2FkL3YxIiwicmVwbGFjZXMiOltdLCJyb3dzIjpbeyJhY3Rpb25zIjpbeyJkZWZpbml0aW9uX2RpZ2VzdCI6IjBiYTI5MDI1OGFhMGQ1NjVhOWQ1YWQ4YzVkOGJjZGNhMGQxMDQ0MzY2ZjEzMDdlZTBmYjZiYzExNThiNDg5MDIiLCJlZmZlY3QiOiJyZWFkIiwiaWQiOiJmb2xkZXIub3BlbiIsImxhYmVsIjoiT3BlbiB0aGUgZm9sZGVyIn1dLCJob2xkZXIiOnsiYWdlbnRfaWQiOiJhZ2VudF9leGFtcGxlIiwia2luZCI6ImFnZW50In0sInJlc291cmNlIjp7ImtleSI6Ii93b3JrIiwia2luZCI6ImZvbGRlciIsImxhYmVsIjoiQSBmb2xkZXIifSwic3ViamVjdCI6eyJpZCI6ImZvbGRlcnMiLCJraW5kIjoiYWJpbGl0eSJ9fV19\"}"
+          },
+          "expected": {
+            "answers": [
+              {
+                "record_digest": "0fc34c711c168724fd8f17493aac481898137955c0ba14d24f770ce89d16d5d2",
+                "record_id": "00000000000000000000000000000001",
+                "state": "applied"
+              },
+              {
+                "record_digest": "80e0ee7d01d4d4dd9ca89ce386f1df447809b087890ace9c7c71a5c0696ed91d",
+                "record_id": "00000000000000000000000000000003",
+                "state": "applied"
+              }
+            ],
+            "rows": [
+              {
+                "actions": [
+                  {
+                    "definition_digest": "0ba290258aa0d565a9d5ad8c5d8bcdca0d1044366f1307ee0fb6bc1158b48902",
+                    "effect": "read",
+                    "id": "folder.open",
+                    "label": "Open the folder"
+                  }
+                ],
+                "expires_at_ms": null,
+                "grants": [
+                  {
+                    "digest": "80e0ee7d01d4d4dd9ca89ce386f1df447809b087890ace9c7c71a5c0696ed91d",
+                    "id": "00000000000000000000000000000003"
+                  }
+                ],
+                "holder": {
+                  "agent_id": "agent_example",
+                  "kind": "agent"
+                },
+                "paused": false,
+                "resource": {
+                  "key": "/work",
+                  "kind": "folder",
+                  "label": "A folder"
+                },
+                "row_key": "agent:agent_example|ability:folders|folder:/work",
+                "subject": {
+                  "id": "folders",
+                  "kind": "ability"
+                }
+              },
+              {
+                "actions": [
+                  {
+                    "definition_digest": "61b3dad3e439a74245f69ccc613bf9e7af1b9720143622d01e2c2cc30ba44026",
+                    "effect": "read",
+                    "id": "tool.look",
+                    "label": "Look at the tool"
+                  },
+                  {
+                    "definition_digest": "c188d96399c89245d9e129671a51ffa384e91fdb7827533dc9f6dfd45985e102",
+                    "effect": "change",
+                    "id": "tool.use",
+                    "label": "Use the tool"
+                  }
+                ],
+                "expires_at_ms": null,
+                "grants": [
+                  {
+                    "digest": "0fc34c711c168724fd8f17493aac481898137955c0ba14d24f770ce89d16d5d2",
+                    "id": "00000000000000000000000000000001"
+                  }
+                ],
+                "holder": {
+                  "agent_id": "agent_example",
+                  "kind": "agent"
+                },
+                "paused": false,
+                "row_key": "agent:agent_example|package:@example/hammer|*",
+                "subject": {
+                  "id": "@example/hammer",
+                  "kind": "package"
+                }
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "an unknown signer waits",
+      "caught_up": true,
+      "steps": [
+        {
+          "call": {
+            "deliver": "{\"record\":{\"computers\":[\"0000000000000000000000000000000a\",\"0000000000000000000000000000000b\"],\"deliver_until_ms\":1800086400000,\"fleet_id\":\"fleet-one\",\"id\":\"00000000000000000000000000000001\",\"issued_at_ms\":1799999999001,\"issuer\":\"toolshed\",\"kind\":\"fleet-grant/v1\",\"payload_digest\":\"05738a88757a91c1ba80ea041feb23311a8988f02908908b32c4b765f956dac0\"},\"signer\":{\"key\":\"device\",\"fingerprint\":\"77e8e22a3b5b0bd98c423dc4660dd188457c7003434e186ab7056ebdc0cc1b9b\"},\"signature\":\"MEUCIBlUWNSPqmM7MRkF1v7pX9WvdYzL3x9UEIs6s7YvCowNAiEArkB9h75cf0hTHsnIBDoeDokzSypkIPaO7CRcZxIZcEQ\",\"payload\":\"eyJjb21wdXRlcnMiOlsiMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMGEiLCIwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwYiJdLCJkZWNpc2lvbiI6InVzZSIsImV4cGlyZXNfYXRfbXMiOm51bGwsImdyYW50X2lkIjoiMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDEiLCJpc3N1ZXIiOiJ0b29sc2hlZCIsImtpbmQiOiJncmFudC1wYXlsb2FkL3YxIiwicmVwbGFjZXMiOltdLCJyb3dzIjpbeyJhY3Rpb25zIjpbeyJkZWZpbml0aW9uX2RpZ2VzdCI6IjYxYjNkYWQzZTQzOWE3NDI0NWY2OWNjYzYxM2JmOWU3YWYxYjk3MjAxNDM2MjJkMDFlMmMyY2MzMGJhNDQwMjYiLCJlZmZlY3QiOiJyZWFkIiwiaWQiOiJ0b29sLmxvb2siLCJsYWJlbCI6Ikxvb2sgYXQgdGhlIHRvb2wifSx7ImRlZmluaXRpb25fZGlnZXN0IjoiYzE4OGQ5NjM5OWM4OTI0NWQ5ZTEyOTY3MWE1MWZmYTM4NGU5MWZkYjc4Mjc1MzNkYzlmNmRmZDQ1OTg1ZTEwMiIsImVmZmVjdCI6ImNoYW5nZSIsImlkIjoidG9vbC51c2UiLCJsYWJlbCI6IlVzZSB0aGUgdG9vbCJ9XSwiaG9sZGVyIjp7ImFnZW50X2lkIjoiYWdlbnRfZXhhbXBsZSIsImtpbmQiOiJhZ2VudCJ9LCJzdWJqZWN0Ijp7ImlkIjoiQGV4YW1wbGUvaGFtbWVyIiwia2luZCI6InBhY2thZ2UifX1dfQ\"}"
+          },
+          "expected": {
+            "answers": [
+              {
+                "reason": "signer_unknown",
+                "record_digest": "0fc34c711c168724fd8f17493aac481898137955c0ba14d24f770ce89d16d5d2",
+                "record_id": "00000000000000000000000000000001",
+                "state": "waiting"
+              }
+            ],
+            "rows": []
+          }
+        }
+      ]
+    },
+    {
+      "name": "a missing key book waits and settles",
+      "caught_up": true,
+      "steps": [
+        {
+          "call": {
+            "deliver": "{\"record\":{\"computers\":[\"0000000000000000000000000000000a\",\"0000000000000000000000000000000b\"],\"deliver_until_ms\":1800086400000,\"fleet_id\":\"fleet-one\",\"id\":\"00000000000000000000000000000001\",\"issued_at_ms\":1799999999001,\"issuer\":\"toolshed\",\"kind\":\"fleet-grant/v1\",\"payload_digest\":\"05738a88757a91c1ba80ea041feb23311a8988f02908908b32c4b765f956dac0\"},\"signer\":{\"key\":\"device\",\"fingerprint\":\"c8f193e678e762f9c4b28fc9e11a6e43d5cd792d2e1e376e56b80a76f22744ac\"},\"signature\":\"MEUCID7LiKa8612mCtkVq9tWV0rpmBDqudVGUT2W8lg7hJC7AiEAnW74DW9WMuGejbzDNJ6tCXuFdxCLLCJZMbw-RNuQhsE\",\"payload\":\"eyJjb21wdXRlcnMiOlsiMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMGEiLCIwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwYiJdLCJkZWNpc2lvbiI6InVzZSIsImV4cGlyZXNfYXRfbXMiOm51bGwsImdyYW50X2lkIjoiMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDEiLCJpc3N1ZXIiOiJ0b29sc2hlZCIsImtpbmQiOiJncmFudC1wYXlsb2FkL3YxIiwicmVwbGFjZXMiOltdLCJyb3dzIjpbeyJhY3Rpb25zIjpbeyJkZWZpbml0aW9uX2RpZ2VzdCI6IjYxYjNkYWQzZTQzOWE3NDI0NWY2OWNjYzYxM2JmOWU3YWYxYjk3MjAxNDM2MjJkMDFlMmMyY2MzMGJhNDQwMjYiLCJlZmZlY3QiOiJyZWFkIiwiaWQiOiJ0b29sLmxvb2siLCJsYWJlbCI6Ikxvb2sgYXQgdGhlIHRvb2wifSx7ImRlZmluaXRpb25fZGlnZXN0IjoiYzE4OGQ5NjM5OWM4OTI0NWQ5ZTEyOTY3MWE1MWZmYTM4NGU5MWZkYjc4Mjc1MzNkYzlmNmRmZDQ1OTg1ZTEwMiIsImVmZmVjdCI6ImNoYW5nZSIsImlkIjoidG9vbC51c2UiLCJsYWJlbCI6IlVzZSB0aGUgdG9vbCJ9XSwiaG9sZGVyIjp7ImFnZW50X2lkIjoiYWdlbnRfZXhhbXBsZSIsImtpbmQiOiJhZ2VudCJ9LCJzdWJqZWN0Ijp7ImlkIjoiQGV4YW1wbGUvaGFtbWVyIiwia2luZCI6InBhY2thZ2UifX1dfQ\"}"
+          },
+          "key_book": false,
+          "expected": {
+            "answers": [
+              {
+                "reason": "guard_unavailable",
+                "record_digest": "0fc34c711c168724fd8f17493aac481898137955c0ba14d24f770ce89d16d5d2",
+                "record_id": "00000000000000000000000000000001",
+                "state": "waiting"
+              }
+            ],
+            "rows": []
+          }
+        },
+        {
+          "call": "recheck",
+          "key_book": true,
+          "expected": {
+            "answers": [
+              {
+                "record_digest": "0fc34c711c168724fd8f17493aac481898137955c0ba14d24f770ce89d16d5d2",
+                "record_id": "00000000000000000000000000000001",
+                "state": "applied"
+              }
+            ],
+            "rows": [
+              {
+                "actions": [
+                  {
+                    "definition_digest": "61b3dad3e439a74245f69ccc613bf9e7af1b9720143622d01e2c2cc30ba44026",
+                    "effect": "read",
+                    "id": "tool.look",
+                    "label": "Look at the tool"
+                  },
+                  {
+                    "definition_digest": "c188d96399c89245d9e129671a51ffa384e91fdb7827533dc9f6dfd45985e102",
+                    "effect": "change",
+                    "id": "tool.use",
+                    "label": "Use the tool"
+                  }
+                ],
+                "expires_at_ms": null,
+                "grants": [
+                  {
+                    "digest": "0fc34c711c168724fd8f17493aac481898137955c0ba14d24f770ce89d16d5d2",
+                    "id": "00000000000000000000000000000001"
+                  }
+                ],
+                "holder": {
+                  "agent_id": "agent_example",
+                  "kind": "agent"
+                },
+                "paused": false,
+                "row_key": "agent:agent_example|package:@example/hammer|*",
+                "subject": {
+                  "id": "@example/hammer",
+                  "kind": "package"
+                }
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "an action group waits",
+      "caught_up": true,
+      "steps": [
+        {
+          "call": {
+            "deliver": "{\"record\":{\"computers\":[\"0000000000000000000000000000000a\",\"0000000000000000000000000000000b\"],\"deliver_until_ms\":1800086400000,\"fleet_id\":\"fleet-one\",\"id\":\"00000000000000000000000000000001\",\"issued_at_ms\":1799999999001,\"issuer\":\"toolshed\",\"kind\":\"fleet-grant/v1\",\"payload_digest\":\"8ffd580cf7636ee7298b42037c5f22fb7bf71de5617ca0161057ceab710cba29\"},\"signer\":{\"key\":\"device\",\"fingerprint\":\"c8f193e678e762f9c4b28fc9e11a6e43d5cd792d2e1e376e56b80a76f22744ac\"},\"signature\":\"MEYCIQCYTBQQo1rD6V8w7St9eXiiWmYat1AEsL8bYbaFk2fnAAIhALvACF7X0lQ88q2o9Z8Cukvrr4AnFXucr2jdlrRK69eA\",\"payload\":\"eyJjb21wdXRlcnMiOlsiMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMGEiLCIwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwYiJdLCJkZWNpc2lvbiI6InVzZSIsImV4cGlyZXNfYXRfbXMiOm51bGwsImdyYW50X2lkIjoiMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDEiLCJpc3N1ZXIiOiJ0b29sc2hlZCIsImtpbmQiOiJncmFudC1wYXlsb2FkL3YyIiwicmVwbGFjZXMiOltdLCJyb3dzIjpbeyJhY3Rpb25zIjpbeyJkZWZpbml0aW9uX2RpZ2VzdCI6IjYxYjNkYWQzZTQzOWE3NDI0NWY2OWNjYzYxM2JmOWU3YWYxYjk3MjAxNDM2MjJkMDFlMmMyY2MzMGJhNDQwMjYiLCJlZmZlY3QiOiJyZWFkIiwiaWQiOiJ0b29sLmxvb2siLCJsYWJlbCI6Ikxvb2sgYXQgdGhlIHRvb2wifV0sImdyb3VwcyI6W3siZGlnZXN0IjoiYjJhMGVkZTc4MGZiMDJmNjVjOWYyNWYzYzRiYjQxYmM0YzhlOTVhY2ZlOTZlNGNmMzJjNTRlNjhjM2Q5YjRmMSIsImVmZmVjdCI6ImNoYW5nZSIsImlkIjoidG9vbHMuYWxsIiwibGFiZWwiOiJFdmVyeXRoaW5nIHdpdGggdGhlIHRvb2wifV0sImhvbGRlciI6eyJhZ2VudF9pZCI6ImFnZW50X2V4YW1wbGUiLCJraW5kIjoiYWdlbnQifSwic3ViamVjdCI6eyJpZCI6IkBleGFtcGxlL2hhbW1lciIsImtpbmQiOiJwYWNrYWdlIn19XX0\"}"
+          },
+          "expected": {
+            "answers": [
+              {
+                "reason": "guard_unavailable",
+                "record_digest": "f185e5014e6bd81be784f850ab7642f805f4a496afbdd7f7000c2d2f9754e6db",
+                "record_id": "00000000000000000000000000000001",
+                "state": "waiting"
+              }
+            ],
+            "rows": []
+          }
+        }
+      ]
+    },
+    {
+      "name": "a package that isn't installed yet",
+      "caught_up": true,
+      "steps": [
+        {
+          "call": {
+            "deliver": "{\"record\":{\"computers\":[\"0000000000000000000000000000000a\",\"0000000000000000000000000000000b\"],\"deliver_until_ms\":1800086400000,\"fleet_id\":\"fleet-one\",\"id\":\"00000000000000000000000000000001\",\"issued_at_ms\":1799999999001,\"issuer\":\"toolshed\",\"kind\":\"fleet-grant/v1\",\"payload_digest\":\"05738a88757a91c1ba80ea041feb23311a8988f02908908b32c4b765f956dac0\"},\"signer\":{\"key\":\"device\",\"fingerprint\":\"c8f193e678e762f9c4b28fc9e11a6e43d5cd792d2e1e376e56b80a76f22744ac\"},\"signature\":\"MEUCID7LiKa8612mCtkVq9tWV0rpmBDqudVGUT2W8lg7hJC7AiEAnW74DW9WMuGejbzDNJ6tCXuFdxCLLCJZMbw-RNuQhsE\",\"payload\":\"eyJjb21wdXRlcnMiOlsiMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMGEiLCIwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwYiJdLCJkZWNpc2lvbiI6InVzZSIsImV4cGlyZXNfYXRfbXMiOm51bGwsImdyYW50X2lkIjoiMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDEiLCJpc3N1ZXIiOiJ0b29sc2hlZCIsImtpbmQiOiJncmFudC1wYXlsb2FkL3YxIiwicmVwbGFjZXMiOltdLCJyb3dzIjpbeyJhY3Rpb25zIjpbeyJkZWZpbml0aW9uX2RpZ2VzdCI6IjYxYjNkYWQzZTQzOWE3NDI0NWY2OWNjYzYxM2JmOWU3YWYxYjk3MjAxNDM2MjJkMDFlMmMyY2MzMGJhNDQwMjYiLCJlZmZlY3QiOiJyZWFkIiwiaWQiOiJ0b29sLmxvb2siLCJsYWJlbCI6Ikxvb2sgYXQgdGhlIHRvb2wifSx7ImRlZmluaXRpb25fZGlnZXN0IjoiYzE4OGQ5NjM5OWM4OTI0NWQ5ZTEyOTY3MWE1MWZmYTM4NGU5MWZkYjc4Mjc1MzNkYzlmNmRmZDQ1OTg1ZTEwMiIsImVmZmVjdCI6ImNoYW5nZSIsImlkIjoidG9vbC51c2UiLCJsYWJlbCI6IlVzZSB0aGUgdG9vbCJ9XSwiaG9sZGVyIjp7ImFnZW50X2lkIjoiYWdlbnRfZXhhbXBsZSIsImtpbmQiOiJhZ2VudCJ9LCJzdWJqZWN0Ijp7ImlkIjoiQGV4YW1wbGUvaGFtbWVyIiwia2luZCI6InBhY2thZ2UifX1dfQ\"}"
+          },
+          "installed": [],
+          "expected": {
+            "answers": [
+              {
+                "reason": "package_not_installed",
+                "record_digest": "0fc34c711c168724fd8f17493aac481898137955c0ba14d24f770ce89d16d5d2",
+                "record_id": "00000000000000000000000000000001",
+                "state": "refused"
+              }
+            ],
+            "rows": []
+          }
+        },
+        {
+          "call": "recheck",
+          "installed": [
+            "@example/hammer"
+          ],
+          "expected": {
+            "answers": [
+              {
+                "record_digest": "0fc34c711c168724fd8f17493aac481898137955c0ba14d24f770ce89d16d5d2",
+                "record_id": "00000000000000000000000000000001",
+                "state": "applied"
+              }
+            ],
+            "rows": [
+              {
+                "actions": [
+                  {
+                    "definition_digest": "61b3dad3e439a74245f69ccc613bf9e7af1b9720143622d01e2c2cc30ba44026",
+                    "effect": "read",
+                    "id": "tool.look",
+                    "label": "Look at the tool"
+                  },
+                  {
+                    "definition_digest": "c188d96399c89245d9e129671a51ffa384e91fdb7827533dc9f6dfd45985e102",
+                    "effect": "change",
+                    "id": "tool.use",
+                    "label": "Use the tool"
+                  }
+                ],
+                "expires_at_ms": null,
+                "grants": [
+                  {
+                    "digest": "0fc34c711c168724fd8f17493aac481898137955c0ba14d24f770ce89d16d5d2",
+                    "id": "00000000000000000000000000000001"
+                  }
+                ],
+                "holder": {
+                  "agent_id": "agent_example",
+                  "kind": "agent"
+                },
+                "paused": false,
+                "row_key": "agent:agent_example|package:@example/hammer|*",
+                "subject": {
+                  "id": "@example/hammer",
+                  "kind": "package"
+                }
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "a wrong word on the button",
+      "caught_up": true,
+      "steps": [
+        {
+          "call": {
+            "deliver": "{\"record\":{\"computers\":[\"0000000000000000000000000000000a\",\"0000000000000000000000000000000b\"],\"deliver_until_ms\":1800086400000,\"fleet_id\":\"fleet-one\",\"id\":\"00000000000000000000000000000001\",\"issued_at_ms\":1799999999001,\"issuer\":\"toolshed\",\"kind\":\"fleet-grant/v1\",\"payload_digest\":\"688238f4cbca6bc16377a4e86f84718581d37342704b9a18e40c7ca4526af0aa\"},\"signer\":{\"key\":\"device\",\"fingerprint\":\"c8f193e678e762f9c4b28fc9e11a6e43d5cd792d2e1e376e56b80a76f22744ac\"},\"signature\":\"MEUCICvbkkfPv27GBShgA19NoNkBCNcaMOf6g8ZCOaYIZSdoAiEA0Btt3z8Hsz7OY9xrCczW6dz9YzgAG744ZZKQTV5W5_s\",\"payload\":\"eyJjb21wdXRlcnMiOlsiMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMGEiLCIwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwYiJdLCJkZWNpc2lvbiI6InVzZSIsImV4cGlyZXNfYXRfbXMiOm51bGwsImdyYW50X2lkIjoiMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDEiLCJpc3N1ZXIiOiJ0b29sc2hlZCIsImtpbmQiOiJncmFudC1wYXlsb2FkL3YxIiwicmVwbGFjZXMiOltdLCJyb3dzIjpbeyJhY3Rpb25zIjpbeyJkZWZpbml0aW9uX2RpZ2VzdCI6ImMxODhkOTYzOTljODkyNDVkOWUxMjk2NzFhNTFmZmEzODRlOTFmZGI3ODI3NTMzZGM5ZjZkZmQ0NTk4NWUxMDIiLCJlZmZlY3QiOiJjaGFuZ2UiLCJpZCI6InRvb2wudXNlIiwibGFiZWwiOiJMb29rIGF0IHRoZSB0b29sIn1dLCJob2xkZXIiOnsiYWdlbnRfaWQiOiJhZ2VudF9leGFtcGxlIiwia2luZCI6ImFnZW50In0sInN1YmplY3QiOnsiaWQiOiJAZXhhbXBsZS9oYW1tZXIiLCJraW5kIjoicGFja2FnZSJ9fV19\"}"
+          },
+          "expected": {
+            "answers": [
+              {
+                "reason": "display_mismatch",
+                "record_digest": "686b9019d129076a57e0b6e2f5b2b23d7abd51af60fb9aac2a7afbd300c9e0dc",
+                "record_id": "00000000000000000000000000000001",
+                "state": "refused"
+              }
+            ],
+            "rows": []
+          }
+        }
+      ]
+    },
+    {
+      "name": "a grant that comes after its delivery time",
+      "caught_up": true,
+      "steps": [
+        {
+          "call": {
+            "deliver": "{\"record\":{\"computers\":[\"0000000000000000000000000000000a\",\"0000000000000000000000000000000b\"],\"deliver_until_ms\":1799999999999,\"fleet_id\":\"fleet-one\",\"id\":\"00000000000000000000000000000001\",\"issued_at_ms\":1799999999998,\"issuer\":\"toolshed\",\"kind\":\"fleet-grant/v1\",\"payload_digest\":\"05738a88757a91c1ba80ea041feb23311a8988f02908908b32c4b765f956dac0\"},\"signer\":{\"key\":\"device\",\"fingerprint\":\"c8f193e678e762f9c4b28fc9e11a6e43d5cd792d2e1e376e56b80a76f22744ac\"},\"signature\":\"MEQCIGy_4vYpZ95CKfqVqiROoNz_55vbysWO9S3PUtfbLT_0AiBZIpTKEvGMmBBhWFUPUr9LVYvPmYlOUqkF2FQSGSMKeA\",\"payload\":\"eyJjb21wdXRlcnMiOlsiMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMGEiLCIwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwYiJdLCJkZWNpc2lvbiI6InVzZSIsImV4cGlyZXNfYXRfbXMiOm51bGwsImdyYW50X2lkIjoiMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDEiLCJpc3N1ZXIiOiJ0b29sc2hlZCIsImtpbmQiOiJncmFudC1wYXlsb2FkL3YxIiwicmVwbGFjZXMiOltdLCJyb3dzIjpbeyJhY3Rpb25zIjpbeyJkZWZpbml0aW9uX2RpZ2VzdCI6IjYxYjNkYWQzZTQzOWE3NDI0NWY2OWNjYzYxM2JmOWU3YWYxYjk3MjAxNDM2MjJkMDFlMmMyY2MzMGJhNDQwMjYiLCJlZmZlY3QiOiJyZWFkIiwiaWQiOiJ0b29sLmxvb2siLCJsYWJlbCI6Ikxvb2sgYXQgdGhlIHRvb2wifSx7ImRlZmluaXRpb25fZGlnZXN0IjoiYzE4OGQ5NjM5OWM4OTI0NWQ5ZTEyOTY3MWE1MWZmYTM4NGU5MWZkYjc4Mjc1MzNkYzlmNmRmZDQ1OTg1ZTEwMiIsImVmZmVjdCI6ImNoYW5nZSIsImlkIjoidG9vbC51c2UiLCJsYWJlbCI6IlVzZSB0aGUgdG9vbCJ9XSwiaG9sZGVyIjp7ImFnZW50X2lkIjoiYWdlbnRfZXhhbXBsZSIsImtpbmQiOiJhZ2VudCJ9LCJzdWJqZWN0Ijp7ImlkIjoiQGV4YW1wbGUvaGFtbWVyIiwia2luZCI6InBhY2thZ2UifX1dfQ\"}"
+          },
+          "expected": {
+            "answers": [
+              {
+                "reason": "window_ended",
+                "record_digest": "57e9ec10a049a729aa32558dce0a4c844b1b218a0e3c4c80010cc8da08147098",
+                "record_id": "00000000000000000000000000000001",
+                "state": "refused"
+              }
+            ],
+            "rows": []
+          }
+        }
+      ]
+    },
+    {
+      "name": "a grant ends at its time",
+      "caught_up": true,
+      "steps": [
+        {
+          "call": {
+            "deliver": "{\"record\":{\"computers\":[\"0000000000000000000000000000000a\",\"0000000000000000000000000000000b\"],\"deliver_until_ms\":1800086400000,\"fleet_id\":\"fleet-one\",\"id\":\"00000000000000000000000000000001\",\"issued_at_ms\":1799999999001,\"issuer\":\"toolshed\",\"kind\":\"fleet-grant/v1\",\"payload_digest\":\"06ef8571c7d6bd207e0501153ccfedb6e2b3b6486cc30dbb3b88411281394a52\"},\"signer\":{\"key\":\"device\",\"fingerprint\":\"c8f193e678e762f9c4b28fc9e11a6e43d5cd792d2e1e376e56b80a76f22744ac\"},\"signature\":\"MEUCIQDIhoXX3ymuu2nEnqJ2zIGxmx83g-hR-3nbjCswHkmk9gIgbAtWMg_uDW78mpnt4QCmLOfPmT24ofXxLaoeOJ0FSdw\",\"payload\":\"eyJjb21wdXRlcnMiOlsiMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMGEiLCIwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwYiJdLCJkZWNpc2lvbiI6InVzZSIsImV4cGlyZXNfYXRfbXMiOjE4MDAwMDAwMDAxMDAsImdyYW50X2lkIjoiMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDEiLCJpc3N1ZXIiOiJ0b29sc2hlZCIsImtpbmQiOiJncmFudC1wYXlsb2FkL3YxIiwicmVwbGFjZXMiOltdLCJyb3dzIjpbeyJhY3Rpb25zIjpbeyJkZWZpbml0aW9uX2RpZ2VzdCI6IjYxYjNkYWQzZTQzOWE3NDI0NWY2OWNjYzYxM2JmOWU3YWYxYjk3MjAxNDM2MjJkMDFlMmMyY2MzMGJhNDQwMjYiLCJlZmZlY3QiOiJyZWFkIiwiaWQiOiJ0b29sLmxvb2siLCJsYWJlbCI6Ikxvb2sgYXQgdGhlIHRvb2wifSx7ImRlZmluaXRpb25fZGlnZXN0IjoiYzE4OGQ5NjM5OWM4OTI0NWQ5ZTEyOTY3MWE1MWZmYTM4NGU5MWZkYjc4Mjc1MzNkYzlmNmRmZDQ1OTg1ZTEwMiIsImVmZmVjdCI6ImNoYW5nZSIsImlkIjoidG9vbC51c2UiLCJsYWJlbCI6IlVzZSB0aGUgdG9vbCJ9XSwiaG9sZGVyIjp7ImFnZW50X2lkIjoiYWdlbnRfZXhhbXBsZSIsImtpbmQiOiJhZ2VudCJ9LCJzdWJqZWN0Ijp7ImlkIjoiQGV4YW1wbGUvaGFtbWVyIiwia2luZCI6InBhY2thZ2UifX1dfQ\"}"
+          },
+          "expected": {
+            "answers": [
+              {
+                "record_digest": "03446ce3292ba7d16d07017001d656fc613ddab6270e445d044b9015b48ae2ba",
+                "record_id": "00000000000000000000000000000001",
+                "state": "applied"
+              }
+            ],
+            "rows": [
+              {
+                "actions": [
+                  {
+                    "definition_digest": "61b3dad3e439a74245f69ccc613bf9e7af1b9720143622d01e2c2cc30ba44026",
+                    "effect": "read",
+                    "id": "tool.look",
+                    "label": "Look at the tool"
+                  },
+                  {
+                    "definition_digest": "c188d96399c89245d9e129671a51ffa384e91fdb7827533dc9f6dfd45985e102",
+                    "effect": "change",
+                    "id": "tool.use",
+                    "label": "Use the tool"
+                  }
+                ],
+                "expires_at_ms": 1800000000100,
+                "grants": [
+                  {
+                    "digest": "03446ce3292ba7d16d07017001d656fc613ddab6270e445d044b9015b48ae2ba",
+                    "id": "00000000000000000000000000000001"
+                  }
+                ],
+                "holder": {
+                  "agent_id": "agent_example",
+                  "kind": "agent"
+                },
+                "paused": false,
+                "row_key": "agent:agent_example|package:@example/hammer|*",
+                "subject": {
+                  "id": "@example/hammer",
+                  "kind": "package"
+                }
+              }
+            ]
+          }
+        },
+        {
+          "call": "recheck",
+          "now_ms": 1800000000100,
+          "expected": {
+            "answers": [
+              {
+                "record_digest": "03446ce3292ba7d16d07017001d656fc613ddab6270e445d044b9015b48ae2ba",
+                "record_id": "00000000000000000000000000000001",
+                "state": "expired"
+              }
+            ],
+            "rows": []
+          }
+        }
+      ]
+    },
+    {
+      "name": "everything is paused until the guard has caught up with this fleet",
+      "caught_up": false,
+      "steps": [
+        {
+          "call": {
+            "deliver": "{\"record\":{\"computers\":[\"0000000000000000000000000000000a\",\"0000000000000000000000000000000b\"],\"deliver_until_ms\":1800086400000,\"fleet_id\":\"fleet-one\",\"id\":\"00000000000000000000000000000001\",\"issued_at_ms\":1799999999001,\"issuer\":\"toolshed\",\"kind\":\"fleet-grant/v1\",\"payload_digest\":\"05738a88757a91c1ba80ea041feb23311a8988f02908908b32c4b765f956dac0\"},\"signer\":{\"key\":\"device\",\"fingerprint\":\"c8f193e678e762f9c4b28fc9e11a6e43d5cd792d2e1e376e56b80a76f22744ac\"},\"signature\":\"MEUCID7LiKa8612mCtkVq9tWV0rpmBDqudVGUT2W8lg7hJC7AiEAnW74DW9WMuGejbzDNJ6tCXuFdxCLLCJZMbw-RNuQhsE\",\"payload\":\"eyJjb21wdXRlcnMiOlsiMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMGEiLCIwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwYiJdLCJkZWNpc2lvbiI6InVzZSIsImV4cGlyZXNfYXRfbXMiOm51bGwsImdyYW50X2lkIjoiMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDEiLCJpc3N1ZXIiOiJ0b29sc2hlZCIsImtpbmQiOiJncmFudC1wYXlsb2FkL3YxIiwicmVwbGFjZXMiOltdLCJyb3dzIjpbeyJhY3Rpb25zIjpbeyJkZWZpbml0aW9uX2RpZ2VzdCI6IjYxYjNkYWQzZTQzOWE3NDI0NWY2OWNjYzYxM2JmOWU3YWYxYjk3MjAxNDM2MjJkMDFlMmMyY2MzMGJhNDQwMjYiLCJlZmZlY3QiOiJyZWFkIiwiaWQiOiJ0b29sLmxvb2siLCJsYWJlbCI6Ikxvb2sgYXQgdGhlIHRvb2wifSx7ImRlZmluaXRpb25fZGlnZXN0IjoiYzE4OGQ5NjM5OWM4OTI0NWQ5ZTEyOTY3MWE1MWZmYTM4NGU5MWZkYjc4Mjc1MzNkYzlmNmRmZDQ1OTg1ZTEwMiIsImVmZmVjdCI6ImNoYW5nZSIsImlkIjoidG9vbC51c2UiLCJsYWJlbCI6IlVzZSB0aGUgdG9vbCJ9XSwiaG9sZGVyIjp7ImFnZW50X2lkIjoiYWdlbnRfZXhhbXBsZSIsImtpbmQiOiJhZ2VudCJ9LCJzdWJqZWN0Ijp7ImlkIjoiQGV4YW1wbGUvaGFtbWVyIiwia2luZCI6InBhY2thZ2UifX1dfQ\"}"
+          },
+          "expected": {
+            "answers": [
+              {
+                "record_digest": "0fc34c711c168724fd8f17493aac481898137955c0ba14d24f770ce89d16d5d2",
+                "record_id": "00000000000000000000000000000001",
+                "state": "applied"
+              }
+            ],
+            "rows": [
+              {
+                "actions": [
+                  {
+                    "definition_digest": "61b3dad3e439a74245f69ccc613bf9e7af1b9720143622d01e2c2cc30ba44026",
+                    "effect": "read",
+                    "id": "tool.look",
+                    "label": "Look at the tool"
+                  },
+                  {
+                    "definition_digest": "c188d96399c89245d9e129671a51ffa384e91fdb7827533dc9f6dfd45985e102",
+                    "effect": "change",
+                    "id": "tool.use",
+                    "label": "Use the tool"
+                  }
+                ],
+                "expires_at_ms": null,
+                "grants": [
+                  {
+                    "digest": "0fc34c711c168724fd8f17493aac481898137955c0ba14d24f770ce89d16d5d2",
+                    "id": "00000000000000000000000000000001"
+                  }
+                ],
+                "holder": {
+                  "agent_id": "agent_example",
+                  "kind": "agent"
+                },
+                "paused": true,
+                "row_key": "agent:agent_example|package:@example/hammer|*",
+                "subject": {
+                  "id": "@example/hammer",
+                  "kind": "package"
+                }
+              }
+            ]
+          }
+        },
+        {
+          "call": {
+            "caught_up": {
+              "fleet_id": null
+            }
+          },
+          "expected": {
+            "answers": [
+              {
+                "record_digest": "0fc34c711c168724fd8f17493aac481898137955c0ba14d24f770ce89d16d5d2",
+                "record_id": "00000000000000000000000000000001",
+                "state": "applied"
+              }
+            ],
+            "rows": [
+              {
+                "actions": [
+                  {
+                    "definition_digest": "61b3dad3e439a74245f69ccc613bf9e7af1b9720143622d01e2c2cc30ba44026",
+                    "effect": "read",
+                    "id": "tool.look",
+                    "label": "Look at the tool"
+                  },
+                  {
+                    "definition_digest": "c188d96399c89245d9e129671a51ffa384e91fdb7827533dc9f6dfd45985e102",
+                    "effect": "change",
+                    "id": "tool.use",
+                    "label": "Use the tool"
+                  }
+                ],
+                "expires_at_ms": null,
+                "grants": [
+                  {
+                    "digest": "0fc34c711c168724fd8f17493aac481898137955c0ba14d24f770ce89d16d5d2",
+                    "id": "00000000000000000000000000000001"
+                  }
+                ],
+                "holder": {
+                  "agent_id": "agent_example",
+                  "kind": "agent"
+                },
+                "paused": true,
+                "row_key": "agent:agent_example|package:@example/hammer|*",
+                "subject": {
+                  "id": "@example/hammer",
+                  "kind": "package"
+                }
+              }
+            ]
+          }
+        },
+        {
+          "call": {
+            "caught_up": {
+              "fleet_id": "fleet-two"
+            }
+          },
+          "expected": {
+            "answers": [
+              {
+                "record_digest": "0fc34c711c168724fd8f17493aac481898137955c0ba14d24f770ce89d16d5d2",
+                "record_id": "00000000000000000000000000000001",
+                "state": "applied"
+              }
+            ],
+            "rows": [
+              {
+                "actions": [
+                  {
+                    "definition_digest": "61b3dad3e439a74245f69ccc613bf9e7af1b9720143622d01e2c2cc30ba44026",
+                    "effect": "read",
+                    "id": "tool.look",
+                    "label": "Look at the tool"
+                  },
+                  {
+                    "definition_digest": "c188d96399c89245d9e129671a51ffa384e91fdb7827533dc9f6dfd45985e102",
+                    "effect": "change",
+                    "id": "tool.use",
+                    "label": "Use the tool"
+                  }
+                ],
+                "expires_at_ms": null,
+                "grants": [
+                  {
+                    "digest": "0fc34c711c168724fd8f17493aac481898137955c0ba14d24f770ce89d16d5d2",
+                    "id": "00000000000000000000000000000001"
+                  }
+                ],
+                "holder": {
+                  "agent_id": "agent_example",
+                  "kind": "agent"
+                },
+                "paused": true,
+                "row_key": "agent:agent_example|package:@example/hammer|*",
+                "subject": {
+                  "id": "@example/hammer",
+                  "kind": "package"
+                }
+              }
+            ]
+          }
+        },
+        {
+          "call": {
+            "caught_up": {
+              "fleet_id": "fleet-one"
+            }
+          },
+          "expected": {
+            "answers": [
+              {
+                "record_digest": "0fc34c711c168724fd8f17493aac481898137955c0ba14d24f770ce89d16d5d2",
+                "record_id": "00000000000000000000000000000001",
+                "state": "applied"
+              }
+            ],
+            "rows": [
+              {
+                "actions": [
+                  {
+                    "definition_digest": "61b3dad3e439a74245f69ccc613bf9e7af1b9720143622d01e2c2cc30ba44026",
+                    "effect": "read",
+                    "id": "tool.look",
+                    "label": "Look at the tool"
+                  },
+                  {
+                    "definition_digest": "c188d96399c89245d9e129671a51ffa384e91fdb7827533dc9f6dfd45985e102",
+                    "effect": "change",
+                    "id": "tool.use",
+                    "label": "Use the tool"
+                  }
+                ],
+                "expires_at_ms": null,
+                "grants": [
+                  {
+                    "digest": "0fc34c711c168724fd8f17493aac481898137955c0ba14d24f770ce89d16d5d2",
+                    "id": "00000000000000000000000000000001"
+                  }
+                ],
+                "holder": {
+                  "agent_id": "agent_example",
+                  "kind": "agent"
+                },
+                "paused": false,
+                "row_key": "agent:agent_example|package:@example/hammer|*",
+                "subject": {
+                  "id": "@example/hammer",
+                  "kind": "package"
+                }
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "what is refused changes nothing",
+      "caught_up": true,
+      "steps": [
+        {
+          "call": {
+            "deliver": "{}"
+          },
+          "expected": {
+            "refused": {
+              "class": "final",
+              "code": "record_undecodable"
+            }
+          }
+        },
+        {
+          "call": {
+            "deliver": "{\"record\":{\"computers\":[\"0000000000000000000000000000000a\",\"0000000000000000000000000000000b\"],\"deliver_until_ms\":1800086400000,\"fleet_id\":\"fleet-one\",\"id\":\"00000000000000000000000000000001\",\"issued_at_ms\":1799999999001,\"issuer\":\"greenhouse\",\"kind\":\"fleet-grant/v1\",\"payload_digest\":\"7ff9c7c423719dec86a2b5a4da66597c6937b8d1adfe971986de64e5be92323e\"},\"signer\":{\"key\":\"device\",\"fingerprint\":\"c8f193e678e762f9c4b28fc9e11a6e43d5cd792d2e1e376e56b80a76f22744ac\"},\"signature\":\"MEQCIDfrUComTh4t9lbWcuoJ3fvsMTwJ20si99YOAaS63eExAiBUlo4sI2K69AOtlLUkkHEto3eFOxmoBL-4rKowXPTUdg\",\"payload\":\"eyJjb21wdXRlcnMiOlsiMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMGEiLCIwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwYiJdLCJkZWNpc2lvbiI6InVzZSIsImV4cGlyZXNfYXRfbXMiOm51bGwsImdyYW50X2lkIjoiMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDEiLCJpc3N1ZXIiOiJncmVlbmhvdXNlIiwia2luZCI6ImdyYW50LXBheWxvYWQvdjEiLCJyZXBsYWNlcyI6W10sInJvd3MiOlt7ImFjdGlvbnMiOlt7ImRlZmluaXRpb25fZGlnZXN0IjoiNjFiM2RhZDNlNDM5YTc0MjQ1ZjY5Y2NjNjEzYmY5ZTdhZjFiOTcyMDE0MzYyMmQwMWUyYzJjYzMwYmE0NDAyNiIsImVmZmVjdCI6InJlYWQiLCJpZCI6InRvb2wubG9vayIsImxhYmVsIjoiTG9vayBhdCB0aGUgdG9vbCJ9LHsiZGVmaW5pdGlvbl9kaWdlc3QiOiJjMTg4ZDk2Mzk5Yzg5MjQ1ZDllMTI5NjcxYTUxZmZhMzg0ZTkxZmRiNzgyNzUzM2RjOWY2ZGZkNDU5ODVlMTAyIiwiZWZmZWN0IjoiY2hhbmdlIiwiaWQiOiJ0b29sLnVzZSIsImxhYmVsIjoiVXNlIHRoZSB0b29sIn1dLCJob2xkZXIiOnsiYWdlbnRfaWQiOiJhZ2VudF9leGFtcGxlIiwia2luZCI6ImFnZW50In0sInN1YmplY3QiOnsiaWQiOiJAZXhhbXBsZS9oYW1tZXIiLCJraW5kIjoicGFja2FnZSJ9fV19\"}"
+          },
+          "expected": {
+            "refused": {
+              "class": "final",
+              "code": "issuer_invalid"
+            }
+          }
+        },
+        {
+          "call": {
+            "deliver": "{\"record\":{\"computers\":[\"0000000000000000000000000000000b\"],\"deliver_until_ms\":1800086400000,\"fleet_id\":\"fleet-one\",\"id\":\"00000000000000000000000000000001\",\"issued_at_ms\":1799999999001,\"issuer\":\"toolshed\",\"kind\":\"fleet-grant/v1\",\"payload_digest\":\"0bd0e6a194725de87ec9f07e25d2aa6c8c9c8d5e2a19aa769eff34364b58ebfd\"},\"signer\":{\"key\":\"device\",\"fingerprint\":\"c8f193e678e762f9c4b28fc9e11a6e43d5cd792d2e1e376e56b80a76f22744ac\"},\"signature\":\"MEUCIA9rOFeEWcw0mEy-NvyLvnghPzcxgcjvy0O9RQqTOjCMAiEA7zRQ1AttUPmb68lBc8ObQjt_y7eQIgiJrzXAOuYfS8M\",\"payload\":\"eyJjb21wdXRlcnMiOlsiMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMGIiXSwiZGVjaXNpb24iOiJ1c2UiLCJleHBpcmVzX2F0X21zIjpudWxsLCJncmFudF9pZCI6IjAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAxIiwiaXNzdWVyIjoidG9vbHNoZWQiLCJraW5kIjoiZ3JhbnQtcGF5bG9hZC92MSIsInJlcGxhY2VzIjpbXSwicm93cyI6W3siYWN0aW9ucyI6W3siZGVmaW5pdGlvbl9kaWdlc3QiOiI2MWIzZGFkM2U0MzlhNzQyNDVmNjljY2M2MTNiZjllN2FmMWI5NzIwMTQzNjIyZDAxZTJjMmNjMzBiYTQ0MDI2IiwiZWZmZWN0IjoicmVhZCIsImlkIjoidG9vbC5sb29rIiwibGFiZWwiOiJMb29rIGF0IHRoZSB0b29sIn0seyJkZWZpbml0aW9uX2RpZ2VzdCI6ImMxODhkOTYzOTljODkyNDVkOWUxMjk2NzFhNTFmZmEzODRlOTFmZGI3ODI3NTMzZGM5ZjZkZmQ0NTk4NWUxMDIiLCJlZmZlY3QiOiJjaGFuZ2UiLCJpZCI6InRvb2wudXNlIiwibGFiZWwiOiJVc2UgdGhlIHRvb2wifV0sImhvbGRlciI6eyJhZ2VudF9pZCI6ImFnZW50X2V4YW1wbGUiLCJraW5kIjoiYWdlbnQifSwic3ViamVjdCI6eyJpZCI6IkBleGFtcGxlL2hhbW1lciIsImtpbmQiOiJwYWNrYWdlIn19XX0\"}"
+          },
+          "expected": {
+            "refused": {
+              "class": "final",
+              "code": "wrong_computer"
+            }
+          }
+        },
+        {
+          "call": {
+            "deliver": "{\"record\":{\"computers\":[\"0000000000000000000000000000000a\",\"0000000000000000000000000000000b\"],\"deliver_until_ms\":1800086400000,\"fleet_id\":\"fleet-two\",\"id\":\"00000000000000000000000000000001\",\"issued_at_ms\":1799999999001,\"issuer\":\"toolshed\",\"kind\":\"fleet-grant/v1\",\"payload_digest\":\"05738a88757a91c1ba80ea041feb23311a8988f02908908b32c4b765f956dac0\"},\"signer\":{\"key\":\"device\",\"fingerprint\":\"c8f193e678e762f9c4b28fc9e11a6e43d5cd792d2e1e376e56b80a76f22744ac\"},\"signature\":\"MEQCICcd-Np7suJPhkwIDyw8713GYwrVtRAjs8lS-FfZCLAbAiApy5P_zGvfa5xx-zmrpUQUFuQeTCBB-B6ObZQvA3WdYg\",\"payload\":\"eyJjb21wdXRlcnMiOlsiMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMGEiLCIwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwYiJdLCJkZWNpc2lvbiI6InVzZSIsImV4cGlyZXNfYXRfbXMiOm51bGwsImdyYW50X2lkIjoiMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDEiLCJpc3N1ZXIiOiJ0b29sc2hlZCIsImtpbmQiOiJncmFudC1wYXlsb2FkL3YxIiwicmVwbGFjZXMiOltdLCJyb3dzIjpbeyJhY3Rpb25zIjpbeyJkZWZpbml0aW9uX2RpZ2VzdCI6IjYxYjNkYWQzZTQzOWE3NDI0NWY2OWNjYzYxM2JmOWU3YWYxYjk3MjAxNDM2MjJkMDFlMmMyY2MzMGJhNDQwMjYiLCJlZmZlY3QiOiJyZWFkIiwiaWQiOiJ0b29sLmxvb2siLCJsYWJlbCI6Ikxvb2sgYXQgdGhlIHRvb2wifSx7ImRlZmluaXRpb25fZGlnZXN0IjoiYzE4OGQ5NjM5OWM4OTI0NWQ5ZTEyOTY3MWE1MWZmYTM4NGU5MWZkYjc4Mjc1MzNkYzlmNmRmZDQ1OTg1ZTEwMiIsImVmZmVjdCI6ImNoYW5nZSIsImlkIjoidG9vbC51c2UiLCJsYWJlbCI6IlVzZSB0aGUgdG9vbCJ9XSwiaG9sZGVyIjp7ImFnZW50X2lkIjoiYWdlbnRfZXhhbXBsZSIsImtpbmQiOiJhZ2VudCJ9LCJzdWJqZWN0Ijp7ImlkIjoiQGV4YW1wbGUvaGFtbWVyIiwia2luZCI6InBhY2thZ2UifX1dfQ\"}"
+          },
+          "expected": {
+            "refused": {
+              "class": "retry",
+              "code": "fleet_mismatch"
+            }
+          }
+        },
+        {
+          "call": {
+            "deliver": "{\"payload\":\"eyJjb21wdXRlcnMiOlsiMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMGEiLCIwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwYiJdLCJkZWNpc2lvbiI6InVzZSIsImV4cGlyZXNfYXRfbXMiOm51bGwsImdyYW50X2lkIjoiMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDEiLCJpc3N1ZXIiOiJ0b29sc2hlZCIsImtpbmQiOiJncmFudC1wYXlsb2FkL3YxIiwicmVwbGFjZXMiOltdLCJyb3dzIjpbeyJhY3Rpb25zIjpbeyJkZWZpbml0aW9uX2RpZ2VzdCI6IjYxYjNkYWQzZTQzOWE3NDI0NWY2OWNjYzYxM2JmOWU3YWYxYjk3MjAxNDM2MjJkMDFlMmMyY2MzMGJhNDQwMjYiLCJlZmZlY3QiOiJyZWFkIiwiaWQiOiJ0b29sLmxvb2siLCJsYWJlbCI6Ikxvb2sgYXQgdGhlIHRvb2wifSx7ImRlZmluaXRpb25fZGlnZXN0IjoiYzE4OGQ5NjM5OWM4OTI0NWQ5ZTEyOTY3MWE1MWZmYTM4NGU5MWZkYjc4Mjc1MzNkYzlmNmRmZDQ1OTg1ZTEwMiIsImVmZmVjdCI6ImNoYW5nZSIsImlkIjoidG9vbC51c2UiLCJsYWJlbCI6IlVzZSB0aGUgdG9vbCJ9XSwiaG9sZGVyIjp7ImFnZW50X2lkIjoiYWdlbnRfZXhhbXBsZSIsImtpbmQiOiJhZ2VudCJ9LCJzdWJqZWN0Ijp7ImlkIjoiQGV4YW1wbGUvaGFtbWVyIiwia2luZCI6InBhY2thZ2UifX1dfQ\",\"record\":{\"computers\":[\"0000000000000000000000000000000a\",\"0000000000000000000000000000000b\"],\"deliver_until_ms\":1800086400000,\"fleet_id\":\"fleet-one\",\"id\":\"00000000000000000000000000000001\",\"issued_at_ms\":1799999999001,\"issuer\":\"toolshed\",\"kind\":\"fleet-grant/v1\",\"payload_digest\":\"05738a88757a91c1ba80ea041feb23311a8988f02908908b32c4b765f956dac0\"},\"signature\":\"MEUCID7LiKa8612mCtkVq9tWV0rpmBDqudVGUT2W8lg7hJC7AiEAnW74DW9WMuGejbzDNJ6tCXuFdxCLLCJZMbw-RNuQhsA\",\"signer\":{\"fingerprint\":\"c8f193e678e762f9c4b28fc9e11a6e43d5cd792d2e1e376e56b80a76f22744ac\",\"key\":\"device\"}}"
+          },
+          "expected": {
+            "refused": {
+              "class": "final",
+              "code": "signature_invalid"
+            }
+          }
+        },
+        {
+          "call": {
+            "deliver": "{\"record\":{\"computers\":[\"0000000000000000000000000000000a\",\"0000000000000000000000000000000b\"],\"deliver_until_ms\":1800086400000,\"fleet_id\":\"fleet-one\",\"id\":\"00000000000000000000000000000001\",\"issued_at_ms\":1799999999001,\"issuer\":\"toolshed\",\"kind\":\"fleet-grant/v1\",\"payload_digest\":\"05738a88757a91c1ba80ea041feb23311a8988f02908908b32c4b765f956dac0\"},\"signer\":{\"key\":\"device\",\"fingerprint\":\"c8f193e678e762f9c4b28fc9e11a6e43d5cd792d2e1e376e56b80a76f22744ac\"},\"signature\":\"MEUCID7LiKa8612mCtkVq9tWV0rpmBDqudVGUT2W8lg7hJC7AiEAnW74DW9WMuGejbzDNJ6tCXuFdxCLLCJZMbw-RNuQhsE\",\"payload\":\"eyJjb21wdXRlcnMiOlsiMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMGEiLCIwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwYiJdLCJkZWNpc2lvbiI6InVzZSIsImV4cGlyZXNfYXRfbXMiOm51bGwsImdyYW50X2lkIjoiMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDEiLCJpc3N1ZXIiOiJ0b29sc2hlZCIsImtpbmQiOiJncmFudC1wYXlsb2FkL3YxIiwicmVwbGFjZXMiOltdLCJyb3dzIjpbeyJhY3Rpb25zIjpbeyJkZWZpbml0aW9uX2RpZ2VzdCI6IjYxYjNkYWQzZTQzOWE3NDI0NWY2OWNjYzYxM2JmOWU3YWYxYjk3MjAxNDM2MjJkMDFlMmMyY2MzMGJhNDQwMjYiLCJlZmZlY3QiOiJyZWFkIiwiaWQiOiJ0b29sLmxvb2siLCJsYWJlbCI6Ikxvb2sgYXQgdGhlIHRvb2wifSx7ImRlZmluaXRpb25fZGlnZXN0IjoiYzE4OGQ5NjM5OWM4OTI0NWQ5ZTEyOTY3MWE1MWZmYTM4NGU5MWZkYjc4Mjc1MzNkYzlmNmRmZDQ1OTg1ZTEwMiIsImVmZmVjdCI6ImNoYW5nZSIsImlkIjoidG9vbC51c2UiLCJsYWJlbCI6IlVzZSB0aGUgdG9vbCJ9XSwiaG9sZGVyIjp7ImFnZW50X2lkIjoiYWdlbnRfZXhhbXBsZSIsImtpbmQiOiJhZ2VudCJ9LCJzdWJqZWN0Ijp7ImlkIjoiQGV4YW1wbGUvaGFtbWVyIiwia2luZCI6InBhY2thZ2UifX1dfQ\"}"
+          },
+          "expected": {
+            "answers": [
+              {
+                "record_digest": "0fc34c711c168724fd8f17493aac481898137955c0ba14d24f770ce89d16d5d2",
+                "record_id": "00000000000000000000000000000001",
+                "state": "applied"
+              }
+            ],
+            "rows": [
+              {
+                "actions": [
+                  {
+                    "definition_digest": "61b3dad3e439a74245f69ccc613bf9e7af1b9720143622d01e2c2cc30ba44026",
+                    "effect": "read",
+                    "id": "tool.look",
+                    "label": "Look at the tool"
+                  },
+                  {
+                    "definition_digest": "c188d96399c89245d9e129671a51ffa384e91fdb7827533dc9f6dfd45985e102",
+                    "effect": "change",
+                    "id": "tool.use",
+                    "label": "Use the tool"
+                  }
+                ],
+                "expires_at_ms": null,
+                "grants": [
+                  {
+                    "digest": "0fc34c711c168724fd8f17493aac481898137955c0ba14d24f770ce89d16d5d2",
+                    "id": "00000000000000000000000000000001"
+                  }
+                ],
+                "holder": {
+                  "agent_id": "agent_example",
+                  "kind": "agent"
+                },
+                "paused": false,
+                "row_key": "agent:agent_example|package:@example/hammer|*",
+                "subject": {
+                  "id": "@example/hammer",
+                  "kind": "package"
+                }
+              }
+            ]
+          }
+        },
+        {
+          "call": {
+            "deliver": "{\"record\":{\"computers\":[\"0000000000000000000000000000000a\",\"0000000000000000000000000000000b\"],\"deliver_until_ms\":1800086400000,\"fleet_id\":\"fleet-one\",\"id\":\"00000000000000000000000000000001\",\"issued_at_ms\":1799999999001,\"issuer\":\"toolshed\",\"kind\":\"fleet-grant/v1\",\"payload_digest\":\"71f64602775d26e24e987bb706c8412193be458d666c18316c0a8b0b344deb18\"},\"signer\":{\"key\":\"device\",\"fingerprint\":\"c8f193e678e762f9c4b28fc9e11a6e43d5cd792d2e1e376e56b80a76f22744ac\"},\"signature\":\"MEUCIQDoEWMnfFQu5y6XoWHz5H7fTNLVyW064kJW9ghqhVWVOgIgODJU2iemfESZRfTpfUsK2bthJy5FOd0Sh0elw-H-KZg\",\"payload\":\"eyJjb21wdXRlcnMiOlsiMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMGEiLCIwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwYiJdLCJkZWNpc2lvbiI6InVzZSIsImV4cGlyZXNfYXRfbXMiOm51bGwsImdyYW50X2lkIjoiMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDEiLCJpc3N1ZXIiOiJ0b29sc2hlZCIsImtpbmQiOiJncmFudC1wYXlsb2FkL3YxIiwicmVwbGFjZXMiOltdLCJyb3dzIjpbeyJhY3Rpb25zIjpbeyJkZWZpbml0aW9uX2RpZ2VzdCI6IjBiYTI5MDI1OGFhMGQ1NjVhOWQ1YWQ4YzVkOGJjZGNhMGQxMDQ0MzY2ZjEzMDdlZTBmYjZiYzExNThiNDg5MDIiLCJlZmZlY3QiOiJyZWFkIiwiaWQiOiJmb2xkZXIub3BlbiIsImxhYmVsIjoiT3BlbiB0aGUgZm9sZGVyIn1dLCJob2xkZXIiOnsiYWdlbnRfaWQiOiJhZ2VudF9leGFtcGxlIiwia2luZCI6ImFnZW50In0sInJlc291cmNlIjp7ImtleSI6Ii93b3JrIiwia2luZCI6ImZvbGRlciIsImxhYmVsIjoiQSBmb2xkZXIifSwic3ViamVjdCI6eyJpZCI6ImZvbGRlcnMiLCJraW5kIjoiYWJpbGl0eSJ9fV19\"}"
+          },
+          "expected": {
+            "refused": {
+              "class": "final",
+              "code": "record_conflict"
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

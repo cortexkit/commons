@@ -23,6 +23,7 @@ Shared Rust crates for the [CortexKit](https://github.com/cortexkit) fleet: role
 | [cortexkit-compaction-view-wasm](crates/cortexkit-compaction-view-wasm/README.md) | WebAssembly adapter and JavaScript loader for the shared compaction view implementation. | [Published](https://crates.io/crates/cortexkit-compaction-view-wasm) |
 | [cortexkit-cow](crates/cortexkit-cow/README.md) | Copy-on-write workspace isolation and change capture. | [Published](https://crates.io/crates/cortexkit-cow) |
 | [cortexkit-exec-remote-types](crates/cortexkit-exec-remote-types/README.md) | Caller-facing types and vectors for `exec-remote/v1`. | [Published](https://crates.io/crates/cortexkit-exec-remote-types) |
+| [cortexkit-fleet-guard](crates/cortexkit-fleet-guard/README.md) | The store-free core of a guard that keeps signed fleet permission records and works out what they allow. | Not published |
 | [cortexkit-fleet-records](crates/cortexkit-fleet-records/README.md) | Signed fleet permission records, verification, and effective permissions. | [crates.io](https://crates.io/crates/cortexkit-fleet-records) |
 | [cortexkit-lease](crates/cortexkit-lease/README.md) | Durable single-writer leases and owner-only file/directory helpers. | [Published](https://crates.io/crates/cortexkit-lease) |
 | [cortexkit-llm-tools](crates/cortexkit-llm-tools/README.md) | Single-item LLM tool contracts, JSON schemas, validation and vectors for codemode and flows. | [Published](https://crates.io/crates/cortexkit-llm-tools) |
