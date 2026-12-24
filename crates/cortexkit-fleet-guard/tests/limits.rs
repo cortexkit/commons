@@ -260,3 +260,50 @@ fn a_thousand_records_arrive_one_after_the_other() {
     assert_eq!(module.held().len(), 1_000);
     assert_eq!(module.allowed().len(), 250);
 }
+
+#[test]
+fn the_usage_tells_how_full_each_part_is_before_a_record_is_refused() {
+    let mut module = Module::new();
+    let part = |value: cortexkit_fleet_guard::PartUsage| (value.records, value.bytes);
+    let usage = module.state.usage();
+    assert_eq!(part(usage.grants), (0, 0));
+    assert_eq!(usage.grants.max_records, 16_384);
+    assert_eq!(usage.grants.max_bytes, 33_554_432);
+    assert_eq!(usage.removals.max_records, 16_384);
+    assert_eq!(usage.removals.max_bytes, 16_777_216);
+    assert_eq!(usage.unverified.max_records, 1_024);
+    assert_eq!(usage.unverified.max_bytes, 8_388_608);
+
+    let grant = GrantSpec::new(1, vec![folder("/work")]).sign();
+    let signed = removal(2, vec![whole_grant(7)], NOW);
+    let waiting = GrantSpec::new(3, vec![folder("/work")]).sign_with(&lost_phone());
+    // Another copy of a record that waits takes room, too.
+    let mut copy = waiting.clone();
+    copy.push(b' ');
+    for container in [&grant, &signed, &waiting, &copy] {
+        module.deliver(container);
+    }
+    module.remove(vec![whole_grant(1)]);
+    let own = module.guard.removals_to_sign(&module.state, &module.env());
+    let usage = module.state.usage();
+    assert_eq!(part(usage.grants), (1, grant.len()));
+    assert_eq!(
+        part(usage.removals),
+        (2, signed.len() + own[0].record.len())
+    );
+    assert_eq!(part(usage.unverified), (2, waiting.len() + copy.len()));
+
+    // The last place is still free at one record below the limit, and gone at the limit.
+    let row = || vec![tools(HAMMER, &["tool.look"])];
+    module.state = full(
+        "accepted",
+        (0..MAX_GRANTS as u64 - 1)
+            .map(|number| GrantSpec::new(number, row()).unsigned())
+            .collect(),
+    );
+    let next = |number| GrantSpec::new(number, row()).sign();
+    assert_eq!(module.state.usage().grants.records, MAX_GRANTS - 1);
+    module.deliver(&next(1_000_000));
+    assert_eq!(module.state.usage().grants.records, MAX_GRANTS);
+    assert_eq!(module.refuses(&next(1_000_001)), "state_full");
+}

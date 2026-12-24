@@ -5,12 +5,14 @@ use cortexkit_fleet_records::KeyBook;
 #[derive(Clone, Copy)]
 #[non_exhaustive]
 pub struct Env<'a> {
-    /// The fleet that this computer belongs to now, or none.
+    /// The fleet that this computer belongs to. `None` says that it belongs to none, and then
+    /// nothing from records is in effect. It doesn't mean "can't tell just now": while the
+    /// carrier can't be asked, pass the last known fleet.
     pub fleet_id: Option<&'a str>,
     /// This computer: 32 lowercase hex characters.
     pub machine_id: &'a str,
-    /// The trusted keys, or none while they can't be read. An empty key book is something
-    /// else: it says that no signer is known.
+    /// The trusted keys, or `None` while they can't be read. What was proven before stays in
+    /// effect then. An empty key book is something else: it says that no signer is known.
     pub keys: Option<&'a dyn KeyBook>,
     /// Milliseconds since the Unix epoch.
     pub now_ms: u64,

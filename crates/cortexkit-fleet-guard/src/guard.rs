@@ -83,7 +83,10 @@ impl<R: Rules> Guard<R> {
         let phase = check(text, &held, env)?;
         let proven = phase.proven();
         if known.is_some() && !same && !proven {
-            return Err(Refusal::RecordConflict);
+            // Nobody can say yet which of the two is genuine. A final refusal would tell the
+            // carrier not to bring this one again, and if the other one turned out to be the
+            // false one, a genuine removal would be lost.
+            return Err(Refusal::RecordUnsettled);
         }
         if known.is_some_and(|entry| next.has_copy(entry, text)) {
             // It keeps its place in the order of arrival, also when it can be verified now.

@@ -6,7 +6,9 @@ This contract describes `cortexkit-fleet-guard` 0.1.0. It builds on the contract
 
 Words used here: the **module** guards something and embeds this crate. The **carrier** delivers
 records to it and takes its answers. A **grant** is a `fleet-grant/v1`, a **removal** a
-`fleet-revoke/v1`. Settings and results aren't for this guard.
+`fleet-revoke/v1`. The guard takes no other kind of record: not the settings and results that
+`cortexkit-fleet-records` defines, and in this version not its denies and lifts
+(`fleet-deny/v1`, `fleet-deny-lift/v1`) either.
 
 ## Steps
 
@@ -21,10 +23,17 @@ and gives a `Step`: the new state, everything in effect, the answers to report, 
   hasn't taken over yet (`answered`). An answer has the members of the carrier's report call
   except its running number, which the sender counts.
 - A refusal gives no step: nothing to save and nothing to answer.
+- `fleet_id: None` in `Env` means "this computer belongs to no fleet", never "I can't tell just
+  now". With `None` nothing from records is in effect, so a module that passed it while its
+  carrier restarts would take every permission away for that moment. It keeps passing the last
+  known fleet.
+- `keys: None` means that the keys can't be read now. What was proven stays in effect, and new
+  containers wait for their check.
 
 The result depends on what arrived, not on its order or on how often it came. Only two things
 follow the arrival: the order in which `records_held` lists containers, and which of two
-different records under one id was there first.
+different records under one id was there first. The second matters only while both are of equal
+standing: a proven record always wins against one that nobody could check.
 
 ## Taking in a container
 
@@ -41,19 +50,29 @@ The checks run in this order, and the first one that fails decides.
 | 5 | The record belongs to it | `fleet_mismatch` | retry |
 | 6 | A device signed the grant | `signer_kind_invalid` | final |
 | 7 | The payload is there, matches the record, and can be read | `payload_mismatch` | final |
-| 8 | The id isn't known with another digest | `record_conflict` | final |
-| 9 | The signature is good | `signature_invalid` | final |
-| 10 | There's room (below) | `state_full` | retry |
+| 8 | No proven record and no own removal has this id with another digest | `record_conflict` | final |
+| 9 | The signature is good, as far as it can be checked now | `signature_invalid` | final |
+| 10 | No other record under this id still waits for its check, unless this one is proven now | `record_unsettled` | retry |
+| 11 | There's room (below) | `state_full` | retry |
 
 - **`final`:** the same bytes will be refused again. Acknowledge the delivery.
 - **`retry`:** the cause can go away. Report a temporary failure, so that the record comes again.
+- Behind `fleet_mismatch` there's mostly a key book that's a moment old. The layer around the
+  guard reads it anew and repeats the step once before it reports the failure.
 
 None of these is answered. Until the signature is checked, a container can be anybody's, and an
 answer would vouch for it.
 
 A record that was proven once is answered again at each delivery, whatever container it comes
-in. A record under a known id, but with another digest, is a conflict. One case differs: a
-record that nobody could check yet gives way to one with a good signature.
+in. Another record under its id is a conflict for good.
+
+This is different while nobody could check the record that is here. It gives way to one with a
+good signature. If the new one can't be checked either, the new one is refused as
+`record_unsettled`: either of them may be the false one. That refusal must not be final. Someone
+could otherwise send a false record under the id of a removal before the keys are there, the
+removal would be refused for good, and the permission would stay. So keep delivering the
+refused one. Once the keys are there, the genuine record counts and the false one is gone,
+whichever came first.
 
 While signatures can't be checked, several containers of one record are kept. As soon as one of
 them holds, it stays alone. A container with a bad signature is dropped, and with the last one
@@ -173,6 +192,9 @@ The three are separate on purpose. Neither grants nor containers that nobody has
 take the room of a removal. The signed container of an own removal always finds room, and so
 does a container that was unchecked and turns out to be good.
 
+`State::usage` tells how full each of the three is, with its limits, so that a module can say so
+in its health, for example from three quarters on, before `state_full` keeps a new permission out.
+
 Proven grants aren't dropped when they end, because `replaces` and the answers depend on them.
 
 A step takes time in proportion to the records in the state, plus the replacements that lead from
@@ -185,6 +207,6 @@ refused before anything else is read, and so is a state with an unknown member o
 record. A version that has to remember something new, for example another kind of record, raises
 the number. The other members belong to this crate.
 
-`Step`, `InEffect`, `Row`, `Answer` and `Refusal` can grow without breaking a caller. A later kind
+`Step`, `InEffect`, `Row`, `Answer`, `Usage` and `Refusal` can grow without breaking a caller. A later kind
 of record can take rows out of `in_effect`. Since that is always the whole set, a caller needs no
 change for it.
