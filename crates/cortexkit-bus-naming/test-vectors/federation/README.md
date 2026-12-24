@@ -19,7 +19,7 @@ These hub streams must not be provisioned on a machine's local server.
 | `vault-recovery-key` | `KV_vault-recovery-key` | Vault recovery key public IDs, keyed by `{computer}` | 1 | 4 KiB | 1 MiB |
 | `vault-synced-items` | `KV_vault-synced-items` | Vault secrets-sync items, keyed by `{writer}.key` or `{writer}.{recipient}` | 1 | 256 KiB | 64 MiB |
 | `astrocyte-spend-totals` | `KV_astrocyte-spend-totals` | Each computer's latest spending totals, keyed by `{computer}` | 1 | 64 KiB | 1 MiB |
-| `fleet-records` | `KV_fleet-records` | Signed records keyed by `grant.<id>`, `revoke.<id>`, or `setting.<subject_key>` | 1 | 128 KiB | 256 MiB |
+| `fleet-records` | `KV_fleet-records` | Signed records keyed by `grant.<id>`, `revoke.<id>`, `deny.<id>`, `lift.<id>`, or `setting.<subject_key>` | 1 | 128 KiB | 256 MiB |
 | `fleet-record-results` | `KV_fleet-record-results` | Signed results keyed by `<id>.<computer>` | 1 | 8 KiB | 64 MiB |
 | `plexus-watches` | `KV_plexus-watches` | Service Connections watches and cursors, one record per watch | 1 | 64 KiB | 64 MiB |
 
@@ -61,9 +61,9 @@ Service Connections (`plexus`) is the only module that can publish, consume and
 acknowledge `HUB_PLEXUS_EVENTS`, and read, watch and write any key in
 `plexus-watches`; machine leaves get the same subjects.
 The fleet carrier can watch and direct-get both fleet buckets. It can write any
-grant, revoke, or setting key and only results ending in its own box ID. The
-fleet outbox can direct-get both buckets and write grant and setting keys, but
-cannot watch either bucket. Neither the modules nor machine leaves have stream
+grant, revoke, deny, lift, or setting key and only results ending in its own
+box ID. The fleet outbox can direct-get both buckets and write grant, lift and
+setting keys, but cannot watch either bucket. Neither the modules nor machine leaves have stream
 delete or purge grants for these buckets. Rollups are disabled. NATS subject
 grants cannot distinguish a KV delete marker from a put on the same key; the
 carrier can republish a record whose latest entry is a marker.
