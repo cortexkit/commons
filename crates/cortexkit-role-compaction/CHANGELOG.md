@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.7
+
+- **When a runner has to leave out pictures itself, it chooses so that the model provider's cache survives** (RD7). If only a few pictures are wider than the provider allows beside so many others, those go, and no longer the oldest twenty one by one. Otherwise the oldest go in steps of a quarter of the limit, so that the next pictures fit without another change. No member changes.
+
 ## 0.5.6
 
 - A move list of a chat of which nothing is sealed yet leaves `sealed_through` out and holds every entry (W5.9, rule 7; SH9). `MoveList::border` answers `None` for it, and `MoveList::without_border` builds one. A view with a cut in such a list is refused as `list_unreadable` (`CheckError::CutWithoutBorder`).
