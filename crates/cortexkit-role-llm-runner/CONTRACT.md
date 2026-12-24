@@ -1158,7 +1158,9 @@ pruned_reasoning?, reasoning_pruned?}` (`ReadPage`).
   A cut renumbers nothing. A revert may reuse a removed ordinal for a new
   entry only after history_version rises (§4.5).
 - [pinned] With `include_originals`, a hooked message carries `originals:
-  [{field, value, provider}]` (`Original`), oldest first.
+  [{field, value, provider}]` (`Original`), oldest first. A change that a
+  `post_tool` hook made to a tool result never gets one, whichever operation
+  it was: nothing of a result from before its last hook is kept (§11.3.1).
 - [pinned] With `include_rich_ui`, an assistant entry a stamped run wrote
   carries `rich_ui: {dialect, catalog_digest}` (`ReadMessage::rich_ui`)
   beside `mid`, never inside `message` (§9.17). Without the opt-in no entry
@@ -9881,7 +9883,12 @@ tool-provider defines.
 - [pinned] **Nothing is kept from before the hooks.** Once a hook was asked,
   the runner writes the result only as it is after the last hook and the cut:
   not the text from before in a store, a record of the hook, a page, an event
-  or a log. A result whose hooks haven't answered isn't shown anywhere.
+  or a log. So the entry gets no `originals` (§4.2), on `session.read` or
+  `session.history`; an export (§9.29) carries only the final text; and the
+  runner's record of which hook changed a result names the module, the
+  operation, the block and the `note`, without the operation's text, because a
+  later hook may have removed that. A result whose hooks haven't answered isn't
+  shown anywhere.
   Receipts and digests of what the model got are made from the final bytes.
 - [pinned] **A replaced result has no second version.** A hook sees `blocks`
   alone, but the same text can stand in the result's other members, such as

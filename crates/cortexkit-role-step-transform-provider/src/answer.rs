@@ -4,7 +4,8 @@
 //! a new value: `prepend(text)`, `append(text)` or `replace(value)`, each
 //! addressed to one of the subject's text blocks by index. The runner
 //! applies them in order ([`apply_ops`]) and records each one with the
-//! provider that returned it, so attribution needs no diffing. `pre_tool`
+//! provider that returned it, so attribution needs no diffing (on `post_tool`
+//! without its text, which a later hook may have removed). `pre_tool`
 //! answers by phase: `mutate` may rewrite the input, `validate` may deny,
 //! and `approve` may ask a human.
 //!

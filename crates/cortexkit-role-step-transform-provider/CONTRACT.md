@@ -227,7 +227,10 @@ the session and freezes that plan for use.
   `replace_structured {value?}` (`Operation`), each with an optional
   short `note`. The runner applies them (`apply_ops`); each operation, with
   the module that returned it and its note, is the attribution record, so
-  nothing is diffed.
+  nothing is diffed. On `post_tool` the record leaves out the operation's
+  `text` or `value`, because a later hook may have removed that text and the
+  runner keeps nothing of a result from before its last hook (llm-runner
+  §11.3.1).
 - [pinned] Text blocks. A subject's `blocks` lists only its **text**
   blocks, in message order, and an operation's `block` (an unsigned 32-bit
   integer, required) indexes that list. Non-text blocks (images, tool
@@ -425,6 +428,7 @@ the session and freezes that plan for use.
   `params` defaults to `{}`; absent `preset` selects the provider's default.
   Optional `runner_trace` is opaque JSON on **every** hook, never identity
   or authority. Omission is distinct from an explicitly supplied JSON null.
+  On `post_tool` it holds none of the result's text.
 - [pinned] Optional `plan_id` (string) on **every** hook is the identity of
   the plan whose `step_transform_items` the caller is working through, as
   `llm-runner/v1` §10.1 defines it. It never names a newer plan that is
