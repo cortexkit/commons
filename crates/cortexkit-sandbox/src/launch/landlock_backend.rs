@@ -1110,6 +1110,51 @@ mod tests {
         .unwrap();
     }
 
+    /// Calls that reach the kernel without the C library's `open`, each of which
+    /// could truncate `name` or open it without naming it.
+    fn assert_no_way_around_the_filter(name: &CString) {
+        let refused = |call: &str, answer: libc::c_long, errno: i32| {
+            let error = std::io::Error::last_os_error().raw_os_error();
+            assert_eq!((answer, error), (-1, Some(errno)), "{call}");
+        };
+        let read_and_truncate = libc::O_RDONLY | libc::O_TRUNC;
+        // SAFETY: every pointer names memory that outlives its call.
+        unsafe {
+            let how: [u64; 3] = [read_and_truncate as u64, 0, 0];
+            let answer = libc::syscall(
+                libc::SYS_openat2,
+                libc::AT_FDCWD,
+                name.as_ptr(),
+                how.as_ptr(),
+                std::mem::size_of_val(&how),
+            );
+            refused("openat2", answer, libc::ENOSYS);
+            let mut setup = [0u8; 256];
+            let answer = libc::syscall(libc::SYS_io_uring_setup, 1, setup.as_mut_ptr());
+            refused("io_uring_setup", answer, libc::ENOSYS);
+            let handle = [0u8; 256];
+            let answer = libc::syscall(
+                libc::SYS_open_by_handle_at,
+                libc::AT_FDCWD,
+                handle.as_ptr(),
+                read_and_truncate,
+            );
+            refused("open_by_handle_at", answer, libc::EPERM);
+            #[cfg(target_arch = "x86_64")]
+            {
+                let answer = libc::syscall(libc::SYS_open, name.as_ptr(), read_and_truncate);
+                refused("open", answer, libc::EACCES);
+                // The same call by its x32 number.
+                let answer = libc::syscall(
+                    0x4000_0000 | libc::SYS_open,
+                    name.as_ptr(),
+                    read_and_truncate,
+                );
+                refused("x32 open", answer, libc::ENOSYS);
+            }
+        }
+    }
+
     #[test]
     fn an_older_kernel_keeps_every_file_outside_the_writable_folder() {
         use std::io::{Seek, Write};
@@ -1141,6 +1186,9 @@ mod tests {
                     // SAFETY: as above; on success the test fails.
                     let raw = unsafe { libc::open(name.as_ptr(), flags) };
                     assert_eq!(raw, -1, "ABI {abi}, flags {flags:#o}");
+                }
+                if abi < 3 {
+                    assert_no_way_around_the_filter(&name);
                 }
                 assert_eq!(fs::read_to_string(&kept).unwrap(), "text");
                 fs::write(outside.join("new"), "x").unwrap_err();
