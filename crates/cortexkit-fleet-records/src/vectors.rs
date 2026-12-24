@@ -8,6 +8,9 @@ pub const LIST_VECTORS_JSON: &str =
 /// Cases for denies, their lifts and the denies that stay in force.
 pub const DENY_VECTORS_JSON: &str =
     include_str!("../test-vectors/fleet-records-v1/deny-vectors.json");
+/// Cases for grants signed by a tap, with both key lists and the function to call.
+pub const TAP_VECTORS_JSON: &str =
+    include_str!("../test-vectors/fleet-records-v1/tap-vectors.json");
 pub const README: &str = include_str!("../test-vectors/fleet-records-v1/README.md");
 pub const SHA256SUMS: &str = include_str!("../test-vectors/fleet-records-v1/SHA256SUMS");
 
@@ -24,6 +27,7 @@ pub const FILES: &[(&str, &str)] = &[
     ("vectors.json", VECTORS_JSON),
     ("list-vectors.json", LIST_VECTORS_JSON),
     ("deny-vectors.json", DENY_VECTORS_JSON),
+    ("tap-vectors.json", TAP_VECTORS_JSON),
     ("README.md", README),
     reference_file!("LICENSE"),
     reference_file!("LICENSE-APACHE-2.0"),

@@ -7,7 +7,7 @@ use serde_json::value::RawValue;
 use crate::{
     crypto,
     record::{canonical_json, hex, MAX_PAYLOAD, MAX_RECORD},
-    Computers, KeyBook, Kind, Record, Signer,
+    Computers, DeviceKey, KeyBook, Kind, Record, Signer,
 };
 
 const DAY_MS: u64 = 24 * 60 * 60 * 1_000;
@@ -364,7 +364,8 @@ pub(crate) fn wrap(
 /// with grants; grants in their containers go to [`verify`]. `digest` is the
 /// lowercase SHA-256 hex that the caller computed from its document's exact bytes,
 /// and `public_key` the key registered for the device, not one that came with the
-/// document.
+/// document. Take it from [`KeyBook::device`]: a list is signed with the check of the
+/// person, and this function can't tell a key that signs after a tap.
 ///
 /// Refuses a list that breaks the shape rules, including one that isn't strictly
 /// ascending or whose signer isn't a device, as [`Refusal::RecordInvalid`]. A list
@@ -400,8 +401,80 @@ fn device_signed(signer: &Signer, public_key: &[u8], text: &[u8], signature: &[u
         && crypto::verify_device(public_key, text, signature)
 }
 
+type DeviceList = fn(&dyn KeyBook, &str) -> Option<DeviceKey>;
+
+/// All that differs between [`verify`] and [`verify_tapped`].
+struct SignerRules {
+    /// The signer forms that count, given the record's kind and whether the signature
+    /// covers a list of digests.
+    allows: fn(&Signer, Kind, bool) -> bool,
+    /// The only list whose keys count.
+    list: DeviceList,
+    /// A key that is in this list too is unknown. Its keys never verify anything here.
+    excluded: DeviceList,
+}
+
+const FIRST_KEYS: DeviceList = |keys, fingerprint| keys.device(fingerprint);
+const TAP_KEYS: DeviceList = |keys, fingerprint| keys.tap_device(fingerprint);
+
+const CHECKED: SignerRules = SignerRules {
+    allows: |signer, kind, _| match signer {
+        Signer::Device { .. } => true,
+        // A computer may only take permissions away, so it can't lift a deny.
+        Signer::Computer { .. } => matches!(kind, Kind::Revoke | Kind::Deny),
+    },
+    list: FIRST_KEYS,
+    excluded: TAP_KEYS,
+};
+
+const TAPPED: SignerRules = SignerRules {
+    allows: |signer, kind, listed| {
+        matches!((signer, kind), (Signer::Device { .. }, Kind::Grant)) && !listed
+    },
+    list: TAP_KEYS,
+    excluded: FIRST_KEYS,
+};
+
+impl SignerRules {
+    fn device(&self, keys: &dyn KeyBook, fingerprint: &str) -> Option<DeviceKey> {
+        let key = (self.list)(keys, fingerprint)?;
+        (self.excluded)(keys, fingerprint).is_none().then_some(key)
+    }
+}
+
 /// Verifies a signed container in refusal order. No guard payload fields are interpreted.
+///
+/// Device signatures count only from the keys of [`KeyBook::device`]. A record signed
+/// with a key from [`KeyBook::tap_device`] is [`Refusal::SignerUnknown`]; then
+/// [`verify_tapped`] tells whether it is a grant signed by a tap.
 pub fn verify(container: &[u8], context: &Context<'_>) -> Result<Verified, Refusal> {
+    verify_with(container, context, &CHECKED)
+}
+
+/// Verifies a grant that a device signed after a tap, without checking the person.
+///
+/// Makes the checks of [`verify`] in the same order, with two differences. The key comes
+/// from [`KeyBook::tap_device`] alone. And only a grant with a signature of its own
+/// counts: another kind, a grant signed in a list and a computer as the signer are
+/// [`Refusal::SignerFormRefused`], whether or not the key is known.
+///
+/// Call this only after [`verify`] refused the container as [`Refusal::SignerUnknown`].
+///
+/// **Success doesn't say that a tap is enough for this permission.** This function
+/// doesn't decide whether the permission is an everyday one: ask the library that defines
+/// the payload. It doesn't know either whether this computer accepts a tap: ask the
+/// computer's own setting. A caller that skips either question accepts a tap for
+/// everything. When the computer asks for more, answer with the state `waiting` and
+/// the reason `needs_check`.
+pub fn verify_tapped(container: &[u8], context: &Context<'_>) -> Result<Verified, Refusal> {
+    verify_with(container, context, &TAPPED)
+}
+
+fn verify_with(
+    container: &[u8],
+    context: &Context<'_>,
+    rules: &SignerRules,
+) -> Result<Verified, Refusal> {
     let Decoded {
         record,
         bytes,
@@ -450,12 +523,11 @@ pub fn verify(container: &[u8], context: &Context<'_>) -> Result<Verified, Refus
         _ => {}
     }
 
+    if !(rules.allows)(&signer, record.kind(), digests.is_some()) {
+        return Err(Refusal::SignerFormRefused);
+    }
     let valid_signature = match &signer {
         Signer::Computer { box_id } => {
-            // A computer may only take permissions away, so it can't lift a deny.
-            if !matches!(record.kind(), Kind::Revoke | Kind::Deny) {
-                return Err(Refusal::SignerFormRefused);
-            }
             let keys = context.keys.computer(box_id);
             if keys.is_empty() {
                 return Err(Refusal::SignerUnknown);
@@ -463,9 +535,8 @@ pub fn verify(container: &[u8], context: &Context<'_>) -> Result<Verified, Refus
             crypto::verify_computer(&keys, &signing_envelope(bytes, &signer), &signature)
         }
         Signer::Device { fingerprint } => {
-            let key = context
-                .keys
-                .device(fingerprint)
+            let key = rules
+                .device(context.keys, fingerprint)
                 .ok_or(Refusal::SignerUnknown)?;
             if let Some(removed) = key.removed_after {
                 let signed_before_removal = issued_at < removed;

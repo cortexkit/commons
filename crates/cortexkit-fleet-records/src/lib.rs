@@ -23,5 +23,5 @@ pub use record::{
 };
 pub use verify::{
     encode_container, encode_list_container, list_signing_input, signing_input, verify,
-    verify_list, Context, Refusal, SignError, Verified, MAX_CONTAINER_BYTES,
+    verify_list, verify_tapped, Context, Refusal, SignError, Verified, MAX_CONTAINER_BYTES,
 };

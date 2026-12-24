@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.2.4
+
+- A device can have a second key that signs after a tap, without asking for the
+  person's face, finger or password. `KeyBook::tap_device` supplies these keys. Its
+  default knows none, so existing key books compile and work as before.
+- `verify_tapped` accepts a grant with a signature of its own by such a key. Every
+  other kind, a grant signed in a list and a computer as the signer are
+  `signer_form_refused`. All other checks are those of `verify`, in the same order.
+- `verify_tapped` doesn't decide whether a tap is enough for a permission. The caller
+  asks the payload's library and the computer's own setting.
+- `verify` still accepts only the keys of `KeyBook::device` and refuses a tapped record
+  as `signer_unknown`. A key that both lists hold is `signer_unknown` in both functions.
+- A `waiting` result can have the reason `needs_check`: the grant was signed by a tap,
+  and this computer asks for the device's first key. The reader checks that the
+  result answers a grant.
+- `tap-vectors.json` holds the cases. The existing kinds, signatures and vectors are
+  unchanged.
+- Earlier versions refuse a result with the new reason as `record_invalid`. Update every
+  reader before anything writes one.
+
 ## 0.2.3
 
 - Add two record kinds. A deny (`fleet-deny/v1`) forbids something on the
