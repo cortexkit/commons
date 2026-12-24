@@ -106,8 +106,8 @@ A result's `record_digest` is the SHA-256 digest of the reported record's
 canonical bytes. `guard` names the reporter. Allowed states are `applied`,
 `applied_overridden`, `waiting`, `refused`, `expired`, `removed`, and `superseded`.
 `waiting` means this computer can't yet resolve the record and requires a
-`reason` of `signer_unknown`, `guard_unavailable` or `deny_unknown`. These reasons
-are retryable, not terminal. With `refused`, `reason` is optional and may be a
+`reason` of `signer_unknown`, `guard_unavailable`, `deny_unknown` or `needs_check`.
+These reasons are retryable, not terminal. With `refused`, `reason` is optional and may be a
 refusal code or a guard-defined string that the library does not enumerate.
 With `superseded`, `reason` may be `generation_conflict`.
 Other states omit `reason`.
@@ -117,6 +117,10 @@ carry the kind of the record it answers, so the library accepts this reason on a
 `waiting` result. The reader knows which record it asked about. It treats
 `deny_unknown` on anything but a lift like an unknown reason and refuses the
 result.
+`needs_check` answers only a grant that was signed by a tap (see "Keys that sign
+without a check"): this computer asks for more. A person can sign the same
+permission again with the device's first key, and then it counts. The reader treats
+the reason on anything but a grant like an unknown one.
 
 These states answer a deny or a lift:
 
@@ -199,9 +203,38 @@ computer that has left the fleet, so that its revokes and denies still count. Do
 not trust a
 key provided by a record or add a device key based on another computer's claim.
 
+### Keys that sign without a check
+
+A device's key asks for the person's face, finger or password each time it signs.
+For everyday permissions a device can have a second key that signs after a tap. The
+signature can't show which of the two it was, so the key book has to.
+
+- **Two lists.** `KeyBook::device` gives the first keys, `KeyBook::tap_device` the
+  second ones. A book that doesn't have the second list leaves the function out and
+  answers "unknown". A key that stands in both lists is unknown to both functions
+  below, because nobody can tell what its signature is worth.
+- **`verify` takes no tap.** It asks the first list, so a record signed with a second
+  key is `signer_unknown`, as for every version of this crate before 0.2.4.
+- **`verify_tapped` takes nothing else.** It asks the second list and accepts one
+  form only: a grant with a signature of its own. A setting, a revoke, a deny, a
+  lift, a grant signed in a list, and a computer as the signer are
+  `signer_form_refused` at check 4. All other checks are those of `verify`, in the
+  same order.
+- **What a tap may allow isn't decided here.** The caller asks the payload library
+  whether the permission is an everyday one, and the computer's own setting whether
+  a tap is enough. A caller of `verify_tapped` that asks neither would accept a tap
+  for everything.
+- **The first key's end is the second one's.** The book gives a second key the later
+  of two removals: its own, and the removal or replacement of the first key it was
+  registered with. A second key without a known first key isn't in the book.
+
+A reader calls `verify` first, and `verify_tapped` only when the refusal is
+`signer_unknown`. If that refuses with `signer_unknown` too, nobody knows the key.
+
 ## Verification order
 
-`verify` checks every kind but results. The first failed check wins:
+`verify` checks every kind but results, and `verify_tapped` a grant that was signed
+by a tap. The first failed check wins:
 
 | # | Check | Refusals |
 |---|---|---|
