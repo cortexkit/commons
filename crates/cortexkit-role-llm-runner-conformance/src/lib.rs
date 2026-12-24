@@ -78,7 +78,7 @@ mod plan_mid_run_apply;
 mod plan_notes;
 mod plan_view;
 mod post_tool_hooks;
-pub use post_tool_hooks::{PostToolReply, ScriptedPostToolHook};
+pub use post_tool_hooks::{saved_output::SavedOutputPlace, PostToolReply, ScriptedPostToolHook};
 mod step_hooks;
 mod stopped_reply;
 pub use step_hooks::{HookRefreshPlan, ScriptedHookProvider};

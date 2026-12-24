@@ -143,6 +143,9 @@ where
             name if name.starts_with(crate::stopped_reply::PREFIX) => {
                 crate::stopped_reply::run(self, name).await
             }
+            name if name.starts_with(crate::post_tool_hooks::saved_output::PREFIX) => {
+                crate::post_tool_hooks::saved_output::run(self, name).await
+            }
             name if name.starts_with("tool_result_cut_program_data_") => {
                 crate::tool_result_limit::program_data::run(self, name).await
             }

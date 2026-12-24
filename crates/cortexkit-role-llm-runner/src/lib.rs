@@ -60,6 +60,7 @@ pub mod retract;
 pub mod rich_ui;
 pub mod rides;
 pub mod run;
+pub mod saved_output;
 pub mod scope_admission;
 pub mod sealed;
 pub mod send;
@@ -561,6 +562,10 @@ pub mod capabilities {
     /// tells a person that the model doesn't have such a part only when the
     /// runner declares this. Adds no op.
     pub const STOPPED_REPLY: &str = "stopped_reply";
+    /// The whole text of a cut tool result is saved in a file for up to seven
+    /// days, and the note names it (CONTRACT §11.3.1). Adds no op. The files'
+    /// names and the writer are in [`crate::saved_output`].
+    pub const SAVED_OUTPUT: &str = "saved_output";
     /// `send.status`: what a re-send of a `send_id` would answer, read
     /// without re-sending the send's body.
     pub const SEND_STATUS: &str = "send_status";
@@ -759,6 +764,7 @@ pub mod capabilities {
         (PRE_USER_REPLACE, &[ops::SESSION_READ]),
         (HOOKS_AT_ACCEPTANCE, &[ops::SESSION_REFRESH]),
         (STOPPED_REPLY, &[]),
+        (SAVED_OUTPUT, &[]),
         (SEND_STATUS, &[ops::SESSION_SEND_STATUS, ops::SEND_STATUS]),
         (CALL_INPUT_RECEIPT, &[ops::SESSION_CALL_INPUT_RECEIPT]),
         (

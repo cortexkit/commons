@@ -49,6 +49,8 @@ use crate::{
     SCRIPTED_TOOL,
 };
 
+pub(crate) mod saved_output;
+
 type Check<T = ()> = Result<T, String>;
 
 pub(crate) const PREFIX: &str = "tool_result_hooks_first_";
@@ -276,11 +278,12 @@ struct Expected {
     finished: FinishedResult,
 }
 
-fn expected<S: LlmRunnerSubject>(
-    case: &Case<'_, S>,
+/// The tool's output after the last hook and before the cut, and what each hook
+/// is sent.
+fn after_hooks(
     reply: &ToolReply,
     hooks: &[ScriptedPostToolHook],
-) -> Check<Expected> {
+) -> Check<(Vec<HookBlocks>, HookedResult)> {
     let mut result = HookedResult::new(reply.selected());
     let mut sent = Vec::new();
     for hook in hooks {
@@ -290,6 +293,15 @@ fn expected<S: LlmRunnerSubject>(
         }
         sent.push(blocks);
     }
+    Ok((sent, result))
+}
+
+fn expected<S: LlmRunnerSubject>(
+    case: &Case<'_, S>,
+    reply: &ToolReply,
+    hooks: &[ScriptedPostToolHook],
+) -> Check<Expected> {
+    let (sent, result) = after_hooks(reply, hooks)?;
     let failed = failed_limit(case);
     let finished =
         result.finish_for_host(failed.as_ref(), case.subject.host_success_limit().as_ref());

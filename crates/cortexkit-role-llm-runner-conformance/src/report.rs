@@ -79,6 +79,10 @@ const STOPPED_REPLY: &[Capability] = &[
     Capability::StoppedReply,
     Capability::RenderedModelInput,
     RunCancel,
+];
+const SAVED_OUTPUT: &[Capability] = &[
+    Capability::SavedOutput,
+    Capability::ToolResultCut,
     Queue,
     TranscriptReads,
 ];
@@ -477,6 +481,13 @@ pub const CASES: &[CaseSpec] = &[
     case("stopped_reply_dropped", STOPPED_REPLY, "after a person stops a run in the middle of a reply, no read, page, event, stored byte or request holds the streamed words, the stopped step has no entry, and the next request adds nothing that a chat without a stop doesn't add; inapplicable without a mid-stream hold"),
     case("stopped_reply_tool_ran", STOPPED_REPLY, "a stopped reply whose tool had already run stays, with its text, the call and the result, in session.read and in the next request; a reply whose tool never ran is dropped with its call"),
     case("tool_result_hooks_first_without_hooks", TOOL_RESULT_HOOKS, "a result of two text parts in a session without a post_tool hook is cut to exactly the bytes and counts of tool_result_limit::cut; inapplicable when the adapter can't script ScriptedToolOutcome::ToolResultV1"),
+    case("saved_output_whole_text", SAVED_OUTPUT, "a 60 KB result is cut, and its note names the one new file, in the session's folder, closed to other accounts, which holds the whole text; fails when offer_output_read or saved_output_place isn't implemented"),
+    case("saved_output_text_after_hooks", SAVED_OUTPUT, "the file holds the text as the last post_tool hook left it: a line a hook added, and no eight characters in a row of a key a hook replaced; inapplicable when the adapter can't install scripted hooks"),
+    case("saved_output_same_call_replaces", SAVED_OUTPUT, "with a file of an earlier attempt already under the call's file name, the call replaces that file and leaves no second one; inapplicable when the adapter can't install scripted hooks or the hook requests carry no call_key"),
+    case("saved_output_none_when_uncut", SAVED_OUTPUT, "a result within the limits leaves no file and has no note"),
+    case("saved_output_none_without_reader", SAVED_OUTPUT, "in a session whose plan offers no tool with output.read/v1, a cut result leaves no file and has the note that names none"),
+    case("saved_output_none_for_unkept_session", &[Capability::SavedOutput, Capability::ToolResultCut, Capability::SessionRetention, Queue, TranscriptReads], "in a session with keep none, a cut result leaves no file and has the note that names none"),
+    case("saved_output_none_after_hook_bound", SAVED_OUTPUT, "a 1.5 MB result that the hook bound cut before the hook saw it leaves no file and has the note that names none; inapplicable when the adapter can't install scripted hooks"),
     case("tool_result_cut_program_data_short", TOOL_RESULT_CUT, "the model receives only the 11-byte content of a legacy envelope, with no cut, whether program data is absent, small, or 60 KiB"),
     case("tool_result_cut_program_data_bytes", TOOL_RESULT_CUT, "legacy envelopes at and one byte over 51,200 bytes of content have exact model text and cut facts independent of program data"),
     case("tool_result_cut_program_data_lines", TOOL_RESULT_CUT, "legacy envelopes at and one CRLF line over 2,000 lines of content have exact model text and cut facts independent of program data"),
@@ -1475,6 +1486,7 @@ pub const NARROWINGS: &[&str] = &[
     "the hooks_at_acceptance cases observe the hooks pre_user and post_tool; that the order, the time limit and on_unavailable of a run's hooks stay the run's, and that reads_structured counts only when both plans have it, is covered by session_change::hooks_in_force's own tests",
     "the tool_result_hooks_first cases search what the adapter can show: without session_entries_replies or post_tool_durable_state the report names the surface that wasn't searched, and the runner's log files, a tool provider's own copies and the live output of a running command are never searched",
     "the tool_result_hooks_first cases drive one post_tool chain on successful, failed, late and handed-back results; refusals that reach a hook, held interim answers, a host's own limit reached by added text, and a save while the session is frozen for a move are covered by the shared HookedResult's own tests, not by a live case",
+    "the saved_output cases check when a file is written, its text, its place, its note and, on Unix, its mode; how long files stay, the size of the folder, the removal with the session's rows, access lists on Windows and links on the way are covered by the shared writer's own tests, not by a live case",
     "the crash guarantee that each resume writes one informational record (§14, 8) is not checked: where that record sits is the runner's schema",
     "a call's indeterminate window between a restart and its outcome_unknown close is not observable reliably, so crash_at_DispatchIntent checks the state after the close",
     "a run cut at DispatchIntent is expected to end interrupted, as the role's points list states for that point; StepRecorded accepts either one dispatch with continuation or zero dispatches with interrupted state; ToolResultRecorded checks only that the run has one terminal state that is not cancelled",

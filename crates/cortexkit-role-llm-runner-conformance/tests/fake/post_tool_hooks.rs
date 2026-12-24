@@ -129,7 +129,10 @@ pub(super) fn intake(
     key: &str,
     answer: Result<Option<Value>, ScriptedToolOutcome>,
 ) -> Result<Intake, Killed> {
-    let hooked = !module.world.post_tool_hooks.of(session).is_empty();
+    // A result that may be saved goes through `begin` even without a hook,
+    // because the file is written where the hooks are done.
+    let hooked = !module.world.post_tool_hooks.of(session).is_empty()
+        || module.world.serves(groups::SAVED_OUTPUT);
     let raw = match &answer {
         Err(ScriptedToolOutcome::ToolResultV1 { body }) => {
             serde_json::from_value(body.clone()).expect("a scripted tool-result/v1 body decodes")
@@ -267,9 +270,12 @@ fn finish(module: &Module, passing: &Passing) -> (ToolResult, Option<ResultCut>,
         cut: mut omitted,
         replaced,
         ..
-    } = passing.result.clone().finish_for_host(
-        module.world.host_limit.as_ref(),
-        module.world.host_success_limit.as_ref(),
+    } = saved_output::finish(
+        module,
+        &passing.session,
+        &passing.key,
+        &passing.raw,
+        passing.result.clone(),
     );
     if breaks(HookFault::CutsAddedText) || breaks(HookFault::CountsFromBound) {
         result = of_texts(passing.view.clone());

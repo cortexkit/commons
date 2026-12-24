@@ -23,7 +23,9 @@
 //!
 //! A runner that calls `post_tool` hooks shows them the whole text first and
 //! cuts what they return: it holds the result in a [`HookedResult`], whose
-//! `finish` functions make this same cut around the text the hooks added.
+//! `finish` functions make this same cut around the text the hooks added. Its
+//! `finish_*_saving` functions also save the whole text in a file and name the
+//! file in the note.
 //!
 //! Render only the parts from [`project`] or [`project_legacy`] when a result
 //! fits. A cut returning `None` never authorizes forwarding the raw body.
@@ -31,7 +33,9 @@
 use cortexkit_role_tool_provider::result::{self, ContentPart, ToolResult};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::borrow::Cow;
+use std::{borrow::Cow, time::SystemTime};
+
+use crate::saved_output::{self, SavedOutput};
 
 mod hooked;
 
@@ -193,10 +197,11 @@ impl ResultCut {
 /// otherwise, 0 included. `<B>` is `1 byte` when `bytes_omitted` is 1 and
 /// `<n> bytes` otherwise, 0 included, where `<n>` is `bytes_omitted`; `<L>` is
 /// `lines_omitted`; every number is in plain decimal digits. It names no way
-/// to read the rest. The cut puts a `\n` before it when the kept text doesn't
-/// already end a line, so the note starts its own line. Neither the note nor
-/// that `\n` counts toward the shared limits; both count toward a host's own
-/// limit ([`cut_for_host`], [`cut_refusal_for_host`]).
+/// to read the rest; [`cut_note_saved`] does. The cut puts a `\n` before it
+/// when the kept text doesn't already end a line, so the note starts its own
+/// line. Neither the note nor that `\n` counts toward the shared limits; both
+/// count toward a host's own limit ([`cut_for_host`],
+/// [`cut_refusal_for_host`]).
 pub fn cut_note(cut: &ResultCut) -> String {
     let (line, verb) = if cut.lines_omitted == 1 {
         ("line", "was")
@@ -214,14 +219,42 @@ pub fn cut_note(cut: &ResultCut) -> String {
     )
 }
 
-/// The text that follows `kept` so the [`cut_note`] starts its own line: the
+/// The note of a cut result whose whole text the runner saved (CONTRACT
+/// §11.3.1, "The saved output"): the line of [`cut_note`] with one more
+/// sentence before its `]`, `The output is saved in <path> until <date> at the
+/// latest; read it with a line range.` When `long_lines` is `true`
+/// ([`saved_output::has_long_line`]), the last half reads `it has very long
+/// lines, so search it or cut it with a command.` `<date>` is the day of
+/// `until` in UTC, as `YYYY-MM-DD`.
+pub fn cut_note_saved(cut: &ResultCut, path: &str, until: SystemTime, long_lines: bool) -> String {
+    let note = cut_note(cut);
+    let advice = if long_lines {
+        "it has very long lines, so search it or cut it with a command."
+    } else {
+        "read it with a line range."
+    };
+    format!(
+        "{} The output is saved in {path} until {} at the latest; {advice}]",
+        note.strip_suffix(']').unwrap_or(&note),
+        saved_output::utc_day(until),
+    )
+}
+
+/// Which note a cut appends, given what it leaves out: [`cut_note`] or
+/// [`cut_note_saved`]. The two differ by the same text for every cut, so the
+/// search for the largest fitting cut works with either.
+type Note<'a> = &'a dyn Fn(&ResultCut) -> String;
+
+/// Saves the whole text and says where. `None` means that there is no file.
+type Save<'a> = &'a mut dyn FnMut(&str) -> Option<SavedOutput>;
+
+/// The text that follows `kept` so that `note` starts its own line: the
 /// note alone when `kept` is empty or already ends with `\n`, and otherwise a
 /// `\n` and the note. `kept` is the last text the cut keeps: a refusal's kept
 /// message, or a reply's last kept text part, ignoring any image or unknown
 /// part after it. Apps join a reply's text parts without a separator, so the
 /// note part carries its own line break.
-fn note_after(kept: &str, cut: &ResultCut) -> String {
-    let note = cut_note(cut);
+fn note_after(kept: &str, note: String) -> String {
     if kept.is_empty() || kept.ends_with('\n') {
         note
     } else {
@@ -640,7 +673,7 @@ fn plan_omits(
 /// last text part the plan leaves, the text hooks added to it included. Image
 /// and unknown parts are skipped, so an image after the last kept text doesn't
 /// change whether the note needs its own `\n`.
-fn plan_note(content: &[ContentPart], added: &[Added], plan: &[Keep], cut: &ResultCut) -> String {
+fn plan_note(content: &[ContentPart], added: &[Added], plan: &[Keep], note: String) -> String {
     let last_text = content
         .iter()
         .zip(plan)
@@ -664,7 +697,43 @@ fn plan_note(content: &[ContentPart], added: &[Added], plan: &[Keep], cut: &Resu
             }
         })
         .unwrap_or("");
-    note_after(last_text, cut)
+    note_after(last_text, note)
+}
+
+/// Whether a plan leaves out any of the result's text. A cut that only drops a
+/// part of another kind leaves nothing out that a saved text would hold.
+fn omits_text(content: &[ContentPart], plan: &[Keep]) -> bool {
+    content.iter().zip(plan).any(|(part, keep)| match part {
+        ContentPart::Text { text } => match keep {
+            Keep::Whole => false,
+            Keep::Prefix(end) => *end < text.len(),
+            Keep::Drop => !text.is_empty(),
+        },
+        _ => false,
+    })
+}
+
+/// The whole text of a result as a file holds it (CONTRACT §11.3.1, "The saved
+/// output"): the text parts in order with what hooks added, each on a new
+/// line. A part already starts on one when the text before it ends with `\n`.
+fn whole_text(content: &[ContentPart], added: &[Added]) -> String {
+    let mut whole = String::new();
+    for (index, part) in content.iter().enumerate() {
+        let ContentPart::Text { text } = part else {
+            continue;
+        };
+        let (before, after) = added
+            .get(index)
+            .map_or(("", ""), |added| (&added.before, &added.after));
+        if before.is_empty() && text.is_empty() && after.is_empty() {
+            continue;
+        }
+        if !whole.is_empty() && !whole.ends_with('\n') {
+            whole.push('\n');
+        }
+        whole.extend([before, text, after]);
+    }
+    whole
 }
 
 /// What a plan leaves of a result's parts, each with the text hooks added to
@@ -720,9 +789,10 @@ fn fit_note<P>(
     limit: &HostErrorLimit,
     bytes: usize,
     lines: usize,
+    note: Note<'_>,
     mut attempt: impl FnMut(usize) -> (P, ResultCut, String),
 ) -> (P, ResultCut, String) {
-    let note_units = |cut: &ResultCut| limit.unit.measure(&cut_note(cut));
+    let note_units = |cut: &ResultCut| limit.unit.measure(&note(cut));
     // The shortest note has one-digit counts and the singular wording, with
     // no `\n` before it; the longest leaves out every line and byte, in the
     // plural wording, after a `\n`.
@@ -817,7 +887,17 @@ pub fn cut_for_host_limits(
 }
 
 fn cut_content(result: &mut ToolResult, host: Option<&HostErrorLimit>) -> Option<ResultCut> {
-    cut_around(result, Vec::new(), None, host, false).0
+    cut_around(result, Vec::new(), None, host, false, None).cut
+}
+
+/// What [`cut_around`] did.
+struct Outcome {
+    cut: Option<ResultCut>,
+    /// `false` only when the added text and the note alone are over the host's
+    /// limit.
+    fits_host: bool,
+    /// The file that the note names.
+    saved: Option<SavedOutput>,
 }
 
 /// The cut of a result around the text hooks `added`, one entry per part (or
@@ -825,15 +905,19 @@ fn cut_content(result: &mut ToolResult, host: Option<&HostErrorLimit>) -> Option
 /// limits and cut, a host's limit also counts the added text, and `earlier`
 /// holds what a cut before a hook call left out already, which the note and
 /// the counts include. The note is a part of its own, or, for a `refusal`,
-/// the end of its one text. Returns the counts, and whether the result fits
-/// `host`: `false` only when the added text and the note alone don't.
+/// the end of its one text.
+///
+/// With `save`, a cut that leaves out text saves the whole text and names the
+/// file in its note. When the result doesn't fit `host` with that longer
+/// note, the file is removed again and the result is the one without `save`.
 fn cut_around(
     result: &mut ToolResult,
     added: Vec<Added>,
     earlier: Option<ResultCut>,
     host: Option<&HostErrorLimit>,
     refusal: bool,
-) -> (Option<ResultCut>, bool) {
+    save: Option<Save<'_>>,
+) -> Outcome {
     let bytes = result::model_visible_bytes(result);
     let lines = result::model_visible_lines(result);
     let fits_host = |content: &[ContentPart]| {
@@ -853,7 +937,11 @@ fn cut_around(
                 Cow::Owned(whole) => Some(whole),
             };
             result.content = whole.unwrap_or(content);
-            return (None, true);
+            return Outcome {
+                cut: None,
+                fits_host: true,
+                saved: None,
+            };
         }
     }
 
@@ -864,30 +952,68 @@ fn cut_around(
     let unit = host.map(|limit| Unit::Host(limit.unit));
     let sizes = part_sizes(&content, &added, unit, joiner);
     let earlier = earlier.unwrap_or(ResultCut::new(0, 0));
-    let attempt = |budget: Budget| {
-        let plan = plan_cut(&content, &sizes, budget);
-        let cut = earlier.plus(plan_omits(&content, &sizes, &plan, bytes, lines));
-        let note = plan_note(&content, &added, &plan, &cut);
-        (plan, cut, note)
-    };
-    let (plan, cut, note) = match host {
-        Some(limit) => {
-            let taken = added_units(&added, Unit::Host(limit.unit), joiner);
-            let all = earlier.plus(ResultCut::new(lines, bytes));
-            fit_note(limit, all.bytes_omitted, all.lines_omitted, |note_room| {
-                let room = Room::for_host(limit, note_room + taken);
-                attempt(Budget::shared().with_room(room))
-            })
+    let cut_with = |note: Note<'_>| {
+        let attempt = |budget: Budget| {
+            let plan = plan_cut(&content, &sizes, budget);
+            let cut = earlier.plus(plan_omits(&content, &sizes, &plan, bytes, lines));
+            let note = plan_note(&content, &added, &plan, note(&cut));
+            (plan, cut, note)
+        };
+        match host {
+            Some(limit) => {
+                let taken = added_units(&added, Unit::Host(limit.unit), joiner);
+                let all = earlier.plus(ResultCut::new(lines, bytes));
+                fit_note(
+                    limit,
+                    all.bytes_omitted,
+                    all.lines_omitted,
+                    note,
+                    |note_room| {
+                        let room = Room::for_host(limit, note_room + taken);
+                        attempt(Budget::shared().with_room(room))
+                    },
+                )
+            }
+            None => attempt(Budget::shared()),
         }
-        None => attempt(Budget::shared()),
     };
-    let (content, added) = apply_plan(content, added, plan);
-    result.content = merge_added(content, added);
-    match result.content.last_mut() {
-        Some(ContentPart::Text { text }) if refusal => text.push_str(&note),
-        _ => result.content.push(ContentPart::text(note)),
+    let assemble = |content, added, plan, note: String| {
+        let (content, added) = apply_plan(content, added, plan);
+        let mut parts = merge_added(content, added);
+        match parts.last_mut() {
+            Some(ContentPart::Text { text }) if refusal => text.push_str(&note),
+            _ => parts.push(ContentPart::text(note)),
+        }
+        parts
+    };
+
+    let (plan, cut, note) = cut_with(&cut_note);
+    if let Some(save) = save.filter(|_| omits_text(&content, &plan)) {
+        let whole = whole_text(&content, &added);
+        if let Some(saved) = save(&whole) {
+            let long_lines = saved_output::has_long_line(&whole);
+            let (plan, cut, note) =
+                cut_with(&|cut| cut_note_saved(cut, &saved.path, saved.until, long_lines));
+            let parts = assemble(content.clone(), added.clone(), plan, note);
+            if fits_host(&parts) {
+                result.content = parts;
+                return Outcome {
+                    cut: Some(cut),
+                    fits_host: true,
+                    saved: Some(saved),
+                };
+            }
+            // No note names the file. If removing it fails, the runner's next
+            // cleaning still finds it.
+            let _ = saved.remove();
+        }
     }
-    (Some(cut), fits_host(&result.content))
+    result.content = assemble(content, added, plan, note);
+    Outcome {
+        cut: Some(cut),
+        fits_host: fits_host(&result.content),
+        saved: None,
+    }
 }
 
 /// Borrow just the model-facing parts of a decoded `tool-result/v1` reply,
@@ -1090,7 +1216,7 @@ pub fn cut_refusal_for_host_rendered_checked(
     }
 
     if let Some((keep, cut)) = rendered_refusal_prefix(message, all, |kept, cut| {
-        rendered(&[kept, &note_after(kept, cut)].concat()) <= limit.max
+        rendered(&[kept, &note_after(kept, cut_note(cut))].concat()) <= limit.max
     }) {
         return (Some(finish_refusal(message, keep, cut)), true);
     }
@@ -1201,11 +1327,11 @@ fn longest_rendered_refusal_prefix(
 /// already fits.
 fn cut_refusal_to_host(message: &mut String, limit: &HostErrorLimit) -> ResultCut {
     let (bytes, lines) = (message.len(), result::text_lines(message));
-    let (keep, cut, _) = fit_note(limit, bytes, lines, |note_room| {
+    let (keep, cut, _) = fit_note(limit, bytes, lines, &cut_note, |note_room| {
         let budget = Budget::shared().with_room(Room::for_host(limit, note_room));
         let keep = text_keep(message, &budget, 0);
         let cut = refusal_omits(message, keep, bytes, lines);
-        (keep, cut, note_after(&message[..keep], &cut))
+        (keep, cut, note_after(&message[..keep], cut_note(&cut)))
     });
     finish_refusal(message, keep, cut)
 }
@@ -1216,7 +1342,7 @@ fn refusal_omits(message: &str, keep: usize, bytes: usize, lines: usize) -> Resu
 
 fn finish_refusal(message: &mut String, keep: usize, cut: ResultCut) -> ResultCut {
     message.truncate(keep);
-    let note = note_after(message, &cut);
+    let note = note_after(message, cut_note(&cut));
     message.push_str(&note);
     cut
 }
@@ -1359,7 +1485,7 @@ mod tests {
             let kept = unit.repeat(case["kept"].as_u64().unwrap() as usize);
             let mut expected = vec![text(&kept)];
             if let Some(omitted) = expected_cut {
-                expected.push(text(note_after(&kept, &omitted)));
+                expected.push(text(note_after(&kept, cut_note(&omitted))));
             }
             for program in [None, Some(&program)] {
                 let body = legacy_envelope(&model_text, program, false);
@@ -2260,7 +2386,8 @@ mod tests {
             .into_iter()
             .flatten()
             .find(|kept| {
-                original.starts_with(kept) && format!("{kept}{}", note_after(kept, &cut)) == message
+                original.starts_with(kept)
+                    && format!("{kept}{}", note_after(kept, cut_note(&cut))) == message
             })
             .expect("the message is a prefix of the original and its note");
         assert_eq!(

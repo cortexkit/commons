@@ -10015,7 +10015,7 @@ tool-provider defines.
     and `saved_output::file_name` the file's from the `call_key`: both are
     digests, so nothing that a tool or a host chose becomes part of a path.
     Folders belong to the person alone (0700, files 0600; on Windows the
-    account, Administrators and SYSTEM). No link is followed on the way.
+    account alone). No link is followed on the way.
   - **How.** The runner writes a new file beside the final name, then renames
     it over that name, before it stores the result. The same call again, after
     a crash for example, replaces its own file. If anything fails, the result
@@ -10042,6 +10042,13 @@ tool-provider defines.
   - **It isn't a store.** Backups leave `tool-outputs` out. A runner that keeps
     its chats encrypted still writes this file in plain text, because the
     tool has to read it, and says so in its documentation.
+  - **The shared code.** A runner that declares the group writes with
+    `saved_output::SavedOutputs`, which this crate has behind its feature
+    `saved-output-files`, or with a writer that keeps all of these rules. The
+    names, the note and `saved_output::opens`, which answers a provider
+    whether a path belongs to a session, need no feature.
+    `test-vectors/saved-output-v1/` pins the names, the note and the text of
+    a file for other languages.
 - [pinned] **What the cut keeps.** `isError`, `errorCode`, `held` and
   `structuredContent` are unchanged: a failed result stays failed with its own
   code, and a held first reply stays pending with its late answer still

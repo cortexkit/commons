@@ -625,6 +625,9 @@ fn gate(spec: &CaseSpec, declared: &BTreeSet<Capability>) -> Option<CaseOutcome>
             || spec.name.starts_with(crate::step_hooks::STRUCTURED)
             || spec.name.starts_with(crate::stopped_reply::PREFIX)
             || spec.name == crate::step_hooks::RESULT_LAST
+            || spec
+                .name
+                .starts_with(crate::post_tool_hooks::saved_output::PREFIX)
             || matches!(
                 spec.name,
                 "queued_send_turn_receipt"

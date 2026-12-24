@@ -37,7 +37,7 @@ serde_json = { version = "1", features = ["raw_value"] }
 
 [dev-dependencies]
 cortexkit-role-llm-runner = { version = "0.10.51", path = "../cortexkit-role-llm-runner" }
-cortexkit-role-tool-provider = { version = "0.15.0", path = "../cortexkit-role-tool-provider" }
+cortexkit-role-tool-provider = { version = "0.15.42", path = "../cortexkit-role-tool-provider" }
 sha2 = "0.10"
 subc-protocol = ">=0.34.1, <0.41"
 

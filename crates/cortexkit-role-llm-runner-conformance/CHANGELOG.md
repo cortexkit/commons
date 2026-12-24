@@ -15,6 +15,8 @@
 - They run only for an adapter that declares the new capabilities `PreUserReplace`, `HooksAtAcceptance`, `HookStructured` and `StoppedReply`, and are inapplicable otherwise, so an existing adapter compiles unchanged and keeps its verdict. New hooks, all with defaults: `install_step_hooks`, `step_hooks_refresh_plan` and `submit_picture_message`.
 - New outcome `ScriptedToolOutcome::ToolResultV1` sends a complete `tool-result/v1` body.
 - New dependency on `cortexkit-role-step-transform-provider` 0.6, re-exported as `step_transform`, for the real hook requests and answers.
+- Seven new cases `saved_output_*` for a runner declaring `saved_output` (contract §11.3.1), as `Capability::SavedOutput`: a cut result names one file with the whole text after the last hook; the same call again replaces its file; and there is no file for a result that wasn't cut, without a tool with `output.read/v1`, with `keep: "none"`, or after the hook bound. The kit reads the files itself.
+- They need two new hooks with defaults, `offer_output_read` and `saved_output_place`, and `stored_tool_result`. Without the group they are inapplicable, so an existing adapter compiles unchanged and keeps its verdict.
 
 ## 0.19.74
 

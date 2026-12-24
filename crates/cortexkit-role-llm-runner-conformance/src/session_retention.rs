@@ -273,7 +273,7 @@ async fn wait_models<S: LlmRunnerSubject>(
 
 // A keep-none session may disappear between its terminal record and the first
 // read. Either observation ends the wait without requiring a surviving terminal.
-async fn wait_end_or_gone<S: LlmRunnerSubject>(
+pub(crate) async fn wait_end_or_gone<S: LlmRunnerSubject>(
     subject: &S,
     route: &S::Route,
 ) -> Result<bool, String>
