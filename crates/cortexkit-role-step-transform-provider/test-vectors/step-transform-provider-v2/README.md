@@ -12,7 +12,7 @@ Malformed known variants do not decode.
 | `declare.json` | preset/params preflight, declaration bounds and malformed policies |
 | `subscriptions.json` | frozen bounds, admission precedence, reduction ownership and provider ordering |
 | `hook-plan-id.json` | the plan a hook call is made under, on all four hooks, and the runner group a provider names for it |
-| `hook-requests.json` | all four hooks, phases, text blocks, prompt mark/delivery, trace and malformed subjects |
+| `hook-requests.json` | all four hooks, phases, text blocks, a `post_tool` request with and without `cut`, prompt mark/delivery, trace and malformed subjects |
 | `hook-answers.json` | operations, phase authorization, tool limits and unsupported answers |
 | `subject-fields.json` | opaque whole messages, subject identity pairing and 1-based ordinals |
 | `grants.json` | user-tier post_tool replace grants only in the dedicated plan field |

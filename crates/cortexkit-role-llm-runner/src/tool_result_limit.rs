@@ -21,6 +21,10 @@
 //! discards a whole result over [`LEGACY_DISCARD_BYTES`]: [`enforce`] and the
 //! other deprecated helpers.
 //!
+//! A runner that calls `post_tool` hooks shows them the whole text first and
+//! cuts what they return: it holds the result in a [`HookedResult`], whose
+//! `finish` functions make this same cut around the text the hooks added.
+//!
 //! Render only the parts from [`project`] or [`project_legacy`] when a result
 //! fits. A cut returning `None` never authorizes forwarding the raw body.
 
@@ -29,6 +33,12 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::borrow::Cow;
 
+mod hooked;
+
+pub use hooked::{
+    cut_for_hook, hook_blocks_bytes, without_second_version, AddedTextTooLong, FinishedResult,
+    HookBlocks, HookedResult, NoSuchBlock, HOOK_BLOCKS_MAX_BYTES,
+};
 pub use result::{
     LegacyModelProjection, MAX_MODEL_VISIBLE_BYTES, MAX_MODEL_VISIBLE_LINES,
     NO_MODEL_FACING_CONTENT,
@@ -166,6 +176,14 @@ impl ResultCut {
             bytes_omitted,
         }
     }
+
+    /// The counts of two cuts of one result, one after the other.
+    fn plus(self, later: Self) -> Self {
+        Self::new(
+            self.lines_omitted + later.lines_omitted,
+            self.bytes_omitted + later.bytes_omitted,
+        )
+    }
 }
 
 /// The note line the cut appends after every kept part, exactly
@@ -286,12 +304,60 @@ pub const CLAUDE_CODE_TEXT_ERROR_LIMIT: HostErrorLimit = HostErrorLimit {
     joiner: Cow::Borrowed("\n"),
 };
 
+/// What a cut counts beside bytes and lines: a host's unit, or the length of
+/// a text inside a compact JSON string, which bounds what a hook is sent.
+#[derive(Clone, Copy)]
+enum Unit {
+    Host(HostUnit),
+    Json,
+}
+
+impl Unit {
+    fn measure(self, text: &str) -> usize {
+        match self {
+            Self::Host(unit) => unit.measure(text),
+            Self::Json => text.chars().map(hooked::json_char_len).sum(),
+        }
+    }
+
+    fn char_len(self, ch: char) -> usize {
+        match self {
+            Self::Host(unit) => unit.char_len(ch),
+            Self::Json => hooked::json_char_len(ch),
+        }
+    }
+}
+
+/// Text that hooks put around one part (CONTRACT §11.3.1, "What hooks add
+/// isn't cut away"). It is never cut and never counts toward the shared
+/// limits.
+#[derive(Clone, Debug, Default, PartialEq)]
+struct Added {
+    before: String,
+    after: String,
+}
+
+impl Added {
+    fn is_empty(&self) -> bool {
+        self.before.is_empty() && self.after.is_empty()
+    }
+
+    fn measure(&self, unit: Unit) -> usize {
+        unit.measure(&self.before) + unit.measure(&self.after)
+    }
+
+    /// The part's text as it is stored: `own` with the added text around it.
+    fn around(&self, own: &str) -> String {
+        [&self.before, own, &self.after].concat()
+    }
+}
+
 /// What remains of the limits while the cut walks a result's parts.
 struct Budget {
     bytes: usize,
     lines: usize,
-    /// A host's own limit, when the cut fits a failed result to one.
-    host: Option<HostRoom>,
+    /// The limit counted in another [`Unit`], when the cut has one.
+    room: Option<Room>,
 }
 
 impl Budget {
@@ -300,104 +366,110 @@ impl Budget {
         Self {
             bytes: MAX_MODEL_VISIBLE_BYTES,
             lines: MAX_MODEL_VISIBLE_LINES,
-            host: None,
+            room: None,
         }
     }
 
-    fn with_host(mut self, host: HostRoom) -> Self {
-        self.host = Some(host);
+    fn with_room(mut self, room: Room) -> Self {
+        self.room = Some(room);
         self
     }
 
     fn fits(&self, size: &PartSize) -> bool {
-        let host_fits = match &self.host {
-            Some(host) => host.fits(size.units),
+        let room_fits = match &self.room {
+            Some(room) => size.units + size.overhead <= room.left,
             None => true,
         };
-        size.bytes <= self.bytes && size.lines <= self.lines && host_fits
+        size.bytes <= self.bytes && size.lines <= self.lines && room_fits
     }
 
     fn take(&mut self, size: &PartSize) {
         self.bytes -= size.bytes;
         self.lines -= size.lines;
-        if let Some(host) = &mut self.host {
-            host.take(size.units);
+        if let Some(room) = &mut self.room {
+            room.left -= size.units + size.overhead;
         }
     }
 }
 
-/// What remains of a host's limit, in the host's unit, after the room held
-/// back for the note's text, the `\n` before it included when the cut needs
-/// one ([`fit_note`] holds back exactly what the final note text takes). A
-/// reply's host text is its kept parts and then the note part, joined by the
-/// host's joiner, so each kept part also pays for one joiner: the first for
-/// the one before the note part, each later one for the one before itself.
-/// A refusal's message is one text, so its kept text pays no joiner. When
-/// nothing is kept, the note stands alone.
-struct HostRoom {
-    unit: HostUnit,
+/// What remains of a host's limit, or of the hook bound, in its own unit.
+///
+/// A host's room starts without what the note's text takes, the `\n` before
+/// it included when the cut needs one ([`fit_note`] holds back exactly what
+/// the final note text takes), and without the text hooks added. A reply's
+/// host text is its kept parts and then the note part, joined by the host's
+/// joiner, so each kept part also pays for one joiner
+/// ([`PartSize::overhead`]): the first for the one before the note part, each
+/// later one for the one before itself. A refusal's message is one text, so
+/// its kept text pays no joiner. When nothing is kept, the note stands alone.
+struct Room {
+    unit: Unit,
     left: usize,
-    /// What keeping a part costs on top of its own length.
-    separator: usize,
 }
 
-impl HostRoom {
-    fn for_result(limit: &HostErrorLimit, note_room: usize) -> Self {
+impl Room {
+    fn for_host(limit: &HostErrorLimit, held_back: usize) -> Self {
         Self {
-            unit: limit.unit,
-            left: limit.max.saturating_sub(note_room),
-            separator: limit.unit.measure(&limit.joiner),
+            unit: Unit::Host(limit.unit),
+            left: limit.max.saturating_sub(held_back),
         }
-    }
-
-    fn for_refusal(limit: &HostErrorLimit, note_room: usize) -> Self {
-        Self {
-            separator: 0,
-            ..Self::for_result(limit, note_room)
-        }
-    }
-
-    /// Whether kept text of `units` fits.
-    fn fits(&self, units: usize) -> bool {
-        units + self.separator <= self.left
-    }
-
-    fn take(&mut self, units: usize) {
-        self.left -= units + self.separator;
     }
 }
 
 /// One part's measures: UTF-8 bytes and lines for the shared limits, and its
-/// length in a host's unit (0 when no host limit applies).
+/// length in the cut's other unit (0 when it has none).
 struct PartSize {
     bytes: usize,
     lines: usize,
     units: usize,
+    /// What keeping the part costs in the other unit on top of `units`: a
+    /// host's joiner, or a JSON string's quotes and comma. 0 for a part with
+    /// added text, which stays, and pays this, whatever the cut keeps of it.
+    overhead: usize,
 }
 
 /// Measure each part. [`cut_for_host`] applies a host's limit only to results
 /// made only of text; any other part is given its byte length in a host's
-/// unit, which is never less than its length in any [`HostUnit`].
-fn part_sizes(content: &[ContentPart], unit: Option<HostUnit>) -> Vec<PartSize> {
+/// unit, which is never less than its length in any [`HostUnit`]. A part that
+/// isn't text is not among a hook's `blocks`, so it takes no room there.
+/// `overhead` is what keeping a part costs beyond its text ([`PartSize`]).
+fn part_sizes(
+    content: &[ContentPart],
+    added: &[Added],
+    unit: Option<Unit>,
+    overhead: usize,
+) -> Vec<PartSize> {
+    let other_units = |bytes: usize| match unit {
+        Some(Unit::Json) => (0, 0),
+        _ => (bytes, overhead),
+    };
     content
         .iter()
-        .map(|part| match part {
+        .enumerate()
+        .map(|(index, part)| match part {
             ContentPart::Text { text } => PartSize {
                 bytes: text.len(),
                 lines: result::text_lines(text),
                 units: unit.map_or(0, |unit| unit.measure(text)),
+                overhead: match added.get(index) {
+                    Some(added) if !added.is_empty() => 0,
+                    _ => overhead,
+                },
             },
             ContentPart::Image(_) => PartSize {
                 bytes: 0,
                 lines: 0,
                 units: 0,
+                overhead: 0,
             },
             ContentPart::Unknown(value) => {
                 let bytes = canonical_json_len(value);
+                let (units, overhead) = other_units(bytes);
                 PartSize {
                     bytes,
                     lines: 1,
-                    units: bytes,
+                    units,
+                    overhead,
                 }
             }
             other => {
@@ -405,27 +477,40 @@ fn part_sizes(content: &[ContentPart], unit: Option<HostUnit>) -> Vec<PartSize> 
                 // shared helpers.
                 let alone = ToolResult::new(vec![other.clone()]);
                 let bytes = result::model_visible_bytes(&alone);
+                let (units, overhead) = other_units(bytes);
                 PartSize {
                     bytes,
                     lines: result::model_visible_lines(&alone),
-                    units: bytes,
+                    units,
+                    overhead,
                 }
             }
         })
         .collect()
 }
 
-/// The length of a result's parts, images left out, joined by the host's
-/// joiner: what the host measures when nothing is cut.
-fn joined_units(content: &[ContentPart], sizes: &[PartSize], limit: &HostErrorLimit) -> usize {
+/// What a result's added texts take in `unit` whatever the cut keeps, each
+/// part that has one paying `overhead` once.
+fn added_units(added: &[Added], unit: Unit, overhead: usize) -> usize {
+    added
+        .iter()
+        .filter(|added| !added.is_empty())
+        .map(|added| added.measure(unit) + overhead)
+        .sum()
+}
+
+/// The length of a result's parts, images left out and added text included,
+/// joined by the host's joiner: what the host measures when nothing is cut.
+fn joined_units(content: &[ContentPart], limit: &HostErrorLimit) -> usize {
+    let unit = Unit::Host(limit.unit);
+    let sizes = part_sizes(content, &[], Some(unit), 0);
     let joined: Vec<usize> = content
         .iter()
         .zip(sizes)
         .filter(|(part, _)| !matches!(part, ContentPart::Image(_)))
         .map(|(_, size)| size.units)
         .collect();
-    joined.iter().sum::<usize>()
-        + joined.len().saturating_sub(1) * limit.unit.measure(&limit.joiner)
+    joined.iter().sum::<usize>() + joined.len().saturating_sub(1) * unit.measure(&limit.joiner)
 }
 
 fn within_limits(bytes: usize, lines: usize) -> bool {
@@ -440,9 +525,9 @@ fn within_limits(bytes: usize, lines: usize) -> bool {
 /// surrogate pair nor a UTF-8 sequence. That fallback never ends between the
 /// `\r` and `\n` of a CRLF pair, since `\n` is what ends the line. With no
 /// line left in the budget nothing is kept, because any kept byte would start
-/// a line.
-fn text_keep(text: &str, budget: &Budget) -> usize {
-    let host = budget.host.as_ref();
+/// a line. `overhead` is what keeping any of it costs ([`PartSize`]).
+fn text_keep(text: &str, budget: &Budget, overhead: usize) -> usize {
+    let room = budget.room.as_ref();
     let mut keep = 0;
     let mut keep_units = 0;
     for (lines, (at, _)) in text.match_indices('\n').enumerate() {
@@ -450,9 +535,9 @@ fn text_keep(text: &str, budget: &Budget) -> usize {
         if end > budget.bytes || lines + 1 > budget.lines {
             break;
         }
-        if let Some(host) = host {
-            let units = keep_units + host.unit.measure(&text[keep..end]);
-            if !host.fits(units) {
+        if let Some(room) = room {
+            let units = keep_units + room.unit.measure(&text[keep..end]);
+            if units + overhead > room.left {
                 break;
             }
             keep_units = units;
@@ -466,12 +551,12 @@ fn text_keep(text: &str, budget: &Budget) -> usize {
     while !text.is_char_boundary(end) {
         end -= 1;
     }
-    if let Some(host) = host {
+    if let Some(room) = room {
         let mut units = 0;
         let mut fits = 0;
         for (at, ch) in text[..end].char_indices() {
-            units += host.unit.char_len(ch);
-            if !host.fits(units) {
+            units += room.unit.char_len(ch);
+            if units + overhead > room.left {
                 break;
             }
             fits = at + ch.len_utf8();
@@ -513,7 +598,7 @@ fn plan_cut(content: &[ContentPart], sizes: &[PartSize], mut budget: Budget) -> 
             }
             ContentPart::Text { text } => {
                 past_cut = true;
-                Keep::Prefix(text_keep(text, &budget))
+                Keep::Prefix(text_keep(text, &budget, size.overhead))
             }
             // A part of any other kind is kept or dropped whole.
             _ => {
@@ -552,21 +637,75 @@ fn plan_omits(
 }
 
 /// The note text a plan's cut appends as its final part: [`note_after`] the
-/// last text part the plan keeps. Image and unknown parts are skipped, so an
-/// image after the last kept text doesn't change whether the note needs its
-/// own `\n`.
-fn plan_note(content: &[ContentPart], plan: &[Keep], cut: &ResultCut) -> String {
+/// last text part the plan leaves, the text hooks added to it included. Image
+/// and unknown parts are skipped, so an image after the last kept text doesn't
+/// change whether the note needs its own `\n`.
+fn plan_note(content: &[ContentPart], added: &[Added], plan: &[Keep], cut: &ResultCut) -> String {
     let last_text = content
         .iter()
         .zip(plan)
-        .filter_map(|(part, keep)| match (keep, part) {
-            (Keep::Whole, ContentPart::Text { text }) => Some(text.as_str()),
-            (Keep::Prefix(end), ContentPart::Text { text }) if *end > 0 => Some(&text[..*end]),
-            _ => None,
+        .enumerate()
+        .rev()
+        .find_map(|(index, (part, keep))| {
+            let ContentPart::Text { text } = part else {
+                return None;
+            };
+            let own = match keep {
+                Keep::Whole => Some(text.as_str()),
+                Keep::Prefix(end) if *end > 0 => Some(&text[..*end]),
+                _ => None,
+            };
+            let added = added.get(index).filter(|added| !added.is_empty());
+            match (own, added) {
+                (own, None) => own,
+                (_, Some(added)) if !added.after.is_empty() => Some(&added.after),
+                (Some(own), Some(_)) if !own.is_empty() => Some(own),
+                (_, Some(added)) => Some(&added.before),
+            }
         })
-        .next_back()
         .unwrap_or("");
     note_after(last_text, cut)
+}
+
+/// What a plan leaves of a result's parts, each with the text hooks added to
+/// it. A part of which nothing is kept stays only when it has added text.
+fn apply_plan(
+    content: Vec<ContentPart>,
+    added: Vec<Added>,
+    plan: Vec<Keep>,
+) -> (Vec<ContentPart>, Vec<Added>) {
+    content
+        .into_iter()
+        .zip(added.into_iter().chain(std::iter::repeat(Added::default())))
+        .zip(plan)
+        .filter_map(|((part, added), keep)| match (keep, part) {
+            (Keep::Whole, part) => Some((part, added)),
+            // An empty text block adds nothing a model reads, and some model
+            // APIs refuse one.
+            (Keep::Prefix(end), ContentPart::Text { mut text }) if end > 0 || !added.is_empty() => {
+                text.truncate(end);
+                Some((ContentPart::text(text), added))
+            }
+            (Keep::Drop, ContentPart::Text { .. }) if !added.is_empty() => {
+                Some((ContentPart::text(""), added))
+            }
+            _ => None,
+        })
+        .unzip()
+}
+
+/// The parts as they are stored: every text part with the text hooks added.
+fn merge_added(content: Vec<ContentPart>, added: Vec<Added>) -> Vec<ContentPart> {
+    content
+        .into_iter()
+        .zip(added.into_iter().chain(std::iter::repeat(Added::default())))
+        .map(|(part, added)| match part {
+            ContentPart::Text { text } if !added.is_empty() => {
+                ContentPart::text(added.around(&text))
+            }
+            part => part,
+        })
+        .collect()
 }
 
 /// Fit a cut and its note within a host's limit. The note's text depends on
@@ -678,46 +817,77 @@ pub fn cut_for_host_limits(
 }
 
 fn cut_content(result: &mut ToolResult, host: Option<&HostErrorLimit>) -> Option<ResultCut> {
+    cut_around(result, Vec::new(), None, host, false).0
+}
+
+/// The cut of a result around the text hooks `added`, one entry per part (or
+/// none at all): only the result's own text is measured against the shared
+/// limits and cut, a host's limit also counts the added text, and `earlier`
+/// holds what a cut before a hook call left out already, which the note and
+/// the counts include. The note is a part of its own, or, for a `refusal`,
+/// the end of its one text. Returns the counts, and whether the result fits
+/// `host`: `false` only when the added text and the note alone don't.
+fn cut_around(
+    result: &mut ToolResult,
+    added: Vec<Added>,
+    earlier: Option<ResultCut>,
+    host: Option<&HostErrorLimit>,
+    refusal: bool,
+) -> (Option<ResultCut>, bool) {
     let bytes = result::model_visible_bytes(result);
     let lines = result::model_visible_lines(result);
-    let sizes = part_sizes(&result.content, host.map(|limit| limit.unit));
-    let fits_host = match host {
-        Some(limit) => joined_units(&result.content, &sizes, limit) <= limit.max,
-        None => true,
+    let fits_host = |content: &[ContentPart]| {
+        host.is_none_or(|limit| joined_units(content, limit) <= limit.max)
     };
-    if within_limits(bytes, lines) && fits_host {
-        return None;
+    let content = std::mem::take(&mut result.content);
+    if earlier.is_none() && within_limits(bytes, lines) {
+        // Without a cut nothing is copied unless hooks added text.
+        let whole = if added.iter().all(Added::is_empty) {
+            Cow::Borrowed(&content)
+        } else {
+            Cow::Owned(merge_added(content.clone(), added.clone()))
+        };
+        if fits_host(&whole) {
+            let whole = match whole {
+                Cow::Borrowed(_) => None,
+                Cow::Owned(whole) => Some(whole),
+            };
+            result.content = whole.unwrap_or(content);
+            return (None, true);
+        }
     }
-    let content = &result.content;
+
+    let joiner = match host {
+        Some(limit) if !refusal => limit.unit.measure(&limit.joiner),
+        _ => 0,
+    };
+    let unit = host.map(|limit| Unit::Host(limit.unit));
+    let sizes = part_sizes(&content, &added, unit, joiner);
+    let earlier = earlier.unwrap_or(ResultCut::new(0, 0));
     let attempt = |budget: Budget| {
-        let plan = plan_cut(content, &sizes, budget);
-        let cut = plan_omits(content, &sizes, &plan, bytes, lines);
-        let note = plan_note(content, &plan, &cut);
+        let plan = plan_cut(&content, &sizes, budget);
+        let cut = earlier.plus(plan_omits(&content, &sizes, &plan, bytes, lines));
+        let note = plan_note(&content, &added, &plan, &cut);
         (plan, cut, note)
     };
     let (plan, cut, note) = match host {
-        Some(limit) => fit_note(limit, bytes, lines, |note_room| {
-            attempt(Budget::shared().with_host(HostRoom::for_result(limit, note_room)))
-        }),
+        Some(limit) => {
+            let taken = added_units(&added, Unit::Host(limit.unit), joiner);
+            let all = earlier.plus(ResultCut::new(lines, bytes));
+            fit_note(limit, all.bytes_omitted, all.lines_omitted, |note_room| {
+                let room = Room::for_host(limit, note_room + taken);
+                attempt(Budget::shared().with_room(room))
+            })
+        }
         None => attempt(Budget::shared()),
     };
-    let content = std::mem::take(&mut result.content);
-    result.content = content
-        .into_iter()
-        .zip(plan)
-        .filter_map(|(part, keep)| match (keep, part) {
-            (Keep::Whole, part) => Some(part),
-            // An empty text block adds nothing a model reads, and some model
-            // APIs refuse one.
-            (Keep::Prefix(end), ContentPart::Text { mut text }) if end > 0 => {
-                text.truncate(end);
-                Some(ContentPart::text(text))
-            }
-            _ => None,
-        })
-        .collect();
-    result.content.push(ContentPart::text(note));
-    Some(cut)
+    let (content, added) = apply_plan(content, added, plan);
+    result.content = merge_added(content, added);
+    match result.content.last_mut() {
+        Some(ContentPart::Text { text }) if refusal => text.push_str(&note),
+        _ => result.content.push(ContentPart::text(note)),
+    }
+    (Some(cut), fits_host(&result.content))
 }
 
 /// Borrow just the model-facing parts of a decoded `tool-result/v1` reply,
@@ -830,7 +1000,7 @@ pub fn cut_refusal(message: &mut String) -> Option<ResultCut> {
     if within_limits(bytes, lines) {
         return None;
     }
-    let keep = text_keep(message, &Budget::shared());
+    let keep = text_keep(message, &Budget::shared(), 0);
     let cut = refusal_omits(message, keep, bytes, lines);
     Some(finish_refusal(message, keep, cut))
 }
@@ -919,9 +1089,9 @@ pub fn cut_refusal_for_host_rendered_checked(
         return (Some(all), fits);
     }
 
-    if let Some((keep, cut)) =
-        rendered_refusal_prefix(message, all, |candidate| rendered(candidate) <= limit.max)
-    {
+    if let Some((keep, cut)) = rendered_refusal_prefix(message, all, |kept, cut| {
+        rendered(&[kept, &note_after(kept, cut)].concat()) <= limit.max
+    }) {
         return (Some(finish_refusal(message, keep, cut)), true);
     }
     if rendered(&note) <= limit.max {
@@ -932,24 +1102,20 @@ pub fn cut_refusal_for_host_rendered_checked(
     (Some(all), rendered(message) <= limit.max)
 }
 
+/// The longest prefix of `message` that is within the shared limits and for
+/// which `rendered_fits`, given the prefix and what the cut then leaves out,
+/// accepts the rendered text. `all` counts everything as left out.
 fn rendered_refusal_prefix(
     message: &str,
     all: ResultCut,
-    rendered_fits: impl Fn(&str) -> bool,
+    rendered_fits: impl Fn(&str, &ResultCut) -> bool,
 ) -> Option<(usize, ResultCut)> {
     // The full message has already failed one of the limits. Cap the
     // candidate scan before collecting any prefix boundaries.
     let end =
         message.floor_char_boundary(MAX_MODEL_VISIBLE_BYTES.min(message.len().saturating_sub(1)));
     let bounded = &message[..end];
-    let fits = |keep, cut: &ResultCut| {
-        let kept = &message[..keep];
-        let note = note_after(kept, cut);
-        let mut candidate = String::with_capacity(keep + note.len());
-        candidate.push_str(kept);
-        candidate.push_str(&note);
-        rendered_fits(&candidate)
-    };
+    let fits = |keep: usize, cut: &ResultCut| rendered_fits(&message[..keep], cut);
 
     let mut prefixes: Vec<_> = bounded
         .match_indices('\n')
@@ -1036,8 +1202,8 @@ fn longest_rendered_refusal_prefix(
 fn cut_refusal_to_host(message: &mut String, limit: &HostErrorLimit) -> ResultCut {
     let (bytes, lines) = (message.len(), result::text_lines(message));
     let (keep, cut, _) = fit_note(limit, bytes, lines, |note_room| {
-        let budget = Budget::shared().with_host(HostRoom::for_refusal(limit, note_room));
-        let keep = text_keep(message, &budget);
+        let budget = Budget::shared().with_room(Room::for_host(limit, note_room));
+        let keep = text_keep(message, &budget, 0);
         let cut = refusal_omits(message, keep, bytes, lines);
         (keep, cut, note_after(&message[..keep], &cut))
     });

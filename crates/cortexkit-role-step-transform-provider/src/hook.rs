@@ -1,6 +1,7 @@
 //! Hook requests carry subjects, never caller identity. The route supplies
 //! the session binding, attested runner and project scope.
 
+use cortexkit_role_llm_runner::tool_result_limit::ResultCut;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Map, Value};
 
@@ -255,7 +256,9 @@ pub enum Subject, "hook" {
         /// earlier `mutate`.
         input: Value,
     },
-    /// A tool's result before it is written.
+    /// A tool's result before it is written, and before the runner cuts it to
+    /// the model's limits. Build it with [`Subject::post_tool`].
+    #[non_exhaustive]
     PostTool => "post_tool" {
         step_id: String,
         tool: String,
@@ -267,11 +270,67 @@ pub enum Subject, "hook" {
         /// that is a single string is one block.
         blocks: Vec<String>,
         is_error: bool,
+        /// What is missing from `blocks`: present only when the result's text
+        /// was over the hook bound
+        /// ([`HOOK_BLOCKS_MAX_BYTES`](cortexkit_role_llm_runner::tool_result_limit::HOOK_BLOCKS_MAX_BYTES))
+        /// and its end was left out. An explicit null is refused. What the
+        /// tool itself left out of its output isn't counted here.
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            deserialize_with = "present_cut"
+        )]
+        cut: Option<ResultCut>,
     },
 }
 }
 
+/// An absent `cut` never reaches this; a null one isn't a [`ResultCut`].
+fn present_cut<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<ResultCut>, D::Error> {
+    ResultCut::deserialize(deserializer).map(Some)
+}
+
 impl Subject {
+    /// A `post_tool` subject without a `call_key` or `cut`. A runner takes
+    /// `blocks` and [`Self::with_cut`]'s value from
+    /// [`HookedResult::blocks_for_hook`](cortexkit_role_llm_runner::tool_result_limit::HookedResult::blocks_for_hook),
+    /// which keeps them within the hook bound.
+    pub fn post_tool(
+        step_id: impl Into<String>,
+        tool: impl Into<String>,
+        tool_call_id: impl Into<String>,
+        blocks: Vec<String>,
+        is_error: bool,
+    ) -> Self {
+        Self::PostTool {
+            step_id: step_id.into(),
+            tool: tool.into(),
+            tool_call_id: tool_call_id.into(),
+            call_key: None,
+            blocks,
+            is_error,
+            cut: None,
+        }
+    }
+
+    /// Set the runner's key of the call on a `pre_tool` or `post_tool`
+    /// subject. The other subjects have none and come back unchanged.
+    pub fn with_call_key(mut self, key: impl Into<String>) -> Self {
+        if let Self::PreTool { call_key, .. } | Self::PostTool { call_key, .. } = &mut self {
+            *call_key = Some(key.into());
+        }
+        self
+    }
+
+    /// Set what is missing from a `post_tool` subject's `blocks`. Only that
+    /// subject has a `cut`; any other comes back unchanged.
+    pub fn with_cut(mut self, missing: Option<ResultCut>) -> Self {
+        if let Self::PostTool { cut, .. } = &mut self {
+            *cut = missing;
+        }
+        self
+    }
+
     pub fn hook(&self) -> Hook {
         match self {
             Self::PreUser { .. } => Hook::PreUser,
@@ -416,5 +475,49 @@ mod tests {
         for case in vectors::cases(&file, "undecodable") {
             vectors::refused::<HookCall>(case["name"].as_str().unwrap(), &case["request"]);
         }
+    }
+
+    #[test]
+    fn a_post_tool_subject_is_built_with_and_without_a_cut() {
+        let file = vectors::load("hook-requests.json");
+        for (name, call_id, key, blocks, cut) in [
+            (
+                "post_tool",
+                "call_1",
+                "dispatch:813",
+                ["1: fn main() {}"],
+                None,
+            ),
+            (
+                "post_tool whose text was over the hook bound",
+                "call_3",
+                "dispatch:815",
+                ["1: first line\n"],
+                Some(ResultCut::new(14_602, 1_460_200)),
+            ),
+        ] {
+            let subject = Subject::post_tool(
+                "st_88",
+                "read",
+                call_id,
+                blocks.map(str::to_owned).to_vec(),
+                false,
+            )
+            .with_call_key(key)
+            .with_cut(cut);
+            let case = vectors::cases(&file, "requests")
+                .iter()
+                .find(|case| case["name"] == name)
+                .unwrap();
+            let call: HookCall = serde_json::from_value(case["request"].clone()).unwrap();
+            assert_eq!(call.subject, subject, "{name}");
+            assert_eq!(case["request"].get("cut").is_some(), cut.is_some());
+        }
+        let other = Subject::PostAssistant {
+            step_id: "st".into(),
+            blocks: vec![],
+        };
+        let cut = Some(ResultCut::new(1, 1));
+        assert_eq!(other.clone().with_cut(cut).with_call_key("k"), other);
     }
 }
