@@ -1,0 +1,95 @@
+{
+  "valid": [
+    {
+      "name": "for the plan of a call",
+      "request": {
+        "scope": {
+          "ref": "scope-one",
+          "epoch": 3
+        },
+        "plan_id": "1111111111111111111111111111111111111111111111111111111111111111"
+      }
+    },
+    {
+      "name": "for the plan the owner knows to be applied",
+      "request": {
+        "scope": {
+          "ref": "scope-one",
+          "epoch": 3
+        }
+      }
+    }
+  ],
+  "invalid": [
+    {
+      "name": "no scope",
+      "request": {
+        "plan_id": "1111111111111111111111111111111111111111111111111111111111111111"
+      }
+    },
+    {
+      "name": "no ref",
+      "request": {
+        "scope": {
+          "epoch": 3
+        }
+      }
+    },
+    {
+      "name": "no epoch",
+      "request": {
+        "scope": {
+          "ref": "scope-one"
+        }
+      }
+    },
+    {
+      "name": "epoch as a string",
+      "request": {
+        "scope": {
+          "ref": "scope-one",
+          "epoch": "3"
+        }
+      }
+    },
+    {
+      "name": "negative epoch",
+      "request": {
+        "scope": {
+          "ref": "scope-one",
+          "epoch": -1
+        }
+      }
+    },
+    {
+      "name": "plan_id as a number",
+      "request": {
+        "scope": {
+          "ref": "scope-one",
+          "epoch": 3
+        },
+        "plan_id": 1
+      }
+    },
+    {
+      "name": "a plan instead of its id",
+      "request": {
+        "scope": {
+          "ref": "scope-one",
+          "epoch": 3
+        },
+        "plan": {}
+      }
+    },
+    {
+      "name": "unknown scope member",
+      "request": {
+        "scope": {
+          "ref": "scope-one",
+          "epoch": 3,
+          "owner": "someone"
+        }
+      }
+    }
+  ]
+}

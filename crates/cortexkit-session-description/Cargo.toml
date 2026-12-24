@@ -1,0 +1,24 @@
+# Pure wire types; no transport or runtime.
+[package]
+name = "cortexkit-session-description"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+description = "Wire contract and vectors for the CortexKit session-description/v1 capability: what a live session is, for display and for choosing a rule."
+publish = true
+
+[features]
+test-vectors = []
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+
+[dev-dependencies]
+serde_json = "1"
+sha2 = "0.10"
+
+[[test]]
+name = "vectors_feature"
+required-features = ["test-vectors"]

@@ -1,0 +1,332 @@
+{
+  "may_ask": [
+    "local_module",
+    "local_program"
+  ],
+  "may_not_ask": [
+    "paired_computer",
+    "app",
+    "agent_scoped_route"
+  ],
+  "cases": [
+    {
+      "caller": "local_module",
+      "scope": "live",
+      "epoch": "current",
+      "plan": "kept",
+      "owner": "ready",
+      "refusal": null
+    },
+    {
+      "caller": "local_module",
+      "scope": "never_existed",
+      "epoch": "current",
+      "plan": "kept",
+      "owner": "ready",
+      "refusal": {
+        "code": "scope_unknown",
+        "message": "No live scope with this ref"
+      }
+    },
+    {
+      "caller": "local_module",
+      "scope": "ended",
+      "epoch": "current",
+      "plan": "kept",
+      "owner": "ready",
+      "refusal": {
+        "code": "scope_unknown",
+        "message": "No live scope with this ref"
+      }
+    },
+    {
+      "caller": "local_module",
+      "scope": "another_owners",
+      "epoch": "current",
+      "plan": "kept",
+      "owner": "ready",
+      "refusal": {
+        "code": "scope_unknown",
+        "message": "No live scope with this ref"
+      }
+    },
+    {
+      "caller": "local_module",
+      "scope": "live",
+      "epoch": "other",
+      "plan": "kept",
+      "owner": "ready",
+      "refusal": {
+        "code": "scope_epoch_stale",
+        "message": "The scope has another epoch"
+      }
+    },
+    {
+      "caller": "local_module",
+      "scope": "live",
+      "epoch": "current",
+      "plan": "unknown",
+      "owner": "ready",
+      "refusal": {
+        "code": "plan_unknown",
+        "message": "No such plan is kept for this session"
+      }
+    },
+    {
+      "caller": "local_module",
+      "scope": "live",
+      "epoch": "current",
+      "plan": "kept",
+      "owner": "starting",
+      "refusal": {
+        "code": "not_ready",
+        "message": "Still starting",
+        "detail": {
+          "retry_after_ms": 500
+        }
+      }
+    },
+    {
+      "caller": "local_program",
+      "scope": "live",
+      "epoch": "current",
+      "plan": "kept",
+      "owner": "ready",
+      "refusal": null
+    },
+    {
+      "caller": "local_program",
+      "scope": "never_existed",
+      "epoch": "current",
+      "plan": "kept",
+      "owner": "ready",
+      "refusal": {
+        "code": "scope_unknown",
+        "message": "No live scope with this ref"
+      }
+    },
+    {
+      "caller": "local_program",
+      "scope": "ended",
+      "epoch": "current",
+      "plan": "kept",
+      "owner": "ready",
+      "refusal": {
+        "code": "scope_unknown",
+        "message": "No live scope with this ref"
+      }
+    },
+    {
+      "caller": "local_program",
+      "scope": "another_owners",
+      "epoch": "current",
+      "plan": "kept",
+      "owner": "ready",
+      "refusal": {
+        "code": "scope_unknown",
+        "message": "No live scope with this ref"
+      }
+    },
+    {
+      "caller": "local_program",
+      "scope": "live",
+      "epoch": "other",
+      "plan": "kept",
+      "owner": "ready",
+      "refusal": {
+        "code": "scope_epoch_stale",
+        "message": "The scope has another epoch"
+      }
+    },
+    {
+      "caller": "local_program",
+      "scope": "live",
+      "epoch": "current",
+      "plan": "unknown",
+      "owner": "ready",
+      "refusal": {
+        "code": "plan_unknown",
+        "message": "No such plan is kept for this session"
+      }
+    },
+    {
+      "caller": "local_program",
+      "scope": "live",
+      "epoch": "current",
+      "plan": "kept",
+      "owner": "starting",
+      "refusal": {
+        "code": "not_ready",
+        "message": "Still starting",
+        "detail": {
+          "retry_after_ms": 500
+        }
+      }
+    },
+    {
+      "caller": "paired_computer",
+      "scope": "live",
+      "epoch": "current",
+      "plan": "kept",
+      "owner": "ready",
+      "refusal": {
+        "code": "scope_unknown",
+        "message": "No live scope with this ref"
+      }
+    },
+    {
+      "caller": "paired_computer",
+      "scope": "never_existed",
+      "epoch": "current",
+      "plan": "kept",
+      "owner": "ready",
+      "refusal": {
+        "code": "scope_unknown",
+        "message": "No live scope with this ref"
+      }
+    },
+    {
+      "caller": "paired_computer",
+      "scope": "live",
+      "epoch": "other",
+      "plan": "kept",
+      "owner": "ready",
+      "refusal": {
+        "code": "scope_unknown",
+        "message": "No live scope with this ref"
+      }
+    },
+    {
+      "caller": "paired_computer",
+      "scope": "live",
+      "epoch": "current",
+      "plan": "unknown",
+      "owner": "ready",
+      "refusal": {
+        "code": "scope_unknown",
+        "message": "No live scope with this ref"
+      }
+    },
+    {
+      "caller": "paired_computer",
+      "scope": "live",
+      "epoch": "current",
+      "plan": "kept",
+      "owner": "starting",
+      "refusal": {
+        "code": "scope_unknown",
+        "message": "No live scope with this ref"
+      }
+    },
+    {
+      "caller": "app",
+      "scope": "live",
+      "epoch": "current",
+      "plan": "kept",
+      "owner": "ready",
+      "refusal": {
+        "code": "scope_unknown",
+        "message": "No live scope with this ref"
+      }
+    },
+    {
+      "caller": "app",
+      "scope": "never_existed",
+      "epoch": "current",
+      "plan": "kept",
+      "owner": "ready",
+      "refusal": {
+        "code": "scope_unknown",
+        "message": "No live scope with this ref"
+      }
+    },
+    {
+      "caller": "app",
+      "scope": "live",
+      "epoch": "other",
+      "plan": "kept",
+      "owner": "ready",
+      "refusal": {
+        "code": "scope_unknown",
+        "message": "No live scope with this ref"
+      }
+    },
+    {
+      "caller": "app",
+      "scope": "live",
+      "epoch": "current",
+      "plan": "unknown",
+      "owner": "ready",
+      "refusal": {
+        "code": "scope_unknown",
+        "message": "No live scope with this ref"
+      }
+    },
+    {
+      "caller": "app",
+      "scope": "live",
+      "epoch": "current",
+      "plan": "kept",
+      "owner": "starting",
+      "refusal": {
+        "code": "scope_unknown",
+        "message": "No live scope with this ref"
+      }
+    },
+    {
+      "caller": "agent_scoped_route",
+      "scope": "live",
+      "epoch": "current",
+      "plan": "kept",
+      "owner": "ready",
+      "refusal": {
+        "code": "scope_unknown",
+        "message": "No live scope with this ref"
+      }
+    },
+    {
+      "caller": "agent_scoped_route",
+      "scope": "never_existed",
+      "epoch": "current",
+      "plan": "kept",
+      "owner": "ready",
+      "refusal": {
+        "code": "scope_unknown",
+        "message": "No live scope with this ref"
+      }
+    },
+    {
+      "caller": "agent_scoped_route",
+      "scope": "live",
+      "epoch": "other",
+      "plan": "kept",
+      "owner": "ready",
+      "refusal": {
+        "code": "scope_unknown",
+        "message": "No live scope with this ref"
+      }
+    },
+    {
+      "caller": "agent_scoped_route",
+      "scope": "live",
+      "epoch": "current",
+      "plan": "unknown",
+      "owner": "ready",
+      "refusal": {
+        "code": "scope_unknown",
+        "message": "No live scope with this ref"
+      }
+    },
+    {
+      "caller": "agent_scoped_route",
+      "scope": "live",
+      "epoch": "current",
+      "plan": "kept",
+      "owner": "starting",
+      "refusal": {
+        "code": "scope_unknown",
+        "message": "No live scope with this ref"
+      }
+    }
+  ]
+}
