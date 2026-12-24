@@ -6,6 +6,9 @@
   doesn't answer. After 250 ms they try the next one beside it, IPv6 and IPv4 in turns,
   and take the first that opens. Before, a network that loses IPv6 packets made every
   connection wait for each IPv6 address of the server in turn.
+- A proxy address such as `http://203.0.113.999:8080` counts as a setting that can't be
+  used, and connections fail. Before, `for_target` took it for a name, `reqwest`
+  couldn't read it and connected without the proxy.
 
 ## 0.1.1
 

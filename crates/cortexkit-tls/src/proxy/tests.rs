@@ -17,6 +17,7 @@ mod connecting;
 #[cfg(feature = "tokio")]
 mod dialing;
 mod exchanging;
+mod libraries;
 
 /// Long enough that no reading of a test reaches it on a busy machine.
 const NEVER_REACHED: Duration = Duration::from_secs(60);
@@ -364,6 +365,12 @@ fn proxy_that_cant_be_used_is_not_a_direct_connection() {
             "(an address that can't be understood)",
         ),
         ("name:secret", "(an address that can't be understood)"),
+        (
+            "http://203.0.113.999:8080",
+            "(an address that can't be understood)",
+        ),
+        ("203.0.113:8080", "(an address that can't be understood)"),
+        ("proxy.0x1f:8080", "(an address that can't be understood)"),
         ("http://", "(an address that can't be understood)"),
         (
             "http://p.example\r\nx:1",
