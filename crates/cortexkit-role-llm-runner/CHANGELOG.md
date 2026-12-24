@@ -14,6 +14,7 @@
   - `tool_result_limit::cut_note_saved` is the longer note. `HookedResult::finish_saving`, `finish_for_host_saving` and `finish_refusal_rendered_saving` give the whole text to a callback that saves it, and use the longer note when it fits. Without a file the result is the one of `finish`, `finish_for_host` and `finish_refusal_rendered`. `FinishedResult::saved` holds the file.
   - Samples in `test-vectors/saved-output-v1`, compiled in as `vectors::saved_output`.
   - On Windows the files belong to the account alone.
+- Provider codes for the proxy that is set on the computer: `proxy_unreachable` (transient), `proxy_refused` and `proxy_wants_sign_in` (both final). In all three the request was never sent (contract §12.2).
 
 ## 0.10.71
 
