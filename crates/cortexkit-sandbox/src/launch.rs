@@ -644,7 +644,7 @@ fn profile_json_error(error: serde_json::Error) -> Rejected {
     Rejected::invalid(format!("invalid sandbox profile JSON: {error}"))
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 struct LaunchProfile {
     profile: SandboxProfile,
     rules: Option<SandboxOptionalRules>,

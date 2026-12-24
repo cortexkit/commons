@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.3.7
+
+- On Linux, set bubblewrap up once more if it ended without having started
+  anything. This happens when another program replaces or deletes a file of the
+  profile after the launcher has planned its mount and before bubblewrap has
+  made it. Until now the command failed with `rule_rejected`. The launcher tries
+  again only if its setup pipe closed without a message, bubblewrap ended with
+  its own error code 1, and bubblewrap's status report says that it never
+  started the launcher inside the sandbox.
+- The second try checks every path again. A file that is gone counts as absent;
+  a required one still fails. The launch is refused if a name has become a link
+  or a folder, or if the second plan would show or open anything that the first
+  one didn't. `before_bubblewrap` still runs once, and `on_inner_failure` only
+  after the last try. bubblewrap's own message about the first try stays on
+  stderr.
+
 ## 0.3.6
 
 - Report `bubblewrap_too_old` when the installed bubblewrap doesn't know

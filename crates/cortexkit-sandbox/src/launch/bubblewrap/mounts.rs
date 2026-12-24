@@ -665,7 +665,7 @@ pub(super) fn existing_target(path: &Path) -> io::Result<(PathBuf, std::fs::Meta
     Ok((target, metadata))
 }
 
-fn missing(error: &io::Error) -> bool {
+pub(super) fn missing(error: &io::Error) -> bool {
     matches!(
         error.kind(),
         io::ErrorKind::NotFound | io::ErrorKind::NotADirectory

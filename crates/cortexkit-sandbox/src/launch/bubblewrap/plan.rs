@@ -7,7 +7,7 @@ use std::collections::BTreeSet;
 use std::ffi::OsStr;
 use std::ffi::OsString;
 use std::fs::File;
-use std::io::{self, Seek, Write};
+use std::io::{self, Read, Seek, Write};
 use std::os::fd::{AsRawFd, RawFd};
 use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
@@ -62,6 +62,8 @@ pub struct BubblewrapPlan {
 /// Snapshot the supplied canonical profile and render the actual bubblewrap
 /// arguments without starting it or allocating descriptors. Only the empty
 /// file source numbers are synthesized; other numbers are taken from `reentry`.
+/// A launch also asks bubblewrap for a status report in the `--args` descriptor;
+/// the plan leaves this out because it doesn't affect the sandbox.
 #[cfg(any(test, feature = "test-support"))]
 pub fn plan_bubblewrap(
     profile: &SandboxProfile,
@@ -160,6 +162,9 @@ pub(super) fn command(
 
 pub(super) struct MountInputs {
     args: File,
+    /// Where bubblewrap reports the command it runs. A file and not a pipe:
+    /// writing to a pipe whose reader is gone would kill bubblewrap.
+    status: File,
     _empty_files: Vec<File>,
 }
 
@@ -180,16 +185,45 @@ impl MountInputs {
         )?;
         // A large inventory can exceed execve's argument-vector limit.
         let mut args = memfd(c"ck-bwrap-args")?;
+        let status = memfd(c"ck-bwrap-status")?;
+        write!(args, "--json-status-fd\0{}\0", status.as_raw_fd())?;
         args.write_all(&mount.bytes)?;
         args.rewind()?;
         Ok(Self {
             args,
+            status,
             _empty_files: files,
         })
     }
 
     pub(super) fn args_fd(&self) -> RawFd {
         self.args.as_raw_fd()
+    }
+
+    /// Whether bubblewrap reports that it never started its command, which is
+    /// this launcher's re-entry. Call after bubblewrap has ended.
+    ///
+    /// It records `child-pid` before it sets up any mount, and `exit-code` when
+    /// its command ends, but only if starting the command had succeeded.
+    /// Without the first record the second one's absence says nothing.
+    pub(super) fn command_never_started(&self) -> bool {
+        let mut text = Vec::new();
+        let mut status = &self.status;
+        if status
+            .rewind()
+            .and_then(|()| status.read_to_end(&mut text))
+            .is_err()
+        {
+            return false;
+        }
+        type Record = serde_json::Map<String, serde_json::Value>;
+        let records: Result<Vec<Record>, _> = serde_json::Deserializer::from_slice(&text)
+            .into_iter()
+            .collect();
+        records.is_ok_and(|records| {
+            let reported = |key| records.iter().any(|record| record.contains_key(key));
+            reported("child-pid") && !reported("exit-code")
+        })
     }
 }
 
