@@ -4448,10 +4448,14 @@ Model-view reads and replacement-entry pages are not part of this contract.
 - [pinned] `delivered` (`send::Delivered`) is optional: `{as, ref?, call_key?, call_carrier?}`:
   - `as` is one of `step | turn | pending | unknown`, decoded open: an
     unknown string survives as itself and does not fail the decode;
-  - `ref` is an opaque string: a stored row id, or the run id when `as` is
-    `turn`;
+  - `ref` is an opaque string: the run id when `as` is `turn`, and for `step`
+    the `mid` under which `session.read` serves the stored message (§4.2), so
+    that a caller can find it. It is never the run id, an id of the host or
+    the key of a call;
   - for a tool-result ride (§9.7), `call_key` names the carrying result and
-    `ref` names its stored row, not a new send entry; `call_carrier` names the
+    `ref` is the `mid` of the row that holds that result, not a new send entry.
+    A runner can deliver a ride before the carrying result is stored. Until it
+    is, the receipt has `call_key` and no `ref`; afterwards it has both; `call_carrier` names the
     other runner that minted an imported carrying call's key, only under
     `call_identity` (§9.16);
   - it is set on a re-send of the same `send_id` once the steer is delivered
@@ -4486,7 +4490,8 @@ Model-view reads and replacement-entry pages are not part of this contract.
 - [pinned] A re-send's `delivered` moves forward only: from absent or
   `pending` to `step`, `turn` or `unknown`. Those three are final: once one
   first appears, every later answer to the same `send_id` carries it
-  unchanged, `ref` and `call_key` included. Absent to `pending` is not a move on a
+  unchanged, `ref` and `call_key` included. One thing may still be added: the
+  `ref` of a ride whose carrying result wasn't stored yet, once. Absent to `pending` is not a move on a
   `confirm` runner, where absent already means `pending`; a `guaranteed`
   runner never answers `pending` at all.
 - [pinned] Following a queued send. A send answered `pending` with a
@@ -5951,7 +5956,8 @@ say who may send and which texts are system text.
   durably, as §9 says for following a queued send: `step` with `ref` the
   stored row id and `run_id` required exactly when the runner declares
   `run_ops`, or `turn` with `run_id` the run it started. A `step` receipt's
-  `ref` is required even when `run_id` is absent. One handed to a run but not
+  `ref` is required even when `run_id` is absent, except on a ride whose
+  carrying result isn't stored yet (§9). One handed to a run but not
   confirmed delivered answers `unknown`, with `run_id` that run when known,
   just as durably.
 
