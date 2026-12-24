@@ -150,6 +150,9 @@ The step checks the table at each use. Names have only letters and spaces. No tw
 entries have the same identifier. A sentence contains neither a module's internal
 name nor the word "agent", because customers know neither.
 
+Connected Devices also has `bonjour-services`. Apple asks an app to name the
+services that it offers or looks for on the local network.
+
 **Code Tools has a sentence for every kind of data**, because the commands that
 a Fonso (an AI agent in CortexKit) runs count as Code Tools, and macOS ends a
 program that touches, say, the microphone without a sentence. The list was made on 24 December 2026 on macOS 27.3.1. Apple's

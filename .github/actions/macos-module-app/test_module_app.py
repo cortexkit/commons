@@ -229,6 +229,13 @@ class TableTests(unittest.TestCase):
             with self.subTest(module=module.id):
                 self.assertEqual(module.sentences, {f"NS{key}UsageDescription": text for key, text in expected.items()})
 
+    def test_only_connected_devices_names_a_service_on_the_network(self):
+        for module in self.modules.values():
+            with self.subTest(module=module.id):
+                info = module_app.info_plist(module, "1.2.3", "13.0")
+                expected = ["_cortexkit._tcp"] if module.id == "callosum" else None
+                self.assertEqual(info.get("NSBonjourServices"), expected)
+
     def test_mistakes_in_the_table_are_refused(self):
         def app(number, **changes):
             return lambda table: table["apps"][number].update(changes)
@@ -250,6 +257,7 @@ class TableTests(unittest.TestCase):
             ("internal word 'ck-mc'", sentence("The program ck-mc asks for this.")),
             ("isn't a sentence", sentence("No end")),
             ("isn't a name such as", sentence("Fine.", ["NSCameraUsage"])),
+            ("isn't a Bonjour type", app(2, **{"bonjour-services": ["cortexkit"]})),
             ("two sentences for NSLocalNetworkUsageDescription", sentence("Fine.", ["NSLocalNetworkUsageDescription"])),
         ]:
             with self.subTest(reason=reason):
