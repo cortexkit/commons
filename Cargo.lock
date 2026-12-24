@@ -1320,7 +1320,7 @@ dependencies = [
 
 [[package]]
 name = "cortexkit-store"
-version = "0.5.7"
+version = "0.5.8"
 dependencies = [
  "cortexkit-lease",
  "cortexkit-store-types",

@@ -160,11 +160,19 @@ pub enum StoreError {
 
 impl StoreError {
     /// Whether SQLite reported that storage was full.
+    #[cfg_attr(
+        feature = "sqlite",
+        doc = "For a borrowed `rusqlite::Error` that has not been mapped to `StoreError`, use [`sqlite_error_is_storage_full`]."
+    )]
     pub fn is_storage_full(&self) -> bool {
         matches!(self, Self::StorageFull(_))
     }
 
     /// Whether SQLite reported that the database file is damaged or not a database.
+    #[cfg_attr(
+        feature = "sqlite",
+        doc = "For a borrowed `rusqlite::Error` that has not been mapped to `StoreError`, use [`sqlite_error_is_damaged`]."
+    )]
     pub fn is_damaged(&self) -> bool {
         matches!(self, Self::Damaged(_))
     }
@@ -312,13 +320,62 @@ mod sqlite_backend {
         }
     }
 
+    /// Whether a `rusqlite::Error` reports that storage was full (`SQLITE_FULL`).
+    ///
+    /// Gives the same answer as [`StoreError::is_storage_full`] for a borrowed
+    /// `rusqlite::Error`, without consuming it or allocating a message. Both
+    /// answers share this function: when a store operation maps a `rusqlite::Error`
+    /// into a [`StoreError`], the resulting `StoreError` reports
+    /// `is_storage_full() == sqlite_error_is_storage_full(&error)`. Extended result
+    /// codes are included because SQLite errors are classified by their primary
+    /// result code. Errors that carry no SQLite result code of their own (such as
+    /// [`rusqlite::Error::QueryReturnedNoRows`] or value-conversion errors) return
+    /// `false`.
+    ///
+    /// Use it on errors from your own SQL calls when you want to react to full
+    /// storage and still log or return `error` afterwards. If you already hold a
+    /// `StoreError`, call [`StoreError::is_storage_full`] on it directly. `error` is
+    /// a `rusqlite` 0.43 error, the version this crate uses.
+    pub fn sqlite_error_is_storage_full(error: &rusqlite::Error) -> bool {
+        matches!(
+            error.sqlite_error_code(),
+            Some(rusqlite::ErrorCode::DiskFull)
+        )
+    }
+
+    /// Whether a `rusqlite::Error` reports that the database file is damaged or is
+    /// not a database (`SQLITE_CORRUPT` or `SQLITE_NOTADB`, extended codes included).
+    ///
+    /// Gives the same answer as [`StoreError::is_damaged`] for a borrowed
+    /// `rusqlite::Error`, without consuming it or allocating a message. Both
+    /// answers share this function: when a store operation maps a `rusqlite::Error`
+    /// into a [`StoreError`], the resulting `StoreError` reports
+    /// `is_damaged() == sqlite_error_is_damaged(&error)`. Extended result codes such
+    /// as `SQLITE_CORRUPT_VTAB` and `SQLITE_CORRUPT_INDEX` are included because
+    /// SQLite errors are classified by their primary result code. Errors that carry
+    /// no SQLite result code of their own (such as [`rusqlite::Error::QueryReturnedNoRows`]
+    /// or value-conversion errors) return `false`.
+    ///
+    /// Use it on errors from your own SQL calls when you want to react to damage and
+    /// still log or return `error` afterwards, instead of matching error message
+    /// texts. If you already hold a `StoreError`, call [`StoreError::is_damaged`] on
+    /// it directly. `error` is a `rusqlite` 0.43 error, the version this crate uses.
+    pub fn sqlite_error_is_damaged(error: &rusqlite::Error) -> bool {
+        matches!(
+            error.sqlite_error_code(),
+            Some(rusqlite::ErrorCode::DatabaseCorrupt | rusqlite::ErrorCode::NotADatabase)
+        )
+    }
+
+    // `map_sqlite_error` builds `StoreError` from the two predicates above, so the
+    // `StoreError` methods and `sqlite_error_is_*` share one classification.
     fn map_sqlite_error(error: rusqlite::Error) -> StoreError {
-        match error.sqlite_error_code() {
-            Some(rusqlite::ErrorCode::DiskFull) => StoreError::StorageFull(error.to_string()),
-            Some(rusqlite::ErrorCode::DatabaseCorrupt | rusqlite::ErrorCode::NotADatabase) => {
-                StoreError::Damaged(error.to_string())
-            }
-            _ => StoreError::Backend(error.to_string()),
+        if sqlite_error_is_storage_full(&error) {
+            StoreError::StorageFull(error.to_string())
+        } else if sqlite_error_is_damaged(&error) {
+            StoreError::Damaged(error.to_string())
+        } else {
+            StoreError::Backend(error.to_string())
         }
     }
 
@@ -1087,6 +1144,56 @@ mod sqlite_backend {
         open_sqlite_with(descriptor, SqliteOpenOptions::default())
     }
 
+    /// Apply a store writer's per-connection settings to a `rusqlite::Connection`
+    /// that the caller opened itself.
+    ///
+    /// SQLite keeps these settings on each connection, not in the database file, so
+    /// a second connection does not inherit the store writer's settings even when it
+    /// points at a store already opened with [`open_sqlite`] (for example
+    /// `busy_timeout` starts at 0 and, on Apple platforms, `fullfsync` and
+    /// `checkpoint_fullfsync` start off). Call this right after opening a writable
+    /// connection of your own to a store's database file — for example a second
+    /// connection that writes or runs WAL checkpoints beside the store — and before
+    /// starting any transaction (`PRAGMA foreign_keys` is ignored inside a
+    /// transaction). A read-only connection does not need it: it makes no writes
+    /// and cannot run checkpoints.
+    ///
+    /// It sets:
+    /// - `busy_timeout` to `SqliteOpenOptions::default().busy_timeout` (5 seconds),
+    ///   so brief lock contention with another connection waits instead of failing
+    ///   at once. Call `Connection::busy_timeout` afterwards to choose a different
+    ///   timeout (and to match a store opened with a non-default one).
+    /// - `foreign_keys` to `ON`, matching the store's writer.
+    /// - On Apple platforms only, `fullfsync` and `checkpoint_fullfsync` to `ON`
+    ///   ([`DriveCacheFlush::Full`]): plain fsync does not flush the drive's write
+    ///   cache there, so without these flags a power cut during a checkpoint can
+    ///   corrupt the database. On other platforms both pragmas are left unchanged.
+    ///
+    /// It does not migrate, create tables, claim or check `cortexkit_owner` or a
+    /// fence epoch, replay a removals journal, take or release the store's
+    /// single-writer lease, checkpoint, or change `journal_mode` (a rollback-journal
+    /// database stays in rollback mode and a WAL database stays in WAL). SQLite's
+    /// own locks still serialize writers; coordinating with the lease holder stays
+    /// the caller's job.
+    ///
+    /// `Connection` is `rusqlite::Connection` from `rusqlite` 0.43, the version this
+    /// crate uses (`rusqlite` is not re-exported). Failures are reported as
+    /// [`StoreError`] values, like other store operations.
+    pub fn prepare_sqlite_connection(conn: &Connection) -> Result<(), StoreError> {
+        initialize_sqlite()?;
+        conn.busy_timeout(SqliteOpenOptions::default().busy_timeout)
+            .map_err(map_sqlite_error)?;
+        #[cfg(target_vendor = "apple")]
+        {
+            // Must run before this connection's first write: on Apple platforms
+            // plain fsync leaves the drive's write cache unflushed.
+            apply_drive_cache_flush(conn, DriveCacheFlush::default()).map_err(map_sqlite_error)?;
+        }
+        conn.pragma_update(None, "foreign_keys", "ON")
+            .map_err(map_sqlite_error)?;
+        Ok(())
+    }
+
     /// Like [`open_sqlite`], with a configurable read pool size and busy timeout.
     /// Reader connections are opened only by [`SqliteStore::with_read`], never by
     /// this function or by migrations. A zero pool size is rejected.
@@ -1354,14 +1461,14 @@ mod sqlite_backend {
     ) -> Result<SqliteStore, StoreError> {
         initialize_sqlite()?;
         let mut conn = Connection::open(&path).map_err(map_sqlite_error)?;
+        // Before `claim_owner` makes this connection's first write, so Apple full
+        // sync is active for that write too. The library's own opens go through
+        // `prepare_sqlite_connection` so its settings cannot drift from theirs.
+        prepare_sqlite_connection(&conn)?;
+        // Replace the helper's default timeout with this store's configured one
+        // before any statement can wait on a lock.
         conn.busy_timeout(options.busy_timeout)
             .map_err(map_sqlite_error)?;
-        #[cfg(target_vendor = "apple")]
-        {
-            // Plain fsync does not flush the drive's write cache on Apple platforms.
-            // Enable full sync before the owner claim can make its first write.
-            apply_drive_cache_flush(&conn, DriveCacheFlush::default()).map_err(map_sqlite_error)?;
-        }
         if !is_memory_or_uri(&path) {
             claim_owner(&mut conn, owner)?;
             if let AppliedRemovals::Refuse = applied_removals {
@@ -1377,10 +1484,9 @@ mod sqlite_backend {
         // here leaves a rollback-journal database in its own journal mode.
         let epoch = raise_lease_past_fence(&conn, &path, lease.as_ref())?;
 
-        // WAL permits concurrent readers; foreign keys protect referential integrity.
+        // WAL permits concurrent readers; `prepare_sqlite_connection` already
+        // enabled foreign keys on this connection.
         enable_wal(&conn, options.busy_timeout).map_err(map_sqlite_error)?;
-        conn.pragma_update(None, "foreign_keys", "ON")
-            .map_err(map_sqlite_error)?;
 
         // Owner-only, decided here rather than left to the caller's umask.
         //
@@ -2360,8 +2466,9 @@ mod sqlite_backend {
 #[cfg(feature = "sqlite")]
 pub use sqlite_backend::{
     acquire_store_lease, open_sqlite, open_sqlite_with, open_sqlite_with_removals,
-    read_schema_versions, DriveCacheFlush, Removal, RemovalJournal, RemovalRecord, RemovalsHandler,
-    SqliteOpenOptions, SqliteStore, StoreLease,
+    prepare_sqlite_connection, read_schema_versions, sqlite_error_is_damaged,
+    sqlite_error_is_storage_full, DriveCacheFlush, Removal, RemovalJournal, RemovalRecord,
+    RemovalsHandler, SqliteOpenOptions, SqliteStore, StoreLease,
 };
 
 #[cfg(all(test, feature = "sqlite"))]
