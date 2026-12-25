@@ -10,7 +10,8 @@ use crate::{
     Computers, DeviceKey, KeyBook, Kind, Record, Signer,
 };
 
-const DAY_MS: u64 = 24 * 60 * 60 * 1_000;
+const HOUR_MS: u64 = 60 * 60 * 1_000;
+const DAY_MS: u64 = 24 * HOUR_MS;
 const MAX_PAYLOAD_TEXT: usize = (MAX_PAYLOAD * 4).div_ceil(3);
 const MAX_SIGNATURE_TEXT: usize = 512;
 /// Fits [`MAX_DIGESTS`] digests of 64 characters with their JSON punctuation and member name.
@@ -31,6 +32,18 @@ pub const MAX_DIGESTS: usize = 64;
 /// store puts around the container is not included.
 pub const MAX_CONTAINER_BYTES: usize = MAX_RECORD + MAX_PAYLOAD_TEXT + 1_024 + MAX_DIGESTS_TEXT;
 pub(crate) const CLOCK_SKEW_MS: u64 = 5 * 60 * 1_000;
+
+/// How far ahead of this computer's clock a record of this kind may be dated.
+///
+/// A revoke and a deny only take away, so a signer whose clock is wrong must not delay them.
+/// They have a limit even so: a revoke reaches every grant that is dated before it. Without the
+/// limit, one with a date far in the future would take a permission away for good.
+const fn max_ahead_ms(kind: Kind) -> u64 {
+    match kind {
+        Kind::Revoke | Kind::Deny => 48 * HOUR_MS,
+        _ => CLOCK_SKEW_MS,
+    }
+}
 
 macro_rules! refusals {
     ($($name:ident => $code:literal),+ $(,)?) => {
@@ -571,7 +584,7 @@ fn verify_with(
     if !valid_signature {
         return Err(Refusal::SignatureInvalid);
     }
-    if issued_at > context.now_ms.saturating_add(CLOCK_SKEW_MS) {
+    if issued_at > context.now_ms.saturating_add(max_ahead_ms(record.kind())) {
         return Err(Refusal::IssuedInFuture);
     }
 

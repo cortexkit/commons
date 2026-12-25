@@ -17,9 +17,6 @@ use crate::{
     DenyInForce, Env, GrantRef, InEffect, Review, Row, Rules, Tap, Waiting,
 };
 
-/// `cortexkit-fleet-records` accepts a record that is dated up to this far ahead.
-const CLOCK_SKEW_MS: u64 = 5 * 60 * 1_000;
-
 pub(crate) struct Evaluation {
     pub in_effect: InEffect,
     pub outcomes: Vec<(Arc<Held>, Outcome)>,
@@ -99,11 +96,7 @@ pub(crate) fn evaluate<R: Rules>(rules: &R, state: &mut State, env: &Env<'_>) ->
             continue;
         };
         if entry.phase == Phase::Unsettled(Wait::IssuedInFuture) {
-            sooner(
-                &mut next_change_ms,
-                held.issued_at_ms.saturating_sub(CLOCK_SKEW_MS),
-                env,
-            );
+            sooner(&mut next_change_ms, held.due_at_ms(), env);
         }
         // An unchecked grant is answered `waiting` even when it has ended meanwhile, so whether
         // it has ended is looked at here and not read from the answer.

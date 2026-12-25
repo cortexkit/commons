@@ -1,6 +1,6 @@
 # Fleet guard core v1
 
-This contract describes `cortexkit-fleet-guard` 0.3.4. It builds on the contract of
+This contract describes `cortexkit-fleet-guard` 0.3.5. It builds on the contract of
 `cortexkit-fleet-records`, which defines records, signatures, what a removal reaches and which
 denies are in force, and on `cingulate-grant`, which defines the payload of a grant and of a
 deny.
@@ -182,6 +182,18 @@ is signed before that date, and the person can allow the same again only afterwa
 there because of that: without it, somebody who holds a lost device could take a permission away
 for good. A grant and a lift give something, so they wait for their time.
 
+- **A new "allow" for the same row that is dated before such a removal is `removed`,** whichever of
+  the two came first, unless the removal names only another grant that the new one doesn't replace.
+  It stays that way: `next_expiry` names no moment for it, and `waiting` leaves it out. The person
+  can allow the same with a grant that is dated at or after the removal.
+- A removal and a deny of this computer count whatever its own clock says. If the clock was more
+  than 48 hours ahead and is right again, the signed container waits for its time, and the own
+  record counts all the while.
+- When the time of a waiting removal or deny comes, it counts at the next step that gives
+  `in_effect`, also without keys.
+- 0.3.4 and older make each of them wait until five minutes before its date. So for up to 48 hours
+  two computers can answer one record differently. It ends by itself.
+
 **In effect** is every action of an accepted grant that isn't replaced, removed or expired, whose
 module says `Known`, that belongs to the current fleet and names this computer.
 
@@ -193,7 +205,8 @@ that `grants` and `expires_at_ms` are right for each action of a row. So look th
 with a key, not only the first. A row with `methods` allows these methods and no others.
 
 `next_expiry` names the next moment at which time alone changes something: an expiry, or the
-moment from which a record that is dated ahead counts. Call `recheck` then.
+moment from which a record that waits as `issued_in_future` counts. For a removal or a deny that
+is 48 hours before its date, for a grant or a lift five minutes before it. Call `recheck` then.
 
 ## What is denied
 
@@ -226,6 +239,14 @@ the lift.
 device that has been removed is accepted or refused by the known time of the removal, so it can
 stop counting. Then its denies count again, and it's answered like a record whose signer isn't
 known. Without keys the last result stays. No other proven record is checked again.
+
+**A deny that is dated more than five minutes ahead can't be lifted at once.** A lift ends only denies that aren't dated
+after it, and it waits for its own time. So the lift of a deny that is dated ten minutes ahead is
+answered `refused`, `issued_in_future` for about five minutes, and then `applied`, and the deny
+`removed`. The answer doesn't hold the moment: it's five minutes before the date of the lift, which
+the app that signed it knows and says to the person. A lift that is dated before its deny is
+`applied` at once, and the deny stays in force for good. So whether a deny has ended is only what
+the deny's own answer says.
 
 **A deny that a person says on this computer** counts in the same step (`forbid`), before
 anybody has signed it, and stays like an own removal until its signed container is delivered.
@@ -321,6 +342,9 @@ be checked yet: a module has acknowledged them, so a restored backup must not lo
 Of such an unchecked record each container is in it, because any of them can turn out to be false.
 One that is good and waits for room (see "Limits") is unchecked in this sense as well.
 A record that waits as `issued_in_future` comes into the mark when its time comes, not before.
+A state that 0.3.3 or 0.3.4 saved has the same mark in 0.3.5, so that update pauses nothing. If
+such a state holds a removal or a deny as waiting that is dated up to 48 hours ahead, that one
+counts at the first step after the update and comes into the mark with that step.
 
 While there is no deny and no lift, and nothing unchecked of these three kinds, it's the same mark
 as in 0.2. A state that holds something unchecked was marked differently by 0.3.2 and older, so

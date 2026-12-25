@@ -10,8 +10,9 @@ evaluators; it hasn't changed since crate 0.2.0. `list-vectors.json` holds the
 cases for one signature over several digests, which crate 0.2.2 added.
 `deny-vectors.json` holds the cases for denies and their lifts, which crate 0.2.3
 added. `tap-vectors.json` holds the cases for keys that sign after a tap, without
-checking the person, which crate 0.2.4 added. The four files are independent, and
-each brings its own keys.
+checking the person, which crate 0.2.4 added. `ahead-vectors.json` holds the cases for
+records that are dated ahead, which crate 0.2.6 added. The five files are independent,
+and each brings its own keys.
 
 `vectors.json` contains three case lists:
 
@@ -167,6 +168,27 @@ about the signature. What the cases ask of a verifier:
 The other cases repeat the remaining checks of the verification table for a tapped
 grant, with the exact boundaries of its three time limits.
 
+## Records dated ahead
+
+`ahead-vectors.json` has the same document root and the same members in `wire` as
+`tap-vectors.json`. `result_binding` names the deny of `deny_48_hours_ahead`.
+
+Each kind has a case for four dates: 5 minutes ahead of `now_ms`, 5 minutes and 1 ms, 48
+hours, and 48 hours and 1 ms. The names say which. `computer_*` cases are signed by a
+computer and `tap_*` cases by a key from `tap_devices`.
+
+| Kind | Last date that verifies | After it |
+|---|---|---|
+| Revoke, deny | 48 hours ahead | `issued_in_future` |
+| Grant, also a tapped one, setting, lift, result | 5 minutes ahead | `issued_in_future` |
+
+In `signature_precedes_revoke_48_hours_and_1_ms_ahead` the signature is bad as well, and it
+is checked first.
+
+Until crate 0.2.5 a deny had to wait like a grant. So the case `deny_issued_in_future` in
+`deny-vectors.json` has another verdict since 0.2.6, and the name
+`deny_more_than_five_minutes_ahead`. Its container is the same.
+
 ## Reference files
 
 `rfc8785/input/` and `rfc8785/output/` contain six byte-for-byte reference
@@ -175,6 +197,6 @@ upstream copyright notice and Apache 2.0 license are in `rfc8785/`. These
 pairs are used to verify `serde_jcs` 0.2.0 with `serde_json`'s
 `float_roundtrip` feature for the detached JSON parser.
 
-SHA256SUMS pins the bytes of this guide, the four case files, and the reference files.
+SHA256SUMS pins the bytes of this guide, the five case files, and the reference files.
 
 [reference]: https://github.com/cyberphone/json-canonicalization/tree/19d51d7fe467d4706a3ff08adf8a748f29fc21e0/testdata
