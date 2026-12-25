@@ -291,7 +291,11 @@ let bytes = serde_json::to_vec(&rules.with_profile(&profile))?;
     - the server started outside the list after the launch, and the target has moved
       its socket and put a link into the list in the place of its folder;
     - an earlier target has done that before this launch;
-    - the kernel has no `unix_diag`, or doesn't answer within a second.
+    - the kernel has no `unix_diag`, or sends nothing for a second.
+
+    An answer that takes longer than ten seconds in all refuses the connection, and so
+    does a service that has no descriptor left for the question. At the launch, both
+    end it with `rule_rejected`.
 
     A listed server can also pass connections on to others. So don't list a folder
     that the target may write to, unless it is needed.

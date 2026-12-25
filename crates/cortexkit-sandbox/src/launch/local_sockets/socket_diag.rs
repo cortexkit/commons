@@ -19,6 +19,14 @@ use std::time::{Duration, Instant};
 /// opens makes the answer longer, and it can stop this process for a while.
 const PATIENCE: Duration = Duration::from_secs(1);
 
+/// How long the whole question may take, so that such an answer can't hold up a
+/// connection without end. A kernel that is still sending does answer, so after
+/// this the connection is refused.
+const IN_ALL: Duration = Duration::from_secs(10);
+
+/// The error for that, which the kernel doesn't use here.
+const TOO_LONG: i32 = libc::ETIME;
+
 /// The kernel never puts more into one piece of such an answer.
 const PIECE: usize = 32 * 1024;
 
@@ -60,7 +68,8 @@ pub(super) fn device(major: u32, minor: u32) -> u32 {
 /// Every bound socket whose file is `wanted`. `None` if the kernel doesn't answer
 /// such questions. The error is this process's own trouble.
 pub(super) fn bound(wanted: impl Fn(FileNumbers) -> bool) -> Result<Option<Vec<Bound>>, i32> {
-    collect(|| ask().and_then(|socket| receive(&socket, PATIENCE, &wanted)))
+    let until = Instant::now() + IN_ALL;
+    collect(|| ask().and_then(|socket| receive(&socket, PATIENCE, until, &wanted)))
 }
 
 fn collect(mut answer: impl FnMut() -> Result<Answer, i32>) -> Result<Option<Vec<Bound>>, i32> {
@@ -82,14 +91,20 @@ fn collect(mut answer: impl FnMut() -> Result<Answer, i32>) -> Result<Option<Vec
 }
 
 /// Tell a kernel that doesn't answer (no `unix_diag`, or a filter that closes
-/// netlink) from a process that has run out of something. The second must not
-/// count as the first, which lets a connection through: the command has the same
-/// user as this process, and could lower its limit of open files.
+/// netlink) from a process that has run out of something, or of time. The second
+/// must not count as the first, which lets a connection through: the command could
+/// cause it. It has the same user as this process, for example, and may lower its
+/// limit of open files.
 fn unless_unanswered(answer: Result<Answer, i32>) -> Result<Option<Answer>, i32> {
     match answer {
         Ok(answer) => Ok(Some(answer)),
         Err(
-            errno @ (libc::EMFILE | libc::ENFILE | libc::ENOMEM | libc::ENOBUFS | libc::EBADMSG),
+            errno @ (libc::EMFILE
+            | libc::ENFILE
+            | libc::ENOMEM
+            | libc::ENOBUFS
+            | libc::EBADMSG
+            | TOO_LONG),
         ) => Err(errno),
         Err(_) => Ok(None),
     }
@@ -145,12 +160,16 @@ fn ask() -> Result<OwnedFd, i32> {
 fn receive(
     socket: &OwnedFd,
     patience: Duration,
+    until: Instant,
     wanted: &impl Fn(FileNumbers) -> bool,
 ) -> Result<Answer, i32> {
     let mut answer = Answer::default();
     let mut bytes = vec![0_u8; PIECE];
     let mut last = Instant::now();
     while !answer.done {
+        if Instant::now() >= until {
+            return Err(TOO_LONG);
+        }
         // Taken before the look, so that the last look comes after all the time.
         let left = patience.saturating_sub(last.elapsed());
         // SAFETY: the pointer and the length describe `bytes`. With `MSG_TRUNC` the
@@ -430,7 +449,13 @@ mod tests {
         ] {
             assert_eq!(unless_unanswered(Err(errno)), Ok(None), "{errno}");
         }
-        for errno in [libc::EMFILE, libc::ENFILE, libc::ENOMEM, libc::ENOBUFS] {
+        for errno in [
+            libc::EMFILE,
+            libc::ENFILE,
+            libc::ENOMEM,
+            libc::ENOBUFS,
+            TOO_LONG,
+        ] {
             assert_eq!(unless_unanswered(Err(errno)), Err(errno), "{errno}");
         }
     }
@@ -455,12 +480,14 @@ mod tests {
 
     /// One end of a pair stands for the kernel.
     #[test]
-    fn only_silence_ends_the_wait() {
+    fn silence_ends_the_wait_and_so_does_an_answer_without_end() {
         let patience = Duration::from_millis(400);
         let started = Instant::now();
         let (kernel, socket) = UnixDatagram::pair().unwrap();
         let socket = socket.into();
-        assert_eq!(receive(&socket, patience, &|_| true), Err(libc::ETIMEDOUT));
+        let late = started + Duration::from_secs(60);
+        let silent = receive(&socket, patience, late, &|_| true);
+        assert_eq!(silent, Err(libc::ETIMEDOUT));
         assert!(started.elapsed() >= patience);
 
         // Longer than the patience in all, but never silent for so long.
@@ -473,9 +500,22 @@ mod tests {
             }
             kernel.send(&done()).unwrap();
         });
-        let answer = receive(&socket, patience, &|_| true).unwrap();
+        let answer = receive(&socket, patience, late, &|_| true).unwrap();
         sender.join().unwrap();
         assert_eq!(answer.found.len(), 6);
         assert!(started.elapsed() > patience);
+
+        // The kernel never falls silent, and never comes to an end.
+        let (kernel, socket) = UnixDatagram::pair().unwrap();
+        let sender = std::thread::spawn(move || {
+            while kernel.send(&entry(&[name(b"/a\0"), file(FILE)])).is_ok() {
+                std::thread::sleep(pause / 10);
+            }
+        });
+        let started = Instant::now();
+        let endless = receive(&socket.into(), patience, started + patience, &|_| true);
+        assert_eq!(endless, Err(TOO_LONG));
+        assert!(started.elapsed() >= patience);
+        sender.join().unwrap();
     }
 }

@@ -216,7 +216,8 @@ fn starve_service() {
     };
     std::fs::rename(root("other/server"), root("listed/moved")).unwrap();
     let mut open = Vec::new();
-    for files in 0..40 {
+    // With fewer than three the service can't even wait for a call, and ends.
+    for files in 3..64 {
         limit(files);
         assert_eq!(connect_to("listed/moved"), libc::EPERM, "{files} files");
         open.push(connect_to("listed/open"));
