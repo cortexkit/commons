@@ -21,6 +21,10 @@ jobs:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@1.100.1
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
+        with:
+          # Pull requests only read the caches of master: they can't read each other's,
+          # and saving them too would push master's out of the repository's 10 GB.
+          save-if: ${{ github.ref == 'refs/heads/master' }}
       - name: Install bubblewrap and namespace probe tools
         run: |
           sudo apt-get update
@@ -76,6 +80,8 @@ jobs:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@1.100.1
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/master' }}
       - name: Require missing bubblewrap for the fallback case
         # Divert the binary instead of removing the package: on the Ubuntu 26.04 runner image,
         # removing bubblewrap makes apt pull the firefox snap (and its mesa snap), which
@@ -104,6 +110,8 @@ jobs:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@1.100.1
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/master' }}
       - name: Create and unlock a disposable keychain
         shell: bash
         run: |
