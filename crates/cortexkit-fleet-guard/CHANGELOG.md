@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.3.8
+
+- A backup from before the computer left its fleet starts a pause when it's restored. Its mark
+  still fitted, so old shared permissions counted again although removals could be missing.
+- `CarrierBook::question` and `CarrierBook::answered` name the question for all records, for a
+  Connected Devices that provides `fleet-resync-request/v1`. Without a name, a "caught up" that was
+  already on its way could end the pause too early.
+- The contract says when to ask again: some time after the last delivered record, because each
+  question starts the delivery from the beginning.
+
 ## 0.3.7
 
 - Ask `Guard::counts_from` before offering a shared permission. It tells when each draft row

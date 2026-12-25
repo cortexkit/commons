@@ -812,6 +812,47 @@ fn a_computer_that_comes_back_to_its_fleet_is_paused_until_it_has_caught_up() {
 }
 
 #[test]
+fn a_backup_from_before_the_computer_left_its_fleet_starts_a_pause() {
+    let mut module = Module::new();
+    module.deliver(&hammer(1).sign());
+    let backup = module.state.clone();
+    let paused = [LOOK, USE].map(|row| format!("{row} (paused)"));
+
+    module.fleet = None;
+    module.recheck();
+    // The module stored that it has no fleet, so the backup would count only from the moment
+    // when the computer comes back.
+    let away = module.mark_file.clone();
+    module.fleet = Some(FLEET.into());
+    module.recheck();
+    assert_eq!(module.mark_file, away, "coming back is no new pause");
+
+    module.state = backup.clone();
+    module.restart();
+    assert_eq!(module.allowed(), paused);
+
+    // Also once it has caught up again, and after each further time away.
+    module.caught_up(Some(FLEET));
+    let mut backups = vec![backup];
+    for _ in 0..2 {
+        backups.push(module.state.clone());
+        module.fleet = Some(OTHER_FLEET.into());
+        module.recheck();
+        module.fleet = Some(FLEET.into());
+        module.recheck();
+        module.caught_up(Some(FLEET));
+        assert_eq!(module.allowed(), [LOOK, USE]);
+    }
+    let file = module.mark_file.clone();
+    for old in backups {
+        module.state = old;
+        module.mark_file = file.clone();
+        module.restart();
+        assert_eq!(module.allowed(), paused);
+    }
+}
+
+#[test]
 fn a_state_on_another_computer_allows_nothing_there() {
     let mut module = Module::new();
     module.deliver(&hammer(1).sign());

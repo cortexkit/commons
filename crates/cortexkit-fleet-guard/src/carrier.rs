@@ -33,6 +33,9 @@ use crate::Env;
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct CarrierBook {
     fleet_id: Option<String>,
+    /// The id of the last question for everything again. Gone when the fleet changes and when
+    /// the watch ends, because an answer to it could then lack a removal.
+    question: Option<String>,
     /// `None` before the first message, after an unreadable one, and once the watch has ended.
     keys: Option<Keys>,
 }
@@ -54,6 +57,7 @@ impl CarrierBook {
     pub fn new(last_fleet: Option<String>) -> Self {
         Self {
             fleet_id: last_fleet.filter(|id| !id.is_empty()),
+            question: None,
             keys: None,
         }
     }
@@ -85,6 +89,9 @@ impl CarrierBook {
             keys_changed: old_keys.as_ref() != Some(&keys),
             unread,
         };
+        if taken.fleet_changed {
+            self.question = None;
+        }
         self.fleet_id = fleet_id;
         self.keys = Some(keys);
         Ok(taken)
@@ -96,7 +103,32 @@ impl CarrierBook {
     /// Returns whether the keys were there before, so that a module can say in its health when
     /// it lost them.
     pub fn lost(&mut self) -> bool {
+        self.question = None;
         self.keys.take().is_some()
+    }
+
+    /// The `request` to send with `callosum.fleet_resync` when [`crate::Guard::paused`] says
+    /// that a catch-up is needed. `None` when this computer belongs to no fleet.
+    ///
+    /// It's the same one when the module has to ask again, so a late answer to the first time
+    /// still counts. It's another one after a change of fleet, after [`Self::lost`] and after a
+    /// start of the module.
+    pub fn question(&mut self, random: &mut dyn FnMut(&mut [u8])) -> Option<&str> {
+        self.fleet_id.as_ref()?;
+        let id = self
+            .question
+            .get_or_insert_with(|| crate::prepare::random_id(random));
+        Some(id)
+    }
+
+    /// Whether a `fleet.records_caught_up` with this `request` answers [`Self::question`]. Pass
+    /// it on to [`crate::Guard::records_caught_up`] only then.
+    ///
+    /// A message without a `request` answers nobody's question. A carrier that doesn't provide
+    /// `fleet-resync-request/v1` never sends one, so this can't tell anything about it.
+    #[must_use]
+    pub fn answered(&self, request: Option<&str>) -> bool {
+        self.question.is_some() && self.question.as_deref() == request
     }
 
     /// The last known fleet of this computer, or `None` when it belongs to none. Store it with
