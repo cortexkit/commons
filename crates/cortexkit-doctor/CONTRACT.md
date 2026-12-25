@@ -51,18 +51,19 @@ is unchanged and does not emit template ids.
 
   | Files beside the database | Opened with |
   | --- | --- |
-  | `-wal` absent or empty | `mode=ro&immutable=1`, which takes no lock |
-  | `-wal` with content, `-shm` present | `mode=ro&readonly_shm=1`; SQLite reads both files and writes neither |
-  | `-wal` with content, no `-shm` | Not opened: SQLite would create the `-shm` |
-  | `-wal` with content, database under 512 bytes | Not opened: SQLite could delete the `-wal` |
+  | `-wal` absent, or 32 bytes or shorter: at most its header, so it holds no change | `mode=ro&immutable=1`, which takes no lock |
+  | longer `-wal`, `-shm` present | `mode=ro&readonly_shm=1`; SQLite reads both files and writes neither |
+  | longer `-wal`, no `-shm` | Not opened: SQLite would create the `-shm` |
+  | longer `-wal`, database under 512 bytes | Not opened: SQLite could delete the `-wal` |
+  | longer `-wal` with a damaged header | Not opened: SQLite would look for a good one for about ten seconds and then fail |
   | `-journal` whose first byte isn't zero | Not opened: SQLite would have to undo the interrupted write |
 
-  `immutable=1` is never used while the `-wal` has content, because it shows
+  `immutable=1` is never used with a longer `-wal`, because it shows
   the store without its newest changes. For a store that isn't opened, for a
   link to a database outside the link's folder, and when the operating system
   can't say who holds the store, the check returns the `info` finding
   `store.not_checked` with the reason as its summary. Stopping the module
-  doesn't help there. If the `-wal` is absent or empty, a check that needs only
+  doesn't help there. If the `-wal` is absent or not longer than 32 bytes, a check that needs only
   `user_version` may read header bytes 60–63 (zero-based) of the database
   instead of opening SQLite, under the same rules.
 - [pinned] The connection is opened read-only, sets

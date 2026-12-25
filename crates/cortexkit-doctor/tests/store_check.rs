@@ -421,6 +421,55 @@ fn a_log_without_any_start_does_not_keep_the_store_from_being_read() {
     }
 }
 
+/// A module that ends right after it began a new log leaves only the header. SQLite takes
+/// such a log for empty, but would look at its header again and again for many seconds.
+#[test]
+fn a_log_with_only_its_header_does_not_keep_the_store_from_being_read() {
+    let damaged = |log: &mut Vec<u8>| log[0] = 0;
+    let good = |_: &mut Vec<u8>| {};
+    for change in [&good as &dyn Fn(&mut Vec<u8>), &damaged] {
+        for shared_memory in [true, false] {
+            let fixture = Fixture::with_log();
+            let mut log = fs::read(fixture.beside("-wal")).unwrap();
+            log.truncate(32);
+            change(&mut log);
+            fs::write(fixture.beside("-wal"), log).unwrap();
+            if !shared_memory {
+                fs::remove_file(fixture.beside("-shm")).unwrap();
+            }
+            let started = std::time::Instant::now();
+            assert_eq!(fixture.read_unchanged().unwrap(), Some(1));
+            assert!(started.elapsed() < std::time::Duration::from_secs(5));
+        }
+    }
+}
+
+/// With one byte more it could hold a change, so nothing may leave it out.
+#[test]
+fn a_log_that_is_longer_than_its_header_is_never_left_out() {
+    let fixture = Fixture::with_log();
+    let mut log = fs::read(fixture.beside("-wal")).unwrap();
+    log.truncate(33);
+    fs::write(fixture.beside("-wal"), log).unwrap();
+    fs::remove_file(fixture.beside("-shm")).unwrap();
+    let read = fixture.read_unchanged();
+    assert!(matches!(read, Err(NotRead::LogNeedsWrite)), "{read:?}");
+}
+
+/// Whoever wrote the header may still be running and keep the lease elsewhere.
+#[test]
+fn a_log_with_only_its_header_and_no_lease_file_may_be_in_use() {
+    let fixture = Fixture::with_log();
+    let mut log = fs::read(fixture.beside("-wal")).unwrap();
+    log.truncate(32);
+    fs::write(fixture.beside("-wal"), log).unwrap();
+    let lease = lease_file(&fixture.database);
+    let elsewhere = fixture.dir.path().join(lease.file_name().unwrap());
+    fs::rename(lease, elsewhere).unwrap();
+    let read = fixture.read_unchanged();
+    assert!(matches!(read, Err(NotRead::LogWithoutLease)), "{read:?}");
+}
+
 /// SQLite deletes the `-wal` file of an empty database.
 #[test]
 fn the_log_of_an_empty_database_is_kept() {
