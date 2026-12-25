@@ -7,6 +7,8 @@
   takes a tap. Set `Env::tap` for each step from the computer's own setting. Without it such a
   grant waits as `guard_unavailable`; where the person has to be checked it waits as
   `needs_check`.
+- When the same grant also comes in a container that a first key signed, that container takes the
+  place of the tapped one, whichever came first, also when the keys were away meanwhile.
 - One signature over a list can cover up to 64 records.
 - The stored state has format 3 while it holds a proven grant of this kind.
 

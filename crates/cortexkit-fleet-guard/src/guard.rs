@@ -3,7 +3,7 @@ use cortexkit_fleet_records::{self as records, Kind, Refusal as WireRefusal};
 use crate::{
     effect::{evaluate, Evaluation},
     held::{Grant, Held, KINDS},
-    state::{Phase, State, Wait},
+    state::{Entry, Phase, State, Wait},
     Answer, Env, InEffect, Mark, OwnKind, Page, PageLimit, Record, RecordToSign, Refusal, Step,
     Waiting,
 };
@@ -77,14 +77,15 @@ impl<R: Rules> Guard<R> {
             if !same {
                 return Err(Refusal::RecordConflict);
             }
-            // What was proven once isn't proven again, and another copy adds nothing. Only a
-            // record that was dated ahead may have become due meanwhile.
+            // What was proven once isn't proven again, and another copy adds nothing, unless a
+            // tap proved it. Only a record that was dated ahead may have become due meanwhile.
+            keep_beside(&mut next, &held, text, env)?;
             settle(&mut next, &id, env);
             return Ok(self.finish(old, next, Some(&id), (), env));
         }
 
-        let phase = check(text, &held, env)?;
-        let proven = phase.proven();
+        let found = check(text, &held, env)?;
+        let proven = found.phase.proven();
         if known.is_some() && !same && !proven {
             // Nobody can say yet which of the two is genuine. A final refusal would tell the
             // carrier not to bring this one again, and if the other one turned out to be the
@@ -100,20 +101,17 @@ impl<R: Rules> Guard<R> {
         // counts, so there's always room for it. An unchecked one can be anybody's: without
         // the limit, false copies under that id could fill the state.
         if own.is_none() || !proven {
-            let fits = |state: &State| state.check_room(held.kind(), proven, text.len());
-            if !proven && fits(&next).is_err() {
-                next.drop_unverifiable(env.now_ms);
-            }
-            fits(&next)?;
+            make_room(&mut next, held.kind(), proven, text.len(), env)?;
         }
         let same = next.records.contains_key(&id) && same;
-        if same && !proven {
+        if same && (!proven || found.tapped) {
+            // After a tap, too: a copy that waits here may have the signature of a first key.
             next.add_copy(&id, text);
             settle(&mut next, &id, env);
         } else {
             // A signature that holds outranks whatever else came under this id unproven.
             next.drop_record(&id);
-            next.insert(held, phase, text);
+            next.insert(held, found.phase, found.tapped, text);
             release_own(&mut next, &id);
         }
         Ok(self.finish(old, next, Some(&id), (), env))
@@ -207,8 +205,10 @@ impl<R: Rules> Guard<R> {
     /// yet, and the payload is only the claim of whoever sent it. Never show it as something
     /// that the person approved, and never offer to confirm it.
     ///
+    /// Offer to confirm only an entry whose reason is `needs_check`.
+    ///
     /// Containers are checked again only by a step. So call [`Self::recheck`] first when the
-    /// keys, the fleet, the time or the module itself have changed.
+    /// keys, the fleet, the time, [`Env::tap`] or the module itself have changed.
     pub fn waiting(&self, state: &State, env: &Env<'_>) -> Vec<Waiting> {
         evaluate(&self.rules, &mut state.clone(), env).waiting
     }
@@ -233,8 +233,9 @@ impl<R: Rules> Guard<R> {
         Ok(self.finish(old, next, None, (), env))
     }
 
-    /// Looks at everything again: after an installation or an update, after new keys or
-    /// another fleet, and when the time from [`Self::next_expiry`] has come.
+    /// Looks at everything again: after an installation or an update, after new keys, another
+    /// fleet or another setting for [`Env::tap`], and when the time from [`Self::next_expiry`]
+    /// has come.
     pub fn recheck(&self, old: &State, env: &Env<'_>) -> Step<()> {
         let mut next = old.clone();
         settle_all(&mut next, env);
@@ -395,50 +396,142 @@ fn quiet(old: &State, next: State) -> Step<()> {
     }
 }
 
+/// The reason of a grant that was proven only after its delivery time.
+const WINDOW_ENDED: &str = "window_ended";
+
+/// What the keys say about one container.
+struct Checked {
+    phase: Phase,
+    /// Whether a device's second key proved it.
+    tapped: bool,
+}
+
+impl Checked {
+    fn of(entry: &Entry) -> Self {
+        Self {
+            phase: entry.phase.clone(),
+            tapped: entry.tapped,
+        }
+    }
+
+    /// Whether this container takes the place of a proven one of the same grant. A signature
+    /// that was made after a check of the person is worth more than one after a tap, unless it
+    /// came too late and the other one didn't.
+    fn outranks(&self, other: &Self) -> bool {
+        self.phase.proven()
+            && !self.tapped
+            && other.tapped
+            && (!self.too_late() || other.too_late())
+    }
+
+    fn too_late(&self) -> bool {
+        matches!(&self.phase, Phase::Refused { reason, .. } if reason == WINDOW_ENDED)
+    }
+}
+
 /// The checks that need the keys. A refusal means that this copy proves nothing.
-fn check(container: &str, held: &Held, env: &Env<'_>) -> Result<Phase, Refusal> {
+fn check(container: &str, held: &Held, env: &Env<'_>) -> Result<Checked, Refusal> {
     let (Some(keys), Some(fleet_id)) = (env.keys, env.fleet()) else {
-        return Ok(Phase::Unsettled(Wait::KeyBookMissing));
+        return Ok(Checked {
+            phase: Phase::Unsettled(Wait::KeyBookMissing),
+            tapped: false,
+        });
     };
     let refused = |reason: &str| Phase::Refused {
         reason: reason.into(),
         accepted: false,
     };
-    let verified = records::verify(
-        container.as_bytes(),
-        &records::Context {
-            expected_kinds: KINDS,
-            fleet_id,
-            machine_id: env.machine_id,
-            now_ms: env.now_ms,
-            keys,
-            // The end of the delivery time is checked below, once everything else holds.
-            first_apply: false,
-        },
-    );
-    match verified {
-        Ok(_) => Ok(match held.grant() {
+    let context = records::Context {
+        expected_kinds: KINDS,
+        fleet_id,
+        machine_id: env.machine_id,
+        now_ms: env.now_ms,
+        keys,
+        // The end of the delivery time is checked below, once everything else holds.
+        first_apply: false,
+    };
+    let mut verified = records::verify(container.as_bytes(), &context);
+    // A second key signs nothing but grants, so nothing else is tried with it.
+    let tapped = verified == Err(WireRefusal::SignerUnknown) && held.grant().is_some();
+    if tapped {
+        verified = records::verify_tapped(container.as_bytes(), &context);
+    }
+    let phase = match verified {
+        Ok(_) => match held.grant() {
             None => Phase::Accepted,
-            Some(grant) if env.now_ms > grant.deliver_until_ms => refused("window_ended"),
+            Some(grant) if env.now_ms > grant.deliver_until_ms => refused(WINDOW_ENDED),
             Some(_) => Phase::Verified,
-        }),
-        Err(WireRefusal::SignerUnknown) => Ok(Phase::Unsettled(Wait::SignerUnknown)),
-        Err(WireRefusal::SignerRemoved) => Ok(Phase::Unsettled(Wait::SignerRemoved)),
-        Err(WireRefusal::IssuedInFuture) => Ok(Phase::Unsettled(Wait::IssuedInFuture)),
-        Err(WireRefusal::WindowTooLong) => Ok(refused("window_too_long")),
-        Err(WireRefusal::SignatureInvalid) => Err(Refusal::SignatureInvalid),
+        },
+        Err(WireRefusal::SignerUnknown) => Phase::Unsettled(Wait::SignerUnknown),
+        // A list of grants is never signed with a second key, so its signer stays unknown.
+        Err(WireRefusal::SignerFormRefused) if tapped => Phase::Unsettled(Wait::SignerUnknown),
+        Err(WireRefusal::SignerRemoved) => Phase::Unsettled(Wait::SignerRemoved),
+        Err(WireRefusal::IssuedInFuture) => Phase::Unsettled(Wait::IssuedInFuture),
+        Err(WireRefusal::WindowTooLong) => refused("window_too_long"),
+        Err(WireRefusal::SignatureInvalid) => return Err(Refusal::SignatureInvalid),
         Err(
             WireRefusal::PayloadMissing
             | WireRefusal::PayloadNotCanonical
             | WireRefusal::PayloadDigestMismatch,
-        ) => Err(Refusal::PayloadMismatch),
+        ) => return Err(Refusal::PayloadMismatch),
         // The checks without a key ran before, with the same bytes and the same `Env`.
-        Err(_) => Err(Refusal::RecordUndecodable),
+        Err(_) => return Err(Refusal::RecordUndecodable),
+    };
+    Ok(Checked {
+        tapped: tapped && phase.proven(),
+        phase,
+    })
+}
+
+/// Refuses a container that finds no room. Unchecked grants whose delivery time has ended make
+/// way for another unchecked container.
+fn make_room(
+    state: &mut State,
+    kind: Kind,
+    proven: bool,
+    bytes: usize,
+    env: &Env<'_>,
+) -> Result<(), Refusal> {
+    if !proven && state.check_room(kind, proven, bytes).is_err() {
+        state.drop_unverifiable(env.now_ms);
     }
+    state.check_room(kind, proven, bytes)
+}
+
+/// Puts another container beside a proven tapped grant if a first key signed it, or if that
+/// can't be told yet. The next look at the record decides whether it takes over. Beside any
+/// other proven record it does nothing.
+fn keep_beside(
+    state: &mut State,
+    held: &Held,
+    container: &str,
+    env: &Env<'_>,
+) -> Result<(), Refusal> {
+    let Some(entry) = state.records.get(&held.id).filter(|entry| entry.tapped) else {
+        return Ok(());
+    };
+    if state.has_copy(entry, container) {
+        return Ok(());
+    }
+    match check(container, held, env) {
+        // It gets the place of the tapped one, so there's always room for it.
+        Ok(found) if found.outranks(&Checked::of(entry)) => {}
+        Ok(Checked {
+            phase: Phase::Unsettled(Wait::KeyBookMissing | Wait::SignerUnknown),
+            ..
+        }) => make_room(state, held.kind(), false, container.len(), env)?,
+        // The record itself is proven, so a copy that proves nothing isn't worth a refusal.
+        _ => return Ok(()),
+    }
+    state.add_copy(&held.id, container);
+    Ok(())
 }
 
 /// Checks the copies of one open record again. The first one that holds stays alone; copies
 /// with a bad signature go, and with the last of them the record.
+///
+/// One that a second key signed gives way to one that a first key signed, and until that comes,
+/// the copies of a signer who isn't known yet stay beside it.
 fn settle(state: &mut State, id: &str, env: &Env<'_>) {
     let Some(entry) = state.records.get(id).filter(|entry| entry.open()) else {
         return;
@@ -448,43 +541,72 @@ fn settle(state: &mut State, id: &str, env: &Env<'_>) {
         return;
     }
     let held = entry.held.clone();
-    let mut wait = None;
-    let mut settled = None;
-    let mut forged = Vec::new();
-    for &arrival in &entry.arrivals {
+    let mut copies = &entry.arrivals[..];
+    let mut best = None;
+    // A tapped grant that is settled isn't checked again, only what came beside it.
+    let settled = entry.tapped && !matches!(entry.phase, Phase::Unsettled(_));
+    if let (true, [proven, beside @ ..]) = (settled, copies) {
+        best = Some((*proven, Checked::of(entry)));
+        copies = beside;
+    }
+    let mut waiting = Vec::new();
+    for &arrival in copies {
         let Some(container) = state.containers.get(&arrival) else {
             continue;
         };
         match check(&container.text, &held, env) {
-            // A copy that is only dated ahead has a good signature, so it's settled, too.
-            Ok(Phase::Unsettled(next)) if next != Wait::IssuedInFuture => {
-                wait = Some(wait.map_or(next, |other: Wait| other.min(next)));
+            Ok(Checked {
+                // A copy that is only dated ahead has a good signature, so it's proven, too.
+                phase: Phase::Unsettled(wait),
+                ..
+            }) if wait != Wait::IssuedInFuture => waiting.push((arrival, wait)),
+            Ok(found) => {
+                if best.as_ref().is_none_or(|(_, other)| found.outranks(other)) {
+                    let alone = !found.tapped;
+                    best = Some((arrival, found));
+                    if alone {
+                        break;
+                    }
+                }
             }
-            Ok(phase) => {
-                settled = Some((arrival, phase));
-                break;
-            }
-            Err(_) => forged.push(arrival),
+            Err(_) => {}
         }
     }
-    let keep = |arrival: &u64| match &settled {
-        Some((settled, _)) => arrival == settled,
-        None => !forged.contains(arrival),
+    let (phase, tapped, stay) = match best {
+        Some((arrival, found)) => {
+            let mut stay = vec![arrival];
+            if found.tapped {
+                // A removed device can't approve this grant any more.
+                waiting.retain(|(_, wait)| *wait != Wait::SignerRemoved);
+                stay.extend(waiting.iter().map(|(arrival, _)| *arrival));
+            }
+            // Another container of the same grant changes nothing about what is settled. If it
+            // was accepted, what it replaced must not come back.
+            let phase = if settled {
+                entry.phase.clone()
+            } else {
+                found.phase
+            };
+            (phase, found.tapped, stay)
+        }
+        None => {
+            let Some(wait) = waiting.iter().map(|(_, wait)| *wait).min() else {
+                state.drop_record(id);
+                return;
+            };
+            let stay = waiting.iter().map(|(arrival, _)| *arrival).collect();
+            (Phase::Unsettled(wait), false, stay)
+        }
     };
-    let (stay, go): (Vec<u64>, Vec<u64>) = entry.arrivals.iter().partition(|a| keep(a));
-    let phase = settled
-        .map(|(_, phase)| phase)
-        .or(wait.map(Phase::Unsettled));
-    let Some(phase) = phase else {
-        state.drop_record(id);
-        return;
-    };
-    for arrival in go {
-        state.containers.remove(&arrival);
-    }
     if let Some(entry) = state.records.get_mut(id) {
-        entry.arrivals = stay;
+        for arrival in std::mem::take(&mut entry.arrivals) {
+            if !stay.contains(&arrival) {
+                state.containers.remove(&arrival);
+            }
+        }
         entry.phase = phase;
+        entry.tapped = tapped;
+        entry.arrivals = stay;
     }
     release_own(state, id);
 }

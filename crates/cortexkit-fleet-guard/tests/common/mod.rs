@@ -19,7 +19,7 @@ use cortexkit_fleet_guard::{
         Record as WireRecord, Revoke, Signer,
     },
     AnswerState, Cancel, Env, Forbid, Grant, Guard, InEffect, Mark, Record, RecordToSign, Review,
-    Rules, Scope, State, Step,
+    Rules, Scope, State, Step, Tap,
 };
 use ed25519_dalek::Signer as _;
 use p256::ecdsa::{Signature, SigningKey};
@@ -185,6 +185,11 @@ pub fn lost_phone() -> SigningKey {
     SigningKey::from_slice(&[8; 32]).unwrap()
 }
 
+/// The phone's second key, which signs after a tap.
+pub fn tap_key() -> SigningKey {
+    SigningKey::from_slice(&[6; 32]).unwrap()
+}
+
 pub fn public_key(key: &SigningKey) -> Vec<u8> {
     key.verifying_key()
         .to_encoded_point(false)
@@ -205,6 +210,7 @@ pub fn computer_key() -> ed25519_dalek::SigningKey {
 #[derive(Clone, Default)]
 pub struct Book {
     pub devices: BTreeMap<String, DeviceKey>,
+    pub tap_devices: BTreeMap<String, DeviceKey>,
     pub computers: BTreeMap<String, Vec<[u8; 32]>>,
 }
 
@@ -212,27 +218,44 @@ impl Book {
     pub fn new() -> Self {
         let mut book = Self::default();
         book.register(&phone());
+        book.register_tap(&tap_key());
         book.computers
             .insert(HERE.into(), vec![computer_key().verifying_key().to_bytes()]);
         book
     }
 
-    pub fn register(&mut self, key: &SigningKey) {
-        let public_key = public_key(key);
-        self.devices.insert(
-            fingerprint(&public_key),
-            DeviceKey {
-                public_key,
-                registered_at_ms: 1,
-                removed_after: None,
-            },
-        );
+    /// Knows the phone's second key and no other.
+    pub fn taps_only() -> Self {
+        let mut book = Self::default();
+        book.register_tap(&tap_key());
+        book
     }
+
+    pub fn register(&mut self, key: &SigningKey) {
+        self.devices.extend([registered(key)]);
+    }
+
+    pub fn register_tap(&mut self, key: &SigningKey) {
+        self.tap_devices.extend([registered(key)]);
+    }
+}
+
+fn registered(key: &SigningKey) -> (String, DeviceKey) {
+    let public_key = public_key(key);
+    let key = DeviceKey {
+        public_key: public_key.clone(),
+        registered_at_ms: 1,
+        removed_after: None,
+    };
+    (fingerprint(&public_key), key)
 }
 
 impl KeyBook for Book {
     fn device(&self, fingerprint: &str) -> Option<DeviceKey> {
         self.devices.get(fingerprint).cloned()
+    }
+    fn tap_device(&self, fingerprint: &str) -> Option<DeviceKey> {
+        self.tap_devices.get(fingerprint).cloned()
     }
     fn computer(&self, box_id: &str) -> Vec<[u8; 32]> {
         self.computers.get(box_id).cloned().unwrap_or_default()
@@ -318,6 +341,11 @@ impl GrantSpec {
         by_device(&record, key, Some(&payload))
     }
 
+    /// Signed after a tap, without a check of the person.
+    pub fn tap(&self) -> Vec<u8> {
+        self.sign_with(&tap_key())
+    }
+
     /// Has the right shape, and a signature that no key made.
     pub fn unsigned(&self) -> Vec<u8> {
         let (record, payload) = self.parts();
@@ -333,14 +361,18 @@ pub fn by_device(record: &WireRecord, key: &SigningKey, payload: Option<&[u8]>) 
 
 /// One signature of the phone over all of these grants, and a container for each.
 pub fn sign_card(grants: &[GrantSpec]) -> Vec<Vec<u8>> {
+    sign_card_with(grants, &phone())
+}
+
+pub fn sign_card_with(grants: &[GrantSpec], key: &SigningKey) -> Vec<Vec<u8>> {
     let parts: Vec<_> = grants.iter().map(GrantSpec::parts).collect();
     let mut digests: Vec<_> = parts
         .iter()
         .map(|(record, _)| record.canonical_digest().unwrap())
         .collect();
     digests.sort();
-    let signer = device(&phone());
-    let signature: Signature = phone().sign(&list_signing_input(&digests, &signer).unwrap());
+    let signer = device(key);
+    let signature: Signature = key.sign(&list_signing_input(&digests, &signer).unwrap());
     parts
         .iter()
         .map(|(record, payload)| {
@@ -600,6 +632,8 @@ pub struct Module {
     pub fleet: Option<String>,
     pub keys: Option<Book>,
     pub now: u64,
+    /// The computer's setting for permissions that a person gave with a tap.
+    pub tap: Tap,
     pub state: State,
     pub in_effect: InEffect,
     pub mark_file: Option<Mark>,
@@ -621,6 +655,7 @@ impl Module {
             fleet: Some(FLEET.into()),
             keys: Some(Book::new()),
             now: NOW,
+            tap: Tap::Unknown,
             state: State::default(),
             in_effect: InEffect::default(),
             mark_file: None,
@@ -629,12 +664,14 @@ impl Module {
     }
 
     pub fn env(&self) -> Env<'_> {
-        Env::new(
+        let mut env = Env::new(
             self.fleet.as_deref(),
             HERE,
             self.keys.as_ref().map(|book| book as &dyn KeyBook),
             self.now,
-        )
+        );
+        env.tap = self.tap;
+        env
     }
 
     /// Counts instead of drawing numbers, so that a test knows them.
@@ -737,11 +774,29 @@ impl Module {
         self.in_effect.denied(request).map(|deny| number(&deny.id))
     }
 
-    /// From now on the key book says that the phone was removed at this time.
+    /// From now on the key book says that the phone was removed at this time, with both its keys.
     pub fn lose_phone(&mut self, removed_at_ms: u64) {
-        let phone = fingerprint(&public_key(&phone()));
         let book = self.keys.as_mut().unwrap();
-        book.devices.get_mut(&phone).unwrap().removed_after = Some(removed_at_ms);
+        for (keys, key) in [
+            (&mut book.devices, phone()),
+            (&mut book.tap_devices, tap_key()),
+        ] {
+            let key = fingerprint(&public_key(&key));
+            keys.get_mut(&key).unwrap().removed_after = Some(removed_at_ms);
+        }
+    }
+
+    /// The person changes the computer's setting.
+    pub fn set_tap(&mut self, tap: Tap) -> Vec<Told> {
+        self.tap = tap;
+        self.recheck()
+    }
+
+    /// The number in the saved state.
+    pub fn format(&self) -> u64 {
+        serde_json::to_value(&self.state).unwrap()["format"]
+            .as_u64()
+            .unwrap()
     }
 
     /// What happens when the process starts, with whatever lies in the store and beside it.

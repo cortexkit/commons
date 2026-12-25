@@ -523,7 +523,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0ee6aa06ce97e1a3226c27cf417fbb552143b49a896cf02b77c412a262b0e44b"
 dependencies = [
  "aft-secret-rules",
- "cortexkit-fleet-records 0.2.4",
+ "cortexkit-fleet-records 0.2.5 (registry+https://github.com/rust-lang/crates.io-index)",
  "hex",
  "serde",
  "serde_jcs",
@@ -864,9 +864,7 @@ dependencies = [
 
 [[package]]
 name = "cortexkit-fleet-records"
-version = "0.2.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4cd918b7097985d00ce6b15f500e1b55988eddf646fb747926b431cb3dc1d61e"
+version = "0.2.5"
 dependencies = [
  "base64 0.22.1",
  "ed25519-dalek",
@@ -881,6 +879,8 @@ dependencies = [
 [[package]]
 name = "cortexkit-fleet-records"
 version = "0.2.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "73acf848c29697674e34539435c3febd4ce021e95746f1e9a1c2ac62e32623a8"
 dependencies = [
  "base64 0.22.1",
  "ed25519-dalek",
@@ -4108,7 +4108,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.4.3",
+ "getrandom 0.3.4",
  "once_cell",
  "rustix",
  "windows-sys 0.61.2",
