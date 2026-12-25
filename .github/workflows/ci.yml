@@ -142,112 +142,61 @@ jobs:
   # only compiles/runs on Windows. Running the matrix on every push validates
   # those Windows vectors continuously, instead of relying on a manual
   # native-Windows check before each release.
+  #
+  # One caller per system, so that each `Test (...)` check below can look at the result of
+  # its own system.
+  test-ubuntu:
+    name: Tests on ubuntu-latest
+    uses: ./.github/workflows/test-nextest.yml
+    with:
+      runner: ubuntu-latest
+
+  test-macos:
+    name: Tests on macos-latest
+    uses: ./.github/workflows/test-nextest.yml
+    with:
+      runner: macos-latest
+
+  # macOS 15 is the oldest one that CortexKit supports.
+  test-macos-15:
+    name: Tests on macos-15
+    uses: ./.github/workflows/test-nextest.yml
+    with:
+      runner: macos-15
+
+  test-windows:
+    name: Tests on windows-latest
+    uses: ./.github/workflows/test-nextest.yml
+    with:
+      runner: windows-latest
+
+  # These names stand for all checks of one system. `always()` matters: without it a
+  # failure in `needs` skips this job, and GitHub counts a skipped check as passed.
   test:
     name: Test (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
+    if: ${{ always() }}
+    needs: [test-ubuntu, test-macos, test-macos-15, test-windows]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
     strategy:
       fail-fast: false
       matrix:
-        # macOS 15 is the oldest one that CortexKit supports.
-        os: [ubuntu-latest, macos-latest, macos-15, windows-latest]
+        include:
+          - os: ubuntu-latest
+            job: test-ubuntu
+          - os: macos-latest
+            job: test-macos
+          - os: macos-15
+            job: test-macos-15
+          - os: windows-latest
+            job: test-windows
     steps:
-      - uses: actions/checkout@v5
-
-      - uses: dtolnay/rust-toolchain@1.100.1
-        with:
-          components: clippy, rustfmt
-          targets: ${{ matrix.os == 'ubuntu-latest' && 'x86_64-pc-windows-gnu,wasm32-unknown-unknown,armv7-linux-androideabi' || '' }}
-
-      - uses: Swatinem/rust-cache@v2
-        with:
-          key: ${{ matrix.os }}
-          # A pull request can't read the cache of another one, and the caches of a few
-          # pull requests fill the repository's 10 GB, which pushes out the ones of
-          # master that every pull request reads.
-          save-if: ${{ github.ref == 'refs/heads/master' }}
-
-      - name: Install Windows cross-compiler and bubblewrap
-        if: matrix.os == 'ubuntu-latest'
-        timeout-minutes: 20
-        run: scripts/ci-apt-install.sh gcc-mingw-w64-x86-64 bubblewrap
-
-      # A fresh runner must populate its cache before the offline lockfile check.
-      - name: Populate Cargo cache
-        run: cargo fetch --locked
-
-      - name: Fast gate
-        shell: bash
+      - name: Require every part to succeed
         env:
-          GATE_CI_OS: ${{ matrix.os }}
-        run: scripts/gate.sh fast
-
-      - name: Clippy
-        shell: bash
-        env:
-          GATE_CI_OS: ${{ matrix.os }}
-        run: scripts/gate.sh lint
-
-      - uses: actions/setup-node@v4
-        if: matrix.os == 'ubuntu-latest'
-        with:
-          node-version: 'lts/*'
-
-      - name: Test compaction view WebAssembly and JavaScript loader
-        if: matrix.os == 'ubuntu-latest'
-        run: bash crates/cortexkit-compaction-view-wasm/build.sh
-
-      # One OS proves broker semantics; macOS and Windows keep skipping live
-      # NATS tests when no server is installed.
-      - name: Install pinned NATS server
-        if: matrix.os == 'ubuntu-latest'
-        shell: bash
+          RESULT: ${{ needs[matrix.job].result }}
         run: |
-          set -euo pipefail
-          archive="$RUNNER_TEMP/nats-server-v2.15.0-linux-amd64.tar.gz"
-          # GitHub's release download sometimes answers a non-standard 618;
-          # plain --retry treats that as final, so retry every error.
-          curl --fail --location --retry 5 --retry-all-errors --retry-delay 5 \
-            https://github.com/nats-io/nats-server/releases/download/v2.15.0/nats-server-v2.15.0-linux-amd64.tar.gz \
-            --output "$archive"
-          printf '%s  %s\n' '5d2c51caca950333aba84911df7d377f826f3a59ec36061c6539105084f65c92' "$archive" | sha256sum --check --strict
-          tar -xzf "$archive" -C "$RUNNER_TEMP"
-          echo "CK_NATS_SERVER_BIN=$RUNNER_TEMP/nats-server-v2.15.0-linux-amd64/nats-server" >> "$GITHUB_ENV"
-          echo 'CK_REQUIRE_NATS_SERVER=1' >> "$GITHUB_ENV"
-
-      # The workspace defaults do not build the helper executables these tests run.
-      - name: Test doctor runner and conformance fixtures
-        run: >-
-          cargo test --locked --no-fail-fast
-          -p cortexkit-doctor -p cortexkit-doctor-conformance
-          --features "cortexkit-doctor/runner-test-fixture,cortexkit-doctor-conformance/test-fixture"
-
-      - name: Test
-        run: cargo test --workspace --all-targets --locked
-
-      # `tokio` is off by default, so the workspace test above leaves out its tests.
-      - name: Test proxy connections with Tokio
-        run: cargo test --locked -p cortexkit-tls --all-features
-
-      # The Windows run of the workspace test builds and reads such a program too, with
-      # the other linker.
-      - name: Test the name, version and icon of a cross-built Windows program
-        if: matrix.os == 'ubuntu-latest'
-        run: cargo test --locked -p cortexkit-windows-program-info --test built_program -- --ignored
-
-      # On 32-bit Android, and nowhere else we build for, mode_t is narrower than
-      # st_mode. A check needs no Android tools.
-      - name: Check the lock library for 32-bit Android
-        if: matrix.os == 'ubuntu-latest'
-        run: cargo check --locked -p cortexkit-lease --target armv7-linux-androideabi
-
-      # --all-targets leaves out doctests, so README and doc-comment examples
-      # need their own run.
-      - name: Test docs
-        run: cargo test --workspace --doc --locked
-
-      # Feature-gated vector tests do not run under the plain workspace test above.
-      - name: Test shipped vector features
-        run: cargo test --locked -p cortexkit-role-agent-data -p cortexkit-role-compaction-provider -p cortexkit-role-step-transform-provider -p cortexkit-role-llm-runner@0.10 -p cortexkit-role-tool-provider -p cortexkit-anthropic-policy -p cortexkit-chatgpt-policy -p cortexkit-role-agent-inbox -p cortexkit-role-agent-orchestrator -p cortexkit-role-classifier -p cortexkit-role-routing -p cortexkit-model-batch -p cortexkit-role-extractor -p cortexkit-rich-ui-syntax@0.4 -p cortexkit-llm-tools -p cortexkit-role-media@0.3 -p cortexkit-doctor -p cortexkit-fleet-records -p cortexkit-session-description --features test-vectors
+          echo "Result of all parts: ${RESULT:-none}"
+          test "$RESULT" = success
 
   minimum-rust:
     name: Minimum Rust (1.91)

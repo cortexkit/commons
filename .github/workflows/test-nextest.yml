@@ -1,0 +1,223 @@
+name: Test one system
+
+# The jobs of one row of ci.yml's `Test (...)` checks. They run side by side, because in
+# one row on one machine they take 40 minutes and more.
+on:
+  workflow_call:
+    inputs:
+      runner:
+        type: string
+        required: true
+
+# A called workflow doesn't get the variables of its caller.
+env:
+  CARGO_TERM_COLOR: always
+  # Debug information makes builds slower and caches larger. Without it a panic still
+  # names its own line; only the lines of the call stack are missing.
+  CARGO_PROFILE_DEV_DEBUG: '0'
+  CARGO_PROFILE_TEST_DEBUG: '0'
+
+jobs:
+  archive:
+    name: Build test archive
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@1.100.1
+      - uses: taiki-e/install-action@ba5e746c23a7afe3397118297613968c6e2d46e6 # v2
+        with:
+          tool: nextest@0.9.152
+
+      # The documentation tests need the same dependencies and save this cache. Saving
+      # it here would hold up the slices, which wait for the end of this job.
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: build-${{ inputs.runner }}
+          save-if: false
+
+      - name: Build and archive tests
+        shell: bash
+        run: bash scripts/ci-nextest.sh archive "$RUNNER_TEMP/nextest"
+
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: nextest-${{ inputs.runner }}
+          path: ${{ runner.temp }}/nextest
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 3
+
+  slice:
+    name: Slice ${{ matrix.slice }}
+    needs: archive
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        slice: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@v5
+      # Some tests build a small program or read this workspace's metadata.
+      - uses: dtolnay/rust-toolchain@1.100.1
+      - uses: taiki-e/install-action@ba5e746c23a7afe3397118297613968c6e2d46e6 # v2
+        with:
+          tool: nextest@0.9.152
+
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: nextest-${{ inputs.runner }}
+          path: ${{ runner.temp }}/nextest
+
+      - name: Install bubblewrap
+        if: runner.os == 'Linux'
+        timeout-minutes: 20
+        run: scripts/ci-apt-install.sh bubblewrap
+
+      # One OS proves broker semantics; macOS and Windows keep skipping live
+      # NATS tests when no server is installed.
+      - name: Install pinned NATS server
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/nats-server-v2.15.0-linux-amd64.tar.gz"
+          # GitHub's release download sometimes answers a non-standard 618;
+          # plain --retry treats that as final, so retry every error.
+          curl --fail --location --retry 5 --retry-all-errors --retry-delay 5 \
+            https://github.com/nats-io/nats-server/releases/download/v2.15.0/nats-server-v2.15.0-linux-amd64.tar.gz \
+            --output "$archive"
+          printf '%s  %s\n' '5d2c51caca950333aba84911df7d377f826f3a59ec36061c6539105084f65c92' "$archive" | sha256sum --check --strict
+          tar -xzf "$archive" -C "$RUNNER_TEMP"
+          echo "CK_NATS_SERVER_BIN=$RUNNER_TEMP/nats-server-v2.15.0-linux-amd64/nats-server" >> "$GITHUB_ENV"
+          echo 'CK_REQUIRE_NATS_SERVER=1' >> "$GITHUB_ENV"
+
+      # The archive carries programs, not Cargo's registry, and those tests are offline.
+      - name: Populate Cargo cache
+        run: cargo fetch --locked
+
+      # The number of slices is the length of the list above, so every test is in one.
+      - name: Test slice
+        shell: bash
+        env:
+          PARTITION: slice:${{ matrix.slice }}/${{ strategy.job-total }}
+        run: bash scripts/ci-nextest.sh run "$RUNNER_TEMP/nextest" "$PARTITION"
+
+  lint:
+    name: Fast gate and Clippy
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 60
+    env:
+      GATE_CI_OS: ${{ inputs.runner }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@1.100.1
+        with:
+          components: clippy, rustfmt
+          targets: ${{ inputs.runner == 'ubuntu-latest' && 'x86_64-pc-windows-gnu' || '' }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: lint-${{ inputs.runner }}
+          # A pull request can't read the cache of another one, and the caches of a few
+          # pull requests fill the repository's 10 GB, which pushes out the ones of
+          # master that every pull request reads.
+          save-if: ${{ github.ref == 'refs/heads/master' }}
+
+      - name: Install Windows cross-compiler
+        if: runner.os == 'Linux'
+        timeout-minutes: 20
+        run: scripts/ci-apt-install.sh gcc-mingw-w64-x86-64
+
+      # A fresh runner must populate its cache before the offline lockfile check.
+      - name: Populate Cargo cache
+        run: cargo fetch --locked
+
+      - name: Fast gate
+        shell: bash
+        run: scripts/gate.sh fast
+
+      # A style problem must not hide what Clippy finds.
+      - name: Clippy
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: scripts/gate.sh lint
+
+  docs:
+    name: Documentation tests
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@1.100.1
+      # Also read by the archive job.
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: build-${{ inputs.runner }}
+          save-if: ${{ github.ref == 'refs/heads/master' }}
+
+      # The archive's --all-targets leaves out doctests, so README and doc-comment
+      # examples need their own run.
+      - name: Test docs
+        run: cargo test --workspace --doc --locked
+
+  features:
+    name: Feature tests
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@1.100.1
+        with:
+          targets: ${{ inputs.runner == 'ubuntu-latest' && 'x86_64-pc-windows-gnu,wasm32-unknown-unknown,armv7-linux-androideabi' || '' }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: features-${{ inputs.runner }}
+          save-if: ${{ github.ref == 'refs/heads/master' }}
+
+      - name: Install Windows cross-compiler
+        if: runner.os == 'Linux'
+        timeout-minutes: 20
+        run: scripts/ci-apt-install.sh gcc-mingw-w64-x86-64
+
+      # Some tests run Cargo offline.
+      - name: Populate Cargo cache
+        run: cargo fetch --locked
+
+      # The workspace defaults do not build the helper executables these tests run.
+      - name: Test doctor runner and conformance fixtures
+        if: ${{ !cancelled() }}
+        run: >-
+          cargo test --locked --no-fail-fast
+          -p cortexkit-doctor -p cortexkit-doctor-conformance
+          --features "cortexkit-doctor/runner-test-fixture,cortexkit-doctor-conformance/test-fixture"
+
+      # `tokio` is off by default, so the workspace tests leave out its tests.
+      - name: Test proxy connections with Tokio
+        if: ${{ !cancelled() }}
+        run: cargo test --locked -p cortexkit-tls --all-features
+
+      # Feature-gated vector tests do not run under the plain workspace tests.
+      - name: Test shipped vector features
+        if: ${{ !cancelled() }}
+        run: cargo test --locked -p cortexkit-role-agent-data -p cortexkit-role-compaction-provider -p cortexkit-role-step-transform-provider -p cortexkit-role-llm-runner@0.10 -p cortexkit-role-tool-provider -p cortexkit-anthropic-policy -p cortexkit-chatgpt-policy -p cortexkit-role-agent-inbox -p cortexkit-role-agent-orchestrator -p cortexkit-role-classifier -p cortexkit-role-routing -p cortexkit-model-batch -p cortexkit-role-extractor -p cortexkit-rich-ui-syntax@0.4 -p cortexkit-llm-tools -p cortexkit-role-media@0.3 -p cortexkit-doctor -p cortexkit-fleet-records -p cortexkit-session-description --features test-vectors
+
+      # The Windows run of the workspace tests builds and reads such a program too, with
+      # the other linker.
+      - name: Test the name, version and icon of a cross-built Windows program
+        if: ${{ !cancelled() && runner.os == 'Linux' }}
+        run: cargo test --locked -p cortexkit-windows-program-info --test built_program -- --ignored
+
+      # On 32-bit Android, and nowhere else we build for, mode_t is narrower than
+      # st_mode. A check needs no Android tools.
+      - name: Check the lock library for 32-bit Android
+        if: ${{ !cancelled() && runner.os == 'Linux' }}
+        run: cargo check --locked -p cortexkit-lease --target armv7-linux-androideabi
+
+      - uses: actions/setup-node@v4
+        if: ${{ !cancelled() && runner.os == 'Linux' }}
+        with:
+          node-version: 'lts/*'
+      - name: Test compaction view WebAssembly and JavaScript loader
+        if: ${{ !cancelled() && runner.os == 'Linux' }}
+        run: bash crates/cortexkit-compaction-view-wasm/build.sh

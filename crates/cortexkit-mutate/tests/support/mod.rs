@@ -23,6 +23,10 @@ use std::sync::Once;
 /// order of their output would otherwise run in parallel whenever the host
 /// exports that variable, and their output order would depend on machine load.
 ///
+/// nextest tells each test its own profile in `NEXTEST_PROFILE`, and a nextest that the
+/// test starts takes that as the profile to use. The fixtures don't have this
+/// workspace's profiles, so there it would be an error.
+///
 /// The library calls under test start Cargo with this process's environment,
 /// so the change is made once, before a test spawns its first process.
 pub fn isolate_fixture_environment() {
@@ -30,5 +34,6 @@ pub fn isolate_fixture_environment() {
     ONCE.call_once(|| {
         std::env::set_var("CARGO_TARGET_DIR", "target");
         std::env::remove_var("NEXTEST_TEST_THREADS");
+        std::env::remove_var("NEXTEST_PROFILE");
     });
 }
