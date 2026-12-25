@@ -33,6 +33,7 @@ from common import Component, NoticesError, contained_file, public_build_note, t
 
 
 ACTION_DIR = Path(__file__).resolve().parent
+STORED_TEXTS_DIR = ACTION_DIR / "texts"
 NOTICE_NAME = "THIRD-PARTY-NOTICES.md"
 ABOUT_VERSION = "0.9.3"
 RELEASE_URL = f"https://github.com/EmbarkStudios/cargo-about/releases/download/{ABOUT_VERSION}"
@@ -839,6 +840,22 @@ def clarified_git_text(package, clarification, filename):
     return download(url).decode("utf-8")
 
 
+def stored_clarification_text(checksum):
+    """Return the full text kept in texts/ under `checksum` (a SHA-256), or None if there is no such file.
+
+    A copy that is there must have those exact bytes: a damaged copy stops the step
+    instead of being replaced by a download.
+    """
+    expected = checksum.lower()
+    path = STORED_TEXTS_DIR / f"{expected}.txt"
+    if not path.exists():
+        return None
+    data = path.read_bytes()
+    if hashlib.sha256(data).hexdigest() != expected:
+        raise NoticesError(f"stored license text {path} has the wrong SHA-256 (expected {expected})")
+    return data.decode("utf-8")
+
+
 def clarification_texts(package, license_id, clarifications):
     """Return the clarified texts for a license, each with a note on its origin if it isn't in the package."""
     for entries in clarifications:
@@ -863,7 +880,9 @@ def clarification_texts(package, license_id, clarifications):
                 filename = file["path"]
                 path = contained_file(crate_root(package), filename)
                 if field == "git":
-                    text = clarified_git_text(package, clarification, filename)
+                    text = stored_clarification_text(file["checksum"])
+                    if text is None:
+                        text = clarified_git_text(package, clarification, filename)
                 else:
                     text = text_file(path)
                 try:

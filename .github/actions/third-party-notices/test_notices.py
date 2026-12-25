@@ -20,6 +20,7 @@ from urllib.parse import quote
 
 import buildtools
 import notices
+import texts
 
 
 REPO = notices.ACTION_DIR.parents[2]
@@ -1191,6 +1192,173 @@ checksum = "{checksum}"
         self.refuses("plain-library 1.2.3: a text for Apache-2.0 may not change license 'MIT'")
         self.shared_text(APACHE, ["plain-library"], license="GPL-3.0-only")
         self.refuses("license GPL-3.0-only is not accepted")
+
+    def setup_stored_git_clarification(self, text):
+        crate = self.library("git-clarified", "MIT", text=None, repository="https://github.com/Example/git-clarify")
+        self.depend_on("git-clarified")
+        checksum = hashlib.sha256(text.encode("utf-8")).hexdigest()
+        revision = "0123456789abcdef" * 2 + "01234567"
+        (self.licenses / "about-clarify.toml").write_text(f'''
+[git-clarified.clarify]
+license = "MIT"
+override-git-commit = "{revision}"
+
+[[git-clarified.clarify.git]]
+path = "LICENSE"
+checksum = "{checksum}"
+''', encoding="utf-8")
+        store = self.root / "texts"
+        store.mkdir(exist_ok=True)
+        self.enterContext(patch.object(notices, "STORED_TEXTS_DIR", store))
+        url = f"https://raw.githubusercontent.com/Example/git-clarify/{revision}/LICENSE"
+        return crate, store / f"{checksum}.txt", url, checksum
+
+    def test_stored_git_text_is_used_without_network(self):
+        text = "Copyright © 2026 Example Git Author\r\nPermission is hereby granted, free of charge.\r\n"
+        _, stored, _, _ = self.setup_stored_git_clarification(text)
+        stored.write_bytes(text.encode("utf-8"))
+
+        def no_network(*args, **kwargs):
+            raise AssertionError(f"network opener called: {args!r}")
+
+        with (patch.object(notices.urllib.request, "urlopen", side_effect=no_network) as opener,
+              patch.object(notices.time, "sleep", side_effect=AssertionError("paused")) as sleep):
+            report = self.generate()
+        self.assertIn(text, report)
+        self.assertIn("### MIT\n", report)
+        self.assertNotIn("The standard text is shown.", report)
+        self.assertEqual(opener.call_count, 0)
+        self.assertEqual(sleep.call_count, 0)
+        self.assertEqual(list(notices.STORED_TEXTS_DIR.iterdir()), [stored])
+
+    def test_damaged_stored_git_text_is_an_error_and_never_downloads(self):
+        text = "Copyright © 2026 Example Git Author\nPermission is hereby granted, free of charge.\n"
+        _, stored, _, _ = self.setup_stored_git_clarification(text)
+        stored.write_bytes((text + "tampered\n").encode("utf-8"))
+        with (patch.object(notices.urllib.request, "urlopen",
+                           side_effect=AssertionError("must not download over a damaged stored text")) as opener,
+              self.assertRaisesRegex(notices.NoticesError, re.escape(stored.name))):
+            self.generate()
+        opener.assert_not_called()
+
+    def test_missing_stored_git_text_is_downloaded(self):
+        text = "Copyright © 2026 Example Git Author\r\nPermission is hereby granted, free of charge.\r\n"
+        _, stored, url, _ = self.setup_stored_git_clarification(text)
+        self.assertFalse(stored.exists())
+        raw = text.encode("utf-8")
+        with patch.object(notices.urllib.request, "urlopen", return_value=io.BytesIO(raw)) as opener:
+            report = self.generate()
+        self.assertIn(text, report)
+        self.assertNotIn("The standard text is shown.", report)
+        self.assertEqual([call.args[0] for call in opener.call_args_list], [url])
+
+        # Transient network errors are still retried when nothing is stored.
+        with (patch.object(notices.urllib.request, "urlopen",
+                           side_effect=[ConnectionResetError("reset"), io.BytesIO(raw)]) as opener,
+              patch.object(notices.time, "sleep") as sleep):
+            self.assertEqual(self.generate(), report)
+        self.assertEqual(opener.call_count, 2)
+        self.assertEqual([call.args[0] for call in sleep.call_args_list], [2])
+        self.assertFalse(stored.exists())
+
+    def test_stored_and_downloaded_git_text_keep_the_same_origin_and_notices(self):
+        text = "Copyright © 2026 Example Git Author\r\nPermission is hereby granted, free of charge.\r\n"
+        crate, stored, _, _ = self.setup_stored_git_clarification(text)
+        raw = text.encode("utf-8")
+        with patch.object(notices.urllib.request, "urlopen", return_value=io.BytesIO(raw)):
+            downloaded_report = self.generate()
+
+        accepted = set(notices.load_toml(notices.ACTION_DIR / "about.toml")["accepted"])
+        clarifications = [notices.load_clarifications(self.licenses / "about-clarify.toml", accepted)]
+        package = {
+            "name": "git-clarified", "version": "1.2.3", "license": "MIT",
+            "manifest_path": str(crate / "Cargo.toml"),
+            "repository": "https://github.com/Example/git-clarify", "source": None,
+        }
+        with patch.object(notices.urllib.request, "urlopen", return_value=io.BytesIO(raw)):
+            downloaded_texts = notices.clarification_texts(package, "MIT", clarifications)
+
+        stored.write_bytes(raw)
+        with patch.object(notices.urllib.request, "urlopen", side_effect=AssertionError("network used")) as opener:
+            stored_texts = notices.clarification_texts(package, "MIT", clarifications)
+            cached_report = self.generate()
+        opener.assert_not_called()
+        self.assertEqual(stored_texts, downloaded_texts)
+        self.assertEqual(stored_texts, {text: ""})
+        self.assertEqual(cached_report, downloaded_report)
+
+    def test_texts_command_adds_only_missing_full_file_texts(self):
+        text_a = "MIT terms for crate-a, Copyright © A.\n"
+        text_b = "MIT terms for crate-b, Copyright © B.\n"
+        sha_a = hashlib.sha256(text_a.encode()).hexdigest()
+        sha_b = hashlib.sha256(text_b.encode()).hexdigest()
+        sha_c = hashlib.sha256(b"section only").hexdigest()
+        revision = "fedcba9876543210" * 2 + "fedcba98"
+        clarify_dir = self.root / "program/licenses"
+        clarify_dir.mkdir(parents=True)
+        clarify_file = clarify_dir / "about-clarify.toml"
+        clarify_file.write_text(f'''
+[crate-a.clarify]
+license = "MIT"
+override-git-commit = "{revision}"
+[[crate-a.clarify.git]]
+path = "LICENSE"
+checksum = "{sha_a}"
+
+[crate-b.clarify]
+license = "MIT"
+override-git-commit = "{revision}"
+[[crate-b.clarify.git]]
+path = "LICENSE"
+checksum = "{sha_b}"
+
+[crate-c.clarify]
+license = "MIT"
+override-git-commit = "{revision}"
+[[crate-c.clarify.git]]
+path = "LICENSE"
+start = "a"
+end = "b"
+checksum = "{sha_c}"
+''', encoding="utf-8")
+        store = self.root / "texts"
+        store.mkdir()
+        (store / f"{sha_b}.txt").write_bytes(text_b.encode())
+        self.enterContext(patch.object(notices, "STORED_TEXTS_DIR", store))
+
+        url_a = f"https://raw.githubusercontent.com/Example/crate-a/{revision}/LICENSE"
+        packages = [
+            {"id": "crate-a 1.0.0", "name": "crate-a", "version": "1.0.0", "source": None,
+             "repository": "https://github.com/Example/crate-a", "manifest_path": str(self.root / "a/Cargo.toml")},
+        ]
+
+        def open_url(url, timeout=None):
+            if url == url_a:
+                return io.BytesIO(text_a.encode())
+            raise AssertionError(f"unexpected download: {url}")
+
+        with (patch.object(texts, "metadata_packages", return_value=packages) as metadata,
+              patch.object(notices.urllib.request, "urlopen", side_effect=open_url) as opener,
+              contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()) as stderr):
+            self.assertEqual(texts.main([str(clarify_file)]), 0)
+            self.assertIn("crate-c", stderr.getvalue())
+            self.assertEqual(metadata.call_count, 1)
+            self.assertEqual(opener.call_count, 1)
+
+            self.assertEqual((store / f"{sha_a}.txt").read_bytes(), text_a.encode())
+            self.assertEqual((store / f"{sha_b}.txt").read_bytes(), text_b.encode())
+            self.assertFalse((store / f"{sha_c}.txt").exists())
+            self.assertEqual(sorted(p.name for p in store.iterdir()), sorted([f"{sha_a}.txt", f"{sha_b}.txt"]))
+
+            # Once everything is present, a second run downloads nothing and calls Cargo not at all.
+            self.assertEqual(texts.main([str(clarify_file)]), 0)
+            self.assertEqual(metadata.call_count, 1)
+            self.assertEqual(opener.call_count, 1)
+
+            # A damaged file in the folder is replaced with the verified download.
+            (store / f"{sha_a}.txt").write_bytes(b"broken")
+            self.assertEqual(texts.main([str(clarify_file)]), 0)
+            self.assertEqual((store / f"{sha_a}.txt").read_bytes(), text_a.encode())
 
     def test_components_input_chooses_a_list_below_licenses(self):
         self.workspace([])

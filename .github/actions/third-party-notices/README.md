@@ -310,6 +310,16 @@ GitLab repository and use the exact source commit. If Cargo doesn't record one,
 add a full hash as `override-git-commit`. If you pin a section with `start` and
 `end`, the report still carries the whole file.
 
+Full-file `git` texts (without `start` or `end`) can also be kept beside this action
+in [`texts/`](texts/) as `<SHA-256>.txt`; the step then reads them from there without
+the network and stops if a stored copy doesn't match that checksum. To add missing
+texts from a program's `licenses/about-clarify.toml`, run
+`python3 <commons>/.github/actions/third-party-notices/texts.py licenses/about-clarify.toml`
+from that program's checkout, where `<commons>` is a checkout of
+[cortexkit/commons](https://github.com/cortexkit/commons). It reads Cargo metadata in
+the program's checkout to find each crate's commit. Commit `texts/` in that
+`cortexkit/commons` checkout and update the action commit pinned in the release workflow.
+
 If the package has no such file, keep a copy under `licenses/` and say where it
 comes from. One copy can serve many crates:
 
