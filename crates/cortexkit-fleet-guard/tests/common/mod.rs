@@ -44,6 +44,16 @@ pub fn number(id: &str) -> u64 {
     u64::from_str_radix(id, 16).unwrap()
 }
 
+/// A fixed sequence of choices so a failure in a generated case can be repeated.
+pub fn picker(mut seed: u64) -> impl FnMut(u64) -> u64 {
+    move |below| {
+        seed = seed
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+        (seed >> 33) % below
+    }
+}
+
 // --- the module's own half ---
 
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]

@@ -3,7 +3,9 @@
 use std::sync::Arc;
 
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
-use cingulate_grant::{DenyComputers, DenyPayload, DenyRecordFacts, GrantPayload, RecordFacts};
+use cingulate_grant::{
+    DenyComputers, DenyPayload, DenyRecordFacts, GrantPayload, RecordFacts, Row,
+};
 use cortexkit_fleet_records::{
     self as records, fingerprint, Cancel, Computers, DenyLift, DeviceKey, KeyBook, Kind, Record,
     Refusal as WireRefusal, Signer, MAX_CONTAINER_BYTES,
@@ -254,11 +256,7 @@ impl Held {
                 if payload.issuer() != record.issuer {
                     return Err(Refusal::PayloadMismatch);
                 }
-                let subjects = payload
-                    .rows()
-                    .iter()
-                    .map(|row| format!("{}:{}", row.subject().kind.as_str(), row.subject().id))
-                    .collect();
+                let subjects = payload.rows().iter().map(removal_subject).collect();
                 Ok(Self {
                     id: record.id.as_str().into(),
                     digest: digest.clone(),
@@ -353,6 +351,10 @@ impl Held {
                     .is_ok(),
             }
     }
+}
+
+pub(crate) fn removal_subject(row: &Row) -> String {
+    format!("{}:{}", row.subject().kind.as_str(), row.subject().id)
 }
 
 fn read_deny(

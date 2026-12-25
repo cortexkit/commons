@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.7
+
+- Ask `Guard::counts_from` before offering a shared permission. It tells when each draft row
+  can keep all its actions despite removals that count now.
+
 ## 0.3.6
 
 - **A computer that comes back to its fleet is paused until it has caught up.** Before, its old

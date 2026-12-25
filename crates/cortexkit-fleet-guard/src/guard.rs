@@ -686,15 +686,7 @@ fn count_due(state: &mut State, env: &Env<'_>) {
     let due: Vec<_> = state
         .records
         .values()
-        .filter(|entry| {
-            entry.phase == Phase::Unsettled(Wait::IssuedInFuture)
-                && entry.held.is_no()
-                && entry.held.counts_here(env)
-                && entry.held.due_at_ms() <= env.now_ms
-                // Version 0.1.0 kept several containers of such a record. Only keys can tell
-                // which of them is the good one, so that one is left to `settle`.
-                && entry.arrivals.len() == 1
-        })
+        .filter(|entry| entry.no_is_due(env))
         .map(|entry| entry.held.id.clone())
         .collect();
     for id in due {

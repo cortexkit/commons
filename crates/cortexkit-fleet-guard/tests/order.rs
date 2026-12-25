@@ -532,13 +532,7 @@ fn one_grant_signed_with_both_keys_in_every_order() {
 /// arbitrary sets. Their numbers come from a fixed sequence, so a failure can be repeated.
 #[test]
 fn the_same_result_as_the_contract_of_the_records() {
-    let mut seed = 1_u64;
-    let mut pick = move |below: u64| {
-        seed = seed
-            .wrapping_mul(6_364_136_223_846_793_005)
-            .wrapping_add(1_442_695_040_888_963_407);
-        (seed >> 33) % below
-    };
+    let mut pick = picker(1);
     let packages = [HAMMER, SAW];
     let actions = ["tool.look", "tool.use"];
     let module = Module::new();
