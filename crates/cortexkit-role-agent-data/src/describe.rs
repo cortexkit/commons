@@ -32,6 +32,10 @@ impl DescribeRequest {
 /// Feature name for a participant that can import and activate carried streams.
 pub const CARRIED_IMPORT: &str = "carried_import";
 
+/// The feature of a participant whose `prepare` takes `others`
+/// (CONTRACT.md §7.4).
+pub const PREPARE_OTHERS: &str = "prepare_others";
+
 /// The `describe` reply: `{ref_kinds, stores, external, optional?, archive?, detail?, formats?, features?}`.
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]

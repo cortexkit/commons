@@ -11,14 +11,14 @@ use crate::{
     describe::DescribeRequest,
     deserialize_object,
     errors::{decode_request, ErrorBody, RefusalCode},
-    refs::{is_digest, CutId, Refs},
+    refs::{is_digest, CutId, Ref, Refs},
     release::ReleaseRequest,
     Op,
 };
 
 /// `{refs, cutId}`: the request of `status`, `prepare`, `export`,
 /// `diverged`, `import`, `activate` and `abort`. [`Request::decode`]
-/// checks which ops allow `sourceCutId` or `carried`.
+/// checks which ops allow `sourceCutId`, `carried` or `others`.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize)]
 #[non_exhaustive]
 pub struct CutRequest {
@@ -35,6 +35,11 @@ pub struct CutRequest {
     /// this move. Only `diverged`, `import` and `activate` accept this member.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub carried: Option<Carried>,
+    /// Every ref of the same cut that isn't in `refs`, whichever participant
+    /// holds it. Only `prepare` accepts this member, and only a participant
+    /// that lists [`crate::describe::PREPARE_OTHERS`] gets it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub others: Option<Refs>,
 }
 
 impl CutRequest {
@@ -44,6 +49,7 @@ impl CutRequest {
             cut_id,
             source_cut_id: None,
             carried: None,
+            others: None,
         }
     }
 
@@ -56,6 +62,27 @@ impl CutRequest {
     pub fn with_carried(mut self, carried: Carried) -> Self {
         self.carried = Some(carried);
         self
+    }
+
+    /// Name the rest of the cut on `prepare`. A ref can't be in both lists.
+    pub fn with_others(mut self, others: Refs) -> Result<Self, &'static str> {
+        if others
+            .iter()
+            .any(|other| self.refs.iter().any(|own| own == other))
+        {
+            return Err("others names a ref that refs holds");
+        }
+        self.others = Some(others);
+        Ok(self)
+    }
+
+    /// Whether the cut holds `wanted`, in this request or in the rest that
+    /// `others` names. Without `others` the rest is unknown and counts as missing.
+    pub fn cut_holds(&self, wanted: &Ref) -> bool {
+        self.refs
+            .iter()
+            .chain(self.others.iter().flat_map(|others| others.iter()))
+            .any(|held| held == wanted)
     }
 }
 
@@ -75,6 +102,8 @@ impl<'de> Deserialize<'de> for CutRequest {
             source_cut_id: Option<CutId>,
             #[serde(default, deserialize_with = "deserialize_carried")]
             carried: Option<Carried>,
+            #[serde(default, deserialize_with = "deserialize_others")]
+            others: Option<Refs>,
         }
 
         let wire: Wire = deserialize_object(de)?;
@@ -83,12 +112,17 @@ impl<'de> Deserialize<'de> for CutRequest {
                 "carried and sourceCutId cannot be combined",
             ));
         }
-        Ok(Self {
+        let request = Self {
             refs: wire.refs,
             cut_id: wire.cut_id,
             source_cut_id: wire.source_cut_id,
             carried: wire.carried,
-        })
+            others: None,
+        };
+        match wire.others {
+            Some(others) => request.with_others(others).map_err(D::Error::custom),
+            None => Ok(request),
+        }
     }
 }
 
@@ -100,6 +134,12 @@ fn deserialize_source_cut_id<'de, D: Deserializer<'de>>(de: D) -> Result<Option<
 
 fn deserialize_carried<'de, D: Deserializer<'de>>(de: D) -> Result<Option<Carried>, D::Error> {
     Carried::deserialize(de).map(Some)
+}
+
+fn deserialize_others<'de, D: Deserializer<'de>>(de: D) -> Result<Option<Refs>, D::Error> {
+    Refs::deserialize(de)
+        .map(Some)
+        .map_err(|error| D::Error::custom(format_args!("others: {error}")))
 }
 
 /// Why the driver is sending carried streams (CONTRACT.md §7.11).
@@ -260,6 +300,12 @@ impl Request {
                 format!("carried is not allowed on {method}"),
             ));
         }
+        if op != Op::Prepare && params.get("others").is_some() {
+            return Err(ErrorBody::new(
+                RefusalCode::InvalidRequest,
+                format!("others is not allowed on {method}"),
+            ));
+        }
         Ok(match op {
             Op::Describe => Self::Describe(decode_request(params)?),
             Op::Busy => Self::Busy(decode_request(params)?),
@@ -335,7 +381,10 @@ impl Request {
             | Self::Diverged(r)
             | Self::Import(r)
             | Self::Activate(r)
-            | Self::Abort(r) => r.refs = r.refs.sorted(),
+            | Self::Abort(r) => {
+                r.refs = r.refs.sorted();
+                r.others = r.others.as_ref().map(Refs::sorted);
+            }
             Self::Release(r) => r.refs = r.refs.sorted(),
         }
         request
