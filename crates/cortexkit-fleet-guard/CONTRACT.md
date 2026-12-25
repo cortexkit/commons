@@ -240,12 +240,20 @@ value for that, the fleet that it last caught up with:
 - A change to another fleet pauses by itself, also a change back once the guard has caught up
   with the other one. Removals may have been missed meanwhile.
 
+**After `opened` paused, only a catch-up that answers a question of this start ends the pause.**
+The carrier doesn't know that the state came back from a backup. By its own books this computer
+may have everything, and it can say so before the module has asked for the records again. So the
+module asks first, and until then it doesn't pass `records_caught_up` on to the guard.
+
 ## The mark
 
 `State::mark` is 64 lowercase hex characters: the SHA-256 of a random number, and of the id and
 digest of each removal, each deny, each lift and each accepted grant with `replaces`, sorted by
-id. Unread denies are in it, too. While there is no deny and no lift, it's the same mark as in
-0.2. The random number is new after each pause that `opened` starts. Store the mark in
+id. Unread denies are in it, too, and so are removals, denies and lifts whose signature couldn't
+be checked yet: a module has acknowledged them, so a restored backup must not lose them unseen.
+While there is no deny and no lift, and nothing unchecked of these three kinds, it's the same mark
+as in 0.2. A state that holds something unchecked was marked differently by 0.3.2 and older, so
+the first `opened` after the update pauses such a computer once. The random number is new after each pause that `opened` starts. Store the mark in
 `fleet-guard.mark` beside the state, after the state itself, and keep the file out of every
 backup.
 
@@ -330,6 +338,19 @@ take the room of a removal or a deny. The signed container of an own removal or 
 finds room once its signature can be checked, and so does a container that was unchecked and
 turns out to be good, also the one that takes the place of a tapped one. The own record counts all
 the while.
+
+**Nobody can fill the room for removals or for denies alone.** Of each of these two parts:
+
+- One signing device, whichever of its keys it uses, takes at most a quarter: 4,096 removals with
+  4 MiB, and 1,024 denies and lifts with 2 MiB.
+- The last eighth is for the own records of this computer: 2,048 removals with 2 MiB, and 512
+  denies and lifts with 1 MiB. An own record may use the whole part, and the quarter doesn't
+  hold for it.
+
+So the person can always take a permission away at this computer, also when one of the other
+devices was stolen and signs removals of things that nobody has. What a state already holds stays,
+also when it's more than that. A record that finds no room is `state_full`, as before, and
+`State::usage` counts the whole part.
 
 `State::usage` tells how full each of the four is, with its limits, so that a module can say so
 in its health, for example from three quarters on, before `state_full` keeps a new permission out.
