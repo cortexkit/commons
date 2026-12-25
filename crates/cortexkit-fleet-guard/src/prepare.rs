@@ -10,7 +10,7 @@ use cortexkit_fleet_records::{
 use crate::{
     guard::begin,
     held::{deny_computers, Held},
-    state::OwnRecord,
+    state::{OwnRecord, Place},
     DenyId, Env, GrantId, Guard, MachineId, Refusal, RevokeId, Rules, State, Step,
 };
 
@@ -215,7 +215,7 @@ fn keep_own(state: &mut State, record: String, payload: Option<String>) -> Resul
         payload: payload.map(Into::into),
         signed: false,
     };
-    state.check_room(own.held.kind(), true, own.bytes())?;
+    state.check_room(own.held.kind(), Place::Own, own.bytes())?;
     state.own.insert(own.held.id.clone(), own);
     Ok(())
 }

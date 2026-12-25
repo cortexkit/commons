@@ -176,16 +176,18 @@ fn a_state_full_of_denies_refuses_the_next_one_and_keeps_all() {
 }
 
 #[test]
-fn a_deny_that_turns_out_to_be_good_always_finds_room() {
+fn a_deny_that_turns_out_to_be_good_finds_no_room_in_a_full_part() {
     let mut module = Module::new();
     module.state = many_denies(MAX_DENIES);
     let keys = module.keys.take();
     module.deliver(&deny(5_000_001).sign());
     assert_eq!(module.state.usage().unverified.records, 1);
     module.keys = keys;
-    module.recheck();
-    assert!(module.denies().contains(&5_000_001));
-    assert_eq!(module.state.usage().denies.records, MAX_DENIES + 1);
+    let answers = module.recheck();
+    assert!(answers.contains(&told(5_000_001, "waiting: guard_unavailable")));
+    assert!(!module.denies().contains(&5_000_001));
+    assert_eq!(module.state.usage().denies.records, MAX_DENIES);
+    assert_eq!(module.state.usage().unverified.records, 1);
 }
 
 #[test]
@@ -267,7 +269,8 @@ fn bytes_are_counted_too() {
     );
     let next = padded(deny(9_999).sign(), 100_000);
     assert_eq!(module.refuses(&next), "state_full");
-    module.deliver(&deny(9_998).sign());
+    // The phone's share is used up, but a small one of this computer still finds room.
+    module.deliver(&deny(9_998).sign_here());
 
     module.state = full(
         "signer_unknown",

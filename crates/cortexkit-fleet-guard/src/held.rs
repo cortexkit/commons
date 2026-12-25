@@ -6,12 +6,12 @@ use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use cingulate_grant::{DenyComputers, DenyPayload, DenyRecordFacts, GrantPayload, RecordFacts};
 use cortexkit_fleet_records::{
     self as records, fingerprint, Cancel, Computers, DenyLift, DeviceKey, KeyBook, Kind, Record,
-    Refusal as WireRefusal, MAX_CONTAINER_BYTES,
+    Refusal as WireRefusal, Signer, MAX_CONTAINER_BYTES,
 };
 use serde::Deserialize;
 use serde_json::value::RawValue;
 
-use crate::{prepare::DELIVERY_WINDOW_MS, Env, Refusal};
+use crate::{prepare::DELIVERY_WINDOW_MS, state::Place, Env, Refusal};
 
 /// The kinds that the guard takes in, in the order in which it hands them back.
 pub(crate) const KINDS: &[Kind] = &[Kind::Revoke, Kind::Deny, Kind::DenyLift, Kind::Grant];
@@ -107,6 +107,43 @@ pub(crate) struct Held {
     pub computers: Computers,
     pub issued_at_ms: u64,
     pub body: Body,
+}
+
+/// Who signed a container, as the container itself says. It's only a claim until the signature
+/// is checked.
+///
+/// A computer is named by its id, so it's the same one whichever of its keys it signs with. A
+/// person's device is named by its key. Its second key has another name, but that one signs
+/// grants only, and grants aren't counted by signer.
+#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub(crate) enum SignedBy {
+    Device(Arc<str>),
+    Computer(Arc<str>),
+}
+
+impl SignedBy {
+    pub fn read(container: &str) -> Result<Self, Refusal> {
+        #[derive(Deserialize)]
+        struct Signed {
+            signer: Signer,
+        }
+        let signed: Signed =
+            serde_json::from_str(container).map_err(|_| Refusal::RecordUndecodable)?;
+        Ok(match signed.signer {
+            Signer::Device { fingerprint } => Self::Device(fingerprint.into()),
+            Signer::Computer { box_id } => Self::Computer(box_id.into()),
+            // A form that a later version of that crate adds.
+            _ => return Err(Refusal::RecordUndecodable),
+        })
+    }
+
+    /// The room that a proven container of this signer may use.
+    pub fn place(&self, env: &Env<'_>) -> Place<'_> {
+        match self {
+            Self::Computer(id) if **id == *env.machine_id => Place::Own,
+            _ => Place::Delivered(self),
+        }
+    }
 }
 
 #[derive(Deserialize)]
