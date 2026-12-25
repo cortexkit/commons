@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.1
+
+- The same as 0.3.0, which never reached crates.io: its release stopped before the upload.
+
 ## 0.3.0
 
 - **A shared "Don't allow".** The guard takes in denies (`fleet-deny/v1`) and their lifts
