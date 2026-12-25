@@ -4229,6 +4229,15 @@ Model-view reads and replacement-entry pages are not part of this contract.
   session recorded: if one of them differs at the later epoch, the runner
   doesn't follow it. A call that was already composed under the old epoch isn't
   sent again under the new one.
+- [pinned] **A run whose scope has ended.** A run that can open no route
+  because its session's scope has ended ends `error` with
+  `class: "permanent"` and `provider_code: "scope_ended"` once
+  `scope.describe` has named no live later epoch for 60 seconds. The time
+  counts only while that answer says `owner_synced: true` or
+  `owner_configured: false`. Any other answer, or none, starts it again: after
+  an update of the service, an owner that has to change its database first can
+  need minutes until its scopes are known. The run isn't retried as it is. A
+  new send under a live scope starts a new run.
 - [pinned] **Authority stays the owner's** (stated in 0.5.2 for every
   runner). A run that a non-owner's send starts or joins (a plan-named
   sender's, §9.7, or an unkeyed non-owner send above) runs under the
@@ -10604,6 +10613,7 @@ The provider codes this role names:
 | `credential_vault_unavailable` | the run never started, because it got no credential from a reloading credential vault within five minutes (§9). `class` has the same value, `cause` the transport's code. Retryable (`errors::is_retryable`): the owner sends the words again as a new send |
 | `account_selection_refused` | routing temporarily refused the run's account choice; an account wait (§12.1) |
 | `account_selection_final` | routing refused the run's account choice and waiting cannot change it; a final failure |
+| `scope_ended` | the session's scope has ended and none has taken its place, so the run can open no route any more (§9); `class: "permanent"`. A new send under a live scope starts a new run |
 | `billing_exhausted` | the provider account's billing or spending allowance is exhausted |
 | `account_changed` | the provider served an account different from the run's frozen account |
 | `cyber_policy` | a provider content-policy refusal |

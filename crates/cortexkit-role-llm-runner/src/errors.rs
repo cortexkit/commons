@@ -1152,6 +1152,10 @@ pub mod provider_codes {
     /// credential vault within five minutes (§9). Retryable as a new send.
     pub const CREDENTIAL_VAULT_UNAVAILABLE: &str =
         super::run_error_classes::CREDENTIAL_VAULT_UNAVAILABLE;
+    /// The session's scope has ended and none has taken its place, so the run
+    /// can open no route any more (§9). Final; a new send under a live scope
+    /// starts a new run.
+    pub const SCOPE_ENDED: &str = "scope_ended";
     /// The account's billing or spending allowance is exhausted.
     pub const BILLING_EXHAUSTED: &str = "billing_exhausted";
     /// The provider served an account other than the run's frozen account.
@@ -1218,6 +1222,7 @@ pub mod provider_codes {
         CONCURRENCY_FULL,
         CATALOG_WITHDRAWN,
         CREDENTIAL_VAULT_UNAVAILABLE,
+        SCOPE_ENDED,
         BILLING_EXHAUSTED,
         ACCOUNT_CHANGED,
         CYBER_POLICY,
@@ -1353,6 +1358,7 @@ mod tests {
             "proxy_unreachable",
             "proxy_refused",
             "proxy_wants_sign_in",
+            "scope_ended",
             "insufficient_quota",
         ] {
             assert!(provider_codes::CODES.contains(&code), "{code}");
@@ -1368,6 +1374,7 @@ mod tests {
         assert_eq!(provider_codes::normalize("future-code"), "future-code");
         assert!(CODES.contains(&"send_retracted"));
         assert!(!is_retryable("send_retracted"));
+        assert!(!is_retryable("scope_ended") && !is_wait("scope_ended"));
     }
 
     #[test]
