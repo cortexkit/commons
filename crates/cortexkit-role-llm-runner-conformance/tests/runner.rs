@@ -1169,6 +1169,73 @@ async fn run_awaits_faithful_surfaces() {
     }
 }
 
+const PENDING_RUN_CASES: [&str; 2] = [
+    "run_awaits_completed_absent",
+    "head_last_run_error_matches_run_status",
+];
+
+async fn pending_run_report(send_status: bool, pending_polls: usize) -> (SuiteReport, [usize; 2]) {
+    let mut subject = head_error_subject(Defects {
+        send_run_id_pending_polls: Some(pending_polls),
+        ..Defects::default()
+    });
+    if send_status {
+        subject.capabilities.insert(Capability::SendStatus);
+    }
+    let current = Arc::clone(&subject.current_case);
+    let options = SuiteOptions::new().with_progress(move |event| {
+        *current.lock().unwrap() = match event {
+            SuiteProgress::CaseStarted { case, .. } => Some(*case),
+            _ => None,
+        };
+    });
+    let dir = tempfile::tempdir().unwrap();
+    let report = run_suite_with(&subject, dir.path(), options).await.unwrap();
+    let calls = subject.route_calls.lock().unwrap();
+    let polls = PENDING_RUN_CASES.map(|name| {
+        calls
+            .iter()
+            .filter(|(case, method)| {
+                *case == Some(name) && method == cortexkit_role_llm_runner::ops::SESSION_SEND_STATUS
+            })
+            .count()
+    });
+    (report, polls)
+}
+
+#[tokio::test]
+async fn run_awaits_and_last_run_error_follow_pending_sends() {
+    let (report, polls) = pending_run_report(true, 1).await;
+    for name in PENDING_RUN_CASES {
+        assert_feature_passed(&report, name);
+    }
+    assert_eq!(polls, [2, 4]);
+}
+
+#[tokio::test]
+async fn run_awaits_and_last_run_error_do_not_poll_undeclared_send_status() {
+    let (report, polls) = pending_run_report(false, 0).await;
+    for name in PENDING_RUN_CASES {
+        assert!(
+            matches!(report.outcome(name), Some(CaseOutcome::Failed { reason })
+            if reason == "session.send omitted run_id and the runner does not declare send_status")
+        );
+    }
+    assert_eq!(polls, [0, 0]);
+}
+
+#[tokio::test]
+async fn run_awaits_and_last_run_error_bound_pending_send_polls() {
+    let (report, polls) = pending_run_report(true, usize::MAX).await;
+    for name in PENDING_RUN_CASES {
+        assert!(
+            matches!(report.outcome(name), Some(CaseOutcome::Failed { reason })
+            if reason.contains("no run found for send") && reason.ends_with("within 400 polls"))
+        );
+    }
+    assert_eq!(polls, [400, 400]);
+}
+
 #[tokio::test]
 async fn run_awaits_rejects_incorrect_runners() {
     for (name, text, defects) in [

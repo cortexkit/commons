@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.19.81
+
+- The run-awaits and last-run-error cases follow a send without `run_id` through `session.send_status` when the runner declares `send_status`.
+- `tool_result_cut_program_data_empty` accepts one empty text part in place of an empty array at the native handoff. The model-facing text must match the independent control for the content the runner actually handed over.
+
 ## 0.19.80
 
 - For `cortexkit-role-llm-runner` 0.10.76. The group `scope_end_wait` has no cases yet; the report says so.

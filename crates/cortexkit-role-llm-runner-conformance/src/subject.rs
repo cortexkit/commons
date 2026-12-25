@@ -2243,9 +2243,11 @@ pub trait LlmRunnerSubject: Harness {
     /// same native host version, tool and launch settings, without the runner
     /// adapter and without program data. Return the actual text received by
     /// the model, including whitespace, never the subject's own answer or a
-    /// reconstruction. Called once before the managed trials for each empty
-    /// fixture. `None` requires strictly empty model text; `Some` also requires
-    /// [`Self::native_tool_result_content`] for every trial of that fixture.
+    /// reconstruction. Called before the managed trials for each empty fixture.
+    /// `None` requires strictly empty model text; `Some` also requires
+    /// [`Self::native_tool_result_content`] for every trial of that fixture. If
+    /// the handoff replaces an empty array with one empty text part, the kit
+    /// asks for a control for that shape too.
     async fn native_empty_control(
         &self,
         _tool: &str,

@@ -445,6 +445,7 @@ pub struct Defects {
     pub head_error_on_completed: bool,
     pub head_error_on_fresh: bool,
     pub head_error_on_paused: bool,
+    pub send_run_id_pending_polls: Option<usize>,
     pub head_error_retry_rounded: bool,
     pub head_error_class_wrong: bool,
     pub head_error_provider_code_wrong: bool,
@@ -7411,6 +7412,26 @@ impl RunnerRoute for FakeRoute {
             .handle(&self.stamp, &self.session, method, params.clone());
         if let Ok(Reply::Response(body)) = &mut result {
             run_reads::hide_account(&self.module, &self.stamp, &self.session, method, body);
+            if let Some(polls) = world.defects.send_run_id_pending_polls {
+                if let Some(send_id) = params["send_id"].as_str().filter(|id| {
+                    id.starts_with("cf-awaits-send-") || id.starts_with("cf-head-error-send-")
+                }) {
+                    let pending = method == ops::SESSION_SEND
+                        || (method == ops::SESSION_SEND_STATUS
+                            && world
+                                .route_calls
+                                .lock()
+                                .unwrap()
+                                .iter()
+                                .rev()
+                                .take_while(|(_, call)| call == method)
+                                .count()
+                                <= polls);
+                    if pending {
+                        *body = json!({"state": "pending", "submission_id": send_id});
+                    }
+                }
+            }
         }
         if world.defects.succession == Some("late_idle_start")
             && matches!(method, ops::SESSION_HEAD | ops::SESSION_READ)

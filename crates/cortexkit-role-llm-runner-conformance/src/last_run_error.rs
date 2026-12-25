@@ -10,7 +10,9 @@ use serde_json::json;
 
 use crate::{
     cases::{Case, Ending, Session},
-    drive::{call, decode, expect_ok, head, send_params, wait_run_end, MAX_POLLS},
+    drive::{
+        call, decode, expect_ok, head, require_send_run, send_params, wait_run_end, MAX_POLLS,
+    },
     route::RunnerRoute,
     subject::{Capability, LlmRunnerSubject, Script, ScriptedTurn},
 };
@@ -19,26 +21,28 @@ async fn send_once<S>(
     case: &Case<'_, S>,
     session: &Session<S::Route>,
     first: bool,
-) -> Result<SendReply, String>
+) -> Result<(String, SendReply), String>
 where
     S: LlmRunnerSubject,
     S::Route: RunnerRoute,
 {
+    let send_id = case.mint.next("head-error-send");
     let params = send_params(
         case.subject,
         &session.name,
         first,
         &case.mint.next("head-error-prompt"),
-        &case.mint.next("head-error-send"),
+        &send_id,
         Some("queue"),
     );
-    decode(
+    let reply = decode(
         "session.send",
         expect_ok(
             "session.send",
             call(&session.route, ops::SESSION_SEND, params).await?,
         )?,
-    )
+    )?;
+    Ok((send_id, reply))
 }
 
 async fn send_terminal<S>(
@@ -50,10 +54,9 @@ where
     S: LlmRunnerSubject,
     S::Route: RunnerRoute,
 {
-    let sent = send_once(case, session, first).await?;
-    let run_id = sent
-        .run_id
-        .ok_or("session.send omitted run_id with run_ops")?;
+    let (send_id, sent) = send_once(case, session, first).await?;
+    let run_id =
+        require_send_run(case.subject, &session.route, case.declared, &send_id, &sent).await?;
     // Poll the independent run record so malformed head state cannot hide a
     // violation by making the suite wait forever for a terminal head.
     for _ in 0..MAX_POLLS {
@@ -174,7 +177,7 @@ where
         }
         check(name, &fresh, None)?;
         reported |= fresh.last_run_error().is_some();
-        let sent = send_once(case, &ordinary, true).await?;
+        let (_, sent) = send_once(case, &ordinary, true).await?;
         wait_run_end(case.subject, &ordinary.route, case.declared, None, &sent).await?;
         let completed = head(&ordinary.route).await?;
         if completed
