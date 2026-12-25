@@ -11,18 +11,21 @@ use crate::report::CaseOutcome;
 
 /// One step of a run, passed to the progress callback.
 ///
-/// Every case produces a [`CaseStarted`](Self::CaseStarted) and then a
-/// [`CaseFinished`](Self::CaseFinished), in [`crate::CASES`] order. That includes a
-/// case skipped for a missing capability or reported inapplicable before it
-/// runs: it still starts and finishes. A capability skip is decided without
+/// Every case of the run produces a [`CaseStarted`](Self::CaseStarted) and then a
+/// [`CaseFinished`](Self::CaseFinished), in [`crate::CASES`] order; one that
+/// [`SuiteOptions::only`] leaves out produces neither. A case skipped for a
+/// missing capability or reported inapplicable before it runs still starts and
+/// finishes. A capability skip is decided without
 /// touching the runner, so its elapsed time is near zero; an inapplicability
 /// check may ask the runner first and take a little longer.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum SuiteProgress {
     /// The suite has reached the case and is about to check whether it can
-    /// run, then run it. `index` is its zero-based position in
-    /// [`crate::CASES`]; `total` is the number of cases in the run.
+    /// run, then run it. `index` is its zero-based position among the cases of
+    /// the run, which is the one in [`crate::CASES`] unless
+    /// [`SuiteOptions::only`] chose some; `total` is the number of cases in the
+    /// run.
     CaseStarted {
         case: &'static str,
         index: usize,
@@ -42,13 +45,17 @@ pub enum SuiteProgress {
 /// The callback type [`SuiteOptions::with_progress`] stores.
 type ProgressCallback = Box<dyn FnMut(&SuiteProgress) + Send>;
 
+/// The choice [`SuiteOptions::only`] stores.
+type CaseChoice = Box<dyn Fn(&str) -> bool + Send>;
+
 /// Options for [`run_suite_with`](crate::run_suite_with). Build with
-/// [`SuiteOptions::new`] and the `with_*` methods; new options may be added
+/// [`SuiteOptions::new`] and the methods below; new options may be added
 /// in later releases without breaking callers.
 #[derive(Default)]
 #[non_exhaustive]
 pub struct SuiteOptions {
     progress: Option<ProgressCallback>,
+    only: Option<CaseChoice>,
 }
 
 impl SuiteOptions {
@@ -66,6 +73,29 @@ impl SuiteOptions {
         self
     }
 
+    /// Run only the cases for whose name `choose` returns `true`, for example
+    /// `.only(|case| case.starts_with("send_promote_"))`. The other cases cost
+    /// nothing and are missing from the report. A second call replaces the first.
+    ///
+    /// Such a run shows nothing about the runner as a whole. So its verdict is
+    /// always [`SuiteVerdict::Failed`](crate::SuiteVerdict::Failed), with a reason
+    /// that counts the cases, even if every chosen case passed or `choose` took
+    /// them all. Look at the outcome of each case instead.
+    pub fn only(mut self, choose: impl Fn(&str) -> bool + Send + 'static) -> Self {
+        self.only = Some(Box::new(choose));
+        self
+    }
+
+    /// Whether [`Self::only`] was called.
+    pub(crate) fn chooses(&self) -> bool {
+        self.only.is_some()
+    }
+
+    /// Whether the run includes `case`.
+    pub(crate) fn runs(&self, case: &str) -> bool {
+        self.only.as_ref().is_none_or(|choose| choose(case))
+    }
+
     /// Pass `event` to the progress callback, if there is one. `event` is
     /// built only when a callback is set, so a run without one does no extra
     /// work.
@@ -80,6 +110,7 @@ impl std::fmt::Debug for SuiteOptions {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("SuiteOptions")
             .field("progress", &self.progress.as_ref().map(|_| "<callback>"))
+            .field("only", &self.only.as_ref().map(|_| "<choice>"))
             .finish()
     }
 }

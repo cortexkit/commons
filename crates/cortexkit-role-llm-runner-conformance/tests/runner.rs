@@ -3390,6 +3390,78 @@ async fn run_suite_reports_the_same_with_or_without_progress() {
     assert_eq!(*events.lock().unwrap(), 2 * CASES.len());
 }
 
+/// Only the chosen cases reach the runner and the report, with the same outcomes
+/// as in a whole run. The verdict never takes that for a conforming runner.
+#[tokio::test]
+async fn only_the_chosen_cases_run_and_the_verdict_says_so() {
+    let whole = run(&tail_returns_oldest()).await;
+    let subject = tail_returns_oldest();
+    let current = Arc::clone(&subject.current_case);
+    let events = Arc::new(Mutex::new(Vec::new()));
+    let recorder = Arc::clone(&events);
+    let options = SuiteOptions::new()
+        .only(|case| case.starts_with("tail_read_"))
+        .with_progress(move |event: &SuiteProgress| {
+            let started = match event {
+                SuiteProgress::CaseStarted { case, index, total } => {
+                    recorder.lock().unwrap().push((*case, *index, *total));
+                    Some(*case)
+                }
+                _ => None,
+            };
+            *current.lock().unwrap() = started;
+        });
+    let dir = tempfile::tempdir().unwrap();
+    let report = run_suite_with(&subject, dir.path(), options).await.unwrap();
+
+    let expected: Vec<&str> = CASES
+        .iter()
+        .map(|spec| spec.name)
+        .filter(|case| case.starts_with("tail_read_"))
+        .collect();
+    assert!(expected.contains(&"tail_read_is_newest_page"));
+    let ran: Vec<&str> = report.cases.iter().map(|case| case.case).collect();
+    assert_eq!(ran, expected);
+    for case in &expected {
+        assert_eq!(report.outcome(case), whole.suite.outcome(case), "{case}");
+    }
+    let started: Vec<_> = expected
+        .iter()
+        .enumerate()
+        .map(|(index, case)| (*case, index, expected.len()))
+        .collect();
+    assert_eq!(*events.lock().unwrap(), started);
+    for (case, method) in subject.route_calls.lock().unwrap().iter() {
+        assert!(
+            case.is_some_and(|case| expected.contains(&case)),
+            "{method} was asked outside the chosen cases"
+        );
+    }
+    let SuiteVerdict::Failed { reasons } = &report.verdict else {
+        panic!("{:?}", report.verdict);
+    };
+    // The broken case, and that the run was a part. Missing kills are no finding.
+    assert_eq!(reasons.len(), 2, "{reasons:?}");
+    assert!(reasons[0].starts_with("tail_read_is_newest_page: "));
+    let part = format!("only {} of {} cases", expected.len(), CASES.len());
+    assert!(reasons[1].starts_with(&part), "{reasons:?}");
+}
+
+/// A mistyped name must not look like a success.
+#[tokio::test]
+async fn a_choice_without_any_case_is_no_pass() {
+    let dir = tempfile::tempdir().unwrap();
+    let options = SuiteOptions::new().only(|case| case == "tail_raed_is_newest_page");
+    let report = run_suite_with(&tail_returns_oldest(), dir.path(), options)
+        .await
+        .unwrap();
+    assert!(report.cases.is_empty());
+    assert!(matches!(
+        &report.verdict,
+        SuiteVerdict::Failed { reasons } if reasons[0].starts_with("only 0 of ")
+    ));
+}
+
 /// The ready-made stderr printer fits `with_progress` as is. It is not run
 /// here: its lines would bypass the test harness's output capture.
 #[allow(dead_code)]
