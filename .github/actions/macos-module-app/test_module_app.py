@@ -205,6 +205,9 @@ class TableTests(unittest.TestCase):
             "fusiform": ("ck-fusiform", "Model Catalog", "io.cortexkit.fusiform"),
             "synapse": ("ck-synapse", "Local AI Engine", "io.cortexkit.synapse"),
             "wernicke": ("ck-wernicke", "Chat Bots", "io.cortexkit.wernicke"),
+            "cerebellum": ("ck-cerebellum", "Browser and Computer Use", "io.cortexkit.cerebellum"),
+            "cerebellum-pim": ("ck-cerebellum-pim", "Calendars and Contacts for Fonsos", "io.cortexkit.cerebellum-pim"),
+            "cerebellum-fda": ("ck-cerebellum-fda", "Mail and Messages for Fonsos", "io.cortexkit.cerebellum-fda"),
         }
         self.assertEqual({m.id: (m.program, m.name, m.identifier) for m in self.modules.values()}, expected)
 
@@ -234,6 +237,19 @@ class TableTests(unittest.TestCase):
                 expected |= dict.fromkeys(FOLDERS + VOLUMES, "One of your AI apps keeps its data here, and CortexKit counts what it used.")
             elif module.id == "synapse":
                 expected |= dict.fromkeys(FOLDERS + VOLUMES, "The AI model that you chose lies in this folder.")
+            # These three open no connection to the network. Full Disk Access, which the
+            # third one needs, has no sentence.
+            elif module.id == "cerebellum":
+                expected = {"AppleEvents": "Your Fonsos use Mail and Photoshop with this, only in the ways you allow."}
+            elif module.id == "cerebellum-pim":
+                reads = "Browser and Computer Use reads"
+                expected = {
+                    "CalendarsFullAccess": f"{reads} the calendars you choose for your Fonsos.",
+                    "RemindersFullAccess": f"{reads} the reminder lists you choose for your Fonsos.",
+                    "Contacts": f"{reads} contacts in the groups or accounts you choose for your Fonsos.",
+                }
+            elif module.id == "cerebellum-fda":
+                expected = {}
             with self.subTest(module=module.id):
                 self.assertEqual(module.sentences, {f"NS{key}UsageDescription": text for key, text in expected.items()})
 
@@ -633,7 +649,7 @@ class SigningTests(Case):
             self.failed("stopped")
 
     def test_wrong_inputs_are_refused(self):
-        self.refused("doesn't list the module 'cerebellum'", "build", "--module-id", "cerebellum", *self.build()[3:])
+        self.refused("doesn't list the module 'unknown'", "build", "--module-id", "unknown", *self.build()[3:])
         for version in ("v1.2.3", "1.2", ""):
             self.refused("is not a version", *self.build(version=version))
         self.failed("can't be the name of a release file", "--asset-name", "../sample")

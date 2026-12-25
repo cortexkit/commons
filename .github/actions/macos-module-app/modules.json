@@ -238,6 +238,44 @@
           "NSLocalNetworkUsageDescription"
         ]
       }
+    },
+    {
+      "name": "Browser and Computer Use",
+      "identifier": "io.cortexkit.cerebellum",
+      "modules": {
+        "cerebellum": "ck-cerebellum"
+      },
+      "sentences": {
+        "Your Fonsos use Mail and Photoshop with this, only in the ways you allow.": [
+          "NSAppleEventsUsageDescription"
+        ]
+      }
+    },
+    {
+      "name": "Calendars and Contacts for Fonsos",
+      "identifier": "io.cortexkit.cerebellum-pim",
+      "modules": {
+        "cerebellum-pim": "ck-cerebellum-pim"
+      },
+      "sentences": {
+        "Browser and Computer Use reads the calendars you choose for your Fonsos.": [
+          "NSCalendarsFullAccessUsageDescription"
+        ],
+        "Browser and Computer Use reads the reminder lists you choose for your Fonsos.": [
+          "NSRemindersFullAccessUsageDescription"
+        ],
+        "Browser and Computer Use reads contacts in the groups or accounts you choose for your Fonsos.": [
+          "NSContactsUsageDescription"
+        ]
+      }
+    },
+    {
+      "name": "Mail and Messages for Fonsos",
+      "identifier": "io.cortexkit.cerebellum-fda",
+      "modules": {
+        "cerebellum-fda": "ck-cerebellum-fda"
+      },
+      "sentences": {}
     }
   ]
 }
