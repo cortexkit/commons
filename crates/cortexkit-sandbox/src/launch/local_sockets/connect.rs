@@ -184,3 +184,49 @@ fn an_abstract_name_is_refused_where_the_kernel_doesnt_limit_it() {
         assert_eq!(answer, expected);
     }
 }
+
+/// The number of a thread that has ended can belong to another program's thread by
+/// now. Its memory and descriptors have nothing to do with the call.
+#[cfg(test)]
+#[test]
+fn a_call_that_nobody_waits_for_connects_nothing() {
+    let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    server.set_nonblocking(true).unwrap();
+    let port = server.local_addr().unwrap().port();
+    let mut address = (libc::AF_INET as u16).to_ne_bytes().to_vec();
+    address.extend_from_slice(&port.to_be_bytes());
+    address.extend_from_slice(&[127, 0, 0, 1]);
+    address.resize(size_of::<libc::sockaddr_in>(), 0);
+    // SAFETY: the calls return a new descriptor or an error, and a thread's number.
+    let (socket, thread) = unsafe {
+        let made = libc::socket(libc::AF_INET, libc::SOCK_STREAM | libc::SOCK_CLOEXEC, 0);
+        (kernel::new_descriptor(made.into()).unwrap(), libc::gettid())
+    };
+    let descriptor = std::os::fd::AsRawFd::as_raw_fd(&socket);
+    let call = Call {
+        id: 0,
+        thread,
+        arguments: [
+            descriptor as u64,
+            address.as_ptr() as u64,
+            address.len() as u64,
+            0,
+            0,
+            0,
+        ],
+    };
+    let rules = Rules {
+        places: SocketPlaces::default(),
+        session: SessionSockets::default(),
+        channel: None,
+        abstract_scoped: true,
+    };
+    // The kernel knows of no call here, as after the thread's end.
+    let nothing = std::fs::File::open("/dev/null").unwrap();
+    let pending = Pending::new(Arc::new(Listener(nothing.into())), call);
+    assert_eq!(connect(&pending, &rules), Err(libc::EPERM));
+    assert_eq!(
+        server.accept().unwrap_err().kind(),
+        std::io::ErrorKind::WouldBlock
+    );
+}
