@@ -1,6 +1,6 @@
 [package]
 name = "cortexkit-windows-program-info"
-version = "0.1.0"
+version = "0.1.1"
 description = "Gives CortexKit's Windows programs their name, version and icon at build time, without a resource compiler."
 keywords = ["windows", "resource", "icon", "version", "cortexkit"]
 categories = ["development-tools::build-utils"]

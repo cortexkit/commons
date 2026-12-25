@@ -103,14 +103,16 @@ C:\...\ck-callosum.exe: the name is "Callosum" instead of "Connected Devices"; t
 
 The test needs Windows, so run it in a Windows job. On other systems the file is empty. With several programs, call `check_program` for each.
 
-`check_program` takes the path of any program. If you build the release on Linux, a Windows job can check the released file with it. `version_text` and `icon_count` give the single values, for a test that needs more.
+`check_program` takes the path of any program. If you build the release on Linux, a Windows job can check the released file with it. `version_text`, `icon_count` and `has_manifest` give the single values, for a test that needs more.
+
+The program also gets a manifest inside (`asInvoker`, nothing else), so Windows ignores a `<program>.exe.manifest` file beside it. Don't pass `/MANIFEST:EMBED` to the linker: Windows can't find its manifest beside this library's resources. A program that needs another manifest can't use this library yet.
 
 ## Programs that cargo doesn't build
 
 The example [`object`](examples/object.rs) writes the same information into an object file. The Go linker takes every `.syso` file that lies beside the sources and is named for the system and processor:
 
 ```sh
-cargo install cortexkit-windows-program-info --version 0.1.0 --example object --root tools
+cargo install cortexkit-windows-program-info --version 0.1.1 --example object --root tools
 tools/bin/object ck-example "Example Service" 1.2.3 amd64 program_info_windows_amd64.syso
 GOOS=windows GOARCH=amd64 go build -o ck-example.exe .
 ```

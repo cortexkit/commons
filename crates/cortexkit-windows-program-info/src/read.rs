@@ -33,6 +33,15 @@ extern "system" {
     ) -> u32;
 }
 
+#[link(name = "kernel32")]
+extern "system" {
+    fn LoadLibraryExW(file: *const u16, reserved: *mut c_void, flags: u32) -> *mut c_void;
+    fn FindResourceW(module: *mut c_void, name: *const u16, kind: *const u16) -> *mut c_void;
+    fn FreeLibrary(module: *mut c_void) -> i32;
+}
+
+const LOAD_LIBRARY_AS_IMAGE_RESOURCE: u32 = 0x20;
+
 fn wide(text: impl AsRef<std::ffi::OsStr>) -> Vec<u16> {
     text.as_ref().encode_wide().chain([0]).collect()
 }
@@ -80,13 +89,36 @@ pub fn icon_count(program: &Path) -> u32 {
     unsafe { ExtractIconExW(file.as_ptr(), -1, ptr::null_mut(), ptr::null_mut(), 0) }
 }
 
+/// Whether Windows finds a manifest inside `program`. It then ignores a manifest
+/// file beside it.
+pub fn has_manifest(program: &Path) -> io::Result<bool> {
+    let file = wide(program);
+    // SAFETY: `file` ends in a zero. With this flag nothing of the program runs.
+    let module = unsafe {
+        LoadLibraryExW(
+            file.as_ptr(),
+            ptr::null_mut(),
+            LOAD_LIBRARY_AS_IMAGE_RESOURCE,
+        )
+    };
+    if module.is_null() {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: `module` is loaded. Numbers below 65536 stand for a resource's id (1,
+    // a program's manifest) and kind (24).
+    let found = unsafe { FindResourceW(module, 1 as *const u16, 24 as *const u16) };
+    // SAFETY: `module` came from LoadLibraryExW and isn't used any more.
+    unsafe { FreeLibrary(module) };
+    Ok(!found.is_null())
+}
+
 /// For tests: whether Windows shows `expected` for the finished program at `path`,
-/// and any icon.
+/// and any icon, and finds a manifest inside it.
 ///
 /// # Errors
 ///
 /// A sentence that says everything that is wrong: no version information, another
-/// name, file name or version, or no icon.
+/// name, file name or version, no icon, or no manifest.
 pub fn check_program(path: &Path, expected: &Program<'_>) -> Result<(), String> {
     let file = format!("{}.exe", expected.file);
     let mut wrong = Vec::new();
@@ -110,6 +142,11 @@ pub fn check_program(path: &Path, expected: &Program<'_>) -> Result<(), String> 
     }
     if icon_count(path) == 0 {
         wrong.push("there is no icon".to_owned());
+    }
+    match has_manifest(path) {
+        Ok(true) => {}
+        Ok(false) => wrong.push("there is no manifest".to_owned()),
+        Err(error) => wrong.push(format!("Windows can't look for its manifest: {error}")),
     }
     if wrong.is_empty() {
         return Ok(());
