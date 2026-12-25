@@ -3055,8 +3055,10 @@ run.
 - [pinned] The request is `{run_id, at?}`. `at` is `now` by default,
   preserving immediate cancellation. `step_boundary` finishes the current
   model step and that step's entire tool batch, recording the tool results,
-  starts no further model step, and ends the run `cancelled`. The session
-  remains available for an ordinary `session.send` to continue later.
+  starts no further model step, and ends the run `cancelled`. With `now`, a
+  tool call that runs at that moment is taken back as for `interrupt` (§9).
+  The session remains available for an ordinary `session.send` to continue
+  later.
   The answer is a JSON string, decoded
   open: `ack` or `not_active`.
   - `ack`: the runner accepted the cancellation. The run still reaches
@@ -4054,8 +4056,13 @@ Model-view reads and replacement-entry pages are not part of this contract.
   - `interrupt`: the message is written durably with its `send_id` first;
     then the running turn is cancelled (it ends `cancelled`); then the
     message starts. The in-flight model stream is aborted and its partial
-    step discarded. A running tool call is waited on up to its deadline,
-    never killed, so at-most-once holds.
+    step discarded. A running tool call ends with the turn, exactly as for
+    `run.cancel`: the runner takes the call back (the tool transport's
+    CANCEL) and doesn't wait for its answer. What that does to the work is
+    the tool's decision; a command that already runs in the background goes
+    on. The call isn't sent again, and the model reads that it was sent and
+    may have run. A caller that only adds something uses `steer`, which
+    never ends a call.
 - [pinned] Delivery mode does not choose how a run recovers after a runner
   restart. See §6.5 for restart behavior, including runner-specific `on_restart`.
 - [pinned] `steer`, `queue` and `interrupt` are each declared on their own

@@ -3,6 +3,7 @@
 ## 0.10.78
 
 - §9.31.7: a chat that has changed its harness can move to another computer, and be archived and brought back, with all its older messages. Every sealed part is a piece of the agent's data with a reference of its own (`sealed::part_ref_kinds`), registered by the coordinator, and written by its owner as a stream of its own (`sealed::PART_STREAM_HARNESS`). The live session refuses a cut that doesn't hold all its parts, as before. Needs `cortexkit-role-agent-data` 0.5.3 for `others` on `prepare`.
+- §9 and §6.2 say what `interrupt` and a cancel with `at: "now"` do to a tool call that runs at that moment: the runner takes it back and doesn't wait for it. The text had promised to wait up to the call's deadline, which no runner does.
 
 ## 0.10.77
 
