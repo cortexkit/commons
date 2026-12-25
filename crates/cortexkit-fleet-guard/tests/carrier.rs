@@ -548,14 +548,33 @@ fn an_rsa_key_is_read() {
         .unwrap()
         .unwrap();
     let id = fingerprint(&key);
-    let row = json!({
-        "fingerprint": id,
-        "public_key_b64url": URL_SAFE_NO_PAD.encode(&key),
-        "registered_at_ms": 0,
-    });
-    let (book, taken) = read(&with(message(), "devices", json!([row])));
+    let of = |key: &[u8]| {
+        let row = json!({
+            "fingerprint": fingerprint(key),
+            "public_key_b64url": URL_SAFE_NO_PAD.encode(key),
+            "registered_at_ms": 0,
+        });
+        read(&with(message(), "devices", json!([row])))
+    };
+    let (book, taken) = of(&key);
     assert_eq!(unread(&taken), []);
     assert_eq!(book.device(&id).unwrap().public_key, key);
+
+    // Signatures of a key with another exponent (here 65539), or with a modulus of fewer
+    // than 2048 bits, can't be checked.
+    let mut exponent = key.clone();
+    *exponent.last_mut().unwrap() = 3;
+    let mut shorter = key.clone();
+    shorter[33] &= 0x7f;
+    for key in [exponent, shorter] {
+        let (book, taken) = of(&key);
+        let id = fingerprint(&key);
+        assert_eq!(
+            unread(&taken),
+            [(BookList::Devices, Some(id.as_str()), UnreadReason::KeyUnknown)]
+        );
+        assert_eq!(book.device(&id), None);
+    }
 }
 
 #[test]
