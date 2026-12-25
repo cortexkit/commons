@@ -106,7 +106,13 @@ pub fn has_manifest(program: &Path) -> io::Result<bool> {
     }
     // SAFETY: `module` is loaded. Numbers below 65536 stand for a resource's id (1,
     // a program's manifest) and kind (24).
-    let found = unsafe { FindResourceW(module, 1 as *const u16, 24 as *const u16) };
+    let found = unsafe {
+        FindResourceW(
+            module,
+            ptr::without_provenance(1),
+            ptr::without_provenance(24),
+        )
+    };
     // SAFETY: `module` came from LoadLibraryExW and isn't used any more.
     unsafe { FreeLibrary(module) };
     Ok(!found.is_null())
