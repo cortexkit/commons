@@ -2,7 +2,7 @@
 
 mod common;
 
-use common::{assert_icon_and_version, text, u16_at, u32_at, walk};
+use common::{assert_icon_and_version, text, u16_at, u32_at, version, walk};
 use cortexkit_windows_program_info::{object, Machine, Program};
 
 const PROGRAM: Program<'_> = Program {
@@ -39,7 +39,7 @@ fn the_object_holds_the_pictures_their_group_and_the_version() {
 #[test]
 fn the_version_information_names_the_program() {
     let object = object(&PROGRAM, Machine::X64);
-    let (_, _, version) = *walk(section(&object), 0).last().unwrap();
+    let version = version(&walk(section(&object), 0));
     assert_eq!(u16_at(version, 0), version.len());
     for (key, value) in [
         ("CompanyName", "CortexKit"),
