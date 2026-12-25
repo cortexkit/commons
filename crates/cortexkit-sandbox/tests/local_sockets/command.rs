@@ -37,6 +37,16 @@ pub fn run(step: &str) {
         "orphan" => orphan(),
         "close-kept-and-wait" => close_kept_and_wait(),
         "move-session-socket" => move_session_socket(),
+        "move-into-list" => move_into_list(),
+        "replace-folder" => replace_folder(),
+        "starve-service" => starve_service(),
+        "relative-server" => relative_server(),
+        "own-server" => own_server(),
+        "serve" => {
+            let _server = UnixListener::bind(root("other/server")).unwrap();
+            tell("serving", "");
+            std::thread::sleep(Duration::from_secs(60));
+        }
         "ignored-signal" => {
             // SAFETY: the kernel writes one structure, for whose numbers zero is
             // a value.
@@ -161,6 +171,70 @@ fn move_session_socket() {
     std::fs::rename(session.join("bus"), session.join("listed/moved")).unwrap();
     assert_eq!(connect("listed/moved"), libc::EPERM);
     assert_eq!(connect("listed/open"), 0);
+}
+
+fn move_into_list() {
+    tell("ready", "");
+    wait_for_file("go");
+    for name in ["server", "quiet"] {
+        let there = root("other").join(name);
+        std::fs::hard_link(&there, root("listed/link")).unwrap();
+        assert_eq!(connect_to("listed/link"), libc::EPERM, "{name}, linked");
+        std::fs::remove_file(root("listed/link")).unwrap();
+        std::fs::rename(&there, root("listed/moved")).unwrap();
+        assert_eq!(connect_to("listed/moved"), libc::EPERM, "{name}, renamed");
+    }
+    std::fs::rename(root("listed/gone/server"), root("listed/left")).unwrap();
+    std::fs::remove_dir(root("listed/gone")).unwrap();
+    assert_eq!(connect_to("listed/left"), libc::EPERM);
+    assert_eq!(connect_to("listed/open"), 0);
+}
+
+fn replace_folder() {
+    std::fs::rename(root("other/agent/socket"), root("listed/socket")).unwrap();
+    std::fs::remove_dir(root("other/agent")).unwrap();
+    std::os::unix::fs::symlink(root("listed"), root("other/agent")).unwrap();
+    for name in ["listed/socket", "other/agent/socket"] {
+        assert_eq!(connect_to(name), libc::EPERM, "{name}");
+    }
+    assert_eq!(connect_to("listed/open"), 0);
+}
+
+/// The service has this program's user, so this program may lower its limits.
+fn starve_service() {
+    let limit = |files: u64| {
+        // SAFETY: the kernel writes one structure, for whose numbers zero is a value,
+        // and reads one.
+        unsafe {
+            let mut limit: libc::rlimit64 = std::mem::zeroed();
+            let now = libc::prlimit64(service(), libc::RLIMIT_NOFILE, std::ptr::null(), &mut limit);
+            assert_eq!(error(now.into()), 0);
+            limit.rlim_cur = files.min(limit.rlim_max);
+            let set = libc::prlimit64(service(), libc::RLIMIT_NOFILE, &limit, std::ptr::null_mut());
+            assert_eq!(error(set.into()), 0);
+        }
+    };
+    std::fs::rename(root("other/server"), root("listed/moved")).unwrap();
+    let mut open = Vec::new();
+    for files in 0..40 {
+        limit(files);
+        assert_eq!(connect_to("listed/moved"), libc::EPERM, "{files} files");
+        open.push(connect_to("listed/open"));
+    }
+    // Otherwise no limit was between too few and enough.
+    assert!(open.contains(&libc::EPERM) && open.contains(&0), "{open:?}");
+}
+
+fn relative_server() {
+    std::env::set_current_dir(root("listed")).unwrap();
+    let _server = UnixListener::bind("server").unwrap();
+    assert_eq!(connect_path("server"), 0);
+    assert_eq!(connect_to("listed/server"), 0);
+}
+
+fn own_server() {
+    let _server = UnixListener::bind(root("listed/server")).unwrap();
+    assert_eq!(connect_to("listed/server"), 0);
 }
 
 /// Connect from several threads, a few thousand times in all, while `exchange`

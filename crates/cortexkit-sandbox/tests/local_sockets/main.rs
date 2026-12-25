@@ -6,6 +6,7 @@ mod announced;
 mod command;
 mod handed;
 mod launch;
+mod moved;
 mod processes;
 mod sockets;
 

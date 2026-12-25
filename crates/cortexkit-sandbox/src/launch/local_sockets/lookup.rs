@@ -1,6 +1,7 @@
 //! Finds the socket that a path names, and what the lists say about it.
 
 use super::kernel::{check, number};
+use super::moved_sockets::MovedSockets;
 use super::session_sockets::SessionSockets;
 use crate::profile::SocketPlaces;
 use std::ffi::{CString, OsStr};
@@ -27,11 +28,12 @@ const TRIES: usize = 8;
 pub(super) fn find(
     places: &SocketPlaces,
     session: &SessionSockets,
+    moved: &MovedSockets,
     path: &Path,
 ) -> Result<Place, i32> {
     for _ in 0..TRIES {
         match open(libc::AT_FDCWD, path.as_os_str().as_bytes(), 0) {
-            Ok(file) => return judge(places, session, file),
+            Ok(file) => return judge(places, session, moved, file),
             Err(_) => {
                 if let Some(errno) = missing(places, path) {
                     return Err(errno);
@@ -42,15 +44,24 @@ pub(super) fn find(
     Err(libc::EPERM)
 }
 
-fn judge(places: &SocketPlaces, session: &SessionSockets, file: File) -> Result<Place, i32> {
+fn judge(
+    places: &SocketPlaces,
+    session: &SessionSockets,
+    moved: &MovedSockets,
+    file: File,
+) -> Result<Place, i32> {
     let path = lies_at(&file).ok_or(libc::EPERM)?;
     if let Some(index) = places.announced(&path) {
-        Ok(Place::Announced(index))
-    } else if places.covers(&path) && !file.metadata().is_ok_and(|file| session.contains(&file)) {
-        Ok(Place::Listed(file))
-    } else {
-        Err(libc::EPERM)
+        return Ok(Place::Announced(index));
     }
+    if !places.covers(&path) {
+        return Err(libc::EPERM);
+    }
+    let status = file.metadata().map_err(|_| libc::EPERM)?;
+    if session.contains(&status) || moved.contains(places, &file, &status) {
+        return Err(libc::EPERM);
+    }
+    Ok(Place::Listed(file))
 }
 
 /// Why a path can't be opened. `None` if it can be by now.

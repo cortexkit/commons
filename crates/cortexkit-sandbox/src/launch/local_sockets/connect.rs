@@ -8,6 +8,7 @@
 use super::announce::Channel;
 use super::kernel::{self, Call, Listener};
 use super::lookup::{self, Place};
+use super::moved_sockets::MovedSockets;
 use super::process_info;
 use super::session_sockets::SessionSockets;
 use crate::profile::SocketPlaces;
@@ -24,6 +25,7 @@ pub(super) struct Rules {
     pub places: SocketPlaces,
     /// Closed even if they lie in a listed folder by now.
     pub session: SessionSockets,
+    pub moved: MovedSockets,
     pub channel: Option<Channel>,
     /// The kernel refuses abstract sockets that the command hasn't made. The
     /// service has the same restriction, so it holds for its connections too.
@@ -130,7 +132,7 @@ fn connect_local(
     }
     let end = name.iter().position(|byte| *byte == 0);
     let path = process_info::path_for(pending.call.thread, &name[..end.unwrap_or(name.len())]);
-    match lookup::find(&rules.places, &rules.session, &path)? {
+    match lookup::find(&rules.places, &rules.session, &rules.moved, &path)? {
         // By this path the kernel finds the file that was compared with the list,
         // whatever lies at the other path by now.
         Place::Listed(file) => {
@@ -172,6 +174,7 @@ fn an_abstract_name_is_refused_where_the_kernel_doesnt_limit_it() {
         let rules = Rules {
             places: SocketPlaces::default(),
             session: SessionSockets::default(),
+            moved: MovedSockets::default(),
             channel: None,
             abstract_scoped,
         };
@@ -218,6 +221,7 @@ fn a_call_that_nobody_waits_for_connects_nothing() {
     let rules = Rules {
         places: SocketPlaces::default(),
         session: SessionSockets::default(),
+        moved: MovedSockets::default(),
         channel: None,
         abstract_scoped: true,
     };

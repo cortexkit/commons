@@ -277,12 +277,27 @@ let bytes = serde_json::to_vec(&rules.with_profile(&profile))?;
     1,024 sockets, or has folders in it more than 7 deep. Mounts that a user's
     program provides there (FUSE) are left out unless the list leads into them:
     nothing can be moved out of them.
-  - The list goes by names, and that leaves more ways open. Another socket of the
-    user, for example an agent's in `/tmp`, can still be moved into a listed folder on
-    the same filesystem if the profile lets the target write in both places. A socket below `/run/user/<uid>` isn't remembered
-    if it is created there after the launch, or if an earlier target has already moved
-    it away into a listed folder. So don't list a folder that
-    the target may write to, unless it is needed.
+  - A socket that the target links or moves into a listed folder stays closed if it
+    was bound outside the list. The kernel keeps the name under which a server bound
+    its socket, and the service asks for it at every connection (`unix_diag`). It
+    also asks once before the target starts, because the target could later replace
+    the folder of that name with a link into the list. A listed socket itself may
+    have been bound under any name. If a folder in the bound name no longer exists,
+    the name counts as outside the list.
+  - Some ways stay open. The target still reaches another program's socket that it has
+    moved into a listed folder if
+    - the server bound a relative name, or one below `/proc`;
+    - the server runs in another network namespace, as in most containers;
+    - the server started outside the list after the launch, and the target has moved
+      its socket and put a link into the list in the place of its folder;
+    - an earlier target has done that before this launch;
+    - the kernel has no `unix_diag`, or doesn't answer within a second.
+
+    A listed server can also pass connections on to others. So don't list a folder
+    that the target may write to, unless it is needed.
+  - A socket below `/run/user/<uid>` isn't among the remembered ones of the session
+    if it is created there after the launch, or if an earlier target has already
+    moved it away. Then only its bound name counts, as for any other socket.
   - `LaunchEvent::LocalSockets { served }` says how the rule applies. `served` is
     false where Yama's `ptrace_scope` is 2 or 3 and no process may look at another:
     then no service is started, the target keeps the launcher's process number, and

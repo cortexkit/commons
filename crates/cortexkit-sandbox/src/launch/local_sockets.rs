@@ -28,11 +28,14 @@ mod filter;
 mod handed;
 mod kernel;
 mod lookup;
+mod moved_sockets;
 mod process_info;
 mod service;
 mod session_sockets;
+mod socket_diag;
 
 use kernel::check;
+use moved_sockets::MovedSockets;
 use service::{Service, Wakers};
 use session_sockets::SessionSockets;
 
@@ -104,15 +107,19 @@ impl LocalSockets {
         let scope = std::fs::read_to_string(PTRACE_SCOPE).ok();
         let served = service_can_look(scope.as_deref());
         // Without a listed place there is none to which a socket could be moved.
-        let session = if served && !places.is_empty() {
-            SessionSockets::of_user(&places).map_err(refused)?
+        let (session, moved) = if served && !places.is_empty() {
+            (
+                SessionSockets::of_user(&places).map_err(refused)?,
+                MovedSockets::at_launch(&places).map_err(refused)?,
+            )
         } else {
-            SessionSockets::default()
+            Default::default()
         };
         Ok(Some(Self {
             rules: connect::Rules {
                 places,
                 session,
+                moved,
                 channel,
                 abstract_scoped: false,
             },
@@ -236,6 +243,7 @@ impl LocalSockets {
             .chain(wakers.descriptors())
             .chain(rules.channel.as_ref().map(|channel| channel.descriptor()))
             .map(AsRawFd::as_raw_fd)
+            .chain(rules.moved.descriptor())
             .collect();
         own.push(null.as_raw_fd());
         fds::close_inherited(None, None, &own, &[]).map_err(refused)?;
