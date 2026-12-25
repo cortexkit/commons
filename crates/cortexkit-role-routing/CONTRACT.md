@@ -2448,7 +2448,7 @@ Example request and alternative responses:
   | `reason` | Means | What helps |
   |---|---|---|
   | `list_pending` | The program is known, but hasn't said yet which models it can run. | Asking again |
-  | `no_login_fits` | The program is ready, and no saved login works with it. | Another sign-in or key |
+  | `no_login_fits` | The program is ready, and no saved login works with it, or only one that has to be signed in to again. | Another sign-in or key, or signing in again |
   | `switched_off` | A saved login would work, but the settings leave no model for chats. | The routing settings |
 
   `list_pending` promises that a later answer differs. A router therefore doesn't give
