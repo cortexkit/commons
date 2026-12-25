@@ -16,6 +16,11 @@ use crate::{prepare::DELIVERY_WINDOW_MS, state::Place, Env, Refusal};
 /// The kinds that the guard takes in, in the order in which it hands them back.
 pub(crate) const KINDS: &[Kind] = &[Kind::Revoke, Kind::Deny, Kind::DenyLift, Kind::Grant];
 
+// How far ahead `cortexkit-fleet-records` lets a record be dated: a removal and a deny, and
+// every other record.
+const MAX_AHEAD_OF_A_NO_MS: u64 = 48 * 60 * 60 * 1_000;
+const MAX_AHEAD_MS: u64 = 5 * 60 * 1_000;
+
 /// The codes of `DenyPayload::decode` that say that the payload isn't the record's own. Any
 /// other code, also one that a later version of that crate adds, means that the payload
 /// belongs to the record and that only this version can't read it.
@@ -315,6 +320,22 @@ impl Held {
             Body::Deny(_) => Kind::Deny,
             Body::Lift(_) => Kind::DenyLift,
         }
+    }
+
+    /// Whether the record says no: a removal or a deny. Nothing about its signer is asked after
+    /// the signature, so once that was good, only its date can still keep it from counting.
+    pub fn is_no(&self) -> bool {
+        matches!(self.kind(), Kind::Revoke | Kind::Deny)
+    }
+
+    /// The moment from which the record's date doesn't keep it waiting.
+    pub fn due_at_ms(&self) -> u64 {
+        let ahead = if self.is_no() {
+            MAX_AHEAD_OF_A_NO_MS
+        } else {
+            MAX_AHEAD_MS
+        };
+        self.issued_at_ms.saturating_sub(ahead)
     }
 
     pub fn in_current_fleet(&self, env: &Env<'_>) -> bool {

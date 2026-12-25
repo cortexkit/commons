@@ -1,13 +1,15 @@
 # Fleet records v1
 
-This contract describes `cortexkit-fleet-records` 0.2.4. Its permission
+This contract describes `cortexkit-fleet-records` 0.2.6. Its permission
 record containers and signatures are incompatible with 0.1.0. Versions before
 0.2.2 refuse a container with `digests` as `record_invalid`. Versions before
 0.2.3 refuse a canonical `fleet-deny/v1` or `fleet-deny-lift/v1` record as
 `kind_unexpected`, and a result with the reason `deny_unknown` as
 `record_invalid`. Versions before 0.2.4 refuse a result with the reason
 `needs_check` as `record_invalid`. Update every reader before anything writes either
-of these kinds or a result with either of these reasons.
+of these kinds or a result with either of these reasons. Versions before 0.2.6 refuse a
+revoke or a deny that is dated more than five minutes ahead as `issued_in_future` until
+its time comes. That goes away by itself, so the order of the updates doesn't matter.
 
 Fleet records carry signed permission decisions and settings across machines.
 A grant allows, a revoke takes a grant back, a deny forbids until a lift ends it.
@@ -312,7 +314,9 @@ grant. A grant-id cancel always matches that exact grant. It also matches
 its direct and indirect replacements issued **strictly before** the removal.
 A replacement issued at or after the removal is not covered by that inherited
 cancel. A subject cancel matches that subject only on grants issued strictly
-before the removal. Any `row_key` or `action_id` restriction still applies,
+before the removal. A removal can count before its own date (check 8), and it reaches
+grants by that date all the same. Whoever allows the same again has to date the new
+grant at or after the removal. Any `row_key` or `action_id` restriction still applies,
 including to inherited cancels. The guard derives `subject` and `row_key`
 from the same payload row. `replaces` removes the named grants in full on
 this machine, and later expiry or removal of the replacement does not undo
@@ -330,6 +334,13 @@ is not dated before it: `lift.issued_at_ms >= deny.issued_at_ms`. Input order do
 not matter, and neither does which of the two records arrives first. An app that
 signs a lift dates it no earlier than the denies in it, even when the clock of the
 computer that issued one of them is ahead.
+
+A deny can count before its own date (check 8), and a lift can't: it counts from five
+minutes before its date. So the lift of a deny that is dated ten minutes ahead waits
+for about five minutes, and one that is dated 48 hours ahead can't be lifted for almost
+two days. An app that signs such a lift knows the moment from the date in it, and says
+it to the person. A lift that is dated before the deny is no way around this: it's
+valid, but it never ends the deny.
 
 A lift addresses the same computers as the denies in it. Denies for different
 computers are lifted by one lift each. Otherwise a computer gets a lift for a deny

@@ -68,8 +68,9 @@ pub const MAX_UNVERIFIED_BYTES: usize = 8 * 1024 * 1024;
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum Wait {
-    /// For its own time: it's dated more than five minutes ahead. The only one of these that
-    /// comes after the signature check, so such a record is proven.
+    /// For its own time: it's dated further ahead than its kind may be, see
+    /// [`Held::due_at_ms`]. The only one of these that comes after the signature check, so such a
+    /// record is proven.
     IssuedInFuture,
     /// Nobody can check it now. A record with a good signature that finds no room among the
     /// proven ones waits as this, too: the next look at it decides anew.

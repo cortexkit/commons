@@ -23,6 +23,8 @@ enum Event {
     WithoutKeys(Vec<u8>),
     /// The person changes the setting for permissions given with a tap.
     Tap(Tap),
+    /// From now on it's this time. The module's timer calls recheck.
+    Time(u64),
     Recheck,
     Restart,
 }
@@ -93,6 +95,10 @@ impl Orders {
                 }
                 Event::Tap(tap) => {
                     next.set_tap(tap);
+                }
+                Event::Time(now) => {
+                    next.now = now;
+                    next.recheck();
                 }
                 Event::Recheck => {
                     next.recheck();
@@ -394,6 +400,52 @@ fn a_lift_whose_device_turns_out_to_be_removed_in_every_order() {
             told(4, "applied"),
         ]
     );
+}
+
+#[test]
+fn records_that_are_dated_ahead_in_every_order_and_while_their_time_comes() {
+    let look = |number| GrantSpec::new(number, vec![tools(HAMMER, &["tool.look"])]);
+    let date = NOW + 600_000;
+    // The new grant is signed at the right time, and even so before the date of the removal.
+    let (old, new) = (look(1), look(2).replacing(&[1]));
+    let deny = deny_hammer(4).dated(date);
+    let records = [
+        old.sign(),
+        new.sign(),
+        removal(3, vec![whole_grant(1)], date),
+        deny.sign(),
+        lift(5, &[&deny], date),
+    ];
+    for (now, denies, answers) in [
+        (NOW, vec![4], ["applied", "refused: issued_in_future"]),
+        (date - 300_000, vec![], ["removed", "applied"]),
+    ] {
+        let mut module = Module::new();
+        module.now = now;
+        let mut events: Vec<_> = records.clone().map(|r| (Event::Deliver(r), 1)).to_vec();
+        events.push((Event::Restart, 1));
+        let (seen, end) = every_order_of(&module, events);
+        assert_eq!(seen, 720);
+        assert_eq!(end.0, [""; 0]);
+        assert_eq!(denied(&end), (denies, vec![]));
+        assert_eq!(
+            end.1,
+            [
+                told(1, "superseded by 2"),
+                told(2, "removed"),
+                told(3, "applied"),
+                told(4, answers[0]),
+                told(5, answers[1]),
+            ]
+        );
+    }
+
+    // The time comes at some point between the deliveries.
+    let mut events: Vec<_> = records.map(|r| (Event::Deliver(r), 1)).to_vec();
+    events.push((Event::Time(date - 300_000), 1));
+    let (_, end) = every_order_of(&Module::new(), events);
+    assert_eq!(end.0, [""; 0]);
+    assert_eq!(denied(&end), (vec![], vec![]));
 }
 
 #[test]
