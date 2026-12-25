@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.3.2
+
+- **Permissions that a person gave with a tap.** A grant that a device signed with its second key
+  counts if the permission is an everyday one (`cingulate_grant::everyday`) and this computer
+  takes a tap. Set `Env::tap` for each step from the computer's own setting. Without it such a
+  grant waits as `guard_unavailable`; where the person has to be checked it waits as
+  `needs_check`.
+- One signature over a list can cover up to 64 records.
+- The stored state has format 3 while it holds a proven grant of this kind.
+
 ## 0.3.1
 
 - The same as 0.3.0, which never reached crates.io: its release stopped before the upload.
