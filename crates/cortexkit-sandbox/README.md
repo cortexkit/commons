@@ -239,8 +239,8 @@ let bytes = serde_json::to_vec(&rules.with_profile(&profile))?;
   without the rule the target can ask the user's systemd to start any program
   outside the sandbox. With the rule, it connects to a Unix socket only if the
   socket lies below one of the listed folders or is a listed socket itself.
-  Every other connection that it tries answers "Operation not permitted"; with an
-  empty list, all of them do.
+  Every other Unix connection that it tries answers "Operation not permitted". With
+  an empty list it can connect to no socket that has a path.
   - The rule covers what the target connects to itself. A program outside the sandbox
     that the target can already talk to, through a listed socket or a pair from the
     caller, can hand it an open connection to anything. That isn't stopped. So list
@@ -275,9 +275,9 @@ let bytes = serde_json::to_vec(&rules.with_profile(&profile))?;
     1,024 sockets, or has folders in it more than 7 deep. Mounts that a user's
     program provides there (FUSE) are left out unless the list leads into them:
     nothing can be moved out of them.
-  - The list goes by names, and that leaves two more ways open. Another socket of the user, for example an agent's in `/tmp`,
-    can still be moved into a listed folder on the same filesystem if the profile lets
-    the target write in both places. A socket below `/run/user/<uid>` isn't remembered
+  - The list goes by names, and that leaves more ways open. Another socket of the
+    user, for example an agent's in `/tmp`, can still be moved into a listed folder on
+    the same filesystem if the profile lets the target write in both places. A socket below `/run/user/<uid>` isn't remembered
     if it is created there after the launch, or if an earlier target has already moved
     it away into a listed folder. So don't list a folder that
     the target may write to, unless it is needed.
