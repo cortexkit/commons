@@ -21,9 +21,11 @@ const SHARED_ON_MACOS: &[(&str, &str)] = &[
     ("thalamus-harness", "Code Tools"),
 ];
 
-/// It has a macOS app but no name here: it runs once for each local MCP server, under
-/// the name that its person gave the server.
-const WITHOUT_A_NAME: &str = "mcp-stdio-adapter";
+/// These have a macOS app but no name here. The adapter runs once for each local MCP
+/// server, under the name that its person gave the server. The two others are parts of
+/// Browser and Computer Use that exist only on macOS, each with an app of its own because
+/// macOS gives it other permissions.
+const WITHOUT_A_NAME: &[&str] = &["cerebellum-fda", "cerebellum-pim", "mcp-stdio-adapter"];
 
 #[test]
 fn a_module_has_the_same_name_as_its_macos_app_unless_it_shares_the_app() {
@@ -39,7 +41,7 @@ fn a_module_has_the_same_name_as_its_macos_app_unless_it_shares_the_app() {
     for app in json["apps"].as_array().unwrap() {
         let name = app["name"].as_str().unwrap();
         for id in app["modules"].as_object().unwrap().keys() {
-            if id == WITHOUT_A_NAME {
+            if WITHOUT_A_NAME.contains(&id.as_str()) {
                 continue;
             }
             if module_name(id) == name {
