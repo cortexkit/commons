@@ -251,7 +251,7 @@ by a tap. The first failed check wins:
 | 5 | The signing key is known. | `signer_unknown` |
 | 6 | For grants, settings and lifts, check the device's removal history and current registration. A lift signed before the latest removal passes. Revokes and denies skip this check. | `signer_removed`, `signer_unknown` |
 | 7 | With `digests`, the record's own digest is in the list. The signature over the envelope, or over the list's text, verifies against the registered key. | `signature_invalid` |
-| 8 | `issued_at_ms` is no more than five minutes ahead of the receiver's current time. | `issued_in_future` |
+| 8 | `issued_at_ms` is no more than five minutes ahead of the receiver's current time. For a revoke and a deny it may be up to 48 hours ahead, because a phone or computer whose clock is wrong must not delay a "no". | `issued_in_future` |
 | 9 | A grant's delivery deadline is at most seven days after `issued_at_ms`. When the caller says this is the first apply, refuse if the current time is strictly after the deadline. No other kind has a delivery deadline: a deny or lift counts whenever it arrives. | `window_too_long`, `expired` |
 | 10 | For a grant, setting or deny, the detached value is present, JCS-canonical, and matches its signed digest, in that order. | `payload_missing`, `payload_not_canonical`, `payload_digest_mismatch` |
 
