@@ -32,7 +32,7 @@ name = "vectors"
 required-features = ["test-vectors"]
 EOF
     printf "run_step 'Shipped vector feature tests' cargo test --locked %s --features test-vectors\n" "$gate_pkgs" > "$dir/scripts/gate.sh"
-    printf '        run: cargo test --locked %s --features test-vectors\n' "$ci_pkgs" > "$dir/.github/workflows/ci.yml"
+    printf '        run: cargo test --locked %s --features test-vectors\n' "$ci_pkgs" > "$dir/.github/workflows/test-nextest.yml"
 }
 
 expect() {

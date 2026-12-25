@@ -13,7 +13,7 @@ set -euo pipefail
 
 root=${1:-.}
 gate=$root/scripts/gate.sh
-ci=$root/.github/workflows/ci.yml
+ci=$root/.github/workflows/test-nextest.yml
 
 # Package names named with `-p` on the line that enables test-vectors.
 # A `@version` suffix only disambiguates; compare by name.
@@ -45,7 +45,7 @@ for crate in $required; do
         status=1
     fi
     if ! grep -qxF "$crate" <<<"$ci_list"; then
-        echo "FAIL: $crate has tests that need the test-vectors feature but is missing from the vector test command in .github/workflows/ci.yml" >&2
+        echo "FAIL: $crate has tests that need the test-vectors feature but is missing from the vector test command in .github/workflows/test-nextest.yml" >&2
         status=1
     fi
 done

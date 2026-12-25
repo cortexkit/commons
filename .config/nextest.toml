@@ -1,0 +1,9 @@
+nextest-version = "0.9.152"
+
+[profile.ci]
+# More than the runners have processors: many tests wait for a program that they started.
+# With 16, tests with a short time limit begin to fail.
+test-threads = 8
+# Without this, a test that never ends holds its job until the job's own limit, and nobody
+# learns which one it was.
+slow-timeout = { period = "60s", terminate-after = 10 }
