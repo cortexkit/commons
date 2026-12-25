@@ -9,6 +9,7 @@ use super::announce::Channel;
 use super::kernel::{self, Call, Listener};
 use super::lookup::{self, Place};
 use super::process_info;
+use super::session_sockets::SessionSockets;
 use crate::profile::SocketPlaces;
 use std::os::fd::{OwnedFd, RawFd};
 use std::os::unix::ffi::OsStrExt;
@@ -21,6 +22,8 @@ const LONGEST: usize = size_of::<libc::sockaddr_storage>();
 #[derive(Debug)]
 pub(super) struct Rules {
     pub places: SocketPlaces,
+    /// Closed even if they lie in a listed folder by now.
+    pub session: SessionSockets,
     pub channel: Option<Channel>,
     /// The kernel refuses abstract sockets that the command hasn't made. The
     /// service has the same restriction, so it holds for its connections too.
@@ -119,7 +122,7 @@ fn connect_local(
     }
     let end = name.iter().position(|byte| *byte == 0);
     let path = process_info::path_for(pending.call.thread, &name[..end.unwrap_or(name.len())]);
-    match lookup::find(&rules.places, &path)? {
+    match lookup::find(&rules.places, &rules.session, &path)? {
         // By this path the kernel finds the file that was compared with the list,
         // whatever lies at the other path by now.
         Place::Listed(file) => {
@@ -132,5 +135,44 @@ fn connect_local(
             let channel = rules.channel.as_ref().ok_or(libc::EPERM)?;
             channel.hand_over(pending, socket, index)
         }
+    }
+}
+
+/// Kernels before 6.12 can't tell the command's own abstract sockets from others.
+#[cfg(test)]
+#[test]
+fn an_abstract_name_is_refused_where_the_kernel_doesnt_limit_it() {
+    use std::os::linux::net::SocketAddrExt;
+    use std::os::unix::net::{SocketAddr, UnixListener};
+
+    let name = format!("ck-abstract-{}", std::process::id());
+    let _listener =
+        UnixListener::bind_addr(&SocketAddr::from_abstract_name(&name).unwrap()).unwrap();
+    let mut address = (libc::AF_UNIX as u16).to_ne_bytes().to_vec();
+    address.push(0);
+    address.extend_from_slice(name.as_bytes());
+    // An abstract name needs no question to the kernel about the call, so any
+    // descriptor does as the listener.
+    let nothing = std::fs::File::open("/dev/null").unwrap();
+    let call = Call {
+        id: 0,
+        thread: 0,
+        arguments: [0; 6],
+    };
+    let pending = Pending::new(Arc::new(Listener(nothing.into())), call);
+    for (abstract_scoped, expected) in [(false, Err(libc::EPERM)), (true, Ok(()))] {
+        let rules = Rules {
+            places: SocketPlaces::default(),
+            session: SessionSockets::default(),
+            channel: None,
+            abstract_scoped,
+        };
+        // SAFETY: the call returns a new descriptor or an error.
+        let socket = unsafe {
+            let made = libc::socket(libc::AF_UNIX, libc::SOCK_STREAM | libc::SOCK_CLOEXEC, 0);
+            kernel::new_descriptor(made.into()).unwrap()
+        };
+        let answer = connect_local(&pending, &rules, &socket, &address);
+        assert_eq!(answer, expected);
     }
 }

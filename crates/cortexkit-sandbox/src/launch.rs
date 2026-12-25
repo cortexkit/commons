@@ -304,7 +304,7 @@ fn launch(
     #[cfg(target_os = "linux")]
     let announced = seal_announced_channel(args, launch_profile.as_ref(), caller_fds)?;
     #[cfg(not(target_os = "linux"))]
-    let announced = None;
+    let announced: Option<RawFd> = None;
     let mut callers = caller_fds.to_vec();
     callers.extend(announced);
     fds::close_inherited(args.profile_fd, args.channel_fd(), &args.keep_fds, &callers)

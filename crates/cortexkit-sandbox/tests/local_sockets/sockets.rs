@@ -112,6 +112,35 @@ fn an_entry_can_be_a_single_socket_and_an_empty_list_closes_all() {
     assert_eq!(listed.count(), 0);
 }
 
+/// The session's folder can't be replaced by another one, so this needs a machine
+/// that has it, or lets the test make it.
+#[test]
+fn a_session_socket_cant_be_moved_into_a_listed_folder() {
+    if !service_works() {
+        return;
+    }
+    // SAFETY: geteuid has no preconditions and can't fail.
+    let session = std::path::PathBuf::from(format!("/run/user/{}", unsafe { libc::geteuid() }));
+    let made = std::fs::create_dir(&session);
+    let directory = match tempfile::tempdir_in(&session) {
+        Ok(directory) => directory,
+        Err(error) => {
+            eprintln!("skipped: no folder of its own: {error} (made: {made:?})");
+            return;
+        }
+    };
+    let folders = Folders::new();
+    let there = |name: &str| directory.path().join(name);
+    std::fs::create_dir(there("listed")).unwrap();
+    let forbidden = Server::at(&there("bus"));
+    let listed = Server::at(&there("listed/open"));
+    let mut launch = Launch::step(&folders, "move-session-socket")
+        .with("CK_SESSION", directory.path().to_str().unwrap());
+    launch.rules.local_sockets = Some(vec![there("listed")]);
+    launch.start().succeed();
+    assert_eq!((listed.count(), forbidden.count()), (1, 0));
+}
+
 #[test]
 fn an_entry_that_is_no_folder_or_socket_refuses_the_launch() {
     let folders = Folders::new();

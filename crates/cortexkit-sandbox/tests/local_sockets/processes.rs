@@ -1,6 +1,6 @@
 //! The launcher, the service and the command as processes.
 
-use crate::launch::{exists, service_works, soon, told, Folders, Launch, Server};
+use crate::launch::{exists, runs, service_works, soon, told, Folders, Launch, Server};
 use std::io::{self, BufRead, BufReader, Read};
 use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::process::Stdio;
@@ -189,9 +189,11 @@ fn no_connection_after_the_command_has_ended_the_service() {
     let mut running = Launch::step(&folders, "end-service").start_after(|command| {
         command.stdout(Stdio::null()).stderr(Stdio::null());
     });
-    // The command doesn't outlive the service, but its other programs do.
     let status = running.child.wait().unwrap();
     assert_eq!(status.signal(), Some(libc::SIGKILL));
+    // The command doesn't outlive the service, but its other programs do.
+    let command = number(&told(&folders.path("command")));
+    soon("the end of the command", || !runs(command));
     let answers = told(&folders.path("orphan"));
     assert_eq!(answers, format!("{0} {0}", libc::ENOSYS));
     assert_eq!(listed.count(), 0);

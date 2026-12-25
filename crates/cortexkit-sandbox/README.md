@@ -155,7 +155,8 @@ Use `SandboxOptionalRules::default()` and serialize `rules.with_profile(&profile
 to the same profile descriptor or private profile file. It writes the named
 JSON envelope `{"v":2,"profile":{...},"rules":{...}}`, with the original
 `"v":1` inside `profile`. Use only after every launcher reading the envelope
-supports v2 (0.3.2 or newer). A malformed v2 envelope is rejected without
+supports v2 (0.3.2 or newer) and the rules in it, because an older launcher
+refuses a rule that it doesn't know. A malformed v2 envelope is rejected without
 retrying it as v1. The `test-support` feature exposes
 `test_support::render_seatbelt_v2(&profile, &rules, &exec_reads)` to validate
 and render without launching a target or installing any policy.
@@ -229,7 +230,79 @@ let bytes = serde_json::to_vec(&rules.with_profile(&profile))?;
   `app_launch_session_bus:<path>` for the place in `DBUS_SESSION_BUS_ADDRESS`.
   `app_launch_session_bus` without a path means that this variable contains an
   address that isn't a Unix socket or can't be read.
-  Direct Landlock enforces none of the rule and reports `app_launch` alone.
+  Direct Landlock enforces none of the rule and reports `app_launch` alone,
+  unless `local_sockets` is set and its list has no session bus in it.
+- `local_sockets` limits which local sockets a target reaches on Linux **without
+  bubblewrap**. Landlock can't refuse a connection by the path of the socket, so
+  without the rule the target can ask the user's systemd to start any program
+  outside the sandbox. With the rule, it connects to a Unix socket only if the
+  socket lies below one of the listed folders or is a listed socket itself.
+  Everything else answers "Operation not permitted", and an empty list closes all.
+  - Each entry must be an absolute path without `..` to an existing folder or
+    socket; otherwise the launch ends with `rule_rejected`. Links in it are
+    resolved once, at the launch.
+  - Abstract sockets are closed, except the target's own on Landlock ABI 6 (Linux
+    6.12) and newer. Unix datagram sockets and `io_uring` aren't available, because
+    they reach a socket without `connect`. Stream and seqpacket pairs and all other
+    network connections work as before.
+  - The target runs as a grandchild of the launcher, which ends with its exit
+    status or signal. Between them stays a service that carries out the target's
+    `connect` calls. It has no access to the caller's descriptors, and it goes on
+    until the last program that the target has left behind has ended. A server sees
+    this service as the other end (`SO_PEERCRED`).
+  - A signal to the launcher's process alone doesn't reach the target. Signal the
+    process group.
+  - A program that forbids others to look at its memory (`PR_SET_DUMPABLE` 0, or an
+    executable file without read permission) gets no connection at all, and neither
+    does one that a debugger or sandbox of its own keeps from its ancestors. A
+    program that needs a seccomp listener of its own can't get one.
+  - Every socket that lies below `/run/user/<uid>` at the launch and isn't listed stays
+    closed, also if the target links or moves it into a listed folder. The launch
+    ends with `rule_rejected` if that folder can't be looked through, has more than
+    1,024 sockets, or has folders in it more than 7 deep. Mounts that a user's
+    program provides there (FUSE) are left out unless the list leads into them:
+    nothing can be moved out of them.
+  - Two ways stay open. Another socket of the user, for example an agent's in `/tmp`,
+    can still be moved into a listed folder on the same filesystem if the profile lets
+    the target write in both places. A socket below `/run/user/<uid>` isn't remembered
+    if it is created there after the launch, or if an earlier target has already moved
+    it away into a listed folder. So don't list a folder that
+    the target may write to, unless it is needed.
+  - `LaunchEvent::LocalSockets { served }` says how the rule applies. `served` is
+    false where Yama's `ptrace_scope` is 2 or 3 and no process may look at another:
+    then no service is started, the target keeps the launcher's process number, and
+    it can't make a Unix socket at all but a connected pair.
+  - Before Linux 6.9 the profile must allow reading `/proc`, or the launch ends with
+    `rule_rejected`.
+  - With bubblewrap the mounts decide which sockets are there. There, and on macOS
+    and Windows, the launcher ignores the list.
+- `announced_sockets` is for a server that decides by the program that connects.
+  It names paths and one end of a `SOCK_SEQPACKET` pair, `channel`: a descriptor
+  that the launcher inherits, distinct from all others. It needs `local_sockets`,
+  but its paths needn't be in that list, nor exist at the launch.
+  - Nobody connects to these paths. When the target does, the service makes a pair
+    of stream sockets, puts one end in the place of the target's descriptor, and
+    sends one message over the channel: `ck-peer/1 <index in paths> <process
+    number>`, with two descriptors, the other end of the pair and a pidfd of the
+    process that connects. The number means that process as long as the pidfd says
+    that it lives.
+  - Only the service holds the channel, so no target can send such a message. The
+    caller sees the end of the channel when the last program has ended, or at once
+    if the rule doesn't apply.
+  - The caller has 5 seconds to make room in the channel. If it doesn't, or has
+    closed it, the target's call answers "Operation not permitted", as it does for
+    sockets of another type than stream. Without a file at the path it answers "No
+    such file or directory".
+  - Options and copies of the target's old socket don't carry over to the new one.
+    Its number, `O_NONBLOCK` and close-on-exec do.
+  - The same server can still be reached under another, listed name. That is an
+    ordinary connection, from the service's process, and a server that judges
+    programs must refuse those.
+  - The message names a process, not a program. A process can connect, pass the
+    descriptor on to a child and then become a trusted program, with the same number
+    and the same pidfd. Or it starts a trusted program under `ptrace` or with
+    `LD_PRELOAD`. Every check of the other end's process has this limit.
+  - The profile must allow reading `/proc`, or the launch ends with `rule_rejected`.
 - `user_owned_files` is for programs that refuse a file whose owner is neither
   root nor the user. Under bubblewrap root's files belong to nobody, so OpenSSH,
   for example, stops at the files that `/etc/ssh/ssh_config` includes. The target
@@ -254,7 +327,7 @@ let bytes = serde_json::to_vec(&rules.with_profile(&profile))?;
   Direct Landlock and Seatbelt ignore the list and report nothing, because root
   is a normal owner there.
 - Linux retains `linux_mounts.allowed_sockets` for exact socket mount
-  exceptions. It does not impose Unix connect-time or loopback port rules.
+  exceptions. There it does not impose Unix connect-time or loopback port rules.
   Unsupported requests are reported, and a loopback allow does not reopen
   the isolated network. To use `read_only_files` on Linux, supply
   `linux_mounts` and run with working bubblewrap. The read-only bind protects
@@ -273,8 +346,8 @@ file and directory masks (including credential-prefix and no-search mounts),
 read-only binds and their writable exceptions, socket controls, and private
 store masks. Mount aliases and host socket restorations do not apply without
 mounts. Direct Landlock retains mandatory fallback write denies where possible,
-cannot subtract nested denies from existing broad grants, and does not mediate
-Unix socket connections. The downgrade reports and skips
+cannot subtract nested denies from existing broad grants, and mediates Unix
+socket connections only with the optional rule `local_sockets`. The downgrade reports and skips
 `denied_when_mounts_apply`, never `must_be_denied_after_apply`.
 `network: off` requires `linux_mounts` and working bubblewrap; it never falls
 back to direct Landlock, even when `landlock_fallback: degrade` is requested.
