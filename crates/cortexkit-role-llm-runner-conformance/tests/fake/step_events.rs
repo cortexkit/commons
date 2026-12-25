@@ -58,13 +58,8 @@ pub(super) fn prepare(module: &Module, session: &str, record: &mut Value) -> Res
     Ok(())
 }
 
-/// Whether committing `record` publishes a step event.
-fn publishes(module: &Module, record: &Value) -> bool {
-    module.world.serves(groups::STEP_EVENTS) && is_step(record)
-}
-
 pub(super) fn publish(module: &Module, session: &str, record: &Value, durable: bool) {
-    if !publishes(module, record) {
+    if !module.world.serves(groups::STEP_EVENTS) || !is_step(record) {
         return;
     }
     if record["kind"] == "step_retry"
