@@ -29,9 +29,11 @@ mod kernel;
 mod lookup;
 mod process_info;
 mod service;
+mod session_sockets;
 
 use kernel::check;
 use service::{Service, Wakers};
+use session_sockets::SessionSockets;
 
 const PTRACE_SCOPE: &str = "/proc/sys/kernel/yama/ptrace_scope";
 
@@ -93,9 +95,17 @@ impl LocalSockets {
             .transpose()
             .map_err(|error| Rejected::rule(format!("announced_sockets.channel: {error}")))?;
         let scope = std::fs::read_to_string(PTRACE_SCOPE).ok();
+        let served = service_can_look(scope.as_deref());
+        // Without a listed place there is none to which a socket could be moved.
+        let session = if served && !places.is_empty() {
+            SessionSockets::of_user(&places).map_err(refused)?
+        } else {
+            SessionSockets::default()
+        };
         Ok(Some(Self {
             rules: connect::Rules {
                 places,
+                session,
                 channel,
                 abstract_scoped: false,
             },
@@ -104,7 +114,7 @@ impl LocalSockets {
                 .write(true)
                 .open("/dev/null")
                 .map_err(refused)?,
-            served: service_can_look(scope.as_deref()),
+            served,
         }))
     }
 

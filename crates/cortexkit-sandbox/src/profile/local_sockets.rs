@@ -95,6 +95,24 @@ impl SocketPlaces {
             || self.sockets.iter().any(|socket| path == socket)
     }
 
+    /// The listed entries that are sockets.
+    pub fn sockets(&self) -> &[PathBuf] {
+        &self.sockets
+    }
+
+    /// Whether an entry of the list lies in this folder.
+    pub fn lie_below(&self, folder: &Path) -> bool {
+        self.folders
+            .iter()
+            .chain(&self.sockets)
+            .any(|entry| entry.starts_with(folder))
+    }
+
+    /// Whether the list has no entry, and so closes every socket.
+    pub fn is_empty(&self) -> bool {
+        self.folders.is_empty() && self.sockets.is_empty()
+    }
+
     /// The index, in the caller's list, of the announced socket with this
     /// resolved path.
     pub fn announced(&self, path: &Path) -> Option<usize> {

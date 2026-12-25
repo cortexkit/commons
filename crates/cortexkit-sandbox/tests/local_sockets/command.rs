@@ -28,13 +28,14 @@ pub fn run(step: &str) {
             leave_orphan("orphan");
             wait_for_file("orphan");
             assert_eq!(std::fs::read_to_string(root("orphan")).unwrap(), "0");
-            // The service must clear away what has nobody else for it.
+            // The orphan has no parent but the service, which must clear it away.
             let orphan = std::fs::read_to_string(root("orphan-number")).unwrap();
             soon(|| !PathBuf::from(format!("/proc/{orphan}")).exists());
         }
         "leave-orphan" => leave_orphan("orphan"),
         "orphan" => orphan(),
         "close-kept-and-wait" => close_kept_and_wait(),
+        "move-session-socket" => move_session_socket(),
         "ignored-signal" => {
             // SAFETY: the kernel writes one structure, for whose numbers zero is
             // a value.
@@ -47,6 +48,7 @@ pub fn run(step: &str) {
         }
         "look-into-service" => look_into_service(),
         "end-service" => {
+            tell("command", &std::process::id().to_string());
             leave_orphan("end-service-orphan");
             std::thread::sleep(Duration::from_secs(60));
         }
@@ -147,6 +149,17 @@ fn paths() {
     std::env::set_current_dir(&gone).unwrap();
     std::fs::remove_dir(&gone).unwrap();
     assert_eq!(connect_path("x"), libc::EPERM);
+}
+
+fn move_session_socket() {
+    let session = PathBuf::from(variable("CK_SESSION"));
+    let connect = |name: &str| connect_path(session.join(name).to_str().unwrap());
+    assert_eq!(connect("bus"), libc::EPERM);
+    std::fs::hard_link(session.join("bus"), session.join("listed/link")).unwrap();
+    assert_eq!(connect("listed/link"), libc::EPERM);
+    std::fs::rename(session.join("bus"), session.join("listed/moved")).unwrap();
+    assert_eq!(connect("listed/moved"), libc::EPERM);
+    assert_eq!(connect("listed/open"), 0);
 }
 
 /// Connect from several threads, a few thousand times in all, while `exchange`

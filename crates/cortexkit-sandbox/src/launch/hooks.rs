@@ -109,9 +109,10 @@ pub enum LaunchEvent<'a> {
         scope: SignalScope,
     },
     /// The rule `local_sockets` applies. `served` says whether a service carries
-    /// out the target's connections to listed sockets. If not, because this
-    /// computer lets no process look at another one, the target can't make a Unix
-    /// socket at all; other network connections go on as usual.
+    /// out the target's connections to listed sockets. It is false where Yama's
+    /// `ptrace_scope` forbids the service to read the target's memory. Then the
+    /// target can't make a Unix socket at all but a connected pair; other network
+    /// connections go on as usual.
     LocalSockets {
         served: bool,
     },

@@ -1,6 +1,7 @@
 //! Finds the socket that a path names, and what the lists say about it.
 
 use super::kernel::{check, number};
+use super::session_sockets::SessionSockets;
 use crate::profile::SocketPlaces;
 use std::ffi::{CString, OsStr};
 use std::fs::File;
@@ -23,10 +24,14 @@ const TRIES: usize = 8;
 
 /// Look the path up. The error is the one that the command gets: the kernel's own
 /// only for a path in the lists, so that it learns nothing about others.
-pub(super) fn find(places: &SocketPlaces, path: &Path) -> Result<Place, i32> {
+pub(super) fn find(
+    places: &SocketPlaces,
+    session: &SessionSockets,
+    path: &Path,
+) -> Result<Place, i32> {
     for _ in 0..TRIES {
         match open(libc::AT_FDCWD, path.as_os_str().as_bytes(), 0) {
-            Ok(file) => return judge(places, file),
+            Ok(file) => return judge(places, session, file),
             Err(_) => {
                 if let Some(errno) = missing(places, path) {
                     return Err(errno);
@@ -37,11 +42,11 @@ pub(super) fn find(places: &SocketPlaces, path: &Path) -> Result<Place, i32> {
     Err(libc::EPERM)
 }
 
-fn judge(places: &SocketPlaces, file: File) -> Result<Place, i32> {
+fn judge(places: &SocketPlaces, session: &SessionSockets, file: File) -> Result<Place, i32> {
     let path = lies_at(&file).ok_or(libc::EPERM)?;
     if let Some(index) = places.announced(&path) {
         Ok(Place::Announced(index))
-    } else if places.covers(&path) {
+    } else if places.covers(&path) && !file.metadata().is_ok_and(|file| session.contains(&file)) {
         Ok(Place::Listed(file))
     } else {
         Err(libc::EPERM)

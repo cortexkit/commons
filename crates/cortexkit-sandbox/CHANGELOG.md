@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.3.11
+
+- Add the optional v2 rule `local_sockets` for Linux without bubblewrap. There a command could
+  connect to every local socket of its user, and so have the user's systemd start any program
+  outside the sandbox. With the rule it reaches only sockets in the listed folders, and those that
+  are listed themselves; sockets of the user's session stay closed even if the command moves them
+  into a listed folder. The launcher then keeps its process number and starts a service, which
+  starts the command and carries out its connections; it ends with the command's status. Where the
+  computer lets no process look at another one, the command can't make Unix sockets at all. The new
+  event `LaunchEvent::LocalSockets` says which of the two applies, and `app_launch` is no longer
+  reported as unenforced unless the list has a session bus in it. Without the rule, and with other
+  backends, launches are unchanged.
+- Add the optional v2 rule `announced_sockets`, for a server that decides by the program that
+  connects. The caller gets such connections over a channel of its own, each with the number and a
+  pidfd of the process that asked.
+- Older launchers refuse an envelope that contains one of the two rules.
+
 ## 0.3.10
 
 - On Linux, a command no longer reaches the kernel's key memory. Every program of a user can read

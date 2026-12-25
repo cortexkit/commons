@@ -252,8 +252,8 @@ impl Running {
 }
 
 /// Whether this machine lets the launcher start its service. A build server may
-/// run the tests under a filter of its own, which can refuse that. GitHub's
-/// machines don't, so the tests must not pass there without having run.
+/// forbid its jobs a system call that the service needs. GitHub's machines don't,
+/// so the tests must not pass there without having run.
 pub fn service_works() -> bool {
     static WORKS: OnceLock<Result<(), String>> = OnceLock::new();
     let works = WORKS.get_or_init(|| {
@@ -286,6 +286,13 @@ pub fn soon(what: &str, mut happened: impl FnMut() -> bool) {
 pub fn exists(process: libc::pid_t) -> bool {
     // SAFETY: signal 0 is never delivered.
     unsafe { libc::kill(process, 0) == 0 }
+}
+
+/// Whether the process still runs. One that has ended may wait for whoever has to
+/// clear it away.
+pub fn runs(process: libc::pid_t) -> bool {
+    std::fs::read_to_string(format!("/proc/{process}/stat"))
+        .is_ok_and(|text| !text.rsplit(')').next().unwrap().starts_with(" Z"))
 }
 
 /// The contents of a file that a step writes in one piece under another name.
