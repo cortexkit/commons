@@ -3,6 +3,10 @@ use std::collections::{BTreeSet, HashMap, VecDeque};
 use std::fmt;
 use std::path::{Component, Path, PathBuf};
 
+mod local_sockets;
+pub use local_sockets::AnnouncedSockets;
+#[cfg(target_os = "linux")]
+pub(crate) use local_sockets::SocketPlaces;
 pub mod read_split;
 mod rules;
 #[cfg(target_os = "linux")]

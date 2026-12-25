@@ -1,9 +1,9 @@
-use super::SandboxProfile;
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 use super::{
     canonicalize_path, canonicalize_required_dir, validate_absolute, validate_normalized,
     SandboxProfileError,
 };
+use super::{AnnouncedSockets, SandboxProfile};
 use serde::{de, Deserialize, Deserializer, Serialize};
 use std::fmt;
 use std::marker::PhantomData;
@@ -68,8 +68,8 @@ pub struct SandboxOptionalRules {
     /// Apple events: what macOS starts on request doesn't inherit the sandbox.
     /// On Linux, bubblewrap hides the sockets of the session bus and of the
     /// user's systemd, and Landlock denies abstract Unix sockets outside the
-    /// target. What the computer can't enforce is reported, including the whole
-    /// rule under direct Landlock.
+    /// target. What the computer can't enforce is reported. Direct Landlock
+    /// reports the whole rule, unless `local_sockets` closes the way.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub deny_app_launch: bool,
     /// Linux with bubblewrap: show these files read-only at their own path with
@@ -80,6 +80,23 @@ pub struct SandboxOptionalRules {
     /// reported and doesn't stop the launch. Other backends ignore the list.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub user_owned_files: Vec<PathBuf>,
+    /// Linux without bubblewrap: the target connects to a local socket only if
+    /// the socket lies below one of these folders, or is one of these entries
+    /// itself. Every other connect answers `EPERM`; an empty list closes them
+    /// all. Each entry must exist at the launch. The target then runs as a
+    /// grandchild of the launcher, which ends with the target's status. Other
+    /// backends ignore the list; under bubblewrap the mounts decide.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub local_sockets: Option<Vec<PathBuf>>,
+    /// Sockets that needn't be in `local_sockets`, which must be set. The caller
+    /// gets each connection to one of them over a channel, together with the
+    /// process that asked. Ignored where `local_sockets` is.
+    #[serde(
+        default,
+        deserialize_with = "named_option",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub announced_sockets: Option<AnnouncedSockets>,
 }
 
 impl SandboxOptionalRules {
@@ -130,6 +147,11 @@ impl SandboxOptionalRules {
                     "nested socket scope patterns overlap",
                 ));
             }
+        }
+        if self.announced_sockets.is_some() && self.local_sockets.is_none() {
+            return Err(SandboxProfileError::new(
+                "announced_sockets requires local_sockets",
+            ));
         }
         for file in &self.read_only_files {
             validate_absolute(file, "read_only_files")?;
@@ -329,6 +351,12 @@ fn named_list<'de, D: Deserializer<'de>>(
         .map(|scopes| scopes.into_iter().map(|Named(scope)| scope).collect())
 }
 
+fn named_option<'de, T: Deserialize<'de>, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<T>, D::Error> {
+    Option::<Named<T>>::deserialize(deserializer).map(|value| value.map(|Named(value)| value))
+}
+
 #[cfg(all(test, any(target_os = "macos", target_os = "linux")))]
 #[test]
 fn sandbox_v2_rejects_conflicting_ports_and_ambiguous_socket_scopes() {
@@ -414,6 +442,43 @@ fn user_owned_files_are_optional_and_leave_other_forms_unchanged() {
     assert_eq!(
         serde_json::from_str::<SandboxOptionalRules>(&new).unwrap(),
         rules
+    );
+}
+
+#[cfg(all(test, any(target_os = "macos", target_os = "linux")))]
+#[test]
+fn local_socket_rules_have_named_fields_and_need_each_other() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let profile =
+        SandboxProfile::build(vec![], vec![], vec![], vec![], vec![], vec![], vec![], root)
+            .unwrap();
+    // An empty list closes every socket, so it must not be read as no list.
+    let mut rules: SandboxOptionalRules = serde_json::from_str(r#"{"local_sockets":[]}"#).unwrap();
+    assert_eq!(rules.local_sockets, Some(vec![]));
+    assert_eq!(
+        serde_json::to_string(&rules).unwrap(),
+        r#"{"local_sockets":[]}"#
+    );
+    rules.validate(&profile).unwrap();
+
+    rules.announced_sockets = Some(AnnouncedSockets::new(vec!["/fixture".into()], 7));
+    let text = serde_json::to_string(&rules).unwrap();
+    assert!(
+        text.ends_with(r#","announced_sockets":{"paths":["/fixture"],"channel":7}}"#),
+        "{text}"
+    );
+    assert_eq!(
+        serde_json::from_str::<SandboxOptionalRules>(&text).unwrap(),
+        rules
+    );
+    let positional = r#"{"local_sockets":[],"announced_sockets":[["/fixture"],7]}"#;
+    assert!(serde_json::from_str::<SandboxOptionalRules>(positional).is_err());
+    rules.validate(&profile).unwrap();
+    rules.local_sockets = None;
+    assert_eq!(
+        rules.validate(&profile).unwrap_err().to_string(),
+        "announced_sockets requires local_sockets"
     );
 }
 

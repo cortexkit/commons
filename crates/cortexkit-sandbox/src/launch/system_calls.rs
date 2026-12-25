@@ -3,6 +3,8 @@
 //! A filter holds for the thread that installs it and for everything it starts.
 //! Several filters add up: a call goes through only if every one of them lets it.
 
+use std::os::fd::{FromRawFd, OwnedFd, RawFd};
+
 #[cfg(target_arch = "x86_64")]
 pub(super) const NATIVE_ARCH: u32 = 0xC000_003E;
 #[cfg(target_arch = "aarch64")]
@@ -41,7 +43,37 @@ pub(super) fn jump(test: u32, k: u32, jt: u8, jf: u8) -> libc::sock_filter {
 }
 
 /// Install a filter for this thread and every program it starts.
-pub(super) fn install(mut filter: Vec<libc::sock_filter>) -> Result<(), String> {
+pub(super) fn install(filter: Vec<libc::sock_filter>) -> Result<(), String> {
+    install_with(filter, |program| {
+        // `prctl` reads whole registers, so its arguments must have that width.
+        let mode = libc::SECCOMP_MODE_FILTER as libc::c_ulong;
+        // SAFETY: this only changes this thread; the kernel copies the filter,
+        // which outlives the call.
+        unsafe { libc::prctl(libc::PR_SET_SECCOMP, mode, program) }.into()
+    })
+    .map(drop)
+}
+
+/// Install a filter as [`install`] does, and return the descriptor on which the
+/// kernel reports the calls that the filter answers with `SECCOMP_RET_USER_NOTIF`.
+/// Whoever holds it decides about them, so it must not reach the program. A
+/// thread can have only one filter with such a descriptor.
+pub(super) fn install_with_listener(filter: Vec<libc::sock_filter>) -> Result<OwnedFd, String> {
+    let listener = install_with(filter, |program| {
+        let mode = libc::SECCOMP_SET_MODE_FILTER as libc::c_ulong;
+        let flags = libc::SECCOMP_FILTER_FLAG_NEW_LISTENER;
+        // SAFETY: as in `install`; `prctl` has no way to ask for the descriptor.
+        unsafe { libc::syscall(libc::SYS_seccomp, mode, flags, program) }
+    })?;
+    // SAFETY: the kernel returned a new descriptor that nobody else owns. It is
+    // close-on-exec.
+    Ok(unsafe { OwnedFd::from_raw_fd(listener as RawFd) })
+}
+
+fn install_with(
+    mut filter: Vec<libc::sock_filter>,
+    install: impl FnOnce(*const libc::sock_fprog) -> libc::c_long,
+) -> Result<libc::c_long, String> {
     if NATIVE_ARCH == 0 {
         return Err("no system call filter for this processor".into());
     }
@@ -49,23 +81,16 @@ pub(super) fn install(mut filter: Vec<libc::sock_filter>) -> Result<(), String> 
         len: filter.len() as libc::c_ushort,
         filter: filter.as_mut_ptr(),
     };
-    // `prctl` reads whole registers, so its arguments must have that width.
     let (one, zero): (libc::c_ulong, libc::c_ulong) = (1, 0);
-    // SAFETY: both calls only change this thread; the kernel copies the filter,
-    // which outlives the call.
-    let installed = unsafe {
-        libc::prctl(libc::PR_SET_NO_NEW_PRIVS, one, zero, zero, zero) == 0
-            && libc::prctl(
-                libc::PR_SET_SECCOMP,
-                libc::SECCOMP_MODE_FILTER as libc::c_ulong,
-                &program as *const libc::sock_fprog,
-            ) == 0
-    };
-    if installed {
-        Ok(())
-    } else {
-        Err(std::io::Error::last_os_error().to_string())
+    // SAFETY: this only changes this thread, and only takes rights away.
+    let restricted = unsafe { libc::prctl(libc::PR_SET_NO_NEW_PRIVS, one, zero, zero, zero) };
+    if restricted == 0 {
+        let answer = install(&program);
+        if answer >= 0 {
+            return Ok(answer);
+        }
     }
+    Err(std::io::Error::last_os_error().to_string())
 }
 
 #[cfg(test)]

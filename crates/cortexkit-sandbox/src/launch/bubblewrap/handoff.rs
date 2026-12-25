@@ -13,8 +13,8 @@ pub(super) const FAILED: &[u8; 1] = b"F";
 pub(super) struct Handoff {
     reader: File,
     writer: File,
-    sigint: IgnoredSignal,
-    sigquit: IgnoredSignal,
+    sigint: ReplacedSignal,
+    sigquit: ReplacedSignal,
 }
 
 /// bubblewrap ended before the re-entered launcher acknowledged its setup.
@@ -41,7 +41,7 @@ impl SetupFailure {
 
 /// The supervisor must not keep extra copies of the target's descriptors: whoever
 /// waits for the end of a pipe would wait for the supervisor too.
-pub(super) fn close_kept(keep_fds: &[RawFd]) {
+pub(in crate::launch) fn close_kept(keep_fds: &[RawFd]) {
     for &fd in keep_fds {
         // SAFETY: the launcher owns the kept descriptors and is done with them.
         unsafe { libc::close(fd) };
@@ -67,8 +67,8 @@ impl Handoff {
             // Both the supervisor and bwrap's monitor are in the terminal's
             // foreground group. Install the ignores before spawn so the
             // monitor inherits them and waits for the payload's real status.
-            sigint: IgnoredSignal::new(libc::SIGINT)?,
-            sigquit: IgnoredSignal::new(libc::SIGQUIT)?,
+            sigint: ReplacedSignal::new(libc::SIGINT, libc::SIG_IGN)?,
+            sigquit: ReplacedSignal::new(libc::SIGQUIT, libc::SIG_IGN)?,
         })
     }
 
@@ -522,21 +522,25 @@ impl PayloadSignals {
     }
 }
 
-struct IgnoredSignal {
+/// Another action for a signal, until this value is dropped.
+pub(in crate::launch) struct ReplacedSignal {
     signal: libc::c_int,
     previous: libc::sigaction,
 }
 
-impl IgnoredSignal {
-    fn new(signal: libc::c_int) -> io::Result<Self> {
+impl ReplacedSignal {
+    pub(in crate::launch) fn new(
+        signal: libc::c_int,
+        disposition: libc::sighandler_t,
+    ) -> io::Result<Self> {
         Ok(Self {
             signal,
-            previous: replace_disposition(signal, libc::SIG_IGN)?,
+            previous: replace_disposition(signal, disposition)?,
         })
     }
 }
 
-impl Drop for IgnoredSignal {
+impl Drop for ReplacedSignal {
     fn drop(&mut self) {
         // If setup fails and supervision returns, restore the caller's action.
         unsafe { libc::sigaction(self.signal, &self.previous, std::ptr::null_mut()) };
@@ -559,7 +563,7 @@ fn replace_disposition(
     }
 }
 
-fn exit_with_status(status: ExitStatus) -> ! {
+pub(in crate::launch) fn exit_with_status(status: ExitStatus) -> ! {
     if let Some(signal) = status.signal() {
         // Do not send a second signal to the group. Reproduce the child's
         // signal status on the supervisor only, even if it inherited a mask.

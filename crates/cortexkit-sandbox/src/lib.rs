@@ -2,9 +2,9 @@
 
 pub mod profile;
 pub use profile::{
-    LandlockFallback, LinuxMountPolicy, NestedSocketScope, NetworkPolicy, ReadPolicy,
-    ReadableNames, SandboxDataPolicy, SandboxOptionalRules, SandboxProfile, SandboxProfileError,
-    SocketScope, SANDBOX_PROFILE_VERSION,
+    AnnouncedSockets, LandlockFallback, LinuxMountPolicy, NestedSocketScope, NetworkPolicy,
+    ReadPolicy, ReadableNames, SandboxDataPolicy, SandboxOptionalRules, SandboxProfile,
+    SandboxProfileError, SocketScope, SANDBOX_PROFILE_VERSION,
 };
 
 #[cfg(any(target_os = "macos", target_os = "linux"))]

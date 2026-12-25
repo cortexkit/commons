@@ -108,6 +108,13 @@ pub enum LaunchEvent<'a> {
         backend: NativeBackend,
         scope: SignalScope,
     },
+    /// The rule `local_sockets` applies. `served` says whether a service carries
+    /// out the target's connections to listed sockets. If not, because this
+    /// computer lets no process look at another one, the target can't make a Unix
+    /// socket at all; other network connections go on as usual.
+    LocalSockets {
+        served: bool,
+    },
 }
 
 /// A refusal from a caller hook. Its diagnostic stays in the failing process.
@@ -271,6 +278,10 @@ impl LaunchHooks for DefaultHooks {
                     "not_enforced"
                 };
                 eprintln!("sandbox-launch: signal_scope={scope}");
+            }
+            LaunchEvent::LocalSockets { served } => {
+                let sockets = if *served { "served" } else { "closed" };
+                eprintln!("sandbox-launch: local_sockets={sockets}");
             }
             _ => {}
         }
