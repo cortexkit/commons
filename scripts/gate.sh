@@ -9,6 +9,7 @@ Usage: scripts/gate.sh {fast|lint|test|all}
 
   fast  Formatting, locked/offline metadata, path-dependency checks (including
         their self-tests), the unbound fail-open check (and its self-tests),
+        packaging of every crate version crates.io doesn't have yet (asks crates.io),
         repository layout, tracked ignored state, and every test-vector
         *SHA256SUMS manifest. Stops at the first failure.
   lint  CI's workspace/all-targets Clippy with warnings denied, then the same
@@ -139,6 +140,7 @@ fast() {
         run_step 'Unbound fail-open checker self-tests' bash scripts/checks/no-unbound-fail-open.test.sh
         run_step 'Sibling requirements are high enough' sibling_floors
         run_step 'Sibling requirement checker self-tests' python3 scripts/checks/sibling-floors.test.py
+        run_step 'New crate versions can be packaged' python3 scripts/checks/packaging.py
     fi
     run_step 'Vector test command lists' bash scripts/checks/vector-test-lists.sh
     run_step 'Vector test list checker self-tests' bash scripts/checks/vector-test-lists.test.sh

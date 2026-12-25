@@ -1,6 +1,6 @@
 # Fleet guard core v1
 
-This contract describes `cortexkit-fleet-guard` 0.3.0. It builds on the contract of
+This contract describes `cortexkit-fleet-guard` 0.3.1. It builds on the contract of
 `cortexkit-fleet-records`, which defines records, signatures, what a removal reaches and which
 denies are in force, and on `cingulate-grant`, which defines the payload of a grant and of a
 deny.
