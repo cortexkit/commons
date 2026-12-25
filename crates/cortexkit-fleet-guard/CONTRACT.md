@@ -1,6 +1,6 @@
 # Fleet guard core v1
 
-This contract describes `cortexkit-fleet-guard` 0.3.1. It builds on the contract of
+This contract describes `cortexkit-fleet-guard` 0.3.2. It builds on the contract of
 `cortexkit-fleet-records`, which defines records, signatures, what a removal reaches and which
 denies are in force, and on `cingulate-grant`, which defines the payload of a grant and of a
 deny.
@@ -9,12 +9,14 @@ Words used here: the **module** guards something and embeds this crate. The **ca
 records to it and takes its answers. A **grant** is a `fleet-grant/v1`, a **removal** a
 `fleet-revoke/v1`, a **deny** a `fleet-deny/v1` and a **lift** a `fleet-deny-lift/v1`. The guard
 takes no other kind of record, so not the settings and results that `cortexkit-fleet-records`
-defines.
+defines. A device can have two keys: its **first key** signs only after the person was checked,
+its **second key** signs after a tap. A grant with a signature of the second key is a **tapped
+grant**.
 
 ## Steps
 
-Each operation takes the old state and an `Env` (current fleet, this computer, key book, time)
-and gives a `Step`: the new state, everything in effect, the answers to report, and a reply.
+Each operation takes the old state and an `Env` (current fleet, this computer, key book, time,
+and whether a tap is enough here) and gives a `Step`: the new state, everything in effect, the answers to report, and a reply.
 
 - The module calls one step at a time, saves `state` and `in_effect` together, and only then
   sends the reply and the answers.
@@ -31,6 +33,10 @@ and gives a `Step`: the new state, everything in effect, the answers to report, 
   known fleet.
 - `keys: None` means that the keys can't be read now. What was proven stays in effect, and new
   containers wait for their check.
+- `tap` says what this computer asks for before a permission counts. The module reads it anew for
+  each step from the computer's own setting: `Allowed` if a tap is enough for an everyday
+  permission, `NeedsCheck` if the person has to be checked, and `Unknown` if the setting can't be
+  read. `Env::new` starts with `Unknown`. When the setting changes, call `recheck`.
 
 The result depends on what arrived, not on its order or on how often it came. Only two things
 follow the arrival: the order in which `records_held` lists containers, and which of two
@@ -56,7 +62,7 @@ The checks run in this order, and the first one that fails decides.
 | 6 | A device signed the grant or the lift | `signer_kind_invalid` | final |
 | 7 | The payload is there and matches the record, and a grant's can be read | `payload_mismatch` | final |
 | 8 | No proven record and no own one has this id with another digest | `record_conflict` | final |
-| 9 | The signature is good, as far as it can be checked now | `signature_invalid` | final |
+| 9 | The signature is good, as far as it can be checked now, by a first key or, for a grant, by a second key (below) | `signature_invalid` | final |
 | 10 | No other record under this id still waits for its check, unless this one is proven now | `record_unsettled` | retry |
 | 11 | There's room (below) | `state_full` | retry |
 
@@ -83,9 +89,19 @@ there, the genuine one would be refused for good, and the permission would stay.
 refused one. Once the keys are there, the genuine record counts and the false one is gone,
 whichever came first.
 
+**A second key signs grants only.** The guard asks `verify` first. Only if that finds the signer
+unknown, and the container is a grant with a signature of its own, it asks `verify_tapped`. A
+removal, a lift, a deny or a grant in a signed list is never a tapped record: with a signer that
+`verify` doesn't know it stays `signer_unknown`. What `verify_tapped` answers counts like the
+answer of `verify`, and if it doesn't know the signer either, that's `signer_unknown` as well.
+
 While signatures can't be checked, several containers of one record are kept. As soon as one of
 them holds, it stays alone. A container with a bad signature is dropped, and with the last one
-the record, as if it had never come.
+the record, as if it had never come. If a first key and a second key signed the same grant, the
+container with the first key's signature stays, whichever came first. That also holds for a
+tapped grant that is proven and waits: when the same record comes in a container that a first
+key signed, and that signature is good within the delivery time, the new container takes the
+place of the old one, and nothing asks for a check any more.
 
 ## Answers
 
@@ -99,6 +115,9 @@ the record, as if it had never come.
 | No key book | asked again | `waiting`, `guard_unavailable` |
 | The signer isn't known | asked again | `waiting`, `signer_unknown` |
 | `vocabulary_unknown`: a row with action groups, which this version can't resolve | asked again | `waiting`, `guard_unavailable` |
+| A tapped grant that is everyday, and `tap` is `NeedsCheck` | asked again | `waiting`, `needs_check` |
+| A tapped grant that is everyday, and `tap` is `Unknown` | asked again | `waiting`, `guard_unavailable` |
+| A tapped grant that isn't everyday for this version | asked again | `waiting`, `guard_unavailable` |
 | The device that signed a grant was removed after it signed | final for this container | `refused`, `signer_removed` |
 | Dated more than five minutes ahead | asked again | `refused`, `issued_in_future` |
 | Delivery time longer than seven days | final | `refused`, `window_too_long` |
@@ -112,7 +131,16 @@ the record, as if it had never come.
 An unread deny that a lift has ended is `removed` like any other.
 
 "Asked again" happens at each `recheck`. If several lines fit, a final refusal comes first, then
-`superseded`, `removed`, `expired`, and then the module's own word.
+`superseded`, `removed`, `expired`, then the module's own word, and last what a tapped grant
+waits for.
+
+**`needs_check` is only for a permission that a tap could give.** Which ones are everyday,
+`cingulate_grant::everyday` decides and nobody else. For every other tapped grant the reason is
+`guard_unavailable`: such a record can count only after an update of this module that knows it
+as everyday. It isn't refused, because then the person's permission would be lost by that
+update. And it never says `needs_check`, because the surfaces offer the person to confirm such a
+grant: whoever holds only the second key could otherwise put a permission for `sudo` in front of
+the person.
 
 A pause doesn't change an answer.
 
@@ -121,6 +149,12 @@ A pause doesn't change an answer.
 **A grant is accepted** once its signature was good before its delivery time ended and the
 module's rules knew its rows (`Known`). It stays accepted. If the module says `NotYet` first, it
 can say `Known` at any later time, also after the delivery time.
+
+**A tapped grant needs one thing more:** at the step that accepts it, it's everyday and `tap` is
+`Allowed`. That can be at any later time as well, for example when the person changes the
+setting. Once it's accepted, neither a stricter setting nor a later version that calls fewer
+permissions everyday takes it away, just as they take nothing from the permissions that this
+computer keeps for itself. A person who wants it gone removes it.
 
 **`replaces` counts from then on, and for good.** A computer whose module doesn't know the new
 rows yet keeps the old grant. If the new grant is removed or ends, or its rows stop making
@@ -229,13 +263,17 @@ record that nobody could check yet it gives the container that came first, and s
 `waiting` lists every grant of the current fleet that names this computer, doesn't count now and
 still can. Its answer is one that the table above calls "asked again". Left out are unchecked
 grants that no key can help any more: those whose delivery time has ended or is longer than
-seven days. Their answer still says `waiting`. A grant that is replaced, removed, expired or
+seven days. A proven tapped grant that waits is in it. Their answer still says `waiting`. A grant that is replaced, removed, expired or
 finally refused isn't in it either. Each entry has the id, the digest, the payload, the reason
 from the answer and `proven`; the list is sorted by id.
 
 **`proven: false` means that nobody has checked the signature yet.** What the payload says is
 then only the claim of whoever sent the container. Never show it as something that the person
 approved, and never offer to confirm it.
+
+**Offer to confirm an entry only if its reason is `needs_check`.** Its `proven` is always `true`.
+The person then approves the same payload with a first key, either as the same record or as a new
+grant that replaces it.
 
 Both only read: they take the state and `Env` and change nothing.
 
@@ -291,9 +329,11 @@ a grant in effect back to removed ones.
 
 ## The stored state
 
-`State` serializes to one JSON object with the member `format`. It's 2 while the state holds a
-deny or a lift, also one that nobody could check yet, and otherwise 1, byte for byte as 0.2
-writes it. So a module can go back to its version before this one until the first deny arrives.
+`State` serializes to one JSON object with the member `format`. It's 3 while the state holds a
+proven tapped grant, whether it counts or waits. Otherwise it's 2 while the state holds a deny or
+a lift, also one that nobody could check yet, and else 1. Format 2 is byte for byte what 0.3.1
+writes, format 1 what 0.2 writes. So a module can go back to a version before this one until the
+first such record arrives.
 Any other number is refused before anything else is read, and so is a state with an unknown
 member or a damaged record. A version that has to remember something new raises the number. The
 other members belong to this crate.
