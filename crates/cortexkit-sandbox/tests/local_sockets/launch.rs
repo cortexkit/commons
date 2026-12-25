@@ -102,6 +102,10 @@ pub struct Launch {
     pub rules: SandboxOptionalRules,
     pub kept: Option<OwnedFd>,
     pub channel: Option<OwnedFd>,
+    /// Other standard streams than the usual ones, by number.
+    pub standard: Vec<(i32, OwnedFd)>,
+    /// Another failure channel than the pipe that the test reads.
+    pub failure: Option<OwnedFd>,
     target: Vec<String>,
     environment: Vec<(String, String)>,
 }
@@ -134,6 +138,8 @@ impl Launch {
             rules,
             kept: None,
             channel: None,
+            standard: Vec::new(),
+            failure: None,
             target: target.iter().map(ToString::to_string).collect(),
             environment: vec![("CK_ROOT".into(), folders.text(""))],
         }
@@ -165,6 +171,7 @@ impl Launch {
         input.flush().unwrap();
         input.rewind().unwrap();
         let (failure, tell) = io::pipe().unwrap();
+        let tell = self.failure.unwrap_or_else(|| tell.into());
         let mut command = Command::new(env!("CARGO_BIN_EXE_ck-sandbox-launch"));
         command
             .args(["--profile-fd", &input.as_raw_fd().to_string()])
@@ -173,7 +180,7 @@ impl Launch {
             command.args(["--keep-fd", &kept.as_raw_fd().to_string()]);
         }
         command.arg("--").args(&self.target).envs(self.environment);
-        let inherited: [OwnedFd; 2] = [input.into(), tell.into()];
+        let inherited: [OwnedFd; 2] = [input.into(), tell];
         let (kept, channel) = (self.kept, self.channel);
         // SAFETY: the closure owns the descriptors through the start, and uses
         // only `fcntl`, which is allowed between fork and exec.
@@ -187,7 +194,18 @@ impl Launch {
                 Ok(())
             });
         }
-        command.stdout(Stdio::piped()).stderr(Stdio::piped());
+        // Not what this program was given: the launcher refuses some of it.
+        command
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        for (number, descriptor) in self.standard {
+            match number {
+                0 => command.stdin(descriptor),
+                1 => command.stdout(descriptor),
+                _ => command.stderr(descriptor),
+            };
+        }
         prepare(&mut command);
         let child = command.spawn().unwrap();
         // The command owns this process's copies of the descriptors.

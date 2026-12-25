@@ -24,7 +24,7 @@ impl Channel {
             |option, value| Ok::<_, io::Error>(kernel::socket_number(&channel, option)? == value);
         if is(libc::SO_DOMAIN, libc::AF_UNIX)?
             && is(libc::SO_TYPE, libc::SOCK_SEQPACKET)?
-            && kernel::is_connected(&channel)
+            && kernel::other_end(&channel).is_ok()
         {
             return Ok(Self(channel));
         }
@@ -43,7 +43,7 @@ impl Channel {
         if kind != libc::SOCK_STREAM {
             return Err(libc::EPERM);
         }
-        if kernel::is_connected(socket) {
+        if kernel::other_end(socket).is_ok() {
             return Err(libc::EISCONN);
         }
         let thread = pending.call.thread;

@@ -56,8 +56,9 @@ const KINDS: [Calls; 2] = [
 #[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
 const KINDS: [Calls; 0] = [];
 
-/// The same number for every kind of program.
-const IO_URING_SETUP: u32 = 425;
+/// `io_uring_setup`, `io_uring_enter` and `io_uring_register`, with the same
+/// numbers for every kind of program.
+const IO_URING: [u32; 3] = [425, 426, 427];
 /// The x32 calls carry the value of the ordinary ones, and this bit in the number.
 const X32: u32 = 0x4000_0000;
 /// The part of a socket's type that isn't a flag, as in the kernel.
@@ -81,10 +82,12 @@ fn program(served: bool) -> Vec<libc::sock_filter> {
             and(!X32),
             equal(calls.connect, 0, 1),
             if served { ask } else { allow },
-            // It connects without a system call for each connection.
-            equal(IO_URING_SETUP, 0, 1),
-            refuse(libc::ENOSYS),
         ];
+        for call in IO_URING {
+            // A ring connects without a system call for each connection. The last
+            // two calls use one that exists already.
+            block.extend([equal(call, 0, 1), refuse(libc::ENOSYS)]);
+        }
         if let Some(call) = calls.socketcall {
             // Its arguments lie in memory.
             block.extend([equal(call, 0, 1), refuse(libc::EPERM)]);
@@ -173,14 +176,18 @@ mod tests {
             }
             for served in [true, false] {
                 let x32 = connect & X32;
-                assert_eq!(answer(served, kind, x32 | 425, [1, 1]), MISSING);
+                for ring in [425, 426, 427] {
+                    assert_eq!(answer(served, kind, x32 | ring, [1, 1]), MISSING);
+                }
                 #[cfg(target_arch = "x86_64")]
                 if kind == 0x4000_0003 {
                     assert_eq!(answer(served, kind, 102, [3, 0]), REFUSED);
                 }
                 for call in (0..1024).filter(|call| {
-                    let known = [connect, socket, socketpair, 425].map(|call| call & !X32);
-                    !known.contains(call) && !(kind == 0x4000_0003 && *call == 102)
+                    let known = [connect, socket, socketpair].map(|call| call & !X32);
+                    !known.contains(call)
+                        && !(425..=427).contains(call)
+                        && !(kind == 0x4000_0003 && *call == 102)
                 }) {
                     assert_eq!(answer(served, kind, x32 | call, [1, 2]), ALLOWED, "{call}");
                 }

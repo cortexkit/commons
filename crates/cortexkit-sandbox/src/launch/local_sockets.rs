@@ -25,6 +25,7 @@ use std::time::Duration;
 mod announce;
 mod connect;
 mod filter;
+mod handed;
 mod kernel;
 mod lookup;
 mod process_info;
@@ -82,14 +83,19 @@ pub(super) fn ignore(rules: &mut Option<SandboxOptionalRules>) {
 }
 
 impl LocalSockets {
-    /// Returns `None` if the rule is off.
-    pub fn prepare(rules: Option<&SandboxOptionalRules>) -> Result<Option<Self>, Rejected> {
+    /// Returns `None` if the rule is off. `kept` are the descriptors that the
+    /// command gets beside its standard streams.
+    pub fn prepare(
+        rules: Option<&SandboxOptionalRules>,
+        kept: &[RawFd],
+    ) -> Result<Option<Self>, Rejected> {
         let Some(rules) = rules else {
             return Ok(None);
         };
         let Some(places) = SocketPlaces::resolve(rules).map_err(Rejected::rule)? else {
             return Ok(None);
         };
+        handed::check_all(kept).map_err(refused)?;
         let channel = channel(Some(rules))
             // SAFETY: as in `ignore`; nothing else reads the number any more.
             .map(|channel| announce::Channel::new(unsafe { OwnedFd::from_raw_fd(channel) }))

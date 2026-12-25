@@ -19,6 +19,7 @@ pub fn run(step: &str) {
         "abstract" => abstract_names(),
         "kinds" => kinds(),
         "network" => network(),
+        "wrong-descriptors" => wrong_descriptors(),
         "many" => many(),
         "thread" => std::thread::spawn(|| assert_eq!(connect_to("listed/open"), 0))
             .join()
@@ -312,9 +313,26 @@ fn kinds() {
         drop(socket(libc::AF_UNIX, kind));
     }
     drop(socket(libc::AF_INET, libc::SOCK_DGRAM));
-    // SAFETY: the kernel refuses the null pointer, if it looks at it at all.
-    let ring = unsafe { libc::syscall(libc::SYS_io_uring_setup, 1, std::ptr::null::<u8>()) };
-    assert_eq!(error(ring), libc::ENOSYS);
+    for call in [
+        libc::SYS_io_uring_setup,
+        libc::SYS_io_uring_enter,
+        libc::SYS_io_uring_register,
+    ] {
+        // SAFETY: the kernel refuses these arguments, if it looks at them at all:
+        // no size, no descriptor and no memory.
+        let answer = unsafe { libc::syscall(call, -1, 0, 0, 0, 0, 0) };
+        assert_eq!(error(answer), libc::ENOSYS, "call {call}");
+    }
+}
+
+fn wrong_descriptors() {
+    let address = local_address(root("listed/open").to_str().unwrap().as_bytes());
+    let file = std::fs::File::open("/dev/null").unwrap();
+    assert_eq!(connect(file.as_raw_fd(), &address), libc::ENOTSOCK);
+    let closed = file.as_raw_fd();
+    drop(file);
+    assert_eq!(connect(closed, &address), libc::EBADF);
+    assert_eq!(connect(-1, &address), libc::EBADF);
 }
 
 fn port(name: &str) -> (Ipv4Addr, u16) {

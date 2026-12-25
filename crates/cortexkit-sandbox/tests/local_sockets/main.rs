@@ -4,6 +4,7 @@
 
 mod announced;
 mod command;
+mod handed;
 mod launch;
 mod processes;
 mod sockets;

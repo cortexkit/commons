@@ -370,7 +370,8 @@ fn launch(
         hooks.report(&LaunchEvent::BackendSelected {
             backend: NativeBackend::Landlock,
         });
-        let local_sockets = apply_linux_sandbox(&profile, &[], rules.as_ref(), hooks)?;
+        let local_sockets =
+            apply_linux_sandbox(&profile, &[], rules.as_ref(), &args.keep_fds, hooks)?;
         exec_target(args, args.target_command(), local_sockets).map_err(Into::into)
     }
 }
@@ -824,6 +825,7 @@ fn apply_linux_sandbox(
     profile: &SandboxProfile,
     exact_write_denies: &[PathBuf],
     rules: Option<&SandboxOptionalRules>,
+    keep_fds: &[RawFd],
     hooks: &mut dyn LaunchHooks,
 ) -> Result<Option<local_sockets::LocalSockets>, Rejected> {
     if rules.is_some_and(|rules| !rules.read_only_files.is_empty()) {
@@ -831,7 +833,7 @@ fn apply_linux_sandbox(
             "read_only_files requires a bubblewrap read-only bind",
         ));
     }
-    let mut local_sockets = local_sockets::LocalSockets::prepare(rules)?;
+    let mut local_sockets = local_sockets::LocalSockets::prepare(rules, keep_fds)?;
     let applied = landlock_backend::apply(profile, exact_write_denies).map_err(landlock_error)?;
     if let Some(local_sockets) = &mut local_sockets {
         local_sockets.scope_abstract()?;
