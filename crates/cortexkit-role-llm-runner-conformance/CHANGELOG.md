@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.19.78
+
+- For `cortexkit-role-llm-runner` 0.10.74. No case changes.
+
 ## 0.19.77
 
 - The kit now checks what the `ref` of a `delivered: {as: "step", ref}` receipt names (contract §9 and §9.7). Until now it accepted any text there, for example the id of the run, and in `guaranteed_steer_never_pending_or_unknown` even a receipt without `ref`. A runner that passed before can fail now. What a runner has to serve:

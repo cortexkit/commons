@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.6.2
+
+- Contract text (§1): a module that runs a code program opens a hook route of
+  its own under the program's scope, and a provider needs no further capability
+  for it. A hook acts for nobody: a provider uses the scope to judge the call,
+  never as a permission.
+
 ## 0.6.1
 
 - Contract text (§2, §3): a runner group that the runner doesn't have keeps the

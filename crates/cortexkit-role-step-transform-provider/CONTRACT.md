@@ -36,6 +36,17 @@ codes come from that role's crate so their spellings cannot drift.
   Every hook concerns only that route's session. The daemon attests the
   caller module; the project comes from its scope stamp (`workdir`, and
   `project_id` when present). No request body carries caller identity.
+- [pinned] **A program's calls.** A module that runs a code program and asks the
+  hooks about the program's tool calls opens a hook route of its own, under the
+  program's scope, the one with a `run_id`, and bound to the session that
+  started the program. The daemon admits it when the route selects this role and
+  no other, and asks the provider for none of the capabilities that a provider
+  of tools needs for programs (subconscious `docs/scopes.md`, from
+  `subc-daemon` 0.73.1). A provider answers there as on every hook route.
+- [pinned] **A hook acts for nobody.** On every hook route the scope says only
+  whose call it is and in which folder it works. The provider uses it to judge
+  the call, never as a permission: it does nothing in the Fonso's name and
+  hands out nothing that belongs to the Fonso.
 - [pinned] A consumer that opens another route to the same module for the
   same session, such as a tool route or a compaction route, binds it with
   the same `(harness, session)` as the hook route, so the module sees one
