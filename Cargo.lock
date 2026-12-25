@@ -1324,7 +1324,7 @@ dependencies = [
 
 [[package]]
 name = "cortexkit-role-step-transform-provider"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "cortexkit-role-llm-runner 0.10.73",
  "serde",
