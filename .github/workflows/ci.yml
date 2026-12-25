@@ -164,7 +164,8 @@ jobs:
 
       - name: Install Windows cross-compiler and bubblewrap
         if: matrix.os == 'ubuntu-latest'
-        run: sudo apt-get update && sudo apt-get install -y gcc-mingw-w64-x86-64 bubblewrap
+        timeout-minutes: 20
+        run: scripts/ci-apt-install.sh gcc-mingw-w64-x86-64 bubblewrap
 
       # A fresh runner must populate its cache before the offline lockfile check.
       - name: Populate Cargo cache
@@ -283,8 +284,9 @@ jobs:
       # The runner's own PostgreSQL, not a container image: public registries limit
       # anonymous downloads per address, and a refused download failed this job.
       - name: Start PostgreSQL
+        timeout-minutes: 20
         run: |
-          command -v pg_ctlcluster >/dev/null || { sudo apt-get update && sudo apt-get install -y postgresql; }
+          command -v pg_ctlcluster >/dev/null || scripts/ci-apt-install.sh postgresql
           sudo systemctl start postgresql
           sudo -u postgres psql -v ON_ERROR_STOP=1 -c "CREATE ROLE ck SUPERUSER LOGIN PASSWORD 'ckpw'"
           sudo -u postgres createdb -O ck ckstore
