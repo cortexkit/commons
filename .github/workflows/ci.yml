@@ -17,6 +17,10 @@ concurrency:
 # request or a release red in the middle of the day. Raise it everywhere at once.
 env:
   CARGO_TERM_COLOR: always
+  # Debug information makes builds slower and caches larger. Without it a panic still
+  # names its own line; only the lines of the call stack are missing.
+  CARGO_PROFILE_DEV_DEBUG: '0'
+  CARGO_PROFILE_TEST_DEBUG: '0'
 
 jobs:
   sandbox-acceptance:
