@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.7.2
+
+- `Store::read` answers `LogNeedsWrite` for a `-wal` file whose first bytes are
+  damaged. SQLite looked for them for about 10 seconds with each read and then reported
+  an error that looks like damage to the store, although the module's next start throws
+  such a file away and works.
+
 ## 0.7.1
 
 - Check the store of a module that isn't running. The contract said that a

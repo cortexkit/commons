@@ -4,6 +4,7 @@
 import argparse
 import fnmatch
 import hashlib
+import http.client
 import io
 import json
 import os
@@ -15,7 +16,9 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import time
 import tomllib
+import urllib.error
 import urllib.request
 import zipfile
 from collections import defaultdict
@@ -279,6 +282,23 @@ class StdCopyrightParser(HTMLParser):
         return self.entries
 
 
+def download(url):
+    """The bytes at `url`. Tries again after a passing fault of the server or the network: this step runs last, so
+    without that one busy moment would cost a release its whole build."""
+    pauses = [2, 5, 15]
+    while True:
+        try:
+            with urllib.request.urlopen(url, timeout=60) as response:
+                return response.read()
+        except (OSError, http.client.HTTPException) as error:
+            code = getattr(error, "code", None)
+            final = isinstance(error, urllib.error.HTTPError) and code != 429 and code < 500
+            if final or not pauses:
+                raise NoticesError(f"{url}: {error}") from error
+            print(f"third-party notices: {url}: {error}; trying again", file=sys.stderr)
+            time.sleep(pauses.pop(0))
+
+
 def install_cargo_about(directory, archive_cache=None):
     system = platform.system()
     machine = platform.machine().lower()
@@ -297,8 +317,7 @@ def install_cargo_about(directory, archive_cache=None):
     if cached is not None and cached.is_file():
         data = cached.read_bytes()
     else:
-        with urllib.request.urlopen(f"{RELEASE_URL}/{filename}", timeout=60) as response:
-            data = response.read()
+        data = download(f"{RELEASE_URL}/{filename}")
     if hashlib.sha256(data).hexdigest() != digest:
         raise NoticesError(f"SHA-256 mismatch for {filename}")
     if cached is not None and not cached.is_file():
@@ -817,8 +836,7 @@ def clarified_git_text(package, clarification, filename):
         url = f"https://raw.githubusercontent.com/{path}/{revision}/{quote(filename)}"
     else:
         url = f"https://{host}/{path}/-/raw/{revision}/{quote(filename)}"
-    with urllib.request.urlopen(url, timeout=60) as response:
-        return response.read().decode("utf-8")
+    return download(url).decode("utf-8")
 
 
 def clarification_texts(package, license_id, clarifications):
