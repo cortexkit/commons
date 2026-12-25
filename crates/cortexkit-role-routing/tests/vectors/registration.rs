@@ -244,6 +244,21 @@ fn new_group_vectors_inspection() {
         let answer = serde_json::from_value(case["answer"].clone()).unwrap();
         assert_eq!(head_choices::check_head_choices(&request, &answer), Ok(()));
     }
+    for case in cases(&file, "read_as_without_empty") {
+        let answer: head_choices::HeadChoicesAnswer =
+            serde_json::from_value(case["answer"].clone()).unwrap();
+        assert_eq!(answer.empty, None, "{}", name(case));
+        assert_eq!(head_choices::check_head_choices(&request, &answer), Ok(()));
+    }
+    for case in cases(&file, "refused_by_check") {
+        let answer = serde_json::from_value(case["answer"].clone()).unwrap();
+        assert_eq!(
+            head_choices::check_head_choices(&request, &answer),
+            Err(head_choices::HeadChoicesProblem::EmptyWithModels),
+            "{}",
+            name(case)
+        );
+    }
     for case in cases(&file, "invalid_answers") {
         assert!(
             serde_json::from_value::<head_choices::HeadChoicesAnswer>(case["answer"].clone())

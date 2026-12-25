@@ -84,6 +84,43 @@ pub struct HeadChoicesAnswer {
     pub catalog_version: String,
     pub runner_module: String,
     pub models: Vec<HeadChoice>,
+    /// Why `models` is empty, when the router says so. A reason this version doesn't
+    /// know reads as `None`.
+    #[serde(
+        default,
+        deserialize_with = "known_empty_choices",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub empty: Option<EmptyChoices>,
+}
+
+/// What stands beside an empty list of models.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[non_exhaustive]
+pub struct EmptyChoices {
+    pub reason: EmptyReason,
+}
+
+/// Why no model is offered, so that a person can be told what helps.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum EmptyReason {
+    /// The program hasn't said yet which models it can run. A later answer differs.
+    ListPending,
+    /// The program is ready, and no saved login works with it.
+    NoLoginFits,
+    /// A saved login would work, but the settings leave no model for chats.
+    SwitchedOff,
+}
+
+/// A later version may name reasons that this one can't read. An app then knows as much
+/// as from a router that names none.
+fn known_empty_choices<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<EmptyChoices>, D::Error> {
+    let value = Option::<Value>::deserialize(deserializer)?;
+    Ok(value.and_then(|value| serde_json::from_value(value).ok()))
 }
 
 impl HeadChoicesAnswer {
@@ -92,7 +129,14 @@ impl HeadChoicesAnswer {
             catalog_version: catalog_version.into(),
             runner_module: runner_module.into(),
             models: Vec::new(),
+            empty: None,
         }
+    }
+
+    /// Say why the list is empty.
+    pub fn with_empty(mut self, reason: EmptyReason) -> Self {
+        self.empty = Some(EmptyChoices { reason });
+        self
     }
 }
 
@@ -113,6 +157,7 @@ pub enum HeadChoicesProblem {
     VariantsOrder { index: usize },
     ServiceTiersOrder { index: usize },
     DefaultVariant { index: usize },
+    EmptyWithModels,
 }
 
 impl std::fmt::Display for HeadChoicesProblem {
@@ -133,6 +178,7 @@ impl std::fmt::Display for HeadChoicesProblem {
             Self::DefaultVariant { index } => {
                 write!(f, "models[{index}].default_variant is not in variants")
             }
+            Self::EmptyWithModels => f.write_str("empty stands beside a list that has models"),
         }
     }
 }
@@ -147,6 +193,9 @@ pub fn check_head_choices(
 ) -> Result<(), HeadChoicesProblem> {
     if answer.runner_module != request.runner_module {
         return Err(HeadChoicesProblem::RunnerModule);
+    }
+    if answer.empty.is_some() && !answer.models.is_empty() {
+        return Err(HeadChoicesProblem::EmptyWithModels);
     }
     if !answer
         .models
@@ -231,6 +280,48 @@ mod tests {
         assert_eq!(check_head_choices(&request, &answer), Ok(()));
         answer.models.clear();
         assert_eq!(check_head_choices(&request, &answer), Ok(()));
+    }
+
+    #[test]
+    fn head_choices_say_why_the_list_is_empty_and_only_then() {
+        let (request, answer) = fixture();
+        for (reason, text) in [
+            (EmptyReason::ListPending, "list_pending"),
+            (EmptyReason::NoLoginFits, "no_login_fits"),
+            (EmptyReason::SwitchedOff, "switched_off"),
+        ] {
+            let empty = HeadChoicesAnswer::new("catalog-1", "runner").with_empty(reason);
+            assert_eq!(check_head_choices(&request, &empty), Ok(()));
+            let value = serde_json::to_value(&empty).unwrap();
+            assert_eq!(value["empty"], serde_json::json!({"reason": text}));
+            assert_eq!(
+                serde_json::from_value::<HeadChoicesAnswer>(value).unwrap(),
+                empty
+            );
+        }
+        assert_eq!(
+            check_head_choices(&request, &answer.with_empty(EmptyReason::NoLoginFits)),
+            Err(HeadChoicesProblem::EmptyWithModels)
+        );
+    }
+
+    #[test]
+    fn head_choices_read_an_unknown_reason_as_none() {
+        for empty in [
+            serde_json::json!({"reason": "from_a_later_version"}),
+            serde_json::json!({}),
+            serde_json::json!("list_pending"),
+            Value::Null,
+        ] {
+            let answer: HeadChoicesAnswer = serde_json::from_value(serde_json::json!({
+                "catalog_version": "catalog-1",
+                "runner_module": "runner",
+                "models": [],
+                "empty": empty,
+            }))
+            .unwrap();
+            assert_eq!(answer.empty, None);
+        }
     }
 
     #[test]

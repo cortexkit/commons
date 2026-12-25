@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.12.13
+
+- Pin routing 0.10.9. No check changes.
+
 ## 0.12.12
 
 - Pin routing 0.10.8. No check changes.
