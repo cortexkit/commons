@@ -905,7 +905,11 @@ mod unix {
         };
         let executable = std::env::current_exe().unwrap();
         let target = [executable.to_str().unwrap(), KEY_TARGET];
-        let (command, pipe) = launcher(&profile, OUTER, &target);
+        let (mut command, pipe) = launcher(&profile, OUTER, &target);
+        if mounts {
+            // The hooks of this test program make the fixture's files under this name.
+            command.env("CK_HOOK_MASK", root.path().join("before-mask-file"));
+        }
         let (out, reason) = output(command, pipe);
         assert!(out.status.success(), "{out:?}");
         assert_eq!(reason, "");
