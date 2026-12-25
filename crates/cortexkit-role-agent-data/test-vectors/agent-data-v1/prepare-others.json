@@ -1,0 +1,122 @@
+{
+  "description": "The optional member others on prepare: the rest of the cut, sent only to a participant that lists prepare_others. The refs and ids are synthetic.",
+  "requests": [
+    {
+      "name": "the chat's session, with its older messages in parts of two modules",
+      "method": "agent_data.prepare",
+      "params": {
+        "refs": [
+          {
+            "ref_kind": "broca-session",
+            "ref": "session-1"
+          }
+        ],
+        "cutId": "0123456789abcdef0123456789abcdef",
+        "others": [
+          {
+            "ref_kind": "broca-sealed-part",
+            "ref": "part-a"
+          },
+          {
+            "ref_kind": "thalamus-sealed-part",
+            "ref": "part-b"
+          }
+        ]
+      }
+    },
+    {
+      "name": "nothing else is in the cut",
+      "method": "agent_data.prepare",
+      "params": {
+        "refs": [
+          {
+            "ref_kind": "broca-session",
+            "ref": "session-1"
+          }
+        ],
+        "cutId": "0123456789abcdef0123456789abcdef",
+        "others": []
+      }
+    }
+  ],
+  "describe": {
+    "ref_kinds": [
+      "broca-session",
+      "broca-sealed-part"
+    ],
+    "stores": [
+      {
+        "name": "sessions",
+        "sync_class": "agent"
+      }
+    ],
+    "external": false,
+    "features": [
+      "prepare_others"
+    ]
+  },
+  "refused": [
+    {
+      "name": "a ref in both lists",
+      "method": "agent_data.prepare",
+      "params": {
+        "refs": [
+          {
+            "ref_kind": "broca-session",
+            "ref": "session-1"
+          }
+        ],
+        "cutId": "0123456789abcdef0123456789abcdef",
+        "others": [
+          {
+            "ref_kind": "broca-session",
+            "ref": "session-1"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a ref twice in others",
+      "method": "agent_data.prepare",
+      "params": {
+        "refs": [],
+        "cutId": "0123456789abcdef0123456789abcdef",
+        "others": [
+          {
+            "ref_kind": "broca-sealed-part",
+            "ref": "part-a"
+          },
+          {
+            "ref_kind": "broca-sealed-part",
+            "ref": "part-a"
+          }
+        ]
+      }
+    },
+    {
+      "name": "null instead of leaving it out",
+      "method": "agent_data.prepare",
+      "params": {
+        "refs": [],
+        "cutId": "0123456789abcdef0123456789abcdef",
+        "others": null
+      }
+    },
+    {
+      "name": "on another op",
+      "method": "agent_data.export",
+      "params": {
+        "refs": [],
+        "cutId": "0123456789abcdef0123456789abcdef",
+        "others": []
+      }
+    }
+  ],
+  "refusal": {
+    "code": "participant_failed",
+    "message": "This chat's older messages aren't all in the move yet. Try again in a moment.",
+    "detail": {
+      "reason": "sealed_history_not_carried"
+    }
+  }
+}

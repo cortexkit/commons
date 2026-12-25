@@ -697,6 +697,9 @@ pub const SEALED_PART_IN_USE: &str = "sealed_part_in_use";
 pub const SEALED_HISTORY_NOT_REQUESTED: &str = "sealed_history_not_requested";
 pub const SEALED_PART_UNREADABLE: &str = "sealed_part_unreadable";
 pub const SEALED_HISTORY_NOT_CARRIED: &str = "sealed_history_not_carried";
+/// The `reason` of `participant_failed` when an incoming part neither equals nor
+/// continues what this computer has of it (contract §9.31.7). Not a runner refusal.
+pub const SEALED_PART_DIFFERS: &str = "sealed_part_differs";
 
 pub mod sealed_part_reasons {
     pub const KEY_UNAVAILABLE: &str = "key_unavailable";

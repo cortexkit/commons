@@ -10,6 +10,17 @@ mod wire;
 pub use formats::{check_formats, missing_format, Formats, MissingFormat};
 pub use wire::*;
 
+/// What stands in place of the harness in the `sessionRef` of a part's stream
+/// (contract §9.31.7).
+pub const PART_STREAM_HARNESS: &str = "sealed-part";
+
+/// The agent-data ref kinds of parts, one for each module that owns a store
+/// (contract §9.31.7).
+pub mod part_ref_kinds {
+    pub const BROCA: &str = "broca-sealed-part";
+    pub const THALAMUS: &str = "thalamus-sealed-part";
+}
+
 /// The last message in a sealed range and the highest tag through it.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[non_exhaustive]

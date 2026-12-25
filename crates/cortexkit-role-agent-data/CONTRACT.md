@@ -224,6 +224,14 @@ The crate's source files use these words as defined here.
   as given, never normalised. Folder aliases do not change this identity.
   A module migrating stored v1 refs re-keys live sessions once; ended rows
   keep their v1 refs.
+- **A ref that names no session** (added in 0.5.3). A piece of an agent's data
+  can have a ref although no session runs it, for example one sealed part of a
+  chat's older messages (runner contract §9.31.7). It has a ref kind of its
+  own, so that nobody counts it as a chat, and goes through every op as any
+  other ref. Its participant answers `busy` with `idle` while nothing writes
+  the piece. For `sessionRef` it puts the kind's own name in the place of the
+  harness and the ref in the place of the session, as the contract that
+  defines the kind says. No session has that identity.
 
 ## 5. `cutId`, idempotency and lost replies
 
@@ -420,12 +428,19 @@ code outside the closed set is in no row.
     agent-data 0.4.2 before participants send `formats`. Older strict
     readers reject the unknown member.
   - `features`: optional, a list of feature names this participant
-    supports, unique, each matching `[a-z][a-z0-9_]{0,63}`. The one defined
-    name is `carried_import` (§7.11). Unknown names are kept and ignored.
+    supports, unique, each matching `[a-z][a-z0-9_]{0,63}`. The defined
+    names are `carried_import` (§7.11) and `prepare_others` (§7.4). Unknown
+    names are kept and ignored.
     Omit the member when listing none; do not send `null` or `[]`.
     **Readers first:** upgrade entorhinal on every computer to read
     agent-data 0.5.0 before a participant sends `features`. Older strict
     readers reject the unknown member.
+- **The kinds are compared first** (added in 0.5.3). Before the first
+  `prepare` of a move, Entorhinal compares the agent's ref kinds with the
+  `ref_kinds` of the same module on the receiver. A kind that a required
+  participant there doesn't declare refuses the move, and nothing is frozen.
+  Left to `import`, an older module on the receiver would stop the move only
+  after the source froze and sent everything.
 - A read. No step change.
 
 ### 7.2 `agent_data.busy {refs}`
@@ -464,11 +479,32 @@ code outside the closed set is in no row.
 - A read, used by the driver to learn whether an op whose reply was lost
   took effect (§5). No step change.
 
-### 7.4 `agent_data.prepare {refs, cutId}`
+### 7.4 `agent_data.prepare {refs, cutId, others?}`
 
 On the source: decide where the data ends, and freeze it where possible.
 
-- Request: `{refs, cutId}`.
+- Request: `{refs, cutId, others?}`.
+- **`others`** (added in 0.5.3, `CutRequest::others`): every ref of the same
+  cut that isn't in `refs`, each as `{ref_kind, ref}`, whichever participant
+  holds it, this one included. It lets a participant see whether the cut is
+  complete for data that needs a piece which it was not asked for in this
+  request, or which another module holds.
+  - Entorhinal sends it to every participant whose `describe` lists the
+    feature `prepare_others`, always, also as `[]`, for a move and for an
+    archive. It never sends it to another participant or on another op.
+    **Readers first:** a participant lists the feature only once its
+    `prepare` decodes the member; older strict readers refuse it.
+  - A participant that lists the feature and gets no `others` is talking to
+    an older Entorhinal. The rest of the cut is unknown then and counts as
+    missing (`CutRequest::cut_holds`).
+  - A participant whose data in `refs` needs a piece that neither list names
+    refuses `participant_failed` before it freezes anything, with a
+    `detail.reason` from the contract that defines the piece.
+  - A ref that is in both lists, or twice in one, is `invalid_request`.
+    `others` compares as a set for idempotency (§5), as `refs` does. It isn't
+    part of the ref set of the cut (§8.1): the later ops name `refs` alone.
+  - The participant answers for `refs` only, and learns nothing from `others`
+    about whether another participant agreed.
 - Reply (`prepare::PrepareReply`):
 
   ```

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.19.82
+
+- For `cortexkit-role-llm-runner` 0.10.78. No case changes: moves between computers are tested by the modules themselves.
+
 ## 0.19.81
 
 - For `cortexkit-role-llm-runner` 0.10.77, which changes no case.

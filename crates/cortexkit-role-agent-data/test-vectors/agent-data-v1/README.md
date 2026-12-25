@@ -61,6 +61,10 @@ actions and additions to each op's allowed refusal codes. The
 Agents and Projects read, not the ten participant ops.
 The ids and digests are synthetic.
 
+`prepare-others.json` shows `prepare` with the rest of the cut in `others`, with
+an empty one, the `describe` reply that asks for it, four requests that are
+refused as `invalid_request`, and the refusal of a cut that isn't complete.
+
 `SHA256SUMS` pins every file in this directory, this README included, in
 `sha256sum` format. Changing a vector changes the contract: bump the crate's
 version, regenerate `SHA256SUMS`, and say why in the commit.

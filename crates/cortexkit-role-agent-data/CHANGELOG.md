@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.5.3
+
+- `prepare` takes an optional `others` (`CutRequest::others`,
+  `CutRequest::with_others`): every ref of the same cut that isn't in the
+  request. A participant can tell with `CutRequest::cut_holds` whether the
+  cut is complete before it freezes anything. Entorhinal sends it only to a
+  participant that lists the new feature `prepare_others`
+  (`describe::PREPARE_OTHERS`), so older participants see no change.
+- §4 says how a piece of an agent's data that no session runs gets a ref, for
+  example a sealed part of a chat's older messages.
+- §7.1: before the first `prepare`, Entorhinal compares the agent's ref kinds
+  with the receiver's, so a module that is too old there stops the move
+  before anything is frozen.
+
 ## 0.5.2
 
 - Contract §7.4: before `prepare` answers, only `session.admit`'s
