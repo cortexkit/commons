@@ -3136,6 +3136,11 @@ run.
   the runner declares `stopped_reply`. These rules say nothing about a reply that
   a restart or a lost connection cut, because its step is sent again, nor about
   one that ended at an output limit (§14.7).
+- [pinned] A stop withdraws the unfinished words before the run ends: the runner
+  sends `display_reset` first and `run_finished` after it. A reader that shows
+  the part that it had seen keeps what a reset withdrew until the run's next
+  event. `run_finished` with `cancelled` makes it that part, and any other event
+  drops it.
 - [pinned] Opt-in `run_cancel_by_interrupt` requires `run_cancel` and
   `delivery_order`; `check_describe` refuses it without either. It also
   admits `run.cancel` with `at: "now"` (including the default when absent)

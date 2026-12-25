@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.10.77
+
+- §6.2 says how a reader that shows the unfinished part of a stopped reply gets
+  it: the runner withdraws the words with `display_reset` before
+  `run_finished`, and the reader keeps them until the run's next event. Nothing
+  changes for a runner that already sends the two in this order.
+
 ## 0.10.76
 
 - New group `scope_end_wait` (`capabilities::SCOPE_END_WAIT`) for the end of a run whose session's scope has ended, which 0.10.75 described for every runner. §9 now also names the scope's parent and a scope that the daemon doesn't know, and says what happens to calls and results during the 60 seconds.
