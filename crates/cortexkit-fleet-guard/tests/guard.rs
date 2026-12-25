@@ -960,12 +960,12 @@ fn a_state_with_another_format_is_not_read() {
     assert_eq!(good["format"], 1);
 
     let mut newer = good.clone();
-    newer["format"] = json!(3);
+    newer["format"] = json!(4);
     // The number decides, whatever else a later version may have written.
     newer["records"] = json!("something else");
     assert_eq!(
         read(&newer),
-        "fleet guard state has format 3, but this version reads only 1 and 2"
+        "fleet guard state has format 4, but this version reads only 1 to 3"
     );
     let mut none = good.clone();
     none.as_object_mut().unwrap().remove("format");

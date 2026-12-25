@@ -99,9 +99,18 @@ While signatures can't be checked, several containers of one record are kept. As
 them holds, it stays alone. A container with a bad signature is dropped, and with the last one
 the record, as if it had never come. If a first key and a second key signed the same grant, the
 container with the first key's signature stays, whichever came first. That also holds for a
-tapped grant that is proven and waits: when the same record comes in a container that a first
-key signed, and that signature is good within the delivery time, the new container takes the
-place of the old one, and nothing asks for a check any more.
+tapped grant that is proven, whether it waits or counts already: when the same record comes in a
+container that a first key signed, and that signature is good within the delivery time, the new
+container takes the place of the old one, and nothing asks for a check any more. What was
+accepted stays accepted, with its `replaces`.
+
+**Beside a proven tapped grant, containers that can't be checked yet are kept as well**, until a
+first key's signature holds. One of them may be the same permission after a check of the person,
+and that must not get lost because the keys were away when it came. Such a container goes when
+one of them takes the place of the tapped one, when its signature turns out to be bad, when it's
+only another tap or from a removed device, or, once the delivery time has ended, when its room is
+needed. `records_held` hands it back as well; `record` and `proven` always speak of the proven
+one.
 
 ## Answers
 
@@ -309,15 +318,18 @@ A state takes in at most:
 | Denies and lifts, delivered and own | 4,096 | 8 MiB |
 | Containers that couldn't be checked yet | 1,024 | 8 MiB |
 
-The bytes are those of the containers. For an own removal they are those of the record, for an
+An unchecked container beside a proven tapped grant counts among those that couldn't be checked
+yet. The bytes are those of the containers. For an own removal they are those of the record, for an
 own deny those of the record and the payload. Beyond that a new
 one is refused with `state_full`. **Nothing is dropped to make room for it**, with one
-exception: unchecked grants whose delivery time has ended, which can't count any more.
+exception: unchecked containers of grants whose delivery time has ended, which can't count any
+more.
 
 The four are separate on purpose. Neither grants nor containers that nobody has vouched for can
 take the room of a removal or a deny. The signed container of an own removal or deny always
 finds room once its signature can be checked, and so does a container that was unchecked and
-turns out to be good. The own record counts all the while.
+turns out to be good, also the one that takes the place of a tapped one. The own record counts all
+the while.
 
 `State::usage` tells how full each of the four is, with its limits, so that a module can say so
 in its health, for example from three quarters on, before `state_full` keeps a new permission out.

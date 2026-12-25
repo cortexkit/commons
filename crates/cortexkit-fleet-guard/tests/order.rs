@@ -9,7 +9,7 @@ use cortexkit_fleet_guard::{
     cortexkit_fleet_records::{
         effective, Computers, GrantFacts, LiftedDeny, Record, RemovalFacts, Revoke, RowFacts,
     },
-    Cancel, DenyInForce, Mark,
+    Cancel, DenyInForce, Mark, Tap,
 };
 
 #[derive(Clone)]
@@ -19,6 +19,10 @@ enum Event {
     Offer(Vec<u8>),
     /// From now on this is the key book. The module tells the guard with a recheck.
     Keys(Book),
+    /// Delivers a container while the key book is away for a moment.
+    WithoutKeys(Vec<u8>),
+    /// The person changes the setting for permissions given with a tap.
+    Tap(Tap),
     Recheck,
     Restart,
 }
@@ -80,6 +84,15 @@ impl Orders {
                 Event::Keys(book) => {
                     next.keys = Some(book);
                     next.recheck();
+                }
+                Event::WithoutKeys(container) => {
+                    let keys = next.keys.take();
+                    next.deliver(&container);
+                    next.keys = keys;
+                    next.recheck();
+                }
+                Event::Tap(tap) => {
+                    next.set_tap(tap);
                 }
                 Event::Recheck => {
                     next.recheck();
@@ -381,6 +394,85 @@ fn a_lift_whose_device_turns_out_to_be_removed_in_every_order() {
             told(4, "applied"),
         ]
     );
+}
+
+#[test]
+fn tapped_grants_their_removal_and_a_change_of_the_setting_in_every_order() {
+    let old = GrantSpec::new(1, vec![tools(HAMMER, &["tool.look", "tool.use"])]).tap();
+    let new = GrantSpec::new(
+        2,
+        vec![tools(HAMMER, &["tool.look"]), tools(SAW, &["tool.use"])],
+    )
+    .replacing(&[1])
+    .tap();
+    // Not everyday, so it never counts and never takes the place of the new one.
+    let other = GrantSpec::new(3, vec![folder("/work")])
+        .replacing(&[2])
+        .tap();
+    let gone = removal(4, vec![whole_subject(HAMMER)], NOW);
+    for before in [Tap::Unknown, Tap::NeedsCheck, Tap::Allowed] {
+        let mut module = Module::new();
+        module.tap = before;
+        let events = [
+            (Event::Deliver(old.clone()), 1),
+            (Event::Deliver(new.clone()), 1),
+            (Event::Deliver(other.clone()), 1),
+            (Event::Deliver(gone.clone()), 1),
+            (Event::Tap(Tap::Allowed), 1),
+            (Event::Restart, 1),
+        ];
+        let (seen, end) = every_order_of(&module, events.to_vec());
+        assert_eq!(seen, 720);
+        assert_eq!(end.0, [format!("{} tool.use", row_key(SAW))]);
+        assert_eq!(
+            end.1,
+            [
+                told(1, "superseded by 2"),
+                told(2, "applied"),
+                told(3, "waiting: guard_unavailable"),
+                told(4, "applied"),
+            ]
+        );
+    }
+}
+
+#[test]
+fn one_grant_signed_with_both_keys_in_every_order() {
+    let grant = GrantSpec::new(2, vec![tools(HAMMER, &["tool.look"])]).replacing(&[1]);
+    let (tapped, checked) = (grant.tap(), grant.sign());
+    let once = |event| (event, 1);
+    let events = vec![
+        once(Event::Deliver(tapped.clone())),
+        once(Event::Offer(forged(&tapped))),
+        once(Event::WithoutKeys(checked.clone())),
+        once(Event::Offer(forged(&checked))),
+        once(Event::Keys(Book::new())),
+        // Where the person has to be checked, only the first key's container counts. Where a
+        // tap is enough, the tapped one may count before the other one takes its place.
+        once(Event::Tap(Tap::NeedsCheck)),
+    ];
+    let books = [
+        None,
+        Some(Book::default()),
+        Some(Book::taps_only()),
+        Some(Book::new()),
+    ];
+    let mut ends = Vec::new();
+    for keys in books {
+        for tap in [Tap::Unknown, Tap::Allowed] {
+            let mut module = Module::new();
+            module.deliver(&GrantSpec::new(1, vec![folder("/work")]).sign());
+            module.keys = keys.clone();
+            module.tap = tap;
+            let (seen, end) = every_order_of(&module, events.clone());
+            assert_eq!(seen, 720);
+            assert_eq!(end.1, [told(1, "superseded by 2"), told(2, "applied")]);
+            assert_eq!(end.2.len(), 2);
+            assert!(end.2.contains(&checked) && !end.2.contains(&tapped));
+            ends.push(end);
+        }
+    }
+    assert!(ends.iter().all(|end| *end == ends[0]));
 }
 
 /// `cortexkit-fleet-records` defines what removals and replacements mean. The guard works it

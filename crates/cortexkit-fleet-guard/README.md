@@ -84,7 +84,7 @@ assert_eq!(refused.code(), "record_undecodable");
 | --- | --- |
 | The module starts, before anything else | `opened` |
 | The carrier delivers a container, asks for the held ones, or says that all were delivered | `record_deliver`, `records_held`, `records_caught_up` |
-| An installation, an update, new keys, another fleet, or the time from `next_expiry` | `recheck` |
+| An installation, an update, new keys, another fleet, another setting for taps, or the time from `next_expiry` | `recheck` |
 | A card asks for a permission | `prepare`, then the person approves, and the signed grant is delivered |
 | An agent wants to do something | `InEffect::denied` first, for every target, and only then the permissions |
 | A person takes a permission away | `remove`, and send `records_to_sign` until `signed` |
@@ -102,6 +102,32 @@ to confirm it:** what it says is only the claim of whoever sent it. The same goe
 
 `State::default()` is the state of a guard that never ran. Random bytes come from the caller,
 as a closure that fills a buffer. Give it a good source: ids must not repeat.
+
+## Permissions given with a tap
+
+A device can have two keys. The first signs only after the person was checked, the second after a
+tap. A grant with the second key's signature counts only if the permission is an everyday one,
+which `cingulate_grant::everyday` decides, and if this computer takes a tap. That's the person's
+own setting on the computer, so read it for each step:
+
+```rust
+use cortexkit_fleet_guard::{Env, Tap};
+
+let computer = "0000000000000000000000000000000a";
+let mut env = Env::new(Some("fleet-one"), computer, None, 1_800_000_000_000);
+assert_eq!(env.tap, Tap::Unknown); // Without the next line no tapped grant ever counts.
+env.tap = Tap::Allowed;
+```
+
+- `Allowed`: a tap is enough for an everyday permission. `NeedsCheck`: such a grant waits with the
+  reason `needs_check`. `Unknown`: the setting can't be read, and it waits as `guard_unavailable`.
+- Call `recheck` when the setting changes. What waited can count then, also after its delivery
+  time. A stricter setting takes nothing away that counts already.
+- **Offer the person to confirm a waiting grant only if its reason is `needs_check`.** The guard
+  says so only for an everyday permission. Otherwise somebody with nothing but the second key could
+  put any permission in front of the person.
+- The key book gives the second keys in `KeyBook::tap_device`. A book without that function knows
+  none, and then a tapped grant waits as `signer_unknown`.
 
 ## "Don't allow"
 

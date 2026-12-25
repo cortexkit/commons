@@ -1,4 +1,5 @@
-//! What a state without denies and lifts looks like: exactly as 0.2.0 wrote it.
+//! What a state looks like that holds nothing new: without denies and lifts exactly as 0.2.0
+//! wrote it, and with them exactly as 0.3.1 did.
 
 mod common;
 
@@ -10,6 +11,9 @@ use serde_json::{json, Value};
 /// write these files: they show what the older one did.
 const STATE: &str = include_str!("fixtures/state-0.2.0.json");
 const MARK: &str = include_str!("fixtures/state-0.2.0.mark");
+
+/// What 0.3.1 saved at the end of [`everything_from_0_3`]. The same goes for this file.
+const STATE_WITH_DENIES: &str = include_str!("fixtures/state-0.3.1.json");
 
 /// A state with something in each member and each phase that 0.2.0 knew.
 fn everything_from_0_2() -> Module {
@@ -41,6 +45,18 @@ fn everything_from_0_2() -> Module {
     module
 }
 
+/// The same with each kind of deny and lift that 0.3.1 knew.
+fn everything_from_0_3() -> Module {
+    let deny = |number| DenySpec::new(number, vec![no_tools(HAMMER, None)]);
+    let mut module = everything_from_0_2();
+    module.deliver(&deny(20).sign());
+    module.deliver(&lift(21, &[&deny(20)], NOW));
+    module.deliver(&DenySpec::unread(22).sign());
+    module.deliver(&deny(23).sign_with(&lost_phone()));
+    module.forbid(vec![no_tools(SAW, None)]);
+    module
+}
+
 /// What a state is written as, and the number in it.
 fn written(module: &Module) -> (String, u64) {
     let text = serde_json::to_string(&module.state).unwrap();
@@ -58,6 +74,15 @@ fn a_state_of_0_2_loads_and_is_written_and_marked_as_0_2_does() {
     let module = everything_from_0_2();
     assert_eq!(written(&module), (STATE.into(), 1));
     assert_eq!(module.state.mark().unwrap().as_str(), MARK);
+    assert_eq!(module.state, loaded);
+}
+
+#[test]
+fn a_state_with_denies_is_read_and_written_as_0_3_1_does() {
+    let loaded: State = serde_json::from_str(STATE_WITH_DENIES).unwrap();
+    assert_eq!(serde_json::to_string(&loaded).unwrap(), STATE_WITH_DENIES);
+    let module = everything_from_0_3();
+    assert_eq!(written(&module), (STATE_WITH_DENIES.into(), 2));
     assert_eq!(module.state, loaded);
 }
 

@@ -8,13 +8,13 @@ use std::{
     sync::Arc,
 };
 
-use cingulate_grant::{Action, Row as PayloadRow};
+use cingulate_grant::{everyday, Action, Row as PayloadRow};
 use cortexkit_fleet_records::{denies_in_force, result, Cancel};
 
 use crate::{
     held::{Body, Grant, Held},
     state::{Outcome, Phase, State, Wait},
-    DenyInForce, Env, GrantRef, InEffect, Review, Row, Rules, Waiting,
+    DenyInForce, Env, GrantRef, InEffect, Review, Row, Rules, Tap, Waiting,
 };
 
 /// `cortexkit-fleet-records` accepts a record that is dated up to this far ahead.
@@ -51,7 +51,7 @@ pub(crate) fn evaluate<R: Rules>(rules: &R, state: &mut State, env: &Env<'_>) ->
             .get(grant.id())
             .is_some_and(|entry| entry.phase == Phase::Verified);
         if waits && !grant.has_groups() {
-            ask(rules, state, grant, &mut not_yet);
+            ask(rules, state, grant, &mut not_yet, env);
         }
     }
 
@@ -84,7 +84,7 @@ pub(crate) fn evaluate<R: Rules>(rules: &R, state: &mut State, env: &Env<'_>) ->
             .is_some_and(|entry| entry.phase == Phase::Accepted);
         let ended = expired(grant, env) || live.get(grant.id()).is_none_or(Vec::is_empty);
         if counts && !ended {
-            ask(rules, state, grant, &mut not_yet);
+            ask(rules, state, grant, &mut not_yet, env);
         }
     }
 
@@ -157,6 +157,11 @@ pub(crate) fn evaluate<R: Rules>(rules: &R, state: &mut State, env: &Env<'_>) ->
                         Outcome::because(result::State::Waiting, "guard_unavailable")
                     } else if let Some(reason) = not_yet.get(grant.id()) {
                         Outcome::because(result::State::Refused, *reason)
+                    } else if let (Phase::Verified, Some(reason)) =
+                        (&entry.phase, tap_waits_for(grant, env))
+                    {
+                        // The module knows the rows, so only a tapped grant is still here.
+                        Outcome::because(result::State::Waiting, reason)
                     } else {
                         giving.push((&**grant, rows));
                         Outcome::of(result::State::Applied)
@@ -194,6 +199,7 @@ fn ask<R: Rules>(
     state: &mut State,
     grant: &Grant,
     not_yet: &mut HashMap<String, &'static str>,
+    env: &Env<'_>,
 ) {
     let Some(entry) = state.records.get_mut(grant.id()) else {
         return;
@@ -201,6 +207,9 @@ fn ask<R: Rules>(
     let accepted = entry.accepted();
     not_yet.remove(grant.id());
     match rules.review(grant) {
+        // The setting is looked at only here, in the step that accepts the grant. So a stricter
+        // one takes nothing away that counts already.
+        Review::Known if entry.tapped && !accepted && tap_waits_for(grant, env).is_some() => {}
         Review::Known => entry.phase = Phase::Accepted,
         Review::NotYet(reason) => {
             not_yet.insert(grant.id().into(), reason);
@@ -211,6 +220,23 @@ fn ask<R: Rules>(
                 accepted,
             };
         }
+    }
+}
+
+/// Why a tap isn't enough for this grant here and now, or `None` when it is.
+///
+/// Only an everyday grant may ever say `needs_check`, because the person's surfaces offer to
+/// confirm one that does. Otherwise whoever holds nothing but a device's second key could put any
+/// permission in front of the person. A later version may call more of them everyday, so the
+/// others wait for that and aren't refused.
+fn tap_waits_for(grant: &Grant, env: &Env<'_>) -> Option<&'static str> {
+    if !everyday(grant.payload()) {
+        return Some("guard_unavailable");
+    }
+    match env.tap {
+        Tap::Allowed => None,
+        Tap::NeedsCheck => Some("needs_check"),
+        Tap::Unknown => Some("guard_unavailable"),
     }
 }
 

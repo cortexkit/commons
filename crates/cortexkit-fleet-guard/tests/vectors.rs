@@ -1,5 +1,6 @@
 //! Plays the published cases in `test-vectors`, which other languages can play, too:
-//! `fleet-guard-v1` with grants and removals, and `fleet-guard-deny-v1` with denies and lifts.
+//! `fleet-guard-v1` with grants and removals, `fleet-guard-deny-v1` with denies and lifts, and
+//! `fleet-guard-tap-v1` with grants that a person gave with a tap.
 //!
 //! After a change to the contract, write the files again with
 //! `FLEET_GUARD_WRITE_VECTORS=1 cargo test -p cortexkit-fleet-guard --test vectors`, read the
@@ -17,14 +18,15 @@ use cortexkit_fleet_guard::{
         RequestedResource, RequestedSubject, ResourceKind, SubjectKind,
     },
     cortexkit_fleet_records::{fingerprint, DeviceKey, KeyBook},
-    Answer, Class, Env, Forbid, Guard, InEffect, OwnKind, RecordToSign, Row, Rules, Scope, State,
-    Step, Waiting,
+    Answer, Class, Env, Forbid, Guard, InEffect, OwnKind, PageLimit, RecordToSign, Row, Rules,
+    Scope, State, Step, Tap, Waiting,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 const GRANTS: &str = "fleet-guard-vectors/v1";
 const DENIES: &str = "fleet-guard-deny-vectors/v1";
+const TAPS: &str = "fleet-guard-tap-vectors/v1";
 
 #[derive(Serialize, Deserialize)]
 struct Vectors {
@@ -92,6 +94,9 @@ impl Request {
 #[derive(Serialize, Deserialize)]
 struct Keys {
     devices: Vec<Device>,
+    /// The second keys, which sign after a tap.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    tap_devices: Vec<Device>,
     computers: Vec<Computer>,
 }
 
@@ -129,6 +134,9 @@ struct Play {
     /// Fingerprint of a device, and the time at which the key book says that it was removed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     removed: Option<BTreeMap<String, u64>>,
+    /// The computer's setting for permissions that were given with a tap.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    tap: Option<String>,
     expected: Value,
     /// Beside `expected` and not in it, so that a reader that compares all of `expected` with
     /// answers and rows still works. Missing where the step is refused.
@@ -162,6 +170,7 @@ fn play(call: Call) -> Play {
         key_book: None,
         installed: None,
         removed: None,
+        tap: None,
         expected: Value::Null,
         expected_waiting: None,
     }
@@ -546,6 +555,170 @@ fn deny_cases() -> Vec<Case> {
     ]
 }
 
+fn tap_cases() -> Vec<Case> {
+    let hammer = GrantSpec::new(1, vec![tools(HAMMER, &["tool.look", "tool.use"])]);
+    let not_everyday = GrantSpec::new(1, vec![tools(HAMMER, &["tool.look"]), folder("/work")]);
+    let newer = GrantSpec::new(2, vec![tools(SAW, &["tool.look"])]).replacing(&[1]);
+    let after_the_delivery = hammer.deliver_until_ms + 1;
+    let case = |name: &str, steps| Case {
+        name: name.into(),
+        caught_up: true,
+        steps,
+    };
+    let set = |tap: &str, play: Play| Play {
+        tap: Some(tap.into()),
+        ..play
+    };
+    let recheck = || play(Call::Recheck);
+    let keys = |there, play: Play| Play {
+        key_book: Some(there),
+        ..play
+    };
+    let removed = |at_ms: u64, play: Play| {
+        let both = [phone(), tap_key()].map(|key| (fingerprint(&public_key(&key)), at_ms));
+        Play {
+            removed: Some(both.into()),
+            ..play
+        }
+    };
+    let card = sign_card_with(&[hammer.clone(), newer.clone()], &tap_key());
+    vec![
+        case(
+            "an everyday grant counts where a tap is enough",
+            vec![set("allowed", deliver(hammer.tap()))],
+        ),
+        case(
+            "an everyday grant waits where the person has to be checked, and the same record with \
+             the first key's signature counts",
+            vec![
+                set("needs_check", deliver(hammer.tap())),
+                deliver(hammer.sign()),
+                deliver(hammer.tap()),
+            ],
+        ),
+        case(
+            "a grant waits while the setting can't be read",
+            vec![
+                deliver(hammer.tap()),
+                set("needs_check", recheck()),
+                set("unknown", recheck()),
+            ],
+        ),
+        case(
+            "a grant that isn't everyday waits for a later version, whatever the setting says",
+            vec![
+                set("allowed", deliver(not_everyday.tap())),
+                set("needs_check", recheck()),
+                set("unknown", recheck()),
+            ],
+        ),
+        case(
+            "a waiting grant counts when the setting changes, also after its delivery time",
+            vec![
+                set("needs_check", deliver(hammer.tap())),
+                Play {
+                    now_ms: Some(after_the_delivery),
+                    ..set("allowed", recheck())
+                },
+            ],
+        ),
+        case(
+            "a stricter setting takes nothing away that counts already",
+            vec![
+                set("allowed", deliver(hammer.tap())),
+                set("needs_check", recheck()),
+                set("unknown", deliver(hammer.tap())),
+            ],
+        ),
+        case(
+            "a grant replaces another one from the step on that accepts it",
+            vec![
+                deliver(hammer.sign()),
+                set("needs_check", deliver(newer.tap())),
+                set("allowed", recheck()),
+                set("needs_check", recheck()),
+            ],
+        ),
+        case(
+            "the first key's container takes the place of a tapped one that counts",
+            vec![
+                set("allowed", deliver(hammer.tap())),
+                set("needs_check", deliver(hammer.sign())),
+            ],
+        ),
+        case(
+            "the first key's container comes while the keys can't be read",
+            vec![
+                set("needs_check", deliver(hammer.tap())),
+                keys(false, deliver(hammer.sign())),
+                keys(true, recheck()),
+            ],
+        ),
+        case(
+            "both containers come before the keys",
+            vec![
+                keys(false, set("needs_check", deliver(hammer.tap()))),
+                deliver(hammer.sign()),
+                keys(true, recheck()),
+            ],
+        ),
+        case(
+            "the first key's container comes after the delivery time",
+            vec![
+                set("needs_check", deliver(hammer.tap())),
+                Play {
+                    now_ms: Some(after_the_delivery),
+                    ..deliver(hammer.sign())
+                },
+            ],
+        ),
+        case(
+            "what the module says comes before what a tapped grant waits for",
+            vec![
+                Play {
+                    installed: Some(Vec::new()),
+                    ..set("needs_check", deliver(hammer.tap()))
+                },
+                Play {
+                    installed: Some(vec![HAMMER.into()]),
+                    ..recheck()
+                },
+                deliver(removal(9, vec![whole_grant(1)], NOW)),
+            ],
+        ),
+        case(
+            "a second key signs no removal and no list of grants",
+            vec![
+                set(
+                    "allowed",
+                    deliver(GrantSpec::new(5, hammer.rows.clone()).sign()),
+                ),
+                deliver(by_device(
+                    &removal_record(9, vec![whole_grant(5)], NOW),
+                    &tap_key(),
+                    None,
+                )),
+                deliver(card[0].clone()),
+            ],
+        ),
+        case(
+            "a device that was removed after it signed, with both its keys",
+            vec![set("allowed", removed(NOW + 1, deliver(hammer.tap())))],
+        ),
+        case(
+            "a device that had been removed before the date of the grant",
+            vec![set("allowed", removed(NOW - 5_000, deliver(hammer.tap())))],
+        ),
+        case(
+            "a grant that was proven before its device was removed goes on",
+            vec![
+                set("needs_check", deliver(hammer.tap())),
+                removed(NOW, set("allowed", recheck())),
+            ],
+        ),
+    ]
+}
+
 fn requests() -> BTreeMap<String, Request> {
     let using = |package: &str, action_id: &str| Request {
         agent_id: "agent_example".into(),
@@ -591,6 +764,14 @@ fn build(schema: &str) -> Vectors {
     } else {
         vec![phone()]
     };
+    let registered = |key: &p256::ecdsa::SigningKey| {
+        let public = public_key(key);
+        Device {
+            fingerprint: fingerprint(&public),
+            public_key_b64url: URL_SAFE_NO_PAD.encode(public),
+            registered_at_ms: 1,
+        }
+    };
     Vectors {
         schema: schema.into(),
         issuer: ToolShed::ISSUER.into(),
@@ -598,15 +779,12 @@ fn build(schema: &str) -> Vectors {
         fleet_id: FLEET.into(),
         now_ms: NOW,
         keys: Keys {
-            devices: phones
-                .iter()
-                .map(public_key)
-                .map(|public| Device {
-                    fingerprint: fingerprint(&public),
-                    public_key_b64url: URL_SAFE_NO_PAD.encode(public),
-                    registered_at_ms: 1,
-                })
-                .collect(),
+            devices: phones.iter().map(registered).collect(),
+            tap_devices: if schema == TAPS {
+                vec![registered(&tap_key())]
+            } else {
+                Vec::new()
+            },
             computers: vec![Computer {
                 box_id: HERE.into(),
                 public_keys_b64url: vec![
@@ -616,7 +794,11 @@ fn build(schema: &str) -> Vectors {
         },
         rules: ToolShed::new(),
         requests: denies.then(requests),
-        cases: if denies { deny_cases() } else { cases() },
+        cases: match schema {
+            DENIES => deny_cases(),
+            TAPS => tap_cases(),
+            _ => cases(),
+        },
     }
 }
 
@@ -687,6 +869,17 @@ fn denied(vectors: &Vectors, in_effect: &InEffect, to_sign: &[RecordToSign]) -> 
     })
 }
 
+/// The exact text of each container that the guard hands back, in its order.
+fn held(guard: &Guard<ToolShed>, state: &State, env: &Env<'_>) -> Value {
+    let all = PageLimit {
+        containers: usize::MAX,
+        bytes: usize::MAX,
+    };
+    let page = guard.records_held(state, None, all, env).unwrap();
+    let texts = page.containers.into_iter().map(String::from_utf8);
+    texts.collect::<Result<Vec<_>, _>>().unwrap().into()
+}
+
 /// A step without its reply, which has another type for each operation.
 fn parts<T>(step: Step<T>) -> (Option<State>, Option<InEffect>, Vec<Answer>) {
     (step.state, step.in_effect, step.answers)
@@ -695,15 +888,18 @@ fn parts<T>(step: Step<T>) -> (Option<State>, Option<InEffect>, Vec<Answer>) {
 /// What each step of a case gives, in the form of its `expected` and `expected_waiting`.
 fn run(vectors: &Vectors, case: &Case) -> Vec<(Value, Option<Value>)> {
     let mut book = Book::default();
-    for device in &vectors.keys.devices {
-        book.devices.insert(
-            device.fingerprint.clone(),
-            DeviceKey {
+    for (listed, keys) in [
+        (&vectors.keys.devices, &mut book.devices),
+        (&vectors.keys.tap_devices, &mut book.tap_devices),
+    ] {
+        keys.extend(listed.iter().map(|device| {
+            let key = DeviceKey {
                 public_key: URL_SAFE_NO_PAD.decode(&device.public_key_b64url).unwrap(),
                 registered_at_ms: device.registered_at_ms,
                 removed_after: None,
-            },
-        );
+            };
+            (device.fingerprint.clone(), key)
+        }));
     }
     for computer in &vectors.keys.computers {
         let keys = computer
@@ -716,6 +912,7 @@ fn run(vectors: &Vectors, case: &Case) -> Vec<(Value, Option<Value>)> {
     let mut rules = vectors.rules.clone();
     let mut now_ms = vectors.now_ms;
     let mut has_keys = true;
+    let mut tap = Tap::Unknown;
     let mut state = State::default();
     let fleet = vectors.fleet_id.as_str();
     if case.caught_up {
@@ -734,11 +931,23 @@ fn run(vectors: &Vectors, case: &Case) -> Vec<(Value, Option<Value>)> {
                 rules.installed = installed.clone();
             }
             for (device, at_ms) in play.removed.iter().flatten() {
-                book.devices.get_mut(device).unwrap().removed_after = Some(*at_ms);
+                let key = match book.devices.get_mut(device) {
+                    Some(key) => key,
+                    None => book.tap_devices.get_mut(device).unwrap(),
+                };
+                key.removed_after = Some(*at_ms);
             }
+            tap = match play.tap.as_deref() {
+                None => tap,
+                Some("allowed") => Tap::Allowed,
+                Some("needs_check") => Tap::NeedsCheck,
+                Some("unknown") => Tap::Unknown,
+                Some(other) => panic!("{other}"),
+            };
             let guard = Guard::new(rules.clone());
             let keys = has_keys.then_some(&book as &dyn KeyBook);
-            let env = Env::new(Some(fleet), &vectors.machine_id, keys, now_ms);
+            let mut env = Env::new(Some(fleet), &vectors.machine_id, keys, now_ms);
+            env.tap = tap;
             let step = match &play.call {
                 Call::Deliver(container) => guard
                     .record_deliver(&state, container.as_bytes(), &env)
@@ -790,6 +999,9 @@ fn run(vectors: &Vectors, case: &Case) -> Vec<(Value, Option<Value>)> {
                         let mut more = denied(vectors, &in_effect, &to_sign);
                         let members = expected.as_object_mut().unwrap();
                         members.append(more.as_object_mut().unwrap());
+                    }
+                    if vectors.schema == TAPS {
+                        expected["held"] = held(&guard, &state, &env);
                     }
                     (expected, Some(waiting))
                 }
@@ -864,4 +1076,9 @@ fn the_published_cases_give_the_published_results() {
 #[test]
 fn the_published_cases_with_denies_give_the_published_results() {
     play_all(DENIES, "fleet-guard-deny-v1");
+}
+
+#[test]
+fn the_published_cases_with_taps_give_the_published_results() {
+    play_all(TAPS, "fleet-guard-tap-v1");
 }
