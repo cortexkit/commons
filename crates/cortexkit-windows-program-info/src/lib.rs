@@ -23,7 +23,7 @@ pub use modules::module_name;
 #[cfg(windows)]
 mod read;
 #[cfg(windows)]
-pub use read::{check_program, icon_count, version_text};
+pub use read::{check_program, has_manifest, icon_count, version_text};
 
 use std::path::PathBuf;
 

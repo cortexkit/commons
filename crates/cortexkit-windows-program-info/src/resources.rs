@@ -7,6 +7,21 @@ use crate::Program;
 const RT_ICON: u32 = 3;
 const RT_GROUP_ICON: u32 = 14;
 const RT_VERSION: u32 = 16;
+const RT_MANIFEST: u32 = 24;
+
+/// What Microsoft's linker writes on its own: start with the rights of whoever
+/// starts it, and nothing else.
+const MANIFEST: &[u8] = b"<?xml version='1.0' encoding='UTF-8' standalone='yes'?>
+<assembly xmlns='urn:schemas-microsoft-com:asm.v1' manifestVersion='1.0'>
+  <trustInfo xmlns='urn:schemas-microsoft-com:asm.v3'>
+    <security>
+      <requestedPrivileges>
+        <requestedExecutionLevel level='asInvoker' uiAccess='false' />
+      </requestedPrivileges>
+    </security>
+  </trustInfo>
+</assembly>
+";
 
 const US_ENGLISH: u16 = 0x0409;
 const UTF_16: u16 = 1200;
@@ -32,6 +47,14 @@ pub(crate) fn section(program: &Program<'_>, icon: &[u8]) -> (Vec<u8>, Vec<u32>)
         kind: RT_VERSION,
         id: 1,
         data: version_info(program),
+    });
+    // A program with a manifest inside ignores a `<program>.exe.manifest` file that
+    // somebody puts beside it. It has to be here: a program has one directory of
+    // resources, so one that the linker adds (`/MANIFEST:EMBED`) can't be found.
+    resources.push(Resource {
+        kind: RT_MANIFEST,
+        id: 1, // for a program, in contrast to a library
+        data: MANIFEST.to_vec(),
     });
     lay_out(&resources)
 }

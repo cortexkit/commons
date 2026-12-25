@@ -141,7 +141,7 @@ fn a_cross_built_program_holds_its_own_name_version_and_icon() {
                 .unwrap_or_else(|| panic!("{name} has no resources"));
             let found = common::walk(&program[section], address);
             common::assert_icon_and_version(&found);
-            let version = found.last().unwrap().2;
+            let version = common::version(&found);
             for (key, value) in [
                 ("FileDescription", *description),
                 ("OriginalFilename", &format!("{name}.exe")),

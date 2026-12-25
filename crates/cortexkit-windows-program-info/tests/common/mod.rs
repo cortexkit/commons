@@ -7,6 +7,7 @@ pub const ICON: &[u8] = include_bytes!("../../assets/cortexkit.ico");
 pub const RT_ICON: usize = 3;
 pub const RT_GROUP_ICON: usize = 14;
 pub const RT_VERSION: usize = 16;
+pub const RT_MANIFEST: usize = 24;
 
 pub fn u16_at(bytes: &[u8], at: usize) -> usize {
     usize::from(u16::from_le_bytes(bytes[at..at + 2].try_into().unwrap()))
@@ -59,15 +60,18 @@ pub fn walk(section: &[u8], address: usize) -> Vec<(usize, usize, &[u8])> {
     found
 }
 
-/// The pictures come first, then the group that lists them, then the version. The
-/// pictures are those of the icon file, and the group gives each one's id and size.
+/// The pictures come first, then the group that lists them, then the version and the
+/// manifest, which asks for no rights of its own. The pictures are those of the icon
+/// file, and the group gives each one's id and size.
 pub fn assert_icon_and_version(found: &[(usize, usize, &[u8])]) {
     let pictures = u16_at(ICON, 4);
     assert!(pictures > 1);
     let kinds: Vec<usize> = found.iter().map(|(kind, ..)| *kind).collect();
     let mut expected = vec![RT_ICON; pictures];
-    expected.extend([RT_GROUP_ICON, RT_VERSION]);
+    expected.extend([RT_GROUP_ICON, RT_VERSION, RT_MANIFEST]);
     assert_eq!(kinds, expected);
+    let manifest = std::str::from_utf8(found.last().unwrap().2).unwrap();
+    assert!(manifest.contains("level='asInvoker' uiAccess='false'"));
     let group = found[pictures].2;
     assert_eq!(u16_at(group, 4), pictures);
     for (index, (_, id, data)) in found[..pictures].iter().enumerate() {
@@ -78,6 +82,12 @@ pub fn assert_icon_and_version(found: &[(usize, usize, &[u8])]) {
         assert_eq!(u32_at(group, entry + 8), data.len());
         assert_eq!(u32_at(ICON, 6 + index * 16 + 8), data.len());
     }
+}
+
+/// The version resource.
+pub fn version<'a>(found: &[(usize, usize, &'a [u8])]) -> &'a [u8] {
+    let (_, _, data) = found.iter().find(|(kind, ..)| *kind == RT_VERSION).unwrap();
+    data
 }
 
 /// The text `key` in a version resource.

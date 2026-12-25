@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.1
+
+- The program also gets a manifest inside, the one Microsoft's linker writes on its own
+  (`asInvoker`). A linker's `/MANIFEST:EMBED` has no effect beside this library, because
+  a program has one directory of resources, and Windows then took a
+  `<program>.exe.manifest` file that somebody put beside the program. Take
+  `/MANIFEST:EMBED` out where you pass it.
+- `check_program` also says when Windows finds no manifest inside. `has_manifest` gives
+  the single answer.
+
 ## 0.1.0
 
 - First version. A build script calls `embed`, and Windows then shows the program's
