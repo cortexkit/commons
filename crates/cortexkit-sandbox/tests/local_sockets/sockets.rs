@@ -8,10 +8,10 @@ use std::os::unix::fs::{symlink, PermissionsExt};
 use std::os::unix::net::{SocketAddr, UnixListener};
 use std::time::Duration;
 
-const REACHED: i32 = 0;
+pub const REACHED: i32 = 0;
 
 /// Launch the step that connects to each path, and compare the answers.
-fn answers(launch: Launch, cases: &[(String, i32)]) {
+pub fn answers(launch: Launch, cases: &[(String, i32)]) {
     launch
         .with("CK_CASES", &serde_json::to_string(cases).unwrap())
         .start()
@@ -132,7 +132,11 @@ fn a_session_socket_cant_be_moved_into_a_listed_folder() {
     let folders = Folders::new();
     let there = |name: &str| directory.path().join(name);
     std::fs::create_dir(there("listed")).unwrap();
-    let forbidden = Server::at(&there("bus"));
+    // Bound under a name that says nothing, so that only the rule for the session's
+    // sockets can close it.
+    let folder = std::fs::File::open(directory.path()).unwrap();
+    let unnamed = format!("/proc/self/fd/{}/bus", folder.as_raw_fd());
+    let forbidden = Server::at(unnamed.as_ref());
     let listed = Server::at(&there("listed/open"));
     let mut launch = Launch::step(&folders, "move-session-socket")
         .with("CK_SESSION", directory.path().to_str().unwrap());

@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.3.12
+
+- On Linux without bubblewrap, `local_sockets` now also refuses a socket that the command has
+  linked or moved into a listed folder, if its server bound it outside the list. The kernel keeps
+  the name under which a socket was bound, and the launcher's service asks for it (`unix_diag`)
+  before the command starts and at every connection. Until now such a socket, a key agent's in
+  `/tmp` for example, stayed closed only if it lay below `/run/user/<uid>` at the launch. The
+  README lists what stays open, above all servers in another network namespace, and kernels without
+  `unix_diag`, where the rule works as in 0.3.11.
+- A server that bound its socket in a folder that has since been renamed or removed is refused too,
+  even if the socket lies in a listed folder. List the socket itself to allow it.
+
 ## 0.3.11
 
 - Add the optional v2 rule `local_sockets` for Linux without bubblewrap. There a command could

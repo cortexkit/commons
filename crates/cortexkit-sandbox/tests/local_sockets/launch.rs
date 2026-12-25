@@ -2,7 +2,7 @@
 
 use cortexkit_sandbox::{ReadPolicy, SandboxOptionalRules, SandboxProfile};
 use std::io::{self, PipeReader, Read, Seek, Write};
-use std::os::fd::{AsRawFd, OwnedFd};
+use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::os::unix::net::UnixListener;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
@@ -288,6 +288,77 @@ pub fn service_works() -> bool {
         eprintln!("skipped: this machine can't start the service: {why}");
     }
     works.is_ok()
+}
+
+/// Whether the kernel tells under which names sockets were bound. Without that the
+/// rule goes by where a socket lies. As above, GitHub's machines must have it.
+pub fn names_are_known() -> bool {
+    static KNOWN: OnceLock<Result<(), String>> = OnceLock::new();
+    let known = KNOWN.get_or_init(|| ask_for_names().map_err(|error| error.to_string()));
+    if let Err(why) = known {
+        assert!(std::env::var_os("GITHUB_ACTIONS").is_none(), "{why}");
+        eprintln!("skipped: this kernel doesn't tell sockets' names (unix_diag): {why}");
+    }
+    known.is_ok()
+}
+
+/// The kernel's `nlmsghdr` with `unix_diag_req`, and with an error number.
+#[repr(C)]
+struct Question {
+    header: libc::nlmsghdr,
+    family: [u8; 4],
+    states: u32,
+    inode: u32,
+    show: u32,
+    cookie: [u32; 2],
+}
+#[repr(C)]
+struct Answer {
+    header: libc::nlmsghdr,
+    error: i32,
+}
+
+/// Ask for the names of all sockets that listen, and look only at how the answer
+/// starts.
+fn ask_for_names() -> io::Result<()> {
+    const SOCK_DIAG_BY_FAMILY: u16 = 20;
+    const LISTENING: u32 = 1 << 10;
+    let header = libc::nlmsghdr {
+        nlmsg_len: size_of::<Question>() as u32,
+        nlmsg_type: SOCK_DIAG_BY_FAMILY,
+        nlmsg_flags: (libc::NLM_F_REQUEST | libc::NLM_F_DUMP) as u16,
+        nlmsg_seq: 0,
+        nlmsg_pid: 0,
+    };
+    let question = Question {
+        header,
+        family: [libc::AF_UNIX as u8, 0, 0, 0],
+        states: LISTENING,
+        inode: 0,
+        show: 1,
+        cookie: [0; 2],
+    };
+    let mut answer = Answer { header, error: 0 };
+    let done = |answer: isize| match answer {
+        ..0 => Err(io::Error::last_os_error()),
+        _ => Ok(()),
+    };
+    // SAFETY: the calls are told the sizes of `question` and `answer`, which outlive
+    // them. The new descriptor is checked before it is taken over.
+    unsafe {
+        let kind = libc::SOCK_RAW | libc::SOCK_CLOEXEC;
+        let socket = libc::socket(libc::AF_NETLINK, kind, libc::NETLINK_SOCK_DIAG);
+        done(socket as isize)?;
+        let socket = OwnedFd::from_raw_fd(socket);
+        let (from, size) = (&raw const question, size_of::<Question>());
+        done(libc::send(socket.as_raw_fd(), from.cast(), size, 0))?;
+        let (to, size) = (&raw mut answer, size_of::<Answer>());
+        done(libc::recv(socket.as_raw_fd(), to.cast(), size, 0))?;
+    }
+    if i32::from(answer.header.nlmsg_type) == libc::NLMSG_ERROR {
+        return Err(io::Error::from_raw_os_error(-answer.error));
+    }
+    Ok(())
 }
 
 /// Wait for something that must happen soon.

@@ -4,7 +4,7 @@
 //! a socket may link or rename it within its file system, so a command could move
 //! the session bus, a key ring or a container engine's socket into a listed folder.
 //! All these have their sockets in one folder. The service knows those that are
-//! there at the launch by the files themselves.
+//! there at the launch by the files themselves, whatever names they were bound under.
 
 use crate::profile::SocketPlaces;
 use std::collections::HashSet;
@@ -23,7 +23,8 @@ const DEEPEST: usize = 8;
 #[derive(Debug, Default)]
 pub(super) struct SessionSockets(HashSet<(u64, u64)>);
 
-fn identity(file: &Metadata) -> (u64, u64) {
+/// Device and inode, as `stat` has them.
+pub(super) fn identity(file: &Metadata) -> (u64, u64) {
     (file.dev(), file.ino())
 }
 
@@ -177,7 +178,8 @@ fn unescape(text: &[u8]) -> Vec<u8> {
 
 #[cfg(test)]
 mod tests {
-    use super::super::lookup::{find, Place};
+    use super::super::lookup::{find, path_to, Place};
+    use super::super::moved_sockets::MovedSockets;
     use super::*;
     use crate::SandboxOptionalRules;
     use std::os::unix::fs::PermissionsExt;
@@ -199,14 +201,19 @@ mod tests {
         for folder in ["session/deeper", "session/own", "listed"] {
             std::fs::create_dir_all(root.join(folder)).unwrap();
         }
+        // Bound under names that say nothing, so that only the rule for the session's
+        // sockets can close them.
+        let folder = std::fs::File::open(&session).unwrap();
+        let unnamed = path_to(&folder);
         let sockets = ["bus", "keys", "deeper/engine", "agent", "own/tool"]
-            .map(|name| UnixListener::bind(session.join(name)).unwrap());
+            .map(|name| UnixListener::bind(unnamed.join(name)).unwrap());
         // One entry is a socket there, one a folder there, and one a second name.
         std::fs::hard_link(session.join("agent"), root.join("agent")).unwrap();
         let places = places(&[&listed, &root.join("agent"), &session.join("own")]);
         let remembered = SessionSockets::below(&session, &[], &places).unwrap();
 
-        let look = |path: PathBuf| match find(&places, &remembered, &path) {
+        let moved = MovedSockets::default();
+        let look = |path: PathBuf| match find(&places, &remembered, &moved, &path) {
             Ok(Place::Listed(_)) => Ok(()),
             Ok(Place::Announced(_)) => unreachable!(),
             Err(errno) => Err(errno),
