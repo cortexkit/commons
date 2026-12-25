@@ -173,6 +173,29 @@ fn the_command_cant_look_into_the_service_or_the_launcher() {
     running.succeed();
 }
 
+/// Linux gives a program only one service of this kind. The launch must say so
+/// instead of starting the program without the rule.
+#[test]
+fn a_launch_with_the_rule_inside_another_one_is_refused() {
+    if !service_works() {
+        return;
+    }
+    let folders = Folders::new();
+    let inner = Launch::program(&folders, &[]);
+    let envelope = serde_json::to_string(&inner.rules.with_profile(&inner.profile)).unwrap();
+    std::fs::write(folders.path("envelope"), envelope).unwrap();
+    let launcher = env!("CARGO_BIN_EXE_ck-sandbox-launch");
+    let script = format!(
+        "{launcher} --profile-fd 5 -- /bin/echo started 5<{}; echo ended $?",
+        folders.text("envelope")
+    );
+    let ended = Launch::program(&folders, &["/bin/sh", "-c", &script])
+        .start()
+        .succeed();
+    assert_eq!(ended.output, "ended 78\n", "{}", ended.report);
+    assert!(ended.report.contains("rule_rejected"), "{}", ended.report);
+}
+
 fn write_whole(folders: &Folders, name: &str, text: &str) {
     let unfinished = folders.path("unfinished");
     std::fs::write(&unfinished, text).unwrap();

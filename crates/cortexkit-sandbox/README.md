@@ -269,6 +269,8 @@ let bytes = serde_json::to_vec(&rules.with_profile(&profile))?;
     executable file without read permission) gets no connection at all, and neither
     does one that a debugger or sandbox of its own keeps from its ancestors. A
     program that needs a seccomp listener of its own can't get one.
+    So a launch with this rule inside another one with it ends with `rule_rejected`.
+    Leave the rule out there: the outer launch's service decides for the inner target too.
   - Every socket that lies below `/run/user/<uid>` at the launch and isn't listed stays
     closed, also if the target links or moves it into a listed folder. The launch
     ends with `rule_rejected` if that folder can't be looked through, has more than
