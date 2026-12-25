@@ -404,6 +404,102 @@ fn the_last_eighth_is_for_what_this_computer_made_or_signed() {
 }
 
 #[test]
+fn delivered_lifts_fill_seven_eighths_and_no_more_like_delivered_denies() {
+    let [.., tablet, other] = phones();
+    // By records and by bytes: a lift gets nothing of the last eighth.
+    for (_, state) in full_for_others().split_off(2) {
+        let mut module = module();
+        module.state = state;
+        let before = module.state.usage().denies;
+        let new = lift_by(11, &tablet);
+        assert_eq!(module.refuses(&new), "state_full");
+        let keys = module.keys.take();
+        module.deliver(&new);
+        module.keys = keys;
+        assert!(module
+            .recheck()
+            .contains(&told(11, "waiting: guard_unavailable")));
+        assert_eq!(module.state.usage().denies, before);
+    }
+
+    // Four places are left below the last eighth, and lifts take them from the denies.
+    let mut module = module();
+    module.state = seven_eighths(
+        |first, count, signer| many(Denies, first, count - 1, signer),
+        MAX_DENIES,
+    );
+    for number in [11, 13, 15, 17] {
+        module.deliver(&lift_by(number, &tablet));
+    }
+    assert_eq!(module.state.usage().denies.records, MAX_DENIES / 8 * 7);
+    assert_eq!(module.refuses(&Denies.signed(20, &other)), "state_full");
+    assert_eq!(module.refuses(&lift_by(21, &other)), "state_full");
+}
+
+fn lift_by(number: u64, key: &SigningKey) -> Vec<u8> {
+    let record = lift_record(number, vec![deny(2).named()], NOW);
+    by_device(&record, key, None)
+}
+
+/// Delivers these containers without keys, and then looks at all of them in one step, in the
+/// order of their ids.
+fn checked_later(module: &mut Module, containers: &[Vec<u8>]) {
+    let keys = module.keys.take();
+    for container in containers {
+        module.deliver(container);
+    }
+    module.keys = keys;
+    module.recheck();
+}
+
+#[test]
+fn a_lift_that_is_looked_at_again_takes_its_room_only_once() {
+    // Each step checks a lift again. The first deny of the step makes the guard count the room,
+    // then comes the lift, and the denies after it need all the places that are left.
+    let phone = phone();
+    let mut module = module();
+    let quarter = MAX_DENIES_PER_SIGNER;
+    module.state = accepted(&many(Denies, FIRST, quarter - 4, &device(&phone)));
+    module.deliver(&lift_by(11, &phone));
+    checked_later(
+        &mut module,
+        &[10, 12, 14, 16].map(|number| Denies.signed(number, &phone)),
+    );
+    let answers = module.all_answers();
+    for number in [10, 12, 14] {
+        assert!(answers.contains(&told(number, "applied")), "{number}");
+    }
+    assert!(answers.contains(&told(16, "waiting: guard_unavailable")));
+    assert_eq!(module.state.usage().denies.records, quarter);
+}
+
+#[test]
+fn an_own_record_gives_its_room_to_its_signed_form_within_the_same_step() {
+    // Four places are left below the last eighth, and the own removal takes one of them.
+    let tablet = &phones()[4];
+    let mut module = module();
+    module.state = seven_eighths(
+        |first, count, signer| many(Removals, first, count - 1, signer),
+        MAX_REMOVALS,
+    );
+    let (_, own) = module.remove(vec![whole_grant(1)]);
+    let own_number = number(&own);
+    assert!((11..70_000).contains(&own_number), "{own_number}");
+    let signed = by_computer(&module.to_sign()[0]);
+    // The guard counts the room at the first one, and the own removal comes before the others.
+    let [first, second, third, fourth] =
+        [10, 70_000, 70_001, 70_002].map(|number| Removals.signed(number, tablet));
+    checked_later(&mut module, &[first, signed, second, third, fourth]);
+    let answers = module.all_answers();
+    for number in [10, own_number, 70_000, 70_001] {
+        assert!(answers.contains(&told(number, "applied")), "{number}");
+    }
+    assert!(answers.contains(&told(70_002, "waiting: guard_unavailable")));
+    assert_eq!(module.to_sign(), []);
+    assert_eq!(module.state.usage().removals.records, MAX_REMOVALS / 8 * 7);
+}
+
+#[test]
 fn an_own_record_counts_like_any_other_while_nobody_knows_this_computer() {
     let (_, state) = full_for_others().remove(0);
     let module = module();
@@ -588,6 +684,34 @@ fn a_restored_state_without_the_genuine_container_of_an_unchecked_record_pauses(
     backwards.deliver(&genuine);
     backwards.deliver(&forged(&genuine));
     assert_eq!(backwards.state.mark(), both);
+}
+
+#[test]
+fn a_restored_state_with_a_forged_container_in_place_of_the_genuine_one_pauses() {
+    let genuine = removal(10, vec![whole_grant(1)], NOW);
+    let mut module = Module::new();
+    module.deliver(&GrantSpec::new(1, vec![folder("/work")]).sign());
+    let keys = module.keys.take();
+    module.deliver(&forged(&genuine));
+    let backup = module.state.clone();
+    // The forged one goes when the keys are there, and the genuine one comes without them.
+    module.keys = keys.clone();
+    module.recheck();
+    assert_eq!(module.state.usage().unverified.records, 0);
+    module.keys = None;
+    module.deliver(&genuine);
+    module.restart();
+    assert!(!module.guard.paused(&module.state, &module.env()));
+
+    // Both states hold one unchecked container of the same record. Only its bytes differ, and
+    // only one of the two takes the permission away once the keys are back.
+    assert_eq!(module.state.usage().unverified, backup.usage().unverified);
+    module.state = backup;
+    module.restart();
+    assert!(module.guard.paused(&module.state, &module.env()));
+    module.keys = keys;
+    module.recheck();
+    assert!(module.allowed()[0].ends_with(" (paused)"));
 }
 
 #[test]
