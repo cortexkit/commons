@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.10.9
+
+- `route.head_choices` can say why a list of models is empty: the program hasn't
+  sent its list yet (`list_pending`), no saved login works with it
+  (`no_login_fits`), or the settings leave no model (`switched_off`).
+
 ## 0.10.8
 
 - The contract says what `mode: "renew"` answers: the pin's own account and

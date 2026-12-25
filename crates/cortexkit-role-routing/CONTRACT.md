@@ -2412,7 +2412,7 @@ Example request and alternative responses:
 | Body | Members |
 |---|---|
 | Request (`HeadChoicesRequest`) | `{runner_module, harness?}` |
-| Answer (`HeadChoicesAnswer`) | `{catalog_version, runner_module, models: [{provider, model, variants, default_variant?, service_tiers, pin_only?, billing?}]}` |
+| Answer (`HeadChoicesAnswer`) | `{catalog_version, runner_module, models: [{provider, model, variants, default_variant?, service_tiers, pin_only?, billing?}], empty?: {reason}}` |
 
 - [pinned] Any caller may ask. Malformed params are `invalid_request {field}`;
   unknown runners and runners declaring `starts_sessions: false` get empty
@@ -2442,6 +2442,19 @@ Example request and alternative responses:
   another value is malformed. Billing is checked when decoding the answer
   before `check_head_choices`; unknown answer members remain tolerated.
   Both optional members are omitted when not set; no new group is required.
+- [pinned] `empty: {reason}` may say why `models` is empty, so that an app can tell its
+  person what helps. It never stands beside a model (`check_head_choices`). The reasons:
+
+  | `reason` | Means | What helps |
+  |---|---|---|
+  | `list_pending` | The program is known, but hasn't said yet which models it can run. | Asking again |
+  | `no_login_fits` | The program is ready, and no saved login works with it. | Another sign-in or key |
+  | `switched_off` | A saved login would work, but the settings leave no model for chats. | The routing settings |
+
+  `list_pending` promises that a later answer differs. A router therefore doesn't give
+  it for a program that is ready and still has sent no list after several minutes; it
+  leaves the member out. Absent means that the router doesn't say why. A reader treats
+  a reason that it doesn't know as absent. No new group is required.
 
 ### 11.6 `route.consumer_models` — group `consumer_models`
 

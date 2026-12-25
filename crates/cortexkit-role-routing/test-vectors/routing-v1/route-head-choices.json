@@ -227,6 +227,55 @@
         "runner_module": "runner-one",
         "models": []
       }
+    },
+    {
+      "name": "empty_list_pending",
+      "answer": {
+        "catalog_version": "catalog-1",
+        "runner_module": "runner-one",
+        "models": [],
+        "empty": {"reason": "list_pending"}
+      }
+    },
+    {
+      "name": "empty_no_login_fits",
+      "answer": {
+        "catalog_version": "catalog-1",
+        "runner_module": "runner-one",
+        "models": [],
+        "empty": {"reason": "no_login_fits"}
+      }
+    },
+    {
+      "name": "empty_switched_off",
+      "answer": {
+        "catalog_version": "catalog-1",
+        "runner_module": "runner-one",
+        "models": [],
+        "empty": {"reason": "switched_off"}
+      }
+    }
+  ],
+  "read_as_without_empty": [
+    {
+      "name": "empty_reason_from_a_later_version",
+      "answer": {
+        "catalog_version": "catalog-1",
+        "runner_module": "runner-one",
+        "models": [],
+        "empty": {"reason": "from_a_later_version"}
+      }
+    }
+  ],
+  "refused_by_check": [
+    {
+      "name": "empty_beside_a_model",
+      "answer": {
+        "catalog_version": "catalog-1",
+        "runner_module": "runner-one",
+        "models": [{"provider": "example-provider", "model": "model-a", "variants": [], "service_tiers": []}],
+        "empty": {"reason": "no_login_fits"}
+      }
     }
   ],
   "invalid_answers": [
