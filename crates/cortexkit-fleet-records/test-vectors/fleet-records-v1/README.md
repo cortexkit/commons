@@ -55,13 +55,13 @@ property names whose RFC 8785 UTF-16 order differs from UTF-8 order.
 
 ## One signature over a list of digests
 
-A device can sign 2 to 32 digests at once. Each grant still has a container of
+A device can sign 2 to 64 digests at once. Each grant still has a container of
 its own, with the whole list in the member `digests`. `list-vectors.json` has
 the same document root as `vectors.json` (`fleet_id`, `machine_id`, `now_ms`,
 `registered_at_ms`, `keys`, `result_binding`) and three lists of cases. Names end in `_p256` or
 `_rsa` for the device key that signed.
 
-- `lists`: valid signed lists: two grants, 32 grants, and one grant beside a
+- `lists`: valid signed lists: two grants, 32 grants, 64 grants, and one grant beside a
   document that isn't a fleet record. `signing_input` is the exact signed
   text, `digests` the ascending list in it, and `signature` the one signature.
   Each entry of `grants` has its own `container`, which must verify without
@@ -71,7 +71,7 @@ the same document root as `vectors.json` (`fleet_id`, `machine_id`, `now_ms`,
 - `wire`: containers with the same members and context overrides as `wire` in
   `vectors.json`. For a case with `pad_to_bytes`, append ASCII spaces to
   `container` until it has that many bytes, then pass it to the verifier. This
-  tests the size limit of 107,350 bytes and one byte more. The verified cases
+  tests the size limit of 109,910 bytes and one byte more. The verified cases
   include `digests`.
 - `verify_list`: inputs for the check of a document that isn't a fleet
   record: is `digest` in `digests`, does `public_key` have the signer's
@@ -82,7 +82,7 @@ What the refused cases ask of a verifier:
 
 | Case name starts with | Refusal | What to check |
 |---|---|---|
-| `list_null`, `list_empty`, `list_one_digest`, `list_33_digests` | `record_invalid` | The member is a list of 2 to 32 entries whenever it is present. Don't treat `null` or an empty list as an absent member. |
+| `list_null`, `list_empty`, `list_one_digest`, `list_65_digests` | `record_invalid` | The member is a list of 2 to 64 entries whenever it is present. Don't treat `null` or an empty list as an absent member. |
 | `list_not_ascending`, `list_digest_twice` | `record_invalid` | Each entry is greater than the one before it, compared as bytes. Don't sort a received list. |
 | `list_uppercase_digest`, `list_short_digest`, `list_digest_not_hex` | `record_invalid` | Each entry is exactly 64 lowercase hex characters. |
 | `list_on_revoke`, `list_on_setting`, `list_on_result` | `record_invalid` | Only a grant can have a list. Use the result verifier for the result. |

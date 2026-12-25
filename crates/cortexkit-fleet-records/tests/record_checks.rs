@@ -7,7 +7,7 @@ use cortexkit_fleet_records::{
     result::{self, ResultContext, ResultRecord, State},
     result_key, setting_subject_key, signing_input, verify, verify_list, Cancel, Computers,
     Context, Deny, DenyLift, DeviceKey, Grant, KeyBook, KeyError, Kind, LiftedDeny, Record,
-    Refusal, Revoke, Setting, SettingSubject, SignError, Signer, MAX_CONTAINER_BYTES,
+    Refusal, Revoke, Setting, SettingSubject, SignError, Signer, MAX_CONTAINER_BYTES, MAX_DIGESTS,
 };
 use ed25519_dalek::{Signer as _, SigningKey};
 use p256::ecdsa::{Signature as P256Signature, SigningKey as P256Key};
@@ -1013,8 +1013,9 @@ fn fleet_verify_bounds_container_signature_and_payload_depth() {
     let context = context(&book, &[Kind::Grant]);
 
     let mut envelope = sign_p256(grant.clone(), &signer, &key, Some(payload));
-    assert_eq!(MAX_CONTAINER_BYTES, 16 * 1024 + 87_382 + 1_024 + 2_560);
-    assert_eq!(MAX_CONTAINER_BYTES, 107_350);
+    assert_eq!(MAX_CONTAINER_BYTES, 16 * 1024 + 87_382 + 1_024 + 5_120);
+    assert_eq!(MAX_CONTAINER_BYTES, 109_910);
+    assert_eq!(MAX_DIGESTS, 64);
     envelope.resize(MAX_CONTAINER_BYTES, b' ');
     assert!(
         verify(&envelope, &context).is_ok(),
@@ -1164,7 +1165,7 @@ fn fleet_verify_result_requires_all_bindings_and_digest_breaks_ties() {
 
 /// Every way in which a list that holds `own` can break the shape rules.
 fn malformed_lists(own: &str) -> Vec<Vec<String>> {
-    let many: Vec<_> = (0..32).map(|i| format!("{i:064x}")).collect();
+    let many: Vec<_> = (0..MAX_DIGESTS).map(|i| format!("{i:064x}")).collect();
     let sorted = |mut digests: Vec<String>| {
         digests.sort();
         digests
@@ -1306,7 +1307,7 @@ fn fleet_verify_accepts_the_largest_list_container() {
     };
     let signer = device_signer(&id);
     let record = Record::Grant(grant);
-    let mut digests: Vec<_> = (0..31).map(|i| format!("{i:064x}")).collect();
+    let mut digests: Vec<_> = (1..MAX_DIGESTS).map(|i| format!("{i:064x}")).collect();
     digests.push(record.canonical_digest().unwrap());
     digests.sort();
     let signature: P256Signature = key.sign(&list_signing_input(&digests, &signer).unwrap());
