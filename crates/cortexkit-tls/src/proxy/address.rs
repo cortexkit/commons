@@ -1,7 +1,7 @@
 //! A proxy's address, as it stands in a variable or in the computer's settings.
 
 use std::fmt;
-use std::net::{Ipv4Addr, Ipv6Addr};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 
 use percent_encoding::{percent_decode_str, percent_encode, AsciiSet, CONTROLS};
 
@@ -78,6 +78,8 @@ pub enum ProxySource {
     Variables,
     /// The computer's network settings.
     System,
+    /// The app gave the setting with [`provide`](super::provide).
+    Provided,
 }
 
 /// The sign-in from a proxy's address, decoded.
@@ -135,6 +137,24 @@ impl Proxy {
             address: ProxyAddress::new(kind, without_brackets(host), port),
             credentials: None,
             source: ProxySource::System,
+        })
+    }
+
+    pub(super) fn from_provided(host: &str, port: u16) -> Option<Self> {
+        let bare = without_brackets(host);
+        if port == 0 || !is_host(bare) {
+            return None;
+        }
+        if bare != host && bare.parse::<Ipv6Addr>().is_err() {
+            return None;
+        }
+        if bare.parse::<IpAddr>().is_err() && !is_dns_name(bare) {
+            return None;
+        }
+        Some(Self {
+            address: ProxyAddress::new(ProxyKind::Http, bare, Some(port)),
+            credentials: None,
+            source: ProxySource::Provided,
         })
     }
 
@@ -309,6 +329,22 @@ pub(super) fn is_host(host: &str) -> bool {
         return host.parse::<Ipv4Addr>().is_ok();
     }
     is_name || host.parse::<Ipv6Addr>().is_ok()
+}
+
+/// Checks the DNS labels after `is_host` has ruled out URL syntax and addresses
+/// that look like IPv4 but aren't.
+fn is_dns_name(host: &str) -> bool {
+    let name = host.strip_suffix('.').unwrap_or(host);
+    name.len() <= 253
+        && name.split('.').all(|label| {
+            let bytes = label.as_bytes();
+            bytes.len() <= 63
+                && bytes.first().is_some_and(u8::is_ascii_alphanumeric)
+                && bytes.last().is_some_and(u8::is_ascii_alphanumeric)
+                && bytes
+                    .iter()
+                    .all(|b| b.is_ascii_alphanumeric() || *b == b'-')
+        })
 }
 
 /// Such a host is an IPv4 address and never a name, says the URL standard. Libraries

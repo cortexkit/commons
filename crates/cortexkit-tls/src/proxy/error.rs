@@ -112,6 +112,10 @@ pub enum ProxyErrorCode {
     TlsFailed,
     /// `invalid_target`: the server's name can't stand in a request to a proxy.
     InvalidTarget,
+    /// `setting_not_provided`: the Android app hasn't given its proxy setting yet.
+    SettingNotProvided,
+    /// `invalid_setting`: the host or port given to [`provide`](super::provide) is invalid.
+    InvalidSetting,
 }
 
 impl ProxyErrorCode {
@@ -127,6 +131,8 @@ impl ProxyErrorCode {
             Self::Unsupported => "proxy_unsupported",
             Self::TlsFailed => "proxy_tls_failed",
             Self::InvalidTarget => "invalid_target",
+            Self::SettingNotProvided => "setting_not_provided",
+            Self::InvalidSetting => "invalid_setting",
         }
     }
 }
@@ -135,9 +141,16 @@ impl ProxyError {
     #[cfg(feature = "tokio")]
     pub(super) fn direct(cause: io::Error) -> Self {
         Self {
-            code: ProxyErrorCode::ConnectionFailed,
-            status: None,
             cause: Some(cause),
+            ..Self::without_proxy(ProxyErrorCode::ConnectionFailed)
+        }
+    }
+
+    pub(super) fn without_proxy(code: ProxyErrorCode) -> Self {
+        Self {
+            code,
+            status: None,
+            cause: None,
             proxy: None,
             had_sign_in: false,
         }
@@ -194,11 +207,20 @@ impl ProxyError {
 impl fmt::Display for ProxyError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let Some((address, source)) = &self.proxy else {
-            return f.write_str("The server couldn't be reached.");
+            return f.write_str(match self.code {
+                ProxyErrorCode::SettingNotProvided => {
+                    "The app hasn't provided the proxy setting yet."
+                }
+                ProxyErrorCode::InvalidSetting => {
+                    "The app's proxy setting needs a valid host and a nonzero port."
+                }
+                _ => "The server couldn't be reached.",
+            });
         };
         let place = match source {
             ProxySource::Variables => "the environment variables",
             ProxySource::System => "the computer's network settings",
+            ProxySource::Provided => "the app",
         };
         write!(f, "The proxy {address} from {place} ")?;
         match self.code {
@@ -230,6 +252,9 @@ impl fmt::Display for ProxyError {
             }
             ProxyErrorCode::InvalidTarget => {
                 f.write_str("wasn't asked, because the server's name isn't valid.")
+            }
+            ProxyErrorCode::SettingNotProvided | ProxyErrorCode::InvalidSetting => {
+                unreachable!("a missing or invalid setting has no proxy address")
             }
         }
     }

@@ -11,7 +11,9 @@ use rustls::pki_types::{CertificateDer, TrustAnchor};
 use rustls::version::{TLS12, TLS13};
 use rustls::{CertificateError, ClientConfig, Error, RootCertStore};
 
-use crate::computer_list::{load_native, ComputerList, Loaded};
+#[cfg(not(target_os = "android"))]
+use crate::computer_list::load_native;
+use crate::computer_list::{ComputerList, Loaded};
 use crate::verifier::{built_in_certificates, built_in_roots, FallbackVerifier};
 
 #[path = "../tests/support/mod.rs"]
@@ -56,7 +58,7 @@ impl Process {
         };
         Self {
             public: Authority::new("Public Root"),
-            list: ComputerList::new(Box::new(loader), Box::new(clock), limit),
+            list: ComputerList::new(Some(Arc::new(loader)), Box::new(clock), limit),
             readings,
             passed,
             log,
@@ -527,6 +529,16 @@ fn all_roots_is_the_built_in_list_when_the_loader_hangs() {
     assert_eq!(process.list.with_built_in(&built_in), built_in);
 }
 
+#[test]
+fn without_a_native_loader_only_the_built_in_roots_count() {
+    let clock = || panic!("a list without a loader should not schedule a reading");
+    let list = ComputerList::new(None, Box::new(clock), NEVER_REACHED);
+    let built_in = built_in_certificates();
+    assert_eq!(list.with_built_in(&built_in), built_in);
+    assert!(list.newer_than(0).is_none());
+    assert!(!list.was_used());
+}
+
 fn as_anchors<'a>(
     certificates: impl IntoIterator<Item = &'a CertificateDer<'static>>,
 ) -> Vec<TrustAnchor<'static>> {
@@ -589,6 +601,7 @@ fn all_roots_has_every_built_in_authority_except_those_with_a_domain_limit() {
 /// Run it with `cargo test -p cortexkit-tls -- --ignored --nocapture`.
 #[test]
 #[ignore = "reads this computer's real list"]
+#[cfg(not(target_os = "android"))]
 fn this_computers_real_list() {
     let start = Instant::now();
     let loaded = load_native();

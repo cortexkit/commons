@@ -5,12 +5,14 @@
 //! on the computer's list. A program that knows only a built-in list refuses
 //! every such connection. This crate asks the built-in list first, and the
 //! computer's list only when the built-in one doesn't know the issuer.
+//! On Android only the built-in list counts: the system certificate list isn't read.
 //!
 //! [`client_config`] gives complete settings, [`verifier`] the check alone, and
 //! [`all_roots`] one list for libraries that take nothing else.
 //!
 //! [`proxy`] finds the proxy from the computer's network settings, for networks where
-//! nothing else leads to the internet.
+//! nothing else leads to the internet. On Android the app gives the setting with
+//! [`proxy::provide`].
 //!
 //! [`fault`] says whose fault a failed connection was: the certificate's or the proxy's.
 //!
@@ -60,7 +62,7 @@ pub fn client_config(provider: Arc<CryptoProvider>) -> Result<ClientConfig, rust
 ///
 /// The check is synchronous, as rustls demands. The first certificate that the
 /// built-in list doesn't know can hold the calling thread for up to 3 seconds
-/// while the computer's list is being read.
+/// while the computer's list is being read. On Android there is no second look.
 ///
 /// # Errors
 ///
@@ -73,7 +75,8 @@ pub fn verifier(
 }
 
 /// Both lists as one, for libraries that only take a list, such as ureq. Reads the
-/// computer's list now, within the same limit. Without an answer it is the built-in list.
+/// computer's list now, within the same limit. Without an answer or on Android,
+/// it is the built-in list.
 ///
 /// A built-in authority that may sign for some domains only is left out, because a
 /// certificate can't carry that limit. If the computer's list has it, it's there.
@@ -87,6 +90,7 @@ pub fn all_roots() -> Vec<CertificateDer<'static>> {
 }
 
 /// Whether a connection of this process was accepted only because of the computer's list.
+/// Always false on Android.
 pub fn used_computer_list() -> bool {
     ComputerList::of_process().was_used()
 }

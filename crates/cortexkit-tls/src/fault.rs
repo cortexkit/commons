@@ -91,7 +91,9 @@ fn fault_of(error: &(dyn Error + 'static)) -> Option<Fault> {
             ProxyErrorCode::ConnectionFailed
             | ProxyErrorCode::MalformedAnswer
             | ProxyErrorCode::Unsupported
-            | ProxyErrorCode::InvalidTarget => Fault::Other,
+            | ProxyErrorCode::InvalidTarget
+            | ProxyErrorCode::SettingNotProvided
+            | ProxyErrorCode::InvalidSetting => Fault::Other,
         });
     }
     if let Some(rustls::Error::InvalidCertificate(error)) = error.downcast_ref() {
