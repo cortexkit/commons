@@ -8,6 +8,7 @@
   - A `ref` that was given once never changes. The only change the kit accepts in a final receipt is that a send with a `call_key` gains its missing `ref`.
 - Checked for steers in `steer_without_run_ops_reports_state_and_step`, `guaranteed_steer_never_pending_or_unknown`, `resend_steer_delivered_stable`, `steer_list_receipt_waits_for_step`, `delivery_order_steer_receipt_durable_across_restart`, `send_status_answers_as_a_resend_after_restart`, `send_promote_active_next_step` and `message_senders_rows_name_their_sender`.
 - Checked for sends with a tool result, on a runner that declares `notices`, in `delivery_order_first_possible_mode`, `delivery_order_result_before_staging`, `notices_no_transcript_entry` and `cleared_ride_confirmed_route`.
+- `tool_result_hooks_first_program_data` installs the hook before it takes the plan from `output_refs_fields`. A runner that names its hooks in that plan failed the case, because the hook was never called.
 - No new case name, capability or hook: an adapter compiles unchanged.
 
 ## 0.19.76

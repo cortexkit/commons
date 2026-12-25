@@ -801,10 +801,11 @@ async fn immediate<S: LlmRunnerSubject<Route: RunnerRoute>>(
 ) -> Check<Result<Seen<S::Route>, Ending>> {
     let tool = scripted_call(case, reply);
     let mut session = case.open(label, script(case, &tool)).await?;
-    let fields = fields(&session.name)?;
     if let Some(ending) = install(case, &session.name, hooks).await? {
         return Ok(Err(ending));
     }
+    // After the hooks, because a runner may name them in the plan that it gives here.
+    let fields = fields(&session.name)?;
     if let Some(ending) = script_reply(case, &session.name, &tool, reply).await {
         return Ok(Err(ending));
     }

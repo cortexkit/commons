@@ -8803,6 +8803,7 @@ impl LlmRunnerSubject for FakeSubject {
         self.release_tool_call(arguments).await
     }
     fn output_refs_fields(&self, session: &str) -> Result<Map<String, Value>, HarnessError> {
+        self.world().post_tool_hooks.plan_is_given(session);
         let mut fields = self.send_fields(session, true);
         fields["plan"]["tool_items"] = json!([{"provider":TOOL_MODULE,"output_refs":true}]);
         if !self.without_compaction_item {

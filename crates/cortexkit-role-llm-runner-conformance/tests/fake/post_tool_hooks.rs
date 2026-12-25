@@ -74,6 +74,8 @@ pub(super) struct State {
     fault: Option<(HookFault, &'static str)>,
     keeps_program_data: bool,
     hooks: Mutex<BTreeMap<String, Vec<ScriptedPostToolHook>>>,
+    /// Sessions whose plan with saved outputs the suite has taken already.
+    planned: Mutex<BTreeSet<String>>,
     waiting: Mutex<Vec<Passing>>,
     /// Whether the provider keeps its reply to a call, by the arguments.
     custody: Mutex<BTreeMap<String, bool>>,
@@ -85,6 +87,7 @@ impl State {
             fault,
             keeps_program_data,
             hooks: Mutex::default(),
+            planned: Mutex::default(),
             waiting: Mutex::default(),
             custody: Mutex::default(),
         }
@@ -94,6 +97,10 @@ impl State {
     fn breaks(&self, session: &str, fault: HookFault) -> bool {
         self.fault
             .is_some_and(|(broken, case)| broken == fault && session.contains(&format!("_{case}-")))
+    }
+
+    pub(super) fn plan_is_given(&self, session: &str) {
+        self.planned.lock().unwrap().insert(session.into());
     }
 
     fn of(&self, session: &str) -> Vec<ScriptedPostToolHook> {
@@ -399,8 +406,12 @@ impl FakeSubject {
             .contains(&Capability::ToolResultHooksFirst);
         if declared {
             let world = self.world();
-            let mut installed = world.post_tool_hooks.hooks.lock().unwrap();
-            installed.insert(session.into(), hooks.to_vec());
+            let state = &world.post_tool_hooks;
+            // The hooks are part of a session's plan. A plan given before has none.
+            if !state.planned.lock().unwrap().contains(session) {
+                let mut installed = state.hooks.lock().unwrap();
+                installed.insert(session.into(), hooks.to_vec());
+            }
         }
         declared
     }
