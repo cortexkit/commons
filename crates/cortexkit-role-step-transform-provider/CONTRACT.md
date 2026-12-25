@@ -84,9 +84,12 @@ codes come from that role's crate so their spellings cannot drift.
   as `transcript_reads` for a provider that reads history beyond what its
   hooks see. A list of strings, omitted when empty.
 - [pinned] The plan composer checks `runner_groups` against the runner
-  groups the runner advertises when it composes the session. An unmet group fails the launch, and the failure names each
-  unmet group (`unmet_runner_groups`). Runner requirements are carried
-  nowhere else.
+  groups the runner advertises when it composes the session. An unmet group
+  keeps the provider out of the plan. When the session depends on the
+  provider, because its persona requires it or the person allowed it to hold
+  messages back, the launch fails instead, and the failure names each unmet
+  group (`unmet_runner_groups`). The composer logs a provider that it leaves
+  out, with the groups. Runner requirements are carried nowhere else.
 
 ## 3. Hooks
 
@@ -444,7 +447,8 @@ the session and freezes that plan for use.
   gives no authority. The member is absent, never `null`, when the caller
   doesn't send it. A runner that sends it on every hook declares the group
   `hook_plan_id`; a provider that can't work without it lists
-  that group in `runner_groups` (§2), and the launch then fails naming it.
+  that group in `runner_groups` (§2) and is then in no plan for a runner
+  without it.
 - [pinned] Optional `subject_mid` (stable message id, string) and
   `subject_ordinal` (`u64`) come together or not at all. Optional `message`
   is the whole new message in the runner's own schema and requires both.

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.6.1
+
+- Contract text (§2, §3): a runner group that the runner doesn't have keeps the
+  provider out of the plan. Only a session that depends on the provider fails
+  to launch, and the failure names each group. Before, the text said that every
+  launch fails, so one new module could have stopped every chat.
+
 ## 0.6.0
 
 - `post_tool` sees a tool's whole text, before the runner cuts it to the

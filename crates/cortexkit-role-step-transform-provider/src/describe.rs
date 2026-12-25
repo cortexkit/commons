@@ -45,8 +45,9 @@ pub struct RoleDescribe {
     /// runner, for example `transcript_reads` for a provider that reads
     /// history beyond what its hooks see. The plan composer checks them
     /// against the groups the runner advertises in its `role.describe` when
-    /// it composes the session, and an unmet group fails the launch, named
-    /// ([`RoleDescribe::unmet_runner_groups`]).
+    /// it composes the session. A provider with an unmet group
+    /// ([`RoleDescribe::unmet_runner_groups`]) isn't in the plan, and a
+    /// session that depends on it doesn't launch.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub runner_groups: Vec<String>,
 }
