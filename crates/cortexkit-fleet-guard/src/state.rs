@@ -16,11 +16,14 @@ use crate::{
 /// The highest number that a stored [`State`] carries. A later version that has to remember
 /// something else raises it, and this version then refuses the state as a whole.
 ///
-/// A state has this number while it holds a deny or a lift. Otherwise it has the number 1 and
-/// the very form that versions before 0.3 write, so that a module can still go back to one.
-pub const STATE_FORMAT: u64 = 2;
-/// The number of a state without a deny or a lift.
-const FORMAT_WITHOUT_DENIES: u64 = 1;
+/// A state has this number only while it holds a proven grant that a device signed with its
+/// second key. Otherwise it has a smaller number and the very form that an older version writes,
+/// so that a module can still go back to one.
+pub const STATE_FORMAT: u64 = 3;
+/// The number of a state with a deny or a lift, the form of 0.3.0 and 0.3.1.
+const FORMAT_WITH_DENIES: u64 = 2;
+/// The number of a state without either, the form of the versions before 0.3.
+const FIRST_FORMAT: u64 = 1;
 
 /// The most verified grants a state takes in.
 pub const MAX_GRANTS: usize = 16_384;
@@ -59,7 +62,8 @@ pub(crate) enum Wait {
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub(crate) enum Phase {
     Unsettled(Wait),
-    /// A grant with a good signature that arrived in time, whose rows don't make sense yet.
+    /// A grant with a good signature that arrived in time, and that isn't accepted yet: its rows
+    /// don't make sense, or it was signed after a tap and that isn't enough here.
     Verified,
     /// A removal or a deny that counts, a lift whose signer is good now, or a grant whose rows
     /// made sense here at least once. Only from then on does a grant's `replaces` count, and it
@@ -108,8 +112,15 @@ pub(crate) struct Outcome {
 pub(crate) struct Entry {
     pub held: Arc<Held>,
     pub phase: Phase,
+    /// Whether the proven container of a grant has the signature of a device's second key, the
+    /// one that signs after a tap. Never set while no container is proven.
+    pub tapped: bool,
     /// Where the containers stand in the order of arrival. Several exist only while none of
     /// them is proven: a copy that turns out to be forged must not have displaced the real one.
+    ///
+    /// Beside a proven tapped one, which then is the first here, there can be others that
+    /// nobody could check yet. One of them may be the same grant after a check of the person,
+    /// and that must not get lost because the keys were away when it came.
     pub arrivals: Vec<u64>,
     /// The last answer that was taken over for reporting.
     pub answered: Option<Outcome>,
@@ -124,10 +135,12 @@ impl Entry {
         )
     }
 
-    /// Whether the signature still has to be looked at. For a lift that never ends: when its
+    /// Whether a signature still has to be looked at. For a lift that never ends: when its
     /// device turns out to have been removed before the lift's date, it stops counting.
     pub fn open(&self) -> bool {
-        matches!(self.phase, Phase::Unsettled(_)) || self.held.kind() == Kind::DenyLift
+        matches!(self.phase, Phase::Unsettled(_))
+            || self.held.kind() == Kind::DenyLift
+            || (self.tapped && self.arrivals.len() > 1)
     }
 }
 
@@ -283,7 +296,7 @@ impl State {
         Some(Mark(format!("{:x}", hash.finalize())))
     }
 
-    pub(crate) fn insert(&mut self, held: Held, phase: Phase, container: &str) {
+    pub(crate) fn insert(&mut self, held: Held, phase: Phase, tapped: bool, container: &str) {
         let id = held.id.clone();
         let arrival = self.arrive(&id, container);
         self.records.insert(
@@ -291,6 +304,7 @@ impl State {
             Entry {
                 held: held.into(),
                 phase,
+                tapped,
                 arrivals: vec![arrival],
                 answered: None,
             },
@@ -310,7 +324,8 @@ impl State {
         arrival
     }
 
-    /// Adds another copy of a record whose signature isn't checked yet.
+    /// Adds another copy of a record while its signature isn't checked yet, or beside a proven
+    /// tapped grant.
     pub(crate) fn add_copy(&mut self, id: &str, container: &str) {
         let Some(id) = self.records.get(id).map(|entry| entry.held.id.clone()) else {
             return;
@@ -339,23 +354,23 @@ impl State {
 
     /// Drops the grants that nobody has vouched for and whose delivery time has ended: even
     /// with the right key they couldn't count any more. Otherwise records of a signer who
-    /// never becomes known would fill the room of the unverified for good.
+    /// never becomes known would fill the room of the unverified for good. Of a proven grant, only
+    /// the unchecked containers beside it go.
     pub(crate) fn drop_unverifiable(&mut self, now_ms: u64) {
-        let late: Vec<_> = self
-            .records
-            .values()
-            .filter(|entry| {
-                !entry.phase.proven()
-                    && entry
-                        .held
-                        .grant()
-                        .is_some_and(|grant| now_ms > grant.deliver_until_ms)
-            })
-            .map(|entry| entry.held.id.clone())
-            .collect();
-        for id in late {
-            self.drop_record(&id);
-        }
+        let containers = &mut self.containers;
+        self.records.retain(|_, entry| {
+            let late = entry
+                .held
+                .grant()
+                .is_some_and(|grant| now_ms > grant.deliver_until_ms);
+            let proven = usize::from(entry.phase.proven());
+            if late && entry.arrivals.len() > proven {
+                for arrival in entry.arrivals.drain(proven..) {
+                    containers.remove(&arrival);
+                }
+            }
+            !entry.arrivals.is_empty()
+        });
     }
 
     /// How much of its room each part of this state has used up, whatever fleet the records
@@ -371,10 +386,13 @@ impl State {
             unverified: PartUsage::empty(MAX_UNVERIFIED, MAX_UNVERIFIED_BYTES),
         };
         for entry in self.records.values() {
-            let part = usage.part(entry.held.kind(), entry.phase.proven());
-            for arrival in &entry.arrivals {
+            for (index, arrival) in entry.arrivals.iter().enumerate() {
+                // What stands beside a proven container is unchecked.
+                let proven = entry.phase.proven() && index == 0;
                 if let Some(container) = self.containers.get(arrival) {
-                    part.add(container.text.len());
+                    usage
+                        .part(entry.held.kind(), proven)
+                        .add(container.text.len());
                 }
             }
         }
@@ -399,12 +417,14 @@ impl State {
 impl State {
     fn format(&self) -> u64 {
         let new = |held: &Held| matches!(held.kind(), Kind::Deny | Kind::DenyLift);
-        if self.records.values().any(|entry| new(&entry.held))
+        if self.records.values().any(|entry| entry.tapped) {
+            STATE_FORMAT
+        } else if self.records.values().any(|entry| new(&entry.held))
             || self.own.values().any(|own| new(&own.held))
         {
-            STATE_FORMAT
+            FORMAT_WITH_DENIES
         } else {
-            FORMAT_WITHOUT_DENIES
+            FIRST_FORMAT
         }
     }
 }
@@ -458,6 +478,8 @@ struct Stored {
 #[serde(deny_unknown_fields)]
 struct StoredEntry {
     phase: Phase,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    tapped: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     answered: Option<Outcome>,
     containers: Vec<StoredContainer>,
@@ -502,6 +524,7 @@ impl Serialize for State {
                 .values()
                 .map(|entry| StoredEntry {
                     phase: entry.phase.clone(),
+                    tapped: entry.tapped,
                     answered: entry.answered.clone(),
                     containers: entry
                         .arrivals
@@ -529,13 +552,13 @@ impl<'de> Deserialize<'de> for State {
         let value = serde_json::Value::deserialize(deserializer)?;
         match value.get("format") {
             Some(format)
-                if [FORMAT_WITHOUT_DENIES, STATE_FORMAT]
-                    .map(Some)
-                    .contains(&format.as_u64()) => {}
+                if format
+                    .as_u64()
+                    .is_some_and(|number| (FIRST_FORMAT..=STATE_FORMAT).contains(&number)) => {}
             Some(format) => {
                 return Err(D::Error::custom(format!(
                     "fleet guard state has format {format}, but this version reads only \
-                     {FORMAT_WITHOUT_DENIES} and {STATE_FORMAT}"
+                     {FIRST_FORMAT} to {STATE_FORMAT}"
                 )))
             }
             None => return Err(D::Error::custom("fleet guard state has no format number")),
@@ -566,9 +589,10 @@ impl Stored {
         for own in self.own_denies {
             state.restore_own(own, Kind::Deny)?;
         }
-        if self.format == FORMAT_WITHOUT_DENIES && state.format() != self.format {
+        let needed = state.format();
+        if needed > self.format {
             return Err(format!(
-                "format {} can't hold a deny or a lift",
+                "format {} can't hold what only format {needed} has",
                 self.format
             ));
         }
@@ -634,12 +658,16 @@ impl State {
         if !fits {
             return Err(format!("record {} has the phase of a grant", held.id));
         }
+        if entry.tapped && !(held.grant().is_some() && entry.phase.proven()) {
+            return Err(format!("record {} can't be a proven tapped grant", held.id));
+        }
         let id = held.id.clone();
         let known = self.records.insert(
             id.clone(),
             Entry {
                 held: held.into(),
                 phase: entry.phase,
+                tapped: entry.tapped,
                 arrivals,
                 answered: entry.answered,
             },

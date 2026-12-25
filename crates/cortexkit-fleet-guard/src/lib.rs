@@ -17,7 +17,7 @@ use serde::{ser::Error as _, Deserialize, Serialize, Serializer};
 pub use cingulate_grant;
 pub use cortexkit_fleet_records;
 pub use cortexkit_fleet_records::{result::State as AnswerState, Cancel};
-pub use env::Env;
+pub use env::{Env, Tap};
 pub use guard::{Guard, Review, Rules};
 pub use held::Grant;
 pub use prepare::{Draft, Forbid, Prepared, Scope};
@@ -221,7 +221,8 @@ pub struct Waiting {
     pub digest: String,
     /// What the grant would allow. Only a claim while `proven` is `false`.
     pub payload: GrantPayload,
-    /// Why it doesn't count: the reason from its [`Answer`].
+    /// Why it doesn't count: the reason from its [`Answer`]. Offer the
+    /// person to confirm the same permission with a check only if it's `needs_check`.
     pub reason: String,
     /// `false` means that nobody has checked the signature yet. What the payload says is then
     /// only the claim of whoever sent the container. Never show it as something that the

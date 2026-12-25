@@ -1,5 +1,19 @@
 use cortexkit_fleet_records::KeyBook;
 
+/// What this computer's own setting asks for before a permission counts that a person gave with
+/// a tap, so without a check of who it was.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+#[non_exhaustive]
+pub enum Tap {
+    /// A tap is enough for an everyday permission. Every other one still needs the check.
+    Allowed,
+    /// The person has to be checked for every permission.
+    NeedsCheck,
+    /// The setting can't be read now. Such a permission waits, and nobody is asked to confirm it.
+    #[default]
+    Unknown,
+}
+
 /// Everything that the guard needs to know about this moment. It reads no clock and asks
 /// nobody, so the same state and the same `Env` always give the same step.
 #[derive(Clone, Copy)]
@@ -16,6 +30,10 @@ pub struct Env<'a> {
     pub keys: Option<&'a dyn KeyBook>,
     /// Milliseconds since the Unix epoch.
     pub now_ms: u64,
+    /// Whether a tap is enough here. [`Self::new`] starts with [`Tap::Unknown`], so set it from
+    /// the computer's setting, read anew for each step, and call [`crate::Guard::recheck`] when
+    /// the setting changes. A stricter one takes nothing away that counts already.
+    pub tap: Tap,
 }
 
 impl<'a> Env<'a> {
@@ -30,6 +48,7 @@ impl<'a> Env<'a> {
             machine_id,
             keys,
             now_ms,
+            tap: Tap::Unknown,
         }
     }
 
