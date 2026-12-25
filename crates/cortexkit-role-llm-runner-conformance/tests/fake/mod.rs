@@ -84,7 +84,9 @@ mod history_intake;
 mod host_start;
 mod joined_sends;
 mod keep_warm;
+mod large;
 mod live_ids;
+mod log;
 mod media;
 mod message_senders;
 pub mod native_empty;
@@ -103,6 +105,7 @@ mod sealed_formats;
 mod send_identity;
 mod service_tier;
 mod session_change;
+mod shared;
 mod step_events;
 mod step_refs;
 pub use step_refs::StepRefFault;
@@ -118,6 +121,7 @@ use display::{
 pub use fork_answer::ForkDefect;
 pub use history::LineageDefect;
 pub use service_tier::ServiceTierDefect;
+use shared::Shared;
 pub use tool_routes::CallStepDefect;
 
 pub const TOOL_MODULE: &str = "fake.tools";
@@ -128,6 +132,10 @@ pub const SENDER_MODULE: &str = "fake.sender";
 const CEILING_WAIT_MS: u64 = 300_000;
 /// How far one `pause` moves the clock rewrite rides are timed by.
 const RIDE_TICK_MS: u64 = 50;
+/// The sessions of the two cases that compare what the runner published with
+/// what it had stored: a step's event, and a call's outcome. Every other case
+/// would only wait for the disk.
+const DURABLE_BEFORE_PUBLICATION: [&str; 2] = ["cf-step-events-", "cf-display-call-outcomes-"];
 pub const RETENTION_MAX: u64 = 4;
 const RETENTION_DELETE_MS: u64 = 100;
 // Self-tests neutralize this switch to prove their named failure assertions
@@ -1224,7 +1232,7 @@ impl World {
     /// Count receipt at the scripted provider before answering, holding or
     /// cutting off the call.
     fn dispatch_tool(&self, arguments: &Value) -> Result<Option<Value>, ScriptedToolOutcome> {
-        let key = arguments.to_string();
+        let key = large::encoded(arguments);
         *self
             .invocations
             .lock()
@@ -1401,9 +1409,9 @@ struct UserCommandRec {
 
 #[derive(Clone, Debug, Default)]
 struct Sess {
-    call_outcomes: BTreeMap<String, call_outcomes::Finish>,
-    pending_call_results: BTreeMap<String, Value>,
-    pre_delivery: BTreeMap<String, Value>,
+    call_outcomes: Shared<BTreeMap<String, call_outcomes::Finish>>,
+    pending_call_results: Shared<BTreeMap<String, Value>>,
+    pre_delivery: Shared<BTreeMap<String, Value>>,
     tag_read_requests: BTreeMap<String, tag_read::Snapshot>,
     opened_by_adopt: bool,
     frozen_opener: Option<String>,
@@ -1435,8 +1443,8 @@ struct Sess {
     plan_digest: Option<String>,
     /// Every answered `session.adopt`, by `send_id`: the request and the
     /// reply an exact repeat replays.
-    adopts: BTreeMap<String, (Value, Value)>,
-    host_starts: BTreeMap<String, (Value, Value)>,
+    adopts: Shared<BTreeMap<String, (Value, Value)>>,
+    host_starts: Shared<BTreeMap<String, (Value, Value)>>,
     /// The session's admitted tool set, from the first send's plan.
     tools: Vec<String>,
     routed_tool_item: Option<Value>,
@@ -1444,53 +1452,53 @@ struct Sess {
     /// the JCS bytes for JSON `null` when that send omitted structured output.
     session_structured_output_jcs: Option<Vec<u8>>,
     session_class: Option<String>,
-    messages: Vec<Msg>,
-    sends: BTreeMap<String, SendRec>,
-    runs: Vec<RunRec>,
-    calls: BTreeMap<String, CallRec>,
-    user_commands: BTreeMap<String, UserCommandRec>,
+    messages: Shared<Vec<Msg>>,
+    sends: Shared<BTreeMap<String, SendRec>>,
+    runs: Shared<Vec<RunRec>>,
+    calls: Shared<BTreeMap<String, CallRec>>,
+    user_commands: Shared<BTreeMap<String, UserCommandRec>>,
     /// The kind of every record, in order: the durable control events.
-    events: Vec<String>,
+    events: Shared<Vec<String>>,
     /// The session's name, which a marker's checkpoint key names.
     name: String,
     /// Messages, as they were written, that a recovery dropped or rewrote
     /// when it moved the session to a new lineage. Never read or resolved,
     /// except when `Defects::resolve_left_lineage_tags` is set.
-    left: Vec<Msg>,
+    left: Shared<Vec<Msg>>,
     /// The non-owner senders the session's admitted plan names.
     senders: Vec<order::PlanSender>,
     readers: Option<Vec<String>>,
     /// Accepted `delivery_order` sends, keyed by sender and `send_id`, and
     /// those keys in arrival order.
-    ordered: BTreeMap<String, Queued>,
-    promotions: BTreeMap<String, Value>,
-    queue: Vec<String>,
+    ordered: Shared<BTreeMap<String, Queued>>,
+    promotions: Shared<BTreeMap<String, Value>>,
+    queue: Shared<Vec<String>>,
     /// Host-side metadata changes made outside the role.
     host_meta: u64,
     /// The run waiting at the context ceiling, and the time its wait ends
     /// (milliseconds since the Unix epoch).
     ceiling_wait: Option<(String, u64)>,
     /// What the `session_change` group's records built.
-    change: session_change::ChangeState,
+    change: Shared<session_change::ChangeState>,
     /// The current lineage's first ordinal: the latest cut's first retained
     /// ordinal, or 0.
     first_ordinal: u64,
     /// Every cut still in the ancestry, oldest first.
-    cuts: Vec<history::CutRec>,
+    cuts: Shared<Vec<history::CutRec>>,
     /// The ordinal of `messages[0]`: above 0 only after seeding moved the
     /// history behind a cut into `archive`.
     base: u64,
     /// Seeded messages behind the latest cut, kept out of `messages` so a
     /// step never touches them; only `session.history` reads them.
-    archive: Arc<Vec<Msg>>,
+    archive: Shared<Vec<Msg>>,
     /// The history version: raised at every lineage change but a cut.
     history_version: u64,
     /// The typed live events each record maps onto, by the record's index
     /// in `events`.
-    live: Vec<(usize, Value)>,
+    live: Shared<Vec<(usize, Value)>>,
     /// Status bodies frozen at their durable record positions, not rebuilt
     /// from the current held-call state when a subscription replays them.
-    held_status_events: BTreeMap<usize, Map<String, Value>>,
+    held_status_events: Shared<BTreeMap<usize, Map<String, Value>>>,
     /// The session was admitted with a rich UI plan (`plan.system_texts`).
     rich_ui_plan: bool,
     /// The rich UI stamp the session's current plan carries, which each run
@@ -1509,10 +1517,21 @@ impl Sess {
 
     /// The message at `ordinal`.
     fn at_mut(&mut self, ordinal: u64) -> &mut Msg {
-        self.messages
-            .iter_mut()
-            .find(|m| m.ordinal == ordinal)
-            .expect("a pushed message is held")
+        // A message normally sits at its ordinal's distance from the base; a
+        // rewind can leave a gap or repeat an ordinal, and then the first
+        // message with it counts.
+        let slot = ordinal.saturating_sub(self.base) as usize;
+        let expected = self
+            .messages
+            .get(slot)
+            .is_some_and(|m| m.ordinal == ordinal)
+            && (slot == 0 || self.messages[slot - 1].ordinal < ordinal);
+        let at = if expected {
+            Some(slot)
+        } else {
+            self.messages.iter().position(|m| m.ordinal == ordinal)
+        };
+        &mut self.messages[at.expect("a pushed message is held")]
     }
 
     fn push(&mut self, body: Value, run_id: &str, calls: Vec<String>) -> u64 {
@@ -1786,12 +1805,9 @@ impl Module {
         }
         // The fake really removes the session's disk records as well as its
         // replay projection, retaining a content-free tombstone and completion.
-        let text = std::fs::read_to_string(&self.log).unwrap_or_default();
-        let mut kept: Vec<Value> = text
-            .lines()
-            .map(|line| serde_json::from_str(line).unwrap())
-            .filter(|r: &Value| r["session"] != json!(session) || r["kind"] == json!("tombstone"))
-            .collect();
+        log::remove(&self.log, |header| {
+            header.session == session && header.kind != "tombstone"
+        });
         let mut record = json!({"kind":"deleted", "session":session, "at":self.world.now()});
         if self.world.retention_defect == RetentionDefect::PromptLeak {
             record["leaked"] = json!(state
@@ -1807,11 +1823,7 @@ impl Module {
                 .find(|m| m.body["role"] == "tool")
                 .map(|m| m.body.clone()));
         }
-        kept.push(record.clone());
-        let mut file = std::fs::File::create(&self.log).unwrap();
-        for value in kept {
-            writeln!(file, "{value}").unwrap();
-        }
+        log::append(&self.log, &record, false);
         self.apply(&record);
     }
 
@@ -1830,11 +1842,9 @@ impl Module {
     }
 
     fn listing(&self, session: &str) -> Reply {
-        let records: Vec<Value> = std::fs::read_to_string(&self.log)
-            .unwrap_or_default()
-            .lines()
-            .map(|line| serde_json::from_str(line).unwrap())
-            .filter(|r: &Value| r["session"] == json!(session))
+        let records: Vec<Value> = log::records_of(&self.log, session)
+            .iter()
+            .map(|(_, line)| serde_json::from_str(line).unwrap())
             .collect();
         respond(
             json!({"leaked":records.iter().filter_map(|r| r.get("leaked")).collect::<Vec<_>>()}),
@@ -1862,7 +1872,7 @@ impl Module {
             replayed: AtomicBool::new(false),
         });
         let mut last_point = "";
-        if let Ok(text) = std::fs::read_to_string(&module.log) {
+        if let Ok(text) = log::all_records(&module.log) {
             module
                 .replayed
                 .store(!text.trim().is_empty(), Ordering::SeqCst);
@@ -2011,10 +2021,11 @@ impl Module {
 
     /// Append one record to the log, then apply it. A kill armed for the
     /// record's point takes effect right after the record is written: nothing
-    /// later is written or done. Outside the step-event fixture the fake never
-    /// syncs: its kills only stop process state and replay uses the same OS.
-    /// The step-event fixture syncs to observe publication against a real
-    /// durability point. A real runner must sync before it replies.
+    /// later is written or done. Apart from two fixtures the fake never syncs:
+    /// its kills only stop process state and replay uses the same OS.
+    /// In the sessions of [`DURABLE_BEFORE_PUBLICATION`] it does sync, to
+    /// observe publication against a real durability point. A real runner
+    /// must sync before it replies.
     fn commit(&self, session: &str, mut record: Value) -> Result<(), Killed> {
         let hooked = record["hooked"] == json!(true);
         if record["kind"] == "result" && self.world.cuts_results && !hooked {
@@ -2093,16 +2104,10 @@ impl Module {
         }
         step_events::prepare(self, session, &mut record)?;
         step_events::publish(self, session, &record, false);
-        let mut file = OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(&self.log)
-            .expect("fake log opens");
-        writeln!(file, "{record}").expect("fake log writes");
-        if self.world.serves(groups::STEP_EVENTS) || record["call_outcomes"] == true {
-            file.sync_all()
-                .expect("fixture reaches durability before publishing its event");
-        }
+        let sync = DURABLE_BEFORE_PUBLICATION
+            .iter()
+            .any(|label| session.starts_with(label));
+        log::append(&self.log, &record, sync);
         step_events::publish(self, session, &record, true);
         let point = point_of(record["kind"].as_str().unwrap_or_default());
         if !point.is_empty() && self.kill_hook.lock().unwrap().as_deref() == Some(point) {
@@ -3069,7 +3074,7 @@ impl Module {
                     .denied
                     .lock()
                     .unwrap()
-                    .contains(&call.arguments.to_string())
+                    .contains(&large::encoded(&call.arguments))
                 {
                     // A hook refused the call: its denied result, with no
                     // dispatch intent and nothing sent to the provider.
@@ -3099,7 +3104,7 @@ impl Module {
                         .dispatched_pins
                         .lock()
                         .unwrap()
-                        .insert(call.arguments.to_string(), Some(pin));
+                        .insert(large::encoded(&call.arguments), Some(pin));
                 }
                 self.commit(session, intent)?;
                 if self.world.held_first_reply(&call.arguments, key) {
@@ -5802,7 +5807,7 @@ impl Module {
             .unwrap_or(DEFAULT_MAX_BYTES)
             .min(MAXIMUM_MAX_BYTES) as usize;
         let size = |m: &Msg| {
-            m.body.to_string().len()
+            large::encoded_len(&m.body)
                 + self
                     .served_display_reasoning(session, m, request.include_display_facts, cap)
                     .iter()
@@ -6993,7 +6998,7 @@ impl Module {
                                             && part["arguments"] == call.arguments))
                             })
                             .and_then(|part| part.get("result"))
-                            .map(|result| (message.ordinal, result.to_string().len()))
+                            .map(|result| (message.ordinal, large::encoded_len(result)))
                     } else {
                         sess.messages
                             .iter()
@@ -7004,7 +7009,7 @@ impl Module {
                                             && m.run_id == call.run_id
                                             && m.body["tool_call_id"] == json!(call.tool_call_id)))
                             })
-                            .map(|stored| (stored.ordinal, stored.body.to_string().len()))
+                            .map(|stored| (stored.ordinal, large::encoded_len(&stored.body)))
                     };
                     if let Some((ordinal, bytes)) = stored {
                         listed = listed
@@ -8692,20 +8697,7 @@ impl LlmRunnerSubject for FakeSubject {
             let sess = module.sessions.lock().unwrap()[session].clone();
             // The fake shares one file across keys, so replace only this key's
             // records; replay must see a new log, not an old log plus a new ID.
-            let original = std::fs::read_to_string(&module.log)
-                .map_err(|e| HarnessError::new(e.to_string()))?;
-            let kept: Vec<&str> = original
-                .lines()
-                .filter(|line| {
-                    let record: Value = serde_json::from_str(line).unwrap();
-                    record["session"] != json!(session)
-                })
-                .collect();
-            let mut remaining = kept.join("\n");
-            if !remaining.is_empty() {
-                remaining.push('\n');
-            }
-            std::fs::write(&module.log, remaining).map_err(|e| HarnessError::new(e.to_string()))?;
+            log::remove(&module.log, |header| header.session == session);
             module.sessions.lock().unwrap().remove(session);
             let mut start = json!({"kind":"start", "owner":sess.owner,
                 "lineage":format!("recreated-{}", new_incarnation()), "tools":[]});
@@ -8954,9 +8946,8 @@ impl LlmRunnerSubject for FakeSubject {
     }
 
     fn attachment_tool_result(&self, png: &[u8]) -> Option<Value> {
-        use base64::{engine::general_purpose::STANDARD, Engine};
         Some(
-            json!({"type":"tool_result","tool_use_id":"attachment-tool-media","content":[{"type":"text","text":"before-media"},{"type":"image","source":{"type":"base64","media_type":"image/png","data":STANDARD.encode(png)}},{"type":"text","text":"after-media"}]}),
+            json!({"type":"tool_result","tool_use_id":"attachment-tool-media","content":[{"type":"text","text":"before-media"},{"type":"image","source":{"type":"base64","media_type":"image/png","data":large::base64(png)}},{"type":"text","text":"after-media"}]}),
         )
     }
 
@@ -8987,11 +8978,10 @@ impl LlmRunnerSubject for FakeSubject {
     }
 
     fn media_tool_result(&self, bytes: &[u8], nested: bool, scenario: &str) -> Option<Value> {
-        use base64::{engine::general_purpose::STANDARD, Engine};
         if !self.descriptor_fixtures || self.descriptor_case.is_some_and(|case| case != scenario) {
             return None;
         }
-        let image = json!({"type":"image","source":{"type":"base64","media_type":"image/png","data":STANDARD.encode(bytes)}});
+        let image = json!({"type":"image","source":{"type":"base64","media_type":"image/png","data":large::base64(bytes)}});
         Some(
             if nested
                 && matches!(
@@ -9311,11 +9301,9 @@ impl LlmRunnerSubject for FakeSubject {
         handle: &FakeHandle,
         _session: &str,
     ) -> Result<Vec<u8>, HarnessError> {
-        match std::fs::read(&handle.0.log) {
-            Ok(bytes) => Ok(bytes),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
-            Err(error) => Err(HarnessError::new(error.to_string())),
-        }
+        log::all_records(&handle.0.log)
+            .map(String::into_bytes)
+            .map_err(|error| HarnessError::new(error.to_string()))
     }
 
     fn upfront_plan_fields(
@@ -9729,7 +9717,7 @@ impl LlmRunnerSubject for FakeSubject {
             .invocations
             .lock()
             .unwrap()
-            .get(&arguments.to_string())
+            .get(&large::encoded(arguments))
             .copied()
             .unwrap_or(0)
     }
@@ -9765,7 +9753,7 @@ impl LlmRunnerSubject for FakeSubject {
             .tool_outcomes
             .lock()
             .unwrap()
-            .insert(arguments.to_string(), outcome);
+            .insert(large::encoded(arguments), outcome);
         Ok(())
     }
 
@@ -9777,7 +9765,7 @@ impl LlmRunnerSubject for FakeSubject {
             .dispatched_pins
             .lock()
             .unwrap()
-            .get(&arguments.to_string())
+            .get(&large::encoded(arguments))
             .cloned()
             .ok_or_else(|| HarnessError::new("the scripted provider never received that call"))
     }
@@ -9803,7 +9791,7 @@ impl LlmRunnerSubject for FakeSubject {
             .denied
             .lock()
             .unwrap()
-            .insert(arguments.to_string());
+            .insert(large::encoded(arguments));
         Ok(true)
     }
 
@@ -9912,7 +9900,7 @@ impl LlmRunnerSubject for FakeSubject {
                 .held
                 .lock()
                 .unwrap()
-                .contains(&arguments.to_string())
+                .contains(&large::encoded(arguments))
             {
                 return Ok(());
             }
@@ -10092,7 +10080,7 @@ impl LlmRunnerSubject for FakeSubject {
 
     async fn release_tool_call(&self, arguments: &Value) -> Result<(), HarnessError> {
         let world = self.world();
-        let key = arguments.to_string();
+        let key = large::encoded(arguments);
         if !world.held.lock().unwrap().remove(&key) {
             return Err(HarnessError::new("the call is not held"));
         }
@@ -10118,14 +10106,9 @@ impl LlmRunnerSubject for FakeSubject {
             .sweep(session)
             .map_err(|Killed| HarnessError::new("killed during deletion inspection"))?;
         let state = handle.0.sessions.lock().unwrap().get(session).cloned();
-        let disk = std::fs::read_to_string(&handle.0.log).unwrap_or_default();
-        let content_records = disk
-            .lines()
-            .map(|line| serde_json::from_str::<Value>(line).unwrap())
-            .any(|r| {
-                r["session"] == json!(session)
-                    && !matches!(r["kind"].as_str(), Some("tombstone" | "deleted"))
-            });
+        let content_records = log::records_of(&handle.0.log, session)
+            .iter()
+            .any(|(header, _)| !matches!(header.kind.as_str(), "tombstone" | "deleted"));
         Ok(
             state.is_some_and(|s| s.deleted && s.messages.is_empty() && s.calls.is_empty())
                 && !content_records,

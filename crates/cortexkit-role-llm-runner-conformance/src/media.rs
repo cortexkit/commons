@@ -19,7 +19,10 @@ use cortexkit_role_llm_runner::{
     send::SendReply,
 };
 use serde_json::{json, Value};
-use std::collections::{BTreeMap, BTreeSet};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::OnceLock,
+};
 
 pub(crate) mod gemini_steps;
 mod tool_media;
@@ -91,16 +94,15 @@ pub(crate) fn padded_png(total: usize) -> Vec<u8> {
     let png = png_1x1();
     let iend = png.len() - CHUNK_OVERHEAD;
     let length = total - png.len() - CHUNK_OVERHEAD;
-    let mut chunk = Vec::with_capacity(length + CHUNK_OVERHEAD);
-    chunk.extend_from_slice(
+    let mut chunk = vec![0; length + CHUNK_OVERHEAD];
+    chunk[..4].copy_from_slice(
         &u32::try_from(length)
             .expect("padding fits a chunk")
             .to_be_bytes(),
     );
-    chunk.extend_from_slice(PADDING_CHUNK);
-    chunk.resize(chunk.len() + length, 0);
-    let crc = crc32(&chunk[4..]);
-    chunk.extend_from_slice(&crc.to_be_bytes());
+    chunk[4..8].copy_from_slice(PADDING_CHUNK);
+    let crc = crc32(&chunk[4..8 + length]);
+    chunk[8 + length..].copy_from_slice(&crc.to_be_bytes());
     let mut image = png[..iend].to_vec();
     image.extend_from_slice(&chunk);
     image.extend_from_slice(&png[iend..]);
@@ -109,20 +111,41 @@ pub(crate) fn padded_png(total: usize) -> Vec<u8> {
 
 /// CRC-32 as PNG chunks carry it (ISO 3309: reflected polynomial
 /// 0xEDB88320, initial and final XOR 0xFFFFFFFF), over a chunk's type and
-/// data.
+/// data. Byte by byte from [`CRC_TABLE`], since the padded images hold
+/// megabytes.
 fn crc32(bytes: &[u8]) -> u32 {
     let mut crc = u32::MAX;
     for byte in bytes {
-        crc ^= u32::from(*byte);
-        for _ in 0..8 {
+        crc = (crc >> 8) ^ CRC_TABLE[usize::from(crc as u8 ^ byte)];
+    }
+    !crc
+}
+
+/// What eight single-bit steps of the CRC make of each low byte.
+static CRC_TABLE: [u32; 256] = {
+    let mut table = [0; 256];
+    let mut byte = 0;
+    while byte < 256 {
+        let mut crc = byte as u32;
+        let mut bit = 0;
+        while bit < 8 {
             crc = if crc & 1 == 1 {
                 (crc >> 1) ^ 0xEDB8_8320
             } else {
                 crc >> 1
             };
+            bit += 1;
         }
+        table[byte] = crc;
+        byte += 1;
     }
-    !crc
+    table
+};
+
+/// The frame-budget case's image, made once per process.
+fn frame_image() -> &'static [u8] {
+    static IMAGE: OnceLock<Vec<u8>> = OnceLock::new();
+    IMAGE.get_or_init(|| padded_png(FRAME_IMAGE_BYTES))
 }
 
 /// Model text and tool-provider payloads scripted by a media case. The run and
@@ -150,7 +173,7 @@ fn fixture(name: &str) -> Fixture {
     let frame = name == "media_descriptors_frame_budget";
     let pairing = name == "media_descriptors_pairing";
     let image = if frame {
-        padded_png(FRAME_IMAGE_BYTES)
+        frame_image().to_vec()
     } else {
         png_1x1()
     };

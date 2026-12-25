@@ -2,12 +2,8 @@
 //! Its upload journal survives a simulated restart; open data deliberately does
 //! not, so status can distinguish a lost upload from a new empty one.
 use super::*;
-use base64::{engine::general_purpose::STANDARD, Engine};
-use cortexkit_role_llm_runner::{
-    attachments as wire,
-    content_digest::{content_digest, sha256_hex},
-    read::MediaMode,
-};
+use cortexkit_role_llm_runner::{attachments as wire, read::MediaMode};
+use large::sha256_hex;
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -188,7 +184,7 @@ pub fn handle(
         let mut reply = wire::MediaReadReply::new(bytes.len() as u64, mime);
         if request.length > 0 {
             let end = (request.offset + request.length).min(bytes.len() as u64) as usize;
-            reply = reply.with_data(STANDARD.encode(&bytes[request.offset as usize..end]));
+            reply = reply.with_data(large::base64(&bytes[request.offset as usize..end]));
         }
         return respond(reply);
     }
@@ -255,9 +251,9 @@ pub fn handle(
         if upload.state != "open" {
             return invalid("upload_id");
         }
-        let bytes = match STANDARD.decode(&request.data) {
-            Ok(bytes) => bytes,
-            Err(_) => return invalid("data"),
+        let bytes = match large::from_base64(&request.data) {
+            Some(bytes) => bytes,
+            None => return invalid("data"),
         };
         let admission = wire::check_append(
             upload.data.len() as u64,
@@ -284,7 +280,16 @@ pub fn handle(
         return respond(json!({"received":received}));
     }
     if method == ops::SESSION_UPLOAD_COMMIT {
-        if let Err(code) = wire::verify_commit(upload.size, &upload.sha256, &upload.data) {
+        // The contract's check hashes the bytes; ask it only about an upload
+        // the remembered hash does not already show to be whole.
+        let whole =
+            upload.data.len() as u64 == upload.size && sha256_hex(&upload.data) == upload.sha256;
+        let verified = if whole {
+            Ok(())
+        } else {
+            wire::verify_commit(upload.size, &upload.sha256, &upload.data)
+        };
+        if let Err(code) = verified {
             if !fault(module, session, "attachments_commit_sha256")
                 && !fault(module, session, "attachments_commit_size")
             {
@@ -364,7 +369,7 @@ pub fn admit_send(
             // The send record carries the bytes so a runner whose schema
             // stores the media as a `data:` URL can encode them again; a
             // runner that stores a media block never reads this member.
-            part["data"] = json!(STANDARD.encode(&upload.data));
+            part["data"] = json!(large::base64(&upload.data));
             parts.push(part);
         }
     }
@@ -411,9 +416,7 @@ pub fn queued_parts(module: &Module, session: &str, request: &Value) -> Vec<Valu
 /// Ingest provider bytes once; read representations contain only metadata.
 pub fn ingest(module: &Module, body: &mut Value) {
     if body["type"] == "image" && body["source"]["type"] == "base64" {
-        let bytes = STANDARD
-            .decode(body["source"]["data"].as_str().unwrap())
-            .unwrap();
+        let bytes = large::from_base64(body["source"]["data"].as_str().unwrap()).unwrap();
         let mime = body["source"]["media_type"].as_str().unwrap().to_owned();
         let mut store = module.attachments.lock().unwrap();
         store.files.insert(sha256_hex(&bytes), mime.clone());
@@ -424,7 +427,7 @@ pub fn ingest(module: &Module, body: &mut Value) {
         // A runner that keeps media inline stores the bytes where its own
         // schema holds them; both forms are read back as a marker.
         *body = if module.data_url_media {
-            json!({"type":"file","mime":mime,"url":format!("data:{mime};base64,{}",STANDARD.encode(&bytes))})
+            json!({"type":"file","mime":mime,"url":format!("data:{mime};base64,{}",large::base64(&bytes))})
         } else {
             media_block(&mime, &bytes)
         };
@@ -440,7 +443,7 @@ pub fn ingest(module: &Module, body: &mut Value) {
 pub(super) fn data_url(url: &str) -> Option<(String, Vec<u8>)> {
     let rest = url.strip_prefix("data:")?;
     let (mime, payload) = rest.split_once(";base64,")?;
-    Some((mime.to_owned(), STANDARD.decode(payload).ok()?))
+    Some((mime.to_owned(), large::from_base64(payload)?))
 }
 
 /// The kind, media type and bytes of each media a read message stores: what
@@ -565,7 +568,7 @@ fn stray_part() -> Value {
 }
 
 fn part_row(key: &str, value: &Value) -> cortexkit_role_llm_runner::read::descriptors::PartDigest {
-    cortexkit_role_llm_runner::read::descriptors::PartDigest::new(key, value)
+    large::part_digest(key, value)
 }
 
 /// Write the page's stored media identities: every message this group touches
@@ -591,7 +594,7 @@ pub fn page_of(page: &mut ReadPage, mode: Option<MediaMode>, defects: &Defects) 
         if mode != Some(MediaMode::Blocks) || broken {
             render(&mut message.message);
         }
-        message.digest = Some(content_digest(&body));
+        message.digest = Some(large::content_digest(&body));
         message.part_digests = Some(
             media::parts(&body)
                 .iter()
@@ -599,7 +602,9 @@ pub fn page_of(page: &mut ReadPage, mode: Option<MediaMode>, defects: &Defects) 
                 .collect(),
         );
         if blocks && defects.attachments == "attachments_blocks_digest" {
-            message.digest = Some(content_digest(&json!({"rendered": marker_text(&body)})));
+            message.digest = Some(large::content_digest(
+                &json!({"rendered": marker_text(&body)}),
+            ));
         }
         if !blocks {
             match defects.attachments {
@@ -610,7 +615,7 @@ pub fn page_of(page: &mut ReadPage, mode: Option<MediaMode>, defects: &Defects) 
                 "attachments_inline_digest_omitted" => message.digest = None,
                 "attachments_inline_part_digests_omitted" => message.part_digests = None,
                 "attachments_inline_digest" => {
-                    message.digest = Some(content_digest(&json!({"wrong": true})));
+                    message.digest = Some(large::content_digest(&json!({"wrong": true})));
                 }
                 "attachments_inline_part_digests" => message.part_digests = Some(vec![]),
                 _ => {}

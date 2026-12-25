@@ -177,7 +177,7 @@ pub(super) fn apply(sess: &mut Sess, kind: &str, record: &Value, defects: &Defec
                     )
                 });
             let tail = sess.messages.split_off(split);
-            sess.archive = Arc::new(std::mem::replace(&mut sess.messages, tail));
+            sess.archive = std::mem::replace(&mut sess.messages, Shared::new(tail));
             sess.base = sess.messages.first().map_or(count + 1, |m| m.ordinal);
             sess.first_ordinal = sess.base;
             if let Some((mid, digest, written_at)) = folded {
@@ -317,7 +317,7 @@ impl Module {
             .max_bytes
             .unwrap_or(DEFAULT_MAX_BYTES)
             .min(MAXIMUM_MAX_BYTES) as usize;
-        let size = |entry: &HistoryEntry| entry.message.to_string().len();
+        let size = |entry: &HistoryEntry| large::encoded_len(&entry.message);
         let backward = |end: usize| {
             let mut start = end;
             let mut bytes = 0;

@@ -17,6 +17,7 @@ use cortexkit_role_llm_runner::{
     send::SendReply,
 };
 use serde_json::{json, Value};
+use std::sync::OnceLock;
 
 type Check = Result<(), String>;
 
@@ -42,6 +43,18 @@ fn check(condition: bool, message: &str) -> Check {
 
 pub(crate) fn png() -> Vec<u8> {
     STANDARD.decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=").unwrap()
+}
+
+/// The lifecycle case's image and its SHA-256, made once per process: a valid
+/// PNG larger than a frame, so its upload proves that a send names an upload
+/// instead of carrying the original bytes inline.
+fn large_png() -> &'static (Vec<u8>, String) {
+    static IMAGE: OnceLock<(Vec<u8>, String)> = OnceLock::new();
+    IMAGE.get_or_init(|| {
+        let bytes = crate::media::padded_png(CHUNK_MAX * 2 + 128);
+        let hash = sha256_hex(&bytes);
+        (bytes, hash)
+    })
 }
 
 async fn session<S: LlmRunnerSubject>(
@@ -140,14 +153,14 @@ async fn status<R: RunnerRoute>(route: &R, id: &str, state: &str, received: usiz
 }
 
 pub(crate) async fn upload<R: RunnerRoute>(route: &R, bytes: &[u8]) -> Result<String, String> {
-    let id = begin(route, "image/png", bytes, None, None).await?;
+    let hash = sha256_hex(bytes);
+    let id = begin(route, "image/png", bytes, Some(&hash), None).await?;
     for (i, chunk) in bytes.chunks(CHUNK_MAX).enumerate() {
         append(route, &id, i * CHUNK_MAX, chunk).await?;
     }
     let reply = ok(route, ops::SESSION_UPLOAD_COMMIT, json!({"upload_id":id})).await?;
     check(
-        reply
-            == json!({"state":"committed","sha256":sha256_hex(bytes),"mime":"image/png","bytes":bytes.len()}),
+        reply == json!({"state":"committed","sha256":hash,"mime":"image/png","bytes":bytes.len()}),
         "commit metadata differs from uploaded bytes",
     )?;
     Ok(id)
@@ -381,10 +394,8 @@ where
     let hash = sha256_hex(&bytes);
     match name {
         "attachments_lifecycle" => {
-            // A valid PNG larger than a frame proves that the send names an
-            // upload instead of carrying the original bytes inline.
-            let bytes = crate::media::padded_png(CHUNK_MAX * 2 + 128);
-            let id = begin(&s.route, "image/png", &bytes, None, None).await?;
+            let (bytes, hash) = large_png();
+            let id = begin(&s.route, "image/png", bytes, Some(hash), None).await?;
             status(&s.route, &id, "open", 0).await?;
             let first = append(&s.route, &id, 0, &bytes[..CHUNK_MAX]).await?;
             check(
@@ -423,7 +434,7 @@ where
             .await?;
             check(
                 committed
-                    == json!({"state":"committed","sha256":sha256_hex(&bytes),"mime":"image/png","bytes":bytes.len()}),
+                    == json!({"state":"committed","sha256":hash,"mime":"image/png","bytes":bytes.len()}),
                 "commit metadata differs",
             )?;
             check(
@@ -438,7 +449,7 @@ where
             )?;
             status(&s.route, &id, "committed", bytes.len()).await?;
             send(case, &s, &id).await?;
-            media(&s.route, &sha256_hex(&bytes), &bytes).await
+            media(&s.route, hash, bytes).await
         }
         "attachments_restart_gone" | "attachments_send_gone" => {
             let id = begin(&s.route, "image/png", &bytes, None, None).await?;

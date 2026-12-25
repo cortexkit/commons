@@ -48,11 +48,9 @@ impl FakeSubject {
             .get(session)
             .map(|p| p.received.clone())
             .unwrap_or_default();
-        observation.durable_state = match std::fs::read(&handle.0.log) {
-            Ok(bytes) => bytes,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => vec![],
-            Err(e) => return Err(HarnessError::new(e.to_string())),
-        };
+        observation.durable_state = log::all_records(&handle.0.log)
+            .map_err(|e| HarnessError::new(e.to_string()))?
+            .into_bytes();
         observation.provider_calls = observation.provider_items.len();
         observation.provider_facts = self
             .world()
