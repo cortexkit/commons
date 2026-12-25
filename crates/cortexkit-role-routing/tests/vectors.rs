@@ -67,6 +67,7 @@ const FILES: &[&str] = &[
     "route-engine-report.json",
     "route-explain.json",
     "route-head-choices.json",
+    "route-key-readings.json",
     "route-media-choices.json",
     "route-observe-backoff.json",
     "route-observe-credential-refused.json",
@@ -973,5 +974,37 @@ fn reply_envelope() {
     }
     for problem in ["bare_answer", "extra_keys", "bad_answer"] {
         assert!(refused.contains(&problem), "no vector refuses {problem}");
+    }
+}
+
+#[test]
+fn a_router_reads_a_colon_in_a_route_key_by_the_models_it_knows() {
+    use cortexkit_role_routing::select::{read_route_key, RouteKeyReading};
+    let file = load("route-key-readings.json");
+    let models: Vec<&str> = cases(&file, "models")
+        .iter()
+        .map(|model| model.as_str().unwrap())
+        .collect();
+    for case in cases(&file, "entries") {
+        let entry = case["entry"].as_str().unwrap();
+        let expected = match case["reads_as"].as_str().unwrap() {
+            "model" => RouteKeyReading::Model,
+            "with_variant" => RouteKeyReading::WithVariant,
+            "unknown" => RouteKeyReading::Unknown,
+            other => panic!("{other}"),
+        };
+        let reading = read_route_key(entry, |key| models.contains(&key));
+        assert_eq!(reading, expected, "{entry}");
+        // The validators leave every one of them to the router.
+        let mut params = serde_json::json!({"consumer": "example_summary",
+            "requirements": {"iq": 50}, "exclude": [entry], "prefer": [entry],
+            "available_routes": [entry]});
+        let group = [
+            cortexkit_role_routing::capabilities::SELECT_PREFER,
+            cortexkit_role_routing::capabilities::SELECT_AVAILABLE_ROUTES,
+        ];
+        parse_select_request_serving(&params, &group).unwrap();
+        params["exclude"] = serde_json::json!(["model-without-a-provider:35b"]);
+        parse_select_request_serving(&params, &group).unwrap_err();
     }
 }

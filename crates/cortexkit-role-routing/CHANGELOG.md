@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.10.10
+
+- A model whose own name has a `:`, such as `example-provider/model:35b`, can stand in
+  `exclude`, `prefer`, `available_routes` and a panel replacement's `exclude`, and it can
+  be the pin of a search or media request. Until now each such request was refused. The
+  router tells a name from a variant with the new `select::read_route_key`, because only
+  it knows the models. **For routers:** call it for every entry and refuse
+  `RouteKeyReading::WithVariant` with the list's own field; the shared validators no
+  longer do.
+
 ## 0.10.9
 
 - `route.head_choices` can say why a list of models is empty: the program hasn't

@@ -241,7 +241,7 @@ pub fn parse_select_search_request<C: AsRef<str>, K: AsRef<str>>(
     if common
         .pin
         .as_ref()
-        .is_some_and(|pin| !crate::select::is_plain_route_key(pin))
+        .is_some_and(|pin| !crate::select::is_route_key(pin))
     {
         return Err(Refusal::pin_unavailable(
             common.pin.unwrap(),

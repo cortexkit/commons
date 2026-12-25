@@ -1,0 +1,55 @@
+{
+  "about": "How a router reads a route key in exclude, prefer, available_routes and a panel replacement's exclude, when it knows exactly these models. An entry with a variant is refused with the list's own field; an unknown model is no error.",
+  "models": [
+    "provider-a/model-b",
+    "provider-a/model-c:35b",
+    "provider-a/sub/model-d",
+    "org:edge/model-e"
+  ],
+  "entries": [
+    {
+      "entry": "provider-a/model-b",
+      "reads_as": "model"
+    },
+    {
+      "entry": "provider-a/model-c:35b",
+      "reads_as": "model"
+    },
+    {
+      "entry": "provider-a/sub/model-d",
+      "reads_as": "model"
+    },
+    {
+      "entry": "org:edge/model-e",
+      "reads_as": "model"
+    },
+    {
+      "entry": "provider-a/model-b:fast",
+      "reads_as": "with_variant"
+    },
+    {
+      "entry": "provider-a/model-c:35b:fast",
+      "reads_as": "with_variant"
+    },
+    {
+      "entry": "org:edge/model-e:fast",
+      "reads_as": "with_variant"
+    },
+    {
+      "entry": "provider-a/model-c",
+      "reads_as": "unknown"
+    },
+    {
+      "entry": "provider-a/model-c:70b",
+      "reads_as": "unknown"
+    },
+    {
+      "entry": "provider-z/hf:owner/model",
+      "reads_as": "unknown"
+    },
+    {
+      "entry": "org:edge/model-z",
+      "reads_as": "unknown"
+    }
+  ]
+}

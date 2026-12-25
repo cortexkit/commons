@@ -38,7 +38,6 @@
   ],
   "refused": [
     {"name": "entry_not_a_route_key", "params": {"consumer": "example_summary", "requirements": {"iq": 50}, "prefer": ["model-b"]}, "refusal": {"code": "invalid_request", "detail": {"field": "prefer"}}},
-    {"name": "variant_is_not_a_route_key", "params": {"consumer": "example_summary", "requirements": {"iq": 50}, "prefer": ["example-provider/model-a:fast"]}, "refusal": {"code": "invalid_request", "detail": {"field": "prefer"}}},
     {"name": "too_many", "params": {"consumer": "example_summary", "requirements": {"iq": 50}, "prefer": ["p/m0", "p/m1", "p/m2", "p/m3", "p/m4", "p/m5", "p/m6", "p/m7", "p/m8", "p/m9", "p/m10", "p/m11", "p/m12", "p/m13", "p/m14", "p/m15", "p/m16"]}, "refusal": {"code": "invalid_request", "detail": {"field": "prefer"}}},
     {"name": "duplicate", "params": {"consumer": "example_summary", "requirements": {"iq": 50}, "prefer": ["example-provider/model-a", "example-provider/model-a"]}, "refusal": {"code": "invalid_request", "detail": {"field": "prefer"}}},
     {"name": "not_a_list", "params": {"consumer": "example_summary", "requirements": {"iq": 50}, "prefer": "example-provider/model-a"}, "refusal": {"code": "invalid_request", "detail": {"field": "prefer"}}}

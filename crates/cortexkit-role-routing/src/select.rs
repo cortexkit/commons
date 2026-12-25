@@ -319,7 +319,7 @@ pub struct SelectRequest {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub harness: Option<String>,
     /// Ordered route preference: at most [`PREFER_MAX_ENTRIES`] entries, no
-    /// duplicates, each `provider/model` without a variant. Among the routes
+    /// duplicates, each `provider/model` without a variant ([`read_route_key`]). Among the routes
     /// the provider would already answer for the request it answers a listed
     /// one when one is adequate, in list order. It never admits a route the
     /// request would not otherwise get. Sent only to a provider declaring
@@ -580,15 +580,43 @@ pub fn is_route_key(key: &str) -> bool {
     matches!(key.split_once('/'), Some((provider, model)) if is_provider_id(provider) && !model.is_empty())
 }
 
-/// Whether `key` is a route key without a variant: [`is_route_key`], with no
-/// `:` in its model part. A pin reads a variant after the last `:` past the
-/// first `/` ([`RouteRef::parse_pin`]), so only the model part is checked; a
-/// provider id may contain `:`.
+/// Whether `key` is a route key whose model part has no `:`. A `:` can also belong
+/// to a model's own name, so a key that fails this is not always one with a variant:
+/// see [`read_route_key`].
 pub fn is_plain_route_key(key: &str) -> bool {
     is_route_key(key)
         && key
             .split_once('/')
             .is_some_and(|(_, model)| !model.contains(':'))
+}
+
+/// What a route key in `exclude`, `prefer` or `available_routes` names.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RouteKeyReading {
+    /// A model that the router knows, by its whole name.
+    Model,
+    /// A model that the router knows, followed by a variant. Such an entry is
+    /// refused: the lists name models, never one variant of a model.
+    WithVariant,
+    /// No model that the router knows. Nothing is wrong with such an entry.
+    Unknown,
+}
+
+/// Read a route key, asking `knows` whether the router knows a `provider/model`. Some
+/// models have a `:` in their own name, such as `example-provider/model:35b`, and only
+/// the router can tell that from a variant.
+pub fn read_route_key(key: &str, mut knows: impl FnMut(&str) -> bool) -> RouteKeyReading {
+    if knows(key) {
+        return RouteKeyReading::Model;
+    }
+    let before_variant = key
+        .rsplit_once(':')
+        .map(|(before, _)| before)
+        .filter(|before| is_route_key(before));
+    match before_variant {
+        Some(model) if knows(model) => RouteKeyReading::WithVariant,
+        _ => RouteKeyReading::Unknown,
+    }
 }
 
 /// Whether `id` has the shape of a route key's provider part: non-empty and
@@ -887,7 +915,7 @@ pub fn parse_select_request_serving<C: AsRef<str>>(
     }
     let available_routes: Option<Vec<String>> = members.optional("available_routes")?;
     if let Some(routes) = &available_routes {
-        if routes.is_empty() || routes.iter().any(|key| !is_plain_route_key(key)) {
+        if routes.is_empty() || routes.iter().any(|key| !is_route_key(key)) {
             return Err(members.refuse(
                 "available_routes",
                 "available_routes must be a non-empty list of route keys provider/model",
@@ -898,7 +926,7 @@ pub fn parse_select_request_serving<C: AsRef<str>>(
     let settings = parse_settings(members.object.get("settings"))?;
     let exclude: Option<Vec<String>> = members.optional("exclude")?;
     if let Some(exclude) = &exclude {
-        if let Some(bad) = exclude.iter().find(|key| !is_plain_route_key(key)) {
+        if let Some(bad) = exclude.iter().find(|key| !is_route_key(key)) {
             return Err(members.refuse(
                 "exclude",
                 format!("{bad:?} is not a route key provider/model"),
@@ -1030,7 +1058,7 @@ pub fn parse_select_request_serving<C: AsRef<str>>(
                     members.refuse("prefer", format!("{entry:?} is listed twice in prefer"))
                 );
             }
-            if !is_plain_route_key(entry) {
+            if !is_route_key(entry) {
                 return Err(members.refuse(
                     "prefer",
                     format!("{entry:?} is not a route key provider/model"),
@@ -2073,7 +2101,6 @@ mod tests {
             json!(["model-a"]),
             json!(["/model-a"]),
             json!(["p/"]),
-            json!(["p/m:variant"]),
             json!(["p/m", 7]),
             json!("p/m"),
         ] {
@@ -2085,6 +2112,7 @@ mod tests {
         }
         for routes in [
             vec!["p/m".to_owned(), "p/m".to_owned()],
+            vec!["p/m:35b".to_owned()],
             (0..40).map(|n| format!("p/m{n}")).collect(),
         ] {
             let request = parse_select_request_serving(
