@@ -16,6 +16,8 @@ pub enum Tap {
 
 /// Everything that the guard needs to know about this moment. It reads no clock and asks
 /// nobody, so the same state and the same `Env` always give the same step.
+///
+/// [`crate::CarrierBook::env`] makes one with the keys and the fleet of the same message.
 #[derive(Clone, Copy)]
 #[non_exhaustive]
 pub struct Env<'a> {

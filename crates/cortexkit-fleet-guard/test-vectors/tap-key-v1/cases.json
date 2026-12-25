@@ -1,0 +1,867 @@
+{
+  "app_static_key_hex": "0303030303030303030303030303030303030303030303030303030303030303",
+  "challenge": "648fefea4738a008a0754ce369d661183a10a7c12cf0d9e30dd9fc0ea93b8ca4",
+  "computer": "0101010101010101010101010101010101010101010101010101010101010101",
+  "local": [
+    {
+      "error": {
+        "code": "fed_tap_key_refused",
+        "detail": {
+          "reason": "no_approval_key"
+        },
+        "message": "this computer has no approval key for this device"
+      },
+      "name": "no_approval_key",
+      "on_the_apps_route": true,
+      "request": {
+        "method": "callosum.local_tap_key_register",
+        "params": {
+          "signature": "MEQCIGHbNBvGySqzPw4Omi7J0wPMQGBigoCxgNLNhd4O_xbQAiB4v4Q034zzlAe8uYKaLbE52WaNZkVM3WUwGgZk4dJ1oA",
+          "statement": "eyJhcHByb3ZhbF9rZXlfZmluZ2VycHJpbnQiOiJkOGM2YjBjNzA0NGZhYmJiZmU2YzMwNTI5ZmRlYTI2MmYzNWE2NmJiNDU0Y2QzMjM1MzUzZjFkZDNiNWE0OTMxIiwidGFwX3B1YmxpY19rZXlfYjY0dXJsIjoiQkZBdEYzbUxQeDFiZmUwOXR5VGdUaVJTQTg1VnYybFBaM1lHb09kOWZDWnJFMDFTZU1mdjdENHJTQktySC1uOW1tNVhBUUswWGJNY0YzelpZZ0FhdVg4IiwidiI6ImNrLXRhcC1rZXkvdjEifQ",
+          "tap_key_signature": "MEYCIQDw-XI4dW_JaHfp7kGHNWrfqsAEWmN9SbrvTJeki95f7gIhAPzuaXiB2g5t18nc4lw45FwxVBSUXCJ_9Kr4utQ6xuCX"
+        }
+      }
+    },
+    {
+      "name": "status_none",
+      "on_the_apps_route": true,
+      "reply": {
+        "registered": false
+      },
+      "request": {
+        "method": "callosum.local_tap_key_status",
+        "params": {}
+      }
+    },
+    {
+      "name": "registered",
+      "on_the_apps_route": true,
+      "reply": {
+        "fingerprint": "6044dade427a22317734e33c781d66852c1f5a24e0ae828c40353c9ce3cb87f1",
+        "registered": true,
+        "registered_at_ms": 100
+      },
+      "request": {
+        "method": "callosum.local_tap_key_register",
+        "params": {
+          "signature": "MEQCIGHbNBvGySqzPw4Omi7J0wPMQGBigoCxgNLNhd4O_xbQAiB4v4Q034zzlAe8uYKaLbE52WaNZkVM3WUwGgZk4dJ1oA",
+          "statement": "eyJhcHByb3ZhbF9rZXlfZmluZ2VycHJpbnQiOiJkOGM2YjBjNzA0NGZhYmJiZmU2YzMwNTI5ZmRlYTI2MmYzNWE2NmJiNDU0Y2QzMjM1MzUzZjFkZDNiNWE0OTMxIiwidGFwX3B1YmxpY19rZXlfYjY0dXJsIjoiQkZBdEYzbUxQeDFiZmUwOXR5VGdUaVJTQTg1VnYybFBaM1lHb09kOWZDWnJFMDFTZU1mdjdENHJTQktySC1uOW1tNVhBUUswWGJNY0YzelpZZ0FhdVg4IiwidiI6ImNrLXRhcC1rZXkvdjEifQ",
+          "tap_key_signature": "MEYCIQDw-XI4dW_JaHfp7kGHNWrfqsAEWmN9SbrvTJeki95f7gIhAPzuaXiB2g5t18nc4lw45FwxVBSUXCJ_9Kr4utQ6xuCX"
+        }
+      }
+    },
+    {
+      "name": "the_same_key_again",
+      "on_the_apps_route": true,
+      "reply": {
+        "fingerprint": "6044dade427a22317734e33c781d66852c1f5a24e0ae828c40353c9ce3cb87f1",
+        "registered": true,
+        "registered_at_ms": 100
+      },
+      "request": {
+        "method": "callosum.local_tap_key_register",
+        "params": {
+          "signature": "MEQCIGHbNBvGySqzPw4Omi7J0wPMQGBigoCxgNLNhd4O_xbQAiB4v4Q034zzlAe8uYKaLbE52WaNZkVM3WUwGgZk4dJ1oA",
+          "statement": "eyJhcHByb3ZhbF9rZXlfZmluZ2VycHJpbnQiOiJkOGM2YjBjNzA0NGZhYmJiZmU2YzMwNTI5ZmRlYTI2MmYzNWE2NmJiNDU0Y2QzMjM1MzUzZjFkZDNiNWE0OTMxIiwidGFwX3B1YmxpY19rZXlfYjY0dXJsIjoiQkZBdEYzbUxQeDFiZmUwOXR5VGdUaVJTQTg1VnYybFBaM1lHb09kOWZDWnJFMDFTZU1mdjdENHJTQktySC1uOW1tNVhBUUswWGJNY0YzelpZZ0FhdVg4IiwidiI6ImNrLXRhcC1rZXkvdjEifQ",
+          "tap_key_signature": "MEYCIQDw-XI4dW_JaHfp7kGHNWrfqsAEWmN9SbrvTJeki95f7gIhAPzuaXiB2g5t18nc4lw45FwxVBSUXCJ_9Kr4utQ6xuCX"
+        }
+      }
+    },
+    {
+      "name": "status_registered",
+      "on_the_apps_route": true,
+      "reply": {
+        "fingerprint": "6044dade427a22317734e33c781d66852c1f5a24e0ae828c40353c9ce3cb87f1",
+        "registered": true,
+        "registered_at_ms": 100
+      },
+      "request": {
+        "method": "callosum.local_tap_key_status",
+        "params": {}
+      }
+    },
+    {
+      "error": {
+        "code": "fed_tap_key_invalid",
+        "message": "params must be exactly {statement, signature, tap_key_signature}"
+      },
+      "name": "another_member",
+      "on_the_apps_route": true,
+      "request": {
+        "method": "callosum.local_tap_key_register",
+        "params": {
+          "chain": [
+            "AA"
+          ],
+          "signature": "MEQCIGHbNBvGySqzPw4Omi7J0wPMQGBigoCxgNLNhd4O_xbQAiB4v4Q034zzlAe8uYKaLbE52WaNZkVM3WUwGgZk4dJ1oA",
+          "statement": "eyJhcHByb3ZhbF9rZXlfZmluZ2VycHJpbnQiOiJkOGM2YjBjNzA0NGZhYmJiZmU2YzMwNTI5ZmRlYTI2MmYzNWE2NmJiNDU0Y2QzMjM1MzUzZjFkZDNiNWE0OTMxIiwidGFwX3B1YmxpY19rZXlfYjY0dXJsIjoiQkZBdEYzbUxQeDFiZmUwOXR5VGdUaVJTQTg1VnYybFBaM1lHb09kOWZDWnJFMDFTZU1mdjdENHJTQktySC1uOW1tNVhBUUswWGJNY0YzelpZZ0FhdVg4IiwidiI6ImNrLXRhcC1rZXkvdjEifQ",
+          "tap_key_signature": "MEYCIQDw-XI4dW_JaHfp7kGHNWrfqsAEWmN9SbrvTJeki95f7gIhAPzuaXiB2g5t18nc4lw45FwxVBSUXCJ_9Kr4utQ6xuCX"
+        }
+      }
+    },
+    {
+      "error": {
+        "code": "fed_tap_key_refused",
+        "detail": {
+          "reason": "other_approval_key"
+        },
+        "message": "the statement names another approval key"
+      },
+      "name": "other_approval_key",
+      "on_the_apps_route": true,
+      "request": {
+        "method": "callosum.local_tap_key_register",
+        "params": {
+          "signature": "MEUCIB7OOeCiYfHENk8nCAoLQ3EP15Jy5orwQlCtIdc_rdfzAiEA0dlyb4laysS8s9GaWQIouUItaJMHG4QHud-dveg-EmA",
+          "statement": "eyJhcHByb3ZhbF9rZXlfZmluZ2VycHJpbnQiOiI3N2U4ZTIyYTNiNWIwYmQ5OGM0MjNkYzQ2NjBkZDE4ODQ1N2M3MDAzNDM0ZTE4NmFiNzA1NmViZGMwY2MxYjliIiwidGFwX3B1YmxpY19rZXlfYjY0dXJsIjoiQkZBdEYzbUxQeDFiZmUwOXR5VGdUaVJTQTg1VnYybFBaM1lHb09kOWZDWnJFMDFTZU1mdjdENHJTQktySC1uOW1tNVhBUUswWGJNY0YzelpZZ0FhdVg4IiwidiI6ImNrLXRhcC1rZXkvdjEifQ",
+          "tap_key_signature": "MEQCICcm_FNR_SPIyM5XhbUt4sZJPSF92mQXqf8dqGA4X0oqAiBOmmH7UQfcw4ReENU1mpKBr1m-zbmMtA4e8R1mglVRqg"
+        }
+      }
+    },
+    {
+      "error": {
+        "code": "fed_tap_key_refused",
+        "detail": {
+          "reason": "signature"
+        },
+        "message": "the approval key did not sign this statement"
+      },
+      "name": "signature",
+      "on_the_apps_route": true,
+      "request": {
+        "method": "callosum.local_tap_key_register",
+        "params": {
+          "signature": "MEYCIQD7khF82W_Fnh_S2sI385LZMrJkW_c1luazDwzfG-xVVwIhAMPrq6EtZgNRchBpcNN60nBuRGOLQ8rfoN07WNCJkfz-",
+          "statement": "eyJhcHByb3ZhbF9rZXlfZmluZ2VycHJpbnQiOiJkOGM2YjBjNzA0NGZhYmJiZmU2YzMwNTI5ZmRlYTI2MmYzNWE2NmJiNDU0Y2QzMjM1MzUzZjFkZDNiNWE0OTMxIiwidGFwX3B1YmxpY19rZXlfYjY0dXJsIjoiQkZBdEYzbUxQeDFiZmUwOXR5VGdUaVJTQTg1VnYybFBaM1lHb09kOWZDWnJFMDFTZU1mdjdENHJTQktySC1uOW1tNVhBUUswWGJNY0YzelpZZ0FhdVg4IiwidiI6ImNrLXRhcC1rZXkvdjEifQ",
+          "tap_key_signature": "MEYCIQDw-XI4dW_JaHfp7kGHNWrfqsAEWmN9SbrvTJeki95f7gIhAPzuaXiB2g5t18nc4lw45FwxVBSUXCJ_9Kr4utQ6xuCX"
+        }
+      }
+    },
+    {
+      "error": {
+        "code": "fed_tap_key_refused",
+        "detail": {
+          "reason": "tap_key_signature"
+        },
+        "message": "the second key did not sign this statement"
+      },
+      "name": "tap_key_signature",
+      "on_the_apps_route": true,
+      "request": {
+        "method": "callosum.local_tap_key_register",
+        "params": {
+          "signature": "MEQCIGHbNBvGySqzPw4Omi7J0wPMQGBigoCxgNLNhd4O_xbQAiB4v4Q034zzlAe8uYKaLbE52WaNZkVM3WUwGgZk4dJ1oA",
+          "statement": "eyJhcHByb3ZhbF9rZXlfZmluZ2VycHJpbnQiOiJkOGM2YjBjNzA0NGZhYmJiZmU2YzMwNTI5ZmRlYTI2MmYzNWE2NmJiNDU0Y2QzMjM1MzUzZjFkZDNiNWE0OTMxIiwidGFwX3B1YmxpY19rZXlfYjY0dXJsIjoiQkZBdEYzbUxQeDFiZmUwOXR5VGdUaVJTQTg1VnYybFBaM1lHb09kOWZDWnJFMDFTZU1mdjdENHJTQktySC1uOW1tNVhBUUswWGJNY0YzelpZZ0FhdVg4IiwidiI6ImNrLXRhcC1rZXkvdjEifQ",
+          "tap_key_signature": "MEQCIGHbNBvGySqzPw4Omi7J0wPMQGBigoCxgNLNhd4O_xbQAiB4v4Q034zzlAe8uYKaLbE52WaNZkVM3WUwGgZk4dJ1oA"
+        }
+      }
+    },
+    {
+      "error": {
+        "code": "fed_operator_app_only",
+        "message": "This computer's safety level allows this change only from the Alfonso app."
+      },
+      "name": "another_route",
+      "on_the_apps_route": false,
+      "request": {
+        "method": "callosum.local_tap_key_register",
+        "params": {
+          "signature": "MEQCIGHbNBvGySqzPw4Omi7J0wPMQGBigoCxgNLNhd4O_xbQAiB4v4Q034zzlAe8uYKaLbE52WaNZkVM3WUwGgZk4dJ1oA",
+          "statement": "eyJhcHByb3ZhbF9rZXlfZmluZ2VycHJpbnQiOiJkOGM2YjBjNzA0NGZhYmJiZmU2YzMwNTI5ZmRlYTI2MmYzNWE2NmJiNDU0Y2QzMjM1MzUzZjFkZDNiNWE0OTMxIiwidGFwX3B1YmxpY19rZXlfYjY0dXJsIjoiQkZBdEYzbUxQeDFiZmUwOXR5VGdUaVJTQTg1VnYybFBaM1lHb09kOWZDWnJFMDFTZU1mdjdENHJTQktySC1uOW1tNVhBUUswWGJNY0YzelpZZ0FhdVg4IiwidiI6ImNrLXRhcC1rZXkvdjEifQ",
+          "tap_key_signature": "MEYCIQDw-XI4dW_JaHfp7kGHNWrfqsAEWmN9SbrvTJeki95f7gIhAPzuaXiB2g5t18nc4lw45FwxVBSUXCJ_9Kr4utQ6xuCX"
+        }
+      }
+    },
+    {
+      "error": {
+        "code": "fed_operator_app_only",
+        "message": "This computer's safety level allows this change only from the Alfonso app."
+      },
+      "name": "status_on_another_route",
+      "on_the_apps_route": false,
+      "request": {
+        "method": "callosum.local_tap_key_status",
+        "params": {}
+      }
+    },
+    {
+      "error": {
+        "code": "fed_tap_key_unavailable",
+        "message": "the second key could not be stored"
+      },
+      "name": "unavailable",
+      "on_the_apps_route": true,
+      "request": {
+        "method": "callosum.local_tap_key_register",
+        "params": {
+          "signature": "MEQCIGHbNBvGySqzPw4Omi7J0wPMQGBigoCxgNLNhd4O_xbQAiB4v4Q034zzlAe8uYKaLbE52WaNZkVM3WUwGgZk4dJ1oA",
+          "statement": "eyJhcHByb3ZhbF9rZXlfZmluZ2VycHJpbnQiOiJkOGM2YjBjNzA0NGZhYmJiZmU2YzMwNTI5ZmRlYTI2MmYzNWE2NmJiNDU0Y2QzMjM1MzUzZjFkZDNiNWE0OTMxIiwidGFwX3B1YmxpY19rZXlfYjY0dXJsIjoiQkZBdEYzbUxQeDFiZmUwOXR5VGdUaVJTQTg1VnYybFBaM1lHb09kOWZDWnJFMDFTZU1mdjdENHJTQktySC1uOW1tNVhBUUswWGJNY0YzelpZZ0FhdVg4IiwidiI6ImNrLXRhcC1rZXkvdjEifQ",
+          "tap_key_signature": "MEYCIQDw-XI4dW_JaHfp7kGHNWrfqsAEWmN9SbrvTJeki95f7gIhAPzuaXiB2g5t18nc4lw45FwxVBSUXCJ_9Kr4utQ6xuCX"
+        }
+      }
+    },
+    {
+      "error": {
+        "code": "fed_tap_key_unavailable",
+        "message": "the second key could not be read"
+      },
+      "name": "status_unavailable",
+      "on_the_apps_route": true,
+      "request": {
+        "method": "callosum.local_tap_key_status",
+        "params": {}
+      }
+    }
+  ],
+  "paired": [
+    {
+      "device": "phone",
+      "error": {
+        "code": "tap_key_refused",
+        "detail": {
+          "reason": "no_approval_key"
+        },
+        "message": "this computer has no approval key for this device"
+      },
+      "name": "no_approval_key",
+      "request": {
+        "method": "callosum.tap_key_register",
+        "params": {
+          "signature": "MEQCIEUMLnklYHASxA2PiHFlcvnLLyASZbYHItb8YvaQWiUdAiBC6RCaIqJAetvNW7JQs3YmEuWIyzEzWYU4XjNA6obP9Q",
+          "statement": "eyJhcHByb3ZhbF9rZXlfZmluZ2VycHJpbnQiOiIyNTZiMWJlMzI3NDVkMWQxYzlkNDkxMjFjYzg3YmM0NTFjNGYyZGZhNzU2ZDg5YjRjOTEwYWZhZWI2MjU4YWUwIiwidGFwX3B1YmxpY19rZXlfYjY0dXJsIjoiQkNUWU9jbDZ3M1RJdE5VQnN3Sk1CT0tHYWxxSkJVU0psVkl2S0YwMy1fRy1jTWFqSVlMbG01VHhrREJnZk0xV2JoOWYxS0s0TFJDMEppbXV6N21VTzFRIiwidiI6ImNrLXRhcC1rZXkvdjEifQ",
+          "tap_key_signature": "MEUCIQCFpCawlA-HC2AYlF2cUozbiKjvvqCPXhGn1v-ykYS_6gIgKMzTTtdNIjrE4rqjgBgJooIt9FgTiuAdrWg0J7tGeCg"
+        }
+      }
+    },
+    {
+      "device": "phone",
+      "name": "status_none",
+      "reply": {
+        "computer": "0101010101010101010101010101010101010101010101010101010101010101",
+        "device_fingerprint": "75877bb41d393b5fb8455ce60ecd8dda",
+        "pairing_id": "0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0:1",
+        "state": "none"
+      },
+      "request": {
+        "method": "callosum.tap_key_status",
+        "params": {}
+      }
+    },
+    {
+      "device": "phone",
+      "name": "registered",
+      "reply": {
+        "computer": "0101010101010101010101010101010101010101010101010101010101010101",
+        "device_fingerprint": "75877bb41d393b5fb8455ce60ecd8dda",
+        "fingerprint": "046ad3b7b7f9dbefa25abb7360617692f3ecf2fa91b45c87b5bea8add2b6efc7",
+        "pairing_id": "0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0:1",
+        "state": "registered"
+      },
+      "request": {
+        "method": "callosum.tap_key_register",
+        "params": {
+          "signature": "MEQCIEUMLnklYHASxA2PiHFlcvnLLyASZbYHItb8YvaQWiUdAiBC6RCaIqJAetvNW7JQs3YmEuWIyzEzWYU4XjNA6obP9Q",
+          "statement": "eyJhcHByb3ZhbF9rZXlfZmluZ2VycHJpbnQiOiIyNTZiMWJlMzI3NDVkMWQxYzlkNDkxMjFjYzg3YmM0NTFjNGYyZGZhNzU2ZDg5YjRjOTEwYWZhZWI2MjU4YWUwIiwidGFwX3B1YmxpY19rZXlfYjY0dXJsIjoiQkNUWU9jbDZ3M1RJdE5VQnN3Sk1CT0tHYWxxSkJVU0psVkl2S0YwMy1fRy1jTWFqSVlMbG01VHhrREJnZk0xV2JoOWYxS0s0TFJDMEppbXV6N21VTzFRIiwidiI6ImNrLXRhcC1rZXkvdjEifQ",
+          "tap_key_signature": "MEUCIQCFpCawlA-HC2AYlF2cUozbiKjvvqCPXhGn1v-ykYS_6gIgKMzTTtdNIjrE4rqjgBgJooIt9FgTiuAdrWg0J7tGeCg"
+        }
+      }
+    },
+    {
+      "device": "phone",
+      "name": "the_same_key_again",
+      "reply": {
+        "computer": "0101010101010101010101010101010101010101010101010101010101010101",
+        "device_fingerprint": "75877bb41d393b5fb8455ce60ecd8dda",
+        "fingerprint": "046ad3b7b7f9dbefa25abb7360617692f3ecf2fa91b45c87b5bea8add2b6efc7",
+        "pairing_id": "0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0:1",
+        "state": "already_registered"
+      },
+      "request": {
+        "method": "callosum.tap_key_register",
+        "params": {
+          "signature": "MEQCIEUMLnklYHASxA2PiHFlcvnLLyASZbYHItb8YvaQWiUdAiBC6RCaIqJAetvNW7JQs3YmEuWIyzEzWYU4XjNA6obP9Q",
+          "statement": "eyJhcHByb3ZhbF9rZXlfZmluZ2VycHJpbnQiOiIyNTZiMWJlMzI3NDVkMWQxYzlkNDkxMjFjYzg3YmM0NTFjNGYyZGZhNzU2ZDg5YjRjOTEwYWZhZWI2MjU4YWUwIiwidGFwX3B1YmxpY19rZXlfYjY0dXJsIjoiQkNUWU9jbDZ3M1RJdE5VQnN3Sk1CT0tHYWxxSkJVU0psVkl2S0YwMy1fRy1jTWFqSVlMbG01VHhrREJnZk0xV2JoOWYxS0s0TFJDMEppbXV6N21VTzFRIiwidiI6ImNrLXRhcC1rZXkvdjEifQ",
+          "tap_key_signature": "MEUCIQCFpCawlA-HC2AYlF2cUozbiKjvvqCPXhGn1v-ykYS_6gIgKMzTTtdNIjrE4rqjgBgJooIt9FgTiuAdrWg0J7tGeCg"
+        }
+      }
+    },
+    {
+      "device": "phone",
+      "name": "status_registered",
+      "reply": {
+        "computer": "0101010101010101010101010101010101010101010101010101010101010101",
+        "device_fingerprint": "75877bb41d393b5fb8455ce60ecd8dda",
+        "fingerprint": "046ad3b7b7f9dbefa25abb7360617692f3ecf2fa91b45c87b5bea8add2b6efc7",
+        "pairing_id": "0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0:1",
+        "state": "registered"
+      },
+      "request": {
+        "method": "callosum.tap_key_status",
+        "params": {}
+      }
+    },
+    {
+      "device": "phone",
+      "name": "replaced",
+      "reply": {
+        "computer": "0101010101010101010101010101010101010101010101010101010101010101",
+        "device_fingerprint": "75877bb41d393b5fb8455ce60ecd8dda",
+        "fingerprint": "653cda704effa95512876ace91bd7742e3206559d6b92208ab59c917b3f04cc4",
+        "pairing_id": "0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0:1",
+        "state": "replaced"
+      },
+      "request": {
+        "method": "callosum.tap_key_register",
+        "params": {
+          "signature": "MEQCIGryE7U2n4NJaIg_0VKRDhHojdo8cz2Kql79ultiTD23AiAEXeTz9gZW4KLJ5779Zd_qgn4Vt56FfHyQTYl-8D4h3Q",
+          "statement": "eyJhcHByb3ZhbF9rZXlfZmluZ2VycHJpbnQiOiIyNTZiMWJlMzI3NDVkMWQxYzlkNDkxMjFjYzg3YmM0NTFjNGYyZGZhNzU2ZDg5YjRjOTEwYWZhZWI2MjU4YWUwIiwidGFwX3B1YmxpY19rZXlfYjY0dXJsIjoiQkZGYUFWQlNOS2hlcGZWM3BWN0Q3emdQSEJfMmd4cGZteWhsb3AxQkFwM08tUUJmLWMyak1lN0UxS0ZCM0Z0NzV5RnBnQ2FjVjdudGc4X0tGeGotSWdNIiwidiI6ImNrLXRhcC1rZXkvdjEifQ",
+          "tap_key_signature": "MEUCIQDHB-0Q-wtZ-p2t_1FHFvCGmtyguvGPmZU3rWovzxXWrwIgabCDWKaeiiamhwIZd1eR6W6UhkLwnimH-VRzPuwOoGg"
+        }
+      }
+    },
+    {
+      "device": "phone",
+      "error": {
+        "code": "tap_key_invalid",
+        "message": "params must be {statement, signature, tap_key_signature}, for an Android phone with chain"
+      },
+      "name": "another_member",
+      "request": {
+        "method": "callosum.tap_key_register",
+        "params": {
+          "confirm": "x",
+          "signature": "MEQCIEUMLnklYHASxA2PiHFlcvnLLyASZbYHItb8YvaQWiUdAiBC6RCaIqJAetvNW7JQs3YmEuWIyzEzWYU4XjNA6obP9Q",
+          "statement": "eyJhcHByb3ZhbF9rZXlfZmluZ2VycHJpbnQiOiIyNTZiMWJlMzI3NDVkMWQxYzlkNDkxMjFjYzg3YmM0NTFjNGYyZGZhNzU2ZDg5YjRjOTEwYWZhZWI2MjU4YWUwIiwidGFwX3B1YmxpY19rZXlfYjY0dXJsIjoiQkNUWU9jbDZ3M1RJdE5VQnN3Sk1CT0tHYWxxSkJVU0psVkl2S0YwMy1fRy1jTWFqSVlMbG01VHhrREJnZk0xV2JoOWYxS0s0TFJDMEppbXV6N21VTzFRIiwidiI6ImNrLXRhcC1rZXkvdjEifQ",
+          "tap_key_signature": "MEUCIQCFpCawlA-HC2AYlF2cUozbiKjvvqCPXhGn1v-ykYS_6gIgKMzTTtdNIjrE4rqjgBgJooIt9FgTiuAdrWg0J7tGeCg"
+        }
+      }
+    },
+    {
+      "device": "phone",
+      "error": {
+        "code": "tap_key_invalid",
+        "message": "the statement is not a canonical ck-tap-key/v1 statement"
+      },
+      "name": "a_statement_that_is_not_canonical",
+      "request": {
+        "method": "callosum.tap_key_register",
+        "params": {
+          "signature": "MEYCIQCNxgRHZqVUYyNCZ3R0wqRcD5cI6U3SIwuP6ifJhuadMgIhALGNyjGqRDwOTiSszbKdWfBr6KbvlPp47WNLM5mUIZoK",
+          "statement": "eyJhcHByb3ZhbF9rZXlfZmluZ2VycHJpbnQiOiIyNTZiMWJlMzI3NDVkMWQxYzlkNDkxMjFjYzg3YmM0NTFjNGYyZGZhNzU2ZDg5YjRjOTEwYWZhZWI2MjU4YWUwIiwgInRhcF9wdWJsaWNfa2V5X2I2NHVybCI6IkJDVFlPY2w2dzNUSXROVUJzd0pNQk9LR2FscUpCVVNKbFZJdktGMDMtX0ctY01haklZTGxtNVR4a0RCZ2ZNMVdiaDlmMUtLNExSQzBKaW11ejdtVU8xUSIsICJ2IjoiY2stdGFwLWtleS92MSJ9",
+          "tap_key_signature": "MEQCIECxfPCH5bUjIq086EHrod2vFCR-ubD293wxngF5aDP8AiAtsOkoRFCD-MuogtWtQHMW55cZkG1uF-Ro8yFDFChGUw"
+        }
+      }
+    },
+    {
+      "device": "phone",
+      "error": {
+        "code": "tap_key_invalid",
+        "message": "the second key must not be the first one"
+      },
+      "name": "the_first_key_as_the_second",
+      "request": {
+        "method": "callosum.tap_key_register",
+        "params": {
+          "signature": "MEUCIQC4OXWIh8b_N6dvLJI7ieuuDOVyWgIRUD9IoDwfdivPeQIgBSB__zFWIDteIZoTsZ-ZBqETSgjZUuSFg0m5ITNsvhc",
+          "statement": "eyJhcHByb3ZhbF9rZXlfZmluZ2VycHJpbnQiOiIyNTZiMWJlMzI3NDVkMWQxYzlkNDkxMjFjYzg3YmM0NTFjNGYyZGZhNzU2ZDg5YjRjOTEwYWZhZWI2MjU4YWUwIiwidGFwX3B1YmxpY19rZXlfYjY0dXJsIjoiQkdfd081U1NRYzRkcmRRMUdlYVdEZ3FGdEJwcG9Gd3lnUU9xSzg0VmxNb1dQRTkxT2xXX0FkeFQ5c0N3eC03bmkwREdfMzBscVc0aWdybUp6dmNjRkVvIiwidiI6ImNrLXRhcC1rZXkvdjEifQ",
+          "tap_key_signature": "MEUCIQC4OXWIh8b_N6dvLJI7ieuuDOVyWgIRUD9IoDwfdivPeQIgBSB__zFWIDteIZoTsZ-ZBqETSgjZUuSFg0m5ITNsvhc"
+        }
+      }
+    },
+    {
+      "device": "phone",
+      "error": {
+        "code": "tap_key_invalid",
+        "message": "params must be exactly {statement, signature, tap_key_signature}, without chain"
+      },
+      "name": "a_chain_from_an_iphone",
+      "request": {
+        "method": "callosum.tap_key_register",
+        "params": {
+          "chain": [
+            "AA"
+          ],
+          "signature": "MEQCIEUMLnklYHASxA2PiHFlcvnLLyASZbYHItb8YvaQWiUdAiBC6RCaIqJAetvNW7JQs3YmEuWIyzEzWYU4XjNA6obP9Q",
+          "statement": "eyJhcHByb3ZhbF9rZXlfZmluZ2VycHJpbnQiOiIyNTZiMWJlMzI3NDVkMWQxYzlkNDkxMjFjYzg3YmM0NTFjNGYyZGZhNzU2ZDg5YjRjOTEwYWZhZWI2MjU4YWUwIiwidGFwX3B1YmxpY19rZXlfYjY0dXJsIjoiQkNUWU9jbDZ3M1RJdE5VQnN3Sk1CT0tHYWxxSkJVU0psVkl2S0YwMy1fRy1jTWFqSVlMbG01VHhrREJnZk0xV2JoOWYxS0s0TFJDMEppbXV6N21VTzFRIiwidiI6ImNrLXRhcC1rZXkvdjEifQ",
+          "tap_key_signature": "MEUCIQCFpCawlA-HC2AYlF2cUozbiKjvvqCPXhGn1v-ykYS_6gIgKMzTTtdNIjrE4rqjgBgJooIt9FgTiuAdrWg0J7tGeCg"
+        }
+      }
+    },
+    {
+      "device": "phone",
+      "error": {
+        "code": "tap_key_refused",
+        "detail": {
+          "reason": "other_approval_key"
+        },
+        "message": "the statement names another approval key"
+      },
+      "name": "other_approval_key",
+      "request": {
+        "method": "callosum.tap_key_register",
+        "params": {
+          "signature": "MEUCIQCNzMWl2mh5LR69BZhIjAv8aeEnbts4PJOFARXCLhZSngIgBJC4jzwzC1Kdb2pSo6454G6A-LpBQj1qKe2_YnAcx6g",
+          "statement": "eyJhcHByb3ZhbF9rZXlfZmluZ2VycHJpbnQiOiJmZTAwYWIwZjM0MTkwMWY4NjNhNDkxNjBjZjU1NDU4OGQ2OTI4MjgyZDUzMWI3OTlhZGRjNDEyM2Y0NWNlODVhIiwidGFwX3B1YmxpY19rZXlfYjY0dXJsIjoiQkNUWU9jbDZ3M1RJdE5VQnN3Sk1CT0tHYWxxSkJVU0psVkl2S0YwMy1fRy1jTWFqSVlMbG01VHhrREJnZk0xV2JoOWYxS0s0TFJDMEppbXV6N21VTzFRIiwidiI6ImNrLXRhcC1rZXkvdjEifQ",
+          "tap_key_signature": "MEUCIQDImLhm1g060jsEvhWd3NvoQuoYOgdlSrgo43Jt3YvypAIgcnxy56Qp017NluAieZOOTZuHJEVt0zMp_QtxldAvjws"
+        }
+      }
+    },
+    {
+      "device": "phone",
+      "error": {
+        "code": "tap_key_refused",
+        "detail": {
+          "reason": "signature"
+        },
+        "message": "the approval key did not sign this statement"
+      },
+      "name": "signature",
+      "request": {
+        "method": "callosum.tap_key_register",
+        "params": {
+          "signature": "MEYCIQD3pwqj3PDCG5SvtLVPxBpTUY8yKcCCMyQcuRqXI-u_SwIhAPq9IivK3AKWQFyacsvJKyeGd3vgZB4VVA4FT7_ospnS",
+          "statement": "eyJhcHByb3ZhbF9rZXlfZmluZ2VycHJpbnQiOiIyNTZiMWJlMzI3NDVkMWQxYzlkNDkxMjFjYzg3YmM0NTFjNGYyZGZhNzU2ZDg5YjRjOTEwYWZhZWI2MjU4YWUwIiwidGFwX3B1YmxpY19rZXlfYjY0dXJsIjoiQkNUWU9jbDZ3M1RJdE5VQnN3Sk1CT0tHYWxxSkJVU0psVkl2S0YwMy1fRy1jTWFqSVlMbG01VHhrREJnZk0xV2JoOWYxS0s0TFJDMEppbXV6N21VTzFRIiwidiI6ImNrLXRhcC1rZXkvdjEifQ",
+          "tap_key_signature": "MEUCIQCFpCawlA-HC2AYlF2cUozbiKjvvqCPXhGn1v-ykYS_6gIgKMzTTtdNIjrE4rqjgBgJooIt9FgTiuAdrWg0J7tGeCg"
+        }
+      }
+    },
+    {
+      "device": "phone",
+      "error": {
+        "code": "tap_key_invalid",
+        "message": "statement, signature and tap_key_signature must be unpadded base64url"
+      },
+      "name": "no_tap_key_signature",
+      "request": {
+        "method": "callosum.tap_key_register",
+        "params": {
+          "signature": "MEQCIEUMLnklYHASxA2PiHFlcvnLLyASZbYHItb8YvaQWiUdAiBC6RCaIqJAetvNW7JQs3YmEuWIyzEzWYU4XjNA6obP9Q",
+          "statement": "eyJhcHByb3ZhbF9rZXlfZmluZ2VycHJpbnQiOiIyNTZiMWJlMzI3NDVkMWQxYzlkNDkxMjFjYzg3YmM0NTFjNGYyZGZhNzU2ZDg5YjRjOTEwYWZhZWI2MjU4YWUwIiwidGFwX3B1YmxpY19rZXlfYjY0dXJsIjoiQkNUWU9jbDZ3M1RJdE5VQnN3Sk1CT0tHYWxxSkJVU0psVkl2S0YwMy1fRy1jTWFqSVlMbG01VHhrREJnZk0xV2JoOWYxS0s0TFJDMEppbXV6N21VTzFRIiwidiI6ImNrLXRhcC1rZXkvdjEifQ"
+        }
+      }
+    },
+    {
+      "device": "phone",
+      "error": {
+        "code": "tap_key_refused",
+        "detail": {
+          "reason": "tap_key_signature"
+        },
+        "message": "the second key did not sign this statement"
+      },
+      "name": "tap_key_signature",
+      "request": {
+        "method": "callosum.tap_key_register",
+        "params": {
+          "signature": "MEQCIEUMLnklYHASxA2PiHFlcvnLLyASZbYHItb8YvaQWiUdAiBC6RCaIqJAetvNW7JQs3YmEuWIyzEzWYU4XjNA6obP9Q",
+          "statement": "eyJhcHByb3ZhbF9rZXlfZmluZ2VycHJpbnQiOiIyNTZiMWJlMzI3NDVkMWQxYzlkNDkxMjFjYzg3YmM0NTFjNGYyZGZhNzU2ZDg5YjRjOTEwYWZhZWI2MjU4YWUwIiwidGFwX3B1YmxpY19rZXlfYjY0dXJsIjoiQkNUWU9jbDZ3M1RJdE5VQnN3Sk1CT0tHYWxxSkJVU0psVkl2S0YwMy1fRy1jTWFqSVlMbG01VHhrREJnZk0xV2JoOWYxS0s0TFJDMEppbXV6N21VTzFRIiwidiI6ImNrLXRhcC1rZXkvdjEifQ",
+          "tap_key_signature": "MEQCIEUMLnklYHASxA2PiHFlcvnLLyASZbYHItb8YvaQWiUdAiBC6RCaIqJAetvNW7JQs3YmEuWIyzEzWYU4XjNA6obP9Q"
+        }
+      }
+    },
+    {
+      "device": "phone",
+      "error": {
+        "code": "tap_key_unavailable",
+        "message": "the second key could not be stored"
+      },
+      "name": "unavailable",
+      "request": {
+        "method": "callosum.tap_key_register",
+        "params": {
+          "signature": "MEQCIEUMLnklYHASxA2PiHFlcvnLLyASZbYHItb8YvaQWiUdAiBC6RCaIqJAetvNW7JQs3YmEuWIyzEzWYU4XjNA6obP9Q",
+          "statement": "eyJhcHByb3ZhbF9rZXlfZmluZ2VycHJpbnQiOiIyNTZiMWJlMzI3NDVkMWQxYzlkNDkxMjFjYzg3YmM0NTFjNGYyZGZhNzU2ZDg5YjRjOTEwYWZhZWI2MjU4YWUwIiwidGFwX3B1YmxpY19rZXlfYjY0dXJsIjoiQkNUWU9jbDZ3M1RJdE5VQnN3Sk1CT0tHYWxxSkJVU0psVkl2S0YwMy1fRy1jTWFqSVlMbG01VHhrREJnZk0xV2JoOWYxS0s0TFJDMEppbXV6N21VTzFRIiwidiI6ImNrLXRhcC1rZXkvdjEifQ",
+          "tap_key_signature": "MEUCIQCFpCawlA-HC2AYlF2cUozbiKjvvqCPXhGn1v-ykYS_6gIgKMzTTtdNIjrE4rqjgBgJooIt9FgTiuAdrWg0J7tGeCg"
+        }
+      }
+    },
+    {
+      "device": "phone",
+      "error": {
+        "code": "tap_key_unavailable",
+        "message": "the second key could not be read"
+      },
+      "name": "status_unavailable",
+      "request": {
+        "method": "callosum.tap_key_status",
+        "params": {}
+      }
+    },
+    {
+      "device": "app",
+      "name": "registered_by_an_rsa_key",
+      "reply": {
+        "computer": "0101010101010101010101010101010101010101010101010101010101010101",
+        "device_fingerprint": "648aa5c579fb30f38af744d97d6ec840",
+        "fingerprint": "b5f1d48fcb34f6b691a3c7659579018ef417a118888157c7931e3e46726480cc",
+        "pairing_id": "0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0:2",
+        "state": "registered"
+      },
+      "request": {
+        "method": "callosum.tap_key_register",
+        "params": {
+          "signature": "FBV2WxPFwtw2hhd2bt0LJDNVwgYDp5f24cCx0fN_jfN-3GEuf1Mw4nNpi4Lh2DaPOCs9tJcH00FuiNngRJC3ZP9YFhbrMuZIFTAxqmTbGiCBU9SdtVOJwc0dQMIlgvLt9U7hdLG-ArpQ7wSYLAV8SBrtzCq2G3ZrhsqPw-v_C0w-M_17jcxC7l_2_zRut_ExX46lc6TErTiAaQp8Korrfjeb1KIpeTOw7r0gZ8qy7fpgfnn2l4qFz5zwiI-BaR4tUGp2if46QNrc49esURVan6dJf_YQiJV0wf65vMxiZdgorZ4qymXg2c8HmVNTpq7PTPEitJkDHo-QCRtxdIQQYA",
+          "statement": "eyJhcHByb3ZhbF9rZXlfZmluZ2VycHJpbnQiOiI2NzI2MWQ5YTNhNTQ4M2JiYmUyMmVlZTJkNmIzNTYxZGMzMWQ4ZWI0NTYxNWIwNTg1ZTM0ZjEwMzQ0ZTI0NmUzIiwidGFwX3B1YmxpY19rZXlfYjY0dXJsIjoiQkNsd01jWjBBcTNTY0RFcFIzSkJlcEttbHRtNWhXb3BxeUNJRHN5S0xIQkJzREFrVGE3Uk5EQUxqUWZQdG1RZXIxQ0pRX1JUaU0yQlNGbmxZWnFPRExRIiwidiI6ImNrLXRhcC1rZXkvdjEifQ",
+          "tap_key_signature": "MEYCIQC2K9amc4mHIH4wp2iXVpctlTHg9O_7JWLo4yXu6KN5owIhAMKGuo51jLSAU_1EwffrqbdEfBRreX-pWDWX-wxlihzI"
+        }
+      }
+    },
+    {
+      "device": "app",
+      "name": "status_registered",
+      "reply": {
+        "computer": "0101010101010101010101010101010101010101010101010101010101010101",
+        "device_fingerprint": "648aa5c579fb30f38af744d97d6ec840",
+        "fingerprint": "b5f1d48fcb34f6b691a3c7659579018ef417a118888157c7931e3e46726480cc",
+        "pairing_id": "0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0:2",
+        "state": "registered"
+      },
+      "request": {
+        "method": "callosum.tap_key_status",
+        "params": {}
+      }
+    },
+    {
+      "device": "android",
+      "name": "registered",
+      "reply": {
+        "computer": "0101010101010101010101010101010101010101010101010101010101010101",
+        "device_fingerprint": "75877bb41d393b5fb8455ce60ecd8dda",
+        "fingerprint": "046ad3b7b7f9dbefa25abb7360617692f3ecf2fa91b45c87b5bea8add2b6efc7",
+        "pairing_id": "0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0:1",
+        "state": "registered"
+      },
+      "request": {
+        "method": "callosum.tap_key_register",
+        "params": {
+          "chain": [
+            "MIICgTCCAiegAwIBAgICegkwCgYIKoZIzj0EAwIwITERMA8GA1UEAwwIZjE2NTg0OWUxDDAKBgNVBAoMA1RFRTAiGA8xOTcwMDEwMTAwMDAwMFoYDzIwNDgwMTAxMDAwMDAwWjAfMR0wGwYDVQQDDBRBbmRyb2lkIEtleXN0b3JlIEtleTBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IABCTYOcl6w3TItNUBswJMBOKGalqJBUSJlVIvKF03-_G-cMajIYLlm5TxkDBgfM1Wbh9f1KK4LRC0Jimuz7mUO1SjggFLMIIBRzAOBgNVHQ8BAf8EBAMCB4AwggEzBgorBgEEAdZ5AgERBIIBIzCCAR8CAgGQCgEBAgIBkAoBAQQgZI_v6kc4oAigdUzjadZhGDoQp8Es8NnjDdn8Dqk7jKQEADBRv4U9CAIGAbjaxbQAv4VFQQQ_MD0xFzAVBBBpby5leGFtcGxlLnBob25lAgEpMSIEINHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHRMIGXoQUxAwIBAqIDAgEDowQCAgEApQUxAwIBBKoDAgEBv4N3AgUAv4U-AwIBAL-FQEwwSgQgsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLABAf8KAQAEILGxsbGxsbGxsbGxsbGxsbGxsbGxsbGxsbGxsbGxsbGxv4VBBQIDAnEAv4VCBQIDAxigv4VOBgIEATWehTAKBggqhkjOPQQDAgNIADBFAiEA1UZGFv9MZ40f7dEUlRQIj67gZz7sQkNvxT4J8lMM0KMCIBilsnPzif0yqrtmr0kP1PNg2SnlGijrRMYThq_OLO2Y",
+            "MIIBdTCCARugAwIBAgIDAPFlMAoGCCqGSM49BAMCMCkxEjAQBgNVBAMMCURyb2lkIENBMzETMBEGA1UECgwKR29vZ2xlIExMQzAiGA8yMDI5MTIyNTAwMDAwMFoYDzIwMzAwMTEwMDAwMDAwWjAhMREwDwYDVQQDDAhmMTY1ODQ5ZTEMMAoGA1UECgwDVEVFMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEJhWTkqz3dRnsRaCXMRaHx8XfBcRe7uRdY3MbzId195yEeoaA5c1ogEPgx8aVHZlWsK4tZ10eYGH4Rcqc9bI4v6M2MDQwDwYDVR0TAQH_BAUwAwEB_zAOBgNVHQ8BAf8EBAMCAgQwEQYKKwYBBAHWeQIBHgQDoQEIMAoGCCqGSM49BAMCA0gAMEUCIQChrqnFCU-bM2pChR2XO8uRM_1rFFqTQDfB-fBhsnBB_wIgH_OskjBtjRgFAYTSKCYn0LkZDGSIWe0K7HtbbHf2szg",
+            "MIIBajCCAQ-gAwIBAgICbo4wCgYIKoZIzj0EAwIwKTESMBAGA1UEAwwJRHJvaWQgQ0EyMRMwEQYDVQQKDApHb29nbGUgTExDMCIYDzIwMjkxMjAxMDAwMDAwWhgPMjAzMDAyMTAwMDAwMDBaMCkxEjAQBgNVBAMMCURyb2lkIENBMzETMBEGA1UECgwKR29vZ2xlIExMQzBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IABGI8snsqRbmmE8ANFl7b4IKTHw3ERimP4n_tSzESEqN1Qp5b_GVuOwdVlmPyCsq3FhY-pt2_JXV7nCRiV7Jan_KjIzAhMA8GA1UdEwEB_wQFMAMBAf8wDgYDVR0PAQH_BAQDAgIEMAoGCCqGSM49BAMCA0kAMEYCIQCLjfkthK0xROA76D9uGSxjxC_QY-nULbAP1zCtdvJbCwIhAM8_EG5YVpuOnkxcErPiRuvMtwMRGOQox-XnfHxGwxXX",
+            "MIIBVTCB_aADAgECAgMDiCYwCgYIKoZIzj0EAwIwEzERMA8GA1UEBQwIZjAwZGZlZWQwIhgPMjAyMDAxMDEwMDAwMDBaGA8yMDQwMDEwMTAwMDAwMFowKTESMBAGA1UEAwwJRHJvaWQgQ0EyMRMwEQYDVQQKDApHb29nbGUgTExDMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEpHcISAFK8kOEpIRHE4CI8zC-I-aiVAlTnFRSe6aqbOARJ-NdPS_22KziUDBKs6ijoCT8B1bpnM4dSX9PuUtDT6MmMCQwEgYDVR0TAQH_BAgwBgEB_wIBAjAOBgNVHQ8BAf8EBAMCAgQwCgYIKoZIzj0EAwIDRwAwRAIgfHrIUZhjoLSejNZ1-0uvKBgtwW_HPUG2oHfWbOWJVwgCIHNgWm49tpxWfjLZ_3KH4Iv1rETis67VNLoN2_DAEd2u",
+            "MIIBPjCB5KADAgECAgMAyhEwCgYIKoZIzj0EAwIwEzERMA8GA1UEBQwIZjAwZGZlZWQwIhgPMjAyMDAxMDEwMDAwMDBaGA8yMDQwMDEwMTAwMDAwMFowEzERMA8GA1UEBQwIZjAwZGZlZWQwWTATBgcqhkjOPQIBBggqhkjOPQMBBwNCAAT-U7jkFymrUt60XO4KDifKdxxZENmQ5t_a-Ai_K5f9226f6HieOvbaDKT5hFWvcNk-4fhBhX-so-nola78p4pZoyMwITAPBgNVHRMBAf8EBTADAQH_MA4GA1UdDwEB_wQEAwICBDAKBggqhkjOPQQDAgNJADBGAiEA7Ridh6nxEvV6itKfdP3sYuFTIgGj8xQ-4FSQXCKpxvkCIQCttp7sLZYJnZG4x25Gpuenl_z4yL0dYxhv98rxaCr4tA"
+          ],
+          "signature": "MEUCIQD6KJCB5bgegj56aijxXoOxTj2d1mmV-XbpDn8JsEwszgIgUJ7Rv45BPtI-mGULpDYYTWExNmmBbb2VNLDaXd4YMaE",
+          "statement": "eyJhcHByb3ZhbF9rZXlfZmluZ2VycHJpbnQiOiJkMTJmYjJhNjk1M2Y3MWNhMWRiMmJiMzg1MzcwOWUxYWZhMTgzNWI4M2MwZGQxMTNiNjRlZWFkZWRkZWI0OTEzIiwidGFwX3B1YmxpY19rZXlfYjY0dXJsIjoiQkNUWU9jbDZ3M1RJdE5VQnN3Sk1CT0tHYWxxSkJVU0psVkl2S0YwMy1fRy1jTWFqSVlMbG01VHhrREJnZk0xV2JoOWYxS0s0TFJDMEppbXV6N21VTzFRIiwidiI6ImNrLXRhcC1rZXkvdjEifQ",
+          "tap_key_signature": "MEQCIA1lPH7c8PSzWzu2gc1jTi4-yN2IZyUptzsDc1bclNnHAiBdsprFZ9o1Pq32LVJqk9IccApnMyfdj4JtP3iUaVpyaQ"
+        }
+      }
+    },
+    {
+      "device": "android",
+      "error": {
+        "code": "attestation_required",
+        "message": "an Android second key must come with its certificates"
+      },
+      "name": "refused_no_chain",
+      "request": {
+        "method": "callosum.tap_key_register",
+        "params": {
+          "signature": "MEUCIQD6KJCB5bgegj56aijxXoOxTj2d1mmV-XbpDn8JsEwszgIgUJ7Rv45BPtI-mGULpDYYTWExNmmBbb2VNLDaXd4YMaE",
+          "statement": "eyJhcHByb3ZhbF9rZXlfZmluZ2VycHJpbnQiOiJkMTJmYjJhNjk1M2Y3MWNhMWRiMmJiMzg1MzcwOWUxYWZhMTgzNWI4M2MwZGQxMTNiNjRlZWFkZWRkZWI0OTEzIiwidGFwX3B1YmxpY19rZXlfYjY0dXJsIjoiQkNUWU9jbDZ3M1RJdE5VQnN3Sk1CT0tHYWxxSkJVU0psVkl2S0YwMy1fRy1jTWFqSVlMbG01VHhrREJnZk0xV2JoOWYxS0s0TFJDMEppbXV6N21VTzFRIiwidiI6ImNrLXRhcC1rZXkvdjEifQ",
+          "tap_key_signature": "MEQCIA1lPH7c8PSzWzu2gc1jTi4-yN2IZyUptzsDc1bclNnHAiBdsprFZ9o1Pq32LVJqk9IccApnMyfdj4JtP3iUaVpyaQ"
+        }
+      }
+    },
+    {
+      "device": "android",
+      "error": {
+        "code": "attestation_refused",
+        "detail": {
+          "reason": "unlocked"
+        },
+        "message": "the certificates of this second key were refused"
+      },
+      "name": "refused_unlocked",
+      "request": {
+        "method": "callosum.tap_key_register",
+        "params": {
+          "chain": [
+            "MIICgjCCAiegAwIBAgICegkwCgYIKoZIzj0EAwIwITERMA8GA1UEAwwIZjE2NTg0OWUxDDAKBgNVBAoMA1RFRTAiGA8xOTcwMDEwMTAwMDAwMFoYDzIwNDgwMTAxMDAwMDAwWjAfMR0wGwYDVQQDDBRBbmRyb2lkIEtleXN0b3JlIEtleTBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IABCTYOcl6w3TItNUBswJMBOKGalqJBUSJlVIvKF03-_G-cMajIYLlm5TxkDBgfM1Wbh9f1KK4LRC0Jimuz7mUO1SjggFLMIIBRzAOBgNVHQ8BAf8EBAMCB4AwggEzBgorBgEEAdZ5AgERBIIBIzCCAR8CAgGQCgEBAgIBkAoBAQQgZI_v6kc4oAigdUzjadZhGDoQp8Es8NnjDdn8Dqk7jKQEADBRv4U9CAIGAbjaxbQAv4VFQQQ_MD0xFzAVBBBpby5leGFtcGxlLnBob25lAgEpMSIEINHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHRMIGXoQUxAwIBAqIDAgEDowQCAgEApQUxAwIBBKoDAgEBv4N3AgUAv4U-AwIBAL-FQEwwSgQgsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLABAQAKAQIEILGxsbGxsbGxsbGxsbGxsbGxsbGxsbGxsbGxsbGxsbGxv4VBBQIDAnEAv4VCBQIDAxigv4VOBgIEATWehTAKBggqhkjOPQQDAgNJADBGAiEA6TVXl6ptbtSp_Jyjbyl2M8pn5x0-TQ9kwYwfC6lwV0QCIQCT6HtNv8-488ujSNZcsduvkXnZz0mjVCJ7mcx0z9UhWg",
+            "MIIBdTCCARugAwIBAgIDAPFlMAoGCCqGSM49BAMCMCkxEjAQBgNVBAMMCURyb2lkIENBMzETMBEGA1UECgwKR29vZ2xlIExMQzAiGA8yMDI5MTIyNTAwMDAwMFoYDzIwMzAwMTEwMDAwMDAwWjAhMREwDwYDVQQDDAhmMTY1ODQ5ZTEMMAoGA1UECgwDVEVFMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEJhWTkqz3dRnsRaCXMRaHx8XfBcRe7uRdY3MbzId195yEeoaA5c1ogEPgx8aVHZlWsK4tZ10eYGH4Rcqc9bI4v6M2MDQwDwYDVR0TAQH_BAUwAwEB_zAOBgNVHQ8BAf8EBAMCAgQwEQYKKwYBBAHWeQIBHgQDoQEIMAoGCCqGSM49BAMCA0gAMEUCIQChrqnFCU-bM2pChR2XO8uRM_1rFFqTQDfB-fBhsnBB_wIgH_OskjBtjRgFAYTSKCYn0LkZDGSIWe0K7HtbbHf2szg",
+            "MIIBajCCAQ-gAwIBAgICbo4wCgYIKoZIzj0EAwIwKTESMBAGA1UEAwwJRHJvaWQgQ0EyMRMwEQYDVQQKDApHb29nbGUgTExDMCIYDzIwMjkxMjAxMDAwMDAwWhgPMjAzMDAyMTAwMDAwMDBaMCkxEjAQBgNVBAMMCURyb2lkIENBMzETMBEGA1UECgwKR29vZ2xlIExMQzBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IABGI8snsqRbmmE8ANFl7b4IKTHw3ERimP4n_tSzESEqN1Qp5b_GVuOwdVlmPyCsq3FhY-pt2_JXV7nCRiV7Jan_KjIzAhMA8GA1UdEwEB_wQFMAMBAf8wDgYDVR0PAQH_BAQDAgIEMAoGCCqGSM49BAMCA0kAMEYCIQCLjfkthK0xROA76D9uGSxjxC_QY-nULbAP1zCtdvJbCwIhAM8_EG5YVpuOnkxcErPiRuvMtwMRGOQox-XnfHxGwxXX",
+            "MIIBVTCB_aADAgECAgMDiCYwCgYIKoZIzj0EAwIwEzERMA8GA1UEBQwIZjAwZGZlZWQwIhgPMjAyMDAxMDEwMDAwMDBaGA8yMDQwMDEwMTAwMDAwMFowKTESMBAGA1UEAwwJRHJvaWQgQ0EyMRMwEQYDVQQKDApHb29nbGUgTExDMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEpHcISAFK8kOEpIRHE4CI8zC-I-aiVAlTnFRSe6aqbOARJ-NdPS_22KziUDBKs6ijoCT8B1bpnM4dSX9PuUtDT6MmMCQwEgYDVR0TAQH_BAgwBgEB_wIBAjAOBgNVHQ8BAf8EBAMCAgQwCgYIKoZIzj0EAwIDRwAwRAIgfHrIUZhjoLSejNZ1-0uvKBgtwW_HPUG2oHfWbOWJVwgCIHNgWm49tpxWfjLZ_3KH4Iv1rETis67VNLoN2_DAEd2u",
+            "MIIBPjCB5KADAgECAgMAyhEwCgYIKoZIzj0EAwIwEzERMA8GA1UEBQwIZjAwZGZlZWQwIhgPMjAyMDAxMDEwMDAwMDBaGA8yMDQwMDEwMTAwMDAwMFowEzERMA8GA1UEBQwIZjAwZGZlZWQwWTATBgcqhkjOPQIBBggqhkjOPQMBBwNCAAT-U7jkFymrUt60XO4KDifKdxxZENmQ5t_a-Ai_K5f9226f6HieOvbaDKT5hFWvcNk-4fhBhX-so-nola78p4pZoyMwITAPBgNVHRMBAf8EBTADAQH_MA4GA1UdDwEB_wQEAwICBDAKBggqhkjOPQQDAgNJADBGAiEA7Ridh6nxEvV6itKfdP3sYuFTIgGj8xQ-4FSQXCKpxvkCIQCttp7sLZYJnZG4x25Gpuenl_z4yL0dYxhv98rxaCr4tA"
+          ],
+          "signature": "MEUCIQD6KJCB5bgegj56aijxXoOxTj2d1mmV-XbpDn8JsEwszgIgUJ7Rv45BPtI-mGULpDYYTWExNmmBbb2VNLDaXd4YMaE",
+          "statement": "eyJhcHByb3ZhbF9rZXlfZmluZ2VycHJpbnQiOiJkMTJmYjJhNjk1M2Y3MWNhMWRiMmJiMzg1MzcwOWUxYWZhMTgzNWI4M2MwZGQxMTNiNjRlZWFkZWRkZWI0OTEzIiwidGFwX3B1YmxpY19rZXlfYjY0dXJsIjoiQkNUWU9jbDZ3M1RJdE5VQnN3Sk1CT0tHYWxxSkJVU0psVkl2S0YwMy1fRy1jTWFqSVlMbG01VHhrREJnZk0xV2JoOWYxS0s0TFJDMEppbXV6N21VTzFRIiwidiI6ImNrLXRhcC1rZXkvdjEifQ",
+          "tap_key_signature": "MEQCIA1lPH7c8PSzWzu2gc1jTi4-yN2IZyUptzsDc1bclNnHAiBdsprFZ9o1Pq32LVJqk9IccApnMyfdj4JtP3iUaVpyaQ"
+        }
+      }
+    },
+    {
+      "device": "android",
+      "error": {
+        "code": "attestation_refused",
+        "detail": {
+          "reason": "not_hardware"
+        },
+        "message": "the certificates of this second key were refused"
+      },
+      "name": "refused_software_key",
+      "request": {
+        "method": "callosum.tap_key_register",
+        "params": {
+          "chain": [
+            "MIICgTCCAiegAwIBAgICegkwCgYIKoZIzj0EAwIwITERMA8GA1UEAwwIZjE2NTg0OWUxDDAKBgNVBAoMA1RFRTAiGA8xOTcwMDEwMTAwMDAwMFoYDzIwNDgwMTAxMDAwMDAwWjAfMR0wGwYDVQQDDBRBbmRyb2lkIEtleXN0b3JlIEtleTBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IABCTYOcl6w3TItNUBswJMBOKGalqJBUSJlVIvKF03-_G-cMajIYLlm5TxkDBgfM1Wbh9f1KK4LRC0Jimuz7mUO1SjggFLMIIBRzAOBgNVHQ8BAf8EBAMCB4AwggEzBgorBgEEAdZ5AgERBIIBIzCCAR8CAgGQCgEBAgIBkAoBAAQgZI_v6kc4oAigdUzjadZhGDoQp8Es8NnjDdn8Dqk7jKQEADBRv4U9CAIGAbjaxbQAv4VFQQQ_MD0xFzAVBBBpby5leGFtcGxlLnBob25lAgEpMSIEINHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHRMIGXoQUxAwIBAqIDAgEDowQCAgEApQUxAwIBBKoDAgEBv4N3AgUAv4U-AwIBAL-FQEwwSgQgsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLABAf8KAQAEILGxsbGxsbGxsbGxsbGxsbGxsbGxsbGxsbGxsbGxsbGxv4VBBQIDAnEAv4VCBQIDAxigv4VOBgIEATWehTAKBggqhkjOPQQDAgNIADBFAiAw3ZEa0WW8FDP8llPNGhyRo4nCjO1R58q2oENBv017hQIhAMIfi-NuP8fK8l2zzzpgtC5s_zoiKf8Hov0DAAqoCUeK",
+            "MIIBdTCCARugAwIBAgIDAPFlMAoGCCqGSM49BAMCMCkxEjAQBgNVBAMMCURyb2lkIENBMzETMBEGA1UECgwKR29vZ2xlIExMQzAiGA8yMDI5MTIyNTAwMDAwMFoYDzIwMzAwMTEwMDAwMDAwWjAhMREwDwYDVQQDDAhmMTY1ODQ5ZTEMMAoGA1UECgwDVEVFMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEJhWTkqz3dRnsRaCXMRaHx8XfBcRe7uRdY3MbzId195yEeoaA5c1ogEPgx8aVHZlWsK4tZ10eYGH4Rcqc9bI4v6M2MDQwDwYDVR0TAQH_BAUwAwEB_zAOBgNVHQ8BAf8EBAMCAgQwEQYKKwYBBAHWeQIBHgQDoQEIMAoGCCqGSM49BAMCA0gAMEUCIQChrqnFCU-bM2pChR2XO8uRM_1rFFqTQDfB-fBhsnBB_wIgH_OskjBtjRgFAYTSKCYn0LkZDGSIWe0K7HtbbHf2szg",
+            "MIIBajCCAQ-gAwIBAgICbo4wCgYIKoZIzj0EAwIwKTESMBAGA1UEAwwJRHJvaWQgQ0EyMRMwEQYDVQQKDApHb29nbGUgTExDMCIYDzIwMjkxMjAxMDAwMDAwWhgPMjAzMDAyMTAwMDAwMDBaMCkxEjAQBgNVBAMMCURyb2lkIENBMzETMBEGA1UECgwKR29vZ2xlIExMQzBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IABGI8snsqRbmmE8ANFl7b4IKTHw3ERimP4n_tSzESEqN1Qp5b_GVuOwdVlmPyCsq3FhY-pt2_JXV7nCRiV7Jan_KjIzAhMA8GA1UdEwEB_wQFMAMBAf8wDgYDVR0PAQH_BAQDAgIEMAoGCCqGSM49BAMCA0kAMEYCIQCLjfkthK0xROA76D9uGSxjxC_QY-nULbAP1zCtdvJbCwIhAM8_EG5YVpuOnkxcErPiRuvMtwMRGOQox-XnfHxGwxXX",
+            "MIIBVTCB_aADAgECAgMDiCYwCgYIKoZIzj0EAwIwEzERMA8GA1UEBQwIZjAwZGZlZWQwIhgPMjAyMDAxMDEwMDAwMDBaGA8yMDQwMDEwMTAwMDAwMFowKTESMBAGA1UEAwwJRHJvaWQgQ0EyMRMwEQYDVQQKDApHb29nbGUgTExDMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEpHcISAFK8kOEpIRHE4CI8zC-I-aiVAlTnFRSe6aqbOARJ-NdPS_22KziUDBKs6ijoCT8B1bpnM4dSX9PuUtDT6MmMCQwEgYDVR0TAQH_BAgwBgEB_wIBAjAOBgNVHQ8BAf8EBAMCAgQwCgYIKoZIzj0EAwIDRwAwRAIgfHrIUZhjoLSejNZ1-0uvKBgtwW_HPUG2oHfWbOWJVwgCIHNgWm49tpxWfjLZ_3KH4Iv1rETis67VNLoN2_DAEd2u",
+            "MIIBPjCB5KADAgECAgMAyhEwCgYIKoZIzj0EAwIwEzERMA8GA1UEBQwIZjAwZGZlZWQwIhgPMjAyMDAxMDEwMDAwMDBaGA8yMDQwMDEwMTAwMDAwMFowEzERMA8GA1UEBQwIZjAwZGZlZWQwWTATBgcqhkjOPQIBBggqhkjOPQMBBwNCAAT-U7jkFymrUt60XO4KDifKdxxZENmQ5t_a-Ai_K5f9226f6HieOvbaDKT5hFWvcNk-4fhBhX-so-nola78p4pZoyMwITAPBgNVHRMBAf8EBTADAQH_MA4GA1UdDwEB_wQEAwICBDAKBggqhkjOPQQDAgNJADBGAiEA7Ridh6nxEvV6itKfdP3sYuFTIgGj8xQ-4FSQXCKpxvkCIQCttp7sLZYJnZG4x25Gpuenl_z4yL0dYxhv98rxaCr4tA"
+          ],
+          "signature": "MEUCIQD6KJCB5bgegj56aijxXoOxTj2d1mmV-XbpDn8JsEwszgIgUJ7Rv45BPtI-mGULpDYYTWExNmmBbb2VNLDaXd4YMaE",
+          "statement": "eyJhcHByb3ZhbF9rZXlfZmluZ2VycHJpbnQiOiJkMTJmYjJhNjk1M2Y3MWNhMWRiMmJiMzg1MzcwOWUxYWZhMTgzNWI4M2MwZGQxMTNiNjRlZWFkZWRkZWI0OTEzIiwidGFwX3B1YmxpY19rZXlfYjY0dXJsIjoiQkNUWU9jbDZ3M1RJdE5VQnN3Sk1CT0tHYWxxSkJVU0psVkl2S0YwMy1fRy1jTWFqSVlMbG01VHhrREJnZk0xV2JoOWYxS0s0TFJDMEppbXV6N21VTzFRIiwidiI6ImNrLXRhcC1rZXkvdjEifQ",
+          "tap_key_signature": "MEQCIA1lPH7c8PSzWzu2gc1jTi4-yN2IZyUptzsDc1bclNnHAiBdsprFZ9o1Pq32LVJqk9IccApnMyfdj4JtP3iUaVpyaQ"
+        }
+      }
+    },
+    {
+      "device": "android",
+      "error": {
+        "code": "attestation_refused",
+        "detail": {
+          "reason": "other_app"
+        },
+        "message": "the certificates of this second key were refused"
+      },
+      "name": "refused_other_app",
+      "request": {
+        "method": "callosum.tap_key_register",
+        "params": {
+          "chain": [
+            "MIICgjCCAiegAwIBAgICegkwCgYIKoZIzj0EAwIwITERMA8GA1UEAwwIZjE2NTg0OWUxDDAKBgNVBAoMA1RFRTAiGA8xOTcwMDEwMTAwMDAwMFoYDzIwNDgwMTAxMDAwMDAwWjAfMR0wGwYDVQQDDBRBbmRyb2lkIEtleXN0b3JlIEtleTBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IABCTYOcl6w3TItNUBswJMBOKGalqJBUSJlVIvKF03-_G-cMajIYLlm5TxkDBgfM1Wbh9f1KK4LRC0Jimuz7mUO1SjggFLMIIBRzAOBgNVHQ8BAf8EBAMCB4AwggEzBgorBgEEAdZ5AgERBIIBIzCCAR8CAgGQCgEBAgIBkAoBAQQgZI_v6kc4oAigdUzjadZhGDoQp8Es8NnjDdn8Dqk7jKQEADBRv4U9CAIGAbjaxbQAv4VFQQQ_MD0xFzAVBBBpby5leGFtcGxlLm90aGVyAgEpMSIEINHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHRMIGXoQUxAwIBAqIDAgEDowQCAgEApQUxAwIBBKoDAgEBv4N3AgUAv4U-AwIBAL-FQEwwSgQgsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLABAf8KAQAEILGxsbGxsbGxsbGxsbGxsbGxsbGxsbGxsbGxsbGxsbGxv4VBBQIDAnEAv4VCBQIDAxigv4VOBgIEATWehTAKBggqhkjOPQQDAgNJADBGAiEA4_XxNe6ddI0GYPGJWbPuJLpY9xZ_sbBnVMtSIyA-WA8CIQC8Dsd74FqKLBeZnNRI_AFTnUtt8HOCS0rGT19Joq_vdA",
+            "MIIBdTCCARugAwIBAgIDAPFlMAoGCCqGSM49BAMCMCkxEjAQBgNVBAMMCURyb2lkIENBMzETMBEGA1UECgwKR29vZ2xlIExMQzAiGA8yMDI5MTIyNTAwMDAwMFoYDzIwMzAwMTEwMDAwMDAwWjAhMREwDwYDVQQDDAhmMTY1ODQ5ZTEMMAoGA1UECgwDVEVFMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEJhWTkqz3dRnsRaCXMRaHx8XfBcRe7uRdY3MbzId195yEeoaA5c1ogEPgx8aVHZlWsK4tZ10eYGH4Rcqc9bI4v6M2MDQwDwYDVR0TAQH_BAUwAwEB_zAOBgNVHQ8BAf8EBAMCAgQwEQYKKwYBBAHWeQIBHgQDoQEIMAoGCCqGSM49BAMCA0gAMEUCIQChrqnFCU-bM2pChR2XO8uRM_1rFFqTQDfB-fBhsnBB_wIgH_OskjBtjRgFAYTSKCYn0LkZDGSIWe0K7HtbbHf2szg",
+            "MIIBajCCAQ-gAwIBAgICbo4wCgYIKoZIzj0EAwIwKTESMBAGA1UEAwwJRHJvaWQgQ0EyMRMwEQYDVQQKDApHb29nbGUgTExDMCIYDzIwMjkxMjAxMDAwMDAwWhgPMjAzMDAyMTAwMDAwMDBaMCkxEjAQBgNVBAMMCURyb2lkIENBMzETMBEGA1UECgwKR29vZ2xlIExMQzBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IABGI8snsqRbmmE8ANFl7b4IKTHw3ERimP4n_tSzESEqN1Qp5b_GVuOwdVlmPyCsq3FhY-pt2_JXV7nCRiV7Jan_KjIzAhMA8GA1UdEwEB_wQFMAMBAf8wDgYDVR0PAQH_BAQDAgIEMAoGCCqGSM49BAMCA0kAMEYCIQCLjfkthK0xROA76D9uGSxjxC_QY-nULbAP1zCtdvJbCwIhAM8_EG5YVpuOnkxcErPiRuvMtwMRGOQox-XnfHxGwxXX",
+            "MIIBVTCB_aADAgECAgMDiCYwCgYIKoZIzj0EAwIwEzERMA8GA1UEBQwIZjAwZGZlZWQwIhgPMjAyMDAxMDEwMDAwMDBaGA8yMDQwMDEwMTAwMDAwMFowKTESMBAGA1UEAwwJRHJvaWQgQ0EyMRMwEQYDVQQKDApHb29nbGUgTExDMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEpHcISAFK8kOEpIRHE4CI8zC-I-aiVAlTnFRSe6aqbOARJ-NdPS_22KziUDBKs6ijoCT8B1bpnM4dSX9PuUtDT6MmMCQwEgYDVR0TAQH_BAgwBgEB_wIBAjAOBgNVHQ8BAf8EBAMCAgQwCgYIKoZIzj0EAwIDRwAwRAIgfHrIUZhjoLSejNZ1-0uvKBgtwW_HPUG2oHfWbOWJVwgCIHNgWm49tpxWfjLZ_3KH4Iv1rETis67VNLoN2_DAEd2u",
+            "MIIBPjCB5KADAgECAgMAyhEwCgYIKoZIzj0EAwIwEzERMA8GA1UEBQwIZjAwZGZlZWQwIhgPMjAyMDAxMDEwMDAwMDBaGA8yMDQwMDEwMTAwMDAwMFowEzERMA8GA1UEBQwIZjAwZGZlZWQwWTATBgcqhkjOPQIBBggqhkjOPQMBBwNCAAT-U7jkFymrUt60XO4KDifKdxxZENmQ5t_a-Ai_K5f9226f6HieOvbaDKT5hFWvcNk-4fhBhX-so-nola78p4pZoyMwITAPBgNVHRMBAf8EBTADAQH_MA4GA1UdDwEB_wQEAwICBDAKBggqhkjOPQQDAgNJADBGAiEA7Ridh6nxEvV6itKfdP3sYuFTIgGj8xQ-4FSQXCKpxvkCIQCttp7sLZYJnZG4x25Gpuenl_z4yL0dYxhv98rxaCr4tA"
+          ],
+          "signature": "MEUCIQD6KJCB5bgegj56aijxXoOxTj2d1mmV-XbpDn8JsEwszgIgUJ7Rv45BPtI-mGULpDYYTWExNmmBbb2VNLDaXd4YMaE",
+          "statement": "eyJhcHByb3ZhbF9rZXlfZmluZ2VycHJpbnQiOiJkMTJmYjJhNjk1M2Y3MWNhMWRiMmJiMzg1MzcwOWUxYWZhMTgzNWI4M2MwZGQxMTNiNjRlZWFkZWRkZWI0OTEzIiwidGFwX3B1YmxpY19rZXlfYjY0dXJsIjoiQkNUWU9jbDZ3M1RJdE5VQnN3Sk1CT0tHYWxxSkJVU0psVkl2S0YwMy1fRy1jTWFqSVlMbG01VHhrREJnZk0xV2JoOWYxS0s0TFJDMEppbXV6N21VTzFRIiwidiI6ImNrLXRhcC1rZXkvdjEifQ",
+          "tap_key_signature": "MEQCIA1lPH7c8PSzWzu2gc1jTi4-yN2IZyUptzsDc1bclNnHAiBdsprFZ9o1Pq32LVJqk9IccApnMyfdj4JtP3iUaVpyaQ"
+        }
+      }
+    },
+    {
+      "device": "android",
+      "error": {
+        "code": "attestation_refused",
+        "detail": {
+          "reason": "person_check"
+        },
+        "message": "the certificates of this second key were refused"
+      },
+      "name": "refused_asks_the_person",
+      "request": {
+        "method": "callosum.tap_key_register",
+        "params": {
+          "chain": [
+            "MIICgTCCAiigAwIBAgICegkwCgYIKoZIzj0EAwIwITERMA8GA1UEAwwIZjE2NTg0OWUxDDAKBgNVBAoMA1RFRTAiGA8xOTcwMDEwMTAwMDAwMFoYDzIwNDgwMTAxMDAwMDAwWjAfMR0wGwYDVQQDDBRBbmRyb2lkIEtleXN0b3JlIEtleTBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IABCTYOcl6w3TItNUBswJMBOKGalqJBUSJlVIvKF03-_G-cMajIYLlm5TxkDBgfM1Wbh9f1KK4LRC0Jimuz7mUO1SjggFMMIIBSDAOBgNVHQ8BAf8EBAMCB4AwggE0BgorBgEEAdZ5AgERBIIBJDCCASACAgGQCgEBAgIBkAoBAQQgZI_v6kc4oAigdUzjadZhGDoQp8Es8NnjDdn8Dqk7jKQEADBRv4U9CAIGAbjaxbQAv4VFQQQ_MD0xFzAVBBBpby5leGFtcGxlLnBob25lAgEpMSIEINHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHRMIGYoQUxAwIBAqIDAgEDowQCAgEApQUxAwIBBKoDAgEBv4N4AwIBA7-FPgMCAQC_hUBMMEoEILCwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLCwAQH_CgEABCCxsbGxsbGxsbGxsbGxsbGxsbGxsbGxsbGxsbGxsbGxsb-FQQUCAwJxAL-FQgUCAwMYoL-FTgYCBAE1noUwCgYIKoZIzj0EAwIDRwAwRAIgHaQzHZxRBaiw6VZjbcwxPYLirq8YfYR1uK0zE1Hb4GICIGvbZbH7k6nGHf2J_IHzUOraWbszjqsqIUrYKNBH5NYH",
+            "MIIBdTCCARugAwIBAgIDAPFlMAoGCCqGSM49BAMCMCkxEjAQBgNVBAMMCURyb2lkIENBMzETMBEGA1UECgwKR29vZ2xlIExMQzAiGA8yMDI5MTIyNTAwMDAwMFoYDzIwMzAwMTEwMDAwMDAwWjAhMREwDwYDVQQDDAhmMTY1ODQ5ZTEMMAoGA1UECgwDVEVFMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEJhWTkqz3dRnsRaCXMRaHx8XfBcRe7uRdY3MbzId195yEeoaA5c1ogEPgx8aVHZlWsK4tZ10eYGH4Rcqc9bI4v6M2MDQwDwYDVR0TAQH_BAUwAwEB_zAOBgNVHQ8BAf8EBAMCAgQwEQYKKwYBBAHWeQIBHgQDoQEIMAoGCCqGSM49BAMCA0gAMEUCIQChrqnFCU-bM2pChR2XO8uRM_1rFFqTQDfB-fBhsnBB_wIgH_OskjBtjRgFAYTSKCYn0LkZDGSIWe0K7HtbbHf2szg",
+            "MIIBajCCAQ-gAwIBAgICbo4wCgYIKoZIzj0EAwIwKTESMBAGA1UEAwwJRHJvaWQgQ0EyMRMwEQYDVQQKDApHb29nbGUgTExDMCIYDzIwMjkxMjAxMDAwMDAwWhgPMjAzMDAyMTAwMDAwMDBaMCkxEjAQBgNVBAMMCURyb2lkIENBMzETMBEGA1UECgwKR29vZ2xlIExMQzBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IABGI8snsqRbmmE8ANFl7b4IKTHw3ERimP4n_tSzESEqN1Qp5b_GVuOwdVlmPyCsq3FhY-pt2_JXV7nCRiV7Jan_KjIzAhMA8GA1UdEwEB_wQFMAMBAf8wDgYDVR0PAQH_BAQDAgIEMAoGCCqGSM49BAMCA0kAMEYCIQCLjfkthK0xROA76D9uGSxjxC_QY-nULbAP1zCtdvJbCwIhAM8_EG5YVpuOnkxcErPiRuvMtwMRGOQox-XnfHxGwxXX",
+            "MIIBVTCB_aADAgECAgMDiCYwCgYIKoZIzj0EAwIwEzERMA8GA1UEBQwIZjAwZGZlZWQwIhgPMjAyMDAxMDEwMDAwMDBaGA8yMDQwMDEwMTAwMDAwMFowKTESMBAGA1UEAwwJRHJvaWQgQ0EyMRMwEQYDVQQKDApHb29nbGUgTExDMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEpHcISAFK8kOEpIRHE4CI8zC-I-aiVAlTnFRSe6aqbOARJ-NdPS_22KziUDBKs6ijoCT8B1bpnM4dSX9PuUtDT6MmMCQwEgYDVR0TAQH_BAgwBgEB_wIBAjAOBgNVHQ8BAf8EBAMCAgQwCgYIKoZIzj0EAwIDRwAwRAIgfHrIUZhjoLSejNZ1-0uvKBgtwW_HPUG2oHfWbOWJVwgCIHNgWm49tpxWfjLZ_3KH4Iv1rETis67VNLoN2_DAEd2u",
+            "MIIBPjCB5KADAgECAgMAyhEwCgYIKoZIzj0EAwIwEzERMA8GA1UEBQwIZjAwZGZlZWQwIhgPMjAyMDAxMDEwMDAwMDBaGA8yMDQwMDEwMTAwMDAwMFowEzERMA8GA1UEBQwIZjAwZGZlZWQwWTATBgcqhkjOPQIBBggqhkjOPQMBBwNCAAT-U7jkFymrUt60XO4KDifKdxxZENmQ5t_a-Ai_K5f9226f6HieOvbaDKT5hFWvcNk-4fhBhX-so-nola78p4pZoyMwITAPBgNVHRMBAf8EBTADAQH_MA4GA1UdDwEB_wQEAwICBDAKBggqhkjOPQQDAgNJADBGAiEA7Ridh6nxEvV6itKfdP3sYuFTIgGj8xQ-4FSQXCKpxvkCIQCttp7sLZYJnZG4x25Gpuenl_z4yL0dYxhv98rxaCr4tA"
+          ],
+          "signature": "MEUCIQD6KJCB5bgegj56aijxXoOxTj2d1mmV-XbpDn8JsEwszgIgUJ7Rv45BPtI-mGULpDYYTWExNmmBbb2VNLDaXd4YMaE",
+          "statement": "eyJhcHByb3ZhbF9rZXlfZmluZ2VycHJpbnQiOiJkMTJmYjJhNjk1M2Y3MWNhMWRiMmJiMzg1MzcwOWUxYWZhMTgzNWI4M2MwZGQxMTNiNjRlZWFkZWRkZWI0OTEzIiwidGFwX3B1YmxpY19rZXlfYjY0dXJsIjoiQkNUWU9jbDZ3M1RJdE5VQnN3Sk1CT0tHYWxxSkJVU0psVkl2S0YwMy1fRy1jTWFqSVlMbG01VHhrREJnZk0xV2JoOWYxS0s0TFJDMEppbXV6N21VTzFRIiwidiI6ImNrLXRhcC1rZXkvdjEifQ",
+          "tap_key_signature": "MEQCIA1lPH7c8PSzWzu2gc1jTi4-yN2IZyUptzsDc1bclNnHAiBdsprFZ9o1Pq32LVJqk9IccApnMyfdj4JtP3iUaVpyaQ"
+        }
+      }
+    },
+    {
+      "device": "android",
+      "error": {
+        "code": "attestation_refused",
+        "detail": {
+          "reason": "person_check"
+        },
+        "message": "the certificates of this second key were refused"
+      },
+      "name": "refused_asks_nobody_only_in_software",
+      "request": {
+        "method": "callosum.tap_key_register",
+        "params": {
+          "chain": [
+            "MIICgTCCAiegAwIBAgICegkwCgYIKoZIzj0EAwIwITERMA8GA1UEAwwIZjE2NTg0OWUxDDAKBgNVBAoMA1RFRTAiGA8xOTcwMDEwMTAwMDAwMFoYDzIwNDgwMTAxMDAwMDAwWjAfMR0wGwYDVQQDDBRBbmRyb2lkIEtleXN0b3JlIEtleTBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IABCTYOcl6w3TItNUBswJMBOKGalqJBUSJlVIvKF03-_G-cMajIYLlm5TxkDBgfM1Wbh9f1KK4LRC0Jimuz7mUO1SjggFLMIIBRzAOBgNVHQ8BAf8EBAMCB4AwggEzBgorBgEEAdZ5AgERBIIBIzCCAR8CAgGQCgEBAgIBkAoBAQQgZI_v6kc4oAigdUzjadZhGDoQp8Es8NnjDdn8Dqk7jKQEADBXv4N3AgUAv4U9CAIGAbjaxbQAv4VFQQQ_MD0xFzAVBBBpby5leGFtcGxlLnBob25lAgEpMSIEINHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHRMIGRoQUxAwIBAqIDAgEDowQCAgEApQUxAwIBBKoDAgEBv4U-AwIBAL-FQEwwSgQgsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLABAf8KAQAEILGxsbGxsbGxsbGxsbGxsbGxsbGxsbGxsbGxsbGxsbGxv4VBBQIDAnEAv4VCBQIDAxigv4VOBgIEATWehTAKBggqhkjOPQQDAgNIADBFAiB-H6Uh-C6asUZI38qQxkaXirKXKg-OQ9CsuCdr3WK80wIhAP2o0CAaC4NCHBnNu9t-v_JOhTH91utu8U8Frls2r7oh",
+            "MIIBdTCCARugAwIBAgIDAPFlMAoGCCqGSM49BAMCMCkxEjAQBgNVBAMMCURyb2lkIENBMzETMBEGA1UECgwKR29vZ2xlIExMQzAiGA8yMDI5MTIyNTAwMDAwMFoYDzIwMzAwMTEwMDAwMDAwWjAhMREwDwYDVQQDDAhmMTY1ODQ5ZTEMMAoGA1UECgwDVEVFMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEJhWTkqz3dRnsRaCXMRaHx8XfBcRe7uRdY3MbzId195yEeoaA5c1ogEPgx8aVHZlWsK4tZ10eYGH4Rcqc9bI4v6M2MDQwDwYDVR0TAQH_BAUwAwEB_zAOBgNVHQ8BAf8EBAMCAgQwEQYKKwYBBAHWeQIBHgQDoQEIMAoGCCqGSM49BAMCA0gAMEUCIQChrqnFCU-bM2pChR2XO8uRM_1rFFqTQDfB-fBhsnBB_wIgH_OskjBtjRgFAYTSKCYn0LkZDGSIWe0K7HtbbHf2szg",
+            "MIIBajCCAQ-gAwIBAgICbo4wCgYIKoZIzj0EAwIwKTESMBAGA1UEAwwJRHJvaWQgQ0EyMRMwEQYDVQQKDApHb29nbGUgTExDMCIYDzIwMjkxMjAxMDAwMDAwWhgPMjAzMDAyMTAwMDAwMDBaMCkxEjAQBgNVBAMMCURyb2lkIENBMzETMBEGA1UECgwKR29vZ2xlIExMQzBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IABGI8snsqRbmmE8ANFl7b4IKTHw3ERimP4n_tSzESEqN1Qp5b_GVuOwdVlmPyCsq3FhY-pt2_JXV7nCRiV7Jan_KjIzAhMA8GA1UdEwEB_wQFMAMBAf8wDgYDVR0PAQH_BAQDAgIEMAoGCCqGSM49BAMCA0kAMEYCIQCLjfkthK0xROA76D9uGSxjxC_QY-nULbAP1zCtdvJbCwIhAM8_EG5YVpuOnkxcErPiRuvMtwMRGOQox-XnfHxGwxXX",
+            "MIIBVTCB_aADAgECAgMDiCYwCgYIKoZIzj0EAwIwEzERMA8GA1UEBQwIZjAwZGZlZWQwIhgPMjAyMDAxMDEwMDAwMDBaGA8yMDQwMDEwMTAwMDAwMFowKTESMBAGA1UEAwwJRHJvaWQgQ0EyMRMwEQYDVQQKDApHb29nbGUgTExDMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEpHcISAFK8kOEpIRHE4CI8zC-I-aiVAlTnFRSe6aqbOARJ-NdPS_22KziUDBKs6ijoCT8B1bpnM4dSX9PuUtDT6MmMCQwEgYDVR0TAQH_BAgwBgEB_wIBAjAOBgNVHQ8BAf8EBAMCAgQwCgYIKoZIzj0EAwIDRwAwRAIgfHrIUZhjoLSejNZ1-0uvKBgtwW_HPUG2oHfWbOWJVwgCIHNgWm49tpxWfjLZ_3KH4Iv1rETis67VNLoN2_DAEd2u",
+            "MIIBPjCB5KADAgECAgMAyhEwCgYIKoZIzj0EAwIwEzERMA8GA1UEBQwIZjAwZGZlZWQwIhgPMjAyMDAxMDEwMDAwMDBaGA8yMDQwMDEwMTAwMDAwMFowEzERMA8GA1UEBQwIZjAwZGZlZWQwWTATBgcqhkjOPQIBBggqhkjOPQMBBwNCAAT-U7jkFymrUt60XO4KDifKdxxZENmQ5t_a-Ai_K5f9226f6HieOvbaDKT5hFWvcNk-4fhBhX-so-nola78p4pZoyMwITAPBgNVHRMBAf8EBTADAQH_MA4GA1UdDwEB_wQEAwICBDAKBggqhkjOPQQDAgNJADBGAiEA7Ridh6nxEvV6itKfdP3sYuFTIgGj8xQ-4FSQXCKpxvkCIQCttp7sLZYJnZG4x25Gpuenl_z4yL0dYxhv98rxaCr4tA"
+          ],
+          "signature": "MEUCIQD6KJCB5bgegj56aijxXoOxTj2d1mmV-XbpDn8JsEwszgIgUJ7Rv45BPtI-mGULpDYYTWExNmmBbb2VNLDaXd4YMaE",
+          "statement": "eyJhcHByb3ZhbF9rZXlfZmluZ2VycHJpbnQiOiJkMTJmYjJhNjk1M2Y3MWNhMWRiMmJiMzg1MzcwOWUxYWZhMTgzNWI4M2MwZGQxMTNiNjRlZWFkZWRkZWI0OTEzIiwidGFwX3B1YmxpY19rZXlfYjY0dXJsIjoiQkNUWU9jbDZ3M1RJdE5VQnN3Sk1CT0tHYWxxSkJVU0psVkl2S0YwMy1fRy1jTWFqSVlMbG01VHhrREJnZk0xV2JoOWYxS0s0TFJDMEppbXV6N21VTzFRIiwidiI6ImNrLXRhcC1rZXkvdjEifQ",
+          "tap_key_signature": "MEQCIA1lPH7c8PSzWzu2gc1jTi4-yN2IZyUptzsDc1bclNnHAiBdsprFZ9o1Pq32LVJqk9IccApnMyfdj4JtP3iUaVpyaQ"
+        }
+      }
+    },
+    {
+      "device": "android",
+      "error": {
+        "code": "attestation_refused",
+        "detail": {
+          "reason": "invalid"
+        },
+        "message": "the certificates of this second key were refused"
+      },
+      "name": "refused_approval_keys_challenge",
+      "request": {
+        "method": "callosum.tap_key_register",
+        "params": {
+          "chain": [
+            "MIICgTCCAiegAwIBAgICegkwCgYIKoZIzj0EAwIwITERMA8GA1UEAwwIZjE2NTg0OWUxDDAKBgNVBAoMA1RFRTAiGA8xOTcwMDEwMTAwMDAwMFoYDzIwNDgwMTAxMDAwMDAwWjAfMR0wGwYDVQQDDBRBbmRyb2lkIEtleXN0b3JlIEtleTBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IABCTYOcl6w3TItNUBswJMBOKGalqJBUSJlVIvKF03-_G-cMajIYLlm5TxkDBgfM1Wbh9f1KK4LRC0Jimuz7mUO1SjggFLMIIBRzAOBgNVHQ8BAf8EBAMCB4AwggEzBgorBgEEAdZ5AgERBIIBIzCCAR8CAgGQCgEBAgIBkAoBAQQg2TLc2eJyaGoBqUAahF9zrsHzuTU-1BiM1tk2SU_kdYkEADBRv4U9CAIGAbjaxbQAv4VFQQQ_MD0xFzAVBBBpby5leGFtcGxlLnBob25lAgEpMSIEINHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHRMIGXoQUxAwIBAqIDAgEDowQCAgEApQUxAwIBBKoDAgEBv4N3AgUAv4U-AwIBAL-FQEwwSgQgsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLABAf8KAQAEILGxsbGxsbGxsbGxsbGxsbGxsbGxsbGxsbGxsbGxsbGxv4VBBQIDAnEAv4VCBQIDAxigv4VOBgIEATWehTAKBggqhkjOPQQDAgNIADBFAiEA_wVmQlHR_jR9_ys3I5Kh-_T2j8oXfwU-CVnCW2-yqrMCIAamCliRbWjk8TdzzoHPqwCwG4RKd6p-Y3EFLwGhlJa0",
+            "MIIBdTCCARugAwIBAgIDAPFlMAoGCCqGSM49BAMCMCkxEjAQBgNVBAMMCURyb2lkIENBMzETMBEGA1UECgwKR29vZ2xlIExMQzAiGA8yMDI5MTIyNTAwMDAwMFoYDzIwMzAwMTEwMDAwMDAwWjAhMREwDwYDVQQDDAhmMTY1ODQ5ZTEMMAoGA1UECgwDVEVFMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEJhWTkqz3dRnsRaCXMRaHx8XfBcRe7uRdY3MbzId195yEeoaA5c1ogEPgx8aVHZlWsK4tZ10eYGH4Rcqc9bI4v6M2MDQwDwYDVR0TAQH_BAUwAwEB_zAOBgNVHQ8BAf8EBAMCAgQwEQYKKwYBBAHWeQIBHgQDoQEIMAoGCCqGSM49BAMCA0gAMEUCIQChrqnFCU-bM2pChR2XO8uRM_1rFFqTQDfB-fBhsnBB_wIgH_OskjBtjRgFAYTSKCYn0LkZDGSIWe0K7HtbbHf2szg",
+            "MIIBajCCAQ-gAwIBAgICbo4wCgYIKoZIzj0EAwIwKTESMBAGA1UEAwwJRHJvaWQgQ0EyMRMwEQYDVQQKDApHb29nbGUgTExDMCIYDzIwMjkxMjAxMDAwMDAwWhgPMjAzMDAyMTAwMDAwMDBaMCkxEjAQBgNVBAMMCURyb2lkIENBMzETMBEGA1UECgwKR29vZ2xlIExMQzBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IABGI8snsqRbmmE8ANFl7b4IKTHw3ERimP4n_tSzESEqN1Qp5b_GVuOwdVlmPyCsq3FhY-pt2_JXV7nCRiV7Jan_KjIzAhMA8GA1UdEwEB_wQFMAMBAf8wDgYDVR0PAQH_BAQDAgIEMAoGCCqGSM49BAMCA0kAMEYCIQCLjfkthK0xROA76D9uGSxjxC_QY-nULbAP1zCtdvJbCwIhAM8_EG5YVpuOnkxcErPiRuvMtwMRGOQox-XnfHxGwxXX",
+            "MIIBVTCB_aADAgECAgMDiCYwCgYIKoZIzj0EAwIwEzERMA8GA1UEBQwIZjAwZGZlZWQwIhgPMjAyMDAxMDEwMDAwMDBaGA8yMDQwMDEwMTAwMDAwMFowKTESMBAGA1UEAwwJRHJvaWQgQ0EyMRMwEQYDVQQKDApHb29nbGUgTExDMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEpHcISAFK8kOEpIRHE4CI8zC-I-aiVAlTnFRSe6aqbOARJ-NdPS_22KziUDBKs6ijoCT8B1bpnM4dSX9PuUtDT6MmMCQwEgYDVR0TAQH_BAgwBgEB_wIBAjAOBgNVHQ8BAf8EBAMCAgQwCgYIKoZIzj0EAwIDRwAwRAIgfHrIUZhjoLSejNZ1-0uvKBgtwW_HPUG2oHfWbOWJVwgCIHNgWm49tpxWfjLZ_3KH4Iv1rETis67VNLoN2_DAEd2u",
+            "MIIBPjCB5KADAgECAgMAyhEwCgYIKoZIzj0EAwIwEzERMA8GA1UEBQwIZjAwZGZlZWQwIhgPMjAyMDAxMDEwMDAwMDBaGA8yMDQwMDEwMTAwMDAwMFowEzERMA8GA1UEBQwIZjAwZGZlZWQwWTATBgcqhkjOPQIBBggqhkjOPQMBBwNCAAT-U7jkFymrUt60XO4KDifKdxxZENmQ5t_a-Ai_K5f9226f6HieOvbaDKT5hFWvcNk-4fhBhX-so-nola78p4pZoyMwITAPBgNVHRMBAf8EBTADAQH_MA4GA1UdDwEB_wQEAwICBDAKBggqhkjOPQQDAgNJADBGAiEA7Ridh6nxEvV6itKfdP3sYuFTIgGj8xQ-4FSQXCKpxvkCIQCttp7sLZYJnZG4x25Gpuenl_z4yL0dYxhv98rxaCr4tA"
+          ],
+          "signature": "MEUCIQD6KJCB5bgegj56aijxXoOxTj2d1mmV-XbpDn8JsEwszgIgUJ7Rv45BPtI-mGULpDYYTWExNmmBbb2VNLDaXd4YMaE",
+          "statement": "eyJhcHByb3ZhbF9rZXlfZmluZ2VycHJpbnQiOiJkMTJmYjJhNjk1M2Y3MWNhMWRiMmJiMzg1MzcwOWUxYWZhMTgzNWI4M2MwZGQxMTNiNjRlZWFkZWRkZWI0OTEzIiwidGFwX3B1YmxpY19rZXlfYjY0dXJsIjoiQkNUWU9jbDZ3M1RJdE5VQnN3Sk1CT0tHYWxxSkJVU0psVkl2S0YwMy1fRy1jTWFqSVlMbG01VHhrREJnZk0xV2JoOWYxS0s0TFJDMEppbXV6N21VTzFRIiwidiI6ImNrLXRhcC1rZXkvdjEifQ",
+          "tap_key_signature": "MEQCIA1lPH7c8PSzWzu2gc1jTi4-yN2IZyUptzsDc1bclNnHAiBdsprFZ9o1Pq32LVJqk9IccApnMyfdj4JtP3iUaVpyaQ"
+        }
+      }
+    },
+    {
+      "device": "android",
+      "error": {
+        "code": "attestation_refused",
+        "detail": {
+          "reason": "invalid"
+        },
+        "message": "the certificates of this second key were refused"
+      },
+      "name": "refused_chain_of_another_key",
+      "request": {
+        "method": "callosum.tap_key_register",
+        "params": {
+          "chain": [
+            "MIICgjCCAiegAwIBAgICegkwCgYIKoZIzj0EAwIwITERMA8GA1UEAwwIZjE2NTg0OWUxDDAKBgNVBAoMA1RFRTAiGA8xOTcwMDEwMTAwMDAwMFoYDzIwNDgwMTAxMDAwMDAwWjAfMR0wGwYDVQQDDBRBbmRyb2lkIEtleXN0b3JlIEtleTBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IABBWMboXNGaCK2wS-8Y3ErZHaWW-yhTKepsoCqOpixFLdLxN8poMoN4Evh6I1wYd1IY5EjyRMW6Y8RScKI9-3trmjggFLMIIBRzAOBgNVHQ8BAf8EBAMCB4AwggEzBgorBgEEAdZ5AgERBIIBIzCCAR8CAgGQCgEBAgIBkAoBAQQgZI_v6kc4oAigdUzjadZhGDoQp8Es8NnjDdn8Dqk7jKQEADBRv4U9CAIGAbjaxbQAv4VFQQQ_MD0xFzAVBBBpby5leGFtcGxlLnBob25lAgEpMSIEINHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHRMIGXoQUxAwIBAqIDAgEDowQCAgEApQUxAwIBBKoDAgEBv4N3AgUAv4U-AwIBAL-FQEwwSgQgsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLABAf8KAQAEILGxsbGxsbGxsbGxsbGxsbGxsbGxsbGxsbGxsbGxsbGxv4VBBQIDAnEAv4VCBQIDAxigv4VOBgIEATWehTAKBggqhkjOPQQDAgNJADBGAiEAoHP3MP6pYB9NsufyzCIYIYV4z2pQ9VAS8XNbsXM4550CIQDj-NQhjEGqp6xwJP5JBGPDZnbbXH6RJ0X6N7X9yWvS4Q",
+            "MIIBdTCCARugAwIBAgIDAPFlMAoGCCqGSM49BAMCMCkxEjAQBgNVBAMMCURyb2lkIENBMzETMBEGA1UECgwKR29vZ2xlIExMQzAiGA8yMDI5MTIyNTAwMDAwMFoYDzIwMzAwMTEwMDAwMDAwWjAhMREwDwYDVQQDDAhmMTY1ODQ5ZTEMMAoGA1UECgwDVEVFMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEJhWTkqz3dRnsRaCXMRaHx8XfBcRe7uRdY3MbzId195yEeoaA5c1ogEPgx8aVHZlWsK4tZ10eYGH4Rcqc9bI4v6M2MDQwDwYDVR0TAQH_BAUwAwEB_zAOBgNVHQ8BAf8EBAMCAgQwEQYKKwYBBAHWeQIBHgQDoQEIMAoGCCqGSM49BAMCA0gAMEUCIQChrqnFCU-bM2pChR2XO8uRM_1rFFqTQDfB-fBhsnBB_wIgH_OskjBtjRgFAYTSKCYn0LkZDGSIWe0K7HtbbHf2szg",
+            "MIIBajCCAQ-gAwIBAgICbo4wCgYIKoZIzj0EAwIwKTESMBAGA1UEAwwJRHJvaWQgQ0EyMRMwEQYDVQQKDApHb29nbGUgTExDMCIYDzIwMjkxMjAxMDAwMDAwWhgPMjAzMDAyMTAwMDAwMDBaMCkxEjAQBgNVBAMMCURyb2lkIENBMzETMBEGA1UECgwKR29vZ2xlIExMQzBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IABGI8snsqRbmmE8ANFl7b4IKTHw3ERimP4n_tSzESEqN1Qp5b_GVuOwdVlmPyCsq3FhY-pt2_JXV7nCRiV7Jan_KjIzAhMA8GA1UdEwEB_wQFMAMBAf8wDgYDVR0PAQH_BAQDAgIEMAoGCCqGSM49BAMCA0kAMEYCIQCLjfkthK0xROA76D9uGSxjxC_QY-nULbAP1zCtdvJbCwIhAM8_EG5YVpuOnkxcErPiRuvMtwMRGOQox-XnfHxGwxXX",
+            "MIIBVTCB_aADAgECAgMDiCYwCgYIKoZIzj0EAwIwEzERMA8GA1UEBQwIZjAwZGZlZWQwIhgPMjAyMDAxMDEwMDAwMDBaGA8yMDQwMDEwMTAwMDAwMFowKTESMBAGA1UEAwwJRHJvaWQgQ0EyMRMwEQYDVQQKDApHb29nbGUgTExDMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEpHcISAFK8kOEpIRHE4CI8zC-I-aiVAlTnFRSe6aqbOARJ-NdPS_22KziUDBKs6ijoCT8B1bpnM4dSX9PuUtDT6MmMCQwEgYDVR0TAQH_BAgwBgEB_wIBAjAOBgNVHQ8BAf8EBAMCAgQwCgYIKoZIzj0EAwIDRwAwRAIgfHrIUZhjoLSejNZ1-0uvKBgtwW_HPUG2oHfWbOWJVwgCIHNgWm49tpxWfjLZ_3KH4Iv1rETis67VNLoN2_DAEd2u",
+            "MIIBPjCB5KADAgECAgMAyhEwCgYIKoZIzj0EAwIwEzERMA8GA1UEBQwIZjAwZGZlZWQwIhgPMjAyMDAxMDEwMDAwMDBaGA8yMDQwMDEwMTAwMDAwMFowEzERMA8GA1UEBQwIZjAwZGZlZWQwWTATBgcqhkjOPQIBBggqhkjOPQMBBwNCAAT-U7jkFymrUt60XO4KDifKdxxZENmQ5t_a-Ai_K5f9226f6HieOvbaDKT5hFWvcNk-4fhBhX-so-nola78p4pZoyMwITAPBgNVHRMBAf8EBTADAQH_MA4GA1UdDwEB_wQEAwICBDAKBggqhkjOPQQDAgNJADBGAiEA7Ridh6nxEvV6itKfdP3sYuFTIgGj8xQ-4FSQXCKpxvkCIQCttp7sLZYJnZG4x25Gpuenl_z4yL0dYxhv98rxaCr4tA"
+          ],
+          "signature": "MEUCIQD6KJCB5bgegj56aijxXoOxTj2d1mmV-XbpDn8JsEwszgIgUJ7Rv45BPtI-mGULpDYYTWExNmmBbb2VNLDaXd4YMaE",
+          "statement": "eyJhcHByb3ZhbF9rZXlfZmluZ2VycHJpbnQiOiJkMTJmYjJhNjk1M2Y3MWNhMWRiMmJiMzg1MzcwOWUxYWZhMTgzNWI4M2MwZGQxMTNiNjRlZWFkZWRkZWI0OTEzIiwidGFwX3B1YmxpY19rZXlfYjY0dXJsIjoiQkNUWU9jbDZ3M1RJdE5VQnN3Sk1CT0tHYWxxSkJVU0psVkl2S0YwMy1fRy1jTWFqSVlMbG01VHhrREJnZk0xV2JoOWYxS0s0TFJDMEppbXV6N21VTzFRIiwidiI6ImNrLXRhcC1rZXkvdjEifQ",
+          "tap_key_signature": "MEQCIA1lPH7c8PSzWzu2gc1jTi4-yN2IZyUptzsDc1bclNnHAiBdsprFZ9o1Pq32LVJqk9IccApnMyfdj4JtP3iUaVpyaQ"
+        }
+      }
+    },
+    {
+      "device": "android",
+      "error": {
+        "code": "attestation_refused",
+        "detail": {
+          "reason": "invalid"
+        },
+        "message": "the certificates of this second key were refused"
+      },
+      "name": "refused_chain_of_a_first_key",
+      "request": {
+        "method": "callosum.tap_key_register",
+        "params": {
+          "chain": [
+            "MIICgjCCAiigAwIBAgICChEwCgYIKoZIzj0EAwIwITERMA8GA1UEAwwIZjE2NTg0OWUxDDAKBgNVBAoMA1RFRTAiGA8xOTcwMDEwMTAwMDAwMFoYDzIwNDgwMTAxMDAwMDAwWjAfMR0wGwYDVQQDDBRBbmRyb2lkIEtleXN0b3JlIEtleTBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IABCTYOcl6w3TItNUBswJMBOKGalqJBUSJlVIvKF03-_G-cMajIYLlm5TxkDBgfM1Wbh9f1KK4LRC0Jimuz7mUO1SjggFMMIIBSDAOBgNVHQ8BAf8EBAMCB4AwggE0BgorBgEEAdZ5AgERBIIBJDCCASACAgGQCgEBAgIBkAoBAQQg2TLc2eJyaGoBqUAahF9zrsHzuTU-1BiM1tk2SU_kdYkEADBRv4U9CAIGAbjaxbQAv4VFQQQ_MD0xFzAVBBBpby5leGFtcGxlLnBob25lAgEpMSIEINHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHRMIGYoQUxAwIBAqIDAgEDowQCAgEApQUxAwIBBKoDAgEBv4N4AwIBA7-FPgMCAQC_hUBMMEoEILCwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLCwAQH_CgEABCCxsbGxsbGxsbGxsbGxsbGxsbGxsbGxsbGxsbGxsbGxsb-FQQUCAwJxAL-FQgUCAwMYoL-FTgYCBAE1noUwCgYIKoZIzj0EAwIDSAAwRQIhAISJcXUmnpJ6ju94qzAiwRVxTK2TKWAFPDEXS65u9OGoAiB1S3GPspG-MCP8BBAyK8UGG9efLcHuAAYE9Lt4r9XOvA",
+            "MIIBdTCCARugAwIBAgIDAPFlMAoGCCqGSM49BAMCMCkxEjAQBgNVBAMMCURyb2lkIENBMzETMBEGA1UECgwKR29vZ2xlIExMQzAiGA8yMDI5MTIyNTAwMDAwMFoYDzIwMzAwMTEwMDAwMDAwWjAhMREwDwYDVQQDDAhmMTY1ODQ5ZTEMMAoGA1UECgwDVEVFMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEJhWTkqz3dRnsRaCXMRaHx8XfBcRe7uRdY3MbzId195yEeoaA5c1ogEPgx8aVHZlWsK4tZ10eYGH4Rcqc9bI4v6M2MDQwDwYDVR0TAQH_BAUwAwEB_zAOBgNVHQ8BAf8EBAMCAgQwEQYKKwYBBAHWeQIBHgQDoQEIMAoGCCqGSM49BAMCA0gAMEUCIQChrqnFCU-bM2pChR2XO8uRM_1rFFqTQDfB-fBhsnBB_wIgH_OskjBtjRgFAYTSKCYn0LkZDGSIWe0K7HtbbHf2szg",
+            "MIIBajCCAQ-gAwIBAgICbo4wCgYIKoZIzj0EAwIwKTESMBAGA1UEAwwJRHJvaWQgQ0EyMRMwEQYDVQQKDApHb29nbGUgTExDMCIYDzIwMjkxMjAxMDAwMDAwWhgPMjAzMDAyMTAwMDAwMDBaMCkxEjAQBgNVBAMMCURyb2lkIENBMzETMBEGA1UECgwKR29vZ2xlIExMQzBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IABGI8snsqRbmmE8ANFl7b4IKTHw3ERimP4n_tSzESEqN1Qp5b_GVuOwdVlmPyCsq3FhY-pt2_JXV7nCRiV7Jan_KjIzAhMA8GA1UdEwEB_wQFMAMBAf8wDgYDVR0PAQH_BAQDAgIEMAoGCCqGSM49BAMCA0kAMEYCIQCLjfkthK0xROA76D9uGSxjxC_QY-nULbAP1zCtdvJbCwIhAM8_EG5YVpuOnkxcErPiRuvMtwMRGOQox-XnfHxGwxXX",
+            "MIIBVTCB_aADAgECAgMDiCYwCgYIKoZIzj0EAwIwEzERMA8GA1UEBQwIZjAwZGZlZWQwIhgPMjAyMDAxMDEwMDAwMDBaGA8yMDQwMDEwMTAwMDAwMFowKTESMBAGA1UEAwwJRHJvaWQgQ0EyMRMwEQYDVQQKDApHb29nbGUgTExDMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEpHcISAFK8kOEpIRHE4CI8zC-I-aiVAlTnFRSe6aqbOARJ-NdPS_22KziUDBKs6ijoCT8B1bpnM4dSX9PuUtDT6MmMCQwEgYDVR0TAQH_BAgwBgEB_wIBAjAOBgNVHQ8BAf8EBAMCAgQwCgYIKoZIzj0EAwIDRwAwRAIgfHrIUZhjoLSejNZ1-0uvKBgtwW_HPUG2oHfWbOWJVwgCIHNgWm49tpxWfjLZ_3KH4Iv1rETis67VNLoN2_DAEd2u",
+            "MIIBPjCB5KADAgECAgMAyhEwCgYIKoZIzj0EAwIwEzERMA8GA1UEBQwIZjAwZGZlZWQwIhgPMjAyMDAxMDEwMDAwMDBaGA8yMDQwMDEwMTAwMDAwMFowEzERMA8GA1UEBQwIZjAwZGZlZWQwWTATBgcqhkjOPQIBBggqhkjOPQMBBwNCAAT-U7jkFymrUt60XO4KDifKdxxZENmQ5t_a-Ai_K5f9226f6HieOvbaDKT5hFWvcNk-4fhBhX-so-nola78p4pZoyMwITAPBgNVHRMBAf8EBTADAQH_MA4GA1UdDwEB_wQEAwICBDAKBggqhkjOPQQDAgNJADBGAiEA7Ridh6nxEvV6itKfdP3sYuFTIgGj8xQ-4FSQXCKpxvkCIQCttp7sLZYJnZG4x25Gpuenl_z4yL0dYxhv98rxaCr4tA"
+          ],
+          "signature": "MEUCIQD6KJCB5bgegj56aijxXoOxTj2d1mmV-XbpDn8JsEwszgIgUJ7Rv45BPtI-mGULpDYYTWExNmmBbb2VNLDaXd4YMaE",
+          "statement": "eyJhcHByb3ZhbF9rZXlfZmluZ2VycHJpbnQiOiJkMTJmYjJhNjk1M2Y3MWNhMWRiMmJiMzg1MzcwOWUxYWZhMTgzNWI4M2MwZGQxMTNiNjRlZWFkZWRkZWI0OTEzIiwidGFwX3B1YmxpY19rZXlfYjY0dXJsIjoiQkNUWU9jbDZ3M1RJdE5VQnN3Sk1CT0tHYWxxSkJVU0psVkl2S0YwMy1fRy1jTWFqSVlMbG01VHhrREJnZk0xV2JoOWYxS0s0TFJDMEppbXV6N21VTzFRIiwidiI6ImNrLXRhcC1rZXkvdjEifQ",
+          "tap_key_signature": "MEQCIA1lPH7c8PSzWzu2gc1jTi4-yN2IZyUptzsDc1bclNnHAiBdsprFZ9o1Pq32LVJqk9IccApnMyfdj4JtP3iUaVpyaQ"
+        }
+      }
+    },
+    {
+      "device": "android",
+      "error": {
+        "code": "attestation_refused",
+        "detail": {
+          "reason": "revoked"
+        },
+        "message": "the certificates of this second key were refused"
+      },
+      "name": "refused_revoked",
+      "request": {
+        "method": "callosum.tap_key_register",
+        "params": {
+          "chain": [
+            "MIICgDCCAiegAwIBAgICCwswCgYIKoZIzj0EAwIwITERMA8GA1UEAwwIZjE2NTg0OWUxDDAKBgNVBAoMA1RFRTAiGA8xOTcwMDEwMTAwMDAwMFoYDzIwNDgwMTAxMDAwMDAwWjAfMR0wGwYDVQQDDBRBbmRyb2lkIEtleXN0b3JlIEtleTBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IABFFaAVBSNKhepfV3pV7D7zgPHB_2gxpfmyhlop1BAp3O-QBf-c2jMe7E1KFB3Ft75yFpgCacV7ntg8_KFxj-IgOjggFLMIIBRzAOBgNVHQ8BAf8EBAMCB4AwggEzBgorBgEEAdZ5AgERBIIBIzCCAR8CAgGQCgEBAgIBkAoBAQQgZI_v6kc4oAigdUzjadZhGDoQp8Es8NnjDdn8Dqk7jKQEADBRv4U9CAIGAbjaxbQAv4VFQQQ_MD0xFzAVBBBpby5leGFtcGxlLnBob25lAgEpMSIEINHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHRMIGXoQUxAwIBAqIDAgEDowQCAgEApQUxAwIBBKoDAgEBv4N3AgUAv4U-AwIBAL-FQEwwSgQgsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLABAf8KAQAEILGxsbGxsbGxsbGxsbGxsbGxsbGxsbGxsbGxsbGxsbGxv4VBBQIDAnEAv4VCBQIDAxigv4VOBgIEATWehTAKBggqhkjOPQQDAgNHADBEAiBiXpB6iuMx4CxicRT4gfxyMmE1eWdlo-LPH4nZ-59o3wIgEYizfs_AIjVkmSsX3ozYN9i3bNYEDxVarAtoFoqf18w",
+            "MIIBdTCCARugAwIBAgIDAPFlMAoGCCqGSM49BAMCMCkxEjAQBgNVBAMMCURyb2lkIENBMzETMBEGA1UECgwKR29vZ2xlIExMQzAiGA8yMDI5MTIyNTAwMDAwMFoYDzIwMzAwMTEwMDAwMDAwWjAhMREwDwYDVQQDDAhmMTY1ODQ5ZTEMMAoGA1UECgwDVEVFMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEJhWTkqz3dRnsRaCXMRaHx8XfBcRe7uRdY3MbzId195yEeoaA5c1ogEPgx8aVHZlWsK4tZ10eYGH4Rcqc9bI4v6M2MDQwDwYDVR0TAQH_BAUwAwEB_zAOBgNVHQ8BAf8EBAMCAgQwEQYKKwYBBAHWeQIBHgQDoQEIMAoGCCqGSM49BAMCA0gAMEUCIQChrqnFCU-bM2pChR2XO8uRM_1rFFqTQDfB-fBhsnBB_wIgH_OskjBtjRgFAYTSKCYn0LkZDGSIWe0K7HtbbHf2szg",
+            "MIIBajCCAQ-gAwIBAgICbo4wCgYIKoZIzj0EAwIwKTESMBAGA1UEAwwJRHJvaWQgQ0EyMRMwEQYDVQQKDApHb29nbGUgTExDMCIYDzIwMjkxMjAxMDAwMDAwWhgPMjAzMDAyMTAwMDAwMDBaMCkxEjAQBgNVBAMMCURyb2lkIENBMzETMBEGA1UECgwKR29vZ2xlIExMQzBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IABGI8snsqRbmmE8ANFl7b4IKTHw3ERimP4n_tSzESEqN1Qp5b_GVuOwdVlmPyCsq3FhY-pt2_JXV7nCRiV7Jan_KjIzAhMA8GA1UdEwEB_wQFMAMBAf8wDgYDVR0PAQH_BAQDAgIEMAoGCCqGSM49BAMCA0kAMEYCIQCLjfkthK0xROA76D9uGSxjxC_QY-nULbAP1zCtdvJbCwIhAM8_EG5YVpuOnkxcErPiRuvMtwMRGOQox-XnfHxGwxXX",
+            "MIIBVTCB_aADAgECAgMDiCYwCgYIKoZIzj0EAwIwEzERMA8GA1UEBQwIZjAwZGZlZWQwIhgPMjAyMDAxMDEwMDAwMDBaGA8yMDQwMDEwMTAwMDAwMFowKTESMBAGA1UEAwwJRHJvaWQgQ0EyMRMwEQYDVQQKDApHb29nbGUgTExDMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEpHcISAFK8kOEpIRHE4CI8zC-I-aiVAlTnFRSe6aqbOARJ-NdPS_22KziUDBKs6ijoCT8B1bpnM4dSX9PuUtDT6MmMCQwEgYDVR0TAQH_BAgwBgEB_wIBAjAOBgNVHQ8BAf8EBAMCAgQwCgYIKoZIzj0EAwIDRwAwRAIgfHrIUZhjoLSejNZ1-0uvKBgtwW_HPUG2oHfWbOWJVwgCIHNgWm49tpxWfjLZ_3KH4Iv1rETis67VNLoN2_DAEd2u",
+            "MIIBPjCB5KADAgECAgMAyhEwCgYIKoZIzj0EAwIwEzERMA8GA1UEBQwIZjAwZGZlZWQwIhgPMjAyMDAxMDEwMDAwMDBaGA8yMDQwMDEwMTAwMDAwMFowEzERMA8GA1UEBQwIZjAwZGZlZWQwWTATBgcqhkjOPQIBBggqhkjOPQMBBwNCAAT-U7jkFymrUt60XO4KDifKdxxZENmQ5t_a-Ai_K5f9226f6HieOvbaDKT5hFWvcNk-4fhBhX-so-nola78p4pZoyMwITAPBgNVHRMBAf8EBTADAQH_MA4GA1UdDwEB_wQEAwICBDAKBggqhkjOPQQDAgNJADBGAiEA7Ridh6nxEvV6itKfdP3sYuFTIgGj8xQ-4FSQXCKpxvkCIQCttp7sLZYJnZG4x25Gpuenl_z4yL0dYxhv98rxaCr4tA"
+          ],
+          "signature": "MEUCIQCelfS7rxwKL2_GCzhTRwlk5F0hnvwvbrKpx9bAVoUhwgIgFopu6Jn6_dnHro21kzzuj4K_5_PANxoDMB1Oru1Es_I",
+          "statement": "eyJhcHByb3ZhbF9rZXlfZmluZ2VycHJpbnQiOiJkMTJmYjJhNjk1M2Y3MWNhMWRiMmJiMzg1MzcwOWUxYWZhMTgzNWI4M2MwZGQxMTNiNjRlZWFkZWRkZWI0OTEzIiwidGFwX3B1YmxpY19rZXlfYjY0dXJsIjoiQkZGYUFWQlNOS2hlcGZWM3BWN0Q3emdQSEJfMmd4cGZteWhsb3AxQkFwM08tUUJmLWMyak1lN0UxS0ZCM0Z0NzV5RnBnQ2FjVjdudGc4X0tGeGotSWdNIiwidiI6ImNrLXRhcC1rZXkvdjEifQ",
+          "tap_key_signature": "MEQCIFm2ruai_S1_ujddsLswo-GlmUR6TMzu3J2XDg9S7VDHAiBLJ8ivwkVsVIEQes3zuiotCQsG_GJJRffO1vd0QPG56w"
+        }
+      }
+    },
+    {
+      "device": "android",
+      "error": {
+        "code": "attestation_unavailable",
+        "message": "Google's list of withdrawn keys could not be loaded; try again later"
+      },
+      "name": "no_list",
+      "request": {
+        "method": "callosum.tap_key_register",
+        "params": {
+          "chain": [
+            "MIICgTCCAiegAwIBAgICegkwCgYIKoZIzj0EAwIwITERMA8GA1UEAwwIZjE2NTg0OWUxDDAKBgNVBAoMA1RFRTAiGA8xOTcwMDEwMTAwMDAwMFoYDzIwNDgwMTAxMDAwMDAwWjAfMR0wGwYDVQQDDBRBbmRyb2lkIEtleXN0b3JlIEtleTBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IABCTYOcl6w3TItNUBswJMBOKGalqJBUSJlVIvKF03-_G-cMajIYLlm5TxkDBgfM1Wbh9f1KK4LRC0Jimuz7mUO1SjggFLMIIBRzAOBgNVHQ8BAf8EBAMCB4AwggEzBgorBgEEAdZ5AgERBIIBIzCCAR8CAgGQCgEBAgIBkAoBAQQgZI_v6kc4oAigdUzjadZhGDoQp8Es8NnjDdn8Dqk7jKQEADBRv4U9CAIGAbjaxbQAv4VFQQQ_MD0xFzAVBBBpby5leGFtcGxlLnBob25lAgEpMSIEINHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHRMIGXoQUxAwIBAqIDAgEDowQCAgEApQUxAwIBBKoDAgEBv4N3AgUAv4U-AwIBAL-FQEwwSgQgsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLCwsLABAf8KAQAEILGxsbGxsbGxsbGxsbGxsbGxsbGxsbGxsbGxsbGxsbGxv4VBBQIDAnEAv4VCBQIDAxigv4VOBgIEATWehTAKBggqhkjOPQQDAgNIADBFAiEA1UZGFv9MZ40f7dEUlRQIj67gZz7sQkNvxT4J8lMM0KMCIBilsnPzif0yqrtmr0kP1PNg2SnlGijrRMYThq_OLO2Y",
+            "MIIBdTCCARugAwIBAgIDAPFlMAoGCCqGSM49BAMCMCkxEjAQBgNVBAMMCURyb2lkIENBMzETMBEGA1UECgwKR29vZ2xlIExMQzAiGA8yMDI5MTIyNTAwMDAwMFoYDzIwMzAwMTEwMDAwMDAwWjAhMREwDwYDVQQDDAhmMTY1ODQ5ZTEMMAoGA1UECgwDVEVFMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEJhWTkqz3dRnsRaCXMRaHx8XfBcRe7uRdY3MbzId195yEeoaA5c1ogEPgx8aVHZlWsK4tZ10eYGH4Rcqc9bI4v6M2MDQwDwYDVR0TAQH_BAUwAwEB_zAOBgNVHQ8BAf8EBAMCAgQwEQYKKwYBBAHWeQIBHgQDoQEIMAoGCCqGSM49BAMCA0gAMEUCIQChrqnFCU-bM2pChR2XO8uRM_1rFFqTQDfB-fBhsnBB_wIgH_OskjBtjRgFAYTSKCYn0LkZDGSIWe0K7HtbbHf2szg",
+            "MIIBajCCAQ-gAwIBAgICbo4wCgYIKoZIzj0EAwIwKTESMBAGA1UEAwwJRHJvaWQgQ0EyMRMwEQYDVQQKDApHb29nbGUgTExDMCIYDzIwMjkxMjAxMDAwMDAwWhgPMjAzMDAyMTAwMDAwMDBaMCkxEjAQBgNVBAMMCURyb2lkIENBMzETMBEGA1UECgwKR29vZ2xlIExMQzBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IABGI8snsqRbmmE8ANFl7b4IKTHw3ERimP4n_tSzESEqN1Qp5b_GVuOwdVlmPyCsq3FhY-pt2_JXV7nCRiV7Jan_KjIzAhMA8GA1UdEwEB_wQFMAMBAf8wDgYDVR0PAQH_BAQDAgIEMAoGCCqGSM49BAMCA0kAMEYCIQCLjfkthK0xROA76D9uGSxjxC_QY-nULbAP1zCtdvJbCwIhAM8_EG5YVpuOnkxcErPiRuvMtwMRGOQox-XnfHxGwxXX",
+            "MIIBVTCB_aADAgECAgMDiCYwCgYIKoZIzj0EAwIwEzERMA8GA1UEBQwIZjAwZGZlZWQwIhgPMjAyMDAxMDEwMDAwMDBaGA8yMDQwMDEwMTAwMDAwMFowKTESMBAGA1UEAwwJRHJvaWQgQ0EyMRMwEQYDVQQKDApHb29nbGUgTExDMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEpHcISAFK8kOEpIRHE4CI8zC-I-aiVAlTnFRSe6aqbOARJ-NdPS_22KziUDBKs6ijoCT8B1bpnM4dSX9PuUtDT6MmMCQwEgYDVR0TAQH_BAgwBgEB_wIBAjAOBgNVHQ8BAf8EBAMCAgQwCgYIKoZIzj0EAwIDRwAwRAIgfHrIUZhjoLSejNZ1-0uvKBgtwW_HPUG2oHfWbOWJVwgCIHNgWm49tpxWfjLZ_3KH4Iv1rETis67VNLoN2_DAEd2u",
+            "MIIBPjCB5KADAgECAgMAyhEwCgYIKoZIzj0EAwIwEzERMA8GA1UEBQwIZjAwZGZlZWQwIhgPMjAyMDAxMDEwMDAwMDBaGA8yMDQwMDEwMTAwMDAwMFowEzERMA8GA1UEBQwIZjAwZGZlZWQwWTATBgcqhkjOPQIBBggqhkjOPQMBBwNCAAT-U7jkFymrUt60XO4KDifKdxxZENmQ5t_a-Ai_K5f9226f6HieOvbaDKT5hFWvcNk-4fhBhX-so-nola78p4pZoyMwITAPBgNVHRMBAf8EBTADAQH_MA4GA1UdDwEB_wQEAwICBDAKBggqhkjOPQQDAgNJADBGAiEA7Ridh6nxEvV6itKfdP3sYuFTIgGj8xQ-4FSQXCKpxvkCIQCttp7sLZYJnZG4x25Gpuenl_z4yL0dYxhv98rxaCr4tA"
+          ],
+          "signature": "MEUCIQD6KJCB5bgegj56aijxXoOxTj2d1mmV-XbpDn8JsEwszgIgUJ7Rv45BPtI-mGULpDYYTWExNmmBbb2VNLDaXd4YMaE",
+          "statement": "eyJhcHByb3ZhbF9rZXlfZmluZ2VycHJpbnQiOiJkMTJmYjJhNjk1M2Y3MWNhMWRiMmJiMzg1MzcwOWUxYWZhMTgzNWI4M2MwZGQxMTNiNjRlZWFkZWRkZWI0OTEzIiwidGFwX3B1YmxpY19rZXlfYjY0dXJsIjoiQkNUWU9jbDZ3M1RJdE5VQnN3Sk1CT0tHYWxxSkJVU0psVkl2S0YwMy1fRy1jTWFqSVlMbG01VHhrREJnZk0xV2JoOWYxS0s0TFJDMEppbXV6N21VTzFRIiwidiI6ImNrLXRhcC1rZXkvdjEifQ",
+          "tap_key_signature": "MEQCIA1lPH7c8PSzWzu2gc1jTi4-yN2IZyUptzsDc1bclNnHAiBdsprFZ9o1Pq32LVJqk9IccApnMyfdj4JtP3iUaVpyaQ"
+        }
+      }
+    },
+    {
+      "device": "android",
+      "name": "status_after_the_refusals",
+      "reply": {
+        "computer": "0101010101010101010101010101010101010101010101010101010101010101",
+        "device_fingerprint": "75877bb41d393b5fb8455ce60ecd8dda",
+        "fingerprint": "046ad3b7b7f9dbefa25abb7360617692f3ecf2fa91b45c87b5bea8add2b6efc7",
+        "pairing_id": "0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0:1",
+        "state": "registered"
+      },
+      "request": {
+        "method": "callosum.tap_key_status",
+        "params": {}
+      }
+    }
+  ],
+  "phone_static_key_hex": "0202020202020202020202020202020202020202020202020202020202020202",
+  "statements": [
+    {
+      "first_key_form": "p256_sec1",
+      "first_public_key_b64url": "BG_wO5SSQc4drdQ1GeaWDgqFtBppoFwygQOqK84VlMoWPE91OlW_AdxT9sCwx-7ni0DG_30lqW4igrmJzvccFEo",
+      "params": {
+        "signature": "MEQCIEUMLnklYHASxA2PiHFlcvnLLyASZbYHItb8YvaQWiUdAiBC6RCaIqJAetvNW7JQs3YmEuWIyzEzWYU4XjNA6obP9Q",
+        "statement": "eyJhcHByb3ZhbF9rZXlfZmluZ2VycHJpbnQiOiIyNTZiMWJlMzI3NDVkMWQxYzlkNDkxMjFjYzg3YmM0NTFjNGYyZGZhNzU2ZDg5YjRjOTEwYWZhZWI2MjU4YWUwIiwidGFwX3B1YmxpY19rZXlfYjY0dXJsIjoiQkNUWU9jbDZ3M1RJdE5VQnN3Sk1CT0tHYWxxSkJVU0psVkl2S0YwMy1fRy1jTWFqSVlMbG01VHhrREJnZk0xV2JoOWYxS0s0TFJDMEppbXV6N21VTzFRIiwidiI6ImNrLXRhcC1rZXkvdjEifQ",
+        "tap_key_signature": "MEUCIQCFpCawlA-HC2AYlF2cUozbiKjvvqCPXhGn1v-ykYS_6gIgKMzTTtdNIjrE4rqjgBgJooIt9FgTiuAdrWg0J7tGeCg"
+      },
+      "second_key_fingerprint": "046ad3b7b7f9dbefa25abb7360617692f3ecf2fa91b45c87b5bea8add2b6efc7",
+      "second_public_key_b64url": "BCTYOcl6w3TItNUBswJMBOKGalqJBUSJlVIvKF03-_G-cMajIYLlm5TxkDBgfM1Wbh9f1KK4LRC0Jimuz7mUO1Q",
+      "statement_text": "{\"approval_key_fingerprint\":\"256b1be32745d1d1c9d49121cc87bc451c4f2dfa756d89b4c910afaeb6258ae0\",\"tap_public_key_b64url\":\"BCTYOcl6w3TItNUBswJMBOKGalqJBUSJlVIvKF03-_G-cMajIYLlm5TxkDBgfM1Wbh9f1KK4LRC0Jimuz7mUO1Q\",\"v\":\"ck-tap-key/v1\"}"
+    },
+    {
+      "first_key_form": "rsa2048_spki",
+      "first_public_key_b64url": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAqZbyxTbhvfI9R_cRstzwb0HVZZIzBdvTdrC79oDMLY-3qPaLVuVLiYJtQ1KcxbdAZTG5bwjWFuJdCTCe62LV_Ynwmi-A4uc8ZQgv3ERyHL9325YEY3AWkTjgbP-QTbTw5v-uWsG4KZeA56MicL5yPmYIMLbJGRKqXu_ao2M7nwt9m17LjkmqqRCP0bRwrGppBoH8VpyIZN7HC9fKe616BIggk91wGr1LS3_G8FFQJY0-jPFRtzP_EoUtK_2asSLX53T88XXLkh-e31XM6hCFV4Bb5cB4bdxyPkwwPdJyU6Qv_TN9YmBbuSqyy7GaihPcQHCbH33ALGYYp9BRxC2I5wIDAQAB",
+      "params": {
+        "signature": "S1A0kJO5UZIjBrXSW67WWUsyqXNKhifALhtp9CHAMkBb1-uefC7qKeoW5fUx8_lANK525OiXptwqwdYt-jKi1SQ-KZTGjIHVBYVb7Go_MMaxUQxE9Xd4v0aAni1LY9yX8AMyjFvdHQXuyQHfy_jkTnVtm42xfnHPmqSYjZLVIZltUVCqXA5r1oVdfWHX7RwBwZRwcdOkzfI-LxX_yrm0xi5y4IzjUbU0jklzaz-jvBp_NVbw_RwE6K06e2-_dueoGwQrxcy0-E_ZRPzz1EG91wnsC-X921b4VlRPSenmgWFEVInS_FyUIigFLLls5klHtvJ8cJUTFKsNijp47KrZNA",
+        "statement": "eyJhcHByb3ZhbF9rZXlfZmluZ2VycHJpbnQiOiI2NzI2MWQ5YTNhNTQ4M2JiYmUyMmVlZTJkNmIzNTYxZGMzMWQ4ZWI0NTYxNWIwNTg1ZTM0ZjEwMzQ0ZTI0NmUzIiwidGFwX3B1YmxpY19rZXlfYjY0dXJsIjoiQkNUWU9jbDZ3M1RJdE5VQnN3Sk1CT0tHYWxxSkJVU0psVkl2S0YwMy1fRy1jTWFqSVlMbG01VHhrREJnZk0xV2JoOWYxS0s0TFJDMEppbXV6N21VTzFRIiwidiI6ImNrLXRhcC1rZXkvdjEifQ",
+        "tap_key_signature": "MEYCIQDvtX1i46vm5gaLNBZJcCBqQgil61idUuMH2cxJT59a_QIhANEOePATa6EwYpO0Hc8aVxK4fk1E-UFJ8JcYnvFoIXhA"
+      },
+      "second_key_fingerprint": "046ad3b7b7f9dbefa25abb7360617692f3ecf2fa91b45c87b5bea8add2b6efc7",
+      "second_public_key_b64url": "BCTYOcl6w3TItNUBswJMBOKGalqJBUSJlVIvKF03-_G-cMajIYLlm5TxkDBgfM1Wbh9f1KK4LRC0Jimuz7mUO1Q",
+      "statement_text": "{\"approval_key_fingerprint\":\"67261d9a3a5483bbbe22eee2d6b3561dc31d8eb45615b0585e34f10344e246e3\",\"tap_public_key_b64url\":\"BCTYOcl6w3TItNUBswJMBOKGalqJBUSJlVIvKF03-_G-cMajIYLlm5TxkDBgfM1Wbh9f1KK4LRC0Jimuz7mUO1Q\",\"v\":\"ck-tap-key/v1\"}"
+    }
+  ],
+  "version": 1
+}

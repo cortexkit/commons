@@ -1,6 +1,7 @@
 #![doc = include_str!("../README.md")]
 #![forbid(unsafe_code)]
 
+mod carrier;
 mod effect;
 mod env;
 mod guard;
@@ -14,6 +15,7 @@ use cingulate_grant::{
 };
 use serde::{ser::Error as _, Deserialize, Serialize, Serializer};
 
+pub use carrier::{BookError, BookList, CarrierBook, Taken, Unread, UnreadReason};
 pub use cingulate_grant;
 pub use cortexkit_fleet_records;
 pub use cortexkit_fleet_records::{result::State as AnswerState, Cancel};

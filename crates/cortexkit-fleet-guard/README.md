@@ -25,7 +25,9 @@ The module runs one step at a time, always like this:
 If saving fails, throw the step away: the old state still holds, and nothing was promised.
 
 ```rust
-use cortexkit_fleet_guard::{Env, Grant, Guard, InEffect, Mark, Refusal, Review, Rules, State};
+use cortexkit_fleet_guard::{
+    CarrierBook, Env, Grant, Guard, InEffect, Mark, Refusal, Review, Rules, State,
+};
 
 struct ToolShed;
 
@@ -72,8 +74,20 @@ let mut store = Store {
     allowed: InEffect::default(),
     mark_file: None,
 };
+
+// Connected Devices says which keys to trust and which fleet this computer belongs to.
+let mut book = CarrierBook::new(None); // Later the fleet that the module stored.
+let message = br#"{
+    "box_id": "0000000000000000000000000000000a",
+    "fleet_id": "fleet-one",
+    "devices": [],
+    "computers": []
+}"#;
+let taken = book.take(message).unwrap();
+assert!(taken.changed()); // So store `book.fleet_id()` and call `recheck`.
+
 let computer = "0000000000000000000000000000000a";
-let env = Env::new(Some("fleet-one"), computer, None, 1_800_000_000_000);
+let env = book.env(computer, 1_800_000_000_000);
 let refused = deliver(&mut store, b"{}", &env).unwrap_err();
 assert_eq!(refused.code(), "record_undecodable");
 ```
@@ -83,6 +97,9 @@ assert_eq!(refused.code(), "record_undecodable");
 | When | Call |
 | --- | --- |
 | The module starts, before anything else | `opened` |
+| The module has started, and whenever the watch has ended | Open the watch `callosum.fleet_keybook_watch` of Connected Devices. It tells the module when its computer leaves the fleet. |
+| The watch sends a message | `CarrierBook::take`, and `recheck` at once if something changed |
+| The watch has ended | `CarrierBook::lost` |
 | The carrier delivers a container, asks for the held ones, or says that all were delivered | `record_deliver`, `records_held`, `records_caught_up` |
 | An installation, an update, new keys, another fleet, another setting for taps, or the time from `next_expiry` | `recheck` |
 | A card asks for a permission | `prepare`, then the person approves, and the signed grant is delivered |
@@ -92,6 +109,12 @@ assert_eq!(refused.code(), "record_undecodable");
 | The carrier has taken an answer over | `answered` |
 | A device asks for one signed grant or deny, for example to sign the same permission anew | `record` |
 | A person wants to see what doesn't count yet, and why | `waiting` |
+
+**Make the `Env` of every step with `CarrierBook::env`,** which gives the keys and the fleet of the
+same message. A module that takes only the keys from Connected Devices doesn't notice that its
+computer was removed from the account, and the shared permissions go on counting there. If
+`take` names rows in `unread`, say in the module's health that a device can't be checked and that the
+module needs a newer version.
 
 An answer is repeated in every step until `answered` is called. That's how a carrier that was
 stopped gets it later.
@@ -111,10 +134,11 @@ which `cingulate_grant::everyday` decides, and if this computer takes a tap. Tha
 own setting on the computer, so read it for each step:
 
 ```rust
-use cortexkit_fleet_guard::{Env, Tap};
+use cortexkit_fleet_guard::{CarrierBook, Tap};
 
+let book = CarrierBook::new(Some("fleet-one".into()));
 let computer = "0000000000000000000000000000000a";
-let mut env = Env::new(Some("fleet-one"), computer, None, 1_800_000_000_000);
+let mut env = book.env(computer, 1_800_000_000_000);
 assert_eq!(env.tap, Tap::Unknown); // Without the next line no tapped grant ever counts.
 env.tap = Tap::Allowed;
 ```
@@ -126,8 +150,8 @@ env.tap = Tap::Allowed;
 - **Offer the person to confirm a waiting grant only if its reason is `needs_check`.** The guard
   says so only for an everyday permission. Otherwise somebody with nothing but the second key could
   put any permission in front of the person.
-- The key book gives the second keys in `KeyBook::tap_device`. A book without that function knows
-  none, and then a tapped grant waits as `signer_unknown`.
+- `CarrierBook` takes the second keys from `tap_devices`. In a message without that list no second
+  key is known, and then a tapped grant waits as `signer_unknown`.
 
 ## "Don't allow"
 
@@ -146,7 +170,7 @@ use cortexkit_fleet_guard::cingulate_grant::{
     Resource, ResourceKind, SubjectKind,
 };
 use cortexkit_fleet_guard::{
-    Env, Forbid, Grant, Guard, InEffect, Refusal, Review, Rules, Scope, State,
+    CarrierBook, Forbid, Grant, Guard, InEffect, Refusal, Review, Rules, Scope, State,
 };
 
 struct Mailbox;
@@ -190,8 +214,9 @@ let no = Forbid {
     }],
     scope: Scope::Fleet,
 };
+let book = CarrierBook::new(Some("fleet-one".into()));
 let computer = "0000000000000000000000000000000a";
-let env = Env::new(Some("fleet-one"), computer, None, 1_800_000_000_000);
+let env = book.env(computer, 1_800_000_000_000);
 let mut random = |bytes: &mut [u8]| bytes.fill(7); // A real module draws them.
 let step = Guard::new(Mailbox).forbid(&State::default(), no, &env, &mut random)?;
 let in_effect = step.in_effect.unwrap_or_default();
