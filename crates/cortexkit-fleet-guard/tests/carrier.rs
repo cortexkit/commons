@@ -571,7 +571,11 @@ fn an_rsa_key_is_read() {
         let id = fingerprint(&key);
         assert_eq!(
             unread(&taken),
-            [(BookList::Devices, Some(id.as_str()), UnreadReason::KeyUnknown)]
+            [(
+                BookList::Devices,
+                Some(id.as_str()),
+                UnreadReason::KeyUnknown
+            )]
         );
         assert_eq!(book.device(&id), None);
     }
