@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.3.3
+
+- One signing device can take at most a quarter of the room for removals, and a quarter of the
+  room for denies and lifts. The last eighth of both is for this computer's own records. Before,
+  one paired device could fill the room, and then the person could take nothing away.
+- The mark also names removals, denies and lifts whose signature couldn't be checked yet. A
+  backup from before their arrival is noticed now. A computer that holds such a record pauses
+  once after the update.
+- The contract says that after a pause by `opened`, a module passes `records_caught_up` on only
+  once it has asked for the records again.
+
 ## 0.3.2
 
 - **Permissions that a person gave with a tap.** A grant that a device signed with its second key
