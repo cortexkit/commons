@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.4
+
+- **`CarrierBook` reads the key book of Connected Devices** and gives the guard the trusted keys and
+  the current fleet together. So a module notices when its computer leaves the fleet, for example
+  because the person removed it from the account, and nothing shared counts there any more.
+
 ## 0.3.3
 
 - One signing device can take at most a quarter of the room for removals, and a quarter of the

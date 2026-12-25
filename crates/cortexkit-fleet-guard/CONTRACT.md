@@ -1,6 +1,6 @@
 # Fleet guard core v1
 
-This contract describes `cortexkit-fleet-guard` 0.3.3. It builds on the contract of
+This contract describes `cortexkit-fleet-guard` 0.3.4. It builds on the contract of
 `cortexkit-fleet-records`, which defines records, signatures, what a removal reaches and which
 denies are in force, and on `cingulate-grant`, which defines the payload of a grant and of a
 deny.
@@ -225,6 +225,61 @@ known. Without keys the last result stays. No other proven record is checked aga
 anybody has signed it, and stays like an own removal until its signed container is delivered.
 The guard never makes a lift: Approvals prepares it, a device signs it, and it arrives like any
 other record.
+
+## The carrier's key book
+
+Connected Devices sends one object that says which keys to trust and which fleet this computer
+belongs to (`callosum.fleet_keybook_watch`). `CarrierBook` reads it and gives the guard both. **Use it
+for every step, and take neither of the two from anywhere else.** A module that takes only the
+keys never hears that its computer left the fleet, and the permissions of that fleet would go on
+counting for good.
+
+```rust
+let mut book = CarrierBook::new(last_fleet);   // the fleet that the module stored, or None
+let taken = book.take(message)?;               // each message of the watch, or the reply of a read
+let env = book.env(machine_id, now_ms);        // keys and fleet for the next step
+book.lost();                                   // the watch has ended
+```
+
+- The module opens the watch at its start, and again whenever it ended. It hands over every
+  message as it came. Each message is a whole book and replaces the one before.
+- When `taken` says that something changed, the module calls `recheck` at once and doesn't wait
+  for the next record. If the fleet changed, it stores `fleet_id()` together with the guard's state.
+- `env` leaves `tap` at `Tap::Unknown`, as `Env::new` does. That setting isn't in the book.
+
+**The fleet.** `fleet_id` can say three things, and only two of them are an answer:
+
+| In the message | Meaning | `Env::fleet_id` from then on |
+| --- | --- | --- |
+| an id | this computer belongs to that fleet | that id |
+| `null` | it belongs to none, for example because the person removed it from the account | `None`: nothing from records counts |
+| no such member | the carrier can't tell yet | the last known fleet |
+
+**The keys** are there from the first message that can be read until the watch ends (`lost`). Before and
+after, `Env::keys` is `None`: what was proven stays, and new containers wait. The last book isn't
+used beyond the end of its watch, because a device could have been removed meanwhile.
+
+**A row that can't be read is left out, and `taken.unread` names it.** Its device or computer then
+counts as unknown, so what it signed waits and can still count later. That holds for a key in a
+form that this version doesn't know, for a `fingerprint` that isn't the one of the key, and for
+a missing member. The other rows count: otherwise one new device would also stop the removals that
+the person signs with the others. The module says in its health that a device can't be checked and
+that it needs a newer version.
+
+- Members that this version doesn't know are ignored, in the object and in its rows.
+- `tap_devices` may be missing. Then no second key is known.
+- A device that was removed stays in the book with `removed_after`, because the removals, denies and
+  lifts that it signed before still count.
+- `box_id` names the computer that the book is for. If it isn't the `machine_id` of the step, the keys
+  don't count for that step.
+
+**A message that isn't such an object is an error.** So are an empty `fleet_id`, one of another
+type, and `devices`, `tap_devices` or `computers` that aren't lists. The keys are gone then until the
+next message that can be read, and the last known fleet stays.
+
+**What no guard can know.** A computer that was removed from the fleet and never gets online again
+hears of nothing. The same holds while Connected Devices doesn't run. A permission counts there
+until it expires, and one without an expiry goes on counting.
 
 ## Fleets and the pause
 
