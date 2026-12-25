@@ -108,7 +108,8 @@ pub struct EmptyChoices {
 pub enum EmptyReason {
     /// The program hasn't said yet which models it can run. A later answer differs.
     ListPending,
-    /// The program is ready, and no saved login works with it.
+    /// The program is ready, and no saved login works with it, or only one that has
+    /// to be signed in to again.
     NoLoginFits,
     /// A saved login would work, but the settings leave no model for chats.
     SwitchedOff,
