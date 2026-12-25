@@ -22,11 +22,15 @@ pub use hooks::{
     LaunchHooks, LaunchPhase, MountPlan, ReasonDelivery,
 };
 #[cfg(target_os = "linux")]
+mod key_filter;
+#[cfg(target_os = "linux")]
 pub mod landlock_backend;
 #[cfg(test)]
 mod parity;
 #[cfg(any(target_os = "macos", test, feature = "test-support"))]
 mod seatbelt;
+#[cfg(target_os = "linux")]
+mod system_calls;
 #[cfg(all(target_os = "linux", any(test, feature = "test-support")))]
 pub mod test_support;
 #[cfg(target_os = "linux")]
@@ -740,9 +744,15 @@ fn exec_target(args: &LaunchArgs, mut command: Command) -> Result<(), Rejected> 
 
     fds::inherit_on_exec(&args.keep_fds)
         .map_err(|error| Rejected::rule(format!("cannot inherit kept descriptors: {error}")))?;
+    // Both ways to a command on Linux end here, inside bubblewrap or without it.
     #[cfg(target_os = "linux")]
-    if args.bwrap_inner {
-        bubblewrap::acknowledge_setup(args)?;
+    {
+        key_filter::install().map_err(|error| {
+            Rejected::rule(format!("cannot close the kernel's key memory: {error}"))
+        })?;
+        if args.bwrap_inner {
+            bubblewrap::acknowledge_setup(args)?;
+        }
     }
     Err(target_exec_error(&args.command[0], command.exec()))
 }
