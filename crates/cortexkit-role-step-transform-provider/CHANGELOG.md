@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.6.3
+
+- Contract text (`post_tool`): the module that served a call may keep its
+  result as it was, for example in a command's output file. A provider that
+  keeps a text out of a chat has to cover the tools that can read it there.
+
 ## 0.6.2
 
 - Contract text (§1): a module that runs a code program opens a hook route of

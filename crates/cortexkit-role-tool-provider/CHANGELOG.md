@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.15.43
+
+- `tool.withdraw`, and `tool.yield` for a held call, are accepted on a route
+  under a later epoch of the call's own scope (§5, `check_record_scope`,
+  `record_is_open_on_route`). A scope's epoch can rise while a call waits for a
+  person. Until now nobody could withdraw such a call any more, and its question
+  stayed open. Another owner or ref and an earlier epoch are refused as before.
+
 ## 0.15.42
 
 - Add the per-tool catalog tag `output.read/v1` (`OUTPUT_READ_TOOL_TAG`, a

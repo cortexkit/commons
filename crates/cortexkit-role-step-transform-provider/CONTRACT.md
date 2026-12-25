@@ -246,7 +246,10 @@ the session and freezes that plan for use.
   nothing is diffed. On `post_tool` the record leaves out the operation's
   `text` or `value`, because a later hook may have removed that text and the
   runner keeps nothing of a result from before its last hook (llm-runner
-  §11.3.1).
+  §11.3.1). This rule is about the runner and the program's executor. The
+  module that served the call may keep the result as it was: a shell tool, for
+  example, writes a command's output to a file. A provider that keeps a text
+  out of a chat has to cover the tools that can read it there, too.
 - [pinned] Text blocks. A subject's `blocks` lists only its **text**
   blocks, in message order, and an operation's `block` (an unsigned 32-bit
   integer, required) indexes that list. Non-text blocks (images, tool

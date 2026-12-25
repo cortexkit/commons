@@ -1744,7 +1744,8 @@ target-key checks. Malformed requests receive terminal
 Only the call's carrier may yield: the attested principal that raised the
 call, on that route or, for a held release (§4.6.1), on a fresh route under
 the same carrier and scope. The call is looked up only under the caller's own
-carrier key and the route's scope; anything else answers `unknown_call`. An owner
+carrier key and the route's scope, where a later epoch is as good as the call's
+own (§5); anything else answers `unknown_call`. An owner
 cannot yield another carrier's call. No new caller route-error codes are added.
 
 Answers are bare values (`call_yield::YieldAnswer`), not route errors:
@@ -1794,7 +1795,8 @@ existing declarer takes a new obligation.
   carrier and scope. The provider looks the call up only under the route's
   attested principal as carrier and the route's stamped scope, exactly as
   §4.6 does; anything else answers `unknown_call`. No new route-error codes
-  are added.
+  are added. If the scope's epoch rose while the call was held, the consumer
+  asks under the later one, by the rule of §5.
 - **Answers** (`call_yield::YieldAnswer`):
   - `{answer: "accepted"}`: within 5 seconds of acceptance
     (`CALL_YIELD_DEADLINE_MS`), the provider durably records the call's one
@@ -1843,14 +1845,13 @@ This includes a call whose first reply carries `held` (§4.1,
   | `arguments.scope` present and not the route's stamped scope | `withdraw_scope_mismatch` |
   | a caller other than the scope's owner names a carrier other than itself | `withdraw_carrier_mismatch` |
   | the scope's owner names no carrier and holds no call of its own under the key | `withdraw_carrier_required` |
-  | the record found is under a different scope than the route's stamp | `withdraw_not_permitted` |
+  | the record found is under a scope with another owner or ref than the route's stamp, or under a later epoch | `withdraw_not_permitted` |
 
   - A caller other than the scope's owner is the carrier: the record is keyed
     on the route's stamped principal, and `arguments.carrier`, if present,
     must equal it. Naming anyone else is `withdraw_carrier_mismatch`, whether
     or not the caller carries calls of its own, so `withdraw_not_permitted`
-    is reached only when the record found is under a different scope than the
-    route's stamp.
+    is reached only through the record's scope.
   - The scope's owner may withdraw any carrier's call by naming
     `arguments.carrier`. An owner that is also the carrier is treated as the
     carrier: `carrier` is optional and must match if present. An owner
@@ -1858,6 +1859,18 @@ This includes a call whose first reply carries `held` (§4.1,
     `withdraw_carrier_required`, not `unknown_call`.
   - On an unscoped route, only the carrier may withdraw, keyed on the route's
     principal.
+  - [pinned] **A later epoch of the same scope may withdraw.** A scope's epoch
+    can rise while a call waits for a person, for example because the project's
+    folders changed. The daemon then opens no route under the call's own epoch
+    any more. So a route whose stamp has the record's owner and ref and the
+    record's epoch or a newer one is as good as the call's own. An earlier
+    epoch is refused, and so is an unscoped route for a scoped call, and the
+    other way round. The caller asks under the call's own epoch first. If the
+    daemon refuses that route because the epoch has ended, and holds the same
+    owner and ref live at a later one, the caller asks under that one. The call
+    itself is never sent again under another epoch.
+    A provider before 0.15.43 answers `withdraw_not_permitted`, which is final
+    as before.
 - The reply is a `RESPONSE` whose body is the answer (`WithdrawAnswer`):
   - `{answer: "withdrawn"}`: the action is guaranteed never to run;
   - `{answer: "already_started", outcome: "<code>" | "unknown"}`;
@@ -2223,6 +2236,7 @@ CI against its real module over a real route; never against a double.
 | `call_key_malformed_refused`, `call_key_well_formed_accepted` | `call_key` |
 | `schema_pin_current_accepted`, `schema_pin_malformed_refused` | `schema_pin` |
 | `withdraw_unknown_call`, `withdraw_answer_identical_on_repeat_and_owner`, `withdraw_owner_as_carrier_needs_no_carrier`, `withdraw_owner_without_carrier_refused`, `withdraw_carrier_naming_other_carrier_refused`, `withdraw_scope_mismatch_refused`, `withdraw_top_level_call_key_refused`, `withdraw_malformed_target_key_refused`, `withdraw_not_permitted_is_route_error` | `held_calls`, `scope_stamp`, `call_key` |
+| `withdraw_under_a_later_epoch`, `withdraw_under_an_earlier_epoch_refused` | `held_calls`, `scope_stamp`, `call_key`, `later_epoch` (the harness can stamp the next epoch) |
 | `late_results_cursor_round_trip`, `late_results_ack` | `late_results`, `scope_stamp`, `held_calls`, `call_key`, `approval_execution` |
 | `late_results_incarnation_change_refused` | `late_results`, `scope_stamp` |
 | `reply_custody_dependencies`, `reply_custody_immediate`, `reply_custody_route_close`, `reply_custody_restart`, `reply_custody_fresh_key`, `reply_custody_retention_ack` | `reply_custody` |

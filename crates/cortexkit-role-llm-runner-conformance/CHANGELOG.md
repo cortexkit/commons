@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.19.80
+
+- For `cortexkit-role-llm-runner` 0.10.76. The group `scope_end_wait` has no cases yet; the report says so.
+
 ## 0.19.79
 
 - For `cortexkit-role-llm-runner` 0.10.75. No case changes.

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.15.48
+
+- For `cortexkit-role-tool-provider` 0.15.43. Two new cases for a scope whose
+  epoch rose while a call was held: `withdraw_under_a_later_epoch` and
+  `withdraw_under_an_earlier_epoch_refused`. They need the new
+  `Capability::LaterEpoch`, which says that the harness can stamp a route with
+  the next epoch of `scope`. Without it they are named skips.
+
 ## 0.15.47
 
 - Uses `cortexkit-role-tool-provider` 0.15.42, which defines `output.read/v1`.

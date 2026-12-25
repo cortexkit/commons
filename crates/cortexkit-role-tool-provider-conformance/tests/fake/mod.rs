@@ -184,6 +184,14 @@ pub enum LateCustodyDefect {
     DuplicateCarrierEntry,
 }
 
+#[derive(Clone, Copy, Debug, Default)]
+pub enum WithdrawEpochs {
+    #[default]
+    OwnAndLater,
+    OnlyOwn,
+    Any,
+}
+
 /// Fixture variations and deliberate contract breaks for runner tests.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Defects {
@@ -209,6 +217,8 @@ pub struct Defects {
     pub double_terminal_on_cancel: bool,
     /// A key never held is refused instead of answered `unknown_call`.
     pub refuse_unknown_call: bool,
+    /// Which epochs of a held call's scope may withdraw it.
+    pub withdraw_epochs: WithdrawEpochs,
     /// Held calls that were not started are run when the provider restarts.
     pub run_held_calls_on_restart: bool,
     /// The held tool's argument schema is a root-level union.
@@ -1289,7 +1299,18 @@ impl Module {
                 WithdrawAnswer::UnknownCall
             });
         };
-        check_record_scope(Some(&record.scope), scope.as_ref()).map_err(|p| p.error())?;
+        let mut held_under = record.scope.clone();
+        if let Some(scope) = &scope {
+            match self.defects.withdraw_epochs {
+                WithdrawEpochs::OwnAndLater => {}
+                WithdrawEpochs::OnlyOwn if scope.scope_epoch != held_under.scope_epoch => {
+                    return Err(CallerProblem::NotPermitted.error());
+                }
+                WithdrawEpochs::OnlyOwn => {}
+                WithdrawEpochs::Any => held_under.scope_epoch = scope.scope_epoch,
+            }
+        }
+        check_record_scope(Some(&held_under), scope.as_ref()).map_err(|p| p.error())?;
         Ok(match record.state {
             State::Prepared | State::Authorized => {
                 if self.mark("Withdrawn", &key).is_ok() {
@@ -1496,6 +1517,7 @@ impl FakeSubject {
                 Capability::SystemTextOptionalPreset,
                 Capability::CallModes,
                 Capability::HeldReplyV1,
+                Capability::LaterEpoch,
                 Capability::LegacyReply,
             ]
             .into(),

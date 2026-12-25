@@ -15,11 +15,12 @@ pub struct CaseSpec {
 
 use Capability::{
     ApprovalExecution, CallKey, CallModes, Cancellation, CatalogModel, DisableTool, HeldCalls,
-    HeldReplyV1, LateResults, LegacyReply, SchemaPin, ScopeStamp, SystemText,
+    HeldReplyV1, LateResults, LaterEpoch, LegacyReply, SchemaPin, ScopeStamp, SystemText,
     SystemTextOptionalPreset, ToolResultV1, ToolVersions,
 };
 
 const WITHDRAW: &[Capability] = &[HeldCalls, ScopeStamp, CallKey];
+const LATER_EPOCH: &[Capability] = &[HeldCalls, ScopeStamp, CallKey, LaterEpoch];
 const LATE: &[Capability] = &[
     LateResults,
     ScopeStamp,
@@ -354,6 +355,16 @@ pub const CASES: &[CaseSpec] = &[
         name: "withdraw_malformed_target_key_refused",
         requires: WITHDRAW,
         checks: "a malformed arguments.call_key is refused as invalid_request {field: \"arguments.call_key\"}",
+    },
+    CaseSpec {
+        name: "withdraw_under_a_later_epoch",
+        requires: LATER_EPOCH,
+        checks: "the carrier withdraws its held call on a route under a later epoch of the call's own scope",
+    },
+    CaseSpec {
+        name: "withdraw_under_an_earlier_epoch_refused",
+        requires: LATER_EPOCH,
+        checks: "a call held under one epoch, withdrawn on a route under an earlier one, gets the route error withdraw_not_permitted",
     },
     CaseSpec {
         name: "withdraw_not_permitted_is_route_error",
