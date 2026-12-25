@@ -2,14 +2,11 @@
 //! are discovered independently of their digest rows and never remove call
 //! pairing or reasoning signatures.
 use super::*;
-use base64::{engine::general_purpose::STANDARD, Engine};
-use cortexkit_role_llm_runner::{
-    content_digest::content_digest,
-    read::{
-        descriptors::{self, PartDigest, Payload, Reference},
-        MediaMode,
-    },
+use cortexkit_role_llm_runner::read::{
+    descriptors::{self, PartDigest, Payload, Reference},
+    MediaMode,
 };
+use large::content_digest;
 
 pub fn parts(message: &Value) -> Vec<(String, Value)> {
     if let Some(parts) = message["content"].as_array() {
@@ -85,9 +82,7 @@ pub fn payloads(message: &Value) -> Vec<Payload> {
 fn inline_data_payload(pointer: String, inline: &Value) -> Option<Payload> {
     let (Some(mime), Some(bytes)) = (
         inline["mimeType"].as_str(),
-        inline["data"]
-            .as_str()
-            .and_then(|data| STANDARD.decode(data).ok()),
+        inline["data"].as_str().and_then(large::from_base64),
     ) else {
         return None;
     };
@@ -102,7 +97,7 @@ fn inline_data_payload(pointer: String, inline: &Value) -> Option<Payload> {
     };
     Some(Payload {
         pointer,
-        reference: Reference::media(None, kind, mime, &bytes, None),
+        reference: media_reference(None, kind, mime, &bytes),
         required: true,
     })
 }
@@ -122,7 +117,7 @@ fn url_refs(value: &Value, path: &str, out: &mut Vec<Payload>) {
     if let Some((mime, bytes)) = attachments::data_url(value["url"].as_str().unwrap_or_default()) {
         out.push(Payload {
             pointer: format!("{path}/url"),
-            reference: Reference::media(
+            reference: media_reference(
                 None,
                 if mime.starts_with("image/") {
                     "image"
@@ -131,7 +126,6 @@ fn url_refs(value: &Value, path: &str, out: &mut Vec<Payload>) {
                 },
                 &mime,
                 &bytes,
-                None,
             ),
             required: true,
         });
@@ -145,6 +139,37 @@ fn url_refs(value: &Value, path: &str, out: &mut Vec<Payload>) {
             url_refs(child, &format!("{path}/{i}"), out);
         }
     }
+}
+
+/// The contract crate's `Reference::media` for media of unknown dimensions.
+fn media_reference(part: Option<String>, kind: &str, mime: &str, bytes: &[u8]) -> Reference {
+    Reference::MediaRef {
+        part,
+        kind: kind.into(),
+        mime: mime.into(),
+        byte_size: bytes.len() as u64,
+        sha256: large::sha256_hex(bytes),
+        width: None,
+        height: None,
+    }
+}
+
+/// The contract crate's `Reference::text`, remembered for a long text.
+fn text_reference(part: Option<String>, text: &str) -> Reference {
+    static KNOWN: large::Memo<String, Reference> = large::Memo::new();
+    if text.len() < descriptors::TEXT_HEAD_MAX {
+        return Reference::text(part, text);
+    }
+    let mut reference = KNOWN.answer(
+        text.len(),
+        |known| known == text,
+        || text.to_owned(),
+        || Reference::text(None, text),
+    );
+    if let Reference::TextRef { part: own, .. } = &mut reference {
+        *own = part;
+    }
+    reference
 }
 
 fn collect(value: &Value, path: &str, key: Option<String>, out: &mut Vec<Payload>) {
@@ -176,19 +201,16 @@ fn collect(value: &Value, path: &str, key: Option<String>, out: &mut Vec<Payload
     }
     if ["image", "document", "audio", "file"].contains(&kind) && value["source"]["type"] == "base64"
     {
-        let bytes = STANDARD
-            .decode(value["source"]["data"].as_str().unwrap())
-            .unwrap();
+        let bytes = large::from_base64(value["source"]["data"].as_str().unwrap()).unwrap();
         out.push(Payload {
             pointer: path.into(),
-            reference: Reference::media(
+            reference: media_reference(
                 key,
                 if kind == "document" { "pdf" } else { kind },
                 value["source"]["media_type"]
                     .as_str()
                     .unwrap_or("application/octet-stream"),
                 &bytes,
-                None,
             ),
             required: true,
         });
@@ -198,7 +220,7 @@ fn collect(value: &Value, path: &str, key: Option<String>, out: &mut Vec<Payload
         if let Some(text) = value["text"].as_str() {
             out.push(Payload {
                 pointer: path.into(),
-                reference: Reference::text(key, text),
+                reference: text_reference(key, text),
                 required: false,
             });
             return;
@@ -209,14 +231,15 @@ fn collect(value: &Value, path: &str, key: Option<String>, out: &mut Vec<Payload
         if ["arguments", "input"].contains(&name.as_str())
             && ["tool_call", "tool_use"].contains(&kind)
         {
-            let bytes = serde_json::to_vec(child).unwrap();
+            let bytes = large::encoded(child).into_bytes();
             out.push(Payload {
                 pointer,
-                reference: Reference::arguments(
-                    None,
-                    value["name"].as_str().unwrap_or("tool"),
-                    &bytes,
-                ),
+                reference: Reference::ArgsRef {
+                    part: None,
+                    byte_size: bytes.len() as u64,
+                    sha256: large::sha256_hex(&bytes),
+                    name: value["name"].as_str().unwrap_or("tool").into(),
+                },
                 required: false,
             });
         } else if ["reasoning", "thinking"].contains(&kind)
@@ -228,7 +251,11 @@ fn collect(value: &Value, path: &str, key: Option<String>, out: &mut Vec<Payload
                 .unwrap_or_else(|| serde_json::to_vec(child).unwrap());
             out.push(Payload {
                 pointer,
-                reference: Reference::reasoning(None, &bytes),
+                reference: Reference::ReasoningRef {
+                    part: None,
+                    byte_size: bytes.len() as u64,
+                    sha256: large::sha256_hex(&bytes),
+                },
                 required: false,
             });
         } else if ["text", "content", "output", "data"].contains(&name.as_str())
@@ -237,7 +264,7 @@ fn collect(value: &Value, path: &str, key: Option<String>, out: &mut Vec<Payload
         {
             out.push(Payload {
                 pointer,
-                reference: Reference::text(None, child.as_str().unwrap()),
+                reference: text_reference(None, child.as_str().unwrap()),
                 required: false,
             });
         } else {
@@ -246,20 +273,50 @@ fn collect(value: &Value, path: &str, key: Option<String>, out: &mut Vec<Payload
     }
 }
 
+fn part_digests(message: &Value) -> Vec<PartDigest> {
+    parts(message)
+        .iter()
+        .map(|(key, value)| large::part_digest(key, value))
+        .collect()
+}
+
+/// The contract crate's `descriptors::describe`, remembered for a large body.
+fn describe(stored: &Value, payloads: &[Payload], budget: usize) -> Result<Value, String> {
+    struct Asked {
+        stored: Value,
+        payloads: Vec<Payload>,
+        budget: usize,
+    }
+    static KNOWN: large::Memo<Asked, Result<Value, String>> = large::Memo::new();
+    if !large::is_large(stored) {
+        return descriptors::describe(stored, payloads, budget);
+    }
+    let same_payloads = |known: &[Payload]| {
+        known.len() == payloads.len()
+            && known.iter().zip(payloads).all(|(a, b)| {
+                a.pointer == b.pointer && a.required == b.required && a.reference == b.reference
+            })
+    };
+    KNOWN.answer(
+        large::weight(stored),
+        |known| known.budget == budget && same_payloads(&known.payloads) && known.stored == *stored,
+        || Asked {
+            stored: stored.clone(),
+            payloads: payloads.to_vec(),
+            budget,
+        },
+        || descriptors::describe(stored, payloads, budget),
+    )
+}
+
 pub fn describe_message(
     mut read: ReadMessage,
     page_budget: usize,
     defects: &Defects,
 ) -> Result<ReadMessage, String> {
-    let inline = read.message.clone();
+    let inline = std::mem::take(&mut read.message);
     read.digest = Some(content_digest(&inline));
-    read.part_digests = Some(
-        parts(&inline)
-            .into_iter()
-            .map(|(key, value)| PartDigest::new(key, &value))
-            .collect(),
-    );
-    read.message = Value::Null;
+    read.part_digests = Some(part_digests(&inline));
     let envelope = serde_json::to_vec(&read).unwrap().len() - 4;
     let mut budget = descriptors::DESCRIPTOR_MESSAGE_MAX.saturating_sub(envelope);
     if defects.media == Some("page_position") && page_budget <= 1024 {
@@ -275,7 +332,7 @@ pub fn describe_message(
     read.message = if defects.media == Some("smallest_first") {
         smallest_first(&inline, &candidates, budget)?
     } else {
-        descriptors::describe(&inline, &candidates, budget)?
+        describe(&inline, &candidates, budget)?
     };
     if defects.media == Some("head_boundary") {
         corrupt_heads(&mut read.message);
@@ -283,18 +340,10 @@ pub fn describe_message(
     if defects.media == Some("pairing") {
         drop_pairing(&mut read.message);
     }
-    let hashed = if defects.media == Some("hash_descriptor") {
-        &read.message
-    } else {
-        &inline
-    };
-    read.digest = Some(content_digest(hashed));
-    read.part_digests = Some(
-        parts(hashed)
-            .into_iter()
-            .map(|(key, value)| PartDigest::new(key, &value))
-            .collect(),
-    );
+    if defects.media == Some("hash_descriptor") {
+        read.digest = Some(content_digest(&read.message));
+        read.part_digests = Some(part_digests(&read.message));
+    }
     if defects.media == Some("part_key") {
         read.part_digests.as_mut().unwrap()[0].part = "not-a-part".into();
     }
@@ -323,7 +372,7 @@ pub fn media_refs_message(
     mut message: ReadMessage,
     defects: &Defects,
 ) -> Result<ReadMessage, String> {
-    let stored = message.message.clone();
+    let stored = std::mem::take(&mut message.message);
     let mut payloads = descriptor_payloads(&stored, defects);
     if defects.media == Some("gemini_refs_inline_bytes") {
         payloads.retain(|payload| {
@@ -332,15 +381,10 @@ pub fn media_refs_message(
         });
     }
     message.digest = Some(content_digest(&stored));
-    message.part_digests = Some(
-        parts(&stored)
-            .into_iter()
-            .map(|(key, value)| PartDigest::new(key, &value))
-            .collect(),
-    );
+    message.part_digests = Some(part_digests(&stored));
     message.message = match defects.media {
         Some("refs_large_text") => {
-            descriptors::describe(&stored, &payloads, descriptors::DESCRIPTOR_MESSAGE_MAX)?
+            describe(&stored, &payloads, descriptors::DESCRIPTOR_MESSAGE_MAX)?
         }
         Some("refs_bytes") => stored,
         _ => descriptors::media_refs(&stored, &payloads)?,
@@ -613,8 +657,7 @@ pub fn page_with_tool_media(
     }
     let value = serde_json::to_value(page).unwrap();
     if mode != Some(MediaMode::Descriptors)
-        && serde_json::to_vec(&value).unwrap().len() + 21
-            > cortexkit_role_llm_runner::TRANSPORT_FRAME_LIMIT
+        && large::encoded_len(&value) + 21 > cortexkit_role_llm_runner::TRANSPORT_FRAME_LIMIT
     {
         return refuse(errors::REPLY_TOO_LARGE, None);
     }

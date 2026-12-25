@@ -19,7 +19,7 @@ pub(super) struct HeldRelease {
 impl World {
     pub(super) fn held_first_reply(&self, arguments: &Value, call_key: &str) -> bool {
         let mut replies = self.held_replies.lock().unwrap();
-        let Some(reply) = replies.get_mut(&arguments.to_string()) else {
+        let Some(reply) = replies.get_mut(&large::encoded(arguments)) else {
             return false;
         };
         reply.call_key = Some(call_key.into());
@@ -28,7 +28,7 @@ impl World {
             .invocations
             .lock()
             .unwrap()
-            .entry(arguments.to_string())
+            .entry(large::encoded(arguments))
             .or_default() += 1;
         true
     }
@@ -98,7 +98,7 @@ impl Module {
                 if call.run_id != run_id || !call.intent {
                     return None;
                 }
-                let reply = replies.get(&call.arguments.to_string())?;
+                let reply = replies.get(&large::encoded(&call.arguments))?;
                 let stale = self.world.defects.held_calls_stale
                     && reply
                         .late
@@ -124,7 +124,7 @@ impl Module {
             .held_replies
             .lock()
             .unwrap()
-            .get(&arguments.to_string())
+            .get(&large::encoded(arguments))
             .and_then(|reply| reply.late.clone());
         let Some(entry) = entry else {
             return Ok(());
@@ -201,7 +201,7 @@ impl Module {
         }
         let arguments = release.arguments.clone();
         let mut replies = self.world.held_replies.lock().unwrap();
-        let Some(reply) = replies.get_mut(&arguments.to_string()) else {
+        let Some(reply) = replies.get_mut(&large::encoded(&arguments)) else {
             return Ok(());
         };
         let Some(call_key) = reply.call_key.clone().filter(|_| reply.late.is_none()) else {
@@ -235,7 +235,7 @@ impl Module {
 impl FakeSubject {
     pub(super) fn install_held(&self, arguments: &Value, reason: &str) {
         self.world().held_replies.lock().unwrap().insert(
-            arguments.to_string(),
+            large::encoded(arguments),
             HeldReply {
                 reason: reason.into(),
                 call_key: None,
@@ -250,7 +250,7 @@ impl FakeSubject {
             .held_replies
             .lock()
             .unwrap()
-            .get(&arguments.to_string())
+            .get(&large::encoded(arguments))
             .and_then(|reply| reply.call_key.clone())
             .ok_or_else(|| HarnessError::new("no held reply was sent"))
     }
@@ -300,7 +300,7 @@ impl FakeSubject {
         let world = self.world();
         let mut replies = world.held_replies.lock().unwrap();
         let reply = replies
-            .get_mut(&arguments.to_string())
+            .get_mut(&large::encoded(arguments))
             .ok_or_else(|| HarnessError::new("no held call"))?;
         reply.late = Some(entry);
         drop(replies);

@@ -3,6 +3,7 @@
 ## 0.19.82
 
 - For `cortexkit-role-llm-runner` 0.10.78. No case changes: moves between computers are tested by the modules themselves.
+- No case changes. The large images of `media_descriptors_frame_budget` and `attachments_lifecycle` are made and hashed once per process, and their PNG checksums come from a table, so a debug build spends less time on them.
 
 ## 0.19.81
 

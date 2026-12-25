@@ -58,8 +58,13 @@ pub(super) fn prepare(module: &Module, session: &str, record: &mut Value) -> Res
     Ok(())
 }
 
+/// Whether committing `record` publishes a step event.
+fn publishes(module: &Module, record: &Value) -> bool {
+    module.world.serves(groups::STEP_EVENTS) && is_step(record)
+}
+
 pub(super) fn publish(module: &Module, session: &str, record: &Value, durable: bool) {
-    if !module.world.serves(groups::STEP_EVENTS) || !is_step(record) {
+    if !publishes(module, record) {
         return;
     }
     if record["kind"] == "step_retry"
@@ -179,8 +184,13 @@ pub(super) fn observe(
     let mut recorded = Vec::new();
     let mut offset = 0;
     for line in log.split_inclusive('\n') {
-        let record: Value = serde_json::from_str(line).unwrap();
-        if is_step(&record) && record["session"] == session {
+        // Decode only this session's records, as an empty one for the others.
+        let record: Value = if log::header(line).session == session {
+            serde_json::from_str(&log::record_of(&module.log, line)).unwrap()
+        } else {
+            Value::Null
+        };
+        if is_step(&record) {
             // Native position is the record's byte offset, independently read
             // from disk, not the seq the publishing code put in its event.
             let position = StepRef::new(

@@ -66,7 +66,7 @@ pub(super) fn anthropic_assistant(parts: &Value) -> Value {
 pub(super) fn result_text(content: &Value) -> String {
     match content {
         Value::String(text) => text.clone(),
-        other => other.to_string(),
+        other => large::encoded(other),
     }
 }
 
@@ -547,7 +547,7 @@ impl Module {
             return blocks;
         }
         let texts_bytes: usize = blocks.iter().map(|block| block.text.len()).sum();
-        let without = body.to_string().len();
+        let without = large::encoded_len(&body);
         if without <= cap && without + texts_bytes > cap {
             return Vec::new();
         }
@@ -1019,7 +1019,7 @@ impl Module {
                     }
                     ScriptedPart::ToolCall(call) => LiveEvent::ToolInputDelta(ToolInputDelta::new(
                         &call.tool_call_id,
-                        call.arguments.to_string(),
+                        large::encoded(&call.arguments),
                         &mid,
                         key,
                     )),

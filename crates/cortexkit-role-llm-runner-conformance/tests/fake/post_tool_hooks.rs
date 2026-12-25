@@ -383,7 +383,7 @@ pub(super) fn recover(
             .custody
             .lock()
             .unwrap()
-            .get(&arguments.to_string())
+            .get(&large::encoded(&arguments))
             .copied();
         let again = state.breaks(session, HookFault::RunsToolAgain);
         if again {
@@ -419,7 +419,7 @@ impl FakeSubject {
     pub(super) fn keep_replies(&self, arguments: &Value, keeps: bool) {
         let world = self.world();
         let mut custody = world.post_tool_hooks.custody.lock().unwrap();
-        custody.insert(arguments.to_string(), keeps);
+        custody.insert(large::encoded(arguments), keeps);
     }
 
     /// Go on with every result whose hook has answered since.
@@ -506,7 +506,7 @@ impl FakeSubject {
 
     /// The lines of the runner's log that concern `session`.
     pub(super) fn log_of(handle: &FakeHandle, session: &str) -> Vec<u8> {
-        std::fs::read_to_string(&handle.0.log)
+        log::all_records(&handle.0.log)
             .unwrap_or_default()
             .lines()
             .filter(|line| line.contains(session))

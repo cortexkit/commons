@@ -557,7 +557,7 @@ fn begin(route: &FakeRoute, method: &str, params: &Value) -> Reply {
                         .invocations
                         .lock()
                         .unwrap()
-                        .entry(tool.arguments.to_string())
+                        .entry(large::encoded(&tool.arguments))
                         .or_default() += 1;
                 }
                 finish_reason = "tool_call_refused";
