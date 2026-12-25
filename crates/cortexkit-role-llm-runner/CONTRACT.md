@@ -4217,6 +4217,18 @@ Model-view reads and replacement-entry pages are not part of this contract.
   stamp from the owner can still cancel or clean up work that a flow or run
   started. Session creation is unchanged and follows the scoped-creation rules
   above.
+- [pinned] **The session's scope at a later epoch.** A session records its
+  scope by owner and ref. The epoch can rise while the session lives, for
+  example when a Fonso's move to another computer was refused and it goes on
+  here. When the daemon holds the same owner and ref live at a later epoch, the
+  runner opens every further route for the session under that one. It asks the
+  daemon before it opens a route (`scope.describe`), or it takes the epoch from
+  any route that the owner opens for the session, reads and
+  `session.subscribe` included, before it answers on that route. It never goes
+  back to a lower epoch. The flow, the run and the agent stay those that the
+  session recorded: if one of them differs at the later epoch, the runner
+  doesn't follow it. A call that was already composed under the old epoch isn't
+  sent again under the new one.
 - [pinned] **Authority stays the owner's** (stated in 0.5.2 for every
   runner). A run that a non-owner's send starts or joins (a plan-named
   sender's, §9.7, or an unkeyed non-owner send above) runs under the
