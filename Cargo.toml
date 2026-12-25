@@ -11,3 +11,9 @@ edition = "2021"
 license = "MIT"
 repository = "https://github.com/cortexkit/commons"
 authors = ["Ufuk Altinok"]
+
+# `cingulate-grant` comes from crates.io and depends on this library, too. With one copy for
+# both, the guard is tested with what its users get, and a new version of both can be released
+# together: two copies in Cargo.lock keep the guard from being packaged.
+[patch.crates-io]
+cortexkit-fleet-records = { path = "crates/cortexkit-fleet-records" }
