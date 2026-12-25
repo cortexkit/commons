@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.74
+
+- §9 says what a runner does when the session's scope comes back at a later epoch, for example after a refused move: every further route goes under the later one. A runner that kept the old epoch was refused everything from then on.
+
 ## 0.10.73
 
 - §11.3.1 clarifies that a runner may keep none of a tool result's program data, while hooks that ask for it still get it.
