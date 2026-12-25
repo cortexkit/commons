@@ -2,8 +2,8 @@ use cortexkit_fleet_records::{self as records, Kind, Refusal as WireRefusal};
 
 use crate::{
     effect::{evaluate, Evaluation},
-    held::{Grant, Held, KINDS},
-    state::{Entry, Phase, State, Wait},
+    held::{Grant, Held, SignedBy, KINDS},
+    state::{Container, Entry, Phase, Place, Room, State, Wait},
     Answer, Env, InEffect, Mark, OwnKind, Page, PageLimit, Record, RecordToSign, Refusal, Step,
     Waiting,
 };
@@ -62,6 +62,7 @@ impl<R: Rules> Guard<R> {
     ) -> Result<Step<()>, Refusal> {
         let text = std::str::from_utf8(container).map_err(|_| Refusal::RecordUndecodable)?;
         let held = Held::from_delivery(text, R::ISSUER, env)?;
+        let signed_by = SignedBy::read(text)?;
         let id = held.id.clone();
         // Stored lifts are looked at before the container, or a good container of a lift would
         // be thrown away for one whose device has just turned out to be removed.
@@ -79,8 +80,8 @@ impl<R: Rules> Guard<R> {
             }
             // What was proven once isn't proven again, and another copy adds nothing, unless a
             // tap proved it. Only a record that was dated ahead may have become due meanwhile.
-            keep_beside(&mut next, &held, text, env)?;
-            settle(&mut next, &id, env);
+            keep_beside(&mut next, &held, text, signed_by, env)?;
+            settle(&mut next, &id, env, &mut None);
             return Ok(self.finish(old, next, Some(&id), (), env));
         }
 
@@ -94,24 +95,34 @@ impl<R: Rules> Guard<R> {
         }
         if known.is_some_and(|entry| next.has_copy(entry, text)) {
             // It keeps its place in the order of arrival, also when it can be verified now.
-            settle(&mut next, &id, env);
+            settle(&mut next, &id, env, &mut None);
+            if proven && next.records.get(&id).is_some_and(|e| !e.phase.proven()) {
+                // The signature is good, and there's still no room for the record to count.
+                return Err(Refusal::StateFull);
+            }
             return Ok(self.finish(old, next, Some(&id), (), env));
         }
-        // The proven signed form of an own record takes the place of the one that already
-        // counts, so there's always room for it. An unchecked one can be anybody's: without
-        // the limit, false copies under that id could fill the state.
-        if own.is_none() || !proven {
-            make_room(&mut next, held.kind(), proven, text.len(), env)?;
+        let place = if proven {
+            signed_by.place(env)
+        } else {
+            Place::Unverified
+        };
+        // The signed form of an own record takes the place of the one that already counts, so
+        // there's always room for it. An unchecked one can be anybody's: without the limit,
+        // false copies under that id could fill the state. And one that another device signed
+        // can be padded, so it needs room like everything from that device.
+        if own.is_none() || !matches!(place, Place::Own) {
+            make_room(&mut next, held.kind(), place, text.len(), env)?;
         }
         let same = next.records.contains_key(&id) && same;
         if same && (!proven || found.tapped) {
             // After a tap, too: a copy that waits here may have the signature of a first key.
-            next.add_copy(&id, text);
-            settle(&mut next, &id, env);
+            next.add_copy(&id, text, signed_by);
+            settle(&mut next, &id, env, &mut None);
         } else {
             // A signature that holds outranks whatever else came under this id unproven.
             next.drop_record(&id);
-            next.insert(held, found.phase, found.tapped, text);
+            next.insert(held, found.phase, found.tapped, text, signed_by);
             release_own(&mut next, &id);
         }
         Ok(self.finish(old, next, Some(&id), (), env))
@@ -488,14 +499,16 @@ fn check(container: &str, held: &Held, env: &Env<'_>) -> Result<Checked, Refusal
 fn make_room(
     state: &mut State,
     kind: Kind,
-    proven: bool,
+    place: Place<'_>,
     bytes: usize,
     env: &Env<'_>,
 ) -> Result<(), Refusal> {
-    if !proven && state.check_room(kind, proven, bytes).is_err() {
+    let found = state.check_room(kind, place, bytes);
+    if found.is_err() && matches!(place, Place::Unverified) {
         state.drop_unverifiable(env.now_ms);
+        return state.check_room(kind, place, bytes);
     }
-    state.check_room(kind, proven, bytes)
+    found
 }
 
 /// Puts another container beside a proven tapped grant if a first key signed it, or if that
@@ -505,6 +518,7 @@ fn keep_beside(
     state: &mut State,
     held: &Held,
     container: &str,
+    signed_by: SignedBy,
     env: &Env<'_>,
 ) -> Result<(), Refusal> {
     let Some(entry) = state.records.get(&held.id).filter(|entry| entry.tapped) else {
@@ -519,11 +533,11 @@ fn keep_beside(
         Ok(Checked {
             phase: Phase::Unsettled(Wait::KeyBookMissing | Wait::SignerUnknown),
             ..
-        }) => make_room(state, held.kind(), false, container.len(), env)?,
+        }) => make_room(state, held.kind(), Place::Unverified, container.len(), env)?,
         // The record itself is proven, so a copy that proves nothing isn't worth a refusal.
         _ => return Ok(()),
     }
-    state.add_copy(&held.id, container);
+    state.add_copy(&held.id, container, signed_by);
     Ok(())
 }
 
@@ -532,7 +546,15 @@ fn keep_beside(
 ///
 /// One that a second key signed gives way to one that a first key signed, and until that comes,
 /// the copies of a signer who isn't known yet stay beside it.
-fn settle(state: &mut State, id: &str, env: &Env<'_>) {
+///
+/// A removal, a deny or a lift that turns out to be good needs room, like one that is good on
+/// arrival. Without it the record stays among the unchecked ones and is looked at again at the
+/// next step: it was acknowledged, so it mustn't be dropped, and if it counted, one device could
+/// fill the room of all others with records that it sends while the keys are away.
+///
+/// `room` is counted when it's needed for the first time, and then holds for the records after
+/// this one as well.
+fn settle(state: &mut State, id: &str, env: &Env<'_>, room: &mut Option<Room>) {
     let Some(entry) = state.records.get(id).filter(|entry| entry.open()) else {
         return;
     };
@@ -560,6 +582,13 @@ fn settle(state: &mut State, id: &str, env: &Env<'_>) {
                 phase: Phase::Unsettled(wait),
                 ..
             }) if wait != Wait::IssuedInFuture => waiting.push((arrival, wait)),
+            Ok(found)
+                if found.phase.proven()
+                    && !entry.phase.proven()
+                    && !finds_room(state, &held, container, env, room) =>
+            {
+                waiting.push((arrival, Wait::KeyBookMissing));
+            }
             Ok(found) => {
                 if best.as_ref().is_none_or(|(_, other)| found.outranks(other)) {
                     let alone = !found.tapped;
@@ -572,7 +601,7 @@ fn settle(state: &mut State, id: &str, env: &Env<'_>) {
             Err(_) => {}
         }
     }
-    let (phase, tapped, stay) = match best {
+    let decided = match best {
         Some((arrival, found)) => {
             let mut stay = vec![arrival];
             if found.tapped {
@@ -587,17 +616,31 @@ fn settle(state: &mut State, id: &str, env: &Env<'_>) {
             } else {
                 found.phase
             };
-            (phase, found.tapped, stay)
+            Some((phase, found.tapped, stay))
         }
-        None => {
-            let Some(wait) = waiting.iter().map(|(_, wait)| *wait).min() else {
-                state.drop_record(id);
-                return;
-            };
+        None => waiting.iter().map(|(_, wait)| *wait).min().map(|wait| {
             let stay = waiting.iter().map(|(arrival, _)| *arrival).collect();
             (Phase::Unsettled(wait), false, stay)
-        }
+        }),
     };
+    if let Some(room) = room {
+        room.take_out(state, id);
+    }
+    match decided {
+        Some((phase, tapped, stay)) => {
+            keep_only(state, id, phase, tapped, stay);
+            release_own(state, id);
+        }
+        None => state.drop_record(id),
+    }
+    if let Some(room) = room {
+        room.put_back(state, id);
+    }
+}
+
+/// Writes down what the check of an open record found: which of its containers stay, the
+/// proven one first.
+fn keep_only(state: &mut State, id: &str, phase: Phase, tapped: bool, stay: Vec<u64>) {
     if let Some(entry) = state.records.get_mut(id) {
         for arrival in std::mem::take(&mut entry.arrivals) {
             if !stay.contains(&arrival) {
@@ -608,7 +651,24 @@ fn settle(state: &mut State, id: &str, env: &Env<'_>) {
         entry.tapped = tapped;
         entry.arrivals = stay;
     }
-    release_own(state, id);
+}
+
+/// Whether a container that has just turned out to be good can move to the proven ones.
+fn finds_room(
+    state: &State,
+    held: &Held,
+    container: &Container,
+    env: &Env<'_>,
+    room: &mut Option<Room>,
+) -> bool {
+    let place = container.signed_by.place(env);
+    // For a grant there's always room, and the signed form of an own record takes the place of
+    // the one that already counts.
+    if held.grant().is_some() || (matches!(place, Place::Own) && state.own.contains_key(&held.id)) {
+        return true;
+    }
+    room.get_or_insert_with(|| state.room())
+        .fits(held.kind(), place, container.text.len())
 }
 
 fn settle_all(state: &mut State, env: &Env<'_>) {
@@ -624,8 +684,9 @@ fn settle_each(state: &mut State, env: &Env<'_>, which: impl Fn(&Held) -> bool) 
         .filter(|entry| entry.open() && which(&entry.held) && entry.held.counts_here(env))
         .map(|entry| entry.held.id.clone())
         .collect();
+    let mut room = None;
     for id in open {
-        settle(state, &id, env);
+        settle(state, &id, env, &mut room);
     }
 }
 

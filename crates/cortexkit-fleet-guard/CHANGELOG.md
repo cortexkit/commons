@@ -5,6 +5,11 @@
 - One signing device can take at most a quarter of the room for removals, and a quarter of the
   room for denies and lifts. The last eighth of both is for this computer's own records. Before,
   one paired device could fill the room, and then the person could take nothing away.
+- This also holds for a removal, deny or lift whose signature can be checked only later. If it
+  finds no room then, it waits as `guard_unavailable` and doesn't count. Before, it always
+  counted.
+- The new limits are public constants, `MAX_REMOVALS_PER_SIGNER`, `REMOVALS_KEPT_FOR_OWN` and their
+  counterparts for bytes and for denies.
 - The mark also names removals, denies and lifts whose signature couldn't be checked yet. A
   backup from before their arrival is noticed now. A computer that holds such a record pauses
   once after the update.

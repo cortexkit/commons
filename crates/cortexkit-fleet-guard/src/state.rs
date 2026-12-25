@@ -4,12 +4,12 @@ use std::{
     sync::Arc,
 };
 
-use cortexkit_fleet_records::{result, Kind};
+use cortexkit_fleet_records::{fingerprint, result, Kind};
 use serde::{de::Error as _, Deserialize, Deserializer, Serialize, Serializer};
 use sha2::{Digest, Sha256};
 
 use crate::{
-    held::{Body, Grant, Held},
+    held::{Body, Grant, Held, SignedBy},
     Answer, Refusal,
 };
 
@@ -38,7 +38,27 @@ pub const MAX_REMOVAL_BYTES: usize = 16 * 1024 * 1024;
 pub const MAX_DENIES: usize = 4_096;
 /// The most bytes that those denies and lifts may have together.
 pub const MAX_DENY_BYTES: usize = 8 * 1024 * 1024;
-/// The most containers whose signature couldn't be checked yet.
+/// The most removals that one signer may have in a state, a quarter of all. It doesn't hold
+/// for this computer's own.
+pub const MAX_REMOVALS_PER_SIGNER: usize = MAX_REMOVALS / 4;
+/// The most bytes that the removals of one signer may have together.
+pub const MAX_REMOVAL_BYTES_PER_SIGNER: usize = MAX_REMOVAL_BYTES / 4;
+/// The most denies and lifts that one signer may have in a state, a quarter of all. It doesn't
+/// hold for this computer's own.
+pub const MAX_DENIES_PER_SIGNER: usize = MAX_DENIES / 4;
+/// The most bytes that the denies and lifts of one signer may have together.
+pub const MAX_DENY_BYTES_PER_SIGNER: usize = MAX_DENY_BYTES / 4;
+/// How many of [`MAX_REMOVALS`] only this computer's own removals can use, the last eighth. So
+/// a person can still take a permission away here when others have used up the rest.
+pub const REMOVALS_KEPT_FOR_OWN: usize = MAX_REMOVALS / 8;
+/// How many of [`MAX_REMOVAL_BYTES`] only this computer's own removals can use.
+pub const REMOVAL_BYTES_KEPT_FOR_OWN: usize = MAX_REMOVAL_BYTES / 8;
+/// How many of [`MAX_DENIES`] only this computer's own denies can use, the last eighth.
+pub const DENIES_KEPT_FOR_OWN: usize = MAX_DENIES / 8;
+/// How many of [`MAX_DENY_BYTES`] only this computer's own denies can use.
+pub const DENY_BYTES_KEPT_FOR_OWN: usize = MAX_DENY_BYTES / 8;
+/// The most containers whose signature couldn't be checked yet, or that turned out to be good
+/// and found no room among the proven ones.
 pub const MAX_UNVERIFIED: usize = 1_024;
 /// The most bytes that those containers may have together.
 pub const MAX_UNVERIFIED_BYTES: usize = 8 * 1024 * 1024;
@@ -51,6 +71,8 @@ pub(crate) enum Wait {
     /// For its own time: it's dated more than five minutes ahead. The only one of these that
     /// comes after the signature check, so such a record is proven.
     IssuedInFuture,
+    /// Nobody can check it now. A record with a good signature that finds no room among the
+    /// proven ones waits as this, too: the next look at it decides anew.
     KeyBookMissing,
     SignerUnknown,
     /// The signing device was removed after it signed. Another device may have signed the
@@ -148,6 +170,7 @@ impl Entry {
 pub(crate) struct Container {
     pub id: Arc<str>,
     pub text: Arc<str>,
+    pub signed_by: SignedBy,
 }
 
 /// A removal or a deny made on this computer. It leaves when its signed container arrives.
@@ -218,12 +241,17 @@ pub struct Usage {
     pub removals: PartUsage,
     /// Proven denies and lifts, and the denies made on this computer.
     pub denies: PartUsage,
-    /// Containers whose signature couldn't be checked yet. Several can belong to one record.
+    /// Containers whose signature couldn't be checked yet, and good ones that found no room in
+    /// `removals` or `denies` when they were checked. Several can belong to one record.
     pub unverified: PartUsage,
 }
 
 /// How full one part is. When either number would go over its limit, the part refuses the next
 /// record as [`Refusal::StateFull`].
+///
+/// Removals and denies that others signed are refused earlier: one signer gets a quarter of the
+/// part, see [`MAX_REMOVALS_PER_SIGNER`], and the last eighth is only for this computer's own,
+/// see [`REMOVALS_KEPT_FOR_OWN`].
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
 #[non_exhaustive]
 pub struct PartUsage {
@@ -247,6 +275,17 @@ impl PartUsage {
         self.records += 1;
         self.bytes += bytes;
     }
+
+    fn take_out(&mut self, bytes: usize) {
+        self.records -= 1;
+        self.bytes -= bytes;
+    }
+
+    /// Whether one more fits when this much of the part is kept for others.
+    fn fits(&self, bytes: usize, kept_records: usize, kept_bytes: usize) -> bool {
+        self.records + 1 + kept_records <= self.max_records
+            && self.bytes + bytes + kept_bytes <= self.max_bytes
+    }
 }
 
 impl Usage {
@@ -262,6 +301,128 @@ impl Usage {
     }
 }
 
+/// Which limits hold for something that comes into a state.
+#[derive(Clone, Copy)]
+pub(crate) enum Place<'a> {
+    /// A container whose signature can't be checked now.
+    Unverified,
+    /// A record that this computer made or signed. It may use a part to its end.
+    Own,
+    /// A proven container that somebody else signed.
+    Delivered(&'a SignedBy),
+}
+
+/// What the proven containers of one signer take of the two parts that everybody shares.
+struct Share {
+    removals: PartUsage,
+    denies: PartUsage,
+}
+
+/// How much room is taken, in all and by each signer. Counting it walks through the whole state.
+/// So a step that looks at many records counts once and then keeps the numbers up to date.
+pub(crate) struct Room {
+    usage: Usage,
+    shares: BTreeMap<SignedBy, Share>,
+}
+
+impl Room {
+    fn empty() -> Self {
+        Self {
+            usage: Usage {
+                grants: PartUsage::empty(MAX_GRANTS, MAX_GRANT_BYTES),
+                removals: PartUsage::empty(MAX_REMOVALS, MAX_REMOVAL_BYTES),
+                denies: PartUsage::empty(MAX_DENIES, MAX_DENY_BYTES),
+                unverified: PartUsage::empty(MAX_UNVERIFIED, MAX_UNVERIFIED_BYTES),
+            },
+            shares: BTreeMap::new(),
+        }
+    }
+
+    /// The share of a signer in the part of this kind. Grants have none.
+    fn share(&mut self, signer: &SignedBy, kind: Kind) -> Option<&mut PartUsage> {
+        if !matches!(kind, Kind::Revoke | Kind::Deny | Kind::DenyLift) {
+            return None;
+        }
+        if !self.shares.contains_key(signer) {
+            let share = Share {
+                removals: PartUsage::empty(MAX_REMOVALS_PER_SIGNER, MAX_REMOVAL_BYTES_PER_SIGNER),
+                denies: PartUsage::empty(MAX_DENIES_PER_SIGNER, MAX_DENY_BYTES_PER_SIGNER),
+            };
+            self.shares.insert(signer.clone(), share);
+        }
+        let share = self.shares.get_mut(signer)?;
+        Some(match kind {
+            Kind::Revoke => &mut share.removals,
+            _ => &mut share.denies,
+        })
+    }
+
+    /// Changes the numbers by what one entry takes.
+    fn count_entry(&mut self, state: &State, entry: &Entry, change: fn(&mut PartUsage, usize)) {
+        let kind = entry.held.kind();
+        for (index, arrival) in entry.arrivals.iter().enumerate() {
+            let Some(container) = state.containers.get(arrival) else {
+                continue;
+            };
+            // What stands beside a proven container is unchecked.
+            let proven = entry.phase.proven() && index == 0;
+            let bytes = container.text.len();
+            change(self.usage.part(kind, proven), bytes);
+            if proven {
+                if let Some(share) = self.share(&container.signed_by, kind) {
+                    change(share, bytes);
+                }
+            }
+        }
+    }
+
+    fn count_own(&mut self, own: &OwnRecord, change: fn(&mut PartUsage, usize)) {
+        change(self.usage.part(own.held.kind(), true), own.bytes());
+    }
+
+    /// Changes the numbers by all that is here under one id.
+    fn count_id(&mut self, state: &State, id: &str, change: fn(&mut PartUsage, usize)) {
+        if let Some(entry) = state.records.get(id) {
+            self.count_entry(state, entry, change);
+        }
+        if let Some(own) = state.own.get(id) {
+            self.count_own(own, change);
+        }
+    }
+
+    /// Call it before something under this id changes, and [`Self::put_back`] afterwards.
+    pub fn take_out(&mut self, state: &State, id: &str) {
+        self.count_id(state, id, PartUsage::take_out);
+    }
+
+    pub fn put_back(&mut self, state: &State, id: &str) {
+        self.count_id(state, id, PartUsage::add);
+    }
+
+    /// Whether one more fits.
+    pub fn fits(&mut self, kind: Kind, place: Place<'_>, bytes: usize) -> bool {
+        let (kept_records, kept_bytes) = match (place, kind) {
+            (Place::Delivered(_), Kind::Revoke) => {
+                (REMOVALS_KEPT_FOR_OWN, REMOVAL_BYTES_KEPT_FOR_OWN)
+            }
+            (Place::Delivered(_), Kind::Deny | Kind::DenyLift) => {
+                (DENIES_KEPT_FOR_OWN, DENY_BYTES_KEPT_FOR_OWN)
+            }
+            _ => (0, 0),
+        };
+        let proven = !matches!(place, Place::Unverified);
+        let part = self.usage.part(kind, proven);
+        if !part.fits(bytes, kept_records, kept_bytes) {
+            return false;
+        }
+        let Place::Delivered(signer) = place else {
+            return true;
+        };
+        self.share(signer, kind)
+            .is_none_or(|share| share.fits(bytes, 0, 0))
+    }
+}
+
 impl State {
     /// What the mark file has to say once this state is saved, or `None` before
     /// [`crate::Guard::opened`] ran for the first time.
@@ -270,6 +431,10 @@ impl State {
     /// deny: the removals, the denies, the lifts that count, and the accepted grants that
     /// replace others. So a state that was restored from before one of them has another mark
     /// than the file, while the order in which they came makes no difference.
+    ///
+    /// Removals, denies and lifts that don't count yet, because their signature couldn't be
+    /// checked or because they wait for room, are in it as well. They were acknowledged, so
+    /// nobody brings them again by himself.
     pub fn mark(&self) -> Option<Mark> {
         let base = self.mark_base.as_ref()?;
         let taking_away = self
@@ -285,20 +450,46 @@ impl State {
             .map(|entry| &entry.held)
             .chain(self.own.values().map(|own| &own.held))
             // An own record and its signed container can be here at the same time.
-            .map(|held| (&*held.id, held.digest.as_str()))
-            .collect::<BTreeSet<_>>();
+            .map(|held| (&*held.id, held.digest.as_str(), None));
+        // Of an unchecked record each container is named, not only the record. Any of them can
+        // turn out to be forged. A state from before the genuine one came holds the same id and
+        // digest, and with a mark of just these two nobody would notice that it's missing.
+        let unchecked = self
+            .records
+            .values()
+            .filter(|entry| !entry.phase.proven() && entry.held.grant().is_none())
+            .flat_map(|entry| {
+                let containers = entry.arrivals.iter();
+                containers.filter_map(|arrival| {
+                    let text = &self.containers.get(arrival)?.text;
+                    let container = fingerprint(text.as_bytes());
+                    Some((&*entry.held.id, entry.held.digest.as_str(), Some(container)))
+                })
+            });
         let mut hash = Sha256::new();
         hash.update(base);
-        for (id, digest) in taking_away {
+        for (id, digest, container) in taking_away.chain(unchecked).collect::<BTreeSet<_>>() {
             hash.update(id);
             hash.update(digest);
+            if let Some(container) = container {
+                // Everything else in here is hex, so this word can't be read as part of an id.
+                hash.update("unchecked");
+                hash.update(container);
+            }
         }
         Some(Mark(format!("{:x}", hash.finalize())))
     }
 
-    pub(crate) fn insert(&mut self, held: Held, phase: Phase, tapped: bool, container: &str) {
+    pub(crate) fn insert(
+        &mut self,
+        held: Held,
+        phase: Phase,
+        tapped: bool,
+        container: &str,
+        signed_by: SignedBy,
+    ) {
         let id = held.id.clone();
-        let arrival = self.arrive(&id, container);
+        let arrival = self.arrive(&id, container, signed_by);
         self.records.insert(
             id,
             Entry {
@@ -311,7 +502,7 @@ impl State {
         );
     }
 
-    fn arrive(&mut self, id: &Arc<str>, container: &str) -> u64 {
+    fn arrive(&mut self, id: &Arc<str>, container: &str, signed_by: SignedBy) -> u64 {
         let arrival = self.next_arrival;
         self.next_arrival += 1;
         self.containers.insert(
@@ -319,6 +510,7 @@ impl State {
             Container {
                 id: id.clone(),
                 text: container.into(),
+                signed_by,
             },
         );
         arrival
@@ -326,11 +518,11 @@ impl State {
 
     /// Adds another copy of a record while its signature isn't checked yet, or beside a proven
     /// tapped grant.
-    pub(crate) fn add_copy(&mut self, id: &str, container: &str) {
+    pub(crate) fn add_copy(&mut self, id: &str, container: &str, signed_by: SignedBy) {
         let Some(id) = self.records.get(id).map(|entry| entry.held.id.clone()) else {
             return;
         };
-        let arrival = self.arrive(&id, container);
+        let arrival = self.arrive(&id, container, signed_by);
         if let Some(entry) = self.records.get_mut(&id) {
             entry.arrivals.push(arrival);
         }
@@ -379,38 +571,33 @@ impl State {
     /// A module can report it in its health while there's still room, for example from three
     /// quarters on. At the limit new permissions are refused as `state_full`.
     pub fn usage(&self) -> Usage {
-        let mut usage = Usage {
-            grants: PartUsage::empty(MAX_GRANTS, MAX_GRANT_BYTES),
-            removals: PartUsage::empty(MAX_REMOVALS, MAX_REMOVAL_BYTES),
-            denies: PartUsage::empty(MAX_DENIES, MAX_DENY_BYTES),
-            unverified: PartUsage::empty(MAX_UNVERIFIED, MAX_UNVERIFIED_BYTES),
-        };
-        for entry in self.records.values() {
-            for (index, arrival) in entry.arrivals.iter().enumerate() {
-                // What stands beside a proven container is unchecked.
-                let proven = entry.phase.proven() && index == 0;
-                if let Some(container) = self.containers.get(arrival) {
-                    usage
-                        .part(entry.held.kind(), proven)
-                        .add(container.text.len());
-                }
-            }
-        }
-        for own in self.own.values() {
-            usage.part(own.held.kind(), true).add(own.bytes());
-        }
-        usage
+        self.room().usage
     }
 
-    /// Whether one more container fits.
-    pub(crate) fn check_room(&self, kind: Kind, proven: bool, bytes: usize) -> Result<(), Refusal> {
-        let mut usage = self.usage();
-        let part = usage.part(kind, proven);
-        part.add(bytes);
-        if part.records > part.max_records || part.bytes > part.max_bytes {
-            return Err(Refusal::StateFull);
+    /// Counts everything that is here.
+    pub(crate) fn room(&self) -> Room {
+        let mut room = Room::empty();
+        for entry in self.records.values() {
+            room.count_entry(self, entry, PartUsage::add);
         }
-        Ok(())
+        for own in self.own.values() {
+            room.count_own(own, PartUsage::add);
+        }
+        room
+    }
+
+    /// Refuses what finds no room.
+    pub(crate) fn check_room(
+        &self,
+        kind: Kind,
+        place: Place<'_>,
+        bytes: usize,
+    ) -> Result<(), Refusal> {
+        if self.room().fits(kind, place, bytes) {
+            Ok(())
+        } else {
+            Err(Refusal::StateFull)
+        }
     }
 }
 
@@ -635,6 +822,9 @@ impl State {
                     read.id
                 ));
             }
+            let signed_by = SignedBy::read(&container).map_err(|refusal| {
+                format!("the signer of a container can't be read ({refusal})")
+            })?;
             let id = read.id.clone();
             held.get_or_insert(read);
             let taken = self.containers.insert(
@@ -642,6 +832,7 @@ impl State {
                 Container {
                     id,
                     text: container,
+                    signed_by,
                 },
             );
             if taken.is_some() || arrival >= self.next_arrival {

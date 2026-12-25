@@ -4,7 +4,7 @@
 mod common;
 
 use common::*;
-use cortexkit_fleet_guard::State;
+use cortexkit_fleet_guard::{State, Tap};
 use serde_json::{json, Value};
 
 /// What 0.2.0 saved at the end of [`everything_from_0_2`], and its mark. This version must not
@@ -14,6 +14,10 @@ const MARK: &str = include_str!("fixtures/state-0.2.0.mark");
 
 /// What 0.3.1 saved at the end of [`everything_from_0_3`]. The same goes for this file.
 const STATE_WITH_DENIES: &str = include_str!("fixtures/state-0.3.1.json");
+
+/// The marks that 0.3.2 gave the states of [`with_denies_checked`] and [`with_a_tap_checked`].
+const MARK_WITH_DENIES: &str = "ef85e953121368753f3ef38a504f6c2a31ffda59254761b4c4f1b703efc9362a";
+const MARK_WITH_A_TAP: &str = "d845059a47d3fa88379fdbd6094f9e6abe59bb656e196c9da05396699a1b5cb9";
 
 /// A state with something in each member and each phase that 0.2.0 knew.
 fn everything_from_0_2() -> Module {
@@ -57,6 +61,26 @@ fn everything_from_0_3() -> Module {
     module
 }
 
+/// Denies and lifts, all of them checked. Only grants wait for a key.
+fn with_denies_checked() -> Module {
+    let deny = DenySpec::new(20, vec![no_tools(HAMMER, None)]);
+    let mut module = everything_from_0_2();
+    module.deliver(&deny.sign());
+    module.deliver(&lift(21, &[&deny], NOW));
+    module.deliver(&DenySpec::unread(22).sign());
+    module.forbid(vec![no_tools(SAW, None)]);
+    module
+}
+
+/// The same with a grant that counts after a tap and replaces another one.
+fn with_a_tap_checked() -> Module {
+    let mut module = with_denies_checked();
+    module.set_tap(Tap::Allowed);
+    let look = GrantSpec::new(24, vec![tools(HAMMER, &["tool.look"])]);
+    module.deliver(&look.replacing(&[2]).tap());
+    module
+}
+
 /// What a state is written as, and the number in it.
 fn written(module: &Module) -> (String, u64) {
     let text = serde_json::to_string(&module.state).unwrap();
@@ -84,6 +108,19 @@ fn a_state_with_denies_is_read_and_written_as_0_3_1_does() {
     let module = everything_from_0_3();
     assert_eq!(written(&module), (STATE_WITH_DENIES.into(), 2));
     assert_eq!(module.state, loaded);
+}
+
+#[test]
+fn a_state_without_unchecked_removals_denies_and_lifts_is_marked_as_before() {
+    for (module, format, mark) in [
+        (everything_from_0_2(), 1, MARK),
+        (with_denies_checked(), 2, MARK_WITH_DENIES),
+        (with_a_tap_checked(), 3, MARK_WITH_A_TAP),
+    ] {
+        assert_eq!(module.format(), format);
+        assert_eq!(module.state.mark().unwrap().as_str(), mark);
+        assert_eq!(reload(&module.state).mark().unwrap().as_str(), mark);
+    }
 }
 
 #[test]
@@ -182,8 +219,8 @@ fn the_mark_changes_with_each_deny_and_each_lift_and_not_with_their_order() {
     module.deliver(&by_computer(&module.to_sign()[0]));
     assert_eq!(module.state.mark(), backwards.state.mark());
 
-    // Nobody has vouched for this one, so it can't stand in the mark.
+    // One that nobody could check yet was acknowledged all the same, so it's in the mark, too.
     let before = module.state.mark();
     module.deliver(&DenySpec::unread(4).sign_with(&lost_phone()));
-    assert_eq!(module.state.mark(), before);
+    assert_ne!(module.state.mark(), before);
 }

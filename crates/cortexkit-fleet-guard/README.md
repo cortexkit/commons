@@ -217,7 +217,7 @@ A state that comes back from a backup would bring back permissions that were rem
 lack the denies that came since, and nothing inside it can tell. So a small file lies **beside** the store, `fleet-guard.mark`
 (`MARK_FILE`). It holds the state's mark, which changes with everything that takes a permission
 away: with each removal, each deny, and with a grant that replaces others. It changes with each
-lift, too.
+lift, too, and with a removal, deny or lift whose signature couldn't be checked yet.
 
 - Write it after each save that changes the mark: first the state, then the file.
 - Read it at the start with `Mark::parse` and pass it to `opened`. If it's missing or differs,

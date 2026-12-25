@@ -1,6 +1,6 @@
 # Fleet guard core v1
 
-This contract describes `cortexkit-fleet-guard` 0.3.2. It builds on the contract of
+This contract describes `cortexkit-fleet-guard` 0.3.3. It builds on the contract of
 `cortexkit-fleet-records`, which defines records, signatures, what a removal reaches and which
 denies are in force, and on `cingulate-grant`, which defines the payload of a grant and of a
 deny.
@@ -122,6 +122,7 @@ one.
 | An unread deny | asked again | `waiting`, `guard_unavailable` |
 | A deny that a lift has ended | ended | `removed` |
 | No key book | asked again | `waiting`, `guard_unavailable` |
+| A removal, a deny or a lift that waits for room (see "Limits") | asked again | `waiting`, `guard_unavailable` |
 | The signer isn't known | asked again | `waiting`, `signer_unknown` |
 | `vocabulary_unknown`: a row with action groups, which this version can't resolve | asked again | `waiting`, `guard_unavailable` |
 | A tapped grant that is everyday, and `tap` is `NeedsCheck` | asked again | `waiting`, `needs_check` |
@@ -251,11 +252,14 @@ module asks first, and until then it doesn't pass `records_caught_up` on to the 
 digest of each removal, each deny, each lift and each accepted grant with `replaces`, sorted by
 id. Unread denies are in it, too, and so are removals, denies and lifts whose signature couldn't
 be checked yet: a module has acknowledged them, so a restored backup must not lose them unseen.
+Of such an unchecked record each container is in it, because any of them can turn out to be false.
+One that is good and waits for room (see "Limits") is unchecked in this sense as well.
+
 While there is no deny and no lift, and nothing unchecked of these three kinds, it's the same mark
 as in 0.2. A state that holds something unchecked was marked differently by 0.3.2 and older, so
-the first `opened` after the update pauses such a computer once. The random number is new after each pause that `opened` starts. Store the mark in
-`fleet-guard.mark` beside the state, after the state itself, and keep the file out of every
-backup.
+the first `opened` after the update pauses such a computer once. The random number is new after
+each pause that `opened` starts. Store the mark in `fleet-guard.mark` beside the state, after the
+state itself, and keep the file out of every backup.
 
 ## Handing back
 
@@ -327,25 +331,36 @@ A state takes in at most:
 | Containers that couldn't be checked yet | 1,024 | 8 MiB |
 
 An unchecked container beside a proven tapped grant counts among those that couldn't be checked
-yet. The bytes are those of the containers. For an own removal they are those of the record, for an
-own deny those of the record and the payload. Beyond that a new
-one is refused with `state_full`. **Nothing is dropped to make room for it**, with one
+yet, and so does a good one that waits for room (below). The bytes are those of the containers.
+For an own removal they are those of the record, for an own deny those of the record and the
+payload. Beyond that a new one is refused with `state_full`. **Nothing is dropped to make room for it**, with one
 exception: unchecked containers of grants whose delivery time has ended, which can't count any
 more.
 
 The four are separate on purpose. Neither grants nor containers that nobody has vouched for can
 take the room of a removal or a deny. The signed container of an own removal or deny always
-finds room once its signature can be checked, and so does a container that was unchecked and
-turns out to be good, also the one that takes the place of a tapped one. The own record counts all
-the while.
+finds room once its signature can be checked, if this computer signed it. Signed by another
+device it needs room like any other. The own record counts all the while. A grant that was
+unchecked and turns out to be good always finds room, too, also the container that takes the place
+of a tapped one.
+
+**A removal, deny or lift that turns out to be good only later needs the same room as one that is
+good on arrival.** Without it, it stays among the containers that couldn't be checked yet: it's
+held, handed back and in the mark, it doesn't count, its answer is `waiting` with
+`guard_unavailable`, and each `recheck` looks at it again. Delivered again meanwhile, it's
+`state_full`.
 
 **Nobody can fill the room for removals or for denies alone.** Of each of these two parts:
 
-- One signing device, whichever of its keys it uses, takes at most a quarter: 4,096 removals with
-  4 MiB, and 1,024 denies and lifts with 2 MiB.
+- One signing device or computer, whichever of its keys it uses, takes at most a quarter: 4,096
+  removals with 4 MiB, and 1,024 denies and lifts with 2 MiB.
 - The last eighth is for the own records of this computer: 2,048 removals with 2 MiB, and 512
   denies and lifts with 1 MiB. An own record may use the whole part, and the quarter doesn't
-  hold for it.
+  hold for it. Everything else is refused once the whole part, with the own records in it, would
+  be more than seven eighths full.
+- **Every container that this computer signed counts as an own record,** also when the state holds
+  no own record for it. That's how its own removals come back after a restore. "This computer" is
+  the one that `Env` names; while that names none, such a container counts like any other.
 
 So the person can always take a permission away at this computer, also when one of the other
 devices was stolen and signs removals of things that nobody has. What a state already holds stays,
