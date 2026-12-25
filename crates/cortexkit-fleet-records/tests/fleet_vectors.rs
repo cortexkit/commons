@@ -613,9 +613,11 @@ fn fleet_list_vectors_verify_each_grant_by_itself() {
         [
             ("two_grants_p256", 2, 0),
             ("32_grants_p256", 32, 0),
+            ("64_grants_p256", 64, 0),
             ("grant_and_document_p256", 1, 1),
             ("two_grants_rsa", 2, 0),
             ("32_grants_rsa", 32, 0),
+            ("64_grants_rsa", 64, 0),
             ("grant_and_document_rsa", 1, 1),
         ]
     );

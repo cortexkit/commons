@@ -219,7 +219,7 @@ fn the_cheap_checks_leave_no_trace() {
         serde_json::to_vec(&value).unwrap()
     };
     let mut too_long = good.sign();
-    too_long.resize(107_351, b' ');
+    too_long.resize(cortexkit_fleet_records::MAX_CONTAINER_BYTES + 1, b' ');
     let setting = by_device(
         &Record::Setting(Setting {
             id: id(1),

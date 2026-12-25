@@ -13,16 +13,20 @@ use crate::{
 const DAY_MS: u64 = 24 * 60 * 60 * 1_000;
 const MAX_PAYLOAD_TEXT: usize = (MAX_PAYLOAD * 4).div_ceil(3);
 const MAX_SIGNATURE_TEXT: usize = 512;
-/// Fits 32 digests of 64 characters with their JSON punctuation and member name.
-const MAX_DIGESTS_TEXT: usize = 2_560;
+/// Fits [`MAX_DIGESTS`] digests of 64 characters with their JSON punctuation and member name.
+const MAX_DIGESTS_TEXT: usize = 5_120;
 const MIN_DIGESTS: usize = 2;
-const MAX_DIGESTS: usize = 32;
+/// The most records that one signature may cover, see [`list_signing_input`].
+///
+/// A verifier refuses a longer list. So whoever builds one counts to this number
+/// before the person is asked, and every verifier has to know it first.
+pub const MAX_DIGESTS: usize = 64;
 
 /// The most bytes a signed container may have, for every record kind.
 ///
 /// Counts the container's whole JSON text as passed to [`verify`], including
 /// whitespace around and between its members: 16 KiB for the record, 87,382 for
-/// the base64url text of a 64 KiB payload, 2,560 for `digests`, and 1,024 for the
+/// the base64url text of a 64 KiB payload, 5,120 for `digests`, and 1,024 for the
 /// signer, the signature and the member names. Anything that a transport or
 /// store puts around the container is not included.
 pub const MAX_CONTAINER_BYTES: usize = MAX_RECORD + MAX_PAYLOAD_TEXT + 1_024 + MAX_DIGESTS_TEXT;

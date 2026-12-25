@@ -24,8 +24,8 @@ not a quoted string. Its UTF-8 bytes must be RFC 8785 JSON
 Canonicalization Scheme (JCS) and at most 16 KiB. The consumer re-encodes the
 parsed record and refuses differing bytes. JCS uses ECMAScript number
 spellings and sorts object keys by UTF-16 code units. The outer container
-need not be canonical, but its entire input is at most 107,350 bytes
-(16 KiB + 87,382 + 1,024 + 2,560 for `digests`). `signature` and, when present, `payload` are
+need not be canonical, but its entire input is at most 109,910 bytes
+(16 KiB + 87,382 + 1,024 + 5,120 for `digests`). `signature` and, when present, `payload` are
 unpadded base64url. The signature text is at most 512 characters. Size
 violations are `record_invalid` at check 1, before decoding the fields.
 There is no payload on a revoke, lift or result; a container that has one is
@@ -151,7 +151,7 @@ either signing input.
 ### One signature for a whole card
 
 A person who approves a card with several permissions checks once, and the
-device signs once. For 2 to 32 grants, sign the RFC 8785 bytes of
+device signs once. For 2 to 64 grants, sign the RFC 8785 bytes of
 `{"digests":["<sha256>",…],"kind":"signature-list/v1","signer":<signer object>}`.
 `list_signing_input(digests, signer)` sorts the digests, refuses a double and
 builds this text.
@@ -165,7 +165,12 @@ stored, sent to another computer and removed without the others. Nothing in the
 signature says which computers or times count: that stands in each record, and
 its digest covers it. `encode_list_container` builds such a container.
 
-The verifier refuses a list with fewer than 2 or more than 32 entries, an entry
+The number 64 is `MAX_DIGESTS`. Take it from the library, and tell the person
+before you ask when there are more. A computer whose library is older than 0.2.5
+refuses a list of more than 32, so nobody signs a longer one before every
+computer that verifies has the newer library.
+
+The verifier refuses a list with fewer than 2 or more than 64 entries, an entry
 that isn't a lowercase SHA-256 hex, entries that aren't strictly ascending, and
 a list on another kind than a grant or beside a signer that isn't a device
 (`record_invalid`, check 1).

@@ -58,7 +58,6 @@ fn a_container_of_the_largest_size_works() {
     assert!(container.len() > 50_000, "{}", container.len());
     // Whitespace counts for the size, and comes back like every other byte.
     container.resize(MAX_CONTAINER_BYTES, b' ');
-    assert_eq!(container.len(), 107_350);
     assert_eq!(
         module.deliver(&container),
         [told(1, "refused: definition_unknown")]

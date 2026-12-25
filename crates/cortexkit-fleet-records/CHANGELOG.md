@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.2.5
+
+- One device signature can cover up to 64 records instead of 32. A verifier with an
+  older version refuses a list of more than 32, so update everything that verifies
+  before anything signs a longer list.
+- The number is public as `MAX_DIGESTS`.
+- The size limit of every container rises from 107,350 to 109,910 bytes to make room
+  for the longer list.
+
 ## 0.2.4
 
 - A device can have a second key that signs after a tap, without asking for the
