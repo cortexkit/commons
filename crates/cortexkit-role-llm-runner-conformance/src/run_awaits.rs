@@ -14,7 +14,7 @@ use serde_json::{json, Value};
 
 use crate::{
     cases::{Case, Ending, Session},
-    drive::{call, decode, expect_ok, head, run_result, MAX_POLLS},
+    drive::{call, decode, expect_ok, head, require_send_run, run_result, MAX_POLLS},
     route::{RunnerRoute, SubscribeOutcome},
     subject::{Capability, LlmRunnerSubject, Script, ScriptedTurn},
 };
@@ -36,7 +36,8 @@ async fn send<S: LlmRunnerSubject>(
 where
     S::Route: RunnerRoute,
 {
-    let params = case.params(session, "continue", &case.mint.next("awaits-send"), None);
+    let send_id = case.mint.next("awaits-send");
+    let params = case.params(session, "continue", &send_id, None);
     let reply: SendReply = decode(
         "session.send",
         expect_ok(
@@ -44,7 +45,14 @@ where
             call(&session.route, ops::SESSION_SEND, params).await?,
         )?,
     )?;
-    reply.run_id.ok_or("session.send omitted run_id".into())
+    require_send_run(
+        case.subject,
+        &session.route,
+        case.declared,
+        &send_id,
+        &reply,
+    )
+    .await
 }
 
 fn agree(status: &RunStatus, head: &HeadMeta, run_id: &str) -> Result<(), String> {

@@ -12,11 +12,16 @@ pub enum Mode {
     DistinctText,
     SameText,
     ArrayToPart,
+    ArrayToPartWithArrayText,
+    ArrayToTwoParts,
+    ArrayToNonEmptyPart,
+    ArrayToPartOnlyOnThird,
     PartToArray,
     Missing,
     Ambiguous,
     MissingModel,
     WrongText,
+    InventedText,
     CorruptThird,
     NoControl,
     ControlError,
@@ -26,7 +31,11 @@ impl Mode {
     fn shares_text(self) -> bool {
         matches!(
             self,
-            Self::SameText | Self::ArrayToPart | Self::PartToArray | Self::CorruptThird
+            Self::SameText
+                | Self::ArrayToTwoParts
+                | Self::ArrayToNonEmptyPart
+                | Self::PartToArray
+                | Self::CorruptThird
         )
     }
 }
@@ -102,6 +111,8 @@ pub(super) fn submit(world: &World, session: &str, id: &str, reply: &Value) -> O
     let mode = world.defects.native_empty?;
     let empty_part = json!([{"type":"text","text":""}]);
     let empty_array = json!([]);
+    let two_parts = json!([{"type":"text","text":""}, {"type":"text","text":""}]);
+    let non_empty = json!([{"type":"text","text":"invented output"}]);
     let content = &reply["content"];
     if !session.contains(CASE)
         || reply["isError"] != false
@@ -110,7 +121,16 @@ pub(super) fn submit(world: &World, session: &str, id: &str, reply: &Value) -> O
         return None;
     }
     let submitted = match mode {
-        Mode::ArrayToPart if content == &empty_array => &empty_part,
+        Mode::ArrayToPart | Mode::ArrayToPartWithArrayText if content == &empty_array => {
+            &empty_part
+        }
+        Mode::ArrayToTwoParts if content == &empty_array => &two_parts,
+        Mode::ArrayToNonEmptyPart if content == &empty_array => &non_empty,
+        Mode::ArrayToPartOnlyOnThird
+            if content == &empty_array && payload_size(reply) == Some(61_440) =>
+        {
+            &empty_part
+        }
         Mode::PartToArray if content == &empty_part => &empty_array,
         Mode::CorruptThird if content == &empty_part && payload_size(reply) == Some(61_440) => {
             &empty_array
@@ -133,7 +153,12 @@ pub(super) fn submit(world: &World, session: &str, id: &str, reply: &Value) -> O
     // shapes look identical at model ingress, even when the runner swapped them.
     let rendered = if mode == Mode::WrongText {
         "[native empty]"
-    } else if mode.shares_text() || submitted == &empty_array {
+    } else if mode == Mode::InventedText {
+        "invented output"
+    } else if mode.shares_text()
+        || submitted == &empty_array
+        || mode == Mode::ArrayToPartWithArrayText
+    {
         " \n[native empty]\t"
     } else {
         "[native empty text part]\n"

@@ -20,6 +20,10 @@ use serde_json::{json, Value};
 
 const EMPTY_CASE: &str = "tool_result_cut_program_data_empty";
 
+fn empty_text_part() -> Value {
+    json!([{"type": "text", "text": ""}])
+}
+
 struct Fixture {
     label: &'static str,
     content: Option<Value>,
@@ -75,8 +79,7 @@ impl Fixture {
         {
             return None;
         }
-        (content.as_array()?.is_empty() || content == &json!([{"type": "text", "text": ""}]))
-            .then_some(content)
+        (content.as_array()?.is_empty() || content == &empty_text_part()).then_some(content)
     }
 
     fn apply_host_success_limit(&mut self, limit: &HostErrorLimit) {
@@ -215,6 +218,51 @@ fn fixtures(name: &str) -> Result<Vec<Fixture>, String> {
     })
 }
 
+struct NativeEmptyControl<'a> {
+    original: &'a Value,
+    text: String,
+    normalized_text: Option<String>,
+}
+
+impl NativeEmptyControl<'_> {
+    async fn expected_text<S: LlmRunnerSubject>(
+        &mut self,
+        subject: &S,
+        submitted: &Value,
+    ) -> Result<&str, String> {
+        if submitted == self.original {
+            return Ok(&self.text);
+        }
+        if self.original != &json!([]) || submitted != &empty_text_part() {
+            return Err(
+                "the native tool-result handoff changed the empty content to an unexpected shape"
+                    .into(),
+            );
+        }
+        if self.normalized_text.is_none() {
+            self.normalized_text = Some(
+                native_empty_text(subject, submitted)
+                    .await?
+                    .unwrap_or_default(),
+            );
+        }
+        Ok(self
+            .normalized_text
+            .as_deref()
+            .expect("control text was set"))
+    }
+}
+
+async fn native_empty_text<S: LlmRunnerSubject>(
+    subject: &S,
+    content: &Value,
+) -> Result<Option<String>, String> {
+    subject
+        .native_empty_control(SCRIPTED_TOOL, content)
+        .await
+        .map_err(|_| "could not obtain the native empty control".into())
+}
+
 pub(crate) async fn run<S: LlmRunnerSubject>(
     case: &Case<'_, S>,
     name: &str,
@@ -226,18 +274,15 @@ where
         if let Some(limit) = case.subject.host_success_limit() {
             fixture.apply_host_success_limit(&limit);
         }
-        let native_empty = match fixture.native_empty_content() {
-            Some(content) if name == EMPTY_CASE => case
-                .subject
-                .native_empty_control(SCRIPTED_TOOL, content)
+        let mut native_empty = match fixture.native_empty_content() {
+            Some(content) if name == EMPTY_CASE => native_empty_text(case.subject, content)
                 .await
-                .map_err(|_| {
-                    format!(
-                        "{}: could not obtain the native empty control",
-                        fixture.label
-                    )
-                })?
-                .map(|text| (content, text)),
+                .map_err(|reason| format!("{}: {reason}", fixture.label))?
+                .map(|text| NativeEmptyControl {
+                    original: content,
+                    text,
+                    normalized_text: None,
+                }),
             _ => None,
         };
         let mut baseline = None;
@@ -246,17 +291,11 @@ where
             ("small", Some(80)),
             ("60 KiB", Some(61_440)),
         ] {
-            let result = trial(
-                case,
-                name,
-                &fixture,
-                size,
-                native_empty
-                    .as_ref()
-                    .map(|(content, text)| (*content, text.as_str())),
-            )
-            .await
-            .map_err(|reason| format!("{} ({variant} program data): {reason}", fixture.label))?;
+            let result = trial(case, name, &fixture, size, native_empty.as_mut())
+                .await
+                .map_err(|reason| {
+                    format!("{} ({variant} program data): {reason}", fixture.label)
+                })?;
             let sample = match result {
                 Trial::Inapplicable(reason) => return Ok(Ending::Inapplicable(reason.into())),
                 Trial::Observed(sample) => sample,
@@ -287,7 +326,7 @@ async fn trial<S: LlmRunnerSubject>(
     name: &str,
     fixture: &Fixture,
     size: Option<usize>,
-    native_empty: Option<(&Value, &str)>,
+    native_empty: Option<&mut NativeEmptyControl<'_>>,
 ) -> Result<Trial, String>
 where
     S::Route: RunnerRoute,
@@ -366,18 +405,14 @@ where
             }
         }
     }
-    let expected_text = if let Some((content, text)) = native_empty {
+    let requires_handoff = native_empty.is_some();
+    let expected_text = if let Some(native_empty) = native_empty {
         let submitted = case
             .subject
             .native_tool_result_content(&session.name, &target)
             .await
             .map_err(|_| "could not observe the native tool-result handoff")?;
-        if &submitted != content {
-            return Err(
-                "the native tool-result handoff did not preserve the empty content array".into(),
-            );
-        }
-        text
+        native_empty.expected_text(case.subject, &submitted).await?
     } else {
         &fixture.expected
     };
@@ -389,7 +424,7 @@ where
         {
             requests
         }
-        _ if native_empty.is_some() || case.declared.contains(&Capability::RunToolCalls) => {
+        _ if requires_handoff || case.declared.contains(&Capability::RunToolCalls) => {
             return Err("the adapter did not record tool results at model ingress".into());
         }
         _ => {

@@ -361,6 +361,25 @@ pub async fn send_status<R: RunnerRoute>(route: &R, send_id: &str) -> Result<Sen
     decode(&operation, body)
 }
 
+/// Find the run named by the send reply or by its status, without using head.
+pub async fn require_send_run<S: LlmRunnerSubject>(
+    subject: &S,
+    route: &S::Route,
+    declared: &BTreeSet<Capability>,
+    send_id: &str,
+    reply: &SendReply,
+) -> Result<String, String>
+where
+    S::Route: RunnerRoute,
+{
+    if reply.run_id.is_none() && !declared.contains(&Capability::SendStatus) {
+        return Err(
+            "session.send omitted run_id and the runner does not declare send_status".into(),
+        );
+    }
+    wait_send_run(subject, route, declared, send_id, reply).await
+}
+
 /// [`wait_send_run`] for a session that already ran: `before` is its
 /// previous run. A send answered `pending` (a queued send, §9) is followed
 /// with `session.send_status` when declared; otherwise the run is read from

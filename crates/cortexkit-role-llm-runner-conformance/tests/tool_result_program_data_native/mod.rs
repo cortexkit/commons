@@ -28,10 +28,49 @@ async fn both_shapes_get_one_independent_control_before_their_three_trials() {
 }
 
 #[tokio::test]
+async fn empty_array_may_normalize_to_one_empty_part_and_uses_that_parts_control() {
+    let subject = cutting(Defects {
+        native_empty: Some(Mode::ArrayToPart),
+        ..Defects::default()
+    });
+    let report = run(&subject).await;
+    assert_passed(&report, CASE);
+    assert_none_failed_but(&report, &[]);
+
+    let array = json!([]);
+    let part = json!([{"type":"text","text":""}]);
+    let control = |content| Event::Control(SCRIPTED_TOOL.into(), content);
+    assert_eq!(
+        native_empty::events(&subject),
+        [
+            control(array.clone()),
+            Event::Trial(array.clone(), None),
+            Event::ReadHandoff(part.clone()),
+            control(part.clone()),
+            Event::Trial(array.clone(), Some(80)),
+            Event::ReadHandoff(part.clone()),
+            Event::Trial(array, Some(61_440)),
+            Event::ReadHandoff(part.clone()),
+            control(part.clone()),
+            Event::Trial(part.clone(), None),
+            Event::ReadHandoff(part.clone()),
+            Event::Trial(part.clone(), Some(80)),
+            Event::ReadHandoff(part.clone()),
+            Event::Trial(part.clone(), Some(61_440)),
+            Event::ReadHandoff(part),
+        ]
+    );
+}
+
+#[tokio::test]
 async fn identical_native_text_does_not_hide_wrong_handoff_shapes() {
     for (mode, variant) in [
         (
-            Mode::ArrayToPart,
+            Mode::ArrayToTwoParts,
+            "empty content array (absent program data)",
+        ),
+        (
+            Mode::ArrayToNonEmptyPart,
             "empty content array (absent program data)",
         ),
         (Mode::PartToArray, "empty text part (absent program data)"),
@@ -39,10 +78,34 @@ async fn identical_native_text_does_not_hide_wrong_handoff_shapes() {
     ] {
         rejects(
             Defects { native_empty: Some(mode), ..Defects::default() },
-            &format!("{variant}: the native tool-result handoff did not preserve the empty content array"),
+            &format!("{variant}: the native tool-result handoff changed the empty content to an unexpected shape"),
         )
         .await;
     }
+}
+
+#[tokio::test]
+async fn normalized_empty_text_must_not_match_only_the_array_control() {
+    rejects(
+        Defects {
+            native_empty: Some(Mode::ArrayToPartWithArrayText),
+            ..Defects::default()
+        },
+        "empty content array (absent program data): the model did not receive exactly the expected uncut text",
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn allowed_empty_handoff_shapes_cannot_change_model_text_between_variants() {
+    rejects(
+        Defects {
+            native_empty: Some(Mode::ArrayToPartOnlyOnThird),
+            ..Defects::default()
+        },
+        "empty content array (60 KiB program data): model-facing text or error status/code differs from the reply without program data",
+    )
+    .await;
 }
 
 #[tokio::test]
@@ -76,6 +139,7 @@ async fn native_control_requires_the_handoff_and_model_captures() {
 async fn native_text_must_match_exactly_and_has_no_substitute_without_a_control() {
     for (mode, reason) in [
         (Mode::WrongText, "empty content array (absent program data): the model did not receive exactly the expected uncut text"),
+        (Mode::InventedText, "empty content array (absent program data): the model did not receive exactly the expected uncut text"),
         (Mode::NoControl, "empty content array (absent program data): the model did not receive exactly the expected uncut text"),
         (Mode::ControlError, "empty content array: could not obtain the native empty control"),
     ] {
