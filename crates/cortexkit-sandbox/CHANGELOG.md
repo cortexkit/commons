@@ -12,6 +12,12 @@
   event `LaunchEvent::LocalSockets` says which of the two applies, and `app_launch` is no longer
   reported as unenforced unless the list has a session bus in it. Without the rule, and with other
   backends, launches are unchanged.
+- The rule `local_sockets` covers what the command connects to itself. The launcher therefore also
+  looks at what the caller hands over. It refuses the launch if a standard stream or a kept
+  descriptor is a Unix socket that isn't connected, a Unix datagram socket, a connection to a Unix
+  socket with a name, or an `io_uring` ring. Nameless pairs, pipes, files, terminals and network
+  sockets are handed over as before. A program outside the sandbox that the command can talk to can
+  still pass it an open connection.
 - Add the optional v2 rule `announced_sockets`, for a server that decides by the program that
   connects. The caller gets such connections over a channel of its own, each with the number and a
   pidfd of the process that asked.

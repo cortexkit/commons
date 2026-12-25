@@ -85,6 +85,7 @@ fn launch_with_probe(
             &profile,
             fallback_exact_write_denies(&profile),
             rules.as_ref(),
+            &args.keep_fds,
             hooks,
         )?;
         return exec_target(args, args.target_command(), local_sockets).map_err(Into::into);

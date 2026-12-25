@@ -215,6 +215,15 @@ fn no_datagram_socket_and_no_ring_but_connected_pairs() {
     }
 }
 
+#[test]
+fn what_is_no_open_socket_gets_the_kernels_own_answer() {
+    if service_works() {
+        Launch::step(&Folders::new(), "wrong-descriptors")
+            .start()
+            .succeed();
+    }
+}
+
 /// A TCP listener whose queue is full, so that a further connection waits.
 fn stuck() -> (TcpListener, std::net::TcpStream) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();

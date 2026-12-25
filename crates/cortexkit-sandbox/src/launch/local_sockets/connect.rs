@@ -90,9 +90,17 @@ fn connect(pending: &Pending, rules: &Rules) -> Result<(), i32> {
     let address = address.get_mut(..length).ok_or(libc::EINVAL)?;
     kernel::read_memory(thread, pending.call.arguments[1], address).map_err(refuse)?;
     pending.still_waits()?;
-    let socket = process_info::copy_descriptor(thread, pending.descriptor()).map_err(refuse)?;
+    // The kernel's own answers for a descriptor that isn't open or is no socket.
+    let refuse_or = |answer| {
+        move |error: std::io::Error| match error.raw_os_error() {
+            Some(errno) if errno == answer => answer,
+            _ => libc::EPERM,
+        }
+    };
+    let socket = process_info::copy_descriptor(thread, pending.descriptor())
+        .map_err(refuse_or(libc::EBADF))?;
     pending.still_waits()?;
-    match kernel::socket_number(&socket, libc::SO_DOMAIN).map_err(refuse)? {
+    match kernel::socket_number(&socket, libc::SO_DOMAIN).map_err(refuse_or(libc::ENOTSOCK))? {
         libc::AF_UNIX => connect_local(pending, rules, &socket, address),
         _ => kernel::connect(&socket, address),
     }

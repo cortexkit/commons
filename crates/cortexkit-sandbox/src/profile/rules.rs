@@ -69,7 +69,8 @@ pub struct SandboxOptionalRules {
     /// On Linux, bubblewrap hides the sockets of the session bus and of the
     /// user's systemd, and Landlock denies abstract Unix sockets outside the
     /// target. What the computer can't enforce is reported. Direct Landlock
-    /// reports the whole rule, unless `local_sockets` closes the way.
+    /// reports the whole rule, unless `local_sockets` closes the ways that the
+    /// target could open itself.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub deny_app_launch: bool,
     /// Linux with bubblewrap: show these files read-only at their own path with
@@ -82,10 +83,15 @@ pub struct SandboxOptionalRules {
     pub user_owned_files: Vec<PathBuf>,
     /// Linux without bubblewrap: the target connects to a local socket only if
     /// the socket lies below one of these folders, or is one of these entries
-    /// itself. Every other connect answers `EPERM`; an empty list closes them
-    /// all. Each entry must exist at the launch. The target then runs as a
-    /// grandchild of the launcher, which ends with the target's status. Other
-    /// backends ignore the list; under bubblewrap the mounts decide.
+    /// itself. Every other connect answers `EPERM`; with an empty list all do.
+    /// Each entry must exist at the launch. The target then runs as a grandchild
+    /// of the launcher, which ends with the target's status. Other backends ignore
+    /// the list; under bubblewrap the mounts decide.
+    ///
+    /// The rule covers what the target connects itself. The launch is refused if
+    /// a standard stream or kept descriptor would lead past it. But a program
+    /// outside the sandbox that the target can talk to, through a listed socket
+    /// or a pair from the caller, can hand it an open connection.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub local_sockets: Option<Vec<PathBuf>>,
     /// Sockets that needn't be in `local_sockets`, which must be set. The caller

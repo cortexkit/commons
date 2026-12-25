@@ -231,13 +231,26 @@ let bytes = serde_json::to_vec(&rules.with_profile(&profile))?;
   `app_launch_session_bus` without a path means that this variable contains an
   address that isn't a Unix socket or can't be read.
   Direct Landlock enforces none of the rule and reports `app_launch` alone,
-  unless `local_sockets` is set and its list has no session bus in it.
+  unless `local_sockets` is set and its list has no session bus in it. The rule is
+  then closed for what the target connects to itself, under the condition that no
+  program outside the sandbox hands it a connection; see below.
 - `local_sockets` limits which local sockets a target reaches on Linux **without
   bubblewrap**. Landlock can't refuse a connection by the path of the socket, so
   without the rule the target can ask the user's systemd to start any program
   outside the sandbox. With the rule, it connects to a Unix socket only if the
   socket lies below one of the listed folders or is a listed socket itself.
-  Everything else answers "Operation not permitted", and an empty list closes all.
+  Every other connection that it tries answers "Operation not permitted"; with an
+  empty list, all of them do.
+  - The rule covers what the target connects to itself. A program outside the sandbox
+    that the target can already talk to, through a listed socket or a pair from the
+    caller, can hand it an open connection to anything. That isn't stopped. So list
+    only servers that don't do this for whoever asks.
+  - What the caller hands over is checked. The launch ends with `rule_rejected` if a
+    standard stream or a `--keep-fd` descriptor is a Unix socket that isn't connected,
+    a Unix datagram socket, a connection to a Unix socket with a path or an abstract
+    name (also a listed one), or an `io_uring` ring, or if it can't be checked.
+    Nameless connected pairs, as Node and Bun make them for a child, stay allowed, and
+    so do pipes, files, terminals and network sockets.
   - Each entry must be an absolute path without `..` to an existing folder or
     socket; otherwise the launch ends with `rule_rejected`. Links in it are
     resolved once, at the launch.
@@ -262,7 +275,7 @@ let bytes = serde_json::to_vec(&rules.with_profile(&profile))?;
     1,024 sockets, or has folders in it more than 7 deep. Mounts that a user's
     program provides there (FUSE) are left out unless the list leads into them:
     nothing can be moved out of them.
-  - Two ways stay open. Another socket of the user, for example an agent's in `/tmp`,
+  - The list goes by names, and that leaves two more ways open. Another socket of the user, for example an agent's in `/tmp`,
     can still be moved into a listed folder on the same filesystem if the profile lets
     the target write in both places. A socket below `/run/user/<uid>` isn't remembered
     if it is created there after the launch, or if an earlier target has already moved
@@ -272,6 +285,12 @@ let bytes = serde_json::to_vec(&rules.with_profile(&profile))?;
     false where Yama's `ptrace_scope` is 2 or 3 and no process may look at another:
     then no service is started, the target keeps the launcher's process number, and
     it can't make a Unix socket at all but a connected pair.
+  - Some calls behave differently from the kernel's own. A `connect` that a signal
+    interrupts can end with `EINTR`, or with `EISCONN` when it is repeated, although the
+    socket is connected. At most 256 connections are made at once, so slow ones hold up
+    later ones. 32-bit x86 programs that use the old `socketcall` can't open any socket.
+    Absolute paths are looked up as the launcher sees them, not in a mount namespace
+    that the target makes.
   - Before Linux 6.9 the profile must allow reading `/proc`, or the launch ends with
     `rule_rejected`.
   - With bubblewrap the mounts decide which sockets are there. There, and on macOS

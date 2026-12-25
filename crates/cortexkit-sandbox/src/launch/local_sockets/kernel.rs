@@ -172,7 +172,7 @@ pub(super) fn read_memory(thread: libc::pid_t, from: u64, bytes: &mut [u8]) -> i
 }
 
 /// A socket option that is a number.
-pub(super) fn socket_number(socket: &OwnedFd, option: libc::c_int) -> io::Result<libc::c_int> {
+pub(super) fn socket_number(socket: &impl AsRawFd, option: libc::c_int) -> io::Result<libc::c_int> {
     let mut value: libc::c_int = 0;
     let mut length = size_of::<libc::c_int>() as libc::socklen_t;
     // SAFETY: the kernel writes at most `length` bytes into `value`.
@@ -202,12 +202,15 @@ pub(super) fn connect(socket: &OwnedFd, address: &[u8]) -> Result<(), i32> {
     check(answer).map(drop).map_err(|error| number(&error))
 }
 
-/// Whether the socket has another end already.
-pub(super) fn is_connected(socket: &OwnedFd) -> bool {
+/// The length of the address of the socket's other end, if it has one.
+pub(super) fn other_end(socket: &impl AsRawFd) -> io::Result<usize> {
     let mut address = [0_u8; 128];
     let mut length = address.len() as libc::socklen_t;
     // SAFETY: the kernel writes at most `length` bytes into `address`.
-    unsafe { libc::getpeername(socket.as_raw_fd(), address.as_mut_ptr().cast(), &mut length) == 0 }
+    check(unsafe {
+        libc::getpeername(socket.as_raw_fd(), address.as_mut_ptr().cast(), &mut length)
+    })?;
+    Ok(length as usize)
 }
 
 /// The number of an error; one that has none counts as refused.
