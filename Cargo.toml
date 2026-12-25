@@ -17,3 +17,9 @@ authors = ["Ufuk Altinok"]
 # together: two copies in Cargo.lock keep the guard from being packaged.
 [patch.crates-io]
 cortexkit-fleet-records = { path = "crates/cortexkit-fleet-records" }
+
+# Tests spend most of their time in signatures, hashes and regular expressions of other
+# crates. Optimizing those makes all tests about a quarter faster, for a longer first
+# build. Our own crates stay unoptimized, with their checks for overflow.
+[profile.dev.package."*"]
+opt-level = 2
