@@ -729,7 +729,10 @@ fn a_permission_ends_with_the_fleet_and_comes_back_with_it() {
     told_by_carrier(&mut module, &mut book, &without(message(), "fleet_id"));
     assert_eq!(module.allowed(), NOTHING);
 
+    // Back again, the permission waits until the computer has caught up.
     told_by_carrier(&mut module, &mut book, &message());
+    assert_eq!(module.allowed(), [format!("{} (paused)", counts[0])]);
+    module.caught_up(Some(FLEET));
     assert_eq!(module.allowed(), counts);
 }
 

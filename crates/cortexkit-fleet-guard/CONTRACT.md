@@ -325,13 +325,15 @@ value for that, the fleet that it last caught up with:
   another fleet, or without an id, changes nothing.
 - `opened` clears it when the mark file is missing or differs from the state, and so at the
   first start, too. It then repeats every answer, because the carrier may have heard newer ones.
-- A change to another fleet pauses by itself, also a change back once the guard has caught up
-  with the other one. Removals may have been missed meanwhile.
+- Each step whose `Env` has another `fleet_id`, or none, clears it. So a change to another fleet
+  pauses by itself, and so does coming back to a fleet, also from no fleet at all. While the
+  computer was away, nobody brought it that fleet's removals.
 
-**After `opened` paused, only a catch-up that answers a question of this start ends the pause.**
-The carrier doesn't know that the state came back from a backup. By its own books this computer
-may have everything, and it can say so before the module has asked for the records again. So the
-module asks first, and until then it doesn't pass `records_caught_up` on to the guard.
+**After `opened` paused, and after a change of fleet, only a catch-up that answers a question
+asked since then ends the pause.** The carrier doesn't know that the state came back from a backup.
+By its own books this computer may have everything, and it can say so before the module has asked
+for the records again. So the module asks first, and until then it doesn't pass `records_caught_up`
+on to the guard.
 
 ## The mark
 
