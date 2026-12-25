@@ -802,7 +802,7 @@ dependencies = [
 
 [[package]]
 name = "cortexkit-doctor"
-version = "0.7.2"
+version = "0.7.3"
 dependencies = [
  "chrono",
  "cortexkit-lease",
@@ -826,7 +826,7 @@ dependencies = [
 
 [[package]]
 name = "cortexkit-doctor-conformance"
-version = "0.7.2"
+version = "0.7.3"
 dependencies = [
  "cortexkit-doctor",
  "libc",

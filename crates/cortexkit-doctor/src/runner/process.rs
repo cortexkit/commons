@@ -28,6 +28,8 @@ pub(super) fn run(
         return Err(RunError::Cancelled);
     }
     let start = Instant::now();
+    #[cfg(target_os = "macos")]
+    settle_notifications();
     let mut child = command
         .spawn()
         .map_err(|error| RunError::LaunchFailed(error.kind()))?;
@@ -76,6 +78,20 @@ pub(super) fn run(
     } else {
         Ok(bytes)
     }
+}
+
+/// `pre_exec` makes the command fork. In the forked process, macOS calls its
+/// notification library before the hook runs. If another thread was in the
+/// middle of that library's first use, macOS ends the forked process, and a
+/// healthy module's check looks like one that crashed. So wait here until the
+/// library is set up.
+#[cfg(target_os = "macos")]
+fn settle_notifications() {
+    unsafe extern "C" {
+        fn notify_is_valid_token(token: libc::c_int) -> bool;
+    }
+    // SAFETY: this only asks whether a number names a registration of this process.
+    unsafe { notify_is_valid_token(0) };
 }
 
 enum ReadEnd {

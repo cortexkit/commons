@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.3
+
+- macOS: running checks from several threads no longer reports now and then that a healthy
+  module's check crashed. macOS ended the check's process before it had started, when another
+  thread was using the system's notification library for the first time.
+
 ## 0.7.2
 
 - `Store::read` answers `LogNeedsWrite` for a `-wal` file whose first bytes are
