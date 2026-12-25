@@ -138,7 +138,7 @@ fn is_empty(folder: &Path) -> bool {
         }
         system.f_type
     };
-    system as i64 == libc::TMPFS_MAGIC as i64
+    system == libc::TMPFS_MAGIC
         && std::fs::symlink_metadata(folder).is_ok_and(|folder| folder.size() == 40)
 }
 
@@ -292,7 +292,7 @@ mod tests {
         for (entry, count) in [(root.join("session"), 0), (mount.join("listed"), 1)] {
             let places = places(&[&entry]);
             let session = root.join("session");
-            let remembered = SessionSockets::below(&session, &[mount.clone()], &places);
+            let remembered = SessionSockets::below(&session, std::slice::from_ref(&mount), &places);
             assert_eq!(remembered.unwrap().0.len(), count);
         }
         let elsewhere = SessionSockets::below(&root.join("session"), &[mount], &places(&[]));
