@@ -25,6 +25,8 @@ pub use hooks::{
 mod key_filter;
 #[cfg(target_os = "linux")]
 pub mod landlock_backend;
+#[cfg(target_os = "linux")]
+mod local_sockets;
 #[cfg(test)]
 mod parity;
 #[cfg(any(target_os = "macos", test, feature = "test-support"))]
@@ -293,30 +295,30 @@ fn launch(
             Rejected::invalid(format!("cannot seal {channel} descriptor: {error}"))
         })?;
     }
-    fds::close_inherited(
-        args.profile_fd,
-        args.channel_fd(),
-        &args.keep_fds,
-        caller_fds,
-    )
-    .map_err(|error| Rejected::rule(format!("cannot close inherited descriptors: {error}")))?;
-
+    // The profile names a descriptor of its own, so it is read before the others
+    // are closed.
+    let launch_profile = match args.phase() {
+        LaunchPhase::Outer => Some(read_launch_profile(args)?),
+        LaunchPhase::Inner => None,
+    };
     #[cfg(target_os = "linux")]
-    if args.bwrap_inner {
-        bubblewrap::apply_inner(args, hooks)?;
-        return exec_target(args, args.target_command()).map_err(Into::into);
-    }
+    let announced = seal_announced_channel(args, launch_profile.as_ref(), caller_fds)?;
+    #[cfg(not(target_os = "linux"))]
+    let announced = None;
+    let mut callers = caller_fds.to_vec();
+    callers.extend(announced);
+    fds::close_inherited(args.profile_fd, args.channel_fd(), &args.keep_fds, &callers)
+        .map_err(|error| Rejected::rule(format!("cannot close inherited descriptors: {error}")))?;
 
-    let bytes = if let Some(fd) = args.profile_fd {
-        read_profile_fd(fd)
-    } else {
-        read_profile_file(
-            args.profile_file
-                .as_deref()
-                .expect("validated profile source"),
-        )
-    }?;
-    let LaunchProfile { profile, mut rules } = decode_profile(&bytes)?;
+    let Some(LaunchProfile { profile, mut rules }) = launch_profile else {
+        #[cfg(target_os = "linux")]
+        {
+            bubblewrap::apply_inner(args, hooks)?;
+            return exec_target(args, args.target_command(), None).map_err(Into::into);
+        }
+        #[cfg(not(target_os = "linux"))]
+        unreachable!("only Linux re-enters the launcher");
+    };
     #[cfg(target_os = "linux")]
     if profile.linux_mounts.is_some() {
         let profile = canonicalize_mount_profile(profile, defer_mount_assertions)?;
@@ -337,7 +339,7 @@ fn launch(
     canonicalize_rules(&profile, &mut rules)?;
     let _ = (reentry_prefix, defer_mount_assertions, reasons);
     #[cfg(target_os = "macos")]
-    let command = {
+    {
         hooks.report(&LaunchEvent::BackendSelected {
             backend: NativeBackend::Seatbelt,
         });
@@ -354,10 +356,10 @@ fn launch(
             hooks,
             seatbelt::apply_native,
         )?;
-        command
-    };
+        return exec_target(args, command).map_err(Into::into);
+    }
     #[cfg(target_os = "linux")]
-    let command = {
+    {
         if profile.network == NetworkPolicy::Off {
             return Err(Rejected::new(
                 FailureReason::NetworkOffUnenforceable,
@@ -368,10 +370,48 @@ fn launch(
         hooks.report(&LaunchEvent::BackendSelected {
             backend: NativeBackend::Landlock,
         });
-        apply_linux_sandbox(&profile, &[], rules.as_ref(), hooks)?;
-        args.target_command()
+        let local_sockets = apply_linux_sandbox(&profile, &[], rules.as_ref(), hooks)?;
+        exec_target(args, args.target_command(), local_sockets).map_err(Into::into)
+    }
+}
+
+fn read_launch_profile(args: &LaunchArgs) -> Result<LaunchProfile, Rejected> {
+    let bytes = if let Some(fd) = args.profile_fd {
+        read_profile_fd(fd)
+    } else {
+        read_profile_file(
+            args.profile_file
+                .as_deref()
+                .expect("validated profile source"),
+        )
+    }?;
+    decode_profile(&bytes)
+}
+
+/// Check the channel for announced connections as the other descriptors of the
+/// launcher are checked, and keep it from every program that the launcher starts.
+#[cfg(target_os = "linux")]
+fn seal_announced_channel(
+    args: &LaunchArgs,
+    launch_profile: Option<&LaunchProfile>,
+    caller_fds: &[RawFd],
+) -> Result<Option<RawFd>, Rejected> {
+    let rules = launch_profile.and_then(|profile| profile.rules.as_ref());
+    let Some(fd) = local_sockets::channel(rules) else {
+        return Ok(None);
     };
-    exec_target(args, command).map_err(Into::into)
+    args.validate_caller_fds(&[fd])?;
+    if caller_fds.contains(&fd) {
+        return Err(Rejected::invalid(format!(
+            "caller descriptor {fd} is also the channel for announced sockets"
+        )));
+    }
+    fds::set_cloexec(fd, true).map_err(|error| {
+        Rejected::invalid(format!(
+            "cannot seal announced socket channel {fd}: {error}"
+        ))
+    })?;
+    Ok(Some(fd))
 }
 
 #[cfg(target_os = "linux")]
@@ -739,9 +779,19 @@ fn target_exec_error(program: &std::ffi::OsStr, error: impl std::fmt::Display) -
     )
 }
 
-fn exec_target(args: &LaunchArgs, mut command: Command) -> Result<(), Rejected> {
+fn exec_target(
+    args: &LaunchArgs,
+    mut command: Command,
+    #[cfg(target_os = "linux")] local_sockets: Option<local_sockets::LocalSockets>,
+) -> Result<(), Rejected> {
     use std::os::unix::process::CommandExt;
 
+    // With a service for local sockets, only the process that becomes the command
+    // goes on here.
+    #[cfg(target_os = "linux")]
+    let local_sockets = local_sockets
+        .map(|local_sockets| local_sockets.start(args))
+        .transpose()?;
     fds::inherit_on_exec(&args.keep_fds)
         .map_err(|error| Rejected::rule(format!("cannot inherit kept descriptors: {error}")))?;
     // Both ways to a command on Linux end here, inside bubblewrap or without it.
@@ -750,6 +800,9 @@ fn exec_target(args: &LaunchArgs, mut command: Command) -> Result<(), Rejected> 
         key_filter::install().map_err(|error| {
             Rejected::rule(format!("cannot close the kernel's key memory: {error}"))
         })?;
+        if let Some(local_sockets) = local_sockets {
+            local_sockets.install()?;
+        }
         if args.bwrap_inner {
             bubblewrap::acknowledge_setup(args)?;
         }
@@ -772,17 +825,27 @@ fn apply_linux_sandbox(
     exact_write_denies: &[PathBuf],
     rules: Option<&SandboxOptionalRules>,
     hooks: &mut dyn LaunchHooks,
-) -> Result<(), Rejected> {
+) -> Result<Option<local_sockets::LocalSockets>, Rejected> {
     if rules.is_some_and(|rules| !rules.read_only_files.is_empty()) {
         return Err(Rejected::rule(
             "read_only_files requires a bubblewrap read-only bind",
         ));
     }
+    let mut local_sockets = local_sockets::LocalSockets::prepare(rules)?;
     let applied = landlock_backend::apply(profile, exact_write_denies).map_err(landlock_error)?;
+    if let Some(local_sockets) = &mut local_sockets {
+        local_sockets.scope_abstract()?;
+    }
     report_landlock(profile, &applied, rules, hooks);
+    if let Some(local_sockets) = &local_sockets {
+        hooks.report(&LaunchEvent::LocalSockets {
+            served: local_sockets.served(),
+        });
+    }
     let checks = AppliedChecks::new(profile, false);
     check_denies(hooks, &checks)?;
-    after_apply(hooks, &checks)
+    after_apply(hooks, &checks)?;
+    Ok(local_sockets)
 }
 
 #[cfg(target_os = "linux")]
@@ -844,7 +907,9 @@ fn report_landlock(
     if rules.is_some_and(|rules| !rules.loopback_tcp_connect_allow.is_empty()) {
         unenforced.push("loopback_tcp_connect_allow".into());
     }
-    if rules.is_some_and(|rules| rules.deny_app_launch) {
+    if rules.is_some_and(|rules| {
+        rules.app_launch_open_under_landlock(&crate::profile::session::SessionDirs::of_launcher())
+    }) {
         unenforced.push("app_launch".into());
     }
     if applied.yama_same_uid_exposed {

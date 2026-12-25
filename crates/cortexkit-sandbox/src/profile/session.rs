@@ -161,6 +161,18 @@ impl SessionDirs {
         self.hides_entry(path) || self.bus.names(&resolve(path))
     }
 
+    /// Whether this folder or socket is, contains or lies in a place where a
+    /// session service listens, also through links.
+    pub fn is_reached_from(&self, path: &Path) -> bool {
+        let resolved = resolve(path);
+        let sockets = self.hidden().into_iter().map(|entry| resolve(&entry));
+        self.hides(path)
+            || sockets
+                .chain(self.bus.sockets.iter().cloned())
+                .chain(self.bus.directories.iter().cloned())
+                .any(|place| place.starts_with(&resolved))
+    }
+
     /// Whether `path` names, or leads through links to, a hidden entry of a
     /// runtime directory.
     pub fn hides_entry(&self, path: &Path) -> bool {

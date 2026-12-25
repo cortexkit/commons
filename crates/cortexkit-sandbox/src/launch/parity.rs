@@ -147,6 +147,12 @@ fn sandbox_v2_seatbelt_profile_appends_exact_rules() {
         deny_app_launch: true,
         // Seatbelt keeps root as an owner, so the golden has no rule for this.
         user_owned_files: vec!["/fixture/data/root-owned".into()],
+        // Seatbelt ignores these two, so the golden has no rule for them.
+        local_sockets: Some(vec!["/fixture/sockets".into()]),
+        announced_sockets: Some(crate::AnnouncedSockets::new(
+            vec!["/fixture/told".into()],
+            9,
+        )),
     };
     let legacy = seatbelt::render_profile(&profile).unwrap();
     assert!(legacy.contains("(deny network-outbound (path \"/fixture/socket\"))\n"));

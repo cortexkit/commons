@@ -82,6 +82,23 @@ mod tests {
                 assert_eq!(answer(kind, call), allowed, "kind {kind:#x}, call {call}");
             }
         }
+        // The numbers as the kernel's own tables have them. The loop above takes them from
+        // the table that it checks, and would not notice a wrong one.
+        #[cfg(target_arch = "x86_64")]
+        let known = [
+            (0xC000_003E, [248, 249, 250]),
+            (0x4000_0003, [286, 287, 288]),
+        ];
+        #[cfg(target_arch = "aarch64")]
+        let known = [
+            (0xC000_00B7, [217, 218, 219]),
+            (0x4000_0028, [309, 310, 311]),
+        ];
+        for (kind, calls) in known {
+            for call in calls {
+                assert_eq!(answer(kind, call), REFUSED, "kind {kind:#x}, call {call}");
+            }
+        }
         // The number of one kind means something else for the other one.
         assert_eq!(
             answer(older, libc::SYS_keyctl as u32),

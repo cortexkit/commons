@@ -1,6 +1,6 @@
 use super::{
     after_apply, apply_linux_sandbox, canonicalize_mount_profile, canonicalize_rules, check_denies,
-    exec_target, landlock_backend, landlock_error, read_profile_fd, report_landlock,
+    exec_target, landlock_backend, landlock_error, local_sockets, read_profile_fd, report_landlock,
     version_mismatch, AppliedChecks, Fault, LaunchArgs, LaunchEvent, LaunchHooks, LaunchProfile,
     MountPlan, ReasonDelivery, Rejected,
 };
@@ -19,7 +19,7 @@ use std::process::Command;
 
 mod mounts;
 use mounts::{Mount, Snapshot};
-mod handoff;
+pub(super) mod handoff;
 mod plan;
 mod second_try;
 use second_try::Plan;
@@ -61,7 +61,7 @@ fn launch_with_probe(
     reasons: ReasonDelivery,
     probe: impl FnOnce(NetworkPolicy) -> Result<Option<FailureReason>, Rejected>,
 ) -> Result<(), Fault> {
-    let LaunchProfile { profile, rules } = launch_profile;
+    let LaunchProfile { profile, mut rules } = launch_profile;
     let availability = probe(profile.network);
     if profile.network == NetworkPolicy::Off && !matches!(&availability, Ok(None)) {
         let detail = match availability {
@@ -81,14 +81,16 @@ fn launch_with_probe(
             reads: profile.reads,
             dropped: &dropped,
         });
-        apply_linux_sandbox(
+        let local_sockets = apply_linux_sandbox(
             &profile,
             fallback_exact_write_denies(&profile),
             rules.as_ref(),
             hooks,
         )?;
-        return exec_target(args, args.target_command()).map_err(Into::into);
+        return exec_target(args, args.target_command(), local_sockets).map_err(Into::into);
     }
+    // The mounts decide which sockets are there.
+    local_sockets::ignore(&mut rules);
     hooks.report(&LaunchEvent::BackendSelected {
         backend: mount_backend(&profile),
     });
