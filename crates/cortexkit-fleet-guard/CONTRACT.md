@@ -267,6 +267,7 @@ let mut book = CarrierBook::new(last_fleet);   // the fleet that the module stor
 let taken = book.take(message)?;               // each message of the watch, or the reply of a read
 let env = book.env(machine_id, now_ms);        // keys and fleet for the next step
 book.lost();                                   // the watch has ended
+book.question(&mut random);                    // to ask for all records again, see "Fleets and the pause"
 ```
 
 - The module opens the watch at its start, and again whenever it ended. It hands over every
@@ -336,6 +337,27 @@ By its own books this computer may have everything, and it can say so before the
 for the records again. So the module asks first, and until then it doesn't pass `records_caught_up`
 on to the guard.
 
+**Name the question.** A "caught up" can already be on its way while the module asks, and it looks
+like the answer. If the manifest of `callosum` has `fleet-resync-request/v1` in
+`capabilities.provides`:
+
+```rust
+let request = book.question(&mut random);      // `request` in callosum.fleet_resync
+if book.answered(message_request) {            // `request` in fleet.records_caught_up
+    guard.records_caught_up(&state, through, fleet_id, &env)?;
+}
+```
+
+- `question` gives the same id until the fleet changes, the watch ends or the module starts again.
+  So a module may ask twice, and the answer to either ends the pause.
+- While nothing is paused, a catch-up needs no question, and passing it on changes nothing.
+- An older `callosum` refuses a member that it doesn't know with `fed_bad_request`. Then ask
+  without `request`, and go by the order in which question and message came, as above.
+
+**When no answer comes, ask again, and count the time from the last record that was delivered, not
+from the question.** Each question starts the delivery from the beginning. A module that asks again
+while the records are still coming never lets a slow delivery end.
+
 ## The mark
 
 `State::mark` is 64 lowercase hex characters: the SHA-256 of a random number, and of the id and
@@ -352,7 +374,9 @@ counts at the first step after the update and comes into the mark with that step
 While there is no deny and no lift, and nothing unchecked of these three kinds, it's the same mark
 as in 0.2. A state that holds something unchecked was marked differently by 0.3.2 and older, so
 the first `opened` after the update pauses such a computer once. The random number is new after
-each pause that `opened` starts. Store the mark in `fleet-guard.mark` beside the state, after the
+each pause that `opened` starts. When a change of fleet pauses, the SHA-256 of `left the fleet` and
+of the number before takes its place, cut to 32 characters. So a state from before the change
+doesn't fit the file either, and restoring it starts a pause, too. Store the mark in `fleet-guard.mark` beside the state, after the
 state itself, and keep the file out of every backup.
 
 ## Handing back

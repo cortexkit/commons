@@ -491,6 +491,18 @@ impl State {
         Some(Mark(format!("{:x}", hash.finalize())))
     }
 
+    /// Gives the state another [`Self::mark`] when a change of fleet pauses it, so that a state
+    /// from before the change is noticed when it's restored. It needs no random number: a
+    /// restored state can get to the same mark only by starting this pause itself.
+    pub(crate) fn leave_mark(&mut self) {
+        if let Some(base) = &mut self.mark_base {
+            let mut hash = Sha256::new();
+            hash.update("left the fleet");
+            hash.update(&*base);
+            *base = format!("{:x}", hash.finalize())[..32].to_owned();
+        }
+    }
+
     pub(crate) fn insert(
         &mut self,
         held: Held,

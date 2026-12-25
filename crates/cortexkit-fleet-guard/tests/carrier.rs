@@ -209,6 +209,43 @@ fn null_ends_the_last_known_fleet() {
 }
 
 #[test]
+fn a_question_is_answered_only_by_a_message_that_names_it() {
+    let mut drawn = 0;
+    let mut random = |bytes: &mut [u8]| {
+        drawn += 1;
+        bytes.fill(drawn);
+    };
+    let (mut book, _) = read(&message());
+    // Nobody has asked yet.
+    assert!(!book.answered(None));
+    assert!(!book.answered(Some("anything")));
+
+    let first = book.question(&mut random).unwrap().to_owned();
+    assert_eq!(first, "01".repeat(16));
+    assert_eq!(book.question(&mut random), Some(&*first), "asked again");
+    assert!(book.answered(Some(&first)));
+    assert!(!book.answered(None));
+    assert!(!book.answered(Some("another")));
+
+    // The keys can change while the answer is on its way, and a message may be unreadable.
+    let _ = take(&mut book, &with(message(), "devices", json!([]))).unwrap();
+    let _ = take(&mut book, &without(message(), "fleet_id")).unwrap();
+    let _ = book.take(b"{").unwrap_err();
+    assert!(book.answered(Some(&first)));
+
+    // While it was away or nobody listened, the computer could miss removals.
+    let _ = take(&mut book, &with(message(), "fleet_id", Value::Null)).unwrap();
+    assert_eq!(book.question(&mut random), None);
+    let _ = take(&mut book, &message()).unwrap();
+    assert!(!book.answered(Some(&first)));
+    let second = book.question(&mut random).unwrap().to_owned();
+    assert_ne!(first, second);
+    book.lost();
+    assert!(!book.answered(Some(&second)));
+    assert_ne!(book.question(&mut random), Some(&*second));
+}
+
+#[test]
 fn a_missing_fleet_id_keeps_the_last_known_fleet() {
     let (mut book, _) = read(&message());
     let silent = without(message(), "fleet_id");
