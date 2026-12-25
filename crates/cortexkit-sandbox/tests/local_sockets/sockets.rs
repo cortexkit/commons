@@ -34,7 +34,7 @@ fn a_listed_socket_answers_and_no_other_by_any_path() {
     std::fs::write(folders.path("listed/file"), b"").unwrap();
     let shut = folders.path("listed/shut");
     std::fs::create_dir(&shut).unwrap();
-    std::fs::set_permissions(&shut, PermissionsExt::from_mode(0)).unwrap();
+    std::fs::set_permissions(&shut, PermissionsExt::from_mode(0o000)).unwrap();
 
     let at = |name: &str| folders.text(name);
     let mut cases = vec![
