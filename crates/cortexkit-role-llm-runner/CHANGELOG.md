@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.10.79
+
+- §9.14: when an agent is retired whose session moved to another computer or was archived,
+  `session.release` deletes the copy that the runner kept here. Until now every operation on such a
+  session was refused, so nobody could delete that copy.
+- §9.31.7: after an archive, the sealed parts stay beside the session's own files until the agent is
+  retired. The text had the coordinator release them, although they are this computer's only copy of
+  the chat's older messages.
+
 ## 0.10.78
 
 - §9.31.7: a chat that has changed its harness can move to another computer, and be archived and brought back, with all its older messages. Every sealed part is a piece of the agent's data with a reference of its own (`sealed::part_ref_kinds`), registered by the coordinator, and written by its owner as a stream of its own (`sealed::PART_STREAM_HARNESS`). The live session refuses a cut that doesn't hold all its parts, as before. Needs `cortexkit-role-agent-data` 0.5.3 for `others` on `prepare`.
