@@ -129,7 +129,7 @@ one.
 | A tapped grant that is everyday, and `tap` is `Unknown` | asked again | `waiting`, `guard_unavailable` |
 | A tapped grant that isn't everyday for this version | asked again | `waiting`, `guard_unavailable` |
 | The device that signed a grant was removed after it signed | final for this container | `refused`, `signer_removed` |
-| Dated more than five minutes ahead | asked again | `refused`, `issued_in_future` |
+| A grant or a lift dated more than five minutes ahead, a removal or a deny dated more than 48 hours ahead | asked again | `refused`, `issued_in_future` |
 | Delivery time longer than seven days | final | `refused`, `window_too_long` |
 | Proven only after its delivery time | final | `refused`, `window_ended` |
 | The module says `NotYet` | asked again | `refused` with the module's reason |
@@ -175,6 +175,12 @@ order of arrival.
 **Removals** reach what `cortexkit-fleet-records` defines. A removal made on this computer
 counts in the same step, before anybody has signed it. It stays in the state, also after the
 carrier took it over (`signed`), until its signed container is delivered and proven.
+
+**A removal and a deny that are dated up to 48 hours ahead count at once.** A device whose clock
+is wrong must not delay a "no". Such a removal keeps its date, so it also reaches a grant that
+is signed before that date, and the person can allow the same again only afterwards. The limit is
+there because of that: without it, somebody who holds a lost device could take a permission away
+for good. A grant and a lift give something, so they wait for their time.
 
 **In effect** is every action of an accepted grant that isn't replaced, removed or expired, whose
 module says `Known`, that belongs to the current fleet and names this computer.
@@ -314,8 +320,7 @@ id. Unread denies are in it, too, and so are removals, denies and lifts whose si
 be checked yet: a module has acknowledged them, so a restored backup must not lose them unseen.
 Of such an unchecked record each container is in it, because any of them can turn out to be false.
 One that is good and waits for room (see "Limits") is unchecked in this sense as well.
-A record that is dated more than five minutes ahead comes into the mark when its time comes, not
-before.
+A record that waits as `issued_in_future` comes into the mark when its time comes, not before.
 
 While there is no deny and no lift, and nothing unchecked of these three kinds, it's the same mark
 as in 0.2. A state that holds something unchecked was marked differently by 0.3.2 and older, so
