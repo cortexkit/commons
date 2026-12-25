@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.75
+
+- §9 says how a run ends when its session's scope has ended and no other takes its place: `error` with the new provider code `scope_ended`, after 60 seconds in which the scope's owner was there and named none. After an update of the service the run waits for its owner instead of ending.
+
 ## 0.10.74
 
 - §9 says what a runner does when the session's scope comes back at a later epoch, for example after a refused move: every further route goes under the later one. A runner that kept the old epoch was refused everything from then on.

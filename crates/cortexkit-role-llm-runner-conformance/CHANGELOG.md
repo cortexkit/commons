@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.19.79
+
+- For `cortexkit-role-llm-runner` 0.10.75. No case changes.
+
 ## 0.19.78
 
 - For `cortexkit-role-llm-runner` 0.10.74. No case changes.
