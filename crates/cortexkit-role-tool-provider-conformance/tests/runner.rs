@@ -9,7 +9,7 @@ use cortexkit_role_tool_provider_conformance::{
 };
 use fake::{
     Defects, FakeSubject, LateCustodyDefect, SystemTextDefect, VersionDefect, ViewDefect,
-    REFUSED_LISTED_PRESET,
+    WithdrawEpochs, REFUSED_LISTED_PRESET,
 };
 
 const VERSION_CASES: &[(VersionDefect, &str)] = &[
@@ -410,6 +410,29 @@ async fn refusing_a_key_never_held_fails_the_unknown_call_case() {
     .await;
     let reason = failed(&report, "withdraw_unknown_call");
     assert!(reason.contains("not unknown_call"), "{reason}");
+}
+
+#[tokio::test]
+async fn a_provider_that_wants_the_exact_epoch_fails_the_later_epoch_case() {
+    let report = run(&FakeSubject::new(Defects {
+        withdraw_epochs: WithdrawEpochs::OnlyOwn,
+        ..Defects::default()
+    }))
+    .await;
+    let reason = failed(&report, "withdraw_under_a_later_epoch");
+    assert!(reason.contains("withdraw_not_permitted"), "{reason}");
+    assert_passed(&report, "withdraw_under_an_earlier_epoch_refused");
+}
+
+#[tokio::test]
+async fn a_provider_that_ignores_the_epoch_fails_the_earlier_epoch_case() {
+    let report = run(&FakeSubject::new(Defects {
+        withdraw_epochs: WithdrawEpochs::Any,
+        ..Defects::default()
+    }))
+    .await;
+    failed(&report, "withdraw_under_an_earlier_epoch_refused");
+    assert_passed(&report, "withdraw_under_a_later_epoch");
 }
 
 #[tokio::test]

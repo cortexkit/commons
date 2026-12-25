@@ -490,6 +490,7 @@ format stays between the catalog and the runner.
 | `pre_user_replace` | `changed_by` in `session.read`, `session.history` and the live stream; takes `user_grants` for `pre_user`; requires `plans` and `pre_user` in `step_hooks` | §11.2 |
 | `saved_output` | The whole text of a result that was cut is saved in a file for up to seven days, and the note names it. Adds no operation | §11.3.1 |
 | `hooks_at_acceptance` | A refreshed plan's hooks count from its acceptance on, not only once the rest of the plan does; requires `session_change` | §10.2 |
+| `scope_end_wait` | A run whose session's scope has ended waits 60 seconds for a later epoch, then ends `scope_ended`. Adds no operation | §9 |
 | `send_status` | `session.send_status` | §9.8 |
 | `call_input_receipt` | `session.call_input_receipt` | §9.30 |
 | `send_promote` | `session.promote`; only where `steer` is declared | §9.24 |
@@ -4229,15 +4230,25 @@ Model-view reads and replacement-entry pages are not part of this contract.
   session recorded: if one of them differs at the later epoch, the runner
   doesn't follow it. A call that was already composed under the old epoch isn't
   sent again under the new one.
-- [pinned] **A run whose scope has ended.** A run that can open no route
-  because its session's scope has ended ends `error` with
-  `class: "permanent"` and `provider_code: "scope_ended"` once
-  `scope.describe` has named no live later epoch for 60 seconds. The time
-  counts only while that answer says `owner_synced: true` or
-  `owner_configured: false`. Any other answer, or none, starts it again: after
-  an update of the service, an owner that has to change its database first can
-  need minutes until its scopes are known. The run isn't retried as it is. A
-  new send under a live scope starts a new run.
+- [pinned] **A held call follows its session.** To withdraw a held call, or to
+  release it (§9.26), the runner asks under the call's own epoch first. If the
+  daemon refuses that route because the epoch has ended, and the session has a
+  live later epoch by the rule above, the runner asks under that one
+  (tool-provider §5).
+- [pinned] **A run whose scope has ended** (group `scope_end_wait`). A run that
+  can open no route because its session's scope, or that scope's parent, has
+  ended ends `error` with `class: "permanent"` and
+  `provider_code: "scope_ended"` once `scope.describe` has named no live later
+  epoch for 60 seconds. A scope that the daemon doesn't know (`not_live`)
+  counts like an ended one. The time counts only while that answer says
+  `owner_synced: true` or `owner_configured: false`. Any other answer, or none,
+  starts it again: after an update of the service, an owner that has to change
+  its database first can need minutes until its scopes are known.
+  Meanwhile a tool call that wasn't sent yet waits, and when the time is up it
+  is stored as not run. Results that arrive are stored. A person's stop ends
+  the run at once as `cancelled`. A run that needs no route doesn't notice an
+  ended scope and simply finishes. The run isn't retried as it is. A new send
+  under a live scope starts a new run.
 - [pinned] **Authority stays the owner's** (stated in 0.5.2 for every
   runner). A run that a non-owner's send starts or joins (a plan-named
   sender's, §9.7, or an unkeyed non-owner send above) runs under the
@@ -10613,7 +10624,7 @@ The provider codes this role names:
 | `credential_vault_unavailable` | the run never started, because it got no credential from a reloading credential vault within five minutes (§9). `class` has the same value, `cause` the transport's code. Retryable (`errors::is_retryable`): the owner sends the words again as a new send |
 | `account_selection_refused` | routing temporarily refused the run's account choice; an account wait (§12.1) |
 | `account_selection_final` | routing refused the run's account choice and waiting cannot change it; a final failure |
-| `scope_ended` | the session's scope has ended and none has taken its place, so the run can open no route any more (§9); `class: "permanent"`. A new send under a live scope starts a new run |
+| `scope_ended` | the session's scope, or its parent, has ended and none has taken its place, so the run can open no route any more (§9); `class: "permanent"`. A new send under a live scope starts a new run |
 | `billing_exhausted` | the provider account's billing or spending allowance is exhausted |
 | `account_changed` | the provider served an account different from the run's frozen account |
 | `cyber_policy` | a provider content-policy refusal |

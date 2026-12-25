@@ -586,6 +586,12 @@ where
                     .await
             }
             "withdraw_malformed_target_key_refused" => self.withdraw_malformed_target().await,
+            "withdraw_under_a_later_epoch" => {
+                self.withdraw_under_a_later_epoch(mint.next(name)).await
+            }
+            "withdraw_under_an_earlier_epoch_refused" => {
+                self.withdraw_under_an_earlier_epoch(mint.next(name)).await
+            }
             "withdraw_not_permitted_is_route_error" => {
                 self.withdraw_not_permitted(mint.next(name)).await
             }
@@ -2417,6 +2423,40 @@ where
                 .map_err(|e| format!("arguments.call_key {key:?}: {e}"))?;
         }
         Ok(())
+    }
+
+    async fn withdraw_under_a_later_epoch(&self, key: String) -> CaseResult {
+        let principals = self.principals()?;
+        let carrier = self.route(&principals.stamp(&principals.carrier)).await?;
+        let later = self
+            .route(&principals.stamp_at_the_next_epoch(&principals.carrier))
+            .await?;
+        self.while_held(&carrier, &key, async {
+            let answer = decode_answer(withdraw(&later, json!({ "call_key": key })).await?)?;
+            if answer != WithdrawAnswer::Withdrawn {
+                return Err(format!(
+                    "the carrier's withdraw under a later epoch answered {answer:?}, not withdrawn"
+                ));
+            }
+            Ok(())
+        })
+        .await
+    }
+
+    async fn withdraw_under_an_earlier_epoch(&self, key: String) -> CaseResult {
+        let principals = self.principals()?;
+        let carrier = self
+            .route(&principals.stamp_at_the_next_epoch(&principals.carrier))
+            .await?;
+        let earlier = self.route(&principals.stamp(&principals.carrier)).await?;
+        self.while_held(&carrier, &key, async {
+            let error = expect_error(
+                "the carrier's withdraw under an earlier epoch",
+                withdraw(&earlier, json!({ "call_key": key })).await?,
+            )?;
+            expect_code(&error, errors::WITHDRAW_NOT_PERMITTED)
+        })
+        .await
     }
 
     async fn withdraw_not_permitted(&self, key: String) -> CaseResult {

@@ -214,16 +214,22 @@ pub fn resolve_carrier(
 }
 
 /// The last caller check, once a record was found: the record's scope must
-/// be the route's stamped scope (both `None` on unscoped routes).
+/// be the route's stamped scope (both `None` on unscoped routes). The stamp
+/// may have a later epoch of it, because the daemon opens no route any more
+/// under an epoch that has ended.
 pub fn check_record_scope(
     record_scope: Option<&ScopeIdentity>,
     stamp_scope: Option<&ScopeIdentity>,
 ) -> Result<(), CallerProblem> {
-    if record_scope == stamp_scope {
-        Ok(())
-    } else {
-        Err(CallerProblem::NotPermitted)
-    }
+    let same = match (record_scope, stamp_scope) {
+        (Some(record), Some(stamp)) => {
+            record.owner == stamp.owner
+                && record.scope_ref == stamp.scope_ref
+                && record.scope_epoch <= stamp.scope_epoch
+        }
+        (record, stamp) => record.is_none() && stamp.is_none(),
+    };
+    same.then_some(()).ok_or(CallerProblem::NotPermitted)
 }
 
 /// What `already_started` says about the call's outcome.
@@ -669,6 +675,28 @@ mod tests {
 
         assert_eq!(check_record_scope(scoped, scoped), Ok(()));
         assert_eq!(check_record_scope(None, None), Ok(()));
+        let mut later = scope.clone();
+        later.scope_epoch += 1;
+        assert_eq!(check_record_scope(scoped, Some(&later)), Ok(()));
+        assert_eq!(
+            check_record_scope(Some(&later), scoped),
+            Err(CallerProblem::NotPermitted)
+        );
+        for other in [
+            ScopeIdentity {
+                owner: "reserved:other".into(),
+                ..later.clone()
+            },
+            ScopeIdentity {
+                scope_ref: "other".into(),
+                ..later.clone()
+            },
+        ] {
+            assert_eq!(
+                check_record_scope(scoped, Some(&other)),
+                Err(CallerProblem::NotPermitted)
+            );
+        }
         assert_eq!(
             check_record_scope(scoped, None),
             Err(CallerProblem::NotPermitted)

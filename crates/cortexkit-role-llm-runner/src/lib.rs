@@ -557,6 +557,10 @@ pub mod capabilities {
     /// (CONTRACT §10.2, [`crate::session_change::hook_plan`]). Requires
     /// [`SESSION_CHANGE`].
     pub const HOOKS_AT_ACCEPTANCE: &str = "hooks_at_acceptance";
+    /// A run whose session's scope has ended waits 60 seconds for a later
+    /// epoch, then ends with [`crate::errors::provider_codes::SCOPE_ENDED`]
+    /// (§9).
+    pub const SCOPE_END_WAIT: &str = "scope_end_wait";
     /// The unfinished reply of a stopped step is neither kept nor sent to the
     /// model, and the model isn't told of the stop (CONTRACT §6.2). A reader
     /// tells a person that the model doesn't have such a part only when the
@@ -763,6 +767,7 @@ pub mod capabilities {
         (HOOK_STRUCTURED, &[]),
         (PRE_USER_REPLACE, &[ops::SESSION_READ]),
         (HOOKS_AT_ACCEPTANCE, &[ops::SESSION_REFRESH]),
+        (SCOPE_END_WAIT, &[]),
         (STOPPED_REPLY, &[]),
         (SAVED_OUTPUT, &[]),
         (SEND_STATUS, &[ops::SESSION_SEND_STATUS, ops::SEND_STATUS]),

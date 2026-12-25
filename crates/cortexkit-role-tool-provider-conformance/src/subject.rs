@@ -113,6 +113,10 @@ pub enum Capability {
     HeldReleaseV1,
     /// The provider advertises `tool-views/v1` in its live `role.describe`.
     ToolViews,
+    /// The harness can stamp routes with [`ScopedPrincipals::scope`] and with
+    /// its next epoch, for the cases of a scope whose epoch rose while a call
+    /// was held.
+    LaterEpoch,
 }
 
 impl Capability {
@@ -152,6 +156,7 @@ impl Capability {
             Self::SessionNotices => cortexkit_role_tool_provider::SESSION_NOTICES_V1,
             Self::HeldReleaseV1 => cortexkit_role_tool_provider::HELD_RELEASE_V1,
             Self::ToolViews => cortexkit_role_tool_provider::TOOL_VIEWS_CAPABILITY,
+            Self::LaterEpoch => "later_epoch",
         }
     }
 }
@@ -168,7 +173,8 @@ pub struct ScopedPrincipals {
     /// Another principal that may carry calls under the scope.
     pub other_carrier: String,
     /// A second scope of the same owner, which the harness can also stamp
-    /// routes with. A call held under `scope` is not withdrawable from it.
+    /// routes with. A call held under `scope` is not withdrawable from it, so
+    /// its ref differs, not only its epoch.
     pub other_scope: ScopeIdentity,
 }
 
@@ -176,6 +182,13 @@ impl ScopedPrincipals {
     /// A route stamp for `principal` under `scope`.
     pub fn stamp(&self, principal: &str) -> RouteStamp {
         stamp_under(principal, &self.scope)
+    }
+
+    /// A route stamp for `principal` under the next epoch of `scope`.
+    pub fn stamp_at_the_next_epoch(&self, principal: &str) -> RouteStamp {
+        let mut scope = self.scope.clone();
+        scope.scope_epoch += 1;
+        stamp_under(principal, &scope)
     }
 
     /// A route stamp for `principal` under `other_scope`.

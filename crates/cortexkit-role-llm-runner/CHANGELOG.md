@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.10.76
+
+- New group `scope_end_wait` (`capabilities::SCOPE_END_WAIT`) for the end of a run whose session's scope has ended, which 0.10.75 described for every runner. §9 now also names the scope's parent and a scope that the daemon doesn't know, and says what happens to calls and results during the 60 seconds.
+- §9 says how a runner withdraws or releases a held call after the scope's epoch rose: under the call's own epoch first, then under the later one. It needs `cortexkit-role-tool-provider` 0.15.43 on the provider's side.
+
 ## 0.10.75
 
 - §9 says how a run ends when its session's scope has ended and no other takes its place: `error` with the new provider code `scope_ended`, after 60 seconds in which the scope's owner was there and named none. After an update of the service the run waits for its owner instead of ending.
