@@ -284,6 +284,7 @@ impl Files {
             // SQLite takes the `-wal` of an empty database for a leftover and
             // deletes it.
             || len(&self.database)? < MIN_DATABASE_BYTES
+            || has_damaged_start(&beside(&self.database, "-wal"))?
         {
             return Err(NotRead::LogNeedsWrite);
         } else {
@@ -380,6 +381,34 @@ fn starts_with_content(journal: &Path) -> io::Result<bool> {
     };
     let mut first = [0];
     Ok(journal.read(&mut first)? == 1 && first[0] != 0)
+}
+
+/// Whether SQLite would throw this `-wal` file away because of its first bytes. A
+/// normal start does that and works. With a `-shm` file that it may only read, SQLite
+/// can't: it looks for these bytes again and again, about ten seconds for each read, and
+/// then reports an error that looks like damage.
+fn has_damaged_start(log: &Path) -> io::Result<bool> {
+    let Some(mut log) = if_exists(|| File::open(log))? else {
+        return Ok(false);
+    };
+    // Magic number, format, page size, checkpoint, two salts, two checksums; each has
+    // four bytes, the highest first. SQLite ignores a file shorter than this.
+    let mut start = [0; 32];
+    if let Err(error) = log.read_exact(&mut start) {
+        return match error.kind() {
+            io::ErrorKind::UnexpectedEof => Ok(false),
+            _ => Err(error),
+        };
+    }
+    let number =
+        |at: usize| u32::from_be_bytes([start[at], start[at + 1], start[at + 2], start[at + 3]]);
+    let page = number(8);
+    // The last bit of the magic number only says how the checksums are made.
+    let valid =
+        number(0) & !1 == 0x377f_0682 && page.is_power_of_two() && (512..=65536).contains(&page);
+    // Without salts, SQLite finds what it expects from a file that it ignores.
+    let salted = start[16..24] != [0; 8];
+    Ok(!valid && salted)
 }
 
 /// The path as the path of a `file:` URI. On Windows this keeps the `\\?\` that

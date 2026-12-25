@@ -11,6 +11,7 @@ import sys
 import tarfile
 import tempfile
 import unittest
+import urllib.error
 import zipfile
 from pathlib import Path
 from types import SimpleNamespace
@@ -705,6 +706,26 @@ checksum = "{checksum}"
                 notices.install_cargo_about(self.root, archive_cache=cache)
             with patch.dict(os.environ, {"GITHUB_RUN_ATTEMPT": "2"}):
                 self.assertNotEqual(notices.job_archive_cache(), cache)
+
+    def test_a_download_is_tried_again_after_a_passing_fault(self):
+        def status(code):
+            return urllib.error.HTTPError("https://example.com/text", code, "a reason", None, None)
+        for faults, pauses, ends_well in (
+                ([status(503), ConnectionResetError("reset"), TimeoutError("slow")], [2, 5, 15], True),
+                ([status(429)], [2], True),
+                ([status(503)] * 4, [2, 5, 15], False),
+                ([status(404)], [], False)):
+            answers = [*faults, *([io.BytesIO(b"text")] if ends_well else [])]
+            with (self.subTest(faults=faults), contextlib.redirect_stderr(io.StringIO()) as said,
+                  patch.object(notices.time, "sleep") as sleep,
+                  patch.object(notices.urllib.request, "urlopen", side_effect=answers)):
+                if ends_well:
+                    self.assertEqual(notices.download("https://example.com/text"), b"text")
+                else:
+                    with self.assertRaisesRegex(notices.NoticesError, "https://example.com/text: .*a reason"):
+                        notices.download("https://example.com/text")
+                self.assertEqual([call.args[0] for call in sleep.call_args_list], pauses)
+                self.assertEqual(said.getvalue().count("trying again"), len(pauses))
 
     def component(self, name, version="1", license_id="MIT", text_file="part.txt", **extra):
         return {"name": name, "version": version, "license": license_id,

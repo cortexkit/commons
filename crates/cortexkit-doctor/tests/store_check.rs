@@ -382,6 +382,45 @@ fn a_log_without_shared_memory_is_not_read_and_nothing_is_created() {
     assert!(matches!(read, Err(NotRead::LogNeedsWrite)), "{read:?}");
 }
 
+/// SQLite would look for a valid start for many seconds and then report an error.
+#[test]
+fn a_log_whose_start_is_damaged_is_left_to_the_module() {
+    // The magic number, and a page size that is too small, no power of two, too large.
+    for (at, bytes) in [
+        (0, [0, 0, 0, 0]),
+        (8, 256_u32.to_be_bytes()),
+        (8, 4097_u32.to_be_bytes()),
+        (8, 131_072_u32.to_be_bytes()),
+    ] {
+        let fixture = Fixture::with_log();
+        let mut log = fs::read(fixture.beside("-wal")).unwrap();
+        log[at..at + 4].copy_from_slice(&bytes);
+        fs::write(fixture.beside("-wal"), log).unwrap();
+        let read = fixture.read_unchanged();
+        assert!(
+            matches!(read, Err(NotRead::LogNeedsWrite)),
+            "{at}: {read:?}"
+        );
+        // The module itself ignores such a log and works.
+        write(&open_as_module(&fixture.database), 3);
+        assert_eq!(fixture.read().unwrap(), Some(3));
+    }
+}
+
+/// SQLite ignores these by itself and reads the database without them.
+#[test]
+fn a_log_without_any_start_does_not_keep_the_store_from_being_read() {
+    let zeros = |log: &mut Vec<u8>| log[..32].fill(0);
+    let short = |log: &mut Vec<u8>| log.truncate(31);
+    for damage in [&zeros as &dyn Fn(&mut Vec<u8>), &short] {
+        let fixture = Fixture::with_log();
+        let mut log = fs::read(fixture.beside("-wal")).unwrap();
+        damage(&mut log);
+        fs::write(fixture.beside("-wal"), log).unwrap();
+        assert_eq!(fixture.read_unchanged().unwrap(), Some(1));
+    }
+}
+
 /// SQLite deletes the `-wal` file of an empty database.
 #[test]
 fn the_log_of_an_empty_database_is_kept() {
