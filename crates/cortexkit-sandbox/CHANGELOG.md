@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.3.10
+
+- On Linux, a command no longer reaches the kernel's key memory. Every program of a user can read
+  the keys there, also from a user namespace or a session keyring of its own, and programs keep
+  secrets in it. `keyctl`, `add_key` and `request_key` answer "Operation not permitted" now, for
+  32-bit programs as well, with bubblewrap and without it. A launch is refused if the kernel
+  doesn't take the filter. A program that keeps its tickets there (Kerberos with `KEYRING:`) has to
+  use a file instead.
+
 ## 0.3.9
 
 - On Linux 6.12 and newer, a file can be renamed or linked into another folder

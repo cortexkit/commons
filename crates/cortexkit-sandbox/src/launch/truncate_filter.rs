@@ -8,22 +8,8 @@
 //! `O_WRONLY | O_TRUNC` need a writable descriptor, which Landlock does check,
 //! and go on working.
 
-#[cfg(target_arch = "x86_64")]
-const NATIVE_ARCH: u32 = 0xC000_003E;
-#[cfg(target_arch = "aarch64")]
-const NATIVE_ARCH: u32 = 0xC000_00B7;
+use super::system_calls::{argument, jump, statement, ARCH, NATIVE_ARCH, NR};
 
-/// Offsets in the kernel's `struct seccomp_data`.
-const NR: u32 = 0;
-const ARCH: u32 = 4;
-
-/// The low half of a system call argument; both supported platforms are
-/// little-endian, and open flags fit into it.
-const fn argument(index: u32) -> u32 {
-    16 + 8 * index
-}
-
-#[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 fn program() -> Vec<libc::sock_filter> {
     let load = |offset| statement(libc::BPF_LD | libc::BPF_W | libc::BPF_ABS, offset);
     let answer = |value| statement(libc::BPF_RET | libc::BPF_K, value);
@@ -78,95 +64,18 @@ fn program() -> Vec<libc::sock_filter> {
     filter
 }
 
-fn statement(code: u32, k: u32) -> libc::sock_filter {
-    libc::sock_filter {
-        code: code as u16,
-        jt: 0,
-        jf: 0,
-        k,
-    }
-}
-
-fn jump(test: u32, k: u32, jt: u8, jf: u8) -> libc::sock_filter {
-    libc::sock_filter {
-        code: (libc::BPF_JMP | test | libc::BPF_K) as u16,
-        jt,
-        jf,
-        k,
-    }
-}
-
 /// Install the filter for this thread and every program it starts.
-#[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 pub(super) fn install() -> Result<(), String> {
-    let mut filter = program();
-    let program = libc::sock_fprog {
-        len: filter.len() as libc::c_ushort,
-        filter: filter.as_mut_ptr(),
-    };
-    // `prctl` reads whole registers, so its arguments must have that width.
-    let (one, zero): (libc::c_ulong, libc::c_ulong) = (1, 0);
-    // SAFETY: both calls only change this thread; the kernel copies the filter,
-    // which outlives the call.
-    let installed = unsafe {
-        libc::prctl(libc::PR_SET_NO_NEW_PRIVS, one, zero, zero, zero) == 0
-            && libc::prctl(
-                libc::PR_SET_SECCOMP,
-                libc::SECCOMP_MODE_FILTER as libc::c_ulong,
-                &program as *const libc::sock_fprog,
-            ) == 0
-    };
-    if installed {
-        Ok(())
-    } else {
-        Err(std::io::Error::last_os_error().to_string())
-    }
+    super::system_calls::install(program())
 }
 
-#[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
-pub(super) fn install() -> Result<(), String> {
-    Err("no system call filter for this processor".into())
-}
-
-#[cfg(all(test, any(target_arch = "x86_64", target_arch = "aarch64")))]
+#[cfg(test)]
 mod tests {
     use super::*;
+    use crate::launch::system_calls;
 
-    /// What the filter answers to this call, computed here. Making the call
-    /// itself would tell less: a machine with a filter of its own can end the
-    /// program for some of them.
     fn answer(arch: u32, call: u32, arguments: [u32; 6]) -> u32 {
-        const RETURN: u32 = libc::BPF_RET | libc::BPF_K;
-        const LOAD: u32 = libc::BPF_LD | libc::BPF_W | libc::BPF_ABS;
-        const AND: u32 = libc::BPF_ALU | libc::BPF_AND | libc::BPF_K;
-        const EQUAL: u32 = libc::BPF_JMP | libc::BPF_JEQ | libc::BPF_K;
-        const AT_LEAST: u32 = libc::BPF_JMP | libc::BPF_JGE | libc::BPF_K;
-        let read = |offset: u32| match offset {
-            NR => call,
-            ARCH => arch,
-            _ => arguments[(offset as usize - 16) / 8],
-        };
-        let filter = program();
-        let (mut at, mut value) = (0, 0);
-        loop {
-            let step = filter[at];
-            at += 1;
-            let holds = match u32::from(step.code) {
-                RETURN => return step.k,
-                LOAD => {
-                    value = read(step.k);
-                    continue;
-                }
-                AND => {
-                    value &= step.k;
-                    continue;
-                }
-                EQUAL => value == step.k,
-                AT_LEAST => value >= step.k,
-                other => panic!("unknown instruction {other:#x}"),
-            };
-            at += usize::from(if holds { step.jt } else { step.jf });
-        }
+        system_calls::tests::answer(&program(), arch, call, arguments)
     }
 
     fn refused(errno: i32) -> u32 {

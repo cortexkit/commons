@@ -139,6 +139,10 @@ Landlock trace takes a directory inventory for the direct deny-list read split.
   `socket_scope` are Seatbelt controls. `scope_signals` also applies on Landlock
   kernels that support signal scope. `readable_names_in` is matched by name on
   Seatbelt and snapshotted at launch on Linux.
+- On Linux, no profile opens the kernel's key memory: `keyctl`, `add_key` and
+  `request_key` always answer "Operation not permitted". Every program of a
+  user can read the keys there, and no path rule and no namespace stands in
+  between. A launch whose filter the kernel refuses ends with `rule_rejected`.
 - `must_be_denied_after_apply` is an assertion, not a way to install denies.
   A path that is still readable (or whose denial cannot be verified) prevents
   exec with `deny_check_failed`. `denied_when_mounts_apply` is the same check

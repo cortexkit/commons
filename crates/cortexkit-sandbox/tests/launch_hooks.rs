@@ -32,6 +32,8 @@ mod unix {
     const INNER: &str = "--hooks-child-inner";
     const MISMATCH: &str = "--hooks-child-mismatch";
     const DESCRIPTOR_TARGET: &str = "--hooks-descriptor-target";
+    #[cfg(target_os = "linux")]
+    const KEY_TARGET: &str = "--hooks-key-target";
     type TestCase = (&'static str, fn() -> bool);
 
     pub fn run() -> ExitCode {
@@ -39,6 +41,11 @@ mod unix {
         let first = args.next();
         if first.as_deref().is_some_and(|arg| arg == DESCRIPTOR_TARGET) {
             super::descriptor_probe::report_open_fds();
+            return ExitCode::SUCCESS;
+        }
+        #[cfg(target_os = "linux")]
+        if first.as_deref().is_some_and(|arg| arg == KEY_TARGET) {
+            print!("{}", key_memory());
             return ExitCode::SUCCESS;
         }
         if let Some(phase) = match first.as_deref().and_then(|arg| arg.to_str()) {
@@ -134,6 +141,14 @@ mod unix {
                 "bubblewrap_reentry_owns_its_hooks_and_forwards_failure",
                 bubblewrap_reentry_owns_its_hooks_and_forwards_failure,
             ),
+            #[cfg(target_os = "linux")]
+            ("a_command_reaches_no_key_memory_under_landlock", || {
+                a_command_reaches_no_key_memory(false)
+            }),
+            #[cfg(target_os = "linux")]
+            ("a_command_reaches_no_key_memory_under_bubblewrap", || {
+                a_command_reaches_no_key_memory(true)
+            }),
             #[cfg(target_os = "linux")]
             (
                 "fallback_reports_dropped_mounts_without_running_before_hook",
@@ -836,6 +851,77 @@ mod unix {
                 assert_eq!(std::fs::read(&marker).unwrap(), expected_marker, "{case}");
             }
         }
+    }
+
+    /// What this process gets from the three calls for the kernel's key memory, and how many
+    /// system call filters it has. The calls ask for harmless things: the session's keyring,
+    /// a key that doesn't exist, and a key of a kind that doesn't exist.
+    #[cfg(target_os = "linux")]
+    fn key_memory() -> String {
+        let (kind, name) = (c"ck-no-such-kind".as_ptr(), c"ck-no-such-key".as_ptr());
+        let nothing = std::ptr::null::<libc::c_void>();
+        let error = |answer: libc::c_long| match answer {
+            0.. => 0,
+            _ => io::Error::last_os_error().raw_os_error().unwrap(),
+        };
+        // SAFETY: the calls only read the two strings, which live as long as the program.
+        let answers = unsafe {
+            [
+                error(libc::syscall(libc::SYS_keyctl, 0, -3, 0)),
+                error(libc::syscall(libc::SYS_request_key, kind, name, nothing, 0)),
+                error(libc::syscall(libc::SYS_add_key, kind, name, nothing, 0, -3)),
+            ]
+        };
+        let status = std::fs::read_to_string("/proc/self/status").unwrap();
+        let filters = status
+            .lines()
+            .find_map(|line| line.strip_prefix("Seccomp_filters:"))
+            .map_or("0", str::trim);
+        format!("{answers:?} {filters}")
+    }
+
+    #[cfg(target_os = "linux")]
+    fn a_command_reaches_no_key_memory(mounts: bool) -> bool {
+        let support = probe_native();
+        let (backend, required) = if mounts {
+            (NativeBackend::Bubblewrap, "bubblewrap")
+        } else {
+            (NativeBackend::Landlock, "landlock")
+        };
+        let available = support.backend == Ok(backend) || !mounts && support.backend.is_ok();
+        if !available {
+            assert_ne!(
+                std::env::var("CK_HOOK_REQUIRE_BACKEND").as_deref(),
+                Ok(required),
+                "{support:?}"
+            );
+            return false;
+        }
+        let root = tempfile::tempdir().unwrap();
+        let profile = if mounts {
+            mount_fixture(root.path())
+        } else {
+            profile(root.path())
+        };
+        let executable = std::env::current_exe().unwrap();
+        let target = [executable.to_str().unwrap(), KEY_TARGET];
+        let (command, pipe) = launcher(&profile, OUTER, &target);
+        let (out, reason) = output(command, pipe);
+        assert!(out.status.success(), "{out:?}");
+        assert_eq!(reason, "");
+        let said = String::from_utf8(out.stdout).unwrap();
+        let (answers, filters) = said.rsplit_once(' ').unwrap();
+        assert_eq!(answers, format!("{:?}", [libc::EPERM; 3]));
+        // A test machine can refuse the calls itself. So the command must have a filter more
+        // than this process.
+        let own = key_memory();
+        let own: u32 = own.rsplit_once(' ').unwrap().1.parse().unwrap();
+        let filters: u32 = filters.parse().unwrap();
+        assert!(
+            filters > own,
+            "{filters} filters, and {own} without the launcher"
+        );
+        true
     }
 
     #[cfg(target_os = "linux")]
