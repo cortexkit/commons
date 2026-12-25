@@ -157,6 +157,10 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           key: ${{ matrix.os }}
+          # A pull request can't read the cache of another one, and the caches of a few
+          # pull requests fill the repository's 10 GB, which pushes out the ones of
+          # master that every pull request reads.
+          save-if: ${{ github.ref == 'refs/heads/master' }}
 
       - name: Install Windows cross-compiler and bubblewrap
         if: matrix.os == 'ubuntu-latest'
@@ -255,6 +259,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           key: minimum-rust
+          save-if: ${{ github.ref == 'refs/heads/master' }}
 
       - name: Check declared minimum Rust
         run: >-
