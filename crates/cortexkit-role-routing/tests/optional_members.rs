@@ -138,10 +138,6 @@ fn prefer_entries_are_validated_by_name() {
     for (members, field) in [
         (json!({"prefer": ["model-a"]}), "prefer"),
         (
-            json!({"prefer": ["example-provider/model-a:fast"]}),
-            "prefer",
-        ),
-        (
             json!({"prefer": ["example-provider/model-a", "example-provider/model-a"]}),
             "prefer",
         ),

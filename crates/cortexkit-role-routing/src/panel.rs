@@ -727,12 +727,9 @@ pub fn parse_panel_replacement_request(params: &Value) -> Result<PanelReplacemen
     if exclude
         .iter()
         .flatten()
-        .any(|key| !select::is_plain_route_key(key))
+        .any(|key| !select::is_route_key(key))
     {
-        return Err(members.refuse(
-            "exclude",
-            "expected route keys provider/model, without a variant",
-        ));
+        return Err(members.refuse("exclude", "expected route keys provider/model"));
     }
     Ok(PanelReplacementRequest {
         replace: PanelSlot::new(target.text("panel_id", None)?, target.required("slot")?),
@@ -1927,11 +1924,12 @@ mod tests {
     }
 
     #[test]
-    fn replacement_exclude_refuses_a_variant_pin() {
-        let ok = serde_json::json!({"replace": {"panel_id": "p", "slot": 0}, "exclude": ["provider-a/model-b"]});
-        assert!(parse_panel_replacement_request(&ok).is_ok());
-        let pin = serde_json::json!({"replace": {"panel_id": "p", "slot": 0}, "exclude": ["provider-a/model-b:fast"]});
-        let refusal = parse_panel_replacement_request(&pin).unwrap_err();
+    fn replacement_exclude_takes_route_keys_only() {
+        let excluding = |key: &str| serde_json::json!({"replace": {"panel_id": "p", "slot": 0}, "exclude": [key]});
+        for key in ["provider-a/model-b", "provider-a/model-c:35b"] {
+            assert!(parse_panel_replacement_request(&excluding(key)).is_ok());
+        }
+        let refusal = parse_panel_replacement_request(&excluding("model-b")).unwrap_err();
         assert_eq!(refusal.code, RefusalCode::InvalidRequest);
         assert_eq!(refusal.detail["field"], "exclude");
     }

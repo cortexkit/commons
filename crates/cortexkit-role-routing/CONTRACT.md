@@ -591,9 +591,24 @@ Placement no longer reads these, but `route.account_for`, a runner's
 - [pinned] `exclude`: route keys the caller will not take. A route key is
   `provider/model`; the variant and the runner are separate from it.
   Excluding a route key excludes every variant of it. An entry that is not
-  a route key, including a pin with a variant (`provider/model:fast`), is
-  `invalid_request {field: "exclude"}`. The variant is read after the last
-  `:` in the model part, so a provider id may itself contain `:`.
+  a route key is `invalid_request {field: "exclude"}`.
+- [pinned] **A `:` in a route key.** Some models have a `:` in their own name,
+  such as `example-provider/model:35b`, and only the router can tell that from
+  a variant. So the shared validators accept every entry with both parts, and
+  the router reads each one in this order (`select::read_route_key`):
+  1. The whole entry is a model it knows: the entry names that model.
+  2. What stands before the last `:` in the model part is a model it knows:
+     the entry carries a variant (`provider/model:fast`), and the request is
+     refused as `invalid_request` with the list's own field. The lists name
+     models, never one variant of a model.
+  3. Otherwise the router doesn't know the model. The entry is no error; it
+     matches nothing.
+
+  This holds for `exclude`, `prefer`, `available_routes` and the `exclude` of a
+  panel replacement. A
+  provider id may itself contain `:`. A pin of `select_search` or `select_media`
+  has no variant, so its whole model part is the model's name.
+  A router from before 0.10.10 refuses every entry with a `:` in the model part.
 - [pinned] `exclude_providers`: provider ids the caller will not take (group
   `select_exclude_providers`). It is a member of its own beside `exclude`,
   whose meaning it does not change. A provider id is the provider part of a
@@ -620,8 +635,8 @@ Placement no longer reads these, but `route.account_for`, a runner's
   `invalid_request {field: "harness"}`; a provider without the group refuses
   the member by that same field path rather than ignoring it. Null is absent.
 - [pinned] `prefer`: an ordered list of at most 16 route keys (group
-  `select_prefer`), each `provider/model` without a variant, with no
-  duplicates. Among the routes the provider would already answer for the
+  `select_prefer`), each `provider/model` without a variant (see "A `:` in a
+  route key"), with no duplicates. Among the routes the provider would already answer for the
   request it answers a listed one when one is adequate, in list order. It
   never admits a route the request would not otherwise get, so it is not a
   pin: a listed route that is excluded, fails the requirements, has no
@@ -2233,7 +2248,7 @@ Replacement params and answer:
 
 | Body | Shape |
 |---|---|
-| Request (`PanelReplacementRequest`) | `{replace: {panel_id, slot}, exclude?}`, where `exclude` holds route keys as in `route.select`'s `exclude` (§5.1), never with a variant; any other member is `invalid_request {field}`. |
+| Request (`PanelReplacementRequest`) | `{replace: {panel_id, slot}, exclude?}`, where `exclude` holds route keys as in `route.select`'s `exclude` (§5.1), read in the same way; any other member is `invalid_request {field}`. |
 | Answer (`PanelReplacement`) | `{panel_id, slot, seat?, cause?, detail?}`, exactly one of seat or cause. Seat is the same shape as above with a decision id never answered by this panel. Cause is open: `no_candidate`, `package_unmeetable`. `detail` is allowed only with a cause and uses the same `PanelShortfallDetail` evidence shape; its Rust slot is `Option<serde_json::Value>`, omitted when absent. A replacement either seats a member or explains why not, never both. |
 
 - [pinned] A replacement with a seat and non-null detail is invalid even without

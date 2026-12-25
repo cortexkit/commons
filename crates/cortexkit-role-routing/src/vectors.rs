@@ -111,6 +111,9 @@ pub const ROUTE_EXPLAIN_JSON: &str = include_str!("../test-vectors/routing-v1/ro
 /// The `head_choices` optional group.
 pub const ROUTE_HEAD_CHOICES_JSON: &str =
     include_str!("../test-vectors/routing-v1/route-head-choices.json");
+/// How a router reads a route key whose model part has a `:`.
+pub const ROUTE_KEY_READINGS_JSON: &str =
+    include_str!("../test-vectors/routing-v1/route-key-readings.json");
 /// Consumer-specific scores, exclusions, admission refusals and invalid answers.
 pub const ROUTE_CONSUMER_MODELS_JSON: &str =
     include_str!("../test-vectors/routing-v1/route-consumer-models.json");
@@ -177,6 +180,7 @@ pub const FILES: &[(&str, &str)] = &[
     ("route-engine-report.json", ROUTE_ENGINE_REPORT_JSON),
     ("route-explain.json", ROUTE_EXPLAIN_JSON),
     ("route-head-choices.json", ROUTE_HEAD_CHOICES_JSON),
+    ("route-key-readings.json", ROUTE_KEY_READINGS_JSON),
     ("route-media-choices.json", ROUTE_MEDIA_CHOICES_JSON),
     ("route-observe-backoff.json", ROUTE_OBSERVE_BACKOFF_JSON),
     (
