@@ -291,7 +291,8 @@ pub fn service_works() -> bool {
 }
 
 /// Whether the kernel tells under which names sockets were bound. Without that the
-/// rule goes by where a socket lies. As above, GitHub's machines must have it.
+/// rule goes by where a socket lies. GitHub's machines have it, so the tests must
+/// not pass there without having run.
 pub fn names_are_known() -> bool {
     static KNOWN: OnceLock<Result<(), String>> = OnceLock::new();
     let known = KNOWN.get_or_init(|| ask_for_names().map_err(|error| error.to_string()));

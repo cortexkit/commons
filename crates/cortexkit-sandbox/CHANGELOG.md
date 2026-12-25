@@ -7,8 +7,8 @@
   the name under which a socket was bound, and the launcher's service asks for it (`unix_diag`)
   before the command starts and at every connection. Until now such a socket, a key agent's in
   `/tmp` for example, stayed closed only if it lay below `/run/user/<uid>` at the launch. The
-  README lists what stays open, above all servers in another network namespace, and kernels without
-  `unix_diag`, where the rule works as in 0.3.11.
+  README lists what stays open, above all servers in another network namespace. On a kernel without
+  `unix_diag` such a socket is refused only if it is one of the session's, as before.
 - A server that bound its socket in a folder that has since been renamed or removed is refused too,
   even if the socket lies in a listed folder. List the socket itself to allow it.
 
