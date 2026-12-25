@@ -118,3 +118,18 @@ fn lies_at(file: &File) -> Option<PathBuf> {
     );
     ((file.dev(), file.ino()) == (there.dev(), there.ino())).then_some(path)
 }
+
+#[cfg(test)]
+#[test]
+fn a_removed_file_lies_nowhere_even_if_its_text_is_a_name() {
+    let folder = tempfile::tempdir().unwrap();
+    let folder = folder.path().canonicalize().unwrap();
+    let path = folder.join("socket");
+    std::fs::write(&path, "").unwrap();
+    let file = File::open(&path).unwrap();
+    assert_eq!(lies_at(&file), Some(path.clone()));
+
+    std::fs::remove_file(&path).unwrap();
+    std::fs::write(folder.join("socket (deleted)"), "").unwrap();
+    assert_eq!(lies_at(&file), None);
+}
