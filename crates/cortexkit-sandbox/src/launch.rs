@@ -356,7 +356,7 @@ fn launch(
             hooks,
             seatbelt::apply_native,
         )?;
-        return exec_target(args, command).map_err(Into::into);
+        exec_target(args, command).map_err(Into::into)
     }
     #[cfg(target_os = "linux")]
     {
