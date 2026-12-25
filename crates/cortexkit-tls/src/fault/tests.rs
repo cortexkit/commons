@@ -10,7 +10,7 @@ use std::sync::Arc;
 use rcgen::date_time_ymd;
 use rustls::{ClientConfig, RootCertStore, ServerConfig};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::{TcpListener, TcpSocket, TcpStream};
+use tokio::net::{TcpListener, TcpStream};
 use tokio_rustls::{TlsAcceptor, TlsConnector};
 
 use super::{fault, Fault, HYPER_UTIL};
@@ -34,13 +34,20 @@ async fn proxy(steps: Steps) -> String {
     place
 }
 
-/// A place where nobody answers, and the socket that has to live as long as it's used:
-/// it holds the port without listening on it. A port that is given back can become that
-/// of a proxy in another case.
-fn nobody() -> (String, TcpSocket) {
-    let socket = TcpSocket::new_v4().unwrap();
-    socket.bind("127.0.0.1:0".parse().unwrap()).unwrap();
-    (socket.local_addr().unwrap().to_string(), socket)
+/// A place that refuses every connection, and what has to live as long as it's used: when
+/// the port is free again, a proxy of the same test can get it.
+///
+/// The port is held by the client's end of a connection. A socket that is only bound to
+/// it would hold it too, but macOS leaves a caller of such a port without an answer until
+/// the caller gives up after 75 seconds. A shorter limit in the client is no way out:
+/// `reqwest` then reports its own timeout in place of the text that these tests are about.
+async fn nobody() -> (String, [TcpStream; 2]) {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let holder = TcpStream::connect(listener.local_addr().unwrap())
+        .await
+        .unwrap();
+    let (peer, _) = listener.accept().await.unwrap();
+    (holder.local_addr().unwrap().to_string(), [holder, peer])
 }
 
 fn config(authority: &Authority) -> ClientConfig {
@@ -93,8 +100,8 @@ async fn every_known_text_comes_from_a_real_reqwest_client() {
     }
     let refused_by_socks: [Steps; 8] = refused!(1 2 3 4 5 6 7 8);
 
-    let (http_nobody, _http_port) = nobody();
-    let (socks_nobody, _socks_port) = nobody();
+    let (http_nobody, _http_port) = nobody().await;
+    let (socks_nobody, _socks_port) = nobody().await;
     let mut cases = vec![
         (
             proxy(&[(
@@ -249,7 +256,7 @@ async fn certificates_fault_is_known_from_reqwest_and_from_a_bare_handshake() {
 
 #[tokio::test]
 async fn connection_that_fails_without_a_proxy_is_something_else() {
-    let (place, _port) = nobody();
+    let (place, _port) = nobody().await;
     let error = reqwest::Client::builder()
         .use_preconfigured_tls(config(&Authority::new("Company")))
         .no_proxy()
