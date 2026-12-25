@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.7.4
+
+- `Store::read` reads a store whose `-wal` file has only its header, which a module leaves behind
+  when it ends right after it began a new log. The file holds no change then. Before, SQLite looked
+  at the header for about 10 seconds with each read and then reported an error that looks like
+  damage to the store.
+
 ## 0.7.3
 
 - macOS: running checks from several threads no longer reports now and then that a healthy

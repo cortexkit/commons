@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.7.4
+
+- Built with `cortexkit-doctor` 0.7.4.
+
 ## 0.7.3
 
 - Built with `cortexkit-doctor` 0.7.3.

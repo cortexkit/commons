@@ -44,6 +44,9 @@ use crate::{Finding, FindingId, Fix, Severity};
 pub const READ_PRAGMAS: &str =
     "PRAGMA busy_timeout=0; PRAGMA temp_store=MEMORY; PRAGMA trusted_schema=OFF;";
 
+/// The header of a `-wal` file. A file that isn't longer holds no change.
+const LOG_HEADER_BYTES: u64 = 32;
+
 /// Shorter than any database: SQLite's smallest page.
 const MIN_DATABASE_BYTES: u64 = 512;
 
@@ -274,12 +277,15 @@ impl Files {
         if starts_with_content(&beside(&self.database, "-journal"))? {
             return Err(NotRead::InterruptedWrite);
         }
-        let parameters = if len(&beside(&self.database, "-wal"))? == 0 {
-            // Everything is in the database file. `immutable` takes no locks and
-            // opens no other file.
-            "mode=ro&immutable=1"
-        } else if !has_lease {
+        let log = len(&beside(&self.database, "-wal"))?;
+        let parameters = if log > 0 && !has_lease {
             return Err(NotRead::LogWithoutLease);
+        } else if log <= LOG_HEADER_BYTES {
+            // Everything is in the database file, also when a module ended right after
+            // it wrote the header of the log. `immutable` takes no locks and opens no
+            // other file. Without it, SQLite would take a log with only a header for
+            // empty, find the header all the same, and look again for about ten seconds.
+            "mode=ro&immutable=1"
         } else if !beside(&self.database, "-shm").try_exists()?
             // SQLite takes the `-wal` of an empty database for a leftover and
             // deletes it.
