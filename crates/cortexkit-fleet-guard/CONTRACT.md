@@ -1,6 +1,6 @@
 # Fleet guard core v1
 
-This contract describes `cortexkit-fleet-guard` 0.3.5. It builds on the contract of
+This contract describes `cortexkit-fleet-guard` 0.3.7. It builds on the contract of
 `cortexkit-fleet-records`, which defines records, signatures, what a removal reaches and which
 denies are in force, and on `cingulate-grant`, which defines the payload of a grant and of a
 deny.
@@ -186,6 +186,7 @@ for good. A grant and a lift give something, so they wait for their time.
   the two came first, unless the removal names only another grant that the new one doesn't replace.
   It stays that way: `next_expiry` names no moment for it, and `waiting` leaves it out. The person
   can allow the same with a grant that is dated at or after the removal.
+  See `counts_from` in "Making records" to find that date before offering a choice.
 - A removal and a deny of this computer count whatever its own clock says. If the clock was more
   than 48 hours ahead and is right again, the signed container waits for its time, and the own
   record counts all the while.
@@ -405,6 +406,15 @@ Both only read: they take the state and `Env` and change nothing.
 
 A prepared grant can be delivered for seven days. `prepare` stores nothing. A removal and a deny
 are for the whole fleet or for this computer only, the two scopes that the carrier signs.
+
+Ask `counts_from` before offering a choice that the person signs for all computers. It gives one
+entry per draft row, in draft order. Each time is the earliest Unix millisecond when a grant can
+keep all the row's actions; some may count earlier. The guard checks the removals that a step
+would count now, even while paused or without keys. A row gets `None` if it loses no action now,
+the payload rules refuse it, or the draft doesn't apply to this computer or has no current fleet.
+If any row has a time, offer only what counts on this computer and say from when the shared choice
+works. This changes nothing in the state and doesn't stop `prepare`. Ask `denied` separately: a
+deny doesn't end on its own.
 
 `records_to_sign` lists the own removals and denies that nobody has signed yet, removals first,
 each with its kind, its record and, for a deny, its payload. `signed` takes the id of either.

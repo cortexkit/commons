@@ -8,13 +8,13 @@ use std::{
     sync::Arc,
 };
 
-use cingulate_grant::{everyday, Action, Row as PayloadRow};
+use cingulate_grant::{everyday, Action, GrantPayload, Row as PayloadRow};
 use cortexkit_fleet_records::{denies_in_force, result, Cancel};
 
 use crate::{
-    held::{Body, Grant, Held},
-    state::{Outcome, Phase, State, Wait},
-    DenyInForce, Env, GrantRef, InEffect, Review, Row, Rules, Tap, Waiting,
+    held::{removal_subject, Body, Grant, Held},
+    state::{Entry, Outcome, Phase, State, Wait},
+    DenyInForce, Env, GrantId, GrantRef, InEffect, Review, Row, Rules, Tap, Waiting,
 };
 
 pub(crate) struct Evaluation {
@@ -43,12 +43,11 @@ pub(crate) fn evaluate<R: Rules>(rules: &R, state: &mut State, env: &Env<'_>) ->
     // did, a grant that arrives after its removal would leave in place what it replaces, and
     // the same two records in the other order would not.
     for grant in &grants {
-        let waits = state
-            .records
-            .get(grant.id())
-            .is_some_and(|entry| entry.phase == Phase::Verified);
-        if waits && !grant.has_groups() {
-            ask(rules, state, grant, &mut not_yet, env);
+        let Some(entry) = state.records.get_mut(grant.id()) else {
+            continue;
+        };
+        if let Some(review) = review_pending(rules, entry, grant, env) {
+            apply_review(entry, &mut not_yet, review);
         }
     }
 
@@ -63,7 +62,7 @@ pub(crate) fn evaluate<R: Rules>(rules: &R, state: &mut State, env: &Env<'_>) ->
         .map(|grant| (grant.id(), *grant))
         .collect();
     let replaced = replacements(&accepted);
-    let cancels = Cancels::collect(state, env);
+    let cancels = Cancels::collect(state, env, |entry| entry.phase == Phase::Accepted);
 
     let mut live = HashMap::<&str, Vec<LiveRow>>::new();
     for grant in &grants {
@@ -75,13 +74,13 @@ pub(crate) fn evaluate<R: Rules>(rules: &R, state: &mut State, env: &Env<'_>) ->
     // Rows that made sense before can stop doing so, for example when a module loses a part
     // of itself. A grant that has ended isn't asked about: its answer is settled.
     for grant in &grants {
-        let counts = state
-            .records
-            .get(grant.id())
-            .is_some_and(|entry| entry.phase == Phase::Accepted);
         let ended = expired(grant, env) || live.get(grant.id()).is_none_or(Vec::is_empty);
-        if counts && !ended {
-            ask(rules, state, grant, &mut not_yet, env);
+        if let Some(entry) = state
+            .records
+            .get_mut(grant.id())
+            .filter(|entry| !ended && entry.phase == Phase::Accepted)
+        {
+            apply_review(entry, &mut not_yet, rules.review(grant));
         }
     }
 
@@ -187,25 +186,68 @@ pub(crate) fn evaluate<R: Rules>(rules: &R, state: &mut State, env: &Env<'_>) ->
     }
 }
 
-fn ask<R: Rules>(
+pub(crate) fn draft_counts_from<R: Rules>(
     rules: &R,
-    state: &mut State,
-    grant: &Grant,
-    not_yet: &mut HashMap<String, &'static str>,
+    state: &State,
     env: &Env<'_>,
-) {
-    let Some(entry) = state.records.get_mut(grant.id()) else {
-        return;
-    };
+    replaces: &[GrantId],
+    payloads: impl Iterator<Item = Option<GrantPayload>>,
+) -> Vec<Option<u64>> {
+    let cancels = Cancels::collect(state, env, |entry| {
+        entry.phase == Phase::Accepted || entry.no_is_due(env)
+    });
+    let mut accepted = HashMap::new();
+    // Only removals by grant id can reach a draft through an earlier replacement.
+    if !cancels.grants.is_empty() && !replaces.is_empty() {
+        accepted.extend(state.records.values().filter_map(|entry| {
+            let grant = entry.held.grant().filter(|_| entry.held.counts_here(env))?;
+            // A step can accept a previously checked grant before following what it replaces.
+            (entry.accepted() || review_pending(rules, entry, grant, env) == Some(Review::Known))
+                .then_some((grant.id(), grant))
+        }));
+    }
+    let ancestors = cancels.cancelled_ancestors(replaces, &accepted);
+    payloads
+        .map(|payload| {
+            let payload = payload?;
+            let row = payload.rows().first()?;
+            let subject = removal_subject(row);
+            row.actions()
+                .iter()
+                .filter_map(|action| {
+                    cancels
+                        .removals_after(env.now_ms, &ancestors, &subject, row.row_key(), &action.id)
+                        .max()
+                })
+                .max()
+        })
+        .collect()
+}
+
+fn review_pending<R: Rules>(
+    rules: &R,
+    entry: &Entry,
+    grant: &Grant,
+    env: &Env<'_>,
+) -> Option<Review> {
+    if entry.phase != Phase::Verified || grant.has_groups() {
+        return None;
+    }
+    let review = rules.review(grant);
+    // The setting matters only before acceptance. A stricter one takes nothing away later.
+    if review == Review::Known && entry.tapped && tap_waits_for(grant, env).is_some() {
+        return None;
+    }
+    Some(review)
+}
+
+fn apply_review(entry: &mut Entry, not_yet: &mut HashMap<String, &'static str>, review: Review) {
     let accepted = entry.accepted();
-    not_yet.remove(grant.id());
-    match rules.review(grant) {
-        // The setting is looked at only here, in the step that accepts the grant. So a stricter
-        // one takes nothing away that counts already.
-        Review::Known if entry.tapped && !accepted && tap_waits_for(grant, env).is_some() => {}
+    not_yet.remove(&*entry.held.id);
+    match review {
         Review::Known => entry.phase = Phase::Accepted,
         Review::NotYet(reason) => {
-            not_yet.insert(grant.id().into(), reason);
+            not_yet.insert(entry.held.id.to_string(), reason);
         }
         Review::Never(reason) => {
             entry.phase = Phase::Refused {
@@ -282,11 +324,11 @@ struct Cancels<'a> {
 }
 
 impl<'a> Cancels<'a> {
-    fn collect(state: &'a State, env: &Env<'_>) -> Self {
+    fn collect(state: &'a State, env: &Env<'_>, counts: impl Fn(&Entry) -> bool) -> Self {
         let delivered = state
             .records
             .values()
-            .filter(|entry| entry.phase == Phase::Accepted)
+            .filter(|entry| counts(entry))
             .map(|entry| &entry.held);
         // A removal made here counts before it has a signature: the person who made it sits at
         // this computer and must not have to wait for the network.
@@ -338,23 +380,44 @@ impl<'a> Cancels<'a> {
         .max()
     }
 
+    /// Removals that take this action from a grant issued at `issued_at_ms`.
+    /// A removal by the grant's own id is separate: it reaches that grant whatever the date.
+    fn removals_after<'q>(
+        &'q self,
+        issued_at_ms: u64,
+        ancestors: &'q [&str],
+        subject: &'q str,
+        row_key: &'q str,
+        action: &'q str,
+    ) -> impl Iterator<Item = u64> + 'q {
+        ancestors
+            .iter()
+            .map(|id| Target::Grant(id))
+            .chain([Target::Subject(subject)])
+            .filter_map(move |target| self.latest(target, row_key, action))
+            .filter(move |&removed_at| issued_at_ms < removed_at)
+    }
+
     fn surviving(&self, grant: &Grant, accepted: &HashMap<&str, &Grant>) -> Vec<LiveRow> {
-        let ancestors = self.cancelled_ancestors(grant, accepted);
+        let ancestors = self.cancelled_ancestors(grant.payload().replaces(), accepted);
         let mut live = Vec::new();
         for (index, row) in grant.payload().rows().iter().enumerate() {
-            let subject = Target::Subject(&grant.subjects[index]);
             // Whoever removes a grant by its id means that very grant, whatever the clocks
             // say. A subject, or a grant that this one replaced, is taken away only from
             // grants that were given before the removal.
             let cancelled = |action: &str| {
                 self.latest(Target::Grant(grant.id()), row.row_key(), action)
                     .is_some()
-                    || ancestors
-                        .iter()
-                        .map(|id| Target::Grant(id))
-                        .chain([subject])
-                        .filter_map(|target| self.latest(target, row.row_key(), action))
-                        .any(|removed_at| grant.issued_at_ms() < removed_at)
+                    || self
+                        .removals_after(
+                            grant.issued_at_ms(),
+                            &ancestors,
+                            &grant.subjects[index],
+                            row.row_key(),
+                            action,
+                        )
+                        .next()
+                        .is_some()
             };
             let actions: Vec<usize> = row
                 .actions()
@@ -376,14 +439,14 @@ impl<'a> Cancels<'a> {
     /// The grants that this one replaced, directly or not, as far as a removal names them.
     fn cancelled_ancestors<'g>(
         &self,
-        grant: &'g Grant,
+        replaces: &'g [GrantId],
         accepted: &HashMap<&str, &'g Grant>,
     ) -> Vec<&'g str> {
         // A grant that never counted here hands nothing on, but its own removal still does.
         let mut seen = HashSet::new();
         let mut pending: Vec<&str> = Vec::new();
         if !self.grants.is_empty() {
-            pending.extend(grant.payload().replaces().iter().map(String::as_str));
+            pending.extend(replaces.iter().map(String::as_str));
         }
         while let Some(id) = pending.pop() {
             if seen.insert(id) {

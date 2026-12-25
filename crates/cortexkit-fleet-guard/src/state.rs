@@ -10,7 +10,7 @@ use sha2::{Digest, Sha256};
 
 use crate::{
     held::{Body, Grant, Held, SignedBy},
-    Answer, Refusal,
+    Answer, Env, Refusal,
 };
 
 /// The highest number that a stored [`State`] carries. A later version that has to remember
@@ -150,6 +150,16 @@ pub(crate) struct Entry {
 }
 
 impl Entry {
+    /// A removal or deny whose time has come and whose one container was already checked.
+    pub fn no_is_due(&self, env: &Env<'_>) -> bool {
+        self.phase == Phase::Unsettled(Wait::IssuedInFuture)
+            && self.held.is_no()
+            && self.held.counts_here(env)
+            && self.held.due_at_ms() <= env.now_ms
+            // Version 0.1.0 kept several containers here. Only keys can say which is good.
+            && self.arrivals.len() == 1
+    }
+
     /// Whether the record is proven and counted here at least once.
     pub fn accepted(&self) -> bool {
         matches!(

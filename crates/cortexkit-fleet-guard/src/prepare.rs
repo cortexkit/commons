@@ -8,6 +8,7 @@ use cortexkit_fleet_records::{
 };
 
 use crate::{
+    effect::draft_counts_from,
     guard::begin,
     held::{deny_computers, Held},
     state::{OwnRecord, Place},
@@ -72,6 +73,41 @@ pub struct Forbid {
 }
 
 impl<R: Rules> Guard<R> {
+    /// For each row in draft order, the moment (Unix milliseconds) from which removals that
+    /// count in a step now would leave all its actions intact. `None` if they take no action
+    /// from the row now, the row is invalid, or the draft doesn't apply to this computer.
+    ///
+    /// This stores nothing and works without keys or while paused. Use [`crate::InEffect::denied`]
+    /// separately: a deny doesn't end on its own.
+    pub fn counts_from(&self, state: &State, draft: &Draft, env: &Env<'_>) -> Vec<Option<u64>> {
+        if env.fleet().is_none() || !draft.computers.iter().any(|id| id == env.machine_id) {
+            return vec![None; draft.rows.len()];
+        }
+        let Ok(issued_at_ms) = i64::try_from(env.now_ms) else {
+            return vec![None; draft.rows.len()];
+        };
+        // The unsigned draft has no id. Use a placeholder only to validate each row.
+        const DRAFT_ID: &str = "00000000000000000000000000000000";
+        let payloads = draft.rows.iter().map(|row| {
+            if !row.groups.is_empty() {
+                return None;
+            }
+            grant_payload::<R>(
+                Draft {
+                    rows: vec![row.clone()],
+                    computers: draft.computers.clone(),
+                    replaces: draft.replaces.clone(),
+                    expires_at_ms: draft.expires_at_ms,
+                    decision: draft.decision,
+                },
+                DRAFT_ID.into(),
+                issued_at_ms,
+            )
+            .ok()
+        });
+        draft_counts_from(&self.rules, state, env, &draft.replaces, payloads)
+    }
+
     /// Builds the bytes for a card. Stores nothing: the grant exists once a device has signed
     /// it and it's delivered like any other.
     pub fn prepare(
@@ -84,28 +120,9 @@ impl<R: Rules> Guard<R> {
         if draft.rows.iter().any(|row| !row.groups.is_empty()) {
             return Err(Refusal::VocabularyUnknown);
         }
-        let invalid = |field: &str| Refusal::GrantInvalid {
-            field: field.into(),
-        };
-        let issued_at_ms = i64::try_from(env.now_ms).map_err(|_| invalid("issued_at_ms"))?;
+        let issued_at_ms = i64::try_from(env.now_ms).map_err(|_| grant_invalid("issued_at_ms"))?;
         let id = random_id(random);
-        let payload = GrantPayload::encode(
-            GrantInput {
-                grant_id: id.clone(),
-                issuer: R::ISSUER.into(),
-                decision: draft.decision,
-                rows: draft.rows,
-                computers: draft.computers,
-                expires_at_ms: draft
-                    .expires_at_ms
-                    .map(i64::try_from)
-                    .transpose()
-                    .map_err(|_| invalid("expires_at_ms"))?,
-                replaces: draft.replaces,
-            },
-            issued_at_ms,
-        )
-        .map_err(|refusal| invalid(&refusal.field))?;
+        let payload = grant_payload::<R>(draft, id.clone(), issued_at_ms)?;
         let record = Record::Grant(GrantRecord {
             id: id.clone(),
             fleet_id: fleet_id.into(),
@@ -116,7 +133,7 @@ impl<R: Rules> Guard<R> {
             deliver_until_ms: env.now_ms.saturating_add(DELIVERY_WINDOW_MS),
         })
         .canonical_bytes()
-        .map_err(|_| invalid("$"))?;
+        .map_err(|_| grant_invalid("$"))?;
         Ok(Prepared {
             id,
             digest: fingerprint(&record),
@@ -190,6 +207,36 @@ impl<R: Rules> Guard<R> {
         let mut next = begin(old, env);
         keep_own(&mut next, record, Some(payload))?;
         Ok(self.finish(old, next, None, id, env))
+    }
+}
+
+fn grant_payload<R: Rules>(
+    draft: Draft,
+    id: GrantId,
+    issued_at_ms: i64,
+) -> Result<GrantPayload, Refusal> {
+    GrantPayload::encode(
+        GrantInput {
+            grant_id: id,
+            issuer: R::ISSUER.into(),
+            decision: draft.decision,
+            rows: draft.rows,
+            computers: draft.computers,
+            expires_at_ms: draft
+                .expires_at_ms
+                .map(i64::try_from)
+                .transpose()
+                .map_err(|_| grant_invalid("expires_at_ms"))?,
+            replaces: draft.replaces,
+        },
+        issued_at_ms,
+    )
+    .map_err(|refusal| grant_invalid(&refusal.field))
+}
+
+fn grant_invalid(field: &str) -> Refusal {
+    Refusal::GrantInvalid {
+        field: field.into(),
     }
 }
 
