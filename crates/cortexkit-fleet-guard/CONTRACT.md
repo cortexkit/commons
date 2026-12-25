@@ -254,6 +254,8 @@ id. Unread denies are in it, too, and so are removals, denies and lifts whose si
 be checked yet: a module has acknowledged them, so a restored backup must not lose them unseen.
 Of such an unchecked record each container is in it, because any of them can turn out to be false.
 One that is good and waits for room (see "Limits") is unchecked in this sense as well.
+A record that is dated more than five minutes ahead comes into the mark when its time comes, not
+before.
 
 While there is no deny and no lift, and nothing unchecked of these three kinds, it's the same mark
 as in 0.2. A state that holds something unchecked was marked differently by 0.3.2 and older, so
