@@ -1,6 +1,9 @@
 use std::convert::Infallible;
 
-use base64::{engine::general_purpose::STANDARD, Engine as _};
+use base64::{
+    engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD},
+    Engine as _,
+};
 use cortexkit_fleet_records::{
     bucket_key, denies_in_force, encode_container, encode_list_container, fingerprint,
     list_signing_input,
@@ -1259,20 +1262,30 @@ fn fleet_encode_list_container_refuses_what_a_verifier_would() {
         encode(&record, &computer_signer(MACHINE), &digests),
         Err(Refusal::RecordInvalid)
     );
-    for other in [
-        Record::Revoke(revoke()),
-        Record::Setting(setting(b"[]")),
-        Record::Result(answer()),
-        Record::Deny(deny(b"[]")),
-        Record::DenyLift(lift(&deny(b"[]"))),
+    for (other, allowed) in [
+        (Record::Setting(setting(b"[]")), true),
+        (Record::DenyLift(lift(&deny(b"[]"))), true),
+        (Record::Revoke(revoke()), false),
+        (Record::Deny(deny(b"[]")), false),
+        (Record::Result(answer()), false),
     ] {
         let mut digests = vec![other.canonical_digest().unwrap(), own.clone()];
         digests.sort();
-        assert_eq!(
-            encode(&other, &signer, &digests),
-            Err(Refusal::RecordInvalid)
-        );
+        let encoded = encode(&other, &signer, &digests);
+        if allowed {
+            let container: Value = serde_json::from_slice(&encoded.unwrap()).unwrap();
+            assert_eq!(container["digests"], json!(digests));
+        } else {
+            assert_eq!(encoded, Err(Refusal::RecordInvalid), "{:?}", other.kind());
+        }
     }
+    let no_payload = Record::DenyLift(lift(&deny(b"[]")));
+    let mut lift_digests = vec![no_payload.canonical_digest().unwrap(), own];
+    lift_digests.sort();
+    assert_eq!(
+        encode_list_container(&no_payload, &signer, &lift_digests, &[], Some(b"[]")),
+        Err(Refusal::RecordInvalid)
+    );
     assert_eq!(
         encode(&record, &signer, &["0".repeat(64), "f".repeat(64)]),
         Err(Refusal::SignatureInvalid),
@@ -1286,6 +1299,171 @@ fn fleet_encode_list_container_refuses_what_a_verifier_would() {
             encode_list_container(&record, &signer, &digests, signature, Some(payload)),
             Err(Refusal::RecordInvalid)
         );
+    }
+}
+
+/// A container with a list for any record and signer, also those that
+/// `encode_list_container` refuses.
+fn listed_container(
+    record: &Record,
+    signer: &Signer,
+    digests: &[String],
+    signature: &[u8],
+    payload: Option<&[u8]>,
+) -> Vec<u8> {
+    let payload = payload.map_or(String::new(), |bytes| {
+        format!(r#","payload":"{}""#, URL_SAFE_NO_PAD.encode(bytes))
+    });
+    format!(
+        r#"{{"record":{},"signer":{},"signature":"{}","digests":{}{payload}}}"#,
+        String::from_utf8(record.canonical_bytes().unwrap()).unwrap(),
+        serde_json::to_string(signer).unwrap(),
+        URL_SAFE_NO_PAD.encode(signature),
+        json!(digests),
+    )
+    .into_bytes()
+}
+
+/// The verdict on a record beside a list with a good signature of a known device. The
+/// list holds the digests of `listed`.
+fn verify_in_list(
+    record: &Record,
+    payload: Option<&[u8]>,
+    listed: &[&Record],
+) -> Result<Vec<String>, Refusal> {
+    let (key, public, id, _) = p256_fixture(b"[]");
+    let book = DeviceBook {
+        registered_as: &id,
+        public_key: &public,
+        registration: 0,
+        removed_after: None,
+    };
+    let signer = device_signer(&id);
+    let mut digests: Vec<_> = listed
+        .iter()
+        .map(|record| record.canonical_digest().unwrap())
+        .collect();
+    digests.sort();
+    let signature: P256Signature = key.sign(&list_signing_input(&digests, &signer).unwrap());
+    let signature = signature.to_der();
+    let container = listed_container(record, &signer, &digests, signature.as_bytes(), payload);
+    let verified = verify(&container, &context(&book, &[record.kind()]))?;
+    assert_eq!(verified.record, *record);
+    assert_eq!(verified.payload.as_deref(), payload);
+    assert_eq!(verified.digests.as_ref(), Some(&digests));
+    Ok(digests)
+}
+
+#[test]
+fn fleet_verify_accepts_a_setting_signed_in_a_list() {
+    let first = Record::Setting(setting(b"[]"));
+    let second = Record::Setting(Setting {
+        id: ID2.into(),
+        ..setting(b"{}")
+    });
+    let listed = [&first, &second];
+    let digests = verify_in_list(&first, Some(b"[]"), &listed).unwrap();
+    assert_eq!(verify_in_list(&second, Some(b"{}"), &listed), Ok(digests));
+    // Its value is still needed.
+    assert_eq!(
+        verify_in_list(&first, None, &listed),
+        Err(Refusal::PayloadMissing)
+    );
+}
+
+#[test]
+fn fleet_verify_accepts_a_lift_signed_in_a_list() {
+    let first = Record::DenyLift(lift(&deny(b"[]")));
+    let second = Record::DenyLift(lift(&deny(b"{}")));
+    let listed = [&first, &second];
+    let digests = verify_in_list(&first, None, &listed).unwrap();
+    assert_eq!(verify_in_list(&second, None, &listed), Ok(digests));
+}
+
+#[test]
+fn fleet_verify_accepts_each_record_of_a_mixed_list() {
+    let grant = Record::Grant(Grant {
+        payload_digest: fingerprint(b"[]"),
+        ..grant()
+    });
+    let setting = Record::Setting(setting(b"[]"));
+    let lift = Record::DenyLift(lift(&deny(b"[]")));
+    let listed = [&grant, &setting, &lift];
+    for (record, payload) in [
+        (&grant, Some(&b"[]"[..])),
+        (&setting, Some(b"[]")),
+        (&lift, None),
+    ] {
+        let digests = verify_in_list(record, payload, &listed).unwrap();
+        assert_eq!(digests.len(), 3);
+    }
+}
+
+#[test]
+fn fleet_verify_refuses_a_deny_signed_in_a_list() {
+    let record = Record::Deny(deny(b"[]"));
+    let other = Record::DenyLift(lift(&deny(b"[]")));
+    assert_eq!(
+        verify_in_list(&record, Some(b"[]"), &[&record, &other]),
+        Err(Refusal::RecordInvalid)
+    );
+}
+
+#[test]
+fn fleet_verify_refuses_a_revoke_signed_in_a_list() {
+    let record = Record::Revoke(revoke());
+    let other = Record::DenyLift(lift(&deny(b"[]")));
+    assert_eq!(
+        verify_in_list(&record, None, &[&record, &other]),
+        Err(Refusal::RecordInvalid)
+    );
+}
+
+#[test]
+fn fleet_verify_looks_for_the_digest_of_a_setting_and_a_lift_in_the_list() {
+    let others = [
+        &Record::Grant(grant()),
+        &Record::DenyLift(lift(&deny(b"{}"))),
+    ];
+    for (record, payload) in [
+        (Record::Setting(setting(b"[]")), Some(&b"[]"[..])),
+        (Record::DenyLift(lift(&deny(b"[]"))), None),
+    ] {
+        assert_eq!(
+            verify_in_list(&record, payload, &others),
+            Err(Refusal::SignatureInvalid),
+            "{:?}",
+            record.kind()
+        );
+    }
+}
+
+#[test]
+fn fleet_verify_refuses_a_computer_beside_a_list_on_a_setting_and_a_lift() {
+    let key = SigningKey::from_bytes(&[0x5a; 32]);
+    let keys = Book(key.verifying_key().to_bytes());
+    let signer = computer_signer(MACHINE);
+    for (record, payload) in [
+        (Record::Setting(setting(b"[]")), Some(&b"[]"[..])),
+        (Record::DenyLift(lift(&deny(b"[]"))), None),
+    ] {
+        let mut digests = [record.canonical_digest().unwrap(), "f".repeat(64)];
+        digests.sort();
+        let list_text = serde_jcs::to_vec(
+            &json!({"digests": digests, "kind": "signature-list/v1", "signer": signer}),
+        )
+        .unwrap();
+        // Neither text that a computer could sign makes the list count.
+        for text in [list_text, signing_input(&record, &signer)] {
+            let signature = key.sign(&text).to_bytes();
+            let container = listed_container(&record, &signer, &digests, &signature, payload);
+            assert_eq!(
+                verify(&container, &context(&keys, &[record.kind()])),
+                Err(Refusal::RecordInvalid),
+                "{:?}",
+                record.kind()
+            );
+        }
     }
 }
 

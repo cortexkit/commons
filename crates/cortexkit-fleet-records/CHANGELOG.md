@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.2.7
+
+- **One device signature can also cover settings and lifts.** Before, a list of digests
+  counted beside a grant only, so a person who confirmed several settings, or took back
+  several denies, had to check once for each. One list may mix grants, settings and
+  lifts. `encode_list_container` builds the containers, and `verify` reports the list in
+  `Verified::digests`.
+- Everything else stays: 2 to 64 digests, only a device signs a list, and a list on a
+  revoke, a deny or a result is `record_invalid`. `verify_tapped` still accepts only a
+  grant with a signature of its own.
+- Earlier versions refuse a list on a setting or a lift as `record_invalid`. Update
+  everything that verifies the kind before anything signs such a list.
+- `list-vectors.json` holds the new cases. Three cases verify now and have new names:
+  `list_on_setting_p256` and `list_on_setting_rsa` are `setting_in_list_p256` and
+  `setting_in_list_rsa`, and `lift_with_digests` in `deny-vectors.json` is
+  `lift_in_list`. All other cases are unchanged.
+
 ## 0.2.6
 
 - **A revoke and a deny may be dated up to 48 hours ahead.** Before, it was five

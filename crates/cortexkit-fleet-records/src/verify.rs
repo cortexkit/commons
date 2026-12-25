@@ -164,6 +164,13 @@ fn present_digests<'de, D: serde::Deserializer<'de>>(
     Vec::deserialize(d).map(Some)
 }
 
+/// Whether a signature over a list of digests may stand beside a record of this kind.
+///
+/// Each revoke, deny and result needs a signature of its own.
+const fn may_have_list(kind: Kind) -> bool {
+    matches!(kind, Kind::Grant | Kind::Setting | Kind::DenyLift)
+}
+
 /// The shape rules for a signed list, apart from the kind of the record beside it.
 fn valid_list(digests: &[String], signer: &Signer) -> bool {
     matches!(signer, Signer::Device { .. })
@@ -213,7 +220,7 @@ impl<'a> Decoded<'a> {
         let record = Record::decode(bytes)?;
         if (signer.is_none() != matches!(record, Record::Result(_)))
             || (payload.is_some() && !record.has_payload())
-            || (digests.is_some() && !matches!(record, Record::Grant(_)))
+            || (digests.is_some() && !may_have_list(record.kind()))
         {
             return Err(Refusal::RecordInvalid);
         }
@@ -258,9 +265,11 @@ pub(crate) fn signing_envelope(canonical_record: &[u8], signer: &Signer) -> Vec<
     .expect("signing envelopes are JSON-serializable")
 }
 
-/// Builds the RFC 8785 text for one device signature over 2 to 32 digests.
+/// Builds the RFC 8785 text for one device signature over 2 to
+/// [`MAX_DIGESTS`] digests.
 ///
-/// Take each grant's digest from [`Record::canonical_digest`]. A digest may also
+/// Take the digest of each grant, setting and lift from [`Record::canonical_digest`];
+/// one list may mix the three kinds. A digest may also
 /// belong to another canonical JSON document that the same card approves. The
 /// digests can come in any order: the text holds them in ascending order, as do
 /// the containers. Refuses a digest that occurs twice, an entry that isn't 64
@@ -316,13 +325,13 @@ pub fn encode_container(
     )
 }
 
-/// Packages one grant of a list that a device signed once.
+/// Packages one grant, setting or lift of a list that a device signed once.
 ///
 /// `digests` is the signed list in ascending order. Refuses a list that breaks the
-/// shape rules or stands beside another kind than a grant as
-/// [`Refusal::RecordInvalid`], and one without this record's own digest as
-/// [`Refusal::SignatureInvalid`], the codes that [`verify`] would give. Does not
-/// verify the signature.
+/// shape rules or stands beside a revoke, a deny or a result, and a payload beside a
+/// lift, as [`Refusal::RecordInvalid`]. Refuses a list without this record's own digest
+/// as [`Refusal::SignatureInvalid`]. These are the codes that [`verify`] would give.
+/// Does not verify the signature.
 pub fn encode_list_container(
     record: &Record,
     signer: &Signer,
@@ -330,9 +339,10 @@ pub fn encode_list_container(
     signature: &[u8],
     payload: Option<&[u8]>,
 ) -> Result<Vec<u8>, Refusal> {
-    if !matches!(record, Record::Grant(_))
+    if !may_have_list(record.kind())
         || !valid_list(digests, signer)
         || payload.is_some_and(|bytes| bytes.len() > MAX_PAYLOAD)
+        || (payload.is_some() && !record.has_payload())
     {
         return Err(Refusal::RecordInvalid);
     }
@@ -378,7 +388,7 @@ pub(crate) fn wrap(
 /// Verifies that a device signed a list which holds `digest`.
 ///
 /// For a reader of another canonical JSON document that a card approved together
-/// with grants; grants in their containers go to [`verify`]. `digest` is the
+/// with fleet records; those go to [`verify`] in their containers. `digest` is the
 /// lowercase SHA-256 hex that the caller computed from its document's exact bytes,
 /// and `public_key` the key registered for the device, not one that came with the
 /// document. Take it from [`KeyBook::device`]: a list is signed with the check of the
@@ -472,7 +482,7 @@ pub fn verify(container: &[u8], context: &Context<'_>) -> Result<Verified, Refus
 ///
 /// Makes the checks of [`verify`] in the same order, with two differences. The key comes
 /// from [`KeyBook::tap_device`] alone. And only a grant with a signature of its own
-/// counts: another kind, a grant signed in a list and a computer as the signer are
+/// counts: another kind, anything signed in a list and a computer as the signer are
 /// [`Refusal::SignerFormRefused`], whether or not the key is known.
 ///
 /// Call this only after [`verify`] refused the container as [`Refusal::SignerUnknown`].

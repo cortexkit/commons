@@ -7,7 +7,8 @@ with Python `cryptography` and its OpenSSL backend.
 
 `vectors.json` holds the cases for signatures over one record and for the
 evaluators; it hasn't changed since crate 0.2.0. `list-vectors.json` holds the
-cases for one signature over several digests, which crate 0.2.2 added.
+cases for one signature over several digests, which crate 0.2.2 added; the cases with
+a setting or a lift came with 0.2.7.
 `deny-vectors.json` holds the cases for denies and their lifts, which crate 0.2.3
 added. `tap-vectors.json` holds the cases for keys that sign after a tap, without
 checking the person, which crate 0.2.4 added. `ahead-vectors.json` holds the cases for
@@ -56,24 +57,28 @@ property names whose RFC 8785 UTF-16 order differs from UTF-8 order.
 
 ## One signature over a list of digests
 
-A device can sign 2 to 64 digests at once. Each grant still has a container of
-its own, with the whole list in the member `digests`. `list-vectors.json` has
+A device can sign 2 to 64 digests at once. Each grant, setting and lift still has a
+container of its own, with the whole list in the member `digests`. `list-vectors.json` has
 the same document root as `vectors.json` (`fleet_id`, `machine_id`, `now_ms`,
 `registered_at_ms`, `keys`, `result_binding`) and three lists of cases. Names end in `_p256` or
 `_rsa` for the device key that signed.
 
-- `lists`: valid signed lists: two grants, 32 grants, 64 grants, and one grant beside a
-  document that isn't a fleet record. `signing_input` is the exact signed
+- `lists`: valid signed lists: two grants, 32 grants, 64 grants, one grant beside a
+  document that isn't a fleet record, two settings, two lifts, and a grant, a setting and
+  a lift in one list. `signing_input` is the exact signed
   text, `digests` the ascending list in it, and `signature` the one signature.
-  Each entry of `grants` has its own `container`, which must verify without
-  the others and yield `canonical_record`, `canonical_payload` and `bucket_key`.
+  `grants`, `settings` and `lifts` hold the records by kind; a list without `settings` or
+  `lifts` has none of them. Each entry has its own `container`, which must verify without
+  the others and yield `canonical_record`, `canonical_payload` and `bucket_key`. A lift
+  has no payload and so no `canonical_payload`.
   `digest` is the SHA-256 of `canonical_record`. An entry of `documents` has a
   `canonical_document` and its `digest`; no container exists for it here.
 - `wire`: containers with the same members and context overrides as `wire` in
   `vectors.json`. For a case with `pad_to_bytes`, append ASCII spaces to
   `container` until it has that many bytes, then pass it to the verifier. This
   tests the size limit of 109,910 bytes and one byte more. The verified cases
-  include `digests`.
+  include `digests`. `setting_in_list_*` holds a setting signed together with a grant, and
+  `setting_in_list_of_64_*` one of 64 settings that were signed together.
 - `verify_list`: inputs for the check of a document that isn't a fleet
   record: is `digest` in `digests`, does `public_key` have the signer's
   fingerprint, and did it make `signature` over the list's text? The device's
@@ -86,10 +91,10 @@ What the refused cases ask of a verifier:
 | `list_null`, `list_empty`, `list_one_digest`, `list_65_digests` | `record_invalid` | The member is a list of 2 to 64 entries whenever it is present. Don't treat `null` or an empty list as an absent member. |
 | `list_not_ascending`, `list_digest_twice` | `record_invalid` | Each entry is greater than the one before it, compared as bytes. Don't sort a received list. |
 | `list_uppercase_digest`, `list_short_digest`, `list_digest_not_hex` | `record_invalid` | Each entry is exactly 64 lowercase hex characters. |
-| `list_on_revoke`, `list_on_setting`, `list_on_result` | `record_invalid` | Only a grant can have a list. Use the result verifier for the result. |
-| `list_beside_computer_signer` | `record_invalid` | Only a device signs a list. |
+| `list_on_revoke`, `list_on_result` | `record_invalid` | Only a grant, a setting and a lift can have a list; `deny-vectors.json` has the case for a deny. Use the result verifier for the result. |
+| `list_beside_computer_signer`, `setting_list_beside_computer_signer`, `lift_list_beside_computer_signer` | `record_invalid` | Only a device signs a list. |
 | `container_one_byte_too_large` | `record_invalid` | The size limit, checked before parsing. |
-| `list_without_own_digest`, `document_not_in_list` | `signature_invalid` | The digest that you computed yourself is in the list. The signature over the list is valid. |
+| `list_without_own_digest`, `setting_not_in_its_list`, `lift_not_in_its_list`, `document_not_in_list` | `signature_invalid` | The digest that you computed yourself is in the list. The signature over the list is valid. |
 | `signature_over_another_list` | `signature_invalid` | The signed text is built from the list in the container. |
 | `list_signature_without_list`, `single_signature_with_list` | `signature_invalid` | With `digests`, only the text of kind `signature-list/v1` counts; without it, only `fleet-signature/v1`. |
 | `key_of_another_device` | `signature_invalid` | The key's SHA-256 is the signer's fingerprint. |
@@ -100,6 +105,10 @@ as it stands and holds the record's own digest. Beside `null` and an empty list
 stands a valid signature over the single record. A verifier that misses one of
 these rules therefore accepts the case. Names with `_precedes_` break two rules,
 and the first one named decides the refusal.
+
+Until crate 0.2.6 only a grant could have a list. So the cases `list_on_setting_p256` and
+`list_on_setting_rsa` have another verdict since 0.2.7, and the names
+`setting_in_list_p256` and `setting_in_list_rsa`. Their containers are the same.
 
 ## Denies and lifts
 
@@ -125,7 +134,8 @@ verifier:
 | `lift_no_entries`, `lift_65_entries`, `lift_64_entries` | `record_invalid`, the last `verified` | A lift names 1 to 64 denies. |
 | `lift_entries_not_ascending`, `lift_entry_twice`, `lift_deny_id_twice_with_two_digests` | `record_invalid` | Each `deny_id` is greater than the one before it. Don't sort a received list. |
 | `payload_on_lift`, `deny_payload_missing` | `record_invalid`, `payload_missing` | A deny needs its payload, a lift has none. |
-| `*_with_digests`, `*_list_signature_without_list` | `record_invalid`, `signature_invalid` | A signature over a list of digests counts for grants alone. |
+| `deny_with_digests`, `lift_in_list` | `record_invalid`, `verified` | A signature over a list of digests counts for a lift and never for a deny. The verified case includes `digests`. |
+| `*_list_signature_without_list` | `signature_invalid` | Without `digests`, only the text of kind `fleet-signature/v1` counts. |
 | `*_first_delivered_a_year_later` | `verified` | Neither kind has a delivery deadline. |
 | `deny_device_*` | `verified` for every known device | A deny goes on like a revoke. |
 | `lift_device_*` | `signer_unknown` for an unpaired device at or after its removal | A lift signed before the removal goes on, and so does one from a device that was paired again. |
@@ -135,6 +145,9 @@ In `in_force`, the names say what is special about a lift: its date (`lift_at_*`
 `lift_dated_*`, `early_lift_*`), or its id and digest (`lift_of_another_*`). In
 `two_records_with_one_id_*`, two different denies share an id. The id stays in
 force until both of them are lifted.
+
+Until crate 0.2.6 a lift couldn't have a list. So the case `lift_with_digests` has another
+verdict since 0.2.7, and the name `lift_in_list`. Its container is the same.
 
 ## Grants signed by a tap
 

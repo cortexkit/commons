@@ -121,6 +121,8 @@ struct WireCase {
     signing_input: Option<String>,
     bucket_key: Option<String>,
     signer: Option<Signer>,
+    /// The signed list, for a verified case that has one.
+    digests: Option<Vec<String>>,
 }
 
 /// Cases for one device signature over a list of digests.
@@ -145,15 +147,19 @@ struct SignedList {
     digests: Vec<String>,
     signing_input: String,
     signature: String,
-    grants: Vec<ListedGrant>,
+    grants: Vec<ListedRecord>,
+    #[serde(default)]
+    settings: Vec<ListedRecord>,
+    #[serde(default)]
+    lifts: Vec<ListedRecord>,
     documents: Vec<ListedDocument>,
 }
 
 #[derive(Deserialize)]
-struct ListedGrant {
+struct ListedRecord {
     digest: String,
     canonical_record: String,
-    canonical_payload: String,
+    canonical_payload: Option<String>,
     bucket_key: String,
     container: String,
 }
@@ -169,7 +175,6 @@ struct ListWireCase {
     #[serde(flatten)]
     case: WireCase,
     pad_to_bytes: Option<usize>,
-    digests: Option<Vec<String>>,
 }
 
 #[derive(Deserialize)]
@@ -303,7 +308,7 @@ fn check_wire_cases(data: &WireFixtures) -> (BTreeSet<&'static str>, Vec<Kind>) 
                 },
             )
             .map(|record| {
-                assert_eq!(record.digests, None, "{}", case.name);
+                assert_eq!(record.digests, case.digests, "{}", case.name);
                 (record.record, record.payload, Some(record.signer))
             })
         };
@@ -323,9 +328,10 @@ fn check_wire_cases(data: &WireFixtures) -> (BTreeSet<&'static str>, Vec<Kind>) 
                     case.name
                 );
                 assert_eq!(signer, case.signer, "{}", case.name);
-                let input = match signer {
-                    Some(signer) => signing_input(&record, &signer),
-                    None => record.canonical_bytes().unwrap(),
+                let input = match (signer, &case.digests) {
+                    (Some(signer), Some(digests)) => list_signing_input(digests, &signer).unwrap(),
+                    (Some(signer), None) => signing_input(&record, &signer),
+                    (None, _) => record.canonical_bytes().unwrap(),
                 };
                 assert_eq!(
                     input,
@@ -555,7 +561,7 @@ fn list_fixtures() -> ListFixtures {
 }
 
 #[test]
-fn fleet_list_vectors_verify_each_grant_by_itself() {
+fn fleet_list_vectors_verify_each_record_by_itself() {
     let data = list_fixtures();
     let keys = Book {
         keys: &data.keys,
@@ -580,11 +586,14 @@ fn fleet_list_vectors_verify_each_grant_by_itself() {
             );
         }
         let mut found = Vec::new();
-        for grant in &list.grants {
+        let grants = list.grants.iter().map(|record| (Kind::Grant, record));
+        let settings = list.settings.iter().map(|record| (Kind::Setting, record));
+        let lifts = list.lifts.iter().map(|record| (Kind::DenyLift, record));
+        for (kind, listed) in grants.chain(settings).chain(lifts) {
             let verified = verify(
-                grant.container.as_bytes(),
+                listed.container.as_bytes(),
                 &Context {
-                    expected_kinds: &[Kind::Grant],
+                    expected_kinds: &[kind],
                     fleet_id: &data.fleet_id,
                     machine_id: &data.machine_id,
                     now_ms: data.now_ms,
@@ -593,27 +602,27 @@ fn fleet_list_vectors_verify_each_grant_by_itself() {
                 },
             )
             .unwrap_or_else(|refusal| panic!("{name}: {refusal}"));
-            let payload = grant.canonical_payload.as_bytes();
+            let payload = listed.canonical_payload.as_ref().map(String::as_bytes);
             assert_eq!(
                 verified.record.canonical_bytes().unwrap(),
-                grant.canonical_record.as_bytes()
+                listed.canonical_record.as_bytes()
             );
-            assert_eq!(verified.record.canonical_digest().unwrap(), grant.digest);
-            assert_eq!(verified.payload.as_deref(), Some(payload));
+            assert_eq!(verified.record.canonical_digest().unwrap(), listed.digest);
+            assert_eq!(verified.payload.as_deref(), payload);
             assert_eq!(verified.signer, list.signer);
             assert_eq!(verified.digests.as_ref(), Some(&list.digests), "{name}");
-            assert_eq!(bucket_key(&verified.record).unwrap(), grant.bucket_key);
+            assert_eq!(bucket_key(&verified.record).unwrap(), listed.bucket_key);
             let encoded = encode_list_container(
                 &verified.record,
                 &list.signer,
                 &list.digests,
                 &signature,
-                Some(payload),
+                payload,
             )
             .unwrap();
             let json = |bytes: &[u8]| serde_json::from_slice::<serde_json::Value>(bytes).unwrap();
-            assert_eq!(json(&encoded), json(grant.container.as_bytes()), "{name}");
-            found.push(grant.digest.clone());
+            assert_eq!(json(&encoded), json(listed.container.as_bytes()), "{name}");
+            found.push(listed.digest.clone());
         }
         for document in &list.documents {
             assert_eq!(
@@ -624,19 +633,33 @@ fn fleet_list_vectors_verify_each_grant_by_itself() {
         }
         found.sort();
         assert_eq!(found, list.digests, "{name}");
-        shapes.push((name.as_str(), list.grants.len(), list.documents.len()));
+        shapes.push((
+            name.as_str(),
+            [
+                list.grants.len(),
+                list.settings.len(),
+                list.lifts.len(),
+                list.documents.len(),
+            ],
+        ));
     }
     assert_eq!(
         shapes,
         [
-            ("two_grants_p256", 2, 0),
-            ("32_grants_p256", 32, 0),
-            ("64_grants_p256", 64, 0),
-            ("grant_and_document_p256", 1, 1),
-            ("two_grants_rsa", 2, 0),
-            ("32_grants_rsa", 32, 0),
-            ("64_grants_rsa", 64, 0),
-            ("grant_and_document_rsa", 1, 1),
+            ("two_grants_p256", [2, 0, 0, 0]),
+            ("32_grants_p256", [32, 0, 0, 0]),
+            ("64_grants_p256", [64, 0, 0, 0]),
+            ("grant_and_document_p256", [1, 0, 0, 1]),
+            ("two_grants_rsa", [2, 0, 0, 0]),
+            ("32_grants_rsa", [32, 0, 0, 0]),
+            ("64_grants_rsa", [64, 0, 0, 0]),
+            ("grant_and_document_rsa", [1, 0, 0, 1]),
+            ("two_settings_p256", [0, 2, 0, 0]),
+            ("two_lifts_p256", [0, 0, 2, 0]),
+            ("grant_setting_and_lift_p256", [1, 1, 1, 0]),
+            ("two_settings_rsa", [0, 2, 0, 0]),
+            ("two_lifts_rsa", [0, 0, 2, 0]),
+            ("grant_setting_and_lift_rsa", [1, 1, 1, 0]),
         ]
     );
 }
@@ -645,12 +668,7 @@ fn fleet_list_vectors_verify_each_grant_by_itself() {
 fn fleet_list_vectors_wire_cases() {
     let data = list_fixtures();
     let mut names = BTreeSet::new();
-    for ListWireCase {
-        case,
-        pad_to_bytes,
-        digests,
-    } in &data.wire
-    {
+    for ListWireCase { case, pad_to_bytes } in &data.wire {
         let name = &case.name;
         assert!(names.insert(name), "duplicate fixture: {name}");
         let config = &case.context;
@@ -698,8 +716,29 @@ fn fleet_list_vectors_wire_cases() {
         match checked {
             Ok(verified) => {
                 assert_eq!(case.expected, "verified", "{name}");
-                assert_eq!(&verified.digests, digests, "{name}");
+                let digests = case.digests.as_ref().unwrap();
+                assert_eq!(verified.digests.as_ref(), Some(digests), "{name}");
+                assert_eq!(
+                    list_signing_input(digests, &verified.signer).unwrap(),
+                    case.signing_input.as_ref().unwrap().as_bytes(),
+                    "{name}"
+                );
                 assert_eq!(Some(verified.signer), case.signer, "{name}");
+                assert_eq!(
+                    verified.record.canonical_bytes().unwrap(),
+                    case.canonical_record.as_ref().unwrap().as_bytes(),
+                    "{name}"
+                );
+                assert_eq!(
+                    verified.payload.as_deref(),
+                    case.canonical_payload.as_ref().map(String::as_bytes),
+                    "{name}"
+                );
+                assert_eq!(
+                    bucket_key(&verified.record).unwrap(),
+                    *case.bucket_key.as_ref().unwrap(),
+                    "{name}"
+                );
             }
             Err(refusal) => assert_eq!(refusal.code(), case.expected, "{name}"),
         }

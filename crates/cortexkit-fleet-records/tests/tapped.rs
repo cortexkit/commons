@@ -62,13 +62,13 @@ impl Device {
         encode_container(record, &signer, &signature, payload).unwrap()
     }
 
-    /// Signs the grant in a list with one other digest.
-    fn list_container(&self, record: &Record) -> Vec<u8> {
+    /// Signs the record in a list with one other digest.
+    fn list_container(&self, record: &Record, payload: Option<&[u8]>) -> Vec<u8> {
         let signer = self.signer();
         let mut digests = [record.canonical_digest().unwrap(), "f".repeat(64)];
         digests.sort();
         let signature = self.sign(&list_signing_input(&digests, &signer).unwrap());
-        encode_list_container(record, &signer, &digests, &signature, Some(PAYLOAD)).unwrap()
+        encode_list_container(record, &signer, &digests, &signature, payload).unwrap()
     }
 
     fn known(&self, registered_at_ms: u64, removed_after: Option<u64>) -> DeviceKey {
@@ -292,11 +292,11 @@ fn only_a_grant_with_its_own_signature_counts_after_a_tap() {
     }
     let record = Record::Grant(grant());
     assert_eq!(
-        verdicts(&tap().list_container(&record), &book),
+        verdicts(&tap().list_container(&record, Some(PAYLOAD)), &book),
         ["signer_unknown", "signer_form_refused"]
     );
     assert_eq!(
-        verdicts(&first().list_container(&record), &book),
+        verdicts(&first().list_container(&record, Some(PAYLOAD)), &book),
         ["verified", "signer_form_refused"]
     );
 
@@ -317,6 +317,37 @@ fn only_a_grant_with_its_own_signature_counts_after_a_tap() {
             record.kind()
         );
     }
+}
+
+#[test]
+fn a_tap_never_counts_on_a_setting_or_a_lift() {
+    let book = book();
+    let records = other_kinds()
+        .into_iter()
+        .filter(|(record, _)| matches!(record.kind(), Kind::Setting | Kind::DenyLift));
+    let mut checked = 0;
+    for (record, payload) in records {
+        let kind = record.kind();
+        // Each signature is good, and the key is in the second list.
+        for container in [
+            tap().container(&record, payload),
+            tap().list_container(&record, payload),
+        ] {
+            assert_eq!(
+                verdicts(&container, &book),
+                ["signer_unknown", "signer_form_refused"],
+                "{kind:?}"
+            );
+        }
+        // The same list is fine when it was signed with the first key.
+        assert_eq!(
+            verdicts(&first().list_container(&record, payload), &book),
+            ["verified", "signer_form_refused"],
+            "{kind:?}"
+        );
+        checked += 1;
+    }
+    assert_eq!(checked, 2);
 }
 
 #[test]
@@ -509,7 +540,10 @@ fn a_book_without_the_second_list_knows_no_tap() {
         ["signer_unknown", "signer_unknown"]
     );
     assert_eq!(
-        code(verify(&first().list_container(&record), &context(&book))),
+        code(verify(
+            &first().list_container(&record, Some(PAYLOAD)),
+            &context(&book)
+        )),
         "verified"
     );
     for (record, payload) in other_kinds() {

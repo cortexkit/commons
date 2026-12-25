@@ -19,19 +19,19 @@ an outer `signer`. Sign the `fleet-signature/v1` envelope returned by
 Ed25519 callback to `Revoke::sign_with`. Results still sign the canonical
 result directly via `result::sign`. The signing key stays in the vault.
 
-When a person approves several grants at once, the device can sign them once.
-Take each grant's digest with `Record::canonical_digest`, sort the 2 to 32
+When a person approves several grants, settings or lifts at once, the device can sign
+them once. Take each record's digest with `Record::canonical_digest`, sort the 2 to 64
 digests, sign the text from `list_signing_input(&digests, &signer)`, and package
-every grant by itself with `encode_list_container`. `verify` accepts both forms
+every record by itself with `encode_list_container`. `verify` accepts both forms
 and reports the list in `Verified::digests`. A list may also hold the digest of
 another document that the same card approves; its reader checks it with
 `verify_list`, and checks itself that the device may still approve.
 `MAX_CONTAINER_BYTES` is the size limit for any container.
 
 A deny forbids something until a device signs its lift. Sign both with
-`signing_input` and package them with `encode_container`; a computer may sign a
-deny but never a lift, and `verify` enforces that. Pass the verified denies and
-lifts to `denies_in_force`. A deny in force wins over every grant and over the
+`signing_input` and package them with `encode_container`, or sign several lifts at once
+as above; a computer may sign a deny but never a lift, and `verify` enforces that. Pass
+the verified denies and lifts to `denies_in_force`. A deny in force wins over every grant and over the
 guard's local allows, so check it before `effective`.
 
 A device can have a second key that signs after a tap, without asking for the

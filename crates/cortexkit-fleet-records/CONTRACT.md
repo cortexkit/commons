@@ -1,6 +1,6 @@
 # Fleet records v1
 
-This contract describes `cortexkit-fleet-records` 0.2.6. Its permission
+This contract describes `cortexkit-fleet-records` 0.2.7. Its permission
 record containers and signatures are incompatible with 0.1.0. Versions before
 0.2.2 refuse a container with `digests` as `record_invalid`. Versions before
 0.2.3 refuse a canonical `fleet-deny/v1` or `fleet-deny-lift/v1` record as
@@ -10,6 +10,8 @@ record containers and signatures are incompatible with 0.1.0. Versions before
 of these kinds or a result with either of these reasons. Versions before 0.2.6 refuse a
 revoke or a deny that is dated more than five minutes ahead as `issued_in_future` until
 its time comes. That goes away by itself, so the order of the updates doesn't matter.
+Versions before 0.2.7 refuse `digests` on a setting or a lift as `record_invalid`; see
+"One signature for a whole card" for who has to be updated first.
 
 Fleet records carry signed permission decisions and settings across machines.
 A grant allows, a revoke takes a grant back, a deny forbids until a lift ends it.
@@ -153,32 +155,41 @@ either signing input.
 ### One signature for a whole card
 
 A person who approves a card with several permissions checks once, and the
-device signs once. For 2 to 64 grants, sign the RFC 8785 bytes of
+device signs once. The same holds for a card with several settings to confirm, or
+several denies to lift. For 2 to 64 grants, settings and lifts, in any mix, sign the
+RFC 8785 bytes of
 `{"digests":["<sha256>",…],"kind":"signature-list/v1","signer":<signer object>}`.
 `list_signing_input(digests, signer)` sorts the digests, refuses a double and
 builds this text.
 `digests` holds the same digest of each record as above, in strictly
-ascending order, so one set of grants has exactly one text. The signer is a
+ascending order, so one set of records has exactly one text. The signer is a
 device.
 
-Each grant still travels in a container of its own, which carries the whole
-list as `digests` beside that one signature. So each can be verified,
+Each grant, setting and lift still travels in a container of its own, which carries
+the whole list as `digests` beside that one signature. So each can be verified,
 stored, sent to another computer and removed without the others. Nothing in the
 signature says which computers or times count: that stands in each record, and
-its digest covers it. `encode_list_container` builds such a container.
+its digest covers it. `encode_list_container` builds such a container. All other
+rules of a kind stay as they are: a setting still needs its value beside it, and a
+lift has no payload.
 
 The number 64 is `MAX_DIGESTS`. Take it from the library, and tell the person
 before you ask when there are more. A computer whose library is older than 0.2.5
 refuses a list of more than 32, so nobody signs a longer one before every
 computer that verifies has the newer library.
 
+A library older than 0.2.7 refuses a list on a setting or a lift as `record_invalid`.
+So nobody signs one before every computer that verifies this kind has the newer
+library. Settings are verified by the CortexKit service alone; lifts by every program
+that enforces permissions.
+
 The verifier refuses a list with fewer than 2 or more than 64 entries, an entry
 that isn't a lowercase SHA-256 hex, entries that aren't strictly ascending, and
-a list on another kind than a grant or beside a signer that isn't a device
+a list on a revoke, a deny or a result, and a list beside a signer that isn't a device
 (`record_invalid`, check 1).
 At check 7 it refuses a list without the digest of this record's own bytes, and
 then checks the signature over the list's text (`signature_invalid`).
-A single grant keeps `fleet-signature/v1`. The two texts differ in `kind`, so
+A record that is signed alone keeps `fleet-signature/v1`. The two texts differ in `kind`, so
 neither signature can pass as the other.
 
 An entry can also be the digest of another JCS document that the same card
@@ -225,7 +236,7 @@ signature can't show which of the two it was, so the key book has to.
   key is `signer_unknown`, as for every version of this crate before 0.2.4.
 - **`verify_tapped` takes nothing else.** It asks the second list and accepts one
   form only: a grant with a signature of its own. A setting, a revoke, a deny, a
-  lift, a grant signed in a list, and a computer as the signer are
+  lift, anything signed in a list, and a computer as the signer are
   `signer_form_refused` at check 4. All other checks are those of `verify`, in the
   same order.
 - **What a tap may allow isn't decided here.** The caller asks the payload library

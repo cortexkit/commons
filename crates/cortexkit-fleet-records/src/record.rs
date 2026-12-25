@@ -260,7 +260,8 @@ impl Record {
     /// Lowercase SHA-256 hex of [`Self::canonical_bytes`].
     ///
     /// This is the digest that [`crate::signing_input`] signs for a permission
-    /// record and the entry to put in [`crate::list_signing_input`] for a grant.
+    /// record and the entry to put in [`crate::list_signing_input`] for a
+    /// grant, a setting or a lift.
     pub fn canonical_digest(&self) -> Result<String, Refusal> {
         Ok(crate::crypto::sha256_hex(&self.canonical_bytes()?))
     }
