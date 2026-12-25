@@ -157,7 +157,8 @@ fn an_entry_that_is_no_folder_or_socket_refuses_the_launch() {
     }
 }
 
-/// The step runs threads that connect while another one exchanges something.
+/// The step's threads connect while another one exchanges the socket's file, the
+/// address in memory or the descriptor, as the name of the step says.
 fn never_reached(step: &str) {
     if !service_works() {
         return;

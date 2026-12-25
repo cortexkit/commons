@@ -54,8 +54,9 @@ fn refused(error: impl std::fmt::Display) -> Rejected {
     Rejected::rule(format!("cannot limit local sockets: {error}"))
 }
 
-/// Yama's strictest settings let nobody but an administrator look at another
-/// process. Without Yama the kernel lets a parent do it, as with setting 0 or 1.
+/// Yama is the kernel's module that limits who may read another process's memory
+/// and descriptors. With setting 2 only an administrator may, and with 3 nobody.
+/// Without Yama a parent may, as with setting 0 or 1.
 fn service_can_look(ptrace_scope: Option<&str>) -> bool {
     !matches!(ptrace_scope.map(str::trim), Some("2" | "3"))
 }
