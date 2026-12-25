@@ -19,7 +19,7 @@ use tokio_rustls::TlsConnector;
 use super::dial::{dial, within};
 use super::error::Failure;
 use super::exchange::{Exchange, Step, ANSWER_LIMIT};
-use super::{without_brackets, Proxy, ProxyError, ProxyKind};
+use super::{without_brackets, Proxy, ProxyError, ProxyKind, Settings};
 
 pub(super) struct Limits {
     /// For finding the addresses of a name, and then for each address.
@@ -52,6 +52,8 @@ const LIMITS: Limits = Limits {
 /// # Errors
 ///
 /// [`ProxyError::code`] says what went wrong. Nothing was sent to the server then.
+/// On Android, a connection that would need the app's setting before it has been
+/// provided fails with `setting_not_provided` instead of connecting directly.
 ///
 /// [`ConnectOptions`] can add a deadline and use `https://` proxies.
 pub async fn connect(scheme: &str, host: &str, port: u16) -> Result<ProxyStream, ProxyError> {
@@ -99,16 +101,27 @@ impl ConnectOptions {
         host: &str,
         port: u16,
     ) -> Result<ProxyStream, ProxyError> {
+        self.connect_with_settings(Settings::of_process().clone(), scheme, host, port)
+            .await
+    }
+
+    pub(super) async fn connect_with_settings(
+        &self,
+        settings: Arc<Settings>,
+        scheme: &str,
+        host: &str,
+        port: u16,
+    ) -> Result<ProxyStream, ProxyError> {
         // Reading the computer's settings can hold its thread for 3 seconds.
         let choice = {
             let (scheme, host) = (scheme.to_owned(), host.to_owned());
-            tokio::task::spawn_blocking(move || super::for_target(&scheme, &host, port))
+            tokio::task::spawn_blocking(move || settings.select(&scheme, &host, port))
         };
         let proxy = self
             .in_time(async { choice.await.map_err(io::Error::other) })
             .await
             .and_then(|choice| choice)
-            .map_err(ProxyError::direct)?;
+            .map_err(ProxyError::direct)??;
         connect_through(proxy.as_ref(), host, port, &LIMITS, self).await
     }
 

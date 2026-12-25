@@ -1,5 +1,5 @@
-//! The targets that a proxy setting leaves out: `NO_PROXY`, and the lists of macOS
-//! and Windows.
+//! The targets that a proxy setting leaves out: `NO_PROXY` and the lists of macOS,
+//! Windows and Android.
 
 use std::net::{IpAddr, Ipv4Addr};
 
@@ -60,6 +60,32 @@ impl Exceptions {
                 Hosts::Name(name.into())
             }
         })
+    }
+
+    /// Android's `http.nonProxyHosts` entries are host patterns, not the browser
+    /// rules for desktop settings. A dot at the start has no special meaning.
+    pub(super) fn from_provided(list: &str) -> Self {
+        Self(
+            list.split(',')
+                .map(str::trim)
+                .filter(|part| !part.is_empty())
+                .map(|part| {
+                    let part = part.to_ascii_lowercase();
+                    let middle = part.strip_prefix('*').unwrap_or(&part);
+                    let middle = middle.strip_suffix('*').unwrap_or(middle);
+                    let hosts = if middle.len() < part.len() && !middle.contains('*') {
+                        Hosts::Pattern(part)
+                    } else {
+                        Hosts::Name(part)
+                    };
+                    Exception {
+                        hosts,
+                        scheme: None,
+                        port: None,
+                    }
+                })
+                .collect(),
+        )
     }
 
     pub(super) fn add_simple_names(&mut self) {

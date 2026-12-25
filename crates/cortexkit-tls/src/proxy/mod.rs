@@ -7,9 +7,10 @@
 //!
 //! Each kind of connection, HTTP and HTTPS, has its own proxy: the one from the
 //! variable for this kind (`HTTP_PROXY` or `HTTPS_PROXY`), then the one from
-//! `ALL_PROXY`, then the one from the settings of macOS or Windows for this account. On
-//! other systems there are only the variables. `NO_PROXY` always counts, the exceptions
-//! of the computer's settings only for the proxies from there.
+//! `ALL_PROXY`, then the one from the settings of macOS or Windows for this account
+//! or from the Android app through [`provide`]. On other systems there are only the
+//! variables. `NO_PROXY` always counts; the exceptions of a setting count only for
+//! proxies from that setting.
 //!
 //! Ask for each new connection and never fall back to a direct one when the proxy
 //! fails: that would send traffic past what the network's owner has set.
@@ -18,7 +19,7 @@
 
 use std::cell::OnceCell;
 use std::net::IpAddr;
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 mod address;
 #[cfg(feature = "tokio")]
@@ -28,6 +29,7 @@ mod dial;
 mod error;
 mod exceptions;
 mod exchange;
+mod provided;
 // Only macOS and Windows have settings to read. The rest of the module, which is
 // tested on every system, would count as unused elsewhere.
 #[cfg_attr(not(any(target_os = "macos", windows)), allow(dead_code))]
@@ -41,6 +43,7 @@ pub use address::{Proxy, ProxyAddress, ProxyKind, ProxySource};
 pub use connect::{connect, ConnectOptions, ProxyStream};
 pub use error::{ProxyError, ProxyErrorCode};
 pub use exchange::connect_over;
+pub use provided::Provided;
 
 use system::{SystemProxies, SystemSettings};
 use variables::Variables;
@@ -56,12 +59,38 @@ use variables::Variables;
 ///
 /// The computer's settings are read again when the last reading is older than 30
 /// seconds. That can hold the calling thread for up to 3 seconds. Without an answer
-/// the last known settings count, and without any the connection goes direct.
+/// the last known settings count, and without any the connection goes direct on
+/// macOS and Windows.
+///
+/// On Android, check [`setting_known`] first. Until the app calls [`provide`]
+/// successfully, `None` can mean the setting is unknown, not that a direct connection
+/// is allowed. With the `tokio` feature, `connect` handles this check for you.
 ///
 /// A proxy that is set but can't be used is still returned, never replaced by a
 /// direct connection. See [`ProxyKind::Unsupported`].
 pub fn for_target(scheme: &str, host: &str, port: u16) -> Option<Proxy> {
     Settings::of_process().for_target(scheme, host, port)
+}
+
+/// Gives the process the proxy setting read by the app for the current network.
+///
+/// Only Android uses it. On macOS, Windows, Linux and other systems it doesn't
+/// change proxy selection. Environment variables still come first. On Android the
+/// new setting counts for the next connection, and doesn't affect open connections.
+/// Any thread can call this when the network changes.
+///
+/// # Errors
+///
+/// On every system an empty or invalid host or a zero port is refused with
+/// [`ProxyErrorCode::InvalidSetting`]. The previous setting stays in effect.
+pub fn provide(setting: Provided) -> Result<(), ProxyError> {
+    Settings::of_process().provide(setting)
+}
+
+/// Whether the app's proxy setting is known: always true except on Android before
+/// the first successful call to [`provide`], even if a variable already names a proxy.
+pub fn setting_known() -> bool {
+    Settings::of_process().setting_known()
 }
 
 /// What stands in the settings for each kind of connection, for health and problem
@@ -84,7 +113,7 @@ pub struct ProxyStatus {
 }
 
 /// What is set for one kind of connection. Without a [`Proxy`](Self::Proxy) these
-/// connections go direct, and the variant says why.
+/// connections go direct, unless the setting is [`NotProvided`](Self::NotProvided).
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum ProxySetting {
@@ -106,6 +135,8 @@ pub enum ProxySetting {
     /// No variable names a proxy, and the computer's settings couldn't be read, now or
     /// earlier.
     Unreadable,
+    /// No variable names a proxy, and the Android app hasn't given its setting yet.
+    NotProvided,
 }
 
 /// How the computer would find the script that chooses a proxy.
@@ -197,41 +228,69 @@ type ReadVariable = Box<dyn Fn(&str) -> Option<String> + Send + Sync>;
 /// its own.
 struct Settings {
     variable: ReadVariable,
-    /// `None` on systems that have no such settings.
-    system: Option<Arc<SystemSettings>>,
+    system: System,
+}
+
+enum System {
+    /// `None` on systems that have no settings to read, such as Linux.
+    Native(Option<Arc<SystemSettings>>),
+    /// `None` until the app has said what is set, even if it says there is no proxy.
+    Provided(Mutex<Option<Arc<SystemProxies>>>),
+}
+
+enum SystemUnavailable {
+    Unreadable,
+    NotProvided,
 }
 
 impl Settings {
-    fn of_process() -> &'static Self {
-        static SETTINGS: OnceLock<Settings> = OnceLock::new();
-        SETTINGS.get_or_init(|| Self {
-            variable: Box::new(|name| {
+    fn of_process() -> &'static Arc<Self> {
+        static SETTINGS: OnceLock<Arc<Settings>> = OnceLock::new();
+        SETTINGS.get_or_init(|| {
+            let variable = Box::new(|name: &str| {
                 let value = std::env::var_os(name)?;
                 Some(value.to_string_lossy().into_owned())
-            }),
-            system: system::of_this_computer(),
+            });
+            let system = if cfg!(target_os = "android") {
+                System::Provided(Mutex::default())
+            } else {
+                System::Native(system::of_this_computer())
+            };
+            Arc::new(Self { variable, system })
         })
     }
 
     fn for_target(&self, scheme: &str, host: &str, port: u16) -> Option<Proxy> {
+        self.select(scheme, host, port).ok().flatten()
+    }
+
+    fn select(&self, scheme: &str, host: &str, port: u16) -> Result<Option<Proxy>, ProxyError> {
         let target = Target::new(scheme, host, port);
         if target.is_always_direct() {
-            return None;
+            return Ok(None);
         }
         let variables = Variables::read(&self.variable);
         if variables.exceptions.contain(&target) {
-            return None;
+            return Ok(None);
         }
         if let Some(proxy) = variables.proxies.get(target.scheme) {
-            return Some(proxy.clone());
+            return Ok(Some(proxy.clone()));
         }
         // A variable for the other kind of connection changes nothing here: going direct
         // because of it would lead past the proxy that the computer has for this kind.
-        let system = self.system()?;
+        let system = match self.system() {
+            Ok(Some(system)) => system,
+            Ok(None) | Err(SystemUnavailable::Unreadable) => return Ok(None),
+            Err(SystemUnavailable::NotProvided) => {
+                return Err(ProxyError::without_proxy(
+                    ProxyErrorCode::SettingNotProvided,
+                ));
+            }
+        };
         if system.exceptions.contain(&target) {
-            return None;
+            return Ok(None);
         }
-        system.proxies.get(target.scheme).cloned()
+        Ok(system.proxies.get(target.scheme).cloned())
     }
 
     fn status(&self) -> ProxyStatus {
@@ -246,11 +305,11 @@ impl Settings {
             if let Some(proxy) = variables.proxies.get(scheme) {
                 return of(proxy);
             }
-            if self.system.is_none() {
-                return ProxySetting::NotSet;
-            }
-            let Some(system) = system.get_or_init(|| self.system()) else {
-                return ProxySetting::Unreadable;
+            let system = match system.get_or_init(|| self.system()) {
+                Ok(Some(system)) => system,
+                Ok(None) => return ProxySetting::NotSet,
+                Err(SystemUnavailable::Unreadable) => return ProxySetting::Unreadable,
+                Err(SystemUnavailable::NotProvided) => return ProxySetting::NotProvided,
             };
             match (system.proxies.get(scheme), system.script) {
                 (Some(proxy), _) => of(proxy),
@@ -264,8 +323,44 @@ impl Settings {
         }
     }
 
-    fn system(&self) -> Option<Arc<SystemProxies>> {
-        self.system.as_ref()?.current()
+    fn system(&self) -> Result<Option<Arc<SystemProxies>>, SystemUnavailable> {
+        match &self.system {
+            System::Native(None) => Ok(None),
+            System::Native(Some(settings)) => settings
+                .current()
+                .map(Some)
+                .ok_or(SystemUnavailable::Unreadable),
+            System::Provided(setting) => setting
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .clone()
+                .map(Some)
+                .ok_or(SystemUnavailable::NotProvided),
+        }
+    }
+
+    fn provide(&self, setting: Provided) -> Result<(), ProxyError> {
+        let setting = Arc::new(setting.into_system()?);
+        if let System::Provided(current) = &self.system {
+            // Build the setting before taking the lock, and drop the old one after
+            // releasing it. Readers hold the lock only long enough to clone an Arc.
+            let previous = current
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .replace(setting);
+            drop(previous);
+        }
+        Ok(())
+    }
+
+    fn setting_known(&self) -> bool {
+        match &self.system {
+            System::Native(_) => true,
+            System::Provided(setting) => setting
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .is_some(),
+        }
     }
 }
 

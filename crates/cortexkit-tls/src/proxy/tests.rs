@@ -9,7 +9,9 @@ use std::time::{Duration, Instant};
 use super::exceptions::Exceptions;
 use super::system::{MacSettings, Reading, SystemProxies, SystemSettings, WindowsSettings};
 use super::variables::Variables;
-use super::{ProxyKind, ProxyScript, ProxySetting, ProxySource, ProxyStatus, Settings, Target};
+use super::{
+    ProxyKind, ProxyScript, ProxySetting, ProxySource, ProxyStatus, Settings, System, Target,
+};
 use crate::tests::support::Log;
 
 #[cfg(feature = "tokio")]
@@ -18,6 +20,7 @@ mod connecting;
 mod dialing;
 mod exchanging;
 mod libraries;
+mod provided;
 
 /// Long enough that no reading of a test reaches it on a busy machine.
 const NEVER_REACHED: Duration = Duration::from_secs(60);
@@ -46,11 +49,11 @@ impl Computer {
         };
         let (start, passed) = (Instant::now(), computer.passed.clone());
         let clock = move || start + *passed.lock().unwrap();
-        computer.settings.system = Some(SystemSettings::new(
+        computer.settings.system = System::Native(Some(SystemSettings::new(
             Box::new(reader),
             Box::new(clock),
             limit,
-        ));
+        )));
         computer
     }
 
@@ -69,7 +72,7 @@ impl Computer {
         Self {
             settings: Settings {
                 variable: Box::new(variable),
-                system: None,
+                system: System::Native(None),
             },
             readings: Arc::default(),
             passed: Arc::default(),
@@ -106,8 +109,11 @@ impl Computer {
     }
 
     fn wait_until_read(&self, readings: u64) {
+        let System::Native(Some(system)) = &self.settings.system else {
+            panic!("a system reader is required");
+        };
         let start = Instant::now();
-        while self.settings.system.as_ref().unwrap().readings() < readings {
+        while system.readings() < readings {
             assert!(start.elapsed() < NEVER_REACHED, "the reading never ended");
             thread::sleep(Duration::from_millis(5));
         }

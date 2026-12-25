@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.4
+
+- On Android the app gives the current network's proxy to `proxy::provide`. Until
+  it does, `proxy::connect` won't go direct if the app's setting is needed. A new
+  setting counts for the next connection. On other systems the app's setting is
+  ignored.
+- On Android only the built-in certificate list counts. The computer's list isn't
+  read.
+
 ## 0.1.3
 
 - `ProxyError::from_fault` gives a program that connects through `reqwest` or another

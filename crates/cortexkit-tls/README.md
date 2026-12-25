@@ -13,7 +13,7 @@ Add to `Cargo.toml`:
 
 ```toml
 [dependencies]
-cortexkit-tls = "0.1.1"
+cortexkit-tls = "0.1.4"
 ```
 
 The crate brings no crypto provider. You pass the one that your program uses.
@@ -27,6 +27,8 @@ The crate brings no crypto provider. You pass the one that your program uses.
 | `fault(&error)` | [Whose fault](#whose-fault-it-was) a failed connection was: the certificate's or the proxy's. |
 
 ## The rules
+
+On Android only the built-in certificate list counts: the system list isn't read.
 
 - **The built-in list decides first.** If it accepts the certificate, the computer's list isn't read at all.
 - **Only an unknown issuer leads to a second look.** Every other error is final: wrong name, expired, not yet valid, bad signature, bad encoding, wrong purpose. The computer's list has to pass the same full check. If it fails there for a more useful reason than an unknown issuer, you get that reason.
@@ -88,25 +90,27 @@ Both are Mozilla's list, from the same source. The check uses `webpki-roots`, wh
 
 | Function | What it gives |
 |---|---|
-| `proxy::for_target(scheme, host, port)` | The proxy for one connection, or none for a direct one. |
+| `proxy::for_target(scheme, host, port)` | The proxy for one connection, or none for a direct one. Check `setting_known()` first. |
+| `proxy::provide(setting)` | Gives the app's proxy setting to the process. Only Android uses it. |
+| `proxy::setting_known()` | True except on Android before the app first gives a valid setting. |
 | `proxy::connect_over(stream, proxy, host, port)` | Asks the proxy for the connection on a blocking stream that you opened to it. Works over any `Read + Write`. |
 | `proxy::connect(scheme, host, port)` | The open connection with Tokio, direct or through the proxy. TLS to the server is yours. Needs the feature `tokio`. |
 | `proxy::ConnectOptions` | The same with a deadline, or through an `https://` proxy. Needs the feature `tokio`. |
-| `proxy::status()` | What is set for HTTP and for HTTPS, without name and password: a proxy and where it comes from, nothing, only a script, or unreadable. |
+| `proxy::status()` | What is set for HTTP and for HTTPS, without name and password: a proxy and where it comes from, nothing, only a script, unreadable, or not yet provided. |
 
 There is one feature, `tokio`, and it's off by default. Without it nothing of Tokio is built, and only `connect`, `ConnectOptions` and their stream are missing:
 
 ```toml
-cortexkit-tls = { version = "0.1.2", features = ["tokio"] }
+cortexkit-tls = { version = "0.1.4", features = ["tokio"] }
 ```
 
 ### The rules
 
-- **Variables first, each for its kind of connection.** The proxy is the one from the variable for this kind (`HTTP_PROXY` or `HTTPS_PROXY`), then the one from `ALL_PROXY`, then the one from macOS's or Windows's settings for this account. So with `HTTP_PROXY` alone, HTTPS still takes the computer's proxy. Upper case comes before lower case, and an empty variable counts as not set. `ws` counts as HTTP, every other scheme as HTTPS. On other systems there are only the variables.
-- **The exceptions in the computer's settings** count only for the proxies from there.
-- **`NO_PROXY` always counts**, for proxies from variables and from the computer's settings: names with everything below them (`corp.example`, `.corp.example`), only what's below (`*.corp.example`), addresses, ranges (`203.0.113.0/24`), each with a port if you like, and `*` for everything.
+- **Variables first, each for its kind of connection.** The proxy is the one from the variable for this kind (`HTTP_PROXY` or `HTTPS_PROXY`), then the one from `ALL_PROXY`, then the one from macOS's or Windows's settings for this account or from the Android app. So with `HTTP_PROXY` alone, HTTPS still takes the computer's proxy. Upper case comes before lower case, and an empty variable counts as not set. `ws` counts as HTTP, every other scheme as HTTPS. On other systems there are only the variables.
+- **The exceptions in a setting** count only for the proxies from there.
+- **`NO_PROXY` always counts**, for proxies from variables, from the computer's settings, and from the app: names with everything below them (`corp.example`, `.corp.example`), only what's below (`*.corp.example`), addresses, ranges (`203.0.113.0/24`), each with a port if you like, and `*` for everything.
 - **Always direct:** `localhost`, loopback, link-local and private addresses written as numbers, and `.local` names. A name is never resolved to find out where it leads. `100.64.0.0/10`, which some VPNs use, isn't among them; put it in `NO_PROXY`.
-- **Ask for each new connection.** The settings are read again when the last reading is older than 30 seconds, on a thread of its own and for at most 3 seconds, which many connections wait for together and once. Without an answer the last known settings count, and without any the connection goes direct.
+- **Ask for each new connection.** On macOS and Windows the settings are read again when the last reading is older than 30 seconds, on a thread of its own and for at most 3 seconds, which many connections wait for together and once. Without an answer the last known settings count, and without any the connection goes direct. On Android the new app setting counts at once for each new connection.
 - **No way around the proxy.** If it fails, the connection fails. That also goes for a setting that can't be used, such as a SOCKS4 proxy or an address with a typing error.
 - **Sign-in:** name and password from the address in a variable. Windows sign-in (NTLM, Kerberos) isn't supported and has an error code of its own. Name and password never stand in an error, a `Debug` output or a log line. Only `Proxy::url()` gives them.
 - **Scripts that choose a proxy (PAC, automatic detection) aren't run.** A kind of connection that has nothing else goes direct, and `status()` says `OnlyScript` for it, even if the other kind has a proxy. Windows has the detection switched on out of the box, so `OnlyScript(Detection)` is normal there.
@@ -117,7 +121,30 @@ HTTP proxies (`CONNECT`) and SOCKS5 are supported, and the proxy resolves the na
 
 Don't use it for local services, pinned servers or links between devices.
 
+### On Android
+
+When the active network changes, give the setting from `LinkProperties.getHttpProxy()`
+to `proxy::provide`. For a proxy, use `proxy::Provided::http(host, port, exceptions)`
+with the exceptions joined by commas. With no proxy, use `proxy::Provided::None`.
+An invalid host or a zero port returns an error and leaves the previous setting in
+place. On macOS, Windows, Linux and other systems the call validates the input but has
+no effect on connections.
+
+An exception without `*` matches only that host. `*.example.com` matches names below
+`example.com`, not `example.com` itself, and `10.*` matches hosts starting with `10.`.
+Case and blanks around entries don't matter. A local HTTP proxy such as Android's
+helper for proxy auto-configuration (PAC) scripts can be used; local targets still
+go direct.
+
+Before the first successful call, `proxy::connect` fails with `setting_not_provided`
+when it would need the app's setting. Always-direct targets and the environment rules
+still count. If you open connections using `for_target`, check `setting_known()` first
+and don't start requests if it's false: `for_target` can't distinguish an unknown
+setting from a direct route. A change doesn't close open connections.
+
 ### Use it
+
+The examples using `for_target` assume `setting_known()` is already true.
 
 `reqwest` 0.12, with its feature `socks` for SOCKS5 proxies. It asks for each new connection:
 

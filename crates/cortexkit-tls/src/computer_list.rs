@@ -19,7 +19,7 @@ const PAUSE: Duration = Duration::from_secs(60);
 /// How many errors of one reading the log line names.
 const LOGGED_ERRORS: usize = 3;
 
-type Loader = Box<dyn Fn() -> Loaded + Send + Sync>;
+type Loader = Arc<dyn Fn() -> Loaded + Send + Sync>;
 type Clock = Box<dyn Fn() -> Instant + Send + Sync>;
 
 /// What one reading gave. Both parts can be filled: macOS keeps three lists, and
@@ -77,7 +77,7 @@ struct State {
 /// The list, the time of its last reading and whether it was used. The process
 /// has one; every test makes its own.
 pub(crate) struct ComputerList {
-    loader: Loader,
+    loader: Option<Loader>,
     clock: Clock,
     limit: Duration,
     state: Mutex<State>,
@@ -95,11 +95,19 @@ impl fmt::Debug for ComputerList {
 impl ComputerList {
     pub(crate) fn of_process() -> Arc<Self> {
         static LIST: OnceLock<Arc<ComputerList>> = OnceLock::new();
-        LIST.get_or_init(|| Self::new(Box::new(load_native), Box::new(Instant::now), LIMIT))
-            .clone()
+        LIST.get_or_init(|| {
+            // Android apps use only the built-in roots, even if a future native
+            // loader learns to find Android's certificates.
+            #[cfg(target_os = "android")]
+            let loader = None;
+            #[cfg(not(target_os = "android"))]
+            let loader: Option<Loader> = Some(Arc::new(load_native));
+            Self::new(loader, Box::new(Instant::now), LIMIT)
+        })
+        .clone()
     }
 
-    pub(crate) fn new(loader: Loader, clock: Clock, limit: Duration) -> Arc<Self> {
+    pub(crate) fn new(loader: Option<Loader>, clock: Clock, limit: Duration) -> Arc<Self> {
         Arc::new(Self {
             loader,
             clock,
@@ -131,6 +139,7 @@ impl ComputerList {
     /// runs, or starts one if the last ended long enough ago. `None` if there is
     /// nothing newer, or not within the limit.
     pub(crate) fn newer_than(self: &Arc<Self>, seen: u64) -> Option<Snapshot> {
+        let loader = self.loader.as_ref()?;
         let mut state = self.lock();
         if state.readings == seen && state.running_since.is_none() {
             let now = (self.clock)();
@@ -142,7 +151,7 @@ impl ComputerList {
             }
             state.running_since = Some(Instant::now());
             drop(state);
-            self.start_reading();
+            self.start_reading(loader.clone());
             state = self.lock();
         }
 
@@ -174,7 +183,7 @@ impl ComputerList {
 
     /// Reads on a thread of its own, because the operating system's certificate
     /// service can hang. Nothing waits for the thread beyond the limit.
-    fn start_reading(self: &Arc<Self>) {
+    fn start_reading(self: &Arc<Self>, loader: Loader) {
         let list = self.clone();
         let started = thread::Builder::new()
             .name("computer-certs".into())
@@ -182,7 +191,7 @@ impl ComputerList {
                 // The loader can panic: on Windows it unwraps answers of the system.
                 // Without this the reading would count as running forever.
                 let loaded =
-                    catch_unwind(AssertUnwindSafe(|| (list.loader)())).unwrap_or_else(|_| Loaded {
+                    catch_unwind(AssertUnwindSafe(|| loader())).unwrap_or_else(|_| Loaded {
                         errors: vec!["the reading panicked".into()],
                         ..Loaded::default()
                     });
@@ -284,6 +293,7 @@ impl ComputerList {
 
 /// The list of the operating system, or the one that `SSL_CERT_FILE` and
 /// `SSL_CERT_DIR` name.
+#[cfg(not(target_os = "android"))]
 pub(crate) fn load_native() -> Loaded {
     let result = rustls_native_certs::load_native_certs();
     Loaded {
@@ -294,6 +304,7 @@ pub(crate) fn load_native() -> Loaded {
 
 /// The error's own text can hold the path of a file or a line out of it, neither
 /// of which belongs in a log.
+#[cfg(not(target_os = "android"))]
 fn error_text(error: &rustls_native_certs::Error) -> String {
     use rustls_native_certs::ErrorKind;
 
@@ -313,7 +324,7 @@ fn io_text(error: &std::io::Error) -> String {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(target_os = "android")))]
 mod tests {
     use std::io;
 
