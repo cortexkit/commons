@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.19.83
+
+- `SuiteOptions::only` chooses the cases that run, for example `.only(|case| case.starts_with("send_promote_"))`. The others cost nothing and are missing from the report. The verdict of such a run is never a pass, so look at the outcome of each case. Without the option nothing changes.
+
 ## 0.19.82
 
 - For `cortexkit-role-llm-runner` 0.10.78. No case changes: moves between computers are tested by the modules themselves.

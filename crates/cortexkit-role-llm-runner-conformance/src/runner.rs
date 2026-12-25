@@ -71,6 +71,10 @@ where
     }
     std::fs::create_dir_all(work_dir.join("main"))
         .map_err(|e| SetupError::Io(format!("creating main: {e}")))?;
+    let chosen: Vec<&CaseSpec> = CASES
+        .iter()
+        .filter(|spec| options.runs(spec.name))
+        .collect();
 
     let mut driver = CrashDriver::new(subject);
     let mut declared: BTreeSet<Capability> = subject
@@ -93,12 +97,12 @@ where
         .map_err(|e| format!("spawning the runner failed: {e}"));
 
     let mut crashes: BTreeMap<&'static str, Result<CrashObservation, String>> = BTreeMap::new();
-    let mut cases = Vec::with_capacity(CASES.len());
-    for (index, spec) in CASES.iter().enumerate() {
+    let mut cases = Vec::with_capacity(chosen.len());
+    for (index, spec) in chosen.iter().copied().enumerate() {
         options.report(|| SuiteProgress::CaseStarted {
             case: spec.name,
             index,
-            total: CASES.len(),
+            total: chosen.len(),
         });
         let started = Instant::now();
         let outcome = match gate(spec, &declared) {
@@ -373,6 +377,12 @@ where
         })
         .collect();
     match driver.ledger().verdict() {
+        // The kills belong to cases that a run of some cases may leave out.
+        _ if options.chooses() => failures.push(format!(
+            "only {} of {} cases were chosen, so this run doesn't show whether the runner conforms",
+            chosen.len(),
+            CASES.len()
+        )),
         RealKillVerdict::RealKillPresent => {}
         RealKillVerdict::NoKills => failures.push(
             "no kill was made in this run, and a run passes only when at least one kill ended a \

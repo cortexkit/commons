@@ -340,6 +340,10 @@ Implement `LlmRunnerSubject` and its harness/route associated types. Then call
 options. The directory must be empty. The suite owns a crash driver and
 records which advertised kill points were actually reached.
 
+For a test of one area, `SuiteOptions::only` chooses the cases by name, and the
+others cost nothing. The verdict of such a run is never a pass, so assert on the
+outcome of each case and keep one whole run beside it.
+
 The report has a named outcome for every case. Missing capability requirements
 are skipped; an unsupported optional fixture is not applicable by name, never
 passed. A simulated kill does not satisfy the suite's real-process-kill
