@@ -7343,6 +7343,18 @@ its host's file storage, not a second copy of the host's media store.
   moved back in, and activation here clears the refusal. Readers first: apps
   and other consumers recognize this as the moved-away, non-retryable refusal
   before runners emit it.
+- [pinned] `session.release` of a session that is held elsewhere (moved to
+  another computer, or archived) is answered as for any session, not refused:
+  the runner deletes the copy that it kept, and answers `{state: "deleted"}`,
+  `pending` while that isn't done, and `absent` on a repeat. The name stays
+  held: sends and every other operation go on refusing
+  `session_held_elsewhere`. Only a move back or a restore clears that, and it
+  finds nothing of the session here then. The coordinator sends this release
+  only when the agent is retired, never after a move or an archive alone,
+  because until then the hidden copy is a second copy of the chat. A runner
+  that finds out about the retirement by itself may delete the copy then, and
+  answers `absent`. A runner built against 0.10.78 or older refuses
+  `session_held_elsewhere` here; the coordinator asks again after its update.
 - [pinned] A send to a session frozen for a move, or to the old session after
   that move commits, meets the retryable `session_moving` refusal (§12.1),
   distinct from `session_held_elsewhere` for the agent-data release above.
@@ -8859,7 +8871,7 @@ A move to another computer and an archive take the data of an agent through `age
 - [pinned] `sealed_history.part_import` (added in 0.10.78): `import` checks before it writes anything that this computer has every key that the stream names, and refuses `unavailable` otherwise, with a message that names the missing key. What arrives must equal what this computer already has of the part, or continue it, by the module's own rule for a store that comes back. Anything else is `participant_failed {reason: "sealed_part_differs"}` from `import`, never from `activate`.
 - [pinned] `sealed_history.part_marks` (added in 0.10.78): that a session was left travels in the stream. The receiver writes this mark, the owner, and which chat needs the part, before the part can be opened. So nobody on the receiver can wake the session or delete the part in between.
 - [pinned] `sealed_history.part_order` (added in 0.10.78): `activate` of the parts and of the live session may come in any order. The mover repeats a failed one, and the source keeps everything until all have succeeded. A runner that reads another module's store can't tell a part that is still on its way from one that is gone. So for ten minutes after the session that runs the chat was activated on this computer, it refuses a closed row whose part isn't there with `sealed_part_unreadable {reason: "io"}`, and no reader keeps that answer. After that, `missing` holds. No model request waits for it (`sealed_history.not_needed`).
-- [pinned] `sealed_history.source_release` (added in 0.10.78): a chat that moved away leaves nothing readable behind. `agent_data.release` of a part ends only the hold that `prepare` took on its files. Once the registry says that the move or the archive is final, the coordinator on the source calls `sealed_history.release_part` for each part, as for a retired agent, except for a part that another of its chats names. The part's reference stays registered, because the next move or archive starts from it. For `release_part`, a session that has moved away counts neither as one that wasn't left nor as one that names the part, also when it is already deleted. When the agent comes back before a part was released, the coordinator drops that release in the same step in which it takes the agent in.
+- [pinned] `sealed_history.source_release` (added in 0.10.78): a chat that moved away leaves nothing readable behind. `agent_data.release` of a part ends only the hold that `prepare` took on its files. Once the registry says that the move is final, the coordinator on the source calls `sealed_history.release_part` for each part, as for a retired agent, except for a part that another of its chats names. After an archive it doesn't (changed in 0.10.79): the parts stay beside the archived session's own files, hidden like them. When the agent is retired, the coordinator calls `sealed_history.release_part` for each of them, after the release of the live session. The part's reference stays registered, because the next move or archive starts from it. For `release_part`, a session that has moved away counts neither as one that wasn't left nor as one that names the part, also when it is already deleted. When the agent comes back before a part was released, the coordinator drops that release in the same step in which it takes the agent in.
 
 ## 10. `session.baseline` and the admission reply
 
