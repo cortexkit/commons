@@ -83,7 +83,8 @@ pub struct SandboxOptionalRules {
     pub user_owned_files: Vec<PathBuf>,
     /// Linux without bubblewrap: the target connects to a local socket only if
     /// the socket lies below one of these folders, or is one of these entries
-    /// itself. Every other connect answers `EPERM`; with an empty list all do.
+    /// itself. Every other Unix connect answers `EPERM`, except to an abstract
+    /// socket of the target's own where the kernel can tell it (Linux 6.12).
     /// Each entry must exist at the launch. The target then runs as a grandchild
     /// of the launcher, which ends with the target's status. Other backends ignore
     /// the list; under bubblewrap the mounts decide.
