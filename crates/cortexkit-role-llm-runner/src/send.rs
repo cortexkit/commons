@@ -152,8 +152,8 @@ pub enum Delivery {
     /// active, a plain send.
     Steer,
     /// Written durably first; then the running turn is cancelled (it ends
-    /// `cancelled`) and the message starts. A running tool call is waited on
-    /// up to its deadline, never killed.
+    /// `cancelled`) and the message starts. A running tool call is taken back
+    /// and not waited for; it isn't sent again.
     Interrupt,
 }
 
