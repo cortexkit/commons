@@ -1,0 +1,224 @@
+{
+  "cases": [
+    {
+      "caller": "a guard",
+      "provides_fleet_guard_tap_v1": false,
+      "reply": {
+        "box_id": "0000000000000000000000000000000a",
+        "computers": [],
+        "devices": [
+          {
+            "fingerprint": "550baec2e009d8c4ba938306605e9c55657d613e13ee25e208736c90567b6d88",
+            "public_key_b64url": "BAyQHUI8gxyoXifHPCY7oTJyG7nXqExPA4CypnVv1gEzHIhwI03sh4UEwXQUT6SxS2amUWkWBtgXPlW9N-OBVp4",
+            "registered_at_ms": 100
+          }
+        ],
+        "fleet_id": "fixture-fleet"
+      },
+      "request": {
+        "method": "callosum.fleet_keybook_read",
+        "params": {}
+      }
+    },
+    {
+      "caller": "reserved:cingulate",
+      "provides_fleet_guard_tap_v1": false,
+      "reply": {
+        "box_id": "0000000000000000000000000000000a",
+        "computers": [],
+        "devices": [
+          {
+            "fingerprint": "550baec2e009d8c4ba938306605e9c55657d613e13ee25e208736c90567b6d88",
+            "public_key_b64url": "BAyQHUI8gxyoXifHPCY7oTJyG7nXqExPA4CypnVv1gEzHIhwI03sh4UEwXQUT6SxS2amUWkWBtgXPlW9N-OBVp4",
+            "registered_at_ms": 100
+          }
+        ],
+        "fleet_id": "fixture-fleet"
+      },
+      "request": {
+        "method": "callosum.fleet_keybook_read",
+        "params": {}
+      }
+    },
+    {
+      "caller": "a guard",
+      "provides_fleet_guard_tap_v1": true,
+      "reply": {
+        "box_id": "0000000000000000000000000000000a",
+        "computers": [],
+        "devices": [
+          {
+            "fingerprint": "550baec2e009d8c4ba938306605e9c55657d613e13ee25e208736c90567b6d88",
+            "public_key_b64url": "BAyQHUI8gxyoXifHPCY7oTJyG7nXqExPA4CypnVv1gEzHIhwI03sh4UEwXQUT6SxS2amUWkWBtgXPlW9N-OBVp4",
+            "registered_at_ms": 100
+          }
+        ],
+        "fleet_id": "fixture-fleet",
+        "tap_devices": [
+          {
+            "fingerprint": "046ad3b7b7f9dbefa25abb7360617692f3ecf2fa91b45c87b5bea8add2b6efc7",
+            "public_key_b64url": "BCTYOcl6w3TItNUBswJMBOKGalqJBUSJlVIvKF03-_G-cMajIYLlm5TxkDBgfM1Wbh9f1KK4LRC0Jimuz7mUO1Q",
+            "registered_at_ms": 0,
+            "removed_after": 300
+          },
+          {
+            "fingerprint": "653cda704effa95512876ace91bd7742e3206559d6b92208ab59c917b3f04cc4",
+            "public_key_b64url": "BFFaAVBSNKhepfV3pV7D7zgPHB_2gxpfmyhlop1BAp3O-QBf-c2jMe7E1KFB3Ft75yFpgCacV7ntg8_KFxj-IgM",
+            "registered_at_ms": 300
+          }
+        ]
+      },
+      "request": {
+        "method": "callosum.fleet_keybook_read",
+        "params": {}
+      }
+    },
+    {
+      "caller": "reserved:cingulate",
+      "provides_fleet_guard_tap_v1": true,
+      "reply": {
+        "box_id": "0000000000000000000000000000000a",
+        "computers": [],
+        "devices": [
+          {
+            "fingerprint": "550baec2e009d8c4ba938306605e9c55657d613e13ee25e208736c90567b6d88",
+            "public_key_b64url": "BAyQHUI8gxyoXifHPCY7oTJyG7nXqExPA4CypnVv1gEzHIhwI03sh4UEwXQUT6SxS2amUWkWBtgXPlW9N-OBVp4",
+            "registered_at_ms": 100
+          }
+        ],
+        "fleet_id": "fixture-fleet",
+        "tap_devices": [
+          {
+            "fingerprint": "046ad3b7b7f9dbefa25abb7360617692f3ecf2fa91b45c87b5bea8add2b6efc7",
+            "public_key_b64url": "BCTYOcl6w3TItNUBswJMBOKGalqJBUSJlVIvKF03-_G-cMajIYLlm5TxkDBgfM1Wbh9f1KK4LRC0Jimuz7mUO1Q",
+            "registered_at_ms": 0,
+            "removed_after": 300
+          },
+          {
+            "fingerprint": "653cda704effa95512876ace91bd7742e3206559d6b92208ab59c917b3f04cc4",
+            "public_key_b64url": "BFFaAVBSNKhepfV3pV7D7zgPHB_2gxpfmyhlop1BAp3O-QBf-c2jMe7E1KFB3Ft75yFpgCacV7ntg8_KFxj-IgM",
+            "registered_at_ms": 300
+          }
+        ]
+      },
+      "request": {
+        "method": "callosum.fleet_keybook_read",
+        "params": {}
+      }
+    },
+    {
+      "caller": "another module",
+      "error": {
+        "code": "fed_not_authorized",
+        "message": "the caller is not authorized for this fleet operation"
+      },
+      "provides_fleet_guard_tap_v1": true,
+      "request": {
+        "method": "callosum.fleet_keybook_read",
+        "params": {}
+      }
+    }
+  ],
+  "computers": [
+    {
+      "name": "paired",
+      "reply": {
+        "box_id": "0000000000000000000000000000000a",
+        "computers": [
+          {
+            "box_id": "0000000000000000000000000000000b",
+            "paired": true,
+            "public_keys_b64url": [
+              "iEuIV_TqoWE8YVBNs01L6vNGUXoOMd483dTZtCAdnQs"
+            ]
+          }
+        ],
+        "devices": [],
+        "fleet_id": "fixture-fleet"
+      },
+      "request": {
+        "method": "callosum.fleet_keybook_read",
+        "params": {}
+      }
+    },
+    {
+      "name": "unpaired",
+      "reply": {
+        "box_id": "0000000000000000000000000000000a",
+        "computers": [
+          {
+            "box_id": "0000000000000000000000000000000b",
+            "public_keys_b64url": [
+              "iEuIV_TqoWE8YVBNs01L6vNGUXoOMd483dTZtCAdnQs"
+            ]
+          }
+        ],
+        "devices": [],
+        "fleet_id": "fixture-fleet"
+      },
+      "request": {
+        "method": "callosum.fleet_keybook_read",
+        "params": {}
+      }
+    }
+  ],
+  "fleets": [
+    {
+      "name": "the_vault_has_not_answered",
+      "reply": {
+        "box_id": "0000000000000000000000000000000a",
+        "computers": [],
+        "devices": [
+          {
+            "fingerprint": "550baec2e009d8c4ba938306605e9c55657d613e13ee25e208736c90567b6d88",
+            "public_key_b64url": "BAyQHUI8gxyoXifHPCY7oTJyG7nXqExPA4CypnVv1gEzHIhwI03sh4UEwXQUT6SxS2amUWkWBtgXPlW9N-OBVp4",
+            "registered_at_ms": 100
+          }
+        ]
+      },
+      "request": {
+        "method": "callosum.fleet_keybook_read",
+        "params": {}
+      }
+    },
+    {
+      "name": "no_group",
+      "reply": {
+        "box_id": "0000000000000000000000000000000a",
+        "computers": [],
+        "devices": [
+          {
+            "fingerprint": "550baec2e009d8c4ba938306605e9c55657d613e13ee25e208736c90567b6d88",
+            "public_key_b64url": "BAyQHUI8gxyoXifHPCY7oTJyG7nXqExPA4CypnVv1gEzHIhwI03sh4UEwXQUT6SxS2amUWkWBtgXPlW9N-OBVp4",
+            "registered_at_ms": 100
+          }
+        ],
+        "fleet_id": null
+      },
+      "request": {
+        "method": "callosum.fleet_keybook_read",
+        "params": {}
+      }
+    },
+    {
+      "name": "in_a_group",
+      "reply": {
+        "box_id": "0000000000000000000000000000000a",
+        "computers": [],
+        "devices": [
+          {
+            "fingerprint": "550baec2e009d8c4ba938306605e9c55657d613e13ee25e208736c90567b6d88",
+            "public_key_b64url": "BAyQHUI8gxyoXifHPCY7oTJyG7nXqExPA4CypnVv1gEzHIhwI03sh4UEwXQUT6SxS2amUWkWBtgXPlW9N-OBVp4",
+            "registered_at_ms": 100
+          }
+        ],
+        "fleet_id": "fixture-fleet"
+      },
+      "request": {
+        "method": "callosum.fleet_keybook_read",
+        "params": {}
+      }
+    }
+  ],
+  "version": 1
+}

@@ -266,6 +266,11 @@ a missing member. The other rows count: otherwise one new device would also stop
 the person signs with the others. The module says in its health that a device can't be checked and
 that it needs a newer version.
 
+- **Two readable rows about the same device or computer in one list count as one:** a device has the
+  earliest registration and the latest removal of the two, and a computer has the keys of both.
+- **If one row about a key or a computer can be read and another one can't, neither counts,** also
+  when one is in `devices` and the other in `tap_devices`. The unread row may say that the device was
+  removed, or that the key signs after a tap.
 - Members that this version doesn't know are ignored, in the object and in its rows.
 - `tap_devices` may be missing. Then no second key is known.
 - A device that was removed stays in the book with `removed_after`, because the removals, denies and
@@ -274,8 +279,8 @@ that it needs a newer version.
   don't count for that step.
 
 **A message that isn't such an object is an error.** So are an empty `fleet_id`, one of another
-type, and `devices`, `tap_devices` or `computers` that aren't lists. The keys are gone then until the
-next message that can be read, and the last known fleet stays.
+type, a `box_id` that isn't a string, and `devices`, `tap_devices` or `computers` that aren't lists.
+The keys are gone then until the next message that can be read, and the last known fleet stays.
 
 **What no guard can know.** A computer that was removed from the fleet and never gets online again
 hears of nothing. The same holds while Connected Devices doesn't run. A permission counts there
@@ -443,5 +448,5 @@ Any other number is refused before anything else is read, and so is a state with
 member or a damaged record. A version that has to remember something new raises the number. The
 other members belong to this crate.
 
-`Step`, `InEffect`, `DenyInForce`, `Row`, `Answer`, `Record`, `Waiting`, `RecordToSign`, `Usage`
-and `Refusal` can grow without breaking a caller.
+`Step`, `InEffect`, `DenyInForce`, `Row`, `Answer`, `Record`, `Waiting`, `RecordToSign`, `Usage`,
+`Refusal`, `Taken`, `Unread`, `UnreadReason` and `BookError` can grow without breaking a caller.
