@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.3.6
+
+- **A computer that comes back to its fleet is paused until it has caught up.** Before, its old
+  permissions counted again at once, also one that the person had taken back while the computer
+  was in no fleet. Going to another fleet and back pauses now even if nothing of the other one was
+  caught up with.
+- After a change of fleet, ask the carrier for the records again before you pass
+  `records_caught_up` on, as after `opened`.
+
 ## 0.3.5
 
 - **A removal and a "Don't allow" that are dated up to 48 hours ahead count at once.** Before, a

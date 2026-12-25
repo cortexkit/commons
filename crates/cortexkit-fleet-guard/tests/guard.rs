@@ -742,7 +742,6 @@ fn records_of_another_fleet_rest_until_it_is_the_current_one_again() {
     module.deliver(&hammer(1).sign());
     let (_, own) = module.remove(vec![whole_subject(SAW)]);
 
-    // For a moment only: nothing was missed that the guard knows of.
     module.fleet = Some(OTHER_FLEET.into());
     assert_eq!(module.recheck(), []);
     assert_eq!(module.allowed(), [""; 0]);
@@ -751,12 +750,18 @@ fn records_of_another_fleet_rest_until_it_is_the_current_one_again() {
         .guard
         .records_to_sign(&module.state, &module.env())
         .is_empty());
+    // Back again, removals may have been missed. That holds although nothing of the other
+    // fleet was ever caught up with.
     module.fleet = Some(FLEET.into());
     assert_eq!(module.recheck(), [told(1, "applied")]);
+    assert_eq!(
+        module.allowed(),
+        [LOOK, USE].map(|row| format!("{row} (paused)"))
+    );
+    module.caught_up(Some(FLEET));
     assert_eq!(module.allowed(), [LOOK, USE]);
 
-    // A new fleet is paused until its first catch-up. After that, removals of the old one
-    // may have been missed, so going back pauses as well.
+    // A new fleet is paused until its first catch-up.
     module.fleet = Some(OTHER_FLEET.into());
     let there = GrantSpec::new(2, vec![folder("/work")]).in_fleet(OTHER_FLEET);
     assert_eq!(module.deliver(&there.sign()), [told(2, "applied")]);
@@ -782,6 +787,28 @@ fn records_of_another_fleet_rest_until_it_is_the_current_one_again() {
     assert_eq!(module.recheck(), []);
     assert_eq!(module.allowed(), [""; 0]);
     assert!(!module.guard.paused(&module.state, &module.env()));
+}
+
+#[test]
+fn a_computer_that_comes_back_to_its_fleet_is_paused_until_it_has_caught_up() {
+    let mut module = Module::new();
+    module.deliver(&hammer(1).sign());
+    assert_eq!(module.allowed(), [LOOK, USE]);
+
+    module.fleet = None;
+    module.recheck();
+    // The module may restart while the computer is away.
+    module.state = serde_json::from_str(&serde_json::to_string(&module.state).unwrap()).unwrap();
+    module.fleet = Some(FLEET.into());
+    module.recheck();
+    assert!(module.guard.paused(&module.state, &module.env()));
+    assert_eq!(
+        module.allowed(),
+        [LOOK, USE].map(|row| format!("{row} (paused)"))
+    );
+
+    module.caught_up(Some(FLEET));
+    assert_eq!(module.allowed(), [LOOK, USE]);
 }
 
 #[test]

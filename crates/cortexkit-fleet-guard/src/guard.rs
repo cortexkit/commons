@@ -345,6 +345,11 @@ impl<R: Rules> Guard<R> {
         reply: T,
         env: &Env<'_>,
     ) -> Step<T> {
+        // Away from the fleet, its removals may be missed. So it counts as caught up only for
+        // as long as this computer stays in it.
+        if next.caught_up.as_deref() != env.fleet() {
+            next.caught_up = None;
+        }
         let Evaluation {
             in_effect,
             outcomes,
