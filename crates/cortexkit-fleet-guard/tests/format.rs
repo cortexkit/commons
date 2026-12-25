@@ -4,7 +4,7 @@
 mod common;
 
 use common::*;
-use cortexkit_fleet_guard::{State, Tap};
+use cortexkit_fleet_guard::{Mark, State, Tap};
 use serde_json::{json, Value};
 
 /// What 0.2.0 saved at the end of [`everything_from_0_2`], and its mark. This version must not
@@ -18,6 +18,22 @@ const STATE_WITH_DENIES: &str = include_str!("fixtures/state-0.3.1.json");
 /// The marks that 0.3.2 gave the states of [`with_denies_checked`] and [`with_a_tap_checked`].
 const MARK_WITH_DENIES: &str = "ef85e953121368753f3ef38a504f6c2a31ffda59254761b4c4f1b703efc9362a";
 const MARK_WITH_A_TAP: &str = "d845059a47d3fa88379fdbd6094f9e6abe59bb656e196c9da05396699a1b5cb9";
+
+/// Both forms of the phase of a record that 0.3.4 and older let wait for its time. In the states
+/// here only removal 7 has it. It's dated less than 48 hours ahead, so it counts now.
+const WAITED: &str = r#"{"phase":{"unsettled":"issued_in_future"},"#;
+const COUNTS: &str = r#"{"phase":"accepted","#;
+
+/// The state of these steps as the older version saved it, with removal 7 still waiting.
+fn as_an_older_version(module: &Module) -> State {
+    let text = serde_json::to_string(&module.state).unwrap();
+    let removal_7 = format!(r#"\"id\":\"{}\""#, id(7));
+    let its_container = text.find(&removal_7).unwrap();
+    let its_phase = text[..its_container].rfind(COUNTS).unwrap();
+    let (before, after) = text.split_at(its_phase);
+    let older = [before, WAITED, &after[COUNTS.len()..]].concat();
+    serde_json::from_str(&older).unwrap()
+}
 
 /// A state with something in each member and each phase that 0.2.0 knew.
 fn everything_from_0_2() -> Module {
@@ -94,11 +110,12 @@ fn a_state_of_0_2_loads_and_is_written_and_marked_as_0_2_does() {
     assert_eq!(serde_json::to_string(&loaded).unwrap(), STATE);
     assert_eq!(loaded.mark().unwrap().as_str(), MARK);
 
-    // The same steps end in the same bytes here.
+    // The same steps end in the same bytes here, except that removal 7 counts.
     let module = everything_from_0_2();
-    assert_eq!(written(&module), (STATE.into(), 1));
-    assert_eq!(module.state.mark().unwrap().as_str(), MARK);
-    assert_eq!(module.state, loaded);
+    assert_eq!(module.format(), 1);
+    let older = as_an_older_version(&module);
+    assert_eq!(serde_json::to_string(&older).unwrap(), STATE);
+    assert_eq!(older, loaded);
 }
 
 #[test]
@@ -106,8 +123,10 @@ fn a_state_with_denies_is_read_and_written_as_0_3_1_does() {
     let loaded: State = serde_json::from_str(STATE_WITH_DENIES).unwrap();
     assert_eq!(serde_json::to_string(&loaded).unwrap(), STATE_WITH_DENIES);
     let module = everything_from_0_3();
-    assert_eq!(written(&module), (STATE_WITH_DENIES.into(), 2));
-    assert_eq!(module.state, loaded);
+    assert_eq!(module.format(), 2);
+    let older = as_an_older_version(&module);
+    assert_eq!(serde_json::to_string(&older).unwrap(), STATE_WITH_DENIES);
+    assert_eq!(older, loaded);
 }
 
 #[test]
@@ -118,8 +137,33 @@ fn a_state_without_unchecked_removals_denies_and_lifts_is_marked_as_before() {
         (with_a_tap_checked(), 3, MARK_WITH_A_TAP),
     ] {
         assert_eq!(module.format(), format);
-        assert_eq!(module.state.mark().unwrap().as_str(), mark);
-        assert_eq!(reload(&module.state).mark().unwrap().as_str(), mark);
+        let older = as_an_older_version(&module);
+        assert_eq!(older.mark().unwrap().as_str(), mark);
+        // Removal 7 is in the mark once it counts.
+        assert_ne!(module.state.mark(), older.mark());
+        assert_eq!(reload(&module.state).mark(), module.state.mark());
+    }
+}
+
+#[test]
+fn a_removal_that_an_older_version_let_wait_counts_at_the_first_start_without_a_pause() {
+    for (saved, mark) in [(STATE, MARK), (STATE_WITH_DENIES, "")] {
+        for keys in [None, Some(Book::new())] {
+            let mut module = Module::never_started();
+            module.state = serde_json::from_str(saved).unwrap();
+            // Of the second state no mark was recorded.
+            module.mark_file = Mark::parse(mark).or(module.state.mark());
+            module.keys = keys;
+            let older = module.state.mark();
+            let answers = module.start();
+            assert!(answers.contains(&told(7, "applied")), "{answers:?}");
+            assert!(!module.guard.paused(&module.state, &module.env()));
+            assert_ne!(module.state.mark(), older);
+            // The next start finds the new mark and changes nothing.
+            let state = module.state.clone();
+            module.restart();
+            assert_eq!(module.state, state);
+        }
     }
 }
 

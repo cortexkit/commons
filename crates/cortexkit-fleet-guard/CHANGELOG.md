@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.3.5
+
+- **A removal and a "Don't allow" that are dated up to 48 hours ahead count at once.** Before, a
+  "no" from a phone whose clock was more than five minutes ahead counted only when its time came,
+  and until then everything went on as if nobody had said it. Grants and lifts still wait.
+- One that your saved state holds as waiting counts at the first step after the update, also while
+  the keys can't be read. Nothing has to be delivered again, and the update from 0.3.3 or 0.3.4
+  starts no pause.
+- A new "allow" for the same thing that is dated before such a removal is answered `removed`. The
+  person can allow it again only after the date of the removal.
+- A "Don't allow" that is dated more than five minutes ahead can't be lifted at once: the lift waits as
+  `issued_in_future` until five minutes before its own date. Tell the person when that is.
+- Until all computers have this version, some of them can go on waiting for such a record, for up
+  to 48 hours.
+
 ## 0.3.4
 
 - **`CarrierBook` reads the key book of Connected Devices** and gives the guard the trusted keys and

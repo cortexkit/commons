@@ -27,7 +27,7 @@ struct DenyFixtures {
     in_force: Vec<InForceCase>,
 }
 
-/// The document root that `vectors.json`, `deny-vectors.json` and `tap-vectors.json` share.
+/// The document root that every file but `list-vectors.json` has.
 #[derive(Deserialize)]
 struct WireFixtures {
     schema: String,
@@ -110,7 +110,7 @@ enum Function {
 #[derive(Deserialize)]
 struct WireCase {
     name: String,
-    /// Named by every case of `tap-vectors.json`, and only there.
+    /// Named by every case of `tap-vectors.json` and `ahead-vectors.json`, and only there.
     function: Option<Function>,
     context: Overrides,
     expected: String,
@@ -465,6 +465,24 @@ fn fleet_tap_vectors_wire_cases() {
             "payload_digest_mismatch",
         ])
     );
+}
+
+#[test]
+fn fleet_ahead_vectors_wire_cases() {
+    let data: WireFixtures = serde_json::from_str(vectors::AHEAD_VECTORS_JSON).unwrap();
+    assert_eq!(data.schema, "fleet-records-ahead/v1");
+    let (refusals, _) = check_wire_cases(&data);
+    assert_eq!(
+        refusals,
+        BTreeSet::from(["issued_in_future", "signature_invalid"])
+    );
+    // Each kind has a case on both sides of its limit.
+    let verdicts = |verdict: &str| -> BTreeSet<_> {
+        let cases = data.wire.iter().filter(|case| case.expected == verdict);
+        cases.map(|case| format!("{:?}", case.kind)).collect()
+    };
+    assert_eq!(verdicts("verified").len(), 6);
+    assert_eq!(verdicts("verified"), verdicts("issued_in_future"));
 }
 
 #[test]

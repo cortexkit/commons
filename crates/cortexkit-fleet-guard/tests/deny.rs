@@ -637,7 +637,7 @@ fn an_unchecked_lift_ends_nothing() {
 
 #[test]
 fn a_deny_or_a_lift_that_is_dated_ahead_counts_when_its_time_comes() {
-    let deny = no_hammer(1).dated(NOW + 400_000);
+    let deny = no_hammer(1).dated(NOW + 2 * DAY + 100_000);
     let mut module = Module::new();
     let answers = module.deliver(&deny.sign());
     assert_eq!(answers, [told(1, "refused: issued_in_future")]);
@@ -649,10 +649,10 @@ fn a_deny_or_a_lift_that_is_dated_ahead_counts_when_its_time_comes() {
     assert_eq!(module.denies(), [1]);
     assert_eq!(next(&module), None);
 
-    module.deliver(&lift(2, &[&deny], NOW + 500_000));
+    module.deliver(&lift(2, &[&deny], NOW + 2 * DAY + 500_000));
     assert_eq!(module.denies(), [1]);
-    assert_eq!(next(&module), Some(NOW + 200_000));
-    module.now = NOW + 200_000;
+    assert_eq!(next(&module), Some(NOW + 2 * DAY + 200_000));
+    module.now = NOW + 2 * DAY + 200_000;
     module.recheck();
     assert_eq!(module.denies(), [0; 0]);
 }

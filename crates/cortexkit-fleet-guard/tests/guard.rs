@@ -628,7 +628,7 @@ fn a_grant_ends_at_its_time() {
 fn a_record_that_is_dated_ahead_counts_when_its_time_comes() {
     let mut module = Module::new();
     module.deliver(&hammer(1).sign());
-    let ahead = removal(2, vec![whole_grant(1)], NOW + 400_000);
+    let ahead = removal(2, vec![whole_grant(1)], NOW + 2 * DAY + 100_000);
     assert!(module
         .deliver(&ahead)
         .contains(&told(2, "refused: issued_in_future")));
@@ -642,7 +642,7 @@ fn a_record_that_is_dated_ahead_counts_when_its_time_comes() {
     assert_eq!(module.allowed(), [""; 0]);
 
     // It carries a good signature, so another record can't push it aside meanwhile.
-    let ahead = removal(4, vec![whole_grant(9)], module.now + 400_000);
+    let ahead = removal(4, vec![whole_grant(9)], module.now + 2 * DAY + 100_000);
     module.deliver(&ahead);
     assert_eq!(module.refuses(&hammer(4).sign()), "record_conflict");
     module.now += 200_000;

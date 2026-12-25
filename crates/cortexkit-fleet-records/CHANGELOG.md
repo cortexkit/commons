@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.2.6
+
+- **A revoke and a deny may be dated up to 48 hours ahead.** Before, it was five
+  minutes, so a "no" from a phone whose clock was ten minutes ahead didn't count until
+  its time came, and nobody was told. Beyond 48 hours `verify` still refuses it as
+  `issued_in_future`. Grants, settings, lifts and results keep the five minutes.
+- Such a revoke keeps its date and so reaches every grant that is dated before it. A
+  new grant for the same thing has to be dated at or after the revoke.
+- A lift has to be dated at or after its deny, as before. If the deny is dated ahead,
+  the lift waits for its own time. An app that signs one should tell the person when
+  it will count.
+- `ahead-vectors.json` holds cases with the limit of each kind. In `deny-vectors.json`
+  the case `deny_issued_in_future` is `deny_more_than_five_minutes_ahead` now and
+  verifies. All other cases are unchanged.
+
 ## 0.2.5
 
 - One device signature can cover up to 64 records instead of 32. A verifier with an

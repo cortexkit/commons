@@ -386,11 +386,12 @@ fn position(cursor: &str) -> Option<(usize, u64)> {
     Some((kind, arrival.checked_add(1)?))
 }
 
-/// The new state of a step that doesn't look at everything again. With keys, the lifts are
-/// looked at even so: a deny has to count again in the very step in which its lift stops
-/// counting.
+/// The new state of a step that doesn't look at everything again. Removals and denies whose time
+/// has come count even so. With keys, the lifts are looked at as well: a deny has to count again
+/// in the very step in which its lift stops counting.
 pub(crate) fn begin(old: &State, env: &Env<'_>) -> State {
     let mut next = old.clone();
+    count_due(&mut next, env);
     if env.keys.is_some() {
         settle_each(&mut next, env, |held| held.kind() == Kind::DenyLift);
     }
@@ -671,7 +672,36 @@ fn finds_room(
         .fits(held.kind(), place, container.text.len())
 }
 
+/// Lets each removal and each deny count that waited only for its time, when that has come.
+///
+/// Their signature was good when they came, so this needs no keys. A state that version 0.3.4 or
+/// older saved can hold such a record although its time has come for this version. It must count
+/// at the first step after the update, and at a start the keys often aren't there yet.
+fn count_due(state: &mut State, env: &Env<'_>) {
+    let due: Vec<_> = state
+        .records
+        .values()
+        .filter(|entry| {
+            entry.phase == Phase::Unsettled(Wait::IssuedInFuture)
+                && entry.held.is_no()
+                && entry.held.counts_here(env)
+                && entry.held.due_at_ms() <= env.now_ms
+                // Version 0.1.0 kept several containers of such a record. Only keys can tell
+                // which of them is the good one, so that one is left to `settle`.
+                && entry.arrivals.len() == 1
+        })
+        .map(|entry| entry.held.id.clone())
+        .collect();
+    for id in due {
+        if let Some(entry) = state.records.get_mut(&id) {
+            entry.phase = Phase::Accepted;
+        }
+        release_own(state, &id);
+    }
+}
+
 fn settle_all(state: &mut State, env: &Env<'_>) {
+    count_due(state, env);
     settle_each(state, env, |_| true);
 }
 
