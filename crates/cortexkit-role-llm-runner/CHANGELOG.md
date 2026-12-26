@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.10.86
+
+- Adds an optional `cause` to account-selection detail and run errors.
+  `spending_placement_changed` ends the send or run without waiting or sending,
+  even after a pause. A new message can be checked afresh.
+- Runners that handle this refusal after a pause name `account-final-on-resume/v1`
+  in the `consumer_capabilities` of the routes they open to routing.
+- New opt-in group `adopt_import` (§9.5, `capabilities::ADOPT_IMPORT`): `session.adopt` gives an
+  imported chat its first plan, so that an app's message can be its first run. **For owners:** adopt
+  imported chats that have no plan, also those of earlier imports, on a runner that declares it.
+- Contract only, for runners that move sessions (§9.31.5): what a coordinator and a runner do about
+  a move after a restore from a backup, when one of them no longer knows how it ended.
+- New opt-in group `wait_for_account` (§9.35, `capabilities::WAIT_FOR_ACCOUNT`): a message that no
+  account can take yet is kept and goes out by itself once one can.
+  **For runners:** `send_awaits` names the cause from the first answer on, and `session.head` shows the
+  oldest such message as `waiting_send` (`wait_for_account::WaitingSend`). A cause that waiting can't
+  change still refuses, and one that turns up later ends the wait with `start_refused` and its `run_id`.
+  **For apps:** send `wait_for_account: true` with a `send_id`, only to a runner that declares the group
+  (`SendRequest::with_wait_for_account`). A repeat keeps the first decision and is never `send_id_reuse`.
+
 ## 0.10.85
 
 - Contract only: after a send's own run was refused for good (`start_refused` with a permanent

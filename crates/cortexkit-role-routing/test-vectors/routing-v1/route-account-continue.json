@@ -26,6 +26,7 @@
   },
   "answers": [
     {"name":"offer","answer":{"kind":"offer","credential_id":"credential-2","account":"account-2","decision_id":"decision-2","valid_until_ms":1900000060000}},
+    {"name":"paid_credits_offer","answer":{"kind":"offer","credential_id":"credential-2","account":"account-2","decision_id":"decision-extra","valid_until_ms":1900000060000,"paid_credits":true}},
     {"name":"hold","answer":{"kind":"hold","until_ms":1900000300000,"routing_code":"account_pool_exhausted","detail":{"pool":"primary"}}},
     {"name":"hold_waiting_for_saved_reset","answer":{"kind":"hold","until_ms":1900000005000,"routing_code":"account_pool_exhausted","detail":{"waiting_for":"saved_reset"}}},
     {"name":"hold_unknown_until","answer":{"kind":"hold","routing_code":"account_pool_exhausted","detail":{}}},

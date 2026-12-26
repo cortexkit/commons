@@ -191,6 +191,19 @@
       }
     }
   ],
+  "paid_credits": {
+    "unmarked": {"admission":{"id":"admission-1","state":"admitted"},"account":{"provider":"example-subscription","account_id":"account-2","credential_id":"credential-2","method":"oauth"},"pin":{"id":"pin-2","generation":1,"affinity_expires_at_ms":1767229200000,"admission_valid_until_ms":1767226200000,"lease_valid_until_ms":1767225900000,"mode":"admit"},"reason":{"code":"headroom","decision_id":"allocation-5","policy_version":"2026-01-01","quota_age_band":"unknown"}},
+    "same_admission": [
+      {
+        "params":{"provider":"example-subscription","model":"model-c","conversation_key":"conversation-41","admission_id":"admission-paid"},
+        "answer":{"admission":{"id":"admission-paid","state":"admitted"},"account":{"provider":"example-subscription","account_id":"account-2","credential_id":"credential-2","method":"oauth"},"pin":{"id":"pin-2","generation":2,"affinity_expires_at_ms":1767229300000,"admission_valid_until_ms":1767226300000,"lease_valid_until_ms":1767226000000,"mode":"admit"},"reason":{"code":"headroom","decision_id":"allocation-6","policy_version":"2026-01-01","quota_age_band":"fresh"},"paid_credits":true}
+      },
+      {
+        "params":{"provider":"example-subscription","model":"model-c","conversation_key":"conversation-41","admission_id":"admission-paid"},
+        "answer":{"admission":{"id":"admission-paid","state":"admitted"},"account":{"provider":"example-subscription","account_id":"account-2","credential_id":"credential-2","method":"oauth"},"pin":{"id":"pin-2","generation":2,"affinity_expires_at_ms":1767229300000,"admission_valid_until_ms":1767226300000,"lease_valid_until_ms":1767226000000,"mode":"admit"},"reason":{"code":"headroom","decision_id":"allocation-6","policy_version":"2026-01-01","quota_age_band":"fresh"},"paid_credits":true}
+      }
+    ]
+  },
   "bodies": [
     {
       "name": "defaults_spelled_out_are_the_same_body",

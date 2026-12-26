@@ -130,6 +130,7 @@ mod turn_end_word;
 pub mod upfront;
 pub use fork_answer::tools::ForkToolCallObservation;
 mod user_commands;
+mod wait_for_account;
 
 pub use cortexkit_role_harness as harness;
 pub use cortexkit_role_llm_runner as wire;
@@ -140,10 +141,10 @@ pub use route::{envelope, Reply, RouteFailure, RunnerRoute, SubscribeOutcome};
 pub use routed_accounts::RecordingRoutingPeer;
 pub use runner::{run_suite, run_suite_with, SetupError};
 pub use subject::{
-    ArchivePruningPart, AttachmentMimeFixture, AttributionFixture, Capability, LiveIdsObservation,
-    LlmRunnerSubject, ModelRequestObservation, ModelToolResultObservation, PlanNotesFixture,
-    PlanSenderIdentity, RawModelRequestObservation, RefreshPlan, RefreshVariant, Script,
-    ScriptedLateEntry, ScriptedPart, ScriptedToolCall, ScriptedToolOutcome, ScriptedTurn,
+    AccountWaitCause, ArchivePruningPart, AttachmentMimeFixture, AttributionFixture, Capability,
+    LiveIdsObservation, LlmRunnerSubject, ModelRequestObservation, ModelToolResultObservation,
+    PlanNotesFixture, PlanSenderIdentity, RawModelRequestObservation, RefreshPlan, RefreshVariant,
+    Script, ScriptedLateEntry, ScriptedPart, ScriptedToolCall, ScriptedToolOutcome, ScriptedTurn,
     ScriptedUsage, SpendLimitPoint, StoredToolResult, SystemTextDefaultObservation,
     ToolResultCutObservation, ToolResultLimitObservation, ToolResultObservation,
     UserCommandFixture, UserCommandObservation, NO_MODEL_HOLD,

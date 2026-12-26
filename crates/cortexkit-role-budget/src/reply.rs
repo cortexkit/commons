@@ -12,19 +12,19 @@ pub fn decode_verdict_reply(body: &[u8]) -> Result<Verdict, ReplyDecodeError> {
 }
 
 /// Decode a `budget.verdict` reply or owner refusal, reading a filed Approvals card.
-/// An `approval` on `allow` or `refuse`, or with an invalid id, is unreadable. So is a
+/// An `approval` off a card verdict, or with an invalid id, is unreadable. So is a
 /// `card_expires_at_ms` on any verdict but `pending` and `ask`.
 pub fn decode_verdict_reply_with_approval(body: &[u8]) -> Result<VerdictReply, ReplyDecodeError> {
     use ReplyDecodeError::Unreadable;
 
     let reply: VerdictReply = decode_reply(body)?;
     if let Some(approval) = &reply.approval {
-        if matches!(
+        if !matches!(
             reply.verdict,
-            Verdict::Allow { .. } | Verdict::Refuse { .. }
+            Verdict::Pending { .. } | Verdict::Ask { .. } | Verdict::Declined { .. }
         ) {
             return Err(Unreadable(serde::de::Error::custom(
-                "`approval` is not allowed on an `allow` or `refuse` verdict",
+                "`approval` is only allowed on a `pending`, `ask` or `declined` verdict",
             )));
         }
         if !is_wire_id(&approval.elicitation_id) {

@@ -207,8 +207,11 @@ facts. A runner sends no request format and no login kind.
   collectively names. If they name no provider or more than one, the
   provider stays unresolved: it gets no routes and nothing is selected from
   it. The vault sets a credential's `serves` at creation and never changes
-  it. Other credential methods also carry `serves`; only `gateway` enables
-  this borrowing.
+  it. A direct key (`auth_method: apikey`) whose provider id has no catalog
+  rows of its own, such as a provider's platform beside its plan, finds its
+  rows through `serves` in the same way. It is still no gateway: its endpoint
+  comes from the catalog, and what the person said about its cost
+  (`charge_basis`) counts as for every other key.
 - [pinned] Optional runner members follow §2's null-as-absence rule. Absent
   `runner`, false `follows_account_choice`, and empty `tool_capabilities` are
   omitted when serialized. Absent `harness_limits`, `harnesses` and
@@ -1485,6 +1488,7 @@ The answer (`account::AccountForAnswer`):
   reason: {code, decision_id, policy_version, quota_fetched_at_ms?, quota_age_band},
   service_tier_chosen?: string,
   budget_hold?: {hold_id, expires_at_ms},
+  paid_credits?: true,                                 // §9.1.3
   limits?: {context_tokens?, output_tokens?, source}   // §9.1.2
 }
 ```
@@ -1522,7 +1526,8 @@ The answer (`account::AccountForAnswer`):
   `reason.decision_id`, and `agent_id` or `on_behalf_of_agent` from the
   request's route stamp) before it
   answers, bounded and with the absent-owner rule of `budget/v1`. A
-  subscription sign-in is never checked. On `allow` with a hold, the answer
+  subscription sign-in is checked only for a choice that pays beyond the plan
+  (§9.1.3). On `allow` with a hold, the answer
   carries `budget_hold {hold_id, expires_at_ms}`: the runner records it with
   the run and extends it with `hold_id` before each step on that sign-in. It
   is absent when no hold was placed, and a runner never reads its absence as
@@ -1658,13 +1663,21 @@ The answer (`account::AccountForAnswer`):
   {"kind":"refuse","routing_code":"account_selection_disabled","detail":{}}
   ```
 
-  The `offer` shape also has `limits?: {context_tokens?, output_tokens?, source}` (§9.1.2).
+  The `offer` shape also has `limits?: {context_tokens?, output_tokens?, source}` (§9.1.2)
+  and `paid_credits?: true` (§9.1.3).
 
 - [pinned] A continuation onto a pay-per-use sign-in is checked against the
   person's spend limits like `route.account_for`: the router extends the
-  run's existing hold (`hold_id` from the run's admission, the continuation's
-  own admission id as `request_id`, the new decision id as `decision_id`).
-  At a limit it answers `{"kind":"hold","routing_code":"spend_limit_reached",
+  run's existing hold (`hold_id` from the run's admission, the new decision id as
+  `decision_id`, and a `request_id` made from the continuation and the sign-in it
+  would offer, for example `<admission_id>:<selection_id>:<credential_id>`).
+  The same offer asked again uses the same `request_id`; another sign-in another
+  one, so a question that is open for one sign-in never counts for a different
+  one. (Until 0.10.13 the `request_id` was the continuation's admission id alone.)
+  If the router lost the hold's id, for example in a restart, it asks the budget
+  owner for the placement again without a `credential_id`, and extends the hold it
+  gets back. An extension that was granted for an offer that never went out stays
+  reserved until the run's hold is settled or released. At a limit it answers `{"kind":"hold","routing_code":"spend_limit_reached",
   "detail":{limit, card_id?},"until_ms":<limit.resets_at_ms>}`. The runner
   pauses the run as `spend_limit` (llm-runner §6), not `account_limit`. Because
   the first answer to a `selection_id` stands, the runner asks again with a
@@ -1797,6 +1810,35 @@ come first: a router declares the group only after the runners that freeze
   answer where a project rule wins, a placeholder fallback, a `continue` that
   lowers on a plane change, and a select), recorded from a router's real
   handlers.
+
+### 9.1.3 `paid_credits`: a plan's sign-in that pays extra
+
+Some plans let a person go on after the included amount is used up, and charge for it: credit
+bought for a ChatGPT plan, extra usage on a Claude plan. (Added in 0.10.15.)
+
+- [pinned] `paid_credits: true` stands on an `AccountForAnswer` or an `offer` when the router
+  chose a plan's sign-in and, by what it knows, this work is paid on top of the plan. It is the
+  router's estimate and no bill: what the provider itself says about one request counts more.
+  The member is `true` or absent; a reader takes `false` for absent. Absent means that nothing speaks for a paid extra. It doesn't
+  say that the plan pays, and no reader infers a mark from a balance.
+- [pinned] The mark belongs to this one choice, not to the account. Each answer, renewal,
+  reassignment, offer and side question has its own, also for the same sign-in, and a new choice
+  replaces the old mark whole, so absence clears it. The same question asked again gets the
+  recorded mark back. A refusal and an offer that isn't used change nothing.
+- [pinned] The runner keeps the mark with every attempt that it sends on that choice, through a
+  retry, a pause and a restart, and reports it with the attempt's usage. It never finds one by
+  looking for the last choice with the same sign-in, and a side question never takes its parent's.
+  Where it goes on with an earlier choice, because routing doesn't answer or because it only
+  keeps a cache warm, it keeps that choice's mark, for exactly that sign-in.
+- [pinned] A marked choice is money. The router asks the budget owner before it answers, as for a
+  pay-per-use sign-in, with an estimate at the rate of the extra, and without an estimate when it
+  knows none: never at the plan's rate, never zero. The runner asks before each step on it, also
+  when the answer has no `budget_hold`.
+- [pinned] When a running admission's choice turns from unmarked to marked on the same sign-in,
+  that is a new charge with its own question to the budget owner, never a renewal of an earlier
+  one.
+- [pinned] A runner that doesn't know the member ignores it and counts such work as the plan's,
+  as before.
 
 ### 9.2 `route.account_observe`
 
@@ -2045,6 +2087,10 @@ place under a concurrency cap, a budget hold. This operation takes them back
   up. A release that arrives before the question finds nothing and doesn't stop
   a question that arrives after it, so a runner that gave up on an answer sends
   the release again after its own time limit for that question.
+- [pinned] "Before" and "after" mean the order in which the requests reached the
+  router, not the order in which it works them off. A question that arrived first
+  is answered first, also when it still waits in a queue, on another channel of
+  the same runner. The release waits for it and then takes back what it left.
 - [pinned] Runners send it only to a router that declares `account_release` in
   `role.describe.capabilities`. Without it, a card ends by its own time and an
   admission by `admission_valid_until_ms`.
@@ -2166,11 +2212,21 @@ place under a concurrency cap, a budget hold. This operation takes them back
   `requested_tier_unavailable` (no candidate supports an unbound exact-level
   request, as specified in §5.5),
   `stored_state_invalid` (stored tier state cannot be read),
-  `allocator_invariant` (an internal allocator invariant failed), and
+  `allocator_invariant` (an internal allocator invariant failed),
+  `spending_placement_changed` (the budget owner answered `placement_mismatch`: the
+  spending check made earlier under this admission was for another sign-in or cost;
+  see the budget contract's "Strict placement"), and
   `no_eligible_account` (the legacy no-eligible-account condition). Unknown
   reasons mean plain unservable. The code is always permanent and untimed,
   never a sign-in pause. `account_selection_unavailable` is only for temporary
   conditions that a later retry can fix.
+- [pinned] After `spending_placement_changed` neither routing nor the runner gives
+  the earlier hold back or withdraws its card: they may be in use. The runner sends
+  nothing, also not with an account that it kept from before a pause, and asks no second
+  time by itself. A new request, started by the person or the caller, is checked afresh.
+  Routing asks for the strict placement, and so can answer this reason, only on a route whose
+  `consumer_capabilities` name `account-final-on-resume/v1` (runner contract §12.1). On any
+  other route it places holds as before, and where that isn't safe it answers a wait.
 - [pinned] For `candidates_disjoint`, both `offered_credential_ids` and
   `eligible_credential_ids` and their unsigned integer totals
   `offered_credential_count` and `eligible_credential_count` are required.

@@ -82,403 +82,739 @@ const NO_RUN_TO_SETTLE: &str = "the send's reply names no run_id, so the suite c
 const NO_TRANSCRIPT: &str = "the runner does not declare transcript_reads, so the suite cannot \
      read what the send wrote; the reply half of this check still runs";
 
+/// Build a named case's future, boxed. Keeping the `match` in a synchronous
+/// function means its stack frame is gone before a case's future is polled:
+/// `Case::run`'s own future is a small box pointer on `run_suite`'s stack
+/// rather than holding every case module's future inline at once.
+fn run_boxed<'a, 'c: 'a, S>(
+    case: &'a Case<'c, S>,
+    name: &'a str,
+) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<Ending, String>> + Send + 'a>>
+where
+    S: LlmRunnerSubject<Route: RunnerRoute> + 'a,
+{
+    let passed = |result: Check| result.map(|()| Ending::Passed);
+    match name {
+        name if name.starts_with("tool_routes_") => {
+            Box::pin(async move { crate::tool_routes::run(case, name).await })
+        }
+        name if name.starts_with("fork_tools_") => Box::pin(async move {
+            {
+                crate::fork_answer::tools::run(case, name).await
+            }
+        }),
+        name if name.starts_with("send_promote_") => {
+            Box::pin(async move { crate::promote::run(case, name).await })
+        }
+        name if name.starts_with("call_input_receipt_") => Box::pin(async move {
+            {
+                crate::call_input_receipt::run(case, name).await
+            }
+        }),
+        name if name.starts_with("cache_policy_") => {
+            Box::pin(async move { crate::cache_policy::run(case, name).await })
+        }
+        name if name.starts_with("keep_warm_") => {
+            Box::pin(async move { crate::keep_warm::run(case, name).await })
+        }
+        "call_yield_without_plans"
+        | "call_yield_without_delivery_order"
+        | "call_yield_without_notices"
+        | "call_yield_without_message_marks"
+        | "notice_yield_without_call_yield"
+        | "stop_all_without_run_cancel_by_interrupt" => Box::pin(async move {
+            {
+                crate::call_control_dependencies::run(case, name).await
+            }
+        }),
+        name if name.starts_with("stop_all_") => {
+            Box::pin(async move { crate::stop_all::run(case, name).await })
+        }
+        name if name.starts_with("session_hold_") || name == "start_refused" => {
+            Box::pin(async move {
+                {
+                    crate::session_hold::run(case, name).await
+                }
+            })
+        }
+        name if name.starts_with("call_yield_") => {
+            Box::pin(async move { crate::call_yield::run(case, name).await })
+        }
+        name if name.starts_with("held_release_") => {
+            Box::pin(async move { crate::held_release::run(case, name).await })
+        }
+        name if name.starts_with("notice_yield_") => {
+            Box::pin(async move { crate::notice_yield::run(case, name).await })
+        }
+        name if name.starts_with("fork_answer_") => {
+            Box::pin(async move { crate::fork_answer::run(case, name).await })
+        }
+        name if name.starts_with("history_intake_") => Box::pin(async move {
+            {
+                crate::history_intake::run(case, name).await
+            }
+        }),
+        name if name.starts_with("plan_notes_") => {
+            Box::pin(async move { crate::plan_notes::run(case, name).await })
+        }
+        name if name.starts_with("sender_attribution_") => Box::pin(async move {
+            {
+                crate::attribution::run(case, name).await
+            }
+        }),
+        name if name.starts_with("notices_") => {
+            Box::pin(async move { crate::notices::run(case, name).await })
+        }
+        name if name.starts_with("message_marks_")
+            || name.starts_with("notice_with_speaks_for_") =>
+        {
+            Box::pin(async move {
+                {
+                    crate::message_marks::run(case, name).await
+                }
+            })
+        }
+        name if name.starts_with("notice_keep_") => {
+            Box::pin(async move { crate::notice_keep::run(case, name).await })
+        }
+        name if name.starts_with("tag_read_") => {
+            Box::pin(async move { crate::tag_read::run(case, name).await })
+        }
+        "tool_result_too_large_is_error" | "tool_result_too_large_not_repeated" => {
+            Box::pin(async move {
+                {
+                    crate::tool_result_limit::run(case, name).await
+                }
+            })
+        }
+        name if name.starts_with(crate::post_tool_hooks::PREFIX) => Box::pin(async move {
+            {
+                crate::post_tool_hooks::run(case, name).await
+            }
+        }),
+        name if name.starts_with(crate::step_hooks::REPLACE)
+            || name.starts_with(crate::step_hooks::ACCEPTANCE)
+            || name.starts_with(crate::step_hooks::STRUCTURED)
+            || name == crate::step_hooks::RESULT_LAST =>
+        {
+            Box::pin(async move {
+                {
+                    crate::step_hooks::run(case, name).await
+                }
+            })
+        }
+        name if name.starts_with(crate::stopped_reply::PREFIX) => Box::pin(async move {
+            {
+                crate::stopped_reply::run(case, name).await
+            }
+        }),
+        name if name.starts_with(crate::post_tool_hooks::saved_output::PREFIX) => {
+            Box::pin(async move {
+                {
+                    crate::post_tool_hooks::saved_output::run(case, name).await
+                }
+            })
+        }
+        name if name.starts_with("tool_result_cut_program_data_") => Box::pin(async move {
+            {
+                crate::tool_result_limit::program_data::run(case, name).await
+            }
+        }),
+        name if name.starts_with("tool_result_cut_") => Box::pin(async move {
+            {
+                crate::tool_result_limit::cut(case, name).await
+            }
+        }),
+        "compaction_add_takes_effect_next_run"
+        | "compaction_remove_is_refused"
+        | "compaction_switch_accept_or_refuse" => Box::pin(async move {
+            {
+                crate::compaction_change::run(case, name).await
+            }
+        }),
+        "history_version_on_read_pages"
+        | "compaction_item_preset_required"
+        | "stale_read_cursor_history_changed"
+        | "read_from_ordinal_zero"
+        | "incarnation_on_every_page"
+        | "route_decision_id_fixed_per_run"
+        | "send_status_both_names"
+        | "read_below_host_marker" => {
+            Box::pin(async move { crate::read_contract::run(case, name).await })
+        }
+        "step_liveness_shape" => Box::pin(async move { crate::step_limits::liveness(case).await }),
+        "cut_call_not_run" => {
+            Box::pin(async move { crate::step_limits::cut_calls(case, false).await })
+        }
+        "three_cut_steps_end_run" => {
+            Box::pin(async move { crate::step_limits::cut_calls(case, true).await })
+        }
+        "runner_enforced_cap" => {
+            Box::pin(async move { crate::step_limits::runner_cap(case).await })
+        }
+        name if name.starts_with("finish_reason_") => Box::pin(async move {
+            {
+                crate::finish_reason::run(case, name).await
+            }
+        }),
+        name if name.starts_with("tool_upfront_") => {
+            Box::pin(async move { crate::upfront::run(case, name).await })
+        }
+        name if name.starts_with("service_tier_") => {
+            Box::pin(async move { crate::service_tier::run(case, name).await })
+        }
+        name if name.starts_with("head_selection_") => Box::pin(async move {
+            {
+                crate::head_selection::run(case, name).await
+            }
+        }),
+        name if name.starts_with("retract_own_send_") => Box::pin(async move {
+            {
+                crate::delivery_order::retract_own_send(case, name).await
+            }
+        }),
+        name if name.starts_with("run_cancel_by_interrupt_") => Box::pin(async move {
+            {
+                crate::cancel::by_interrupt(case, name).await
+            }
+        }),
+        "refresh_relaunch_preserves_runs_and_history" => Box::pin(async move {
+            {
+                crate::session_change::relaunch(case).await
+            }
+        }),
+        name if name.starts_with("head_last_run_error_") => Box::pin(async move {
+            {
+                crate::last_run_error::run(case, name).await
+            }
+        }),
+        name if name.starts_with("run_awaits_") => {
+            Box::pin(async move { crate::run_awaits::run(case, name).await })
+        }
+        name if name.starts_with("archive_pruning_") => Box::pin(async move {
+            {
+                crate::archive_pruning::run(case, name).await
+            }
+        }),
+        name if name.starts_with("session_retention_") => Box::pin(async move {
+            {
+                crate::session_retention::run(case, name).await
+            }
+        }),
+        name if name.starts_with("session_class_") => Box::pin(async move {
+            {
+                crate::session_class::run(case, name).await
+            }
+        }),
+        name if name.starts_with("plan_view_") => {
+            Box::pin(async move { crate::plan_view::run(case, name).await })
+        }
+        name if name.starts_with("turn_end_word_") => Box::pin(async move {
+            {
+                crate::turn_end_word::run(case, name).await
+            }
+        }),
+        name if name.starts_with("turn_end_stamp_") => Box::pin(async move {
+            {
+                crate::turn_end_stamp::run(case, name).await
+            }
+        }),
+        name if name.starts_with("on_spend_limit_") => Box::pin(async move {
+            {
+                crate::on_spend_limit::run(case, name).await
+            }
+        }),
+        name if name.starts_with("wait_for_account_") => {
+            Box::pin(async move { crate::wait_for_account::run(case, name).await })
+        }
+        name if name.starts_with("reply_method_") => {
+            Box::pin(async move { crate::reply_method::run(case, name).await })
+        }
+        name if name.starts_with("step_events_") => {
+            Box::pin(async move { crate::step_events::run(case, name).await })
+        }
+        name if name.starts_with("routed_accounts_") || name.starts_with("spending_placement_") => {
+            Box::pin(async move {
+                {
+                    crate::routed_accounts::run(case, name).await
+                }
+            })
+        }
+        name if name.starts_with("account_route_") => Box::pin(async move {
+            {
+                crate::account_route::run(case, name).await
+            }
+        }),
+        name if name.starts_with("call_identity_") => Box::pin(async move {
+            {
+                crate::call_identity::run(case, name).await
+            }
+        }),
+        name if name.starts_with("call_outcomes_") => Box::pin(async move {
+            {
+                crate::call_outcomes::run(case, name).await
+            }
+        }),
+        name if name.starts_with("rich_ui_stamp_") => Box::pin(async move {
+            {
+                crate::rich_ui_stamp::run(case, name).await
+            }
+        }),
+        name if name.starts_with("system_text_default_") => Box::pin(async move {
+            {
+                crate::system_text_default::run(case, name).await
+            }
+        }),
+        name if name == "plan_facts_admitted"
+            || name.starts_with("system_text_facts_")
+            || name == "system_text_host_facts_describe" =>
+        {
+            Box::pin(async move {
+                {
+                    crate::system_text_facts::run(case, name).await
+                }
+            })
+        }
+        name if name.starts_with("output_refs_") => {
+            Box::pin(async move { crate::output_refs::run(case, name).await })
+        }
+        name if name.starts_with("held_calls_") => {
+            Box::pin(async move { crate::held_calls::run(case, name).await })
+        }
+        "media_only_send" => {
+            Box::pin(async move { crate::attachments::media_only_send(case).await })
+        }
+        name if name.starts_with("attachments_") => {
+            Box::pin(async move { crate::attachments::run(case, name).await })
+        }
+        name if name.starts_with("media_") => {
+            Box::pin(async move { crate::media::run(case, name).await })
+        }
+        name if name.starts_with("tool_media_refs_") => {
+            Box::pin(async move { crate::media::run(case, name).await })
+        }
+        "user_commands_cutoff_after_forward" | "user_commands_cutoff_before_forward" => {
+            Box::pin(async move {
+                {
+                    crate::user_commands::cutoff(case, name.ends_with("after_forward")).await
+                }
+            })
+        }
+        name if name.starts_with("user_commands_") => Box::pin(async move {
+            crate::user_commands::run(case, name)
+                .await
+                .map(|()| Ending::Passed)
+        }),
+        "role_describe_shape" => Box::pin(async move { passed(case.role_describe_shape().await) }),
+        "role_describe_cacheable" => {
+            Box::pin(async move { passed(case.role_describe_cacheable().await) })
+        }
+        "role_describe_groups_complete" => {
+            Box::pin(async move { passed(case.role_describe_groups_complete().await) })
+        }
+        "role_describe_serves_opt_in" => {
+            Box::pin(async move { passed(case.role_describe_serves_opt_in().await) })
+        }
+        "role_describe_serves_list" | "role_describe_serves_generation" => Box::pin(async move {
+            {
+                case.role_describe_serves(name == "role_describe_serves_generation")
+                    .await
+            }
+        }),
+        "extra_op_still_admitted" => {
+            Box::pin(async move { passed(case.extra_op_still_admitted().await) })
+        }
+        "describe_states_max_bytes" => {
+            Box::pin(async move { passed(case.describe_states_max_bytes().await) })
+        }
+        "baseline_owner_only" => Box::pin(async move { passed(case.baseline_owner_only().await) }),
+        "scoped_session_start_owner_only" => {
+            Box::pin(async move { crate::scope_admission::run(case).await })
+        }
+        "frozen_plan_senders_refresh_refused" | "frozen_plan_senders_send_refused" => {
+            Box::pin(async move {
+                {
+                    crate::scope_admission::plan_senders(case, name).await
+                }
+            })
+        }
+        "baseline_matches_admission_reply" => {
+            Box::pin(async move { case.baseline_matches_admission_reply().await })
+        }
+        "tail_read_is_newest_page" => {
+            Box::pin(async move { passed(case.tail_read_is_newest_page().await) })
+        }
+        "range_read_stops_by_count" => {
+            Box::pin(async move { passed(case.range_read_stops_by_count().await) })
+        }
+        "range_read_stops_by_bytes" => {
+            Box::pin(async move { passed(case.range_read_stops_by_bytes().await) })
+        }
+        "oversize_message_alone_on_its_page" => {
+            Box::pin(async move { passed(case.oversize_alone().await) })
+        }
+        "after_mid_reads_strictly_after" => {
+            Box::pin(async move { passed(case.after_mid_strictly_after().await) })
+        }
+        "after_mid_unknown_mid_refused" => {
+            Box::pin(async move { passed(case.after_mid_unknown_mid().await) })
+        }
+        "unknown_read_field_refused" => {
+            Box::pin(async move { passed(case.unknown_read_field().await) })
+        }
+        "never_written_session_empty_page" => {
+            Box::pin(async move { passed(case.never_written_page().await) })
+        }
+        "never_written_session_empty_head" => {
+            Box::pin(async move { passed(case.never_written_head().await) })
+        }
+        "head_has_no_bodies" => Box::pin(async move { passed(case.head_has_no_bodies().await) }),
+        "head_sender_is_callers_effective_grant" => {
+            Box::pin(async move { crate::head_sender::run(case).await })
+        }
+        "head_fallback_valid_and_declared" => Box::pin(async move { case.head_fallback().await }),
+        "message_senders_rows_name_their_sender" => {
+            Box::pin(async move { crate::message_senders::run(case).await })
+        }
+        "read_display_facts_send_id" | "read_display_facts_send_id_when_present" => {
+            Box::pin(async move {
+                {
+                    crate::send_identity::run(case, name).await
+                }
+            })
+        }
+        "sender_succession_same_payload_receipt"
+        | "sender_succession_changed_payload_refused"
+        | "sender_succession_third_sender_fresh"
+        | "sender_succession_predecessor_status"
+        | "sender_succession_undeclared_refused"
+        | "delivery_deadline_retry_keeps_original_expiry" => Box::pin(async move {
+            {
+                crate::sender_succession::run(case, name).await
+            }
+        }),
+        "read_display_facts_opt_in_envelope"
+        | "read_display_facts_completed_at"
+        | "read_display_facts_created_at"
+        | "read_display_facts_default_absent"
+        | "read_display_facts_undeclared_refused" => Box::pin(async move {
+            {
+                crate::read_display_facts::run(case, name).await
+            }
+        }),
+        name if crate::joined_sends::CASES.contains(&name) => Box::pin(async move {
+            {
+                crate::joined_sends::run(case, name).await
+            }
+        }),
+        name if crate::read_display_facts::DISPLAY_REASONING_CASES.contains(&name) => {
+            Box::pin(async move {
+                {
+                    crate::read_display_facts::run(case, name).await
+                }
+            })
+        }
+        "refresh_added_sender_admitted_at_acceptance"
+        | "refresh_removed_sender_refused_at_acceptance"
+        | "app_readers_listed_reader_admitted"
+        | "app_readers_unlisted_reader_refused"
+        | "app_readers_reader_cannot_send" => {
+            Box::pin(async move { crate::admission::run(case, name).await })
+        }
+        name if crate::run_reads::CASES.contains(&name) => Box::pin(async move {
+            {
+                crate::run_reads::run(case, name).await
+            }
+        }),
+        name if crate::sealed_formats::CASES.contains(&name) => Box::pin(async move {
+            {
+                crate::sealed_formats::run(case, name).await
+            }
+        }),
+        "run_result_completed_final_text" => {
+            Box::pin(async move { passed(case.run_result_final_text().await) })
+        }
+        "run_result_text_parts_joined_unchanged" => {
+            Box::pin(async move { passed(case.run_result_joined().await) })
+        }
+        "run_result_completed_no_text_is_empty" => {
+            Box::pin(async move { passed(case.run_result_no_text().await) })
+        }
+        "run_attribution_per_message" => {
+            Box::pin(async move { case.run_attribution_per_message().await })
+        }
+        "dispatched_to_per_call" => {
+            Box::pin(async move { passed(case.dispatched_to_per_call().await) })
+        }
+        "indeterminate_until_closed" => {
+            Box::pin(async move { passed(case.indeterminate_until_closed().await) })
+        }
+        "sibling_calls_distinct_call_keys" => {
+            Box::pin(async move { passed(case.sibling_call_keys().await) })
+        }
+        "recurring_model_id_distinct_call_keys" => {
+            Box::pin(async move { passed(case.recurring_call_keys().await) })
+        }
+        "subscribe_from_head_no_gap_no_duplicate" => {
+            Box::pin(async move { passed(case.subscribe_from_head().await) })
+        }
+        "subscribe_resume_refusals" => {
+            Box::pin(async move { passed(case.subscribe_resume_refusals().await) })
+        }
+        "send_id_retry_same_answer" => Box::pin(async move { case.send_id_retry().await }),
+        "send_not_delivered_handover_failed_final"
+        | "send_not_delivered_routing_refused_final"
+        | "send_queued_without_own_run_stays_pending" => Box::pin(async move {
+            {
+                crate::not_delivered::run(case, name).await
+            }
+        }),
+        "send_id_retry_settled_same_answer" => {
+            Box::pin(async move { case.send_id_retry_settled().await })
+        }
+        "send_id_retry_written_once" => {
+            Box::pin(async move { case.send_id_retry_written_once().await })
+        }
+        "send_id_reuse_refused_naming_field" => Box::pin(async move { case.send_id_reuse().await }),
+        "send_id_reuse_writes_nothing" => {
+            Box::pin(async move { case.send_id_reuse_writes_nothing().await })
+        }
+        "delivery_change_refused" => Box::pin(async move { case.delivery_change().await }),
+        "delivery_change_writes_nothing" => {
+            Box::pin(async move { case.delivery_change_writes_nothing().await })
+        }
+        "unknown_delivery_refused" => {
+            Box::pin(async move { passed(case.unknown_delivery().await) })
+        }
+        "undeclared_delivery_refused" => {
+            Box::pin(async move { passed(case.undeclared_delivery().await) })
+        }
+        "guaranteed_steer_never_pending_or_unknown" => Box::pin(async move {
+            {
+                case.guaranteed_steer_never_pending_or_unknown().await
+            }
+        }),
+        "steer_without_run_ops_reports_state_and_step" => Box::pin(async move {
+            {
+                case.steer_without_run_ops_reports_state_and_step().await
+            }
+        }),
+        "resend_steer_delivered_stable" => {
+            Box::pin(async move { case.resend_steer_delivered_stable().await })
+        }
+        "queued_send_turn_receipt" => {
+            Box::pin(async move { crate::send_receipt::queued(case).await })
+        }
+        "immediate_send_turn_receipt" => {
+            Box::pin(async move { crate::send_receipt::immediate(case).await })
+        }
+        "immediate_interrupt_turn_receipt" => Box::pin(async move {
+            {
+                crate::send_receipt::immediate_interrupt(case).await
+            }
+        }),
+        "immediate_idle_start_turn_receipt" => Box::pin(async move {
+            {
+                crate::send_receipt::immediate_idle_start(case).await
+            }
+        }),
+        "steer_list_receipt_waits_for_step" => Box::pin(async move {
+            {
+                crate::send_receipt::steer_list_waits_for_step(case).await
+            }
+        }),
+        name if name.starts_with("run_cancel_") => {
+            Box::pin(async move { crate::cancel::run(case, name).await })
+        }
+        name if name.starts_with("adopt_") => {
+            Box::pin(async move { crate::adopt::run(case, name).await })
+        }
+        name if name.starts_with("host_start_") => {
+            Box::pin(async move { crate::host_start::run(case, name).await })
+        }
+        name if name.starts_with("run_tool_calls_") || name == "tool_outcome_continues_turn" => {
+            Box::pin(async move {
+                {
+                    crate::tool_calls::run(case, name)
+                        .await
+                        .map(|()| Ending::Passed)
+                }
+            })
+        }
+        "run_usage_stopped_step_consistent" => {
+            Box::pin(async move { crate::run_usage::stopped_step(case).await })
+        }
+        name if name.starts_with("run_usage_") => Box::pin(async move {
+            crate::run_usage::run(case, name)
+                .await
+                .map(|()| Ending::Passed)
+        }),
+        name if name.starts_with("session_usage_")
+            || name == "head_model_reflects_recorded_switch" =>
+        {
+            Box::pin(async move {
+                {
+                    crate::session_usage::run(case, name).await
+                }
+            })
+        }
+        name if name.starts_with("turn_directives_") => Box::pin(async move {
+            {
+                crate::directives::run(case, name).await
+            }
+        }),
+        "send_status_unknown_send_refused" => {
+            Box::pin(async move { passed(crate::follow::unknown_send(case).await) })
+        }
+        "max_steps_submit_result_completes" => Box::pin(async move {
+            {
+                crate::structured_output::submit_at_step_limit(case)
+                    .await
+                    .map(|()| Ending::Passed)
+            }
+        }),
+        name if name.starts_with("signed_tool_") => Box::pin(async move {
+            {
+                crate::signed_tool_change::run(case, name).await
+            }
+        }),
+        name if name.starts_with("session_refresh_") || name == "flush_prefix_applies_pending" => {
+            Box::pin(async move {
+                {
+                    crate::session_change::run(case, name).await
+                }
+            })
+        }
+        "max_steps_seals_pending_calls"
+        | "max_steps_final_step_completes"
+        | "max_output_tokens_caps_response"
+        | "temperature_reaches_model"
+        | "temperature_invalid_refused"
+        | "temperature_with_output_cap"
+        | "no_tools_offered_to_model"
+        | "no_tools_later_plan_send_refused" => {
+            Box::pin(async move { crate::run_parameters::run(case, name).await })
+        }
+        "cleared_ride_plan_notes_never_clear" => Box::pin(async move {
+            {
+                if !case.subject.turn_system_cleared_supported() {
+                    Ok(Ending::Inapplicable(
+                        "adapter declares no confirmed clearing route".into(),
+                    ))
+                } else if !cortexkit_role_llm_runner::delivery_order::Mode::TurnSystemCleared
+                    .is_declared_by(&case.checked_describe().await?)
+                {
+                    Ok(Ending::Inapplicable(
+                        "turn_system_cleared delivery is not explicitly declared".into(),
+                    ))
+                } else {
+                    case.subject
+                        .configure_turn_system_cleared_route(None, true)
+                        .await
+                        .map_err(|e| e.to_string())?;
+                    crate::plan_notes::run(case, name).await
+                }
+            }
+        }),
+        name if name.starts_with("cleared_ride_") => {
+            Box::pin(async move { crate::notices::run(case, name).await })
+        }
+        name if name.starts_with("delivery_order_") => Box::pin(async move {
+            {
+                if matches!(
+                    name,
+                    "delivery_order_template_renders_as_system" | "delivery_order_datetime_samples"
+                ) && !case.declares(Capability::Steer)
+                    && !case.subject.turn_system_supported()
+                {
+                    Ok(Ending::Inapplicable(
+                        "the runner declares neither steer nor a supported turn_system mode".into(),
+                    ))
+                } else {
+                    crate::delivery_order::run(case, name).await
+                }
+            }
+        }),
+        "read_stable_across_host_metadata_change" => Box::pin(async move {
+            {
+                passed(case.read_stable_across_host_metadata_change().await)
+            }
+        }),
+        name if name.starts_with("input_token_cap_") => Box::pin(async move {
+            crate::input_token_cap::run(case, name)
+                .await
+                .map(|()| Ending::Passed)
+        }),
+        "structured_output_sibling_never_dispatched" | "structured_output_streamed_siblings" => {
+            Box::pin(async move {
+                {
+                    let streamed = case
+                        .checked_describe()
+                        .await?
+                        .declares(groups::SUBMIT_STREAMED_SIBLINGS);
+                    if name == "structured_output_sibling_never_dispatched" && streamed {
+                        Ok(Ending::Inapplicable(
+                        "submit_streamed_siblings is declared; the streamed rule is checked by structured_output_streamed_siblings".into(),
+                    ))
+                    } else if name == "structured_output_streamed_siblings" && !streamed {
+                        Ok(Ending::Inapplicable(
+                        "submit_streamed_siblings is not declared; the strict rule is checked by structured_output_sibling_never_dispatched".into(),
+                    ))
+                    } else {
+                        crate::structured_output::run(case, name).await
+                    }
+                }
+            })
+        }
+        name if name.starts_with("structured_output_") => Box::pin(async move {
+            {
+                crate::structured_output::run(case, name).await
+            }
+        }),
+        name if name.starts_with("retention_") => {
+            Box::pin(async move { case.retention_case(name).await })
+        }
+        name if name.starts_with("history_") => {
+            Box::pin(async move { crate::host_history::run(case, name).await })
+        }
+        name if name.starts_with("display_")
+            || name.starts_with("client_message_id_")
+            || name == "host_parts_agree_with_display_rows"
+            || name == "model_fallback_agrees_with_display_rows" =>
+        {
+            Box::pin(async move {
+                {
+                    crate::display::run(case, name).await
+                }
+            })
+        }
+        name if name.starts_with("live_ids_") => {
+            Box::pin(async move { crate::live_ids::run(case, name).await })
+        }
+        name if name.starts_with("block_order_") => {
+            Box::pin(async move { crate::block_order::run(case, name).await })
+        }
+        name if name.starts_with("live_") || name.starts_with("run_cause_") => {
+            Box::pin(async move {
+                {
+                    crate::live::run(case, name).await
+                }
+            })
+        }
+        "per_step_cost_scales_with_new_messages" => {
+            Box::pin(async move { crate::cost::run(case).await })
+        }
+        other => Box::pin(async move { Err(format!("the runner has no case named {other}")) }),
+    }
+}
+
 impl<S> Case<'_, S>
 where
     S: LlmRunnerSubject,
     S::Route: RunnerRoute,
 {
     pub async fn run(&self, name: &str) -> Result<Ending, String> {
-        let passed = |result: Check| result.map(|()| Ending::Passed);
-        match name {
-            name if name.starts_with("tool_routes_") => crate::tool_routes::run(self, name).await,
-            name if name.starts_with("fork_tools_") => {
-                crate::fork_answer::tools::run(self, name).await
-            }
-            name if name.starts_with("send_promote_") => crate::promote::run(self, name).await,
-            name if name.starts_with("call_input_receipt_") => {
-                crate::call_input_receipt::run(self, name).await
-            }
-            name if name.starts_with("cache_policy_") => crate::cache_policy::run(self, name).await,
-            name if name.starts_with("keep_warm_") => crate::keep_warm::run(self, name).await,
-            "call_yield_without_plans"
-            | "call_yield_without_delivery_order"
-            | "call_yield_without_notices"
-            | "call_yield_without_message_marks"
-            | "notice_yield_without_call_yield"
-            | "stop_all_without_run_cancel_by_interrupt" => {
-                crate::call_control_dependencies::run(self, name).await
-            }
-            name if name.starts_with("stop_all_") => crate::stop_all::run(self, name).await,
-            name if name.starts_with("session_hold_") || name == "start_refused" => {
-                crate::session_hold::run(self, name).await
-            }
-            name if name.starts_with("call_yield_") => crate::call_yield::run(self, name).await,
-            name if name.starts_with("held_release_") => crate::held_release::run(self, name).await,
-            name if name.starts_with("notice_yield_") => crate::notice_yield::run(self, name).await,
-            name if name.starts_with("fork_answer_") => crate::fork_answer::run(self, name).await,
-            name if name.starts_with("history_intake_") => {
-                crate::history_intake::run(self, name).await
-            }
-            name if name.starts_with("plan_notes_") => crate::plan_notes::run(self, name).await,
-            name if name.starts_with("sender_attribution_") => {
-                crate::attribution::run(self, name).await
-            }
-            name if name.starts_with("notices_") => crate::notices::run(self, name).await,
-            name if name.starts_with("message_marks_")
-                || name.starts_with("notice_with_speaks_for_") =>
-            {
-                crate::message_marks::run(self, name).await
-            }
-            name if name.starts_with("notice_keep_") => crate::notice_keep::run(self, name).await,
-            name if name.starts_with("tag_read_") => crate::tag_read::run(self, name).await,
-            "tool_result_too_large_is_error" | "tool_result_too_large_not_repeated" => {
-                crate::tool_result_limit::run(self, name).await
-            }
-            name if name.starts_with(crate::post_tool_hooks::PREFIX) => {
-                crate::post_tool_hooks::run(self, name).await
-            }
-            name if name.starts_with(crate::step_hooks::REPLACE)
-                || name.starts_with(crate::step_hooks::ACCEPTANCE)
-                || name.starts_with(crate::step_hooks::STRUCTURED)
-                || name == crate::step_hooks::RESULT_LAST =>
-            {
-                crate::step_hooks::run(self, name).await
-            }
-            name if name.starts_with(crate::stopped_reply::PREFIX) => {
-                crate::stopped_reply::run(self, name).await
-            }
-            name if name.starts_with(crate::post_tool_hooks::saved_output::PREFIX) => {
-                crate::post_tool_hooks::saved_output::run(self, name).await
-            }
-            name if name.starts_with("tool_result_cut_program_data_") => {
-                crate::tool_result_limit::program_data::run(self, name).await
-            }
-            name if name.starts_with("tool_result_cut_") => {
-                crate::tool_result_limit::cut(self, name).await
-            }
-            "compaction_add_takes_effect_next_run"
-            | "compaction_remove_is_refused"
-            | "compaction_switch_accept_or_refuse" => {
-                crate::compaction_change::run(self, name).await
-            }
-            "history_version_on_read_pages"
-            | "compaction_item_preset_required"
-            | "stale_read_cursor_history_changed"
-            | "read_from_ordinal_zero"
-            | "incarnation_on_every_page"
-            | "route_decision_id_fixed_per_run"
-            | "send_status_both_names"
-            | "read_below_host_marker" => crate::read_contract::run(self, name).await,
-            "step_liveness_shape" => crate::step_limits::liveness(self).await,
-            "cut_call_not_run" => crate::step_limits::cut_calls(self, false).await,
-            "three_cut_steps_end_run" => crate::step_limits::cut_calls(self, true).await,
-            "runner_enforced_cap" => crate::step_limits::runner_cap(self).await,
-            name if name.starts_with("finish_reason_") => {
-                crate::finish_reason::run(self, name).await
-            }
-            name if name.starts_with("tool_upfront_") => crate::upfront::run(self, name).await,
-            name if name.starts_with("service_tier_") => crate::service_tier::run(self, name).await,
-            name if name.starts_with("head_selection_") => {
-                crate::head_selection::run(self, name).await
-            }
-            name if name.starts_with("retract_own_send_") => {
-                crate::delivery_order::retract_own_send(self, name).await
-            }
-            name if name.starts_with("run_cancel_by_interrupt_") => {
-                crate::cancel::by_interrupt(self, name).await
-            }
-            "refresh_relaunch_preserves_runs_and_history" => {
-                crate::session_change::relaunch(self).await
-            }
-            name if name.starts_with("head_last_run_error_") => {
-                crate::last_run_error::run(self, name).await
-            }
-            name if name.starts_with("run_awaits_") => crate::run_awaits::run(self, name).await,
-            name if name.starts_with("archive_pruning_") => {
-                crate::archive_pruning::run(self, name).await
-            }
-            name if name.starts_with("session_retention_") => {
-                crate::session_retention::run(self, name).await
-            }
-            name if name.starts_with("session_class_") => {
-                crate::session_class::run(self, name).await
-            }
-            name if name.starts_with("plan_view_") => crate::plan_view::run(self, name).await,
-            name if name.starts_with("turn_end_word_") => {
-                crate::turn_end_word::run(self, name).await
-            }
-            name if name.starts_with("turn_end_stamp_") => {
-                crate::turn_end_stamp::run(self, name).await
-            }
-            name if name.starts_with("on_spend_limit_") => {
-                crate::on_spend_limit::run(self, name).await
-            }
-            name if name.starts_with("reply_method_") => crate::reply_method::run(self, name).await,
-            name if name.starts_with("step_events_") => crate::step_events::run(self, name).await,
-            name if name.starts_with("routed_accounts_") => {
-                crate::routed_accounts::run(self, name).await
-            }
-            name if name.starts_with("account_route_") => {
-                crate::account_route::run(self, name).await
-            }
-            name if name.starts_with("call_identity_") => {
-                crate::call_identity::run(self, name).await
-            }
-            name if name.starts_with("call_outcomes_") => {
-                crate::call_outcomes::run(self, name).await
-            }
-            name if name.starts_with("rich_ui_stamp_") => {
-                crate::rich_ui_stamp::run(self, name).await
-            }
-            name if name.starts_with("system_text_default_") => {
-                crate::system_text_default::run(self, name).await
-            }
-            name if name == "plan_facts_admitted"
-                || name.starts_with("system_text_facts_")
-                || name == "system_text_host_facts_describe" =>
-            {
-                crate::system_text_facts::run(self, name).await
-            }
-            name if name.starts_with("output_refs_") => crate::output_refs::run(self, name).await,
-            name if name.starts_with("held_calls_") => crate::held_calls::run(self, name).await,
-            "media_only_send" => crate::attachments::media_only_send(self).await,
-            name if name.starts_with("attachments_") => crate::attachments::run(self, name).await,
-            name if name.starts_with("media_") => crate::media::run(self, name).await,
-            name if name.starts_with("tool_media_refs_") => crate::media::run(self, name).await,
-            "user_commands_cutoff_after_forward" | "user_commands_cutoff_before_forward" => {
-                crate::user_commands::cutoff(self, name.ends_with("after_forward")).await
-            }
-            name if name.starts_with("user_commands_") => crate::user_commands::run(self, name)
-                .await
-                .map(|()| Ending::Passed),
-            "role_describe_shape" => passed(self.role_describe_shape().await),
-            "role_describe_cacheable" => passed(self.role_describe_cacheable().await),
-            "role_describe_groups_complete" => passed(self.role_describe_groups_complete().await),
-            "role_describe_serves_opt_in" => passed(self.role_describe_serves_opt_in().await),
-            "role_describe_serves_list" | "role_describe_serves_generation" => {
-                self.role_describe_serves(name == "role_describe_serves_generation")
-                    .await
-            }
-            "extra_op_still_admitted" => passed(self.extra_op_still_admitted().await),
-            "describe_states_max_bytes" => passed(self.describe_states_max_bytes().await),
-            "baseline_owner_only" => passed(self.baseline_owner_only().await),
-            "scoped_session_start_owner_only" => crate::scope_admission::run(self).await,
-            "frozen_plan_senders_refresh_refused" | "frozen_plan_senders_send_refused" => {
-                crate::scope_admission::plan_senders(self, name).await
-            }
-            "baseline_matches_admission_reply" => self.baseline_matches_admission_reply().await,
-            "tail_read_is_newest_page" => passed(self.tail_read_is_newest_page().await),
-            "range_read_stops_by_count" => passed(self.range_read_stops_by_count().await),
-            "range_read_stops_by_bytes" => passed(self.range_read_stops_by_bytes().await),
-            "oversize_message_alone_on_its_page" => passed(self.oversize_alone().await),
-            "after_mid_reads_strictly_after" => passed(self.after_mid_strictly_after().await),
-            "after_mid_unknown_mid_refused" => passed(self.after_mid_unknown_mid().await),
-            "unknown_read_field_refused" => passed(self.unknown_read_field().await),
-            "never_written_session_empty_page" => passed(self.never_written_page().await),
-            "never_written_session_empty_head" => passed(self.never_written_head().await),
-            "head_has_no_bodies" => passed(self.head_has_no_bodies().await),
-            "head_sender_is_callers_effective_grant" => crate::head_sender::run(self).await,
-            "head_fallback_valid_and_declared" => self.head_fallback().await,
-            "message_senders_rows_name_their_sender" => crate::message_senders::run(self).await,
-            "read_display_facts_send_id" | "read_display_facts_send_id_when_present" => {
-                crate::send_identity::run(self, name).await
-            }
-            "sender_succession_same_payload_receipt"
-            | "sender_succession_changed_payload_refused"
-            | "sender_succession_third_sender_fresh"
-            | "sender_succession_predecessor_status"
-            | "sender_succession_undeclared_refused"
-            | "delivery_deadline_retry_keeps_original_expiry" => {
-                crate::sender_succession::run(self, name).await
-            }
-            "read_display_facts_opt_in_envelope"
-            | "read_display_facts_completed_at"
-            | "read_display_facts_created_at"
-            | "read_display_facts_default_absent"
-            | "read_display_facts_undeclared_refused" => {
-                crate::read_display_facts::run(self, name).await
-            }
-            name if crate::joined_sends::CASES.contains(&name) => {
-                crate::joined_sends::run(self, name).await
-            }
-            name if crate::read_display_facts::DISPLAY_REASONING_CASES.contains(&name) => {
-                crate::read_display_facts::run(self, name).await
-            }
-            "refresh_added_sender_admitted_at_acceptance"
-            | "refresh_removed_sender_refused_at_acceptance"
-            | "app_readers_listed_reader_admitted"
-            | "app_readers_unlisted_reader_refused"
-            | "app_readers_reader_cannot_send" => crate::admission::run(self, name).await,
-            name if crate::run_reads::CASES.contains(&name) => {
-                crate::run_reads::run(self, name).await
-            }
-            name if crate::sealed_formats::CASES.contains(&name) => {
-                crate::sealed_formats::run(self, name).await
-            }
-            "run_result_completed_final_text" => passed(self.run_result_final_text().await),
-            "run_result_text_parts_joined_unchanged" => passed(self.run_result_joined().await),
-            "run_result_completed_no_text_is_empty" => passed(self.run_result_no_text().await),
-            "run_attribution_per_message" => self.run_attribution_per_message().await,
-            "dispatched_to_per_call" => passed(self.dispatched_to_per_call().await),
-            "indeterminate_until_closed" => passed(self.indeterminate_until_closed().await),
-            "sibling_calls_distinct_call_keys" => passed(self.sibling_call_keys().await),
-            "recurring_model_id_distinct_call_keys" => passed(self.recurring_call_keys().await),
-            "subscribe_from_head_no_gap_no_duplicate" => passed(self.subscribe_from_head().await),
-            "subscribe_resume_refusals" => passed(self.subscribe_resume_refusals().await),
-            "send_id_retry_same_answer" => self.send_id_retry().await,
-            "send_not_delivered_handover_failed_final"
-            | "send_not_delivered_routing_refused_final"
-            | "send_queued_without_own_run_stays_pending" => {
-                crate::not_delivered::run(self, name).await
-            }
-            "send_id_retry_settled_same_answer" => self.send_id_retry_settled().await,
-            "send_id_retry_written_once" => self.send_id_retry_written_once().await,
-            "send_id_reuse_refused_naming_field" => self.send_id_reuse().await,
-            "send_id_reuse_writes_nothing" => self.send_id_reuse_writes_nothing().await,
-            "delivery_change_refused" => self.delivery_change().await,
-            "delivery_change_writes_nothing" => self.delivery_change_writes_nothing().await,
-            "unknown_delivery_refused" => passed(self.unknown_delivery().await),
-            "undeclared_delivery_refused" => passed(self.undeclared_delivery().await),
-            "guaranteed_steer_never_pending_or_unknown" => {
-                self.guaranteed_steer_never_pending_or_unknown().await
-            }
-            "steer_without_run_ops_reports_state_and_step" => {
-                self.steer_without_run_ops_reports_state_and_step().await
-            }
-            "resend_steer_delivered_stable" => self.resend_steer_delivered_stable().await,
-            "queued_send_turn_receipt" => crate::send_receipt::queued(self).await,
-            "immediate_send_turn_receipt" => crate::send_receipt::immediate(self).await,
-            "immediate_interrupt_turn_receipt" => {
-                crate::send_receipt::immediate_interrupt(self).await
-            }
-            "immediate_idle_start_turn_receipt" => {
-                crate::send_receipt::immediate_idle_start(self).await
-            }
-            "steer_list_receipt_waits_for_step" => {
-                crate::send_receipt::steer_list_waits_for_step(self).await
-            }
-            name if name.starts_with("run_cancel_") => crate::cancel::run(self, name).await,
-            name if name.starts_with("adopt_") => crate::adopt::run(self, name).await,
-            name if name.starts_with("host_start_") => crate::host_start::run(self, name).await,
-            name if name.starts_with("run_tool_calls_")
-                || name == "tool_outcome_continues_turn" =>
-            {
-                crate::tool_calls::run(self, name)
-                    .await
-                    .map(|()| Ending::Passed)
-            }
-            "run_usage_stopped_step_consistent" => crate::run_usage::stopped_step(self).await,
-            name if name.starts_with("run_usage_") => crate::run_usage::run(self, name)
-                .await
-                .map(|()| Ending::Passed),
-            name if name.starts_with("session_usage_")
-                || name == "head_model_reflects_recorded_switch" =>
-            {
-                crate::session_usage::run(self, name).await
-            }
-            name if name.starts_with("turn_directives_") => {
-                crate::directives::run(self, name).await
-            }
-            "send_status_unknown_send_refused" => passed(crate::follow::unknown_send(self).await),
-            "max_steps_submit_result_completes" => {
-                crate::structured_output::submit_at_step_limit(self)
-                    .await
-                    .map(|()| Ending::Passed)
-            }
-            name if name.starts_with("signed_tool_") => {
-                crate::signed_tool_change::run(self, name).await
-            }
-            name if name.starts_with("session_refresh_")
-                || name == "flush_prefix_applies_pending" =>
-            {
-                crate::session_change::run(self, name).await
-            }
-            "max_steps_seals_pending_calls"
-            | "max_steps_final_step_completes"
-            | "max_output_tokens_caps_response"
-            | "temperature_reaches_model"
-            | "temperature_invalid_refused"
-            | "temperature_with_output_cap"
-            | "no_tools_offered_to_model"
-            | "no_tools_later_plan_send_refused" => crate::run_parameters::run(self, name).await,
-            "cleared_ride_plan_notes_never_clear" => {
-                if !self.subject.turn_system_cleared_supported() {
-                    Ok(Ending::Inapplicable(
-                        "adapter declares no confirmed clearing route".into(),
-                    ))
-                } else if !cortexkit_role_llm_runner::delivery_order::Mode::TurnSystemCleared
-                    .is_declared_by(&self.checked_describe().await?)
-                {
-                    Ok(Ending::Inapplicable(
-                        "turn_system_cleared delivery is not explicitly declared".into(),
-                    ))
-                } else {
-                    self.subject
-                        .configure_turn_system_cleared_route(None, true)
-                        .await
-                        .map_err(|e| e.to_string())?;
-                    crate::plan_notes::run(self, name).await
-                }
-            }
-            name if name.starts_with("cleared_ride_") => crate::notices::run(self, name).await,
-            name if name.starts_with("delivery_order_") => {
-                if matches!(
-                    name,
-                    "delivery_order_template_renders_as_system" | "delivery_order_datetime_samples"
-                ) && !self.declares(Capability::Steer)
-                    && !self.subject.turn_system_supported()
-                {
-                    Ok(Ending::Inapplicable(
-                        "the runner declares neither steer nor a supported turn_system mode".into(),
-                    ))
-                } else {
-                    crate::delivery_order::run(self, name).await
-                }
-            }
-            "read_stable_across_host_metadata_change" => {
-                passed(self.read_stable_across_host_metadata_change().await)
-            }
-            name if name.starts_with("input_token_cap_") => crate::input_token_cap::run(self, name)
-                .await
-                .map(|()| Ending::Passed),
-            "structured_output_sibling_never_dispatched"
-            | "structured_output_streamed_siblings" => {
-                let streamed = self
-                    .checked_describe()
-                    .await?
-                    .declares(groups::SUBMIT_STREAMED_SIBLINGS);
-                if name == "structured_output_sibling_never_dispatched" && streamed {
-                    Ok(Ending::Inapplicable(
-                        "submit_streamed_siblings is declared; the streamed rule is checked by structured_output_streamed_siblings".into(),
-                    ))
-                } else if name == "structured_output_streamed_siblings" && !streamed {
-                    Ok(Ending::Inapplicable(
-                        "submit_streamed_siblings is not declared; the strict rule is checked by structured_output_sibling_never_dispatched".into(),
-                    ))
-                } else {
-                    crate::structured_output::run(self, name).await
-                }
-            }
-            name if name.starts_with("structured_output_") => {
-                crate::structured_output::run(self, name).await
-            }
-            name if name.starts_with("retention_") => self.retention_case(name).await,
-            name if name.starts_with("history_") => crate::host_history::run(self, name).await,
-            name if name.starts_with("display_")
-                || name.starts_with("client_message_id_")
-                || name == "host_parts_agree_with_display_rows"
-                || name == "model_fallback_agrees_with_display_rows" =>
-            {
-                crate::display::run(self, name).await
-            }
-            name if name.starts_with("live_ids_") => crate::live_ids::run(self, name).await,
-            name if name.starts_with("block_order_") => crate::block_order::run(self, name).await,
-            name if name.starts_with("live_") || name.starts_with("run_cause_") => {
-                crate::live::run(self, name).await
-            }
-            "per_step_cost_scales_with_new_messages" => crate::cost::run(self).await,
-            other => Err(format!("the runner has no case named {other}")),
-        }
+        run_boxed(self, name).await
     }
 
     /// Read the transcript, change the session's metadata in the host, and

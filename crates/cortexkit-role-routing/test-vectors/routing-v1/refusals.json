@@ -379,6 +379,16 @@
       "wait_until_ms": null
     },
     {
+      "name": "spending_placement_changed",
+      "ops": ["route.account_for"],
+      "body": {
+        "code": "account_unservable",
+        "message": "the earlier spending check does not cover this choice",
+        "detail": {"reason": "spending_placement_changed"}
+      },
+      "wait_until_ms": null
+    },
+    {
       "name": "admission_conflict",
       "ops": [
         "route.account_for"

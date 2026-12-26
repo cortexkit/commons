@@ -176,6 +176,25 @@ as `wait` (`SendRequest::same_on_spend_limit`); another value is `send_id_reuse`
 naming `on_spend_limit`. Senders send it only to runners declaring
 `capabilities::ON_SPEND_LIMIT`, which `check_describe` checks for `session.send`.
 
+The opt-in `wait_for_account` group (`capabilities::WAIT_FOR_ACCOUNT`, CONTRACT
+§9.35) lets an app hand a person's message to a runner even while no account
+can take it. `session.send` takes only an absent member or `wait_for_account: true`
+(`SendRequest::wait_for_account`, `with_wait_for_account`, `wait_for_account`);
+`false`, `null` and every other value are refused `invalid_params` naming
+`wait_for_account`, and the member requires a `send_id` (`invalid_params`
+naming `send_id` without one). The runner accepts a send that would be refused
+for `account_limit_exhausted`, `account_selection_refused`, `concurrency_full`
+or a renewable ended sign-in as `pending` with `send_awaits` from the first
+answer on, and sends it by itself when an account can take it. On `session.head`,
+`waiting_send` (`wait_for_account::WaitingSend`, `HeadMeta::waiting_send`,
+`with_waiting_send`) names the oldest such send and repeats its `send_awaits`;
+absent means none waits. A repeat of an accepted `send_id` with or without the
+member answers that send's state and keeps the stored member (never
+`send_id_reuse`), and a refused send can be sent again as a new decision under
+the same `send_id` with the member. Send the member only to a runner declaring
+`capabilities::WAIT_FOR_ACCOUNT`, which `check_describe` checks for `session.send`
+and `session.head`.
+
 A runner measures every provider result before rendering with tool-provider's
 shared model-visible measures: 51,200 bytes and 2,000 lines, inclusive
 (tool-provider 0.15.38). `tool_result_limit::cut` (with `cut_legacy` and

@@ -239,6 +239,18 @@ pub fn checked_head(body: Value) -> Result<HeadMeta, String> {
     } else if body.get("fallback").is_some() {
         return Err("session.head.fallback must be an object when present".into());
     }
+    if let Some(waiting) = &head.waiting_send {
+        if !waiting.well_formed() {
+            return Err(format!(
+                "session.head.waiting_send is not well formed: {waiting:?}"
+            ));
+        }
+    } else if body
+        .get("waiting_send")
+        .is_some_and(|value| !value.is_null())
+    {
+        return Err("session.head.waiting_send must be an object when present".into());
+    }
     Ok(head)
 }
 

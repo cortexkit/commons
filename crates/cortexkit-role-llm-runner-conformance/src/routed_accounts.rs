@@ -5,16 +5,26 @@
 use std::{
     collections::BTreeMap,
     sync::{Arc, Mutex},
-    time::{SystemTime, UNIX_EPOCH},
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
 use cortexkit_role_harness::HarnessError;
-use cortexkit_role_llm_runner::send::AccountRoute;
+use cortexkit_role_llm_runner::{
+    awaits::{AwaitParty, RunAwaits},
+    capabilities,
+    capabilities::ACCOUNT_FINAL_ON_RESUME,
+    errors,
+    errors::causes::SPENDING_PLACEMENT_CHANGED,
+    ops,
+    run::{RunReason, RunResult, RunStatus},
+    send::{AccountRoute, SendReply},
+};
 use serde_json::{json, Value};
 
 use crate::{
     cases::{Case, Ending},
-    drive::head,
+    drive::{call, decode, expect_code, expect_ok, head},
+    route::Reply,
     subject::{LlmRunnerSubject, Script, ScriptedPart, ScriptedTurn},
     RunnerRoute,
 };
@@ -26,6 +36,14 @@ pub struct RoutingCall {
     pub runner: String,
     pub method: String,
     pub body: Value,
+    /// Capabilities from the actual route open, or `None` if the adapter did not forward them.
+    pub consumer_capabilities: Option<Vec<String>>,
+}
+
+#[derive(Clone, Copy, Debug)]
+enum PlacementCheck {
+    Fresh,
+    Resume { reset_at_ms: Option<u64> },
 }
 
 #[derive(Debug, Default)]
@@ -36,6 +54,8 @@ struct State {
     pins: BTreeMap<(String, String), Value>,
     account_override: Option<(String, String)>,
     account_refusal: Option<String>,
+    placement_check: Option<PlacementCheck>,
+    placement_final_replies: usize,
 }
 
 /// A session's scripted routing peer. Clones share recordings and replay keys.
@@ -112,14 +132,39 @@ impl RecordingRoutingPeer {
     /// Supports `route.account_for` admit/renew and `route.account_observe`.
     /// This scripted peer is not a general-purpose routing implementation.
     pub fn request(&self, runner: &str, method: &str, body: Value) -> Result<Value, HarnessError> {
+        self.record_request(runner, None, method, body)
+    }
+
+    /// Like [`Self::request`], with the `consumer_capabilities` from the actual route
+    /// open that carried this request. Pass an empty slice when the member was absent.
+    pub fn request_on_route(
+        &self,
+        runner: &str,
+        consumer_capabilities: &[String],
+        method: &str,
+        body: Value,
+    ) -> Result<Value, HarnessError> {
+        self.record_request(runner, Some(consumer_capabilities), method, body)
+    }
+
+    fn record_request(
+        &self,
+        runner: &str,
+        consumer_capabilities: Option<&[String]>,
+        method: &str,
+        body: Value,
+    ) -> Result<Value, HarnessError> {
         let mut state = self.state.lock().unwrap();
         state.calls.push(RoutingCall {
             runner: runner.into(),
             method: method.into(),
             body: body.clone(),
+            consumer_capabilities: consumer_capabilities.map(<[String]>::to_vec),
         });
         match method {
-            "route.account_for" => self.account_for(&mut state, runner, body),
+            "route.account_for" => {
+                self.account_for(&mut state, runner, consumer_capabilities, body)
+            }
             "route.account_observe" => {
                 let event = required_string(&body, "event_id")?;
                 let key = (runner.to_owned(), event.to_owned());
@@ -140,6 +185,7 @@ impl RecordingRoutingPeer {
         &self,
         state: &mut State,
         runner: &str,
+        consumer_capabilities: Option<&[String]>,
         body: Value,
     ) -> Result<Value, HarnessError> {
         let admission = required_string(&body, "admission_id")?;
@@ -184,6 +230,27 @@ impl RecordingRoutingPeer {
         if let Some(code) = &state.account_refusal {
             return Ok(json!({"error":{"code":code,"message":"scripted routing refusal"}}));
         }
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_err(|e| HarnessError::new(e.to_string()))?
+            .as_millis() as u64;
+        match &mut state.placement_check {
+            Some(PlacementCheck::Resume { reset_at_ms })
+                if consumer_capabilities
+                    .is_some_and(|caps| caps.iter().any(|cap| cap == ACCOUNT_FINAL_ON_RESUME)) =>
+            {
+                let reset = *reset_at_ms.get_or_insert(now + 1000);
+                if now < reset {
+                    return Ok(
+                        json!({"error": {"code":"no_route", "message":"scripted capacity pause",
+                        "detail":{"reason":"concurrency_full","reset_at_ms":reset}}}),
+                    );
+                }
+                return Ok(placement_mismatch(state));
+            }
+            Some(PlacementCheck::Fresh) => return Ok(placement_mismatch(state)),
+            _ => {}
+        }
         let pin_key = (runner.to_owned(), conversation.to_owned());
         let previous = state.pins.get(&pin_key);
         if mode == "renew"
@@ -194,10 +261,6 @@ impl RecordingRoutingPeer {
         {
             return Err(HarnessError::new("pin_generation_conflict"));
         }
-        let now = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_err(|e| HarnessError::new(e.to_string()))?
-            .as_millis() as u64;
         let lease = (now + 300_000).max(
             previous
                 .and_then(|pin| pin["lease_valid_until_ms"].as_u64())
@@ -238,6 +301,12 @@ impl RecordingRoutingPeer {
     }
 }
 
+fn placement_mismatch(state: &mut State) -> Value {
+    state.placement_final_replies += 1;
+    json!({"error":{"code":"account_unservable", "message":"the earlier spending check does not cover this choice",
+        "detail":{"reason":SPENDING_PLACEMENT_CHANGED}}})
+}
+
 fn required_string<'a>(value: &'a Value, field: &str) -> Result<&'a str, HarnessError> {
     value
         .get(field)
@@ -254,6 +323,7 @@ where
     S::Route: RunnerRoute,
 {
     let describe = case.checked_describe().await?;
+    let has_status = describe.declares(capabilities::RUN_STATUS);
     let Some(methods) = describe.routed_accounts else {
         return Ok(Ending::Inapplicable(
             "routed_accounts is not declared on the wire".into(),
@@ -329,9 +399,226 @@ where
                 }
             }
         }
+        "spending_placement_fresh_send" | "spending_placement_resumed_run" => {
+            if !case.subject.routing_peer_error_replies() {
+                return Ok(Ending::Inapplicable(
+                    "routing_peer_error_replies is unsupported".into(),
+                ));
+            }
+            let method = methods.first().ok_or("routed_accounts has no methods")?;
+            let resumed = name == "spending_placement_resumed_run";
+            return tokio::time::timeout(
+                Duration::from_secs(8),
+                check_placement(case, method, resumed, has_status),
+            )
+            .await
+            .map_err(|_| "spending placement check timed out".to_owned())?;
+        }
         _ => return Err(format!("unknown routed-account case {name}")),
     }
     Ok(Ending::Passed)
+}
+
+async fn check_placement<S: LlmRunnerSubject>(
+    case: &Case<'_, S>,
+    method: &str,
+    resumed: bool,
+    has_status: bool,
+) -> Result<Ending, String>
+where
+    S::Route: RunnerRoute,
+{
+    let fixture = case
+        .subject
+        .routed_account_fixture(method)
+        .await
+        .map_err(|e| e.to_string())?;
+    let peer = RecordingRoutingPeer::new(method, fixture).map_err(|e| e.to_string())?;
+    peer.state.lock().unwrap().placement_check = Some(if resumed {
+        PlacementCheck::Resume { reset_at_ms: None }
+    } else {
+        PlacementCheck::Fresh
+    });
+    let session = case
+        .open(
+            "spending-placement",
+            Script {
+                turns: vec![ScriptedTurn::new(vec![ScriptedPart::Text(
+                    "This should not be sent.".into(),
+                )])],
+            },
+        )
+        .await?;
+    case.subject
+        .install_routing_peer(&session.name, peer.clone())
+        .await
+        .map_err(|e| e.to_string())?;
+    let params = case.params(&session, "answer briefly", "spending-placement", None);
+    let reply = call(&session.route, ops::SESSION_SEND, params).await?;
+    let started = tokio::time::Instant::now();
+    let first = loop {
+        if let Some(first) = peer
+            .calls()
+            .into_iter()
+            .find(|call| call.method == "route.account_for")
+        {
+            break first;
+        }
+        if matches!(reply, Reply::Error(_)) || started.elapsed() > Duration::from_secs(3) {
+            return Err("send made no route.account_for request".into());
+        }
+        case.subject.pause().await;
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    };
+    if resumed {
+        let Some(caps) = &first.consumer_capabilities else {
+            return Ok(Ending::Inapplicable("forward the actual routing route's consumer_capabilities with RecordingRoutingPeer::request_on_route".into()));
+        };
+        if !caps.iter().any(|cap| cap == ACCOUNT_FINAL_ON_RESUME) {
+            return Ok(Ending::Inapplicable(format!(
+                "the opened routing route does not name {ACCOUNT_FINAL_ON_RESUME}"
+            )));
+        }
+    }
+
+    match reply {
+        Reply::Error(error) => {
+            if resumed {
+                expect_code(
+                    "initial timed capacity answer",
+                    &error,
+                    errors::CONCURRENCY_FULL,
+                )?;
+                return Ok(Ending::Inapplicable(
+                    "the initial capacity refusal was at send time, not inside a run".into(),
+                ));
+            }
+            expect_code(
+                "fresh spending placement",
+                &error,
+                errors::ACCOUNT_SELECTION_FINAL,
+            )?;
+            let detail: errors::AccountSelectionDetail = decode(
+                "fresh send refusal detail",
+                error.detail.ok_or("fresh send refusal has no detail")?,
+            )?;
+            if detail.routing_code != "account_unservable"
+                || detail.cause.as_deref() != Some(SPENDING_PLACEMENT_CHANGED)
+            {
+                return Err("fresh send refusal lost its spending placement cause".into());
+            }
+        }
+        Reply::Response(body) => {
+            let send: SendReply = decode("session.send", body)?;
+            if send.send_awaits.is_some() {
+                return Err(
+                    "send waited instead of ending on the spending placement refusal".into(),
+                );
+            }
+            let run_id = send
+                .run_id
+                .ok_or("account selection happened in a run but the send named no run")?;
+            let run_params = json!({"run_id": run_id});
+            let mut saw_pause = false;
+            let result: RunResult = loop {
+                let result: RunResult = decode(
+                    "run.result",
+                    expect_ok(
+                        "run.result",
+                        call(&session.route, ops::RUN_RESULT, run_params.clone()).await?,
+                    )?,
+                )?;
+                match result.state.as_str() {
+                    "paused" if resumed => {
+                        if peer.state.lock().unwrap().placement_final_replies == 0 {
+                            saw_pause |= result.reason.as_deref() == Some("account_limit")
+                                || result.awaits.as_ref().and_then(|wait| wait.reason.as_ref())
+                                    == Some(&RunReason::ConcurrencyFull);
+                        }
+                    }
+                    "active" if resumed || result.awaits.is_none() => {}
+                    _ => break result,
+                }
+                if started.elapsed() > Duration::from_secs(4) {
+                    return Err(format!("run kept waiting in {} instead of ending on the spending placement refusal", result.state));
+                }
+                case.subject.pause().await;
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            };
+            if resumed && !saw_pause {
+                return Err("run did not pause before its resumed spending placement check".into());
+            }
+            if result.run_id != run_id {
+                return Err("the spending placement refusal ended a different run".into());
+            }
+            check_run_error(
+                "run.result",
+                &result.state,
+                result.error.as_ref(),
+                result.awaits.as_ref(),
+            )?;
+            if has_status {
+                let status: RunStatus = decode(
+                    "run.status",
+                    expect_ok(
+                        "run.status",
+                        call(&session.route, ops::RUN_STATUS, run_params).await?,
+                    )?,
+                )?;
+                check_run_error(
+                    "run.status",
+                    &status.state,
+                    status.error.as_ref(),
+                    status.awaits.as_ref(),
+                )?;
+            }
+            let head = head(&session.route).await?;
+            if !head.last_run_state.is_some_and(|last| {
+                last.run_id == run_id && last.state == "error" && !is_wait(last.awaits.as_ref())
+            }) || !head.last_run_error.is_some_and(|error| {
+                error.provider_code.as_deref() == Some(errors::ACCOUNT_SELECTION_FINAL)
+                    && error.cause.as_deref() == Some(SPENDING_PLACEMENT_CHANGED)
+            }) {
+                return Err("session.head lost the run's final spending placement cause".into());
+            }
+        }
+    }
+    if peer.state.lock().unwrap().placement_final_replies != 1 {
+        return Err("expected one final spending placement refusal, without a retry".into());
+    }
+    if case
+        .subject
+        .model_invocations(&session.name)
+        .await
+        .map_err(|e| e.to_string())?
+        != 0
+    {
+        return Err("the runner sent to the model despite the spending placement refusal".into());
+    }
+    Ok(Ending::Passed)
+}
+
+fn check_run_error(
+    what: &str,
+    state: &str,
+    error: Option<&cortexkit_role_llm_runner::run::RunError>,
+    awaits: Option<&RunAwaits>,
+) -> Result<(), String> {
+    if state == "error"
+        && !is_wait(awaits)
+        && error.is_some_and(|e| {
+            e.provider_code == errors::ACCOUNT_SELECTION_FINAL
+                && e.cause.as_deref() == Some(SPENDING_PLACEMENT_CHANGED)
+        })
+    {
+        Ok(())
+    } else {
+        Err(format!("{what} did not end without a wait and with the spending placement cause: {state}, {error:?}"))
+    }
+}
+
+fn is_wait(awaits: Option<&RunAwaits>) -> bool {
+    awaits.is_some_and(|wait| wait.party != AwaitParty::Nobody)
 }
 
 #[cfg(test)]

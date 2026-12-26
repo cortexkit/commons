@@ -1,0 +1,171 @@
+{
+  "describe": {
+    "majors": [
+      {
+        "version": "llm-runner/v1",
+        "ops": [
+          "role.describe",
+          "session.baseline",
+          "session.send",
+          "session.head"
+        ],
+        "stability": "alpha"
+      }
+    ],
+    "implementation_version": "0.10.86",
+    "capabilities": [
+      "wait_for_account"
+    ],
+    "session_capabilities_from": "baseline"
+  },
+  "send": {
+    "prompt": "Pick up oat milk on the way home.",
+    "send_id": "send-groceries-1",
+    "delivery": "queue",
+    "wait_for_account": true
+  },
+  "pending": {
+    "account_limit": {
+      "state": "pending",
+      "submission_id": "send-groceries-1",
+      "send_awaits": {
+        "party": "runner",
+        "reason": "account_limit",
+        "since_ms": 1900000000000,
+        "next_ms": 1900000300000
+      }
+    },
+    "account_free": {
+      "state": "pending",
+      "submission_id": "send-groceries-2",
+      "send_awaits": {
+        "party": "runner",
+        "reason": "account_free",
+        "since_ms": 1900000001000
+      }
+    },
+    "concurrency_full": {
+      "state": "pending",
+      "submission_id": "send-groceries-3",
+      "send_awaits": {
+        "party": "runner",
+        "reason": "concurrency_full",
+        "since_ms": 1900000002000,
+        "next_ms": 1900000005000
+      }
+    },
+    "auth_required": {
+      "state": "pending",
+      "submission_id": "send-groceries-4",
+      "send_awaits": {
+        "party": "person",
+        "reason": "auth_required",
+        "since_ms": 1900000003000,
+        "person": {
+          "action": "sign_in",
+          "on": "work account"
+        }
+      }
+    }
+  },
+  "head": {
+    "history_version": 7,
+    "incarnation": "incarnation-example-01",
+    "last_ordinal": 2,
+    "first_ordinal": 1,
+    "updated_at": 1900000000000,
+    "waiting_send": {
+      "send_id": "send-groceries-1",
+      "since_ms": 1900000000000,
+      "awaits": {
+        "party": "runner",
+        "reason": "account_limit",
+        "since_ms": 1900000000000,
+        "next_ms": 1900000300000
+      }
+    }
+  },
+  "refusals": {
+    "wait_for_account_false": {
+      "request": {
+        "prompt": "Pick up oat milk on the way home.",
+        "send_id": "send-refused-1",
+        "delivery": "queue",
+        "wait_for_account": false
+      },
+      "refusal": {
+        "code": "invalid_params",
+        "message": "wait_for_account must be true (or absent).",
+        "detail": {
+          "field": "wait_for_account"
+        }
+      }
+    },
+    "wait_for_account_null": {
+      "request": {
+        "prompt": "Pick up oat milk on the way home.",
+        "send_id": "send-refused-2",
+        "delivery": "queue",
+        "wait_for_account": null
+      },
+      "refusal": {
+        "code": "invalid_params",
+        "message": "wait_for_account must be true (or absent).",
+        "detail": {
+          "field": "wait_for_account"
+        }
+      }
+    },
+    "wait_for_account_value": {
+      "request": {
+        "prompt": "Pick up oat milk on the way home.",
+        "send_id": "send-refused-3",
+        "delivery": "queue",
+        "wait_for_account": "sometimes"
+      },
+      "refusal": {
+        "code": "invalid_params",
+        "message": "wait_for_account must be true (or absent).",
+        "detail": {
+          "field": "wait_for_account"
+        }
+      }
+    },
+    "send_id_missing": {
+      "request": {
+        "prompt": "Pick up oat milk on the way home.",
+        "delivery": "queue",
+        "wait_for_account": true
+      },
+      "refusal": {
+        "code": "invalid_params",
+        "message": "send_id is required when wait_for_account is true.",
+        "detail": {
+          "field": "send_id"
+        }
+      }
+    }
+  },
+  "start_refused": {
+    "state": "not_delivered",
+    "run_id": "run-wait-5",
+    "reason": "start_refused"
+  },
+  "start_refused_run": {
+    "run_id": "run-wait-5",
+    "state": "error",
+    "awaits": {
+      "party": "nobody",
+      "since_ms": 1900000600000
+    },
+    "error": {
+      "class": "permanent",
+      "message": "The model is no longer in the list.",
+      "provider_code": "model_unknown",
+      "detail": {
+        "provider": "example-provider",
+        "model": "example-model"
+      }
+    }
+  }
+}

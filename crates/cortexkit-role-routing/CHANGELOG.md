@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.10.15
+
+- Names `spending_placement_changed` as a permanent, untimed `account_unservable`
+  reason. Do not release the earlier admission's spending hold or withdraw its approval card.
+- An admission answer or continuation offer can mark a sign-in choice with
+  `paid_credits: true` when the work is expected to cost extra on top of a plan.
+  Asking again for the same admission returns the recorded mark.
+- Contract only, **for routers** (§1): a direct key that finds its catalog rows through `serves` is no
+  gateway. A key that a plan covers stays covered.
+
+## 0.10.14
+
+- Contract only, **for routers** (§9.1.1): the `request_id` of a budget extension for a continuation
+  is made from the continuation and the sign-in it would offer. The same offer uses the same id again,
+  another sign-in another one, so an open question about one sign-in never counts for a different one.
+  A router that lost the hold's id asks for the placement again without a `credential_id` and extends
+  the hold it gets back.
+
 ## 0.10.13
 
 - **For routers:** use `select_media::retain_for_bias_with_local_policy` for

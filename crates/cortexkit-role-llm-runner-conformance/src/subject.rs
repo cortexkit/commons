@@ -238,6 +238,9 @@ pub enum Capability {
     /// The `on_spend_limit` group: `session.send` with `on_spend_limit`
     /// (llm-runner §9.33).
     OnSpendLimit,
+    /// The `wait_for_account` group: `session.send` with `wait_for_account`
+    /// and `session.head` with `waiting_send` (llm-runner §9.35).
+    WaitForAccount,
     /// The `run_cause` group: `send_id` on the live `run_started` event,
     /// naming the send that started the run, absent only for a turn the
     /// host started with no send.
@@ -418,6 +421,7 @@ impl Capability {
         Self::BlockOrder,
         Self::ClientMessageId,
         Self::OnSpendLimit,
+        Self::WaitForAccount,
         Self::RunCause,
         Self::StepEvents,
         Self::RoutedAccounts,
@@ -528,6 +532,7 @@ impl Capability {
             Self::BlockOrder => groups::BLOCK_ORDER,
             Self::ClientMessageId => groups::CLIENT_MESSAGE_ID,
             Self::OnSpendLimit => groups::ON_SPEND_LIMIT,
+            Self::WaitForAccount => groups::WAIT_FOR_ACCOUNT,
             Self::RunCause => groups::RUN_CAUSE,
             Self::StepEvents => groups::STEP_EVENTS,
             Self::RoutedAccounts => groups::ROUTED_ACCOUNTS,
@@ -574,6 +579,61 @@ pub enum SpendLimitPoint {
     /// Not reached for the run's first model step or its tool calls, so that
     /// step's tool results are recorded; reached before its next model step.
     AfterToolResults,
+}
+
+/// An account or model-admission state the adapter can put on a session for
+/// the `wait_for_account` cases through
+/// [`LlmRunnerSubject::prepare_account_wait`]. The first five are causes a
+/// `wait_for_account` send waits for; the last three are causes waiting
+/// cannot change (llm-runner §9.35).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum AccountWaitCause {
+    /// Accounts the session may use are at their usage limit, with reset
+    /// time `next_ms` when routing knows one. The send's `send_awaits` carries
+    /// reason `account_limit` (`RunReason::AccountLimit`) and `next_ms` when
+    /// `next_ms` is given.
+    AccountLimit { next_ms: Option<u64> },
+    /// Every account the session may use is at its limit, waiting for any to
+    /// come free. The send's `send_awaits` carries reason `account_free`
+    /// (`RunReason::AccountFree`) and no `next_ms`.
+    AccountFree,
+    /// Routing's in-flight capacity is occupied. `send_awaits` carries
+    /// `party: "runner"` and reason `concurrency_full`
+    /// (`RunReason::ConcurrencyFull`), and `next_ms` from routing's reset
+    /// time when `next_ms` is given.
+    ConcurrencyFull { next_ms: Option<u64> },
+    /// Routing told the caller to hold. `send_awaits` carries reason
+    /// `routing_hold` (`RunReason::RoutingHold`) and `next_ms` when given.
+    RoutingHold { next_ms: Option<u64> },
+    /// The sign-in the model needs has ended and the person can renew it.
+    /// `send_awaits` carries reason `auth_required`
+    /// (`RunReason::AuthRequired`), `party: "person"` and `person.action:
+    /// "sign_in"`.
+    SignInEnded,
+    /// The model isn't in the model list (`model_unknown`). Waiting cannot
+    /// change it: even a `wait_for_account` send is refused `model_unknown`.
+    ModelUnknown,
+    /// No active key or sign-in is left for the model's provider and the
+    /// runner can't start one (`provider_not_signed_in`). Waiting cannot
+    /// change it: even a `wait_for_account` send is refused
+    /// `provider_not_signed_in`.
+    ProviderNotSignedIn,
+    /// Routing refused permanently (`account_selection_final`). Waiting
+    /// cannot change it: even a `wait_for_account` send is refused
+    /// `account_selection_final`.
+    RoutingFinal,
+}
+
+impl AccountWaitCause {
+    /// Whether waiting can change this cause (`false` for the three final
+    /// causes that must refuse even a `wait_for_account` send).
+    pub fn can_wait(self) -> bool {
+        !matches!(
+            self,
+            Self::ModelUnknown | Self::ProviderNotSignedIn | Self::RoutingFinal
+        )
+    }
 }
 
 /// A scripted model, written without any provider's wire protocol: a list
@@ -1595,6 +1655,8 @@ pub trait LlmRunnerSubject: Harness {
     /// `peer.method()` and `peer.fixture()` before the first send. Forward the
     /// actual request bodies, not reconstructions. Required with
     /// `routed_accounts`; clones of the peer share the recorded calls.
+    /// For resumed account refusals, forward the actual open's `consumer_capabilities`
+    /// with [`crate::RecordingRoutingPeer::request_on_route`], not a manifest declaration.
     /// If [`Self::routing_peer_error_replies`] is true, a peer answer shaped as
     /// `{"error": ErrorBody}` must be emitted as an ERROR frame. All other
     /// answers remain RESPONSE bodies; do not wrap an error in a RESPONSE.
@@ -1992,6 +2054,50 @@ pub trait LlmRunnerSubject: Harness {
         _point: SpendLimitPoint,
         _limit: &Value,
     ) -> Result<bool, HarnessError> {
+        Ok(false)
+    }
+
+    /// Put `session` into an account-admission state where a new turn for its
+    /// current model cannot start for `cause` yet (or, for the three final
+    /// causes of [`AccountWaitCause`], cannot start at all). Drive the
+    /// runner's real routing, account-selection or sign-in path; never
+    /// synthesize management replies or edit answers.
+    ///
+    /// Replaces any state this hook armed earlier on the same `session`.
+    /// `Ok(Some(code))` says the state is armed and applies to the session
+    /// now (including to sends already waiting for an account on it), and
+    /// names the `session.send` refusal code a send without `wait_for_account`
+    /// gets when its turn is due under this state: one of
+    /// `account_limit_exhausted`, `account_selection_refused`,
+    /// `concurrency_full` for a cause that can wait, or `model_unknown`,
+    /// `provider_not_signed_in`, `account_selection_final` for the matching
+    /// final cause. Return `Ok(None)` when the adapter cannot arrange `cause`
+    /// or cannot make it apply to sends already waiting on `session`.
+    ///
+    /// The state holds until `release_account_wait` (or another
+    /// `prepare_account_wait` on the same session) rather than expiring by
+    /// wall clock while the kit checks, so a slow runner isn't raced by a
+    /// reset time. `next_ms`, when given, is the future reset time routing
+    /// reports so `send_awaits.next_ms` is known. The default returns
+    /// `Ok(None)` ("can't do that"), which makes cases needing it
+    /// `Inapplicable`.
+    async fn prepare_account_wait(
+        &self,
+        _session: &str,
+        _cause: AccountWaitCause,
+    ) -> Result<Option<String>, HarnessError> {
+        Ok(None)
+    }
+
+    /// Lift the account state armed on `session` by `prepare_account_wait`,
+    /// so an account can take the session's next request now (an account
+    /// came free, the person signed in, or routing's hold ended). If the
+    /// runner relies on routing change notifications to recheck, arrange for
+    /// that notification to reach it. Returns `Ok(true)` once lifted. The
+    /// runner must then move on by itself, without the caller sending another
+    /// `session.send`. Default `Ok(false)` keeps cases needing release
+    /// `Inapplicable`.
+    async fn release_account_wait(&self, _session: &str) -> Result<bool, HarnessError> {
         Ok(false)
     }
 

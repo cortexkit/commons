@@ -50,6 +50,8 @@ pub mod problem_names {
     pub const FORK_EFFORT_WITHOUT_FORK_ANSWER: &str = "fork_effort_without_fork_answer";
     pub const ADOPT_OPEN_WITHOUT_ADOPT: &str = "adopt_open_without_adopt";
     pub const ADOPT_OPEN_WITHOUT_PLANS: &str = "adopt_open_without_plans";
+    pub const ADOPT_IMPORT_WITHOUT_ADOPT: &str = "adopt_import_without_adopt";
+    pub const ADOPT_IMPORT_WITHOUT_PLANS: &str = "adopt_import_without_plans";
     pub const MESSAGE_MARKS_WITHOUT_READ_DISPLAY_FACTS: &str =
         "message_marks_without_read_display_facts";
     pub const MESSAGE_MARKS_WITHOUT_HISTORY_DISPLAY: &str = "message_marks_without_history_display";
@@ -1067,6 +1069,16 @@ pub fn check_describe(raw: &Value) -> Result<RoleDescribe, Vec<DescribeProblem>>
             problem_names::ADOPT_OPEN_WITHOUT_PLANS,
         ),
         (
+            capabilities::ADOPT_IMPORT,
+            capabilities::ADOPT,
+            problem_names::ADOPT_IMPORT_WITHOUT_ADOPT,
+        ),
+        (
+            capabilities::ADOPT_IMPORT,
+            capabilities::PLANS,
+            problem_names::ADOPT_IMPORT_WITHOUT_PLANS,
+        ),
+        (
             capabilities::MESSAGE_MARKS,
             capabilities::READ_DISPLAY_FACTS,
             problem_names::MESSAGE_MARKS_WITHOUT_READ_DISPLAY_FACTS,
@@ -1710,6 +1722,10 @@ mod opt_in_dependency_tests {
         for (group, dependencies) in [
             (
                 capabilities::ADOPT_OPEN,
+                vec![capabilities::ADOPT, capabilities::PLANS],
+            ),
+            (
+                capabilities::ADOPT_IMPORT,
                 vec![capabilities::ADOPT, capabilities::PLANS],
             ),
             (

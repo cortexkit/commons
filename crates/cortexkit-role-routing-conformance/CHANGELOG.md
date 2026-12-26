@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.12.20
+
+- Pins the contract crate `cortexkit-role-routing` to 0.10.15. The conformance cases are unchanged.
+
+## 0.12.19
+
+- Takes `cortexkit-role-routing` 0.10.14. No case changes.
+
 ## 0.12.18
 
 - `select_media_preferred_malformed` also checks that a `preferred` member which can't be read,

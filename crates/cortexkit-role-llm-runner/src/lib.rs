@@ -91,6 +91,7 @@ pub mod usage;
 pub mod user_commands;
 #[cfg(any(test, feature = "test-vectors"))]
 pub mod vectors;
+pub mod wait_for_account;
 pub mod watermark;
 pub mod wire;
 
@@ -401,6 +402,9 @@ pub mod capabilities {
     /// Sign-in methods whose accounts the runner admits, renews and releases
     /// through routing, listed in `role.describe.routed_accounts`.
     pub const ROUTED_ACCOUNTS: &str = "routed_accounts";
+    /// Named in `consumer_capabilities` on routes to routing by runners that end
+    /// a resumed run when its earlier spending check no longer covers it.
+    pub const ACCOUNT_FINAL_ON_RESUME: &str = "account-final-on-resume/v1";
     /// The runner holds each run's routing admission and sends blocking account
     /// observations itself. Independent of `routed_accounts` declaration.
     pub const ADMISSION_REPORTS: &str = "admission_reports";
@@ -492,6 +496,11 @@ pub mod capabilities {
     pub const SESSION_RETENTION: &str = "session_retention";
     /// The owner can prevent the session from starting or resuming turns (§9.34).
     pub const SESSION_HOLD: &str = "session_hold";
+    /// `wait_for_account: true` on `session.send` and `waiting_send` on
+    /// `session.head`: the runner keeps a message that no account can take
+    /// yet and sends it once an account can (CONTRACT §9.35). Serves
+    /// `session.send` and `session.head` and adds no other op.
+    pub const WAIT_FOR_ACCOUNT: &str = "wait_for_account";
     /// Durable, lower-only session input-token budgets on `session.send`.
     pub const INPUT_TOKEN_CAP: &str = "input_token_cap";
     /// Positive model-response limit in `stop_when.max_steps`.
@@ -527,6 +536,10 @@ pub mod capabilities {
     /// owner, applying the plan without a prompt or a run. Requires `adopt`
     /// and `plans`.
     pub const ADOPT_OPEN: &str = "adopt_open";
+    /// `session.adopt` can give an imported chat its first plan, with the checks
+    /// of the owner's first send and without a message or a run. Requires
+    /// `adopt` and `plans`.
+    pub const ADOPT_IMPORT: &str = "adopt_import";
     /// `run.tool_calls`: a run's tool calls as a paged list, read without
     /// decoding message bodies.
     pub const RUN_TOOL_CALLS: &str = "run_tool_calls";
@@ -713,6 +726,7 @@ pub mod capabilities {
         (ON_SPEND_LIMIT, &[ops::SESSION_SEND]),
         (SESSION_CLASS, &[ops::SESSION_SEND]),
         (SESSION_HOLD, &[ops::SESSION_HOLD]),
+        (WAIT_FOR_ACCOUNT, &[ops::SESSION_SEND, ops::SESSION_HEAD]),
         (PLAN_VIEW, &[ops::SESSION_PLAN_VIEW]),
         (TURN_END_WORD, &[ops::SESSION_SEND, ops::SESSION_PLAN_VIEW]),
         (RUN_CAUSE, &[ops::SESSION_SUBSCRIBE]),
@@ -769,6 +783,7 @@ pub mod capabilities {
         (STRUCTURED_OUTPUT_PER_SESSION, &[ops::SESSION_SEND]),
         (ADOPT, &[ops::SESSION_ADOPT]),
         (ADOPT_OPEN, &[ops::SESSION_ADOPT]),
+        (ADOPT_IMPORT, &[ops::SESSION_ADOPT]),
         (RUN_TOOL_CALLS, &[ops::RUN_TOOL_CALLS]),
         (RUN_USAGE, &[ops::RUN_RESULT]),
         (FINISH_REASON, &[ops::RUN_RESULT]),

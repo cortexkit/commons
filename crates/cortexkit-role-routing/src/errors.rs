@@ -187,6 +187,8 @@ pub enum AccountUnservableReason {
     NoEligibleAccount,
     /// No eligible account supports the requested exact level on an unbound request.
     RequestedTierUnavailable,
+    /// The earlier spending check does not cover this sign-in or cost.
+    SpendingPlacementChanged,
     /// An unfamiliar reason, preserved without changing refusal handling.
     #[serde(untagged)]
     Unknown(String),
@@ -746,6 +748,10 @@ mod tests {
             (
                 AccountUnservableReason::RequestedTierUnavailable,
                 "requested_tier_unavailable",
+            ),
+            (
+                AccountUnservableReason::SpendingPlacementChanged,
+                "spending_placement_changed",
             ),
             (
                 AccountUnservableReason::Unknown("future_reason".into()),

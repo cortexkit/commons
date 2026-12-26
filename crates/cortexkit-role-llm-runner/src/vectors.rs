@@ -187,6 +187,10 @@ pub const SEND_PROMOTE_JSON: &str = include_str!("../test-vectors/llm-runner-v1/
 /// [`SHA256SUMS`] lists them.
 pub const FILES: &[(&str, &str)] = &[
     (
+        "wait-for-account.json",
+        include_str!("../test-vectors/llm-runner-v1/wait-for-account.json"),
+    ),
+    (
         "catalog-withdrawn.json",
         include_str!("../test-vectors/llm-runner-v1/catalog-withdrawn.json"),
     ),
@@ -828,6 +832,10 @@ pub const FILES: &[(&str, &str)] = &[
     (
         "run_status.account_limit.json",
         include_str!("../test-vectors/llm-runner-v1/run_status.account_limit.json"),
+    ),
+    (
+        "spending-placement-changed.json",
+        include_str!("../test-vectors/llm-runner-v1/spending-placement-changed.json"),
     ),
     (
         "run-awaits.json",

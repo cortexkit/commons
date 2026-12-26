@@ -2,6 +2,68 @@ use cortexkit_role_llm_runner::{errors, read::LastRunError, run::RunError};
 use serde_json::json;
 
 #[test]
+fn spending_placement_changed_samples_are_final_with_an_open_cause() {
+    use cortexkit_role_llm_runner::{
+        capabilities::ACCOUNT_FINAL_ON_RESUME,
+        errors::{causes::SPENDING_PLACEMENT_CHANGED, AccountSelectionDetail},
+        run::RunStatus,
+        send_status::SendStatusReply,
+    };
+    use serde_json::Value;
+
+    assert_eq!(ACCOUNT_FINAL_ON_RESUME, "account-final-on-resume/v1");
+    let vectors: Value = serde_json::from_str(include_str!(
+        "../test-vectors/llm-runner-v1/spending-placement-changed.json"
+    ))
+    .unwrap();
+    let refusal = &vectors["send_refusal"];
+    assert_eq!(refusal["code"], errors::ACCOUNT_SELECTION_FINAL);
+    assert!(!errors::is_account_wait(refusal["code"].as_str().unwrap()));
+    let detail: AccountSelectionDetail = serde_json::from_value(refusal["detail"].clone()).unwrap();
+    assert_eq!(detail.cause.as_deref(), Some(SPENDING_PLACEMENT_CHANGED));
+    assert_eq!(serde_json::to_value(&detail).unwrap(), refusal["detail"]);
+    assert_eq!(
+        serde_json::to_string(&detail).unwrap(),
+        r#"{"routing_code":"account_unservable","class":"permanent","routing_detail":{"reason":"spending_placement_changed"},"cause":"spending_placement_changed"}"#
+    );
+
+    let queued: SendStatusReply =
+        serde_json::from_value(vectors["queued_send_status"].clone()).unwrap();
+    assert_eq!(queued.state, "finished");
+    assert!(queued.delivered.is_none());
+    assert!(queued.send_awaits.is_none());
+    assert_eq!(
+        queued.detail.as_ref().unwrap()["cause"],
+        SPENDING_PLACEMENT_CHANGED
+    );
+    assert_eq!(
+        serde_json::to_value(queued).unwrap(),
+        vectors["queued_send_status"]
+    );
+
+    let resumed: RunStatus = serde_json::from_value(vectors["resumed_run_status"].clone()).unwrap();
+    assert_eq!(resumed.state, "error");
+    assert!(resumed.awaits.is_none());
+    let error = resumed.error.as_ref().unwrap();
+    assert_eq!(error.provider_code, errors::ACCOUNT_SELECTION_FINAL);
+    assert_eq!(error.cause.as_deref(), Some(SPENDING_PLACEMENT_CHANGED));
+    assert_eq!(
+        serde_json::to_value(resumed).unwrap(),
+        vectors["resumed_run_status"]
+    );
+
+    let detail = AccountSelectionDetail::new("future_routing_code", "permanent");
+    assert_eq!(
+        serde_json::to_value(&detail).unwrap(),
+        json!({"routing_code":"future_routing_code","class":"permanent"})
+    );
+    let decoded: AccountSelectionDetail = serde_json::from_value(json!({"routing_code":"future_routing_code","class":"permanent","cause":"future_cause","extra":true})).unwrap();
+    assert_eq!(decoded, detail.with_cause("future_cause"));
+    let unknown: RunError = serde_json::from_value(json!({"class":"permanent","message":"no account","provider_code":"account_selection_final","cause":"future_cause"})).unwrap();
+    assert_eq!(unknown.cause.as_deref(), Some("future_cause"));
+}
+
+#[test]
 fn account_selection_final_is_known_but_never_waits_or_retries() {
     let code = "account_selection_final";
     assert_eq!(errors::ACCOUNT_SELECTION_FINAL, code);

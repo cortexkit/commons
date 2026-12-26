@@ -41,6 +41,18 @@ and no `cause`. `src/send.rs` and `src/errors.rs` tests decode and round-trip
 the samples and check them against the typed builders and constants; `errors.json`
 also lists `spend_limit_reached` as not retryable and not an account wait.
 
+`wait-for-account.json` samples the `wait_for_account` group (CONTRACT §9.35):
+`role.describe` declaring `wait_for_account`, a `session.send` with
+`wait_for_account: true` and its `send_id`, `pending` replies with `send_awaits`
+for `account_limit` (with `next_ms`), `account_free` (without `next_ms`),
+`concurrency_full` and an ended sign-in (`auth_required` with `person` and
+`sign_in`), a `session.head` with `waiting_send` carrying that same `awaits`,
+the `invalid_params` refusals naming `wait_for_account` (`false`, `null`, a
+non-boolean value) and `send_id` (missing with the member), and a `not_delivered`
+send ending `start_refused` with its `run_id` and matching error `run.result`.
+`tests/wait_for_account.rs` decodes each sample through the public wire types
+and encodes it back unchanged; accounts, models and ids are invented placeholders.
+
 `send-status.json` also samples `host_unavailable` beside `host_refused`,
 paired with the `run-result.json` sample carrying cause `host_unreachable`
 and provider code `provider_error`. The conformance kit decodes and
@@ -85,6 +97,10 @@ its original structured error and the earliest automatic resume time. The
 resume floor slightly follows the account's reset for scheduling. The
 `account_limit` integration tests round-trip this status and the related
 head, control-event and result shapes, including older bodies without a floor.
+
+`spending-placement-changed.json` shows the same final cause on a refused
+send, a queued send refused at its own admission, and a run that ended when
+it tried to resume. None of the three goes on to send to the model.
 
 `display-host-codes.json` pins both exact interrupt codes, an unknown code
 retained verbatim with text fallback, and an uncoded host part. It also covers

@@ -1,0 +1,32 @@
+{
+  "send_refusal": {
+    "code": "account_selection_final",
+    "message": "The earlier spending check does not cover this choice.",
+    "detail": {
+      "routing_code": "account_unservable",
+      "class": "permanent",
+      "routing_detail": {"reason": "spending_placement_changed"},
+      "cause": "spending_placement_changed"
+    }
+  },
+  "queued_send_status": {
+    "state": "finished",
+    "run_id": "run-queued",
+    "detail": {
+      "routing_code": "account_unservable",
+      "class": "permanent",
+      "routing_detail": {"reason": "spending_placement_changed"},
+      "cause": "spending_placement_changed"
+    }
+  },
+  "resumed_run_status": {
+    "state": "error",
+    "error": {
+      "class": "permanent",
+      "message": "The earlier spending check does not cover this choice.",
+      "provider_code": "account_selection_final",
+      "routing_code": "account_unservable",
+      "cause": "spending_placement_changed"
+    }
+  }
+}

@@ -1164,8 +1164,8 @@ pub mod tool_result_reasons {
     ];
 }
 
-/// Named top-level `cause` values for `host_refused` and `catalog_withdrawn`
-/// run errors. Causes remain open strings so future values can be decoded.
+/// Named `cause` values for refusals and run errors. Causes remain open strings
+/// so future values can be decoded.
 pub mod causes {
     /// The model list is trusted, but it is not the list this run or side
     /// question was prepared with. New work succeeds at once (§14.8).
@@ -1186,6 +1186,54 @@ pub mod causes {
     pub const HOST_VERSION_UNSUPPORTED: &str = "host_version_unsupported";
     /// The host's managed policy, an administrator's setting, forbids the request.
     pub const HOST_POLICY_REFUSED: &str = "host_policy_refused";
+    /// The earlier spending check was for a different sign-in or cost. Nothing was sent.
+    pub const SPENDING_PLACEMENT_CHANGED: &str = "spending_placement_changed";
+}
+
+/// Shared detail for the account-selection send refusals and `concurrency_full`.
+/// The outer error code determines whether the caller waits, not this detail.
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
+#[non_exhaustive]
+pub struct AccountSelectionDetail {
+    pub routing_code: String,
+    pub class: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub retry_after_s: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub retry_after_secs: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub decision_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub provider_code: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resets_at_ms: Option<u64>,
+    /// Routing's original detail, opaque to the reader.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub routing_detail: Option<serde_json::Value>,
+    /// An open string describing why the send was refused, when known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cause: Option<String>,
+}
+
+impl AccountSelectionDetail {
+    pub fn new(routing_code: impl Into<String>, class: impl Into<String>) -> Self {
+        Self {
+            routing_code: routing_code.into(),
+            class: class.into(),
+            retry_after_s: None,
+            retry_after_secs: None,
+            decision_id: None,
+            provider_code: None,
+            resets_at_ms: None,
+            routing_detail: None,
+            cause: None,
+        }
+    }
+
+    pub fn with_cause(mut self, cause: impl Into<String>) -> Self {
+        self.cause = Some(cause.into());
+        self
+    }
 }
 
 /// `provider_code` values a runner writes on a run that ends `error`
