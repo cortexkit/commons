@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.34
+
+- Add `event.basal.flow_owner_cards.v1` to `m_prefrontal`. Automations sends it once
+  after a Fonso has moved to another computer, with the automations that can't run
+  there yet, so that the Fonso hears of them. It switches the event on only when the
+  service in place already hands it to the reader.
+
 ## 0.5.33
 
 - Add `event.thalamus-harness.turn_started.v1` and `turn_ended.v1` to
