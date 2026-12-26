@@ -563,8 +563,8 @@ pub const COMPACTION_WAIT_REPORT_AFTER_MS: u64 = 1_000;
 pub enum RunReason {
     AuthRequired,
     Restart,
-    /// A paused run waiting for the same account's limit to reset; the runner
-    /// resumes it by itself, no earlier than `resume_not_before_ms`.
+    /// A paused run that no account it may use can serve now. The runner resumes
+    /// it by itself, with whichever of them routing gives it first.
     AccountLimit,
     /// A spending limit the person set stopped the run before the next step.
     SpendLimit,
@@ -814,8 +814,8 @@ pub struct RunStatus {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub spend_limit: Option<cortexkit_role_budget::SpendLimitReached>,
     /// Earliest automatic resume time, in Unix-epoch milliseconds, while
-    /// paused for `account_limit`. May slightly follow the account's reset
-    /// for scheduling; the run stays on that account while paused. Kept beside
+    /// paused for `account_limit`, when the runner knows one. May slightly
+    /// follow an account's reset for scheduling. Kept beside
     /// `awaits` until the next breaking release, once every reader reads it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub resume_not_before_ms: Option<u64>,

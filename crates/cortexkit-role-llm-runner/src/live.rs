@@ -540,7 +540,8 @@ pub struct RunEnded {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub spend_limit: Option<cortexkit_role_budget::SpendLimitReached>,
     /// Earliest automatic resume time, in Unix-epoch milliseconds, on a
-    /// `run_paused` event for `account_limit`. Absent on `run_finished`.
+    /// `run_paused` event for `account_limit`, when the runner knows one.
+    /// Absent on `run_finished`.
     /// Kept beside `awaits` until the next breaking release, once every reader reads it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub resume_not_before_ms: Option<u64>,
