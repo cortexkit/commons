@@ -4,7 +4,10 @@
 
 - A register watch's snapshot is complete even if its entries arrive slowly.
   `watch` now fails as unavailable when the connection ends or no further entry
-  arrives for five seconds, instead of returning a part of the snapshot.
+  arrives for five seconds, instead of returning a part of the snapshot. It also
+  fails when the whole snapshot takes longer than 30 seconds, for example because
+  the bucket changes faster than it can be read, and it keeps only the last value
+  of each key while it reads.
 - If the connection is lost while the snapshot is read, `watch` reads it again
   from the beginning. A key that was removed during the outage no longer appears
   in it.
