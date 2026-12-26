@@ -571,7 +571,7 @@ fn session_span_binds_the_whole_id_and_empty_halves_bind_nothing() {
     let dispatcher = dispatch(layer);
 
     tracing::dispatcher::with_default(&dispatcher, || {
-        let span = session_span("opencode", "ses_0758f6ce7ffeJ0A9sV8Qvema7d");
+        let span = session_span("opencode", "ses_0000000000000000000000001a");
         let _guard = span.enter();
         tracing::info!("bound");
         drop(_guard);
@@ -585,7 +585,7 @@ fn session_span_binds_the_whole_id_and_empty_halves_bind_nothing() {
     assert!(lines
         .next()
         .unwrap()
-        .contains(" aft: [session=opencode:ses_0758f6ce7ffeJ0A9sV8Qvema7d] bound"));
+        .contains(" aft: [session=opencode:ses_0000000000000000000000001a] bound"));
     let unbound = lines.next().unwrap();
     assert!(unbound.contains(" aft: unbound"), "{unbound}");
     assert!(
