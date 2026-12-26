@@ -825,6 +825,31 @@ fn open_scratch_refuses_a_copy_ahead_of_the_live_journal() {
     }
 }
 
+/// A damaged copy can carry a fence epoch near the largest there is. Refusing
+/// the copy must leave the live store its epochs, so that it still opens.
+#[test]
+fn a_refused_copy_does_not_use_up_the_live_stores_epochs() {
+    for fence in [i64::MAX as u64, u64::MAX - 2, u64::MAX - 1, u64::MAX] {
+        let db = TestDb::new();
+        seeded(&db);
+        let copy = db.save_db("copy.db");
+        stamp_fence(&copy, fence);
+        let options = SqliteOpenOptions::default();
+
+        let lease = acquire_store_lease(&db.descriptor).unwrap();
+        let epoch = lease.epoch();
+        match lease.open_scratch_with_removals(&copy, options, &Items) {
+            Err(StoreError::Lease(_)) => {}
+            other => panic!("{fence}: expected Lease, got {:?}", other.map(|_| ())),
+        }
+        assert_eq!(lease.epoch(), epoch, "{fence}");
+        drop(lease);
+        for opens in 1..=3 {
+            assert_eq!(db.open().unwrap().epoch(), epoch + opens, "{fence}");
+        }
+    }
+}
+
 /// Damage to the live journal's last record while a restore is prepared: the
 /// backup predates that record, so only the live database can tell that its
 /// erase committed. The copy is refused and the journal keeps its bytes. The

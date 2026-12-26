@@ -648,13 +648,20 @@ mod sqlite_backend {
             if shared && leases.held.contains(&key) {
                 return Err(LeaseError::Held { key });
             }
+            // Find out whether there is a next epoch before marking the key as
+            // held, so that a refusal doesn't keep it held.
+            let epoch = leases.epoch.checked_add(1).ok_or_else(|| {
+                LeaseError::Io(std::io::Error::other(
+                    "the epoch of in-memory leases is at its largest value and cannot be increased",
+                ))
+            })?;
+            leases.epoch = epoch;
             if shared {
                 leases.held.push(key.clone());
             }
-            leases.epoch = leases.epoch.saturating_add(1);
             Ok(Self {
                 key,
-                epoch: Mutex::new(leases.epoch),
+                epoch: Mutex::new(epoch),
                 shared,
             })
         }
@@ -1254,7 +1261,14 @@ mod sqlite_backend {
         // before SQLite opens, so a forgotten handler never creates or touches
         // the database; `open_under_lease` then checks the database itself.
         removals::refuse_if_journal_dir(&path)?;
-        open_under_lease(path, descriptor, options, lease, AppliedRemovals::Refuse)
+        open_under_lease(
+            path,
+            descriptor,
+            options,
+            lease,
+            AppliedRemovals::Refuse,
+            u64::MAX,
+        )
     }
 
     /// Whether [`open_under_lease`] refuses a database that has applied a
@@ -1264,6 +1278,13 @@ mod sqlite_backend {
         Refuse,
         Allow,
     }
+
+    /// The largest epoch a scratch copy may raise the live store's lease to. Real
+    /// epochs count writer opens and never come near it; SQLite even stores the
+    /// ones above it as negative numbers. A damaged copy that carries one must
+    /// not use up the live store's epochs: the raise would stay after the copy is
+    /// thrown away, and the live store could never be opened again.
+    const LARGEST_SCRATCH_EPOCH: u64 = i64::MAX as u64;
 
     /// The SQLite file path a descriptor names, or `UnsupportedBackend` for a
     /// descriptor of any other backend.
@@ -1514,12 +1535,15 @@ mod sqlite_backend {
     /// check reads the database right after the owner check, before WAL is
     /// enabled, so it leaves the connection in the same state the owner check
     /// alone would.
+    ///
+    /// `largest_epoch` is the highest epoch `lease` may be raised to.
     fn open_under_lease(
         path: String,
         owner: &StorageDescriptor,
         options: SqliteOpenOptions,
         lease: Arc<dyn LeaseHandle>,
         applied_removals: AppliedRemovals,
+        largest_epoch: u64,
     ) -> Result<SqliteStore, StoreError> {
         initialize_sqlite()?;
         let mut conn = Connection::open(&path).map_err(map_sqlite_error)?;
@@ -1545,7 +1569,7 @@ mod sqlite_backend {
         }
         // Beside the owner check and before WAL is enabled, so an open refused
         // here leaves a rollback-journal database in its own journal mode.
-        let epoch = raise_lease_past_fence(&conn, &path, lease.as_ref())?;
+        let epoch = raise_lease_past_fence(&conn, &path, lease.as_ref(), largest_epoch)?;
 
         // WAL permits concurrent readers; `prepare_sqlite_connection` already
         // enabled foreign keys on this connection.
@@ -1611,13 +1635,14 @@ mod sqlite_backend {
     /// fenced write would be refused until that many restarts had passed.
     ///
     /// Refuses the open with [`StoreError::Lease`] when a raise is needed and the
-    /// lease cannot do it, rather than serving a store whose fenced writes would
+    /// lease cannot do it or would end up above `largest_epoch`, rather than serving a store whose fenced writes would
     /// all fail. A database with no fence table reads as epoch 0 and is not
     /// written to.
     fn raise_lease_past_fence(
         conn: &Connection,
         path: &str,
         lease: &dyn LeaseHandle,
+        largest_epoch: u64,
     ) -> Result<u64, StoreError> {
         let fence = read_fence_epoch(conn).map_err(map_sqlite_error)?;
         let epoch = lease.epoch();
@@ -1631,11 +1656,12 @@ mod sqlite_backend {
         // carries an epoch at or below the stored fence epoch, which is below the
         // raised one, so its fenced writes stay refused once this store stamps
         // the database. A raised epoch can only fence more writers, never fewer.
-        let Some(above) = fence.checked_add(1) else {
+        let above = fence.checked_add(1).filter(|above| *above <= largest_epoch);
+        let Some(above) = above else {
             return Err(StoreError::Lease(LeaseError::Io(std::io::Error::other(
                 format!(
-                    "database {path:?} carries fence epoch {fence}, the largest there is, so no \
-                     lease can be raised past it"
+                    "database {path:?} carries fence epoch {fence}, which is or is too close to \
+                     the largest there is, so the lease can't be raised past it"
                 ),
             ))));
         };
@@ -1827,7 +1853,9 @@ mod sqlite_backend {
         /// removals, so nothing is claimed or written there. Like
         /// [`open_sqlite`], it raises the shared lease's epoch past the scratch
         /// database's fence epoch when that is at or above it, so fenced writes on
-        /// a copy from another machine succeed.
+        /// a copy from another machine succeed. A copy whose fence epoch no real
+        /// store reaches (`i64::MAX` or more, from damaged data) is refused with
+        /// [`StoreError::Lease`] and leaves the lease as it was.
         ///
         /// Refused with [`StoreError::Backend`] when `path` is not valid UTF-8, is an
         /// in-memory database or a SQLite URI, or names the live store's database
@@ -1906,6 +1934,7 @@ mod sqlite_backend {
                 options,
                 Arc::clone(&self.lease),
                 applied_removals,
+                LARGEST_SCRATCH_EPOCH,
             )
         }
     }
@@ -2542,6 +2571,7 @@ mod sqlite_backend {
                 SqliteOpenOptions::default(),
                 fixed(),
                 AppliedRemovals::Refuse,
+                u64::MAX,
             ) {
                 Err(StoreError::Lease(LeaseError::Io(error))) => {
                     assert_eq!(error.kind(), std::io::ErrorKind::Unsupported);
@@ -2559,6 +2589,7 @@ mod sqlite_backend {
                 SqliteOpenOptions::default(),
                 fixed(),
                 AppliedRemovals::Refuse,
+                u64::MAX,
             )
             .unwrap();
             assert_eq!(store.epoch(), 1);

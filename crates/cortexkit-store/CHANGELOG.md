@@ -26,6 +26,11 @@
   already was for the plain path. Before, an older copy of the database could
   serve removed data this way. A `StoreLease` for a URI finds that store's journal
   too.
+- A copy whose stored fence epoch no real store reaches (`i64::MAX` or more,
+  from damaged data) is refused by `StoreLease::open_scratch` and
+  `open_scratch_with_removals` with `StoreError::Lease`. Before, opening it could
+  use up the epochs of the live store, which then never opened again. In-memory
+  stores also refuse to open instead of repeating the largest epoch.
 - On Unix, `open_sqlite_with_removals` can create the journal for a bare
   database name such as `store.db`.
 

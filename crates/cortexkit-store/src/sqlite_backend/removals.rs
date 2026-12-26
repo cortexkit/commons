@@ -209,6 +209,7 @@ pub fn open_sqlite_with_removals(
         options,
         Arc::from(lease),
         AppliedRemovals::Allow,
+        u64::MAX,
     )?;
     let journal_seq = replay_journal(&store, &path, descriptor, handler, Target::Live)?;
     store.removals = Some(Mutex::new(JournalWriter {

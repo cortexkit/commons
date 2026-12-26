@@ -2,7 +2,7 @@
 
 use cortexkit_store::{
     acquire_store_lease, open_sqlite, open_sqlite_with, open_sqlite_with_removals, Isolation,
-    RemovalRecord, RemovalsHandler, SqliteOpenOptions, SqliteStore, StorageBackend,
+    LeaseError, RemovalRecord, RemovalsHandler, SqliteOpenOptions, SqliteStore, StorageBackend,
     StorageDescriptor, StoreError,
 };
 use rusqlite::{Connection, OpenFlags};
@@ -613,6 +613,34 @@ fn shared_in_memory_stores_keep_an_exclusive_in_process_lease() {
         drop(replacement);
         drop(second);
         drop(keeper);
+    }
+}
+
+/// In-memory stores of one process share an epoch counter. Once a database has
+/// raised it to its end, an open is refused instead of repeating the last epoch,
+/// and the refusal doesn't keep the lease held.
+#[test]
+fn in_memory_stores_never_repeat_the_largest_epoch() {
+    if !in_temporary_working_directory("in_memory_stores_never_repeat_the_largest_epoch", true) {
+        return;
+    }
+    let path = "file:last-epoch?mode=memory&cache=shared";
+    let descriptor = memory_descriptor(path);
+    let keeper = Connection::open(path).unwrap();
+    keeper
+        .execute_batch(
+            "CREATE TABLE cortexkit_fence (id INTEGER PRIMARY KEY, epoch INTEGER NOT NULL);
+             INSERT INTO cortexkit_fence VALUES (0, -2)",
+        )
+        .unwrap();
+    assert_eq!(open_sqlite(&descriptor).unwrap().epoch(), u64::MAX);
+    for attempt in 1..=2 {
+        match open_sqlite(&descriptor) {
+            Err(StoreError::Lease(LeaseError::Io(error))) => {
+                assert!(error.to_string().contains("largest value"), "{error}")
+            }
+            other => panic!("attempt {attempt}: got {:?}", other.map(|s| s.epoch())),
+        }
     }
 }
 
