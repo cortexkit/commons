@@ -5,7 +5,7 @@ use cortexkit_bus_trait::{
 };
 use tokio::sync::mpsc;
 
-use crate::backend::{InMemoryBus, Watcher};
+use crate::backend::{watch_selects, InMemoryBus, Watcher};
 
 pub struct InMemoryRegisterWatch {
     snapshot: Option<WatchEvent>,
@@ -73,7 +73,7 @@ impl Register for InMemoryBus {
         let entries = state
             .register_values
             .iter()
-            .filter(|(key, _)| key.starts_with(prefix))
+            .filter(|(key, _)| watch_selects(prefix, key))
             .map(|(key, value)| RegisterEntry {
                 key: key.clone(),
                 value: value.value.clone(),

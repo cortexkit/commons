@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- `Register::watch` documents which keys a prefix selects: all for an empty one,
+  everything below for a trailing dot, else exactly that key. Backends can check
+  this with the new `check_register_watch_prefixes`.
+
 ## 0.3.1
 
 - Add typed `DeliveryFamily` routing and `terminally_dispose_cursor`: publish a
