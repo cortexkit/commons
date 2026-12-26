@@ -201,6 +201,11 @@ impl FakeRoute {
                         || (c.selected.caller_local
                             && self.fault("select_media_local_bias_unchanged"))
                         || (!c.selected.caller_local
+                            && state
+                                .engine
+                                .preferred
+                                .iter()
+                                .all(|(_, entry)| !entry.names(&c.engine))
                             && self.fault("select_media_local_bias_word_list_wins"))
                 },
             );
