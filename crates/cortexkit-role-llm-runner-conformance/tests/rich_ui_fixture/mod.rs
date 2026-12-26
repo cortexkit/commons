@@ -56,11 +56,8 @@ async fn rich_ui_head_without_mid_run_apply_is_inapplicable_even_without_the_fix
         ..Defects::default()
     });
     subject.rich_ui_plan_fixture = false;
-    let dir = tempfile::tempdir().unwrap();
-    let options = SuiteOptions::new().only(|case| case == RICH_UI_HEAD);
-    let report = run_suite_with(&subject, dir.path(), options).await.unwrap();
     assert_eq!(
-        report.outcome(RICH_UI_HEAD),
+        run_only(&subject, RICH_UI_HEAD).await.outcome(RICH_UI_HEAD),
         Some(&CaseOutcome::Inapplicable {
             reason: "session does not declare mid_run_apply".into()
         })

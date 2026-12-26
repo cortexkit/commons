@@ -1,6 +1,6 @@
 use super::*;
 
-const CASE_NAMES: &[&str] = &["plan_view_reply", "plan_view_items", "plan_view_no_plan"];
+pub(super) const CASE_NAMES: &[&str] = &["plan_view_reply", "plan_view_items", "plan_view_no_plan"];
 
 fn subject(defect: Option<(&'static str, &'static str)>) -> FakeSubject {
     FakeSubject::new(Defects {
@@ -18,20 +18,6 @@ async fn exercise(subject: &FakeSubject) -> SuiteReport {
     });
     let dir = tempfile::tempdir().unwrap();
     run_suite_with(subject, dir.path(), options).await.unwrap()
-}
-
-#[tokio::test]
-async fn plan_view_control_passes() {
-    let report = exercise(&subject(None)).await;
-    for name in CASE_NAMES {
-        assert_eq!(
-            report.outcome(name),
-            Some(&CaseOutcome::Passed),
-            "{}",
-            report.render()
-        );
-    }
-    assert_none_failed_but(&report, &[]);
 }
 
 #[tokio::test]
