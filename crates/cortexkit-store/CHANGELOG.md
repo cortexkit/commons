@@ -13,6 +13,8 @@
 - `SqliteStore::with_read` sees the data of a named private in-memory database
   such as `file:name?mode=memory`. Its reads now share the writer, as for
   `:memory:`, and a reader initializer does not run for it.
+- A database whose stored fence epoch is `u64::MAX` is refused with
+  `StoreError::Lease` instead of opening with an epoch another writer may hold.
 
 ## 0.5.8
 
