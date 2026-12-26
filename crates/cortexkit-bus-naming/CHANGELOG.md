@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.35
+
+- Add `event.cingulate.card_settled.v1.cerebellum` to `m_cerebellum`, so that Browser and Computer
+  Use hears when a person has answered one of its cards while none of its calls is running.
+
 ## 0.5.34
 
 - Add `event.basal.flow_owner_cards.v1` to `m_prefrontal`. Automations sends it once

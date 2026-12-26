@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.10.85
+
+- Contract only: after a send's own run was refused for good (`start_refused` with a permanent
+  class), a program may hand over a notice that provably wasn't delivered once more as
+  `[tool_result, steer]` without `idle_start`. It starts no run and waits for the conversation's own
+  next request.
+- The contract names more cases in which `session.stop_all` answers `stop_all_superseded`: whenever
+  the runner couldn't record which turn to stop, also through a vault lock, a repair or a restart.
+
 ## 0.10.84
 
 - `session.stop_all` that was refused `stop_all_turn_not_ended` never stops later work: once the

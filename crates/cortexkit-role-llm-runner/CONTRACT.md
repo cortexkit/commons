@@ -4512,7 +4512,12 @@ Model-view reads and replacement-entry pages are not part of this contract.
   Except for `host_refused` and `start_refused`, callers retry a
   `not_delivered` send as a new send on a backoff. After `start_refused` they do
   so when the run's `class` is `transient`, or once what the run's error names
-  has changed. So a runner reports it only when a new send can succeed
+  has changed. One thing is allowed also after a permanent refusal (added in
+  0.10.85): a program that had a notice to deliver, for example that a command has
+  ended, may hand it over once more, and only once, as a `[tool_result, steer]`
+  send (§9.7) without `idle_start`. That starts no run and asks no provider; the
+  notice waits until the conversation makes a request of its own. A message that a
+  person or an agent sent isn't a notice: its sender hears the refusal. So a runner reports it only when a new send can succeed
   later, including after the `host_unavailable` wait above. A repeatable host
   refusal of a send proven never sent instead ends `not_delivered` with
   `host_refused` at once, without that wait. Other repeatable causes
@@ -8330,9 +8335,9 @@ provider's breakpoint limit (four on Anthropic).
   `stop_all_superseded`, which is final: no provider is asked and nothing is
   stored. The person stops the later turn with a new request. A runner keeps,
   before a stop acts for the first time, which turn was the session's newest.
-  One that can't tell refuses with this code, too, also when the budget ended
-  before it had recorded that turn: `stop_all_turn_not_ended` is only for a stop
-  whose turn is on record. The stored reply of a completed
+  One that can't tell refuses with this code, too, also when the budget ended, or
+  a vault lock, a repair of its store or a restart came, before it had recorded
+  that turn: `stop_all_turn_not_ended` is only for a stop whose turn is on record. The stored reply of a completed
   request is replayed as always, also after later turns.
 - [pinned] **Repeat only to the same runner** (added in 0.10.84). The record of a
   `request_id` belongs to the runner installation that took it. After the session
