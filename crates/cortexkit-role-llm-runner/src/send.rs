@@ -141,6 +141,11 @@ pub const DELIVERY_FIELD: &str = "delivery";
 /// the send creates, and the `field` its refusals name.
 pub const CLIENT_MESSAGE_ID_FIELD: &str = "client_message_id";
 
+/// The `session.send` member naming what a run does at a person's spending
+/// limit (§9.33), and the `field` its `invalid_params` and `send_id_reuse`
+/// refusals name.
+pub const ON_SPEND_LIMIT_FIELD: &str = "on_spend_limit";
+
 /// How a prompt is delivered when a run is already active.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -165,6 +170,32 @@ impl Delivery {
             Self::Queue => crate::capabilities::QUEUE,
             Self::Steer => crate::capabilities::STEER,
             Self::Interrupt => crate::capabilities::INTERRUPT,
+        }
+    }
+}
+
+/// What a run started by a `session.send` does when a person's spending limit
+/// is reached (`on_spend_limit`, CONTRACT §9.33). Closed on the wire: a value
+/// outside the two words is refused `invalid_params` naming `on_spend_limit`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum OnSpendLimit {
+    /// Pause for `spend_limit` and wait for the person, as without the member.
+    /// Absent `on_spend_limit` means this.
+    #[default]
+    Wait,
+    /// End instead of waiting: never pause for `spend_limit`, refuse before
+    /// the first model step or end the run `error` with `spend_limit_reached`.
+    Refuse,
+}
+
+impl OnSpendLimit {
+    /// The word `on_spend_limit` carries on the wire.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Wait => "wait",
+            Self::Refuse => "refuse",
         }
     }
 }
@@ -289,6 +320,12 @@ struct WireSendRequest {
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_on_spend_limit"
+    )]
+    on_spend_limit: Option<OnSpendLimit>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
         deserialize_with = "deserialize_delivery"
     )]
     delivery: Option<WireDelivery>,
@@ -344,6 +381,7 @@ impl From<WireSendRequest> for SendRequest {
             content: wire.content,
             send_id: wire.send_id,
             session_class: wire.session_class,
+            on_spend_limit: wire.on_spend_limit,
             delivery,
             delivery_order,
             plan: wire.plan,
@@ -379,6 +417,7 @@ impl From<SendRequest> for WireSendRequest {
             content: request.content,
             send_id: request.send_id,
             session_class: request.session_class,
+            on_spend_limit: request.on_spend_limit,
             delivery,
             plan: request.plan,
             cache: request.cache,
@@ -412,6 +451,21 @@ where
         ));
     }
     Ok(Some(label))
+}
+
+// Reading through `Option` would accept JSON `null` as absent; the contract
+// allows only an absent member, "wait" or "refuse".
+fn deserialize_on_spend_limit<'de, D>(deserializer: D) -> Result<Option<OnSpendLimit>, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    OnSpendLimit::deserialize(deserializer)
+        .map(Some)
+        .map_err(|_| {
+            serde::de::Error::custom(
+                "invalid_params: on_spend_limit must be \"wait\" or \"refuse\"",
+            )
+        })
 }
 
 fn deserialize_retention<'de, D>(deserializer: D) -> Result<Option<u64>, D::Error>
@@ -591,6 +645,10 @@ pub struct SendRequest {
     /// Send only to a runner declaring `session_class`. See
     /// [`Self::check_session_class`] for freezing and undeclared handling.
     pub session_class: Option<String>,
+    /// What the run this send starts does at a person's spending limit.
+    /// Absent means [`OnSpendLimit::Wait`]. Send only to a runner declaring
+    /// `on_spend_limit` (§9.33).
+    pub on_spend_limit: Option<OnSpendLimit>,
     /// A legacy mode string. Absent means [`Delivery::Queue`], unless the
     /// wire `delivery` was a list, which is [`Self::delivery_order`].
     pub delivery: Option<Delivery>,
@@ -871,6 +929,7 @@ impl SendRequest {
             content: None,
             send_id: send_id.into(),
             session_class: None,
+            on_spend_limit: None,
             delivery: None,
             delivery_order: None,
             plan: None,
@@ -1266,6 +1325,28 @@ impl SendRequest {
             == recorded
     }
 
+    /// Set `on_spend_limit`. Send it only to a runner declaring the
+    /// `on_spend_limit` group (§9.33).
+    pub fn with_on_spend_limit(mut self, value: OnSpendLimit) -> Self {
+        self.on_spend_limit = Some(value);
+        self
+    }
+
+    /// The requested spending-limit handling, with absence read as
+    /// [`OnSpendLimit::Wait`].
+    pub fn on_spend_limit(&self) -> OnSpendLimit {
+        self.on_spend_limit.unwrap_or_default()
+    }
+
+    /// Whether a re-send under the same `send_id` asks for the same
+    /// `on_spend_limit` as the recorded send (`recorded`), with absence
+    /// counting as [`OnSpendLimit::Wait`] on either side. `false` means the
+    /// `send_id` is reused with another value, refused `send_id_reuse` naming
+    /// `on_spend_limit` ([`ON_SPEND_LIMIT_FIELD`], §9.33).
+    pub fn same_on_spend_limit(&self, recorded: Option<OnSpendLimit>) -> bool {
+        self.on_spend_limit() == recorded.unwrap_or_default()
+    }
+
     /// The delivery mode, with absence read as [`Delivery::Queue`].
     pub fn delivery(&self) -> Delivery {
         self.delivery.unwrap_or(Delivery::Queue)
@@ -1517,6 +1598,12 @@ pub const CREDENTIAL_VAULT_WAIT_MS: u64 = 300_000;
 /// never ran and never will (§9.29.3). The words may be sent again as a new send
 /// to the new session. Emit only after callers' readers accept this reason.
 pub const REASON_SESSION_MOVED: &str = "session_moved";
+/// A person's spending limit was reached before the send's run started, and
+/// the send carried `on_spend_limit: "refuse"` (§9.33). Its run ends `error`
+/// without a model step, with code `spend_limit_reached` and the `budget/v1`
+/// limit detail. The words may be sent again later as a new send. Emit only
+/// after callers' readers accept this reason.
+pub const REASON_SPEND_LIMIT_REACHED: &str = "spend_limit_reached";
 /// A handed prompt was provably never used and can no longer run. The send's
 /// own run took no model step, and the runner's record of every request proves
 /// none carried the words, including in other runs. Withdrawal was acknowledged,
@@ -2029,6 +2116,111 @@ mod tests {
             SendState::Unknown("future_state".into())
         );
         assert_eq!(future.reason.as_deref(), Some("future_reason"));
+    }
+
+    #[test]
+    fn on_spend_limit_decodes_strictly_and_omits_absent() {
+        use serde_json::json;
+
+        for bad in [
+            json!(null),
+            json!(1),
+            json!(true),
+            json!([]),
+            json!({}),
+            json!(""),
+            json!("REFUSE"),
+            json!("later"),
+            json!("ask"),
+        ] {
+            let error = serde_json::from_value::<SendRequest>(json!({
+                "prompt": "summarize", "send_id": "send-1", "on_spend_limit": bad
+            }))
+            .expect_err("malformed on_spend_limit must be refused");
+            let message = error.to_string();
+            assert!(message.contains("invalid_params"), "{bad}: {message}");
+            assert!(message.contains(ON_SPEND_LIMIT_FIELD), "{bad}: {message}");
+        }
+
+        for (value, word, expected) in [
+            (OnSpendLimit::Wait, "wait", OnSpendLimit::Wait),
+            (OnSpendLimit::Refuse, "refuse", OnSpendLimit::Refuse),
+        ] {
+            assert_eq!(value.as_str(), word);
+            let wire = json!({
+                "prompt": "summarize", "send_id": "send-1",
+                "on_spend_limit": word, "model": "example-model"
+            });
+            let request: SendRequest = serde_json::from_value(wire.clone()).unwrap();
+            assert_eq!(request.on_spend_limit, Some(expected));
+            assert_eq!(request.on_spend_limit(), expected);
+            assert!(!request.runner_params.contains_key(ON_SPEND_LIMIT_FIELD));
+            assert_eq!(serde_json::to_value(&request).unwrap(), wire);
+            assert_eq!(
+                SendRequest::new("summarize", "send-1").with_on_spend_limit(expected),
+                {
+                    let mut without_model = request.clone();
+                    without_model.runner_params.remove("model");
+                    without_model
+                }
+            );
+        }
+
+        let absent = SendRequest::new("summarize", "send-2");
+        assert_eq!(absent.on_spend_limit, None);
+        assert_eq!(absent.on_spend_limit(), OnSpendLimit::Wait);
+        assert!(serde_json::to_value(&absent)
+            .unwrap()
+            .get(ON_SPEND_LIMIT_FIELD)
+            .is_none());
+        assert_eq!(
+            serde_json::from_value::<SendRequest>(json!({"prompt":"summarize","send_id":"send-2"}))
+                .unwrap(),
+            absent
+        );
+    }
+
+    #[test]
+    fn on_spend_limit_retry_identity_counts_absent_as_wait() {
+        use OnSpendLimit::{Refuse, Wait};
+        for (sent, recorded, same) in [
+            (None, None, true),
+            (None, Some(Wait), true),
+            (Some(Wait), None, true),
+            (Some(Wait), Some(Wait), true),
+            (Some(Refuse), Some(Refuse), true),
+            (None, Some(Refuse), false),
+            (Some(Wait), Some(Refuse), false),
+            (Some(Refuse), None, false),
+            (Some(Refuse), Some(Wait), false),
+        ] {
+            let mut send = SendRequest::new("summarize", "send-1");
+            send.on_spend_limit = sent;
+            assert_eq!(
+                send.same_on_spend_limit(recorded),
+                same,
+                "{sent:?} vs {recorded:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn spend_limit_reached_reason_round_trips_without_delivery() {
+        let bytes = r#"{"state":"not_delivered","run_id":"run-9","reason":"spend_limit_reached"}"#;
+        let reply: SendReply = serde_json::from_str(bytes).unwrap();
+        assert_eq!(reply.send_state(), SendState::NotDelivered);
+        assert_eq!(reply.reason.as_deref(), Some(REASON_SPEND_LIMIT_REACHED));
+        assert!(reply.delivered.is_none());
+        assert_eq!(serde_json::to_string(&reply).unwrap(), bytes);
+        assert_eq!(
+            serde_json::to_string(
+                &SendReply::new(states::NOT_DELIVERED)
+                    .with_run_id("run-9")
+                    .with_reason(REASON_SPEND_LIMIT_REACHED)
+            )
+            .unwrap(),
+            bytes
+        );
     }
 
     #[test]

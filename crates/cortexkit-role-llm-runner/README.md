@@ -159,6 +159,23 @@ own names. The value is fixed per run like `route_decision_id`; an omitted
 joining value inherits it, and a different value refuses before writing.
 Callers never send it to a runner without the group.
 
+The opt-in `on_spend_limit` group (`capabilities::ON_SPEND_LIMIT`, CONTRACT
+§9.33) adds `session.send` member `on_spend_limit: "wait" | "refuse"`
+(`send::OnSpendLimit`, `SendRequest::on_spend_limit`, `with_on_spend_limit`).
+Absent means `wait`: a run that reaches a person's spending limit pauses as
+before. With `refuse` the run never pauses for `spend_limit`: before its first
+model step `session.send` either refuses `spend_limit_reached`
+(`errors::SPEND_LIMIT_REACHED`, `errors::provider_codes::SPEND_LIMIT_REACHED`)
+with the `budget/v1` `{limit, card_id?}` detail and stores nothing, or the send
+ends `not_delivered` with `send::REASON_SPEND_LIMIT_REACHED` and its run ends
+`error` without a model step; in the middle of the run it ends `error` with
+that code and detail, keeps finished work, starts no further tool or model
+request and leaves `cause` absent. `null` or another word refuses
+`invalid_params` naming `on_spend_limit`. On a `send_id` retry absent counts
+as `wait` (`SendRequest::same_on_spend_limit`); another value is `send_id_reuse`
+naming `on_spend_limit`. Senders send it only to runners declaring
+`capabilities::ON_SPEND_LIMIT`, which `check_describe` checks for `session.send`.
+
 A runner measures every provider result before rendering with tool-provider's
 shared model-visible measures: 51,200 bytes and 2,000 lines, inclusive
 (tool-provider 0.15.38). `tool_result_limit::cut` (with `cut_legacy` and

@@ -42,6 +42,16 @@
   `retry_after_secs`, as on `session.send`.
 - Contract text: a caller whose release with `expect` is refused as `queued` twice, and that wants
   the chat gone, releases without it (§9.14).
+  Types and constants: `capabilities::ON_SPEND_LIMIT` (in `capabilities::GROUPS` requiring
+  `session.send`, so `check_describe` checks it and asks for no discovery metadata), `send::OnSpendLimit`
+  (`Wait` default, `Refuse`), `SendRequest::on_spend_limit` (`Option<OnSpendLimit>`, omitted on the
+  wire when absent and refused `invalid_params` naming `on_spend_limit` when `null` or another value),
+  `SendRequest::with_on_spend_limit`, `SendRequest::on_spend_limit()`,
+  `SendRequest::same_on_spend_limit` (absent equals `wait`; another value is `send_id_reuse` naming
+  `send::ON_SPEND_LIMIT_FIELD`), `send::REASON_SPEND_LIMIT_REACHED` and `errors::SPEND_LIMIT_REACHED`
+  (also `errors::provider_codes::SPEND_LIMIT_REACHED`, both in their `CODES` lists; neither retryable
+  nor an account wait). Samples are in `test-vectors/llm-runner-v1/on-spend-limit.json` and
+  `errors.json`.
 - `session.stop_all` (§9.22) starts no turn until its reply is stored: a queued send waits and then
   runs. Two requests with the same `request_id` at the same time ask the providers once. If the turn
   doesn't end in time, the runner refuses with the new retryable code `stop_all_turn_not_ended`
