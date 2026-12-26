@@ -363,7 +363,8 @@ mod imp {
     pub fn start(lower_root: &str, projection_root: &str) -> IsoResult<()> {
         let api = Arc::new(ProjfsApi::load().map_err(unavailable_error)?);
         let lower_root_path = resolve_existing_dir(lower_root)?;
-        crate::overlap::refuse_overlap(&lower_root_path, Path::new(projection_root))?;
+        let projection_root =
+            crate::overlap::separate_destination(&lower_root_path, Path::new(projection_root))?;
         let projection_root_path = resolve_projection_root(projection_root)?;
         let projection_key = normalize_session_key(&projection_root_path);
 
@@ -919,8 +920,7 @@ mod imp {
         Ok(fs::canonicalize(&resolved).unwrap_or(resolved))
     }
 
-    fn resolve_projection_root(path: &str) -> crate::IsoResult<PathBuf> {
-        let resolved = resolve_absolute_path(Path::new(path));
+    fn resolve_projection_root(resolved: PathBuf) -> crate::IsoResult<PathBuf> {
         fs::create_dir_all(&resolved).map_err(|err| {
             IsoError::other(format!(
                 "Unable to create ProjFS projection root {}: {err}",

@@ -98,7 +98,7 @@ mod imp {
 
     pub fn start(lower: &Path, merged: &Path) -> IsoResult<()> {
         let lower = canonical_existing_dir(lower)?;
-        crate::overlap::refuse_overlap(&lower, merged)?;
+        let merged = &crate::overlap::separate_destination(&lower, merged)?;
         prepare_destination(merged)?;
 
         let result = recursive_block_clone(&lower, merged);
