@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.4
+
+- Contract text, §7.10: says what "the old copy is hidden" means. No code or sample changes.
+
 ## 0.5.3
 
 - `prepare` takes an optional `others` (`CutRequest::others`,

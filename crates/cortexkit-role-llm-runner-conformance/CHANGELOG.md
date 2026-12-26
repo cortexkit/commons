@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.19.86
+
+- Requires `cortexkit-role-llm-runner` 0.10.81, whose contract text changed. No check changes.
+
 ## 0.19.85
 
 - Built on the runner contract 0.10.80, with its codes for a missing login and an unknown model.

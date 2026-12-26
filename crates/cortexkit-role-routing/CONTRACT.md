@@ -2443,7 +2443,12 @@ Example request and alternative responses:
   and continue to return runner-level choices.
 - [pinned] Models are bytewise sorted by `(provider, model)`, each pair unique.
   Variants and tiers are bytewise sorted and unique; a default variant must be
-  in variants. Every pair is a route the named runner runs. Listing once under
+  in variants. `default_variant` is the effort that the router suggests for a
+  new session: the one at which the model's quality was measured, else the
+  vendor's default. It doesn't say what the model does when a request names no
+  effort (that is `HeadModel.default_variant` of the runner contract), so a
+  caller that wants it sends it as the chosen variant. Absent means that the
+  router has no suggestion. Every pair is a route the named runner runs. Listing once under
   a preferred provider or once per provider is router policy; callers assume
   neither.
 - [pinned] `catalog_version` identifies the catalog used. Variants and tiers

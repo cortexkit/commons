@@ -744,7 +744,9 @@ unfreezes and removes its durable freeze; the receiver drops its staging.
 On the source, once the move record reads `activated`, or, for an archive,
 once entorhinal has recorded the agent's location as the archive file. The
 freeze becomes a durable tombstone naming where the data went, and the old
-copy is hidden.
+copy is hidden. Hidden means that no operation answers from it, for anybody.
+Only a move back, a restore or the owner's deletion uses it again. (Where the
+release isn't enforced, a late write can still reach it, see below.)
 
 - Request (`release::ReleaseRequest`) has one of two targets (`release::ReleaseTarget`):
   - **Another Mac:** `{refs, cutId, holder, holderBox?}`. `holder` is the new

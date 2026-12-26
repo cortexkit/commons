@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.12.15
+
+- Requires `cortexkit-role-routing` 0.10.11, whose contract text changed. No check changes.
+
 ## 0.12.14
 
 - Pin routing 0.10.10. No check changes.
