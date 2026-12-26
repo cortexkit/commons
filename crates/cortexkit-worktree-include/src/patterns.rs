@@ -1,4 +1,4 @@
-use std::collections::BTreeSet;
+use std::collections::BTreeMap;
 use std::fs::OpenOptions;
 use std::io::{self, Read};
 use std::path::Path;
@@ -9,7 +9,9 @@ use crate::{is_link, ListError};
 
 pub(crate) struct Patterns {
     matcher: Gitignore,
-    prefixes: BTreeSet<Vec<u8>>,
+    /// The folders that patterns name literally, and whether one of these patterns
+    /// can match something further down than directly in the folder.
+    prefixes: BTreeMap<Vec<u8>, bool>,
 }
 
 impl Patterns {
@@ -47,7 +49,7 @@ impl Patterns {
         file.read_to_end(&mut content).map_err(read_error)?;
         let mut builder = GitignoreBuilder::new(".");
         builder.allow_unclosed_class(false);
-        let mut prefixes = BTreeSet::new();
+        let mut prefixes = BTreeMap::new();
         for (index, raw) in content.split(|byte| *byte == b'\n').enumerate() {
             let raw = raw.strip_suffix(b"\r").unwrap_or(raw);
             let invalid = |message| ListError::InvalidLine {
@@ -67,8 +69,10 @@ impl Patterns {
             builder
                 .add_line(None, line)
                 .map_err(|err| invalid(err.to_string()))?;
-            if let Some(prefix) = literal_prefix(line).filter(|prefix| !prefix.is_empty()) {
-                prefixes.insert(prefix.into_bytes());
+            if let Some((prefix, deep)) = literal_prefix(line) {
+                if !prefix.is_empty() {
+                    *prefixes.entry(prefix.into_bytes()).or_insert(false) |= deep;
+                }
             }
         }
         let matcher = builder
@@ -84,7 +88,7 @@ impl Patterns {
     }
 
     pub(crate) fn reaches_into(&self, relative: &Path, directory: &[u8]) -> bool {
-        if self.prefixes.contains(directory)
+        if self.prefixes.contains_key(directory)
             || self
                 .matcher
                 .matched_path_or_any_parents(relative, true)
@@ -92,11 +96,9 @@ impl Patterns {
         {
             return true;
         }
-        if directory
-            .iter()
-            .enumerate()
-            .any(|(index, &byte)| byte == b'/' && self.prefixes.contains(&directory[..index]))
-        {
+        if directory.iter().enumerate().any(|(index, &byte)| {
+            byte == b'/' && self.prefixes.get(&directory[..index]) == Some(&true)
+        }) {
             return true;
         }
         let mut below = directory.to_vec();
@@ -104,13 +106,14 @@ impl Patterns {
         self.prefixes
             .range(below.clone()..)
             .next()
-            .is_some_and(|prefix| prefix.starts_with(&below))
+            .is_some_and(|(prefix, _)| prefix.starts_with(&below))
     }
 }
 
 // Pruning must be conservative: only a root-relative pattern with plain
 // leading components can exclude branches. The matcher decides eligibility.
-fn literal_prefix(line: &str) -> Option<String> {
+// Also tells whether to look further down than directly below the prefix.
+fn literal_prefix(line: &str) -> Option<(String, bool)> {
     if line.starts_with(['#', '!']) || line.trim_end().is_empty() {
         return None;
     }
@@ -121,16 +124,22 @@ fn literal_prefix(line: &str) -> Option<String> {
     };
     let body = line.trim_end_matches('/');
     if !line.starts_with('/') && !body.contains('/') {
-        return Some(String::new());
+        return Some((String::new(), true));
     }
-    Some(
-        body.strip_prefix('/')
-            .unwrap_or(body)
-            .split('/')
-            .map_while(literal_component)
-            .collect::<Vec<_>>()
-            .join("/"),
-    )
+    let components: Vec<_> = body.strip_prefix('/').unwrap_or(body).split('/').collect();
+    let names: Vec<_> = components
+        .iter()
+        .map_while(|component| literal_component(component))
+        .collect();
+    // If only the last component is a wildcard, as in `cache/*.txt`, it matches
+    // names directly in the folder. A large `cache/build` next to them would only
+    // use up the entry limit. The matcher itself recognizes a folder whose own
+    // name matches.
+    let deep = match components[names.len()..] {
+        [last] => last.contains("**") || last.contains(['[', '{']),
+        _ => true,
+    };
+    Some((names.join("/"), deep))
 }
 
 // The name a component stands for, or `None` if it can match several names.
