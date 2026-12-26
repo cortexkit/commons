@@ -1230,14 +1230,28 @@ pub fn first_change(before: &RenderPlan, after: &RenderPlan) -> FirstChange {
 /// a new edit from [`crate::rules::check`] by backdating it.
 pub fn check_carried(previous: Option<&View>, next: &View) -> Result<(), ViewRefusal> {
     let previous_version = previous.map_or(0, |view| view.version);
+    let carried = previous
+        .map(|view| view.edits.as_slice())
+        .unwrap_or_default();
+    let mut at = 0;
     for edit in &next.edits {
         if edit.since == 0 || edit.since > next.version {
             return Err(ViewRefusal::BadSince);
         }
-        if edit.since <= previous_version && !previous.is_some_and(|view| view.edits.contains(edit))
-        {
-            return Err(ViewRefusal::BadSince);
+        if edit.since <= previous_version {
+            let found = find_carried(carried, at, edit).ok_or(ViewRefusal::BadSince)?;
+            at = found + 1;
         }
     }
     Ok(())
+}
+
+/// Where `previous` holds `edit`. A view normally carries its edits in the
+/// same order, so the place after the last one found, `at`, is tried first and
+/// the whole list searched only when the edit isn't there.
+pub(crate) fn find_carried<T: PartialEq>(previous: &[T], at: usize, edit: &T) -> Option<usize> {
+    if previous.get(at) == Some(edit) {
+        return Some(at);
+    }
+    previous.iter().position(|earlier| earlier == edit)
 }
