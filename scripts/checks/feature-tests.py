@@ -73,14 +73,28 @@ def on_by_default(features):
     return found
 
 
+def built_by_default(package, dependency):
+    """Whether a build of `package` with its default features has `dependency` in it."""
+    if not dependency.get("optional"):
+        return True
+    name = dependency.get("rename") or dependency["name"]
+    # `name?/feature` isn't here, because it leaves the dependency off.
+    return any(
+        value == f"dep:{name}" or value.startswith(f"{name}/")
+        for feature in on_by_default(package["features"])
+        for value in package["features"][feature]
+    )
+
+
 def problems(metadata, plans):
     features = {package["name"]: package["features"] for package in metadata["packages"]}
-    # The workspace tests build a feature too that a member turns on in its dependency on a sibling.
+    # The workspace tests build a feature too that a member turns on in its dependency on a sibling. An optional dependency
+    # that is off turns nothing on, so what it asks for would be built by nobody.
     by_dependency = {
         (dependency["name"], feature)
         for package in metadata["packages"]
         for dependency in package["dependencies"]
-        if dependency.get("path")
+        if dependency.get("path") and built_by_default(package, dependency)
         for feature in dependency["features"]
     }
     optional = {
