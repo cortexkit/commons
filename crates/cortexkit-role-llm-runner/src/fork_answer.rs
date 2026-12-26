@@ -41,6 +41,44 @@ fn present_framing<'de, D: serde::Deserializer<'de>>(
 pub const PLAN_FORK_CALLERS: &str = "fork_callers";
 pub const PLAN_FORK_CALLERS_FIELD: &str = "plan.fork_callers";
 
+/// Why routing could not supply a fork's frozen account, credential or tier.
+#[derive(Clone, Debug, Default, PartialEq, Deserialize, Serialize)]
+#[non_exhaustive]
+pub struct ForkAccountHeldDetail {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub routing_code: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mismatch: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub retry_after_s: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub retry_after_secs: Option<f64>,
+}
+
+impl ForkAccountHeldDetail {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn with_routing_code(mut self, code: impl Into<String>) -> Self {
+        self.routing_code = Some(code.into());
+        self
+    }
+
+    pub fn with_mismatch(mut self, mismatch: impl Into<String>) -> Self {
+        self.mismatch = Some(mismatch.into());
+        self
+    }
+
+    /// Carry the routing hold duration in both wire spellings, as on
+    /// `session.send`. A provider's own reset is not a routing hold.
+    pub fn with_retry_after_s(mut self, seconds: u64) -> Self {
+        self.retry_after_s = Some(seconds);
+        self.retry_after_secs = Some(seconds as f64);
+        self
+    }
+}
+
 /// Strict, empty `session.fork_prepare` request on the management route's session.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]

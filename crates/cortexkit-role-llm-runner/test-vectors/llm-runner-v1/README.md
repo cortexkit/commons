@@ -1,5 +1,9 @@
 # llm-runner/v1 vectors for runner 0.8.58
 
+`session-hold.json` samples the hold and wake replies, a stale revision, a
+pending send waiting for the person, and the companion start refusal,
+sign-in cause and fork retry detail. `tests/session_hold.rs` checks them.
+
 `tool-result-model-payload.json` pins model-only extraction for legacy tool
 replies, including empty and media-only results, invalid payloads, and
 standalone JSON. The `tool_result_limit` tests pair the same visible text

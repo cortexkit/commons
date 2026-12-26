@@ -34,7 +34,13 @@ macro_rules! open_enum {
 
 open_enum!(AwaitParty { Runner => "runner", Caller => "caller", Person => "person", Nobody => "nobody" });
 open_enum!(AwaitAction { SignIn => "sign_in", Approve => "approve", Answer => "answer" });
+open_enum!(AwaitCause { KeyRefused => "key_refused" });
 open_enum!(AwaitMessageFrom { Host => "host", Provider => "provider", Plugin => "plugin", Runner => "runner" });
+
+pub mod reasons {
+    /// The owner put the session to sleep.
+    pub const AGENT_ASLEEP: &str = "agent_asleep";
+}
 
 /// Who ends a wait, with only the facts the runner can observe. Unknown parties
 /// mean no information; readers retain their existing behaviour.
@@ -100,6 +106,14 @@ impl RunAwaits {
         }
     }
 
+    /// An owner-controlled wait has no automatic deadline or retry time.
+    pub fn session_hold(since_ms: u64, reason: Option<RunReason>) -> Self {
+        Self {
+            reason,
+            ..Self::new(AwaitParty::Person, since_ms)
+        }
+    }
+
     /// The wait as shown to a reader who may not see which account it is
     /// about: the same value without `person.on`, which often is the person's
     /// email address. `app_readers::sees_awaited_account` says who may.
@@ -130,11 +144,22 @@ pub struct AwaitPerson {
         deserialize_with = "label"
     )]
     pub on: Option<String>,
+    /// An open explanation of the action, when the runner knows more.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cause: Option<AwaitCause>,
 }
 
 impl AwaitPerson {
     pub fn new(action: AwaitAction) -> Self {
-        Self { action, on: None }
+        Self {
+            action,
+            on: None,
+            cause: None,
+        }
+    }
+    pub fn with_cause(mut self, cause: AwaitCause) -> Self {
+        self.cause = Some(cause);
+        self
     }
     pub fn well_formed(&self) -> bool {
         self.on.as_ref().is_none_or(|on| bounded(on, 120))

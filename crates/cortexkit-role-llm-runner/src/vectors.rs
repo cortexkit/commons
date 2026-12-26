@@ -199,6 +199,10 @@ pub const FILES: &[(&str, &str)] = &[
         include_str!("../test-vectors/llm-runner-v1/session-held-elsewhere.json"),
     ),
     (
+        "session-hold.json",
+        include_str!("../test-vectors/llm-runner-v1/session-hold.json"),
+    ),
+    (
         "fork-tools.json",
         include_str!("../test-vectors/llm-runner-v1/fork-tools.json"),
     ),

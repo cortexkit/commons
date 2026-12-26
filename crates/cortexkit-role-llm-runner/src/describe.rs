@@ -15,7 +15,7 @@ pub use crate::serves::{
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::{capabilities, PROVIDES, REQUIRED_OPS};
+use crate::{capabilities, ops, PROVIDES, REQUIRED_OPS};
 
 /// Steer delivery receipt policy as declared in `role.describe`.
 pub mod steer_receipt {
@@ -30,6 +30,7 @@ pub mod steer_receipt {
 
 /// Named discovery refusals carried by [`DescribeProblem::Undecodable`].
 pub mod problem_names {
+    pub const SESSION_HOLD_OP_WITHOUT_GROUP: &str = "session_hold_op_without_group";
     pub const SEND_PROMOTE_WITHOUT_STEER: &str = "send_promote_without_steer";
     pub const RESTART_SURVIVAL_WITHOUT_INTERRUPT_REASON: &str =
         "restart_survival_without_interrupt_reason";
@@ -1307,6 +1308,11 @@ pub fn check_describe(raw: &Value) -> Result<RoleDescribe, Vec<DescribeProblem>>
             found: describe.majors.iter().map(|m| m.version.clone()).collect(),
         }),
         Some(major) => {
+            if major.serves(ops::SESSION_HOLD) && !describe.declares(capabilities::SESSION_HOLD) {
+                problems.push(DescribeProblem::Undecodable(
+                    problem_names::SESSION_HOLD_OP_WITHOUT_GROUP.into(),
+                ));
+            }
             for op in REQUIRED_OPS {
                 if !major.serves(op) {
                     problems.push(DescribeProblem::MissingOp(op));

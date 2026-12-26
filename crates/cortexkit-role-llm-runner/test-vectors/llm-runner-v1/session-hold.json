@@ -1,0 +1,12 @@
+{
+  "hold_request": {"on":true,"rev":4,"reason":"agent_asleep"},
+  "hold_answer": {"on":true,"rev":4,"reason":"agent_asleep","waiting":1},
+  "old_request": {"on":false,"rev":3},
+  "wake_request": {"on":false,"rev":5},
+  "wake_answer": {"on":false,"rev":5,"waiting":0},
+  "hold_wait": {"state":"pending","submission_id":"submission-4","send_awaits":{"party":"person","reason":"agent_asleep","since_ms":1900000004321}},
+  "start_refused": {"state":"not_delivered","reason":"start_refused","run_id":"run-5"},
+  "key_refused": {"action":"sign_in","cause":"key_refused"},
+  "unknown_cause": {"action":"sign_in","cause":"credentials_replaced"},
+  "fork_account_held": {"routing_code":"account_hold","retry_after_s":60,"retry_after_secs":60.0}
+}

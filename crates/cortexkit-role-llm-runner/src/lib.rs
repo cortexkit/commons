@@ -72,6 +72,7 @@ pub mod served_bytes;
 pub mod serves;
 pub mod service_tier;
 pub mod session_change;
+pub mod session_hold;
 pub mod session_ref;
 pub mod session_retention;
 pub mod step_events;
@@ -132,6 +133,7 @@ pub mod ops {
     pub const SESSION_FORK_PREPARE: &str = "session.fork_prepare";
     /// Ask on a prepared branch without changing the head.
     pub const SESSION_FORK_ASK: &str = "session.fork_ask";
+    pub const SESSION_HOLD: &str = "session.hold";
     /// End a prepared branch, retaining completed answers for replay.
     pub const SESSION_FORK_END: &str = "session.fork_end";
     pub const SESSION_RELEASE: &str = "session.release";
@@ -483,6 +485,8 @@ pub mod capabilities {
     pub const RETENTION: &str = "retention";
     /// Per-session storage policy and owner release, separate from legacy retention.
     pub const SESSION_RETENTION: &str = "session_retention";
+    /// The owner can prevent the session from starting or resuming turns (§9.34).
+    pub const SESSION_HOLD: &str = "session_hold";
     /// Durable, lower-only session input-token budgets on `session.send`.
     pub const INPUT_TOKEN_CAP: &str = "input_token_cap";
     /// Positive model-response limit in `stop_when.max_steps`.
@@ -702,6 +706,7 @@ pub mod capabilities {
         ),
         (CLIENT_MESSAGE_ID, &[ops::SESSION_SEND]),
         (SESSION_CLASS, &[ops::SESSION_SEND]),
+        (SESSION_HOLD, &[ops::SESSION_HOLD]),
         (PLAN_VIEW, &[ops::SESSION_PLAN_VIEW]),
         (TURN_END_WORD, &[ops::SESSION_SEND, ops::SESSION_PLAN_VIEW]),
         (RUN_CAUSE, &[ops::SESSION_SUBSCRIBE]),

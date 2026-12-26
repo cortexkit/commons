@@ -258,9 +258,13 @@ enum OrderedAnswer {
     Status,
 }
 
+mod session_hold;
+
 fn queues_plain_sends(session: &str) -> bool {
     session.starts_with("cf-queued-send-turn-receipt-")
         || session.contains("stop_all_holds_queued_send")
+        || session.starts_with("cf-session-hold-")
+        || session.starts_with("cf-start-refused-")
 }
 
 /// Fixture configuration and deliberate defects. Defect fields make the
@@ -271,6 +275,7 @@ pub struct Defects {
     pub serves_describe: Option<&'static str>,
     /// Serve `session.stop_all`, `"none"` for the contract and any other word for a defect.
     pub stop_all: Option<&'static str>,
+    pub session_hold: Option<&'static str>,
     /// Break one promotion decision, admission, durable replay or queue move.
     pub promote: Option<&'static str>,
     /// Break receipt discovery, request validation, lookup or ownership.
@@ -908,6 +913,7 @@ struct World {
     saved_output: saved_output::State,
     serves_reads: AtomicUsize,
     pre_delivery_next: Mutex<BTreeMap<String, String>>,
+    pre_step_refusals: Mutex<BTreeSet<String>>,
     tool_input_cap: Option<usize>,
     tool_input_refusals: Arc<AtomicUsize>,
     call_yield: call_yield::State,
@@ -1484,6 +1490,10 @@ struct Sess {
     ordered: Shared<BTreeMap<String, Queued>>,
     promotions: Shared<BTreeMap<String, Value>>,
     queue: Shared<Vec<String>>,
+    turn_hold: Option<(
+        cortexkit_role_llm_runner::session_hold::SessionHoldState,
+        u64,
+    )>,
     /// Host-side metadata changes made outside the role.
     host_meta: u64,
     /// The run waiting at the context ceiling, and the time its wait ends
@@ -2137,6 +2147,17 @@ impl Module {
         let session = text("session");
         let kind = text("kind");
         let mut sessions = self.sessions.lock().unwrap();
+        if kind == "session_hold" {
+            if !(self.replayed.load(Ordering::SeqCst)
+                && self.world.defects.session_hold == Some("forget_on_restart"))
+            {
+                sessions.get_mut(&session).unwrap().turn_hold = Some((
+                    serde_json::from_value(record["hold"].clone()).unwrap(),
+                    record["since_ms"].as_u64().unwrap(),
+                ));
+            }
+            return;
+        }
         if kind == "pre_delivery" {
             sessions
                 .get_mut(&session)
@@ -3804,6 +3825,12 @@ impl Module {
             if sess.runs.iter().any(|run| run.state == "active") {
                 return Ok(());
             }
+            if session_hold::is_on(&sess)
+                && !(session.starts_with("cf-session-hold-waiting-send-")
+                    && self.world.defects.session_hold == Some("start_under_hold"))
+            {
+                return Ok(());
+            }
             let mut started = None;
             for id in &sess.queue {
                 let queued = &sess.ordered[id];
@@ -3854,7 +3881,11 @@ impl Module {
             if self.world.early_idle_turn_receipt {
                 return Ok(());
             }
-            self.drive(session, &run_id)?;
+            if self.world.pre_step_refusals.lock().unwrap().remove(session) {
+                self.commit(session, json!({"kind": "terminal", "run_id": run_id, "state": "error", "reason": "provider_error", "error": session_hold::start_error()}))?;
+            } else {
+                self.drive(session, &run_id)?;
+            }
         }
     }
 
@@ -4054,6 +4085,9 @@ impl Module {
             }
             ops::SESSION_STOP_ALL if self.world.serves(groups::STOP_ALL) => {
                 stop_all::handle(self, stamp, session, &params)
+            }
+            ops::SESSION_HOLD if self.world.serves(groups::SESSION_HOLD) => {
+                session_hold::handle(self, stamp, session, &params)
             }
             ops::RUN_CANCEL if self.world.serves(groups::RUN_CANCEL) => {
                 self.cancel(stamp, session, params)
@@ -5244,6 +5278,7 @@ impl Module {
                 && request.delivery() == Delivery::Queue
                 && self.world.serves(groups::QUEUE)
                 && (sess.runs.iter().any(|run| run.state == "active")
+                    || session_hold::is_on(sess)
                     || sess
                         .ordered
                         .contains_key(&format!("{} {}", stamp.principal, request.send_id)))
@@ -5259,6 +5294,11 @@ impl Module {
                 run.state == "active"
                     && !(delivery == groups::INTERRUPT && self.world.serves(groups::INTERRUPT))
             }) {
+                if session_hold::is_on(sess)
+                    && self.world.defects.session_hold == Some("block_join")
+                {
+                    return Ok(refuse(errors::TRANSIENT, None));
+                }
                 if delivery != groups::STEER || !self.world.serves(groups::STEER) {
                     return Ok(refuse(errors::TRANSIENT, None));
                 }
@@ -5702,6 +5742,9 @@ impl Module {
         answer: OrderedAnswer,
     ) -> Reply {
         let defects = &self.world.defects;
+        if let Some(reply) = session_hold::queued_answer(sess, queued, defects) {
+            return reply;
+        }
         let mut reply = ordered_reply(
             defects,
             self.world.serves(groups::RUN_OPS),
@@ -7878,6 +7921,7 @@ impl FakeSubject {
                     ),
                     saved_output: saved_output::State::new(self.save_fault),
                     pre_delivery_next: Mutex::new(BTreeMap::new()),
+                    pre_step_refusals: Mutex::new(BTreeSet::new()),
                     tool_input_cap: self.tool_input_cap,
                     tool_input_refusals: self.tool_input_refusals.clone(),
                     fork_ingress: Mutex::new(fork_answer::Ingress::default()),
@@ -8191,6 +8235,25 @@ impl Harness for FakeSubject {
 
 #[async_trait]
 impl LlmRunnerSubject for FakeSubject {
+    fn supports_session_hold_restart(&self) -> bool {
+        self.capabilities.contains(&Capability::SessionHold)
+    }
+
+    async fn stage_start_refusal(
+        &self,
+        session: &str,
+    ) -> Result<Option<cortexkit_role_llm_runner::run::RunError>, HarnessError> {
+        if self.defects.session_hold.is_none() {
+            return Ok(None);
+        }
+        self.world()
+            .pre_step_refusals
+            .lock()
+            .unwrap()
+            .insert(session.to_owned());
+        Ok(Some(session_hold::start_error()))
+    }
+
     async fn stop_with_zero_drain(&self, handle: FakeHandle) -> Result<(), HarnessError> {
         handle
             .stop(true)
