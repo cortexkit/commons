@@ -253,6 +253,8 @@ pub mod capabilities {
     pub const ACCOUNT_STATUS: &str = "account_status";
     /// Read-only proof of a quota block across all selectable paths.
     pub const POOL_BLOCK: &str = "pool_block";
+    /// `route.pool_block` answers verified runners too, with the reset where it's known.
+    pub const POOL_BLOCK_RUNNER: &str = "pool_block_runner";
     /// Admitted model choices for a runner.
     pub const HEAD_CHOICES: &str = "head_choices";
     /// Stored scores and exclusions for a consumer's models.
@@ -339,6 +341,7 @@ pub mod capabilities {
         EXPLAIN,
         ACCOUNT_STATUS,
         POOL_BLOCK,
+        POOL_BLOCK_RUNNER,
         HEAD_CHOICES,
         CONSUMER_MODELS,
         MEDIA_CHOICES,

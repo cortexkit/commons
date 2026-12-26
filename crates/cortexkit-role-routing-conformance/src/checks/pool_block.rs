@@ -22,7 +22,13 @@ impl<S: RoutingSubject> Suite<'_, S> {
 
         let params = json!({"provider": "example", "model": "model-a"});
         match name {
-            "pool_block_empty_roster_no_proof" => {
+            "pool_block_empty_roster_no_proof" | "pool_block_runner_no_proof" => {
+                let runner = name == "pool_block_runner_no_proof";
+                if runner && !describe.serves_pool_block_runner() {
+                    return Ok(Ending::NotApplicable(
+                        "role.describe does not declare pool_block_runner".into(),
+                    ));
+                }
                 self.subject
                     .configure_catalog(&Catalog {
                         models: vec![],
@@ -31,7 +37,12 @@ impl<S: RoutingSubject> Suite<'_, S> {
                     })
                     .await
                     .map_err(|error| format!("configure empty catalog: {error}"))?;
-                let route = self.route_as(COORDINATION).await?;
+                let caller = if runner {
+                    fixture::RUNNER_ONE
+                } else {
+                    COORDINATION
+                };
+                let route = self.route_as(caller).await?;
                 let reply = route
                     .request(op, &params)
                     .await
@@ -82,9 +93,12 @@ impl<S: RoutingSubject> Suite<'_, S> {
                     scope_ref: fixture::PINNED_PROJECT.into(),
                     scope_epoch: 1,
                 };
-                for (what, stamp) in [
+                let mut refused_callers = vec![
                     ("ordinary consumer", RouteStamp::unscoped(CONSUMER)),
-                    ("runner", RouteStamp::unscoped(fixture::RUNNER_ONE)),
+                    (
+                        "project-bound runner",
+                        RouteStamp::project(fixture::RUNNER_ONE, fixture::PINNED_PROJECT),
+                    ),
                     (
                         "project-bound coordination",
                         RouteStamp::project(COORDINATION, fixture::PINNED_PROJECT),
@@ -97,7 +111,11 @@ impl<S: RoutingSubject> Suite<'_, S> {
                         "delegated scope owner",
                         RouteStamp::scoped(fixture::DELEGATE_PRINCIPAL, scope),
                     ),
-                ] {
+                ];
+                if !describe.serves_pool_block_runner() {
+                    refused_callers.push(("runner", RouteStamp::unscoped(fixture::RUNNER_ONE)));
+                }
+                for (what, stamp) in refused_callers {
                     let route = self.route(stamp).await?;
                     refused(&route, op, &params, RefusalCode::AccountNotAuthorized, what).await?;
                 }

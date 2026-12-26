@@ -171,6 +171,7 @@
   {"id":"media_choices.billing","cases":["media_choices_valid"],"bug_shaped":false},
   {"id":"pool_block.request","cases":["pool_block_invalid_params_refused"],"bug_shaped":false},
   {"id":"pool_block.binding","cases":["pool_block_unbound_callers_refused"],"bug_shaped":false},
+  {"id":"pool_block.runner","cases":["pool_block_runner_no_proof","pool_block_unbound_callers_refused"],"bug_shaped":false},
   {"id":"pool_block.empty_roster","cases":["pool_block_empty_roster_no_proof"],"bug_shaped":false},
   {"id":"pool_block.reply","cases":["pool_block_empty_roster_no_proof"],"bug_shaped":false}
 ]

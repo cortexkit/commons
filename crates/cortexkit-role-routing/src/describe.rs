@@ -128,6 +128,11 @@ impl RoleDescribe {
         self.serves(crate::capabilities::POOL_BLOCK)
     }
 
+    /// Whether a runner may send `route.pool_block` to this router.
+    pub fn serves_pool_block_runner(&self) -> bool {
+        self.serves_pool_block() && self.serves(crate::capabilities::POOL_BLOCK_RUNNER)
+    }
+
     /// The consumer entry for `id`.
     pub fn consumer(&self, id: &str) -> Option<&ConsumerEntry> {
         self.consumers.iter().find(|entry| entry.id == id)
