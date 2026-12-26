@@ -3,11 +3,12 @@
 ## 0.5.9
 
 - `StoreLease::open_scratch_with_removals` no longer changes the live removals
-  journal. When that journal's final line is torn, it asks the live database
-  whether it has applied the record, and refuses the copy with
-  `StoreError::RemovalsBehindStore` if so: before, the copy could bring removed
-  data back. A live database that is missing or unreadable doesn't stop the
-  restore.
+  journal. It asks the live database which removals it has applied, and refuses
+  the copy with `StoreError::RemovalsBehindStore` if the journal no longer holds
+  them all, because its last record was damaged or because records or the whole
+  file were lost: before, the copy could bring removed data back.
+  `StoreLease::open_scratch` refuses such a copy too. A live database that is
+  missing or unreadable doesn't stop the restore, but gives a warning on stderr.
 - `RemovalJournal::rewrite_owner` keeps a torn final line instead of leaving it
   out, so the next open can still tell whether that removal took effect.
 - `SqliteStore::with_read` sees the data of a named private in-memory database

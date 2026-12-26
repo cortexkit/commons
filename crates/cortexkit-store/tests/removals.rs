@@ -802,6 +802,44 @@ fn open_scratch_refuses_when_the_live_database_applied_the_damaged_record() {
     }
 }
 
+/// A journal can lose whole lines, or be lost itself, and still look intact.
+/// The live database has applied more removals than it holds, so a copy that
+/// predates them is refused, even without the removals handler.
+#[test]
+fn open_scratch_refuses_when_the_journal_lost_whole_records() {
+    let db = TestDb::new();
+    seeded(&db);
+    let backup = db.save_db("backup.db");
+    remove(&db.open().unwrap(), &["a"]);
+    remove(&db.open().unwrap(), &["b"]);
+    let text = db.journal_text();
+    let lease = acquire_store_lease(&db.descriptor).unwrap();
+    let options = SqliteOpenOptions::default();
+    let refused = |result: Result<SqliteStore, StoreError>, kept: u64, what: &str| match result {
+        Err(StoreError::RemovalsBehindStore {
+            journal_seq,
+            store_seq: 2,
+        }) => assert_eq!(journal_seq, kept, "{what}"),
+        other => panic!(
+            "{what}: expected RemovalsBehindStore {kept} < 2, got {:?}",
+            other.map(|_| ())
+        ),
+    };
+
+    for kept in [1, 0] {
+        db.write_journal(&lines(&text)[..=kept].concat());
+        let result = lease.open_scratch_with_removals(&backup, options, &Items);
+        refused(result, kept as u64, "lost lines");
+    }
+    std::fs::remove_file(db.journal()).unwrap();
+    let result = lease.open_scratch_with_removals(&backup, options, &Items);
+    refused(result, 0, "lost journal");
+    std::fs::remove_dir(db.root.join("removals")).unwrap();
+    let result = lease.open_scratch_with_removals(&backup, options, &Items);
+    refused(result, 0, "lost directory");
+    refused(lease.open_scratch(&backup, options), 0, "no handler");
+}
+
 /// A torn final line doesn't stop a restore when the live database shows that
 /// its erase never ran, nor when that database is gone or broken: the copy gets
 /// the whole records, and the live journal keeps its bytes either way.

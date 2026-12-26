@@ -232,17 +232,21 @@ impl StoreLease {
     /// and one that has applied removals while the live journal is missing
     /// with [`StoreError::RemovalsMissing`], so neither is placed.
     ///
-    /// The live journal's contents are never changed here. When its final line is
-    /// torn, the live database is read to see whether it has applied that record.
-    /// If it has, the record was damaged after its removal took effect, and the
-    /// open is refused with [`StoreError::RemovalsBehindStore`]: the copy could
-    /// bring removed data back. If it has not, or if the live database is missing
-    /// or unreadable, the copy gets the records before that line, with a warning
-    /// on stderr.
+    /// The live database is read, never changed, to see which removals it has
+    /// applied. If the journal ends before the last of them, because records or
+    /// the whole file were lost, or its final record was damaged, the open is
+    /// refused with [`StoreError::RemovalsBehindStore`]: the copy could bring
+    /// removed data back. If the live database is missing or unreadable, this
+    /// can't be checked, and the copy is prepared from the journal alone, with a
+    /// warning on stderr.
     ///
-    /// When the live store has no journal and the copy has applied no removal,
-    /// there is nothing to replay and no journal is created: the module adopts
-    /// the journal on its own next open, with its own backfill.
+    /// The live journal's contents are never changed here. A torn final line that
+    /// the live database has not applied is left out, with a warning on stderr.
+    ///
+    /// When the live store has no journal and neither database has applied a
+    /// removal, there is nothing to replay and no journal is created: the module
+    /// adopts the journal on its own next open, which also records the removals
+    /// that [`RemovalsHandler::backfill`] returns.
     ///
     /// The returned store cannot [`SqliteStore::remove`]: deciding removals is
     /// the module's job, not a restore tool's.
@@ -401,10 +405,9 @@ enum Target {
     Live,
     /// A copy being prepared under the live store's lease. A missing journal
     /// stays missing: the module adopts it itself on its next open. A torn final
-    /// line stays too, because an older copy can't tell an append that never
-    /// finished from a record that was damaged after its erase committed. Only
-    /// the live database can, and when it has applied that record, the copy is
-    /// refused.
+    /// line stays too. An older copy can't tell whether the journal has lost
+    /// removals that took effect. Only the live database can, and when it is
+    /// ahead of the journal, the copy is refused.
     Scratch,
 }
 
@@ -442,9 +445,9 @@ fn replay_journal(
                     store_seq: applied,
                 });
             }
-            if let Some(why) = &parsed.torn_tail {
-                match target {
-                    Target::Live => {
+            match target {
+                Target::Live => {
+                    if let Some(why) = &parsed.torn_tail {
                         eprintln!(
                             "warning: removals journal {} ended in a torn record ({why}); \
                              dropping it, since its erase never ran",
@@ -452,33 +455,27 @@ fn replay_journal(
                         );
                         truncate_journal(&journal, parsed.valid_len)?;
                     }
-                    Target::Scratch => {
-                        let checked = match read_live_applied_seq(journal_db_path) {
-                            Ok(store_seq) if store_seq > journal_seq => {
-                                return Err(StoreError::RemovalsBehindStore {
-                                    journal_seq,
-                                    store_seq,
-                                });
-                            }
-                            Ok(_) => "the live database has not applied it".to_owned(),
-                            Err(error) => format!(
-                                "the live database could not be read to see whether it applied \
-                                 it: {error}"
-                            ),
-                        };
+                }
+                Target::Scratch => {
+                    let unread = refuse_if_live_is_ahead(journal_db_path, journal_seq)?;
+                    if let Some(why) = &parsed.torn_tail {
                         eprintln!(
                             "warning: removals journal {} ended in a torn record ({why}); \
-                             preparing the copy without it ({checked})",
+                             preparing the copy without it",
                             journal.display()
                         );
                     }
+                    warn_if_unread(unread, &journal);
                 }
             }
             parsed.records
         }
         None if applied > 0 => return Err(StoreError::RemovalsMissing { store_seq: applied }),
         None => match target {
-            Target::Scratch => return Ok(0),
+            Target::Scratch => {
+                warn_if_unread(refuse_if_live_is_ahead(journal_db_path, 0)?, &journal);
+                return Ok(0);
+            }
             Target::Live => {
                 let backfill = store.with_conn(|conn| handler.backfill(conn))?;
                 create_journal(&dir, owner, backfill)?
@@ -773,6 +770,36 @@ fn read_journal(path: &Path) -> Result<Option<ParsedJournal>, StoreError> {
         Ok(bytes) => parse_journal(path, &bytes).map(Some),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
         Err(error) => Err(unreadable(path, error)),
+    }
+}
+
+/// Refuse to prepare a copy when the live database has applied a removal after
+/// `journal_seq`, the newest one the journal still holds (0 without a journal).
+/// Once such a copy is in the live store's place, nothing would show that the
+/// removal ever happened. `Ok(Some(why))` means that the live database could not
+/// be read, so nothing was compared.
+pub(super) fn refuse_if_live_is_ahead(
+    live_path: &str,
+    journal_seq: u64,
+) -> Result<Option<String>, StoreError> {
+    match read_live_applied_seq(live_path) {
+        Ok(store_seq) if store_seq > journal_seq => Err(StoreError::RemovalsBehindStore {
+            journal_seq,
+            store_seq,
+        }),
+        Ok(_) => Ok(None),
+        Err(why) => Ok(Some(why)),
+    }
+}
+
+fn warn_if_unread(unread: Option<String>, journal: &Path) {
+    if let Some(why) = unread {
+        eprintln!(
+            "warning: the live database could not be read to see whether it applied removals \
+             that are missing from the removals journal {} ({why}); preparing the copy without \
+             that check",
+            journal.display()
+        );
     }
 }
 
