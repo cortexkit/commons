@@ -29,7 +29,8 @@ use crate::{
     send_helpers::{params, require_declared, send_and_wait},
     step_ref::expect_settled_ride,
     subject::{
-        Capability, LlmRunnerSubject, PlanSenderIdentity, Script, ScriptedPart, ScriptedTurn,
+        Capability, LlmRunnerSubject, PlanSenderIdentity, Script, ScriptedPart, ScriptedToolCall,
+        ScriptedTurn,
     },
 };
 
@@ -545,6 +546,35 @@ where
     delivered_once(&messages, &marker, modes::STEER)
 }
 
+/// Wait until the owner's turn is held in the tool call `held`. If the turn isn't
+/// active then, the call is released before the error.
+async fn await_held_turn<S>(case: &Case<'_, S>, route: &S::Route, held: &ScriptedToolCall) -> Check
+where
+    S: LlmRunnerSubject,
+    S::Route: RunnerRoute,
+{
+    case.subject
+        .await_tool_call(&held.arguments)
+        .await
+        .map_err(|e| format!("waiting for the held call: {e}"))?;
+    let held_state = async {
+        let running = head(route)
+            .await?
+            .last_run_state
+            .ok_or("the held turn has no run state")?;
+        if running.state != cortexkit_role_llm_runner::run::states::ACTIVE {
+            return Err(format!("the held turn is {}, not active", running.state));
+        }
+        Ok::<_, String>(())
+    }
+    .await;
+    if let Err(error) = held_state {
+        let _ = case.subject.release_tool_call(&held.arguments).await;
+        return Err(error);
+    }
+    Ok(())
+}
+
 async fn undeclared_mode_refused<S>(case: &Case<'_, S>) -> Check
 where
     S: LlmRunnerSubject,
@@ -580,25 +610,7 @@ where
         )
         .await?,
     )?;
-    case.subject
-        .await_tool_call(&held.arguments)
-        .await
-        .map_err(|e| format!("waiting for the held call: {e}"))?;
-    let held_state = async {
-        let running = head(&session.route)
-            .await?
-            .last_run_state
-            .ok_or("the held turn has no run state")?;
-        if running.state != cortexkit_role_llm_runner::run::states::ACTIVE {
-            return Err(format!("the held turn is {}, not active", running.state));
-        }
-        Ok::<_, String>(())
-    }
-    .await;
-    if let Err(error) = held_state {
-        let _ = case.subject.release_tool_call(&held.arguments).await;
-        return Err(error);
-    }
+    await_held_turn(case, &session.route, &held).await?;
 
     let refusal = async {
         let before = snapshot(&session.route).await?;
@@ -1134,25 +1146,7 @@ where
             .await?,
         )?,
     )?;
-    case.subject
-        .await_tool_call(&held.arguments)
-        .await
-        .map_err(|e| format!("waiting for the held call: {e}"))?;
-    let held_state = async {
-        let running = head(&session.route)
-            .await?
-            .last_run_state
-            .ok_or("the held turn has no run state")?;
-        if running.state != cortexkit_role_llm_runner::run::states::ACTIVE {
-            return Err(format!("the held turn is {}, not active", running.state));
-        }
-        Ok::<_, String>(())
-    }
-    .await;
-    if let Err(error) = held_state {
-        let _ = case.subject.release_tool_call(&held.arguments).await;
-        return Err(error);
-    }
+    await_held_turn(case, &session.route, &held).await?;
 
     let marker = case.mint.next("retract-before-tool-result");
     let send_id = case.mint.next("send");

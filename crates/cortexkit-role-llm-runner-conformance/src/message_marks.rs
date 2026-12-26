@@ -8,9 +8,7 @@ use crate::{
     route::RunnerRoute,
     subject::{Capability, LlmRunnerSubject, Script, ScriptedTurn},
 };
-use cortexkit_role_llm_runner::{
-    delivery_order::PlanSender, errors, ops, read::ReadRequest, send, send::SendReply,
-};
+use cortexkit_role_llm_runner::{errors, ops, read::ReadRequest, send, send::SendReply};
 use serde_json::{json, Value};
 
 fn same_marks(surface: &Value, expected: &Value, label: &str) -> Result<(), String> {
@@ -199,34 +197,7 @@ where
     }
 
     let carrier_route = if let Some((carrier, _)) = &stamps {
-        let send_id = case.mint.next("opening-send");
-        let mut params = case.params(&session, "opening", &send_id, None);
-        if case.declared.contains(&Capability::DeliveryOrder) {
-            let members = serde_json::Map::from_iter([(
-                "senders".into(),
-                json!([
-                    PlanSender::new(crate::send_helpers::stamp_module(name, carrier)?)
-                        .with_idle_start()
-                ]),
-            )]);
-            params.as_object_mut().unwrap().extend(
-                case.subject
-                    .send_fields_with_plan(&session.name, true, &members)
-                    .ok_or("delivery_order needs plan fields for the carrier")?,
-            );
-        }
-        let reply: SendReply = decode(
-            name,
-            expect_ok(name, call(&session.route, ops::SESSION_SEND, params).await?)?,
-        )?;
-        wait_run_end(case.subject, &session.route, case.declared, None, &reply).await?;
-        session.first = Some((send_id, "opening".into()));
-        Some(
-            case.subject
-                .session_route(case.handle.inner(), &session.name, carrier)
-                .await
-                .map_err(|e| e.to_string())?,
-        )
+        Some(crate::send_helpers::open_with_carrier(case, &mut session, name, carrier).await?)
     } else {
         // The refused send may be a notice, and a notice never creates a
         // session, so an ordinary send opens it first.
