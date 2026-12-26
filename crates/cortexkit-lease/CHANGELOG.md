@@ -4,6 +4,10 @@
 
 - Taking a file lease no longer empties the file before it writes the new epoch,
   so an interruption in between can't restart the epochs at 1.
+- A lease file now always has the same length: the epoch is padded with spaces.
+  A full disk can no longer cut the new epoch short and leave a smaller one than
+  before. Older versions can still read the file, and an older file is padded the
+  first time its lease is taken.
 - An exclusive acquire of a lease whose epoch is already `u64::MAX` is refused
   with `LeaseError::Io` instead of handing out the same epoch again.
 
