@@ -179,6 +179,9 @@ pub mod capabilities {
     pub const SELECT_KIND: &str = "select_kind";
     /// Non-llm engines selected through `route.select`. Requires `SELECT_KIND`.
     pub const SELECT_MEDIA: &str = "select_media";
+    /// Media engines that a provider lists as `preferred` come first, `bias` is only a wish
+    /// for an engine on this computer, and such an engine is unpriced. Requires `SELECT_MEDIA`.
+    pub const SELECT_MEDIA_PREFERRED: &str = "select_media_preferred";
     /// Search selection and free allowance. Requires `SELECT_KIND` and `SELECT_MEDIA`.
     pub const SELECT_SEARCH: &str = "select_search";
     /// Caller-computed route eligibility, including an empty subset.
@@ -305,6 +308,7 @@ pub mod capabilities {
         DECISION_HARNESS,
         SELECT_KIND,
         SELECT_MEDIA,
+        SELECT_MEDIA_PREFERRED,
         SELECT_SEARCH,
         SELECT_ELIGIBLE_ROUTES,
         SELECT_PRICE,

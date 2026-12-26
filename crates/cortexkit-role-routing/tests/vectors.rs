@@ -35,6 +35,8 @@ use serde_json::{json, Value};
 mod descriptions;
 #[path = "vectors/harness_capabilities.rs"]
 mod harness_capabilities;
+#[path = "vectors/media_preferred.rs"]
+mod media_preferred;
 #[path = "vectors/registration.rs"]
 mod registration;
 #[path = "vectors/titles.rs"]
@@ -82,6 +84,7 @@ const FILES: &[&str] = &[
     "route-select-harness-capabilities.json",
     "route-select-harness.json",
     "route-select-hold-control.json",
+    "route-select-media-preferred.json",
     "route-select-panel.json",
     "route-select-pin-slot.json",
     "route-select-prefer-prompt-cache.json",
