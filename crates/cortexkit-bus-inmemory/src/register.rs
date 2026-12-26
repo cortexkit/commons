@@ -81,6 +81,7 @@ impl Register for InMemoryBus {
             })
             .collect();
         let revision = Revision(state.register_revision);
+        state.forget_dropped_watchers();
         state.watchers.push(Watcher {
             prefix: prefix.into(),
             sender,
@@ -109,5 +110,37 @@ impl RegisterWatch for InMemoryRegisterWatch {
 
     fn has_snapshot(&self) -> bool {
         self.has_snapshot
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::InMemoryConfig;
+
+    fn watcher_count(bus: &InMemoryBus) -> usize {
+        bus.inner.lock().unwrap().watchers.len()
+    }
+
+    #[tokio::test]
+    async fn dropped_watches_are_forgotten_without_an_update_to_their_keys() {
+        let bus = InMemoryBus::new(InMemoryConfig::default());
+        let mut live = bus.watch("live.").await.unwrap();
+        assert!(matches!(live.next().await, Ok(WatchEvent::Snapshot { .. })));
+
+        for _ in 0..10 {
+            drop(bus.watch("quiet.").await.unwrap());
+        }
+        // The next watch forgets those before it, so only the last one is left.
+        assert_eq!(watcher_count(&bus), 2);
+
+        bus.put("other.a", Vec::new()).await.unwrap();
+        assert_eq!(watcher_count(&bus), 1);
+
+        let revision = bus.put("live.a", Vec::new()).await.unwrap();
+        assert!(matches!(
+            live.next().await,
+            Ok(WatchEvent::Update(RegisterUpdate::Put(entry))) if entry.revision == revision
+        ));
     }
 }

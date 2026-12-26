@@ -284,8 +284,17 @@ impl State {
             RegisterUpdate::Put(entry) => &entry.key,
             RegisterUpdate::Delete(tombstone) => &tombstone.key,
         };
-        self.watchers.retain(|watcher| {
-            !watch_selects(&watcher.prefix, key) || watcher.sender.send(update.clone()).is_ok()
-        });
+        for watcher in &self.watchers {
+            if watch_selects(&watcher.prefix, key) {
+                let _ = watcher.sender.send(update.clone());
+            }
+        }
+        self.forget_dropped_watchers();
+    }
+
+    /// A watch on keys that nobody writes would otherwise stay for as long as
+    /// the bus exists.
+    pub fn forget_dropped_watchers(&mut self) {
+        self.watchers.retain(|watcher| !watcher.sender.is_closed());
     }
 }
