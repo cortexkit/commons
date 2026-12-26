@@ -21,6 +21,11 @@
   removals journal of a store in the new directory, and `with_read` could read
   that store. This also holds for `StoreLease` and its copies. Such a path is
   refused if the working directory's name isn't valid UTF-8.
+- Opening a store that keeps a removals journal through a SQLite URI, such as
+  `file:store.db`, is refused with `StoreError::RemovalsHandlerRequired`, as it
+  already was for the plain path. Before, an older copy of the database could
+  serve removed data this way. A `StoreLease` for a URI finds that store's journal
+  too.
 - On Unix, `open_sqlite_with_removals` can create the journal for a bare
   database name such as `store.db`.
 
