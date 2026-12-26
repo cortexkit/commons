@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.11
+
+- Add `render_line`, which returns one finished line of the shared format with
+  recognised secrets taken out, for a program that has a writer of its own.
+
 ## 0.3.10
 
 - A very large `max_age_days` (for example 4294967295) keeps every day's log
