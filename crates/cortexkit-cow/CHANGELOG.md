@@ -5,6 +5,13 @@
 - `start` refuses a destination that is the source, lies inside it or contains
   it, on every backend and before anything is created or removed. Until now it
   cleared the destination first, which could delete the source.
+- `Rcopy` takes the local changes of a Git source over whatever diff viewer,
+  text conversion or patch format the person has configured. With a viewer that
+  prints nothing, the workspace silently had the committed contents.
+- A captured Git patch has the real text of a file for which a text conversion
+  is configured, so that it applies.
+- A `start` of `Rcopy` that fails removes what it has created. A failure after
+  `git worktree add` left the checkout on disk and in Git's list.
 
 ## 0.1.2
 

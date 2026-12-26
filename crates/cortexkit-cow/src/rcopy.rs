@@ -38,18 +38,18 @@ impl IsolationBackend for RcopyBackend {
         let merged = absolutize(merged);
         crate::overlap::refuse_overlap(&lower, &merged)?;
         prepare_destination(&merged)?;
-        if is_git_worktree(&lower) {
-            git_worktree_add(&lower, &merged)?;
+        let created = if is_git_worktree(&lower) {
             // `worktree add --detach HEAD` lands on a clean checkout. omp
             // (and friends) expect `merged` to mirror `lower`'s **live**
             // working tree, so seed the index + working tree + untracked
             // files exactly as they exist in lower. No applyBaseline call
             // in the caller: every backend's post-`start` invariant is
             // the same.
-            seed_dirty_state(&lower, &merged)
+            git_worktree_add(&lower, &merged).and_then(|()| seed_dirty_state(&lower, &merged))
         } else {
             recursive_copy(&lower, &merged)
-        }
+        };
+        created.map_err(|failure| discard_unfinished(&merged, failure))
     }
 
     fn stop(&self, merged: &Path) -> IsoResult<()> {
@@ -59,14 +59,42 @@ impl IsolationBackend for RcopyBackend {
         if is_git_worktree(merged) {
             let _ = git_worktree_remove(merged);
         }
-        match std::fs::remove_dir_all(merged) {
-            Ok(()) => Ok(()),
-            Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(()),
-            Err(err) => Err(IsoError::other(format!(
-                "unable to remove {}: {err}",
-                merged.display()
-            ))),
-        }
+        remove_tree(merged)
+    }
+}
+
+fn remove_tree(merged: &Path) -> IsoResult<()> {
+    match std::fs::remove_dir_all(merged) {
+        Ok(()) => Ok(()),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(err) => Err(IsoError::other(format!(
+            "unable to remove {}: {err}",
+            merged.display()
+        ))),
+    }
+}
+
+/// Remove what a failed start has created. The caller gets no workspace, so it
+/// has no reason to call `stop`, and Git would keep listing the checkout.
+/// `prepare_destination` has cleared the place, so nothing older is lost.
+fn discard_unfinished(merged: &Path, failure: IsoError) -> IsoError {
+    let unlisted = if is_git_worktree(merged) {
+        git_worktree_remove(merged)
+    } else {
+        Ok(())
+    };
+    let leftovers: Vec<String> = [unlisted, remove_tree(merged)]
+        .into_iter()
+        .filter_map(Result::err)
+        .map(|err| err.to_string())
+        .collect();
+    if leftovers.is_empty() {
+        return failure;
+    }
+    let message = format!("{failure}; cleanup failed: {}", leftovers.join("; "));
+    match failure {
+        IsoError::Unavailable(_) => IsoError::unavailable(message),
+        IsoError::Other(_) => IsoError::other(message),
     }
 }
 
@@ -179,6 +207,22 @@ fn git_worktree_remove(merged: &Path) -> IsoResult<()> {
     )))
 }
 
+/// A diff that `git apply` can read, whatever the person's Git settings say.
+/// An external viewer or a text conversion replaces the patch with other text,
+/// or with nothing, which would read as "no local changes". Other settings drop
+/// the path prefixes or the context lines, or describe submodules in prose.
+const SEED_DIFF: &[&str] = &[
+    "diff",
+    "--binary",
+    "--no-color",
+    "--no-ext-diff",
+    "--no-textconv",
+    "--src-prefix=a/",
+    "--dst-prefix=b/",
+    "--unified=3",
+    "--submodule=short",
+];
+
 /// Replicate `lower`'s live working tree on top of a freshly-checked-out
 /// worktree at `merged`. Three passes mirror what `git status` would
 /// report at `lower`:
@@ -196,13 +240,13 @@ fn git_worktree_remove(merged: &Path) -> IsoResult<()> {
 /// contract ("merged mirrors lower's live working tree") holds for
 /// rcopy on git inputs too.
 fn seed_dirty_state(lower: &Path, merged: &Path) -> IsoResult<()> {
-    let staged = git_capture(lower, &["diff", "--binary", "--no-color", "--cached"])?;
+    let staged = git_capture(lower, &[SEED_DIFF, &["--cached"]].concat())?;
     if !staged.is_empty() {
         git_apply(merged, &staged, &["--cached"])?;
         git_apply(merged, &staged, &[])?;
     }
 
-    let unstaged = git_capture(lower, &["diff", "--binary", "--no-color"])?;
+    let unstaged = git_capture(lower, SEED_DIFF)?;
     if !unstaged.is_empty() {
         git_apply(merged, &unstaged, &[])?;
     }
