@@ -10,6 +10,9 @@
   restore.
 - `RemovalJournal::rewrite_owner` keeps a torn final line instead of leaving it
   out, so the next open can still tell whether that removal took effect.
+- `SqliteStore::with_read` sees the data of a named private in-memory database
+  such as `file:name?mode=memory`. Its reads now share the writer, as for
+  `:memory:`, and a reader initializer does not run for it.
 
 ## 0.5.8
 

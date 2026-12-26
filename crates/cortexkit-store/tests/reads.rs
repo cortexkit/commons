@@ -264,7 +264,13 @@ fn reader_init_refuses_a_second_registration() {
 
 #[test]
 fn reader_init_does_not_run_on_in_memory_writer() {
-    for path in [":memory:", "file::memory:"] {
+    for path in [
+        "",
+        ":memory:",
+        "file::memory:",
+        "file:private?mode=memory",
+        "file:private?mode=memory&cache=private",
+    ] {
         let store = open_sqlite(&StorageDescriptor {
             module_id: "read-tests".into(),
             storage_namespace: "main".into(),
@@ -276,8 +282,44 @@ fn reader_init_does_not_run_on_in_memory_writer() {
             .set_reader_init(|_| panic!("in-memory reads do not have a pooled connection"))
             .unwrap();
         store.migrate("points", SCHEMA).unwrap();
-        assert_eq!(store.with_read(point).unwrap(), 10);
+        assert_eq!(store.with_read(point).unwrap(), 10, "{path:?}");
+        assert!(
+            store
+                .with_read(|conn| conn.execute("UPDATE points SET value = 99", []))
+                .is_err(),
+            "{path:?}: a read changed the database"
+        );
+        store
+            .with_conn(|conn| conn.execute("UPDATE points SET value = 20", []))
+            .unwrap();
+        assert_eq!(store.with_read(point).unwrap(), 20, "{path:?}");
     }
+}
+
+/// A named shared-cache memory database can be reached by a second connection,
+/// so its reads use the pool.
+#[test]
+fn named_shared_memory_database_keeps_pooled_readers() {
+    let store = open_sqlite(&StorageDescriptor {
+        module_id: "read-tests".into(),
+        storage_namespace: "shared-memory".into(),
+        isolation: Isolation::Module,
+        backend: StorageBackend::Sqlite {
+            path: "file:pooled-reads?mode=memory&cache=shared".into(),
+        },
+    })
+    .unwrap();
+    let opened = Arc::new(AtomicU64::new(0));
+    let init_opened = Arc::clone(&opened);
+    store
+        .set_reader_init(move |_| {
+            init_opened.fetch_add(1, Ordering::Relaxed);
+            Ok(())
+        })
+        .unwrap();
+    store.migrate("points", SCHEMA).unwrap();
+    assert_eq!(store.with_read(point).unwrap(), 10);
+    assert_eq!(opened.load(Ordering::Relaxed), 1);
 }
 
 #[test]
