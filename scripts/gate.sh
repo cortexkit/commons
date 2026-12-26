@@ -13,8 +13,8 @@ Usage: scripts/gate.sh {fast|lint|test|all}
         repository layout, tracked ignored state, and every test-vector
         *SHA256SUMS manifest. Stops at the first failure.
   lint  CI's workspace/all-targets Clippy with warnings denied, then the same
-        check for x86_64-pc-windows-gnu and the mutation workflow's package-only
-        Windows check. Install that Rust target first; cross compilation may
+        check for x86_64-pc-windows-gnu and a package-only Windows check of the
+        mutation runner. Install that Rust target first; cross compilation may
         also need the platform's MinGW C compiler.
   test  SLOW: best run on a Linux machine with many cores.
         Runs CI's full workspace/all-targets suite, the doctor's tests with their
