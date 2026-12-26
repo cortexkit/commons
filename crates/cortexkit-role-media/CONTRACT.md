@@ -433,8 +433,8 @@ bias packs and realtime calls. Bounds in characters count Unicode scalar values.
   cancelled record of a job attempt that was sent and may be billed, when the
   provider can't learn the amount. Its measurements are exactly what was
   reported, priced as given, and readers show the record as possibly
-  understated, never estimate the remainder. Readers first: the usage reader
-  stores and shows `incomplete` before any provider sends it. `budget_request_id` is present on a record whose
+  understated, never estimate the remainder. On a job's record it goes only to a
+  reader that knows it there (`media.feed.incomplete`). `budget_request_id` is present on a record whose
   spend was allowed by `budget.verdict` and absent otherwise. Optional caller
   is `{agent_id: string|null, device: {class, fingerprint, pairing_id,
   name}|null, purpose?}`; `agent_id` and `device` are present and may be null.
@@ -533,6 +533,16 @@ bias packs and realtime calls. Bounds in characters count Unicode scalar values.
   or `{seq, raw: {bytes_b64, reason}}`, preserving undecodable bytes across
   redelivery. Stored bytes over 262,144 return raw with empty bytes_b64,
   reason oversize, bytes and sha256 so they fit and can be acknowledged.
+- [pinned] `media.feed.incomplete` (added in 0.3.6): `incomplete` on a job's
+  record goes only to a usage reader that knows it there, because an older one
+  sets the whole record aside. A reader that stores and shows it declares the
+  capability `media-usage-incomplete/v1`. For each usage.read, the provider looks
+  at the present declaration of the configured usage_reader. Without the
+  capability, or without a reader in the catalog, it leaves `incomplete` out of
+  the records of jobs, changes nothing else in them, and keeps the full record.
+  Call records are not affected. So the same `record_id` may come again with
+  `incomplete: true` where an earlier copy had none: that is the same record. The
+  reader keeps `true`, in either order. Every other difference stays a conflict.
 - [pinned] `media.feed.identity`: A usage.read reply may carry
   `feed: {id, head_seq}`. `id` is an opaque string of 1 to 64 visible ASCII bytes
   (0x21–0x7E) that the provider chooses. It changes whenever the provider's
@@ -964,6 +974,8 @@ bias packs and realtime calls. Bounds in characters count Unicode scalar values.
 - [informative] `media.kit.exemptions`: `media.bias.token_recount` is
   `not_observable`; `media.stream.local` is `not_observable` because the kit
   adapter has no management-op classification and no remote-computer caller.
+  `media.feed.incomplete` is `not_observable`: the kit can't change what the
+  usage reader declares in the catalog.
   `media.feed.retention` is `not_observable`: deletion waits on the
   provider's grace period or 30 days, which a kit run can't force.
   `media.front.hand_off_message`,

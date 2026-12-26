@@ -8307,8 +8307,11 @@ provider's breakpoint limit (four on Anthropic).
   turn ends `cancelled`, not `interrupted`, under §6's single-terminal rule.
 - [pinned] **No new turn meanwhile** (added in 0.10.82). From the moment a
   `session.stop_all` is admitted until its reply is stored or it is refused,
-  the runner starts no turn in that session. Queued sends keep waiting, a send
-  that arrives waits behind them, and they start in their order afterwards.
+  the runner starts no turn in that session and lets no paused turn go on.
+  Queued sends keep waiting, a send that arrives waits behind them, and they
+  start in their order afterwards; a paused turn whose time came goes on then.
+  A paused turn that the request doesn't address isn't cancelled, and another
+  turn that already runs isn't paused.
   `stop_all` withdraws no send. Otherwise `tool.stop_session` would stop the
   commands of the turn that a waiting message has just started.
 - [pinned] **The same `request_id` at the same time** (added in 0.10.82). A
@@ -8321,6 +8324,18 @@ provider's breakpoint limit (four on Anthropic).
   same `request_id` may be sent again and goes on where the first one stopped.
   **Callers first:** a caller on an older version reads the code as final and
   gives up. So callers take 0.10.82 before a runner with this rule reaches them.
+- [pinned] **A retry never stops later work** (added in 0.10.84). A request that
+  was refused `stop_all_turn_not_ended` acts again only while the session hasn't
+  begun a later turn. Once one has begun, the same `request_id` is refused
+  `stop_all_superseded`, which is final: no provider is asked and nothing is
+  stored. The person stops the later turn with a new request. A runner keeps,
+  before a stop acts for the first time, which turn was the session's newest;
+  one that can't tell any more refuses, too. The stored reply of a completed
+  request is replayed as always, also after later turns.
+- [pinned] **Repeat only to the same runner** (added in 0.10.84). The record of a
+  `request_id` belongs to the runner installation that took it. After the session
+  moved, or the runner was installed anew, a caller doesn't repeat a `request_id`
+  by itself; it shows what it knows and lets the person press Stop again.
 - [pinned] Only once the turn's end is durable, dispatch
   `tool.stop_session {request_id}` in parallel on the session's own bound
   routes. Use the union of (a) the addressed run's frozen plan, or without
@@ -10568,6 +10583,7 @@ treats it as a terminal refusal of that one request.
 | `fork_account_held` | routing temporarily cannot supply the head's frozen account, credential and tier | `routing_code?`, `mismatch?`: `account`, `credential` or `service_tier`; `retry_after_s?` and `retry_after_secs?` where routing gave a time (added in 0.10.82) | **yes** |
 | `fork_account_blocked` | another routing refusal before any model call | `routing_code` | no |
 | `stop_all_turn_not_ended` | `session.stop_all` couldn't make the turn's end durable within its budget (§9.22); no provider was asked and no reply is stored | — | **yes**, with the same `request_id` |
+| `stop_all_superseded` | the same `request_id` came again after `stop_all_turn_not_ended`, and the session has begun a later turn since (§9.22); no provider was asked and nothing is stored | — | no: stop the later turn with a new `request_id` |
 | `account_selection_refused` | a runner choosing accounts at send time cannot currently supply an account for `session.send`; nothing was sent | shared account-selection detail below | **account wait**, not a plain retry |
 | `account_limit_exhausted` | a runner choosing accounts at send time refuses `session.send` because the account's usage limit is exhausted; nothing was sent | shared account-selection detail below | **account wait**, not a plain retry |
 | `account_selection_final` | routing refused the account choice and waiting cannot change it; nothing was sent | shared account-selection detail below | no: final, never an account wait |

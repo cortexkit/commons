@@ -19,5 +19,6 @@
     {"provider":"one","peer":"computer-b","outcome":"answered","items":[]},
     {"provider":"one","peer":"computer-c","outcome":"unreachable"}
   ],"runner":{"items":[]}},
-  "refusal":{"code":"stop_all_turn_not_ended","message":"The turn didn't end in time. Try again."}
+  "refusal":{"code":"stop_all_turn_not_ended","message":"The turn didn't end in time. Try again."},
+  "refusal_after_a_later_turn":{"code":"stop_all_superseded","message":"A later turn has begun since. Press Stop again to stop that one."}
 }

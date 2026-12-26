@@ -1,5 +1,8 @@
 use super::*;
-use crate::{subject::Catalog, wire::pool_block::read_pool_block_reply};
+use crate::{
+    subject::{Catalog, CatalogRunner},
+    wire::pool_block::read_pool_block_reply,
+};
 
 const COORDINATION: &str = "reserved:prefrontal";
 
@@ -29,10 +32,21 @@ impl<S: RoutingSubject> Suite<'_, S> {
                         "role.describe does not declare pool_block_runner".into(),
                     ));
                 }
+                // The runner that asks stays in the catalog, or the router would be
+                // right to refuse it.
+                let runners = fixture::catalog()
+                    .runners
+                    .into_iter()
+                    .filter(|entry| runner && entry.module == fixture::RUNNER_ONE)
+                    .map(|entry| CatalogRunner {
+                        route_keys: vec![],
+                        ..entry
+                    })
+                    .collect();
                 self.subject
                     .configure_catalog(&Catalog {
                         models: vec![],
-                        runners: vec![],
+                        runners,
                         accounts: vec![],
                     })
                     .await

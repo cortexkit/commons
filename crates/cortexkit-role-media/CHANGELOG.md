@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.6
+
+- `incomplete` on a job's usage record goes only to a usage reader that declares the new capability
+  `media-usage-incomplete/v1` (`USAGE_INCOMPLETE_CAPABILITY`, `media.feed.incomplete`). For any
+  other reader the provider leaves the member out of `usage.read` and keeps the full record.
+  **For readers:** the same `record_id` with and without `incomplete: true` is one record; keep
+  `true`, in either order.
+
 ## 0.3.5
 
 0.3.4 was never published: it asked for a `cortexkit-role-budget` that was too old for it.
