@@ -4,6 +4,7 @@ use cortexkit_role_routing::account_release::{
 };
 
 const ID: &str = "release-first";
+const WAITING: &str = "release-while-reserved";
 
 impl<S: RoutingSubject> Suite<'_, S> {
     pub(super) async fn account_release_check(&self, name: &str) -> Result<Ending, String> {
@@ -84,7 +85,7 @@ impl<S: RoutingSubject> Suite<'_, S> {
         }
 
         if one_place {
-            Self::head_turn_full(&runner, "release-while-reserved", None).await?;
+            Self::head_turn_full(&runner, WAITING, None).await?;
         }
         let first = release(&runner, "an unstarted admission").await?;
         if first.state.is_none() || !first.released || !first.lease_ended {
@@ -93,10 +94,12 @@ impl<S: RoutingSubject> Suite<'_, S> {
             ));
         }
         if one_place {
+            // The refused head turn may stand in the router's queue, so it is the one that
+            // asks again: another conversation would rightly wait behind it.
             let _: AccountForAnswer = answer(
                 &runner,
                 ops::ROUTE_ACCOUNT_FOR,
-                &Self::account_for("release-next", "release-next", "model-c"),
+                &Self::account_for(WAITING, WAITING, "model-c"),
                 "the freed place",
             )
             .await?;

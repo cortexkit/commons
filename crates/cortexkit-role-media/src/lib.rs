@@ -69,6 +69,10 @@ pub use errors::{CheckError, CheckResult};
 pub use handoff::{hand_off_message, hand_off_send_id};
 
 pub const ROLE: &str = "media-provider/v1";
+/// Capability of a usage reader that stores and shows `incomplete` on a job's
+/// record. A provider leaves the member out of a job's record for any other
+/// reader (`media.feed.incomplete`).
+pub const USAGE_INCOMPLETE_CAPABILITY: &str = "media-usage-incomplete/v1";
 pub const CHUNK_MAX: u64 = 2_097_152;
 pub const MESSAGE_MAX: usize = 3_145_728;
 pub const USAGE_RECORD_MAX: usize = 262_144;

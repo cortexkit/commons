@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.12.17
+
+- `pool_block_runner_no_proof` keeps the runner that asks in the catalog, without models, accounts
+  and route keys. Before, it asked with a runner that the catalog didn't have, which a router has
+  to refuse.
+- `account_release_unstarted` and `account_release_twice` give the freed place to the turn that was
+  refused before. Before, another conversation asked for it, which a router with a queue rightly
+  lets wait.
+
 ## 0.12.16
 
 - Requires `cortexkit-role-routing` 0.10.12.

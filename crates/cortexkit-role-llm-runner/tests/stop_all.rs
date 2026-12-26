@@ -84,6 +84,23 @@ fn stop_all_turn_that_did_not_end_may_be_asked_again() {
 }
 
 #[test]
+fn stop_all_after_a_later_turn_is_final() {
+    use cortexkit_role_llm_runner::errors;
+    let vectors: Value = serde_json::from_str(vectors::STOP_ALL_JSON).unwrap();
+    let code = vectors["refusal_after_a_later_turn"]["code"]
+        .as_str()
+        .unwrap();
+    assert_eq!(code, errors::STOP_ALL_SUPERSEDED);
+    assert!(errors::CODES.contains(&code));
+    assert!(!errors::is_retryable(code) && !errors::is_wait(code));
+    let row = include_str!("../CONTRACT.md")
+        .lines()
+        .find(|line| line.starts_with(&format!("| `{code}` |")))
+        .expect("the contract's table lists the code");
+    assert!(row.contains("| no:"), "{row}");
+}
+
+#[test]
 fn stop_all_uses_current_interrupt_grant_or_owner() {
     let mut senders = vec![PlanSender::new("app-gateway").with_interrupt()];
     assert!(caller_is_admitted(false, "app-gateway", &senders));

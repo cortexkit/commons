@@ -705,6 +705,10 @@ pub const FORK_ACCOUNT_BLOCKED: &str = "fork_account_blocked";
 /// provider was asked and no reply is stored. Retryable with the same `request_id`,
 /// which goes on where this one stopped.
 pub const STOP_ALL_TURN_NOT_ENDED: &str = "stop_all_turn_not_ended";
+/// A `session.stop_all` that was refused [`STOP_ALL_TURN_NOT_ENDED`] came again,
+/// and the session has begun a later turn since. Nothing was stopped; the later
+/// turn needs a new request.
+pub const STOP_ALL_SUPERSEDED: &str = "stop_all_superseded";
 
 /// A harness move op for a harness this runner doesn't list in `exports` or
 /// `imports` (§9.29). Detail: `harness`.
@@ -855,6 +859,7 @@ pub const CODES: &[&str] = &[
     FORK_ACCOUNT_HELD,
     FORK_ACCOUNT_BLOCKED,
     STOP_ALL_TURN_NOT_ENDED,
+    STOP_ALL_SUPERSEDED,
     ACCOUNT_SELECTION_REFUSED,
     ACCOUNT_LIMIT_EXHAUSTED,
     ACCOUNT_SELECTION_FINAL,

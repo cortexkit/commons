@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.10.84
+
+- `session.stop_all` that was refused `stop_all_turn_not_ended` never stops later work: once the
+  session has begun a later turn, the same `request_id` is refused with the new final code
+  `stop_all_superseded` (`errors::STOP_ALL_SUPERSEDED`, §9.22). **For callers:** let the person
+  press Stop again, which sends a new `request_id`, and repeat one by yourself only to the runner
+  that took it.
+- While a `session.stop_all` is under way, no paused turn goes on, either (§9.22).
+
 ## 0.10.83
 
 0.10.82 was never published, because it asked for a `cortexkit-role-tool-provider` that was too old for
