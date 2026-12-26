@@ -17,8 +17,8 @@ Usage: scripts/gate.sh {fast|lint|test|all}
         Windows check. Install that Rust target first; cross compilation may
         also need the platform's MinGW C compiler.
   test  SLOW: best run on a Linux machine with many cores.
-        Runs CI's full workspace/all-targets suite, its exact vector-feature
-        package selection, a program cross-built for Windows, and the mutation
+        Runs CI's full workspace/all-targets suite, the doctor's tests with their
+        helper programs, CI's exact vector-feature package selection, a program cross-built for Windows, and the mutation
         runner's nextest-required controls. Requires cargo-nextest, as does the
         mutation-runner workflow, and the Rust target x86_64-pc-windows-gnu with
         its MinGW linker.
@@ -126,6 +126,10 @@ sibling_floors() {
     cargo metadata --format-version 1 --no-deps --locked --offline | python3 scripts/checks/sibling-floors.py
 }
 
+feature_tests() {
+    cargo metadata --format-version 1 --no-deps --locked --offline | python3 scripts/checks/feature-tests.py
+}
+
 fast() {
     local manifest
     local manifests=0
@@ -140,6 +144,8 @@ fast() {
         run_step 'Unbound fail-open checker self-tests' bash scripts/checks/no-unbound-fail-open.test.sh
         run_step 'Sibling requirements are high enough and kits pin their contract' sibling_floors
         run_step 'Sibling requirement checker self-tests' python3 scripts/checks/sibling-floors.test.py
+        run_step 'Every feature is in the test commands' feature_tests
+        run_step 'Feature test checker self-tests' python3 scripts/checks/feature-tests.test.py
         run_step 'New crate versions can be packaged' python3 scripts/checks/packaging.py
     fi
     run_step 'Vector test command lists' bash scripts/checks/vector-test-lists.sh
@@ -177,7 +183,9 @@ lint() {
 
 test_stage() {
     # Keep these invocations intact: package selection affects feature unification.
-    run_step 'Workspace tests (all targets)' cargo test --workspace --all-targets --locked
+    # The features are off by default, so only these tests build their code.
+    run_step 'Workspace tests (all targets)' cargo test --workspace --all-targets --locked --features conformance,file-store,kimi,saved-output-files
+    run_step 'Doctor runner and conformance fixtures' cargo test --locked --no-fail-fast -p cortexkit-doctor -p cortexkit-doctor-conformance --features cortexkit-doctor/runner-test-fixture,cortexkit-doctor-conformance/test-fixture
     run_step 'Shipped vector feature tests' cargo test --locked -p cortexkit-role-agent-data -p cortexkit-role-compaction-provider -p cortexkit-role-step-transform-provider -p cortexkit-role-llm-runner@0.10 -p cortexkit-role-tool-provider -p cortexkit-anthropic-policy -p cortexkit-chatgpt-policy -p cortexkit-role-agent-inbox -p cortexkit-role-agent-orchestrator -p cortexkit-role-classifier -p cortexkit-role-routing -p cortexkit-model-batch -p cortexkit-role-extractor -p cortexkit-rich-ui-syntax@0.4 -p cortexkit-llm-tools -p cortexkit-role-media@0.3 -p cortexkit-doctor -p cortexkit-fleet-records -p cortexkit-session-description --features test-vectors
     run_step 'Proxy connections with Tokio' cargo test --locked -p cortexkit-tls --all-features
     # Ignored by default: it needs the Rust target and the linker that lint's Windows checks need.
