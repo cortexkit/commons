@@ -138,6 +138,18 @@ impl FakeSubject {
 }
 
 impl Module {
+    /// Whether `session`, by its name one of the cases with a refresh inside a
+    /// run, says that it can apply one there.
+    pub(super) fn applies_mid_run(&self, session: &str) -> bool {
+        !self.world.defects.no_mid_run_apply
+            && [
+                (groups::REPLY_METHOD, "reply-method-mid-run"),
+                (groups::RICH_UI_STAMP, "rich-ui-mid-run-head"),
+            ]
+            .into_iter()
+            .any(|(group, label)| self.world.serves(group) && session.contains(label))
+    }
+
     /// Admission's fetch of the plan's system-text answers: whether the plan
     /// names any, and the stamp they agree on, or the `plan_stale` refusal of
     /// two different stamps.

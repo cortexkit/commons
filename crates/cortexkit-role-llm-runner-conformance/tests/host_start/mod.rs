@@ -76,12 +76,12 @@ async fn host_start_rejects_new_id_with_changed_plan() {
 }
 
 #[tokio::test]
-async fn host_start_unadvertised_is_skipped_without_sending() {
+async fn host_start_unadvertised_is_inapplicable_without_sending() {
     let subject = subject(None);
     let report = run(&subject).await;
     for name in CASE_NAMES {
         assert!(
-            matches!(report.outcome(name), Some(CaseOutcome::SkippedWithReason { reason, .. })
+            matches!(report.outcome(name), Some(CaseOutcome::Inapplicable { reason })
                 if reason == "role.describe.extensions does not list harness.host_start"),
             "{name}: {}",
             report.render()

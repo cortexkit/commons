@@ -350,6 +350,11 @@ passed. A simulated kill does not satisfy the suite's real-process-kill
 requirement. Do not infer success only from the absence of an individual case
 failure: inspect the report's verdict and kill ledger too.
 
+A case that is skipped although no capability is missing lacks a fixture of the
+adapter. The verdict is no full pass then and names the case, for example
+`fixture_for:rich_ui_stamp_head_at_cursor` in its `not run` list
+(`Capability::CaseFixture`).
+
 The runner adapter supplies:
 
 - attested owner and stranger route identities and one route per session;

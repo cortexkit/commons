@@ -292,6 +292,7 @@ pub struct Defects {
     pub plan_mid_run_apply_fixture: bool,
     pub plan_mid_run_apply_declared: bool,
     pub plan_mid_run_apply: Option<&'static str>,
+    pub no_mid_run_apply: bool,
     pub notices: Option<&'static str>,
     pub cleared_ride: Option<&'static str>,
     pub attribution: Option<&'static str>,
@@ -5361,8 +5362,7 @@ impl Module {
                         "readers": request.plan.as_ref().and_then(|plan| plan.get("readers")),
                          "turn_end_word": request.plan.as_ref().and_then(|plan| plan.get("turn_end_word")),
                          "reply_method": request.plan.as_ref().and_then(|plan| plan.get("reply_method")),
-                         "mid_run_apply": (self.world.serves(groups::REPLY_METHOD) && session.contains("reply-method-mid-run"))
-                             || (self.world.serves(groups::RICH_UI_STAMP) && session.contains("rich-ui-mid-run-head")),
+                         "mid_run_apply": self.applies_mid_run(session),
                         "rich_ui_plan": rich_ui_plan, "rich_ui": rich_ui,
                         "plan_digest": request.plan.as_ref().map(plan_digest) }),
             )?;
