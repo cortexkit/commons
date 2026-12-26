@@ -1,0 +1,317 @@
+{
+  "group": "account_release",
+  "describes": [
+    {
+      "name": "legacy",
+      "answer": {
+        "role": "routing",
+        "version": 1,
+        "ops": [
+          "role.describe",
+          "route.select",
+          "route.report",
+          "route.account_for",
+          "route.account_observe"
+        ],
+        "consumers": [
+          {
+            "id": "codemode",
+            "priced_only": true
+          },
+          {
+            "id": "flow",
+            "priced_only": true
+          },
+          {
+            "id": "example_summary",
+            "priced_only": false
+          }
+        ],
+        "requirement_fields": [
+          "iq",
+          "eq",
+          "context_window",
+          "max_output_tokens",
+          "tools",
+          "tool_capabilities",
+          "modalities",
+          "structured_output"
+        ],
+        "detail_supported": true
+      }
+    },
+    {
+      "name": "declared",
+      "answer": {
+        "role": "routing",
+        "version": 1,
+        "ops": [
+          "role.describe",
+          "route.select",
+          "route.report",
+          "route.account_for",
+          "route.account_observe",
+          "route.account_release"
+        ],
+        "consumers": [
+          {
+            "id": "codemode",
+            "priced_only": true
+          },
+          {
+            "id": "flow",
+            "priced_only": true
+          },
+          {
+            "id": "example_summary",
+            "priced_only": false
+          }
+        ],
+        "requirement_fields": [
+          "iq",
+          "eq",
+          "context_window",
+          "max_output_tokens",
+          "tools",
+          "tool_capabilities",
+          "modalities",
+          "structured_output"
+        ],
+        "detail_supported": true,
+        "capabilities": [
+          "account_release"
+        ]
+      }
+    },
+    {
+      "name": "op_without_group",
+      "answer": {
+        "role": "routing",
+        "version": 1,
+        "ops": [
+          "role.describe",
+          "route.select",
+          "route.report",
+          "route.account_for",
+          "route.account_observe",
+          "route.account_release"
+        ],
+        "consumers": [
+          {
+            "id": "codemode",
+            "priced_only": true
+          },
+          {
+            "id": "flow",
+            "priced_only": true
+          },
+          {
+            "id": "example_summary",
+            "priced_only": false
+          }
+        ],
+        "requirement_fields": [
+          "iq",
+          "eq",
+          "context_window",
+          "max_output_tokens",
+          "tools",
+          "tool_capabilities",
+          "modalities",
+          "structured_output"
+        ],
+        "detail_supported": true
+      },
+      "problem": {
+        "kind": "OpGroupMismatch",
+        "group": "account_release"
+      }
+    },
+    {
+      "name": "group_without_op",
+      "answer": {
+        "role": "routing",
+        "version": 1,
+        "ops": [
+          "role.describe",
+          "route.select",
+          "route.report",
+          "route.account_for",
+          "route.account_observe"
+        ],
+        "consumers": [
+          {
+            "id": "codemode",
+            "priced_only": true
+          },
+          {
+            "id": "flow",
+            "priced_only": true
+          },
+          {
+            "id": "example_summary",
+            "priced_only": false
+          }
+        ],
+        "requirement_fields": [
+          "iq",
+          "eq",
+          "context_window",
+          "max_output_tokens",
+          "tools",
+          "tool_capabilities",
+          "modalities",
+          "structured_output"
+        ],
+        "detail_supported": true,
+        "capabilities": [
+          "account_release"
+        ]
+      },
+      "problem": {
+        "kind": "OpGroupMismatch",
+        "group": "account_release"
+      }
+    }
+  ],
+  "requests": [
+    {
+      "name": "admission",
+      "params": {
+        "admission_id": "admission-1"
+      }
+    }
+  ],
+  "answers": [
+    {
+      "name": "nothing_known",
+      "answer": {
+        "release": {
+          "admission_id": "admission-1",
+          "state": null,
+          "released": false,
+          "lease_ended": false
+        }
+      }
+    },
+    {
+      "name": "only_a_card_withdrawn",
+      "answer": {
+        "release": {
+          "admission_id": "admission-1",
+          "state": null,
+          "released": true,
+          "lease_ended": false
+        }
+      }
+    },
+    {
+      "name": "unstarted_admission_freed",
+      "answer": {
+        "release": {
+          "admission_id": "admission-1",
+          "state": "released",
+          "released": true,
+          "lease_ended": true
+        }
+      }
+    },
+    {
+      "name": "started_admission_untouched",
+      "answer": {
+        "release": {
+          "admission_id": "admission-1",
+          "state": "started",
+          "released": false,
+          "lease_ended": false
+        }
+      }
+    }
+  ],
+  "refused_by_check": [
+    {
+      "name": "another_admission",
+      "answer": {
+        "release": {
+          "admission_id": "admission-2",
+          "state": null,
+          "released": false,
+          "lease_ended": false
+        }
+      },
+      "problem": "AdmissionId"
+    },
+    {
+      "name": "lease_ended_without_an_admission",
+      "answer": {
+        "release": {
+          "admission_id": "admission-1",
+          "state": null,
+          "released": true,
+          "lease_ended": true
+        }
+      },
+      "problem": "LeaseEnded"
+    },
+    {
+      "name": "lease_ended_but_nothing_released",
+      "answer": {
+        "release": {
+          "admission_id": "admission-1",
+          "state": "released",
+          "released": false,
+          "lease_ended": true
+        }
+      },
+      "problem": "LeaseEnded"
+    }
+  ],
+  "refused": [
+    {
+      "name": "missing_admission",
+      "params": {},
+      "refusal": {
+        "code": "invalid_request",
+        "detail": {
+          "field": "admission_id"
+        }
+      }
+    },
+    {
+      "name": "overlong_admission",
+      "params": {
+        "admission_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "refusal": {
+        "code": "invalid_request",
+        "detail": {
+          "field": "admission_id"
+        }
+      }
+    },
+    {
+      "name": "unknown_member",
+      "params": {
+        "admission_id": "admission-1",
+        "reason": "cancelled"
+      },
+      "refusal": {
+        "code": "invalid_request",
+        "detail": {
+          "field": "reason"
+        }
+      }
+    }
+  ],
+  "unknown": [],
+  "refusals": [
+    {
+      "name": "not_a_runner",
+      "body": {
+        "code": "account_not_authorized",
+        "message": "only runner modules call the account ops",
+        "detail": {}
+      }
+    }
+  ]
+}

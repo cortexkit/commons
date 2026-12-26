@@ -98,6 +98,16 @@ impl ForkOf {
     }
 }
 
+/// Whether a spending limit may file a card for this question. The one value; any other
+/// is refused naming `card`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum AccountCard {
+    /// Nobody waits for the answer, so nobody should get a card about it.
+    Never,
+}
+
 /// The `route.account_for` request.
 /// Build with [`Self::new`] and the `with_*` setters.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -167,6 +177,10 @@ pub struct AccountForRequest {
     /// means the account is a single pool.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pool: Option<String>,
+    /// Send only to a router declaring `account_for_card`. It never changes which account
+    /// is chosen and isn't part of the body that a repeated `admission_id` is compared by.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub card: Option<AccountCard>,
 }
 
 impl AccountForRequest {
@@ -197,6 +211,7 @@ impl AccountForRequest {
             decision_id: None,
             parent_conversation_key: None,
             pool: None,
+            card: None,
         }
     }
 
@@ -287,6 +302,12 @@ impl AccountForRequest {
         self
     }
 
+    /// Say whether a spending limit may file a card for this question.
+    pub fn with_card(mut self, card: AccountCard) -> Self {
+        self.card = Some(card);
+        self
+    }
+
     /// The mode, with its default applied.
     pub fn mode(&self) -> AccountMode {
         self.mode.clone().unwrap_or(AccountMode::Admit)
@@ -296,9 +317,11 @@ impl AccountForRequest {
     /// an `admission_id`. Standard tier is represented by absence so legacy
     /// normalized requests do not gain a new wire member. Absent warm
     /// credentials and fork parents stay absent; present values participate
-    /// in comparison.
+    /// in comparison. `card` is left out: it says who waits for the answer, not
+    /// what is asked.
     pub fn normalized(&self) -> Self {
         let mut normalized = self.clone();
+        normalized.card = None;
         normalized.service_tier = normalized.service_tier.filter(|tier| !tier.is_standard());
         normalized
             .affinity_model
@@ -468,8 +491,8 @@ pub fn parse_account_for_request(params: &Value) -> Result<AccountForRequest, Re
     parse_account_for_request_serving::<&str>(params, &[])
 }
 
-/// Capability-aware admission. Undeclared `warm_credential`, `fork_of` and `head_turn`
-/// members are refused by name.
+/// Capability-aware admission. Undeclared `warm_credential`, `fork_of`, `head_turn` and
+/// `card` members are refused by name.
 /// Without `service_tier`,
 /// preserve the legacy parser's treatment of that unknown member: ignore it.
 pub fn parse_account_for_request_serving<C: AsRef<str>>(
@@ -550,6 +573,7 @@ pub fn parse_account_for_request_serving<C: AsRef<str>>(
         parent_conversation_key: members
             .optional_text("parent_conversation_key", Some(CONVERSATION_KEY_MAX_CHARS))?,
         pool: members.pool()?,
+        card: parse_card(&members, capabilities)?,
     };
     match request.mode() {
         AccountMode::Admit => {}
@@ -565,6 +589,23 @@ pub fn parse_account_for_request_serving<C: AsRef<str>>(
         }
     }
     Ok(request)
+}
+
+/// A router that doesn't read `card` must not pass over it: it would file the card that
+/// the runner asked it not to file.
+fn parse_card<C: AsRef<str>>(
+    members: &Members<'_>,
+    capabilities: &[C],
+) -> Result<Option<AccountCard>, Refusal> {
+    let card = members.optional("card")?;
+    if card.is_some()
+        && !capabilities
+            .iter()
+            .any(|cap| cap.as_ref() == crate::capabilities::ACCOUNT_FOR_CARD)
+    {
+        return Err(members.refuse("card", "account_for_card is not declared"));
+    }
+    Ok(card)
 }
 
 pub(crate) fn parse_head_turn<C: AsRef<str>>(

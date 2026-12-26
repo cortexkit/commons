@@ -1,8 +1,10 @@
 use super::*;
 use cortexkit_role_routing_conformance::fixture;
 use cortexkit_role_routing_conformance::wire::{
+    account_release::{parse_account_release_request, AccountReleaseAnswer},
     budget::{self, BudgetSeat},
-    capabilities::{MEDIA_CHOICES, OBSERVE_MODEL_RETIRED, POOL_BLOCK},
+    capabilities::{ACCOUNT_RELEASE, MEDIA_CHOICES, OBSERVE_MODEL_RETIRED, POOL_BLOCK},
+    head_choices::EmptyReason,
     media_choices::parse_media_choices_request,
     observe::parse_account_observe_request_serving,
     panel::{
@@ -33,6 +35,7 @@ pub(super) const GROUPS: &[&str] = &[
     "consumer_models",
     MEDIA_CHOICES,
     POOL_BLOCK,
+    ACCOUNT_RELEASE,
 ];
 pub(super) const OPS: &[&str] = &[
     ops::ROUTE_SELECT_PANEL,
@@ -43,6 +46,7 @@ pub(super) const OPS: &[&str] = &[
     ops::ROUTE_CONSUMER_MODELS,
     ops::ROUTE_MEDIA_CHOICES,
     ops::ROUTE_POOL_BLOCK,
+    ops::ROUTE_ACCOUNT_RELEASE,
 ];
 
 impl FakeRoute {
@@ -440,6 +444,93 @@ impl FakeRoute {
         Ok(answer)
     }
 
+    /// Only for a runner that says which programs are absent. Every fixture login fits, so
+    /// `no_login_fits` stands for any reason that isn't about a program.
+    fn empty_reason(
+        &self,
+        state: &State,
+        runner: &CatalogRunner,
+        harness: Option<String>,
+    ) -> Option<EmptyReason> {
+        use cortexkit_role_llm_runner::serves::absent_reasons;
+        if self.fault("head_choices_says_nothing") {
+            return None;
+        }
+        let serves = state.runner_serves.get(&runner.module)?;
+        serves.absent.as_ref()?;
+        let reason = |harness: &str| match serves.absent_reason(harness)? {
+            absent_reasons::NOT_INSTALLED => Some(EmptyReason::ProgramNotInstalled),
+            absent_reasons::SWITCHED_OFF => Some(EmptyReason::ProgramSwitchedOff),
+            _ => self
+                .fault("head_choices_absent_unknown_word")
+                .then_some(EmptyReason::ProgramNotInstalled),
+        };
+        let asked = harness.map_or_else(
+            || runner.harnesses.clone().unwrap_or_default(),
+            |harness| vec![harness],
+        );
+        let reasons: Vec<_> = asked.iter().filter_map(|name| reason(name)).collect();
+        let all = reasons.len() == asked.len() || self.fault("head_choices_absent_any");
+        let first = if self.fault("head_choices_absent_order") {
+            EmptyReason::ProgramSwitchedOff
+        } else {
+            EmptyReason::ProgramNotInstalled
+        };
+        let program = if reasons.contains(&first) {
+            Some(first)
+        } else {
+            reasons.first().copied()
+        };
+        program
+            .filter(|_| all && !self.fault("head_choices_absent_program"))
+            .or(Some(EmptyReason::NoLoginFits))
+    }
+
+    fn account_release(&self, state: &mut State, params: &Value) -> Result<Value, Refusal> {
+        if !self.is_runner(state) {
+            return Err(Refusal::new(
+                RefusalCode::AccountNotAuthorized,
+                "only runner modules call the account ops",
+            ));
+        }
+        let request = parse_account_release_request(params)?;
+        let key = (self.principal().to_owned(), request.admission_id.clone());
+        let mut answer = AccountReleaseAnswer::new(request.admission_id);
+        if !state.admissions.contains_key(&key) {
+            if self.fault("account_release_unknown") {
+                return Err(Refusal::invalid_request(
+                    "admission_id",
+                    "unknown admission",
+                ));
+            }
+            if self.fault("account_release_invents_state") {
+                answer = answer.with_state("released");
+            }
+            return to_value(answer);
+        }
+        let started = state.started_admissions.contains(&key);
+        if started && !self.fault("account_release_started") {
+            if self.fault("account_release_frees_started") {
+                state.concurrency_reservations.remove(&key);
+            }
+            return to_value(answer.with_state("started"));
+        }
+        answer = answer.with_state("released");
+        if self.fault("account_release_twice_frees_next") && state.released.contains(&key) {
+            state.concurrency_reservations.clear();
+        }
+        let first = state.released.insert(key.clone());
+        if !self.fault("account_release_keeps_place") {
+            state.concurrency_reservations.remove(&key);
+        }
+        if (first || self.fault("account_release_twice"))
+            && !self.fault("account_release_unstarted")
+        {
+            answer = answer.with_lease_ended();
+        }
+        to_value(answer)
+    }
+
     fn media_choices(&self, state: &State, params: &Value) -> Result<Value, Refusal> {
         let mut params = params.clone();
         if self.fault("media_choices_unknown_member_refused") {
@@ -491,6 +582,7 @@ impl FakeRoute {
         params: &Value,
     ) -> Result<Value, Refusal> {
         match op {
+            ops::ROUTE_ACCOUNT_RELEASE => self.account_release(state, params),
             ops::ROUTE_MEDIA_CHOICES => self.media_choices(state, params),
             ops::ROUTE_ACCOUNT_STATUS => {
                 let account = params["account_id"].as_str().unwrap();
@@ -535,9 +627,14 @@ impl FakeRoute {
                 if self.fault("head_choices_billing_valid") && !models.is_empty() {
                     models[0]["billing"] = json!("free");
                 }
-                Ok(
-                    json!({"runner_module":params["runner_module"],"catalog_version":"fixture-v1","models":models}),
-                )
+                let reason = runner
+                    .filter(|_| models.is_empty())
+                    .and_then(|runner| self.empty_reason(state, runner, request.harness));
+                let mut answer = json!({"runner_module":params["runner_module"],"catalog_version":"fixture-v1","models":models});
+                if let Some(reason) = reason {
+                    answer["empty"] = json!({ "reason": reason });
+                }
+                Ok(answer)
             }
             ops::ROUTE_CONSUMER_MODELS => {
                 let request = cortexkit_role_routing_conformance::wire::consumer_models::parse_consumer_models_request(params)?;

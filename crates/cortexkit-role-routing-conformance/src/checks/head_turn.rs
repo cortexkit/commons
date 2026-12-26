@@ -82,7 +82,11 @@ impl<S: RoutingSubject> Suite<'_, S> {
         Ok(Ending::Passed)
     }
 
-    async fn head_turn_full<R: RoutingRoute>(route: &R, id: &str, head: Option<bool>) -> Check {
+    pub(super) async fn head_turn_full<R: RoutingRoute>(
+        route: &R,
+        id: &str,
+        head: Option<bool>,
+    ) -> Check {
         let mut params = Self::account_for(id, id, "model-c");
         if let Some(head) = head {
             params["head_turn"] = json!(head);

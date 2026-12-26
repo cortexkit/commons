@@ -8,6 +8,10 @@
 //! Panel checks share caller-side validation; their faulty-router matrix
 //! requires the named check to fail even when another panel check also detects it.
 
+#[path = "suite/absent_program.rs"]
+mod absent_program_contract;
+#[path = "suite/account_release.rs"]
+mod account_release_contract;
 mod fake;
 #[path = "suite/fork_of.rs"]
 mod fork_of_contract;

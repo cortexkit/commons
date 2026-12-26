@@ -18,8 +18,8 @@
 //! - [`report`]: the `route.report` request, its validator, and its answer;
 //! - [`account`]: the `route.account_for` request, validator and answer;
 //! - [`observe`]: the `route.account_observe` request, validator and answer;
-//! - [`panel`], [`budget`], [`explain`], [`account_status`], [`head_choices`],
-//!   [`consumer_models`] and [`media_choices`]: optional placement, account and
+//! - [`panel`], [`budget`], [`explain`], [`account_status`], [`account_release`],
+//!   [`head_choices`], [`consumer_models`] and [`media_choices`]: optional placement, account and
 //!   choice operations, each with its request, validator and answer;
 //! - [`declarations`]: consumer defaults and runner matching inputs from the catalog;
 //! - [`errors`]: refusal codes, the refusal body and each code's detail;
@@ -46,6 +46,7 @@ mod members;
 
 pub mod account;
 pub mod account_continue;
+pub mod account_release;
 pub mod account_status;
 pub mod attempt;
 pub mod billing;
@@ -139,6 +140,8 @@ pub mod ops {
     pub const ROUTE_ACCOUNT_FOR: &str = "route.account_for";
     /// A runner tells the provider what it saw on an account.
     pub const ROUTE_ACCOUNT_OBSERVE: &str = "route.account_observe";
+    /// A runner takes back an account question whose run ends without having started.
+    pub const ROUTE_ACCOUNT_RELEASE: &str = "route.account_release";
 }
 
 /// Ops every `routing/v1` provider serves.
@@ -203,6 +206,10 @@ pub mod capabilities {
 
     /// Fork admission on an earlier admission's exact account and credential.
     pub const ACCOUNT_FORK_OF: &str = "account_fork_of";
+    /// `route.account_for` reads `card`, which keeps a spending limit from filing a card.
+    pub const ACCOUNT_FOR_CARD: &str = "account_for_card";
+    /// Taking back an account question whose run never started.
+    pub const ACCOUNT_RELEASE: &str = "account_release";
     /// Tier-aware selection and tier metadata in report usage. A caller must
     /// check this group before sending any of those members to a router.
     pub const SERVICE_TIER: &str = "service_tier";
@@ -281,6 +288,7 @@ pub mod capabilities {
         (super::ops::ROUTE_BUDGET_QUOTE, BUDGET_QUOTE),
         (super::ops::ROUTE_EXPLAIN, EXPLAIN),
         (super::ops::ROUTE_ACCOUNT_STATUS, ACCOUNT_STATUS),
+        (super::ops::ROUTE_ACCOUNT_RELEASE, ACCOUNT_RELEASE),
         (super::ops::ROUTE_POOL_BLOCK, POOL_BLOCK),
         (super::ops::ROUTE_HEAD_CHOICES, HEAD_CHOICES),
         (super::ops::ROUTE_CONSUMER_MODELS, CONSUMER_MODELS),
@@ -310,6 +318,8 @@ pub mod capabilities {
         ACCOUNT_CONTINUE_SIGNED_OUT,
         ACCOUNT_WARM_CREDENTIAL,
         ACCOUNT_FORK_OF,
+        ACCOUNT_FOR_CARD,
+        ACCOUNT_RELEASE,
         SERVICE_TIER,
         SELECT_HOLD_CONTROL,
         SELECT_HARNESS,

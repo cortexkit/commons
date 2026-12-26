@@ -359,6 +359,8 @@ struct State {
     admissions: HashMap<(String, String), (AccountForRequest, AccountForAnswer)>,
     started_admissions: BTreeSet<(String, String)>,
     finished_admissions: BTreeSet<(String, String)>,
+    /// Admissions that `route.account_release` ended before they started.
+    released: BTreeSet<(String, String)>,
     conversations: HashMap<String, ConversationPin>,
     warm_rejections: Vec<String>,
     /// (runner, event id) to its observation.
@@ -881,6 +883,7 @@ impl RoutingSubject for FakeSubject {
         if snapshot.entries.is_some() {
             last.entries = snapshot.entries;
         }
+        last.absent = snapshot.absent;
         last.generation = snapshot.generation;
         Ok(true)
     }
@@ -1078,7 +1081,8 @@ impl RoutingRoute for FakeRoute {
                 | ops::ROUTE_ACCOUNT_STATUS
                 | ops::ROUTE_HEAD_CHOICES
                 | ops::ROUTE_CONSUMER_MODELS
-                | ops::ROUTE_MEDIA_CHOICES => self.extension_op(&mut state, method, params),
+                | ops::ROUTE_MEDIA_CHOICES
+                | ops::ROUTE_ACCOUNT_RELEASE => self.extension_op(&mut state, method, params),
                 ops::ROUTE_REPORT => self.report(&mut state, params),
                 ops::ROUTE_ACCOUNT_FOR if params.get("mode") == Some(&json!("continue")) => {
                     self.account_continue(&mut state, params)

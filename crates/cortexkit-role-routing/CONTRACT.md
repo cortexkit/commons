@@ -403,6 +403,7 @@ Placement no longer reads these, but `route.account_for`, a runner's
     sign-in (§9.1.1). Unknown capability support counts as no support.
   - `account_warm_credential`: `route.account_for` reads `warm_credential`
     on admission (§9.1). A non-declaring provider refuses the member by name.
+  - `account_for_card`: `route.account_for` reads `card` (§9.1).
   - `select_hold_control`: `route.select` reads `hold_ok` and
     `hold_wait_max_s` (§5.1) and decides blocked entries as §5.4 says.
     A provider without it refuses both members (§2). That refusal is why
@@ -431,6 +432,7 @@ Placement no longer reads these, but `route.account_for`, a runner's
   - `budget_quote`: `route.budget_quote` (§11.2).
   - `explain`: `route.explain` (§11.3).
   - `account_status`: `route.account_status` (§11.4).
+  - `account_release`: `route.account_release` (§9.2.1).
   - `head_choices`: `route.head_choices` (§11.5).
   - `consumer_models`: `route.consumer_models` (§11.6).
   - `media_choices`: `route.media_choices` (§11.7).
@@ -458,7 +460,7 @@ Placement no longer reads these, but `route.account_for`, a runner's
   - `report_outcomes`: additional report outcomes and their effects (§8).
   - `report_usage_run_id`: run-attributed report usage (§8).
   - `route_fact_stream`: the whole-router route fact bus reader (§8.1).
-- [pinned] Each of the nine optional op groups is declared exactly when its op is
+- [pinned] Each optional op group is declared exactly when its op is
   in `ops` (`capabilities::OP_GROUPS`). `describe::check_describe` refuses
   either mismatch as `DescribeProblem::OpGroupMismatch {group}`. The five
   `REQUIRED_OPS` are unchanged; a 0.6.0 describe answer still passes. A caller

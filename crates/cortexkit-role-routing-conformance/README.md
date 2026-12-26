@@ -136,6 +136,8 @@ preserving existing adapters.
     not applicable and names the missing hook. Empty fixture `route_keys` seed
     no routes before the first explicit snapshot. The checks vary missing and
     empty harnesses, exceptions, and login requirements across snapshots.
+    `head_choices_absent_program` also varies `absent`, so an adapter that decodes
+    the member itself needs `cortexkit-role-llm-runner` 0.10.82.
   - `runner_gateway_credential` uses the same hook. A runner serves the gateway
     provider id, whose catalog rows are borrowed through its vault credential's
     `serves`. The check exercises selection, account admission and unresolved
@@ -278,9 +280,10 @@ groups have no undeclared-op refusal case.
 | `select_panel` | `panel_full`, `panel_shortfall`, `panel_family_and_route_unique`, `panel_temperatures_by_slot`, `panel_same_seed`, `panel_replacement_preserves_slot`, `panel_foreign_replacement_unknown`, `panel_replacement_invalid_slot` | none |
 | `budget_quote` | `budget_quote_matches_helper`, `budget_quote_foreign_unknown` | none |
 | `explain` | `explain_matches_selection`, `explain_foreign_unknown` | none |
+| `account_release` | `account_release_unknown`, `account_release_unstarted`, `account_release_started`, `account_release_twice` | none |
 | `account_status` | `account_status_blocked_limited`, `account_status_unknown` | none |
 | `pool_block` | `pool_block_empty_roster_no_proof`, `pool_block_invalid_params_refused`, `pool_block_unbound_callers_refused` | none |
-| `head_choices` | `head_choices_valid`, `head_choices_runner_routes`, `head_choices_non_starting_empty`, `head_choices_billing_valid` | none |
+| `head_choices` | `head_choices_valid`, `head_choices_runner_routes`, `head_choices_non_starting_empty`, `head_choices_billing_valid`, `head_choices_absent_program` | none |
 | `consumer_models` | `consumer_models_valid`, `consumer_models_unknown_consumer` | none |
 | `report_usage_run_id` | `report_usage_run_id_repeat_accepted`, `report_usage_run_id_overlong_refused` | none |
 | `select_pin_slot` | `pin_slot_configured_pinned`, `pin_slot_unknown_unavailable` | `undeclared_pin_slot_refused` |
