@@ -139,7 +139,9 @@ impl PostgresStore {
     /// registers an independent chain per domain.
     ///
     /// A chain with a version above `i32::MAX` is refused with
-    /// [`StoreError::Migration`] before any statement runs.
+    /// [`StoreError::Migration`] before any statement runs. So is a namespace
+    /// that already has such a version recorded as a negative number, as versions
+    /// before 0.2.1 did: which migrations it still needs can't be told.
     pub fn migrate(
         &self,
         namespace: &str,
@@ -272,13 +274,24 @@ fn run_migrations(
     check_versions(namespace, migrations)?;
     // The schema-version table is bootstrapped race-safely in ensure_infra_tables
     // at open, so migrate() does not (re-)create it here.
-    let current: i32 = client
+    let recorded = client
         .query_one(
-            "SELECT COALESCE(MAX(version), 0) FROM cortexkit_schema_version WHERE namespace = $1",
+            "SELECT COALESCE(MAX(version), 0), COALESCE(MIN(version), 0) \
+             FROM cortexkit_schema_version WHERE namespace = $1",
             &[&namespace],
         )
-        .map_err(|e| StoreError::Migration(e.to_string()))?
-        .get(0);
+        .map_err(|e| StoreError::Migration(e.to_string()))?;
+    let (current, lowest): (i32, i32) = (recorded.get(0), recorded.get(1));
+    // Older versions of this crate recorded a version above `i32::MAX` as a
+    // negative number. The maximum alone would hide that this migration ran.
+    if lowest < 0 {
+        return Err(StoreError::Migration(format!(
+            "namespace '{namespace}' has version {lowest} recorded, which stands for migration {}: \
+             the largest supported version is {}",
+            lowest as u32,
+            i32::MAX
+        )));
+    }
     let current = current as u32;
 
     let mut ordered: Vec<&Migration> = migrations.iter().collect();
@@ -486,6 +499,58 @@ mod tests {
             })
             .expect("count");
         assert_eq!(recorded, 0);
+    }
+
+    /// An older version of this crate recorded migration 2200000000 as a negative
+    /// number. The next run refuses that store before it applies anything,
+    /// whether or not the namespace also has ordinary versions.
+    #[test]
+    fn a_recorded_version_that_wrapped_is_refused() {
+        let Some(dsn) = test_dsn() else {
+            return;
+        };
+        let ns = unique_ns("wrapped");
+        let store = open_postgres(&descriptor(&dsn, &ns)).expect("open");
+        let wrapped = 2_200_000_000_u32 as i32;
+        for recorded in [vec![wrapped], vec![1, wrapped]] {
+            let ns = format!("{ns}_{}", recorded.len());
+            store
+                .with_client(|c| {
+                    for version in &recorded {
+                        c.execute(
+                            "INSERT INTO cortexkit_schema_version VALUES ($1, $2, 0)",
+                            &[&ns, version],
+                        )?;
+                    }
+                    Ok(())
+                })
+                .expect("record as an older version did");
+            let chain = [
+                M1[0],
+                Migration {
+                    version: 2,
+                    statements: "SELECT 1",
+                },
+            ];
+            match store.migrate(&ns, &chain) {
+                Err(StoreError::Migration(message)) => {
+                    assert!(message.contains(&ns), "{message}");
+                    assert!(message.contains("-2094967296"), "{message}");
+                    assert!(message.contains("migration 2200000000"), "{message}");
+                }
+                other => panic!("{recorded:?}: expected a migration error, got {other:?}"),
+            }
+            let count: i64 = store
+                .with_client(|c| {
+                    Ok(c.query_one(
+                        "SELECT COUNT(*) FROM cortexkit_schema_version WHERE namespace = $1",
+                        &[&ns],
+                    )?
+                    .get(0))
+                })
+                .expect("count");
+            assert_eq!(count, recorded.len() as i64, "a migration was applied");
+        }
     }
 
     #[test]
