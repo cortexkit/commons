@@ -252,27 +252,27 @@ pub struct Payload {
 /// never a page cap: the same message must always give the same refs.
 pub fn describe(inline: &Value, payloads: &[Payload], budget: usize) -> Result<Value, String> {
     let mut answer = inline.clone();
-    let mut size = serde_json::to_vec(&answer).expect("JSON").len();
     let mut optional = Vec::new();
     for (index, payload) in payloads.iter().enumerate() {
         if payload.required || payload.reference.byte_size() > PART_INLINE_MAX as u64 {
-            let (old_size, new_size) = replace(&mut answer, payload)?;
-            size = size - old_size + new_size;
+            replace(&mut answer, payload)?;
         } else {
             optional.push(index);
         }
     }
+    let mut size = encoded_len(&answer);
     optional.sort_by_key(|i| std::cmp::Reverse(payloads[*i].reference.byte_size()));
     for index in optional {
         if size <= budget {
             break;
         }
-        let (old_size, new_size) = replace(&mut answer, &payloads[index])?;
-        size = size - old_size + new_size;
+        // Compact JSON embeds each value unchanged, so only the replaced
+        // value's encoded length changes.
+        let replaced = replace(&mut answer, &payloads[index])?;
+        size = size - encoded_len(&replaced) + encoded_len(&payloads[index].reference);
     }
-    let final_size = serde_json::to_vec(&answer).expect("JSON").len();
-    debug_assert_eq!(size, final_size);
-    if final_size > budget {
+    debug_assert_eq!(size, encoded_len(&answer));
+    if size > budget {
         return Err("non-payload structure exceeds descriptor message budget".into());
     }
     Ok(answer)
@@ -292,17 +292,34 @@ pub fn media_refs(inline: &Value, payloads: &[Payload]) -> Result<Value, String>
     Ok(answer)
 }
 
-/// Compact JSON embeds each value unchanged, so only the replaced value's
-/// encoded length changes; surrounding keys and delimiters stay the same.
-fn replace(answer: &mut Value, payload: &Payload) -> Result<(usize, usize), String> {
+/// Put the payload's reference in its place and return what stood there.
+fn replace(answer: &mut Value, payload: &Payload) -> Result<Value, String> {
     let target = answer
         .pointer_mut(&payload.pointer)
         .ok_or_else(|| format!("unknown payload pointer {}", payload.pointer))?;
-    let old_size = serde_json::to_vec(target).expect("JSON").len();
     let replacement = serde_json::to_value(&payload.reference).expect("serializes");
-    let new_size = serde_json::to_vec(&replacement).expect("JSON").len();
-    *target = replacement;
-    Ok((old_size, new_size))
+    Ok(std::mem::replace(target, replacement))
+}
+
+/// The length of `value` as compact JSON.
+fn encoded_len(value: &impl Serialize) -> usize {
+    let mut count = ByteCount(0);
+    serde_json::to_writer(&mut count, value).expect("JSON");
+    count.0
+}
+
+/// Counts the bytes written to it and keeps none.
+struct ByteCount(usize);
+
+impl std::io::Write for ByteCount {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        self.0 += bytes.len();
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
 }
 
 impl super::ReadMessage {
@@ -679,6 +696,37 @@ mod tests {
         let budget = serde_json::to_vec(&expected).unwrap().len();
         assert!(serde_json::to_vec(&inline).unwrap().len() > budget);
         assert_eq!(describe(&inline, &[payload], budget).unwrap(), expected);
+    }
+
+    #[test]
+    fn an_optional_payload_is_described_only_past_the_exact_budget() {
+        let text = "é\"\n".repeat(100);
+        let inline = json!({"content":[
+            {"type":"image","data":"AQID"},
+            {"type":"text","text":text}
+        ]});
+        let payloads = [
+            Payload {
+                pointer: "/content/0".into(),
+                reference: Reference::media(None, "image", "image/png", &[1, 2, 3], None),
+                required: true,
+            },
+            Payload {
+                pointer: "/content/1".into(),
+                reference: Reference::text(None, &text),
+                required: false,
+            },
+        ];
+        let mut media_only = inline.clone();
+        media_only["content"][0] = serde_json::to_value(&payloads[0].reference).unwrap();
+        let size = serde_json::to_vec(&media_only).unwrap().len();
+        assert_eq!(describe(&inline, &payloads, size).unwrap(), media_only);
+        // One byte less, and the text is described too. A reference repeats a
+        // short text whole, so that can't bring the message under the budget.
+        assert_eq!(
+            describe(&inline, &payloads, size - 1).unwrap_err(),
+            "non-payload structure exceeds descriptor message budget"
+        );
     }
 
     #[test]

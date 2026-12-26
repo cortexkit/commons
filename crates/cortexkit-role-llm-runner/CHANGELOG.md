@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- `read::descriptors::describe` and `media_refs` no longer encode a message to
+  measure it, and `SubscribeEvent::live_event` no longer copies the stored
+  event. Results don't change.
+
 ## 0.10.80
 
 - Two new final codes, for a refused `session.send` and for the run error of a send that was
