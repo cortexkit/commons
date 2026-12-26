@@ -20,6 +20,9 @@
   `account_release_unstarted`, `account_release_started` and `account_release_twice`. A router that
   also declares `account_head_turn` is checked for who gets the freed place, through the existing
   hook `configure_account_concurrency`.
+- For routers that declare `pool_block_runner`: the new check `pool_block_runner_no_proof`, and
+  `pool_block_unbound_callers_refused` expects a runner to be refused only without the group. A
+  runner on a project's binding is always refused.
 
 ## 0.12.15
 

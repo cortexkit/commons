@@ -41,6 +41,13 @@
   0.3.4 has the type and the check. **Nobody has to go first:** a router without the group ignores
   the list and ranks as before. Only routers before 0.7.9 refuse a slot with any member besides
   `engines`.
+- `route.pool_block` can answer a runner, too, with the new group `pool_block_runner`
+  (`capabilities::POOL_BLOCK_RUNNER`, `RoleDescribe::serves_pool_block_runner`). A runner asks
+  before it writes a message into a chat's history, and can say when the quota opens again: a
+  blocked answer to a runner may carry the reset and its window (`PoolBlockAnswer::reset`,
+  `PoolBlockAnswer::blocked_until`). **Routers first**, then runners, and only where the group is
+  declared. **For routers:** never send the reset to Agent Coordination, whose reader refuses
+  unknown members.
 - New operation `route.account_release`, group `account_release` (module `account_release`): a
   runner whose run ends without having started has the router withdraw its spending card, free its
   place and give its budget hold back. **Routers first**, as with every operation; runners call it

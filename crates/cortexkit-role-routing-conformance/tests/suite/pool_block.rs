@@ -3,6 +3,7 @@ use super::*;
 const EMPTY: &str = "pool_block_empty_roster_no_proof";
 const PARAMS: &str = "pool_block_invalid_params_refused";
 const CALLER: &str = "pool_block_unbound_callers_refused";
+const RUNNER: &str = "pool_block_runner_no_proof";
 
 #[tokio::test]
 async fn pool_block_cases_pass_and_gate_on_capability() {
@@ -12,7 +13,7 @@ async fn pool_block_cases_pass_and_gate_on_capability() {
     ] {
         let report = run_suite(&subject).await;
         assert_eq!(report.verdict, SuiteVerdict::Passed, "{}", report.render());
-        for name in [EMPTY, PARAMS, CALLER] {
+        for name in [EMPTY, PARAMS, CALLER, RUNNER] {
             match report.outcome(name) {
                 Some(CheckOutcome::Passed) if declared => {}
                 Some(CheckOutcome::NotApplicable { reason }) if !declared => {
@@ -59,20 +60,28 @@ async fn pool_block_faulty_routers_fail_by_check_name() {
             CALLER,
             "project-bound coordination was answered",
         ),
+        ("pool_block_refuse_runner", RUNNER, "was not answered"),
+        (
+            "pool_block_ignore_runner_scope",
+            CALLER,
+            "project-bound runner was answered",
+        ),
         (
             "pool_block_trust_scope_owner",
             CALLER,
             "delegated scope owner was answered",
         ),
     ] {
-        breaks(
-            Defects {
-                extension: Some(fault),
-                ..Defects::default()
-            },
-            check,
-            reason,
-        )
-        .await;
+        let defects = Defects {
+            extension: Some(fault),
+            ..Defects::default()
+        };
+        // The fake gives a runner the same wrong answer.
+        let reds: &[&str] = if check == EMPTY {
+            &[EMPTY, RUNNER]
+        } else {
+            &[check]
+        };
+        breaks_all(defects, reds, reason).await;
     }
 }

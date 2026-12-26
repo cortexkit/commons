@@ -3,7 +3,9 @@ use cortexkit_role_routing_conformance::fixture;
 use cortexkit_role_routing_conformance::wire::{
     account_release::{parse_account_release_request, AccountReleaseAnswer},
     budget::{self, BudgetSeat},
-    capabilities::{ACCOUNT_RELEASE, MEDIA_CHOICES, OBSERVE_MODEL_RETIRED, POOL_BLOCK},
+    capabilities::{
+        ACCOUNT_RELEASE, MEDIA_CHOICES, OBSERVE_MODEL_RETIRED, POOL_BLOCK, POOL_BLOCK_RUNNER,
+    },
     head_choices::EmptyReason,
     media_choices::parse_media_choices_request,
     observe::parse_account_observe_request_serving,
@@ -35,6 +37,7 @@ pub(super) const GROUPS: &[&str] = &[
     "consumer_models",
     MEDIA_CHOICES,
     POOL_BLOCK,
+    POOL_BLOCK_RUNNER,
     ACCOUNT_RELEASE,
 ];
 pub(super) const OPS: &[&str] = &[
@@ -57,6 +60,7 @@ impl FakeRoute {
     pub(super) fn pool_block(&self, params: &Value) -> Result<&'static str, Refusal> {
         const OWNER: &str = "reserved:prefrontal";
         let is_owner = self.principal() == OWNER;
+        let is_runner = self.principal() == fixture::RUNNER_ONE;
         let unscoped = self.stamp.scope.is_none() && self.stamp.project_id.is_none();
         let delegated = !is_owner
             && self
@@ -65,6 +69,8 @@ impl FakeRoute {
                 .as_ref()
                 .is_some_and(|scope| scope.owner == OWNER);
         if !(is_owner && unscoped
+            || is_runner && unscoped && !self.fault("pool_block_refuse_runner")
+            || self.fault("pool_block_ignore_runner_scope") && is_runner
             || self.fault("pool_block_accept_consumer") && self.principal() == fixture::CONSUMER
             || self.fault("pool_block_ignore_scope") && is_owner
             || self.fault("pool_block_trust_scope_owner") && delegated)

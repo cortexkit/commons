@@ -438,6 +438,9 @@ Placement no longer reads these, but `route.account_for`, a runner's
   - `explain`: `route.explain` (§11.3).
   - `account_status`: `route.account_status` (§11.4).
   - `account_release`: `route.account_release` (§9.2.1).
+  - `pool_block_runner`: `route.pool_block` also answers a verified, enrolled
+    runner (§11.4.1). Needs `pool_block`. A router without the group refuses a
+    runner with `account_not_authorized`.
   - `head_choices`: `route.head_choices` (§11.5).
   - `consumer_models`: `route.consumer_models` (§11.6).
   - `media_choices`: `route.media_choices` (§11.7).
@@ -2430,8 +2433,9 @@ Replacement params and answer:
 
 ### 11.4.1 `route.pool_block` — group `pool_block`
 
-- [pinned] Only Agent Coordination (`reserved:prefrontal` with its own claim
-  on an unscoped routing binding) may ask. Refuse scoped, helper and relay
+- [pinned] Agent Coordination (`reserved:prefrontal` with its own claim
+  on an unscoped routing binding) may ask, and with the group
+  `pool_block_runner` a runner, as below. Refuse scoped, helper and relay
   callers. Use the bound principal, never a request-supplied
   caller. Refuse unauthorized callers with `account_not_authorized`.
   The strict params object contains exactly two nonblank strings, `provider`
@@ -2455,6 +2459,23 @@ Replacement params and answer:
   Check discovery before calling. While waiting, recheck silently on failure;
   never use a chat turn to check quota. Normal admission and holds still apply.
 
+- [pinned] `pool_block.runner`: (added in 0.10.12) a router that declares
+  `pool_block_runner` beside `pool_block` also answers a runner: a currently
+  verified, enrolled `llm-runner` on its own unscoped binding, under its own
+  claim. So a runner can ask before it puts a message into a chat's history.
+  The request, the proof and every refusal above stay the same. The answer is
+  no admission: the runner still handles a refusal when it sends.
+- [pinned] `pool_block.reset`: (added in 0.10.12) only in an answer to a runner,
+  and only with `blocked: true`, the result may also carry `resets_at_ms`, the
+  provider's reset in Unix ms, with `limit_window` (`five_hour` or `seven_day`).
+  Both are present or both are absent. For each path take the latest reset of the
+  windows that are proved to block it, then the earliest of all paths, and the
+  window that this time belongs to. Leave both out when the time isn't known or
+  has passed. They are for showing to a person: only `retry_after_secs` says when
+  to ask again. `limit_window` is open: a reader that doesn't know the word shows
+  the time without it. Agent Coordination always gets the answer without them,
+  because its reader may be older and refuses unknown members.
+
 Example request and alternative responses:
 
 ```json
@@ -2463,6 +2484,12 @@ Example request and alternative responses:
 
 ```json
 {"result":{"blocked":true,"retry_after_secs":900}}
+```
+
+To a runner:
+
+```json
+{"result":{"blocked":true,"limit_window":"five_hour","resets_at_ms":1790000003000,"retry_after_secs":900}}
 ```
 
 ```json

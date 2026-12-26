@@ -34,8 +34,31 @@ impl PoolBlockRequest {
 #[non_exhaustive]
 pub struct PoolBlockAnswer {
     blocked: bool,
+    #[serde(flatten, skip_serializing_if = "Option::is_none")]
+    reset: Option<PoolBlockReset>,
     #[serde(skip_serializing_if = "Option::is_none")]
     retry_after_secs: Option<NonZeroU64>,
+}
+
+/// When the first blocked path opens again, as the provider says it. For showing to
+/// a person: only [`PoolBlockAnswer::retry_after_secs`] says when to ask again.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[non_exhaustive]
+pub struct PoolBlockReset {
+    /// `five_hour` or `seven_day`. More words can follow, so show the time alone for
+    /// one that you don't know.
+    pub limit_window: String,
+    /// Unix ms.
+    pub resets_at_ms: u64,
+}
+
+impl PoolBlockReset {
+    pub fn new(limit_window: impl Into<String>, resets_at_ms: u64) -> Self {
+        Self {
+            limit_window: limit_window.into(),
+            resets_at_ms,
+        }
+    }
 }
 
 impl PoolBlockAnswer {
@@ -44,7 +67,17 @@ impl PoolBlockAnswer {
     pub fn blocked(retry_after_secs: Option<NonZeroU64>) -> Self {
         Self {
             blocked: true,
+            reset: None,
             retry_after_secs,
+        }
+    }
+
+    /// [`Self::blocked`] with the reset, for a runner. Never send it to Agent
+    /// Coordination, whose reader may refuse the answer.
+    pub fn blocked_until(reset: PoolBlockReset, retry_after_secs: Option<NonZeroU64>) -> Self {
+        Self {
+            reset: Some(reset),
+            ..Self::blocked(retry_after_secs)
         }
     }
 
@@ -52,6 +85,7 @@ impl PoolBlockAnswer {
     pub fn no_proof() -> Self {
         Self {
             blocked: false,
+            reset: None,
             retry_after_secs: None,
         }
     }
@@ -62,6 +96,11 @@ impl PoolBlockAnswer {
 
     pub fn retry_after_secs(&self) -> Option<NonZeroU64> {
         self.retry_after_secs
+    }
+
+    /// Only an answer to a runner has it.
+    pub fn reset(&self) -> Option<&PoolBlockReset> {
+        self.reset.as_ref()
     }
 }
 
@@ -117,6 +156,7 @@ pub fn read_pool_block_reply(bytes: &[u8]) -> Result<PoolBlockAnswer, ReplyShape
     })?;
     let blocked = fields.remove("blocked");
     let retry = fields.remove("retry_after_secs");
+    let reset = read_reset(fields.remove("limit_window"), fields.remove("resets_at_ms"))?;
     if let Some((field, _)) = fields.into_iter().next() {
         return Err(ReplyShapeError::BadAnswer(format!(
             "unknown result member {field:?}"
@@ -130,8 +170,14 @@ pub fn read_pool_block_reply(bytes: &[u8]) -> Result<PoolBlockAnswer, ReplyShape
                 .map_err(|_| {
                     ReplyShapeError::BadAnswer("retry_after_secs must be a positive integer".into())
                 })?;
-            Ok(PoolBlockAnswer::blocked(retry))
+            Ok(PoolBlockAnswer {
+                reset,
+                ..PoolBlockAnswer::blocked(retry)
+            })
         }
+        (Some("false"), _) if reset.is_some() => Err(ReplyShapeError::BadAnswer(
+            "a reset is only allowed when blocked is true".into(),
+        )),
         (Some("false"), None) => Ok(PoolBlockAnswer::no_proof()),
         (Some("false"), Some(_)) => Err(ReplyShapeError::BadAnswer(
             "retry_after_secs is only allowed when blocked is true".into(),
@@ -140,6 +186,25 @@ pub fn read_pool_block_reply(bytes: &[u8]) -> Result<PoolBlockAnswer, ReplyShape
             "blocked must be a boolean".into(),
         )),
     }
+}
+
+fn read_reset(
+    limit_window: Option<&RawValue>,
+    resets_at_ms: Option<&RawValue>,
+) -> Result<Option<PoolBlockReset>, ReplyShapeError> {
+    let bad = |what: &str| ReplyShapeError::BadAnswer(what.into());
+    let (window, at) = match (limit_window, resets_at_ms) {
+        (None, None) => return Ok(None),
+        (Some(window), Some(at)) => (window, at),
+        _ => return Err(bad("limit_window and resets_at_ms belong together")),
+    };
+    let window = serde_json::from_str::<String>(window.get())
+        .ok()
+        .filter(|window| !window.trim().is_empty())
+        .ok_or_else(|| bad("limit_window must be a nonblank string"))?;
+    let at = serde_json::from_str::<u64>(at.get())
+        .map_err(|_| bad("resets_at_ms must be a time in Unix milliseconds"))?;
+    Ok(Some(PoolBlockReset::new(window, at)))
 }
 
 enum ObjectError {
@@ -264,6 +329,41 @@ mod tests {
                 PoolBlockAnswer::no_proof()
             };
             assert_eq!(wire::reply_body(&built).unwrap(), body.as_bytes());
+        }
+    }
+
+    #[test]
+    fn pool_block_replies_to_a_runner_can_say_when_the_quota_opens_again() {
+        let retry = NonZeroU64::new(900);
+        for (body, reset, retry) in [
+            (
+                r#"{"result":{"blocked":true,"limit_window":"five_hour","resets_at_ms":1790000003000,"retry_after_secs":900}}"#,
+                PoolBlockReset::new("five_hour", 1_790_000_003_000),
+                retry,
+            ),
+            // A word from a later version is kept.
+            (
+                r#"{"result":{"blocked":true,"limit_window":"monthly","resets_at_ms":1790000003000}}"#,
+                PoolBlockReset::new("monthly", 1_790_000_003_000),
+                None,
+            ),
+        ] {
+            let answer = read_pool_block_reply(body.as_bytes()).unwrap();
+            assert_eq!(answer.reset(), Some(&reset));
+            let built = PoolBlockAnswer::blocked_until(reset, retry);
+            assert_eq!(answer, built);
+            assert_eq!(wire::reply_body(&built).unwrap(), body.as_bytes());
+        }
+        for result in [
+            r#""blocked":true,"limit_window":"five_hour""#,
+            r#""blocked":true,"resets_at_ms":1790000003000"#,
+            r#""blocked":true,"limit_window":null,"resets_at_ms":null"#,
+            r#""blocked":true,"limit_window":" ","resets_at_ms":1790000003000"#,
+            r#""blocked":true,"limit_window":"five_hour","resets_at_ms":-1"#,
+            r#""blocked":false,"limit_window":"five_hour","resets_at_ms":1790000003000"#,
+        ] {
+            let body = format!(r#"{{"result":{{{result}}}}}"#);
+            assert!(read_pool_block_reply(body.as_bytes()).is_err(), "{body}");
         }
     }
 

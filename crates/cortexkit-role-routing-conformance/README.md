@@ -292,6 +292,7 @@ groups have no undeclared-op refusal case.
 | `account_release` | `account_release_unknown`, `account_release_unstarted`, `account_release_started`, `account_release_twice` | none |
 | `account_status` | `account_status_blocked_limited`, `account_status_unknown` | none |
 | `pool_block` | `pool_block_empty_roster_no_proof`, `pool_block_invalid_params_refused`, `pool_block_unbound_callers_refused` | none |
+| `pool_block_runner` | `pool_block_runner_no_proof` | none |
 | `head_choices` | `head_choices_valid`, `head_choices_runner_routes`, `head_choices_non_starting_empty`, `head_choices_billing_valid`, `head_choices_absent_program` | none |
 | `consumer_models` | `consumer_models_valid`, `consumer_models_unknown_consumer` | none |
 | `report_usage_run_id` | `report_usage_run_id_repeat_accepted`, `report_usage_run_id_overlong_refused` | none |
