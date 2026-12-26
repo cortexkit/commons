@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.4
+
+- `refused_submit_not_remembered` also asks for a transient refusal when routing answers
+  `routing_not_ready` or `catalog_withdrawn`. Uses `cortexkit-role-media` 0.3.3.
+
 ## 0.3.3
 
 - Uses `cortexkit-role-media` 0.3.2. The cases are the same.

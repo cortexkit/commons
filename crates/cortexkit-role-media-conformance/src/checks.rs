@@ -958,6 +958,26 @@ async fn run<S: MediaSubject>(s: &S, r: &RecordingRoutingPeer, name: &str) -> Re
             )
         }
         "refused_submit_not_remembered" => {
+            // Routing answers these two while it starts or its model list is replaced. Both
+            // pass by themselves, and routing names no time for them.
+            for code in ["routing_not_ready", "catalog_withdrawn"] {
+                r.refuse_next(json!({"code":code, "message":"fixture wait", "detail":{}}));
+                let refused = refusal(
+                    s,
+                    "alice",
+                    "media.submit",
+                    request("refused", "transcribe"),
+                    "routing_refused",
+                    None,
+                )
+                .await?;
+                require(
+                    refused["detail"]["routing_code"] == code
+                        && refused["detail"]["class"] == "transient"
+                        && refused["detail"].get("retry_after_ms").is_none(),
+                    "a routing that isn't ready yet reads as a final refusal",
+                )?;
+            }
             r.refuse_next(json!({"code":"account_hold", "message":"fixture hold", "detail":{"until_ms":1000}}));
             let first = refusal(
                 s,

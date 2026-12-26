@@ -355,9 +355,11 @@ bias packs and realtime calls. Bounds in characters count Unicode scalar values.
   refused stream open may reopen with a new admission. Later job
   admission refusal ends the job without an attempt record.
 - [pinned] `media.admission.refusal`: Account refusals become routing_refused
-  with detail.routing_code. Only account_hold, account_pool_exhausted and
-  account_selection_unavailable are transient. Retry delay is until_ms or
-  reset_at_ms less now when supplied. Unknown decision requires reselection;
+  with detail.routing_code. Only account_hold, account_pool_exhausted,
+  account_selection_unavailable, routing_not_ready and catalog_withdrawn are
+  transient. Retry delay is until_ms or reset_at_ms less now when supplied;
+  routing names no time for the last two, so an app asks again on its own
+  backoff. Unknown decision requires reselection;
   refused initial submits may reuse the client id. A renewal that routing answers
   with another account or credential has no routing_code; its routing_refused is
   transient. A decision serves one job, stream or call and is reported once by the
