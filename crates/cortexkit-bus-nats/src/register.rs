@@ -1,4 +1,4 @@
-use std::collections::{HashMap, VecDeque};
+use std::collections::HashMap;
 use std::time::Duration;
 
 use async_nats::jetstream::kv::{self, DeleteError, DeleteErrorKind, Operation};
@@ -76,7 +76,6 @@ impl NatsRegister {
 pub struct NatsRegisterWatch {
     deliveries: KvDeliveries,
     first: Option<WatchEvent>,
-    buffered: VecDeque<RegisterUpdate>,
     has_snapshot: bool,
 }
 
@@ -192,25 +191,18 @@ impl Register for NatsRegister {
         let mut changes: Vec<_> = latest.into_values().collect();
         changes.sort_unstable_by_key(|entry| entry.revision);
 
-        let mut snapshot = Vec::new();
-        let mut buffered = VecDeque::new();
-        let mut revision = 0;
-        for entry in changes {
-            revision = revision.max(entry.revision);
-            match entry.operation {
-                Operation::Put => snapshot.push(RegisterEntry {
-                    key: entry.key,
-                    value: entry.value.to_vec(),
-                    revision: Revision(entry.revision),
-                }),
-                Operation::Delete | Operation::Purge => {
-                    buffered.push_back(RegisterUpdate::Delete(Tombstone {
-                        key: entry.key,
-                        revision: Revision(entry.revision),
-                    }));
-                }
-            }
-        }
+        // A key whose last change is a delete is absent from the snapshot. Its
+        // delete marker isn't an update, because it is older than the snapshot.
+        let revision = changes.last().map_or(0, |entry| entry.revision);
+        let snapshot = changes
+            .into_iter()
+            .filter(|entry| entry.operation == Operation::Put)
+            .map(|entry| RegisterEntry {
+                key: entry.key,
+                value: entry.value.to_vec(),
+                revision: Revision(entry.revision),
+            })
+            .collect();
 
         Ok(NatsRegisterWatch {
             deliveries: watch,
@@ -218,7 +210,6 @@ impl Register for NatsRegister {
                 entries: snapshot,
                 revision: Revision(revision),
             }),
-            buffered,
             has_snapshot: false,
         })
     }
@@ -231,9 +222,6 @@ impl NatsRegisterWatch {
         if let Some(first) = self.first.take() {
             self.has_snapshot = true;
             return Ok(NatsRegisterWatchChange::Event(first));
-        }
-        if let Some(update) = self.buffered.pop_front() {
-            return Ok(NatsRegisterWatchChange::Event(WatchEvent::Update(update)));
         }
         let entry = loop {
             match self.deliveries.next().await? {

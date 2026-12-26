@@ -13,6 +13,8 @@
   in it.
 - A key that is written while the snapshot is read appears in it once, with its
   last revision.
+- A watch no longer delivers the deletes from before its snapshot as updates. The
+  key is missing from the snapshot, and that says the same.
 - `NatsRegister::delete` always returns the revision of its own delete marker,
   even if another writer puts a new value at once, and no longer reads the key's
   history.
