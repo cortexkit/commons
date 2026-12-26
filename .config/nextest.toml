@@ -7,3 +7,9 @@ test-threads = 8
 # Without this, a test that never ends holds its job until the job's own limit, and nobody
 # learns which one it was.
 slow-timeout = { period = "60s", terminate-after = 10 }
+
+# Compares how long two sizes of the same work take. Beside other tests, the longer one gets
+# interrupted more often, and the comparison says nothing.
+[[profile.ci.overrides]]
+filter = 'test(a_thousand_records_do_not_cost_the_square_of_their_number)'
+threads-required = "num-test-threads"
