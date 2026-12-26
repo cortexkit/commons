@@ -3,7 +3,7 @@
 use async_trait::async_trait;
 use cortexkit_role_media::{
     bias::MediaPrivacy,
-    describe::{Engine, Kind},
+    describe::{Engine, Kind, PreferredEngine},
 };
 use serde_json::Value;
 
@@ -318,6 +318,20 @@ pub trait MediaSubject: Send + Sync {
     }
     async fn engine_declaration(&self) -> SubjectResult<Vec<Engine>> {
         Err(SubjectError::unsupported("engine_declaration"))
+    }
+    /// Make exactly these engines, best first, the ones that should come before online
+    /// ones: they are installed, fast enough, and the person hasn't chosen otherwise.
+    /// Describe and the declaration must show them before this returns. An empty list
+    /// takes all of them out. Every entry names an installed engine with `local: true`.
+    ///
+    /// The default says that the provider lists none, which makes the case inapplicable.
+    async fn configure_preferred(&self, _preferred: Vec<PreferredEngine>) -> SubjectResult<()> {
+        Err(SubjectError::unsupported("configure_preferred"))
+    }
+    /// The `preferred` list of the declaration that the provider publishes, in its order;
+    /// empty when the member is absent. Read it from the declaration, not from describe.
+    async fn preferred_declaration(&self) -> SubjectResult<Vec<PreferredEngine>> {
+        Err(SubjectError::unsupported("preferred_declaration"))
     }
     async fn configure_peers(
         &self,

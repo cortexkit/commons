@@ -39,6 +39,13 @@ pub fn trim_bias(term_costs: &[u64], prompt_cost: Option<u64>, max: u64) -> Bias
     )
 }
 
+/// What a provider reports for bias on an engine of this computer that has no
+/// `bias_limit`: nothing reached the engine. [`trim_bias`] with a limit of 0 isn't the
+/// same, because it keeps terms and a prompt that cost nothing.
+pub fn drop_bias(bias: &Bias) -> BiasApplied {
+    BiasApplied::new(0, bias.terms.len(), false)
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
 #[non_exhaustive]

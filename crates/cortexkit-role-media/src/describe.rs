@@ -40,7 +40,25 @@ wire_struct!(Engine {
     bias_limit: BiasLimit => with_bias_limit,
 });
 
+wire_struct!(
+    /// One entry of [`Describe::preferred`]: an engine on this computer that should take a
+    /// job of its kind before an online one. It names the engine by the three members that
+    /// identify it in `engines`, and never stands inside an engine.
+    PreferredEngine {
+        kind: Kind,
+        provider: String,
+        model: String
+    }
+);
+
 impl Engine {
+    /// Whether a job or stream for this engine may carry `bias`. An engine on this
+    /// computer without a limit takes it and drops all of it ([`crate::bias::drop_bias`]),
+    /// so that a person who has bias terms can still use that engine.
+    pub fn accepts_bias(&self) -> bool {
+        self.local || self.bias_limit.is_some()
+    }
+
     /// An omitted ratio imposes no requirement. A stated ratio needs an exact list entry.
     pub fn matches_aspect_ratio(&self, requested: Option<&str>) -> bool {
         requested.is_none_or(|ratio| {
@@ -60,6 +78,7 @@ wire_struct!(Describe { groups: Vec<Group>, engines: Vec<Engine> } optional {
     jobs_survive_restart: bool => with_jobs_survive_restart,
     token_max_ttl_ms: u64 => with_token_max_ttl_ms,
     call_silence_timeout_s: u64 => with_call_silence_timeout_s,
+    preferred: Vec<PreferredEngine> => with_preferred,
 });
 
 pub fn check_describe(describe: &Describe) -> CheckResult {
@@ -133,6 +152,7 @@ pub fn check_describe_value(value: &serde_json::Value) -> CheckResult {
     {
         return Err(CheckError::new("aspect_ratios_invalid"));
     }
+    check_preferred_shape(value.get("preferred"))?;
     let describe: Describe =
         serde_json::from_value(value.clone()).map_err(|_| CheckError::new("invalid_params"))?;
     let mut keys = BTreeSet::new();
@@ -177,6 +197,36 @@ pub fn check_describe_value(value: &serde_json::Value) -> CheckResult {
         }
         if engine.kind == Kind::Realtime && engine.local {
             return Err(CheckError::new("local_realtime_engine"));
+        }
+    }
+    let mut listed = BTreeSet::new();
+    for (index, entry) in describe.preferred.iter().flatten().enumerate() {
+        let key = (&entry.kind, &entry.provider, &entry.model);
+        let names_local_engine = describe
+            .engines
+            .iter()
+            .any(|engine| engine.local && (&engine.kind, &engine.provider, &engine.model) == key);
+        if !names_local_engine || !listed.insert(key) {
+            return Err(preferred_invalid(format!("preferred[{index}]")));
+        }
+    }
+    Ok(())
+}
+
+fn preferred_invalid(field: String) -> CheckError {
+    CheckError::new("preferred_invalid").with_field(field)
+}
+
+/// Checked before decoding, so that a wrong JSON type names the list and not the whole
+/// message.
+fn check_preferred_shape(value: Option<&serde_json::Value>) -> CheckResult {
+    let Some(value) = value else { return Ok(()) };
+    let entries = value
+        .as_array()
+        .ok_or_else(|| preferred_invalid("preferred".into()))?;
+    for (index, entry) in entries.iter().enumerate() {
+        if serde_json::from_value::<PreferredEngine>(entry.clone()).is_err() {
+            return Err(preferred_invalid(format!("preferred[{index}]")));
         }
     }
     Ok(())

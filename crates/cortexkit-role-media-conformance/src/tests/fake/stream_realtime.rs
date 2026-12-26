@@ -385,6 +385,17 @@ impl State {
         req: &Value,
         stream: bool,
     ) -> SubjectResult<Lease> {
+        // Nobody bills an engine on this computer, so routing is never asked.
+        if stream && self.local_stream() {
+            return Ok(Lease {
+                key: String::new(),
+                admission: String::new(),
+                pin: Value::Null,
+                account: Value::Null,
+                renewal: 0,
+                next: u64::MAX,
+            });
+        }
         let key = if stream {
             format!(
                 "stream:{}",
@@ -419,7 +430,15 @@ impl State {
             next,
         })
     }
+    fn local_stream(&self) -> bool {
+        self.engines
+            .iter()
+            .any(|e| e.kind == Kind::StreamTranscribe && e.local)
+    }
     fn extra_observe(&self, admission: &str, kind: &str) -> SubjectResult<()> {
+        if admission.is_empty() {
+            return Ok(());
+        }
         self.routing.call("route.account_observe",json!({"kind":kind,"admission_id":admission,"event_id":format!("{admission}/{}",if kind == "run_finished" {"finished"} else {"started"})}))?;
         Ok(())
     }
@@ -1570,13 +1589,16 @@ impl State {
         } else {
             out["no_speech"] = json!(st.segments.is_empty());
         }
+        if let Some(bias) = st.first.get("bias") {
+            out["bias_applied"] = self.dropped_bias(bias, "stream_bias_local_without_limit");
+        }
         let encoded = serde_json::to_vec(&out).unwrap();
         if encoded.len() > 3_145_728 {
             out = json!({"output_object":self.store(p,&encoded,"application/json")});
         }
         st.answer = Some(out);
         st.closed = true;
-        if st.active {
+        if st.active && !self.local_stream() {
             self.extra_record(p, ("stream_id", id), &st.first, status, f, None);
         }
         self.extra_observe(&st.admission, "run_finished")?;

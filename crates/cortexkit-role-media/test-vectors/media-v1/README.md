@@ -11,7 +11,9 @@ record content, not identity or permission; absent caller means unknown owner.
 
 `job-shapes.json` contains image submits by size and by aspect ratio, video
 submits with and without a soundtrack, and the expected fields for invalid
-shapes. `describe.json` includes image and video engine facts for matching.
+shapes. `describe.json` includes image and video engine facts for matching, and
+answers with and without `preferred`, the list of engines on this computer that come
+first. Its rejected `preferred` lists name the entry in `field`.
 
 `call-usage.json` is one attached voice-front call with routed realtime token
 usage and billed companion transcription seconds. Both records carry the same
