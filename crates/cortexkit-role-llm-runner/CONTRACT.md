@@ -327,7 +327,7 @@ format stays between the catalog and the runner.
   capability ignores the member. The list can run to tens of kilobytes, and
   other callers don't need it.
 - [pinned] The answer member is
-  `serves: {generation, harnesses?: {<harness>: [ServesEntry]}, entries?: [ServesEntry]}`
+  `serves: {generation, harnesses?: {<harness>: [ServesEntry]}, entries?: [ServesEntry], absent?: {<harness>: <reason>}}`
   (`Serves`). A runner whose routing declaration lists `harnesses` uses
   `harnesses`, keyed by those harness ids. A runner whose declaration lists
   none uses `entries`. It never sends both. `check_serves` refuses both
@@ -341,9 +341,19 @@ format stays between the catalog and the runner.
   there if it has none. An explicit empty list `[]` means the harness serves
   nothing. A runner never sends a partial list as if it were complete: it
   leaves the harness out until its list is whole.
+- [pinned] **Why a harness serves nothing** (added in 0.10.82). `absent` names
+  each harness that no program can run for at the moment, with the reason:
+  `not_installed` (its program isn't on this computer) or `switched_off` (the
+  person switched the harness off in the settings). The words are an open set;
+  a reader takes one that it doesn't know as "no reason known". A harness in
+  `absent` always has `[]` in `harnesses`. A runner that knows the member sends
+  it with every list that has `harnesses`, also when it is empty (`{}`). So
+  beside `absent`, a `[]` without an entry there means that the harness runs
+  and no login fits it. Without `absent`, as from an older runner, a `[]` has
+  no known reason. A runner without harnesses never sends it.
 - [pinned] `generation` is an opaque string of 1–128 printable ASCII
-  characters (`0x21`–`0x7e`). It changes whenever any part of `harnesses` or
-  `entries` changes, and an equal `generation` means identical lists. It
+  characters (`0x21`–`0x7e`). It changes whenever any part of `harnesses`,
+  `entries` or `absent` changes, and an equal `generation` means identical lists. It
   doesn't have to increase. A reader may skip work when the `generation` is
   unchanged.
 - [pinned] A `ServesEntry` is
@@ -373,7 +383,12 @@ format stays between the catalog and the runner.
   `serves_duplicate_provider`, `serves_invalid_models`,
   `serves_except_without_all`, `serves_invalid_login` and
   `serves_too_large`. A refused list is not applied in part; the reader
-  keeps its last good list.
+  keeps its last good list. For `absent`: beside `entries` it is
+  `serves_wrong_envelope`; a name that the declaration doesn't list is
+  `serves_unknown_harness`; a name whose list is missing or isn't `[]`, and a
+  reason that isn't 1 to 64 bytes of `^[a-z0-9_]+$`, are
+  `serves_invalid_absent` at `serves.absent.<harness>`. At most 16 entries, as
+  for the harnesses. Readers from before 0.10.82 pass over the member.
 - [pinned] The list states what the runner can run, not what anyone may
   use. Placement, logins and the operator's settings are the routing
   contract's (routing §1.2).
@@ -7925,6 +7940,13 @@ froze for a run to every assistant reply the run writes.
   `max_tokens`, `tool_call_refused`, `model_error`, `step_limit`; unknown strings decode
   and re-encode verbatim. The first question is appended to the base, each
   later question after the fork's earlier questions and answers.
+- [pinned] `fork_answer.clean_answer` (added in 0.10.82): on a session whose
+  requests carry part numbers (§9.6), `answer` is cleaned as a stored reply
+  is: the model sees the numbers in its base and can write them into its
+  answer, where nobody can read them. Cleaning removes the notation anywhere
+  in the text and every stray `§`; a caller that needs a literal `§` in the
+  answer can't rely on it. The stored answer of a replay is the cleaned one,
+  and later questions of the fork carry the answer as it was sent.
 - [pinned] `fork_answer.effort_values`: a runner declaring `fork_effort` accepts
   optional `effort` on `session.fork_ask`, one of `low`, `medium` or `high` in
   that order. Absence keeps today's effort behavior. The hint belongs to this
@@ -8242,6 +8264,20 @@ provider's breakpoint limit (four on Anthropic).
   including no stored reply under `request_id`. Without `run_id`, end the
   session's active run if there is one; otherwise just fan out. A cancelled
   turn ends `cancelled`, not `interrupted`, under §6's single-terminal rule.
+- [pinned] **No new turn meanwhile** (added in 0.10.82). From the moment a
+  `session.stop_all` is admitted until its reply is stored or it is refused,
+  the runner starts no turn in that session. Queued sends keep waiting, a send
+  that arrives waits behind them, and they start in their order afterwards.
+  `stop_all` withdraws no send. Otherwise `tool.stop_session` would stop the
+  commands of the turn that a waiting message has just started.
+- [pinned] **The same `request_id` at the same time** (added in 0.10.82). A
+  request waits for an earlier one with the same `request_id` in the same
+  session and returns its stored reply. If the earlier one was refused, it runs
+  itself.
+- [pinned] **A turn that doesn't end in time** (added in 0.10.82). If the
+  turn's end isn't durable within the budget, the runner asks no provider,
+  stores no reply and refuses `stop_all_turn_not_ended`, class `transient`. The
+  same `request_id` may be sent again and goes on where the first one stopped.
 - [pinned] Only once the turn's end is durable, dispatch
   `tool.stop_session {request_id}` in parallel on the session's own bound
   routes. Use the union of (a) the addressed run's frozen plan, or without
@@ -8253,13 +8289,20 @@ provider's breakpoint limit (four on Anthropic).
   `stop-session/v1` receive the op; include the others as `not_declared`.
   Session identity and authority come from the existing provider bind's
   `(attested principal, harness, session)` key, never the body.
+- [pinned] **Providers on other computers** (added in 0.10.82). A provider
+  entry of the reply has optional `peer`, the computer as the plan item's
+  `tool_routes` names it; absent means this computer, and the key of an entry
+  is (`provider`, `peer`). The runner asks a provider on each peer that the
+  session's applied plan or a call of the addressed run names. A peer that
+  isn't connected is `unreachable` at once and uses up none of the budget. A
+  reader that doesn't know `peer` may see one provider twice.
 - [pinned] The runner also ends its own open session work, such as open
   fork answers. Durable turn termination, provider fan-out and runner-owned
   cleanup share one total budget of 15 seconds (`stop_all::BUDGET_MS`), not
   15 seconds per provider. One provider failure never aborts the others or
   the aggregate reply.
 - [pinned] The reply is
-  `{providers: [{provider, outcome, items?, more?}], runner: {items}}`.
+  `{providers: [{provider, peer?, outcome, items?, more?}], runner: {items}}`.
   Provider outcomes are `answered`, `no_answer` (no reply within the budget),
   `not_declared`, or `unreachable` (no route). Provider `items` and `more`
   pass through unchanged, including unknown kinds, outcomes and members.
@@ -8269,7 +8312,8 @@ provider's breakpoint limit (four on Anthropic).
   and `reason` for `could_not_stop`. Labels never contain a full command line
   or a secret. Paused work is resumable.
 - [pinned] Durably store the complete first reply under the session and
-  `request_id` before answering. A repeat returns that first reply unchanged
+  `request_id` before answering, and keep it for at least 24 hours; after that
+  a repeat may ask the providers again. A repeat returns that first reply unchanged
   without another fan-out or stopping work that began afterward. Ordinary
   Stop's treatment of yielded calls and late notices (§9.21) is unchanged;
   only `session.stop_all` asks providers to stop their work.
