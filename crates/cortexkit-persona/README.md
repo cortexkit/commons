@@ -14,7 +14,7 @@ a serialisable resolution report. [SPEC.md](SPEC.md) states every rule
 
 ```toml
 [dependencies]
-cortexkit-persona = "0.3.0"
+cortexkit-persona = "0.3.1"
 ```
 
 ## Use

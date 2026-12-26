@@ -11,7 +11,7 @@ Add to `Cargo.toml`:
 
 ```toml
 [dependencies]
-cortexkit-bus-nats = "0.5.8"
+cortexkit-bus-nats = "0.5.11"
 ```
 
 See the [crate source](src/lib.rs) for `ConnectConfig` and `NatsConnection`.
