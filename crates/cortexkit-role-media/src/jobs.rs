@@ -27,7 +27,7 @@ wire_struct!(
 );
 wire_struct!(StatusAnswer { status: JobStatus } optional { progress: f64 => with_progress, failure: Failure => with_failure });
 wire_struct!(CancelAnswer { status: JobStatus });
-wire_struct!(#[serde(deny_unknown_fields)] TranscribeInput { audio: MediaValue } optional { language: String => with_language, bias: Bias => with_bias });
+wire_struct!(#[serde(deny_unknown_fields)] TranscribeInput { audio: MediaValue } optional { language: String => with_language, bias: Bias => with_bias, words: bool => with_words });
 wire_struct!(
     #[serde(deny_unknown_fields)]
     SynthesizeInput {

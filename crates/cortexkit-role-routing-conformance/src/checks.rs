@@ -13,6 +13,7 @@ mod gateway;
 mod harness_capabilities;
 mod harness_limits;
 mod head_turn;
+mod media_preferred;
 mod model_retired;
 mod observe_success;
 mod pin_origin;

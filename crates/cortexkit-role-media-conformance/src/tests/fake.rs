@@ -709,6 +709,9 @@ impl State {
                     return Err(refuse("unsupported", Some(field)));
                 }
             }
+            if req["input"]["words"] == true && self.fault("submit_words_without_word_times") {
+                return Err(refuse("unsupported", Some("input.words")));
+            }
             if req["input"].get("bias").is_some() && !engine.accepts_bias() {
                 return Err(refuse("unsupported", Some("input.bias")));
             }
@@ -849,7 +852,7 @@ impl State {
             | "realtime.call_report"
             | "realtime.call_ended" => self.extra_call(p, method, params),
             "role.describe" => {
-                let mut v = json!({"groups":["jobs","usage_feed","stream_transcribe","realtime","bias_packs"],"jobs_survive_restart":self.survives,"token_max_ttl_ms":500,"call_silence_timeout_s":3,"engines":self.engines});
+                let mut v = json!({"groups":["jobs","usage_feed","stream_transcribe","realtime","bias_packs","word_times"],"jobs_survive_restart":self.survives,"token_max_ttl_ms":500,"call_silence_timeout_s":3,"engines":self.engines});
                 if !self.preferred.is_empty() {
                     v["preferred"] = json!(self.preferred);
                 }

@@ -86,7 +86,8 @@ bias packs and realtime calls. Bounds in characters count Unicode scalar values.
 ## Describe and matching
 
 - [pinned] `media.describe.facts`: Describe lists groups `jobs`, `usage_feed`,
-  `stream_transcribe`, `realtime`, `bias_packs`, `voice-front/v1` and engines
+  `stream_transcribe`, `realtime`, `bias_packs`, `voice-front/v1`, `word_times`
+  and engines
   `{kind, provider, model, local, formats, reference_formats?, languages?,
   voices?, sizes?, resolutions?, aspect_ratios?, audio?, qualities?, max_input_bytes?,
   max_duration_ms?, latency_class, bias_limit?}`. Optional lists hold strings.
@@ -274,13 +275,19 @@ bias packs and realtime calls. Bounds in characters count Unicode scalar values.
   local hardware may queue media behind interactive work. A caller may keep its
   own limit on how many submissions it has outstanding at once. That limit
   bounds only what the caller sends, never the provider's capacity.
-- [pinned] `media.jobs.shapes`: transcribe `{audio, language?, bias?}` returns
+- [pinned] `media.jobs.shapes`: transcribe `{audio, language?, bias?, words?}` returns
   `{text, words: [{text, start_ms, end_ms, confidence?}], language?, no_speech,
   bias_applied?}`; confidence is 0–1. synthesize `{text, voice, format}` returns
   `{audio}`; image `{prompt, size?, aspect_ratio?, resolution?, quality?,
   format?, references?}` returns `{images}` with each width/height; video
   `{prompt, duration_s, resolution?, aspect_ratio?, audio?, format?,
   references?}` returns `{video}` with width/height/duration_ms.
+- [pinned] `media.jobs.words`: (added in 0.3.4) `words: true` in a transcribe input
+  says that the caller wants word times. Absent or `false` means as before: the
+  provider returns the word times that it has. An engine that has none answers
+  `words: []` and refuses nothing. A provider that reads the member lists the group
+  `word_times`. A caller sends the member only then, because every older provider
+  refuses the whole job for a member that it doesn't know.
 - [pinned] `media.jobs.image_shape`: An image request carries exactly one of
   `size` or `aspect_ratio`; `resolution` appears only beside `aspect_ratio`.
   Neither, both, or `resolution` with `size` refuses `invalid_params` naming

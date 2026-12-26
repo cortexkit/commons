@@ -42,6 +42,15 @@ media `route.select` with distinct request and answer types. Adapters provide
 media grades, unit prices and video facts through `SelectionFacts.media`,
 expected job costs through `configure_engine_facts`, and reference evaluations
 through `route.engine_eval`; catalog accuracy fixtures never supply evaluations.
+
+The `select_media_preferred_*` and `select_media_local_*` checks run only for a router that
+declares `select_media_preferred`. They need no new hook. The kit writes `preferred` into the
+`media-provider/v1` slot through `configure_catalog_declarations`, with good, malformed and
+just removed entries, and reads the effect from selections alone. `cool_down` puts the route
+of a listed local engine in a pause; such an engine stays selectable. Installing costs or a
+catalog price for a local engine through `configure_engine_facts` and
+`SelectionFacts.media` must be allowed: the checks want the router to ignore both.
+
 The seven `placement_*` checks each
 discover their own capability group before sending its members. Declaring
 adapters supply `configure_selection_facts(&SelectionFacts)` where needed:

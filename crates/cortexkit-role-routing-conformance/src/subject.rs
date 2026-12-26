@@ -501,7 +501,9 @@ pub trait RoutingSubject: Send + Sync {
     ) -> Result<(), String>;
 
     /// Cool the route `route_key` (`provider/model`) down until `until_ms`
-    /// (Unix milliseconds): it serves nothing before then.
+    /// (Unix milliseconds): it serves nothing before then. With `select_media_preferred`
+    /// the kit also names a media engine with `local: true`, as after repeated failures.
+    /// Such an engine stays selectable, and only loses its place before the others.
     async fn cool_down(&self, route_key: &str, until_ms: u64) -> Result<(), String>;
 
     /// Route `consumer` by `mode`. Used only against a provider declaring

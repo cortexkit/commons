@@ -8,6 +8,14 @@
   for a word that it doesn't know none. It uses the hook `configure_runner_serves` with the new
   member `absent`, so an adapter that decodes the list needs `cortexkit-role-llm-runner` 0.10.82.
   Not applicable without that hook, and for a router that never says why a list is empty.
+- New checks for routers that declare `select_media_preferred`: seven
+  `select_media_preferred_*` checks that an engine which its provider puts first wins, keeps its
+  place in the list, still obeys filters, pins and exclusions, steps back while its route is in a
+  pause, and that a mistake in the list costs nothing else anything; `select_media_local_unlisted`
+  and `select_media_local_price` for local engines, which are billed to nobody; and five
+  `select_media_local_bias_*` checks for when an engine without `bias_limit` may take a request with
+  bias, and that an engine with a word list otherwise still wins. **For routers:** none applies without the group. No adapter needs a
+  new hook, but `cool_down` must accept the route of a media engine with `local: true`.
 - New checks for routers that declare `account_release`: `account_release_unknown`,
   `account_release_unstarted`, `account_release_started` and `account_release_twice`. A router that
   also declares `account_head_turn` is checked for who gets the freed place, through the existing

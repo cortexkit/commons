@@ -1,11 +1,16 @@
 use super::*;
 use cortexkit_role_routing_conformance::fixture;
+use cortexkit_role_routing_conformance::wire::engine_declarations::{
+    parse_engine_declarations, IgnoredReason, PreferredEngine,
+};
 use cortexkit_role_routing_conformance::wire::engine_measurements as measurements;
 use cortexkit_role_routing_conformance::{wire::select_engine as engine, EngineFacts};
 
 #[derive(Default)]
 pub(super) struct EngineState {
     pub(super) modules: Vec<(String, engine::Engine)>,
+    /// The entries that count, by module id and then in the order of the list.
+    pub(super) preferred: Vec<(String, PreferredEngine)>,
     principals: Vec<String>,
     pub facts: Vec<EngineFacts>,
     pub elapsed: u64,
@@ -16,8 +21,9 @@ pub(super) struct EngineState {
 }
 
 impl EngineState {
-    pub fn configure(&mut self, modules: &[CatalogModule], fault: &str) {
+    pub fn configure(&mut self, modules: &[CatalogModule], fault: &str, list_fault: &str) {
         self.modules.clear();
+        self.preferred.clear();
         self.principals.clear();
         for module in modules {
             if !module.nonce_verified && fault != "select_engine_slot_unverified" {
@@ -35,9 +41,29 @@ impl EngineState {
             {
                 continue;
             }
-            let parsed = cortexkit_role_routing_conformance::wire::engine_declarations::parse_engine_declarations(raw);
+            let parsed = parse_engine_declarations(raw);
             let engines = match parsed {
-                Ok(slot) => slot.engines,
+                Ok(slot) => {
+                    // The defects refuse a whole slot for a mistake in its list.
+                    if slot.ignored_preferred.iter().any(|ignored| {
+                        matches!(
+                            (ignored.reason, list_fault),
+                            (IgnoredReason::Malformed, "select_media_preferred_malformed")
+                                | (
+                                    IgnoredReason::NotDeclared,
+                                    "select_media_preferred_removed_engine"
+                                )
+                        )
+                    }) {
+                        continue;
+                    }
+                    self.preferred.extend(
+                        slot.preferred
+                            .into_iter()
+                            .map(|entry| (module.principal.clone(), entry)),
+                    );
+                    slot.engines
+                }
                 Err(_)
                     if matches!(
                         fault,
@@ -63,6 +89,8 @@ impl EngineState {
                     .map(|engine| (module.principal.clone(), engine)),
             );
         }
+        // A stable sort: entries of one module keep the order of their list.
+        self.preferred.sort_by(|(a, _), (b, _)| a.cmp(b));
     }
 }
 
