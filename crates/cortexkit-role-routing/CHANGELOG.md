@@ -29,7 +29,9 @@
   provider its engines.
 - With the group, an engine on this computer without `bias_limit` may take a request with
   `bias: true` in three cases: it is listed as preferred, a pin or the person's ladder names it, or
-  no engine with `bias_limit` is left. In every other case the engine that takes the word list still
+  no engine with `bias_limit` is left. The last two count for a module's engine only when its slot
+  has the member `preferred`, also an empty one: an older media provider refuses the words
+  (`EngineDeclarations::takes_words_locally`). In every other case the engine that takes the word list still
   wins, also when it costs money. `route.select_engine` matches as before.
 - **For routers:** filter with `select_engine::meets_requirements` and the new
   `SelectMediaRequest::request_without_bias`, then with every other filter, and last with
@@ -48,6 +50,8 @@
   `PoolBlockAnswer::blocked_until`). **Routers first**, then runners, and only where the group is
   declared. **For routers:** never send the reset to Agent Coordination, whose reader refuses
   unknown members.
+- `route.account_status` may refuse an agent's scope with `account_not_authorized`, because an
+  account's id can be an email address. Modules on their own connection and the person ask as before.
 - New operation `route.account_release`, group `account_release` (module `account_release`): a
   runner whose run ends without having started has the router withdraw its spending card, free its
   place and give its budget hold back. **Routers first**, as with every operation; runners call it

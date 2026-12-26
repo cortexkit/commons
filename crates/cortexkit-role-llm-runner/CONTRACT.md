@@ -451,6 +451,7 @@ format stays between the catalog and the runner.
 | `turn_end_stamp` | `session.read` (the `include_turn_end_word` opt-in), `session.head` (`plan_reply`); the word on assistant display rows and `run_started`, and `turn_end_word_changed`, where those are served (requires `turn_end_word` and `reply_method`) | §9.32 |
 | `client_message_id` | `session.send` with `client_message_id` | §9.11 |
 | `on_spend_limit` | `session.send` with `on_spend_limit`; no added op or discovery metadata | §9.33 |
+| `session_hold` | `session.hold` | §9.34 |
 | `run_cause` | `session.subscribe` with `send_id` on `run_started` (it requires `live_events`) | §7.1 |
 | `attachments` | `session.upload_begin`, `session.upload_append`, `session.upload_status`, `session.upload_commit`, `session.media_read`, `session.send`, `session.read` | §9.12 |
 | `media_only_send` | `session.send` with media content and no prompt text; requires `attachments` | §9, §9.12 |
@@ -3005,8 +3006,12 @@ state, polled without reading the transcript.
   Unix-epoch milliseconds: `since_ms` when the wait began, `next_ms` when it
   is expected to move on by itself, and `deadline_ms` the latest it can last
   before the runner gives up. `attempt` is a `u32` from 1; 0 is malformed.
-  `person` is `{action, on?}`, with open action `sign_in`, `approve` or
-  `answer` and a display label `on` of 1–120 characters. `message` is
+  `person` is `{action, on?, cause?}`, with open action `sign_in`, `approve` or
+  `answer` and a display label `on` of 1–120 characters. `cause` (added in
+  0.10.82) is an open word that says more about the action; its one word today
+  is `key_refused`, beside `sign_in`: the provider refused a saved API key, so
+  there is nothing to sign in to, and the person has to replace the key. A
+  reader that doesn't know the word shows the action alone. `message` is
   `{text, from}`, with text of 1–300 characters and open source `host`,
   `provider`, `plugin` or `runner`. Unknown enum strings round-trip.
   Invalid bounds make a body malformed, not a refusal; the bounded fields
@@ -3057,7 +3062,9 @@ state, polled without reading the transcript.
   `errors::expected_party(&RunError)` mapping uses `provider_code` only:
   `caller` for `is_wait`, with `next_ms` from §12's precedence
   (`retry_after_secs`, then `resets_at_ms`); `caller` for any other
-  `is_retryable` code; `person` with `action: sign_in` for `auth_required`;
+  `is_retryable` code; `person` with `action: sign_in` for `auth_required`,
+  and with `cause: "key_refused"` where the provider refused an API key
+  instead of a sign-in (below);
   `nobody` otherwise. `errors::ending_awaits` builds that ending from its
   observed time. Unknown or already-past times are omitted. `completed`,
   `cancelled` and all other terminal states carry none. `RunResult` carries
@@ -4342,7 +4349,8 @@ Model-view reads and replacement-entry pages are not part of this contract.
   non-`pending` reply that carries it is malformed. Absent means no
   information, as for `awaits`. It has two defined reasons:
   `runner_restart`, below, and `credential_vault_unavailable`, in the next
-  item. `runner_restart` (`RunReason::RunnerRestart`): the runner is
+  item. A chat on hold gives the third one, a `person` wait with the word of
+  the hold (§9.34). `runner_restart` (`RunReason::RunnerRestart`): the runner is
   restarting (a drain for an update or a restart, or recovery after one) and
   holds the send until its new process starts the send's run. It is exactly
   `{party: "runner", reason: "runner_restart", since_ms, deadline_ms}`:
@@ -4464,6 +4472,14 @@ Model-view reads and replacement-entry pages are not part of this contract.
   - `catalog_withdrawn` (`send::REASON_CATALOG_WITHDRAWN`, added in 0.10.52):
     the model list was withdrawn when the send's run was due, so no request
     left the computer (§14.8);
+  - `start_refused` (`send::REASON_START_REFUSED`, added in 0.10.82): the send's
+    own run was refused before its first step, for example because no sign-in for
+    its model's provider is left (`provider_not_signed_in`) or its model isn't in
+    the list any more (`model_unknown`). The answer carries the run's `run_id`.
+    The run ends `error` with no model step, and its `class` and `provider_code`
+    say why. The reasons with a name of their own (`routing_refused`,
+    `catalog_withdrawn`, `credential_vault_unavailable`, `spend_limit_reached`)
+    stay as they are;
   - `credential_vault_unavailable` (`send::REASON_CREDENTIAL_VAULT_UNAVAILABLE`,
     added in 0.10.56): the run got no credential from the reloading vault
     within the five minutes described above, so it never started;
@@ -4482,8 +4498,10 @@ Model-view reads and replacement-entry pages are not part of this contract.
     gone and its stored history lacks them. The send's own run took no model
     step; the no-request proof also covers requests in any other run.
 
-  Except for `host_refused`, callers retry a `not_delivered` send as a new
-  send on a backoff, so a runner reports it only when a new send can succeed
+  Except for `host_refused` and `start_refused`, callers retry a
+  `not_delivered` send as a new send on a backoff. After `start_refused` they do
+  so when the run's `class` is `transient`, or once what the run's error names
+  has changed. So a runner reports it only when a new send can succeed
   later, including after the `host_unavailable` wait above. A repeatable host
   refusal of a send proven never sent instead ends `not_delivered` with
   `host_refused` at once, without that wait. Other repeatable causes
@@ -7328,7 +7346,10 @@ its host's file storage, not a second copy of the host's media store.
      `detail.state` set to `active`, `paused` or `queued`.
   Otherwise the release is recorded exactly as an unconditional one is. Both
   refusals record nothing, release nothing and change nothing; they aren't
-  retryable as sent: the caller reads the head again and decides again. So a
+  retryable as sent: the caller reads the head again and decides again. A note
+  that can only join a tool result counts as `queued`, too, and in a finished
+  chat that result may never come. A caller that gets `queued` twice and wants
+  the chat gone releases without `expect`. So a
   send that lands between the caller's head read and its release always wins:
   the release is refused instead of ending a session someone just used.
   Without `expect`, release behaves as before, including recording a release
@@ -7946,8 +7967,10 @@ froze for a run to every assistant reply the run writes.
   later question after the fork's earlier questions and answers.
 - [pinned] `fork_answer.answer_cleaned`: (added in 0.10.82) when the fork's
   base request carried at least one runner-rendered part-number prefix,
-  `answer` is `clean_reply(answer)` as in §4.2.2. A stored answer that a repeat
-  returns is the cleaned one. The exchange that later asks of the same fork
+  `answer` is `clean_reply(answer)` as in §4.2.2. The runner cleans it before
+  it stores the answer, so a repeat returns the cleaned one. An answer that an
+  older runner stored is repeated as it was given then, never cleaned later:
+  `fork_answer.replay` comes first. The exchange that later asks of the same fork
   carry keeps the model's own text. Cleaning removes the notation anywhere in
   the text and every stray `§`; a caller that needs a literal `§` in the answer
   can't rely on it.
@@ -8123,8 +8146,11 @@ froze for a run to every assistant reply the run writes.
   the head's frozen values. It never switches account, credential or tier.
   `account_hold`, `account_pool_exhausted`, `account_selection_unavailable`
   and a mismatch refuse retryable
-  `fork_account_held {routing_code?, mismatch?}`, with `mismatch` one of
-  `account`, `credential`, `service_tier`. Every other routing refusal is
+  `fork_account_held {routing_code?, mismatch?, retry_after_s?,
+  retry_after_secs?}`, with `mismatch` one of `account`, `credential`,
+  `service_tier`. Where routing says how long its hold lasts, both times carry
+  it, with the meaning they have on `session.send` (§12). A provider's own
+  reset is never told as one of them. Every other routing refusal is
   non-retryable `fork_account_blocked {routing_code}`. A mismatched
   admission is released before any model call and records no spend.
 - [pinned] `fork_answer.restart`: the branch survives restart in its own
@@ -8282,6 +8308,8 @@ provider's breakpoint limit (four on Anthropic).
   turn's end isn't durable within the budget, the runner asks no provider,
   stores no reply and refuses `stop_all_turn_not_ended`, class `transient`. The
   same `request_id` may be sent again and goes on where the first one stopped.
+  **Callers first:** a caller on an older version reads the code as final and
+  gives up. So callers take 0.10.82 before a runner with this rule reaches them.
 - [pinned] Only once the turn's end is durable, dispatch
   `tool.stop_session {request_id}` in parallel on the session's own bound
   routes. Use the union of (a) the addressed run's frozen plan, or without
@@ -9065,6 +9093,49 @@ that is long over. Such a sender says so with the send.
   no model request leaves the computer. `cause` is absent.
 - [pinned] The group says nothing about the account's own limits: a pause for
   `account_limit` stays as it is.
+
+### 9.34 `session_hold`: a chat that stays quiet
+
+A Fonso that its person puts to sleep must not start a turn: not for a message
+that waits, not for one that comes later, and not for a run that would go on by
+itself. Stopping the running turn alone leaves all of these open.
+
+- [pinned] `session_hold` is an opt-in describe group (added in 0.10.82) and
+  serves `session.hold {on: bool, rev: u64, reason?: string}` on the session's
+  route. The answer is `{on, rev, reason?, waiting: u64}`. A runner that doesn't
+  list the group refuses the operation as an unknown one, so an owner asks
+  `role.describe` first.
+- [pinned] **Who.** Only the session's owner. A route that a flow or a run
+  carries isn't the owner. Everybody else is refused `not_session_owner`; a
+  missing session is `session_not_found`.
+- [pinned] **`rev` only goes up.** A higher one sets the state. An equal or a
+  lower one changes nothing. The answer always names the state that holds now
+  and its `rev`, so an old request that arrives late can't wake anybody.
+- [pinned] **While it's on, no turn starts or goes on by itself:** no waiting or
+  new send, no answer that a restart cut, no run that waits for an account, for
+  capacity, at a spending limit, for a sign-in, or for the late result of a held
+  call. A late result is taken and stored as always, and its run goes on after
+  the hold. The runner also sends no request that only keeps a prompt cache
+  warm. Sends are accepted as always and wait in their order, and can be taken
+  back as any waiting send.
+- [pinned] **Not affected:** a turn that runs (the owner stops it with
+  `run.cancel`, after setting the hold), a send that joins that turn, side
+  questions (`session.fork_ask`), reads and user commands. A turn whose start is
+  already stored when the hold is stored counts as running, so `{on: true}`
+  followed by `run.cancel` leaves no gap.
+- [pinned] **What waits says so:** `awaits {party: "person", reason, since_ms}`
+  on `run.status` and `send_awaits` of the same shape in `session.send_status`.
+  `reason` is the request's open word, which the runner only repeats;
+  `agent_asleep` is the word for Sleep. `waiting` counts the sends that would
+  start or continue a turn.
+- [pinned] **Time.** The hold doesn't count toward any limit of the runner. A
+  time that the sender set, such as `expires_at_ms`, stays as it is.
+- [pinned] **Off:** a run that was cut or waited goes on first, then the sends
+  start in their order, as if the chat had just become idle.
+- [pinned] **How long.** The hold lasts over restarts and goes along with a move
+  to another computer. A change of harness makes a new session: the owner sets
+  the hold there before its first send. An ended scope, `session.release` and an
+  erased session drop it.
 
 ## 10. `session.baseline` and the admission reply
 
@@ -10476,7 +10547,7 @@ treats it as a terminal refusal of that one request.
 | `ask_id_reuse` | a completed ask id reused with a different question | — | no |
 | `fork_base_unavailable` | no served request at prepare, or the exact frozen base cannot be rebuilt at ask | — | no |
 | `fork_unsupported` | the session or storage cannot serve forks cheaply | — | no |
-| `fork_account_held` | routing temporarily cannot supply the head's frozen account, credential and tier | `routing_code?`, `mismatch?`: `account`, `credential` or `service_tier` | **yes** |
+| `fork_account_held` | routing temporarily cannot supply the head's frozen account, credential and tier | `routing_code?`, `mismatch?`: `account`, `credential` or `service_tier`; `retry_after_s?` and `retry_after_secs?` where routing gave a time (added in 0.10.82) | **yes** |
 | `fork_account_blocked` | another routing refusal before any model call | `routing_code` | no |
 | `stop_all_turn_not_ended` | `session.stop_all` couldn't make the turn's end durable within its budget (§9.22); no provider was asked and no reply is stored | — | **yes**, with the same `request_id` |
 | `account_selection_refused` | a runner choosing accounts at send time cannot currently supply an account for `session.send`; nothing was sent | shared account-selection detail below | **account wait**, not a plain retry |

@@ -22,17 +22,30 @@
   pass over it.
 - An answer of `session.fork_ask` on a session with part numbers is cleaned as a stored reply is
   (§9.20, `fork_answer.answer_cleaned`), also when it is replayed. The fork's next request keeps the
-  model's own text. **For runners:** clean the answer before you store it. **For callers:** a literal
+  model's own text. **For runners:** clean the answer before you store it, and repeat
+  one that an older version stored as it is. **For callers:** a literal
   `§` doesn't survive.
 - `session.send` takes `on_spend_limit: "refuse"`, new group `on_spend_limit` (§9.33): a run that
   nobody waits for ends at a spending limit with `spend_limit_reached` instead of filing a card and
   pausing. A send that had not started ends `not_delivered` with the new reason
   `spend_limit_reached`. **Runners first**, then senders, and only where the group is declared.
+- New group `session_hold` with `session.hold` (§9.34): while a Fonso sleeps, no turn of its chat
+  starts or goes on by itself, whatever waits or comes. What waits says so with the word of the hold.
+- `not_delivered` has the general reason `start_refused` for a waiting send whose run was refused
+  before its first step, for example because its model's sign-in is gone. Until now such a send
+  ended `finished` with an error, and whether its words ran was a guess. A sender sends the words
+  again when the run's `class` is `transient`, or once what the error names has changed.
+- `awaits.person` can say `cause: "key_refused"` beside `sign_in`: the provider refused a saved API
+  key, so there is nothing to sign in to.
+- `fork_account_held` says how long to wait where routing knows it: `retry_after_s` and
+  `retry_after_secs`, as on `session.send`.
+- Contract text: a caller whose release with `expect` is refused as `queued` twice, and that wants
+  the chat gone, releases without it (§9.14).
 - `session.stop_all` (§9.22) starts no turn until its reply is stored: a queued send waits and then
   runs. Two requests with the same `request_id` at the same time ask the providers once. If the turn
   doesn't end in time, the runner refuses with the new retryable code `stop_all_turn_not_ended`
   (`errors::STOP_ALL_TURN_NOT_ENDED`), asks nobody and stores nothing; a caller sends the same
-  `request_id` again. A stored reply is kept for at least 24 hours.
+  `request_id` again. **Callers first:** an older one takes the code as final and gives up. A stored reply is kept for at least 24 hours.
 - `ProviderStop` has an optional `peer` (`with_peer`), the computer that the provider runs on. A
   provider that a session uses on two computers has two entries. **For apps:** tell entries apart by
   provider and peer, otherwise one provider seems to answer twice.

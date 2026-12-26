@@ -11,7 +11,9 @@
 - Describe and the declaration can carry `preferred`: engines on this computer that come before
   online ones, best first (`Describe::with_preferred`, `PreferredEngine`). The checker refuses a
   repeated entry, one that names no engine with `local: true` of the same answer, and a malformed
-  one as `preferred_invalid`. An empty list means the same as none.
+  one as `preferred_invalid`. An empty list puts no engine first, as none does, but says to the
+  router that this provider takes `bias` for a local engine without `bias_limit`. **Always send
+  the member**, also empty.
 - An engine with `local: true` and no `bias_limit` takes a job or stream with `bias`, drops every
   term and the prompt, and reports that (`Engine::accepts_bias`, `bias::drop_bias`). For every
   online engine without a limit, `bias` stays refused.
@@ -23,6 +25,8 @@
   engines first; until then it may still pass over a local engine without a limit for a request
   with `bias: true`. Older routers refuse a declaration with any member besides
   `engines`.
+- A usage record's `caller` can say what the person did, `purpose`: `voice_call`, `dictation` or
+  `voice_message`. An open word and only a label. Readers that don't know it ignore it.
 - A caller can ask for word times: `words: true` in a transcribe input
   (`TranscribeInput::with_words`), new group `word_times` (`Group::WordTimes`). An engine without
   word times answers `words: []` and refuses nothing. **For the media provider:** read the member,

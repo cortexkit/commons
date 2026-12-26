@@ -120,7 +120,10 @@ bias packs and realtime calls. Bounds in characters count Unicode scalar values.
   person hasn't chosen otherwise, its model is installed, and it is fast enough on
   this computer. The provider takes an entry out as soon as one of these ends, and
   puts it back when they hold again, as with `engines`. An empty list and an absent
-  one mean the same. The routing contract says what a router does with it
+  one both put no engine first. But the member also says something about words: a
+  provider that sends it takes `input.bias` for a local engine without
+  `bias_limit` (`media.bias.local`), and a router counts on that. So a provider
+  with that rule always sends the member, also as an empty list. The routing contract says what a router does with it
   (`select_media.preferred`). It is never a member of an engine: a router refuses
   the whole slot for a member of an engine that it doesn't know.
 - [pinned] `media.describe.declaration`: The manifest slot
@@ -434,7 +437,11 @@ bias packs and realtime calls. Bounds in characters count Unicode scalar values.
   stores and shows `incomplete` before any provider sends it. `budget_request_id` is present on a record whose
   spend was allowed by `budget.verdict` and absent otherwise. Optional caller
   is `{agent_id: string|null, device: {class, fingerprint, pairing_id,
-  name}|null}`; both caller members are present and may be null. Absent caller
+  name}|null, purpose?}`; `agent_id` and `device` are present and may be null.
+  Optional `purpose` (added in 0.3.4) is an open word for what the person did:
+  `voice_call`, `dictation` or `voice_message`. It is a label, never a
+  permission. A reader keeps a word it doesn't know and shows "other"; it is
+  absent for an agent's own media, tests and other local programs. Absent caller
   means the owner is unknown, never "nobody". Caller is
   part of the record's immutable content: a redelivered record carries the same
   caller, and reusing its record_id with a different caller is a contradiction

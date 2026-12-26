@@ -99,8 +99,12 @@ as `budget_request_id`; a pushed usage report uses its own request id.
 answer:
 
 - After an `allow` that placed a hold, a repeat returns the same `hold_id` and
-  `hold_expires_at_ms` and adds nothing. A spender that lost the hold id (a
-  restart) gets it back this way.
+  `hold_expires_at_ms` and adds nothing, while that hold is open or once a call
+  was matched to it. A spender that lost the hold id (a restart) gets it back
+  this way.
+- After an `allow` whose hold expired without a call, a repeat is checked fresh,
+  as after a release (below). Others may have used up the limit meanwhile, for
+  example while the computer slept.
 - After an `allow` whose hold the spender released, and with no usage recorded
   for it, a repeat is checked fresh, with the sign-in and the estimate it names
   then. A fresh `allow` places a new hold with a new `hold_id`; releasing the
@@ -139,6 +143,8 @@ SpendLimit = {
   period:       "day" | "month",
   limit_nanos:  integer,
   spent_nanos:  integer,   // counted spend plus open reservations this period, before this request
+  held_nanos?:  integer,   // the part of spent_nanos held by open reservations; absent from an
+                           // owner that doesn't say
   resets_at_ms: integer,   // when this period ends
   reason?:      "limit_reached" | "totals_unsynced"
 }

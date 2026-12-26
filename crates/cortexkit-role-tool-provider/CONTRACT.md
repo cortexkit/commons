@@ -1440,6 +1440,33 @@ check the tool opt-in and the call/provider prerequisites below.
 - Refusals no person can fix, such as busy, validation failure or unavailable
   consent, are ordinary final replies and never carry `held`.
 
+`ToolResult` also has the optional top-level member `refused` (added in 0.15.45):
+
+```json
+{
+  "content": [{"type": "text", "text": "The person declined this call."}],
+  "isError": true,
+  "errorCode": "approval_declined",
+  "refused": {"by": "person"}
+}
+```
+
+- It says that the call never ran, on purpose, and that the tool is fine. `by`
+  is an open word: `person` (somebody declined the card), `no_answer` (the card
+  expired, and nobody decided) or `policy` (a rule, such as a closed path or a
+  command that the settings forbid). A reader takes a word it doesn't know as
+  "refused".
+- `refused` stands only with `isError: true`, on a direct result or on the
+  `result` of a late one, and never beside `held`. Anything else is malformed.
+  `content` and `errorCode` stay what they would be without it.
+- A runner doesn't count such a result as a failure of the tool, for example
+  toward a stop after several failures in a row. After `person` it doesn't tell
+  the model to try the same call again.
+- It isn't the late kind `not_started` (§7): that one means that the call never
+  reached the provider, and a runner may send it again, which would put the same
+  question to the person once more.
+- A reader that doesn't know the member ignores it, so nobody has to go first.
+
 `result::validate` returns typed `ResultProblem`s for held/error conflicts,
 invalid reason grammar and non-object detail. It does not have route, catalog
 or call context; providers enforce those prerequisites before sending.
