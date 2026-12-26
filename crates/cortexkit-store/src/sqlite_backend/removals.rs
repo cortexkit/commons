@@ -503,10 +503,11 @@ fn replay_journal(
 }
 
 /// Refuse a store whose database path has a `removals/` directory beside it
-/// with [`StoreError::RemovalsHandlerRequired`]. In-memory and URI databases
-/// have no such directory.
+/// with [`StoreError::RemovalsHandlerRequired`]. An in-memory database has no
+/// such directory. A SQLite URI for a file on disk can have one: it names the
+/// same database as the plain path that adopted the journal.
 pub(super) fn refuse_if_journal_dir(db_path: &str) -> Result<(), StoreError> {
-    if is_memory_or_uri(db_path) {
+    if is_memory(db_path) {
         return Ok(());
     }
     match std::fs::symlink_metadata(journal_dir(db_path)) {
@@ -528,7 +529,9 @@ fn require_file_store(db_path: &str) -> Result<(), StoreError> {
 }
 
 fn journal_dir(db_path: &str) -> PathBuf {
-    parent_dir(db_path).join(DIR_NAME)
+    let mut dir = database_file(db_path);
+    dir.set_file_name(DIR_NAME);
+    dir
 }
 
 fn journal_file(db_path: &str) -> PathBuf {
@@ -806,7 +809,7 @@ fn warn_if_unread(unread: Option<String>, journal: &Path) {
 /// The last removal the closed live database at `db_path` has applied, read
 /// without changing the database. The error says why it could not be read.
 fn read_live_applied_seq(db_path: &str) -> Result<u64, String> {
-    let path = std::fs::canonicalize(db_path).map_err(|e| e.to_string())?;
+    let path = std::fs::canonicalize(database_file(db_path)).map_err(|e| e.to_string())?;
     // SQLite deletes a WAL it finds beside a main file without a single page,
     // and that WAL may be all that is left of the data.
     if std::fs::metadata(&path).map_err(|e| e.to_string())?.len() < 512 {

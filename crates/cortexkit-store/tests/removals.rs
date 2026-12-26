@@ -560,6 +560,83 @@ fn a_plain_open_of_an_adopted_store_refuses() {
     ));
 }
 
+/// A SQLite URI for the same file is refused like its plain path: an older
+/// database beside a newer journal would serve removed rows. The child process
+/// opens the URIs from the store's directory, since the lease of a URI is taken
+/// relative to the working directory.
+#[test]
+fn a_plain_open_of_an_adopted_store_through_a_uri_refuses() {
+    const CHILD: &str = "CORTEXKIT_STORE_DISK_URI_CHILD";
+    if std::env::var_os(CHILD).is_some() {
+        let expect_required = |what: &str| {
+            let absolute = std::env::current_dir().unwrap().join("store.db");
+            let absolute = absolute.to_str().unwrap();
+            for uri in [
+                "file:store.db",
+                "file:%73tore.db?cache=shared#fragment",
+                &format!("file:{absolute}"),
+                &format!("file://{absolute}?mode=rwc"),
+                &format!("file://localhost{absolute}"),
+            ] {
+                // The absolute forms need a directory called `file:`.
+                if cfg!(windows) && uri.contains(absolute) {
+                    continue;
+                }
+                let mut descriptor = TestDb::new().descriptor.clone();
+                descriptor.backend = StorageBackend::Sqlite { path: uri.into() };
+                match open_sqlite(&descriptor) {
+                    Err(StoreError::RemovalsHandlerRequired) => {}
+                    other => panic!(
+                        "{what}, {uri}: expected RemovalsHandlerRequired, got {:?}",
+                        other.map(|_| ())
+                    ),
+                }
+                // The lease finds the journal and replays it onto a copy.
+                std::fs::copy("older.db", "copy.db").unwrap();
+                let lease = acquire_store_lease(&descriptor).unwrap();
+                let options = SqliteOpenOptions::default();
+                match lease.open_scratch_with_removals("copy.db", options, &Items) {
+                    Ok(copy) if what == "older database" => {
+                        assert_eq!(items(&copy), ["b", "c", "d"], "{uri}")
+                    }
+                    Err(StoreError::RemovalsBehindStore {
+                        journal_seq: 0,
+                        store_seq: 1,
+                    }) if what == "lost directory" => {}
+                    other => panic!("{what}, {uri}: {:?}", other.map(|_| ())),
+                }
+            }
+        };
+        let applied = std::fs::read("store.db").unwrap();
+        std::fs::copy("older.db", "store.db").unwrap();
+        expect_required("older database");
+        std::fs::write("store.db", applied).unwrap();
+        std::fs::remove_dir_all("removals").unwrap();
+        expect_required("lost directory");
+        return;
+    }
+
+    let db = TestDb::new();
+    seeded(&db);
+    db.save_db("older.db");
+    remove(&db.open().unwrap(), &["a"]);
+    let output = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "a_plain_open_of_an_adopted_store_through_a_uri_refuses",
+            "--nocapture",
+        ])
+        .env(CHILD, "1")
+        .current_dir(&db.root)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
 /// Adoption creates the journal owner-only, beside the database.
 #[test]
 fn adoption_creates_an_owner_only_journal_with_its_header() {

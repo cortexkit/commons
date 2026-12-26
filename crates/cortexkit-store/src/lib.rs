@@ -544,14 +544,45 @@ mod sqlite_backend {
         if path.is_empty() || path == ":memory:" {
             return true;
         }
-        let Some(uri) = path.strip_prefix("file:") else {
+        let Some(filename) = uri_filename(path) else {
             return false;
         };
-        let filename = uri.split(['?', '#']).next().unwrap_or_default();
-        let filename = decode_uri_component(filename);
         filename.is_empty()
             || filename == b":memory:"
             || uri_parameter(path, b"mode").as_deref() == Some(b"memory")
+    }
+
+    /// The file name in a SQLite URI, or `None` for any other path.
+    fn uri_filename(path: &str) -> Option<Vec<u8>> {
+        let uri = path.strip_prefix("file:")?;
+        let mut filename = uri.split(['?', '#']).next().unwrap_or_default();
+        // `//` starts a host name, empty or `localhost`, up to the next slash.
+        if let Some(rest) = filename.strip_prefix("//") {
+            filename = rest.find('/').map_or("", |slash| &rest[slash..]);
+        }
+        Some(decode_uri_component(filename))
+    }
+
+    /// The file on disk that `path` names: the file name inside a SQLite URI, or
+    /// `path` itself.
+    fn database_file(path: &str) -> PathBuf {
+        let Some(filename) = uri_filename(path) else {
+            return PathBuf::from(path);
+        };
+        #[cfg(unix)]
+        {
+            use std::os::unix::ffi::OsStringExt;
+            PathBuf::from(std::ffi::OsString::from_vec(filename))
+        }
+        #[cfg(not(unix))]
+        {
+            let filename = String::from_utf8_lossy(&filename);
+            // In a URI, a drive follows a slash: `file:/C:/store.db`.
+            let drive = filename
+                .strip_prefix('/')
+                .filter(|rest| rest.as_bytes().get(1) == Some(&b':'));
+            PathBuf::from(drive.unwrap_or(&filename))
+        }
     }
 
     fn uri_parameter(path: &str, name: &[u8]) -> Option<Vec<u8>> {
@@ -1502,13 +1533,14 @@ mod sqlite_backend {
             .map_err(map_sqlite_error)?;
         if !is_memory_or_uri(&path) {
             claim_owner(&mut conn, owner)?;
-            if let AppliedRemovals::Refuse = applied_removals {
-                // Catches a database restored without its `removals/`
-                // directory, which the directory check cannot see.
-                let applied = removals::read_applied_seq(&conn).map_err(map_sqlite_error)?;
-                if applied > 0 {
-                    return Err(StoreError::RemovalsHandlerRequired);
-                }
+        }
+        if let AppliedRemovals::Refuse = applied_removals {
+            // Catches a database restored without its `removals/` directory,
+            // which the directory check cannot see. A URI has no recorded owner,
+            // but the database it names can hold applied removals all the same.
+            let applied = removals::read_applied_seq(&conn).map_err(map_sqlite_error)?;
+            if applied > 0 {
+                return Err(StoreError::RemovalsHandlerRequired);
             }
         }
         // Beside the owner check and before WAL is enabled, so an open refused
