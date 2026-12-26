@@ -1008,7 +1008,7 @@ dependencies = [
 
 [[package]]
 name = "cortexkit-provider-usage"
-version = "0.19.0"
+version = "0.20.0"
 dependencies = [
  "serde",
  "serde_json",
