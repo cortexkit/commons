@@ -18,6 +18,18 @@ pub struct Serves {
     pub harnesses: Option<BTreeMap<String, Vec<ServesEntry>>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub entries: Option<Vec<ServesEntry>>,
+    /// Why harnesses serve nothing: each one that no program can run for now, with a
+    /// word of [`absent_reasons`]. `None` comes from a runner that doesn't say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub absent: Option<BTreeMap<String, String>>,
+}
+
+/// The defined words of [`Serves::absent`]. The set is open.
+pub mod absent_reasons {
+    /// The harness's program isn't on this computer.
+    pub const NOT_INSTALLED: &str = "not_installed";
+    /// The person switched the harness off in the settings.
+    pub const SWITCHED_OFF: &str = "switched_off";
 }
 
 impl Serves {
@@ -26,6 +38,7 @@ impl Serves {
             generation: generation.into(),
             harnesses: None,
             entries: None,
+            absent: None,
         }
     }
 
@@ -39,6 +52,20 @@ impl Serves {
     pub fn with_entries(mut self, entries: Vec<ServesEntry>) -> Self {
         self.entries = Some(entries);
         self
+    }
+
+    /// Send it with every list that has `harnesses`, also when it is empty.
+    #[must_use]
+    pub fn with_absent(mut self, absent: BTreeMap<String, String>) -> Self {
+        self.absent = Some(absent);
+        self
+    }
+
+    /// The word that says why no program can run for `harness`, as the runner sent it.
+    /// Take a word outside [`absent_reasons`] as "absent, no reason known". `None` with
+    /// `absent` present means that a program runs; without `absent` nothing is known.
+    pub fn absent_reason(&self, harness: &str) -> Option<&str> {
+        self.absent.as_ref()?.get(harness).map(String::as_str)
     }
 
     /// `None` means not ready; `Some(&[])` is an explicit empty list. Pass no
@@ -160,6 +187,7 @@ pub fn check_serves(
     check_envelope(
         serves.harnesses.is_some(),
         serves.entries.is_some(),
+        serves.absent.is_some(),
         declared_harnesses,
     )?;
     if !(1..=128).contains(&serves.generation.len())
@@ -186,12 +214,35 @@ pub fn check_serves(
     if let Some(entries) = &serves.entries {
         check_entries(entries, "serves.entries")?;
     }
+    if let Some(absent) = &serves.absent {
+        check_bound(absent.len(), MAX_HARNESSES, "serves.absent")?;
+        for (name, reason) in absent {
+            let field = format!("serves.absent.{name}");
+            if !declared_harnesses.is_some_and(|names| names.contains(name)) {
+                return Err(ServesError::new("serves_unknown_harness", field));
+            }
+            // A missing list means "not ready", which contradicts a known reason.
+            let serves_nothing = serves.list_for(Some(name)).is_some_and(<[_]>::is_empty);
+            if !serves_nothing || !valid_reason(reason) {
+                return Err(ServesError::new("serves_invalid_absent", field));
+            }
+        }
+    }
     Ok(())
+}
+
+/// 1 to 64 bytes of `^[a-z0-9_]+$`.
+fn valid_reason(reason: &str) -> bool {
+    (1..=64).contains(&reason.len())
+        && reason
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
 }
 
 fn check_envelope(
     harnesses: bool,
     entries: bool,
+    absent: bool,
     declared: Option<&[String]>,
 ) -> Result<(), ServesError> {
     let has_harnesses = declared.is_some_and(|names| !names.is_empty());
@@ -199,6 +250,7 @@ fn check_envelope(
         (true, true) => ("serves_both", "serves"),
         (true, false) if !has_harnesses => ("serves_wrong_envelope", "serves.harnesses"),
         (false, true) if has_harnesses => ("serves_wrong_envelope", "serves.entries"),
+        _ if absent && !has_harnesses => ("serves_wrong_envelope", "serves.absent"),
         _ => return Ok(()),
     };
     Err(ServesError::new(error.0, error.1))
@@ -280,7 +332,13 @@ pub fn decode_serves(
 ) -> Result<Serves, ServesError> {
     let harnesses = raw.get("harnesses");
     let entries = raw.get("entries");
-    check_envelope(harnesses.is_some(), entries.is_some(), declared_harnesses)?;
+    let absent = raw.get("absent");
+    check_envelope(
+        harnesses.is_some(),
+        entries.is_some(),
+        absent.is_some(),
+        declared_harnesses,
+    )?;
     let mut serves = Serves::new(
         raw.get("generation")
             .and_then(Value::as_str)
@@ -303,6 +361,20 @@ pub fn decode_serves(
     }
     if let Some(entries) = entries {
         serves.entries = Some(decode_entries(entries, "serves.entries")?);
+    }
+    if let Some(absent) = absent {
+        let absent = absent
+            .as_object()
+            .ok_or_else(|| ServesError::new("serves_invalid_absent", "serves.absent"))?;
+        check_bound(absent.len(), MAX_HARNESSES, "serves.absent")?;
+        // A reason that isn't text becomes an empty one, so that `check_serves` refuses it
+        // and all refusals of one member keep a single order.
+        serves.absent = Some(
+            absent
+                .iter()
+                .map(|(name, reason)| (name.clone(), reason.as_str().unwrap_or_default().into()))
+                .collect(),
+        );
     }
     check_serves(&serves, declared_harnesses)?;
     Ok(serves)
@@ -421,6 +493,50 @@ mod tests {
             if let Ok(typed) = Serves::deserialize(&case["serves"]) {
                 assert_eq!(check_serves(&typed, declared.as_deref()), Err(error));
             }
+        }
+    }
+
+    #[test]
+    fn serves_absent_gives_the_reason_as_sent() {
+        let absent = |pairs: &[(&str, &str)]| {
+            pairs
+                .iter()
+                .map(|(name, reason)| ((*name).to_owned(), (*reason).to_owned()))
+                .collect::<BTreeMap<_, _>>()
+        };
+        let lists = BTreeMap::from([("alpha".to_owned(), vec![]), ("beta".to_owned(), vec![])]);
+        let declared = ["alpha".to_owned(), "beta".to_owned()];
+        let older = Serves::new("g").with_harnesses(lists);
+        assert_eq!(older.absent_reason("alpha"), None);
+        assert!(serde_json::to_value(&older)
+            .unwrap()
+            .get("absent")
+            .is_none());
+
+        let sent = older
+            .clone()
+            .with_absent(absent(&[("alpha", absent_reasons::NOT_INSTALLED)]));
+        assert_eq!(check_serves(&sent, Some(&declared)), Ok(()));
+        assert_eq!(sent.absent_reason("alpha"), Some("not_installed"));
+        assert_eq!(sent.absent_reason("beta"), None);
+
+        for (reason, valid) in [
+            ("a".repeat(64), true),
+            ("a".repeat(65), false),
+            (String::new(), false),
+            ("Not_installed".into(), false),
+            ("not-installed".into(), false),
+        ] {
+            let sent = older.clone().with_absent(absent(&[("beta", &reason)]));
+            let expected = if valid {
+                Ok(())
+            } else {
+                Err(ServesError::new(
+                    "serves_invalid_absent",
+                    "serves.absent.beta",
+                ))
+            };
+            assert_eq!(check_serves(&sent, Some(&declared)), expected, "{reason}");
         }
     }
 
