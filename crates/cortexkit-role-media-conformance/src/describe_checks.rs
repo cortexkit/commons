@@ -24,6 +24,7 @@ pub(crate) fn checker_codes() -> Result<(), String> {
         "aspect_ratios_invalid",
         "formats_empty",
         "local_realtime_engine",
+        "preferred_invalid",
         "describe_too_large",
     ] {
         let mut bad = base.clone();
@@ -51,6 +52,11 @@ pub(crate) fn checker_codes() -> Result<(), String> {
                 bad["call_silence_timeout_s"] = json!(1);
                 bad["engines"][0]["kind"] = json!("realtime");
                 bad["engines"][0]["local"] = json!(true);
+            }
+            // An online engine never comes first by this list.
+            "preferred_invalid" => {
+                bad["preferred"] =
+                    json!([{"kind":"transcribe","provider":"fixture","model":"model"}]);
             }
             "describe_too_large" => bad["padding"] = json!("x".repeat(3_145_729)),
             _ => unreachable!(),

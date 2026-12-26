@@ -38,8 +38,8 @@ async fn media_kit_full_featured_case_count() {
         passed += 1;
     }
     assert_eq!(
-        passed, 126,
-        "102 general, eleven gemini_live, nine openai_live and four privacy cases"
+        passed, 129,
+        "105 general, eleven gemini_live, nine openai_live and four privacy cases"
     );
 }
 
@@ -79,8 +79,8 @@ async fn media_kit_fixed_catalog_non_stream_cases() {
         assert_eq!(engines[0].kind.as_str(), "transcribe", "{case}");
         assert!(engines[0].local, "{case}");
     }
-    assert_eq!((passed, not_applicable), (21, 40));
-    assert_eq!(passed + not_applicable, 61);
+    assert_eq!((passed, not_applicable), (22, 41));
+    assert_eq!(passed + not_applicable, 63);
 }
 
 #[tokio::test]
@@ -89,6 +89,10 @@ async fn media_kit_fixed_catalog_inapplicable_reasons() {
         ("wire_extension", "configure_engines"),
         ("describe_matches_engine_declaration", "configure_engines"),
         ("describe_checker_codes", "configure_engines"),
+        (
+            "describe_preferred_matches_declaration",
+            "configure_engines",
+        ),
         ("input_too_large", "16 MiB"),
         ("empty_output_is_a_failure", "synthesize, image, video"),
         ("chunked_result_checksum", "synthesize"),
@@ -178,7 +182,6 @@ async fn media_kit_declared_facts_languages_inapplicable() {
                 "input.audio",
                 "input.quality",
                 "input.references[0]",
-                "input.bias",
             ]
         );
     }
@@ -331,6 +334,41 @@ async fn media_kit_describe_declaration_distinguishes_providers() {
     }
 }
 
+#[tokio::test]
+async fn media_kit_preferred_needs_a_provider_that_lists_engines() {
+    let case = "describe_preferred_matches_declaration";
+    let outcome = run_case(&Fake::new(None, true, true).without_preferred(), case).await;
+    assert!(
+        matches!(outcome, Outcome::NotApplicable(ref reason) if reason.contains("configure_preferred")),
+        "{outcome:?}"
+    );
+}
+
+#[tokio::test]
+async fn media_kit_local_engine_defects_fail_only_their_own_case() {
+    let cases = [
+        "describe_preferred_matches_declaration",
+        "bias_local_without_limit",
+        "stream_bias_local_without_limit",
+    ];
+    for fault in cases {
+        for case in cases.into_iter().chain([
+            "describe_matches_engine_declaration",
+            "describe_checker_codes",
+            "submit_refuses_outside_declared_facts",
+            "bias_trim_phrase_limit",
+            "stream_reply_envelope",
+        ]) {
+            let outcome = run_case(&Fake::new(Some(fault), true, true), case).await;
+            assert_eq!(
+                matches!(outcome, Outcome::Failed(_)),
+                case == fault,
+                "{fault} in {case}: {outcome:?}"
+            );
+        }
+    }
+}
+
 macro_rules! case_tests {
     ($($name:ident),* $(,)?) => {$(
         #[tokio::test]
@@ -354,6 +392,8 @@ case_tests! {
     media_kit_core_client_job_id_bounds,
     media_kit_core_describe_matches_engine_declaration,
     media_kit_core_describe_checker_codes,
+    media_kit_core_describe_preferred_matches_declaration,
+    media_kit_core_bias_local_without_limit,
     media_kit_core_deadline_counts_queue_time,
     media_kit_core_refusal_class_decides_retry,
     media_kit_core_empty_transcript_is_a_failure,
@@ -397,6 +437,8 @@ const LOCAL_JOB_CASES: &[&str] = &[
     "client_job_id_bounds",
     "describe_matches_engine_declaration",
     "describe_checker_codes",
+    "describe_preferred_matches_declaration",
+    "bias_local_without_limit",
     "deadline_counts_queue_time",
     "refusal_class_decides_retry",
     "empty_transcript_is_a_failure",
@@ -881,6 +923,11 @@ async fn media_kit_core_default_hooks_fail_by_name() {
         (
             "script_engine",
             s.script_engine("model", Script::new(vec![])).await,
+        ),
+        ("configure_preferred", s.configure_preferred(vec![]).await),
+        (
+            "preferred_declaration",
+            s.preferred_declaration().await.map(|_| ()),
         ),
         ("engine_inputs", s.engine_inputs("model").await.map(|_| ())),
         ("hold_engine", s.hold_engine("model").await),

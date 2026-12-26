@@ -8,6 +8,20 @@
   was sent and may be billed, when the provider can't learn the amount. It still refuses it on a
   done job, on a stream and on local work. **Readers first:** the usage reader stores and shows
   `incomplete` on a job's record before any provider sends it there.
+- Describe and the declaration can carry `preferred`: engines on this computer that come before
+  online ones, best first (`Describe::with_preferred`, `PreferredEngine`). The checker refuses a
+  repeated entry, one that names no engine with `local: true` of the same answer, and a malformed
+  one as `preferred_invalid`. An empty list means the same as none.
+- An engine with `local: true` and no `bias_limit` takes a job or stream with `bias`, drops every
+  term and the prompt, and reports that (`Engine::accepts_bias`, `bias::drop_bias`). For every
+  online engine without a limit, `bias` stays refused.
+- **For the media provider:** build describe and the declaration from the same list, keep both
+  equal, and take an entry out as soon as the person chooses otherwise, the model is removed or it
+  is too slow on this computer. Stop refusing `bias` for local engines without a limit.
+  **Nobody has to go first:** a router from `cortexkit-role-routing` 0.7.9 on ignores the list until
+  it declares `select_media_preferred`; until then it may still pass over a local engine without a
+  limit for a request with `bias: true`. Older routers refuse a declaration with any member besides
+  `engines`.
 - New rule `media.jobs.resume` in the contract: once a vendor has accepted an attempt as a job of
   its own, a provider may go on with that same attempt after a restart, so that nobody pays twice
   for it. It may, but it doesn't have to. A caller waits for a job's status, and sends a

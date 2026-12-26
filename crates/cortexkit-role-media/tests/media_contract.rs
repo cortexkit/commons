@@ -258,6 +258,68 @@ fn media_contract_aspect_ratio_and_audio_match_engine_facts() {
 }
 
 #[test]
+fn media_contract_describe_preferred() {
+    let vectors = vector("describe.json");
+    let mut checked = 0;
+    for case in vectors.as_array().unwrap() {
+        let name = case["name"].as_str().unwrap();
+        if !name.contains("preferred") {
+            continue;
+        }
+        checked += 1;
+        match check_describe_value(&case["describe"]) {
+            Ok(()) => assert_eq!(case["valid"], true, "{name}"),
+            Err(error) => {
+                assert_eq!(case["valid"], false, "{name}: {error}");
+                assert_eq!(case["code"], error.code, "{name}");
+                assert_eq!(case["field"].as_str(), error.field.as_deref(), "{name}");
+            }
+        }
+    }
+    assert_eq!(checked, 9);
+
+    // The typed answer keeps the order, which says which engine is the best one.
+    let named = |name: &str| {
+        vectors
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|case| case["name"] == name)
+            .unwrap()["describe"]
+            .clone()
+    };
+    let typed: Describe = round_trip(&named("preferred_local_beside_online"));
+    let models: Vec<_> = typed.preferred.iter().flatten().map(|e| &e.model).collect();
+    assert_eq!(models, ["speech-large", "speech-small"]);
+    let without: Describe = round_trip(&named("no_preferred_list"));
+    assert_eq!(without.preferred, None);
+    check_describe(&without.with_preferred(vec![PreferredEngine::new(
+        Kind::Transcribe,
+        "local".into(),
+        "speech-small".into(),
+    )]))
+    .unwrap();
+}
+
+#[test]
+fn media_contract_local_engine_accepts_and_drops_bias_without_a_limit() {
+    let local: Engine = decode(&describe()["engines"][0]);
+    let mut online = local.clone();
+    online.local = false;
+    let limit = BiasLimit::new(BiasUnit::Phrase, 3);
+    assert!(!online.accepts_bias());
+    assert!(online.with_bias_limit(limit.clone()).accepts_bias());
+    assert!(local.accepts_bias());
+    assert!(local.with_bias_limit(limit).accepts_bias());
+    let bias = Bias::new(vec![
+        BiasTerm::new("one".into(), 1.0),
+        BiasTerm::new("two".into(), 0.5),
+    ])
+    .with_prompt("context".into());
+    assert_eq!(drop_bias(&bias), BiasApplied::new(0, 2, false));
+}
+
+#[test]
 fn media_contract_describe_formats_empty() {
     let mut d = describe();
     d["engines"][0]["formats"] = json!([]);

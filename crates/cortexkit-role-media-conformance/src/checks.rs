@@ -12,6 +12,7 @@ use std::time::{Duration, Instant};
 
 mod gemini_live;
 mod live_calls;
+mod local_engines;
 mod openai_live;
 mod privacy;
 mod stream_realtime;
@@ -54,6 +55,8 @@ pub const CASES: &[&str] = &[
     "client_job_id_bounds",
     "describe_matches_engine_declaration",
     "describe_checker_codes",
+    local_engines::PREFERRED,
+    local_engines::BIAS,
     "deadline_counts_queue_time",
     "refusal_class_decides_retry",
     "empty_transcript_is_a_failure",
@@ -109,6 +112,7 @@ pub const CASES: &[&str] = &[
     "stream_remote_requires_decision",
     "stream_id_bounds",
     "bias_trim_phrase_limit",
+    "stream_bias_local_without_limit",
     "context_pack_admission",
     "context_pack_if_version",
     "realtime_token_uses_requested_model",
@@ -247,6 +251,7 @@ pub async fn run_case<S: MediaSubject>(subject: &S, name: &str) -> Outcome {
                     | "describe_matches_engine_declaration"
                     | "describe_checker_codes"
                     | live_calls::REPEAT_OTHER_CALL
+                    | local_engines::PREFERRED
             ) {
                 return Ok(Some(format!(
                     "synthetic engine declarations require configure_engines: {error}"
@@ -274,6 +279,11 @@ pub async fn run_case<S: MediaSubject>(subject: &S, name: &str) -> Outcome {
             wire::run(subject).await
         } else if name.starts_with("privacy_") {
             if let Some(reason) = privacy::run(subject, &routing, &vendor, name).await? {
+                return Ok(Some(reason));
+            }
+            Ok(())
+        } else if [local_engines::PREFERRED, local_engines::BIAS].contains(&name) {
+            if let Some(reason) = local_engines::run(subject, name).await? {
                 return Ok(Some(reason));
             }
             Ok(())
@@ -515,7 +525,7 @@ fn outside_fact_probes(declared: &Describe) -> Result<Vec<(&'static str, Value)>
             }
             "input.bias" => others
                 .iter()
-                .all(|e| e.bias_limit.is_none())
+                .all(|e| !e.accepts_bias())
                 .then(|| json!({"terms":[]})),
             _ => unreachable!(),
         };

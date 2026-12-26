@@ -34,6 +34,7 @@ cases! {
     media_kit_stream_realtime_stream_remote_requires_decision,
     media_kit_stream_realtime_stream_id_bounds,
     media_kit_stream_realtime_bias_trim_phrase_limit,
+    media_kit_stream_realtime_stream_bias_local_without_limit,
     media_kit_stream_realtime_context_pack_admission,
     media_kit_stream_realtime_context_pack_if_version,
     media_kit_stream_realtime_stream_realtime_admission_lifecycle,
@@ -72,6 +73,7 @@ fn media_kit_stream_realtime_rule_map() {
     let map = validate_rule_map(CONTRACT, RULE_MAP, CASES, |id| {
         id.starts_with("media.stream.")
             || [
+                "media.bias.local",
                 "media.bias.trim",
                 "media.packs.shape",
                 "media.packs.admission",

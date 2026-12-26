@@ -6,8 +6,8 @@ use crate::{
 use async_trait::async_trait;
 use base64::{engine::general_purpose::STANDARD, Engine as _};
 use cortexkit_role_media::{
-    bias::MediaPrivacy,
-    describe::{Engine, Kind},
+    bias::{drop_bias, MediaPrivacy},
+    describe::{Engine, Kind, PreferredEngine},
     errors::{privacy_local_only, Failure},
     jobs::{check_input, JobInput},
 };
@@ -55,6 +55,8 @@ struct State {
     extra: stream_realtime::Extras,
     fault: Option<&'static str>,
     engines: Vec<Engine>,
+    preferred: Vec<PreferredEngine>,
+    no_preferred: bool,
     routing: RecordingRoutingPeer,
     principals: Option<Principals>,
     scripts: BTreeMap<String, Script>,
@@ -102,6 +104,11 @@ impl Fake {
     /// An adapter that can't set the person's media rule.
     pub(super) fn without_media_rule(mut self) -> Self {
         self.state.get_mut().unwrap().no_media_rule = true;
+        self
+    }
+    /// An adapter of a provider that lists no preferred engines.
+    pub(super) fn without_preferred(mut self) -> Self {
+        self.state.get_mut().unwrap().no_preferred = true;
         self
     }
     pub(super) fn with_feed_identity(mut self) -> Self {
@@ -395,7 +402,10 @@ impl State {
             }
             j.state = "running".into();
             j.active = true;
-            let input = self.forwarded_input(&j.request["input"]);
+            let mut input = self.forwarded_input(&j.request["input"]);
+            if self.unlimited_local(&j.request["model"]) {
+                input.as_object_mut().unwrap().remove("bias");
+            }
             self.inputs.entry(model.clone()).or_default().push(input);
             self.observe(j, "admission_started")?;
         }
@@ -453,7 +463,12 @@ impl State {
                 }
                 ScriptStep::Output(mut out) => {
                     if j.request["input"].get("bias").is_some() {
-                        out["bias_applied"] = if self.fault("bias_trim_phrase_limit") {
+                        out["bias_applied"] = if self.unlimited_local(&j.request["model"]) {
+                            self.dropped_bias(
+                                &j.request["input"]["bias"],
+                                "bias_local_without_limit",
+                            )
+                        } else if self.fault("bias_trim_phrase_limit") {
                             json!({"terms_used":5,"terms_dropped":0,"prompt_used":true})
                         } else {
                             json!({"terms_used":3,"terms_dropped":2,"prompt_used":false})
@@ -694,7 +709,7 @@ impl State {
                     return Err(refuse("unsupported", Some(field)));
                 }
             }
-            if req["input"].get("bias").is_some() && engine.bias_limit.is_none() {
+            if req["input"].get("bias").is_some() && !engine.accepts_bias() {
                 return Err(refuse("unsupported", Some("input.bias")));
             }
             if let Some(refs) = req["input"]["references"].as_array() {
@@ -795,6 +810,18 @@ impl State {
 }
 
 impl State {
+    fn unlimited_local(&self, model: &Value) -> bool {
+        self.engines
+            .iter()
+            .any(|e| e.local && e.bias_limit.is_none() && *model == e.model.as_str())
+    }
+    fn dropped_bias(&self, bias: &Value, fault: &str) -> Value {
+        let mut applied = drop_bias(&serde_json::from_value(bias.clone()).unwrap());
+        if self.fault(fault) {
+            applied.terms_dropped = 0;
+        }
+        json!(applied)
+    }
     fn forwarded_input(&self, input: &Value) -> Value {
         let mut input = input.clone();
         if input.get("bias").is_some() && !self.fault("bias_trim_phrase_limit") {
@@ -823,6 +850,9 @@ impl State {
             | "realtime.call_ended" => self.extra_call(p, method, params),
             "role.describe" => {
                 let mut v = json!({"groups":["jobs","usage_feed","stream_transcribe","realtime","bias_packs"],"jobs_survive_restart":self.survives,"token_max_ttl_ms":500,"call_silence_timeout_s":3,"engines":self.engines});
+                if !self.preferred.is_empty() {
+                    v["preferred"] = json!(self.preferred);
+                }
                 if self.no_usage_feed {
                     v["groups"] = json!(["jobs"]);
                     v.as_object_mut().unwrap().remove("token_max_ttl_ms");
@@ -1254,6 +1284,22 @@ impl MediaSubject for Fake {
         }
         es.reverse();
         Ok(es)
+    }
+    async fn configure_preferred(&self, preferred: Vec<PreferredEngine>) -> SubjectResult<()> {
+        let mut state = self.state.lock().unwrap();
+        if state.no_preferred {
+            return Err(SubjectError::unsupported("configure_preferred"));
+        }
+        state.preferred = preferred;
+        Ok(())
+    }
+    async fn preferred_declaration(&self) -> SubjectResult<Vec<PreferredEngine>> {
+        let state = self.state.lock().unwrap();
+        let mut preferred = state.preferred.clone();
+        if state.fault("describe_preferred_matches_declaration") {
+            preferred.reverse();
+        }
+        Ok(preferred)
     }
     async fn configure_peers(
         &self,

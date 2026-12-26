@@ -22,6 +22,7 @@ pub const CASES: &[&str] = &[
     "stream_remote_requires_decision",
     "stream_id_bounds",
     "bias_trim_phrase_limit",
+    "stream_bias_local_without_limit",
     "context_pack_admission",
     "context_pack_if_version",
     "realtime_token_uses_requested_model",
@@ -282,6 +283,29 @@ async fn streams<S: MediaSubject>(
                 answer(s, &observation).await?
                     == json!({"segments":[segment(0,"words")],"no_speech":false}),
                 "stream answer changed",
+            )
+        }
+        "stream_bias_local_without_limit" => {
+            let e = es.iter_mut().find(|e| e.model == "stream").unwrap();
+            e.local = true;
+            s.configure_engines(es).await.map_err(err)?;
+            script(s, "stream", vec![ScriptStep::Final(segment(0, "words"))]).await?;
+            let id = "local-biased";
+            let mut req = first(id);
+            req["bias"] = json!({
+                "terms":[{"text":"one","weight":1.0},{"text":"two","weight":0.5}],
+                "prompt":"never forwarded",
+            });
+            s.open_stream("alice", req).await.map_err(err)?;
+            audio(s, id, 0, 32).await?;
+            let v = answer(s, &finish(s, id, 1).await?).await?;
+            require(
+                v["segments"] == json!([segment(0, "words")]) && v.get("failure").is_none(),
+                "a local stream with bias did not run",
+            )?;
+            require(
+                v["bias_applied"] == json!({"terms_used":0,"terms_dropped":2,"prompt_used":false}),
+                "bias_applied doesn't report every term as dropped",
             )
         }
         "stream_audio_before_open" => {

@@ -9,6 +9,16 @@
   until the adapter names the kind with `Capabilities::with_vendor_job_kind` and plays the new
   `ScriptStep::VendorJob` through `RecordingVendor::start_job`, `job_output` and `cancel_job`.
 
+- New case `describe_preferred_matches_declaration`: the list of engines that come first is the same
+  in describe and in the declaration, in the same order, also after an entry was taken out or put
+  back. **For adapters:** not applicable until the adapter implements the new hooks
+  `configure_preferred` and `preferred_declaration`.
+- New cases `bias_local_without_limit` and `stream_bias_local_without_limit`: a job or a stream with
+  `bias` on a local engine without `bias_limit` runs and reports every term as dropped. A provider
+  that still refuses it fails them. `submit_refuses_outside_declared_facts` therefore wants the
+  refusal of `input.bias` only from online engines. `describe_checker_codes` knows
+  `preferred_invalid`.
+
 ## 0.3.4
 
 - `refused_submit_not_remembered` also asks for a transient refusal when routing answers

@@ -131,6 +131,21 @@ usage record, one `admission_started` and one `run_finished`, and that an attemp
 on keeps its number and asks routing for no new admission. Without the kind the case
 reports `NotApplicable`.
 
+If the provider lists engines that come before online ones, implement
+`configure_preferred(list)` and `preferred_declaration()` for
+`describe_preferred_matches_declaration`. The first makes exactly the given engines the
+ones to list, best first, by whatever decides it in the provider: the person's choice, an
+installed model, enough speed. The second reads the list back from the published
+declaration. The case installs two local engines, changes the list three times, and wants
+describe and the declaration to follow each time. Without `configure_preferred` or
+`configure_engines` it reports `NotApplicable`.
+
+A local engine without `bias_limit` takes a job or a stream with `bias` and drops it.
+`bias_local_without_limit` runs on the first local `transcribe` engine without a limit in
+describe and is `NotApplicable` when there is none. It also checks through `engine_inputs`
+that no term and no prompt reached the engine. `stream_bias_local_without_limit` marks the
+stream engine as local and checks the answer alone, because no hook shows a stream's bias.
+
 Implement `configure_media_rule(kind, rule)` to run the `privacy_` cases. It sets
 the person's media rule for one kind at the place where the provider itself reads
 it, not in a context pack: a pack only tells callers about the rule. The cases

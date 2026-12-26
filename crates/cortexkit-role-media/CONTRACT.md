@@ -98,7 +98,8 @@ bias packs and realtime calls. Bounds in characters count Unicode scalar values.
   input audio for transcription, output for synthesis/image/video, call audio
   for realtime. An absent output format selects the first entry. References
   absent means none. Engine strings and list entries are at most 256 characters.
-  Bias limit is `{unit, max}` with max an integer from 1; no limit means no bias.
+  Bias limit is `{unit, max}` with max an integer from 1; no limit means no bias
+  (`media.bias.local` says what that means for an engine with `local: true`).
   Latency classes are fastest first: realtime, interactive, batch.
 - [pinned] `media.describe.checker`: Check describe with distinct codes:
   `usage_without_usage_feed` for jobs/streams/realtime with a remote engine but
@@ -109,7 +110,8 @@ bias packs and realtime calls. Bounds in characters count Unicode scalar values.
   `call_silence_timeout_s` (integer from 1 with realtime); `duplicate_engine`
   for repeated `(kind, provider, model)`; `fact_too_long`; `bias_limit_invalid`;
   `aspect_ratios_invalid` for a malformed ratio fact; `formats_empty`;
-  `local_realtime_engine`; `describe_too_large`.
+  `local_realtime_engine`; `preferred_invalid {field}` for a `preferred` list that
+  breaks `media.describe.preferred`; `describe_too_large`.
 - [pinned] `media.describe.preferred`: (added in 0.3.4) optional, in describe and
   in the declaration, beside `engines`: `preferred: [{kind, provider, model}]`,
   best first. Each entry names an engine of the same list with `local: true`, once.
@@ -293,10 +295,10 @@ bias packs and realtime calls. Bounds in characters count Unicode scalar values.
 
 ## Bias
 
-- [pinned] `media.bias.local`: (added in 0.3.4) a job for an engine with
-  `local: true` and no `bias_limit` may carry `bias`. The provider drops every
-  term and the prompt, runs the job, and reports that in `bias_applied` as for any
-  other drop. For every other engine without `bias_limit`, `bias` is refused.
+- [pinned] `media.bias.local`: (added in 0.3.4) a job or a stream for an engine
+  with `local: true` and no `bias_limit` may carry `bias`. The provider drops every
+  term and the prompt, runs the job or stream, and reports that in `bias_applied`
+  as for any other drop. For every other engine without `bias_limit`, `bias` is refused.
 - [pinned] `media.bias.trim`: Bias is `{terms: [{text, weight}], prompt?}`,
   ranked by array order, weight 0–1 a hint. Keep the longest leading run whose
   total cost fits the limit; an over-limit first term drops all terms. Then keep
