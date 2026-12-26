@@ -128,9 +128,8 @@ while IFS=$'\t' read -r sibling current requirement published; do
         if update=$(CARGO_TERM_COLOR=never cargo update -p "$sibling" --precise "$floor" 2>&1); then
             printf '%s: checking published floor %s\n' "$label" "$floor"
         elif [[ $update == *'error: failed to select a version for the requirement `'"$sibling = "* &&
-                $update == *"candidate versions found which didn't match: $floor"$'\n'* &&
-                $update == *'required by package `'"$crate v$version ("* ]]; then
-            # Cargo rejected the candidate against this crate's own requirement.
+                $update == *"candidate versions found which didn't match: $floor"$'\n'* ]]; then
+            # This crate, or a sibling that it needs, requires a newer version, so nobody gets this one.
             continue
         else
             printf '%s\n%s: could not resolve published floor %s\n' "$update" "$label" "$floor" >&2
