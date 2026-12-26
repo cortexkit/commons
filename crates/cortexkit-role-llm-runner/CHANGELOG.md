@@ -2,6 +2,9 @@
 
 ## 0.10.83
 
+0.10.82 was never published, because it asked for a `cortexkit-role-tool-provider` that was too old for
+it. 0.10.83 has everything that stands under 0.10.82.
+
 - `on_spend_limit` (§9.33) has its types and constants. A runner declares the group from this version on.
   Types and constants: `capabilities::ON_SPEND_LIMIT` (in `capabilities::GROUPS` requiring
   `session.send`, so `check_describe` checks it and asks for no discovery metadata), `send::OnSpendLimit`
