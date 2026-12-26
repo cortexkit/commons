@@ -233,6 +233,41 @@ impl CatalogWithdrawnDetail {
         self
     }
 }
+/// The credential vault holds no active key or sign-in for the provider of the
+/// request's model, and the runner can't start one. Nothing was sent. When the
+/// vault couldn't be asked, the refusal is [`TRANSIENT`]. Detail:
+/// [`ModelUnavailableDetail`].
+pub const PROVIDER_NOT_SIGNED_IN: &str = "provider_not_signed_in";
+/// The runner's model list has no such model. Nothing was sent. A
+/// `session.start` or a plan with such a model is [`INVALID_PARAMS`] with the
+/// reason `unsupported_model` instead. Detail: [`ModelUnavailableDetail`].
+pub const MODEL_UNKNOWN: &str = "model_unknown";
+
+/// Detail of a `provider_not_signed_in` or `model_unknown` refusal: what the
+/// person needs a sign-in for, or has to replace.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[non_exhaustive]
+pub struct ModelUnavailableDetail {
+    pub provider: String,
+    /// Always there with `model_unknown`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+}
+
+impl ModelUnavailableDetail {
+    pub fn new(provider: impl Into<String>) -> Self {
+        Self {
+            provider: provider.into(),
+            model: None,
+        }
+    }
+
+    pub fn with_model(mut self, model: impl Into<String>) -> Self {
+        self.model = Some(model.into());
+        self
+    }
+}
+
 /// The complete `session.plan_view` reply exceeds the transport frame limit.
 /// The runner refuses the read instead of truncating the plan.
 pub const TOO_LARGE: &str = "too_large";
@@ -843,6 +878,8 @@ pub const CODES: &[&str] = &[
     REPLY_TOO_LARGE,
     NO_PLAN,
     CATALOG_WITHDRAWN,
+    PROVIDER_NOT_SIGNED_IN,
+    MODEL_UNKNOWN,
     TOO_LARGE,
     UNKNOWN_RUN,
     TEMPLATE_PART_GONE,
@@ -1193,6 +1230,12 @@ pub mod provider_codes {
     /// The proxy wants a sign-in that it didn't get, such as with the status
     /// 407. Final; the request was never sent.
     pub const PROXY_WANTS_SIGN_IN: &str = "proxy_wants_sign_in";
+    /// No active key or sign-in is left for the provider of the run's model.
+    /// Final; the request was never sent.
+    pub const PROVIDER_NOT_SIGNED_IN: &str = super::PROVIDER_NOT_SIGNED_IN;
+    /// The runner's model list has no such model. Final; the request was never
+    /// sent.
+    pub const MODEL_UNKNOWN: &str = super::MODEL_UNKNOWN;
     /// Read-only legacy alias. Runners must emit `billing_exhausted` instead.
     pub const INSUFFICIENT_QUOTA: &str = "insufficient_quota";
 
@@ -1226,6 +1269,8 @@ pub mod provider_codes {
         CATALOG_WITHDRAWN,
         CREDENTIAL_VAULT_UNAVAILABLE,
         SCOPE_ENDED,
+        PROVIDER_NOT_SIGNED_IN,
+        MODEL_UNKNOWN,
         BILLING_EXHAUSTED,
         ACCOUNT_CHANGED,
         CYBER_POLICY,
@@ -1362,6 +1407,8 @@ mod tests {
             "proxy_refused",
             "proxy_wants_sign_in",
             "scope_ended",
+            "provider_not_signed_in",
+            "model_unknown",
             "insufficient_quota",
         ] {
             assert!(provider_codes::CODES.contains(&code), "{code}");
@@ -1378,6 +1425,23 @@ mod tests {
         assert!(CODES.contains(&"send_retracted"));
         assert!(!is_retryable("send_retracted"));
         assert!(!is_retryable("scope_ended") && !is_wait("scope_ended"));
+    }
+
+    #[test]
+    fn a_missing_login_and_an_unknown_model_are_final_and_name_what_is_missing() {
+        for code in [PROVIDER_NOT_SIGNED_IN, MODEL_UNKNOWN] {
+            assert!(CODES.contains(&code) && provider_codes::CODES.contains(&code));
+            assert!(!is_retryable(code) && !is_wait(code) && !is_account_wait(code));
+        }
+        let detail = ModelUnavailableDetail::new("opencode");
+        assert_eq!(
+            serde_json::to_value(&detail).unwrap(),
+            serde_json::json!({"provider": "opencode"})
+        );
+        assert_eq!(
+            serde_json::to_value(detail.with_model("big-model")).unwrap(),
+            serde_json::json!({"provider": "opencode", "model": "big-model"})
+        );
     }
 
     #[test]
