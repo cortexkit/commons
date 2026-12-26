@@ -68,7 +68,8 @@ fn question() -> Value {
         {"if":{"properties":{"type":{"const":"noul"}}},"then":{"properties":{"criteria":
             object(json!({"true":text(),"false":text()}), &["true","false"])}}},
         {"if":{"properties":{"type":{"const":"choice"}}},"then":{"required":["criteria"],
-            "properties":{"criteria":{"type":"object","minProperties":2,"maxProperties":255}}}},
+            "properties":{"criteria":{"type":"object","minProperties":2,"maxProperties":255,
+                "additionalProperties":{"type":["string","object","array","null"]}}}}},
         {"if":{"properties":{"type":{"const":"score"}}},"then":{"required":["criteria"],
             "properties":{"criteria":{"type":"array","minItems":2,"maxItems":10}}}}
     ]);
@@ -108,15 +109,11 @@ fn field() -> Value {
             required.push("items");
         }
         if ["estimate", "forecast"].contains(kind) {
-            let bound = if *kind == "estimate" {
-                json!({"type":["number","string"]})
-            } else {
-                json!({"type":"number"})
-            };
+            let bound = json!({"type":["number","string"]});
             properties["min"] = bound.clone();
             properties["max"] = bound;
             properties["step"] = if *kind == "estimate" {
-                json!({"anyOf":[{"type":"number","exclusiveMinimum":0},{"const":"month"}]})
+                json!({"anyOf":[{"type":"number","exclusiveMinimum":0},{"enum":["month","year"]}]})
             } else {
                 json!({"type":"number","exclusiveMinimum":0})
             };

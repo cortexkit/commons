@@ -295,6 +295,77 @@ fn validators_reuse_role_question_and_calendar_rules() {
 }
 
 #[test]
+fn yearly_estimates_and_date_forecasts_pass_the_schemas_and_the_validator() {
+    let schemas = [
+        extract::input_schema(),
+        extract::input_schema_with_image_references(),
+    ]
+    .map(|schema| jsonschema::validator_for(&schema).unwrap());
+    let with = |field: Value| {
+        json!({"model":"example/extractor","fields":{"f":field},
+            "item":{"state":"invented"},"max_cost_usd":0.01})
+    };
+    for field in [
+        json!({"type":"estimate","min":"2026-01-01","max":"2028-01-01","step":"year"}),
+        json!({"type":"estimate","min":"2026-01-01","max":"2028-01-01","step":"month"}),
+        json!({"type":"estimate","min":0,"max":10,"step":0.5}),
+        json!({"type":"forecast","min":"2026-01-01","max":"2028-01-01","horizon":2,"interval":"month"}),
+        json!({"type":"forecast","min":0,"max":10,"step":0.5,"horizon":2,"interval":"month"}),
+    ] {
+        let value = with(field);
+        for schema in &schemas {
+            assert!(schema.is_valid(&value), "{value}");
+        }
+        let request: extract::Request = serde_json::from_value(value).unwrap();
+        extract::validate_request(&request).unwrap();
+        extract::validate_request_with_image_references(&request).unwrap();
+    }
+    // No forecast takes a calendar step.
+    let value = with(
+        json!({"type":"forecast","min":"2026-01-01","max":"2028-01-01",
+        "step":"month","horizon":2,"interval":"month"}),
+    );
+    for schema in &schemas {
+        assert!(!schema.is_valid(&value));
+    }
+    let request: extract::Request = serde_json::from_value(value).unwrap();
+    assert!(extract::validate_request(&request).is_err());
+}
+
+#[test]
+fn a_choice_description_is_a_string_object_array_or_null() {
+    let schemas = [
+        classify::input_schema(),
+        classify::input_schema_with_image_references(),
+    ]
+    .map(|schema| jsonschema::validator_for(&schema).unwrap());
+    for (description, allowed) in [
+        (json!("x"), true),
+        (json!({"look":"red"}), true),
+        (json!(["x"]), true),
+        (json!(null), true),
+        (json!(true), false),
+        (json!(42), false),
+    ] {
+        let value = json!({"questions":{"q":{"type":"choice","instructions":"Pick",
+            "criteria":{"a":description,"b":"the other one"}}},
+            "item":{"state":"invented"},"max_cost_usd":0.01});
+        for schema in &schemas {
+            assert_eq!(schema.is_valid(&value), allowed, "{value}");
+        }
+        let request: classify::Request = serde_json::from_value(value.clone()).unwrap();
+        match classify::validate_request(&request) {
+            Ok(()) => assert!(allowed, "{value}"),
+            Err(ValidationError::Role(refusal)) => {
+                assert!(!allowed, "{value}");
+                assert_eq!(refusal.field(), Some("questions.q.criteria"));
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+}
+
+#[test]
 fn extractor_answers_preserve_number_spelling_and_extra_members() {
     let text = r#"{"answers":{"x":{"type":"number","value":1.2300e+2,"extra":0.0100}},"usage":{},"cost_usd":0}"#;
     let reply: extract::Result = serde_json::from_str(text).unwrap();
