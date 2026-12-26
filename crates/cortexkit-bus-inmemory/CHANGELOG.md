@@ -5,6 +5,8 @@
 - `watch` selects keys like the NATS backend: a prefix without a trailing dot is
   one whole key, so `module` no longer matches `module.a` or `modules.a`. Use
   `module.` to watch everything below it.
+- Dropped register watches no longer stay in memory until one of their keys is
+  written.
 
 ## 0.4.1
 
