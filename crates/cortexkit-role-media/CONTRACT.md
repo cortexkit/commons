@@ -126,7 +126,8 @@ bias packs and realtime calls. Bounds in characters count Unicode scalar values.
 - [pinned] `media.describe.declaration`: The manifest slot
   `role_declarations["media-provider/v1"]` is an object whose `engines` member
   is required and lists the engines. A provider may also carry describe's other
-  members. Readers use `engines` and ignore any other member. The slot declares
+  members. Readers use `engines`, and `preferred` where they know it
+  (`media.describe.preferred`), and ignore any other member. The slot declares
   the same engines as describe, equal as sets keyed by `(kind, provider, model)` with
   each member, including list order, equal. Both list only the engines the
   provider can run on this machine right now (for example, no GPU engines on a

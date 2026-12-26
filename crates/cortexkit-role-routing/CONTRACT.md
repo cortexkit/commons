@@ -2654,8 +2654,8 @@ breaking release, after callers have migrated to `route.select`.
   daemon catalog's `role_declarations["media-provider/v1"]` slot, using
   `cortexkit-role-media` 0.2's per-engine type. The slot is an object whose
   `engines` member is required and lists the engines; a provider may also
-  carry describe's other members, and readers use `engines` and ignore any
-  other member. Only nonce-verified entries count. The daemon relays slots
+  carry describe's other members. Readers use `engines`, a provider of the group
+  `select_media_preferred` also `preferred`, and ignore any other member. Only nonce-verified entries count. The daemon relays slots
   unread. A valid, nonce-verified slot identifies a media provider; older
   routers never read this slot and retain that module's separate routing
   declaration.
