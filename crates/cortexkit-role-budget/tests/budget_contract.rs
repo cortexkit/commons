@@ -44,6 +44,7 @@ const VERDICTS: &[&str] = &[
     "verdict-allow-with-hold.json",
     "verdict-allow.json",
     "verdict-refuse.json",
+    "verdict-refuse-with-held.json",
     CARD_NEVER_REFUSAL,
     UNSYNCED_VERDICT,
     UNKNOWN_REASON_VERDICT,
@@ -56,6 +57,26 @@ const VERDICTS: &[&str] = &[
 const PENDING_BEFORE_FILING: &str = "verdict-pending-before-filing.json";
 const PENDING_FILED: &str = "verdict-pending-filed.json";
 const ASK_FILED: &str = "verdict-ask-filed.json";
+
+#[test]
+fn spend_limit_held_nanos_is_optional_and_cannot_exceed_spent() {
+    let limit = SpendLimit::new(Scope::Overall, Period::Month, 100, 80, 1);
+    let absent = serde_json::to_value(&limit).unwrap();
+    assert!(absent.get("held_nanos").is_none());
+    for held in [0, 40, 80] {
+        let valid = limit.clone().with_held_nanos(held);
+        let wire = serde_json::to_value(&valid).unwrap();
+        assert_eq!(wire["held_nanos"], json!(held));
+        assert_eq!(serde_json::from_value::<SpendLimit>(wire).unwrap(), valid);
+    }
+    let mut too_large = absent;
+    too_large["held_nanos"] = json!(81);
+    assert!(serde_json::from_value::<SpendLimit>(too_large)
+        .unwrap_err()
+        .to_string()
+        .contains("held_nanos exceeds spent_nanos"));
+    assert!(serde_json::to_value(limit.with_held_nanos(81)).is_err());
+}
 const DECLINED_FILED: &str = "verdict-declined-filed.json";
 const APPROVAL_VERDICTS: &[&str] = &[
     PENDING_BEFORE_FILING,
