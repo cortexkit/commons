@@ -32,6 +32,9 @@ pub enum ForkDefect {
     KeepsNotation,
     StoresNotation,
     CarriesCleaned,
+    ErrorCode,
+    ErrorDetail,
+    ErrorReplay,
 }
 
 #[derive(Default)]
@@ -239,6 +242,9 @@ fn finish(
         .filter(|_| broken(module, ForkDefect::StoresNotation))
     {
         stored["answer"] = json!(written);
+    }
+    if broken(module, ForkDefect::ErrorReplay) {
+        stored.as_object_mut().unwrap().remove("error");
     }
     fork.answers
         .insert(pending.id, (pending.question, pending.effort, stored));
@@ -627,6 +633,15 @@ fn begin(route: &FakeRoute, method: &str, params: &Value) -> Reply {
     }
     // The synthetic head has no orderable effort, so a faithful fake ignores hints.
     let mut answer = json!({"answer":answer,"finish":finish_reason,"usage":usage});
+    if let Some(failure) = &turn.model_failure {
+        answer["error"] = json!({"code": failure.provider_code, "detail": {}});
+        if broken(module, ForkDefect::ErrorCode) {
+            answer["error"]["code"] = json!("");
+        }
+        if broken(module, ForkDefect::ErrorDetail) {
+            answer["error"]["detail"] = json!("scripted model failure");
+        }
+    }
     if params.get("effort").is_some() {
         if broken(module, ForkDefect::EffortAppliedValues) {
             answer["effort_applied"] = json!("minimal");

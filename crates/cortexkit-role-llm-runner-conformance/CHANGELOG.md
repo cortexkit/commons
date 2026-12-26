@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.19.92
+
+- For `cortexkit-role-llm-runner` 0.10.87. `fork_answer_model_failure_finishes` also checks the error of a failed answer, if the runner gives one: it has a code, its detail is an object, and the replay repeats it.
+
 ## 0.19.91
 
 - For `cortexkit-role-llm-runner` 0.10.86. Checks that a fresh send or resumed run

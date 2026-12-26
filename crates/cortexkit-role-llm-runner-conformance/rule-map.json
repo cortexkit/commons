@@ -34,6 +34,7 @@
   "fork_answer.effort_replay": {"case": "fork_answer_effort_ask_id_reuse", "bug_shaped": false},
   "fork_answer.replay": {"case": "fork_answer_ask_id_replays", "bug_shaped": false},
   "fork_answer.model_failure": {"case": "fork_answer_model_failure_finishes", "bug_shaped": false},
+  "fork_answer.error": {"case": "fork_answer_model_failure_finishes", "bug_shaped": false},
   "fork_answer.end": {"case": "fork_answer_ask_id_replays", "bug_shaped": false},
   "fork_answer.expiry": {"case": "fork_answer_idle_expiry", "bug_shaped": false},
   "fork_answer.base": {"case": "fork_answer_refuses_mismatched_base", "bug_shaped": true},

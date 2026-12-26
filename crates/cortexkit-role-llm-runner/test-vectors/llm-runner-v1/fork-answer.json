@@ -4,6 +4,11 @@
     "request": {"fork_id": "fork-1", "ask_id": "ask-1", "question": "What changed?"},
     "reply": {"answer": "The title changed.", "finish": "end_turn", "usage": {"steps": 1, "unreported_steps": 0, "input_tokens": 120, "cached_input_tokens": 110, "output_tokens": 5, "by_model": [{"provider": "fixture-provider", "model": "fixture-model", "steps": 1, "unreported_steps": 0, "input_tokens": 120, "cached_input_tokens": 110, "output_tokens": 5}]}}
   },
+  "failed_asks": [
+    {"answer": "", "finish": "model_error", "usage": {"steps": 1, "unreported_steps": 1, "by_model": []}},
+    {"answer": "", "finish": "model_error", "usage": {"steps": 1, "unreported_steps": 1, "by_model": []}, "error": {"code": "spend_limit_reached", "detail": {"limit": {"scope": "project", "id": "example-project", "period": "day", "limit_nanos": 200000000, "spent_nanos": 199000000, "resets_at_ms": 1900000300000}}}}
+  ],
+  "error_beside_another_finish": {"answer": "Done.", "finish": "end_turn", "usage": {"steps": 1, "unreported_steps": 1, "by_model": []}, "error": {"code": "spend_limit_reached"}},
   "effort_asks": [
     {"request": {"fork_id": "fork-1", "ask_id": "effort-low", "question": "Why?", "effort": "low"}, "reply": {"answer": "A short answer.", "finish": "end_turn", "usage": {"steps": 1, "unreported_steps": 1, "by_model": []}, "effort_applied": "low"}},
     {"request": {"fork_id": "fork-1", "ask_id": "effort-medium", "question": "Why?", "effort": "medium"}, "reply": {"answer": "A short answer.", "finish": "end_turn", "usage": {"steps": 1, "unreported_steps": 1, "by_model": []}, "effort_applied": "medium"}},

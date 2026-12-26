@@ -302,6 +302,20 @@ async fn fork_answer_cleaning_is_checked_on_the_answer_its_replay_and_the_next_r
 }
 
 #[tokio::test]
+async fn fork_answer_why_it_failed_has_a_code_and_comes_again_with_the_answer() {
+    for (defect, why) in [
+        (ForkDefect::ErrorCode, "has no code"),
+        (ForkDefect::ErrorDetail, "is not an object"),
+        (ForkDefect::ErrorReplay, "replay changed answer"),
+    ] {
+        let error = case_result("fork_answer_model_failure_finishes", defect)
+            .await
+            .unwrap_err();
+        assert!(error.contains(why), "{defect:?}: {error}");
+    }
+}
+
+#[tokio::test]
 async fn fork_answer_base_allows_only_cache_marker_relocation() {
     case_result(
         "fork_answer_base_matches_digest",

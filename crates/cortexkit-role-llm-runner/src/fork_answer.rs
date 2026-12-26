@@ -340,6 +340,10 @@ pub struct ForkAskReply {
         deserialize_with = "present_effort"
     )]
     pub effort_applied: Option<ForkEffort>,
+    /// Why a `model_error` answer has no text. Read it with [`Self::why`],
+    /// because it means nothing beside another `finish`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<ForkAskError>,
 }
 
 impl ForkAskReply {
@@ -349,6 +353,42 @@ impl ForkAskReply {
             finish,
             usage,
             effort_applied: None,
+            error: None,
+        }
+    }
+
+    /// The answer of an ask whose model call failed or couldn't go out, with
+    /// what its earlier calls used.
+    pub fn failed(usage: RunUsage, error: ForkAskError) -> Self {
+        Self {
+            error: Some(error),
+            ..Self::new("", ForkFinish::ModelError, usage)
+        }
+    }
+
+    /// Why the model gave no answer, if the runner says so.
+    pub fn why(&self) -> Option<&ForkAskError> {
+        self.error
+            .as_ref()
+            .filter(|_| self.finish == ForkFinish::ModelError)
+    }
+}
+
+/// The error beside `finish: "model_error"`: a code of the runner contract and
+/// the detail that the contract gives it.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[non_exhaustive]
+pub struct ForkAskError {
+    pub code: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail: Option<Value>,
+}
+
+impl ForkAskError {
+    pub fn new(code: impl Into<String>, detail: Option<Value>) -> Self {
+        Self {
+            code: code.into(),
+            detail,
         }
     }
 }
@@ -478,6 +518,19 @@ mod tests {
             vectors::round_trip::<ForkEndReply>("ended", &file["end"]["reply"]),
             ForkEndReply::new("fork-1")
         );
+        let [silent, limit] = &file["failed_asks"].as_array().unwrap()[..] else {
+            panic!("two failed asks");
+        };
+        let silent: ForkAskReply = vectors::round_trip("failed ask", silent);
+        assert_eq!(silent.why(), None);
+        let limit: ForkAskReply = vectors::round_trip("ask at a limit", limit);
+        let why = limit.why().unwrap();
+        assert_eq!(why.code, crate::errors::SPEND_LIMIT_REACHED);
+        assert!(why.detail.as_ref().unwrap()["limit"].is_object());
+        assert_eq!(limit, ForkAskReply::failed(silent.usage, why.clone()));
+        let answered: ForkAskReply =
+            vectors::round_trip("answered ask", &file["error_beside_another_finish"]);
+        assert_eq!(answered.why(), None, "it means nothing beside end_turn");
         for value in file["finishes"].as_array().unwrap() {
             let finish: ForkFinish = vectors::round_trip("finish", value);
             assert_eq!(finish.as_str(), value.as_str().unwrap());

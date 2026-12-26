@@ -8080,6 +8080,15 @@ froze for a run to every assistant reply the run writes.
   `{answer: "", finish: "model_error", usage}` with its incurred usage.
   The answer is stored like any other; neither the question nor partial text
   joins the branch. The fork stays open for a new `ask_id`.
+- [pinned] `fork_answer.error`: (added in 0.10.87) an answer with
+  `finish: "model_error"` may say why, as `error: {code, detail?}`. `code` is
+  one that §12 names and `detail` is what §12 gives that code. For example, a
+  side question that uses tools can reach the person's spending limit after its
+  first model call: `spend_limit_reached` with the budget contract's `limit`.
+  `detail` may carry `causes`, as in every error. The runner stores `error` with
+  the answer and repeats it. Without it, the caller knows only that the call
+  failed. A reader ignores `error` beside any other `finish`, and doesn't try
+  again because of it: the same `ask_id` returns the stored answer.
 - [pinned] `fork_answer.end`: `session.fork_end {fork_id}` returns
   `{fork_id, ended: true}`, also on every repeat. An ask already in flight
   finishes and its answer and usage are stored. An unknown, foreign or
