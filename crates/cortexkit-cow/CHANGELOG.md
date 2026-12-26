@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.3
 
 - `start` refuses a destination that is the source, lies inside it or contains
   it, on every backend and before anything is created or removed. Until now it

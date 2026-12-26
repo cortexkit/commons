@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.15.44
 
 - `result::validate` measures a reply without building its encoding, so checking
   a large result takes no extra memory.

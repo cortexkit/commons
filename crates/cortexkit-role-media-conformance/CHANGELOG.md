@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.3
+
+- Uses `cortexkit-role-media` 0.3.2. The cases are the same.
+
 ## 0.3.2
 
 - A `gemini_live` call keeps the admission of its first token. Every repeat of

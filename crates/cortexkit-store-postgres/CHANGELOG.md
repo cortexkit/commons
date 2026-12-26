@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.1
 
 - `PostgresStore::migrate` refuses a chain with a version above `i32::MAX`
   (2147483647) before it runs any statement. Before, such a version was recorded

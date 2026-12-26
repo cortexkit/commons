@@ -1,7 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.19.85
 
+- Built on the runner contract 0.10.80, with its codes for a missing login and an unknown model.
 - A case that is skipped because the adapter gives no fixture now shows in the verdict. If your
   runner declares `rich_ui_stamp` and its sessions apply a refresh inside a run, but your adapter
   doesn't implement `rich_ui_mid_run_plans`, the verdict was `Passed` and is now
@@ -11,10 +12,6 @@
   applicable.
 - The four `host_start_*` cases are not applicable (`N/A`, before: `SKIP`) for a runner that
   doesn't list `harness.host_start`. That doesn't change the verdict.
-
-## 0.19.85
-
-- Built on the runner contract 0.10.80, with its codes for a missing login and an unknown model. No check changes.
 
 ## 0.19.84
 

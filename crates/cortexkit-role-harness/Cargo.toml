@@ -5,7 +5,7 @@
 # drives every implementation of a role the same way.
 [package]
 name = "cortexkit-role-harness"
-version = "0.1.0"
+version = "0.1.1"
 edition.workspace = true
 license.workspace = true
 repository.workspace = true

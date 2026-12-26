@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.3
 
 - A request's field of an unknown type is refused at `fields.<id>.type` even if
   its instructions are malformed.

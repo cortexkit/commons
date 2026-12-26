@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.1
 
 - `GuidanceSet` computes its digests once, when it is built. Repeated renders
   no longer hash every template again.

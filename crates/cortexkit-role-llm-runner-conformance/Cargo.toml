@@ -21,7 +21,7 @@ test-vectors = ["cortexkit-role-llm-runner/test-vectors"]
 [dependencies]
 base64 = "0.22"
 async-trait = "0.1"
-cortexkit-role-harness = { version = "0.1.0", path = "../cortexkit-role-harness" }
+cortexkit-role-harness = { version = "0.1.1", path = "../cortexkit-role-harness" }
 cortexkit-role-llm-runner = { version = "=0.10.80", path = "../cortexkit-role-llm-runner", features = ["test-vectors"] }
 cortexkit-role-step-transform-provider = { version = "0.6.0", path = "../cortexkit-role-step-transform-provider" }
 cortexkit-role-tool-provider = { version = "0.15.42", path = "../cortexkit-role-tool-provider" }

@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.16
 
 - Taking a file lease no longer empties the file before it writes the new epoch,
   so an interruption in between can't restart the epochs at 1.

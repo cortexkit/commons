@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.11
+
+- Uses `cortexkit-role-classifier` 0.6.11. The cases are the same.
+
 ## 0.8.10
 
 - Pin `cortexkit-role-classifier` 0.6.10.

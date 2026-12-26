@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.1
 
 - The kit takes exactly the version of `cortexkit-role-agent-inbox` that it was written for, so a
   later release of the contract can't change what the same kit checks.

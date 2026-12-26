@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.15.49
+
+- Uses `cortexkit-role-tool-provider` 0.15.44. The cases are the same.
+
 ## 0.15.48
 
 - For `cortexkit-role-tool-provider` 0.15.43. Two new cases for a scope whose

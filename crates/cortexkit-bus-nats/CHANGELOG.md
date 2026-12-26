@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.5.11
 
 - A register watch's snapshot is complete even if its entries arrive slowly.
   `watch` now fails as unavailable when the connection ends or no further entry

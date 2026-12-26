@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.20
 
 - Cancelling `TestDaemon::wait`, for example with a timeout or `select!`, leaves the daemon
   running. On Unix it was stopped, although the caller still held its handle.

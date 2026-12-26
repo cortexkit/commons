@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.4.2
 
 - `watch` selects keys like the NATS backend: a prefix without a trailing dot is
   one whole key, so `module` no longer matches `module.a` or `modules.a`. Use
