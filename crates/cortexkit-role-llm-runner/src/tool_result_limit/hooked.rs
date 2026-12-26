@@ -87,8 +87,8 @@ fn plan_for_hook(
 /// result comes back unchanged.
 ///
 /// After a `replace` this stays: the text, the images without `alt`,
-/// `isError`, `errorCode`, and `held` with its `reason` and `yielded`. This
-/// goes, because the text that a hook removed can stand in it and no hook saw
+/// `isError`, `errorCode`, `refused`, and `held` with its `reason` and
+/// `yielded`. This goes, because the text that a hook removed can stand in it and no hook saw
 /// it: `structuredContent`, `held.detail`, an image's `alt`, and every content
 /// part that is neither text nor an image. A member that this crate doesn't
 /// know goes, too.
@@ -120,6 +120,7 @@ pub fn without_second_version(result: ToolResult, replaced: bool) -> ToolResult 
     let mut kept = ToolResult::new(content);
     kept.is_error = result.is_error;
     kept.error_code = result.error_code;
+    kept.refused = result.refused;
     kept.held = result.held.map(|held| {
         let mut kept = HeldReply::new(held.reason);
         kept.yielded = held.yielded;
