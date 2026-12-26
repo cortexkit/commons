@@ -69,6 +69,8 @@ vector_tests!(
     text_only,
     text_two_images_in_order,
     error_with_code,
+    refused_by_person,
+    refused_by_future_reason,
     structured_content,
     unknown_part,
     images_without_text
@@ -82,6 +84,9 @@ vector_tests!(
     code_without_error,
     code_with_false_error,
     code_not_snake_case,
+    refused_without_error,
+    refused_with_held,
+    refused_bad_word,
     data_url,
     bad_base64,
     bad_mime,
@@ -95,6 +100,7 @@ vector_tests!(
     "decode_invalid",
     missing_content,
     structured_not_object,
+    refused_not_object,
     missing_image_dimension,
     missing_text,
     missing_type,
@@ -116,6 +122,50 @@ fn every_vector_has_a_named_decode_and_validate_test() {
             .map(|case| case["name"].as_str().unwrap())
             .collect();
         assert_eq!(actual, names);
+    }
+}
+
+#[test]
+fn refused_result_does_not_count_as_tool_failure_even_when_late() {
+    use cortexkit_role_tool_provider::{
+        late_results::{kinds, LateEntry},
+        result::{RefusedBy, RefusedReply},
+    };
+
+    let ok = ToolResult::new(vec![ContentPart::text("Result")]);
+    let error = ok.clone().with_error("declined");
+    assert!(!ok.counts_as_tool_failure());
+    assert!(error.counts_as_tool_failure());
+    for by in [
+        RefusedBy::Person,
+        RefusedBy::NoAnswer,
+        RefusedBy::Policy,
+        RefusedBy::Unknown("future_reason".into()),
+    ] {
+        let refusal = RefusedReply::new(by);
+        let result = error.clone().with_refused(refusal.clone());
+        assert!(!result.counts_as_tool_failure());
+        let body = serde_json::to_value(&result).unwrap();
+        let mut entry = LateEntry::new(
+            kinds::RESULT,
+            "owner",
+            "scope",
+            1,
+            "custodian",
+            "call",
+            "event",
+            5,
+        );
+        entry.result = Some(body.clone());
+        let wire = serde_json::to_value(entry).unwrap();
+        let decoded: LateEntry = serde_json::from_value(wire.clone()).unwrap();
+        assert_eq!(decoded.result, Some(body));
+        let mut bad = wire;
+        bad["result"]["isError"] = json!(false);
+        assert!(serde_json::from_value::<LateEntry>(bad)
+            .unwrap_err()
+            .to_string()
+            .contains("refused: requires isError to be true"));
     }
 }
 

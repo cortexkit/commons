@@ -6,7 +6,8 @@
   or `policy` (§4.1). A declined card and a broken tool looked the same until now, so a runner
   could stop a turn over a tool that works. **For tool providers:** set it on every declined or
   expired card and on every refusal by a rule. **For runners:** don't count such a result as a
-  failure of the tool. Nobody has to go first.
+  failure of the tool. Use `RefusedReply`, `RefusedBy`, `ToolResult::with_refused` and
+  `ToolResult::counts_as_tool_failure`. Nobody has to go first.
 
 ## 0.15.44
 

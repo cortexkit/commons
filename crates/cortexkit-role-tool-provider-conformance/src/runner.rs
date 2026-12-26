@@ -822,6 +822,8 @@ where
             for (name, arguments) in probes {
                 let call = call_body(name, arguments.clone(), None);
                 let body = expect_response(name, request(&tool_result_v1_route, call).await?)?;
+                cortexkit_role_tool_provider::result::read_refused(&body)
+                    .map_err(|error| format!("{name}: {error}"))?;
                 let bytes = serde_json::to_vec(&body)
                     .map_err(|e| format!("{name}: reply serialization: {e}"))?;
                 if bytes.len() >= MAX_RESULT_BYTES {
@@ -868,6 +870,8 @@ where
                     name,
                     request(&route, call_body(name, arguments.clone(), None)).await?,
                 )?;
+                cortexkit_role_tool_provider::result::read_refused(&body)
+                    .map_err(|error| format!("{name}: {error}"))?;
                 if let Some(path) = first_json_difference(&expected, &body) {
                     return Err(format!(
                         "{name}: route without consumer declaration changed legacy reply at JSON pointer {path:?}"

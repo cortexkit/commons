@@ -8,6 +8,8 @@
       {"type": "image", "mimeType": "image/jpeg", "data": "/9j/", "width": 320, "height": 240, "alt": "Second image.", "id": "second"}
     ]}},
     {"name": "error_with_code", "body": {"content": [{"type": "text", "text": "The file does not exist."}], "isError": true, "errorCode": "file_not_found"}},
+    {"name": "refused_by_person", "body": {"content": [{"type": "text", "text": "The request was declined."}], "isError": true, "errorCode": "declined", "refused": {"by": "person"}}},
+    {"name": "refused_by_future_reason", "body": {"content": [{"type": "text", "text": "The request was declined."}], "isError": true, "errorCode": "declined", "refused": {"by": "future_reason"}}},
     {"name": "structured_content", "body": {"content": [{"type": "text", "text": "Found two matches."}], "structuredContent": {"matches": [{"line": 3}, {"line": 9}]}, "isError": false}},
     {"name": "unknown_part", "body": {"content": [{"type": "future/audio", "data": {"samples": [1, 2]}, "future": true}, {"type": "text", "text": "After unsupported content."}]}},
     {"name": "images_without_text", "body": {"content": [
@@ -22,6 +24,9 @@
     {"name": "code_without_error", "body": {"content": [{"type": "text", "text": "Success."}], "errorCode": "file_not_found"}, "member": "errorCode", "reason": "requires isError to be true"},
     {"name": "code_with_false_error", "body": {"content": [{"type": "text", "text": "Success."}], "isError": false, "errorCode": "file_not_found"}, "member": "errorCode", "reason": "requires isError to be true"},
     {"name": "code_not_snake_case", "body": {"content": [{"type": "text", "text": "Failed."}], "isError": true, "errorCode": "FileNotFound"}, "member": "errorCode", "reason": "must be a nonempty snake_case code"},
+    {"name": "refused_without_error", "body": {"content": [{"type": "text", "text": "Declined."}], "refused": {"by": "no_answer"}}, "member": "refused", "reason": "requires isError to be true"},
+    {"name": "refused_with_held", "body": {"content": [{"type": "text", "text": "Declined."}], "isError": true, "errorCode": "declined", "held": {"reason": "consent"}, "refused": {"by": "policy"}}, "member": "refused", "reason": "must not accompany held"},
+    {"name": "refused_bad_word", "body": {"content": [{"type": "text", "text": "Declined."}], "isError": true, "errorCode": "declined", "refused": {"by": "Bad Word"}}, "member": "refused.by", "reason": "must be a nonempty snake_case word"},
     {"name": "data_url", "body": {"content": [{"type": "image", "mimeType": "image/png", "data": "data:image/png;base64,AA==", "width": 1, "height": 1}]}, "member": "content[0].data", "reason": "must not have a data: URL prefix"},
     {"name": "bad_base64", "body": {"content": [{"type": "image", "mimeType": "image/png", "data": "not base64!", "width": 1, "height": 1}]}, "member": "content[0].data", "reason": "must be raw standard base64"},
     {"name": "bad_mime", "body": {"content": [{"type": "image", "mimeType": "image/svg+xml", "data": "AA==", "width": 1, "height": 1}]}, "member": "content[0].mimeType", "reason": "must be image/png, image/jpeg, image/webp or image/gif"},
@@ -36,6 +41,7 @@
   "decode_invalid": [
     {"name": "missing_content", "body": {"structuredContent": {"answer": 42}}, "member": "content"},
     {"name": "structured_not_object", "body": {"content": [{"type": "text", "text": "Text."}], "structuredContent": [42]}, "member": "map"},
+    {"name": "refused_not_object", "body": {"content": [{"type": "text", "text": "Declined."}], "refused": null}, "member": "refused"},
     {"name": "missing_image_dimension", "body": {"content": [{"type": "image", "mimeType": "image/png", "data": "AA==", "width": 1}]}, "member": "height"},
     {"name": "missing_text", "body": {"content": [{"type": "text"}]}, "member": "text"},
     {"name": "missing_type", "body": {"content": [{"future": true}]}, "member": "type"},

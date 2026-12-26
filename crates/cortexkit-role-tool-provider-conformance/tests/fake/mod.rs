@@ -260,6 +260,7 @@ pub struct Defects {
     pub mcp_shaped_legacy: bool,
     /// The tool-result/v1 tool replies with structured data but no content parts.
     pub malformed_result: bool,
+    pub refused_without_error: bool,
     /// Send tool-result/v1 even when the route's bind does not declare support.
     pub ignore_consumer_capabilities: bool,
     /// Do not advertise the optional catalog model selector.
@@ -1222,7 +1223,11 @@ impl Module {
                 vec![ObservedFrame::Response(if self.defects.malformed_result {
                     json!({"content": [], "structuredContent": {"only": "program data"}})
                 } else if request.arguments["fail"] == true {
-                    json!({"content": [{"type": "text", "text": "Invented failure."}], "isError": true, "errorCode": "invented_failure"})
+                    let mut body = json!({"content": [{"type": "text", "text": "The card expired."}], "isError": true, "errorCode": "card_expired", "refused": {"by": "no_answer"}});
+                    if self.defects.refused_without_error {
+                        body.as_object_mut().unwrap().remove("isError");
+                    }
+                    body
                 } else {
                     json!({"content": [{"type": "text", "text": request.arguments["text"].as_str().unwrap_or_default()}]})
                 })]
