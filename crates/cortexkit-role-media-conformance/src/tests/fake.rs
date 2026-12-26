@@ -247,14 +247,7 @@ impl State {
     fn routing_refusal(&self, e: SubjectError) -> SubjectError {
         if let Some(raw) = e.refusal {
             let code = raw["code"].as_str().unwrap_or("unknown");
-            let class = if matches!(
-                code,
-                "account_hold" | "account_pool_exhausted" | "account_selection_unavailable"
-            ) {
-                "transient"
-            } else {
-                "permanent"
-            };
+            let class = cortexkit_role_media::errors::routing_refusal_class(code);
             let mut body = json!({"code":"routing_refused","message":"routing refused","detail":{"class":class,"routing_code":code}});
             if let Some(until) = raw["detail"]["until_ms"]
                 .as_u64()

@@ -340,6 +340,8 @@ fn media_contract_terminal_failure_bounds_and_routing_detail() {
         "account_hold",
         "account_pool_exhausted",
         "account_selection_unavailable",
+        "routing_not_ready",
+        "catalog_withdrawn",
     ] {
         assert!(routing_refusal_class(code).is_retryable());
     }

@@ -201,7 +201,11 @@ pub fn truncate_failure_message(message: &str) -> String {
 pub fn routing_refusal_class(code: &str) -> RefusalClass {
     if matches!(
         code,
-        "account_hold" | "account_pool_exhausted" | "account_selection_unavailable"
+        "account_hold"
+            | "account_pool_exhausted"
+            | "account_selection_unavailable"
+            | "routing_not_ready"
+            | "catalog_withdrawn"
     ) {
         RefusalClass::Transient
     } else {

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.3
+
+- `errors::routing_refusal_class` and the contract count `routing_not_ready` and
+  `catalog_withdrawn` as transient, as the routing contract does. An app told the person that a
+  job had failed, although a second try some seconds later would have worked.
+
 ## 0.3.2
 
 - The message size checks measure a value without building its encoding, so
