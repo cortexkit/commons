@@ -1,0 +1,62 @@
+{
+  "schema": "cortexkit.causes/v1",
+  "owner": "insula",
+  "causes": [
+    {
+      "code": "five_hour_limit_reached",
+      "group": "limit",
+      "about": "The plan's five hours are over. Wait for the reset or change plan.",
+      "values": [
+        {
+          "name": "provider",
+          "type": "thing",
+          "of": "provider"
+        },
+        {
+          "name": "reset_at",
+          "type": "time",
+          "optional": true
+        }
+      ]
+    },
+    {
+      "code": "mode_not_allowed",
+      "group": "input",
+      "about": "This mode cannot be used here. Choose one of the listed modes.",
+      "values": [
+        {
+          "name": "mode",
+          "type": "choice",
+          "options": [
+            "auto",
+            "manual",
+            "off"
+          ]
+        }
+      ]
+    },
+    {
+      "code": "old_setup_step",
+      "group": "settings",
+      "about": "This setup step is no longer used.",
+      "retired": true
+    },
+    {
+      "code": "two_keys_stored",
+      "group": "sign_in",
+      "about": "Two keys are saved for one provider, and only one can be read. Remove one of them.",
+      "values": [
+        {
+          "name": "count",
+          "type": "count",
+          "optional": true
+        },
+        {
+          "name": "provider",
+          "type": "thing",
+          "of": "provider"
+        }
+      ]
+    }
+  ]
+}

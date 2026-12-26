@@ -1,0 +1,157 @@
+{
+  "list": {
+    "schema": "cortexkit.causes/v1",
+    "owner": "sample-mod",
+    "causes": [
+      {
+        "code": "all_kinds",
+        "group": "other",
+        "about": "Sample cause with one value of each type.",
+        "values": [
+          {
+            "name": "choice",
+            "type": "choice",
+            "options": [
+              "expired",
+              "revoked"
+            ]
+          },
+          {
+            "name": "count",
+            "type": "count"
+          },
+          {
+            "name": "duration",
+            "type": "duration"
+          },
+          {
+            "name": "money",
+            "type": "money"
+          },
+          {
+            "name": "name",
+            "type": "name"
+          },
+          {
+            "name": "names",
+            "type": "names"
+          },
+          {
+            "name": "quote",
+            "type": "quote"
+          },
+          {
+            "name": "size",
+            "type": "size"
+          },
+          {
+            "name": "thing",
+            "type": "thing",
+            "of": "computer"
+          },
+          {
+            "name": "time",
+            "type": "time"
+          }
+        ]
+      },
+      {
+        "code": "thing_unknown_of",
+        "group": "other",
+        "about": "Names a workspace; workspace is an open of kind this crate version does not list.",
+        "values": [
+          {
+            "name": "target",
+            "type": "thing",
+            "of": "workspace"
+          }
+        ]
+      },
+      {
+        "code": "thing_with_name",
+        "group": "other",
+        "about": "Names a model with its id and a fallback name.",
+        "values": [
+          {
+            "name": "target",
+            "type": "thing",
+            "of": "model"
+          }
+        ]
+      },
+      {
+        "code": "thing_without_name",
+        "group": "other",
+        "about": "Names a provider by id only.",
+        "values": [
+          {
+            "name": "target",
+            "type": "thing",
+            "of": "provider"
+          }
+        ]
+      }
+    ]
+  },
+  "entries": {
+    "every_value_type": {
+      "code": "all_kinds",
+      "group": "other",
+      "values": {
+        "thing": {
+          "id": "comp-7"
+        },
+        "name": "settings.json",
+        "names": {
+          "names": [
+            "alpha",
+            "beta"
+          ],
+          "total": 5
+        },
+        "quote": {
+          "text": "device is busy",
+          "from": "daemon"
+        },
+        "choice": "expired",
+        "count": 3,
+        "size": 2048,
+        "money": {
+          "nanos": 12500000000,
+          "currency": "USD"
+        },
+        "time": 1735689600000,
+        "duration": 1500
+      }
+    },
+    "thing_with_name": {
+      "code": "thing_with_name",
+      "group": "other",
+      "values": {
+        "target": {
+          "id": "model-xyz",
+          "name": "Model Xyz"
+        }
+      }
+    },
+    "thing_without_name": {
+      "code": "thing_without_name",
+      "group": "other",
+      "values": {
+        "target": {
+          "id": "provider-abc"
+        }
+      }
+    },
+    "thing_unknown_of": {
+      "code": "thing_unknown_of",
+      "group": "other",
+      "values": {
+        "target": {
+          "id": "ws-7",
+          "name": "Studio"
+        }
+      }
+    }
+  }
+}

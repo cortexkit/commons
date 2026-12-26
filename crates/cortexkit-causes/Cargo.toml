@@ -1,0 +1,23 @@
+# Pure wire types and checks for causes; no transport, clock or file access.
+[package]
+name = "cortexkit-causes"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+description = "Facts about what went wrong: causes and their published lists for cortexkit.causes/v1."
+readme = "README.md"
+publish = true
+include = ["Cargo.toml", "CONTRACT.md", "README.md", "CHANGELOG.md", "src/**", "tests/**"]
+
+[features]
+test-vectors = []
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[[test]]
+name = "vectors"
+required-features = ["test-vectors"]

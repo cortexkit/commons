@@ -759,6 +759,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "cortexkit-causes"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "cortexkit-chatgpt-policy"
 version = "0.1.1"
 dependencies = [

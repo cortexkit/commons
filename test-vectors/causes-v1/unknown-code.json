@@ -1,0 +1,17 @@
+{
+  "code": "quota_read_failed",
+  "message": "Could not read the quota plan: a newer module code",
+  "detail": {
+    "causes": [
+      {
+        "code": "brand_new_quota_rule",
+        "group": "limit",
+        "values": {
+          "provider": {
+            "id": "prov-main"
+          }
+        }
+      }
+    ]
+  }
+}

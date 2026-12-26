@@ -1,0 +1,110 @@
+{
+  "detail": {
+    "note": "mixed entries",
+    "causes": [
+      {
+        "code": "first_valid",
+        "group": "limit"
+      },
+      null,
+      "just a string",
+      42,
+      [
+        1,
+        2
+      ],
+      {
+        "group": "limit"
+      },
+      {
+        "code": "",
+        "group": "limit"
+      },
+      {
+        "code": "9starts_with_digit",
+        "group": "limit"
+      },
+      {
+        "code": "Upper_case",
+        "group": "limit"
+      },
+      {
+        "code": "bad-hyphen",
+        "group": "limit"
+      },
+      {
+        "code": 123,
+        "group": "limit"
+      },
+      {
+        "code": "missing_group"
+      },
+      {
+        "code": "null_group",
+        "group": null
+      },
+      {
+        "code": "empty_group",
+        "group": ""
+      },
+      {
+        "code": "num_group",
+        "group": 5
+      },
+      {
+        "code": "control_group",
+        "group": "bad\ngroup"
+      },
+      {
+        "code": "second_valid",
+        "group": "other",
+        "values": {
+          "count": -1,
+          "odd": null,
+          "s": ""
+        },
+        "started": "later_value",
+        "module": "other-mod",
+        "future_member": {
+          "anything": true
+        }
+      },
+      {
+        "code": "third_valid",
+        "group": "future_group"
+      }
+    ]
+  },
+  "kept_codes": [
+    "first_valid",
+    "second_valid",
+    "third_valid"
+  ],
+  "none_details": {
+    "all_invalid": {
+      "causes": [
+        {
+          "group": "limit"
+        },
+        {
+          "code": "9bad",
+          "group": "limit"
+        },
+        null
+      ]
+    },
+    "empty_array": {
+      "causes": []
+    },
+    "no_causes_member": {
+      "cause": "limit",
+      "note": "plain-word cause is not causes"
+    },
+    "not_an_array": {
+      "causes": "two_keys_stored"
+    },
+    "detail_not_an_object": [
+      "first_valid"
+    ]
+  }
+}
