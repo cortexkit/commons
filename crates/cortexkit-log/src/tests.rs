@@ -207,13 +207,13 @@ fn a_program_with_its_own_writer_gets_the_same_line_without_secrets() {
         fixed_time(1_750_000_000_000),
         &tracing::Level::WARN,
         "sample.lsp",
-        &[pair("session", "s1")],
+        &[pair("session", "opencode:s1")],
         "could not start\nthe server",
         &[pair("token", token), pair("path", "/a b")],
     );
     assert_eq!(
         line,
-        "2025-06-15T15:06:40.000Z WARN  sample.lsp: [session=s1] could not start\\nthe server token=[REDACTED] path=\"/a b\""
+        "2025-06-15T15:06:40.000Z WARN  sample.lsp: [session=opencode:s1] could not start\\nthe server token=[REDACTED] path=\"/a b\""
     );
     assert_eq!(parse_line(&line).unwrap().module_id, "sample");
 }
