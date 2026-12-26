@@ -172,9 +172,9 @@ impl SelectMediaRequest {
 
     /// The same request without `bias`, for `select_engine::meets_requirements` and
     /// `engine_measurements::apply_evaluations`. In `route.select` that requirement
-    /// depends on which engines are left, so [`retain_for_bias`] applies it at the end. With
-    /// [`Self::engine_request`] both functions would drop every local engine without
-    /// `bias_limit` before that.
+    /// depends on which engines are left, so [`retain_for_bias_with_local_policy`] applies
+    /// it at the end. With [`Self::engine_request`] both functions would drop every local
+    /// engine without `bias_limit` before that.
     pub fn request_without_bias(&self) -> engine::SelectEngineRequest {
         let mut request = self.engine_request();
         request.requirements.bias = None;
@@ -447,14 +447,15 @@ impl SelectMediaAnswer {
     }
 }
 
-/// Apply `bias: true` for a router that declares `select_media_preferred`. Call it after
-/// every other filter and before the demand level and the ranking. An engine without
-/// `bias_limit` goes, except one on this computer that `named` accepts, or every one on
-/// this computer when no engine with `bias_limit` is left.
+/// Apply `bias: true` assuming every local candidate can drop the words. Use
+/// [`retain_for_bias_with_local_policy`] for `select_media_preferred` routing: this helper
+/// cannot tell whether a module's slot has `preferred`, so it may keep an older module's
+/// engine when a pin or the person's ordered list of routes names it, or when no engine
+/// with `bias_limit` is left.
 ///
 /// `named` says whether the person or the provider chose this engine: its provider lists it
-/// as preferred and its route isn't in a pause, or the pin or the person's ladder names it.
-/// Without `bias: true` nothing changes.
+/// as preferred and its route isn't in a pause, or the pin or the person's ordered list of
+/// routes names it. Without `bias: true` nothing changes.
 pub fn retain_for_bias<T>(
     requirements: &engine::EngineRequirements,
     candidates: &mut Vec<T>,
@@ -471,14 +472,66 @@ pub fn retain_for_bias<T>(
     });
 }
 
+/// How a local engine without `bias_limit` may take a request with bias.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum LocalBiasPolicy {
+    /// The module lists this engine as preferred and its route isn't in a pause.
+    Listed,
+    /// The caller owns the engine, or the engine's module declares `preferred` (even `[]`).
+    MayDropTerms {
+        /// A pin names the engine or the person's ordered list of routes includes it.
+        named: bool,
+    },
+    /// The engine's module doesn't declare `preferred` and refuses the words.
+    CannotDropTerms,
+}
+
+/// Apply `bias: true` for a router that declares `select_media_preferred`. Call after
+/// the other filters and before the demand level and ranking. Without `bias: true`,
+/// nothing changes.
+///
+/// An engine with `bias_limit` stays. Only a local engine can stay without it: use
+/// [`LocalBiasPolicy::Listed`] for an unpaused, provider-listed engine, regardless of
+/// the pin or ladder. Otherwise use [`LocalBiasPolicy::MayDropTerms`] for the caller's
+/// own engine or when the module's slot
+/// [declares `preferred`](crate::EngineDeclarations::takes_words_locally). Such an
+/// engine stays if `named` is true or no engine with `bias_limit` is left.
+/// [`LocalBiasPolicy::CannotDropTerms`] removes the other local engines.
+pub fn retain_for_bias_with_local_policy<T>(
+    requirements: &engine::EngineRequirements,
+    candidates: &mut Vec<T>,
+    engine: impl Fn(&T) -> &engine::Engine,
+    local_policy: impl Fn(&T) -> LocalBiasPolicy,
+) {
+    if requirements.bias != Some(true) {
+        return;
+    }
+    let one_with_limit_is_left = candidates
+        .iter()
+        .any(|candidate| engine(candidate).bias_limit.is_some());
+    candidates.retain(|candidate| {
+        let engine = engine(candidate);
+        engine.bias_limit.is_some()
+            || engine.local
+                && match local_policy(candidate) {
+                    LocalBiasPolicy::Listed => true,
+                    LocalBiasPolicy::MayDropTerms { named } => named || !one_with_limit_is_left,
+                    LocalBiasPolicy::CannotDropTerms => false,
+                }
+    });
+}
+
 /// Check the reused engine location/privacy rules and provider/model restrictions.
-/// Catalog grades, module facts and time-based checks remain router checks.
+/// Bias eligibility remains a router check: the answer doesn't carry the module's slot,
+/// its route's pause or the other candidates. Catalog grades, other module facts and
+/// time-based checks also remain router checks.
 pub fn check_answer(
     request: &SelectMediaRequest,
     answer: &SelectMediaAnswer,
 ) -> Result<(), Refusal> {
-    // §13's check matches only a caller-local engine. Whether that one may take a request
-    // with bias depends on engines that the answer doesn't show.
+    // The shared check enforces bias_limit for caller-local engines, but route.select can
+    // allow them to drop the words.
     engine::check_answer(
         &request.request_without_bias(),
         &engine::SelectEngineAnswer::new(

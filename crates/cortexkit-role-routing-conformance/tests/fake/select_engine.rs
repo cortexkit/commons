@@ -11,6 +11,7 @@ pub(super) struct EngineState {
     pub(super) modules: Vec<(String, engine::Engine)>,
     /// The entries that count, by module id and then in the order of the list.
     pub(super) preferred: Vec<(String, PreferredEngine)>,
+    pub(super) modules_that_take_words_locally: BTreeSet<String>,
     principals: Vec<String>,
     pub facts: Vec<EngineFacts>,
     pub elapsed: u64,
@@ -24,6 +25,7 @@ impl EngineState {
     pub fn configure(&mut self, modules: &[CatalogModule], fault: &str, list_fault: &str) {
         self.modules.clear();
         self.preferred.clear();
+        self.modules_that_take_words_locally.clear();
         self.principals.clear();
         for module in modules {
             if !module.nonce_verified && fault != "select_engine_slot_unverified" {
@@ -56,6 +58,10 @@ impl EngineState {
                         )
                     }) {
                         continue;
+                    }
+                    if slot.takes_words_locally() {
+                        self.modules_that_take_words_locally
+                            .insert(module.principal.clone());
                     }
                     self.preferred.extend(
                         slot.preferred

@@ -23,9 +23,11 @@ fn route_select_media_preferred_declarations() {
             .collect();
         assert_eq!(json!(ignored), case["ignored"], "{name}");
 
-        // What is written out again holds the usable entries and nothing about the others.
+        // The member signals support for dropping words even if no list entries count.
+        let present = case["slot"].get("preferred").is_some();
+        assert_eq!(parsed.takes_words_locally(), present, "{name}");
         let mut written = json!({"engines": case["slot"]["engines"]});
-        if !parsed.preferred.is_empty() {
+        if present {
             written["preferred"] = case["preferred"].clone();
         }
         assert_eq!(json!(parsed), written, "{name}");
