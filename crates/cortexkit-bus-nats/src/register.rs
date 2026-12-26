@@ -167,7 +167,7 @@ impl Register for NatsRegister {
                 })?;
             match next? {
                 Some(KvChange::Entry(entry)) => changes.push(entry),
-                Some(KvChange::CaughtUp) => {}
+                Some(KvChange::SnapshotRestarted) => changes.clear(),
                 Some(KvChange::BucketReset { bucket }) => return Err(reset_unavailable(&bucket)),
                 None => return Err(BusError::unavailable("register watch ended")),
             }
@@ -225,7 +225,8 @@ impl NatsRegisterWatch {
         let entry = loop {
             match self.deliveries.next().await? {
                 Some(KvChange::Entry(entry)) => break entry,
-                Some(KvChange::CaughtUp) => {}
+                // Only a watch that is still opening restarts its snapshot.
+                Some(KvChange::SnapshotRestarted) => {}
                 Some(KvChange::BucketReset { bucket }) => {
                     return Ok(NatsRegisterWatchChange::BucketReset { bucket });
                 }

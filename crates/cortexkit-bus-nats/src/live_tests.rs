@@ -1028,24 +1028,51 @@ async fn snapshot_across_outage(
     snapshot_of(&mut watch).await
 }
 
-/// The consumer that replaces the lost one has nothing left to deliver, so no
-/// further entry marks the end of the snapshot.
+/// Removes the keys that `filter` selects from `CK_WATCHED`, and leaves no
+/// marker that could tell a watch.
+async fn purge_watched_keys(server: &TestServer, filter: &str) {
+    let admin = connect(&server.url, ADMIN_PUBLIC).await;
+    let stream = admin.jetstream().get_stream("KV_CK_WATCHED").await.unwrap();
+    stream
+        .purge()
+        .filter(format!("$KV.CK_WATCHED.{filter}"))
+        .await
+        .unwrap();
+}
+
 #[tokio::test]
 async fn a_register_snapshot_ends_when_its_pending_entry_is_removed() {
     let Some((server, _register)) = server_with_two_watched_keys().await else {
         return;
     };
+    let snapshot = snapshot_across_outage(&server, purge_watched_keys(&server, "module.b")).await;
+    assert_eq!(snapshot, [("module.a".to_owned(), 1)]);
+}
+
+/// The consumer that replaces the lost one has nothing to deliver, so no entry
+/// marks the end of the snapshot.
+#[tokio::test]
+async fn a_register_snapshot_ends_when_every_key_is_removed() {
+    let Some((server, _register)) = server_with_two_watched_keys().await else {
+        return;
+    };
+    let snapshot = snapshot_across_outage(&server, purge_watched_keys(&server, "module.>")).await;
+    assert!(snapshot.is_empty(), "{snapshot:?}");
+}
+
+/// `module.a` was read before the outage. It never existed at the same time as
+/// the new value of `module.b`.
+#[tokio::test]
+async fn a_register_snapshot_drops_a_key_that_is_removed_after_it_was_read() {
+    let Some((server, register)) = server_with_two_watched_keys().await else {
+        return;
+    };
     let snapshot = snapshot_across_outage(&server, async {
-        let admin = connect(&server.url, ADMIN_PUBLIC).await;
-        let stream = admin.jetstream().get_stream("KV_CK_WATCHED").await.unwrap();
-        stream
-            .purge()
-            .filter("$KV.CK_WATCHED.module.b")
-            .await
-            .unwrap();
+        purge_watched_keys(&server, "module.a").await;
+        register.put("module.b", b"second".to_vec()).await.unwrap();
     })
     .await;
-    assert_eq!(snapshot, [("module.a".to_owned(), 1)]);
+    assert_eq!(snapshot, [("module.b".to_owned(), 3)]);
 }
 
 #[tokio::test]

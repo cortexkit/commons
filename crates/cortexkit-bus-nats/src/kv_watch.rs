@@ -22,7 +22,8 @@
 //! sequence, a consumer-sequence gap, a reconnect, and two missed heartbeat
 //! intervals each recreate the consumer from the last delivered stream
 //! sequence on a fresh inbox (`recreate_ephemeral_consumer`, lines 871-905),
-//! and flow-control requests are answered with an empty reply. A replacement
+//! and flow-control requests are answered with an empty reply. A watch whose
+//! snapshot isn't complete yet starts it again instead, and a replacement
 //! bucket gets a new snapshot instead of resuming from the old sequence.
 
 use std::time::Duration;
@@ -60,9 +61,9 @@ pub(crate) struct KvEntry {
 
 pub(crate) enum KvChange {
     Entry(KvEntry),
-    /// A recreated consumer had nothing left to deliver, so the watch has
-    /// caught up without another entry to show it.
-    CaughtUp,
+    /// The consumer was lost before every key had been delivered once. The new
+    /// one starts with every key again, so the entries so far no longer count.
+    SnapshotRestarted,
     BucketReset {
         bucket: String,
     },
@@ -70,7 +71,7 @@ pub(crate) enum KvChange {
 
 enum Recreated {
     Resumed,
-    CaughtUp,
+    SnapshotRestarted,
     BucketReset,
     Closed,
 }
@@ -102,8 +103,8 @@ pub(crate) struct KvDeliveries {
     heartbeat_deadline: Option<Instant>,
     connection_state: watch::Receiver<NatsConnectionState>,
     last_state: NatsConnectionState,
-    /// The watch has caught up with the bucket: the consumer had no message
-    /// pending when it was created or when it delivered one.
+    /// The watch has caught up with the bucket once: the consumer had no
+    /// message pending when it was created or when it delivered one.
     seen_current: bool,
     warned_foreign: bool,
     warned_missing: bool,
@@ -214,7 +215,9 @@ impl KvDeliveries {
         let created_at = info.created.unix_timestamp_nanos();
         let reset =
             created_at != self.stream_created_at || info.state.last_sequence < self.stream_sequence;
-        let policy = if reset || self.stream_sequence == 0 {
+        // A key can be removed without a trace during an outage. Resuming would
+        // keep it in the snapshot beside keys that were written later.
+        let policy = if reset || !self.seen_current || self.stream_sequence == 0 {
             DeliverPolicy::LastPerSubject
         } else {
             DeliverPolicy::ByStartSequence {
@@ -226,11 +229,11 @@ impl KvDeliveries {
         if reset {
             self.stream_created_at = created_at;
             self.stream_sequence = 0;
-            self.seen_current = unread == 0;
             Ok(Recreated::BucketReset)
-        } else if !self.seen_current && unread == 0 {
-            self.seen_current = true;
-            Ok(Recreated::CaughtUp)
+        } else if !self.seen_current {
+            self.stream_sequence = 0;
+            self.seen_current = unread == 0;
+            Ok(Recreated::SnapshotRestarted)
         } else {
             Ok(Recreated::Resumed)
         }
@@ -306,7 +309,7 @@ impl KvDeliveries {
         self.last_state = state;
     }
 
-    /// Returns the next accepted change, bucket reset or end of catching up, or
+    /// Returns the next accepted change, bucket reset or restarted snapshot, or
     /// `None` once the delivery subscription or the connection has ended.
     /// Cancelling this future loses no accepted message: a message is only
     /// taken off the subscription once it can be handled without waiting.
@@ -315,7 +318,9 @@ impl KvDeliveries {
             if self.subscriber.is_none() {
                 match self.recreate().await {
                     Recreated::Closed => return Ok(None),
-                    Recreated::CaughtUp => return Ok(Some(KvChange::CaughtUp)),
+                    Recreated::SnapshotRestarted => {
+                        return Ok(Some(KvChange::SnapshotRestarted));
+                    }
                     Recreated::BucketReset => {
                         return Ok(Some(KvChange::BucketReset {
                             bucket: self.bucket.clone(),
