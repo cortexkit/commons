@@ -170,12 +170,32 @@ jobs:
     with:
       runner: windows-latest
 
+  # A crate that uses a newer item of a sibling can still declare an older version
+  # of that sibling in Cargo.toml. The workspace builds with path dependencies, so
+  # only a check against the sibling's oldest published versions notices.
+  # check-unpublished-floors.sh runs it before release for every version crates.io
+  # doesn't have yet; with none it stops at once. It runs beside the test jobs, so
+  # the merge isn't slower when it finishes before the test slices do.
+  dep-floors:
+    name: Dependency floors before release
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@1.100.1
+      - name: Check dependency floors of versions not on crates.io
+        shell: bash
+        run: bash scripts/check-unpublished-floors.sh
+
   # These names stand for all checks of one system. `always()` matters: without it a
   # failure in `needs` skips this job, and GitHub counts a skipped check as passed.
+  # `dep-floors` is in `needs` and checked below because merging waits on `Test (...)`.
   test:
     name: Test (${{ matrix.os }})
     if: ${{ always() }}
-    needs: [test-ubuntu, test-macos, test-macos-15, test-windows]
+    needs: [test-ubuntu, test-macos, test-macos-15, test-windows, dep-floors]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     strategy:
@@ -194,9 +214,12 @@ jobs:
       - name: Require every part to succeed
         env:
           RESULT: ${{ needs[matrix.job].result }}
+          DEP_FLOORS_RESULT: ${{ needs.dep-floors.result }}
         run: |
           echo "Result of all parts: ${RESULT:-none}"
+          echo "Result of dependency floors: ${DEP_FLOORS_RESULT:-none}"
           test "$RESULT" = success
+          test "$DEP_FLOORS_RESULT" = success
 
   minimum-rust:
     name: Minimum Rust (1.91)
