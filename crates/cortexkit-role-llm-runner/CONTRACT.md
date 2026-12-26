@@ -9097,7 +9097,9 @@ that is long over. Such a sender says so with the send.
   waited, it ends `not_delivered` with the reason `spend_limit_reached`
   (`send::REASON_SPEND_LIMIT_REACHED`), and its run ends `error` without a model
   step, with that code and detail. The sender may send the words again later as
-  a new send.
+  a new send. Once the words were handed to a host, the send keeps its ordinary
+  receipt and only the run ends that way: they stand in the host's history, and
+  the next turn carries them.
 - [pinned] **A limit in the middle.** The run ends `error` with
   `spend_limit_reached` and the same detail. What it finished stays: the stored
   messages and the results of its tools. No tool starts after the refusal, and
@@ -10606,7 +10608,7 @@ treats it as a terminal refusal of that one request.
 | `session_held_elsewhere` | any operation but `session.release` after an agent-data move or archive released this session here; no new incarnation under the same name until move-back activation (§9.14) | `holder?` (receiving computer's 32-hex box id) or `archive?` (the archive's 32-hex id when the agent was archived); never both | no |
 | `session_moving` | `session.send` to start or steer a run on a session frozen for a move to another computer or harness, or to the old session after the move commits; nothing is sent or written (§9.14) | — | **yes** |
 | `harness_not_installed` | the session's harness has no program on this computer: `session.send`, `harness.host_start`, `session.fork_prepare`, `session.fork_ask`, `import.prepare`, `import.install`. Refused before anything is recorded, so the same request with the same `send_id` or `request_key` goes on once a program is there; a reader keeps the person's message and offers the install. Reads answer as always, and so does a session whose harness process still runs. `message` is a sentence for a person | `{subject: {harness}}` | no: waiting alone doesn't help |
-| `harness_broken` | the same, when the only copy on this computer is known not to work; `message` gives the reason | `{subject: {harness}}` | no, as above |
+| `harness_broken` | the same, when the only copy on this computer is known not to work; `message` gives the reason. Since 0.10.83 also with `detail.cause: "switched_off"` when the person switched the harness off in the settings: nothing is broken, and the chat goes on once it is switched on again. While a harness is off, a read is served from what is stored; a read that can't be served without the harness's program, and every other session operation that needs it (`session.refresh`, `session.adopt`, `run.cancel`, `session.promote`, uploads, `session.user_command`), answers this refusal instead of `invalid_params`. `cause` is an open set: treat one you don't know as broken | `{subject: {harness}, cause?}` | no, as above |
 | `harness_move_unsupported` | a move op for a harness this runner doesn't list in `exports` or `imports` (§9.29) | `harness` | no |
 | `harness_move_not_permitted` | a move op from a caller other than the session's owner, or a package or media read from anyone but the named `reader` and the owner (§9.29.2); nothing read | — | no |
 | `harness_move_key_reused` | a `request_key` reused with a different move request (§9.29.2) | — | no |

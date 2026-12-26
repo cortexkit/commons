@@ -667,8 +667,13 @@ pub const SESSION_MOVING: &str = "session_moving";
 /// `send_id` or `request_key` goes on once a program is installed.
 pub const HARNESS_NOT_INSTALLED: &str = "harness_not_installed";
 /// Like [`HARNESS_NOT_INSTALLED`], when the only copy on this computer is known
-/// not to work. `message` gives the reason.
+/// not to work. `message` gives the reason. With [`CAUSE_SWITCHED_OFF`] as
+/// `detail.cause`, nothing is broken.
 pub const HARNESS_BROKEN: &str = "harness_broken";
+/// `detail.cause` of [`HARNESS_BROKEN`] when the person switched the harness off
+/// in the settings. The chat goes on once it is switched on again. Other causes
+/// can come; read an unknown one as a broken program.
+pub const CAUSE_SWITCHED_OFF: &str = "switched_off";
 /// Single-session backup is unavailable; detail carries `reason`.
 pub const BACKUP_UNSUPPORTED: &str = "backup_unsupported";
 /// A conditional `session.release` whose `expect` no longer matches the
@@ -1627,6 +1632,7 @@ mod tests {
 
     #[test]
     fn a_missing_harness_program_is_final_until_somebody_installs_one() {
+        assert_eq!(CAUSE_SWITCHED_OFF, "switched_off");
         for code in ["harness_not_installed", "harness_broken"] {
             assert!(CODES.contains(&code), "{code}");
             assert!(!is_retryable(code), "{code}");
