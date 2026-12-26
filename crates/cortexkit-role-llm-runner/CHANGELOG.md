@@ -24,6 +24,10 @@
   (§9.20, `fork_answer.answer_cleaned`), also when it is replayed. The fork's next request keeps the
   model's own text. **For runners:** clean the answer before you store it. **For callers:** a literal
   `§` doesn't survive.
+- `session.send` takes `on_spend_limit: "refuse"`, new group `on_spend_limit` (§9.33): a run that
+  nobody waits for ends at a spending limit with `spend_limit_reached` instead of filing a card and
+  pausing. A send that had not started ends `not_delivered` with the new reason
+  `spend_limit_reached`. **Runners first**, then senders, and only where the group is declared.
 - `session.stop_all` (§9.22) starts no turn until its reply is stored: a queued send waits and then
   runs. Two requests with the same `request_id` at the same time ask the providers once. If the turn
   doesn't end in time, the runner refuses with the new retryable code `stop_all_turn_not_ended`
