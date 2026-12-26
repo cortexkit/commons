@@ -28,7 +28,10 @@ use base64::{
     engine::{general_purpose::STANDARD, DecodePaddingMode, GeneralPurpose, GeneralPurposeConfig},
     Engine,
 };
-use serde::{Deserialize, Serialize};
+use serde::{
+    de::{value::MapAccessDeserializer, MapAccess, Visitor},
+    Deserialize, Deserializer, Serialize,
+};
 
 use crate::errors::Refusal;
 
@@ -143,6 +146,30 @@ impl ImageReference {
     }
 }
 
+/// Read `T` from a JSON object only. Serde's derived struct readers also take
+/// an array of the members in order, which no image form is.
+fn from_object<'de, D, T>(deserializer: D) -> Result<T, D::Error>
+where
+    D: Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    struct Object<T>(std::marker::PhantomData<T>);
+
+    impl<'de, T: Deserialize<'de>> Visitor<'de> for Object<T> {
+        type Value = T;
+
+        fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str("an object")
+        }
+
+        fn visit_map<A: MapAccess<'de>>(self, map: A) -> Result<T, A::Error> {
+            T::deserialize(MapAccessDeserializer::new(map))
+        }
+    }
+
+    deserializer.deserialize_map(Object(std::marker::PhantomData))
+}
+
 /// An image: a `data:` URL string, `{content_type, base64}`, or a reference
 /// `{handle}`. Remote URLs are never accepted.
 ///
@@ -154,7 +181,9 @@ impl ImageReference {
 #[non_exhaustive]
 pub enum Image {
     DataUrl(String),
+    #[serde(deserialize_with = "from_object")]
     Inline(InlineImage),
+    #[serde(deserialize_with = "from_object")]
     Reference(ImageReference),
 }
 
@@ -221,27 +250,24 @@ impl Image {
     /// both a malformed image (`Some(Err)`) and an empty one, so no caller
     /// can treat a reference as decoded or as refused by accident.
     pub fn decode(&self) -> Option<Result<DecodedImage, String>> {
-        let (content_type, payload) = match self {
-            Self::DataUrl(url) => {
-                let Some(rest) = url.strip_prefix("data:") else {
-                    return Some(Err(
-                        "an image string must be a data: URL; remote URLs are refused".into(),
-                    ));
-                };
-                let Some((media, payload)) = rest.split_once(',') else {
-                    return Some(Err("a data: URL has no payload".into()));
-                };
-                let Some(content_type) = media.strip_suffix(";base64") else {
-                    return Some(Err(
-                        "a data: URL is data:<content type>;base64,<payload>".into()
-                    ));
-                };
-                (content_type, payload)
+        Some(
+            self.content()?
+                .and_then(|(content_type, payload)| decode_payload(content_type, payload)),
+        )
+    }
+
+    /// The content type and the base64 payload as sent, or why a `data:` URL
+    /// is malformed; `None` for a reference. Everything that needs an image's
+    /// content type reads it here, so no check can see another one than the
+    /// type the decoded image carries.
+    fn content(&self) -> Option<Result<(&str, &str), String>> {
+        match self {
+            Self::DataUrl(url) => Some(data_url_content(url)),
+            Self::Inline(inline) => {
+                Some(Ok((inline.content_type.as_str(), inline.base64.as_str())))
             }
-            Self::Inline(inline) => (inline.content_type.as_str(), inline.base64.as_str()),
-            Self::Reference(_) => return None,
-        };
-        Some(decode_payload(content_type, payload))
+            Self::Reference(_) => None,
+        }
     }
 
     /// The canonical form batch identity hashes: for an image with bytes,
@@ -258,6 +284,17 @@ impl Image {
             .ok_or_else(|| "the image carries no bytes".to_owned())??;
         Ok(CanonicalImage::Inline(InlineImage::from_decoded(&decoded)))
     }
+}
+
+fn data_url_content(url: &str) -> Result<(&str, &str), String> {
+    let rest = url
+        .strip_prefix("data:")
+        .ok_or("an image string must be a data: URL; remote URLs are refused")?;
+    let (media, payload) = rest.split_once(',').ok_or("a data: URL has no payload")?;
+    let content_type = media
+        .strip_suffix(";base64")
+        .ok_or("a data: URL is data:<content type>;base64,<payload>")?;
+    Ok((content_type, payload))
 }
 
 fn decode_payload(content_type: &str, payload: &str) -> Result<DecodedImage, String> {
@@ -352,22 +389,11 @@ fn check_size(size: u64, limits: &ImageLimits) -> Result<u64, String> {
 /// handle with [`check_unresolved_images`] and its resolved bytes with
 /// [`check_decoded_with`] instead.
 pub fn check_image_with(image: &Image, limits: &ImageLimits) -> Result<u64, String> {
-    let content_type = match image {
-        Image::Reference(_) => return Err(REFERENCE_UNSUPPORTED.into()),
-        Image::DataUrl(url) => {
-            if !url.starts_with("data:") {
-                return Err("an image string must be a data: URL; remote URLs are refused".into());
-            }
-            url.split_once(',')
-                .map(|(media, _)| media["data:".len()..].split(';').next().unwrap_or(""))
-                .ok_or_else(|| "a data: URL has no payload".to_owned())?
-        }
-        Image::Inline(inline) => inline.content_type.as_str(),
-    };
-    check_content_type(content_type, limits)?;
-    let decoded = image
-        .decode()
+    let (content_type, payload) = image
+        .content()
         .ok_or_else(|| REFERENCE_UNSUPPORTED.to_owned())??;
+    check_content_type(content_type, limits)?;
+    let decoded = decode_payload(content_type, payload)?;
     check_size(decoded.bytes.len() as u64, limits)
 }
 
@@ -622,6 +648,30 @@ mod tests {
         assert_eq!(refusal.message, "m takes no images");
     }
 
+    #[test]
+    fn a_data_url_is_judged_by_its_whole_content_type_on_both_paths() {
+        let limits = ImageLimits::workers_ai(1);
+        let field = "items[0].images";
+        let single = [Image::DataUrl("data:image/png;base64,AAAA".into())];
+        check_images("m", field, &single, Some(&limits)).unwrap();
+        check_unresolved_images("m", field, &single, Some(&limits)).unwrap();
+        let resolved = resolve_images(field, &single, |_| panic!("no reference")).unwrap();
+        check_resolved_images("m", field, &resolved, Some(&limits)).unwrap();
+        for url in [
+            "data:image/png;base64;base64,AAAA",
+            "data:image/png;name=a.png;base64,AAAA",
+        ] {
+            let images = [Image::DataUrl(url.into())];
+            let resolved = resolve_images(field, &images, |_| panic!("no reference")).unwrap();
+            let expected = check_resolved_images("m", field, &resolved, Some(&limits)).unwrap_err();
+            assert_eq!(expected.field(), Some("items[0].images[0]"), "{url}");
+            for check in [check_images, check_unresolved_images] {
+                let refusal = check("m", field, &images, Some(&limits)).unwrap_err();
+                assert_eq!(refusal, expected, "{url}");
+            }
+        }
+    }
+
     fn decode(json: &str) -> Result<Image, serde_json::Error> {
         serde_json::from_str(json)
     }
@@ -649,6 +699,9 @@ mod tests {
             r#"{"handle":"shot:1","expires":5}"#,
             r#"{"content_type":"image/png","base64":"AAAA","url":"x"}"#,
             r#"{}"#,
+            // The members in order, without their names, are no image either.
+            r#"["image/png","AAAA"]"#,
+            r#"["shot:1"]"#,
         ] {
             assert!(decode(mixed).is_err(), "{mixed} decoded");
         }
