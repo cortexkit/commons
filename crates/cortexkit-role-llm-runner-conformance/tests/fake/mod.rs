@@ -7584,6 +7584,8 @@ pub struct FakeSubject {
     pub rich_ui_plan_fixture: bool,
     /// The adapter can replan a session's stamp (`replan_rich_ui`).
     pub rich_ui_replan_fixture: bool,
+    /// What the adapter answers when a head_at_cursor case asks it to hold a model step.
+    pub head_hold_error: Option<&'static str>,
     pub held_calls_group: bool,
     pub descriptor_case: Option<&'static str>,
     pub descriptor_fixtures: bool,
@@ -7765,6 +7767,7 @@ impl FakeSubject {
             structured_output_per_session_group: false,
             rich_ui_plan_fixture: true,
             rich_ui_replan_fixture: true,
+            head_hold_error: None,
             descriptor_case: None,
             data_url_media: false,
             descriptor_fixtures: false,
@@ -10018,6 +10021,12 @@ impl LlmRunnerSubject for FakeSubject {
     }
 
     async fn hold_next_model_step(&self, session: &str) -> Result<(), HarnessError> {
+        if let Some(error) = self.head_hold_error {
+            let case = *self.current_case.lock().unwrap();
+            if case.is_some_and(|case| case.ends_with("_head_at_cursor")) {
+                return Err(HarnessError::new(error));
+            }
+        }
         self.world()
             .pending_model_holds
             .lock()

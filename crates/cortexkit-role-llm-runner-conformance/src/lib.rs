@@ -143,6 +143,7 @@ pub use subject::{
     ScriptedLateEntry, ScriptedPart, ScriptedToolCall, ScriptedToolOutcome, ScriptedTurn,
     ScriptedUsage, StoredToolResult, SystemTextDefaultObservation, ToolResultCutObservation,
     ToolResultLimitObservation, ToolResultObservation, UserCommandFixture, UserCommandObservation,
+    NO_MODEL_HOLD,
 };
 
 /// The one tool every scripted call names. The runner adapter's scripted tool

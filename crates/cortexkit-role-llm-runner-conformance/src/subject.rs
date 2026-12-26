@@ -10,6 +10,12 @@ use cortexkit_role_harness::{Harness, HarnessError, RouteStamp};
 use cortexkit_role_llm_runner::capabilities as groups;
 use serde_json::{Map, Value};
 
+/// The message of the error from [`LlmRunnerSubject::hold_next_model_step`] that says the
+/// adapter can't hold a model step at all, and not that holding one went wrong. The default
+/// method answers it. An adapter that implements the method only for some of its runners
+/// answers it for the others.
+pub const NO_MODEL_HOLD: &str = "held model step is not implemented";
+
 /// A native delayed-storage fixture's captured wire frames. Construct with
 /// [`Self::new`]; the phases are separated by actual storage (or an abort).
 #[derive(Clone, Debug)]
@@ -2901,8 +2907,12 @@ pub trait LlmRunnerSubject: Harness {
     /// `run_cancel.at: step_boundary`; do not pause the runner before it sends
     /// the model request, since cancellation must arrive during a step. Also
     /// required by the session_retention active-run and pending-release cases.
+    ///
+    /// Without it, [`NO_MODEL_HOLD`] skips the reply_method_head_at_cursor and
+    /// rich_ui_stamp_head_at_cursor cases of a runner that they apply to, and
+    /// the verdict names them. Any other error fails them.
     async fn hold_next_model_step(&self, _session: &str) -> Result<(), HarnessError> {
-        Err(HarnessError::new("held model step is not implemented"))
+        Err(HarnessError::new(NO_MODEL_HOLD))
     }
 
     /// Resolve after the scripted model receives the held request, not merely
