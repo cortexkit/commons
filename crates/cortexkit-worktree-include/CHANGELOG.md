@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- A pattern with an escaped name, such as `\!cache/item.txt`, now reaches into
+  a folder that Git ignores as a whole. The file it names was skipped silently.
+
 ## 0.1.0
 
 - Select Git-ignored paths using `.worktreeinclude`, with bounded Git discovery

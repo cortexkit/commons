@@ -127,10 +127,23 @@ fn literal_prefix(line: &str) -> Option<String> {
         body.strip_prefix('/')
             .unwrap_or(body)
             .split('/')
-            .take_while(|component| {
-                !component.is_empty() && !component.contains(['*', '?', '[', ']', '{', '}', '\\'])
-            })
+            .map_while(literal_component)
             .collect::<Vec<_>>()
             .join("/"),
     )
+}
+
+// The name a component stands for, or `None` if it can match several names.
+// The matcher reads a backslash as "the next character stands for itself".
+fn literal_component(component: &str) -> Option<String> {
+    let mut name = String::new();
+    let mut characters = component.chars();
+    while let Some(character) = characters.next() {
+        match character {
+            '\\' => name.push(characters.next()?),
+            '*' | '?' | '[' | ']' | '{' | '}' => return None,
+            _ => name.push(character),
+        }
+    }
+    (!name.is_empty()).then_some(name)
 }
