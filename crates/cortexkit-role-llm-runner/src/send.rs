@@ -1601,8 +1601,9 @@ pub const REASON_SESSION_MOVED: &str = "session_moved";
 /// A person's spending limit was reached before the send's run started, and
 /// the send carried `on_spend_limit: "refuse"` (§9.33). Its run ends `error`
 /// without a model step, with code `spend_limit_reached` and the `budget/v1`
-/// limit detail. The words may be sent again later as a new send. Emit only
-/// after callers' readers accept this reason.
+/// limit detail. The prompt may be sent again later as a new send. Emit only
+/// after callers' readers (the code reading the send's reply) accept this
+/// reason: older readers resend unknown reasons automatically.
 pub const REASON_SPEND_LIMIT_REACHED: &str = "spend_limit_reached";
 /// A handed prompt was provably never used and can no longer run. The send's
 /// own run took no model step, and the runner's record of every request proves

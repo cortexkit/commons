@@ -372,6 +372,48 @@ provider. Never rebuild expected observations from the runner's configuration
 or its management replies. Native body decoding belongs to the adapter;
 opaque part keys come from the served envelope, not a reader's invented index.
 
+## Spending limits without a person waiting (`on_spend_limit`)
+
+Contract §9.33 lets a `session.send` carry `on_spend_limit: "refuse"` so that a
+run nobody waits for ends at a person's spending limit instead of pausing on a
+card. Five cases check it; all five are not applicable (`Inapplicable`) when
+the runner does not declare `on_spend_limit`:
+
+- `on_spend_limit_refuse_before_start`: with the limit already reached before
+  the first model step, either `session.send` refuses `spend_limit_reached`
+  with the `budget/v1` limit detail and stores nothing, or the accepted send
+  ends `not_delivered` with reason `spend_limit_reached` and its run ends
+  `error` with that code and detail without a model step. It never pauses.
+- `on_spend_limit_refuse_mid_run`: when the limit is reached after the first
+  step's tool results, the run ends `error` with `provider_code:
+  "spend_limit_reached"`, that limit in `error.detail` and no `cause`. The
+  tool result stays in the transcript and no further model request is made.
+- `on_spend_limit_absent_pauses`: without `on_spend_limit`, a spending limit
+  before the first model step still pauses the run (`state: "paused"`,
+  `reason: "spend_limit"`, matching `spend_limit` detail on `run.result`,
+  `session.head.last_run_spend_limit` and `run.status` where `run_status` is
+  declared).
+- `on_spend_limit_send_id_reuse`: re-sending a `send_id` with another
+  `on_spend_limit` refuses `send_id_reuse` naming `on_spend_limit` and writes
+  nothing; absent and `"wait"` are interchangeable on retries in both
+  directions. Needs no spending-limit hook.
+- `on_spend_limit_invalid_refused`: `null`, an unknown word or a non-string
+  `on_spend_limit` refuses `invalid_params` naming `on_spend_limit`, writing
+  nothing and starting no model step. Needs no spending-limit hook.
+
+The first three cases need the new optional hook
+`LlmRunnerSubject::prepare_spend_limit(session, point, limit)`, where `point`
+is a `SpendLimitPoint` (`BeforeFirstStep` or `AfterToolResults`) and `limit` is
+a `budget/v1` `SpendLimit` JSON object. The adapter arranges for the runner's
+real spending checks (routing's `spend_limit_reached` answer or a `budget/v1`
+`refuse` verdict) to refuse from `point` onwards, carrying `limit` in
+`detail.limit` (routing) or `limit` (budget verdict). Earlier checks must pass
+normally, especially for `AfterToolResults` so the first model step and its
+tools finish first. The hook must drive the real path and must not decide for
+the runner whether a card is filed or the run pauses. Its default returns
+`false`, which makes the three spending-limit cases `Inapplicable`; `false`
+from an override does the same.
+
 ## New named cases
 
 | Case | What an incorrect runner must not do |

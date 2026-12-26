@@ -73,6 +73,7 @@ mod message_senders;
 mod not_delivered;
 mod notice_keep;
 mod notices;
+mod on_spend_limit;
 mod output_refs;
 mod plan_mid_run_apply;
 mod plan_notes;
@@ -143,9 +144,9 @@ pub use subject::{
     LlmRunnerSubject, ModelRequestObservation, ModelToolResultObservation, PlanNotesFixture,
     PlanSenderIdentity, RawModelRequestObservation, RefreshPlan, RefreshVariant, Script,
     ScriptedLateEntry, ScriptedPart, ScriptedToolCall, ScriptedToolOutcome, ScriptedTurn,
-    ScriptedUsage, StoredToolResult, SystemTextDefaultObservation, ToolResultCutObservation,
-    ToolResultLimitObservation, ToolResultObservation, UserCommandFixture, UserCommandObservation,
-    NO_MODEL_HOLD,
+    ScriptedUsage, SpendLimitPoint, StoredToolResult, SystemTextDefaultObservation,
+    ToolResultCutObservation, ToolResultLimitObservation, ToolResultObservation,
+    UserCommandFixture, UserCommandObservation, NO_MODEL_HOLD,
 };
 
 /// The one tool every scripted call names. The runner adapter's scripted tool

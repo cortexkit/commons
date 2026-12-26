@@ -235,6 +235,9 @@ pub enum Capability {
     /// The `client_message_id` group: `client_message_id` on
     /// `session.send`, shown on the user message's display row.
     ClientMessageId,
+    /// The `on_spend_limit` group: `session.send` with `on_spend_limit`
+    /// (llm-runner §9.33).
+    OnSpendLimit,
     /// The `run_cause` group: `send_id` on the live `run_started` event,
     /// naming the send that started the run, absent only for a turn the
     /// host started with no send.
@@ -414,6 +417,7 @@ impl Capability {
         Self::LiveIds,
         Self::BlockOrder,
         Self::ClientMessageId,
+        Self::OnSpendLimit,
         Self::RunCause,
         Self::StepEvents,
         Self::RoutedAccounts,
@@ -523,6 +527,7 @@ impl Capability {
             Self::LiveIds => groups::LIVE_IDS,
             Self::BlockOrder => groups::BLOCK_ORDER,
             Self::ClientMessageId => groups::CLIENT_MESSAGE_ID,
+            Self::OnSpendLimit => groups::ON_SPEND_LIMIT,
             Self::RunCause => groups::RUN_CAUSE,
             Self::StepEvents => groups::STEP_EVENTS,
             Self::RoutedAccounts => groups::ROUTED_ACCOUNTS,
@@ -557,6 +562,18 @@ impl Capability {
             .copied()
             .find(|capability| capability.group() == Some(name))
     }
+}
+
+/// Where in a run a scripted person's spending limit starts refusing
+/// spending checks, for [`LlmRunnerSubject::prepare_spend_limit`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SpendLimitPoint {
+    /// Already reached when the send's run checks spending before its first
+    /// model step.
+    BeforeFirstStep,
+    /// Not reached for the run's first model step or its tool calls, so that
+    /// step's tool results are recorded; reached before its next model step.
+    AfterToolResults,
 }
 
 /// A scripted model, written without any provider's wire protocol: a list
@@ -1946,6 +1963,34 @@ pub trait LlmRunnerSubject: Harness {
         &self,
         _session: &str,
         _reason: &str,
+    ) -> Result<bool, HarnessError> {
+        Ok(false)
+    }
+
+    /// Arrange for a person's spending limit (`budget/v1`) to refuse the
+    /// runner's spending checks on `session` with `spend_limit_reached` and
+    /// the `budget/v1` limit `limit` (the `SpendLimit` object, carried as
+    /// `detail.limit` on a `spend_limit_reached` refusal and on `run.error.detail`,
+    /// and as `spend_limit.limit` while paused for `spend_limit`).
+    ///
+    /// The limit starts refusing from `point`: before the run's first model
+    /// step for [`SpendLimitPoint::BeforeFirstStep`], or after the first
+    /// model step and its tool results are recorded and before the next model
+    /// request for [`SpendLimitPoint::AfterToolResults`] (earlier checks must
+    /// pass normally). Drive the runner's real spending path (routing's
+    /// `spend_limit_reached` answer or a `budget/v1` `refuse` verdict); never
+    /// synthesize management replies or edit answers. Do not decide for the
+    /// runner whether a card is filed or whether the run pauses: the runner's
+    /// own behaviour is what the cases observe.
+    ///
+    /// Called before the send it applies to. `false` keeps the `on_spend_limit`
+    /// cases that need a spending limit not applicable (`Inapplicable`),
+    /// without failing the run. The default returns `false`.
+    async fn prepare_spend_limit(
+        &self,
+        _session: &str,
+        _point: SpendLimitPoint,
+        _limit: &Value,
     ) -> Result<bool, HarnessError> {
         Ok(false)
     }

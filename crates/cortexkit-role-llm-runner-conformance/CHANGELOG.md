@@ -7,6 +7,17 @@
   restart, and refusal of a stranger. The restart case is not applicable without an adapter that
   can restart with the hold in place. The `start_refused` case checks the send status and its run
   error when an adapter can arrange a real refusal before the first model step.
+- New cases for `on_spend_limit` (contract §9.33: `session.send` with `on_spend_limit: "refuse"`
+  ends at a person's spending limit instead of pausing on a card). All five are `Inapplicable`
+  if the runner doesn't declare the group (also listed as `Capability::OnSpendLimit`):
+  `on_spend_limit_refuse_before_start`, `on_spend_limit_refuse_mid_run`,
+  `on_spend_limit_absent_pauses`, `on_spend_limit_send_id_reuse` (absent equals `"wait"` on
+  retries; another value refuses `send_id_reuse` naming `on_spend_limit`) and
+  `on_spend_limit_invalid_refused` (`null`, an unknown word or a non-string refuses
+  `invalid_params` naming `on_spend_limit`). The first three also need the new optional
+  `LlmRunnerSubject::prepare_spend_limit` hook (`SpendLimitPoint::BeforeFirstStep` or
+  `AfterToolResults`, with the `budget/v1` `SpendLimit` as JSON). Its default returns `false`,
+  which makes those three `Inapplicable`.
 - New cases for the group `turn_end_stamp` (contract §9.32: each reply keeps the end-of-turn word of
   the plan it was written under). Except for the last one, they are not applicable (`N/A`) if your
   runner doesn't declare the group or lacks another group that the case needs, or if your adapter

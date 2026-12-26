@@ -681,6 +681,7 @@ fn gate(spec: &CaseSpec, declared: &BTreeSet<Capability>) -> Option<CaseOutcome>
             || spec.name.starts_with("plan_view_")
             || spec.name.starts_with("turn_end_word_")
             || spec.name.starts_with("turn_end_stamp_")
+            || spec.name.starts_with("on_spend_limit_")
             || spec.name.starts_with("reply_method_")
             || spec.name.starts_with("keep_warm_")
             || spec.name.starts_with("live_ids_")
