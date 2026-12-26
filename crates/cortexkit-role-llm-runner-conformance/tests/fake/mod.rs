@@ -113,6 +113,7 @@ mod stopped_usage;
 mod system_text_default;
 mod tag_read;
 mod tool_routes;
+mod turn_end_stamp;
 mod user_commands;
 use display::{
     anthropic_assistant, anthropic_shaped, gemini_steps_profiled, live_events, profiled,
@@ -201,6 +202,7 @@ const READ_FIELDS: &[&str] = &[
     "include_display_facts",
     "include_rich_ui",
     "include_reply_method",
+    "include_turn_end_word",
     "media",
     "tool_media",
     "from_ordinal",
@@ -281,6 +283,7 @@ pub struct Defects {
     pub plan_view: Option<(&'static str, &'static str)>,
     pub turn_end_word: Option<(&'static str, &'static str)>,
     pub reply_method: Option<(&'static str, &'static str)>,
+    pub turn_end_stamp: Option<(&'static str, &'static str)>,
     pub keep_warm: Option<(&'static str, &'static str)>,
     pub fork: ForkDefect,
     pub history_intake_fixture: bool,
@@ -1275,6 +1278,8 @@ struct Killed;
 #[derive(Clone, Debug)]
 struct Msg {
     reply_method: Option<reply_method::ReplyMethod>,
+    /// `None` for an entry that no run under a plan wrote.
+    turn_end_word: Option<cortexkit_role_llm_runner::turn_end_stamp::TurnEndStamp>,
     rich_ui: Option<Value>,
     marks: cortexkit_role_llm_runner::message_marks::MessageMarks,
     notices: Vec<cortexkit_role_llm_runner::read::NoticeFact>,
@@ -1539,6 +1544,7 @@ impl Sess {
         let ordinal = self.base + self.messages.len() as u64;
         self.messages.push(Msg {
             reply_method: None,
+            turn_end_word: None,
             rich_ui: None,
             marks: Default::default(),
             notices: Vec::new(),
@@ -2729,6 +2735,7 @@ impl Module {
                 sess.at_mut(ordinal).rich_ui =
                     sess.run(&run_id).and_then(|run| run.rich_ui.clone());
                 sess.at_mut(ordinal).reply_method = sess.change.applied_reply_method;
+                sess.at_mut(ordinal).turn_end_word = turn_end_stamp::in_force(&self.world, sess);
             }
             "intent" => {
                 if let Some(call) = sess.calls.get_mut(&text("call_key")) {
@@ -3024,7 +3031,7 @@ impl Module {
                 message.completed_at = Some(at);
             }
         }
-        live_events(sess, &kind, record, &messages_before, &self.world.defects);
+        live_events(sess, &kind, record, &messages_before, &self.world);
         output_refs::apply(sess, &kind, record, &self.world.defects);
     }
 
@@ -5768,6 +5775,11 @@ impl Module {
                 return invalid(field);
             }
         }
+        if turn_end_stamp::fault(&self.world) != Some("accept_read") {
+            if let Err(field) = request.check_turn_end_word(&self.world.groups) {
+                return invalid(field);
+            }
+        }
         let mut checked_media = request.clone();
         if self.world.defects.media == Some("tool_invalid_accepted") {
             checked_media.tool_media = None;
@@ -5892,6 +5904,8 @@ impl Module {
                 if request.include_reply_method && reply_method::fault(self) != Some("omit_read") {
                     entry.reply_method = m.reply_method;
                 }
+                entry.turn_end_word =
+                    turn_end_stamp::read(&self.world, sess, m, request.include_turn_end_word);
                 if (request.include_display_facts
                     && self.world.defects.read_display_facts != Some("missing"))
                     || self.world.defects.read_display_facts == Some("default_leak")
@@ -6421,6 +6435,7 @@ impl Module {
         if self.world.serves(groups::SEALED_HISTORY) {
             head = sealed_formats::head(self, head);
         }
+        head.plan_reply = turn_end_stamp::plan_reply(self, sess);
         if let Some(run) = sess.runs.last() {
             head = head.with_last_run_state(LastRunState {
                 run_id: run.run_id.clone(),
@@ -7572,6 +7587,9 @@ pub struct FakeSubject {
     /// Declare `rich_ui_stamp`: runs carry their plan's rich UI stamp.
     pub rich_ui_stamp_group: bool,
     pub reply_method_group: bool,
+    /// Declare `turn_end_stamp`, which also needs `reply_method_group` and
+    /// `Capability::TurnEndWord`.
+    pub turn_end_stamp_group: bool,
     pub upfront_group: bool,
     pub plan_facts_group: bool,
     pub upfront_plan_fixture: bool,
@@ -7760,6 +7778,7 @@ impl FakeSubject {
             call_outcomes_group: false,
             rich_ui_stamp_group: false,
             reply_method_group: false,
+            turn_end_stamp_group: false,
             upfront_group: false,
             plan_facts_group: false,
             upfront_plan_fixture: true,
@@ -7935,6 +7954,10 @@ impl FakeSubject {
                         .chain(
                             self.reply_method_group
                                 .then(|| groups::REPLY_METHOD.to_owned()),
+                        )
+                        .chain(
+                            self.turn_end_stamp_group
+                                .then(|| groups::TURN_END_STAMP.to_owned()),
                         )
                         .chain(self.upfront_group.then(|| groups::TOOL_UPFRONT.to_owned()))
                         .chain(self.plan_facts_group.then(|| groups::PLAN_FACTS.to_owned()))

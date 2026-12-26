@@ -3,6 +3,32 @@
 ## 0.19.87
 
 - For `cortexkit-role-llm-runner` 0.10.82.
+- New cases for the group `turn_end_stamp` (contract §9.32: each reply keeps the end-of-turn word of
+  the plan it was written under). Except for the last one, they are not applicable (`N/A`) if your
+  runner doesn't declare the group or lacks another group that the case needs, or if your adapter
+  sends no plan.
+  A missing `turn_end_word` always fails where the contract asks for `null`.
+  - `turn_end_stamp_read_opt_in`: a `session.read` with `include_turn_end_word` serves the plan's
+    word on each assistant entry and on no other. Without the opt-in the page is as before.
+  - `turn_end_stamp_no_word`: under a plan without a word, the assistant entry of such a read and
+    `plan_reply` on the head both say `turn_end_word: null`.
+  - `turn_end_stamp_display_row`: assistant display rows have the word, other rows don't. Needs
+    `history_display`.
+  - `turn_end_stamp_run_started`: `run_started` has the word of the plan that the run started with.
+    Needs `live_events` and `streaming`.
+  - `turn_end_stamp_head_plan_reply`: `plan_reply` on the head is the method and the word of the plan
+    in force, also while a refresh is pending and after it applied. The earlier reply keeps its own
+    word. Needs `session_change`.
+  - `turn_end_stamp_mid_run_apply`: when a refresh applies inside a run, earlier display rows keep
+    their word, later ones have the new word, and the durable replay has `turn_end_word_changed`
+    between the two steps. Applies under the same conditions as `reply_method_mid_run_apply`: for
+    example, it is not applicable if the session doesn't declare `mid_run_apply`.
+  - `turn_end_stamp_read_undeclared_refused`: the only one for a runner **without** the group. It
+    refuses `include_turn_end_word` as `invalid_params` and names that field. An older runner that
+    refuses unknown read fields by name passes already.
+- `display_row_is_the_profile_projection` and `read_display_facts_display_reasoning_projection`
+  accept `turn_end_word` on a display row. A projection can't know it, because it isn't part of the
+  message body.
 
 ## 0.19.86
 

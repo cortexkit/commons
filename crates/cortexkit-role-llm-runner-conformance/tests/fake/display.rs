@@ -165,8 +165,9 @@ pub(super) fn live_events(
     kind: &str,
     record: &Value,
     before: &BTreeSet<String>,
-    defects: &Defects,
+    world: &World,
 ) {
+    let defects = &world.defects;
     let index = sess.events.len() - 1;
     let at = record["at"].as_u64();
     let mut out: Vec<Value> = Vec::new();
@@ -210,6 +211,9 @@ pub(super) fn live_events(
                 if defects.reply_method != Some(("reply_method_run_started", "omit_run_started")) {
                     started.reply_method = sess.change.applied_reply_method;
                 }
+                if super::turn_end_stamp::fault(world) != Some("omit_run_started") {
+                    started.turn_end_word = super::turn_end_stamp::in_force(world, sess);
+                }
                 out.push(event(LiveEvent::RunStarted(started)));
             }
         }
@@ -218,6 +222,12 @@ pub(super) fn live_events(
                 let method = serde_json::from_value(record["reply_method"].clone()).unwrap();
                 out.push(event(LiveEvent::ReplyMethodChanged(
                     live::ReplyMethodChanged::new(method),
+                )));
+            }
+            if record["turn_end_word_changed"] == true {
+                let stamp = super::turn_end_stamp::stamp(record["turn_end_word"].as_str());
+                out.push(event(LiveEvent::TurnEndWordChanged(
+                    live::TurnEndWordChanged::new(stamp),
                 )));
             }
             if record["rich_ui_changed"] == true {
@@ -787,6 +797,11 @@ impl Module {
                 .find(|m| m.mid == entry.mid)
                 .and_then(|m| m.reply_method),
         };
+        row.turn_end_word = sess
+            .messages
+            .iter()
+            .find(|m| m.mid == entry.mid)
+            .and_then(|m| super::turn_end_stamp::served(&self.world, sess, m));
         if self.world.serves(groups::CALL_IDENTITY) {
             if let Some(message) = sess.messages.iter().find(|m| m.mid == entry.mid) {
                 for call in row.tool_calls_mut() {
