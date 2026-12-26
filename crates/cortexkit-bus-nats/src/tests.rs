@@ -116,7 +116,8 @@ async fn reconnect_exhaustion_closes_state_when_terminal_event_is_lost() {
     use std::time::Duration;
 
     const QUEUE_CAPACITY: usize = 128; // async-nats' event queue, not our broadcast.
-    let timeout = Duration::from_secs(5);
+    // Only a watchdog: a busy Windows computer once took more than five seconds here.
+    let timeout = Duration::from_secs(60);
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
     let (flood, start_flood) = tokio::sync::oneshot::channel();
