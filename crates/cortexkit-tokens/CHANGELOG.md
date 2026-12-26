@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.2
 
 - This crate no longer depends on `serde`; only its tests use it.
 

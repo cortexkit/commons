@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.2
 
 - The message size checks measure a value without building its encoding, so
   checking a large message takes no extra memory.

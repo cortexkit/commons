@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.4.1
 
 - The `llm.extract/v1` input schema takes `step: "year"` on an estimate and date
   bounds on a forecast, which the validator already accepted.

@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.12.12
 
 - When `Cargo.lock` can't be read after a row, the edited sources are restored
   all the same, and the row's error names the lockfile. Until now none of the

@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.7.1
 
 - Checking and planning a view is faster for long chats: a view that leaves out
   no signed part is not searched for gaps, and the edits it carries over in

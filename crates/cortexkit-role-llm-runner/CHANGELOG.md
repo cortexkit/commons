@@ -1,11 +1,5 @@
 # Changelog
 
-## Unreleased
-
-- `read::descriptors::describe` and `media_refs` no longer encode a message to
-  measure it, and `SubscribeEvent::live_event` no longer copies the stored
-  event. Results don't change.
-
 ## 0.10.80
 
 - Two new final codes, for a refused `session.send` and for the run error of a send that was
@@ -13,6 +7,9 @@
   the model's provider, and `model_unknown`, when the runner's model list has no such model. Both
   name the provider and the model in `errors::ModelUnavailableDetail`. Until now such a message only
   ended as not delivered, without a cause.
+- `read::descriptors::describe` and `media_refs` no longer encode a message to
+  measure it, and `SubscribeEvent::live_event` no longer copies the stored
+  event. Results don't change.
 
 ## 0.10.79
 

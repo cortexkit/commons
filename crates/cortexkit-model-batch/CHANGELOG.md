@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.5
 
 - A `data:` URL with anything between its content type and `;base64`, such as a
   second `;base64`, is refused at admission. Until now the inline check let it

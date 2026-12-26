@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.1
 
 - A pattern with an escaped name, such as `\!cache/item.txt`, now reaches into
   a folder that Git ignores as a whole. The file it names was skipped silently.

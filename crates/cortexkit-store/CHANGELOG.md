@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.5.9
 
 - `StoreLease::open_scratch_with_removals` no longer changes the live removals
   journal. When that journal's final line is torn, it asks the live database

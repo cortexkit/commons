@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.6.11
 
 - A `choice` question whose option description is a number or a boolean is
   refused `invalid_params` at `questions.<id>.criteria`, as the contract says.

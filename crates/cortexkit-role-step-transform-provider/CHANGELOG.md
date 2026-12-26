@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.6.4
 
 - `HookCall::check_message_size` measures a request without building its
   encoding, so checking a large message takes no extra memory.

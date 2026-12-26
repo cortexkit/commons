@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.2
 
 - `Register::watch` documents which keys a prefix selects: all for an empty one,
   everything below for a trailing dot, else exactly that key. Backends can check

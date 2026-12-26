@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.3
+
+- Uses `cortexkit-role-extractor` 0.3.3. The cases are the same.
+
 ## 0.5.2
 
 - Pin `cortexkit-role-extractor` 0.3.2 and accept `subc-protocol` 0.40 alongside the previously supported versions.

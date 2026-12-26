@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.10
 
 - A very large `max_age_days` (for example 4294967295) keeps every day's log
   file. Before, it deleted all but today's.
