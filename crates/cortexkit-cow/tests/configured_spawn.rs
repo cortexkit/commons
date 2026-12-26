@@ -242,6 +242,120 @@ async fn a_captured_patch_applies_whatever_the_diff_settings_are() {
     assert_eq!(std::fs::read(lower.join("new.txt")).unwrap(), b"fresh\n");
 }
 
+// A script in the place of Git reports when it starts and waits to be told to go
+// on. Calls made one after another never bring the four starts that the test
+// waits for before it lets the first one go on.
+#[cfg(unix)]
+#[tokio::test]
+async fn four_git_calls_for_untracked_files_overlap_and_a_fifth_waits() {
+    use std::{
+        io::{BufRead, BufReader, Write},
+        os::unix::fs::PermissionsExt,
+        process::Command,
+        time::Duration,
+    };
+    const INSIDE: &str = "CORTEXKIT_COW_TEST_CALLS";
+    const FILES: usize = 11;
+    let Some(root) = std::env::var_os(INSIDE).map(PathBuf::from) else {
+        let root = tempfile::tempdir().unwrap();
+        let repository = root.path().join("repository");
+        std::fs::create_dir(&repository).unwrap();
+        common::seed_repo(&repository);
+        for index in 0..FILES {
+            std::fs::write(repository.join(format!("new-{index:02}.txt")), "new\n").unwrap();
+        }
+        let path = std::env::var_os("PATH").unwrap();
+        let git = std::env::split_paths(&path)
+            .map(|folder| folder.join("git"))
+            .find(|git| git.is_file())
+            .unwrap();
+        let bin = root.path().join("bin");
+        std::fs::create_dir(&bin).unwrap();
+        let script = bin.join("git");
+        std::fs::write(
+            &script,
+            format!(
+                "#!/bin/sh\ncase \" $* \" in *' --no-index '*)\n\
+                 echo start > '{0}/events'\nread _ < '{0}/turns'\necho end > '{0}/events'\n\
+                 esac\nexec '{1}' \"$@\"\n",
+                root.path().display(),
+                git.display()
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+        for pipe in ["events", "turns"] {
+            let made = Command::new("mkfifo").arg(root.path().join(pipe)).status();
+            assert!(made.unwrap().success());
+        }
+        // PATH is set for a process of its own, not for the tests beside this one.
+        let status = Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "four_git_calls_for_untracked_files_overlap_and_a_fifth_waits",
+                "--nocapture",
+            ])
+            .env(INSIDE, root.path())
+            .env(
+                "PATH",
+                std::env::join_paths([bin].into_iter().chain(std::env::split_paths(&path)))
+                    .unwrap(),
+            )
+            .status();
+        assert!(status.unwrap().success());
+        return;
+    };
+
+    configure_for_tests();
+    // Open for both directions, so that neither side waits for the other to open.
+    let pipe = |name: &str| {
+        std::fs::File::options()
+            .read(true)
+            .write(true)
+            .open(root.join(name))
+            .unwrap()
+    };
+    let (events, mut turns) = (pipe("events"), pipe("turns"));
+    let (sender, received) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        for line in BufReader::new(events).lines() {
+            if sender.send(line.unwrap()).is_err() {
+                return;
+            }
+        }
+    });
+    let repository = root.join("repository");
+    let capture = tokio::spawn(async move {
+        backend(BackendKind::Rcopy)
+            .diff(&repository, &repository)
+            .await
+    });
+    let steps = tokio::task::spawn_blocking(move || {
+        // The limit only ends a run in which the call never comes.
+        let expect = |event: &str| {
+            let next = received.recv_timeout(Duration::from_secs(60));
+            assert_eq!(next.as_deref(), Ok(event));
+        };
+        for _ in 0..4 {
+            expect("start");
+        }
+        for ended in 1..=FILES {
+            turns.write_all(b"\n").unwrap();
+            expect("end");
+            if ended + 4 <= FILES {
+                expect("start");
+            }
+        }
+    });
+    steps.await.unwrap();
+    let diff = capture.await.unwrap().unwrap();
+    let paths: Vec<_> = diff.files.into_iter().map(|file| file.path).collect();
+    let names: Vec<_> = (0..FILES)
+        .map(|index| PathBuf::from(format!("new-{index:02}.txt")))
+        .collect();
+    assert_eq!(paths, names);
+}
+
 fn git_output(cwd: &std::path::Path, args: &[&str]) -> String {
     let output = std::process::Command::new("git")
         .args(args)
