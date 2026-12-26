@@ -1,7 +1,7 @@
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-use crate::{present, MediaKind, MediaSpend, MediaUse, MALFORMED, MAX_NANOS};
+use crate::{present, EstCovers, MediaKind, MediaSpend, MediaUse, MALFORMED, MAX_NANOS};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -78,6 +78,14 @@ pub struct VerdictRequest {
         skip_serializing_if = "Option::is_none"
     )]
     pub card: Option<CardPolicy>,
+    /// Says that both amounts are for the whole run, not only for its next step.
+    /// Send it only while the owner lists `budget-run-estimate/v1`.
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub est_covers: Option<EstCovers>,
 }
 
 impl VerdictRequest {
@@ -94,6 +102,7 @@ impl VerdictRequest {
             hold_id: None,
             media: None,
             card: None,
+            est_covers: None,
         }
     }
 
@@ -138,6 +147,12 @@ impl VerdictRequest {
         self
     }
 
+    /// Reserve for the whole run, on the request that places its hold.
+    pub fn with_est_covers(mut self, est_covers: EstCovers) -> Self {
+        self.est_covers = Some(est_covers);
+        self
+    }
+
     /// After looking up a prior request by id, the owner can use this member
     /// name in a `malformed` refusal if the spend facts have changed.
     pub fn first_repeat_difference(&self, prior: &Self) -> Option<&'static str> {
@@ -147,6 +162,8 @@ impl VerdictRequest {
             Some("est_cost_nanos")
         } else if self.max_cost_nanos != prior.max_cost_nanos {
             Some("max_cost_nanos")
+        } else if self.est_covers != prior.est_covers {
+            Some("est_covers")
         } else {
             None
         }
@@ -168,6 +185,13 @@ impl VerdictRequest {
         }
         if self.kind == Kind::Media && self.card.is_some() {
             return Err(ValidationError::new("card"));
+        }
+        if let Some(est_covers) = &self.est_covers {
+            // An owner that passed over a value it doesn't know would reserve
+            // for one step what may be meant for more.
+            if *est_covers != EstCovers::Run || self.hold_id.is_some() || self.media.is_some() {
+                return Err(ValidationError::new("est_covers"));
+            }
         }
         if let Some(media) = &self.media {
             if self.kind != Kind::Media {
@@ -371,9 +395,14 @@ pub fn validate_verdict_request(params: &Value) -> Result<VerdictRequest, Valida
     for field in members.keys() {
         match field.as_str() {
             "request_id" | "kind" | "est_cost_nanos" | "max_cost_nanos" | "agent_id"
-            | "project_id" | "credential_id" | "decision_id" | "hold_id" | "media" | "card" => {}
+            | "project_id" | "credential_id" | "decision_id" | "hold_id" | "media" | "card"
+            | "est_covers" => {}
             _ => return Err(ValidationError::new(field)),
         }
+    }
+    // Without this, a missing estimate would be named instead of the member that needs one.
+    if members.contains_key("est_covers") && !members.contains_key("est_cost_nanos") {
+        return Err(ValidationError::new("est_covers"));
     }
     let request_id = required(members, "request_id")?;
     let kind = required(members, "kind")?;
@@ -395,6 +424,7 @@ pub fn validate_verdict_request(params: &Value) -> Result<VerdictRequest, Valida
         hold_id: optional(members, "hold_id")?,
         media,
         card: optional(members, "card")?,
+        est_covers: optional(members, "est_covers")?,
     };
     request.validate()?;
     Ok(request)

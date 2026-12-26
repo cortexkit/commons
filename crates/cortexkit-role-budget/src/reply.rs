@@ -12,7 +12,8 @@ pub fn decode_verdict_reply(body: &[u8]) -> Result<Verdict, ReplyDecodeError> {
 }
 
 /// Decode a `budget.verdict` reply or owner refusal, reading a filed Approvals card.
-/// An `approval` on `allow` or `refuse`, or with an invalid id, is unreadable.
+/// An `approval` on `allow` or `refuse`, or with an invalid id, is unreadable. So is a
+/// `card_expires_at_ms` on any verdict but `pending` and `ask`.
 pub fn decode_verdict_reply_with_approval(body: &[u8]) -> Result<VerdictReply, ReplyDecodeError> {
     use ReplyDecodeError::Unreadable;
 
@@ -31,6 +32,13 @@ pub fn decode_verdict_reply_with_approval(body: &[u8]) -> Result<VerdictReply, R
                 "`approval.elicitation_id` must be 1-128 printable ASCII characters (0x21-0x7E)",
             )));
         }
+    }
+    if reply.card_expires_at_ms.is_some()
+        && !matches!(reply.verdict, Verdict::Pending { .. } | Verdict::Ask { .. })
+    {
+        return Err(Unreadable(serde::de::Error::custom(
+            "`card_expires_at_ms` is only allowed on a `pending` or `ask` verdict",
+        )));
     }
     Ok(reply)
 }

@@ -1,0 +1,1 @@
+{"request_id":"example-run-9","kind":"model","est_cost_nanos":2400000000,"max_cost_nanos":6000000000,"agent_id":"example-agent","project_id":"example-project","credential_id":"example-sign-in","decision_id":"example-decision","est_covers":"run"}

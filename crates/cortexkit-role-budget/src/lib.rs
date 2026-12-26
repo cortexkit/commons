@@ -8,7 +8,7 @@ mod reply;
 mod request;
 
 pub use media::{
-    Covers, MediaKind, MediaPeriod, MediaRule, MediaScope, MediaSpend, MediaUse, Mode,
+    Covers, EstCovers, MediaKind, MediaPeriod, MediaRule, MediaScope, MediaSpend, MediaUse, Mode,
 };
 pub use reply::{
     decode_release_reply, decode_verdict_reply, decode_verdict_reply_with_approval,
@@ -31,6 +31,8 @@ pub const BUDGET_CARD_WAIT_CAPABILITY: &str = "budget-card-wait/v1";
 pub const BUDGET_UNPRICED_CAPABILITY: &str = "budget-unpriced/v1";
 /// Listed by owners that also accept a `hold_id` without an estimate.
 pub const BUDGET_UNPRICED_EXTEND_CAPABILITY: &str = "budget-unpriced-extend/v1";
+/// Listed by owners that accept an estimate for a whole run ([`EstCovers::Run`]).
+pub const BUDGET_RUN_ESTIMATE_CAPABILITY: &str = "budget-run-estimate/v1";
 pub const VERDICT: &str = "budget.verdict";
 pub const RELEASE: &str = "budget.release";
 pub const WITHDRAW: &str = "budget.withdraw";
@@ -302,6 +304,15 @@ pub struct VerdictReply {
         skip_serializing_if = "Option::is_none"
     )]
     pub approval: Option<ApprovalCard>,
+    /// Until when the card can still be answered, in Unix milliseconds. Present only on
+    /// `pending` or `ask`, once the card is filed and if the owner states it. It isn't an
+    /// answer: only the next reply says what became of the card.
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub card_expires_at_ms: Option<u64>,
 }
 
 impl VerdictReply {
@@ -309,11 +320,17 @@ impl VerdictReply {
         Self {
             verdict,
             approval: None,
+            card_expires_at_ms: None,
         }
     }
 
     pub fn with_approval(mut self, approval: ApprovalCard) -> Self {
         self.approval = Some(approval);
+        self
+    }
+
+    pub fn with_card_expires_at_ms(mut self, card_expires_at_ms: u64) -> Self {
+        self.card_expires_at_ms = Some(card_expires_at_ms);
         self
     }
 }

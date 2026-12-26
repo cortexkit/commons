@@ -3,11 +3,11 @@ use std::{collections::BTreeSet, fs, path::Path};
 use cortexkit_role_budget::{
     decode_release_reply, decode_verdict_ask, decode_verdict_reply,
     decode_verdict_reply_with_approval, decode_withdraw_reply, is_wire_id,
-    validate_verdict_request, ApprovalCard, CardPolicy, Covers, Kind, MediaKind, MediaPeriod,
-    MediaRule, MediaScope, MediaSpend, MediaUse, Mode, Period, RefuseReason, ReleaseReply,
-    ReleaseRequest, ReplyDecodeError, Scope, SpendApprovalPending, SpendLimit, SpendLimitReached,
-    UnpricedVerdictRequest, Verdict, VerdictAsk, VerdictReply, VerdictRequest, WithdrawReply,
-    WithdrawRequest, MALFORMED, MAX_NANOS, NOT_PERMITTED, SPEND_APPROVAL_PENDING,
+    validate_verdict_request, ApprovalCard, CardPolicy, Covers, EstCovers, Kind, MediaKind,
+    MediaPeriod, MediaRule, MediaScope, MediaSpend, MediaUse, Mode, Period, RefuseReason,
+    ReleaseReply, ReleaseRequest, ReplyDecodeError, Scope, SpendApprovalPending, SpendLimit,
+    SpendLimitReached, UnpricedVerdictRequest, Verdict, VerdictAsk, VerdictReply, VerdictRequest,
+    WithdrawReply, WithdrawRequest, MALFORMED, MAX_NANOS, NOT_PERMITTED, SPEND_APPROVAL_PENDING,
     SPEND_LIMIT_REACHED, UNAVAILABLE,
 };
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
@@ -28,7 +28,9 @@ const CARD_NEVER_REQUEST: &str = "verdict-request-card-never.json";
 const CARD_NEVER_REFUSAL: &str = "verdict-refuse-card-never.json";
 const UNPRICED_REQUEST: &str = "verdict-request-unpriced.json";
 const UNPRICED_EXTENSION: &str = "verdict-extension-request-unpriced.json";
+const RUN_ESTIMATE_REQUEST: &str = "verdict-request-run-estimate.json";
 const REQUESTS: &[&str] = &[
+    RUN_ESTIMATE_REQUEST,
     "verdict-request.json",
     CARD_NEVER_REQUEST,
     "verdict-extension-request.json",
@@ -60,10 +62,19 @@ const APPROVAL_VERDICTS: &[&str] = &[
     PENDING_FILED,
     ASK_FILED,
     DECLINED_FILED,
+    PENDING_CARD_EXPIRES,
+    ASK_CARD_EXPIRES,
 ];
+const PENDING_CARD_EXPIRES: &str = "verdict-pending-card-expires.json";
+const ASK_CARD_EXPIRES: &str = "verdict-ask-card-expires.json";
+const CARD_EXPIRES_ON_DECLINED: &str = "verdict-invalid-card-expires-on-declined.json";
 const APPROVAL_ON_ALLOW: &str = "verdict-invalid-approval-on-allow.json";
 const INVALID_ELICITATION_ID: &str = "verdict-invalid-elicitation-id.json";
-const INVALID_APPROVAL_VERDICTS: &[&str] = &[APPROVAL_ON_ALLOW, INVALID_ELICITATION_ID];
+const INVALID_APPROVAL_VERDICTS: &[&str] = &[
+    APPROVAL_ON_ALLOW,
+    INVALID_ELICITATION_ID,
+    CARD_EXPIRES_ON_DECLINED,
+];
 const RELEASES: &[&str] = &[
     "release-request.json",
     "release-released.json",
@@ -85,7 +96,9 @@ const REFUSALS: &[&str] = &[
     MALFORMED_MEDIA_HOLD,
     UNAVAILABLE_REFUSAL,
     APPROVAL_PENDING_REFUSAL,
+    MALFORMED_EST_COVERS,
 ];
+const MALFORMED_EST_COVERS: &str = "refusal-malformed-est-covers.json";
 
 fn vectors() -> &'static Path {
     Path::new(concat!(
@@ -258,6 +271,103 @@ fn a_step_without_a_price_can_extend_a_hold() {
         decode_verdict_ask(&unreadable).unwrap_err().field,
         "hold_id"
     );
+}
+
+#[test]
+fn an_estimate_for_a_whole_run_stands_only_where_a_hold_is_placed() {
+    let expected = VerdictRequest::new("example-run-9", Kind::Model, 2_400_000_000)
+        .with_max_cost_nanos(6_000_000_000)
+        .with_agent_id("example-agent")
+        .with_project_id("example-project")
+        .with_credential_id("example-sign-in")
+        .with_decision_id("example-decision")
+        .with_est_covers(EstCovers::Run);
+    let raw: Value = serde_json::from_slice(&sample(RUN_ESTIMATE_REQUEST)).unwrap();
+    assert_eq!(
+        decode_verdict_ask(&raw),
+        Ok(VerdictAsk::Priced(expected.clone()))
+    );
+
+    // An owner that read the same request as one for the next step would reserve too much
+    // for every step that follows, so a repeat must not change the meaning silently.
+    let mut without = expected.clone();
+    without.est_covers = None;
+    assert_eq!(
+        without.first_repeat_difference(&expected),
+        Some("est_covers")
+    );
+
+    let refused: ErrorBody<Value> = round_trip(MALFORMED_EST_COVERS);
+    for (field, value) in [
+        ("hold_id", Some(json!("example-hold"))),
+        ("est_cost_nanos", None),
+        ("est_covers", Some(json!("step"))),
+        ("est_covers", Some(Value::Null)),
+        ("est_covers", Some(json!(1))),
+    ] {
+        let mut body = raw.clone();
+        match value {
+            Some(value) => body[field] = value,
+            None => drop(body.as_object_mut().unwrap().remove(field)),
+        }
+        assert_malformed(&body, "est_covers");
+        let error = decode_verdict_ask(&body).unwrap_err();
+        assert_eq!(refused.code, error.code);
+        assert_eq!(refused.detail, Some(json!({"field": error.field})));
+    }
+    let mut media = media_request();
+    media["est_covers"] = json!("run");
+    assert_malformed(&media, "est_covers");
+
+    // Only the owner's check is closed; a decoded body keeps a value from a later version.
+    let mut later = raw;
+    later["est_covers"] = json!("phase");
+    let decoded: VerdictRequest = serde_json::from_value(later.clone()).unwrap();
+    assert_eq!(decoded.est_covers, Some(EstCovers::Unknown("phase".into())));
+    assert_eq!(serde_json::to_value(decoded).unwrap(), later);
+}
+
+#[test]
+fn the_end_of_a_card_stands_only_while_the_card_waits() {
+    for (name, before) in [
+        (PENDING_CARD_EXPIRES, PENDING_FILED),
+        (ASK_CARD_EXPIRES, ASK_FILED),
+    ] {
+        let body = result_envelope(&sample(name));
+        let expected =
+            round_trip::<VerdictReply>(before).with_card_expires_at_ms(1_900_003_600_000);
+        assert_eq!(round_trip::<VerdictReply>(name), expected, "{name}");
+        assert_eq!(
+            decode_verdict_reply_with_approval(&body).unwrap(),
+            expected,
+            "{name}"
+        );
+        // The older reader passes over the member.
+        assert_eq!(decode_verdict_reply(&body).unwrap(), expected.verdict);
+    }
+
+    let unreadable = |result: Value| {
+        let body = serde_json::to_vec(&json!({ "result": result })).unwrap();
+        assert!(
+            matches!(
+                decode_verdict_reply_with_approval(&body),
+                Err(ReplyDecodeError::Unreadable(_))
+            ),
+            "{result}"
+        );
+    };
+    unreadable(serde_json::from_slice(&sample(CARD_EXPIRES_ON_DECLINED)).unwrap());
+    for (name, value) in [
+        ("verdict-allow.json", json!(1_900_003_600_000_u64)),
+        ("verdict-refuse.json", json!(1_900_003_600_000_u64)),
+        (PENDING_FILED, Value::Null),
+        (PENDING_FILED, json!("1900003600000")),
+        (PENDING_FILED, json!(-1)),
+    ] {
+        let mut result: Value = serde_json::from_slice(&sample(name)).unwrap();
+        result["card_expires_at_ms"] = value;
+        unreadable(result);
+    }
 }
 
 fn media_request() -> Value {
