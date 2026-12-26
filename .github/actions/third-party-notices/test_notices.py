@@ -169,11 +169,11 @@ license = "MIT"
                 archive.writestr(name, text)
         return path
 
-    def check(self, archive, error=None):
+    def check(self, archive, error=None, *options):
         with (patch.object(notices, "install_cargo_about", return_value=ABOUT),
               contextlib.redirect_stderr(io.StringIO()) as stderr,
               contextlib.redirect_stdout(io.StringIO())):
-            status = notices.main(self.arguments("check", LINUX, "--archive", str(archive)))
+            status = notices.main(self.arguments("check", LINUX, "--archive", str(archive), *options))
         if error is None:
             self.assertEqual(status, 0, stderr.getvalue())
         else:
@@ -956,6 +956,29 @@ checksum = "{checksum}"
         with (patch.object(notices, "install_cargo_about", return_value=ABOUT),
               contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO())):
             self.assertEqual(notices.main(self.arguments("check", LINUX, "--linker", "zig", "--archive", str(archive))), 0)
+
+    def test_a_finished_program_in_the_zip_can_bring_its_own_notices(self):
+        self.fake_zig()
+        output = self.two_libraries()
+        zig = b"\x7fELF /rustc/0/library/std libunwind: %s - %s\0 libc.so.6\0"
+        its_own = b"# Third-party notices for ck\n\n- LLVM libunwind\n"
+        content = {notices.NOTICE_NAME: output, "res/ck": zig, "res/ck-NOTICES.md": its_own}
+        option = "--programs-with-own-notices"
+        self.check(self.zip(content), None, option, "\n res/ck = res/ck-NOTICES.md \n")
+        # Only the named program is let through.
+        self.check(self.zip({**content, "bin/other": zig}), "bin/other contains LLVM's libunwind",
+                   option, "res/ck=res/ck-NOTICES.md")
+        for changed, wrong in (
+            ({"res/ck-NOTICES.md": b"# Third-party notices for ck\n"}, "res/ck-NOTICES.md doesn't name it"),
+            ({"res/ck-NOTICES.md": b"Read me\n"}, "res/ck-NOTICES.md isn't a notices file"),
+        ):
+            self.check(self.zip({**content, **changed}), wrong, option, "res/ck=res/ck-NOTICES.md")
+        for line, wrong in (
+            ("res/ck", "as program=notices"), ("res/ck=", "as program=notices"), ("res/ck=res/ck", "as program=notices"),
+            ("ck=res/ck-NOTICES.md", "ck isn't in the ZIP"), ("res/ck=NOTICES.md", "NOTICES.md isn't in the ZIP"),
+            ("res/ck=res/ck-NOTICES.md\nres/ck=res/ck-NOTICES.md", "is there twice"),
+        ):
+            self.check(self.zip(content), wrong, option, line)
 
     def test_microsoft_runtime_is_listed_only_for_static_msvc_programs(self):
         self.workspace([])

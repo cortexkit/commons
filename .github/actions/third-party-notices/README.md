@@ -221,6 +221,7 @@ the copyright holders in its license are all outside CortexKit.
 | `repository` | Public repository of the program. Needed only if its `Cargo.toml` names none and an entry needs it | from `Cargo.toml` |
 | `msvc-runtime` | `dynamic` for a `*-pc-windows-msvc` program built without `+crt-static` | `static` with Rust code |
 | `own-license` | License files of your program, relative to the repository root, one per line; or `none` | `LICENSE` |
+| `programs-with-own-notices` | For `check`: finished programs in the ZIP that another release built, one per line as `program=notices`, both as paths in the ZIP. See [below](#a-finished-program-from-another-release) | none |
 | `output` | Path to write | `THIRD-PARTY-NOTICES.md` |
 | `archive` | Finished ZIP for `check` | none |
 
@@ -228,6 +229,25 @@ Separate features with spaces or commas. A feature written as `package/feature`
 goes only to manifests that build that package. Cargo's `dependency/feature`
 syntax also works. A qualified feature that applies to no manifest is an error.
 Features without a prefix still go to every manifest.
+
+### A finished program from another release
+
+A ZIP can also contain a program that its own release has already built and
+checked, such as an installer that brings the `ck` program along. This build
+can't name the parts of that program. Take its notices file from the same
+release, put it into the ZIP under another name than `THIRD-PARTY-NOTICES.md`,
+and name both in the check step:
+
+```yaml
+programs-with-own-notices: |
+  resources/ck=resources/ck-THIRD-PARTY-NOTICES.md
+```
+
+The check then leaves that one program out of its search for LLVM's unwinder. It
+refuses the ZIP if one of the two files is missing, if the second isn't a notices
+file of this step, or if the program contains the unwinder and the file doesn't
+name it. It can't tell whether the two files belong together: verify both
+against the release that they come from before you package them.
 
 ### Run locally
 
@@ -417,7 +437,9 @@ Keep the comparison.
 - **A crate lists or bundles code that the table doesn't know:** Check the crate's
   C sources. List what its license text doesn't cover in `components.json`, and
   propose an entry for `bundled.toml`.
-- **The ZIP contains LLVM's libunwind:** Set `linker: zig` in both steps.
+- **The ZIP contains LLVM's libunwind:** Set `linker: zig` in both steps. If the
+  program comes finished from another release, name it in
+  [`programs-with-own-notices`](#a-finished-program-from-another-release).
 - **Missing or unreadable Rust copyright file:** Use the same complete Rust
   toolchain for the build and both steps. It must supply
   `share/doc/rust/COPYRIGHT-library.html` and the referenced license texts under
