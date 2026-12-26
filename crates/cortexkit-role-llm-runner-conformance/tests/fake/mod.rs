@@ -60,9 +60,10 @@ use cortexkit_role_llm_runner_conformance::{
         subscribe::{SubscribeFrom, SubscribeRequest},
         PROVIDES,
     },
-    Capability, LlmRunnerSubject, ModelRequestObservation, ModelToolResultObservation,
-    PlanSenderIdentity, Reply, RouteFailure, RunnerRoute, Script, ScriptedPart, ScriptedToolCall,
-    ScriptedToolOutcome, SpendLimitPoint, SubscribeOutcome, SCRIPTED_TOOL,
+    AccountWaitCause, Capability, LlmRunnerSubject, ModelRequestObservation,
+    ModelToolResultObservation, PlanSenderIdentity, Reply, RouteFailure, RunnerRoute, Script,
+    ScriptedPart, ScriptedToolCall, ScriptedToolOutcome, SpendLimitPoint, SubscribeOutcome,
+    SCRIPTED_TOOL,
 };
 use serde_json::{json, Map, Value};
 use subc_protocol::ErrorBody;
@@ -118,6 +119,7 @@ mod tag_read;
 mod tool_routes;
 mod turn_end_stamp;
 mod user_commands;
+mod wait_for_account;
 use display::{
     anthropic_assistant, anthropic_shaped, gemini_steps_profiled, live_events, profiled,
     result_text,
@@ -267,6 +269,7 @@ fn queues_plain_sends(session: &str) -> bool {
         || session.contains("stop_all_holds_queued_send")
         || session.starts_with("cf-session-hold-")
         || session.starts_with("cf-start-refused-")
+        || session.starts_with("cf-wait_for_account")
 }
 
 /// Fixture configuration and deliberate defects. Defect fields make the
@@ -293,6 +296,8 @@ pub struct Defects {
     pub session_class: Option<(&'static str, &'static str)>,
     /// (case name, fault) breaking one `on_spend_limit` rule on that case's sessions only.
     pub on_spend_limit: Option<(&'static str, &'static str)>,
+    /// (case name, fault) breaking one `wait_for_account` rule on that case's sessions only.
+    pub wait_for_account: Option<(&'static str, &'static str)>,
     pub plan_view: Option<(&'static str, &'static str)>,
     pub turn_end_word: Option<(&'static str, &'static str)>,
     pub reply_method: Option<(&'static str, &'static str)>,
@@ -313,6 +318,9 @@ pub struct Defects {
     pub cleared_ride: Option<&'static str>,
     pub attribution: Option<&'static str>,
     pub routed_accounts_no_call: Option<&'static str>,
+    pub spending_placement_fresh_loses_cause: bool,
+    pub spending_placement_resumed_waits: bool,
+    pub spending_placement_route_open: Option<&'static str>,
     pub account_route_vendor_names: bool,
     pub account_route_change_accepted: bool,
     pub head_selection: Option<&'static str>,
@@ -622,6 +630,7 @@ pub struct Defects {
     pub adopt_writes_message: bool,
     /// A deliberately incorrect implementation of opening or replaying adoption.
     pub adopt_open: Option<&'static str>,
+    pub adopt_import: Option<(&'static str, &'static str)>,
     /// Opt in to host start; `faithful` serves the contract, other values
     /// select one isolated host-start defect.
     pub host_start: Option<&'static str>,
@@ -919,6 +928,7 @@ struct World {
     pre_delivery_next: Mutex<BTreeMap<String, String>>,
     pre_step_refusals: Mutex<BTreeSet<String>>,
     spend_limits: Mutex<BTreeMap<String, on_spend_limit::ArmedLimit>>,
+    wait_account: Mutex<wait_for_account::Fixture>,
     spend_limit_refuse_at_send: bool,
     tool_input_cap: Option<usize>,
     tool_input_refusals: Arc<AtomicUsize>,
@@ -1213,6 +1223,11 @@ fn legacy_text(body: &Value) -> Option<String> {
 const NO_LEGACY_CONTENT: &str = "Tool returned no model-facing content.";
 
 impl World {
+    fn adopt_import_fault(&self) -> Option<&'static str> {
+        let (case, fault) = self.defects.adopt_import?;
+        (*self.current_case.lock().unwrap() == Some(case)).then_some(fault)
+    }
+
     fn now(&self) -> u64 {
         1_790_000_000_000
             + self.epoch.elapsed().as_millis() as u64
@@ -1339,8 +1354,12 @@ struct Queued {
     system: bool,
     /// The request as received, for idempotency.
     request: Value,
-    /// `pending`, `delivered`, `superseded` or `expired`.
+    /// `pending`, `delivered`, `superseded`, `retracted`, `not_delivered` or `expired`.
     state: String,
+    /// When the send began waiting on the durable idle queue.
+    wait_since_ms: u64,
+    /// Reason of a `not_delivered` queue end.
+    not_delivered_reason: Option<String>,
     /// Once delivered: how, and into which run.
     delivery: Option<QueuedDelivery>,
 }
@@ -1436,6 +1455,7 @@ struct UserCommandRec {
 
 #[derive(Clone, Debug, Default)]
 struct Sess {
+    imported: bool,
     call_outcomes: Shared<BTreeMap<String, call_outcomes::Finish>>,
     pending_call_results: Shared<BTreeMap<String, Value>>,
     pre_delivery: Shared<BTreeMap<String, Value>>,
@@ -2099,7 +2119,7 @@ impl Module {
         if !self.alive.load(Ordering::SeqCst) {
             return Err(Killed);
         }
-        if matches!(record["kind"].as_str(), Some("start" | "fork"))
+        if matches!(record["kind"].as_str(), Some("start" | "fork" | "import"))
             && record.get("incarnation").is_none()
         {
             record["incarnation"] = json!(new_incarnation());
@@ -2193,7 +2213,7 @@ impl Module {
             }
             return;
         }
-        if kind == "start" {
+        if matches!(kind.as_str(), "start" | "import") {
             // A session started again over an expired one keeps raising its
             // history version: it never decreases.
             let history_version = sessions.get(&session).map_or(0, |old| {
@@ -2203,6 +2223,7 @@ impl Module {
             sessions.insert(
                 session.clone(),
                 Sess {
+                    imported: kind == "import",
                     opened_by_adopt: record["opened_by_adopt"] == json!(true),
                     incarnation: record["incarnation"].as_str().map(str::to_owned),
                     owner: text("owner"),
@@ -2282,7 +2303,7 @@ impl Module {
             sess.plan_model = None;
             sess.head_model = None;
         }
-        if matches!(kind.as_str(), "start" | "refresh") {
+        if matches!(kind.as_str(), "start" | "refresh" | "adopt") {
             if let Ok(mut model) = serde_json::from_value::<
                 cortexkit_role_llm_runner::head_selection::PlanModel,
             >(record["selection"].clone())
@@ -2441,6 +2462,8 @@ impl Module {
                         system: record["system"] == json!(true),
                         request: record["request"].clone(),
                         state: "pending".into(),
+                        wait_since_ms: record["wait_since_ms"].as_u64().unwrap_or(0),
+                        not_delivered_reason: None,
                         delivery: None,
                     },
                 );
@@ -2448,6 +2471,7 @@ impl Module {
             "order_end" => {
                 if let Some(queued) = sess.ordered.get_mut(&text("id")) {
                     queued.state = text("state");
+                    queued.not_delivered_reason = record["reason"].as_str().map(str::to_owned);
                     // A send delivered by starting a run records that run.
                     if let Some(run_id) = record["run_id"].as_str() {
                         queued.delivery = Some(QueuedDelivery {
@@ -2527,6 +2551,17 @@ impl Module {
             }
             "adopt" => {
                 sess.owner = text("owner");
+                if let Some(plan) = record["import_plan"].as_object() {
+                    sess.plan_digest = Some(plan_digest(plan));
+                    sess.tools =
+                        serde_json::from_value(plan.get("tools").cloned().unwrap_or_default())
+                            .unwrap_or_default();
+                    sess.senders = order::plan_senders(plan).unwrap();
+                    sess.readers = plan
+                        .get("readers")
+                        .cloned()
+                        .map(|value| serde_json::from_value(value).unwrap());
+                }
                 if let Some(digest) = record["reapplied_plan"].as_str() {
                     sess.plan_digest = Some(digest.to_owned());
                 }
@@ -2534,6 +2569,11 @@ impl Module {
                     text("send_id"),
                     (record["request"].clone(), record["reply"].clone()),
                 );
+            }
+            "import" => {
+                for message in record["messages"].as_array().unwrap() {
+                    sess.push(message.clone(), "", vec![]);
+                }
             }
             "standalone_handoff" => sess.standalone_handed_off = true,
             "user_command_reservation" => {
@@ -2912,6 +2952,13 @@ impl Module {
                     sess.push(body, &run_id, Vec::new());
                 }
             }
+            "routing_pause" | "routing_resume" => {
+                if let Some(run) = sess.run_mut(&text("run_id")) {
+                    run.state = text("state");
+                    run.reason = record["reason"].as_str().map(str::to_owned);
+                    run.awaits = serde_json::from_value(record["awaits"].clone()).unwrap();
+                }
+            }
             "terminal" => {
                 let run_id = text("run_id");
                 for key in record["sealed"].as_array().into_iter().flatten() {
@@ -3095,6 +3142,131 @@ impl Module {
     /// Continue run `run_id` of `session`: dispatch the calls of its last
     /// step, then ask the model for the next turn, and repeat until the run
     /// ends or the tool provider holds a call.
+    fn check_routed_account(
+        &self,
+        session: &str,
+        run_id: &str,
+        run: &RunRec,
+    ) -> Result<bool, Killed> {
+        use cortexkit_role_llm_runner::{
+            capabilities::ACCOUNT_FINAL_ON_RESUME, errors::causes::SPENDING_PLACEMENT_CHANGED,
+        };
+
+        let Some(peer) = self
+            .world
+            .routing_peers
+            .lock()
+            .unwrap()
+            .get(session)
+            .cloned()
+        else {
+            return Ok(false);
+        };
+        if self.world.defects.routed_accounts_no_call == Some(peer.method()) {
+            return Ok(false);
+        }
+        let account_route = run
+            .account_route
+            .as_ref()
+            .filter(|_| !self.world.defects.account_route_vendor_names);
+        let provider = account_route.map_or(FAKE_PROVIDER, |route| route.provider.as_str());
+        let model = account_route.map_or(FAKE_MODEL, |route| route.model.as_str());
+        let ingress = self.world.fork_ingress.lock().unwrap();
+        let mut request = json!({
+            "provider": provider, "model": model,
+            "conversation_key": ingress.head_keys.get(session).map(String::as_str).unwrap_or(session),
+            "admission_id": run_id
+        });
+        if let Some(tier) = ingress.head_tiers.get(session) {
+            request["service_tier"] = json!(tier);
+        }
+        drop(ingress);
+        let answer = match self.world.defects.spending_placement_route_open {
+            Some("old_adapter") => peer.request("fake-runner", "route.account_for", request),
+            Some("unmarked") => {
+                peer.request_on_route("fake-runner", &[], "route.account_for", request)
+            }
+            _ => peer.request_on_route(
+                "fake-runner",
+                &[ACCOUNT_FINAL_ON_RESUME.into()],
+                "route.account_for",
+                request,
+            ),
+        };
+        let answer = match answer {
+            Ok(answer) => answer,
+            Err(error) => {
+                self.commit(session, json!({"kind":"terminal", "run_id":run_id, "state":"error",
+                    "reason":"provider_error", "error":{"class":"permanent", "message":error.to_string()}}))?;
+                return Ok(true);
+            }
+        };
+        let error = &answer["error"];
+        if error["code"] == "no_route" && error["detail"]["reason"] == "concurrency_full" {
+            self.commit(
+                session,
+                json!({"kind":"routing_pause","run_id":run_id,"state":"paused",
+                "reason":"account_limit","awaits":{"party":"runner","reason":"concurrency_full",
+                    "since_ms":routing_clock_ms(),"next_ms":error["detail"]["reset_at_ms"]}}),
+            )?;
+            return Ok(true);
+        }
+        if error["code"] == "account_unservable"
+            && error["detail"]["reason"] == SPENDING_PLACEMENT_CHANGED
+        {
+            let resumed = run.reason.as_deref() == Some("account_limit");
+            if resumed && self.world.defects.spending_placement_resumed_waits {
+                self.commit(session, json!({"kind":"routing_pause","run_id":run_id,"state":"paused",
+                    "reason":"account_limit","awaits":{"party":"runner","reason":"concurrency_full","since_ms":routing_clock_ms()}}))?;
+            } else {
+                let mut mapped = json!({"class":"permanent","message":error["message"],
+                    "provider_code":"account_selection_final","routing_code":error["code"]});
+                if resumed || !self.world.defects.spending_placement_fresh_loses_cause {
+                    mapped["cause"] = error["detail"]["reason"].clone();
+                }
+                self.commit(
+                    session,
+                    json!({"kind":"terminal","run_id":run_id,"state":"error","error":mapped}),
+                )?;
+            }
+            return Ok(true);
+        }
+        assert_eq!(
+            answer["result"]["account"]["credential_id"],
+            "fixture-credential"
+        );
+        Ok(false)
+    }
+
+    fn poll_routing_pauses(&self) {
+        let now = routing_clock_ms();
+        let ready: Vec<_> = self
+            .sessions
+            .lock()
+            .unwrap()
+            .iter()
+            .flat_map(|(session, sess)| {
+                sess.runs
+                    .iter()
+                    .filter(|run| {
+                        run.state == "paused"
+                            && run.reason.as_deref() == Some("account_limit")
+                            && run
+                                .awaits
+                                .as_ref()
+                                .and_then(|wait| wait.next_ms)
+                                .is_some_and(|reset| reset <= now)
+                    })
+                    .map(move |run| (session.clone(), run.run_id.clone()))
+            })
+            .collect();
+        for (session, run_id) in ready {
+            if self.commit(&session, json!({"kind":"routing_resume","run_id":run_id,"state":"active","reason":"account_limit"})).is_ok() {
+                let _ = self.drive(&session, &run_id);
+            }
+        }
+    }
+
     fn drive(&self, session: &str, run_id: &str) -> Result<(), Killed> {
         loop {
             let sess = self.sessions.lock().unwrap()[session].clone();
@@ -3357,11 +3529,15 @@ impl Module {
             if turn.parts.iter().any(|part| matches!(part, ScriptedPart::ToolCall(call) if !ids.insert(call.tool_call_id.as_str()))) {
                 return self.commit(session, json!({"kind":"terminal","run_id":run_id,"state":"error"}));
             }
-            let received = self.world.model_calls.lock().unwrap().insert((
-                session.into(),
-                run_id.into(),
-                turn_index,
-            ));
+            let model_key = (session.into(), run_id.into(), turn_index);
+            let not_received = !self.world.model_calls.lock().unwrap().contains(&model_key);
+            if turn_index == 0
+                && not_received
+                && self.check_routed_account(session, run_id, sess.run(run_id).unwrap())?
+            {
+                return Ok(());
+            }
+            let received = self.world.model_calls.lock().unwrap().insert(model_key);
             let frozen = sess
                 .run(run_id)
                 .and_then(|run| run.structured_output.clone());
@@ -3372,46 +3548,6 @@ impl Module {
                 .map(|cap| cap.min(32));
             let capless = self.world.capless_models.lock().unwrap().contains(session);
             if received {
-                if turn_index == 0 {
-                    if let Some(peer) = self.world.routing_peers.lock().unwrap().get(session) {
-                        if self.world.defects.routed_accounts_no_call != Some(peer.method()) {
-                            let account_route = run
-                                .account_route
-                                .as_ref()
-                                .filter(|_| !self.world.defects.account_route_vendor_names);
-                            let provider = account_route
-                                .map_or(FAKE_PROVIDER, |route| route.provider.as_str());
-                            let model =
-                                account_route.map_or(FAKE_MODEL, |route| route.model.as_str());
-                            let mut request = json!({
-                                "provider": provider, "model": model,
-                                "conversation_key": self.world.fork_ingress.lock().unwrap().head_keys.get(session).map(String::as_str).unwrap_or(session), "admission_id": run_id
-                            });
-                            if let Some(tier) = self
-                                .world
-                                .fork_ingress
-                                .lock()
-                                .unwrap()
-                                .head_tiers
-                                .get(session)
-                            {
-                                request["service_tier"] = json!(tier);
-                            }
-                            let answer = peer.request("fake-runner", "route.account_for", request);
-                            let answer = match answer {
-                                Ok(answer) => answer,
-                                Err(error) => return self.commit(session, json!({
-                                    "kind":"terminal", "run_id":run_id, "state":"error",
-                                            "reason":"provider_error", "error":{"class":"permanent", "message":error.to_string()}
-                                })),
-                            };
-                            assert_eq!(
-                                answer["result"]["account"]["credential_id"],
-                                "fixture-credential"
-                            );
-                        }
-                    }
-                }
                 self.capture_command_model_input(session, &sess);
                 let tools = if run.no_tools && !self.world.defects.no_tools_ignored {
                     &[][..]
@@ -3420,6 +3556,18 @@ impl Module {
                 };
                 let mut observation =
                     observe_request(tools, frozen.as_ref()).with_rendered(rendered_texts(&sess));
+                if sess.imported && self.world.adopt_import_fault() != Some("unobserved_model") {
+                    let default = || {
+                        cortexkit_role_llm_runner::read::HeadModel::new(FAKE_PROVIDER, FAKE_MODEL)
+                    };
+                    observation.model = Some(
+                        if self.world.adopt_import_fault() == Some("default_model") {
+                            default()
+                        } else {
+                            sess.head_model.clone().unwrap_or_else(default)
+                        },
+                    );
+                }
                 let text_only = self
                     .world
                     .defects
@@ -3864,13 +4012,16 @@ impl Module {
             if session_hold::is_on(&sess)
                 && !(session.starts_with("cf-session-hold-waiting-send-")
                     && self.world.defects.session_hold == Some("start_under_hold"))
+                && !wait_for_account::break_hold(&self.world, session)
             {
                 return Ok(());
             }
             let mut started = None;
             for id in &sess.queue {
                 let queued = &sess.ordered[id];
-                if queued.state != "pending" || self.expire(session, id, queued)? {
+                if !wait_for_account::idle_candidate(&self.world, session, queued)
+                    || wait_for_account::expire(self, session, id, queued)?
+                {
                     continue;
                 }
                 let idle = order::Boundary::default().with_idle();
@@ -3883,13 +4034,25 @@ impl Module {
                     chosen = Some(Mode::IdleStart);
                 }
                 if chosen == Some(Mode::IdleStart) {
-                    started = Some((
-                        id.clone(),
-                        queued.text.clone(),
-                        queued.send_id.clone(),
-                        queued.sender.clone(),
-                    ));
-                    break;
+                    match wait_for_account::idle_start_gate(self, session, queued) {
+                        wait_for_account::Gate::Proceed => {
+                            started = Some((
+                                id.clone(),
+                                queued.text.clone(),
+                                queued.send_id.clone(),
+                                queued.sender.clone(),
+                            ));
+                            break;
+                        }
+                        wait_for_account::Gate::Hold => return Ok(()),
+                        wait_for_account::Gate::Skip => continue,
+                        wait_for_account::Gate::Refuse { reason, error } => {
+                            wait_for_account::commit_refused_start(
+                                self, session, id, queued, reason, &error,
+                            )?;
+                            continue;
+                        }
+                    }
                 }
             }
             let Some((id, text, cause, sender)) = started else {
@@ -3922,6 +4085,7 @@ impl Module {
             } else {
                 self.drive(session, &run_id)?;
             }
+            wait_for_account::after_idle_drive(self, session, &id)?;
         }
     }
 
@@ -4229,16 +4393,28 @@ impl Module {
             .filter(|scope| scope.scope_ref != "flow-scope" && scope.scope_ref != "run-scope");
         let opens =
             self.world.serves(groups::ADOPT_OPEN) && sess.is_none() && plain_scope.is_some();
+        let import_fault = self.world.adopt_import_fault();
+        let unplanned_import = self.world.serves(groups::ADOPT_IMPORT)
+            && sess
+                .as_ref()
+                .is_some_and(|sess| sess.imported && sess.plan_digest.is_none());
+        let imports = unplanned_import
+            && (plain_scope.is_some_and(|scope| scope.owner == stamp.principal)
+                || import_fault == Some("non_owner"));
         if opens
             && plain_scope.unwrap().owner != stamp.principal
             && self.world.defects.adopt_open != Some("non_owner")
         {
             return Ok(refuse(errors::SCOPE_OWNER_MISMATCH, None));
         }
+        if unplanned_import && plain_scope.is_some_and(|scope| scope.owner != stamp.principal) {
+            return Ok(refuse(errors::SCOPE_OWNER_MISMATCH, None));
+        }
         if let Some(sess) = &sess {
             if !sess.owner.is_empty()
                 && sess.owner != stamp.principal
                 && !self.world.defects.adopt_takes_over_owner
+                && !(imports && import_fault == Some("non_owner"))
             {
                 return Ok(refuse(
                     errors::SCOPE_OWNER_MISMATCH,
@@ -4249,7 +4425,10 @@ impl Module {
                 let earlier: AdoptRequest =
                     serde_json::from_value(earlier.clone()).expect("stored adopt requests decode");
                 return Ok(match request.reused_field(&earlier) {
-                    Some(_) if self.world.defects.adopt_open == Some("reuse_plan") => {
+                    Some(_)
+                        if self.world.defects.adopt_open == Some("reuse_plan")
+                            || import_fault == Some("replay_different_plan") =>
+                    {
                         Reply::Response(reply.clone())
                     }
                     Some(field) => refuse(errors::SEND_ID_REUSE, Some(json!({ "field": field }))),
@@ -4260,7 +4439,7 @@ impl Module {
         let sent = plan_digest(&request.plan);
         let applied = sess.as_ref().and_then(|sess| sess.plan_digest.as_deref());
         if let Err(detail) = check_drift(applied, &sent) {
-            if !opens && self.world.defects.adopt_open != Some("reapply") {
+            if !opens && !imports && self.world.defects.adopt_open != Some("reapply") {
                 return Ok(refuse(
                     errors::PLAN_DRIFT,
                     Some(serde_json::to_value(detail).unwrap()),
@@ -4277,15 +4456,42 @@ impl Module {
                 "senders": request.plan.get("senders"), "readers": request.plan.get("readers"),
             }))?;
         }
+        if imports {
+            if let Err(field) = order::plan_senders(&request.plan) {
+                return Ok(invalid(field));
+            }
+            let missing_tool = request
+                .plan
+                .get("tools")
+                .and_then(Value::as_array)
+                .and_then(|tools| {
+                    tools
+                        .iter()
+                        .find(|tool| tool.as_str() != Some(SCRIPTED_TOOL))
+                });
+            if let Some(tool) = missing_tool {
+                if import_fault == Some("write_on_refusal") {
+                    self.commit(session, json!({"kind":"unattributed", "marker":"refused"}))?;
+                }
+                return Ok(refuse(
+                    errors::PLAN_STALE,
+                    Some(json!({"differences":[{"kind":"tool", "name":tool}]})),
+                ));
+            }
+        }
         let mut reply = AdoptReply::new(sent.clone());
-        if let Some(last) = sess.as_ref().and_then(|sess| sess.messages.last()) {
-            reply = reply.with_last_ordinal(last.ordinal);
+        if import_fault != Some("forget_ordinal") {
+            if let Some(last) = sess.as_ref().and_then(|sess| sess.messages.last()) {
+                reply = reply.with_last_ordinal(last.ordinal);
+            }
         }
         let reply = serde_json::to_value(reply).unwrap();
         self.commit(
             session,
             json!({ "kind": "adopt", "owner": stamp.principal, "send_id": request.send_id,
                     "request": request, "reply": reply,
+                    "import_plan": imports.then_some(&request.plan),
+                    "selection": if imports { request.plan.get("model") } else { None },
                     "reapplied_plan": (self.world.defects.adopt_open == Some("reapply")).then_some(&sent) }),
         )?;
         if self.world.defects.adopt_writes_message
@@ -4297,6 +4503,21 @@ impl Module {
             )?;
         }
         Ok(Reply::Response(reply))
+    }
+
+    fn import_chat(
+        &self,
+        stamp: &RouteStamp,
+        session: &str,
+        messages: &[Value],
+    ) -> Result<(), Killed> {
+        self.commit(
+            session,
+            json!({
+                "kind": "import", "owner": stamp.principal,
+                "lineage": format!("lin-{session}"), "messages": messages,
+            }),
+        )
     }
 
     /// Start `session` as a person's app would: the plan applied, no owner
@@ -4491,6 +4712,16 @@ impl Module {
                 errors::SCOPE_OWNER_MISMATCH,
                 Some(json!({ "accepted": owner })),
             ),
+            Some(_)
+                if self
+                    .sessions
+                    .lock()
+                    .unwrap()
+                    .get(session)
+                    .is_some_and(|sess| sess.imported && sess.plan_digest.is_none()) =>
+            {
+                respond(BaselineReply::not_yet())
+            }
             Some(_)
                 if self.world.defects.adopt_open == Some("ignore_plan")
                     && self.sessions.lock().unwrap()[session].opened_by_adopt =>
@@ -4765,6 +4996,9 @@ impl Module {
         if let Some(reply) = call_yield::intercept(self, session, &params) {
             return Ok(reply);
         }
+        if let Some(reply) = wait_for_account::check_raw(&self.world, session, &params) {
+            return Ok(reply);
+        }
         if params.get("send_id").is_none() {
             return self.unkeyed_send(stamp, session, params);
         }
@@ -4830,6 +5064,11 @@ impl Module {
         if spend_fault == Some("accept_invalid") {
             if let Some(object) = params.as_object_mut() {
                 object.remove(ON_SPEND_LIMIT_FIELD);
+            }
+        }
+        if wait_for_account::fault(&self.world, session) == Some("accept_invalid_member") {
+            if let Some(object) = params.as_object_mut() {
+                object.remove(cortexkit_role_llm_runner::wait_for_account::WAIT_FOR_ACCOUNT_FIELD);
             }
         }
         let mut request: SendRequest = match serde_json::from_value(params) {
@@ -5346,11 +5585,14 @@ impl Module {
             }
             // These fixtures use the durable idle queue for plain queue sends
             // behind a held run, including retries after delivery.
-            if (service_tier.is_some() || queues_plain_sends(session))
+            let wfa_ordered =
+                wait_for_account::queue_in_order(&self.world, session, existing.is_some());
+            if (service_tier.is_some() || queues_plain_sends(session) || wfa_ordered)
                 && request.delivery() == Delivery::Queue
                 && self.world.serves(groups::QUEUE)
                 && (sess.runs.iter().any(|run| run.state == "active")
                     || session_hold::is_on(sess)
+                    || wfa_ordered
                     || sess
                         .ordered
                         .contains_key(&format!("{} {}", stamp.principal, request.send_id)))
@@ -5698,6 +5940,18 @@ impl Module {
                     .unwrap()
                     .remove("expires_at_ms");
             }
+            // wait_for_account decides acceptance only, like expires_at_ms is
+            // timing: a repeat with or without it is the same send (§9.35).
+            if wait_for_account::fault(&self.world, session) != Some("repeat_reuse_error") {
+                accepted_payload
+                    .as_object_mut()
+                    .unwrap()
+                    .remove(cortexkit_role_llm_runner::wait_for_account::WAIT_FOR_ACCOUNT_FIELD);
+                retry_payload
+                    .as_object_mut()
+                    .unwrap()
+                    .remove(cortexkit_role_llm_runner::wait_for_account::WAIT_FOR_ACCOUNT_FIELD);
+            }
             if accepted_payload != retry_payload
                 && self.world.defects.succession != Some("changed_accepted")
             {
@@ -5720,7 +5974,17 @@ impl Module {
             if queued.state == "retracted" {
                 return Ok(refuse(errors::SEND_RETRACTED, None));
             }
+            if let Some(reply) =
+                wait_for_account::repeat_fault(self, session, &sess, queued, &params)
+            {
+                return Ok(reply);
+            }
             return Ok(self.ordered_answer(session, &sess, queued, OrderedAnswer::Resend));
+        }
+        if let Some(reply) =
+            wait_for_account::admit_new_ordered(self, session, &sess, request, caller)?
+        {
+            return Ok(reply);
         }
         let (text, system) = match &wanted.template {
             None => (request.prompt_text().to_owned(), false),
@@ -5790,6 +6054,7 @@ impl Module {
                     "attribution": attribution::selected(&sess.senders, caller, system, &self.world.defects),
                     "text": text, "modes": wanted.modes, "dedupe_key": wanted.dedupe_key,
                     "expires_at_ms": wanted.expires_at_ms, "system": system,
+                    "wait_since_ms": self.world.now(),
                     "session_structured_output_jcs": session_structured_output_jcs,
                     "request": params }),
         )?;
@@ -5819,6 +6084,9 @@ impl Module {
     ) -> Reply {
         let defects = &self.world.defects;
         if let Some(reply) = session_hold::queued_answer(sess, queued, defects) {
+            return reply;
+        }
+        if let Some(reply) = wait_for_account::queued_answer(&self.world, sess, queued) {
             return reply;
         }
         let mut reply = ordered_reply(
@@ -6695,6 +6963,7 @@ impl Module {
                 "transient",
             ));
         }
+        head = wait_for_account::with_waiting_send(&self.world, sess, head);
         respond(head)
     }
 
@@ -7048,6 +7317,9 @@ impl Module {
     /// Record a still-pending `delivery_order` submission's withdrawal in the
     /// fake log.
     fn retract(&self, stamp: &RouteStamp, session: &str, params: Value) -> Result<Reply, Killed> {
+        if let Some(reply) = wait_for_account::retract_fault(&self.world, session, &params) {
+            return Ok(reply);
+        }
         let caller = if self.world.defects.retract_identity_from_request {
             params["sender"].as_str().unwrap_or(&stamp.principal)
         } else {
@@ -7748,6 +8020,9 @@ pub struct FakeSubject {
     pub turn_end_stamp_group: bool,
     /// Whether `prepare_spend_limit` can arm a spending limit (default true).
     pub spend_limit_fixture: bool,
+    /// Whether `prepare_account_wait` / `release_account_wait` can drive the
+    /// fake's account-admission states (default true).
+    pub account_wait_fixture: bool,
     /// Whether the fake refuses a `refuse` send at admission when a
     /// before-start spending limit is already known, rather than accepting
     /// it and ending it `not_delivered`.
@@ -7942,6 +8217,7 @@ impl FakeSubject {
             reply_method_group: false,
             turn_end_stamp_group: false,
             spend_limit_fixture: true,
+            account_wait_fixture: true,
             spend_limit_refuse_at_send: true,
             upfront_group: false,
             plan_facts_group: false,
@@ -8015,6 +8291,7 @@ impl FakeSubject {
                     pre_delivery_next: Mutex::new(BTreeMap::new()),
                     pre_step_refusals: Mutex::new(BTreeSet::new()),
                     spend_limits: Mutex::new(BTreeMap::new()),
+                    wait_account: Mutex::new(wait_for_account::Fixture::default()),
                     spend_limit_refuse_at_send: self.spend_limit_refuse_at_send,
                     tool_input_cap: self.tool_input_cap,
                     tool_input_refusals: self.tool_input_refusals.clone(),
@@ -8337,7 +8614,9 @@ impl LlmRunnerSubject for FakeSubject {
         &self,
         session: &str,
     ) -> Result<Option<cortexkit_role_llm_runner::run::RunError>, HarnessError> {
-        if self.defects.session_hold.is_none() {
+        if self.defects.session_hold.is_none()
+            && !self.capabilities.contains(&Capability::WaitForAccount)
+        {
             return Ok(None);
         }
         self.world()
@@ -8384,6 +8663,18 @@ impl LlmRunnerSubject for FakeSubject {
         }
         on_spend_limit::prepare(&self.world(), session, point, limit);
         Ok(true)
+    }
+
+    async fn prepare_account_wait(
+        &self,
+        session: &str,
+        cause: AccountWaitCause,
+    ) -> Result<Option<String>, HarnessError> {
+        wait_for_account::prepare(self, session, cause)
+    }
+
+    async fn release_account_wait(&self, session: &str) -> Result<bool, HarnessError> {
+        wait_for_account::release(self, session)
     }
 
     async fn hold_retention_queue(&self, session: &str) -> Result<bool, HarnessError> {
@@ -9440,6 +9731,7 @@ impl LlmRunnerSubject for FakeSubject {
             scope: (self.capabilities.contains(&Capability::MessageMarks)
                 || self.capabilities.contains(&Capability::TagRead)
                 || self.capabilities.contains(&Capability::AdoptOpen)
+                || self.capabilities.contains(&Capability::AdoptImport)
                 || self.defects.host_start.is_some())
             .then(|| cortexkit_role_harness::ScopeStamp {
                 owner: "reserved:owner".into(),
@@ -9643,6 +9935,12 @@ impl LlmRunnerSubject for FakeSubject {
         let mut fields = self.send_fields(session, first);
         if let Some(plan) = fields.get_mut("plan").and_then(Value::as_object_mut) {
             plan.extend(members.clone());
+            if session.contains("adopt_import_admits_the_senders") {
+                plan.insert(
+                    "model".into(),
+                    json!({"provider": FAKE_PROVIDER, "model": "imported-chat-model"}),
+                );
+            }
             let numbered = ["order-part-gone", "fork_answer_cleans_answer"]
                 .iter()
                 .any(|label| session.contains(label));
@@ -9827,6 +10125,29 @@ impl LlmRunnerSubject for FakeSubject {
 
     fn supports_adopt_host_sessions(&self) -> bool {
         !self.defects.no_adopt_host_sessions
+    }
+
+    fn supports_adopt_import(&self) -> bool {
+        self.capabilities.contains(&Capability::AdoptImport)
+            && self.defects.adopt_import.map(|(_, fault)| fault) != Some("no_fixture")
+    }
+
+    async fn import_session_for_adopt(
+        &self,
+        handle: &FakeHandle,
+        session: &str,
+        owner: &RouteStamp,
+    ) -> Result<(Map<String, Value>, String), HarnessError> {
+        let messages = [
+            json!({"role": "user", "text": "An imported question"}),
+            json!({"role": "assistant", "text": "An imported answer"}),
+        ];
+        handle
+            .0
+            .import_chat(owner, session, &messages)
+            .map_err(|Killed| HarnessError::new("the module was killed"))?;
+        let plan = Map::from_iter([("tools".into(), json!(["removed-import-tool"]))]);
+        Ok((plan, errors::PLAN_STALE.into()))
     }
 
     fn tool_provider_module(&self) -> String {
@@ -10118,6 +10439,9 @@ impl LlmRunnerSubject for FakeSubject {
                 module.sweep(session).map_err(|Killed| {
                     HarnessError::new("module was killed while advancing retention clock")
                 })?;
+                module.deliver_idle(session).map_err(|Killed| {
+                    HarnessError::new("module was killed while expiring queued sends")
+                })?;
             }
         }
         Ok(())
@@ -10398,6 +10722,9 @@ impl LlmRunnerSubject for FakeSubject {
 
     async fn pause(&self) {
         self.poll_hooks();
+        for module in self.modules.lock().unwrap().clone() {
+            module.poll_routing_pauses();
+        }
         // Rewrite rides are timed on their own clock, so a case waiting on
         // one moves it without real or Tokio time passing.
         self.world()
@@ -10408,6 +10735,13 @@ impl LlmRunnerSubject for FakeSubject {
             Some(pause) => tokio::time::sleep(pause).await,
         }
     }
+}
+
+fn routing_clock_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as u64
 }
 
 fn image_result(marker: &str) -> Value {

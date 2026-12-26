@@ -172,6 +172,9 @@ pub enum Capability {
     /// Open an unknown plain-scope session through `session.adopt`, applying
     /// its plan without a prompt. Requires `adopt` and `plans` on the runner.
     AdoptOpen,
+    /// Give an imported chat its first plan through `session.adopt`, without a
+    /// message or run. Requires `adopt` and `plans` on the runner.
+    AdoptImport,
     /// `run.tool_calls`: a run's tool calls as a paged list.
     RunToolCalls,
     /// Per-run token usage (`usage`) on `run.result` and `run.status`.
@@ -238,6 +241,9 @@ pub enum Capability {
     /// The `on_spend_limit` group: `session.send` with `on_spend_limit`
     /// (llm-runner §9.33).
     OnSpendLimit,
+    /// The `wait_for_account` group: `session.send` with `wait_for_account`
+    /// and `session.head` with `waiting_send` (llm-runner §9.35).
+    WaitForAccount,
     /// The `run_cause` group: `send_id` on the live `run_started` event,
     /// naming the send that started the run, absent only for a turn the
     /// host started with no send.
@@ -391,6 +397,7 @@ impl Capability {
         Self::StructuredOutput,
         Self::Adopt,
         Self::AdoptOpen,
+        Self::AdoptImport,
         Self::RunToolCalls,
         Self::RunUsage,
         Self::FinishReason,
@@ -418,6 +425,7 @@ impl Capability {
         Self::BlockOrder,
         Self::ClientMessageId,
         Self::OnSpendLimit,
+        Self::WaitForAccount,
         Self::RunCause,
         Self::StepEvents,
         Self::RoutedAccounts,
@@ -502,6 +510,7 @@ impl Capability {
             Self::StructuredOutput => groups::STRUCTURED_OUTPUT,
             Self::Adopt => groups::ADOPT,
             Self::AdoptOpen => groups::ADOPT_OPEN,
+            Self::AdoptImport => groups::ADOPT_IMPORT,
             Self::RunToolCalls => groups::RUN_TOOL_CALLS,
             Self::RunUsage => groups::RUN_USAGE,
             Self::FinishReason => groups::FINISH_REASON,
@@ -528,6 +537,7 @@ impl Capability {
             Self::BlockOrder => groups::BLOCK_ORDER,
             Self::ClientMessageId => groups::CLIENT_MESSAGE_ID,
             Self::OnSpendLimit => groups::ON_SPEND_LIMIT,
+            Self::WaitForAccount => groups::WAIT_FOR_ACCOUNT,
             Self::RunCause => groups::RUN_CAUSE,
             Self::StepEvents => groups::STEP_EVENTS,
             Self::RoutedAccounts => groups::ROUTED_ACCOUNTS,
@@ -574,6 +584,61 @@ pub enum SpendLimitPoint {
     /// Not reached for the run's first model step or its tool calls, so that
     /// step's tool results are recorded; reached before its next model step.
     AfterToolResults,
+}
+
+/// An account or model-admission state the adapter can put on a session for
+/// the `wait_for_account` cases through
+/// [`LlmRunnerSubject::prepare_account_wait`]. The first five are causes a
+/// `wait_for_account` send waits for; the last three are causes waiting
+/// cannot change (llm-runner §9.35).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum AccountWaitCause {
+    /// Accounts the session may use are at their usage limit, with reset
+    /// time `next_ms` when routing knows one. The send's `send_awaits` carries
+    /// reason `account_limit` (`RunReason::AccountLimit`) and `next_ms` when
+    /// `next_ms` is given.
+    AccountLimit { next_ms: Option<u64> },
+    /// Every account the session may use is at its limit, waiting for any to
+    /// come free. The send's `send_awaits` carries reason `account_free`
+    /// (`RunReason::AccountFree`) and no `next_ms`.
+    AccountFree,
+    /// Routing's in-flight capacity is occupied. `send_awaits` carries
+    /// `party: "runner"` and reason `concurrency_full`
+    /// (`RunReason::ConcurrencyFull`), and `next_ms` from routing's reset
+    /// time when `next_ms` is given.
+    ConcurrencyFull { next_ms: Option<u64> },
+    /// Routing told the caller to hold. `send_awaits` carries reason
+    /// `routing_hold` (`RunReason::RoutingHold`) and `next_ms` when given.
+    RoutingHold { next_ms: Option<u64> },
+    /// The sign-in the model needs has ended and the person can renew it.
+    /// `send_awaits` carries reason `auth_required`
+    /// (`RunReason::AuthRequired`), `party: "person"` and `person.action:
+    /// "sign_in"`.
+    SignInEnded,
+    /// The model isn't in the model list (`model_unknown`). Waiting cannot
+    /// change it: even a `wait_for_account` send is refused `model_unknown`.
+    ModelUnknown,
+    /// No active key or sign-in is left for the model's provider and the
+    /// runner can't start one (`provider_not_signed_in`). Waiting cannot
+    /// change it: even a `wait_for_account` send is refused
+    /// `provider_not_signed_in`.
+    ProviderNotSignedIn,
+    /// Routing refused permanently (`account_selection_final`). Waiting
+    /// cannot change it: even a `wait_for_account` send is refused
+    /// `account_selection_final`.
+    RoutingFinal,
+}
+
+impl AccountWaitCause {
+    /// Whether waiting can change this cause (`false` for the three final
+    /// causes that must refuse even a `wait_for_account` send).
+    pub fn can_wait(self) -> bool {
+        !matches!(
+            self,
+            Self::ModelUnknown | Self::ProviderNotSignedIn | Self::RoutingFinal
+        )
+    }
 }
 
 /// A scripted model, written without any provider's wire protocol: a list
@@ -810,6 +875,9 @@ impl ModelToolResultObservation {
 #[derive(Clone, Debug, Default, PartialEq)]
 #[non_exhaustive]
 pub struct ModelRequestObservation {
+    /// Provider, model and variant observed at model dispatch, not taken from
+    /// the plan or a runner reply. Used by the imported-session sender case.
+    pub model: Option<cortexkit_role_llm_runner::read::HeadModel>,
     /// Applied abstract level decoded from the request actually received by
     /// the model, not inferred from the send or runner's usage.
     pub service_tier_applied: Option<String>,
@@ -1595,6 +1663,8 @@ pub trait LlmRunnerSubject: Harness {
     /// `peer.method()` and `peer.fixture()` before the first send. Forward the
     /// actual request bodies, not reconstructions. Required with
     /// `routed_accounts`; clones of the peer share the recorded calls.
+    /// For resumed account refusals, forward the actual open's `consumer_capabilities`
+    /// with [`crate::RecordingRoutingPeer::request_on_route`], not a manifest declaration.
     /// If [`Self::routing_peer_error_replies`] is true, a peer answer shaped as
     /// `{"error": ErrorBody}` must be emitted as an ERROR frame. All other
     /// answers remain RESPONSE bodies; do not wrap an error in a RESPONSE.
@@ -1995,6 +2065,50 @@ pub trait LlmRunnerSubject: Harness {
         Ok(false)
     }
 
+    /// Put `session` into an account-admission state where a new turn for its
+    /// current model cannot start for `cause` yet (or, for the three final
+    /// causes of [`AccountWaitCause`], cannot start at all). Drive the
+    /// runner's real routing, account-selection or sign-in path; never
+    /// synthesize management replies or edit answers.
+    ///
+    /// Replaces any state this hook armed earlier on the same `session`.
+    /// `Ok(Some(code))` says the state is armed and applies to the session
+    /// now (including to sends already waiting for an account on it), and
+    /// names the `session.send` refusal code a send without `wait_for_account`
+    /// gets when its turn is due under this state: one of
+    /// `account_limit_exhausted`, `account_selection_refused`,
+    /// `concurrency_full` for a cause that can wait, or `model_unknown`,
+    /// `provider_not_signed_in`, `account_selection_final` for the matching
+    /// final cause. Return `Ok(None)` when the adapter cannot arrange `cause`
+    /// or cannot make it apply to sends already waiting on `session`.
+    ///
+    /// The state holds until `release_account_wait` (or another
+    /// `prepare_account_wait` on the same session) rather than expiring by
+    /// wall clock while the kit checks, so a slow runner isn't raced by a
+    /// reset time. `next_ms`, when given, is the future reset time routing
+    /// reports so `send_awaits.next_ms` is known. The default returns
+    /// `Ok(None)` ("can't do that"), which makes cases needing it
+    /// `Inapplicable`.
+    async fn prepare_account_wait(
+        &self,
+        _session: &str,
+        _cause: AccountWaitCause,
+    ) -> Result<Option<String>, HarnessError> {
+        Ok(None)
+    }
+
+    /// Lift the account state armed on `session` by `prepare_account_wait`,
+    /// so an account can take the session's next request now (an account
+    /// came free, the person signed in, or routing's hold ended). If the
+    /// runner relies on routing change notifications to recheck, arrange for
+    /// that notification to reach it. Returns `Ok(true)` once lifted. The
+    /// runner must then move on by itself, without the caller sending another
+    /// `session.send`. Default `Ok(false)` keeps cases needing release
+    /// `Inapplicable`.
+    async fn release_account_wait(&self, _session: &str) -> Result<bool, HarnessError> {
+        Ok(false)
+    }
+
     /// Build admission fields whose scripted tool provider declares data:token
     /// and program:source:rich-ui/1 slots and opts into output_refs. Numbered
     /// reference cases require plan.compaction_item; without it they are
@@ -2178,9 +2292,9 @@ pub trait LlmRunnerSubject: Harness {
     fn capabilities(&self) -> BTreeSet<Capability>;
 
     /// The owner identity cases use to start and manage their sessions.
-    /// With `MessageMarks`, `NoticeWithSpeaksFor`, `NoticeKeep`, `TagRead` or `AdoptOpen`, this must be a daemon-attested
-    /// plain-scope route whose principal owns the scope, so cases can mark
-    /// messages with `speaks_for` or open a session without a message.
+    /// With `MessageMarks`, `NoticeWithSpeaksFor`, `NoticeKeep`, `TagRead`,
+    /// `AdoptOpen` or `AdoptImport`, this must be a daemon-attested plain-scope
+    /// route whose principal owns the scope.
     fn owner_stamp(&self) -> RouteStamp;
 
     /// An identity that is not the owner of any session the owner stamp
@@ -2538,6 +2652,32 @@ pub trait LlmRunnerSubject: Harness {
     /// cases inapplicable. The `adopt_open` cases use a different fixture.
     fn supports_adopt_host_sessions(&self) -> bool {
         true
+    }
+
+    /// Whether the adapter can create the unplanned import fixture. The
+    /// default leaves the `adopt_import` cases inapplicable.
+    fn supports_adopt_import(&self) -> bool {
+        false
+    }
+
+    /// Import a few messages into `session` for `owner` using the runner's
+    /// real import path, not by constructing its stored state by hand. Leave
+    /// no run or plan in force: do not send or adopt. Install the session's
+    /// view after import if the runner needs one for admission.
+    ///
+    /// Return a plan and its expected admission error (for example a stale
+    /// plan and `plan_stale`). The ordinary and alternate [`Self::host_plan`]
+    /// must both be valid for the import. For the sender case,
+    /// [`Self::send_fields_with_plan`] supplies a valid explicit `plan.model`
+    /// and [`Self::plan_sender`] supplies a non-owner who can open a route to
+    /// the chat. [`Self::model_requests`] observes any dispatch on the session.
+    async fn import_session_for_adopt(
+        &self,
+        _handle: &Self::Handle,
+        _session: &str,
+        _owner: &RouteStamp,
+    ) -> Result<(Map<String, Value>, String), HarnessError> {
+        Err(HarnessError::new("adopt_import fixture is not implemented"))
     }
 
     /// A plan for a `session.refresh` of `session`, a session admitted with

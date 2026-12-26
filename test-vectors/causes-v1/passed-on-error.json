@@ -1,0 +1,27 @@
+{
+  "code": "quota_read_failed",
+  "message": "Could not read the quota plan: the origin refused and its key list is broken",
+  "detail": {
+    "causes": [
+      {
+        "code": "five_hour_limit_reached",
+        "group": "limit",
+        "values": {
+          "provider": {
+            "id": "prov-main"
+          }
+        }
+      },
+      {
+        "code": "two_keys_stored",
+        "group": "sign_in",
+        "module": "origin-vault",
+        "values": {
+          "provider": {
+            "id": "prov-origin"
+          }
+        }
+      }
+    ]
+  }
+}

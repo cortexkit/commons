@@ -39,7 +39,9 @@ owner that serves `budget.withdraw` also lists `budget-card-wait/v1`; a
 spender holds single requests on a card only while the owner lists it, and
 otherwise refuses them with `spend_limit_reached` as before. An owner that
 accepts a request without an estimate also lists `budget-unpriced/v1`, and
-`budget-unpriced-extend/v1` if it accepts one that extends a hold.
+`budget-unpriced-extend/v1` if it accepts one that extends a hold. An owner that
+serves the strict placement below lists `budget-strict-placement/v1`, and one whose
+approvals can cover a run lists `budget-run-approval/v1`.
 
 **[pinned]** The owner admits reserved module principals only; any other
 caller (a local app, a flow) is refused `not_permitted`, because a verdict
@@ -52,7 +54,7 @@ params object below.
 | Method | Params | Reply |
 | --- | --- | --- |
 | `budget.verdict` | `VerdictRequest` | `Verdict` |
-| `budget.release` | `{hold_id}` | `{released: bool}` |
+| `budget.release` | `{hold_id, ended_run_id?}` | `{released: bool}` |
 | `budget.withdraw` | `{request_id}` | `{withdrawn: bool}` |
 
 Consumers use `decode_verdict_reply`, `decode_release_reply` and
@@ -79,7 +81,9 @@ VerdictRequest = {
   hold_id?:       string,   // extend this hold instead of placing a new one
   media?:         MediaSpend, // only with kind "media"; see "Media spend"
   card?:          "never",  // file no card for this request; see "No card"
-  est_covers?:    "run"     // the estimate is for a whole run; see "An estimate for a whole run"
+  est_covers?:    "run",    // the estimate is for a whole run; see "An estimate for a whole run"
+  strict_placement?: true,  // answer only if the earlier request covers this one; see "Strict placement"
+  run_id?:        string    // the run whose step this is; see "An approval for a run"
 }
 ```
 
@@ -154,6 +158,16 @@ extends it, never what an earlier request reserved. With `card: "never"` it file
 no card, so a cleanup can ask this way, too. A spender that knows its terms sends
 them and doesn't ask with zero first, or the hold for zero would answer it.
 
+**[pinned]** A cleanup that lost the hold's id (added in 0.1.16): while a card for
+the same `request_id` is still open, a request with `est_cost_nanos: 0`,
+`card: "never"` and no `credential_id` is answered `refuse` and leaves that card
+with its amount as it is, also after a restart of the owner. In every other state
+it follows the paragraph above: it returns the hold, takes up an approved card, or
+places a hold for zero. Every owner that declares `budget-run-estimate/v1` keeps
+this rule, so a spender may rely on it when it sees the group. An older owner may
+grant such a request and drop the open card: there a spender releases a hold by its
+id, and leaves the request out when the id is lost.
+
 An extension (`hold_id` set) carries its own `request_id`, for example
 `<run id>:step-<n>`; a repeat of that extension adds nothing and returns the
 hold. Priced spend still matches the hold by the `request_id` it was placed
@@ -166,6 +180,7 @@ Verdict =
   | { decision: "pending",  limit: SpendLimit, card_id: string, approval?: ApprovalCard, card_expires_at_ms?: integer }
   | { decision: "ask",      rule: MediaRule, card_id: string, approval?: ApprovalCard, card_expires_at_ms?: integer }  // see "Media spend"
   | { decision: "declined", rule: MediaRule, card_id: string, approval?: ApprovalCard }  // see "Media spend"
+  | { decision: "placement_mismatch" }  // only to a request with strict_placement
 
 ApprovalCard = {
   elicitation_id: string   // the Approvals card on this computer, e.g. "el_2842"
@@ -186,7 +201,14 @@ SpendLimit = {
 
 Readers keep a scope, period or reason they don't recognise as an unknown
 value and still decode the rest of the reply, so a later release can add
-values without every reader updating first.
+values without every reader updating first. The same holds for a member that a
+reader doesn't know: it ignores the member or passes it on, and it never throws
+an answer away because its own encoding of it looks different.
+
+`resets_at_ms` is the end of the limit's period, not the time at which a refused
+request goes through. Money that is only set aside (`held_nanos`) comes free
+earlier, when its run ends, so a spender asks again before that and an app
+doesn't promise the end of the period as the time when work goes on.
 
 - **allow:** spend. When any limit applies, the owner places a **hold** and
   returns its `hold_id` and expiry. With no limit set it answers `allow` with
@@ -207,8 +229,8 @@ values without every reader updating first.
 is never final. A run pauses and asks again with the same `request_id`. A
 single request that its caller waits on, such as a search or a connector call
 made as a tool call, waits on its card in that same call (below). An approval
-binds only to its card's `request_id`, and an approval nobody asks for again
-expires with the card.
+binds only to its card's `request_id`, except as "An approval for a run" says, and
+an approval nobody asks for again expires with the card.
 
 ### No card
 
@@ -301,6 +323,70 @@ estimates of the steps that follow.
 - **[pinned]** Readers first: a spender sends it only while the owner lists
   `budget-run-estimate/v1`. Without that capability it sends the estimate of
   the first step.
+
+### Strict placement
+
+**[pinned]** `strict_placement: true` (added in 0.1.17) is for a router that places a
+hold for somebody else's request and may ask twice, for example after a restart. A
+repeat goes by the `request_id` alone (above), so an earlier approval would otherwise
+let through a request that now goes to another sign-in or costs more. With the member
+the owner compares first, before it changes anything:
+
+- **[pinned]** If the owner knows this `request_id` with an open hold, an open or
+  approved card, or a call that was matched to it, the earlier request must cover the
+  new one: the same spender, `kind`, `credential_id`, `agent_id`, `project_id` and
+  `est_covers`, both with an estimate or both without, and neither amount higher than
+  before. An absent `max_cost_nanos` counts as the estimate; for every other member absent
+  and present are different. An approval covers what its card said. What the owner's record
+  of the earlier request doesn't say, for example the `kind` of an old hold, counts as
+  different.
+- **[pinned]** If it covers the new one, the answer is that of any repeat. If not, it is
+  `{decision: "placement_mismatch"}`: no hold, no approval used up, no card filed or
+  closed, nothing extended and nothing tidied up, not even a hold that has expired.
+- **[pinned]** If the owner knows nothing of the `request_id`, or only what a repeat would
+  check fresh, it is an ordinary first request.
+- **[pinned]** `placement_mismatch` is not permission to spend and says nothing about the
+  earlier request's hold or card, which may be in use. The spender starts nothing, and it
+  neither releases nor withdraws because of this answer. Asking again with the same
+  `request_id` meets the same answer; only a new request, which a person or a caller
+  starts, is a new proposal.
+- **[pinned]** It stands only on a request with `kind: "model"` and without `hold_id`; the
+  owner refuses it elsewhere, and any value but `true`, as `malformed`, naming
+  `strict_placement`. Priced and unpriced requests may carry it. A runner's own
+  steps don't: they go by the hold.
+- **[pinned]** Readers first: a spender sends it only while the owner lists
+  `budget-strict-placement/v1`, and no other request is ever answered
+  `placement_mismatch`.
+
+### An approval for a run
+
+**[pinned]** Without `run_id`, "Allow this once" covers one `request_id`: a run that pays
+for each step would ask the person at every step. With it (added in 0.1.17) the owner may
+let one approval cover later steps of the same run, up to the extra amount that the card
+named.
+
+- **[pinned]** `run_id` is the runner's own id of the run that takes the step, 1 to 512
+  Unicode scalar values without control characters. It stays the same for the whole run,
+  through a pause, a restart, another sign-in and a new hold. A side question, a worker's
+  run and a warming request are runs of their own, or name none. It is never read out of
+  `request_id` or `hold_id`, and one is never made up from them: a run can have several
+  holds, and a hold says nothing about its run.
+- **[pinned]** Only the runner that takes the step names it, for a `kind: "model"` request
+  that names the `credential_id` that pays. A router that places a hold for a run leaves it
+  out. The owner refuses it on any other kind as `malformed`, naming `run_id`.
+- **[pinned]** The owner keeps the approval for that spender and that `run_id` on this
+  computer. What it covers (one limit, one sign-in, an amount) is its own rule, and the
+  card says it. A step that isn't covered is asked as before, with a card of its own. No
+  answer says whether an approval was used: `allow` is `allow`.
+- **[pinned]** The runner tells the owner when the run has ended for good:
+  `ended_run_id` on the `budget.release` of its last hold, never on a release that
+  makes room for another hold, before a pause or before a restart. The approval ends
+  with it. A run whose last hold is gone already sends nothing more; the owner also ends
+  an approval when it reads the run's end in the runner's records, and at the end of the
+  limit's period.
+- **[pinned]** Readers first: a spender sends `run_id` and `ended_run_id` only while the
+  owner lists `budget-run-approval/v1`. Without it each approval covers one request, as
+  before.
 
 ### The Approvals card
 
@@ -403,6 +489,8 @@ counted spend for its period, so unpriced paid spend counts at its estimate.
 calls it when it ends without spending its estimate. The reservation stays
 until matched priced spend covers it or two minutes pass, then drops, because
 pricing lags the call. Releasing an unknown hold answers `released: false`.
+`ended_run_id` says that the run is over ("An approval for a run"); it counts also when
+the answer is `released: false`.
 
 ## `budget.withdraw`
 

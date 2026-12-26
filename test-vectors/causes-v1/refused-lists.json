@@ -1,0 +1,491 @@
+{
+  "cases": [
+    {
+      "name": "wrong_schema",
+      "error": "schema_mismatch",
+      "why": "schema is not cortexkit.causes/v1",
+      "list": {
+        "schema": "cortexkit.causes/v2",
+        "owner": "insula",
+        "causes": [
+          {
+            "code": "a_code",
+            "group": "limit",
+            "about": "A thing happened. Do the other thing."
+          }
+        ]
+      }
+    },
+    {
+      "name": "bad_owner",
+      "error": "invalid_owner",
+      "why": "owner has an underscore, not module grammar",
+      "list": {
+        "schema": "cortexkit.causes/v1",
+        "owner": "bad_owner",
+        "causes": [
+          {
+            "code": "a_code",
+            "group": "limit",
+            "about": "A thing happened. Do the other thing."
+          }
+        ]
+      }
+    },
+    {
+      "name": "unsorted_codes",
+      "error": "codes_not_sorted",
+      "why": "b_code stands before a_code",
+      "list": {
+        "schema": "cortexkit.causes/v1",
+        "owner": "insula",
+        "causes": [
+          {
+            "code": "b_code",
+            "group": "limit",
+            "about": "A thing happened. Do the other thing."
+          },
+          {
+            "code": "a_code",
+            "group": "limit",
+            "about": "A thing happened. Do the other thing."
+          }
+        ]
+      }
+    },
+    {
+      "name": "duplicate_code",
+      "error": "duplicate_code",
+      "why": "the same code stands twice",
+      "list": {
+        "schema": "cortexkit.causes/v1",
+        "owner": "insula",
+        "causes": [
+          {
+            "code": "a_code",
+            "group": "limit",
+            "about": "A thing happened. Do the other thing."
+          },
+          {
+            "code": "a_code",
+            "group": "limit",
+            "about": "A thing happened. Do the other thing."
+          }
+        ]
+      }
+    },
+    {
+      "name": "code_starts_with_digit",
+      "error": "invalid_code",
+      "why": "code starts with a digit instead of a letter",
+      "list": {
+        "schema": "cortexkit.causes/v1",
+        "owner": "insula",
+        "causes": [
+          {
+            "code": "7a_code",
+            "group": "limit",
+            "about": "A thing happened. Do the other thing."
+          }
+        ]
+      }
+    },
+    {
+      "name": "code_too_long",
+      "error": "invalid_code",
+      "why": "code is 65 characters long",
+      "list": {
+        "schema": "cortexkit.causes/v1",
+        "owner": "insula",
+        "causes": [
+          {
+            "code": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "group": "limit",
+            "about": "A thing happened. Do the other thing."
+          }
+        ]
+      }
+    },
+    {
+      "name": "group_empty",
+      "error": "invalid_group",
+      "why": "group is the empty string",
+      "list": {
+        "schema": "cortexkit.causes/v1",
+        "owner": "insula",
+        "causes": [
+          {
+            "code": "a_code",
+            "group": "",
+            "about": "A thing happened. Do the other thing."
+          }
+        ]
+      }
+    },
+    {
+      "name": "about_two_lines",
+      "error": "invalid_about",
+      "why": "about has a line break instead of one line",
+      "list": {
+        "schema": "cortexkit.causes/v1",
+        "owner": "insula",
+        "causes": [
+          {
+            "code": "a_code",
+            "group": "limit",
+            "about": "First line.\nSecond line."
+          }
+        ]
+      }
+    },
+    {
+      "name": "about_blank",
+      "error": "invalid_about",
+      "why": "about is only whitespace",
+      "list": {
+        "schema": "cortexkit.causes/v1",
+        "owner": "insula",
+        "causes": [
+          {
+            "code": "a_code",
+            "group": "limit",
+            "about": "   "
+          }
+        ]
+      }
+    },
+    {
+      "name": "too_many_values",
+      "error": "too_many_values",
+      "why": "entry declares 17 values, above the maximum of 16",
+      "list": {
+        "schema": "cortexkit.causes/v1",
+        "owner": "insula",
+        "causes": [
+          {
+            "code": "a_code",
+            "group": "limit",
+            "about": "A thing happened. Do the other thing.",
+            "values": [
+              {
+                "name": "v0",
+                "type": "count"
+              },
+              {
+                "name": "v1",
+                "type": "count"
+              },
+              {
+                "name": "v2",
+                "type": "count"
+              },
+              {
+                "name": "v3",
+                "type": "count"
+              },
+              {
+                "name": "v4",
+                "type": "count"
+              },
+              {
+                "name": "v5",
+                "type": "count"
+              },
+              {
+                "name": "v6",
+                "type": "count"
+              },
+              {
+                "name": "v7",
+                "type": "count"
+              },
+              {
+                "name": "v8",
+                "type": "count"
+              },
+              {
+                "name": "v9",
+                "type": "count"
+              },
+              {
+                "name": "v10",
+                "type": "count"
+              },
+              {
+                "name": "v11",
+                "type": "count"
+              },
+              {
+                "name": "v12",
+                "type": "count"
+              },
+              {
+                "name": "v13",
+                "type": "count"
+              },
+              {
+                "name": "v14",
+                "type": "count"
+              },
+              {
+                "name": "v15",
+                "type": "count"
+              },
+              {
+                "name": "v16",
+                "type": "count"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "bad_value_name",
+      "error": "invalid_value_name",
+      "why": "value name starts with a digit",
+      "list": {
+        "schema": "cortexkit.causes/v1",
+        "owner": "insula",
+        "causes": [
+          {
+            "code": "a_code",
+            "group": "limit",
+            "about": "A thing happened. Do the other thing.",
+            "values": [
+              {
+                "name": "1count",
+                "type": "count"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "duplicate_value_name",
+      "error": "duplicate_value_name",
+      "why": "value name declared twice on one code",
+      "list": {
+        "schema": "cortexkit.causes/v1",
+        "owner": "insula",
+        "causes": [
+          {
+            "code": "a_code",
+            "group": "limit",
+            "about": "A thing happened. Do the other thing.",
+            "values": [
+              {
+                "name": "count",
+                "type": "count"
+              },
+              {
+                "name": "count",
+                "type": "count",
+                "optional": true
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "thing_without_of",
+      "error": "missing_thing_of",
+      "why": "thing value has no of",
+      "list": {
+        "schema": "cortexkit.causes/v1",
+        "owner": "insula",
+        "causes": [
+          {
+            "code": "a_code",
+            "group": "limit",
+            "about": "A thing happened. Do the other thing.",
+            "values": [
+              {
+                "name": "target",
+                "type": "thing"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "thing_empty_of",
+      "error": "invalid_thing_of",
+      "why": "thing value has an empty of",
+      "list": {
+        "schema": "cortexkit.causes/v1",
+        "owner": "insula",
+        "causes": [
+          {
+            "code": "a_code",
+            "group": "limit",
+            "about": "A thing happened. Do the other thing.",
+            "values": [
+              {
+                "name": "target",
+                "type": "thing",
+                "of": ""
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "of_on_count",
+      "error": "of_not_allowed",
+      "why": "of stands on a count value instead of a thing",
+      "list": {
+        "schema": "cortexkit.causes/v1",
+        "owner": "insula",
+        "causes": [
+          {
+            "code": "a_code",
+            "group": "limit",
+            "about": "A thing happened. Do the other thing.",
+            "values": [
+              {
+                "name": "count",
+                "type": "count",
+                "of": "provider"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "choice_without_options",
+      "error": "missing_choice_options",
+      "why": "choice value has no options",
+      "list": {
+        "schema": "cortexkit.causes/v1",
+        "owner": "insula",
+        "causes": [
+          {
+            "code": "a_code",
+            "group": "limit",
+            "about": "A thing happened. Do the other thing.",
+            "values": [
+              {
+                "name": "mode",
+                "type": "choice"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "choice_empty_options",
+      "error": "missing_choice_options",
+      "why": "choice value has an empty options list",
+      "list": {
+        "schema": "cortexkit.causes/v1",
+        "owner": "insula",
+        "causes": [
+          {
+            "code": "a_code",
+            "group": "limit",
+            "about": "A thing happened. Do the other thing.",
+            "values": [
+              {
+                "name": "mode",
+                "type": "choice",
+                "options": []
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "choice_bad_option",
+      "error": "invalid_choice_option",
+      "why": "choice option is empty",
+      "list": {
+        "schema": "cortexkit.causes/v1",
+        "owner": "insula",
+        "causes": [
+          {
+            "code": "a_code",
+            "group": "limit",
+            "about": "A thing happened. Do the other thing.",
+            "values": [
+              {
+                "name": "mode",
+                "type": "choice",
+                "options": [
+                  "ok",
+                  ""
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "choice_duplicate_option",
+      "error": "duplicate_choice_option",
+      "why": "choice option word stands twice",
+      "list": {
+        "schema": "cortexkit.causes/v1",
+        "owner": "insula",
+        "causes": [
+          {
+            "code": "a_code",
+            "group": "limit",
+            "about": "A thing happened. Do the other thing.",
+            "values": [
+              {
+                "name": "mode",
+                "type": "choice",
+                "options": [
+                  "expired",
+                  "expired"
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "options_on_name",
+      "error": "options_not_allowed",
+      "why": "options stands on a name value instead of a choice",
+      "list": {
+        "schema": "cortexkit.causes/v1",
+        "owner": "insula",
+        "causes": [
+          {
+            "code": "a_code",
+            "group": "limit",
+            "about": "A thing happened. Do the other thing.",
+            "values": [
+              {
+                "name": "label",
+                "type": "name",
+                "options": [
+                  "a",
+                  "b"
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "invalid_json_texts": [
+    "{ not json",
+    "[]",
+    "\"just a string\"",
+    "{\"schema\":\"cortexkit.causes/v1\",\"causes\":[]}",
+    "{\"schema\":\"cortexkit.causes/v1\",\"owner\":5,\"causes\":[]}"
+  ]
+}

@@ -452,6 +452,7 @@ format stays between the catalog and the runner.
 | `client_message_id` | `session.send` with `client_message_id` | §9.11 |
 | `on_spend_limit` | `session.send` with `on_spend_limit`; no added op or discovery metadata | §9.33 |
 | `session_hold` | `session.hold` | §9.34 |
+| `wait_for_account` | `session.send` with `wait_for_account`; `session.head` (`waiting_send`); no added op or discovery metadata | §9.35 |
 | `run_cause` | `session.subscribe` with `send_id` on `run_started` (it requires `live_events`) | §7.1 |
 | `attachments` | `session.upload_begin`, `session.upload_append`, `session.upload_status`, `session.upload_commit`, `session.media_read`, `session.send`, `session.read` | §9.12 |
 | `media_only_send` | `session.send` with media content and no prompt text; requires `attachments` | §9, §9.12 |
@@ -4361,7 +4362,8 @@ Model-view reads and replacement-entry pages are not part of this contract.
   information, as for `awaits`. It has two defined reasons:
   `runner_restart`, below, and `credential_vault_unavailable`, in the next
   item. A chat on hold gives the third one, a `person` wait with the word of
-  the hold (§9.34). `runner_restart` (`RunReason::RunnerRestart`): the runner is
+  the hold (§9.34), and a send with `wait_for_account` can carry the reasons that
+  §9.35 names. `runner_restart` (`RunReason::RunnerRestart`): the runner is
   restarting (a drain for an update or a restart, or recovery after one) and
   holds the send until its new process starts the send's run. It is exactly
   `{party: "runner", reason: "runner_restart", since_ms, deadline_ms}`:
@@ -5672,6 +5674,38 @@ without a prompt.
     under that id is refused `send_id_reuse` with `detail.field: "plan"`.
     Later owner sends are ordinary continuations: their plan identity is
     compared for `plan_drift` as after admission.
+- [pinned] **`adopt_import`: a plan for an imported chat, without a message**
+  (added in 0.10.86). An imported chat has a history and an owner, but no plan
+  until the owner's first send. Until then nobody whom the plan would name may
+  write to it, so an app's first message is refused. This optional describe
+  group lets the owner give it the plan right after the import. It requires
+  `adopt` and `plans`; `check_describe` refuses a missing dependency as
+  `adopt_import_without_adopt` or `adopt_import_without_plans`. A caller sends
+  `session.adopt` for this purpose only to a runner that declares the group.
+  - **When it applies.** The runner holds the session with a history that was
+    imported, from a file, another program or another runner, and with no plan
+    in force: no owner's send and no adoption was ever admitted on it. The bind
+    carries a plain scope, and the attested caller owns that scope and is the
+    owner that the import recorded, if it recorded one. It doesn't matter when
+    or by which version the chat was imported.
+  - **The order** is the import, `session.install_view` where there's a view,
+    then `session.adopt`. A runner that needs the view for its admission checks
+    refuses an adoption without it as it refuses the first send.
+  - **What it does** is what the owner's first send does, without the message:
+    the same checks of the owner, of a model and a preset that the import fixed,
+    of `plan` and of `retention_policy` (§9.14), with the same refusals, such as
+    `plan_stale`, `fetch_unavailable` and `retention_required`. A refusal writes
+    nothing, and the next attempt with a new plan takes a new `send_id`. On
+    success the plan is in force, its `senders` and `readers` are admitted, and
+    the session no longer waits for an owner's send: the first run may be
+    anybody's message that the plan admits, on the plan's `model`. It starts no
+    run, sends no model request, writes no message and changes no imported one.
+  - **The reply** is the ordinary one; `last_ordinal` is that of the last
+    imported message.
+  - **When somebody was faster.** Once a plan is in force, this section's rules
+    for a session with an owner apply: the same plan succeeds, another one is
+    `plan_drift`. After a `plan_drift` here the caller reads `session.baseline`
+    and goes on from the plan in force, as after any drift.
 - [pinned] The request is `{send_id, plan}` (`adopt::AdoptRequest`),
   strict: an unknown field is refused `invalid_params` naming it, and a
   `plan` that is not an object is refused naming `plan`. The request names no
@@ -5712,8 +5746,8 @@ without a prompt.
   `frozen` is the identity of the plan applied at host start and `sent` the
   identity of the request's plan, identities only, never plan content.
   `frozen` is absent when the runner applied no plan to the session (the
-  host never started it, or started it without one): except under
-  `adopt_open`'s opening conditions above, adopt never establishes a plan,
+  host never started it, or started it without one): except under the
+  conditions of `adopt_open` and `adopt_import` above, adopt never establishes a plan,
   it only confirms the one applied. `plan_drift` is
   terminal and not retried with the same request.
 - [pinned] Idempotency is keyed by the bound session and `send_id`, and
@@ -5732,7 +5766,8 @@ without a prompt.
 - [pinned] The runner checks a request in this order, and the first
   failing check answers: the caller (`scope_owner_mismatch`), then the
   `send_id` (a replay, or `send_id_reuse`), then the plan (`plan_drift`, or
-  the admission checks when `adopt_open` opens the session).
+  the admission checks when `adopt_open` opens the session or `adopt_import`
+  gives an imported one its first plan).
   So another caller repeating the owner's request exactly is still refused
   `scope_owner_mismatch`.
 - [pinned] A refusal writes nothing, its `send_id` and caller included: a
@@ -8970,9 +9005,15 @@ Message numbers, `§N§` numbers, message ids and call keys keep counting across
 #### 9.31.5 The session that was left
 
 - [pinned] `sealed_history.leave {move_id, request_key}` returns `{}`. The coordinator calls it on the source's session after the destination session has started, as `harness_move.release_package` (`harness_move.callers`). From then on the session is `left`, for good. The runner refuses `session_not_frozen`, and writes nothing, unless the session is frozen by the same `move_id`: a live chat can't be ended by mistake. The same `request_key` replays the answer, and leaving again with the same `move_id` is a no-op.
+  - [pinned] **After a restore from a backup** the coordinator says once more how each move ended, because a runner's own mark may not be in its backup. It first asks `session.head` on the destination session, and then sends exactly one of the two: `sealed_history.leave` if that session is there, or `harness_move.abort` if the runner clearly answers `session_unknown`. Without a clear answer it sends neither and asks again.
+  - [pinned] For that call the runner also accepts `sealed_history.leave` on a session that the restore brought back and that isn't frozen, because its backup can be older than the freeze. This holds only until the first change of the session after the restore. A session that's frozen by another `move_id`, a running turn, a message that arrived since, and a caller that doesn't own the session still get their refusals. The mark is written anew, and it stays final: nothing takes a successful `leave` back.
+  - [pinned] `harness_move.abort` on a restored session that was never frozen is a no-op, and on a frozen one it works also when the destination session doesn't exist. With the same `move_id` it also makes a session usable again that the backup itself brought back as `left`, as long as no `leave` was accepted for it since the restore. Otherwise a chat could be left without any session: its old one says `left`, and the backup of the new one is older than the move.
+  - [pinned] The coordinator's own backup can be older than the whole move. Then it has no record of a move for a session that is frozen or `left`. A left session refuses reads too, so nobody could even look at that chat, and no message would ever tell the coordinator. So after a restore, once its own records are worked off, it sends one `harness_move.abort` to the current session of every agent, with a `move_id` that starts with `restore:`. No other move uses such an id.
+  - [pinned] An abort with a `restore:` id acts only on a hold of the route's own session: frozen for a move to another harness, or left. The runner accepts it from the session's owner, on a session that the restore brought back and that nothing has changed since: no `leave`, no new message, no running turn. The session is usable again from its border. The call never deletes or discards anything, also not a destination session that the runner itself holds, and it doesn't touch a move between computers or an import that isn't adopted yet.
+  - [pinned] Everything else is a miss: it answers `{}`, writes nothing, and wakes neither the session nor the agent's program, because in nearly every restore every call is one. When the call lifted a hold, the answer is `{"lifted": "frozen" | "left"}`, so that the coordinator can tell the person which chat lost its last minutes. A repeat may answer the same or `{}`; the coordinator keeps the first answer.
 - [pinned] `sealed_history.left`: a session that was left refuses every send, fork, view and transcript read as `session_left`, which is terminal. It keeps answering `session.send_status`, `run.status`, `run.result` and `session.call_input_receipt` under its own name, because the coordinator asks those about messages sent just before the move. Its retention clock stands still. `session.release` deletes it when no part holds a message of it, and refuses `sealed_part_in_use` otherwise: then only `sealed_history.release_part` deletes it.
 - [pinned] `sealed_history.left_fence`: the store's owner keeps the mark that a session was left outside the state a `position` names, and applies it to every writer, to recovery, to release and to retention. The bytes that a reference names never change after the session was left.
-- [pinned] `sealed_history.return`: a chat that comes back to a harness it had left gets a new session. A left session never becomes usable again.
+- [pinned] `sealed_history.return`: a chat that comes back to a harness it had left gets a new session. A left session never becomes usable again, except through the abort after a restore above.
 - [pinned] `sealed_history.release_part {part: {store, locator, incarnation}, request_key}` returns `{released}`. It names no session: the coordinator calls it on its management route of the runner whose `store` it is, and the runner answers only to the module that owns the sessions the part holds messages of (otherwise `harness_move_not_permitted`). The coordinator calls it once none of its records names the part any more; the runner can't know another runner's chats. The runner deletes the part, and with it the files of **every** left session whose messages the part holds, because one part can grow across several sessions. It refuses `sealed_part_in_use` unless all of those sessions were left, and also while one of its own chats or staged sessions names the part. It is repeat-safe: a part that is already gone answers `{released: false}`.
 
 #### 9.31.6 Reading
@@ -9177,6 +9218,82 @@ itself. Stopping the running turn alone leaves all of these open.
   the hold there before its first send. An ended scope, `session.release` and an
   erased session drop it.
 
+### 9.35 `wait_for_account`: a message that waits until an account can take it
+
+A person writes to a chat while the limit of their plan is used up. Without this
+group the send is refused as an account wait (§12.1), and the app has to keep
+the words. A phone that is put away can't send them later. With it the runner
+keeps the message and sends it by itself.
+
+- [pinned] `wait_for_account` is an opt-in describe group (added in 0.10.86). It
+  adds the optional top-level member `wait_for_account: true` to `session.send`.
+  Absent means that the send is refused as without the group; `false`, `null` or
+  another value is refused `invalid_params` naming `wait_for_account`. It needs a
+  `send_id`, also from a sender that may otherwise leave it out (§9): without one
+  the send is refused `invalid_params` naming `send_id`, because nobody could
+  follow the message or take it back. Send the member only to a runner that
+  declares the group.
+- [pinned] **Who sets it.** An app, for words that a person typed or said. A
+  program that would move its work to another model or account leaves it out: it
+  wants the refusal.
+- [pinned] **What waits.** A send that would be refused with
+  `account_selection_refused`, `account_limit_exhausted` or `concurrency_full`,
+  or because the sign-in that its model needs has ended and the person can renew
+  it, is accepted instead. It is stored like every send and answered `pending`.
+  The same holds behind a turn that is paused for an account or a sign-in: where
+  the runner would answer `run_paused`, it queues the send. The paused turn keeps
+  its pause and its `run_id`, and goes first.
+  Everything that waiting can't change is refused as always, also with the
+  member: a model that isn't in the list, a provider without any sign-in
+  (`provider_not_signed_in`), a permanent refusal by routing.
+- [pinned] **It says what it waits for.** `send_awaits` carries the same
+  `RunAwaits` that a run paused for that cause has (§6.1.1): `account_limit`,
+  `account_free`, `concurrency_full` or `routing_hold` with `next_ms` when it is
+  known, and `auth_required` with the person's `action`. It is there from the
+  first answer on, and it changes when the cause does.
+- [pinned] **When it goes out.** As soon as an account can take it: at the reset,
+  or earlier when another account becomes free or the person signs in. Picking
+  another model for the chat moves only a send that left the model to the chat; a
+  send that names a model or an account keeps it (§9). The runner asks routing
+  again at `next_ms` and whenever routing says that something has changed. A
+  notice can be lost, so without a `next_ms` it also asks by itself, with a pause
+  that grows to a fixed bound, never in a tight loop. A runner that takes the
+  account before the run starts asks each time for the same admission of this
+  send. A runner whose program asks for the account itself, with its first
+  request, asks routing without taking an account whether every path is closed,
+  and keeps the message back only then; it starts the run when only capacity is
+  full, and that run waits by §6. Either way the send starts at most one run.
+- [pinned] **What ends the wait otherwise.** If something turns up that waiting
+  can't change, for example the model leaves the list or the provider's last
+  sign-in is removed, the send ends `not_delivered` with `start_refused` (§9), and
+  its run says why. Besides that, only the sender and the end of the session end it.
+- [pinned] **Order.** The sends of a chat keep their order. A later send without
+  the member waits behind it as behind any queued send. It isn't refused for the
+  account while it waits there. When its turn comes, it is judged by its own
+  member: without it, it ends like any queued send whose own run is refused (§9).
+- [pinned] **How long.** The runner sets no end of its own. The sender's
+  `expires_at_ms` counts, and the person can take the words back like any waiting
+  send. The wait lasts over restarts of the runner and of the computer. A chat on
+  hold (§9.34) stays quiet: the send waits for the end of the hold first.
+- [pinned] **The chat shows it.** While a send waits this way, `session.head`
+  carries `waiting_send: {send_id, since_ms, awaits}` for the oldest one, with the
+  same `awaits` as its `send_awaits`. What a reader may not see of an account in
+  a run's `awaits` it doesn't see here either. Absent means that none waits. While
+  the session is on hold (§9.34), it is absent, too, because the send waits for the
+  end of the hold; after the hold it is back with its first `since_ms` if no account
+  can take the send yet. `waiting_send.since_ms` says since when the send waits for an
+  account, and stays when the cause changes; `awaits.since_ms` belongs to the cause.
+  Another sender reads it before it sends into the chat. A change of it publishes the
+  notices of §9.8.1.
+- [pinned] **A repeat keeps the first decision.** The member decides only whether
+  the send is accepted. A repeat of an accepted `send_id` gets that send's state,
+  whether the member is there or not, and the stored send keeps the member that it
+  came with; the difference is never `send_id_reuse`. So an app that lost the
+  answer can repeat the send after an update that taught it the member. A send
+  that was refused isn't stored, so a repeat of it is judged anew.
+- [pinned] A steer into a running turn ignores the member: that turn has its
+  account, and a run that has started waits by the rules of §6.
+
 ## 10. `session.baseline` and the admission reply
 
 - [pinned] `session.baseline` is required of every runner and answered only
@@ -9269,7 +9386,8 @@ itself. Stopping the running turn alone leaves all of these open.
   the effective plan when no change was accepted) and the sent plan.
   `frozen` is absent only when neither exists: a plan-less first episode
   with no change accepted since.
-  Except when `adopt_open` opens an unknown session, `session.adopt` refuses
+  Except when `adopt_open` opens an unknown session or `adopt_import` gives an
+  imported one its first plan, `session.adopt` refuses
   a plan other than the one already applied with the same
   `plan_drift {frozen, sent}` (§9.5).
 - [pinned] Any refusal during admission writes nothing.
@@ -10649,7 +10767,7 @@ treats it as a terminal refusal of that one request.
 | `message_id_repeated` | a moved message would get an id that the chat already has at or before the border (§9.31.4) | `mid` | no |
 | `undo_past_sealed` | an undo or revert to a message at or before the border of a committed move (§9.31.4) | `through` | no |
 | `session_left` | a send, fork, view or transcript read on a session whose chat moved away with its parts (§9.31.5) | — | no |
-| `session_not_frozen` | `sealed_history.leave` on a session that isn't frozen by this `move_id` (§9.31.5); nothing written | — | no |
+| `session_not_frozen` | `sealed_history.leave` on a session that isn't frozen by this `move_id` (§9.31.5; one exception right after a restore); nothing written | — | no |
 | `sealed_part_in_use` | `sealed_history.release_part` while a session of the part wasn't left or one of this runner's chats or staged sessions names the part, or `session.release` of a left session whose messages a part holds (§9.31.5) | — | no |
 | `sealed_history_not_requested` | `session.read` or `session.history` without `include_sealed` reached a closed row (§9.31.6) | `through` | no |
 | `sealed_part_unreadable` | a sealed part can't be opened or doesn't hold what its reference names (§9.31.4, §9.31.6) | `through`, `reason` | **yes** for `reason` `key_unavailable` and `io`, otherwise no |
@@ -10832,8 +10950,8 @@ A send queued behind a running run and refused at its own admission reports
 `session.send_status.state: "finished"`; its `run_id` names the run it would
 have started. That run's `run.status` and `run.result` report state `error`,
 with the ordinary run `error` carrying the mapped `provider_code`,
-`retry_after_secs?`, `resets_at_ms?` and optionally `routing_code`, but no
-`decision_id` or `routing_detail`.
+`retry_after_secs?`, `resets_at_ms?` and optionally `routing_code` and `cause`,
+but no `decision_id` or `routing_detail`.
 
 - [pinned] On **any runner**, a run ending `error` with a run-error
   `provider_code` for which `errors::is_account_wait` is true is an account
@@ -10894,7 +11012,22 @@ account wait.
 | `provider_code?` | `account_limit_exhausted`, only on the refusal with that outer code |
 | `resets_at_ms?` | integer Unix-epoch milliseconds |
 | `routing_detail?` | routing's whole refusal detail object, verbatim, when supplied; opaque to the caller |
+| `cause?` | why, where an app has something of its own to say. Open string with one defined value, `spending_placement_changed`: the spending check made earlier for this request was for another sign-in or cost, so nothing was sent (added in 0.10.86) |
 
+- [pinned] **An earlier spending check that no longer fits.** Routing's
+  `account_unservable` with `reason: "spending_placement_changed"` becomes
+  `account_selection_final` with `cause: "spending_placement_changed"`. The same `cause`
+  stands on the refusal of a send, on the `detail` of a queued message that wasn't
+  delivered, and on the run's `error` in `run.status`, `run.result`, `session.head` and
+  the end of the turn. It is final on every path. A run that comes back from a pause or a
+  restart ends with this error too: it doesn't wait again and doesn't go on with the
+  account it kept. The runner leaves the earlier hold and card alone. The remedy is a new
+  message from the person, never a repeat by the runner or an app. A runner that does all
+  this names `account-final-on-resume/v1` in the `consumer_capabilities` of every route that
+  it opens to routing (added in 0.10.86). They come from the program that runs, so they are
+  right after a rollback, too, when a manifest read earlier no longer is. Older runners keep
+  a paused run waiting on this refusal for good, so routing causes it only on a route that
+  names the capability.
 - [pinned] `send_retracted` is in `errors::CODES` and is not retryable.
 - [pinned] Route refusals the daemon classifies as retryable on open (module
   reloading or warming, target unavailable) are retried by the caller's

@@ -160,6 +160,9 @@ pub struct ContinueOffer {
     /// sent with `resolved_limits`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub limits: Option<Box<ResolvedLimits>>,
+    /// The router expects this choice to cost extra on top of the plan.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub paid_credits: bool,
 }
 
 impl ContinueOffer {
@@ -175,11 +178,17 @@ impl ContinueOffer {
             decision_id: decision_id.into(),
             valid_until_ms,
             limits: None,
+            paid_credits: false,
         }
     }
 
     pub fn with_limits(mut self, limits: ResolvedLimits) -> Self {
         self.limits = Some(Box::new(limits));
+        self
+    }
+
+    pub fn with_paid_credits(mut self) -> Self {
+        self.paid_credits = true;
         self
     }
 }

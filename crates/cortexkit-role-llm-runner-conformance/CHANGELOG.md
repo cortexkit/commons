@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.19.91
+
+- For `cortexkit-role-llm-runner` 0.10.86. Checks that a fresh send or resumed run
+  ends without sending when an earlier spending check no longer covers the sign-in or cost.
+  The resumed case reads `account-final-on-resume/v1` from the actual route to routing
+  through `RecordingRoutingPeer::request_on_route`.
+- **For runners:** twelve cases for `wait_for_account` (contract §9.35), all named `wait_for_account_…`:
+  a message is kept while no account can take it, shown in `send_awaits` and `session.head`, sent once and
+  by itself when an account comes free, in its turn, and still refused for a cause that waiting can't
+  change. They need two new hooks, `LlmRunnerSubject::prepare_account_wait` and `release_account_wait`; by
+  default these say "can't do that", and the cases that need them don't apply. The README says which case
+  needs what else.
+- **For runners:** five cases for `adopt_import`: an imported chat gets a plan without changing its
+  history, creating a run or calling the model. Check named-sender admission,
+  refusal without writes, replay and drift, and non-owner refusal. Adapters
+  can opt into the cases through the real import fixture.
+
 ## 0.19.90
 
 - For `cortexkit-role-llm-runner` 0.10.85.

@@ -2175,6 +2175,13 @@ pub struct HeadMeta {
     /// keeps compiling.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_run_spend_limit: Option<cortexkit_role_budget::SpendLimitReached>,
+    /// On a runner declaring `wait_for_account`: the oldest send still
+    /// waiting for an account to take it (CONTRACT §9.35), carrying the same
+    /// `awaits` as its `send_awaits`. Absent means none waits this way. It
+    /// needs no run of its own, so it sits beside `last_run_state` and
+    /// `last_run_spend_limit` and `snapshot_consistent` doesn't read it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub waiting_send: Option<crate::wait_for_account::WaitingSend>,
     /// When the transcript last changed, in milliseconds since the Unix
     /// epoch. Present after the first transcript change.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -2474,6 +2481,7 @@ impl HeadMeta {
             last_run_reply_method: None,
             plan_reply: None,
             last_run_spend_limit: None,
+            waiting_send: None,
             updated_at: None,
             input: None,
             model: None,
@@ -2575,6 +2583,12 @@ impl HeadMeta {
         spend_limit: cortexkit_role_budget::SpendLimitReached,
     ) -> Self {
         self.last_run_spend_limit = Some(spend_limit);
+        self
+    }
+
+    /// Show the oldest send still waiting for an account (CONTRACT §9.35).
+    pub fn with_waiting_send(mut self, waiting_send: crate::wait_for_account::WaitingSend) -> Self {
+        self.waiting_send = Some(waiting_send);
         self
     }
 

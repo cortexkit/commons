@@ -443,6 +443,9 @@ pub struct AccountForAnswer {
     /// Absent when no hold was placed, not evidence that no limit applies.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub budget_hold: Option<BudgetHold>,
+    /// The router expects this choice to cost extra on top of the plan.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub paid_credits: bool,
     /// Context and output limits for the admitted account's sign-in method,
     /// sent with `resolved_limits`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -463,6 +466,7 @@ impl AccountForAnswer {
             reason,
             service_tier_chosen: None,
             budget_hold: None,
+            paid_credits: false,
             limits: None,
         }
     }
@@ -474,6 +478,11 @@ impl AccountForAnswer {
 
     pub fn with_budget_hold(mut self, hold: BudgetHold) -> Self {
         self.budget_hold = Some(hold);
+        self
+    }
+
+    pub fn with_paid_credits(mut self) -> Self {
+        self.paid_credits = true;
         self
     }
 

@@ -54,6 +54,13 @@ impl BucketPosition {
         self.revision
     }
 
+    /// Whether both positions come from the same creation of the same bucket on
+    /// the same hub. A decision that rests on several keys, above all on absent
+    /// ones, holds only if this is true for all of them.
+    pub fn is_in_same_bucket(&self, other: &Self) -> bool {
+        self.bucket == other.bucket
+    }
+
     /// The same bucket and key at a revision the hub may never have reached.
     #[cfg(test)]
     pub(crate) fn at_revision(mut self, revision: u64) -> Self {

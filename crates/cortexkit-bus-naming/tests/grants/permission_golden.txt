@@ -351,6 +351,7 @@ allow cerebellum subscribe _INBOX.cerebellum.>
 allow cerebellum subscribe ck.box_goldenfixture.event.broca.run.ended.v1
 allow cerebellum subscribe ck.box_goldenfixture.event.broca.run.paused.v1
 allow cerebellum subscribe ck.box_goldenfixture.event.broca.run.started.v1
+allow cerebellum subscribe ck.box_goldenfixture.event.cingulate.card_settled.v1.cerebellum
 allow cingulate publish $JS.ACK.CK_BOX_GOLDENFIXTURE_EFFECT.*.>
 allow cingulate publish $JS.ACK.CK_BOX_GOLDENFIXTURE_EVENT.m_cingulate_revokes.>
 allow cingulate publish $JS.ACK.CK_BOX_GOLDENFIXTURE_PEER.*.>

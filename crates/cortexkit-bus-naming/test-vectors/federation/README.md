@@ -11,6 +11,15 @@ a hosted hub. The example module name only shows how a deliver prefix is formed
 (`ckdel.<box id>.<module>`); it names no real module.
 These hub streams must not be provisioned on a machine's local server.
 
+The leaf grant allows consumer deletion on the computer's own hub inbox. On
+shared hub streams, the only `CONSUMER.DELETE` grants are for that computer's
+`rooms_<box id>` and `rooms_<box id>_repair` consumers on `HUB_ROOMS`, in its leaf
+and Agent Coordination (`prefrontal`) grants. These two consumers can be rebuilt
+after a backup restore. Wildcard consumer deletes would let one reader remove
+another's consumer. The hub refuses all other shared consumer deletions;
+ephemeral consumers expire after their `inactive_threshold`. These
+restrictions apply only to the hub.
+
 | Hub KV bucket | Backing stream | Records | History | Max message | Max bucket size |
 | --- | --- | --- | ---: | ---: | ---: |
 | `residence` | `KV_residence` | Agent residence | 1 | 16 KiB | 64 MiB |
@@ -22,18 +31,20 @@ These hub streams must not be provisioned on a machine's local server.
 | `fleet-records` | `KV_fleet-records` | Signed records keyed by `grant.<id>`, `revoke.<id>`, `deny.<id>`, `lift.<id>`, or `setting.<subject_key>` | 1 | 128 KiB | 256 MiB |
 | `fleet-record-results` | `KV_fleet-record-results` | Signed results keyed by `<id>.<computer>` | 1 | 8 KiB | 64 MiB |
 | `plexus-watches` | `KV_plexus-watches` | Service Connections watches and cursors, one record per watch | 1 | 64 KiB | 64 MiB |
+| `engram-deletions` | `KV_engram-deletions` | Deleted chats, each key written once | 1 | 1 KiB | 64 MiB |
 
 Each box ID in a vault or spending key is a canonical 32-character lowercase hexadecimal box ID.
 
 `HUB_ROOMS` is account-wide: `ck.fleet.room.<room_id>` keeps 100,000 messages
 per room, evicting that room's oldest message first, with no age limit and a
-256 KiB message-size cap. Its leaf read/consumer API permissions match HUB_IDLOG,
-with no purge or delete authority. `fleet` is not a canonical box id.
+256 KiB message-size cap. Apart from the two consumer deletions, its leaf read
+and consumer API permissions match `HUB_IDLOG`, with no stream purge or deletion
+authority. `fleet` is not a canonical box id.
 
 `HUB_MEMORY` is also account-wide. Its binding and leaf publish grant both use
 `ck.fleet.memory.*.*`, with positions for the memory kind and owner. It has no
 age or per-subject message limit, caps messages at 64 KiB, and refuses new
-publishes when it reaches 1 GiB. Its leaf read and consumer APIs match HUB_ROOMS.
+publishes when it reaches 1 GiB. Its leaf read and consumer APIs match `HUB_IDLOG`.
 
 `HUB_PLEXUS_EVENTS` is account-wide too, on `ck.fleet.plexus.events.>`. Its
 duplicate window is 86,400 seconds (24 hours): a repeat of the same
@@ -60,6 +71,10 @@ reads every computer's record by direct get or consumer.
 Service Connections (`plexus`) is the only module that can publish, consume and
 acknowledge `HUB_PLEXUS_EVENTS`, and read, watch and write any key in
 `plexus-watches`; machine leaves get the same subjects.
+Backup and Restore (`engram`) is the only module that can read and watch
+`engram-deletions`. It writes any `d.*` key and only its own box ID under `s.`;
+machine leaves get the same subjects. The bucket's `discard_new_per_subject`
+keeps the first message of a key for good.
 The fleet carrier can watch and direct-get both fleet buckets. It can write any
 grant, revoke, deny, lift, or setting key and only results ending in its own
 box ID. The fleet outbox can direct-get both buckets and write grant, lift and

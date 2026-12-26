@@ -18,6 +18,7 @@ Shared Rust crates for the [CortexKit](https://github.com/cortexkit) fleet: role
 | [cortexkit-bus-nats](crates/cortexkit-bus-nats/README.md) | NATS and JetStream backend for the bus traits. | [Published](https://crates.io/crates/cortexkit-bus-nats) |
 | [cortexkit-bus-trait](crates/cortexkit-bus-trait/README.md) | NATS-shaped message, register, stream, and work-queue interfaces. | [Published](https://crates.io/crates/cortexkit-bus-trait) |
 | [cortexkit-cache-core](crates/cortexkit-cache-core/README.md) | Prompt-cache stability state machine for freezing and replaying content. | Not published |
+| [cortexkit-causes](crates/cortexkit-causes/README.md) | Facts about what went wrong (`Cause`, `Causes`) and published `cortexkit.causes/v1` cause lists. | Not published |
 | [cortexkit-chatgpt-policy](crates/cortexkit-chatgpt-policy/README.md) | ChatGPT and Codex subscription account ids, refusal classification, and quota-header policy. | [Published](https://crates.io/crates/cortexkit-chatgpt-policy) |
 | [cortexkit-compaction-view](crates/cortexkit-compaction-view/README.md) | Shared Rust implementation of compaction rendering, provider-rule checks, reply cleaning, and tag numbering. | [Published](https://crates.io/crates/cortexkit-compaction-view) |
 | [cortexkit-compaction-view-wasm](crates/cortexkit-compaction-view-wasm/README.md) | WebAssembly adapter and JavaScript loader for the shared compaction view implementation. | [Published](https://crates.io/crates/cortexkit-compaction-view-wasm) |

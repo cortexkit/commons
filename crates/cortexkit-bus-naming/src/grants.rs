@@ -224,8 +224,9 @@ impl From<NamingError> for GrantError {
     }
 }
 
-/// Exact event subjects for headers-only live listeners that must not hold a
-/// durable for those events. List a subject only if the reader may see its full
+/// Exact event subjects for live listeners that must not hold a durable for those
+/// events, because they need each one only at the moment it is sent and look for
+/// themselves after a reconnect. List a subject only if the reader may see its full
 /// messages: a core NATS subscription grants access to the payload too.
 const CORE_EVENT_SUBSCRIPTIONS: &[(&str, &[&str])] = &[(
     "cerebellum",
@@ -233,6 +234,7 @@ const CORE_EVENT_SUBSCRIPTIONS: &[(&str, &[&str])] = &[(
         "event.broca.run.started.v1",
         "event.broca.run.paused.v1",
         "event.broca.run.ended.v1",
+        "event.cingulate.card_settled.v1.cerebellum",
     ],
 )];
 

@@ -2,6 +2,7 @@
 //! Conformance of a real runner is run by that runner, never here.
 
 mod account_route;
+mod adopt_import;
 mod adopt_open;
 mod cache_policy;
 mod compaction_change;
@@ -19,6 +20,7 @@ mod session_hold;
 mod tool_result_program_data_native;
 mod turn_end_stamp;
 mod turn_end_word;
+mod wait_for_account;
 
 const HEAD_SELECTION_CASES: &[&str] = &[
     "head_selection_absent_preserves_choice",
@@ -2197,6 +2199,7 @@ const OPTIONAL_GROUPS: &[Capability] = &[
     Capability::StructuredOutput,
     Capability::Adopt,
     Capability::AdoptOpen,
+    Capability::AdoptImport,
     Capability::RunToolCalls,
     Capability::RunUsage,
     Capability::SessionUsage,
@@ -2724,6 +2727,7 @@ async fn a_subject_declaring_nothing_is_skipped_or_inapplicable_and_never_passes
             || spec.name.starts_with("tool_media_refs_")
             || spec.name.starts_with("plan_notes_")
             || spec.name.starts_with("adopt_open_")
+            || spec.name.starts_with("adopt_import_")
             || spec.name.starts_with("sender_attribution_")
             || spec.name.starts_with("notices_")
             || spec.name.starts_with("cleared_ride_")
@@ -12314,7 +12318,90 @@ async fn display_reasoning_texts_count_max_bytes_and_whole_member_is_omitted() {
 fn routed_accounts_subject(defects: Defects) -> FakeSubject {
     let mut subject = FakeSubject::new(defects);
     subject.capabilities.insert(Capability::RoutedAccounts);
+    subject.fork_peer_errors = false;
     subject
+}
+
+fn spending_placement_subject(defects: Defects) -> FakeSubject {
+    let mut subject = routed_accounts_subject(defects);
+    subject.fork_peer_errors = true;
+    subject
+}
+
+#[tokio::test]
+async fn spending_placement_fresh_send_rejects_lost_cause_by_name() {
+    let name = "spending_placement_fresh_send";
+    let good = run_only(&spending_placement_subject(Defects::default()), name).await;
+    assert_eq!(
+        good.outcome(name),
+        Some(&CaseOutcome::Passed),
+        "{}",
+        good.render()
+    );
+    let broken = run_only(
+        &spending_placement_subject(Defects {
+            spending_placement_fresh_loses_cause: true,
+            ..Defects::default()
+        }),
+        name,
+    )
+    .await;
+    assert!(
+        matches!(broken.outcome(name), Some(CaseOutcome::Failed {reason})
+        if reason.contains("spending placement cause")),
+        "{}",
+        broken.render()
+    );
+}
+
+#[tokio::test]
+async fn spending_placement_resumed_run_rejects_waiting_by_name() {
+    let name = "spending_placement_resumed_run";
+    let good = run_only(&spending_placement_subject(Defects::default()), name).await;
+    assert_eq!(
+        good.outcome(name),
+        Some(&CaseOutcome::Passed),
+        "{}",
+        good.render()
+    );
+    let broken = run_only(
+        &spending_placement_subject(Defects {
+            spending_placement_resumed_waits: true,
+            ..Defects::default()
+        }),
+        name,
+    )
+    .await;
+    assert!(
+        matches!(broken.outcome(name), Some(CaseOutcome::Failed {reason})
+        if reason.contains("run kept waiting in paused")),
+        "{}",
+        broken.render()
+    );
+}
+
+#[tokio::test]
+async fn spending_placement_resumed_run_requires_the_actual_open_capability() {
+    let name = "spending_placement_resumed_run";
+    for (open, expected) in [
+        ("old_adapter", "request_on_route"),
+        ("unmarked", "account-final-on-resume/v1"),
+    ] {
+        let report = run_only(
+            &spending_placement_subject(Defects {
+                spending_placement_route_open: Some(open),
+                ..Defects::default()
+            }),
+            name,
+        )
+        .await;
+        assert!(
+            matches!(report.outcome(name), Some(CaseOutcome::Inapplicable {reason})
+            if reason.contains(expected)),
+            "{}",
+            report.render()
+        );
+    }
 }
 
 #[tokio::test]

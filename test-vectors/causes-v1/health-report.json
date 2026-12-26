@@ -1,0 +1,27 @@
+{
+  "status": "degraded",
+  "summary": "A saved key pair needs a choice and a five-hour limit is used up.",
+  "causes": [
+    {
+      "code": "two_keys_stored",
+      "group": "sign_in",
+      "module": "insula",
+      "values": {
+        "provider": {
+          "id": "prov-main"
+        }
+      }
+    },
+    {
+      "code": "five_hour_limit_reached",
+      "group": "limit",
+      "module": "insula",
+      "values": {
+        "provider": {
+          "id": "prov-main"
+        },
+        "reset_at": 1735689600000
+      }
+    }
+  ]
+}

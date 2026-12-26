@@ -152,7 +152,6 @@ pub const EVENT_CONSUMERS: &[EventConsumer] = &[
         filter_subjects: &[
             "event.thalamus-harness.turn_started.v1",
             "event.thalamus-harness.turn_ended.v1",
-            "event.cingulate.card_settled.v1.cerebellum",
         ],
     },
     EventConsumer {

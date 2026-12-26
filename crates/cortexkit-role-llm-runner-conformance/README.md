@@ -5,6 +5,18 @@
 > Breaking changes will happen between versions, including changes to its settings,
 > stored data and interfaces. Pin an exact version if you depend on it.
 
+The five `adopt_import_*` cases check that the owner's first plan takes effect
+without changing imported messages, that a named sender can start the first
+run, and that refusals, replay and drift work as specified. Enable
+`supports_adopt_import` and use
+`import_session_for_adopt` to import a few messages for the attested plain-scope
+owner through the real import path, before any send or adoption. Install a view
+if admission needs it, and supply a plan known to fail admission and its error
+code. Capture actual model requests so the kit can tell that adoption did not
+call the model. The sender case requires both `head_sender` and `delivery_order`.
+It uses a plan with an explicit `model`; if the adapter cannot capture the model
+selection at dispatch, only that rule is inapplicable.
+
 Version **0.17.78** pins runner **0.8.64**. Checked `session.head` replies
 reject `model.default_variant` alongside `model.variant`.
 
@@ -414,10 +426,118 @@ the runner whether a card is filed or the run pauses. Its default returns
 `false`, which makes the three spending-limit cases `Inapplicable`; `false`
 from an override does the same.
 
+## Waiting for an account (`wait_for_account`)
+
+Contract §9.35 lets an app add `wait_for_account: true` to `session.send` so
+the runner keeps a person's words when no account can take them and sends
+them by itself once an account can. Twelve cases check it; all twelve are not
+applicable (`Inapplicable`) when the runner does not declare `wait_for_account`
+(also `Capability::WaitForAccount`):
+
+- `wait_for_account_pending_awaits`: `session.send` answers `pending` with
+  `send_awaits` matching the armed cause from the first answer on, and keeps
+  answering that on status and repeat reads. Checked for every cause from
+  `AccountWaitCause`'s waiting variants that the adapter can arrange.
+- `wait_for_account_head_waiting_send`: with two `wait_for_account` sends
+  waiting, `session.head.waiting_send` names the oldest one's `send_id` and
+  carries the same `awaits` as its `send_awaits`; after the account frees and
+  both run, `waiting_send` is absent.
+- `wait_for_account_delivered_once`: the message makes no model request while
+  the account is limited, goes out exactly once by itself when the account
+  becomes free (no new `session.send` from the kit), and extra resends don't
+  start another run.
+- `wait_for_account_repeat_keeps_first_decision`: a repeat of an accepted
+  `send_id` without or with the member answers the first send's state, keeps
+  the stored member (and its `send_awaits` while pending) and never starts a
+  second run — never `send_id_reuse`. Checked in both directions, while
+  pending and after delivery.
+- `wait_for_account_repeat_after_refusal`: a send refused without the member
+  writes nothing, runs no model step and answers `unknown_send` on
+  `session.send_status` where declared; repeating the same `send_id` and body
+  with `wait_for_account: true` is accepted `pending` and later runs once.
+- `wait_for_account_order`: a later send without the member is accepted
+  `pending` behind the waiting send (not refused for the account), does not
+  overtake it, and when its turn comes is judged by its own member: a staged
+  pre-step refusal of its own run ends it `not_delivered` with `start_refused`
+  and the staged run error, never left `pending`.
+- `wait_for_account_absent_refuses`: with nothing waiting ahead, a send
+  without the member is refused with the refusal code the adapter reports for
+  that state and writes nothing.
+- `wait_for_account_final_refusals`: `model_unknown`, `provider_not_signed_in`
+  and `account_selection_final` refuse a send carrying `wait_for_account: true`
+  with that code and `ModelUnavailableDetail` where the code is
+  `model_unknown` or `provider_not_signed_in`, storing nothing and running no
+  model step. Where an adapter also supports arming a prior account wait and
+  switching it to a final cause, the waiting send ends `not_delivered` with
+  `start_refused` and a non-wait `provider_code` on its error run.
+- `wait_for_account_invalid_refused`: `wait_for_account` `false`, `null`,
+  strings, numbers, arrays and objects each refuse `invalid_params` naming
+  `wait_for_account`; `wait_for_account: true` with omitted or `null` `send_id`
+  refuses `invalid_params` naming `send_id`. Nothing is written or run. Needs
+  no account-wait hook.
+- `wait_for_account_retract`: with `retract` also declared, the waiting send's
+  `submission_id` is withdrawn by `session.retract` to `retracted`, leaves
+  `waiting_send` and answers `send_retracted` on re-send; it never goes out
+  after release. `Inapplicable` without `retract`.
+- `wait_for_account_expires_at_ms`: on a `delivery_order` `idle_start` list
+  (`expires_at_ms` is only legal beside a list, §9.7), a waiting send still
+  ends `expired` at its deadline, leaves `waiting_send` and never goes out
+  when the account later frees. `Inapplicable` without `delivery_order` and
+  `idle_start` declared, `Capability::RetentionClock`, a non-`None`
+  `delivery_clock_now_ms`, or `prepare_account_wait`.
+- `wait_for_account_session_hold`: with `session_hold` also declared, a
+  `wait_for_account` send is accepted `pending` on a held chat and stays
+  `pending` without a model request even after the account becomes free; after
+  `session.hold` lifts it goes out once. `waiting_send` is absent during the hold and
+  back afterwards with the same `since_ms`. `Inapplicable` without `session_hold`.
+
+Cases needing an account or final admission state call two optional hooks on
+`LlmRunnerSubject`:
+
+- `prepare_account_wait(session, cause)` takes an `AccountWaitCause`
+  (exported at the crate root, `Copy`): `AccountLimit { next_ms }`,
+  `AccountFree`, `ConcurrencyFull { next_ms }`, `RoutingHold { next_ms }`,
+  `SignInEnded` for causes that can wait, and `ModelUnknown`,
+  `ProviderNotSignedIn`, `RoutingFinal` for causes waiting cannot change.
+  Return `Ok(Some(code))` once the state applies to `session` now, including
+  to sends already waiting for an account on it, where `code` is the
+  `session.send` refusal code a send without `wait_for_account` gets when its
+  turn is due (`account_limit_exhausted`, `account_selection_refused` or
+  `concurrency_full` for waiting causes; `model_unknown`,
+  `provider_not_signed_in` or `account_selection_final` for the matching
+  final cause). Return `Ok(None)` if you cannot arrange `cause` or cannot
+  apply it to sends already waiting. The state holds until
+  `release_account_wait` or the next `prepare_account_wait` on that session
+  (drive `next_ms` through routing's reset time; the hook does not expire on
+  wall clock by itself). Default `Ok(None)`.
+- `release_account_wait(session)` lifts that state so an account can take the
+  next request now (send routing a change notification if the runner waits
+  for one to recheck). Return `Ok(true)` once lifted; the runner then moves on
+  by itself without another `session.send` from the kit. Default `Ok(false)`.
+
+Both hooks must drive the runner's real routing, account-selection or sign-in
+path and must not synthesize management replies. Any case needing one of these
+hooks is `Inapplicable` when it returns the default. `wait_for_account_order`
+also calls `hold_next_model_step` (`Inapplicable` on `NO_MODEL_HOLD`) and
+`stage_start_refusal` (checks FIFO order with a narrowing note if the adapter
+returns `None` or cannot hold a model step).
+
 ## New named cases
 
 | Case | What an incorrect runner must not do |
 |---|---|
+| `wait_for_account_pending_awaits` | Refuse a `wait_for_account: true` send over a supported account wait, omit or misname `send_awaits`, or show it only on later answers. |
+| `wait_for_account_head_waiting_send` | Omit `waiting_send`, name a newer send rather than the oldest, put different `awaits` from `send_awaits`, or keep it after the send ran. |
+| `wait_for_account_delivered_once` | Send while the account is still limited, fail to send by itself once free, or deliver or run it twice. |
+| `wait_for_account_repeat_keeps_first_decision` | Refuse a repeat of an accepted `send_id` as `send_id_reuse` because `wait_for_account` differs, drop the stored member on repeat, or start a second run. |
+| `wait_for_account_repeat_after_refusal` | Store a refused send, refuse its later repeat with `wait_for_account: true` because of that refusal, or deliver it more than once. |
+| `wait_for_account_order` | Refuse a plain send for the account while queued behind an account-waiting send, let it overtake, or keep it waiting past its own run's refusal. |
+| `wait_for_account_absent_refuses` | Accept or queue a due send without `wait_for_account` over an account limit, answer with another code, or write anything for it. |
+| `wait_for_account_final_refusals` | Accept or keep waiting on `model_unknown`, `provider_not_signed_in` or `account_selection_final` with the member, or end a turned-final wait without `start_refused` and its run error. |
+| `wait_for_account_invalid_refused` | Accept `wait_for_account` as `false`, `null` or another non-`true` value, accept `wait_for_account: true` without `send_id`, or misname the refused field. |
+| `wait_for_account_retract` | Refuse to withdraw a waiting `wait_for_account` send, leave it on `waiting_send`, resend it, or deliver it once the account frees. |
+| `wait_for_account_expires_at_ms` | Let `wait_for_account` override the sender's `expires_at_ms` so the send runs after its deadline or when the account later frees. |
+| `wait_for_account_session_hold` | Start a `wait_for_account` send's turn while `session_hold` is on, even after its account became free. |
 | `compaction_add_takes_effect_next_run` | Refuse addition of the adapter's valid compaction item, apply it before the next run, or fail to report its generation and manifest digest applied after that run. |
 | `compaction_remove_is_refused` | Accept removal, refuse with anything other than `invalid_params` at `plan.compaction_item`, or change the baseline or head on refusal. |
 | `compaction_switch_accept_or_refuse` | Refuse a valid item switch with anything other than `invalid_params` at `plan.compaction_item`, write on refusal, or fail to apply an accepted switch at the next run. Applied-view retention is not observable here. |

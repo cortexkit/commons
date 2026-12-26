@@ -13,6 +13,8 @@
 //! session the runner has never recorded, when the attested caller owns its
 //! plain scope. The runner applies the plan as at owner admission, without
 //! a run or message; baseline and empty transcript reads answer immediately.
+//! With [`crate::capabilities::ADOPT_IMPORT`], the owner can apply the first
+//! plan to an imported session without changing its messages or starting a run.
 //!
 //! The runner checks a request in this order, and the first failing check
 //! answers:
@@ -23,10 +25,10 @@
 //! 2. the `send_id`: an exact repeat replays the original reply, and the
 //!    same `send_id` with another plan is refused `send_id_reuse` naming
 //!    `plan` ([`AdoptRequest::reused_field`]);
-//! 3. the plan: when opening under `adopt_open`, apply the owner-admission
-//!    checks; otherwise its identity must equal the identity of the plan the runner
-//!    applied when the host started the session ([`check_drift`]), or the
-//!    request is refused `plan_drift`.
+//! 3. the plan: when opening under `adopt_open` or applying the first plan
+//!    under `adopt_import`, apply the owner-admission checks; otherwise its
+//!    identity must equal the identity of the applied plan ([`check_drift`]),
+//!    or the request is refused `plan_drift`.
 //!
 //! A refused request writes nothing, its `send_id` included.
 
