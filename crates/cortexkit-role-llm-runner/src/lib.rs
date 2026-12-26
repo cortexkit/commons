@@ -371,6 +371,11 @@ pub mod capabilities {
     /// and shown on its display row. A caller never sends the member to a
     /// runner without the group, whose strict decoding may refuse it.
     pub const CLIENT_MESSAGE_ID: &str = "client_message_id";
+    /// `on_spend_limit` on `session.send`: a send can ask its run to end at a
+    /// person's spending limit instead of pausing on a card (`send::OnSpendLimit`,
+    /// CONTRACT §9.33). Adds no op of its own beyond `session.send` and no
+    /// discovery metadata.
+    pub const ON_SPEND_LIMIT: &str = "on_spend_limit";
     /// Opaque session storage/backup/cost labels with listed backup classes.
     pub const SESSION_CLASS: &str = "session_class";
     /// Read the system text and tools exactly as the session's plan built them.
@@ -705,6 +710,7 @@ pub mod capabilities {
             &[ops::SESSION_HISTORY, ops::SESSION_SUBSCRIBE],
         ),
         (CLIENT_MESSAGE_ID, &[ops::SESSION_SEND]),
+        (ON_SPEND_LIMIT, &[ops::SESSION_SEND]),
         (SESSION_CLASS, &[ops::SESSION_SEND]),
         (SESSION_HOLD, &[ops::SESSION_HOLD]),
         (PLAN_VIEW, &[ops::SESSION_PLAN_VIEW]),

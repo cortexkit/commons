@@ -842,6 +842,10 @@ pub const FILES: &[(&str, &str)] = &[
         include_str!("../test-vectors/llm-runner-v1/spend-limit-pause.json"),
     ),
     (
+        "on-spend-limit.json",
+        include_str!("../test-vectors/llm-runner-v1/on-spend-limit.json"),
+    ),
+    (
         "persistent-reasoning.json",
         include_str!("../test-vectors/llm-runner-v1/persistent-reasoning.json"),
     ),
@@ -1330,6 +1334,119 @@ mod tests {
         assert_eq!(error.class, "permanent");
         assert_eq!(error.provider_code, provider_codes::REASONING_DEADLINE);
         assert!(provider_codes::CODES.contains(&provider_codes::REASONING_DEADLINE));
+    }
+
+    #[test]
+    fn on_spend_limit_samples_agree_across_surfaces() {
+        use crate::{
+            capabilities,
+            describe::{check_describe, DescribeProblem, RoleDescribe},
+            errors, ops,
+            run::{states as run_states, RunResult},
+            send::{
+                states as send_states, Delivery, OnSpendLimit, SendReply, SendRequest, SendState,
+                ON_SPEND_LIMIT_FIELD, REASON_SPEND_LIMIT_REACHED,
+            },
+        };
+        use cortexkit_role_budget::SpendLimitReached;
+        use serde_json::json;
+
+        let file = load("on-spend-limit.json");
+
+        // Describe declares the group alone, with no discovery metadata and
+        // no prerequisite groups, and check_describe requires session.send.
+        let describe_value = &file["describe"];
+        let checked = check_describe(describe_value).expect("describe with on_spend_limit passes");
+        assert!(checked.declares(capabilities::ON_SPEND_LIMIT));
+        assert_eq!(capabilities::ON_SPEND_LIMIT, "on_spend_limit");
+        assert_eq!(ON_SPEND_LIMIT_FIELD, capabilities::ON_SPEND_LIMIT);
+        assert_eq!(
+            capabilities::group_ops(capabilities::ON_SPEND_LIMIT),
+            Some(&[ops::SESSION_SEND][..])
+        );
+        assert_eq!(
+            checked,
+            serde_json::from_value::<RoleDescribe>(describe_value.clone()).unwrap()
+        );
+        let mut missing_send = describe_value.clone();
+        missing_send["majors"][0]["ops"] = json!([ops::ROLE_DESCRIBE, ops::SESSION_BASELINE]);
+        assert_eq!(
+            check_describe(&missing_send),
+            Err(vec![DescribeProblem::GroupIncomplete {
+                capability: capabilities::ON_SPEND_LIMIT,
+                op: ops::SESSION_SEND,
+            }])
+        );
+
+        // A send carrying "refuse", built and decoded, omits nothing else.
+        let send_value = &file["send"];
+        let request: SendRequest = round_trip("send with refuse", send_value);
+        assert_eq!(request.on_spend_limit, Some(OnSpendLimit::Refuse));
+        assert_eq!(request.on_spend_limit(), OnSpendLimit::Refuse);
+        assert!(!request.runner_params.contains_key(ON_SPEND_LIMIT_FIELD));
+        assert_eq!(
+            SendRequest::new(request.prompt_text(), &request.send_id)
+                .with_delivery(Delivery::Queue)
+                .with_on_spend_limit(OnSpendLimit::Refuse),
+            request
+        );
+        let absent: SendRequest =
+            serde_json::from_value(json!({"prompt":"p","send_id":"s"})).unwrap();
+        assert_eq!(
+            serde_json::to_value(&absent).unwrap(),
+            json!({"prompt":"p","send_id":"s"})
+        );
+
+        // The refusal carries budget/v1's SpendLimitReached detail unchanged.
+        let refusal = &file["refusal"];
+        assert_eq!(refusal["code"], errors::SPEND_LIMIT_REACHED);
+        assert!(errors::CODES.contains(&errors::SPEND_LIMIT_REACHED));
+        assert!(
+            errors::provider_codes::CODES.contains(&errors::provider_codes::SPEND_LIMIT_REACHED)
+        );
+        assert!(!errors::is_retryable(errors::SPEND_LIMIT_REACHED));
+        assert!(!errors::is_account_wait(errors::SPEND_LIMIT_REACHED));
+        assert!(!errors::is_wait(errors::SPEND_LIMIT_REACHED));
+        let limit_detail: SpendLimitReached =
+            round_trip("spend_limit_reached detail", &refusal["detail"]);
+
+        // The session.send_status not_delivered answer and the run's error end
+        // agree on the code and detail, with no delivery receipt and no cause.
+        let send_status: SendReply = round_trip("send_status not_delivered", &file["send_status"]);
+        assert_eq!(send_status.send_state(), SendState::NotDelivered);
+        assert_eq!(
+            send_status.reason.as_deref(),
+            Some(REASON_SPEND_LIMIT_REACHED)
+        );
+        assert_eq!(REASON_SPEND_LIMIT_REACHED, errors::SPEND_LIMIT_REACHED);
+        assert!(send_status.delivered.is_none());
+        assert_eq!(
+            SendReply::new(send_states::NOT_DELIVERED)
+                .with_run_id(send_status.run_id.as_deref().unwrap())
+                .with_reason(REASON_SPEND_LIMIT_REACHED),
+            send_status
+        );
+
+        let result: RunResult = round_trip("run.result error", &file["run_result"]);
+        assert_eq!(result.state, run_states::ERROR);
+        assert_eq!(result.run_id, send_status.run_id.clone().unwrap());
+        assert!(result.spend_limit.is_none());
+        assert!(result.detail.is_none());
+        let error = result
+            .error
+            .as_ref()
+            .expect("run ended error with a RunError");
+        assert_eq!(
+            error.provider_code,
+            errors::provider_codes::SPEND_LIMIT_REACHED
+        );
+        assert_eq!(error.cause, None);
+        let run_detail: SpendLimitReached = round_trip(
+            "run error detail",
+            error.detail.as_ref().expect("run error carries detail"),
+        );
+        assert_eq!(run_detail, limit_detail);
+        assert_eq!(run_detail.limit.id.as_deref(), Some("example-project"));
     }
 
     #[test]

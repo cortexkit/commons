@@ -1,0 +1,64 @@
+{
+  "describe": {
+    "majors": [
+      {
+        "version": "llm-runner/v1",
+        "ops": [
+          "role.describe",
+          "session.baseline",
+          "session.send"
+        ],
+        "stability": "alpha"
+      }
+    ],
+    "implementation_version": "0.10.82",
+    "capabilities": [
+      "on_spend_limit"
+    ],
+    "session_capabilities_from": "baseline"
+  },
+  "send": {
+    "prompt": "Summarize the overnight jobs.",
+    "send_id": "send-summary-1",
+    "delivery": "queue",
+    "on_spend_limit": "refuse"
+  },
+  "refusal": {
+    "code": "spend_limit_reached",
+    "message": "A person's spending limit was reached before the run started.",
+    "detail": {
+      "limit": {
+        "scope": "project",
+        "id": "example-project",
+        "period": "day",
+        "limit_nanos": 200000000,
+        "spent_nanos": 200000000,
+        "resets_at_ms": 1900000300000
+      }
+    }
+  },
+  "send_status": {
+    "state": "not_delivered",
+    "run_id": "run-summary-1",
+    "reason": "spend_limit_reached"
+  },
+  "run_result": {
+    "run_id": "run-summary-1",
+    "state": "error",
+    "error": {
+      "class": "permanent",
+      "message": "A person's spending limit was reached before the run started.",
+      "provider_code": "spend_limit_reached",
+      "detail": {
+        "limit": {
+          "scope": "project",
+          "id": "example-project",
+          "period": "day",
+          "limit_nanos": 200000000,
+          "spent_nanos": 200000000,
+          "resets_at_ms": 1900000300000
+        }
+      }
+    }
+  }
+}

@@ -31,6 +31,16 @@ checks each constant against its wire name before round-tripping the samples.
 (CONTRACT §14.8): a refused send, a queued send that never ran, and runs that
 stopped after one step, each on every surface that reports it.
 
+`on-spend-limit.json` samples the `on_spend_limit` group (CONTRACT §9.33):
+`role.describe` declaring `on_spend_limit` (with no discovery metadata), a
+`session.send` carrying `on_spend_limit: "refuse"`, the `spend_limit_reached`
+refusal carrying `budget/v1`'s `{limit}` detail, a `session.send_status` answer
+`not_delivered` with reason `spend_limit_reached`, and the matching `run.result`
+that ended `error` with `provider_code: "spend_limit_reached"`, the same `detail`
+and no `cause`. `src/send.rs` and `src/errors.rs` tests decode and round-trip
+the samples and check them against the typed builders and constants; `errors.json`
+also lists `spend_limit_reached` as not retryable and not an account wait.
+
 `send-status.json` also samples `host_unavailable` beside `host_refused`,
 paired with the `run-result.json` sample carrying cause `host_unreachable`
 and provider code `provider_error`. The conformance kit decodes and

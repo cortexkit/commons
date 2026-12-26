@@ -213,6 +213,15 @@ pub const NO_PLAN: &str = "no_plan";
 /// Retryable by the caller only: a blocked request never leaves the computer.
 pub const CATALOG_WITHDRAWN: &str = "catalog_withdrawn";
 
+/// A person's spending limit was reached and a send with
+/// `on_spend_limit: "refuse"` ended instead of waiting (§9.33). Used both as
+/// a `session.send` refusal code and as a run error's `provider_code`. Its
+/// `detail` is `budget/v1`'s `{limit, card_id?}` (`cortexkit_role_budget::SpendLimitReached`).
+/// Never retryable (`is_retryable` is false) and never an account wait
+/// (`is_account_wait` and `is_wait` are false); the words may go again later
+/// only as a new send.
+pub const SPEND_LIMIT_REACHED: &str = "spend_limit_reached";
+
 /// Detail of a `catalog_withdrawn` refusal (§14.8).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[non_exhaustive]
@@ -883,6 +892,7 @@ pub const CODES: &[&str] = &[
     REPLY_TOO_LARGE,
     NO_PLAN,
     CATALOG_WITHDRAWN,
+    SPEND_LIMIT_REACHED,
     PROVIDER_NOT_SIGNED_IN,
     MODEL_UNKNOWN,
     TOO_LARGE,
@@ -1020,6 +1030,22 @@ pub fn expected_party(error: &crate::run::RunError) -> crate::awaits::AwaitParty
 }
 
 #[cfg(test)]
+#[test]
+fn spend_limit_reached_is_terminal_for_the_send_and_names_one_code() {
+    assert_eq!(SPEND_LIMIT_REACHED, "spend_limit_reached");
+    assert_eq!(
+        SPEND_LIMIT_REACHED,
+        cortexkit_role_budget::SPEND_LIMIT_REACHED
+    );
+    assert_eq!(provider_codes::SPEND_LIMIT_REACHED, SPEND_LIMIT_REACHED);
+    assert_eq!(crate::send::REASON_SPEND_LIMIT_REACHED, SPEND_LIMIT_REACHED);
+    assert!(CODES.contains(&SPEND_LIMIT_REACHED));
+    assert!(provider_codes::CODES.contains(&SPEND_LIMIT_REACHED));
+    assert!(!is_retryable(SPEND_LIMIT_REACHED));
+    assert!(!is_account_wait(SPEND_LIMIT_REACHED));
+    assert!(!is_wait(SPEND_LIMIT_REACHED));
+}
+
 #[test]
 fn provider_error_has_default_party() {
     let error = crate::run::RunError::new(
@@ -1194,6 +1220,10 @@ pub mod provider_codes {
     pub const CONCURRENCY_FULL: &str = super::CONCURRENCY_FULL;
     /// The model list was withdrawn before the run's next request (§14.8).
     pub const CATALOG_WITHDRAWN: &str = super::CATALOG_WITHDRAWN;
+    /// A person's spending limit stopped the run, which asked not to wait
+    /// (`on_spend_limit: "refuse"`, §9.33). `detail` carries the `budget/v1`
+    /// limit and `cause` is absent. Final for this send; not an account wait.
+    pub const SPEND_LIMIT_REACHED: &str = super::SPEND_LIMIT_REACHED;
     /// The run never started, because it got no credential from a reloading
     /// credential vault within five minutes (§9). Retryable as a new send.
     pub const CREDENTIAL_VAULT_UNAVAILABLE: &str =
@@ -1273,6 +1303,7 @@ pub mod provider_codes {
         ACCOUNT_SELECTION_FINAL,
         CONCURRENCY_FULL,
         CATALOG_WITHDRAWN,
+        SPEND_LIMIT_REACHED,
         CREDENTIAL_VAULT_UNAVAILABLE,
         SCOPE_ENDED,
         PROVIDER_NOT_SIGNED_IN,
