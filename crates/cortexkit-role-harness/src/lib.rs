@@ -437,7 +437,10 @@ impl<'h, H: Harness> CrashDriver<'h, H> {
     /// Kill at `point` through the implementation, after checking the point is
     /// declared, that this run has not cut it before, and that the handle's
     /// root has not been killed before. The kill is recorded even when its
-    /// report breaks the declaration, because it happened either way.
+    /// report breaks the declaration, because it happened either way. An error
+    /// of the implementation itself means that no kill is known to have
+    /// happened: the root can't be restarted, and the point can be cut again on
+    /// a fresh root.
     pub async fn kill_at(
         &mut self,
         handle: DriverHandle<H>,
@@ -454,9 +457,9 @@ impl<'h, H: Harness> CrashDriver<'h, H> {
             return Err(DriverError::PointAlreadyKilled(point.clone()));
         }
         let allowed = declaration.mechanisms.clone();
-        self.killed_roots.insert(handle.root.clone());
-        self.killed_points.insert(point.clone());
         let report = self.harness.kill_at(handle.inner, point, trigger).await?;
+        self.killed_roots.insert(handle.root);
+        self.killed_points.insert(point.clone());
         self.ledger.record(report.clone());
         if &report.point != point {
             return Err(DriverError::ReportedWrongPoint {
@@ -492,7 +495,8 @@ mod tests {
     use super::*;
 
     /// A harness with no module behind it: it reports whatever mechanism it
-    /// was built with, so the driver's checks can be exercised directly.
+    /// was built with, so the driver's checks can be exercised directly. Without
+    /// a report left, the trigger ends before the module reaches the point.
     struct Scripted {
         reports: Mutex<Vec<KillReport>>,
         declared: Vec<PointDeclaration>,
@@ -538,7 +542,11 @@ mod tests {
             trigger: Trigger<'_>,
         ) -> Result<KillReport, HarnessError> {
             trigger.await;
-            Ok(self.reports.lock().unwrap().remove(0))
+            let mut reports = self.reports.lock().unwrap();
+            if reports.is_empty() {
+                return Err(HarnessError::new("the trigger ended before the point"));
+            }
+            Ok(reports.remove(0))
         }
 
         async fn restart(&self, _: &Path) -> Result<(), HarnessError> {
@@ -646,6 +654,32 @@ mod tests {
         assert!(ran.load(std::sync::atomic::Ordering::SeqCst));
         assert_eq!(kill, report("A", KillMechanism::ProcessSignal));
         assert_eq!(driver.ledger().verdict(), RealKillVerdict::RealKillPresent);
+    }
+
+    #[tokio::test]
+    async fn a_kill_that_never_happened_counts_for_neither_its_root_nor_its_point() {
+        let harness = Scripted::new(&[("A", &[KillMechanism::ProcessSignal])], vec![]);
+        let mut driver = CrashDriver::new(&harness);
+        let point = KillPoint::new("A");
+        let root = Path::new("/r1");
+        let handle = driver.spawn(root).await.unwrap();
+        assert!(matches!(
+            driver.kill_at(handle, &point, noop()).await,
+            Err(DriverError::Harness(_))
+        ));
+        assert_eq!(
+            driver.restart(root).await.err(),
+            Some(DriverError::RootNotKilled(root.to_owned()))
+        );
+
+        let kill = report("A", KillMechanism::ProcessSignal);
+        harness.reports.lock().unwrap().push(kill.clone());
+        let fresh = driver.spawn(Path::new("/r2")).await.unwrap();
+        assert_eq!(
+            driver.kill_at(fresh, &point, noop()).await,
+            Ok(kill.clone())
+        );
+        assert_eq!(driver.ledger().kills(), [kill]);
     }
 
     #[tokio::test]
