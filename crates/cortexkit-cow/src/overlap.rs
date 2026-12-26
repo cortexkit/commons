@@ -47,6 +47,25 @@ pub fn separate_destination(lower: &Path, merged: &Path) -> IsoResult<PathBuf> {
     Ok(absolute)
 }
 
+/// Whether both paths name the same entry of the same directory. A link counts
+/// as itself, not as the directory it leads to.
+pub fn same_place(a: &Path, b: &Path) -> io::Result<bool> {
+    // Settles most cases without touching the disk, which may be one that no
+    // longer answers.
+    let name = |path: &Path| Some(path.file_name()?.to_string_lossy().to_lowercase());
+    if name(a) != name(b) {
+        return Ok(false);
+    }
+    let (a, b) = (resolve(a)?.place, resolve(b)?.place);
+    let is_link = |path: &Path| fs::symlink_metadata(path).is_ok_and(|meta| meta.is_symlink());
+    Ok(a == b || (!is_link(&a) && !is_link(&b) && same_directory(&a, &b)?))
+}
+
+/// Whether clearing `merged` would delete the existing directory `inner`.
+pub fn holds(merged: &Path, inner: &Path) -> io::Result<bool> {
+    contains(&resolve(merged)?.place, &fs::canonicalize(inner)?)
+}
+
 struct Destination {
     /// The directory entry itself, with links resolved in its parents only.
     place: PathBuf,

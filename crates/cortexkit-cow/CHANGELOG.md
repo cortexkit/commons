@@ -15,6 +15,9 @@
   refused, also in another process. Two at once could delete the workspace that
   the first had just returned. A file `.<name>.cortexkit-cow-start` lies beside
   the destination for as long as the call takes.
+- `Rcopy` can start again where a killed process has left a checkout behind. Git
+  still listed the old one and refused the new one. A locked checkout stays, and
+  so does the folder with the source's own repository: `start` refuses both.
 - `Rcopy` takes the local changes of a Git source over whatever diff viewer,
   text conversion or patch format the person has configured. With a viewer that
   prints nothing, the workspace silently had the committed contents.

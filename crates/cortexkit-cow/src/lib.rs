@@ -259,6 +259,11 @@ pub trait IsolationBackend: Send + Sync {
     /// this process and in others. A lock file beside `merged` sees to that; it
     /// is gone when `start` returns, and one that a killed process has left
     /// behind doesn't count. `ProjFS`, which clears nothing, keeps no such file.
+    ///
+    /// [`Rcopy`](BackendKind::Rcopy) with a Git source also takes the record of
+    /// an earlier checkout at `merged` off Git's list. It refuses if that
+    /// checkout is locked (`git worktree lock`), or if `merged` holds the
+    /// repository of the source.
     fn start(&self, lower: &Path, merged: &Path) -> IsoResult<()>;
 
     fn stop(&self, merged: &Path) -> IsoResult<()>;

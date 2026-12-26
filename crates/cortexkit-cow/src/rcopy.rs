@@ -40,8 +40,12 @@ impl IsolationBackend for RcopyBackend {
         let lower = canonical_existing_dir(lower)?;
         let merged = crate::overlap::separate_destination(&lower, merged)?;
         let _reservation = Reservation::take(&merged)?;
+        let from_git = is_git_worktree(&lower);
+        if from_git {
+            forget_previous_checkout(&lower, &merged)?;
+        }
         prepare_destination(&merged)?;
-        let created = if is_git_worktree(&lower) {
+        let created = if from_git {
             // `worktree add --detach HEAD` lands on a clean checkout. omp
             // (and friends) expect `merged` to mirror `lower`'s **live**
             // working tree, so seed the index + working tree + untracked
@@ -52,7 +56,7 @@ impl IsolationBackend for RcopyBackend {
         } else {
             recursive_copy(&lower, &merged)
         };
-        created.map_err(|failure| discard_unfinished(&merged, failure))
+        created.map_err(|failure| discard_unfinished(&lower, &merged, failure))
     }
 
     fn stop(&self, merged: &Path) -> IsoResult<()> {
@@ -60,7 +64,7 @@ impl IsolationBackend for RcopyBackend {
         // use git to remove it (so the parent repo's worktree list stays
         // consistent). Otherwise just rm -rf.
         if is_git_worktree(merged) {
-            let _ = git_worktree_remove(merged);
+            let _ = git_worktree_remove(merged, merged, FORCE);
         }
         remove_tree(merged)
     }
@@ -81,9 +85,9 @@ fn remove_tree(merged: &Path) -> IsoResult<()> {
 /// has no reason to call `stop`, and Git would keep listing the checkout.
 /// `prepare_destination` has cleared the place, and the reservation keeps other
 /// starts away from it, so nothing older and nobody else's workspace is lost.
-fn discard_unfinished(merged: &Path, failure: IsoError) -> IsoError {
+fn discard_unfinished(lower: &Path, merged: &Path, failure: IsoError) -> IsoError {
     let unlisted = if is_git_worktree(merged) {
-        git_worktree_remove(merged)
+        git_worktree_remove(lower, merged, FORCE)
     } else {
         Ok(())
     };
@@ -144,6 +148,84 @@ fn is_git_worktree(path: &Path) -> bool {
     std::fs::symlink_metadata(path.join(".git")).is_ok()
 }
 
+/// Take an earlier checkout at `merged` off the source repository's list, with
+/// its files. A process that ends without calling `stop` leaves the entry behind,
+/// and Git adds no checkout where it still lists one. Only this entry goes:
+/// others whose files are missing can belong to a disk that isn't connected.
+fn forget_previous_checkout(lower: &Path, merged: &Path) -> IsoResult<()> {
+    let refused = |reason: &str| {
+        IsoError::other(format!(
+            "refusing to create a workspace at {}: {reason}",
+            merged.display()
+        ))
+    };
+    let repository = git_capture(lower, &["rev-parse", "--git-common-dir"])?;
+    let repository = lower.join(path_from_git(&repository));
+    let holds_repository = crate::overlap::holds(merged, &repository)
+        .map_err(|err| refused(&format!("compare with {}: {err}", repository.display())))?;
+    if holds_repository {
+        return Err(refused("it holds the Git repository of its source"));
+    }
+    let Some((record, checkout)) = find_checkout_record(&repository, merged)? else {
+        return Ok(());
+    };
+    // Git itself locks a checkout with this reason while it creates it, and
+    // leaves the lock behind if it is killed. The reservation rules out that a
+    // start is still at work there.
+    match std::fs::read(record.join("locked")) {
+        Ok(reason) if reason.trim_ascii_end() == b"initializing" => {}
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+        _ => return Err(refused("Git lists a locked worktree there")),
+    }
+    // Git takes a checkout off its list if the whole folder is missing, but not
+    // if only the `.git` in it is, or if that belongs to another repository.
+    remove_tree(merged)?;
+    git_worktree_remove(lower, &checkout, EVEN_IF_LOCKED)
+}
+
+/// The folder in which `repository` keeps its notes about a checkout at `merged`,
+/// and the checkout's path as noted there.
+///
+/// Read from the files that gitrepository-layout(5) describes, because
+/// `git worktree list` doesn't say before Git 2.31 whether a checkout is locked.
+fn find_checkout_record(repository: &Path, merged: &Path) -> IsoResult<Option<(PathBuf, PathBuf)>> {
+    let records = repository.join("worktrees");
+    let unreadable =
+        |err: std::io::Error| IsoError::other(format!("read_dir {}: {err}", records.display()));
+    let entries = match std::fs::read_dir(&records) {
+        Ok(entries) => entries,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(err) => return Err(unreadable(err)),
+    };
+    for entry in entries {
+        let record = entry.map_err(unreadable)?.path();
+        let Ok(link) = std::fs::read(record.join("gitdir")) else {
+            continue;
+        };
+        // Names the checkout's `.git`, in newer versions of Git perhaps relative
+        // to the record.
+        let mut checkout = record.join(path_from_git(&link));
+        checkout.pop();
+        // A path that can't be examined is somebody else's.
+        if crate::overlap::same_place(&checkout, merged).unwrap_or(false) {
+            return Ok(Some((record, checkout)));
+        }
+    }
+    Ok(None)
+}
+
+/// A path that Git has written on a line of its own.
+fn path_from_git(line: &[u8]) -> PathBuf {
+    let line = line.strip_suffix(b"\n").unwrap_or(line);
+    #[cfg(unix)]
+    {
+        use std::os::unix::ffi::OsStrExt;
+        PathBuf::from(std::ffi::OsStr::from_bytes(line))
+    }
+    #[cfg(not(unix))]
+    PathBuf::from(String::from_utf8_lossy(line).as_ref())
+}
+
 fn git_worktree_add(lower: &Path, merged: &Path) -> IsoResult<()> {
     let spawn_error = |err: std::io::Error| {
         if err.kind() == std::io::ErrorKind::NotFound {
@@ -175,13 +257,20 @@ fn git_worktree_add(lower: &Path, merged: &Path) -> IsoResult<()> {
     )))
 }
 
-fn git_worktree_remove(merged: &Path) -> IsoResult<()> {
+/// Remove a checkout in spite of changes in it.
+const FORCE: &str = "--force";
+/// The option given twice also overrides a lock.
+const EVEN_IF_LOCKED: &str = "-ff";
+
+/// Take the checkout at `merged` off Git's list and remove its files if there
+/// are any. `repository` is any checkout that shares the list.
+fn git_worktree_remove(repository: &Path, merged: &Path, force: &str) -> IsoResult<()> {
     let mut command =
         crate::spawn::command("git").map_err(|err| IsoError::other(format!("spawn git: {err}")))?;
     command
         .arg("-C")
-        .arg(merged)
-        .args(["worktree", "remove", "--force"])
+        .arg(repository)
+        .args(["worktree", "remove", force])
         .arg(merged)
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::piped())
