@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- This crate no longer depends on `serde`; only its tests use it.
+
 ## 0.2.1
 
 - Ship `licenses/components.json` with the license texts. It names the code and
