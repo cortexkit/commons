@@ -4,10 +4,12 @@ use crate::{
     cases::{Case, Session},
     drive::{call, decode, expect_ok, head, wait_run_end},
     route::RunnerRoute,
-    subject::LlmRunnerSubject,
+    subject::{Capability, LlmRunnerSubject},
 };
 use cortexkit_role_harness::RouteStamp;
-use cortexkit_role_llm_runner::{describe::RoleDescribe, ops, send::SendReply};
+use cortexkit_role_llm_runner::{
+    delivery_order::PlanSender, describe::RoleDescribe, ops, send::SendReply,
+};
 use serde_json::{json, Map, Value};
 type Check = Result<(), String>;
 
@@ -19,6 +21,43 @@ pub(crate) fn stamp_module<'a>(case: &str, stamp: &'a RouteStamp) -> Result<&'a 
             stamp.principal
         )
     })
+}
+
+/// Open `session` with an ordinary send whose plan names `carrier` as a sender, and
+/// answer the carrier's route into it.
+pub(crate) async fn open_with_carrier<S>(
+    case: &Case<'_, S>,
+    session: &mut Session<S::Route>,
+    name: &str,
+    carrier: &RouteStamp,
+) -> Result<S::Route, String>
+where
+    S: LlmRunnerSubject,
+    S::Route: RunnerRoute,
+{
+    let send_id = case.mint.next("opening-send");
+    let mut params = case.params(session, "opening", &send_id, None);
+    if case.declared.contains(&Capability::DeliveryOrder) {
+        let members = Map::from_iter([(
+            "senders".into(),
+            json!([PlanSender::new(stamp_module(name, carrier)?).with_idle_start()]),
+        )]);
+        params.as_object_mut().unwrap().extend(
+            case.subject
+                .send_fields_with_plan(&session.name, true, &members)
+                .ok_or("delivery_order needs plan fields for the carrier")?,
+        );
+    }
+    let reply: SendReply = decode(
+        name,
+        expect_ok(name, call(&session.route, ops::SESSION_SEND, params).await?)?,
+    )?;
+    wait_run_end(case.subject, &session.route, case.declared, None, &reply).await?;
+    session.first = Some((send_id, "opening".into()));
+    case.subject
+        .session_route(case.handle.inner(), &session.name, carrier)
+        .await
+        .map_err(|e| e.to_string())
 }
 
 /// Applicability follows the plan the kit sends, not numbers reported by the runner.
