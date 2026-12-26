@@ -33,7 +33,6 @@ glm = []
 gemma = []
 
 [dependencies]
-serde = { version = "1", features = ["derive"] }
 # Upstream uses `xutf`, which needs nightly Rust; `src/utok/ucd.rs` gives
 # the same lookups over these, pinned to Unicode 16.0.0 like upstream.
 unicode-normalization = "=0.1.24"
