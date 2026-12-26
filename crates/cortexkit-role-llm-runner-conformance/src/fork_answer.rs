@@ -386,6 +386,7 @@ pub(crate) async fn run<S: LlmRunnerSubject<Route: RunnerRoute>>(
             if first["finish"] != "model_error" || first["answer"] != "" {
                 return Err("model failure was not a stored empty model_error answer".into());
             }
+            says_why(&first)?;
             replay(
                 &session.route,
                 &fork,
@@ -414,6 +415,24 @@ pub(crate) async fn run<S: LlmRunnerSubject<Route: RunnerRoute>>(
         other => return Err(format!("unknown fork case {other}")),
     }
     Ok(Ending::Passed)
+}
+
+/// `fork_answer.error`: a runner that says why the model failed names a code, and gives
+/// the detail as an object. The case's replay holds that the same answer comes again.
+fn says_why(answer: &Value) -> Check<()> {
+    let Some(error) = answer.get("error") else {
+        return Ok(());
+    };
+    if !error["code"].as_str().is_some_and(|code| !code.is_empty()) {
+        return Err("a failed answer's error has no code".into());
+    }
+    if error
+        .get("detail")
+        .is_some_and(|detail| !detail.is_object())
+    {
+        return Err("the detail of a failed answer's error is not an object".into());
+    }
+    Ok(())
 }
 
 /// What a model writes that copied the part numbers of its base: a number in front, one

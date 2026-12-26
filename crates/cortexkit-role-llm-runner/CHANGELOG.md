@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.10.87
+
+- `session.fork_ask` can say why a side question failed: `error: {code, detail?}` beside
+  `finish: "model_error"` (`ForkAskError`, `ForkAskReply::failed`). **For runners:** send it where the
+  cause has a code in §12, for example a spending limit that was reached between two model calls.
+  **For callers:** read it with `ForkAskReply::why`. Absent means what it meant before.
+
 ## 0.10.86
 
 - Adds an optional `cause` to account-selection detail and run errors.
