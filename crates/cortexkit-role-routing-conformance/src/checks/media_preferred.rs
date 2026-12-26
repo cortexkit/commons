@@ -274,6 +274,20 @@ impl<S: RoutingSubject> Suite<'_, S> {
                     self.media_slot(online_and_local(), Some(preferred)).await?;
                     expect(route, &params, model, why).await?;
                 }
+                if describe
+                    .requirement_fields
+                    .iter()
+                    .any(|field| field == "bias")
+                {
+                    // Only a module that knows the list sends it, so also a list that can't
+                    // be read says that the module takes the words for its local engines.
+                    params["requirements"] = json!({"bias":true});
+                    params["pin"] = json!(key("local-a"));
+                    for preferred in [Value::Null, json!("local-a"), json!([7])] {
+                        self.media_slot(online_and_local(), Some(preferred)).await?;
+                        expect(route, &params, "local-a", "bias beside a malformed list").await?;
+                    }
+                }
             }
             "select_media_preferred_removed_engine" => {
                 self.media_grades(&[("model-c", 400)]).await?;

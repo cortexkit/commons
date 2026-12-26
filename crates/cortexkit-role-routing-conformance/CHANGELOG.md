@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.12.18
+
+- `select_media_preferred_malformed` also checks that a `preferred` member which can't be read,
+  `null` included, counts as present: a pinned local engine of that module takes a request with
+  bias. Only a module that knows the rule sends the member. **For routers:** ask
+  `EngineDeclarations::takes_words_locally`, which says so already. **For adapters:** hand a
+  malformed `preferred` to the router as it is. The rest of 0.12.17 is unchanged.
+
 ## 0.12.17
 
 - Requires `cortexkit-role-routing` 0.10.13. `select_media_local_bias_named` and

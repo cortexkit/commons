@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.3.7
+
+- No code change. **For the media provider:** `Describe::with_preferred(vec![])` writes
+  `"preferred": []`, and without the call the member is absent. A router from
+  `cortexkit-role-routing` 0.10.13 on sends `bias` to your local engine without `bias_limit` only
+  where your declaration has the member, unless the engine is listed. A test now holds that an
+  empty list is written.
+- New sample `preferred_empty_list` in `describe.json`. The same row stays under its published name
+  `preferred_empty_means_absent`, which is wrong: the two say different things.
+
 ## 0.3.6
 
 - `incomplete` on a job's usage record goes only to a usage reader that declares the new capability

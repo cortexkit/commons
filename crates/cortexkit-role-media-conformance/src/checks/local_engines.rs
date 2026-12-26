@@ -13,13 +13,15 @@ use serde_json::json;
 
 pub(super) const PREFERRED: &str = "describe_preferred_matches_declaration";
 pub(super) const BIAS: &str = "bias_local_without_limit";
+pub(super) const BIAS_SAYS_SO: &str = "bias_local_sends_preferred";
+pub(super) const CASES: [&str; 3] = [PREFERRED, BIAS, BIAS_SAYS_SO];
 
 /// A reason in the answer means that the provider has nothing to check here.
 pub(super) async fn run<S: MediaSubject>(s: &S, name: &str) -> Result<Option<String>, String> {
     if name == PREFERRED {
         preferred(s).await
     } else {
-        bias(s).await
+        bias(s, name).await
     }
 }
 
@@ -68,7 +70,7 @@ async fn preferred<S: MediaSubject>(s: &S) -> Result<Option<String>, String> {
     Ok(None)
 }
 
-async fn bias<S: MediaSubject>(s: &S) -> Result<Option<String>, String> {
+async fn bias<S: MediaSubject>(s: &S, name: &str) -> Result<Option<String>, String> {
     let declared = describe(s).await?;
     let unlimited = |engine: &&Engine| {
         engine.kind == Kind::Transcribe && engine.local && engine.bias_limit.is_none()
@@ -77,6 +79,21 @@ async fn bias<S: MediaSubject>(s: &S) -> Result<Option<String>, String> {
         return Ok(Some(
             "describe declares no local transcribe engine without bias_limit".into(),
         ));
+    };
+    let member_declared = if name == BIAS_SAYS_SO {
+        match s.declares_preferred().await {
+            Ok(declared) => declared,
+            Err(error)
+                if error.message == SubjectError::unsupported("declares_preferred").message =>
+            {
+                return Ok(Some(format!(
+                    "the adapter can't tell whether the declaration has `preferred`: {error}"
+                )));
+            }
+            Err(error) => return Err(err(error)),
+        }
+    } else {
+        false
     };
     let bias = json!({
         "terms":[{"text":"one","weight":1.0},{"text":"two","weight":0.5}],
@@ -96,6 +113,19 @@ async fn bias<S: MediaSubject>(s: &S) -> Result<Option<String>, String> {
     req["input"]["bias"] = bias.clone();
     let id = submit(s, req).await?;
     let out = result(s, &id).await?;
+    if name == BIAS_SAYS_SO {
+        let answer = call(s, "alice", "role.describe", json!({})).await?;
+        require(
+            answer.get("preferred").is_some(),
+            "describe has no `preferred`, although the provider takes bias for a local engine without bias_limit",
+        )?;
+        // The router reads the declaration, never describe.
+        require(
+            member_declared,
+            "the declaration has no `preferred`, so a router sends no bias to this provider's local engines",
+        )?;
+        return Ok(None);
+    }
     let inputs = s.engine_inputs(&engine.model).await.map_err(err)?;
     require(
         inputs.len() == 1,

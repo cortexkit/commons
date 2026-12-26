@@ -276,7 +276,7 @@ fn media_contract_describe_preferred() {
             }
         }
     }
-    assert_eq!(checked, 9);
+    assert_eq!(checked, 10);
 
     // The typed answer keeps the order, which says which engine is the best one.
     let named = |name: &str| {
@@ -291,8 +291,14 @@ fn media_contract_describe_preferred() {
     let typed: Describe = round_trip(&named("preferred_local_beside_online"));
     let models: Vec<_> = typed.preferred.iter().flatten().map(|e| &e.model).collect();
     assert_eq!(models, ["speech-large", "speech-small"]);
+    // An empty list is written, and stays apart from an absent one: by the member a router
+    // knows that this provider takes bias for a local engine without a limit.
+    let empty: Describe = round_trip(&named("preferred_empty_list"));
+    assert_eq!(empty.preferred, Some(vec![]));
     let without: Describe = round_trip(&named("no_preferred_list"));
     assert_eq!(without.preferred, None);
+    let sent = serde_json::to_value(without.clone().with_preferred(vec![])).unwrap();
+    assert_eq!(sent["preferred"], json!([]));
     check_describe(&without.with_preferred(vec![PreferredEngine::new(
         Kind::Transcribe,
         "local".into(),

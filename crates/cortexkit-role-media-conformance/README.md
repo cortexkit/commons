@@ -143,7 +143,11 @@ describe and the declaration to follow each time. Without `configure_preferred` 
 A local engine without `bias_limit` takes a job or a stream with `bias` and drops it.
 `bias_local_without_limit` runs on the first local `transcribe` engine without a limit in
 describe and is `NotApplicable` when there is none. It also checks through `engine_inputs`
-that no term and no prompt reached the engine. `stream_bias_local_without_limit` marks the
+that no term and no prompt reached the engine. `bias_local_sends_preferred` runs on the same
+engine: a provider that takes the job must have the member `preferred` in describe and in its
+declaration, also as an empty list, because a router sends it such a job only then. Implement
+`declares_preferred()` for it, which says whether the published declaration has the member;
+without the hook the case reports `NotApplicable`. `stream_bias_local_without_limit` marks the
 stream engine as local and checks the answer alone, because no hook shows a stream's bias.
 
 Implement `configure_media_rule(kind, rule)` to run the `privacy_` cases. It sets

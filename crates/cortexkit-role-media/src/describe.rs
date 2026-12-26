@@ -78,6 +78,8 @@ wire_struct!(Describe { groups: Vec<Group>, engines: Vec<Engine> } optional {
     jobs_survive_restart: bool => with_jobs_survive_restart,
     token_max_ttl_ms: u64 => with_token_max_ttl_ms,
     call_silence_timeout_s: u64 => with_call_silence_timeout_s,
+    // `Some` of an empty list is written as `[]`. A provider that takes `bias` for a local
+    // engine without `bias_limit` always sets it, because routers learn that from the member.
     preferred: Vec<PreferredEngine> => with_preferred,
 });
 

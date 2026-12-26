@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.3.7
+
+- Uses `cortexkit-role-media` 0.3.7.
+- New case `bias_local_sends_preferred`: a provider that takes `bias` for a local engine without
+  `bias_limit` has the member `preferred` in describe and in the declaration, also as an empty list.
+  Without it a router sends the person's words to another engine, or refuses the voice message.
+  **For adapters:** not applicable until the adapter implements the new hook `declares_preferred`.
+  `preferred_declaration` stays as it is.
+
 ## 0.3.6
 
 - Uses `cortexkit-role-media` 0.3.6.
