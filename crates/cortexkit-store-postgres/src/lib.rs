@@ -31,6 +31,7 @@ pub use cortexkit_store_types::{Isolation, StorageBackend as Backend};
 /// in ascending `version` order, tracked per `(namespace, version)`.
 #[derive(Debug, Clone, Copy)]
 pub struct Migration {
+    /// At most `i32::MAX`, the largest number the version column holds.
     pub version: u32,
     pub statements: &'static str,
 }
@@ -136,6 +137,9 @@ impl PostgresStore {
     /// Apply a `namespace`'s migration chain to this database, once. Applied
     /// migrations are tracked per `(namespace, version)`, so a multi-domain module
     /// registers an independent chain per domain.
+    ///
+    /// A chain with a version above `i32::MAX` is refused with
+    /// [`StoreError::Migration`] before any statement runs.
     pub fn migrate(
         &self,
         namespace: &str,
@@ -265,6 +269,7 @@ fn run_migrations(
     namespace: &str,
     migrations: &[Migration],
 ) -> Result<MigrationOutcome, StoreError> {
+    check_versions(namespace, migrations)?;
     // The schema-version table is bootstrapped race-safely in ensure_infra_tables
     // at open, so migrate() does not (re-)create it here.
     let current: i32 = client
@@ -309,6 +314,20 @@ fn run_migrations(
         recorded: current.max(chain_max),
         chain_max,
     })
+}
+
+/// Refuse a chain with a version the table's signed `INTEGER` column can't hold.
+/// It would be recorded as a negative number, which a later run doesn't
+/// recognize as applied.
+fn check_versions(namespace: &str, migrations: &[Migration]) -> Result<(), StoreError> {
+    match migrations.iter().find(|m| m.version > i32::MAX as u32) {
+        Some(m) => Err(StoreError::Migration(format!(
+            "namespace '{namespace}' migration {}: the largest supported version is {}",
+            m.version,
+            i32::MAX
+        ))),
+        None => Ok(()),
+    }
 }
 
 fn now_unix() -> i64 {
@@ -415,6 +434,58 @@ mod tests {
         // After release, a re-open succeeds and the epoch advanced.
         let reopened = open_postgres(&d).expect("reopen after release");
         assert!(reopened.epoch() >= 2, "epoch is monotonic across opens");
+    }
+
+    #[test]
+    fn a_version_the_column_cannot_hold_is_refused() {
+        let chain = |version| {
+            [
+                M1[0],
+                Migration {
+                    version,
+                    statements: "SELECT 1",
+                },
+            ]
+        };
+        check_versions("ns", &chain(i32::MAX as u32)).expect("the largest version fits");
+        match check_versions("ns", &chain(2_200_000_000)) {
+            Err(StoreError::Migration(message)) => {
+                assert!(message.contains("'ns' migration 2200000000"), "{message}")
+            }
+            other => panic!("expected a migration error, got {other:?}"),
+        }
+    }
+
+    /// The refusal comes before the first migration of the chain runs, so
+    /// nothing is recorded for the namespace.
+    #[test]
+    fn a_refused_chain_applies_nothing() {
+        let Some(dsn) = test_dsn() else {
+            return;
+        };
+        let ns = unique_ns("wide");
+        let store = open_postgres(&descriptor(&dsn, &ns)).expect("open");
+        let chain = [
+            M1[0],
+            Migration {
+                version: 2_200_000_000,
+                statements: "SELECT 1",
+            },
+        ];
+        assert!(matches!(
+            store.migrate(&ns, &chain),
+            Err(StoreError::Migration(_))
+        ));
+        let recorded: i64 = store
+            .with_client(|c| {
+                Ok(c.query_one(
+                    "SELECT COUNT(*) FROM cortexkit_schema_version WHERE namespace = $1",
+                    &[&ns],
+                )?
+                .get(0))
+            })
+            .expect("count");
+        assert_eq!(recorded, 0);
     }
 
     #[test]
