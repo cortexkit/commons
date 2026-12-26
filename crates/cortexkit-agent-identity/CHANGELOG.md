@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.1
+
+- `HubMoveStatusReply` has an optional `cause` (`HubFenceCause`): why a computer is `fenced`, that is,
+  held out of its fleet's shared lists. The words are an open set, `lists_parted` among them. An agent
+  registry that doesn't tell the causes apart leaves the member out.
+  `HubMoveStatusReply::new` keeps its signature.
+
 ## 0.2.0
 
 - Preserve an absent `document` member in `context.project` replies without

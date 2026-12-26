@@ -82,6 +82,32 @@ fn hub_move_status_requires_nullable_hub_and_preserves_unfamiliar_state() {
 }
 
 #[test]
+fn hub_move_status_tells_why_a_computer_is_fenced() {
+    let plain = json!({"installed_hub_id": "hub-a", "state": "fenced", "moves_held": true});
+    let status = round_trip::<HubMoveStatusReply>(plain.clone());
+    assert!(
+        status.cause.is_missing(),
+        "an older registry gives no cause"
+    );
+
+    for (word, cause) in [
+        ("lists_parted", HubFenceCause::ListsParted),
+        ("bucket_reset", HubFenceCause::BucketReset),
+        ("log_gap", HubFenceCause::LogGap),
+        ("signature_invalid", HubFenceCause::SignatureInvalid),
+        ("record_unreadable", HubFenceCause::RecordUnreadable),
+        ("future-cause", HubFenceCause::Other("future-cause".into())),
+    ] {
+        let mut reply = plain.clone();
+        reply["cause"] = json!(word);
+        assert_eq!(
+            round_trip::<HubMoveStatusReply>(reply).cause,
+            Presence::Present(cause)
+        );
+    }
+}
+
+#[test]
 fn resolve_hand_built_round_trip() {
     // The merged case remains unsampled; these constructed values are not handler captures.
     let request = Request::new(
