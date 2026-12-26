@@ -5,7 +5,9 @@
 - Two new final codes, for a refused `session.send` and for the run error of a send that was
   accepted and never delivered (§12): `provider_not_signed_in`, when no key or sign-in is left for
   the model's provider, and `model_unknown`, when the runner's model list has no such model. Both
-  name the provider and the model in `errors::ModelUnavailableDetail`. Until now such a message only
+  name the provider in `errors::ModelUnavailableDetail`, and the second one names the model, too; for
+  the first it is optional. A plan that is being admitted keeps `invalid_params`, reason
+  `unsupported_model`, also the plan of a session-creating send. Until now such a message only
   ended as not delivered, without a cause.
 - `read::descriptors::describe` and `media_refs` no longer encode a message to
   measure it, and `SubscribeEvent::live_event` no longer copies the stored
