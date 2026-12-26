@@ -182,6 +182,36 @@ fn report_vectors_recorded_checks_read_by_old_and_new_readers() {
 }
 
 #[test]
+fn report_vectors_project_cause_module_and_code_without_values() {
+    let manifest = manifest();
+    let module_id = manifest.module_id();
+    let mut doc: Value = serde_json::from_slice(&vector("check-0.6.1.json")).unwrap();
+    doc["findings"][0]["causes"] = json!([
+        {"code": "tool_missing", "group": "not_found", "values": {"tool": "Private Tool"}},
+        {"module": "search-library", "code": "index_missing", "group": "not_found",
+         "values": {"files": {"names": ["Private Index"], "total": 2}}, "started": "no"}
+    ]);
+    let output = CheckOutput::decode(doc.to_string().as_bytes()).unwrap();
+    let ctx = ReportContext::new([0; 32], 0, "/data", "/config", "/tmp");
+    let input = ReportInput::new(module_id, &manifest, "", "", Ok(&output), usize::MAX);
+    for bytes in [
+        build_report(&ctx, &input).unwrap(),
+        build_local_report(&ctx, module_id, &output).unwrap(),
+    ] {
+        assert_eq!(
+            as_report(&bytes)["findings"][0]["causes"],
+            json!([
+                {"module": module_id.as_str(), "code": "tool_missing"},
+                {"module": "search-library", "code": "index_missing"}
+            ])
+        );
+        let report = String::from_utf8(bytes).unwrap();
+        assert!(!report.contains("Private Tool"));
+        assert!(!report.contains("Private Index"));
+    }
+}
+
+#[test]
 fn report_vectors_run_manifest_rejects_wrong_glob() {
     let bytes = vector("run-manifest.json");
     let manifest = Manifest::decode(&bytes).unwrap();

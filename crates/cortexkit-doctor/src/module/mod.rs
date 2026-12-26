@@ -13,7 +13,7 @@ use serde::Serialize;
 
 use crate::{
     CheckOutput, DecodeError, Evidence, Finding, FindingId, FixOutput, Manifest, Mode, ModuleId,
-    FINDING_EXTRAS, MAX_OUTPUT_BYTES, READS_VARIABLE,
+    CAUSES, FINDING_EXTRAS, MAX_OUTPUT_BYTES, READS_VARIABLE,
 };
 use command::{Command, Help};
 
@@ -86,9 +86,9 @@ impl FixOutcome {
 /// The check callback receives [`Mode::Quick`] or [`Mode::Full`] on every
 /// call, including both rechecks for a fix.
 ///
-/// Findings may always carry a detail, commands and a setup step. The caller
-/// says in `CORTEXKIT_DOCTOR_READS` whether it reads them, and `run` leaves them
-/// out for a caller that doesn't.
+/// Findings may always carry detail, commands, a setup step, and causes.
+/// `run` writes each optional member only if the caller asks for it in
+/// `CORTEXKIT_DOCTOR_READS`.
 pub fn run(
     args: &[impl AsRef<OsStr>],
     check: impl FnMut(Mode) -> Result<Vec<Finding>, CheckError>,
@@ -187,13 +187,14 @@ fn json_line(value: &impl Serialize) -> Option<Vec<u8>> {
 /// has one, and with it every finding of the module. It never sets the variable,
 /// so without the exact entry it gets the document it has always got.
 fn check_document(output: &CheckOutput, reads: Option<&OsStr>) -> Option<Vec<u8>> {
-    let reads_extras = reads
-        .and_then(OsStr::to_str)
-        .is_some_and(|reads| reads.split(',').any(|entry| entry == FINDING_EXTRAS));
-    if reads_extras {
+    let reads = reads.and_then(OsStr::to_str).unwrap_or_default();
+    let reads_member = |member| reads.split(',').any(|entry| entry == member);
+    let reads_extras = reads_member(FINDING_EXTRAS);
+    let reads_causes = reads_member(CAUSES);
+    if reads_extras && reads_causes {
         json_line(output)
     } else {
-        json_line(&output.without_finding_extras())
+        json_line(&output.with_readable_members(reads_extras, reads_causes))
     }
 }
 

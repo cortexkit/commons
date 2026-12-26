@@ -1,6 +1,8 @@
+use cortexkit_causes::{Cause, Causes};
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
+use serde_json::Value;
 use std::{borrow::Cow, collections::HashSet, fmt, str::FromStr, sync::LazyLock};
 
 use crate::{
@@ -311,11 +313,10 @@ struct SetupStep {
 
 /// A diagnostic finding produced by a module's check.
 ///
-/// `detail`, `commands` and `setup_step` are optional and came later than the
-/// other members. Readers built before them refuse a whole document that has
-/// one. `Serialize` writes every member that is set, so a module must not
-/// serialize findings itself: the `module` helper leaves these three out
-/// unless the calling program says that it reads them.
+/// Older readers refuse a whole document with an optional member they do not
+/// know. `Serialize` writes every member that is set; use the `module` helper
+/// to leave out `detail`, `commands`, `setup_step`, and `causes` unless the
+/// caller says that it reads them.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[non_exhaustive]
 pub struct Finding {
@@ -330,6 +331,8 @@ pub struct Finding {
     commands: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     setup_step: Option<SetupStep>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    causes: Option<Causes>,
 }
 
 impl Finding {
@@ -363,6 +366,7 @@ impl Finding {
             detail: None,
             commands: Vec::new(),
             setup_step: None,
+            causes: None,
         })
     }
 
@@ -400,15 +404,18 @@ impl Finding {
         Ok(self)
     }
 
-    /// This finding as readers built before the optional members know it.
-    #[cfg(any(unix, windows))]
-    fn without_extras(&self) -> Self {
-        Self {
-            detail: None,
-            commands: Vec::new(),
-            setup_step: None,
-            ..self.clone()
-        }
+    /// Add 1 to 8 structured causes in order of importance. Rejects invalid
+    /// causes and strings that match a secret pattern.
+    pub fn with_causes(mut self, causes: Vec<Cause>) -> Result<Self, DecodeError> {
+        let causes = Causes::new(causes).map_err(|_| DecodeError::Shape)?;
+        causes.check().map_err(|_| DecodeError::Shape)?;
+        require(
+            causes
+                .iter()
+                .all(|cause| secret_free_json(&cause.to_json_value())),
+        )?;
+        self.causes = Some(causes);
+        Ok(self)
     }
 
     pub fn id(&self) -> &FindingId {
@@ -459,6 +466,11 @@ impl Finding {
     /// knows this id and has the step's commands itself.
     pub fn setup_step(&self) -> Option<&SetupStepId> {
         self.setup_step.as_ref().map(|step| &step.id)
+    }
+
+    /// Causes in order of importance, or an empty slice when none are known.
+    pub fn causes(&self) -> &[Cause] {
+        self.causes.as_deref().unwrap_or_default()
     }
 }
 
@@ -524,39 +536,71 @@ impl CheckOutput {
     }
 
     #[cfg(any(unix, windows))]
-    pub(crate) fn without_finding_extras(&self) -> Self {
-        Self {
-            schema: self.schema,
-            findings: self.findings.iter().map(Finding::without_extras).collect(),
+    pub(crate) fn with_readable_members(&self, reads_extras: bool, reads_causes: bool) -> Self {
+        let mut output = self.clone();
+        for finding in &mut output.findings {
+            if !reads_extras {
+                finding.detail = None;
+                finding.commands.clear();
+                finding.setup_step = None;
+            }
+            if !reads_causes {
+                finding.causes = None;
+            }
         }
+        output
     }
 
     /// Validate framing, shape and every plan digest, in that order.
     ///
-    /// A finding may carry `detail`, `commands` and `setup_step`; any other
-    /// unknown member is refused. The commands are for a person to read and
-    /// type, never for the reading program to run: see [`Finding::commands`].
+    /// The contents of `causes` are read leniently. Unknown finding members
+    /// are refused. The commands are for a person to read and type, never for
+    /// the reading program to run: see [`Finding::commands`].
     pub fn decode(input: &[u8]) -> Result<Self, DecodeError> {
-        #[derive(Deserialize)]
-        #[serde(deny_unknown_fields)]
-        struct WireCheck {
-            #[serde(rename = "schema", deserialize_with = "string_enum")]
-            _schema: CheckSchema,
-            findings: Vec<Object<WireFinding>>,
-        }
+        WireCheck::decode(input)?.validate()
+    }
+}
 
-        let Object(raw): Object<WireCheck> = shape(frame(input)?)?;
-        let findings = raw
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct WireCheck {
+    #[serde(rename = "schema", deserialize_with = "string_enum")]
+    _schema: CheckSchema,
+    findings: Vec<Object<WireFinding>>,
+}
+
+impl WireCheck {
+    fn decode(input: &[u8]) -> Result<Self, DecodeError> {
+        let Object(raw) = shape(frame(input)?)?;
+        Ok(raw)
+    }
+
+    fn validate(self) -> Result<CheckOutput, DecodeError> {
+        let findings = self
             .findings
             .into_iter()
             .map(|Object(finding)| finding.validate())
             .collect::<Result<_, _>>()?;
-        let output = Self::new(findings)?;
+        let output = CheckOutput::new(findings)?;
         for finding in output.findings() {
             finding.fix.verify_digest(finding.id())?;
         }
         Ok(output)
     }
+}
+
+#[cfg(all(feature = "conformance", any(unix, windows)))]
+pub(crate) fn has_optional_finding_members(input: &[u8]) -> Result<bool, DecodeError> {
+    let raw = WireCheck::decode(input)?;
+    // Older readers reject the member even if the current reader discards it.
+    let has_members = raw.findings.iter().any(|Object(finding)| {
+        finding.detail.is_some()
+            || finding.commands.is_some()
+            || finding.setup_step.is_some()
+            || finding.causes.is_some()
+    });
+    raw.validate()?;
+    Ok(has_members)
 }
 
 #[derive(Deserialize)]
@@ -574,6 +618,8 @@ struct WireFinding {
     commands: Option<Vec<String>>,
     #[serde(default, deserialize_with = "present")]
     setup_step: Option<Object<WireSetupStep>>,
+    #[serde(default, deserialize_with = "present")]
+    causes: Option<Box<RawValue>>,
 }
 
 impl WireFinding {
@@ -594,7 +640,36 @@ impl WireFinding {
         if let Some(Object(step)) = self.setup_step {
             finding = finding.with_setup_step(SetupStepId::new(step.id)?)?;
         }
+        finding.causes = self.causes.as_deref().and_then(decode_causes);
         Ok(finding)
+    }
+}
+
+fn decode_causes(raw: &RawValue) -> Option<Causes> {
+    // Parse entries separately so that an unrepresentable value in one entry
+    // does not prevent reading its siblings. Filter before taking the first 8.
+    let entries: Vec<&RawValue> = serde_json::from_str(raw.get()).ok()?;
+    let entries: Vec<Value> = entries
+        .into_iter()
+        .filter_map(|entry| serde_json::from_str(entry.get()).ok())
+        .filter(secret_free_json)
+        .collect();
+    let object = Value::Object(
+        [("causes".into(), Value::Array(entries))]
+            .into_iter()
+            .collect(),
+    );
+    Causes::from_object(&object)
+}
+
+fn secret_free_json(value: &Value) -> bool {
+    match value {
+        Value::String(text) => secret_free(text),
+        Value::Array(items) => items.iter().all(secret_free_json),
+        Value::Object(fields) => fields
+            .iter()
+            .all(|(name, value)| secret_free(name) && secret_free_json(value)),
+        _ => true,
     }
 }
 

@@ -29,6 +29,9 @@
 //!   them with `detail()`, `indented_detail(indent)`, `commands()` and
 //!   `setup_step()`. The module helper writes them only for a caller that reads
 //!   them, so a module can always set them.
+//! - [`Finding::with_causes`] adds structured causes for an app to explain in
+//!   the person's language. Read them with [`Finding::causes`]. The module
+//!   helper writes them only for callers that ask with `causes/v1`.
 //! - A [`FixOutput`] is constructed with `fixed()`, `refused(code)` or
 //!   `failed(code)`, and optionally `with_evidence(Vec<Evidence>)`. Its getters
 //!   are `result()` (a [`FixResult`]), `code()` and `evidence()`.
@@ -103,6 +106,9 @@ const READS_VARIABLE: &str = "CORTEXKIT_DOCTOR_READS";
 /// Entry of that list for `detail`, `commands` and `setup_step` in a finding.
 #[cfg(any(unix, windows))]
 const FINDING_EXTRAS: &str = "finding-extras/v1";
+/// Entry for a finding's `causes` member in `CORTEXKIT_DOCTOR_READS`.
+#[cfg(any(unix, windows))]
+const CAUSES: &str = "causes/v1";
 
 #[cfg(any(unix, windows))]
 const QUICK_CHECK_LIMIT: std::time::Duration = std::time::Duration::from_secs(10);

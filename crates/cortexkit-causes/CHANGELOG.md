@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.1
+
+- The contract now lists doctor findings as a place for causes. The Rust API is unchanged.
+
 ## 0.1.0
 
 - First release of the `cortexkit.causes/v1` crate: `Cause`, `Causes` (1 to 8

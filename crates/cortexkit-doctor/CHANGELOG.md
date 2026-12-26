@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.7.6
+
+- A finding can carry causes so an app can explain it in the person's language.
+  The module helper writes them only to callers that ask with `causes/v1`,
+  independently of `finding-extras/v1`. The runner asks for both.
+- A bad cause does not discard the finding. Reports include only each cause's
+  module and code. Plan digests are unchanged.
+
 ## 0.7.5
 
 - Windows: a check gets `SystemRoot` and `USERPROFILE`. Without them it looked in a wrong folder for

@@ -181,17 +181,13 @@ fn check_unasked_members(
     }
     verdict(Scratch::new(adapter).and_then(|scratch| {
         for mode in modes {
-            let check = runner::check_without_reads_probe(
+            if runner::check_unasked_members_probe(
                 adapter.program(),
                 mode,
                 &scratch.runner_options(),
             )
-            .map_err(run_failure)?;
-            if check.findings().iter().any(|finding| {
-                finding.detail().is_some()
-                    || !finding.commands().is_empty()
-                    || finding.setup_step().is_some()
-            }) {
+            .map_err(run_failure)?
+            {
                 return Err("unasked_members");
             }
         }

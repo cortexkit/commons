@@ -138,7 +138,7 @@ pub fn build_report(ctx: &ReportContext, input: &ReportInput<'_>) -> Result<Vec<
     let (check, findings) = match input.check {
         Ok(output) => (
             Status::new("ok"),
-            project_findings(output, &mut projection)?,
+            project_findings(output, input.module_id, &mut projection)?,
         ),
         Err(failure) => (Status::failure(failure), Vec::new()),
     };
@@ -199,7 +199,7 @@ pub fn build_local_report(
     check: &CheckOutput,
 ) -> Result<Vec<u8>, ReportError> {
     let mut projection = Projection::new(ctx);
-    let findings = project_findings(check, &mut projection)?;
+    let findings = project_findings(check, module_id, &mut projection)?;
     Ok(encode(&Report {
         schema: "ck.doctor-report/v1",
         module_id: module_id.as_str(),
@@ -218,6 +218,7 @@ pub fn build_local_report(
 
 fn project_findings<'a>(
     output: &'a CheckOutput,
+    module_id: &'a ModuleId,
     projection: &mut Projection<'_>,
 ) -> Result<Vec<ReportFinding<'a>>, ReportError> {
     output
@@ -251,6 +252,14 @@ fn project_findings<'a>(
                 setup_step: finding
                     .setup_step()
                     .map(|id| ReportSetupStep { id: id.as_str() }),
+                causes: finding
+                    .causes()
+                    .iter()
+                    .map(|cause| ReportCause {
+                        module: cause.module.as_deref().unwrap_or(module_id.as_str()),
+                        code: &cause.code,
+                    })
+                    .collect(),
             })
         })
         .collect()
@@ -288,11 +297,19 @@ struct ReportFinding<'a> {
     commands: &'a [String],
     #[serde(skip_serializing_if = "Option::is_none")]
     setup_step: Option<ReportSetupStep<'a>>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    causes: Vec<ReportCause<'a>>,
 }
 
 #[derive(Serialize)]
 struct ReportSetupStep<'a> {
     id: &'a str,
+}
+
+#[derive(Serialize)]
+struct ReportCause<'a> {
+    module: &'a str,
+    code: &'a str,
 }
 
 #[derive(Serialize)]

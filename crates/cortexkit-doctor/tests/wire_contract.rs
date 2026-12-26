@@ -1,4 +1,5 @@
 mod wire_contract {
+    use cortexkit_causes::{Cause, Value as CauseValue};
     use cortexkit_doctor::*;
     use serde_json::{json, Value};
     use sha2::{Digest, Sha256};
@@ -260,6 +261,105 @@ mod wire_contract {
             built.indented_detail("  ").as_deref(),
             Some("  Première ligne.\n  \n  Deuxième paragraphe.")
         );
+    }
+
+    #[test]
+    fn check_causes_do_not_change_the_plan_digest() {
+        let cause = Cause::new("queue_full", "limit").with_value("jobs", CauseValue::count(10));
+        let finding = plain_finding().with_causes(vec![cause]).unwrap();
+        assert_eq!(finding.fix().plan().unwrap().digest(), PLAN_DIGEST);
+
+        let mut doc = check_doc();
+        doc["findings"][0]["causes"] = json!([
+            {"code": "queue_full", "group": "limit", "values": {"jobs": 10}}
+        ]);
+        let read = CheckOutput::decode(doc.to_string().as_bytes()).unwrap();
+        assert_eq!(read.findings(), &[finding]);
+        assert_eq!(serde_json::to_value(&read).unwrap(), doc);
+    }
+
+    #[test]
+    fn check_causes_builder_rejects_nine_entries() {
+        let cause = Cause::new("queue_full", "limit");
+        assert_eq!(
+            plain_finding().with_causes(vec![cause.clone(); 9]),
+            Err(DecodeError::Shape)
+        );
+        let finding = plain_finding().with_causes(vec![cause; 8]).unwrap();
+        assert_eq!(finding.causes().len(), 8);
+    }
+
+    #[test]
+    fn check_causes_builder_rejects_empty_invalid_and_secret_entries() {
+        for causes in [
+            vec![],
+            vec![Cause::new("9bad", "limit")],
+            vec![Cause::new("queue_full", "limit").with_value("jobs", CauseValue::name(""))],
+            vec![Cause::new("ckh_canary", "limit")],
+            vec![Cause::new("queue_full", "limit").with_module("sk-canary")],
+            vec![Cause::new("queue_full", "limit").with_value("ckh_canary", CauseValue::count(10))],
+            vec![Cause::new("queue_full", "limit")
+                .with_value("jobs", CauseValue::names(["canary@example.test"], 1))],
+        ] {
+            assert_eq!(plain_finding().with_causes(causes), Err(DecodeError::Shape));
+        }
+    }
+
+    #[test]
+    fn check_causes_skips_bad_entries_without_losing_findings() {
+        let mut doc = check_doc();
+        let findings = doc["findings"].as_array_mut().unwrap();
+        let other = json!({
+            "id": "other", "severity": "info", "summary": "Another finding.",
+            "fix": {"class": "none", "needs_stop": false}, "evidence": []
+        });
+        findings.push(other.clone());
+        findings[0]["causes"] = json!([
+            {"code": "queue_full", "group": "limit", "future_member": true},
+            {"code": "9bad", "group": "limit"},
+            false,
+            {"code": "no_group"},
+            {"code": "ckh_canary", "group": "input"},
+            {"code": "secret_value", "group": "disk", "values": {
+                "file": {"names": ["canary@example.test"], "total": 1}
+            }},
+            {"code": "new_kind", "group": "future_group", "values": {"files": {"future": true}}}
+        ]);
+        let output = CheckOutput::decode(doc.to_string().as_bytes()).unwrap();
+        let [first, second] = output.findings() else {
+            panic!("both findings should survive");
+        };
+        assert_eq!(first.id(), plain_finding().id());
+        assert_eq!(serde_json::to_value(second).unwrap(), other);
+        assert_eq!(
+            serde_json::to_value(first.causes()).unwrap(),
+            json!([
+                {"code": "queue_full", "group": "limit"},
+                {"code": "new_kind", "group": "future_group", "values": {"files": {"future": true}}}
+            ])
+        );
+
+        doc["findings"][0]["detail"] = Value::Null;
+        check_error(&doc, DecodeError::Shape);
+    }
+
+    #[test]
+    fn check_causes_ignores_non_lists_and_caps_only_after_skipping_bad_entries() {
+        let mut doc = check_doc();
+        for value in [Value::Null, json!({}), json!([]), json!([{}])] {
+            doc["findings"][0]["causes"] = value;
+            let output = CheckOutput::decode(doc.to_string().as_bytes()).unwrap();
+            assert_eq!(output.findings(), &[plain_finding()]);
+            assert_eq!(serde_json::to_value(output).unwrap(), check_doc());
+        }
+        let mut entries = vec![json!({"code": "ckh_canary", "group": "limit"})];
+        entries.extend((0..9).map(|i| json!({"code": format!("cause_{i}"), "group": "limit"})));
+        doc["findings"][0]["causes"] = json!(entries);
+        let output = CheckOutput::decode(doc.to_string().as_bytes()).unwrap();
+        let causes = output.findings()[0].causes();
+        assert_eq!(causes.len(), 8);
+        assert_eq!(causes[0].code, "cause_0");
+        assert_eq!(causes[7].code, "cause_7");
     }
 
     #[test]
