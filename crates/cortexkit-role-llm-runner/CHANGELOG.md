@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.10.80
+
+- Two new final codes, for a refused `session.send` and for the run error of a send that was
+  accepted and never delivered (§12): `provider_not_signed_in`, when no key or sign-in is left for
+  the model's provider, and `model_unknown`, when the runner's model list has no such model. Both
+  name the provider and the model in `errors::ModelUnavailableDetail`. Until now such a message only
+  ended as not delivered, without a cause.
+
 ## 0.10.79
 
 - §9.14: when an agent is retired whose session moved to another computer or was archived,

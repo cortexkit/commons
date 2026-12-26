@@ -10287,6 +10287,8 @@ treats it as a terminal refusal of that one request.
 | `account_selection_refused` | a runner choosing accounts at send time cannot currently supply an account for `session.send`; nothing was sent | shared account-selection detail below | **account wait**, not a plain retry |
 | `account_limit_exhausted` | a runner choosing accounts at send time refuses `session.send` because the account's usage limit is exhausted; nothing was sent | shared account-selection detail below | **account wait**, not a plain retry |
 | `account_selection_final` | routing refused the account choice and waiting cannot change it; nothing was sent | shared account-selection detail below | no: final, never an account wait |
+| `provider_not_signed_in` | no active key or sign-in is left for the provider of the request's model, and the runner can't start one; nothing was sent | `{provider, model?}` (`errors::ModelUnavailableDetail`) | no |
+| `model_unknown` | the runner's model list has no such model; nothing was sent | `{provider, model}`, the same type | no |
 | `catalog_withdrawn` | the model list the runner would use is no longer trusted (§14.8). The runner recorded nothing and sent nothing | `{cause?}` (`errors::CatalogWithdrawnDetail`) | **yes** |
 | `concurrency_full` | routing's in-flight capacity is occupied; nothing was sent | shared account-selection detail below, `resets_at_ms` from routing's `reset_at_ms` | **wait**, never a failure or plain retry |
 | `invalid_params` | an unknown or duplicate directive name, a non-array `directives` value, or a non-string array element on a `turn_directives` runner (field `directives`, §9.9); a request field is malformed, unknown, or combined with one it excludes; a compaction_item without a string preset (field plan.compaction_item.preset); a plan's malformed `senders`, or `senders` without `delivery_order`; a list in `delivery` on a runner without `delivery_order` (field `delivery`), a malformed list, a list member (`dedupe_key`, `expires_at_ms`, `template`) malformed or sent without a list, or an `idle_start` its sender's grant excludes (§9.7); an `after` cursor never given, or `limit: 0`, on `run.tool_calls`; a `session.subscribe` request with malformed `from` (field `from`, §7); a `session.history` request naming more than one of `cursor`, `from_mid` and `before_mid`, naming `view: "model"`, or carrying a cursor that does not parse (§4.6) | `field` | no |
@@ -10658,6 +10660,8 @@ The provider codes this role names:
 | `credential_vault_unavailable` | the run never started, because it got no credential from a reloading credential vault within five minutes (§9). `class` has the same value, `cause` the transport's code. Retryable (`errors::is_retryable`): the owner sends the words again as a new send |
 | `account_selection_refused` | routing temporarily refused the run's account choice; an account wait (§12.1) |
 | `account_selection_final` | routing refused the run's account choice and waiting cannot change it; a final failure |
+| `provider_not_signed_in` | no active key or sign-in is left for the provider of the request's model, and the runner can't start one; `class: "permanent"`; the request was never sent |
+| `model_unknown` | the runner's model list has no such model; `class: "permanent"`; the request was never sent |
 | `scope_ended` | the session's scope, or its parent, has ended and none has taken its place, so the run can open no route any more (§9); `class: "permanent"`. A new send under a live scope starts a new run |
 | `billing_exhausted` | the provider account's billing or spending allowance is exhausted |
 | `account_changed` | the provider served an account different from the run's frozen account |
@@ -10676,6 +10680,21 @@ The provider codes this role names:
 
 The message of a `proxy_…` error may name the proxy's host and port, never the
 name or password for it.
+
+- [pinned] `provider_not_signed_in` and `model_unknown` answer a `session.send`
+  (§12.1), and name the cause in the run error of a send that was accepted and
+  then ended undelivered. A runner answers one of them wherever it knows the
+  cause; a failure without a code stays for what it can't name. The person
+  cures the first with a key or a sign-in for that provider or with another
+  model, and the second with another model.
+- [pinned] A runner answers `provider_not_signed_in` only when the credential
+  vault answered and holds no login for that provider. A runner that couldn't
+  ask the vault answers `transient`. A runner that can wait for the sign-in
+  pauses the run with `auth_required` instead.
+- [pinned] `session.send` answers `model_unknown` wherever the model came from,
+  the send or the session's plan. A `session.start` or a plan that names a model
+  the runner can't run keeps `invalid_params` with
+  `reason: "unsupported_model"`. Readers word both alike.
 
 Compaction refusals and unavailable providers follow the Refusals and
 Failures and restarts sections of `cortexkit-role-compaction/CONTRACT.md`

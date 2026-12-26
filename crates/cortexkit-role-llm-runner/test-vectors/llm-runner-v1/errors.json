@@ -4,6 +4,8 @@
     {"code": "unsupported", "retryable": false},
     {"code": "no_plan", "retryable": false},
     {"code": "catalog_withdrawn", "retryable": true},
+    {"code": "provider_not_signed_in", "retryable": false, "account_wait": false, "detail": {"provider": "opencode"}},
+    {"code": "model_unknown", "retryable": false, "account_wait": false, "detail": {"provider": "opencode", "model": "big-model"}},
     {"code": "too_large", "retryable": false},
     {"code": "unknown_fork", "retryable": false},
     {"code": "fork_ended", "retryable": false},
