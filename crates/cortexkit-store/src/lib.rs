@@ -977,6 +977,11 @@ mod sqlite_backend {
 
         /// Run a closure against the connection under the store mutex. The module's
         /// domain trait implementation calls this for every query/transaction.
+        ///
+        /// The mutex is held while `f` runs. Do everything through the connection
+        /// `f` receives: calling this store's other methods inside `f` can wait
+        /// for that same mutex forever. The same holds for [`Self::with_conn_mut`]
+        /// and [`Self::with_conn_fenced`].
         pub fn with_conn<T>(
             &self,
             f: impl FnOnce(&Connection) -> rusqlite::Result<T>,
@@ -1047,8 +1052,11 @@ mod sqlite_backend {
         /// create its table or run migrations.
         ///
         /// Readers see only committed data. To read your own uncommitted writes,
-        /// use [`Self::with_conn`] inside that write transaction instead. A read
-        /// started after a commit returns sees that commit. Long reads keep old WAL
+        /// query the transaction or connection that your write closure already
+        /// received. Do not call [`Self::with_conn`] or this method inside that
+        /// closure: it already holds the writer, so the call can wait forever, and
+        /// no busy timeout ends the wait. A read started after a commit returns
+        /// sees that commit. Long reads keep old WAL
         /// frames alive and hold back checkpoints, so keep read closures short.
         ///
         /// For a private in-memory database (`:memory:`, an empty path, a memory

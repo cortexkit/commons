@@ -34,6 +34,9 @@
   `open_scratch_with_removals` with `StoreError::Lease`. Before, opening it could
   use up the epochs of the live store, which then never opened again. In-memory
   stores also refuse to open instead of repeating the largest epoch.
+- The documentation of `SqliteStore::with_read` no longer advises calling
+  `with_conn` inside a write transaction, which waits forever. To read your own
+  uncommitted writes, query the transaction your closure received.
 - On Unix, `open_sqlite_with_removals` can create the journal for a bare
   database name such as `store.db`.
 
