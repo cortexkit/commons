@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.1.17
+
+- **For readers:** recognize `placement_mismatch` as a verdict, not permission to spend.
+- **For owners:** check whether the earlier request covers a strict repeat before changing
+  any hold or card. Run approvals may cover later model steps and end when the run ends.
+- **For spenders:** send `strict_placement` only with `budget-strict-placement/v1`.
+  Leave the hold and card alone after `placement_mismatch`. Send `run_id` and
+  `ended_run_id` only with `budget-run-approval/v1`.
+
+## 0.1.16
+
+- Contract only, **for readers**: ignore or pass on a member that you don't know, and never throw an
+  answer away because your own encoding of it looks different. `resets_at_ms` is the end of the
+  limit's period, not the time at which a refused request goes through: money that is only set aside
+  comes free earlier.
+- **For owners and spenders:** an owner that declares `budget-run-estimate/v1` answers a cleanup's
+  request with a zero estimate, `card: "never"` and no `credential_id` with `refuse` while a card is
+  still open, and leaves that card as it is.
+
 ## 0.1.15
 
 - Contract only, and it corrects 0.1.14: for media spend, a repeat of `budget.verdict` that names a

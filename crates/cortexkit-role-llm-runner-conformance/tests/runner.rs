@@ -19,6 +19,7 @@ mod session_hold;
 mod tool_result_program_data_native;
 mod turn_end_stamp;
 mod turn_end_word;
+mod wait_for_account;
 
 const HEAD_SELECTION_CASES: &[&str] = &[
     "head_selection_absent_preserves_choice",
@@ -12314,7 +12315,90 @@ async fn display_reasoning_texts_count_max_bytes_and_whole_member_is_omitted() {
 fn routed_accounts_subject(defects: Defects) -> FakeSubject {
     let mut subject = FakeSubject::new(defects);
     subject.capabilities.insert(Capability::RoutedAccounts);
+    subject.fork_peer_errors = false;
     subject
+}
+
+fn spending_placement_subject(defects: Defects) -> FakeSubject {
+    let mut subject = routed_accounts_subject(defects);
+    subject.fork_peer_errors = true;
+    subject
+}
+
+#[tokio::test]
+async fn spending_placement_fresh_send_rejects_lost_cause_by_name() {
+    let name = "spending_placement_fresh_send";
+    let good = run_only(&spending_placement_subject(Defects::default()), name).await;
+    assert_eq!(
+        good.outcome(name),
+        Some(&CaseOutcome::Passed),
+        "{}",
+        good.render()
+    );
+    let broken = run_only(
+        &spending_placement_subject(Defects {
+            spending_placement_fresh_loses_cause: true,
+            ..Defects::default()
+        }),
+        name,
+    )
+    .await;
+    assert!(
+        matches!(broken.outcome(name), Some(CaseOutcome::Failed {reason})
+        if reason.contains("spending placement cause")),
+        "{}",
+        broken.render()
+    );
+}
+
+#[tokio::test]
+async fn spending_placement_resumed_run_rejects_waiting_by_name() {
+    let name = "spending_placement_resumed_run";
+    let good = run_only(&spending_placement_subject(Defects::default()), name).await;
+    assert_eq!(
+        good.outcome(name),
+        Some(&CaseOutcome::Passed),
+        "{}",
+        good.render()
+    );
+    let broken = run_only(
+        &spending_placement_subject(Defects {
+            spending_placement_resumed_waits: true,
+            ..Defects::default()
+        }),
+        name,
+    )
+    .await;
+    assert!(
+        matches!(broken.outcome(name), Some(CaseOutcome::Failed {reason})
+        if reason.contains("run kept waiting in paused")),
+        "{}",
+        broken.render()
+    );
+}
+
+#[tokio::test]
+async fn spending_placement_resumed_run_requires_the_actual_open_capability() {
+    let name = "spending_placement_resumed_run";
+    for (open, expected) in [
+        ("old_adapter", "request_on_route"),
+        ("unmarked", "account-final-on-resume/v1"),
+    ] {
+        let report = run_only(
+            &spending_placement_subject(Defects {
+                spending_placement_route_open: Some(open),
+                ..Defects::default()
+            }),
+            name,
+        )
+        .await;
+        assert!(
+            matches!(report.outcome(name), Some(CaseOutcome::Inapplicable {reason})
+            if reason.contains(expected)),
+            "{}",
+            report.render()
+        );
+    }
 }
 
 #[tokio::test]

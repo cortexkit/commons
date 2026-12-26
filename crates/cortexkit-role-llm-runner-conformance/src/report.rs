@@ -41,6 +41,29 @@ const fn case(
 }
 
 const READS: &[Capability] = &[TranscriptReads, Queue];
+const WFA: &[Capability] = &[Capability::WaitForAccount, Queue, TranscriptReads, RunOps];
+const WFA_RETRACT: &[Capability] = &[
+    Capability::WaitForAccount,
+    Retract,
+    Queue,
+    TranscriptReads,
+    RunOps,
+];
+const WFA_EXPIRY: &[Capability] = &[
+    Capability::WaitForAccount,
+    Capability::DeliveryOrder,
+    Capability::RetentionClock,
+    Queue,
+    TranscriptReads,
+    RunOps,
+];
+const WFA_HOLD: &[Capability] = &[
+    Capability::WaitForAccount,
+    Capability::SessionHold,
+    Queue,
+    TranscriptReads,
+    RunOps,
+];
 const TOOL_RESULT_CUT: &[Capability] = &[Capability::ToolResultCut, Queue, TranscriptReads];
 const TOOL_RESULT_HOOKS: &[Capability] = &[
     Capability::ToolResultHooksFirst,
@@ -507,6 +530,8 @@ pub const CASES: &[CaseSpec] = &[
     case("route_decision_id_fixed_per_run", &[Queue, Steer, TranscriptReads], "a joining send cannot change route_decision_id and is refused by name"),
     case("routed_accounts_follows_account_choice", &[Capability::RoutedAccounts], "a runner listing routed sign-in methods declares follows_account_choice: true in its routing runner slot"),
     case("routed_accounts_account_for", &[Capability::RoutedAccounts, Queue, TranscriptReads], "each listed sign-in method admits an account through route.account_for for a completed scripted run"),
+    case("spending_placement_fresh_send", &[Capability::RoutedAccounts, Queue, TranscriptReads], "a fresh send ends on a changed spending placement without waiting or sending"),
+    case("spending_placement_resumed_run", &[Capability::RoutedAccounts, Queue, TranscriptReads, RunOps], "a run with the route capability ends on a changed spending placement after a pause"),
     case("account_route_names_the_route", &[Capability::AccountRoute, Queue, TranscriptReads], "account admission forwards account_route verbatim, not pooled-key loading; when head.model is absent, distinctness rests on unique kit-pool- names"),
     case("account_route_fixed_per_run", &[Capability::AccountRoute, Queue, Steer, TranscriptReads], "a joining send cannot change account_route and refuses by field name without writing"),
     case("send_status_both_names", &[Capability::SendStatus], "session.send_status and the send.status alias both answer unknown_send rather than unknown_method"),
@@ -1468,6 +1493,30 @@ pub const CASES: &[CaseSpec] = &[
         "a held active or paused non-terminal run remains readable beyond retention, and expires only after its terminal plus retention"),
     case("crash_at_RetentionTombstoned", &[Retention, Queue, TranscriptReads, RunOps, KillAt(points::RETENTION_TOMBSTONED)],
         "real process kill after the durable expiry tombstone and before deletion; restart answers expired and reports actual deletion finished"),
+    case("wait_for_account_pending_awaits", WFA,
+        "a send with wait_for_account: true over an armed account wait is accepted as pending with send_awaits for the armed cause from the first session.send reply and on later status or resend reads; N/A when the group or prepare_account_wait is missing"),
+    case("wait_for_account_head_waiting_send", WFA,
+        "while two wait_for_account sends wait, session.head.waiting_send names the oldest send_id with the same awaits as its send_awaits; after the account is freed and they run, waiting_send is absent"),
+    case("wait_for_account_delivered_once", WFA,
+        "a waiting wait_for_account send sends nothing to the model while the account is limited, and once release_account_wait lifts the limit it goes out by itself exactly once with no new send from the caller"),
+    case("wait_for_account_repeat_keeps_first_decision", WFA,
+        "a repeat of an accepted send_id with or without wait_for_account returns the first send's current state and keeps its stored member (never send_id_reuse and never refused for lacking the member on repeat), and never starts a second run"),
+    case("wait_for_account_repeat_after_refusal", WFA,
+        "a send refused without wait_for_account is not stored (send_status answers unknown_send where declared, no transcript entry, no model call), and repeating the same send_id and body with wait_for_account is accepted pending with send_awaits and later runs once"),
+    case("wait_for_account_order", WFA,
+        "a later send without wait_for_account is accepted pending behind an earlier wait_for_account send rather than refused for the account, does not overtake it, and when its own turn comes is judged by its own member (a staged pre-step run refusal ends it not_delivered start_refused, never left waiting); N/A without hold_next_model_step"),
+    case("wait_for_account_absent_refuses", WFA,
+        "with the account limit armed and nothing waiting ahead, a send without wait_for_account is refused with the account-wait refusal code it gets without the group, writes nothing, runs no model step and leaves waiting_send absent on the head"),
+    case("wait_for_account_final_refusals", WFA,
+        "model_unknown, provider_not_signed_in and account_selection_final states refuse a send carrying wait_for_account: true with that final code (never an account-wait code, nothing stored, no model step), and when such a cause replaces an active account wait the waiting send ends not_delivered with start_refused and a run error saying why; N/A without adapter support for the causes"),
+    case("wait_for_account_invalid_refused", WFA,
+        "wait_for_account false, null or another value refuses invalid_params naming wait_for_account, and wait_for_account: true with no send_id refuses invalid_params naming send_id, each writing nothing and running no model step; N/A without wait_for_account"),
+    case("wait_for_account_retract", WFA_RETRACT,
+        "while a wait_for_account send waits it can be withdrawn by session.retract (retracted, waiting_send absent from the head, re-send refused send_retracted) and never goes out when the account is later freed; N/A without retract or account-wait fixture"),
+    case("wait_for_account_expires_at_ms", WFA_EXPIRY,
+        "a wait_for_account send on a delivery_order idle_start list with expires_at_ms ends expired at its deadline while the account is still limited, drops from waiting_send, and is never delivered when the account later becomes free; N/A without delivery_order/idle_start, RetentionClock or a delivery clock"),
+    case("wait_for_account_session_hold", WFA_HOLD,
+        "on a chat with session.hold on, a wait_for_account send is accepted pending and stays pending without a model request even after the account becomes free, and goes out once after the hold is lifted; N/A without session_hold or account-wait fixture"),
 ];
 
 /// Where this suite skips or narrows a check because the role leaves the
@@ -1536,6 +1585,7 @@ pub const NARROWINGS: &[&str] = &[
     "what a step receipt's ref names is checked where the case can read the rows: the send_id retry cases never read the transcript, and restart_survival_send_handoff gets only the receipts from the adapter, so neither checks it",
     "a ride's receipt is checked only on a runner that declares notices; on others a tool_result send may still be an entry of its own, whose receipt the suite doesn't check",
     "a delivered receipt may also move from absent to pending, because on a confirm runner an absent receipt already means pending (§9)",
+    "wait_for_account cases arm and lift account states through optional hooks prepare_account_wait and release_account_wait rather than wall-clock resets alone: they do not kill the runner or computer during the wait (§9.35 How long), do not time recheck backoffs or tight-loop bounds, and do not read bus notices (§9.8.1); expires_at_ms uses a delivery_order idle_start list and the controlled delivery clock, and mid-wait cause changes or order's own-run refusal run only where the adapter can drive them",
 ];
 
 /// How one case ended.

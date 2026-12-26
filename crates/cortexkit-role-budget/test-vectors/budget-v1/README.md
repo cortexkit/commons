@@ -10,12 +10,16 @@ with one final newline; `SHA256SUMS` pins their exact bytes.
 | `verdict-request-card-never.json` | An embedding request with project and sign-in attribution that asks for no card |
 | `verdict-request-unpriced.json` | An embedding request whose price is unknown, so it carries no estimate |
 | `verdict-request-run-estimate.json` | A request that places a hold with an estimate for the whole run; needs `budget-run-estimate/v1` |
+| `verdict-request-strict.json` | Priced model admission that asks for strict placement; needs `budget-strict-placement/v1` |
+| `verdict-request-strict-unpriced.json` | Strict model admission without an estimate |
+| `verdict-request-run-id.json` | A model step naming its run and the sign-in that pays; needs `budget-run-approval/v1` |
 | `verdict-extension-request.json` | `budget.verdict` extending a hold under a new request id |
 | `verdict-extension-request-unpriced.json` | The same for a step whose price is unknown; needs `budget-unpriced-extend/v1` |
 | `verdict-media-request.json` | A video request with `media.use: "alfonso"`, an estimate and a maximum cost |
 | `verdict-stack-media-request.json` | A stack speech request that ordinary limits still cover |
 | `verdict-allow-with-hold.json` | Permission with a hold id and expiry |
 | `verdict-allow.json` | Permission with no recorded hold |
+| `verdict-placement-mismatch.json` | The earlier request did not cover the strict repeat; no permission to spend |
 | `verdict-refuse.json` | The request would cross a limit |
 | `verdict-refuse-card-never.json` | The project limit would have prompted a card, so the owner refuses without filing one |
 | `verdict-refuse-totals-unsynced.json` | The totals could not be checked for a limit |
@@ -35,6 +39,7 @@ with one final newline; `SHA256SUMS` pins their exact bytes.
 | `verdict-invalid-elicitation-id.json` | Invalid verdict: the Approvals card id contains a space |
 | `verdict-invalid-card-expires-on-declined.json` | Invalid verdict: a card that was answered has no end any more |
 | `release-request.json` | `budget.release` for a hold |
+| `release-request-ended-run-id.json` | A runner releases its last hold when the run ends; needs `budget-run-approval/v1` |
 | `release-released.json` | The hold was released |
 | `release-unknown.json` | The owner did not know the hold |
 | `withdraw-request.json` | `budget.withdraw` for a request whose card is open |
@@ -48,5 +53,8 @@ with one final newline; `SHA256SUMS` pins their exact bytes.
 | `refusal-malformed-media-agent-id.json` | A request with `media.use: "alfonso"` was missing `agent_id` |
 | `refusal-malformed-media-hold-id.json` | A request with `media.use: "alfonso"` attempted to extend a hold |
 | `refusal-malformed-est-covers.json` | A request that extends a hold said that its estimate is for the whole run |
+| `refusal-malformed-strict-placement.json` | Strict placement was set to a value other than `true` |
+| `refusal-malformed-run-id.json` | A request named a run without naming the model sign-in that pays |
+| `refusal-malformed-ended-run-id.json` | A release named an invalid run id |
 | `refusal-not-permitted.json` | The owner's refusal of a caller that is not admitted |
 | `refusal-unavailable.json` | The owner could not file the required approval card |

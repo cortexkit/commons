@@ -65,6 +65,9 @@ use serde_json::{json, Value};
 use subc_protocol::ErrorBody;
 
 /// How long a decision stays current.
+/// How long ago a wrong expiry lies. The check compares it with the time before
+/// its request, so one millisecond is too little on a busy computer.
+const PAST_MS: u64 = 60_000;
 const DECISION_TTL_MS: u64 = 600_000;
 
 /// Deliberate contract breaks: each field makes the fake violate one rule a
@@ -2016,7 +2019,7 @@ impl FakeRoute {
                                             model.context_window,
                                             model.max_output_tokens,
                                             if defects.expiry_in_past {
-                                                now - 1
+                                                now - PAST_MS
                                             } else {
                                                 now + DECISION_TTL_MS
                                             },
@@ -2063,7 +2066,7 @@ impl FakeRoute {
                                     );
                                 }
                                 let expires_at_ms = if defects.expiry_in_past {
-                                    now - 1
+                                    now - PAST_MS
                                 } else {
                                     now + DECISION_TTL_MS
                                 };
@@ -2228,7 +2231,7 @@ impl FakeRoute {
             );
         }
         let expires_at_ms = if defects.expiry_in_past {
-            now - 1
+            now - PAST_MS
         } else {
             now + DECISION_TTL_MS
         };

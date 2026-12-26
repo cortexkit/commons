@@ -59,6 +59,274 @@ const PENDING_FILED: &str = "verdict-pending-filed.json";
 const ASK_FILED: &str = "verdict-ask-filed.json";
 
 #[test]
+fn strict_placement_and_run_approval_samples() {
+    let priced: VerdictRequest = round_trip("verdict-request-strict.json");
+    assert_eq!(priced.strict_placement, Some(true));
+    assert_eq!(
+        validate_verdict_request(&serde_json::to_value(&priced).unwrap()).unwrap(),
+        priced
+    );
+    let unpriced = UnpricedVerdictRequest::new("example-admission-unpriced", Kind::Model)
+        .with_credential_id("example-sign-in")
+        .with_strict_placement();
+    let bytes = sample("verdict-request-strict-unpriced.json");
+    assert_eq!(
+        serde_json::to_string(&unpriced).unwrap() + "\n",
+        String::from_utf8_lossy(&bytes)
+    );
+    assert_eq!(
+        decode_verdict_ask(&serde_json::from_slice(&bytes).unwrap()).unwrap(),
+        VerdictAsk::Unpriced(unpriced)
+    );
+    let run: VerdictRequest = round_trip("verdict-request-run-id.json");
+    assert_eq!(
+        run,
+        VerdictRequest::new("example-step-2", Kind::Model, 2_400_000_000)
+            .with_credential_id("example-sign-in")
+            .with_run_id("example-run")
+    );
+    run.validate().unwrap();
+    let release: ReleaseRequest = round_trip("release-request-ended-run-id.json");
+    assert_eq!(
+        release,
+        ReleaseRequest::new("example-hold").with_ended_run_id("example-run")
+    );
+    release.validate().unwrap();
+
+    for (name, field) in [
+        (
+            "refusal-malformed-strict-placement.json",
+            "strict_placement",
+        ),
+        ("refusal-malformed-run-id.json", "run_id"),
+        ("refusal-malformed-ended-run-id.json", "ended_run_id"),
+    ] {
+        let refusal: ErrorBody<Value> = round_trip(name);
+        assert_eq!(refusal.code, MALFORMED);
+        assert_eq!(refusal.detail, Some(json!({"field":field})));
+    }
+}
+
+#[test]
+fn strict_placement_mismatch_is_a_verdict_not_an_unknown_decision() {
+    let name = "verdict-placement-mismatch.json";
+    assert_eq!(round_trip::<Verdict>(name), Verdict::PlacementMismatch);
+    let body = result_envelope(&sample(name));
+    assert_eq!(
+        decode_verdict_reply(&body).unwrap(),
+        Verdict::PlacementMismatch
+    );
+    assert_eq!(
+        decode_verdict_reply_with_approval(&body).unwrap(),
+        VerdictReply::new(Verdict::PlacementMismatch)
+    );
+    assert!(matches!(
+        decode_verdict_reply(br#"{"result":{"decision":"future"}}"#),
+        Err(ReplyDecodeError::Unreadable(_))
+    ));
+    assert!(matches!(
+        decode_verdict_reply_with_approval(
+            br#"{"result":{"decision":"placement_mismatch","approval":{"elicitation_id":"el_1"}}}"#
+        ),
+        Err(ReplyDecodeError::Unreadable(_))
+    ));
+}
+
+#[test]
+fn strict_placement_requires_true_on_a_new_model_hold() {
+    for estimate in [None, Some(10)] {
+        let mut base = json!({"request_id":"r", "kind":"model"});
+        if let Some(estimate) = estimate {
+            base["est_cost_nanos"] = json!(estimate);
+        }
+        let old = decode_verdict_ask(&base).unwrap();
+        let encoded = match old {
+            VerdictAsk::Priced(value) => serde_json::to_value(value),
+            VerdictAsk::Unpriced(value) => serde_json::to_value(value),
+            _ => unreachable!(),
+        };
+        assert_eq!(encoded.unwrap(), base);
+        for value in [
+            json!(false),
+            Value::Null,
+            json!("true"),
+            json!(1),
+            json!({}),
+            json!([]),
+        ] {
+            let mut bad = base.clone();
+            bad["strict_placement"] = value;
+            let error = decode_verdict_ask(&bad).unwrap_err();
+            assert_eq!(
+                (error.code, error.field.as_str()),
+                (MALFORMED, "strict_placement")
+            );
+        }
+        base["strict_placement"] = json!(true);
+        decode_verdict_ask(&base).unwrap();
+        for (field, value) in [("hold_id", "hold"), ("kind", "embedding")] {
+            let mut bad = base.clone();
+            bad[field] = json!(value);
+            let error = decode_verdict_ask(&bad).unwrap_err();
+            assert_eq!(
+                (error.code, error.field.as_str()),
+                (MALFORMED, "strict_placement")
+            );
+        }
+    }
+}
+
+#[test]
+fn run_approval_requires_model_kind_and_credential_on_both_request_shapes() {
+    for estimate in [None, Some(10)] {
+        let mut params =
+            json!({"request_id":"r", "kind":"model", "run_id":"run", "hold_id":"hold"});
+        if let Some(estimate) = estimate {
+            params["est_cost_nanos"] = json!(estimate);
+        }
+        let assert_run_id_error = |params: &Value| {
+            let error = decode_verdict_ask(params).unwrap_err();
+            assert_eq!((error.code, error.field.as_str()), (MALFORMED, "run_id"));
+        };
+        assert_run_id_error(&params);
+        params["credential_id"] = json!("sign-in");
+        params["kind"] = json!("media");
+        assert_run_id_error(&params);
+        params["kind"] = json!("model");
+        for value in [
+            Value::Null,
+            json!(false),
+            json!(""),
+            json!("run\u{85}"),
+            json!("é".repeat(513)),
+        ] {
+            params["run_id"] = value;
+            assert_run_id_error(&params);
+        }
+        params["run_id"] = json!("é".repeat(512));
+        decode_verdict_ask(&params).unwrap();
+    }
+    let unpriced = UnpricedVerdictRequest::new("r", Kind::Model)
+        .with_credential_id("sign-in")
+        .with_run_id("run");
+    unpriced.validate().unwrap();
+    assert_eq!(serde_json::to_value(unpriced).unwrap()["run_id"], "run");
+    for id in [String::new(), "a\x7f".into(), "é".repeat(513)] {
+        let error = ReleaseRequest::new("hold")
+            .with_ended_run_id(id)
+            .validate()
+            .unwrap_err();
+        assert_eq!(
+            (error.code, error.field.as_str()),
+            (MALFORMED, "ended_run_id")
+        );
+    }
+    ReleaseRequest::new("hold")
+        .with_ended_run_id("é".repeat(512))
+        .validate()
+        .unwrap();
+    assert!(serde_json::from_value::<ReleaseRequest>(
+        json!({"hold_id":"hold","ended_run_id":null})
+    )
+    .is_err());
+    assert_eq!(
+        serde_json::to_value(ReleaseRequest::new("hold")).unwrap(),
+        json!({"hold_id":"hold"})
+    );
+}
+
+fn priced_placement() -> VerdictRequest {
+    VerdictRequest::new("r", Kind::Model, 10)
+        .with_max_cost_nanos(20)
+        .with_credential_id("credential")
+        .with_agent_id("agent")
+        .with_project_id("project")
+        .with_est_covers(EstCovers::Run)
+}
+
+fn covers(earlier: VerdictRequest, repeat: VerdictRequest) -> bool {
+    VerdictAsk::Priced(repeat.with_strict_placement())
+        .strict_placement_is_covered_by(Some(&VerdictAsk::Priced(earlier)))
+}
+
+#[test]
+fn strict_placement_compares_credential_id_in_both_directions() {
+    let original = priced_placement();
+    for changed in [Some("different".into()), None] {
+        let mut other = original.clone();
+        other.credential_id = changed;
+        assert!(!covers(original.clone(), other.clone()));
+        assert!(!covers(other, original.clone()));
+    }
+    assert!(covers(original.clone(), original));
+}
+
+#[test]
+fn strict_placement_compares_the_other_attribution_fields_and_kind() {
+    let original = priced_placement();
+    for changed in [Some("different".into()), None] {
+        let mut other = original.clone();
+        other.agent_id = changed.clone();
+        assert!(!covers(original.clone(), other.clone()));
+        assert!(!covers(other, original.clone()));
+        let mut other = original.clone();
+        other.project_id = changed;
+        assert!(!covers(original.clone(), other.clone()));
+        assert!(!covers(other, original.clone()));
+    }
+    let mut other = original.clone();
+    other.est_covers = None;
+    assert!(!covers(original.clone(), other.clone()));
+    assert!(!covers(other, original.clone()));
+    let mut other = original.clone();
+    other.kind = Kind::Embedding;
+    assert!(!covers(original.clone(), other.clone()));
+    assert!(!covers(other, original.clone()));
+    let mut other = original.clone();
+    other.decision_id = Some("other-decision".into());
+    other.card = Some(CardPolicy::Never);
+    assert!(covers(original.clone(), other));
+    assert!(!VerdictAsk::Priced(original).strict_placement_is_covered_by(None));
+}
+
+#[test]
+fn strict_placement_refuses_higher_estimate_or_maximum_and_defaults_max_to_estimate() {
+    let original = priced_placement();
+    let lower_max = original.clone().with_max_cost_nanos(19);
+    assert!(covers(original.clone(), lower_max.clone()));
+    assert!(!covers(lower_max, original.clone()));
+    let mut lower_est = original.clone();
+    lower_est.est_cost_nanos = 9;
+    assert!(covers(original.clone(), lower_est.clone()));
+    assert!(!covers(lower_est, original.clone()));
+    assert!(covers(original.clone(), original.clone()));
+
+    let mut implicit_max = original.clone();
+    implicit_max.max_cost_nanos = None;
+    let explicit_equivalent = original.clone().with_max_cost_nanos(10);
+    assert!(covers(implicit_max.clone(), explicit_equivalent.clone()));
+    assert!(covers(explicit_equivalent, implicit_max.clone()));
+    assert!(covers(original.clone(), implicit_max.clone()));
+    assert!(!covers(implicit_max, original));
+}
+
+#[test]
+fn strict_placement_distinguishes_unpriced_and_priced_even_at_zero() {
+    let unpriced =
+        VerdictAsk::Unpriced(UnpricedVerdictRequest::new("r", Kind::Model).with_strict_placement());
+    let priced =
+        VerdictAsk::Priced(VerdictRequest::new("r", Kind::Model, 0).with_strict_placement());
+    assert!(unpriced.strict_placement_is_covered_by(Some(&unpriced)));
+    assert!(!unpriced.strict_placement_is_covered_by(Some(&priced)));
+    assert!(!priced.strict_placement_is_covered_by(Some(&unpriced)));
+    let other = VerdictAsk::Unpriced(
+        UnpricedVerdictRequest::new("r", Kind::Model).with_credential_id("credential"),
+    );
+    assert!(!other.strict_placement_is_covered_by(Some(&unpriced)));
+    assert!(!unpriced.strict_placement_is_covered_by(Some(&other)));
+}
+
+#[test]
 fn spend_limit_held_nanos_is_optional_and_cannot_exceed_spent() {
     let limit = SpendLimit::new(Scope::Overall, Period::Month, 100, 80, 1);
     let absent = serde_json::to_value(&limit).unwrap();
@@ -761,7 +1029,19 @@ fn budget_sample_checksums_cover_every_file() {
     .into_iter()
     .flatten()
     .copied()
-    .chain(["README.md", UNPRICED_REQUEST, UNPRICED_EXTENSION])
+    .chain([
+        "README.md",
+        UNPRICED_REQUEST,
+        UNPRICED_EXTENSION,
+        "verdict-request-strict.json",
+        "verdict-request-strict-unpriced.json",
+        "verdict-request-run-id.json",
+        "verdict-placement-mismatch.json",
+        "release-request-ended-run-id.json",
+        "refusal-malformed-strict-placement.json",
+        "refusal-malformed-run-id.json",
+        "refusal-malformed-ended-run-id.json",
+    ])
     .collect();
     let disk: BTreeSet<_> = fs::read_dir(vectors())
         .unwrap()

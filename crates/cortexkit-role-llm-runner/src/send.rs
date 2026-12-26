@@ -146,6 +146,10 @@ pub const CLIENT_MESSAGE_ID_FIELD: &str = "client_message_id";
 /// refusals name.
 pub const ON_SPEND_LIMIT_FIELD: &str = "on_spend_limit";
 
+/// The `session.send` member `wait_for_account: true` (CONTRACT §9.35), and
+/// the `field` its malformed-value `invalid_params` refusals name.
+pub use crate::wait_for_account::WAIT_FOR_ACCOUNT_FIELD;
+
 /// How a prompt is delivered when a run is already active.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -326,6 +330,12 @@ struct WireSendRequest {
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::wait_for_account::deserialize_wait_for_account"
+    )]
+    wait_for_account: Option<bool>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
         deserialize_with = "deserialize_delivery"
     )]
     delivery: Option<WireDelivery>,
@@ -382,6 +392,7 @@ impl From<WireSendRequest> for SendRequest {
             send_id: wire.send_id,
             session_class: wire.session_class,
             on_spend_limit: wire.on_spend_limit,
+            wait_for_account: wire.wait_for_account,
             delivery,
             delivery_order,
             plan: wire.plan,
@@ -418,6 +429,7 @@ impl From<SendRequest> for WireSendRequest {
             send_id: request.send_id,
             session_class: request.session_class,
             on_spend_limit: request.on_spend_limit,
+            wait_for_account: request.wait_for_account,
             delivery,
             plan: request.plan,
             cache: request.cache,
@@ -649,6 +661,14 @@ pub struct SendRequest {
     /// Absent means [`OnSpendLimit::Wait`]. Send only to a runner declaring
     /// `on_spend_limit` (§9.33).
     pub on_spend_limit: Option<OnSpendLimit>,
+    /// Keep a message no account can take yet until an account can take it
+    /// (§9.35). Only `Some(true)` or `None` is valid: `false`, `null` and
+    /// every other wire value are refused `invalid_params` naming
+    /// `wait_for_account` at decode. With it `send_id` is required. A repeat
+    /// of an accepted `send_id` keeps the first send's state and stored
+    /// member, so this is not part of `send_id` payload identity. Send only
+    /// to a runner declaring `wait_for_account`.
+    pub wait_for_account: Option<bool>,
     /// A legacy mode string. Absent means [`Delivery::Queue`], unless the
     /// wire `delivery` was a list, which is [`Self::delivery_order`].
     pub delivery: Option<Delivery>,
@@ -930,6 +950,7 @@ impl SendRequest {
             send_id: send_id.into(),
             session_class: None,
             on_spend_limit: None,
+            wait_for_account: None,
             delivery: None,
             delivery_order: None,
             plan: None,
@@ -1347,6 +1368,28 @@ impl SendRequest {
         self.on_spend_limit() == recorded.unwrap_or_default()
     }
 
+    /// Set or clear `wait_for_account` (§9.35). `true` sets the member to
+    /// `Some(true)` (`wait_for_account: true` on the wire). `false` clears it
+    /// to absent, because `wait_for_account: false` is never a valid wire
+    /// value. Send only to a runner declaring `wait_for_account`.
+    pub fn with_wait_for_account(mut self, value: bool) -> Self {
+        self.wait_for_account = value.then_some(true);
+        self
+    }
+
+    /// Whether the send asks to wait for an account (`Some(true)`).
+    pub fn wait_for_account(&self) -> bool {
+        self.wait_for_account == Some(true)
+    }
+
+    /// Validate a built request's `wait_for_account` rules before writing.
+    /// Returns `Err` with the `invalid_params` field: `wait_for_account` for a
+    /// directly assigned `Some(false)`, `send_id` for an empty `send_id`
+    /// with the member set. Wire decoding checks both already.
+    pub fn check_wait_for_account(&self) -> Result<(), &'static str> {
+        crate::wait_for_account::check(self)
+    }
+
     /// The delivery mode, with absence read as [`Delivery::Queue`].
     pub fn delivery(&self) -> Delivery {
         self.delivery.unwrap_or(Delivery::Queue)
@@ -1722,6 +1765,9 @@ pub struct SendReply {
     /// carrying request did not show.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub slot: Option<String>,
+    /// Opaque detail of a refused send, when supplied. Ignore it on other replies.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail: Option<serde_json::Value>,
 }
 
 impl<'de> Deserialize<'de> for SendReply {
@@ -1737,6 +1783,7 @@ impl<'de> Deserialize<'de> for SendReply {
             delivered: Option<Delivered>,
             send_awaits: Option<RunAwaits>,
             slot: Option<String>,
+            detail: Option<serde_json::Value>,
         }
         let wire = Wire::deserialize(deserializer)?;
         if wire.state == states::NOT_DELIVERED {
@@ -1772,6 +1819,7 @@ impl<'de> Deserialize<'de> for SendReply {
             delivered: wire.delivered,
             send_awaits: wire.send_awaits,
             slot: wire.slot,
+            detail: wire.detail,
         })
     }
 }
@@ -1788,6 +1836,7 @@ impl SendReply {
             delivered: None,
             send_awaits: None,
             slot: None,
+            detail: None,
         }
     }
 

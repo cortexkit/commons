@@ -33,6 +33,10 @@ pub const BUDGET_UNPRICED_CAPABILITY: &str = "budget-unpriced/v1";
 pub const BUDGET_UNPRICED_EXTEND_CAPABILITY: &str = "budget-unpriced-extend/v1";
 /// Listed by owners that accept an estimate for a whole run ([`EstCovers::Run`]).
 pub const BUDGET_RUN_ESTIMATE_CAPABILITY: &str = "budget-run-estimate/v1";
+/// Listed by owners that compare an earlier request with a strict repeat.
+pub const BUDGET_STRICT_PLACEMENT_CAPABILITY: &str = "budget-strict-placement/v1";
+/// Listed by owners whose approvals can cover later steps of a run.
+pub const BUDGET_RUN_APPROVAL_CAPABILITY: &str = "budget-run-approval/v1";
 pub const VERDICT: &str = "budget.verdict";
 pub const RELEASE: &str = "budget.release";
 pub const WITHDRAW: &str = "budget.withdraw";
@@ -305,6 +309,8 @@ pub enum Verdict {
         rule: MediaRule,
         card_id: String,
     },
+    /// The earlier request did not cover this strict repeat. Do not spend or release.
+    PlacementMismatch,
 }
 
 impl Verdict {
@@ -412,13 +418,38 @@ impl SpendLimitReached {
 #[non_exhaustive]
 pub struct ReleaseRequest {
     pub hold_id: String,
+    /// The run ended for good. Send only while the owner lists `budget-run-approval/v1`.
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub ended_run_id: Option<String>,
 }
 
 impl ReleaseRequest {
     pub fn new(hold_id: impl Into<String>) -> Self {
         Self {
             hold_id: hold_id.into(),
+            ended_run_id: None,
         }
+    }
+
+    pub fn with_ended_run_id(mut self, id: impl Into<String>) -> Self {
+        self.ended_run_id = Some(id.into());
+        self
+    }
+
+    /// Check the optional run id. Hold ids are opaque to the spender.
+    pub fn validate(&self) -> Result<(), ValidationError> {
+        if self
+            .ended_run_id
+            .as_deref()
+            .is_some_and(|id| !is_run_id(id))
+        {
+            return Err(ValidationError::field("ended_run_id"));
+        }
+        Ok(())
     }
 }
 
@@ -502,6 +533,10 @@ impl SpendApprovalPending {
 /// 1-128 printable ASCII characters (0x21-0x7E).
 pub fn is_wire_id(id: &str) -> bool {
     (1..=128).contains(&id.len()) && id.bytes().all(|byte| (0x21..=0x7e).contains(&byte))
+}
+
+fn is_run_id(id: &str) -> bool {
+    !id.is_empty() && id.chars().take(513).count() <= 512 && !id.chars().any(char::is_control)
 }
 
 fn present<'de, T: Deserialize<'de>, D: Deserializer<'de>>(

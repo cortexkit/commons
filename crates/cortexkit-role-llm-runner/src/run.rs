@@ -390,9 +390,8 @@ pub struct RunError {
     /// Routing's refusal code verbatim, diagnostic only; never decides retry.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub routing_code: Option<String>,
-    /// Structured cause callers may act on; unknown values are treated as absent.
-    /// Named host refusals use [`crate::errors::causes`]. Readers may show a
-    /// named cause and omit unknown causes without rejecting the run error.
+    /// An open string describing why the run ended, when known. Readers keep
+    /// unknown values and may omit them from display. See [`crate::errors::causes`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cause: Option<String>,
     /// Refusal detail whose shape depends on `provider_code`: the broken limit
