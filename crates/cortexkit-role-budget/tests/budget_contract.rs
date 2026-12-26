@@ -309,15 +309,6 @@ fn an_estimate_for_a_whole_run_stands_only_where_a_hold_is_placed() {
         Ok(VerdictAsk::Priced(expected.clone()))
     );
 
-    // An owner that read the same request as one for the next step would reserve too much
-    // for every step that follows, so a repeat must not change the meaning silently.
-    let mut without = expected.clone();
-    without.est_covers = None;
-    assert_eq!(
-        without.first_repeat_difference(&expected),
-        Some("est_covers")
-    );
-
     let refused: ErrorBody<Value> = round_trip(MALFORMED_EST_COVERS);
     for (field, value) in [
         ("hold_id", Some(json!("example-hold"))),
@@ -1126,4 +1117,29 @@ fn budget_withdraw_checks_the_request_id_grammar_and_its_reply() {
     let reply = decode_withdraw_reply(&result_envelope(&sample(WITHDRAWS[1]))).unwrap();
     assert_eq!(reply, WithdrawReply::new(true));
     assert!(decode_withdraw_reply(&sample(WITHDRAWS[1])).is_err());
+}
+
+#[test]
+fn a_repeat_that_is_not_for_media_gets_the_hold_whatever_terms_it_names() {
+    let original = VerdictRequest::new("run-1", Kind::Model, 500)
+        .with_max_cost_nanos(900)
+        .with_credential_id("sign-in-1")
+        .with_est_covers(EstCovers::Run);
+    for repeat in [
+        VerdictRequest::new("run-1", Kind::Model, 0),
+        VerdictRequest::new("run-1", Kind::Model, 700).with_credential_id("sign-in-2"),
+        original.clone(),
+    ] {
+        assert_eq!(
+            repeat.first_repeat_difference(&original),
+            None,
+            "{repeat:?}"
+        );
+    }
+
+    // A person may have approved exactly this clip, so its request id gives nothing else.
+    let clip = validate_verdict_request(&media_request()).unwrap();
+    let plain = VerdictRequest::new(clip.request_id.clone(), Kind::Model, 0);
+    assert_eq!(plain.first_repeat_difference(&clip), Some("media"));
+    assert_eq!(clip.first_repeat_difference(&plain), Some("media"));
 }

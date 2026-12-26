@@ -120,6 +120,26 @@ answer:
   answered. A repeat never files a second card. Once the card has been filed
   with Approvals, the repeat also names it in `approval` (below).
 
+**[pinned]** Whose terms count on a repeat (added in 0.1.14): the first
+request's. While its hold or its card is open, or once a call was matched to the
+hold, the owner goes by the `request_id` alone. It answers with that hold, or with
+the card's state and after an approval with the hold that the card approved, and
+changes nothing, whatever sign-in, estimate, maximum or `est_covers` the repeat
+names. So a spender that lost the answer in a restart gets its hold back, also when
+it no longer knows the terms. Only media spend is bound to its facts, which a
+person may have approved: the owner refuses a repeat whose `media`,
+`est_cost_nanos` or `max_cost_nanos` differs as `malformed`, naming the member.
+In every other case a repeat is a new proposal with the terms it names, and
+nothing of the earlier request binds it.
+
+**[pinned]** Asking with zero (added in 0.1.14): a spender that never knew the
+terms, for example a runner whose hold routing placed, asks with the same
+`request_id` and `kind` and `est_cost_nanos: 0`. If there is no such hold or card,
+that is a new proposal for zero: a hold it places reserves nothing until a step
+extends it, never what an earlier request reserved. With `card: "never"` it files
+no card, so a cleanup can ask this way, too. A spender that knows its terms sends
+them and doesn't ask with zero first, or the hold for zero would answer it.
+
 An extension (`hold_id` set) carries its own `request_id`, for example
 `<run id>:step-<n>`; a repeat of that extension adds nothing and returns the
 hold. Priced spend still matches the hold by the `request_id` it was placed
@@ -260,8 +280,8 @@ estimates of the steps that follow.
   without `est_cost_nanos` or with `media`, the owner refuses it as
   `malformed`, naming `est_covers`. Steps extend the hold as before, without it.
 - **[pinned]** It is an open string with one defined value, `"run"`; an owner
-  refuses any other value as `malformed`. A repeat with the same `request_id`
-  carries the same value.
+  refuses any other value as `malformed`. On a repeat the first request's
+  value stands (see the repeat rules above).
 - **[pinned]** Readers first: a spender sends it only while the owner lists
   `budget-run-estimate/v1`. Without that capability it sends the estimate of
   the first step.

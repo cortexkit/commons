@@ -533,7 +533,7 @@ bias packs and realtime calls. Bounds in characters count Unicode scalar values.
   or `{seq, raw: {bytes_b64, reason}}`, preserving undecodable bytes across
   redelivery. Stored bytes over 262,144 return raw with empty bytes_b64,
   reason oversize, bytes and sha256 so they fit and can be acknowledged.
-- [pinned] `media.feed.incomplete` (added in 0.3.6): `incomplete` on a job's
+- [pinned] `media.feed.incomplete`: (added in 0.3.6) `incomplete` on a job's
   record goes only to a usage reader that knows it there, because an older one
   sets the whole record aside. A reader that stores and shows it declares the
   capability `media-usage-incomplete/v1`. For each usage.read, the provider looks
