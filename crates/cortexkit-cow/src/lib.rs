@@ -15,8 +15,8 @@
 //! omp regardless of which lifecycle backend was used:
 //! [`IsolationBackend::diff`] delegates to `git diff` so the output is
 //! byte-identical to what `git apply` consumes downstream. For non-git trees
-//! (only reachable via `Rcopy`) it walks both trees, using `(size, mtime)` as a
-//! cheap short-circuit before doing a content diff.
+//! (only reachable via `Rcopy`) it walks both trees and compares the content of
+//! files with the same size.
 
 // Native filesystem FFI prevents a crate-wide forbid. Only platform syscall
 // modules and metadata helpers opt out of this default deny.
@@ -256,9 +256,8 @@ pub trait IsolationBackend: Send + Sync {
 
     /// Capture the changes between `lower` and the current state of
     /// `merged`. The default implementation delegates to `git diff` when
-    /// `merged` is a git working tree, otherwise walks both trees using
-    /// `(size, mtime)` to skip equal files before falling back to a
-    /// content comparison.
+    /// `merged` is a git working tree, otherwise walks both trees and
+    /// compares the content of files with the same size.
     ///
     /// Backends are free to override when they know a cheaper path:
     /// overlayfs can scan the upper dir, `ProjFS` can query the placeholder

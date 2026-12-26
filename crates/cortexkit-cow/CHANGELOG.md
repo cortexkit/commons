@@ -12,6 +12,13 @@
   is configured, so that it applies.
 - A `start` of `Rcopy` that fails removes what it has created. A failure after
   `git worktree add` left the checkout on disk and in Git's list.
+- `diff` of a tree without Git compares the bytes of files with the same size.
+  An edit in the same second as the copy that kept the length was missed, and an
+  unchanged file with another time counted as modified. Every such file is read.
+- `diff` of a tree without Git shows a symlink as the path it holds, with mode
+  120000. It showed the content of the linked file, or failed if there was none.
+  A file that became a link, or the reverse, counts as removed and added.
+- `diff` of a tree without Git reads a binary file only up to its first 8 KiB.
 
 ## 0.1.2
 

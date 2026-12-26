@@ -6,10 +6,10 @@
 //!   HEAD` plus `git ls-files --others --exclude-standard` (for untracked),
 //!   split the output on `diff --git` headers, and emit one [`FileChange`] per
 //!   file. Binary entries surface as `diff: None`.
-//! - **Plain mode.** No `.git`; we walk both trees in parallel, short-circuit
-//!   on `(size, mtime-truncated-to-seconds)` equality, and emit a unified diff
-//!   for each surviving pair via `similar`. NUL within the first 8 KiB
-//!   classifies the file as binary → `diff: None`.
+//! - **Plain mode.** No `.git`; we walk both trees, compare the bytes of files
+//!   with the same size, and emit a unified diff via `similar` for each pair
+//!   that differs. NUL within the first 8 KiB classifies the file as binary →
+//!   `diff: None`. A symlink's content is the path it holds; it isn't followed.
 //!
 //! Per the PAL contract: for binary files we don't materialize the bytes
 //! in the patch: callers that want them read directly from `merged`
@@ -19,9 +19,9 @@
 
 use std::{
     collections::BTreeMap,
-    fs::Metadata,
+    fs::{File, Metadata},
+    io::Read,
     path::{Path, PathBuf},
-    time::SystemTime,
 };
 
 use crate::{IsoError, IsoResult};
@@ -57,7 +57,7 @@ pub enum ChangeKind {
     Removed,
 }
 
-/// Default backend diff: git when available, mtime-skipped walk otherwise.
+/// Default backend diff: git when available, a walk of both trees otherwise.
 pub async fn default_diff(lower: &Path, merged: &Path) -> IsoResult<Diff> {
     if is_git_tree(merged).await {
         git_diff(merged).await
@@ -530,23 +530,30 @@ fn walk_diff_blocking(lower: &Path, merged: &Path) -> IsoResult<Diff> {
 
     for (rel, m_meta) in &merged_index {
         match lower_index.get(rel) {
-            None => files.push(plain_change(merged, rel, ChangeKind::Added, None)?),
+            None => files.push(plain_change(merged, rel, m_meta, ChangeKind::Added, None)?),
+            Some(l_meta) if l_meta.is_symlink() != m_meta.is_symlink() => {
+                // Git, too, writes a file that became a link, or the reverse,
+                // as the removal of one and the addition of the other.
+                files.push(plain_change(lower, rel, l_meta, ChangeKind::Removed, None)?);
+                files.push(plain_change(merged, rel, m_meta, ChangeKind::Added, None)?);
+            }
             Some(l_meta) => {
-                if metas_equal(l_meta, m_meta) {
+                if same_content(lower, l_meta, merged, m_meta, rel)? {
                     continue;
                 }
                 files.push(plain_change(
                     merged,
                     rel,
+                    m_meta,
                     ChangeKind::Modified,
                     Some(lower),
                 )?);
             }
         }
     }
-    for rel in lower_index.keys() {
+    for (rel, l_meta) in &lower_index {
         if !merged_index.contains_key(rel) {
-            files.push(plain_change(lower, rel, ChangeKind::Removed, None)?);
+            files.push(plain_change(lower, rel, l_meta, ChangeKind::Removed, None)?);
         }
     }
 
@@ -554,26 +561,72 @@ fn walk_diff_blocking(lower: &Path, merged: &Path) -> IsoResult<Diff> {
     Ok(Diff { files })
 }
 
-fn metas_equal(a: &Metadata, b: &Metadata) -> bool {
-    if a.len() != b.len() {
-        return false;
+/// Whether an entry of both trees is unchanged. Times can't tell: file systems
+/// keep them at different resolutions, and an edit right after the copy can fall
+/// into the same tick. Equal lengths are therefore settled by the bytes.
+fn same_content(
+    lower: &Path,
+    l_meta: &Metadata,
+    merged: &Path,
+    m_meta: &Metadata,
+    rel: &Path,
+) -> IsoResult<bool> {
+    let (old, new) = (lower.join(rel), merged.join(rel));
+    if l_meta.is_symlink() {
+        return Ok(link_text(&old)? == link_text(&new)?);
     }
-    match (a.modified(), b.modified()) {
-        (Ok(ma), Ok(mb)) => systime_eq(ma, mb),
-        _ => false,
+    if !l_meta.is_file() || !m_meta.is_file() {
+        // A pipe or socket has no content of its own to compare.
+        return Ok(l_meta.file_type() == m_meta.file_type());
+    }
+    if l_meta.len() != m_meta.len() {
+        return Ok(false);
+    }
+    let mut old_file = File::open(&old).map_err(|err| read_error(&old, err))?;
+    let mut new_file = File::open(&new).map_err(|err| read_error(&new, err))?;
+    let (mut old_chunk, mut new_chunk) = (Vec::new(), Vec::new());
+    loop {
+        next_chunk(&mut old_file, &mut old_chunk).map_err(|err| read_error(&old, err))?;
+        next_chunk(&mut new_file, &mut new_chunk).map_err(|err| read_error(&new, err))?;
+        if old_chunk != new_chunk {
+            return Ok(false);
+        }
+        if old_chunk.is_empty() {
+            return Ok(true);
+        }
     }
 }
 
-fn systime_eq(a: SystemTime, b: SystemTime) -> bool {
-    // Filesystems carry mtime at different resolutions (HFS+ seconds, APFS
-    // nanos, FAT 2 seconds). Compare at second granularity so a metadata-
-    // preserving copy that flushed through a coarse layer doesn't look
-    // modified.
-    let to_secs = |t: SystemTime| {
-        t.duration_since(SystemTime::UNIX_EPOCH)
-            .map_or(0, |d| d.as_secs())
-    };
-    to_secs(a) == to_secs(b)
+fn next_chunk(file: &mut File, chunk: &mut Vec<u8>) -> std::io::Result<()> {
+    const CHUNK: u64 = 64 * 1024;
+    chunk.clear();
+    file.take(CHUNK).read_to_end(chunk)?;
+    Ok(())
+}
+
+fn read_error(path: &Path, err: std::io::Error) -> IsoError {
+    IsoError::other(format!("read {}: {err}", path.display()))
+}
+
+/// A link's content is the path it holds, as in Git. It is never followed.
+fn link_text(path: &Path) -> IsoResult<Vec<u8>> {
+    let target = std::fs::read_link(path)
+        .map_err(|err| IsoError::other(format!("read_link {}: {err}", path.display())))?;
+    Ok(target.as_os_str().as_encoded_bytes().to_vec())
+}
+
+/// What a patch is made of, or `None` for a binary file, a pipe or a socket.
+fn patch_content(path: &Path) -> IsoResult<Option<Vec<u8>>> {
+    let meta = std::fs::symlink_metadata(path).map_err(|err| read_error(path, err))?;
+    if meta.is_symlink() {
+        return link_text(path).map(Some);
+    }
+    if !meta.is_file() {
+        return Ok(None);
+    }
+    File::open(path)
+        .and_then(read_unless_binary)
+        .map_err(|err| read_error(path, err))
 }
 
 fn index_tree(root: &Path) -> IsoResult<BTreeMap<PathBuf, Metadata>> {
@@ -617,34 +670,26 @@ fn walk(root: &Path, dir: &Path, out: &mut BTreeMap<PathBuf, Metadata>) -> IsoRe
 fn plain_change(
     side: &Path,
     rel: &Path,
+    meta: &Metadata,
     op: ChangeKind,
     peer_root: Option<&Path>,
 ) -> IsoResult<FileChange> {
-    let full = side.join(rel);
-    let primary = std::fs::read(&full)
-        .map_err(|err| IsoError::other(format!("read {}: {err}", full.display())))?;
-    if looks_binary(&primary) {
-        return Ok(FileChange {
-            path: rel.to_path_buf(),
-            op,
-            diff: None,
-        });
-    }
+    let binary = FileChange {
+        path: rel.to_path_buf(),
+        op,
+        diff: None,
+    };
+    let Some(primary) = patch_content(&side.join(rel))? else {
+        return Ok(binary);
+    };
     let (old_bytes, new_bytes) = match op {
         ChangeKind::Added => (Vec::new(), primary),
         ChangeKind::Removed => (primary, Vec::new()),
         ChangeKind::Modified => {
             let peer = peer_root.expect("modified change requires peer root");
-            let peer_full = peer.join(rel);
-            let peer_bytes = std::fs::read(&peer_full)
-                .map_err(|err| IsoError::other(format!("read {}: {err}", peer_full.display())))?;
-            if looks_binary(&peer_bytes) {
-                return Ok(FileChange {
-                    path: rel.to_path_buf(),
-                    op,
-                    diff: None,
-                });
-            }
+            let Some(peer_bytes) = patch_content(&peer.join(rel))? else {
+                return Ok(binary);
+            };
             (peer_bytes, primary)
         }
     };
@@ -652,20 +697,20 @@ fn plain_change(
         std::str::from_utf8(&old_bytes),
         std::str::from_utf8(&new_bytes),
     ) else {
-        return Ok(FileChange {
-            path: rel.to_path_buf(),
-            op,
-            diff: None,
-        });
+        return Ok(binary);
+    };
+    let mode = if meta.is_symlink() {
+        "120000"
+    } else {
+        "100644"
     };
     Ok(FileChange {
-        path: rel.to_path_buf(),
-        op,
-        diff: Some(render_unified(rel, op, old_text, new_text)),
+        diff: Some(render_unified(rel, op, mode, old_text, new_text)),
+        ..binary
     })
 }
 
-fn render_unified(rel: &Path, op: ChangeKind, old: &str, new: &str) -> String {
+fn render_unified(rel: &Path, op: ChangeKind, mode: &str, old: &str, new: &str) -> String {
     let rel_str = rel.to_string_lossy();
     let (from_label, to_label) = match op {
         ChangeKind::Added => (String::from("/dev/null"), format!("b/{rel_str}")),
@@ -677,10 +722,10 @@ fn render_unified(rel: &Path, op: ChangeKind, old: &str, new: &str) -> String {
     let _ = writeln!(out, "diff --git a/{rel_str} b/{rel_str}");
     match op {
         ChangeKind::Added => {
-            let _ = writeln!(out, "new file mode 100644");
+            let _ = writeln!(out, "new file mode {mode}");
         }
         ChangeKind::Removed => {
-            let _ = writeln!(out, "deleted file mode 100644");
+            let _ = writeln!(out, "deleted file mode {mode}");
         }
         ChangeKind::Modified => {}
     }
@@ -696,13 +741,58 @@ fn render_unified(rel: &Path, op: ChangeKind, old: &str, new: &str) -> String {
     out
 }
 
-fn looks_binary(bytes: &[u8]) -> bool {
-    bytes.iter().take(8192).any(|&b| b == 0)
+/// Read everything, or nothing beyond the first 8 KiB if they hold a NUL byte:
+/// the content of a binary file isn't used.
+fn read_unless_binary(mut source: impl Read) -> std::io::Result<Option<Vec<u8>>> {
+    const PROBE: u64 = 8192;
+    let mut bytes = Vec::new();
+    source.by_ref().take(PROBE).read_to_end(&mut bytes)?;
+    if bytes.contains(&0) {
+        return Ok(None);
+    }
+    source.read_to_end(&mut bytes)?;
+    Ok(Some(bytes))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    struct Counted<'a> {
+        content: &'a [u8],
+        read: &'a mut usize,
+    }
+
+    impl Read for Counted<'_> {
+        fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
+            let read = self.content.read(buffer)?;
+            *self.read += read;
+            Ok(read)
+        }
+    }
+
+    #[test]
+    fn a_binary_file_is_read_no_further_than_the_probe() {
+        let mut content = vec![b'x'; 1024 * 1024];
+        content[8191] = 0;
+        let mut read = 0;
+        let answer = read_unless_binary(Counted {
+            content: &content,
+            read: &mut read,
+        });
+        assert_eq!(answer.unwrap(), None);
+        assert_eq!(read, 8192);
+
+        // A NUL byte just behind the probe doesn't make the file binary.
+        content.swap(8191, 8192);
+        let mut read = 0;
+        let answer = read_unless_binary(Counted {
+            content: &content,
+            read: &mut read,
+        });
+        assert_eq!(answer.unwrap().unwrap(), content);
+        assert_eq!(read, content.len());
+    }
 
     fn block(path: &str, body: &[u8]) -> Vec<u8> {
         let mut out = format!(
