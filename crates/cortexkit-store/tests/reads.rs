@@ -270,6 +270,9 @@ fn reader_init_does_not_run_on_in_memory_writer() {
         "file::memory:",
         "file:private?mode=memory",
         "file:private?mode=memory&cache=private",
+        "file:?cache=shared",
+        "file:?mode=memory&cache=shared",
+        "file:%00ignored?cache=shared",
     ] {
         let store = open_sqlite(&StorageDescriptor {
             module_id: "read-tests".into(),

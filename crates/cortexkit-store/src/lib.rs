@@ -552,6 +552,15 @@ mod sqlite_backend {
             || uri_parameter(path, b"mode").as_deref() == Some(b"memory")
     }
 
+    /// Whether other connections of this process reach the in-memory database
+    /// `path` by its name. SQLite gives every connection to an empty name its own
+    /// temporary database, whatever `cache` says.
+    fn is_shared_memory(path: &str) -> bool {
+        is_memory(path)
+            && uri_filename(path).is_some_and(|filename| !filename.is_empty())
+            && uri_parameter(path, b"cache").as_deref() == Some(b"shared")
+    }
+
     /// The file name in a SQLite URI, or `None` for any other path.
     fn uri_filename(path: &str) -> Option<Vec<u8>> {
         let uri = path.strip_prefix("file:")?;
@@ -1042,8 +1051,8 @@ mod sqlite_backend {
         /// started after a commit returns sees that commit. Long reads keep old WAL
         /// frames alive and hold back checkpoints, so keep read closures short.
         ///
-        /// For a private in-memory database (`:memory:`, an empty path, or a memory
-        /// `file:` URI without `cache=shared`) and for every `file::memory:`
+        /// For a private in-memory database (`:memory:`, an empty path, a memory
+        /// `file:` URI without `cache=shared`, or one without a file name) and for every `file::memory:`
         /// descriptor, a separate connection cannot see the same private database.
         /// These reads instead hold the existing writer mutex, still using a
         /// read-only transaction. They cannot run beside a writer on that store.
@@ -1506,9 +1515,8 @@ mod sqlite_backend {
     ) -> Result<(String, Box<dyn LeaseHandle>), StoreError> {
         let path = sqlite_path(descriptor)?;
         if is_memory(&path) {
-            let shared = uri_parameter(&path, b"cache").as_deref() == Some(b"shared");
-            let lease =
-                MemoryLease::acquire(lease_key(descriptor), shared).map_err(StoreError::Lease)?;
+            let lease = MemoryLease::acquire(lease_key(descriptor), is_shared_memory(&path))
+                .map_err(StoreError::Lease)?;
             return Ok((path, Box::new(lease)));
         }
         let parent = parent_dir(&path);
@@ -1607,9 +1615,8 @@ mod sqlite_backend {
 
         // Another connection can't see a private memory database. A named one with
         // a shared cache can be reached by its name, so its readers stay pooled.
-        let shared_cache = uri_parameter(&path, b"cache").as_deref() == Some(b"shared");
         let reads_use_writer =
-            (is_memory(&path) && !shared_cache) || path.starts_with("file::memory:?");
+            (is_memory(&path) && !is_shared_memory(&path)) || path.starts_with("file::memory:?");
         Ok(SqliteStore {
             readers: if reads_use_writer {
                 None
