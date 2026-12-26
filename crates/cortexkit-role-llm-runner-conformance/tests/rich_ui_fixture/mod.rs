@@ -4,12 +4,16 @@ use super::*;
 #[tokio::test]
 async fn rich_ui_stamp_without_the_fixture_hooks_is_inapplicable_by_name() {
     let mut subject = rich_ui_subject(Defects::default());
+    // Without a real kill, every whole run fails, whatever else it finds.
+    subject.claim_process_kill = true;
     subject.rich_ui_plan_fixture = false;
     let report = run(&subject).await;
     for name in cases_of(&["rich_ui_stamp_"]) {
         if name == RICH_UI_HEAD {
             assert!(
-                matches!(report.outcome(name), Some(CaseOutcome::SkippedWithReason { reason, .. }) if reason.contains("rich_ui_mid_run_plans"))
+                matches!(report.outcome(name), Some(CaseOutcome::SkippedWithReason { reason, .. }) if reason.contains("rich_ui_mid_run_plans")),
+                "{:?}",
+                report.outcome(name)
             );
             assert!(report.render().contains(&format!("SKIP {name}")));
             assert!(
