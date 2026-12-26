@@ -29,6 +29,9 @@ use crate::Retention;
 ///
 /// A relative path is resolved against the working directory once, on open. The
 /// sink stays with that file if the process changes its working directory.
+///
+/// Next to the file, the sink removes only its own old generations: the file's
+/// name followed by a number from 1 to 255, such as `capture.log.3`.
 pub struct LineSink {
     destination: FileDestination,
 }
@@ -167,12 +170,12 @@ fn prune_generations(path: &Path, retention: Retention, now: SystemTime) -> io::
         let Some(suffix) = name.strip_prefix(&prefix) else {
             continue;
         };
-        let Ok(generation) = suffix.parse::<u32>() else {
+        let Some(generation) = parse_generation(suffix) else {
             continue;
         };
 
         let metadata = entry.metadata()?;
-        let too_many = generation > u32::from(retention.keep);
+        let too_many = generation > retention.keep;
         let too_old = metadata
             .modified()
             .ok()
@@ -183,6 +186,14 @@ fn prune_generations(path: &Path, retention: Retention, now: SystemTime) -> io::
         }
     }
     Ok(())
+}
+
+/// The generation in a file name's last part, if rotation can have written it.
+/// `keep` is a `u8`, so a larger number belongs to somebody else's file, and so
+/// does one written in another way, such as `0003`.
+fn parse_generation(suffix: &str) -> Option<u8> {
+    let generation = suffix.parse::<u8>().ok()?;
+    (generation > 0 && generation.to_string() == suffix).then_some(generation)
 }
 
 fn generation_path(path: &Path, generation: u32) -> PathBuf {

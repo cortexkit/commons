@@ -1285,6 +1285,31 @@ fn line_sink_rotates_its_own_file_after_the_working_directory_changes() {
     assert_eq!(fs::read(mine.join("dropped.log")).unwrap(), b"second\n");
 }
 
+/// Only names that rotation can have written are pruned, both on open and when
+/// the file rotates. A dated export beside the log is somebody else's.
+#[test]
+fn line_sink_prunes_only_generations_it_could_have_written() {
+    let temp = TempDir::new().expect("temp dir");
+    let path = temp.path().join("capture.log");
+    let foreign = ["20261225", "0003", "+4", "0", "256"];
+    let excess = ["3", "5", "255"];
+    let beside = |suffix: &str| temp.path().join(format!("capture.log.{suffix}"));
+    for suffix in foreign.iter().chain(&excess) {
+        fs::write(beside(suffix), "old").unwrap();
+    }
+
+    let mut sink = LineSink::open(&path, Retention::from_bytes_for_testing(8, 2, 14)).unwrap();
+    for suffix in excess {
+        assert!(!beside(suffix).exists(), "{suffix} was not pruned");
+    }
+    sink.write_line(b"first").unwrap();
+    sink.write_line(b"second").unwrap();
+    assert_eq!(fs::read(beside("1")).unwrap(), b"first\n");
+    for suffix in foreign {
+        assert!(beside(suffix).exists(), "{suffix} was removed");
+    }
+}
+
 #[test]
 fn two_line_sinks_on_one_file_never_tear_a_line() {
     // A torn line is what a second write for the newline would produce; the
