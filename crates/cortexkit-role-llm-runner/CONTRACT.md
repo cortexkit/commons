@@ -450,6 +450,7 @@ format stays between the catalog and the runner.
 | `reply_method` | `session.send` with `plan.reply_method`; `session.read` (the `include_reply_method` opt-in), `session.head` (`last_run_reply_method`), `session.plan_view`; the stamp on assistant display rows and `run_started`, and `reply_method_changed`, where those are served (requires `plans` and `plan_view`) | §9.28 |
 | `turn_end_stamp` | `session.read` (the `include_turn_end_word` opt-in), `session.head` (`plan_reply`); the word on assistant display rows and `run_started`, and `turn_end_word_changed`, where those are served (requires `turn_end_word` and `reply_method`) | §9.32 |
 | `client_message_id` | `session.send` with `client_message_id` | §9.11 |
+| `on_spend_limit` | `session.send` with `on_spend_limit`; no added op or discovery metadata | §9.33 |
 | `run_cause` | `session.subscribe` with `send_id` on `run_started` (it requires `live_events`) | §7.1 |
 | `attachments` | `session.upload_begin`, `session.upload_append`, `session.upload_status`, `session.upload_commit`, `session.media_read`, `session.send`, `session.read` | §9.12 |
 | `media_only_send` | `session.send` with media content and no prompt text; requires `attachments` | §9, §9.12 |
@@ -4466,6 +4467,9 @@ Model-view reads and replacement-entry pages are not part of this contract.
   - `credential_vault_unavailable` (`send::REASON_CREDENTIAL_VAULT_UNAVAILABLE`,
     added in 0.10.56): the run got no credential from the reloading vault
     within the five minutes described above, so it never started;
+  - `spend_limit_reached` (`send::REASON_SPEND_LIMIT_REACHED`, added in
+    0.10.82): a person's spending limit was reached before the send's run
+    started, and the send asked not to wait (§9.33);
   - `session_moved` (`send::REASON_SESSION_MOVED`, added in 0.10.60): the send
     still waited when its conversation moved to a session of another runner or
     harness (§9.29.3). The words may be sent again as a new send, to the new
@@ -9023,6 +9027,44 @@ word is therefore stamped on each reply, as `reply_method` is, and
 - [pinned] `turn-end-stamp.json` pins the discovery answers, plans with and
   without a word, stamped and unstamped display rows, the read opt-in and
   stamped entries, heads and live events, including `null`.
+
+### 9.33 `on_spend_limit`: a turn that ends at a spending limit instead of waiting
+
+A run that reaches a person's spending limit pauses, files a card and goes on
+once the person allows it (§6.1, `spend_limit`). That suits a turn that
+somebody waits for. A summary or a nightly task has nobody in front of it: its
+sender gives up after some minutes, and the person finds a card about something
+that is long over. Such a sender says so with the send.
+
+- [pinned] `on_spend_limit` is an opt-in describe group (added in 0.10.82). It
+  adds the optional top-level member `on_spend_limit: "wait" | "refuse"` to
+  `session.send`. Absent means `wait`: everything is as without the group.
+  `null` or another value is refused `invalid_params` naming `on_spend_limit`.
+  Send it only to a runner that declares the group; an older one may refuse the
+  member or ignore it.
+- [pinned] **It belongs to the send's run.** The value is stored with the send
+  and holds for the whole run that the send starts, also after a restart of the
+  runner. The same `send_id` with another value, absent counting as `wait`, is
+  refused `send_id_reuse` naming `on_spend_limit`. A send that joins a run that
+  is already going (a steer) changes nothing about that run.
+- [pinned] **No card.** For a run with `refuse`, the runner asks about spending
+  with `card: "never"`: routing where it declares `account_for_card`, and the
+  budget owner under `budget/v1`. The run never pauses for `spend_limit`. Where
+  one of the two can't be asked that way because it is older, a card can still
+  be filed; the runner ends the run all the same.
+- [pinned] **A limit before the first model step.** If the runner knows it when
+  it answers the send, it refuses the send with `spend_limit_reached` and the
+  `detail` of `budget/v1`, and stores nothing. If the send was accepted and
+  waited, it ends `not_delivered` with the reason `spend_limit_reached`
+  (`send::REASON_SPEND_LIMIT_REACHED`), and its run ends `error` without a model
+  step, with that code and detail. The sender may send the words again later as
+  a new send.
+- [pinned] **A limit in the middle.** The run ends `error` with
+  `spend_limit_reached` and the same detail. What it finished stays: the stored
+  messages and the results of its tools. No tool starts after the refusal, and
+  no model request leaves the computer. `cause` is absent.
+- [pinned] The group says nothing about the account's own limits: a pause for
+  `account_limit` stays as it is.
 
 ## 10. `session.baseline` and the admission reply
 
