@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.10.82
+
+- New group `turn_end_stamp` (§9.32, `capabilities::TURN_END_STAMP`), which requires
+  `turn_end_word` and `reply_method`. A declaring runner stores with each reply the end-of-turn
+  word of the plan it was written under, or that the plan had none, and serves it as
+  `turn_end_word` beside the reply method: on display rows, on `run_started`, on `session.read`
+  entries with `include_turn_end_word`, and in the new live event `turn_end_word_changed`.
+  `null` means that the plan had no word, an absent member that it isn't known.
+- `session.head` says as `plan_reply` what the plan in force says about replies, so a reader needn't
+  ask `session.plan_view` for it.
+- For readers: accept the members and the event before a runner declares the group. A match on
+  `LiveEvent` or `EntryFacts` may need the new member; both are non-exhaustive.
+- §9.28 says that a reader may show a reply without a stamp by a rule of its own that looks at the
+  plan in force, as long as it never stores or passes on the guess.
+
 ## 0.10.81
 
 - Contract text, §9.14: after a move or an archive, every operation on the session that stayed

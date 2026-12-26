@@ -83,6 +83,7 @@ pub mod tag_read;
 pub mod tool_calls;
 pub mod tool_result_limit;
 pub mod tool_routes;
+pub mod turn_end_stamp;
 pub mod turn_end_word;
 pub mod upfront;
 pub mod usage;
@@ -377,6 +378,10 @@ pub mod capabilities {
     /// A display-only reply method on the plan and the assistant messages it writes.
     /// Requires [`PLANS`] and [`PLAN_VIEW`].
     pub const REPLY_METHOD: &str = "reply_method";
+    /// The end-of-turn word of the plan that a reply was written under, stored
+    /// with the reply, and what the plan in force says about replies on
+    /// `session.head`. Requires [`TURN_END_WORD`] and [`REPLY_METHOD`].
+    pub const TURN_END_STAMP: &str = "turn_end_stamp";
     /// `send_id` on the live `run_started` event: the send that started the
     /// run, left out only for a turn the host started with no send. On a
     /// runner declaring it, an absent `send_id` means no send started the
@@ -721,6 +726,7 @@ pub mod capabilities {
                 ops::SESSION_PLAN_VIEW,
             ],
         ),
+        (TURN_END_STAMP, &[ops::SESSION_READ, ops::SESSION_HEAD]),
         (RUN_OPS, &[ops::RUN_RESULT, ops::SESSION_READ]),
         (RUN_STATUS, &[ops::RUN_STATUS]),
         (RUN_AWAITS, &[]),

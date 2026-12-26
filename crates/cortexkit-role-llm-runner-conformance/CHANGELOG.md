@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.19.87
+
+- For `cortexkit-role-llm-runner` 0.10.82.
+
 ## 0.19.86
 
 - Requires `cortexkit-role-llm-runner` 0.10.81, whose contract text changed. No check changes.
