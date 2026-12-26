@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.5
+
+- Windows: a check gets `SystemRoot` and `USERPROFILE`. Without them it looked in a wrong folder for
+  programs that the search path in the registry names with `%USERPROFILE%`, such as a PowerShell 7
+  from winget, and said that they are missing.
+
 ## 0.7.4
 
 - `Store::read` reads a store whose `-wal` file has only its header, which a module leaves behind
