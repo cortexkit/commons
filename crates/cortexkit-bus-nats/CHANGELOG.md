@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- A register watch's snapshot is complete even if its entries arrive slowly.
+  `watch` now fails as unavailable when the connection ends or no further entry
+  arrives for five seconds, instead of returning a part of the snapshot.
+- A key that is written while the snapshot is read appears in it once, with its
+  last revision.
 - `NatsRegister::delete` always returns the revision of its own delete marker,
   even if another writer puts a new value at once, and no longer reads the key's
   history.

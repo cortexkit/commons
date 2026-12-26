@@ -1,4 +1,4 @@
-use std::collections::VecDeque;
+use std::collections::{HashSet, VecDeque};
 use std::time::Duration;
 
 use async_nats::jetstream::kv::{self, DeleteError, DeleteErrorKind, Operation};
@@ -14,7 +14,10 @@ use crate::error::map_operation_error;
 use crate::kv_watch::{is_valid_key, KvChange, KvDeliveries, KV_OPERATION};
 use crate::NatsConnection;
 
-const EMPTY_SNAPSHOT_QUIET_PERIOD: Duration = Duration::from_millis(50);
+/// How long opening a watch waits for each further entry of its snapshot. The
+/// wait starts again with every entry, so a large bucket on a slow link can
+/// still be read, while an outage doesn't hold the caller up for long.
+const SNAPSHOT_ENTRY_TIMEOUT: Duration = Duration::from_secs(5);
 
 #[derive(Clone)]
 pub struct NatsRegister {
@@ -150,21 +153,37 @@ impl Register for NatsRegister {
         };
         let mut watch = opened?;
 
+        // Only the consumer knows whether more entries are on their way. A gap
+        // between two deliveries looks the same as the end of the snapshot, and
+        // readers take a key that is missing from the snapshot as absent.
+        let mut changes = Vec::new();
+        while !watch.seen_current() {
+            let next = tokio::time::timeout(SNAPSHOT_ENTRY_TIMEOUT, watch.next())
+                .await
+                .map_err(|_| {
+                    BusError::unavailable(
+                        "register watch timed out before its snapshot was complete",
+                    )
+                })?;
+            match next? {
+                Some(KvChange::Entry(entry)) => changes.push(entry),
+                Some(KvChange::CaughtUp) => {}
+                Some(KvChange::BucketReset { bucket }) => return Err(reset_unavailable(&bucket)),
+                None => return Err(BusError::unavailable("register watch ended")),
+            }
+        }
+        // A key that is written while the snapshot is read arrives again. Only
+        // its last revision is current.
+        let mut seen = HashSet::new();
+        changes.reverse();
+        changes.retain(|entry| seen.insert(entry.key.clone()));
+        changes.reverse();
+
         let mut snapshot = Vec::new();
         let mut buffered = VecDeque::new();
         let mut revision = 0;
-        loop {
-            let next = tokio::time::timeout(EMPTY_SNAPSHOT_QUIET_PERIOD, watch.next()).await;
-            let Ok(entry) = next else {
-                break;
-            };
-            let entry = match entry? {
-                Some(KvChange::Entry(entry)) => entry,
-                Some(KvChange::BucketReset { bucket }) => return Err(reset_unavailable(&bucket)),
-                None => break,
-            };
+        for entry in changes {
             revision = revision.max(entry.revision);
-            let seen_current = entry.seen_current;
             match entry.operation {
                 Operation::Put => snapshot.push(RegisterEntry {
                     key: entry.key,
@@ -177,9 +196,6 @@ impl Register for NatsRegister {
                         revision: Revision(entry.revision),
                     }));
                 }
-            }
-            if seen_current {
-                break;
             }
         }
 
@@ -206,12 +222,15 @@ impl NatsRegisterWatch {
         if let Some(update) = self.buffered.pop_front() {
             return Ok(NatsRegisterWatchChange::Event(WatchEvent::Update(update)));
         }
-        let entry = match self.deliveries.next().await? {
-            Some(KvChange::Entry(entry)) => entry,
-            Some(KvChange::BucketReset { bucket }) => {
-                return Ok(NatsRegisterWatchChange::BucketReset { bucket });
+        let entry = loop {
+            match self.deliveries.next().await? {
+                Some(KvChange::Entry(entry)) => break entry,
+                Some(KvChange::CaughtUp) => {}
+                Some(KvChange::BucketReset { bucket }) => {
+                    return Ok(NatsRegisterWatchChange::BucketReset { bucket });
+                }
+                None => return Err(BusError::unavailable("register watch ended")),
             }
-            None => return Err(BusError::unavailable("register watch ended")),
         };
         let update = match entry.operation {
             Operation::Put => RegisterUpdate::Put(RegisterEntry {
