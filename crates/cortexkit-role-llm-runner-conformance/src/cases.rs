@@ -210,6 +210,9 @@ where
             name if name.starts_with("turn_end_stamp_") => {
                 crate::turn_end_stamp::run(self, name).await
             }
+            name if name.starts_with("on_spend_limit_") => {
+                crate::on_spend_limit::run(self, name).await
+            }
             name if name.starts_with("reply_method_") => crate::reply_method::run(self, name).await,
             name if name.starts_with("step_events_") => crate::step_events::run(self, name).await,
             name if name.starts_with("routed_accounts_") => {

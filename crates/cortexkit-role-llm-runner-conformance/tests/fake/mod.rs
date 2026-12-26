@@ -53,7 +53,8 @@ use cortexkit_role_llm_runner_conformance::{
         run::{FinalMessage, RunResult, RunResultRequest, RunState, RunUsage, StepUsage},
         send::{
             delivered_as, delivery_unsupported_detail, states as send_states, Delivered, Delivery,
-            SendReply, SendRequest, CLIENT_MESSAGE_ID_FIELD, DELIVERY_FIELD,
+            OnSpendLimit, SendReply, SendRequest, CLIENT_MESSAGE_ID_FIELD, DELIVERY_FIELD,
+            ON_SPEND_LIMIT_FIELD,
         },
         structured_output::{SkippedSibling, StructuredOutputResult, SUBMIT_RESULT_TOOL},
         subscribe::{SubscribeFrom, SubscribeRequest},
@@ -61,7 +62,7 @@ use cortexkit_role_llm_runner_conformance::{
     },
     Capability, LlmRunnerSubject, ModelRequestObservation, ModelToolResultObservation,
     PlanSenderIdentity, Reply, RouteFailure, RunnerRoute, Script, ScriptedPart, ScriptedToolCall,
-    ScriptedToolOutcome, SubscribeOutcome, SCRIPTED_TOOL,
+    ScriptedToolOutcome, SpendLimitPoint, SubscribeOutcome, SCRIPTED_TOOL,
 };
 use serde_json::{json, Map, Value};
 use subc_protocol::ErrorBody;
@@ -92,6 +93,7 @@ mod message_senders;
 pub mod native_empty;
 mod not_delivered;
 mod notices;
+mod on_spend_limit;
 mod output_refs;
 mod plan_mid_run_apply;
 mod post_tool_hooks;
@@ -289,6 +291,8 @@ pub struct Defects {
     pub awaits_wrong_deadline: bool,
     pub cache_policy: Option<&'static str>,
     pub session_class: Option<(&'static str, &'static str)>,
+    /// (case name, fault) breaking one `on_spend_limit` rule on that case's sessions only.
+    pub on_spend_limit: Option<(&'static str, &'static str)>,
     pub plan_view: Option<(&'static str, &'static str)>,
     pub turn_end_word: Option<(&'static str, &'static str)>,
     pub reply_method: Option<(&'static str, &'static str)>,
@@ -914,6 +918,8 @@ struct World {
     serves_reads: AtomicUsize,
     pre_delivery_next: Mutex<BTreeMap<String, String>>,
     pre_step_refusals: Mutex<BTreeSet<String>>,
+    spend_limits: Mutex<BTreeMap<String, on_spend_limit::ArmedLimit>>,
+    spend_limit_refuse_at_send: bool,
     tool_input_cap: Option<usize>,
     tool_input_refusals: Arc<AtomicUsize>,
     call_yield: call_yield::State,
@@ -1359,6 +1365,8 @@ struct SendRec {
     admitted: bool,
     resend_count: usize,
     client_message_id: Option<String>,
+    on_spend_limit: Option<OnSpendLimit>,
+    not_delivered_reason: Option<String>,
     retention_policy: Option<cortexkit_role_llm_runner::session_retention::RetentionPolicy>,
     marks: serde_json::Map<String, Value>,
 }
@@ -1379,6 +1387,8 @@ struct RunRec {
     run_id: String,
     state: String,
     reason: Option<String>,
+    on_spend_limit: OnSpendLimit,
+    spend_limit: Option<Value>,
     final_ordinal: Option<u64>,
     final_text: Option<String>,
     error: Option<Value>,
@@ -2616,6 +2626,9 @@ impl Module {
                         admitted: record["admitted"] == json!(true),
                         resend_count: 0,
                         client_message_id: record["client_message_id"].as_str().map(str::to_owned),
+                        on_spend_limit: serde_json::from_value(record["on_spend_limit"].clone())
+                            .unwrap_or(None),
+                        not_delivered_reason: None,
                         retention_policy: serde_json::from_value(
                             record["retention_policy"].clone(),
                         )
@@ -2650,6 +2663,9 @@ impl Module {
                         run_id,
                         state: "active".into(),
                         reason: None,
+                        on_spend_limit: serde_json::from_value(record["on_spend_limit"].clone())
+                            .unwrap_or_default(),
+                        spend_limit: None,
                         final_ordinal: None,
                         final_text: None,
                         error: None,
@@ -2982,6 +2998,21 @@ impl Module {
                     sess.held_status_events
                         .insert(sess.events.len() - 1, body.as_object().unwrap().clone());
                 }
+                if let Some(reason) = record["not_delivered_reason"].as_str() {
+                    if let Some(send) = record["send_id"]
+                        .as_str()
+                        .and_then(|id| sess.sends.get_mut(id))
+                    {
+                        send.not_delivered_reason = Some(reason.to_owned());
+                    }
+                }
+            }
+            "spend_limit_pause" => {
+                if let Some(run) = sess.run_mut(&text("run_id")) {
+                    run.state = "paused".into();
+                    run.reason = Some("spend_limit".into());
+                    run.spend_limit = Some(json!({"limit": record["limit"]}));
+                }
             }
             "yield_notice" => {
                 sess.push(
@@ -3275,6 +3306,11 @@ impl Module {
                     session,
                     json!({"kind":"terminal", "run_id":run_id, "state":"cancelled"}),
                 );
+            }
+            if !model_started
+                && on_spend_limit::before_model_step(self, session, run_id, turn_index)?
+            {
+                return Ok(());
             }
             if self.world.ceiling_holds.lock().unwrap().contains(session) {
                 // The request would reach the ceiling: wait for a view.
@@ -4468,6 +4504,13 @@ impl Module {
     }
 
     fn send_reply(&self, session: &str, send: &SendRec) -> Reply {
+        if let Some(reason) = &send.not_delivered_reason {
+            return respond(
+                SendReply::new(send_states::NOT_DELIVERED)
+                    .with_run_id(&send.run_id)
+                    .with_reason(reason),
+            );
+        }
         let sessions = self.sessions.lock().unwrap();
         let run = sessions[session]
             .run(&send.run_id)
@@ -4782,8 +4825,21 @@ impl Module {
         if class_fault == Some("accept_malformed") && params.get("session_class").is_some() {
             return Ok(respond(json!({"state":"accepted"})));
         }
+        let spend_fault = on_spend_limit::fault(&self.world, session);
+        let mut params = params;
+        if spend_fault == Some("accept_invalid") {
+            if let Some(object) = params.as_object_mut() {
+                object.remove(ON_SPEND_LIMIT_FIELD);
+            }
+        }
         let mut request: SendRequest = match serde_json::from_value(params) {
             Ok(request) => request,
+            Err(error)
+                if spend_fault != Some("wrong_field")
+                    && error.to_string().contains(ON_SPEND_LIMIT_FIELD) =>
+            {
+                return Ok(invalid(ON_SPEND_LIMIT_FIELD));
+            }
             Err(error) if error.to_string().contains("session_class") => {
                 return Ok(invalid("session_class"));
             }
@@ -5258,6 +5314,22 @@ impl Module {
                         Some(json!({ "field": "retention_policy" })),
                     ));
                 }
+                let spend_differs = if spend_fault == Some("absent_differs") {
+                    request.on_spend_limit != send.on_spend_limit
+                } else {
+                    !request.same_on_spend_limit(send.on_spend_limit)
+                };
+                if spend_differs && spend_fault != Some("accept_reuse") {
+                    let field = if spend_fault == Some("wrong_field") {
+                        "prompt"
+                    } else {
+                        ON_SPEND_LIMIT_FIELD
+                    };
+                    return Ok(refuse(
+                        errors::SEND_ID_REUSE,
+                        Some(json!({ "field": field })),
+                    ));
+                }
                 let mut sessions = self.sessions.lock().unwrap();
                 let sess = sessions.get_mut(session).unwrap();
                 let send = sess.sends.get_mut(&request.send_id).unwrap();
@@ -5410,6 +5482,9 @@ impl Module {
         if admitted && notice {
             return Ok(refuse("unknown_session", None));
         }
+        if let Some(reply) = on_spend_limit::refuse_at_send(&self.world, session, &request) {
+            return Ok(reply);
+        }
         if admitted {
             let lineage = if old.is_some() && defect != RetentionDefect::ReuseLineage {
                 format!("lin-{session}-{}", self.world.now())
@@ -5502,7 +5577,8 @@ impl Module {
                     "no_tools":no_tools == Some(true),
                     "structured_output": frozen,
                     "session_structured_output_jcs": session_structured_output_jcs,
-                    "client_message_id": request.client_message_id(&self.world.groups).ok().flatten() }),
+                    "client_message_id": request.client_message_id(&self.world.groups).ok().flatten(),
+                    "on_spend_limit": request.on_spend_limit }),
         )?;
         if let Some(old) = &interrupted {
             // The interrupting message is written; now the turn it
@@ -6534,6 +6610,11 @@ impl Module {
                     .or_else(|| run.reason.clone()),
                 resume_not_before_ms: None,
             });
+            if let Some(spend_limit) = &run.spend_limit {
+                head = head.with_last_run_spend_limit(
+                    serde_json::from_value(spend_limit.clone()).unwrap(),
+                );
+            }
             if let Some(stamp) = self.head_stamp(sess) {
                 head = head.with_last_run_rich_ui(stamp);
             }
@@ -6732,6 +6813,9 @@ impl Module {
                 result.awaits.as_mut().unwrap().party =
                     cortexkit_role_llm_runner::awaits::AwaitParty::Runner;
             }
+        }
+        if let Some(spend_limit) = &run.spend_limit {
+            result.spend_limit = serde_json::from_value(spend_limit.clone()).ok();
         }
         if run.state == "completed" && self.world.defects.awaits_on_completed {
             result.awaits = Some(cortexkit_role_llm_runner::awaits::RunAwaits::new(
@@ -7662,6 +7746,12 @@ pub struct FakeSubject {
     /// Declare `turn_end_stamp`, which also needs `reply_method_group` and
     /// `Capability::TurnEndWord`.
     pub turn_end_stamp_group: bool,
+    /// Whether `prepare_spend_limit` can arm a spending limit (default true).
+    pub spend_limit_fixture: bool,
+    /// Whether the fake refuses a `refuse` send at admission when a
+    /// before-start spending limit is already known, rather than accepting
+    /// it and ending it `not_delivered`.
+    pub spend_limit_refuse_at_send: bool,
     pub upfront_group: bool,
     pub plan_facts_group: bool,
     pub upfront_plan_fixture: bool,
@@ -7851,6 +7941,8 @@ impl FakeSubject {
             rich_ui_stamp_group: false,
             reply_method_group: false,
             turn_end_stamp_group: false,
+            spend_limit_fixture: true,
+            spend_limit_refuse_at_send: true,
             upfront_group: false,
             plan_facts_group: false,
             upfront_plan_fixture: true,
@@ -7922,6 +8014,8 @@ impl FakeSubject {
                     saved_output: saved_output::State::new(self.save_fault),
                     pre_delivery_next: Mutex::new(BTreeMap::new()),
                     pre_step_refusals: Mutex::new(BTreeSet::new()),
+                    spend_limits: Mutex::new(BTreeMap::new()),
+                    spend_limit_refuse_at_send: self.spend_limit_refuse_at_send,
                     tool_input_cap: self.tool_input_cap,
                     tool_input_refusals: self.tool_input_refusals.clone(),
                     fork_ingress: Mutex::new(fork_answer::Ingress::default()),
@@ -8276,6 +8370,19 @@ impl LlmRunnerSubject for FakeSubject {
             .lock()
             .unwrap()
             .insert(session.into(), reason.into());
+        Ok(true)
+    }
+
+    async fn prepare_spend_limit(
+        &self,
+        session: &str,
+        point: SpendLimitPoint,
+        limit: &Value,
+    ) -> Result<bool, HarnessError> {
+        if !self.spend_limit_fixture {
+            return Ok(false);
+        }
+        on_spend_limit::prepare(&self.world(), session, point, limit);
         Ok(true)
     }
 

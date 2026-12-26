@@ -218,8 +218,8 @@ pub const CATALOG_WITHDRAWN: &str = "catalog_withdrawn";
 /// a `session.send` refusal code and as a run error's `provider_code`. Its
 /// `detail` is `budget/v1`'s `{limit, card_id?}` (`cortexkit_role_budget::SpendLimitReached`).
 /// Never retryable (`is_retryable` is false) and never an account wait
-/// (`is_account_wait` and `is_wait` are false); the words may go again later
-/// only as a new send.
+/// (`is_account_wait` and `is_wait` are false); the prompt may be sent again
+/// later only as a new send.
 pub const SPEND_LIMIT_REACHED: &str = "spend_limit_reached";
 
 /// Detail of a `catalog_withdrawn` refusal (§14.8).

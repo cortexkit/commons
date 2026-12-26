@@ -9,6 +9,7 @@ mod fake;
 mod fixture_admission;
 mod host_start;
 mod keep_warm;
+mod on_spend_limit;
 mod plan_mid_run_apply;
 mod plan_view;
 mod reply_method;
