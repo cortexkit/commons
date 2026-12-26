@@ -13,9 +13,9 @@ use cortexkit_bus_naming::{
     Principal, PINNED_GOLDEN_FIXTURE,
 };
 use cortexkit_bus_trait::{
-    terminally_dispose, terminally_dispose_cursor, BusError, ClaimOutcome, ContentDigest,
-    DeadLetterRecord, DeliveryFamily, DurableOwner, Headers, Register, RegisterUpdate,
-    RegisterWatch, Stream, StreamCursor, StreamDelivery, WatchEvent, WorkQueue,
+    check_register_watch_prefixes, terminally_dispose, terminally_dispose_cursor, BusError,
+    ClaimOutcome, ContentDigest, DeadLetterRecord, DeliveryFamily, DurableOwner, Headers, Register,
+    RegisterUpdate, RegisterWatch, Stream, StreamCursor, StreamDelivery, WatchEvent, WorkQueue,
 };
 use tempfile::TempDir;
 use tokio::net::TcpStream;
@@ -863,6 +863,63 @@ async fn register_round_trips_absence_revisions_snapshot_and_updates() {
         register.get("module.a").await,
         Err(BusError::Absent { .. })
     ));
+}
+
+#[tokio::test]
+async fn register_watches_select_keys_by_the_shared_prefix_rules() {
+    let Some(server) = TestServer::open().await else {
+        return;
+    };
+    let admin = connect(&server.url, ADMIN_PUBLIC).await;
+    let register = create_watched_bucket(&admin).await;
+    tokio::time::timeout(
+        Duration::from_secs(10),
+        check_register_watch_prefixes(&register),
+    )
+    .await
+    .expect("every expected update arrives")
+    .unwrap();
+}
+
+/// Another writer puts a new value as soon as the delete marker is stored. With
+/// one retained revision, the marker is gone by the time of any later read.
+#[tokio::test]
+async fn register_delete_returns_the_revision_of_its_own_marker() {
+    use futures_util::StreamExt;
+
+    let Some(server) = TestServer::open().await else {
+        return;
+    };
+    let admin = connect(&server.url, ADMIN_PUBLIC).await;
+    let register = create_watched_bucket(&admin).await;
+    let first = register.put("module.a", b"old".to_vec()).await.unwrap();
+
+    let other = connect(&server.url, "UOTHER").await;
+    let mut markers = other
+        .client()
+        .subscribe("$KV.CK_WATCHED.module.a")
+        .await
+        .unwrap();
+    let mut requests = other.client().subscribe("$JS.API.>").await.unwrap();
+    // Seeing its own request here proves that both subscriptions are active.
+    let other_register = other.register("CK_WATCHED").await.unwrap();
+    requests.next().await.unwrap();
+
+    let (tombstone, second) = tokio::join!(register.delete("module.a"), async {
+        markers.next().await.unwrap();
+        other_register
+            .put("module.a", b"new".to_vec())
+            .await
+            .unwrap()
+    });
+    assert_eq!(tombstone.unwrap().revision.0, first.0 + 1);
+    assert_eq!(second.0, first.0 + 2);
+    assert!(
+        tokio::time::timeout(Duration::from_millis(200), requests.next())
+            .await
+            .is_err(),
+        "the acknowledgement names the revision, so a delete needs no further request"
+    );
 }
 
 /// The watcher (`admin`, unrestricted) and a second user, `foreign`, who may

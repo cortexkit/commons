@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- `NatsRegister::delete` always returns the revision of its own delete marker,
+  even if another writer puts a new value at once, and no longer reads the key's
+  history.
+
 ## 0.5.10
 
 - Report `Closed` when async-nats exhausts its reconnect attempts, so a

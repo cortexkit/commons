@@ -46,7 +46,7 @@ const IDLE_HEARTBEAT: Duration = Duration::from_secs(5);
 /// How long a consumer recreation may take before it is retried, as in
 /// async-nats's ordered consumer.
 const RECREATE_TIMEOUT: Duration = Duration::from_secs(5);
-const KV_OPERATION: &str = "KV-Operation";
+pub(crate) const KV_OPERATION: &str = "KV-Operation";
 const NATS_MARKER_REASON: &str = "Nats-Marker-Reason";
 const NATS_LAST_CONSUMER: &str = "Nats-Last-Consumer";
 
