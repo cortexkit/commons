@@ -8329,8 +8329,10 @@ provider's breakpoint limit (four on Anthropic).
   begun a later turn. Once one has begun, the same `request_id` is refused
   `stop_all_superseded`, which is final: no provider is asked and nothing is
   stored. The person stops the later turn with a new request. A runner keeps,
-  before a stop acts for the first time, which turn was the session's newest;
-  one that can't tell any more refuses, too. The stored reply of a completed
+  before a stop acts for the first time, which turn was the session's newest.
+  One that can't tell refuses with this code, too, also when the budget ended
+  before it had recorded that turn: `stop_all_turn_not_ended` is only for a stop
+  whose turn is on record. The stored reply of a completed
   request is replayed as always, also after later turns.
 - [pinned] **Repeat only to the same runner** (added in 0.10.84). The record of a
   `request_id` belongs to the runner installation that took it. After the session

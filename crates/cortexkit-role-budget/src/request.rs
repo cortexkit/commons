@@ -153,17 +153,19 @@ impl VerdictRequest {
         self
     }
 
-    /// After looking up a prior request by id, the owner can use this member
-    /// name in a `malformed` refusal if the spend facts have changed.
+    /// After looking up a prior request by id whose hold or card is open, or whose hold a
+    /// call was matched to, the owner can use this member name in a `malformed` refusal if
+    /// the facts of a media spend have changed. For every other kind the owner goes by the
+    /// request id alone and the first request's terms stay, so there is no difference.
     pub fn first_repeat_difference(&self, prior: &Self) -> Option<&'static str> {
-        if self.media != prior.media {
+        if self.media.is_none() && prior.media.is_none() {
+            None
+        } else if self.media != prior.media {
             Some("media")
         } else if self.est_cost_nanos != prior.est_cost_nanos {
             Some("est_cost_nanos")
         } else if self.max_cost_nanos != prior.max_cost_nanos {
             Some("max_cost_nanos")
-        } else if self.est_covers != prior.est_covers {
-            Some("est_covers")
         } else {
             None
         }

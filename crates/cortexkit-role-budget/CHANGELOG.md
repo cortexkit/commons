@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.14
+
+- While the hold or the card of a `request_id` is open, or once a call was matched to the hold, a
+  repeat of `budget.verdict` gets that hold or the card's state, whatever terms it names, and
+  changes nothing. So a spender that lost the answer in a restart gets its hold back. Only media
+  spend stays bound to its facts. **For owners:** `first_repeat_difference` now finds a difference
+  only for media spend.
+- The contract says how a spender that never knew the terms asks for a hold: with
+  `est_cost_nanos: 0`.
+
 ## 0.1.13
 
 - A spender can reserve for a whole run when it places the hold: `est_covers: "run"`
