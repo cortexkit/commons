@@ -7343,6 +7343,16 @@ its host's file storage, not a second copy of the host's media store.
   moved back in, and activation here clears the refusal. Readers first: apps
   and other consumers recognize this as the moved-away, non-retryable refusal
   before runners emit it.
+- [pinned] The copy that stayed here answers nobody. Every other operation on the
+  session refuses `session_held_elsewhere` as well, with the same detail: reads,
+  media, `run.result` and every status, `session.entries` and
+  `session.apply_view`, side questions, and new subscriptions. That holds for
+  the compaction provider, too. A runner that refuses before it knows the
+  caller may leave the detail out. A subscription that is open at the moment of
+  the release ends; the runner may name this refusal as its last word, and
+  opening it again is refused with it. Only `session.release` is answered, as
+  below. A harness switch on the same computer has its own refusals (§9.29.3,
+  §9.31.5).
 - [pinned] `session.release` of a session that is held elsewhere (moved to
   another computer, or archived) is answered as for any session, not refused:
   the runner deletes the copy that it kept, and answers `{state: "deleted"}`,
@@ -10321,7 +10331,7 @@ treats it as a terminal refusal of that one request.
 | `session_released` | send while ordinary release deletion is pending (§9.14) | — | **yes** |
 | `revision_changed` | conditional release whose `expect` differs from the session's current head (§9.14) | `head` (the current `session.head` body) | no |
 | `run_active` | conditional release while a run is active or paused or a send is queued (§9.14) | `state` (`active`, `paused` or `queued`) | no |
-| `session_held_elsewhere` | start or steer a run after an agent-data move or archive released this session here; no new incarnation under the same name until move-back activation (§9.14) | `holder?` (receiving computer's 32-hex box id) or `archive?` (the archive's 32-hex id when the agent was archived); never both | no |
+| `session_held_elsewhere` | any operation but `session.release` after an agent-data move or archive released this session here; no new incarnation under the same name until move-back activation (§9.14) | `holder?` (receiving computer's 32-hex box id) or `archive?` (the archive's 32-hex id when the agent was archived); never both | no |
 | `session_moving` | `session.send` to start or steer a run on a session frozen for a move to another computer or harness, or to the old session after the move commits; nothing is sent or written (§9.14) | — | **yes** |
 | `harness_not_installed` | the session's harness has no program on this computer: `session.send`, `harness.host_start`, `session.fork_prepare`, `session.fork_ask`, `import.prepare`, `import.install`. Refused before anything is recorded, so the same request with the same `send_id` or `request_key` goes on once a program is there; a reader keeps the person's message and offers the install. Reads answer as always, and so does a session whose harness process still runs. `message` is a sentence for a person | `{subject: {harness}}` | no: waiting alone doesn't help |
 | `harness_broken` | the same, when the only copy on this computer is known not to work; `message` gives the reason | `{subject: {harness}}` | no, as above |

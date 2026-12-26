@@ -105,6 +105,8 @@ answer:
   then. A fresh `allow` places a new hold with a new `hold_id`; releasing the
   old one again answers `released: false`. This happens when the sign-in changes
   before the run starts: the released hold reserves nothing any more.
+  A repeat of a request that names the released hold in `hold_id` still answers
+  with that hold, so after a release a spender asks again without a `hold_id`.
 - After a `refuse`, or an `allow` with no hold, a repeat is checked fresh, so a
   raised or newly set limit takes effect. A fresh `allow` may place a hold under
   that `request_id`.

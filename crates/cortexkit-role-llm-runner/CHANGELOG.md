@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.10.81
+
+- Contract text, §9.14: after a move or an archive, every operation on the session that stayed
+  here refuses `session_held_elsewhere`, reads and subscriptions included; only `session.release`
+  is answered. The text named only what starts or steers a run. No code or sample changes.
+
 ## 0.10.80
 
 - Two new final codes, for a refused `session.send` and for the run error of a send that was

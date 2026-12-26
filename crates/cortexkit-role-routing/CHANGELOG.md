@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.10.11
+
+- Contract text, §11.5: says what `default_variant` of a head choice means, and that the runner
+  contract's member of the same name means something else. No code or sample changes.
+
 ## 0.10.10
 
 - A model whose own name has a `:`, such as `example-provider/model:35b`, can stand in
