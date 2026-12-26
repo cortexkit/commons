@@ -404,6 +404,8 @@ Placement no longer reads these, but `route.account_for`, a runner's
   - `account_warm_credential`: `route.account_for` reads `warm_credential`
     on admission (§9.1). A non-declaring provider refuses the member by name.
   - `account_for_card`: `route.account_for` reads `card` (§9.1).
+  - `select_media_preferred`: `route.select` puts the engines first that a media
+    provider lists as `preferred` (§16.4.1). Needs `select_media`.
   - `select_hold_control`: `route.select` reads `hold_ok` and
     `hold_wait_max_s` (§5.1) and decides blocked entries as §5.4 says.
     A provider without it refuses both members (§2). That refusal is why
@@ -3156,6 +3158,33 @@ breaking release, after callers have migrated to `route.select`.
   - If all three engines are ungraded, the cost-0 engine wins even with a
     stated or declared level.
   An empty eligible engine set is `no_route` (§5.3), or `pin_unavailable` when pinned.
+- [pinned] `select_media.preferred`: (added in 0.10.12) a media provider may
+  name engines of its own that come first, in the member `preferred` of its
+  `role_declarations["media-provider/v1"]` slot, beside `engines`: a list of
+  `{kind, provider, model}`, best first (media contract,
+  `media.describe.preferred`). After every filter (requirements, `metric_limit`,
+  privacy, reachability, exclusions, `eligible_routes`), a listed engine that is
+  still in the set comes before every engine that isn't listed, whatever its
+  grade, the requested level, its cost, and also before a caller-local engine.
+  The level of `select_media.demand` doesn't make a listed engine ineligible.
+  Several listed engines keep the list's order; of several providers, the one
+  with the bytewise smaller module id comes first. A pin and the person's own
+  ladder still decide before this rule. Only an engine that the same slot
+  declares with `local: true` counts. A router ignores every other entry, a
+  malformed one and a malformed list, and reports it on health; unlike a
+  malformed engine it never refuses the slot. A router that applies this rule
+  declares the group `select_media_preferred`. One without it ignores the member
+  and ranks as before, so a provider may send it at any time.
+- [pinned] `select_media.local_engine`: (added in 0.10.12) running a module's
+  engine with `local: true` is billed to nobody. Its answer carries no `price`,
+  and the dollar-cap rule of `select_media.price` never refuses it for that. When
+  it isn't listed in `preferred` it ranks with an unknown cost, as before: a slow
+  engine must not win by being free.
+- [pinned] `select_media.local_bias`: (added in 0.10.12) `bias: true` is a wish
+  for an engine with `local: true`, a module's or the caller's, and stays a
+  requirement for every other. Among engines that this leaves equal, one with
+  `bias_limit` comes first. This is an exception from §13's matching for
+  `route.select` only.
 - [pinned] `select_media.answer`: For a non-llm kind the answer is
   `{decision_id, expires_at_ms, engine: {provider, model, local, caller_local,
   module?, index?}, price?}`. The engine matrix, caller-local index and exact
