@@ -414,12 +414,27 @@ pub fn validate(result: &ToolResult) -> Result<(), ResultProblem> {
             },
         }
     }
-    let bytes =
-        serde_json::to_vec(result).map_err(|_| problem("reply", "could not serialize reply"))?;
-    if bytes.len() >= MAX_RESULT_BYTES {
+    let mut size = ByteCount(0);
+    serde_json::to_writer(&mut size, result)
+        .map_err(|_| problem("reply", "could not serialize reply"))?;
+    if size.0 >= MAX_RESULT_BYTES {
         return Err(problem("reply", "serialized reply must be under 3 MiB"));
     }
     Ok(())
+}
+
+/// Counts the bytes written to it and keeps none.
+struct ByteCount(usize);
+
+impl std::io::Write for ByteCount {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        self.0 += bytes.len();
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
 }
 
 pub(crate) fn is_snake_case(code: &str) -> bool {

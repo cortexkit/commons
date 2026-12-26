@@ -11,6 +11,20 @@ use crate::subscription::{Hook, Phase, SubjectPartProblem};
 /// The 3 MiB cap leaves room below the daemon's 4 MiB connection queue.
 pub const DEFAULT_HOOK_CAP_BYTES: usize = 3 * 1024 * 1024;
 
+/// Counts the bytes written to it and keeps none.
+struct ByteCount(usize);
+
+impl std::io::Write for ByteCount {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        self.0 += bytes.len();
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
 /// The `transform.hook` request, on a session-bound route.
 ///
 /// For every hook request, call [`Self::check_subject_fields`] to reject
@@ -140,13 +154,12 @@ impl HookCall {
     /// retain their existing size policy. Refuse with `invalid_params`, never
     /// silently truncate. [`DEFAULT_HOOK_CAP_BYTES`] is the default cap.
     pub fn check_message_size(&self, cap_bytes: usize) -> Result<(), HookProblem> {
-        if self.message.is_some()
-            && serde_json::to_vec(self)
-                .expect("hook fields are JSON-serializable")
-                .len()
-                > cap_bytes
-        {
-            return Err(HookProblem::RequestTooLarge);
+        if self.message.is_some() {
+            let mut size = ByteCount(0);
+            serde_json::to_writer(&mut size, self).expect("hook fields are JSON-serializable");
+            if size.0 > cap_bytes {
+                return Err(HookProblem::RequestTooLarge);
+            }
         }
         Ok(())
     }

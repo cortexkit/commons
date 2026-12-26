@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- `result::validate` measures a reply without building its encoding, so checking
+  a large result takes no extra memory.
+
 ## 0.15.43
 
 - `tool.withdraw`, and `tool.yield` for a held call, are accepted on a route

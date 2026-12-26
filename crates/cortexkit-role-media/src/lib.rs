@@ -74,9 +74,24 @@ pub const MESSAGE_MAX: usize = 3_145_728;
 pub const USAGE_RECORD_MAX: usize = 262_144;
 
 pub(crate) fn encoded_len(value: &impl serde::Serialize) -> Result<usize, CheckError> {
-    serde_json::to_vec(value)
-        .map(|bytes| bytes.len())
-        .map_err(|_| CheckError::new("invalid_params").with_field("params"))
+    let mut size = ByteCount(0);
+    serde_json::to_writer(&mut size, value)
+        .map_err(|_| CheckError::new("invalid_params").with_field("params"))?;
+    Ok(size.0)
+}
+
+/// Counts the bytes written to it and keeps none.
+struct ByteCount(usize);
+
+impl std::io::Write for ByteCount {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        self.0 += bytes.len();
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
 }
 
 pub fn check_caller_id(value: &str, field: &str) -> CheckResult {
