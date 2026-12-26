@@ -3170,7 +3170,9 @@ breaking release, after callers have migrated to `route.select`.
   Several listed engines keep the list's order; of several providers, the one
   with the bytewise smaller module id comes first. A pin and the person's own
   ladder still decide before this rule. Only an engine that the same slot
-  declares with `local: true` counts. A router ignores every other entry, a
+  declares with `local: true` counts. While a listed engine's route is in a pause
+  after repeated failures (§7), it isn't put first: it stays in the set and ranks
+  like an engine that isn't listed. A router ignores every other entry, a
   malformed one and a malformed list, and reports it on health; unlike a
   malformed engine it never refuses the slot. A router that applies this rule
   declares the group `select_media_preferred`. One without it ignores the member
