@@ -135,6 +135,26 @@ async fn a_captured_patch_has_the_real_text_of_a_file_with_a_text_conversion() {
     assert!(texts[1].ends_with("\n+fresh\n"), "{}", texts[1]);
 }
 
+#[tokio::test]
+async fn many_untracked_files_are_captured_in_the_order_of_their_names() {
+    configure_for_tests();
+    let root = tempfile::tempdir().unwrap();
+    let dir = root.path();
+    common::seed_repo(dir);
+    let names: Vec<_> = (0..11).map(|index| format!("new-{index:02}.txt")).collect();
+    for name in &names {
+        std::fs::write(dir.join(name), format!("text of {name}\n")).unwrap();
+    }
+    let diff = backend(BackendKind::Rcopy).diff(dir, dir).await.unwrap();
+    assert_eq!(diff.files.len(), names.len());
+    for (file, name) in diff.files.iter().zip(&names) {
+        assert_eq!(file.path, PathBuf::from(name));
+        assert_eq!(file.op, ChangeKind::Added);
+        let text = file.diff.as_deref().unwrap();
+        assert!(text.ends_with(&format!("\n+text of {name}\n")), "{text}");
+    }
+}
+
 // A hook runs after Git has registered the new worktree and before the local
 // changes are copied into it, so it can make either step fail.
 #[cfg(unix)]

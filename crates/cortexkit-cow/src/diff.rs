@@ -20,9 +20,12 @@
 use std::{
     collections::BTreeMap,
     fs::{File, Metadata},
+    future::Future,
     io::Read,
     path::{Path, PathBuf},
 };
+
+use tokio::task::JoinSet;
 
 use crate::{IsoError, IsoResult};
 
@@ -122,31 +125,78 @@ async fn git_diff(merged: &Path) -> IsoResult<Diff> {
         .collect();
     untracked_paths.sort_unstable();
 
-    for path_bytes in untracked_paths {
-        let path_str = std::str::from_utf8(path_bytes)
-            .map_err(|err| IsoError::other(format!("untracked path is not valid UTF-8: {err}")))?;
-        let one = git_run_allow_exit1(
-            merged,
-            &[
-                "-c",
-                "core.quotepath=off",
-                "diff",
-                "--no-color",
-                "--no-ext-diff",
-                "--no-textconv",
-                "--src-prefix=a/",
-                "--dst-prefix=b/",
-                "--no-index",
-                git_null_path(),
-                path_str,
-            ],
-        )
-        .await?;
-        files.extend(parse_git_diff(&one));
-    }
+    let paths = untracked_paths.into_iter().map(<[u8]>::to_vec).collect();
+    let untracked = in_order(paths, UNTRACKED_DIFFS_AT_ONCE, |path: Vec<u8>| {
+        untracked_diff(merged.to_path_buf(), path)
+    })
+    .await?;
+    files.extend(untracked.into_iter().flatten());
 
     files.sort_by(|a, b| a.path.cmp(&b.path));
     Ok(Diff { files })
+}
+
+/// Git describes one untracked file per call, and starting it takes longer than
+/// the comparison. A few calls overlap; more would only compete for the disk.
+const UNTRACKED_DIFFS_AT_ONCE: usize = 4;
+
+async fn untracked_diff(merged: PathBuf, path_bytes: Vec<u8>) -> IsoResult<Vec<FileChange>> {
+    let path_str = std::str::from_utf8(&path_bytes)
+        .map_err(|err| IsoError::other(format!("untracked path is not valid UTF-8: {err}")))?;
+    let one = git_run_allow_exit1(
+        &merged,
+        &[
+            "-c",
+            "core.quotepath=off",
+            "diff",
+            "--no-color",
+            "--no-ext-diff",
+            "--no-textconv",
+            "--src-prefix=a/",
+            "--dst-prefix=b/",
+            "--no-index",
+            git_null_path(),
+            path_str,
+        ],
+    )
+    .await?;
+    Ok(parse_git_diff(&one))
+}
+
+/// Run `run` for every item, at most `at_once` at a time, and answer in the
+/// order of the items. If some fail, the answer is the failure of the earliest
+/// item, as if they had run one after another. Nothing new starts after a
+/// failure, and nothing still runs when this returns.
+async fn in_order<I, T, Fut>(
+    items: Vec<I>,
+    at_once: usize,
+    run: impl Fn(I) -> Fut,
+) -> IsoResult<Vec<T>>
+where
+    T: Send + 'static,
+    Fut: Future<Output = IsoResult<T>> + Send + 'static,
+{
+    let mut waiting = items.into_iter().enumerate();
+    let mut running = JoinSet::new();
+    let mut answers = BTreeMap::new();
+    let mut failed = false;
+    loop {
+        while !failed && running.len() < at_once {
+            let Some((position, item)) = waiting.next() else {
+                break;
+            };
+            let answer = run(item);
+            running.spawn(async move { (position, answer.await) });
+        }
+        let Some(finished) = running.join_next().await else {
+            break;
+        };
+        let (position, answer) =
+            finished.map_err(|err| IsoError::other(format!("untracked diff join: {err}")))?;
+        failed |= answer.is_err();
+        answers.insert(position, answer);
+    }
+    answers.into_values().collect()
 }
 
 #[cfg(windows)]
@@ -757,6 +807,56 @@ fn read_unless_binary(mut source: impl Read) -> std::io::Result<Option<Vec<u8>>>
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::{
+        atomic::{AtomicUsize, Ordering},
+        Arc,
+    };
+
+    // Items that take longest come first, so they finish in the reverse order.
+    #[tokio::test]
+    async fn at_most_the_given_number_run_together_and_answers_keep_their_order() {
+        let running = Arc::new(AtomicUsize::new(0));
+        let most = Arc::new(AtomicUsize::new(0));
+        let answers = in_order((0..20).collect(), 4, |item: usize| {
+            let (running, most) = (running.clone(), most.clone());
+            async move {
+                most.fetch_max(running.fetch_add(1, Ordering::SeqCst) + 1, Ordering::SeqCst);
+                for _ in 0..(40 - item) {
+                    tokio::task::yield_now().await;
+                }
+                running.fetch_sub(1, Ordering::SeqCst);
+                Ok(item)
+            }
+        })
+        .await
+        .unwrap();
+        assert_eq!(answers, (0..20).collect::<Vec<_>>());
+        assert_eq!(most.load(Ordering::SeqCst), 4);
+    }
+
+    #[tokio::test]
+    async fn the_earliest_failure_is_reported_and_nothing_starts_after_one() {
+        let started = Arc::new(AtomicUsize::new(0));
+        let error = in_order((0..20).collect(), 4, |item: usize| {
+            let started = started.clone();
+            async move {
+                started.fetch_add(1, Ordering::SeqCst);
+                if item == 1 {
+                    for _ in 0..50 {
+                        tokio::task::yield_now().await;
+                    }
+                }
+                match item {
+                    1 | 2 => Err(IsoError::other(format!("item {item}"))),
+                    _ => Ok(item),
+                }
+            }
+        })
+        .await
+        .unwrap_err();
+        assert_eq!(error.message(), "item 1");
+        assert!(started.load(Ordering::SeqCst) < 20);
+    }
 
     struct Counted<'a> {
         content: &'a [u8],
