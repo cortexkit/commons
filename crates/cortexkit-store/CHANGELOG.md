@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.5.10
+
+- Text that a module deletes no longer stays readable in its database file and in
+  copies of it. A store, and `prepare_sqlite_connection`, set `secure_delete` to
+  `FAST`: SQLite clears deleted content on every page that it writes anyway, which
+  costs no extra writes. A page that becomes free as a whole keeps its old bytes
+  until it is reused or given back to the file system.
+
 ## 0.5.9
 
 - `StoreLease::open_scratch_with_removals` no longer changes the live removals

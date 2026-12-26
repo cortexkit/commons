@@ -317,3 +317,59 @@ fn prepare_neither_takes_nor_disturbs_the_lease() {
     ));
     assert_eq!(store.epoch(), first_lease_epoch + 1);
 }
+
+/// Whether the store's files on disk still hold `text`.
+fn on_disk(path: &Path, text: &str) -> bool {
+    ["", "-wal"].iter().any(|suffix| {
+        fs::read(sidecar(path, suffix)).is_ok_and(|bytes| {
+            bytes
+                .windows(text.len())
+                .any(|window| window == text.as_bytes())
+        })
+    })
+}
+
+#[test]
+fn deleted_text_is_gone_from_the_file() {
+    const KEPT: &str = "a sentence that stays";
+    const DELETED: &str = "a sentence that somebody deleted";
+    let own_connection = |path: &Path| {
+        let conn = Connection::open(path).unwrap();
+        prepare_sqlite_connection(&conn).unwrap();
+        conn
+    };
+    for through_the_store in [true, false] {
+        let db = TestDb::new();
+        let store = open_sqlite(&db.descriptor).unwrap();
+        store.migrate("main", SCHEMA).unwrap();
+        let insert = "INSERT INTO parents (id, name) VALUES (?1, ?2)";
+        store
+            .with_conn(|conn| {
+                for id in 2..12 {
+                    let name = if id % 2 == 0 { KEPT } else { DELETED };
+                    conn.execute(insert, rusqlite::params![id, name])?;
+                }
+                Ok(())
+            })
+            .unwrap();
+        let checkpoint = "PRAGMA wal_checkpoint(TRUNCATE)";
+        let conn = own_connection(&db.path());
+        conn.query_row(checkpoint, [], |_| Ok(())).unwrap();
+        assert!(on_disk(&db.path(), DELETED), "the text was never written");
+
+        let delete = "DELETE FROM parents WHERE name = ?1";
+        if through_the_store {
+            store
+                .with_conn(|conn| conn.execute(delete, [DELETED]))
+                .unwrap();
+        } else {
+            conn.execute(delete, [DELETED]).unwrap();
+        }
+        conn.query_row(checkpoint, [], |_| Ok(())).unwrap();
+        assert!(on_disk(&db.path(), KEPT));
+        assert!(
+            !on_disk(&db.path(), DELETED),
+            "deleted text is still in the file (through the store: {through_the_store})"
+        );
+    }
+}
