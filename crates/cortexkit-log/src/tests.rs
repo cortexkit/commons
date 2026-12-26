@@ -1187,12 +1187,59 @@ fn line_sink_rotates_and_frames_each_line_once() {
     );
 }
 
+/// A bare file name means a file in the working directory, whose mode the sink
+/// must leave alone. A child process does the work, since the working directory
+/// belongs to the whole process.
+#[test]
+fn line_sink_opens_and_rotates_a_bare_file_name() {
+    const CHILD: &str = "CORTEXKIT_LOG_BARE_NAME_CHILD";
+    if std::env::var_os(CHILD).is_some() {
+        let retention = Retention::from_bytes_for_testing(8, 1, 14);
+        let path = Path::new("capture.log");
+        let mut sink = LineSink::open(path, retention).unwrap();
+        assert!(!Path::new("capture.log.5").exists(), "not pruned on open");
+        for line in [b"first", b"other", b"third"] {
+            sink.write_line(line).unwrap();
+        }
+        assert_eq!(fs::read(path).unwrap(), b"third\n");
+        assert_eq!(fs::read(sink::rotated_path(path, 1)).unwrap(), b"other\n");
+        assert!(!sink::rotated_path(path, 2).exists());
+        return;
+    }
+
+    let temp = TempDir::new().expect("temp dir");
+    fs::write(temp.path().join("capture.log.5"), "old\n").unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(temp.path(), fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let output = Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "tests::line_sink_opens_and_rotates_a_bare_file_name",
+            "--nocapture",
+        ])
+        .env(CHILD, "1")
+        .current_dir(temp.path())
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(temp.path().join("capture.log").is_file(), "the child ran");
+    #[cfg(unix)]
+    assert_eq!(unix_mode(temp.path()), 0o755);
+}
+
 #[test]
 fn two_line_sinks_on_one_file_never_tear_a_line() {
-    // The daemon pumps a child's stdout and stderr through one sink each, both
-    // on the same capture file. A torn line is what a second write for the
-    // newline would produce; the single framed write is what prevents it, and
-    // this proves it under contention rather than asserting it.
+    // A torn line is what a second write for the newline would produce; the
+    // single framed write is what prevents it. Two sinks on one file only serve
+    // to create the contention here, below the size at which the file rotates:
+    // callers must open one sink per path.
     let temp = TempDir::new().expect("temp dir");
     let shared = temp.path().join("shared.stderr.log");
     let retention = Retention::from_bytes_for_testing(1 << 20, 1, 14);

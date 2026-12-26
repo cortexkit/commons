@@ -200,7 +200,7 @@ impl SegmentDestination {
     }
 }
 
-fn prepare_dir(dir: &Path, enforce_directory_mode: bool) -> io::Result<()> {
+pub(crate) fn prepare_dir(dir: &Path, enforce_directory_mode: bool) -> io::Result<()> {
     let existed = dir.exists();
     #[cfg(windows)]
     if enforce_directory_mode || !existed {
@@ -211,8 +211,9 @@ fn prepare_dir(dir: &Path, enforce_directory_mode: bool) -> io::Result<()> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
-        // Create every missing folder owner-only, not just the last one.
-        // Folders that already exist keep their mode.
+        // Create every missing folder owner-only, not just the last one: parents
+        // above it can hold private module data and must not inherit the umask's
+        // group/world-readable mode. Folders that already exist keep their mode.
         fs::DirBuilder::new()
             .recursive(true)
             .mode(0o700)
@@ -229,7 +230,7 @@ fn prepare_dir(dir: &Path, enforce_directory_mode: bool) -> io::Result<()> {
     Ok(())
 }
 
-fn open_append(path: &Path) -> io::Result<File> {
+pub(crate) fn open_append(path: &Path) -> io::Result<File> {
     let mut options = OpenOptions::new();
     options.create(true).append(true);
     #[cfg(unix)]

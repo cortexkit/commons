@@ -1,9 +1,10 @@
 use std::ffi::OsString;
-use std::fs::{self, File, OpenOptions};
+use std::fs::{self, File};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
+use crate::segment::{open_append, prepare_dir};
 use crate::Retention;
 
 /// A rotating file sink for bytes the caller has already framed as complete
@@ -20,9 +21,13 @@ use crate::Retention;
 /// The caller owns framing: `write_line` appends a single trailing newline if
 /// the bytes do not already end with one, and writes exactly once so two pipes
 /// feeding one sink cannot interleave a partial line. Rotation and pruning are
-/// the same policy the layer uses, because it is the same code.
+/// this type's own: the layer names its files by day and never renames them.
+///
+/// Open only one sink per path. Rotation renames the file, and a second sink
+/// that still holds it open would go on writing into the old generation. To
+/// feed one file from several pipes, share one sink behind a lock.
 pub struct LineSink {
-    destination: Destination,
+    destination: FileDestination,
 }
 
 impl LineSink {
@@ -36,7 +41,7 @@ impl LineSink {
     /// pruning without sleeping.
     pub fn open_at(path: &Path, retention: Retention, now: SystemTime) -> io::Result<Self> {
         Ok(Self {
-            destination: Destination::open(path, retention, now, false)?,
+            destination: FileDestination::open(path, retention, now)?,
         })
     }
 
@@ -59,43 +64,17 @@ impl LineSink {
     }
 }
 
-pub(crate) enum Destination {
-    File(FileDestination),
-}
-
-impl Destination {
-    pub(crate) fn open(
-        path: &Path,
-        retention: Retention,
-        now: SystemTime,
-        enforce_directory_mode: bool,
-    ) -> io::Result<Self> {
-        FileDestination::open(path, retention, now, enforce_directory_mode).map(Self::File)
-    }
-
-    pub(crate) fn write(&mut self, bytes: &[u8], now: SystemTime) -> io::Result<()> {
-        match self {
-            Self::File(file) => file.write(bytes, now),
-        }
-    }
-}
-
-pub(crate) struct FileDestination {
+struct FileDestination {
     path: PathBuf,
     file: Option<File>,
     retention: Retention,
 }
 
 impl FileDestination {
-    fn open(
-        path: &Path,
-        retention: Retention,
-        now: SystemTime,
-        enforce_directory_mode: bool,
-    ) -> io::Result<Self> {
-        prepare_parent(path, enforce_directory_mode)?;
+    fn open(path: &Path, retention: Retention, now: SystemTime) -> io::Result<Self> {
+        prepare_dir(parent_dir(path)?, false)?;
         prune_generations(path, retention, now)?;
-        let file = open_active(path)?;
+        let file = open_append(path)?;
         Ok(Self {
             path: path.to_owned(),
             file: Some(file),
@@ -123,7 +102,7 @@ impl FileDestination {
     fn rotate(&mut self, now: SystemTime) -> io::Result<()> {
         drop(self.file.take());
         let rotation_result = rotate_paths(&self.path, self.retention, now);
-        let reopen_result = open_active(&self.path);
+        let reopen_result = open_append(&self.path);
         self.file = reopen_result.ok();
 
         rotation_result?;
@@ -134,60 +113,16 @@ impl FileDestination {
     }
 }
 
-fn prepare_parent(path: &Path, enforce_directory_mode: bool) -> io::Result<()> {
+/// The folder `path` lies in: the working directory for a bare file name, whose
+/// parent `Path` gives as an empty path that names no folder.
+fn parent_dir(path: &Path) -> io::Result<&Path> {
     let parent = path
         .parent()
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "log path has no parent"))?;
-    let existed = parent.exists();
-    #[cfg(windows)]
-    if enforce_directory_mode || !existed {
-        cortexkit_lease::create_private_dir(parent)?;
-    } else {
-        fs::create_dir_all(parent)?;
+    if parent.as_os_str().is_empty() {
+        return Ok(Path::new("."));
     }
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
-        // Create every missing folder owner-only, not just the last one: parents
-        // above it can hold private module data and must not inherit the umask's
-        // group/world-readable mode. Folders that already exist keep their mode.
-        fs::DirBuilder::new()
-            .recursive(true)
-            .mode(0o700)
-            .create(parent)?;
-        if enforce_directory_mode || !existed {
-            fs::set_permissions(parent, fs::Permissions::from_mode(0o700))?;
-        }
-    }
-    #[cfg(not(any(unix, windows)))]
-    {
-        fs::create_dir_all(parent)?;
-        let _ = (enforce_directory_mode, existed);
-    }
-
-    Ok(())
-}
-
-fn open_active(path: &Path) -> io::Result<File> {
-    let mut options = OpenOptions::new();
-    options.create(true).append(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.mode(0o600);
-    }
-    let file = options.open(path)?;
-
-    #[cfg(windows)]
-    cortexkit_lease::protect_file(path)?;
-
-    #[cfg(unix)]
-    if file.metadata()?.file_type().is_file() {
-        use std::os::unix::fs::PermissionsExt;
-        file.set_permissions(fs::Permissions::from_mode(0o600))?;
-    }
-
-    Ok(file)
+    Ok(parent)
 }
 
 fn rotate_paths(path: &Path, retention: Retention, now: SystemTime) -> io::Result<()> {
@@ -213,9 +148,7 @@ fn rotate_paths(path: &Path, retention: Retention, now: SystemTime) -> io::Resul
 }
 
 fn prune_generations(path: &Path, retention: Retention, now: SystemTime) -> io::Result<()> {
-    let parent = path
-        .parent()
-        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "log path has no parent"))?;
+    let parent = parent_dir(path)?;
     let Some(file_name) = path.file_name().and_then(|name| name.to_str()) else {
         return Ok(());
     };
