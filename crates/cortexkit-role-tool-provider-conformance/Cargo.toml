@@ -8,7 +8,7 @@
 # flags.
 [package]
 name = "cortexkit-role-tool-provider-conformance"
-version = "0.15.49"
+version = "0.15.50"
 edition.workspace = true
 license.workspace = true
 repository.workspace = true

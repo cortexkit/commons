@@ -1,9 +1,13 @@
 # Changelog
 
-## 0.15.49
+## 0.15.50
 
 - Uses `cortexkit-role-tool-provider` 0.15.45. Result checks validate `refused` when present
   on a direct or late reply; providers do not have to send a refusal for the kit.
+
+## 0.15.49
+
+- Uses `cortexkit-role-tool-provider` 0.15.44. The cases are the same.
 
 ## 0.15.48
 
