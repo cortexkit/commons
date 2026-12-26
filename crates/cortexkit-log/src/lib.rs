@@ -972,6 +972,7 @@ fn install_panic_hook(inner: Arc<LoggerInner>) {
 /// `logger` is a full dotted name that begins with the module's id. A reader such as
 /// a problem report uses that first part to tell whose line it is. The names of
 /// `bound` and `fields` are written as they are, so they must be plain identifiers.
+/// A `session` in `bound` has the form `<issuer>:<id>`; [`parse_line`] refuses others.
 pub fn render_line(
     at: SystemTime,
     level: &tracing::Level,
