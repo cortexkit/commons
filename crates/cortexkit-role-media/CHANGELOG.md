@@ -18,9 +18,10 @@
 - **For the media provider:** build describe and the declaration from the same list, keep both
   equal, and take an entry out as soon as the person chooses otherwise, the model is removed or it
   is too slow on this computer. Stop refusing `bias` for local engines without a limit.
-  **Nobody has to go first:** a router from `cortexkit-role-routing` 0.7.9 on ignores the list until
-  it declares `select_media_preferred`; until then it may still pass over a local engine without a
-  limit for a request with `bias: true`. Older routers refuse a declaration with any member besides
+  **Nobody has to go first:** a router from `cortexkit-role-routing` 0.7.9 on ignores the list
+  until it declares the group `select_media_preferred`, by which it says that it puts the listed
+  engines first; until then it may still pass over a local engine without a limit for a request
+  with `bias: true`. Older routers refuse a declaration with any member besides
   `engines`.
 - A caller can ask for word times: `words: true` in a transcribe input
   (`TranscribeInput::with_words`), new group `word_times` (`Group::WordTimes`). An engine without

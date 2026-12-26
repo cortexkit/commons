@@ -1080,6 +1080,7 @@ mod tests {
             "select_media_preferred_first",
         )]);
         let mut checked = 0;
+        let mut wrong = Vec::new();
         for (fault, expected) in faults {
             checked += 1;
             for spec in crate::CHECKS
@@ -1091,14 +1092,14 @@ mod tests {
                     ..Defects::default()
                 });
                 let report = crate::runner::run_check(&Suite::new(&subject), spec).await;
-                assert_eq!(
-                    matches!(report.outcome, crate::CheckOutcome::Failed { .. }),
-                    spec.name == expected,
-                    "{fault}: {report:?}"
-                );
+                let failed = matches!(report.outcome, crate::CheckOutcome::Failed { .. });
+                if failed != (spec.name == expected) {
+                    wrong.push(format!("{fault}: {report:?}"));
+                }
             }
         }
         assert_eq!(checked, 15);
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
     }
 
     #[tokio::test]
