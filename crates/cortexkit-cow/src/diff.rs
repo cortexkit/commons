@@ -82,7 +82,9 @@ async fn git_diff(merged: &Path) -> IsoResult<Diff> {
     // prefixes. Both are pinned on the command: `diff.noprefix` in the user's
     // or repository's git config removes the prefixes, and `diff.external` (or
     // GIT_EXTERNAL_DIFF) replaces the whole patch stream with a viewer's
-    // output. Either way a modified file parsed as no change.
+    // output. Either way a modified file parsed as no change. A configured
+    // text conversion would put converted text into the patch, which doesn't
+    // apply to the file, so that is off as well.
     let tracked = git_run(
         merged,
         &[
@@ -91,6 +93,7 @@ async fn git_diff(merged: &Path) -> IsoResult<Diff> {
             "diff",
             "--no-color",
             "--no-ext-diff",
+            "--no-textconv",
             "--src-prefix=a/",
             "--dst-prefix=b/",
             "HEAD",
@@ -130,6 +133,7 @@ async fn git_diff(merged: &Path) -> IsoResult<Diff> {
                 "diff",
                 "--no-color",
                 "--no-ext-diff",
+                "--no-textconv",
                 "--src-prefix=a/",
                 "--dst-prefix=b/",
                 "--no-index",

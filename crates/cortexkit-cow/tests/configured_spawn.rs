@@ -72,6 +72,120 @@ async fn a_repository_with_diff_noprefix_still_reports_its_changes() {
     );
 }
 
+// The workspace is seeded from `git diff`. With a viewer that prints nothing,
+// the changes of the source used to vanish without an error.
+#[test]
+fn a_workspace_has_the_local_changes_whatever_the_diff_settings_are() {
+    configure_for_tests();
+    let settings = [
+        ("diff.external", "true"),
+        ("diff.shout.textconv", "sed s/^/converted:/"),
+        ("diff.noprefix", "true"),
+        ("diff.context", "0"),
+    ];
+    for (name, value) in settings {
+        let root = tempfile::tempdir().unwrap();
+        let lower = root.path().join("lower");
+        let merged = root.path().join("merged");
+        std::fs::create_dir(&lower).unwrap();
+        common::seed_repo(&lower);
+        std::fs::write(lower.join(".git/info/attributes"), "*.txt diff=shout\n").unwrap();
+        common::git(&lower, &["config", name, value]);
+        std::fs::write(lower.join("file.txt"), "staged\n").unwrap();
+        common::git(&lower, &["add", "file.txt"]);
+        std::fs::write(lower.join("file.txt"), "unstaged\n").unwrap();
+
+        let cow = backend(BackendKind::Rcopy);
+        cow.start(&lower, &merged).unwrap();
+        assert_eq!(
+            git_output(&merged, &["show", ":file.txt"]),
+            "staged\n",
+            "{name}"
+        );
+        assert_eq!(
+            std::fs::read(merged.join("file.txt")).unwrap(),
+            b"unstaged\n",
+            "{name}"
+        );
+        cow.stop(&merged).unwrap();
+    }
+}
+
+#[tokio::test]
+async fn a_captured_patch_has_the_real_text_of_a_file_with_a_text_conversion() {
+    configure_for_tests();
+    let root = tempfile::tempdir().unwrap();
+    let dir = root.path();
+    common::seed_repo(dir);
+    std::fs::write(dir.join(".git/info/attributes"), "*.txt diff=shout\n").unwrap();
+    common::git(
+        dir,
+        &["config", "diff.shout.textconv", "sed s/^/converted:/"],
+    );
+    std::fs::write(dir.join("file.txt"), "after\n").unwrap();
+    std::fs::write(dir.join("new.txt"), "fresh\n").unwrap();
+    let diff = backend(BackendKind::Rcopy).diff(dir, dir).await.unwrap();
+    let texts: Vec<_> = diff
+        .files
+        .iter()
+        .map(|file| file.diff.as_deref().unwrap())
+        .collect();
+    assert_eq!(texts.len(), 2);
+    assert!(texts[0].ends_with("\n-before\n+after\n"), "{}", texts[0]);
+    assert!(texts[1].ends_with("\n+fresh\n"), "{}", texts[1]);
+}
+
+// A hook runs after Git has registered the new worktree and before the local
+// changes are copied into it, so it can make either step fail.
+#[cfg(unix)]
+#[test]
+fn a_failed_start_leaves_no_worktree_behind() {
+    use std::os::unix::fs::PermissionsExt;
+    configure_for_tests();
+    for (hook, failure) in [
+        ("mkdir new.txt", "copy "),
+        ("exit 7", "git worktree add (exit 7)"),
+    ] {
+        let root = tempfile::tempdir().unwrap();
+        let lower = root.path().join("lower");
+        let merged = root.path().join("merged");
+        std::fs::create_dir(&lower).unwrap();
+        common::seed_repo(&lower);
+        std::fs::write(lower.join("new.txt"), "fresh\n").unwrap();
+        let hooks = root.path().join("hooks");
+        std::fs::create_dir(&hooks).unwrap();
+        let script = hooks.join("post-checkout");
+        std::fs::write(&script, format!("#!/bin/sh\n{hook}\n")).unwrap();
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+        common::git(
+            &lower,
+            &["config", "core.hooksPath", hooks.to_str().unwrap()],
+        );
+        let before = git_output(&lower, &["worktree", "list", "--porcelain"]);
+
+        let error = backend(BackendKind::Rcopy)
+            .start(&lower, &merged)
+            .unwrap_err();
+
+        assert!(error.message().starts_with(failure), "{error}");
+        assert!(!merged.exists());
+        assert_eq!(
+            git_output(&lower, &["worktree", "list", "--porcelain"]),
+            before
+        );
+    }
+}
+
+fn git_output(cwd: &std::path::Path, args: &[&str]) -> String {
+    let output = std::process::Command::new("git")
+        .args(args)
+        .current_dir(cwd)
+        .output()
+        .expect("git runs");
+    assert!(output.status.success(), "git {args:?}");
+    String::from_utf8(output.stdout).unwrap()
+}
+
 fn configure_for_tests() {
     static CONFIGURED: std::sync::Once = std::sync::Once::new();
     CONFIGURED.call_once(|| {
