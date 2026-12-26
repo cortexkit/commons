@@ -70,9 +70,13 @@ pub fn prune_candidates<'a>(
     retention: SegmentRetention,
     present: impl IntoIterator<Item = &'a str>,
 ) -> Vec<&'a str> {
-    let boundary = today
-        .checked_sub_days(chrono::Days::new(u64::from(retention.max_age_days)))
-        .unwrap_or(today);
+    // A window that reaches back past the first date there is covers every
+    // segment.
+    let Some(boundary) =
+        today.checked_sub_days(chrono::Days::new(u64::from(retention.max_age_days)))
+    else {
+        return Vec::new();
+    };
     present
         .into_iter()
         .filter(|name| segment_day(module_id, name).is_some_and(|day| day < boundary))

@@ -408,6 +408,17 @@ fn every_fixture_retention_prune_case_selects_exactly_the_unlink_set() {
     }
 }
 
+#[test]
+fn a_window_longer_than_the_calendar_prunes_nothing() {
+    let today = NaiveDate::from_ymd_opt(2026, 9, 5).unwrap();
+    let retention = SegmentRetention {
+        max_age_days: u32::MAX,
+        alarm_segment_mb: 256,
+    };
+    let present = ["engram.2026-09-04.log", "engram.0001-01-01.log"];
+    assert!(prune_candidates("engram", today, retention, present).is_empty());
+}
+
 // ---------------------------------------------------------------------------
 // Layer: what the tracing integration renders from spans and targets.
 
