@@ -965,5 +965,24 @@ fn install_panic_hook(inner: Arc<LoggerInner>) {
     }));
 }
 
+/// One line as this crate writes it, without the line end: `<ts> <LEVEL> <logger>:
+/// [<bound>] <message> <fields>`, with secrets that it recognises taken out.
+///
+/// For a program with a writer of its own, for example one that queues its lines.
+/// `logger` is a full dotted name that begins with the module's id. A reader such as
+/// a problem report uses that first part to tell whose line it is. The names of
+/// `bound` and `fields` are written as they are, so they must be plain identifiers.
+pub fn render_line(
+    at: SystemTime,
+    level: &tracing::Level,
+    logger: &str,
+    bound: &[(String, String)],
+    message: &str,
+    fields: &[(String, String)],
+) -> String {
+    let line = format::render_line(at, level, logger, bound, message, fields);
+    format::escape_raw_controls(&fleet_redact(&line)).into_owned()
+}
+
 #[cfg(test)]
 mod tests;

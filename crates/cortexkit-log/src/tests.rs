@@ -200,6 +200,25 @@ fn golden_lines_render_byte_identically() {
 }
 
 #[test]
+fn a_program_with_its_own_writer_gets_the_same_line_without_secrets() {
+    let pair = |key: &str, value: &str| (key.to_owned(), value.to_owned());
+    let token = concat!("gh", "p_", "0123456789abcdef");
+    let line = render_line(
+        fixed_time(1_750_000_000_000),
+        &tracing::Level::WARN,
+        "sample.lsp",
+        &[pair("session", "s1")],
+        "could not start\nthe server",
+        &[pair("token", token), pair("path", "/a b")],
+    );
+    assert_eq!(
+        line,
+        "2025-06-15T15:06:40.000Z WARN  sample.lsp: [session=s1] could not start\\nthe server token=[REDACTED] path=\"/a b\""
+    );
+    assert_eq!(parse_line(&line).unwrap().module_id, "sample");
+}
+
+#[test]
 fn every_golden_line_parses_and_round_trips_its_columns() {
     for case in fixture().cases {
         let parsed = parse_line(&case.line)
