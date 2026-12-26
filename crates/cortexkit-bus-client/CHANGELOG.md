@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.7.4
+
+- `BucketItem::CaughtUp` never comes before an entry that the bucket already had when the watch was
+  opened. This could happen, in module buckets and in the hub's, when the server sent the bucket's
+  last entries before it confirmed the watch. A program that takes a missing key as deleted could
+  then drop entries that exist.
+
 ## 0.7.3
 
 - A bucket watch notices a change that got lost on its way within five seconds.

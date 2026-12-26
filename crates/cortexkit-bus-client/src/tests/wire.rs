@@ -56,8 +56,16 @@ fn response(
     subject: &str,
     payload: &[u8],
     reply: &str,
-    sid: &str,
+    subscriptions: &HashMap<String, String>,
 ) -> Option<String> {
+    let sid = subscriptions
+        .iter()
+        .find_map(|(subject, sid)| {
+            reply
+                .starts_with(subject.trim_end_matches('*'))
+                .then_some(sid)
+        })
+        .expect("reply inbox subscription");
     if subject.starts_with("$JS.API.CONSUMER.MSG.NEXT.") {
         let pull: Value = serde_json::from_slice(payload).unwrap();
         assert_eq!(pull["batch"], 1, "reader must pull one message at a time");
@@ -80,7 +88,35 @@ fn response(
             event.body
         ));
     }
-    let body = if subject.starts_with("$JS.API.CONSUMER.INFO.") {
+    if subject.contains("API.CONSUMER.CREATE.KV_") {
+        let request: Value = serde_json::from_slice(payload).unwrap();
+        let stream = request["stream_name"].as_str().unwrap();
+        let bucket = stream.strip_prefix("KV_").unwrap();
+        let inbox = request["config"]["deliver_subject"].as_str().unwrap();
+        let consumer = json!({
+            "stream_name": stream, "name": "watch",
+            "created": "2026-01-01T00:00:00Z", "config": request["config"],
+            "delivered": {"consumer_seq": 1, "stream_seq": 1},
+            "ack_floor": {"consumer_seq": 0, "stream_seq": 0},
+            "num_ack_pending": 0, "num_redelivered": 0, "num_waiting": 0, "num_pending": 0
+        })
+        .to_string();
+        // The bucket's only entry is on its way before the answer that counts it as delivered.
+        return Some(format!(
+            "MSG $KV.{bucket}.only {} $JS.ACK.{stream}.watch.1.1.1.1.0 5\r\nvalue\r\n\
+             MSG {reply} {sid} {}\r\n{consumer}\r\n",
+            subscriptions[inbox],
+            consumer.len()
+        ));
+    }
+    let body = if let Some((_, bucket)) = subject.split_once("API.STREAM.INFO.KV_") {
+        json!({
+            "config": {"name": format!("KV_{bucket}"), "retention": "limits", "discard": "new", "storage": "file", "num_replicas": 1},
+            "created": "2026-01-01T00:00:00Z",
+            "state": {"messages": 1, "bytes": 1, "first_seq": 1, "first_ts": "2026-01-01T00:00:00Z",
+                "last_seq": 1, "last_ts": "2026-01-01T00:00:00Z", "consumer_count": 0}
+        }).to_string()
+    } else if subject.starts_with("$JS.API.CONSUMER.INFO.") {
         if subject.ends_with(".m_test_module_absent") {
             json!({"error": {"code": 404, "err_code": 10014, "description": "consumer not found"}})
                 .to_string()
@@ -158,10 +194,7 @@ impl Server {
                                         let has_reply = if tokens[0] == "HPUB" { tokens.len() == 5 } else { tokens.len() == 4 };
                                         if has_reply {
                                             let reply = tokens[2];
-                                            let sid = subscriptions.iter().find_map(|(subject, sid)| {
-                                                reply.starts_with(subject.trim_end_matches('*')).then_some(sid)
-                                            }).expect("reply inbox subscription");
-                                            let message = response(&mut shared.lock().unwrap(), tokens[1], &payload, reply, sid);
+                                            let message = response(&mut shared.lock().unwrap(), tokens[1], &payload, reply, &subscriptions);
                                             if let Some(message) = message {
                                                 if writer.write_all(message.as_bytes()).await.is_err() { break; }
                                             }
