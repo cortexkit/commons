@@ -21,6 +21,7 @@
       "limit_nanos": "200000000",
       "spent_nanos": "199000000",
       "resets_at_ms": "1900000300000",
+      "reason": "limit_reached",
       "card_id": "example-card"
     }
   }

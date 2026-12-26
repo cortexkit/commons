@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use cortexkit_role_budget::{Scope, SpendLimit};
+use cortexkit_role_budget::{RefuseReason, Scope, SpendLimit};
 
 use crate::encoded_len;
 use crate::realtime::CallProtocol;
@@ -60,12 +60,16 @@ pub fn spend_limit_failure_detail(
     limit: &SpendLimit,
     card_id: Option<&str>,
 ) -> BTreeMap<String, String> {
+    // Always there, so that an app never says "limit reached" when only the other
+    // computers' spending couldn't be checked.
+    let reason = limit.reason.as_ref().unwrap_or(&RefuseReason::LimitReached);
     let mut detail = BTreeMap::from([
         ("scope".into(), limit.scope.as_str().into()),
         ("period".into(), limit.period.as_str().into()),
         ("limit_nanos".into(), limit.limit_nanos.to_string()),
         ("spent_nanos".into(), limit.spent_nanos.to_string()),
         ("resets_at_ms".into(), limit.resets_at_ms.to_string()),
+        ("reason".into(), reason.as_str().into()),
     ]);
     if limit.scope != Scope::Overall {
         if let Some(id) = &limit.id {

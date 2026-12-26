@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
 use base64::{engine::general_purpose::STANDARD, Engine as _};
-use cortexkit_role_budget::{Period, Scope, SpendLimit, SpendLimitReached};
+use cortexkit_role_budget::{Period, RefuseReason, Scope, SpendLimit, SpendLimitReached};
 use cortexkit_role_media::{
     bias::*, describe::*, errors::*, jobs::*, objects::*, realtime::*, streams::*, usage::*,
     vectors, *,
@@ -79,6 +79,13 @@ fn media_contract_spend_limit_refusal_and_failure() {
     let flat = spend_limit_failure_detail(&overall, None);
     assert!(!flat.contains_key("id"));
     assert!(!flat.contains_key("card_id"));
+    assert_eq!(flat["reason"], "limit_reached");
+    let mut unsynced = overall;
+    unsynced.reason = Some(RefuseReason::TotalsUnsynced);
+    assert_eq!(
+        spend_limit_failure_detail(&unsynced, None)["reason"],
+        "totals_unsynced"
+    );
 }
 
 #[test]

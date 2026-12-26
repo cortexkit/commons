@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.5
+
+- Uses `cortexkit-role-media` 0.3.4. No new case.
+
 ## 0.3.4
 
 - `refused_submit_not_remembered` also asks for a transient refusal when routing answers
