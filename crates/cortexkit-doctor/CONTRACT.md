@@ -142,6 +142,21 @@ is unchanged and does not emit template ids.
   document, so a module sets the members without checking anything. A module
   that writes its own documents has to look at the variable. Modules built
   before the variable ignore it, and readers accept their findings as before.
+- [pinned] (added in 0.7.6) A `Finding` may also have `causes`, the list of the
+  `cortexkit-causes` contract: what the finding says as facts, so that an app can
+  say it in the person's language. `summary`, `detail` and the steps of a plan
+  stay English; `ck doctor` and a report show those. An app shows the causes'
+  words and falls back to `summary`. A finding's `id` is no key for words: it says
+  which finding to repair, has no values, and one id may stand for several causes.
+  - The caller asks with the entry `causes/v1` in `CORTEXKIT_DOCTOR_READS`, as
+    for the members above but apart from them. The module helper leaves the member
+    out for any other caller, so a module sets it without checking anything.
+  - A decoder never loses a finding because of its causes. It skips an entry that
+    the causes contract skips, and also an entry with a string that matches a
+    [secret pattern](#7-redaction-and-value-projection). If none is left, the
+    finding has no causes.
+  - A report for others names the `module` and `code` of each cause and never
+    their values. `causes` don't change a plan's digest.
 - [pinned] The evidence member of `Finding` is required. It contains 0 to 16 `Evidence`
   entries, each an object with `name`, `kind`, and `value`. Names are unique
   within the list and match `[a-z0-9_]{1,64}` subject to the secret check.

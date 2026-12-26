@@ -46,6 +46,7 @@ is never sent.
 | An answer or an event with a state of its own, such as a row that failed | `causes` beside that state |
 | A module's health | `causes` in the health report, beside `summary` |
 | A text that is stored for a person, such as a notice or an entry of a history | `causes` beside the text |
+| A finding of `ck doctor` | `causes` beside `summary`, for a caller that asks for them; see the `cortexkit-doctor` contract |
 
 **[pinned]** The outer `code` of an error stays what readers decide by. Adding causes never changes it
 and never splits it. `detail.causes` is not `detail.cause`, which some contracts use as a plain word.
