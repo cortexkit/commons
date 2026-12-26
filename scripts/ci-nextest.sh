@@ -21,8 +21,11 @@ case "$mode" in
     archive)
         mkdir -p "$archives"
         git rev-parse --show-toplevel > "$archives/workspace-path.txt"
+        # Off by default, so only these tests build their code. Clippy builds the workspace
+        # without them.
         cargo nextest archive --profile ci --archive-file "$archives/workspace.tar.zst" \
-            --zstd-level 1 --workspace --all-targets --locked
+            --zstd-level 1 --workspace --all-targets --locked \
+            --features conformance,file-store,kimi,saved-output-files
         ;;
     run)
         # Tests that start a helper program know its path from their build
