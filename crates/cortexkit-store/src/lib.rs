@@ -893,7 +893,7 @@ mod sqlite_backend {
         /// Also greater than the fence epoch the database carried when it was
         /// opened: an open that finds a database stamped at or above the lease's
         /// epoch (one restored or copied without its lease files) raises the
-        /// lease to one above it first (saturating at `u64::MAX`). See
+        /// lease to one above it first, and is refused when there is none. See
         /// [`open_sqlite`].
         pub fn epoch(&self) -> u64 {
             self.epoch
@@ -1577,18 +1577,24 @@ mod sqlite_backend {
         // carries an epoch at or below the stored fence epoch, which is below the
         // raised one, so its fenced writes stay refused once this store stamps
         // the database. A raised epoch can only fence more writers, never fewer.
-        lease
-            .raise_epoch(fence.saturating_add(1))
-            .map_err(|error| match error {
-                LeaseError::Io(io) => StoreError::Lease(LeaseError::Io(std::io::Error::new(
-                    io.kind(),
-                    format!(
-                        "database {path:?} carries fence epoch {fence}, at or above this \
+        let Some(above) = fence.checked_add(1) else {
+            return Err(StoreError::Lease(LeaseError::Io(std::io::Error::other(
+                format!(
+                    "database {path:?} carries fence epoch {fence}, the largest there is, so no \
+                     lease can be raised past it"
+                ),
+            ))));
+        };
+        lease.raise_epoch(above).map_err(|error| match error {
+            LeaseError::Io(io) => StoreError::Lease(LeaseError::Io(std::io::Error::new(
+                io.kind(),
+                format!(
+                    "database {path:?} carries fence epoch {fence}, at or above this \
                          lease's epoch {epoch}, and the lease could not be raised past it: {io}"
-                    ),
-                ))),
-                other => StoreError::Lease(other),
-            })
+                ),
+            ))),
+            other => StoreError::Lease(other),
+        })
     }
 
     /// The epoch fence check of every fenced write ([`SqliteStore::with_conn_fenced`]
@@ -2416,6 +2422,30 @@ mod sqlite_backend {
             let reopened = open_sqlite(&descriptor(&db)).unwrap();
             assert!(reopened.epoch() > 5);
             fenced_put(&reopened, "again").unwrap();
+        }
+
+        /// No epoch is above the largest one, so a database that carries it is
+        /// refused, and the refusal does not use up the lease's own epochs.
+        #[test]
+        fn a_database_at_the_largest_fence_epoch_is_refused() {
+            let dir = TempDir::new("largest");
+            let db = store_fenced_at(&dir, 1);
+            Connection::open(&db)
+                .unwrap()
+                .execute("UPDATE cortexkit_fence SET epoch = ?1", [u64::MAX as i64])
+                .unwrap();
+            assert_eq!(stored_fence(&db), u64::MAX);
+
+            match open_sqlite(&descriptor(&db)) {
+                Err(StoreError::Lease(LeaseError::Io(error))) => {
+                    let message = error.to_string();
+                    assert!(message.contains("the largest there is"), "{message}");
+                }
+                Err(other) => panic!("expected a lease error, got {other}"),
+                Ok(store) => panic!("epoch {} was handed out twice", store.epoch()),
+            }
+            let next = acquire_store_lease(&descriptor(&db)).unwrap();
+            assert_eq!(next.epoch(), 3);
         }
 
         /// A lease implementation that cannot raise its epoch makes the open
