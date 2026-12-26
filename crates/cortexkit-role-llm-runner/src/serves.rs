@@ -367,8 +367,8 @@ pub fn decode_serves(
             .as_object()
             .ok_or_else(|| ServesError::new("serves_invalid_absent", "serves.absent"))?;
         check_bound(absent.len(), MAX_HARNESSES, "serves.absent")?;
-        // A reason that isn't text becomes an empty one, so that `check_serves` refuses it
-        // and all refusals of one member keep a single order.
+        // A reason that isn't text becomes an empty one, which `check_serves` refuses below
+        // like any other invalid reason.
         serves.absent = Some(
             absent
                 .iter()

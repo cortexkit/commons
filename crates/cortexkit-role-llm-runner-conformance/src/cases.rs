@@ -764,18 +764,30 @@ where
                 .ok_or("role.describe omitted requested serves")?;
             let serves = cortexkit_role_llm_runner::serves::decode_serves(list, declared)
                 .map_err(|error| error.to_string())?;
-            Ok::<_, String>((serves.generation, list.clone()))
+            Ok::<_, String>((serves, list.clone()))
         };
-        let (generation, first) = read().await?;
+        let (serves, first) = read().await?;
         if compare {
-            let (next_generation, next) = read().await?;
-            if generation == next_generation
-                && (first.get("harnesses") != next.get("harnesses")
-                    || first.get("entries") != next.get("entries"))
+            let (next_serves, next) = read().await?;
+            let generation = &serves.generation;
+            if *generation == next_serves.generation
+                && ["harnesses", "entries", "absent"]
+                    .iter()
+                    .any(|member| first.get(member) != next.get(member))
             {
                 return Err(format!(
                     "role.describe changed serves lists without changing generation {generation:?}"
                 ));
+            }
+            // A reader takes a missing `absent` as an older runner, so a runner that knows
+            // the member can't leave it out of one list.
+            if serves.harnesses.is_some()
+                && next_serves.harnesses.is_some()
+                && serves.absent.is_some() != next_serves.absent.is_some()
+            {
+                return Err(
+                    "role.describe sent serves.absent with one list and not with the other".into(),
+                );
             }
         }
         Ok(Ending::Passed)

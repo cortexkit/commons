@@ -7543,6 +7543,92 @@ async fn run_cancel_by_interrupt_correct_runner_passes() {
     assert_none_failed_but(&report, &[]);
 }
 
+const STOP_ALL_CASES: &[&str] = &[
+    "stop_all_after_durable_turn_end",
+    "stop_all_request_id_replays",
+    "stop_all_provider_failure_isolated",
+    "stop_all_plan_union_only",
+    "stop_all_interrupt_grant_required",
+    "stop_all_holds_queued_send",
+    "stop_all_turn_not_ended_is_retryable",
+    "stop_all_same_request_id_at_once",
+    "stop_all_provider_on_two_computers",
+];
+
+#[tokio::test]
+async fn stop_all_cases_pass_a_runner_that_keeps_the_contract() {
+    let report = run(&interrupt_cancelling(Defects {
+        stop_all: Some("none"),
+        ..Defects::default()
+    }))
+    .await;
+    for name in STOP_ALL_CASES {
+        assert_passed(&report, name);
+    }
+    assert_none_failed_but(&report, &[]);
+}
+
+#[tokio::test]
+async fn stop_all_defects_fail_their_cases_by_name() {
+    for (defect, cases, reason) in [
+        (
+            "starts_the_queued_send",
+            &["stop_all_holds_queued_send"][..],
+            "before the reply was stored",
+        ),
+        (
+            "refuses_for_good",
+            &["stop_all_turn_not_ended_is_retryable"],
+            "stop_all_turn_not_ended",
+        ),
+        (
+            "asks_before_the_end",
+            &["stop_all_turn_not_ended_is_retryable"],
+            "a provider was asked",
+        ),
+        (
+            "asks_again",
+            &[
+                "stop_all_request_id_replays",
+                "stop_all_same_request_id_at_once",
+            ],
+            "fanned out again",
+        ),
+        (
+            "changes_the_reply",
+            &[
+                "stop_all_request_id_replays",
+                "stop_all_same_request_id_at_once",
+            ],
+            "repl",
+        ),
+        (
+            "one_entry_per_provider",
+            &["stop_all_provider_on_two_computers"],
+            "omitted or duplicated",
+        ),
+        (
+            "ungranted",
+            &["stop_all_interrupt_grant_required"],
+            "ungranted stop-all",
+        ),
+    ] {
+        let report = run(&interrupt_cancelling(Defects {
+            stop_all: Some(defect),
+            ..Defects::default()
+        }))
+        .await;
+        for name in cases {
+            assert!(
+                failed(&report, name).contains(reason),
+                "{defect}: {}",
+                failed(&report, name)
+            );
+        }
+        assert_none_failed_but(&report, cases);
+    }
+}
+
 async fn interrupt_cancel_fault(defects: Defects, name: &str) {
     let report = run(&interrupt_cancelling(defects)).await;
     assert!(failed(&report, name).contains("was answered"));
@@ -12247,6 +12333,21 @@ async fn role_describe_serves_checks_pass_and_reject_their_faults_by_name() {
             "unstable",
             "without changing generation",
         ),
+        (
+            "role_describe_serves_list",
+            "absent_beside_a_list",
+            "serves_invalid_absent",
+        ),
+        (
+            "role_describe_serves_generation",
+            "absent_once",
+            "with one list and not with the other",
+        ),
+        (
+            "role_describe_serves_generation",
+            "absent_same_generation",
+            "without changing generation",
+        ),
     ];
     let subject = |serves_describe| {
         let mut subject = FakeSubject::new(Defects {
@@ -12261,6 +12362,14 @@ async fn role_describe_serves_checks_pass_and_reject_their_faults_by_name() {
         assert_eq!(report.outcome(name), Some(&CaseOutcome::Passed), "{name}");
         let defective = run(&subject(Some(fault))).await;
         assert!(failed(&defective, name).contains(reason), "{name}");
+    }
+    let with_absent = run(&subject(Some("absent"))).await;
+    for (name, ..) in cases {
+        assert_eq!(
+            with_absent.outcome(name),
+            Some(&CaseOutcome::Passed),
+            "{name}"
+        );
     }
     let unsupported = run(&subject(Some("unsupported"))).await;
     assert!(matches!(unsupported.outcome("role_describe_serves_list"),

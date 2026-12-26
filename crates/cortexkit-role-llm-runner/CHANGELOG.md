@@ -14,6 +14,24 @@
   `LiveEvent` or `EntryFacts` may need the new member; both are non-exhaustive.
 - §9.28 says that a reader may show a reply without a stamp by a rule of its own that looks at the
   plan in force, as long as it never stores or passes on the guess.
+- `serves` can say why a harness serves nothing (§2.1): `absent` names each harness that no program
+  can run for, with `not_installed` or `switched_off` (`Serves::with_absent`, `Serves::absent_reason`,
+  the words in `serves::absent_reasons`; an open set). `check_serves` and `decode_serves` refuse a
+  wrong one as `serves_invalid_absent`. **For runners:** send it with every list by harness, also
+  when it is empty, so that a reader can tell a missing program from a missing login. Older readers
+  pass over it.
+- An answer of `session.fork_ask` on a session with part numbers is cleaned as a stored reply is
+  (§9.20, `fork_answer.answer_cleaned`), also when it is replayed. The fork's next request keeps the
+  model's own text. **For runners:** clean the answer before you store it. **For callers:** a literal
+  `§` doesn't survive.
+- `session.stop_all` (§9.22) starts no turn until its reply is stored: a queued send waits and then
+  runs. Two requests with the same `request_id` at the same time ask the providers once. If the turn
+  doesn't end in time, the runner refuses with the new retryable code `stop_all_turn_not_ended`
+  (`errors::STOP_ALL_TURN_NOT_ENDED`), asks nobody and stores nothing; a caller sends the same
+  `request_id` again. A stored reply is kept for at least 24 hours.
+- `ProviderStop` has an optional `peer` (`with_peer`), the computer that the provider runs on. A
+  provider that a session uses on two computers has two entries. **For apps:** tell entries apart by
+  provider and peer, otherwise one provider seems to answer twice.
 
 ## 0.10.81
 

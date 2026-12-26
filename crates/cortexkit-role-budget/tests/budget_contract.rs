@@ -319,7 +319,7 @@ fn an_estimate_for_a_whole_run_stands_only_where_a_hold_is_placed() {
     media["est_covers"] = json!("run");
     assert_malformed(&media, "est_covers");
 
-    // Only the owner's check is closed; a decoded body keeps a value from a later version.
+    // The owner's validation refuses an unknown value; plain decoding keeps it.
     let mut later = raw;
     later["est_covers"] = json!("phase");
     let decoded: VerdictRequest = serde_json::from_value(later.clone()).unwrap();

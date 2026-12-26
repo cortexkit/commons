@@ -7940,13 +7940,13 @@ froze for a run to every assistant reply the run writes.
   `max_tokens`, `tool_call_refused`, `model_error`, `step_limit`; unknown strings decode
   and re-encode verbatim. The first question is appended to the base, each
   later question after the fork's earlier questions and answers.
-- [pinned] `fork_answer.clean_answer` (added in 0.10.82): on a session whose
-  requests carry part numbers (§9.6), `answer` is cleaned as a stored reply
-  is: the model sees the numbers in its base and can write them into its
-  answer, where nobody can read them. Cleaning removes the notation anywhere
-  in the text and every stray `§`; a caller that needs a literal `§` in the
-  answer can't rely on it. The stored answer of a replay is the cleaned one,
-  and later questions of the fork carry the answer as it was sent.
+- [pinned] `fork_answer.answer_cleaned`: (added in 0.10.82) when the fork's
+  base request carried at least one runner-rendered part-number prefix,
+  `answer` is `clean_reply(answer)` as in §4.2.2. A stored answer that a repeat
+  returns is the cleaned one. The exchange that later asks of the same fork
+  carry keeps the model's own text. Cleaning removes the notation anywhere in
+  the text and every stray `§`; a caller that needs a literal `§` in the answer
+  can't rely on it.
 - [pinned] `fork_answer.effort_values`: a runner declaring `fork_effort` accepts
   optional `effort` on `session.fork_ask`, one of `low`, `medium` or `high` in
   that order. Absence keeps today's effort behavior. The hint belongs to this
@@ -8282,7 +8282,7 @@ provider's breakpoint limit (four on Anthropic).
   `tool.stop_session {request_id}` in parallel on the session's own bound
   routes. Use the union of (a) the addressed run's frozen plan, or without
   `run_id` the active run's, or with none active the most recent run's, and
-  (b) the session's currently applied plan. Deduplicate by provider. A
+  (b) the session's currently applied plan. Deduplicate by provider and peer. A
   provider that was removed before the most recent run and is not in the
   applied plan is not called. No prior run and no applied plan means an
   empty set. Never call a provider in neither set. Only providers declaring
@@ -10436,6 +10436,7 @@ treats it as a terminal refusal of that one request.
 | `fork_unsupported` | the session or storage cannot serve forks cheaply | — | no |
 | `fork_account_held` | routing temporarily cannot supply the head's frozen account, credential and tier | `routing_code?`, `mismatch?`: `account`, `credential` or `service_tier` | **yes** |
 | `fork_account_blocked` | another routing refusal before any model call | `routing_code` | no |
+| `stop_all_turn_not_ended` | `session.stop_all` couldn't make the turn's end durable within its budget (§9.22); no provider was asked and no reply is stored | — | **yes**, with the same `request_id` |
 | `account_selection_refused` | a runner choosing accounts at send time cannot currently supply an account for `session.send`; nothing was sent | shared account-selection detail below | **account wait**, not a plain retry |
 | `account_limit_exhausted` | a runner choosing accounts at send time refuses `session.send` because the account's usage limit is exhausted; nothing was sent | shared account-selection detail below | **account wait**, not a plain retry |
 | `account_selection_final` | routing refused the account choice and waiting cannot change it; nothing was sent | shared account-selection detail below | no: final, never an account wait |

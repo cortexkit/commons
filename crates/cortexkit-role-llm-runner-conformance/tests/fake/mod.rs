@@ -109,6 +109,7 @@ mod shared;
 mod step_events;
 mod step_refs;
 pub use step_refs::StepRefFault;
+mod stop_all;
 mod stopped_usage;
 mod system_text_default;
 mod tag_read;
@@ -259,6 +260,7 @@ enum OrderedAnswer {
 
 fn queues_plain_sends(session: &str) -> bool {
     session.starts_with("cf-queued-send-turn-receipt-")
+        || session.contains("stop_all_holds_queued_send")
 }
 
 /// Fixture configuration and deliberate defects. Defect fields make the
@@ -267,6 +269,8 @@ fn queues_plain_sends(session: &str) -> bool {
 pub struct Defects {
     pub call_step: Option<CallStepDefect>,
     pub serves_describe: Option<&'static str>,
+    /// Serve `session.stop_all`, `"none"` for the contract and any other word for a defect.
+    pub stop_all: Option<&'static str>,
     /// Break one promotion decision, admission, durable replay or queue move.
     pub promote: Option<&'static str>,
     /// Break receipt discovery, request validation, lookup or ownership.
@@ -969,6 +973,7 @@ struct World {
     pending_model_holds: Mutex<BTreeSet<String>>,
     capless_models: Mutex<BTreeSet<String>>,
     held_models: Mutex<BTreeMap<String, String>>,
+    stop_all: Mutex<BTreeMap<String, stop_all::Log>>,
     staging_holds: Mutex<BTreeSet<String>>,
     invocations: Mutex<BTreeMap<String, usize>>,
     tool_route_calls: tool_routes::ProviderCalls,
@@ -4047,6 +4052,9 @@ impl Module {
             ops::SESSION_RETRACT if self.world.serves(groups::RETRACT) => {
                 self.retract(stamp, session, params)
             }
+            ops::SESSION_STOP_ALL if self.world.serves(groups::STOP_ALL) => {
+                stop_all::handle(self, stamp, session, &params)
+            }
             ops::RUN_CANCEL if self.world.serves(groups::RUN_CANCEL) => {
                 self.cancel(stamp, session, params)
             }
@@ -4342,6 +4350,27 @@ impl Module {
             describe["serves"] = json!({"generation": "one", "harnesses": {
                 "host": [{"provider": provider, "models": ["example/model"], "login": login}]
             }});
+            let sent = self.world.serves_reads.load(Ordering::Relaxed);
+            match fault {
+                Some("absent") => describe["serves"]["absent"] = json!({}),
+                Some("absent_beside_a_list") => {
+                    describe["serves"]["absent"] = json!({"host": "not_installed"});
+                }
+                Some("absent_once") => {
+                    self.world.serves_reads.fetch_add(1, Ordering::Relaxed);
+                    describe["serves"]["generation"] = json!(format!("read-{sent}"));
+                    if sent % 2 == 1 {
+                        describe["serves"]["absent"] = json!({});
+                    }
+                }
+                Some("absent_same_generation") => {
+                    self.world.serves_reads.fetch_add(1, Ordering::Relaxed);
+                    if sent % 2 == 1 {
+                        describe["serves"]["absent"] = json!({});
+                    }
+                }
+                _ => {}
+            }
         }
         if self.world.defects.system_text_host_facts_malformed {
             describe["harnesses"]["host"]["host_facts"] = json!(["shell", "files"]);
@@ -7920,6 +7949,7 @@ impl FakeSubject {
                                 .declare_run_cancel_by_interrupt
                                 .then(|| groups::RUN_CANCEL_BY_INTERRUPT.to_owned()),
                         )
+                        .chain(self.defects.stop_all.map(|_| groups::STOP_ALL.to_owned()))
                         .chain(
                             self.defects
                                 .declare_refresh_relaunch
@@ -8000,6 +8030,7 @@ impl FakeSubject {
                     pending_model_holds: Mutex::new(BTreeSet::new()),
                     capless_models: Mutex::new(BTreeSet::new()),
                     held_models: Mutex::new(BTreeMap::new()),
+                    stop_all: Mutex::default(),
                     staging_holds: Mutex::new(BTreeSet::new()),
                     invocations: Mutex::new(BTreeMap::new()),
                     tool_route_calls: Mutex::new(BTreeMap::new()),
@@ -9442,7 +9473,10 @@ impl LlmRunnerSubject for FakeSubject {
         let mut fields = self.send_fields(session, first);
         if let Some(plan) = fields.get_mut("plan").and_then(Value::as_object_mut) {
             plan.extend(members.clone());
-            if session.contains("order-part-gone") && !self.without_compaction_item {
+            let numbered = ["order-part-gone", "fork_answer_cleans_answer"]
+                .iter()
+                .any(|label| session.contains(label));
+            if numbered && !self.without_compaction_item {
                 plan.insert(
                     "compaction_item".into(),
                     json!({"provider":"fixture-compaction","preset":"identity"}),
@@ -10041,6 +10075,40 @@ impl LlmRunnerSubject for FakeSubject {
             .unwrap()
             .insert(session.into(), milliseconds);
         Ok(())
+    }
+
+    async fn install_stop_all(
+        &self,
+        session: &str,
+        one_provider_fails: bool,
+    ) -> Result<bool, HarnessError> {
+        let targets = ["one", "two"].map(cortexkit_role_llm_runner_conformance::StopAllTarget::new);
+        self.stop_all_targets(session, &targets, one_provider_fails);
+        Ok(true)
+    }
+
+    async fn install_stop_all_on_two_computers(
+        &self,
+        session: &str,
+    ) -> Result<Option<Vec<cortexkit_role_llm_runner_conformance::StopAllTarget>>, HarnessError>
+    {
+        let local = cortexkit_role_llm_runner_conformance::StopAllTarget::new("one");
+        let targets = vec![local.clone(), local.with_peer("computer-b")];
+        self.stop_all_targets(session, &targets, false);
+        Ok(Some(targets))
+    }
+
+    async fn withhold_turn_end(&self, session: &str, withheld: bool) -> Result<bool, HarnessError> {
+        self.withhold_stop_all_end(session, withheld);
+        Ok(true)
+    }
+
+    async fn observe_stop_all(
+        &self,
+        session: &str,
+        _request_id: &str,
+    ) -> Result<cortexkit_role_llm_runner_conformance::StopAllObservation, HarnessError> {
+        Ok(self.stop_all_observation(session))
     }
 
     async fn hold_next_model_step(&self, session: &str) -> Result<(), HarnessError> {

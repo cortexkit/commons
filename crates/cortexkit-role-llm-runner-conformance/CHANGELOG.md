@@ -29,6 +29,17 @@
 - `display_row_is_the_profile_projection` and `read_display_facts_display_reasoning_projection`
   accept `turn_end_word` on a display row. A projection can't know it, because it isn't part of the
   message body.
+- `role_describe_serves_list` also checks `serves.absent`, and `role_describe_serves_generation` that
+  it changes only with the generation and that a runner which sends it doesn't leave it out of one
+  list. A runner that never sends it passes as before.
+- New case `fork_answer_cleans_answer`: with part numbers in the fork's base, an answer comes back
+  without the notation, a replay returns the same, and the next ask's request carries the model's
+  own text. Not applicable without `shown_part_number`.
+- New cases for `stop_all`: `stop_all_holds_queued_send`, `stop_all_turn_not_ended_is_retryable`,
+  `stop_all_same_request_id_at_once` and `stop_all_provider_on_two_computers`. **For adapters:** the
+  first needs `reply_sequence` and `later_turn_starts` in `StopAllObservation`, the second the new
+  hook `withhold_turn_end`, the last the new hook `install_stop_all_on_two_computers` with `targets`
+  in the observation. Without them each is not applicable. The third needs nothing new.
 
 ## 0.19.86
 

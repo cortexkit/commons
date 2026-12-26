@@ -19,6 +19,7 @@
   "fork_answer.tools_framing": {"case": "fork_tools_framing", "bug_shaped": false},
   "fork_answer.prepare": {"case": "fork_answer_base_matches_digest", "bug_shaped": false},
   "fork_answer.ask": {"case": "fork_answer_base_matches_digest", "bug_shaped": false},
+  "fork_answer.answer_cleaned": {"case": "fork_answer_cleans_answer", "bug_shaped": false},
   "fork_answer.effort_values": {"case": "fork_answer_effort_values", "bug_shaped": false},
   "fork_answer.effort_invalid": {"case": "fork_answer_effort_invalid", "bug_shaped": false},
   "fork_answer.effort_undeclared": {"case": "fork_answer_effort_undeclared", "bug_shaped": false},

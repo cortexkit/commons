@@ -45,6 +45,45 @@ fn stop_all_vectors_preserve_provider_items_and_strict_addressing() {
 }
 
 #[test]
+fn stop_all_names_a_provider_once_per_computer() {
+    let vectors: Value = serde_json::from_str(vectors::STOP_ALL_JSON).unwrap();
+    let one = |outcome| ProviderStop::new("one", outcome);
+    let reply = StopAllReply::new(
+        vec![
+            one(outcomes::ANSWERED).with_items(vec![]),
+            one(outcomes::ANSWERED)
+                .with_peer("computer-b")
+                .with_items(vec![]),
+            one(outcomes::UNREACHABLE).with_peer("computer-c"),
+        ],
+        RunnerStop::new(vec![]),
+    );
+    assert_eq!(
+        serde_json::to_value(&reply).unwrap(),
+        vectors["reply_with_peers"]
+    );
+    assert_eq!(
+        serde_json::from_value::<StopAllReply>(vectors["reply_with_peers"].clone()).unwrap(),
+        reply
+    );
+}
+
+#[test]
+fn stop_all_turn_that_did_not_end_may_be_asked_again() {
+    use cortexkit_role_llm_runner::errors;
+    let vectors: Value = serde_json::from_str(vectors::STOP_ALL_JSON).unwrap();
+    let code = vectors["refusal"]["code"].as_str().unwrap();
+    assert_eq!(code, errors::STOP_ALL_TURN_NOT_ENDED);
+    assert!(errors::CODES.contains(&code));
+    assert!(errors::is_retryable(code) && !errors::is_wait(code));
+    let row = include_str!("../CONTRACT.md")
+        .lines()
+        .find(|line| line.starts_with(&format!("| `{code}` |")))
+        .expect("the contract's table lists the code");
+    assert!(row.contains("| **yes**"), "{row}");
+}
+
+#[test]
 fn stop_all_uses_current_interrupt_grant_or_owner() {
     let mut senders = vec![PlanSender::new("app-gateway").with_interrupt()];
     assert!(caller_is_admitted(false, "app-gateway", &senders));
