@@ -1018,6 +1018,7 @@ dependencies = [
 name = "cortexkit-provider-usage"
 version = "0.20.0"
 dependencies = [
+ "cortexkit-causes",
  "serde",
  "serde_json",
 ]
