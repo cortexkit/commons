@@ -1354,12 +1354,11 @@ struct Saved {
     active: bool,
 }
 impl Saved {
-    fn unchanged(&self) -> Result<bool> {
-        Ok(self
-            .files
+    fn unchanged(&self) -> bool {
+        self.files
             .iter()
             .all(|(path, bytes)| fs::read(path).ok().as_ref() == Some(bytes))
-            && read_optional(&self.lock)? == self.lock_bytes)
+            && read_optional(&self.lock).is_ok_and(|bytes| bytes == self.lock_bytes)
     }
 
     fn new(root: &Path, edits: &[Edit], allow_dirty: bool) -> Result<Self> {
@@ -1403,8 +1402,13 @@ impl Saved {
     fn restore(&mut self) -> Result<()> {
         // A listed lockfile is restored and verified with the other edit targets.
         // Only an unlisted lockfile change is an unexpected side effect of a row.
-        let changed_lock =
-            !self.files.contains_key(&self.lock) && read_optional(&self.lock)? != self.lock_bytes;
+        // One that can't be read is reported after the sources are back, too.
+        let lock_problem = match read_optional(&self.lock) {
+            _ if self.files.contains_key(&self.lock) => None,
+            Ok(bytes) if bytes == self.lock_bytes => None,
+            Ok(_) => Some("Cargo.lock changed during row".to_owned()),
+            Err(e) => Some(format!("cannot read Cargo.lock: {e}")),
+        };
         let mut errors = Vec::new();
         for (path, bytes) in &self.files {
             if let Err(e) = fs::write(path, bytes).and_then(|()| {
@@ -1416,7 +1420,7 @@ impl Saved {
                 errors.push(format!("restore failed {}: {e}", path.display()));
             }
         }
-        if changed_lock {
+        if lock_problem.is_some() {
             let result = match &self.lock_bytes {
                 Some(b) => fs::write(&self.lock, b),
                 None => fs::remove_file(&self.lock),
@@ -1424,16 +1428,14 @@ impl Saved {
             if let Err(e) = result {
                 errors.push(format!("restore failed Cargo.lock: {e}"));
             }
-            if read_optional(&self.lock)? != self.lock_bytes {
+            if !read_optional(&self.lock).is_ok_and(|bytes| bytes == self.lock_bytes) {
                 errors.push("restore mismatch Cargo.lock".into());
             }
         }
         if errors.is_empty() {
             self.active = false;
         }
-        if changed_lock {
-            errors.push("Cargo.lock changed during row".into());
-        }
+        errors.extend(lock_problem);
         if errors.is_empty() {
             Ok(())
         } else {
@@ -4805,8 +4807,7 @@ fn clean_prebuild(
     let work = run_prebuild(root, prebuild, stop, &mut ms, &mut text, &mut None);
     // Prerequisites may produce fixtures, never rewrite edit targets or the
     // lockfile. Restore on failure, including a failing command's side effects.
-    let unchanged = saved.unchanged()?;
-    if unchanged {
+    if saved.unchanged() {
         saved.active = false;
     } else {
         let restoration = saved.restore();
@@ -5140,7 +5141,7 @@ fn replay(
             c.equivalent_guard.as_deref().unwrap()
         ));
     }
-    let restoration = if baseline_only && saved.unchanged()? {
+    let restoration = if baseline_only && saved.unchanged() {
         saved.active = false;
         Ok(())
     } else {
@@ -6721,64 +6722,7 @@ mod target_parser_tests {
 }
 
 #[cfg(test)]
-mod restoration_tests {
-    use super::*;
-
-    #[test]
-    fn panic_unwinds_saved_bytes_before_releasing_tree() {
-        let dir = tempfile::tempdir().unwrap();
-        let root = dir.path().canonicalize().unwrap();
-        let file = root.join("lib.rs");
-        fs::write(&file, b"original\r\nbytes\n").unwrap();
-        let edit = Edit {
-            file: "lib.rs".into(),
-            old: "original".into(),
-            new: "mutated".into(),
-        };
-        let caught = std::panic::catch_unwind(|| {
-            let _saved = Saved::new(&root, &[edit], true).unwrap();
-            fs::write(&file, b"mutated").unwrap();
-            panic!("fixture panic after mutation");
-        });
-        assert!(caught.is_err());
-        assert_eq!(fs::read(file).unwrap(), b"original\r\nbytes\n");
-    }
-
-    #[test]
-    fn saved_restore_checks_original_bytes_and_reports_a_failed_write() {
-        let dir = tempfile::tempdir().unwrap();
-        let root = dir.path().canonicalize().unwrap();
-        let original = b"original\r\nnon-utf8: \xff\n";
-        let file = root.join("lib.rs");
-        fs::write(&file, original).unwrap();
-        let edit = Edit {
-            file: "lib.rs".into(),
-            old: "original".into(),
-            new: "mutated".into(),
-        };
-        let mut saved = Saved::new(&root, std::slice::from_ref(&edit), true).unwrap();
-        fs::write(&file, b"mutated").unwrap();
-        saved.restore().unwrap();
-        assert_eq!(fs::read(&file).unwrap(), original);
-
-        let failed_file = root.join("unwritable.rs");
-        fs::write(&failed_file, b"saved bytes").unwrap();
-        let failed_edit = Edit {
-            file: "unwritable.rs".into(),
-            old: "saved".into(),
-            new: "mutated".into(),
-        };
-        let mut failed = Saved::new(&root, &[failed_edit], true).unwrap();
-        fs::remove_file(&failed_file).unwrap();
-        fs::create_dir(&failed_file).unwrap();
-        let error = failed.restore().unwrap_err();
-        assert!(
-            error.contains("restore failed") && error.contains("unwritable.rs"),
-            "restore must name an unrestored source file: {error}"
-        );
-        failed.active = false;
-    }
-}
+mod restoration_tests;
 
 #[cfg(test)]
 mod hint_tests {
