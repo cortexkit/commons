@@ -1,17 +1,17 @@
 use std::collections::VecDeque;
 use std::time::Duration;
 
-use async_nats::jetstream::kv::{self, Operation};
+use async_nats::jetstream::kv::{self, DeleteError, DeleteErrorKind, Operation};
+use async_nats::HeaderMap;
 use async_trait::async_trait;
 use bytes::Bytes;
 use cortexkit_bus_trait::{
     BusError, BusResult, Register, RegisterEntry, RegisterUpdate, RegisterValue, RegisterWatch,
     Revision, Tombstone, WatchEvent,
 };
-use futures_util::StreamExt;
 
 use crate::error::map_operation_error;
-use crate::kv_watch::{KvChange, KvDeliveries};
+use crate::kv_watch::{is_valid_key, KvChange, KvDeliveries, KV_OPERATION};
 use crate::NatsConnection;
 
 const EMPTY_SNAPSHOT_QUIET_PERIOD: Duration = Duration::from_millis(50);
@@ -40,6 +40,26 @@ impl NatsRegister {
 
     pub fn bucket_name(&self) -> &str {
         &self.bucket
+    }
+
+    /// Stores the same delete marker as `kv::Store::delete` and returns its
+    /// revision. The store's own method discards the acknowledgement that names
+    /// it, and by the time of a later read, another writer may have put a new
+    /// value.
+    async fn publish_delete_marker(&self, key: &str) -> Result<u64, DeleteError> {
+        if !is_valid_key(key) {
+            return Err(DeleteError::new(DeleteErrorKind::InvalidKey));
+        }
+        let prefix = self.store.put_prefix.as_ref().unwrap_or(&self.store.prefix);
+        let mut headers = HeaderMap::new();
+        headers.insert(KV_OPERATION, "DEL");
+        let ack = self
+            .connection
+            .jetstream()
+            .publish_with_headers(format!("{prefix}{key}"), headers, Bytes::new())
+            .await?
+            .await?;
+        Ok(ack.sequence)
     }
 }
 
@@ -99,25 +119,13 @@ impl Register for NatsRegister {
 
     async fn delete(&self, key: &str) -> BusResult<Tombstone> {
         let mut events = self.connection.event_receiver();
-        self.store
-            .delete(key)
+        let revision = self
+            .publish_delete_marker(key)
             .await
             .map_err(|error| map_operation_error(key, error, &mut events))?;
-        let mut history = self
-            .store
-            .history(key)
-            .await
-            .map_err(|error| map_operation_error(key, error, &mut events))?;
-        let mut revision = None;
-        while let Some(entry) = history.next().await {
-            let entry = entry.map_err(|error| map_operation_error(key, error, &mut events))?;
-            revision = Some(entry.revision);
-        }
         Ok(Tombstone {
             key: key.to_owned(),
-            revision: Revision(revision.ok_or_else(|| {
-                BusError::unavailable("delete succeeded but its tombstone revision was absent")
-            })?),
+            revision: Revision(revision),
         })
     }
 
