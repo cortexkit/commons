@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.7.5
+
+- Add `BucketPosition::is_in_same_bucket`, for a decision that rests on several keys of a hub bucket.
+
 ## 0.7.4
 
 - `BucketItem::CaughtUp` never comes before an entry that the bucket already had when the watch was
