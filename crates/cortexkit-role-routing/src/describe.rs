@@ -224,6 +224,10 @@ pub fn check_describe(describe: &RoleDescribe) -> Result<(), DescribeProblem> {
             crate::capabilities::SELECT_KIND,
         ),
         (
+            crate::capabilities::SELECT_MEDIA_PREFERRED,
+            crate::capabilities::SELECT_MEDIA,
+        ),
+        (
             crate::capabilities::SELECT_PANEL_ESTIMATE,
             crate::capabilities::SELECT_PANEL,
         ),
@@ -359,6 +363,26 @@ mod tests {
             check_describe(&RoleDescribe::new(vec![], false).with_capability(OBSERVE_BACKOFF)),
             Ok(())
         );
+    }
+
+    #[test]
+    fn select_media_preferred_requires_select_media_by_name() {
+        use crate::capabilities::{KNOWN, SELECT_KIND, SELECT_MEDIA, SELECT_MEDIA_PREFERRED};
+        let describe = RoleDescribe::new(vec![], false)
+            .with_capability(SELECT_KIND)
+            .with_capability(SELECT_MEDIA_PREFERRED);
+        assert_eq!(
+            check_describe(&describe),
+            Err(DescribeProblem::MissingCapabilityDependency {
+                group: SELECT_MEDIA_PREFERRED,
+                requires: SELECT_MEDIA,
+            })
+        );
+        assert_eq!(
+            check_describe(&describe.with_capability(SELECT_MEDIA)),
+            Ok(())
+        );
+        assert!(KNOWN.contains(&SELECT_MEDIA_PREFERRED));
     }
 
     #[test]

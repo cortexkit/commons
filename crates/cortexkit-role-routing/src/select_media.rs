@@ -170,7 +170,18 @@ impl SelectMediaRequest {
         }
     }
 
+    /// The request for `engine_measurements::apply_evaluations`, once
+    /// [`meets_requirements`] has filtered the candidates. It leaves out `bias`: the
+    /// function matches as `route.select_engine` does and would take the measured result
+    /// from a local engine that has no `bias_limit`.
+    pub fn evaluation_request(&self) -> engine::SelectEngineRequest {
+        let mut request = self.engine_request();
+        request.requirements.bias = None;
+        request
+    }
+
     /// Reuse the legacy engine matching and location checks, not its ranking.
+    /// Its `bias` is still a requirement for every engine; see [`meets_requirements`].
     pub fn engine_request(&self) -> engine::SelectEngineRequest {
         let mut request = engine::SelectEngineRequest::new(
             &self.consumer,
@@ -435,14 +446,31 @@ impl SelectMediaAnswer {
     }
 }
 
+/// Match requirements for `route.select` in a router that declares
+/// `select_media_preferred`. As §13 does, except that `bias: true` is only a wish for an
+/// engine on this computer, which takes bias and drops what it can't use.
+/// `route.select_engine` keeps [`engine::meets_requirements`].
+pub fn meets_requirements(
+    engine: &engine::Engine,
+    requirements: &engine::EngineRequirements,
+) -> bool {
+    if engine.local && requirements.bias == Some(true) {
+        let mut without_bias = requirements.clone();
+        without_bias.bias = None;
+        return engine::meets_requirements(engine, &without_bias);
+    }
+    engine::meets_requirements(engine, requirements)
+}
+
 /// Check the reused engine location/privacy rules and provider/model restrictions.
 /// Catalog grades, module facts and time-based checks remain router checks.
 pub fn check_answer(
     request: &SelectMediaRequest,
     answer: &SelectMediaAnswer,
 ) -> Result<(), Refusal> {
+    // §13's check matches only a caller-local engine, and `bias` is a wish for that one.
     engine::check_answer(
-        &request.engine_request(),
+        &request.evaluation_request(),
         &engine::SelectEngineAnswer::new(
             &answer.decision_id,
             answer.expires_at_ms,

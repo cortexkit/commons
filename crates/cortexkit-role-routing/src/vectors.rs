@@ -82,6 +82,11 @@ pub const ROUTE_SELECT_PREFER_JSON: &str =
 pub const ROUTE_SELECT_EXCLUDE_PROVIDERS_JSON: &str =
     include_str!("../test-vectors/routing-v1/route-select-exclude-providers.json");
 
+/// The optional `select_media_preferred` group: slots of media providers with good and
+/// unusable `preferred` entries, and answers for engines on this computer.
+pub const ROUTE_SELECT_MEDIA_PREFERRED_JSON: &str =
+    include_str!("../test-vectors/routing-v1/route-select-media-preferred.json");
+
 /// The optional `select_task_ref` group, task references and field-named refusals.
 pub const ROUTE_SELECT_TASK_REF_JSON: &str =
     include_str!("../test-vectors/routing-v1/route-select-task-ref.json");
@@ -215,6 +220,10 @@ pub const FILES: &[(&str, &str)] = &[
     (
         "route-select-hold-control.json",
         ROUTE_SELECT_HOLD_CONTROL_JSON,
+    ),
+    (
+        "route-select-media-preferred.json",
+        ROUTE_SELECT_MEDIA_PREFERRED_JSON,
     ),
     ("route-select-panel.json", ROUTE_SELECT_PANEL_JSON),
     ("route-select-pin-slot.json", ROUTE_SELECT_PIN_SLOT_JSON),

@@ -174,3 +174,57 @@ fn media_unit_prices_are_verbatim_and_validate_without_token_rates() {
             .is_err());
     }
 }
+
+#[test]
+fn bias_is_a_wish_only_for_local_engines_and_only_in_media_selection() {
+    use cortexkit_role_routing::{
+        engine_measurements::{apply_evaluations, parse_engine_eval_request},
+        select_engine::{self, Engine, EngineCandidate},
+    };
+    let engine = |local: bool, limited: bool| -> Engine {
+        let mut value = json!({"kind":"transcribe","provider":"example","model":"speech",
+            "local":local,"languages":["en"],"formats":["audio/wav"],"latency_class":"batch"});
+        if limited {
+            value["bias_limit"] = json!({"unit":"phrase","max":3});
+        }
+        serde_json::from_value(value).unwrap()
+    };
+    let request = parse_select_media_request(
+        &json!({"consumer":"example.task","kind":"transcribe","privacy":"remote_allowed",
+            "requirements":{"bias":true,"language":"en"}}),
+        capabilities::KNOWN,
+        &["transcribe"],
+    )
+    .unwrap();
+    let wanted = &request.requirements.engine;
+    for (local, limited, media, legacy) in [
+        (true, false, true, false),
+        (true, true, true, true),
+        (false, false, false, false),
+        (false, true, true, true),
+    ] {
+        let engine = engine(local, limited);
+        assert_eq!(meets_requirements(&engine, wanted), media);
+        assert_eq!(select_engine::meets_requirements(&engine, wanted), legacy);
+    }
+    // Every other requirement still counts for a local engine.
+    let mut german = wanted.clone();
+    german.language = Some("de".into());
+    assert!(!meets_requirements(&engine(true, false), &german));
+
+    // A measured result counts for a local engine without a limit too.
+    let evaluation = parse_engine_eval_request(&json!({"kind":"transcribe",
+        "engine":{"provider":"example","model":"speech"},"metric":"wer","score":0.9,
+        "set":{"id":"canonical","items":10},"measured_at_ms":1}))
+    .unwrap();
+    let mut candidates = [EngineCandidate::<_, u64>::new(
+        "example-media",
+        engine(true, false),
+    )];
+    apply_evaluations(
+        &request.evaluation_request(),
+        &mut candidates,
+        &[evaluation],
+    );
+    assert_eq!(candidates[0].accuracy.map(|score| score.get()), Some(0.9));
+}

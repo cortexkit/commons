@@ -6,6 +6,80 @@ use cortexkit_role_media::describe::{Engine, Kind};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+/// One entry of a slot's `preferred` list: an engine of the same module, on this
+/// computer, that comes before every engine that isn't listed.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[non_exhaustive]
+pub struct PreferredEngine {
+    pub kind: Kind,
+    pub provider: String,
+    pub model: String,
+}
+
+impl PreferredEngine {
+    pub fn new(kind: Kind, provider: impl Into<String>, model: impl Into<String>) -> Self {
+        Self {
+            kind,
+            provider: provider.into(),
+            model: model.into(),
+        }
+    }
+
+    /// Whether this entry names `engine`. Compare only with engines of the same slot:
+    /// another module's engine of the same name isn't the listed one.
+    pub fn names(&self, engine: &Engine) -> bool {
+        self.kind == engine.kind && self.provider == engine.provider && self.model == engine.model
+    }
+}
+
+/// Why an entry of `preferred`, or the whole list, doesn't count.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum IgnoredReason {
+    /// Not a list, or an entry without the three strings.
+    Malformed,
+    /// The slot doesn't declare this engine.
+    NotDeclared,
+    /// The slot declares this engine without `local: true`.
+    NotLocal,
+    /// An earlier entry names the same engine and keeps its place.
+    Repeated,
+}
+
+impl IgnoredReason {
+    /// A stable word for logs and health.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Malformed => "malformed",
+            Self::NotDeclared => "not_declared",
+            Self::NotLocal => "not_local",
+            Self::Repeated => "repeated",
+        }
+    }
+
+    /// Whether this can happen without a mistake. After a model was removed, `preferred`
+    /// may name it for a moment longer than `engines` does. A router shows such an entry as
+    /// a note on its health, and never calls itself unhealthy for it.
+    pub fn is_expected(self) -> bool {
+        matches!(self, Self::NotDeclared | Self::Repeated)
+    }
+}
+
+/// A part of `preferred` that was left out. The engines and the other entries still count.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct IgnoredPreferred {
+    /// `preferred` for the whole list, or `preferred[<i>]` for one entry.
+    pub field: String,
+    pub reason: IgnoredReason,
+}
+
+impl std::fmt::Display for IgnoredPreferred {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{} ignored at {}", self.reason.as_str(), self.field)
+    }
+}
+
 /// A media declaration is returned only after every engine has passed.
 /// The caller must separately require the catalog's nonce verification.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -13,11 +87,29 @@ use serde_json::Value;
 #[non_exhaustive]
 pub struct EngineDeclarations {
     pub engines: Vec<Engine>,
+    /// The usable entries of the slot's `preferred` list, best first. Each names an engine
+    /// of `engines` with `local: true`, once. Only a router that declares
+    /// `select_media_preferred` ranks by it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub preferred: Vec<PreferredEngine>,
+    /// What was left out of `preferred`, for the router's health. Never on the wire.
+    #[serde(skip)]
+    pub ignored_preferred: Vec<IgnoredPreferred>,
 }
 
 impl EngineDeclarations {
     pub fn new(engines: Vec<Engine>) -> Self {
-        Self { engines }
+        Self {
+            engines,
+            preferred: Vec::new(),
+            ignored_preferred: Vec::new(),
+        }
+    }
+
+    /// For a provider that writes its slot: engines of its own list, best first.
+    pub fn with_preferred(mut self, preferred: Vec<PreferredEngine>) -> Self {
+        self.preferred = preferred;
+        self
     }
 }
 
@@ -48,10 +140,11 @@ impl std::error::Error for EngineDeclarationError {}
 
 /// Read engines from the media contract's `media-provider/v1` catalog slot.
 ///
-/// The slot belongs to the media contract. Routing reads only `engines`, which
-/// is required. The media provider may carry other members, including
+/// The slot belongs to the media contract. Routing reads `engines`, which is
+/// required, and `preferred`. The media provider may carry other members, including
 /// describe's group facts; those members are ignored. One malformed engine
-/// still rejects the whole slot.
+/// still rejects the whole slot. A mistake in `preferred` never does: it only costs the
+/// entry its place, and [`EngineDeclarations::ignored_preferred`] names it.
 pub fn parse_engine_declarations(
     value: &Value,
 ) -> Result<EngineDeclarations, EngineDeclarationError> {
@@ -61,9 +154,45 @@ pub fn parse_engine_declarations(
     let engines = object
         .get("engines")
         .ok_or_else(|| EngineDeclarationError::new("invalid_params", "engines"))?;
-    Ok(EngineDeclarations::new(parse_engines(
-        engines, "engines", false,
-    )?))
+    let mut declarations = EngineDeclarations::new(parse_engines(engines, "engines", false)?);
+    if let Some(preferred) = object.get("preferred") {
+        read_preferred(preferred, &mut declarations);
+    }
+    Ok(declarations)
+}
+
+fn read_preferred(value: &Value, declarations: &mut EngineDeclarations) {
+    let Some(entries) = value.as_array() else {
+        declarations.ignored_preferred.push(IgnoredPreferred {
+            field: "preferred".into(),
+            reason: IgnoredReason::Malformed,
+        });
+        return;
+    };
+    for (index, value) in entries.iter().enumerate() {
+        // Unknown members are allowed here, unlike in an engine, so that an entry can gain
+        // one later without losing its place on routers that don't know it yet.
+        let entry: Option<PreferredEngine> = value
+            .is_object()
+            .then(|| serde_json::from_value(value.clone()).ok())
+            .flatten();
+        let reason = match entry {
+            None => IgnoredReason::Malformed,
+            Some(entry) => match declarations.engines.iter().find(|e| entry.names(e)) {
+                None => IgnoredReason::NotDeclared,
+                Some(engine) if !engine.local => IgnoredReason::NotLocal,
+                Some(_) if declarations.preferred.contains(&entry) => IgnoredReason::Repeated,
+                Some(_) => {
+                    declarations.preferred.push(entry);
+                    continue;
+                }
+            },
+        };
+        declarations.ignored_preferred.push(IgnoredPreferred {
+            field: format!("preferred[{index}]"),
+            reason,
+        });
+    }
 }
 
 pub(crate) fn parse_engines(

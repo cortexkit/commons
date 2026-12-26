@@ -405,7 +405,10 @@ Placement no longer reads these, but `route.account_for`, a runner's
     on admission (§9.1). A non-declaring provider refuses the member by name.
   - `account_for_card`: `route.account_for` reads `card` (§9.1).
   - `select_media_preferred`: `route.select` puts the engines first that a media
-    provider lists as `preferred` (§16.4.1). Needs `select_media`.
+    provider lists as `preferred`, and follows `select_media.local_engine` and
+    `select_media.local_bias` (§16.4.1). Needs `select_media`. Without the group a
+    provider or caller may count on none of the three: such a router may still
+    treat `bias: true` as a requirement for a local engine.
   - `select_hold_control`: `route.select` reads `hold_ok` and
     `hold_wait_max_s` (§5.1) and decides blocked entries as §5.4 says.
     A provider without it refuses both members (§2). That refusal is why
@@ -3171,27 +3174,29 @@ breaking release, after callers have migrated to `route.select`.
   with the bytewise smaller module id comes first. A pin and the person's own
   ladder still decide before this rule. Only an engine that the same slot
   declares with `local: true` counts. While a listed engine's route is in a pause
-  after repeated failures (§7), it isn't put first: it stays in the set and ranks
-  like an engine that isn't listed. A router ignores every other entry, a
-  malformed one and a malformed list, and reports it on health; unlike a
-  malformed engine it never refuses the slot. A router that applies this rule
-  declares the group `select_media_preferred`. One without it ignores the member
-  and ranks as before, so a provider may send it at any time.
+  after repeated failures (a cooldown, a backoff or a recorded failure, §7), it
+  isn't put first: it stays in the set and ranks like an engine that isn't listed,
+  so the level applies to it again, and the next listed engine moves up. A router
+  ignores every other entry, a malformed one and a malformed list (`null` is one),
+  and reports it on health; unlike a malformed engine it never refuses the slot.
+  An entry with a member that the router doesn't know still counts. A repeated
+  entry keeps its first place. A repeat, and an entry whose engine the slot
+  doesn't declare, are normal for a moment after a model was removed: a router
+  reports them as a note, never as a fault that makes it unhealthy. A router that
+  applies this rule declares the group `select_media_preferred`. One without it
+  ignores the member and ranks as before, so a provider may send it at any time.
 - [pinned] `select_media.local_engine`: (added in 0.10.12) running a module's
   engine with `local: true` is billed to nobody. Its answer carries no `price`,
   and the dollar-cap rule of `select_media.price` never refuses it for that. When
-  it isn't listed in `preferred` it ranks with an unknown cost, as before: a slow
-  engine must not win by being free.
-- [pinned] `select_media.local_bias`: (added in 0.10.12) `bias: true` stays a
-  requirement for every engine as long as an engine with `bias_limit` is left
-  after every other filter: a free recognizer that takes no word list must not win
-  over one that spells the names right. An engine with `local: true` and no
-  `bias_limit`, a module's or the caller's, may take such a request in three cases:
-  it is listed in `preferred`; a pin or the person's own ladder names it; or no
-  engine with `bias_limit` is left. Whoever runs it drops the terms and says so
-  (media contract, `media.bias.local`). An engine that isn't local never takes a
-  request with bias without `bias_limit`. This is an exception from §13's matching
-  for `route.select` only.
+  it isn't listed in `preferred` it ranks with an unknown cost, as before, also
+  where the catalog has a rate for that provider and model: a slow engine must not
+  win by being free.
+- [pinned] `select_media.local_bias`: (added in 0.10.12) `bias: true` is a wish
+  for an engine with `local: true`, a module's or the caller's, and stays a
+  requirement for every other. With `bias: true`, among engines that are equal in
+  grade, cost and measured result, one with `bias_limit` comes first, before §13's
+  identity order decides. It never reorders listed engines. This is an exception
+  from §13's matching for `route.select` only.
 - [pinned] `select_media.answer`: For a non-llm kind the answer is
   `{decision_id, expires_at_ms, engine: {provider, model, local, caller_local,
   module?, index?}, price?}`. The engine matrix, caller-local index and exact
@@ -3212,13 +3217,13 @@ breaking release, after callers have migrated to `route.select`.
   equivalent, estimate-not-money and `price_unknown` rules apply unchanged.
   Rates and minimums are finite and non-negative; steps are finite and
   positive. Omit `price` only when no catalog rate matches the job's role and
-  unit. When a rate matches but the request carries no quantity (for example a
-  transcribe with no `duration_ms`), the answer carries `price` with the
-  matching `rates` and omits `estimated_task_usd`; the caller multiplies by its
-  own quantity. A caller-local selection carries no `price`, and the dollar-cap
+  unit, or as `select_media.local_engine` says. When a rate matches but the
+  request carries no quantity (for example a transcribe with no `duration_ms`),
+  the answer carries `price` with the matching `rates` and omits
+  `estimated_task_usd`; the caller multiplies by its own quantity. A caller-local selection carries no `price`, and the dollar-cap
   rule (a caller holding a dollar cap refuses to send without a price) applies
-  to module engines only: a caller-local selection costs nothing and is never
-  refused for lacking a price.
+  to module engines only, except those of `select_media.local_engine`: a
+  caller-local selection costs nothing and is never refused for lacking a price.
 - [pinned] `select_media.policy`: Pins, ladders, `exclude`,
   `exclude_providers`, `eligible_routes` and `not_for` apply to module engines
   by `provider/model`. A pin is one fixed model, whoever serves it. A pin

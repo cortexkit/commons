@@ -21,6 +21,25 @@
   (`capabilities::ACCOUNT_FOR_CARD`); a router without the group refuses the member by name.
   Runners send it for side questions, classifications, extractions and one-off calls, never for a
   turn of an agent or a worker.
+- New group `select_media_preferred` (`capabilities::SELECT_MEDIA_PREFERRED`, needs `select_media`):
+  a media provider lists engines on this computer that come first, and `route.select` puts them
+  before every other engine. A person's voice messages then stay on their own computer.
+  `parse_engine_declarations` reads the list as `EngineDeclarations::preferred` and leaves out what
+  isn't usable; `ignored_preferred` says what and why. A mistake in the list never costs the
+  provider its engines.
+- With the group, `bias: true` is only a wish for an engine on this computer
+  (`select_media::meets_requirements`). `route.select_engine` matches as before.
+- **For routers:** after the filters, put the entries of `preferred` first, unless a pin or a ladder
+  decides or the engine's route is in a pause. Filter with `select_media::meets_requirements`, and
+  give `apply_evaluations` the new `SelectMediaRequest::evaluation_request`; with
+  `engine_request` a local engine without `bias_limit` would lose its measured result. Send no
+  `price` for a module's local engine, and rank an unlisted one with an unknown cost. Show
+  `ignored_preferred` on health; where `IgnoredReason::is_expected` is true it is a note and no
+  fault. Then declare the group.
+- **For media providers:** send `preferred` beside `engines` as soon as you like; `cortexkit-role-media`
+  0.3.4 has the type and the check. **Nobody has to go first:** a router without the group ignores
+  the list and ranks as before. Only routers before 0.7.9 refuse a slot with any member besides
+  `engines`.
 - New operation `route.account_release`, group `account_release` (module `account_release`): a
   runner whose run ends without having started has the router withdraw its spending card, free its
   place and give its budget hold back. **Routers first**, as with every operation; runners call it

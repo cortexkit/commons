@@ -225,7 +225,8 @@ fn check_preferred_shape(value: Option<&serde_json::Value>) -> CheckResult {
         .as_array()
         .ok_or_else(|| preferred_invalid("preferred".into()))?;
     for (index, entry) in entries.iter().enumerate() {
-        if serde_json::from_value::<PreferredEngine>(entry.clone()).is_err() {
+        // An array of three strings would decode as well.
+        if !entry.is_object() || serde_json::from_value::<PreferredEngine>(entry.clone()).is_err() {
             return Err(preferred_invalid(format!("preferred[{index}]")));
         }
     }
