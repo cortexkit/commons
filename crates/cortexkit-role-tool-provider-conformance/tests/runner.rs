@@ -648,6 +648,34 @@ async fn legacy_reply_mismatch_names_the_first_differing_json_pointer() {
 }
 
 #[tokio::test]
+async fn refused_reply_without_error_fails_only_the_typed_result_case() {
+    let subject = |refused_without_error| {
+        let mut subject = FakeSubject::new(Defects {
+            refused_without_error,
+            mcp_shaped_legacy: true,
+            ..Defects::default()
+        });
+        subject
+            .result_calls
+            .push((fake::QUICK.into(), serde_json::json!({"fail": true})));
+        subject
+    };
+    assert_passed(&run(&subject(false)).await, "tool_result_v1_valid");
+    let report = run(&subject(true)).await;
+    assert!(
+        failed(&report, "tool_result_v1_valid").contains("refused: requires isError to be true")
+    );
+    assert_eq!(
+        report
+            .cases
+            .iter()
+            .filter(|case| matches!(case.outcome, CaseOutcome::Failed { .. }))
+            .count(),
+        1
+    );
+}
+
+#[tokio::test]
 async fn held_reply_requires_both_route_declarations() {
     let report = run(&FakeSubject::new(Defects {
         held_on_content_only: true,

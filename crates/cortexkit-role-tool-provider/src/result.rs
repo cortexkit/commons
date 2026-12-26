@@ -79,6 +79,12 @@ pub struct ToolResult {
     pub error_code: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub held: Option<HeldReply>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "decode_refused"
+    )]
+    pub refused: Option<RefusedReply>,
 }
 
 impl ToolResult {
@@ -89,6 +95,7 @@ impl ToolResult {
             is_error: None,
             error_code: None,
             held: None,
+            refused: None,
         }
     }
 
@@ -113,6 +120,81 @@ impl ToolResult {
         self.error_code = Some(code.into());
         self
     }
+
+    /// Mark an error as a refusal rather than a failure of the tool. Set its
+    /// ordinary error code with [`Self::with_error`].
+    pub fn with_refused(mut self, refused: RefusedReply) -> Self {
+        self.refused = Some(refused);
+        self
+    }
+
+    /// Whether this validated result counts as a tool failure. An unknown
+    /// refusal reason still means the tool did not fail.
+    pub fn counts_as_tool_failure(&self) -> bool {
+        self.is_error == Some(true) && self.refused.is_none()
+    }
+}
+
+/// A tool call that deliberately did not run.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[non_exhaustive]
+pub struct RefusedReply {
+    pub by: RefusedBy,
+}
+
+impl RefusedReply {
+    pub fn new(by: RefusedBy) -> Self {
+        Self { by }
+    }
+}
+
+/// Who or what declined a tool call. Future words retain their wire value.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(from = "String", into = "String")]
+#[non_exhaustive]
+pub enum RefusedBy {
+    Person,
+    NoAnswer,
+    Policy,
+    Unknown(String),
+}
+
+impl RefusedBy {
+    pub fn as_str(&self) -> &str {
+        match self {
+            Self::Person => "person",
+            Self::NoAnswer => "no_answer",
+            Self::Policy => "policy",
+            Self::Unknown(word) => word,
+        }
+    }
+}
+
+impl From<String> for RefusedBy {
+    fn from(word: String) -> Self {
+        match word.as_str() {
+            "person" => Self::Person,
+            "no_answer" => Self::NoAnswer,
+            "policy" => Self::Policy,
+            _ => Self::Unknown(word),
+        }
+    }
+}
+
+impl From<RefusedBy> for String {
+    fn from(by: RefusedBy) -> Self {
+        by.as_str().to_owned()
+    }
+}
+
+fn decode_refused<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<RefusedReply>, D::Error> {
+    let members = Map::<String, Value>::deserialize(deserializer)
+        .map_err(|error| serde::de::Error::custom(format!("refused: {error}")))?;
+    serde_json::from_value(Value::Object(members))
+        .map(Some)
+        .map_err(|error| serde::de::Error::custom(format!("refused: {error}")))
 }
 
 /// Why the call's answer arrives later through `late_results`, or its latest
@@ -356,6 +438,13 @@ pub fn validate(result: &ToolResult) -> Result<(), ResultProblem> {
     if result.content.is_empty() {
         return Err(problem("content", "must contain at least one part"));
     }
+    if let Some(refused) = &result.refused {
+        check_refused(
+            refused,
+            result.is_error == Some(true),
+            result.held.is_some(),
+        )?;
+    }
     if let Some(held) = &result.held {
         if result.is_error == Some(true) {
             return Err(problem("held", "must not accompany isError: true"));
@@ -421,6 +510,37 @@ pub fn validate(result: &ToolResult) -> Result<(), ResultProblem> {
         return Err(problem("reply", "serialized reply must be under 3 MiB"));
     }
     Ok(())
+}
+
+fn check_refused(refused: &RefusedReply, is_error: bool, held: bool) -> Result<(), ResultProblem> {
+    if held {
+        return Err(problem("refused", "must not accompany held"));
+    }
+    if !is_error {
+        return Err(problem("refused", "requires isError to be true"));
+    }
+    if !is_snake_case(refused.by.as_str()) {
+        return Err(problem("refused.by", "must be a nonempty snake_case word"));
+    }
+    Ok(())
+}
+
+/// Read and validate only the `refused` member of a result, without requiring
+/// a legacy or stored result to decode as [`ToolResult`].
+pub fn read_refused(result: &Value) -> Result<Option<RefusedReply>, serde_json::Error> {
+    let Some(value) = result.get("refused") else {
+        return Ok(None);
+    };
+    let Some(refused) = decode_refused(value)? else {
+        return Ok(None);
+    };
+    check_refused(
+        &refused,
+        result.get("isError").and_then(Value::as_bool) == Some(true),
+        result.get("held").is_some(),
+    )
+    .map_err(serde::de::Error::custom)?;
+    Ok(Some(refused))
 }
 
 /// Counts the bytes written to it and keeps none.

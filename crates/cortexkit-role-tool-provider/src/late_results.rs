@@ -306,7 +306,7 @@ impl LateEntry {
     }
 
     /// Validate a decoded or constructed entry before sending or on receipt.
-    /// Existing kinds retain their decoding behavior; only `held` has new checks.
+    /// Validate held updates and any deliberate refusal on a late result.
     pub fn validate(&self) -> Result<(), serde_json::Error> {
         if self.kind == kinds::HELD {
             self.held()?;
@@ -320,6 +320,10 @@ impl LateEntry {
                 return Err(<serde_json::Error as serde::de::Error>::custom(
                     "held: must not carry result, outcome, or reduced: true",
                 ));
+            }
+        } else if self.kind == kinds::RESULT {
+            if let Some(result) = &self.result {
+                crate::result::read_refused(result)?;
             }
         }
         Ok(())
