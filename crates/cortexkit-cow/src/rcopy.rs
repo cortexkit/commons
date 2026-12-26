@@ -7,7 +7,7 @@
 //! [`diff`](IsolationBackend::diff) on the `git diff` path.
 //!
 //! Otherwise we do a vanilla recursive copy, preserving file modes and
-//! mtimes so the default mtime-skipping diff path stays fast. There is no
+//! mtimes so that build tools see unchanged files as unchanged. There is no
 //! file-system magic; the caller pays full filesystem-copy cost up front
 //! and an `rm -rf` on teardown.
 
@@ -445,8 +445,7 @@ fn copy_symlink(_src: &Path, _dst: &Path) -> IsoResult<()> {
 }
 
 /// Mirror `src`'s mtime onto `dst`. Failures are silently ignored: the
-/// mtime hint is an optimisation for [`crate::diff`], not a correctness
-/// requirement.
+/// mtime saves build tools some work, and [`crate::diff`] doesn't rely on it.
 fn copy_file_mtime(src: &Path, dst: &Path) {
     let Ok(meta) = std::fs::metadata(src) else {
         return;
