@@ -131,3 +131,22 @@ fn a_neighbour_whose_name_begins_like_the_source_is_accepted() {
     cow.stop(&merged).unwrap();
     assert_eq!(names(root.path()), ["source"]);
 }
+
+// Windows drops `link\..` from a path before it looks at the disk, so this path
+// leads to the source. Following the junction first leads to another folder.
+#[cfg(windows)]
+#[test]
+fn the_source_named_through_a_junction_and_back_is_refused_as_destination() {
+    assert_refused(|root| {
+        let child = root.join("other").join("child");
+        std::fs::create_dir_all(&child).unwrap();
+        let link = root.join("outer").join("link");
+        let made = std::process::Command::new("cmd.exe")
+            .args(["/C", "mklink", "/J"])
+            .args([&link, &child])
+            .output()
+            .unwrap();
+        assert!(made.status.success(), "{made:?}");
+        link.join("..").join("source")
+    });
+}

@@ -87,8 +87,7 @@ mod imp {
         ensure_zfs_available()?;
 
         let lower = canonical_existing_dir(lower)?;
-        let merged = absolute_path(merged);
-        crate::overlap::refuse_overlap(&lower, &merged)?;
+        let merged = crate::overlap::separate_destination(&lower, merged)?;
         let source = dataset_for_mountpoint(&lower)?.ok_or_else(|| {
             IsoError::unavailable(format!(
                 "{} is not exactly a mounted ZFS dataset mountpoint",
@@ -354,11 +353,7 @@ mod imp {
     }
 
     fn absolute_path(path: &Path) -> PathBuf {
-        if path.is_absolute() {
-            path.to_path_buf()
-        } else {
-            std::env::current_dir().map_or_else(|_| path.to_path_buf(), |cwd| cwd.join(path))
-        }
+        std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf())
     }
 
     fn normalize_path(path: &Path) -> String {

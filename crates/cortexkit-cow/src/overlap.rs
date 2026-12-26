@@ -13,11 +13,16 @@ use std::{
 
 use crate::{IsoError, IsoResult};
 
-/// Refuse a destination that is `lower`, lies inside it, or contains it.
+/// The absolute path of a workspace at `merged`. Refuses a destination that is
+/// `lower`, lies inside it, or contains it.
 ///
 /// `lower` must be resolved already. Backends call this before they create or
-/// remove anything, so a refusal leaves the disk as it was.
-pub fn refuse_overlap(lower: &Path, merged: &Path) -> IsoResult<()> {
+/// remove anything, so a refusal leaves the disk as it was. They must clear and
+/// fill the returned path, not `merged`: Windows drops a `..` together with the
+/// name before it and only then follows links, so `link\..\project` is not
+/// where the link's parent folder would lead. In the returned path that has
+/// happened, and what was checked is what will be cleared.
+pub fn separate_destination(lower: &Path, merged: &Path) -> IsoResult<PathBuf> {
     let unresolved = |err: io::Error| {
         IsoError::other(format!(
             "unable to compare {} with its source {}: {err}",
@@ -25,7 +30,8 @@ pub fn refuse_overlap(lower: &Path, merged: &Path) -> IsoResult<()> {
             lower.display()
         ))
     };
-    let destination = resolve(merged).map_err(unresolved)?;
+    let absolute = std::path::absolute(merged).map_err(unresolved)?;
+    let destination = resolve(&absolute).map_err(unresolved)?;
     for path in [&destination.place, &destination.target] {
         if contains(lower, path).map_err(unresolved)?
             || contains(path, lower).map_err(unresolved)?
@@ -37,7 +43,7 @@ pub fn refuse_overlap(lower: &Path, merged: &Path) -> IsoResult<()> {
             )));
         }
     }
-    Ok(())
+    Ok(absolute)
 }
 
 struct Destination {
@@ -48,17 +54,12 @@ struct Destination {
     target: PathBuf,
 }
 
-/// Resolve links in every part of `path` that exists. What doesn't exist yet
+/// Resolve links in every part of an absolute `path` that exists. What doesn't exist yet
 /// is appended as it is written, because it will be created as real directories.
 fn resolve(path: &Path) -> io::Result<Destination> {
-    let absolute = if path.is_absolute() {
-        path.to_path_buf()
-    } else {
-        std::env::current_dir()?.join(path)
-    };
     let mut place = PathBuf::new();
     let mut target = PathBuf::new();
-    for component in absolute.components() {
+    for component in path.components() {
         match component {
             Component::Prefix(_) => target.push(component),
             Component::CurDir => {}

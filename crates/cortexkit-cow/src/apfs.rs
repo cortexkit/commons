@@ -79,7 +79,7 @@ mod imp {
 
     pub fn start(lower: &Path, merged: &Path) -> IsoResult<()> {
         let lower = canonical_existing_dir(lower)?;
-        crate::overlap::refuse_overlap(&lower, merged)?;
+        let merged = &crate::overlap::separate_destination(&lower, merged)?;
         if let Some(parent) = merged.parent() {
             fs::create_dir_all(parent).map_err(|err| {
                 IsoError::other(format!(

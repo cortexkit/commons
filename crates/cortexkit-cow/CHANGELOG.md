@@ -5,6 +5,9 @@
 - `start` refuses a destination that is the source, lies inside it or contains
   it, on every backend and before anything is created or removed. Until now it
   cleared the destination first, which could delete the source.
+- On Windows `start` clears the path that it has checked. A destination such as
+  `link\..\project`, where `link` leads elsewhere, could name the source to
+  Windows and another folder to the check.
 - `Rcopy` takes the local changes of a Git source over whatever diff viewer,
   text conversion or patch format the person has configured. With a viewer that
   prints nothing, the workspace silently had the committed contents.

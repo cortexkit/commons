@@ -35,8 +35,7 @@ impl IsolationBackend for RcopyBackend {
 
     fn start(&self, lower: &Path, merged: &Path) -> IsoResult<()> {
         let lower = canonical_existing_dir(lower)?;
-        let merged = absolutize(merged);
-        crate::overlap::refuse_overlap(&lower, &merged)?;
+        let merged = crate::overlap::separate_destination(&lower, merged)?;
         prepare_destination(&merged)?;
         let created = if is_git_worktree(&lower) {
             // `worktree add --detach HEAD` lands on a clean checkout. omp
@@ -117,14 +116,6 @@ fn canonical_existing_dir(path: &Path) -> IsoResult<PathBuf> {
         )));
     }
     Ok(std::fs::canonicalize(&resolved).unwrap_or(resolved))
-}
-
-fn absolutize(path: &Path) -> PathBuf {
-    if path.is_absolute() {
-        path.to_path_buf()
-    } else {
-        std::env::current_dir().map_or_else(|_| path.to_path_buf(), |cwd| cwd.join(path))
-    }
 }
 
 fn prepare_destination(merged: &Path) -> IsoResult<()> {
