@@ -36,6 +36,7 @@ impl IsolationBackend for RcopyBackend {
     fn start(&self, lower: &Path, merged: &Path) -> IsoResult<()> {
         let lower = canonical_existing_dir(lower)?;
         let merged = absolutize(merged);
+        crate::overlap::refuse_overlap(&lower, &merged)?;
         prepare_destination(&merged)?;
         if is_git_worktree(&lower) {
             git_worktree_add(&lower, &merged)?;

@@ -1,0 +1,115 @@
+//! Keeps a workspace apart from its source.
+//!
+//! Every backend clears the destination before it fills it. When the two
+//! directories are the same one, or one lies inside the other, clearing removes
+//! the caller's own files, or the copy reads what it is writing.
+
+#![forbid(unsafe_code)]
+
+use std::{
+    fs, io,
+    path::{Component, Path, PathBuf},
+};
+
+use crate::{IsoError, IsoResult};
+
+/// Refuse a destination that is `lower`, lies inside it, or contains it.
+///
+/// `lower` must be resolved already. Backends call this before they create or
+/// remove anything, so a refusal leaves the disk as it was.
+pub fn refuse_overlap(lower: &Path, merged: &Path) -> IsoResult<()> {
+    let unresolved = |err: io::Error| {
+        IsoError::other(format!(
+            "unable to compare {} with its source {}: {err}",
+            merged.display(),
+            lower.display()
+        ))
+    };
+    let destination = resolve(merged).map_err(unresolved)?;
+    for path in [&destination.place, &destination.target] {
+        if contains(lower, path).map_err(unresolved)?
+            || contains(path, lower).map_err(unresolved)?
+        {
+            return Err(IsoError::other(format!(
+                "refusing to create a workspace at {}: it overlaps its source {}",
+                merged.display(),
+                lower.display()
+            )));
+        }
+    }
+    Ok(())
+}
+
+struct Destination {
+    /// The directory entry itself, with links resolved in its parents only.
+    place: PathBuf,
+    /// Where that entry leads if it is a link. Some tools that clear the
+    /// destination follow it, others remove the link.
+    target: PathBuf,
+}
+
+/// Resolve links in every part of `path` that exists. What doesn't exist yet
+/// is appended as it is written, because it will be created as real directories.
+fn resolve(path: &Path) -> io::Result<Destination> {
+    let absolute = if path.is_absolute() {
+        path.to_path_buf()
+    } else {
+        std::env::current_dir()?.join(path)
+    };
+    let mut place = PathBuf::new();
+    let mut target = PathBuf::new();
+    for component in absolute.components() {
+        match component {
+            Component::Prefix(_) => target.push(component),
+            Component::CurDir => {}
+            Component::ParentDir => {
+                target.pop();
+                place.clone_from(&target);
+            }
+            Component::RootDir | Component::Normal(_) => {
+                target.push(component);
+                place.clone_from(&target);
+                match fs::canonicalize(&target) {
+                    Ok(real) => target = real,
+                    Err(err) if err.kind() == io::ErrorKind::NotFound => {}
+                    Err(err) => return Err(err),
+                }
+            }
+        }
+    }
+    Ok(Destination { place, target })
+}
+
+/// Whether `inner` is `outer` or lies anywhere below it.
+fn contains(outer: &Path, inner: &Path) -> io::Result<bool> {
+    for directory in inner.ancestors() {
+        if same_directory(outer, directory)? {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// The file system knows its directories by number, so this also recognizes
+/// one directory under names that differ in case or are mounted twice.
+#[cfg(unix)]
+fn same_directory(a: &Path, b: &Path) -> io::Result<bool> {
+    use std::os::unix::fs::MetadataExt;
+    let identity = |path: &Path| match fs::metadata(path) {
+        Ok(meta) => Ok(Some((meta.dev(), meta.ino()))),
+        Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(err) => Err(err),
+    };
+    if a == b {
+        return Ok(true);
+    }
+    let a = identity(a)?;
+    Ok(a.is_some() && a == identity(b)?)
+}
+
+/// Resolved names are compared without case, as Windows compares them.
+#[cfg(not(unix))]
+fn same_directory(a: &Path, b: &Path) -> io::Result<bool> {
+    let name = |path: &Path| path.to_string_lossy().to_lowercase();
+    Ok(name(a) == name(b))
+}

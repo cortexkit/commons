@@ -14,6 +14,8 @@ layer. Its copyright and license are in `THIRD-PARTY-NOTICES.md`.
 
 `backend(kind)` and `default_backend()` return process-wide, stateless backends.
 `start(lower, merged)` creates a writable clone and `stop(merged)` removes it.
+`start` replaces what is at `merged`, so it refuses a `merged` that is `lower`,
+lies inside it or contains it, also through links, before it touches anything.
 Drive these blocking operations from a blocking thread when using an async
 runtime. `diff(lower, merged)` captures changes asynchronously, using git for
 git trees and a metadata-short-circuited tree walk otherwise.
