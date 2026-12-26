@@ -1790,8 +1790,9 @@ mod sqlite_backend {
         /// store's module would then refuse to open it.
         ///
         /// It takes no second lease: the returned store shares this one and carries
-        /// its epoch, and the lease stays held until both are dropped. It never opens
-        /// the live store's database, so nothing is claimed or written there. Like
+        /// its epoch, and the lease stays held until both are dropped. It opens the
+        /// live store's database only for reading, to see whether it has applied
+        /// removals, so nothing is claimed or written there. Like
         /// [`open_sqlite`], it raises the shared lease's epoch past the scratch
         /// database's fence epoch when that is at or above it, so fenced writes on
         /// a copy from another machine succeed.
@@ -1808,6 +1809,10 @@ mod sqlite_backend {
         /// has a `removals/` directory or the copy has applied a removal: such a
         /// copy must go through [`StoreLease::open_scratch_with_removals`], which
         /// replays the live journal onto it.
+        ///
+        /// Refused with [`StoreError::RemovalsBehindStore`] when the live database
+        /// has applied removals but its `removals/` directory is gone: the copy
+        /// could bring the removed data back.
         pub fn open_scratch(
             &self,
             path: impl AsRef<Path>,
@@ -1818,6 +1823,10 @@ mod sqlite_backend {
             // The live store's journal decides, as in `open_sqlite_with`: a copy
             // prepared without the handler would be placed with resurrected rows.
             removals::refuse_if_journal_dir(&self.live_path)?;
+            // The directory may have been lost, which only the live database can
+            // show. One that can't be read gives no warning here, since most
+            // stores opened this way never had a journal.
+            removals::refuse_if_live_is_ahead(&self.live_path, 0)?;
             self.open_scratch_at(path, options, AppliedRemovals::Refuse)
         }
 
