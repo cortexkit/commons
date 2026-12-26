@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 
 use async_trait::async_trait;
 
-use crate::{BackendKind, IsoError, IsoResult, IsolationBackend, ProbeResult};
+use crate::{diff::PATCH_FORMAT, BackendKind, IsoError, IsoResult, IsolationBackend, ProbeResult};
 
 pub struct RcopyBackend;
 
@@ -207,22 +207,6 @@ fn git_worktree_remove(merged: &Path) -> IsoResult<()> {
     )))
 }
 
-/// A diff that `git apply` can read, whatever the person's Git settings say.
-/// An external viewer or a text conversion replaces the patch with other text,
-/// or with nothing, which would read as "no local changes". Other settings drop
-/// the path prefixes or the context lines, or describe submodules in prose.
-const SEED_DIFF: &[&str] = &[
-    "diff",
-    "--binary",
-    "--no-color",
-    "--no-ext-diff",
-    "--no-textconv",
-    "--src-prefix=a/",
-    "--dst-prefix=b/",
-    "--unified=3",
-    "--submodule=short",
-];
-
 /// Replicate `lower`'s live working tree on top of a freshly-checked-out
 /// worktree at `merged`. Three passes mirror what `git status` would
 /// report at `lower`:
@@ -240,13 +224,14 @@ const SEED_DIFF: &[&str] = &[
 /// contract ("merged mirrors lower's live working tree") holds for
 /// rcopy on git inputs too.
 fn seed_dirty_state(lower: &Path, merged: &Path) -> IsoResult<()> {
-    let staged = git_capture(lower, &[SEED_DIFF, &["--cached"]].concat())?;
+    let seed_diff = [&["diff", "--binary"], PATCH_FORMAT].concat();
+    let staged = git_capture(lower, &[&seed_diff[..], &["--cached"]].concat())?;
     if !staged.is_empty() {
         git_apply(merged, &staged, &["--cached"])?;
         git_apply(merged, &staged, &[])?;
     }
 
-    let unstaged = git_capture(lower, SEED_DIFF)?;
+    let unstaged = git_capture(lower, &seed_diff)?;
     if !unstaged.is_empty() {
         git_apply(merged, &unstaged, &[])?;
     }

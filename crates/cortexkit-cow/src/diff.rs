@@ -77,32 +77,26 @@ async fn is_git_tree(merged: &Path) -> bool {
 
 // ─── git mode ───────────────────────────────────────────────────────────────
 
+/// Options for a diff that [`parse_git_diff`] and `git apply` can read, whatever
+/// the person's Git settings say. An external viewer or a text conversion
+/// replaces the patch with other text, or with nothing, which would read as "no
+/// changes". Other settings add colors, drop the path prefixes or the context
+/// lines, or describe submodules in prose.
+pub const PATCH_FORMAT: &[&str] = &[
+    "--no-color",
+    "--no-ext-diff",
+    "--no-textconv",
+    "--src-prefix=a/",
+    "--dst-prefix=b/",
+    "--unified=3",
+    "--submodule=short",
+];
+
 async fn git_diff(merged: &Path) -> IsoResult<Diff> {
-    // `--no-color`: keep ANSI out of patch text.
     // No `--binary`: we *want* git's `Binary files … differ` placeholder
     // so we can map it to `diff: None`.
-    // The parser reads git's own patch format with `a/` and `b/` header
-    // prefixes. Both are pinned on the command: `diff.noprefix` in the user's
-    // or repository's git config removes the prefixes, and `diff.external` (or
-    // GIT_EXTERNAL_DIFF) replaces the whole patch stream with a viewer's
-    // output. Either way a modified file parsed as no change. A configured
-    // text conversion would put converted text into the patch, which doesn't
-    // apply to the file, so that is off as well.
-    let tracked = git_run(
-        merged,
-        &[
-            "-c",
-            "core.quotepath=off",
-            "diff",
-            "--no-color",
-            "--no-ext-diff",
-            "--no-textconv",
-            "--src-prefix=a/",
-            "--dst-prefix=b/",
-            "HEAD",
-        ],
-    )
-    .await?;
+    let capture = [&["-c", "core.quotepath=off", "diff"], PATCH_FORMAT].concat();
+    let tracked = git_run(merged, &[&capture[..], &["HEAD"]].concat()).await?;
 
     let untracked_list = git_run(
         merged,
@@ -143,23 +137,13 @@ const UNTRACKED_DIFFS_AT_ONCE: usize = 4;
 async fn untracked_diff(merged: PathBuf, path_bytes: Vec<u8>) -> IsoResult<Vec<FileChange>> {
     let path_str = std::str::from_utf8(&path_bytes)
         .map_err(|err| IsoError::other(format!("untracked path is not valid UTF-8: {err}")))?;
-    let one = git_run_allow_exit1(
-        &merged,
-        &[
-            "-c",
-            "core.quotepath=off",
-            "diff",
-            "--no-color",
-            "--no-ext-diff",
-            "--no-textconv",
-            "--src-prefix=a/",
-            "--dst-prefix=b/",
-            "--no-index",
-            git_null_path(),
-            path_str,
-        ],
-    )
-    .await?;
+    let args = [
+        &["-c", "core.quotepath=off", "diff"],
+        PATCH_FORMAT,
+        &["--no-index", git_null_path(), path_str],
+    ]
+    .concat();
+    let one = git_run_allow_exit1(&merged, &args).await?;
     Ok(parse_git_diff(&one))
 }
 

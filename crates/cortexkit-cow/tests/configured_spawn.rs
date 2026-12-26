@@ -196,6 +196,52 @@ fn a_failed_start_leaves_no_worktree_behind() {
     }
 }
 
+#[tokio::test]
+async fn a_captured_patch_applies_whatever_the_diff_settings_are() {
+    configure_for_tests();
+    let root = tempfile::tempdir().unwrap();
+    let lower = root.path().join("lower");
+    let merged = root.path().join("merged");
+    std::fs::create_dir(&lower).unwrap();
+    common::seed_repo(&lower);
+    let text: String = (0..20).map(|line| format!("line {line}\n")).collect();
+    std::fs::write(lower.join("file.txt"), &text).unwrap();
+    common::git(
+        &lower,
+        &[
+            "-c",
+            "user.email=cow@test.invalid",
+            "-c",
+            "user.name=cow",
+            "commit",
+            "-qam",
+            "longer",
+        ],
+    );
+    common::git(&lower, &["config", "diff.context", "0"]);
+    let cow = backend(BackendKind::Rcopy);
+    cow.start(&lower, &merged).unwrap();
+    let edited = text.replace("line 9\n", "another line\n");
+    std::fs::write(merged.join("file.txt"), &edited).unwrap();
+    std::fs::write(merged.join("new.txt"), "fresh\n").unwrap();
+
+    let diff = cow.diff(&lower, &merged).await.unwrap();
+
+    let patch: String = diff
+        .files
+        .iter()
+        .map(|file| file.diff.as_deref().unwrap())
+        .collect();
+    let patch_file = root.path().join("patch");
+    std::fs::write(&patch_file, patch).unwrap();
+    common::git(&lower, &["apply", patch_file.to_str().unwrap()]);
+    assert_eq!(
+        std::fs::read_to_string(lower.join("file.txt")).unwrap(),
+        edited
+    );
+    assert_eq!(std::fs::read(lower.join("new.txt")).unwrap(), b"fresh\n");
+}
+
 fn git_output(cwd: &std::path::Path, args: &[&str]) -> String {
     let output = std::process::Command::new("git")
         .args(args)
