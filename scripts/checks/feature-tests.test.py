@@ -53,6 +53,18 @@ class FeatureTests(unittest.TestCase):
         self.assertEqual(check(crates, "cargo test --workspace"),
                          ["no test command in CI turns on the feature kimi of tokens"])
 
+    def test_an_optional_sibling_turns_features_on_only_while_it_is_on(self):
+        store, missing = crate("store", {"files": []}), ["no test command in CI turns on the feature files of store"]
+        for by_default, name, expected in (
+            ([], None, missing), (["store?/files"], None, missing), (["dep:other"], None, missing),
+            (["dep:store"], None, []), (["store/files"], None, []), (["base"], None, []),
+            (["dep:store"], "disk", missing), (["dep:disk"], "disk", []),
+        ):
+            app = crate("app", {"default": by_default, "base": ["dep:store"]}, store=["files"])
+            app["dependencies"][0].update(optional=True, rename=name)
+            script = "cargo test --workspace --features base"
+            self.assertEqual(check([store, app], script), expected, (by_default, name))
+
     def test_an_excuse_counts_only_while_it_is_needed(self):
         crates = [crate("tokens", {"kimi": []})]
         self.assertEqual(check(crates, "", exempt=[("tokens", "kimi")]), [])
