@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.1.13
+
+- A spender can reserve for a whole run when it places the hold: `est_covers: "run"`
+  (`EstCovers::Run`, `VerdictRequest::with_est_covers`) says that `est_cost_nanos` and
+  `max_cost_nanos` are for everything the run will cost, not only for its next step.
+  `validate_verdict_request` and `decode_verdict_ask` refuse it as `malformed`, naming
+  `est_covers`, beside `hold_id` or `media`, without an estimate, and with any other value.
+  Owners first: an owner reserves as the contract says and then lists
+  `budget-run-estimate/v1` (`BUDGET_RUN_ESTIMATE_CAPABILITY`). Until it does, a spender sends
+  the estimate of the first step, as before. An owner on this version that doesn't support it
+  yet must refuse a present `est_covers` itself, because the decoders now accept it.
+- `VerdictReply` gains `card_expires_at_ms` (`with_card_expires_at_ms`): until when the card of
+  a `pending` or `ask` verdict can still be answered. `decode_verdict_reply_with_approval` reads
+  it and calls a reply that has it on another verdict unreadable. Nobody has to do anything:
+  `decode_verdict_reply` ignores it, and an owner may send it before spenders read it.
+
 ## 0.1.12
 
 - Contract text: asking again with the same `request_id` after the spender

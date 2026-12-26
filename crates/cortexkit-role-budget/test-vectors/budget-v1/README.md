@@ -9,6 +9,7 @@ with one final newline; `SHA256SUMS` pins their exact bytes.
 | `verdict-request.json` | `budget.verdict` with all attribution and hold members |
 | `verdict-request-card-never.json` | An embedding request with project and sign-in attribution that asks for no card |
 | `verdict-request-unpriced.json` | An embedding request whose price is unknown, so it carries no estimate |
+| `verdict-request-run-estimate.json` | A request that places a hold with an estimate for the whole run; needs `budget-run-estimate/v1` |
 | `verdict-extension-request.json` | `budget.verdict` extending a hold under a new request id |
 | `verdict-extension-request-unpriced.json` | The same for a step whose price is unknown; needs `budget-unpriced-extend/v1` |
 | `verdict-media-request.json` | A video request with `media.use: "alfonso"`, an estimate and a maximum cost |
@@ -22,14 +23,17 @@ with one final newline; `SHA256SUMS` pins their exact bytes.
 | `verdict-pending.json` | A card is open; do not spend yet |
 | `verdict-pending-before-filing.json` | The owner has assigned a `card_id` but has not filed the card |
 | `verdict-pending-filed.json` | The same pending card after Approvals assigned its `elicitation_id` |
+| `verdict-pending-card-expires.json` | The same with the time until which the card can be answered |
 | `verdict-ask-default-media.json` | The default card when no media rule covers the request |
 | `verdict-ask-workspace-video.json` | A workspace rule that asks for each video |
 | `verdict-ask-once-limit.json` | A card for a request that would cross a one-off amount rule |
 | `verdict-ask-filed.json` | An `ask` whose card has been filed with Approvals |
+| `verdict-ask-card-expires.json` | The same with the time until which the card can be answered |
 | `verdict-declined-media.json` | The person declined the workspace rule's card |
 | `verdict-declined-filed.json` | The person declined the filed card from `verdict-ask-filed.json` |
 | `verdict-invalid-approval-on-allow.json` | Invalid verdict: `allow` must not name an Approvals card |
 | `verdict-invalid-elicitation-id.json` | Invalid verdict: the Approvals card id contains a space |
+| `verdict-invalid-card-expires-on-declined.json` | Invalid verdict: a card that was answered has no end any more |
 | `release-request.json` | `budget.release` for a hold |
 | `release-released.json` | The hold was released |
 | `release-unknown.json` | The owner did not know the hold |
@@ -43,5 +47,6 @@ with one final newline; `SHA256SUMS` pins their exact bytes.
 | `refusal-malformed-media-on-model.json` | The owner rejected `media` on a model request |
 | `refusal-malformed-media-agent-id.json` | A request with `media.use: "alfonso"` was missing `agent_id` |
 | `refusal-malformed-media-hold-id.json` | A request with `media.use: "alfonso"` attempted to extend a hold |
+| `refusal-malformed-est-covers.json` | A request that extends a hold said that its estimate is for the whole run |
 | `refusal-not-permitted.json` | The owner's refusal of a caller that is not admitted |
 | `refusal-unavailable.json` | The owner could not file the required approval card |

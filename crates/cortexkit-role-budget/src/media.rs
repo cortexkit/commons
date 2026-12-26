@@ -3,7 +3,8 @@ use serde::{Deserialize, Deserializer, Serialize};
 use crate::{optional_nanos, present};
 
 macro_rules! open_string_enum {
-    ($name:ident { $($variant:ident => $wire:literal),+ $(,)? }) => {
+    ($(#[$meta:meta])* $name:ident { $($variant:ident => $wire:literal),+ $(,)? }) => {
+        $(#[$meta])*
         #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
         #[serde(from = "String", into = "String")]
         #[non_exhaustive]
@@ -53,6 +54,13 @@ open_string_enum!(MediaUse {
     Alfonso => "alfonso",
     Stack => "stack",
 });
+
+open_string_enum!(
+    /// What the estimate of a `budget.verdict` is for. Absent, it is for the next step.
+    EstCovers {
+        Run => "run",
+    }
+);
 
 open_string_enum!(MediaScope {
     Alfonso => "alfonso",
