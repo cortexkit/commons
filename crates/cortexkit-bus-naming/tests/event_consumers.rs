@@ -402,6 +402,8 @@ fn new_reader_rows_pin_exact_subjects_and_explicit_durable_names() {
                 "event.magic-context.memory_changed.v1",
                 "event.thalamus-harness.turn_ended.v1",
                 "event.broca.run.ended.v1",
+                "event.synapse.models_changed.v1",
+                "event.synapse.download_state.v1",
             ],
         ),
         (

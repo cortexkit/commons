@@ -6,6 +6,9 @@
   after a Fonso has moved to another computer, with the automations that can't run
   there yet, so that the Fonso hears of them. It switches the event on only when the
   service in place already hands it to the reader.
+- Add `event.synapse.models_changed.v1` and `event.synapse.download_state.v1` to
+  `m_colliculus_events`, so that Voice and Media notices when a speech model on this
+  computer is installed or removed. Until the reader has them it asks every minute.
 
 ## 0.5.33
 
