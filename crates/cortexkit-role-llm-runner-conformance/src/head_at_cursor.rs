@@ -115,6 +115,16 @@ pub(crate) async fn run<S: LlmRunnerSubject<Route: RunnerRoute>>(
                 .await
                 .map_err(|e| e.to_string())?
             else {
+                // The case needs a refresh that applies inside a run. A session says only
+                // after its first run whether it can do that.
+                let script = Script {
+                    turns: vec![ScriptedTurn::new(vec![case.mint.text("head-answer").0])],
+                };
+                let mut plain = case.open(session_label, script).await?;
+                case.run_prompt(&mut plain, prompt).await?;
+                if let Some(reason) = no_immediate_apply(&baseline(&plain.route).await?) {
+                    return Ok(Ending::Inapplicable(reason.into()));
+                }
                 return Ok(Ending::Skipped {
                     missing: vec![],
                     reason: "adapter supplies no rich_ui_mid_run_plans fixture".into(),

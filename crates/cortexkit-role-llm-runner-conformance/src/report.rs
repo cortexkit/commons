@@ -1531,6 +1531,8 @@ pub enum CaseOutcome {
         missing: Vec<Capability>,
     },
     /// Not run: without a test clock, the case would have to wait longer in real time than the suite allows (30 seconds).
+    /// Or the adapter didn't give a fixture that the case needs. `missing` is empty then, and the verdict names the case
+    /// with [`Capability::CaseFixture`].
     SkippedWithReason {
         missing: Vec<Capability>,
         reason: String,
@@ -1558,8 +1560,9 @@ pub enum SuiteVerdict {
     Passed,
     /// Nothing failed, but the runner adapter does not declare every capability,
     /// so the cases requiring `skipped` were not run. The runner conforms
-    /// for the capabilities in `declared`, and for no others. Never a plain
-    /// pass.
+    /// for the capabilities in `declared`, and for no others. A
+    /// [`Capability::CaseFixture`] in `skipped` names a case that wasn't run
+    /// because the adapter didn't give its fixture. Never a plain pass.
     ConformingForDeclaredCapabilities {
         declared: Vec<Capability>,
         skipped: Vec<Capability>,

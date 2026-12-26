@@ -323,6 +323,10 @@ pub enum Capability {
     /// [`LlmRunnerSubject::capabilities`]: the conformance driver derives it from
     /// [`Harness::declared_points`].
     KillAt(&'static str),
+    /// The fixture that the case of this name needs and the adapter didn't give.
+    /// Never listed by [`LlmRunnerSubject::capabilities`]: the verdict names a
+    /// case with it that was skipped for no missing capability.
+    CaseFixture(&'static str),
 }
 
 impl Capability {
@@ -431,6 +435,7 @@ impl Capability {
                 Self::ToolResultHostLimit => "tool_result_host_limit".to_owned(),
                 Self::ToolResultHooksFirst => "tool_result_hooks_first".to_owned(),
                 Self::KillAt(point) => format!("kill_at:{point}"),
+                Self::CaseFixture(case) => format!("fixture_for:{case}"),
                 _ => unreachable!("every other capability is a group"),
             },
         }
@@ -530,7 +535,8 @@ impl Capability {
             | Self::ToolResultCut
             | Self::ToolResultHostLimit
             | Self::ToolResultHooksFirst
-            | Self::KillAt(_) => return None,
+            | Self::KillAt(_)
+            | Self::CaseFixture(_) => return None,
         })
     }
 
@@ -1714,7 +1720,8 @@ pub trait LlmRunnerSubject: Harness {
     /// plan must let the scripted tool loop continue. The kit sends the
     /// refreshes while the run is held and reads the runner's actual head.
     /// Adapters declaring both `mid_run_apply` and `rich_ui_stamp` should
-    /// implement this hook. `Ok(None)` skips the rich UI head case by name.
+    /// implement this hook. With `Ok(None)` the case is skipped and the verdict
+    /// names it, unless the session can't apply a refresh inside a run anyway.
     async fn rich_ui_mid_run_plans(
         &self,
         _session: &str,

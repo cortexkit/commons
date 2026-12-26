@@ -80,7 +80,12 @@ where
     let mut declared: BTreeSet<Capability> = subject
         .capabilities()
         .into_iter()
-        .filter(|capability| !matches!(capability, Capability::KillAt(_)))
+        .filter(|capability| {
+            !matches!(
+                capability,
+                Capability::KillAt(_) | Capability::CaseFixture(_)
+            )
+        })
         .collect();
     for declaration in driver.declared_points() {
         if let Some(point) = points::ALL
@@ -416,13 +421,18 @@ fn verdict(
 ) -> SuiteVerdict {
     let skipped: BTreeSet<Capability> = cases
         .iter()
-        .filter_map(|case| match &case.outcome {
-            CaseOutcome::Skipped { missing } | CaseOutcome::SkippedWithReason { missing, .. } => {
-                Some(missing.iter().copied())
+        .flat_map(|case| match &case.outcome {
+            // No capability is missing, so only the case's name can show the gap.
+            CaseOutcome::Skipped { missing } | CaseOutcome::SkippedWithReason { missing, .. }
+                if missing.is_empty() =>
+            {
+                vec![Capability::CaseFixture(case.case)]
             }
-            _ => None,
+            CaseOutcome::Skipped { missing } | CaseOutcome::SkippedWithReason { missing, .. } => {
+                missing.clone()
+            }
+            _ => Vec::new(),
         })
-        .flatten()
         .collect();
     if !failures.is_empty() {
         SuiteVerdict::Failed { reasons: failures }
@@ -437,8 +447,52 @@ fn verdict(
 }
 
 #[cfg(test)]
-mod submit_variant_verdict_tests {
+mod verdict_tests {
     use super::*;
+
+    #[test]
+    fn a_case_skipped_for_want_of_a_fixture_is_named_and_prevents_a_full_pass() {
+        let skipped = |case, missing| CaseReport {
+            case,
+            requires: vec![],
+            outcome: CaseOutcome::SkippedWithReason {
+                missing,
+                reason: "not run".into(),
+            },
+        };
+        let report = |cases: Vec<CaseReport>| SuiteReport {
+            verdict: verdict(&cases, BTreeSet::from([Capability::Queue]), vec![]),
+            cases,
+            kills: vec![],
+        };
+        let without_fixture = skipped("rich_ui_stamp_head_at_cursor", vec![]);
+        let fixture = Capability::CaseFixture("rich_ui_stamp_head_at_cursor");
+
+        let alone = report(vec![without_fixture.clone()]);
+        assert_eq!(
+            alone.verdict,
+            SuiteVerdict::ConformingForDeclaredCapabilities {
+                declared: vec![Capability::Queue],
+                skipped: vec![fixture],
+            }
+        );
+        assert!(alone.render().ends_with(
+            "VERDICT conforming for declared capabilities: queue \
+             (not run: fixture_for:rich_ui_stamp_head_at_cursor)\n"
+        ));
+
+        let beside_a_missing_capability = report(vec![
+            without_fixture,
+            skipped("retention_honoured", vec![Capability::RetentionClock]),
+        ]);
+        assert_eq!(
+            beside_a_missing_capability.verdict,
+            SuiteVerdict::ConformingForDeclaredCapabilities {
+                declared: vec![Capability::Queue],
+                skipped: vec![Capability::RetentionClock, fixture],
+            }
+        );
+    }
 
     #[test]
     fn inapplicable_submit_variant_preserves_fully_conforming_verdict() {

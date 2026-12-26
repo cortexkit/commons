@@ -53,10 +53,9 @@ where
 {
     let describe = case.checked_describe().await?;
     if !advertises_host_start(&describe) {
-        return Ok(Ending::Skipped {
-            missing: vec![],
-            reason: "role.describe.extensions does not list harness.host_start".into(),
-        });
+        return Ok(Ending::Inapplicable(
+            "role.describe.extensions does not list harness.host_start".into(),
+        ));
     }
     let stamp = case.subject.owner_stamp();
     if !stamp
