@@ -1314,6 +1314,17 @@ the routing provider allocates (subscription logins).
   `decision_id`, the decision's already chosen level is honoured, not
   independently replaced. Without a tier request, standard may be omitted
   from the answer to preserve legacy bytes.
+- [pinned] `card` (optional, added in 0.10.12), the one value `"never"`: the
+  router asks the spending owner with `card: "never"` (`budget/v1`, "No card"),
+  so that a spending limit answers `spend_limit_reached` without `card_id` and
+  nobody gets a card. A runner sends it when nobody waits for the answer: a
+  side question, a classification, an extraction or a one-off call. A turn of
+  an agent or a worker leaves it out. Without it a card is filed for a call
+  that has already failed for good; the person allows it, and nothing runs. Any
+  other value is `invalid_request {field: "card"}`. It never changes which
+  account is chosen, and it isn't part of what makes a repeated `admission_id`
+  a conflict. Runners send it only to a router that declares
+  `account_for_card` in `role.describe.capabilities`.
 - [pinned] `affinity_model` (optional, defaults to `model`): the model the
   conversation's account affinity is bound to.
 - [pinned] `conversation_key` (required, non-empty, at most 256
@@ -1999,6 +2010,35 @@ What a runner saw on an account, so the provider's headroom stays current.
   on the same `event_id`, but one principal acting in both roles must use a
   different `event_id` for each observation, or the second is a duplicate.
 
+### 9.2.1 `route.account_release` — group `account_release`
+
+A run that was refused or paused before it started, and is then cancelled,
+leaves things behind at the router: a spending card that asks about nothing, a
+place under a concurrency cap, a budget hold. This operation takes them back
+(added in 0.10.12).
+
+- [pinned] The request is `{admission_id}`, from the runner whose
+  `route.account_for` carried this id. It means: the run behind this question
+  ends without having started. Unknown members are refused as
+  `invalid_request {field}`; the caller rule is §9's.
+- [pinned] The router withdraws the spending cards that the question filed,
+  frees the place of an admission that never started, and gives its hold back.
+  It never touches an admission that has started: the end of that run stays
+  `run_finished` (§9.2).
+- [pinned] The answer is `{release: {admission_id, state, released, lease_ended}}`.
+  `state` is the admission's state as the router knew it, or `null` when no
+  admission exists, which is the usual case after `spend_limit_reached` with a
+  card. `released` says whether anything was withdrawn, freed or given back, and
+  `lease_ended` whether an unstarted admission's lease ended by this call. An
+  unknown id is no error, and asking twice changes nothing.
+- [pinned] A runner sends it once its `route.account_for` is answered or given
+  up. A release that arrives before the question finds nothing and doesn't stop
+  a question that arrives after it, so a runner that gave up on an answer sends
+  the release again after its own time limit for that question.
+- [pinned] Runners send it only to a router that declares `account_release` in
+  `role.describe.capabilities`. Without it, a card ends by its own time and an
+  admission by `admission_valid_until_ms`.
+
 ### 9.3 Pooled API keys and runner-owned account routing
 
 - [pinned] Pooled API keys need no second lease mechanism. The select answer's
@@ -2080,7 +2120,7 @@ What a runner saw on an account, so the provider's headroom stays current.
 | `engine_not_declared_by_caller` | `route.engine_report`, `route.engine_eval` | `{}` | no |
 | `unknown_decision` | `route.report` (§6), `route.account_for` (§9.1), panel replacement (§11.1), `route.budget_quote`, `route.explain` (§11) | `{}` | no |
 | `report_conflict` | `route.report` (§8) | `{}` | no |
-| `account_not_authorized` | `route.account_for`, `route.account_observe` (§9) | `{}` | no |
+| `account_not_authorized` | `route.account_for`, `route.account_observe`, `route.account_release` (§9) | `{}` | no |
 | `auth_required` | `route.account_for` (§9.1) | `{}`; `{cause: "login_condition", reasons, credential_ids}` when a condition of the login itself stands in the way; `{cause: "keys_withheld", categories}` (added in 0.10.12) when the vault doesn't let routing list a group of keys that the work could use (§11.5) | no |
 | `account_hold` | `route.account_for` (§9.1) | `{until_ms, reason?}`; fork parent unavailable: `reason: "fork_parent_account_unavailable"` | yes, by `until_ms` |
 | `account_quota_unknown` | `route.account_for` (§9.1) | `{}` | no |
