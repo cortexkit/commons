@@ -19,7 +19,8 @@ lies inside it or contains it, also through links, before it touches anything.
 Drive these blocking operations from a blocking thread when using an async
 runtime. `diff(lower, merged)` captures changes asynchronously, using git for
 git trees. Otherwise it walks both trees and compares the bytes of files with
-the same size. A symlink counts by the path it holds and is never followed.
+the same size and, on Unix, whether they are executable. A symlink counts by the
+path it holds and is never followed.
 
 | Backend | Requirements |
 | --- | --- |

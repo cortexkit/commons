@@ -10,6 +10,8 @@
   prints nothing, the workspace silently had the committed contents.
 - A captured Git patch has the real text of a file for which a text conversion
   is configured, so that it applies.
+- `diff` of a tree without Git reports a file that became executable or stopped
+  being so, and writes the mode of a new or removed script into the patch.
 - A `start` of `Rcopy` that fails removes what it has created. A failure after
   `git worktree add` left the checkout on disk and in Git's list.
 - `diff` of a tree without Git compares the bytes of files with the same size.
