@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.18
+
+- Contract only. **For spenders:** the `request_id` of a hold's extension stands for one
+  step under one sign-in and one hold. The same step under another sign-in carries another
+  id. **For owners:** while a run's question is open, another step of that run that needs
+  the same question is refused and gets no second card.
+
 ## 0.1.17
 
 - **For readers:** recognize `placement_mismatch` as a verdict, not permission to spend.
