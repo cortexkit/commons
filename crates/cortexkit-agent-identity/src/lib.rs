@@ -11,13 +11,13 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 macro_rules! open_string {
-    ($(#[$attr:meta])* $name:ident { $($variant:ident => $wire:literal),+ $(,)? }) => {
+    ($(#[$attr:meta])* $name:ident { $($(#[$variant_attr:meta])* $variant:ident => $wire:literal),+ $(,)? }) => {
         $(#[$attr])*
         #[non_exhaustive]
         #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
         #[serde(from = "String", into = "String")]
         pub enum $name {
-            $($variant,)+
+            $($(#[$variant_attr])* $variant,)+
             /// An unfamiliar spelling, preserved without interpretation.
             Other(String),
         }
@@ -829,6 +829,22 @@ open_string!(
     }
 );
 
+open_string!(
+    /// Why this computer is `fenced`, that is, held out of its fleet's shared lists.
+    HubFenceCause {
+        /// This computer's list and the hub's went apart after a common start.
+        ListsParted => "lists_parted",
+        /// The hub's list was emptied or made anew.
+        BucketReset => "bucket_reset",
+        /// Entries between this computer's position and the hub's are missing.
+        LogGap => "log_gap",
+        /// An entry's signature, or its signer's membership, couldn't be confirmed.
+        SignatureInvalid => "signature_invalid",
+        /// An entry can't be read or applied.
+        RecordUnreadable => "record_unreadable",
+    }
+);
+
 wire_struct!(
     /// Current hub and admission-hold status returned by `hub.move_status`.
     HubMoveStatusReply {
@@ -844,5 +860,10 @@ wire_struct!(
         /// Absent if there is no such deadline, even when moves are held.
         #[serde(default, skip_serializing_if = "Presence::is_missing")]
         hold_until_ms: Presence<i64>,
+        ;
+        /// Why `state` is `fenced`. Absent in every other state, and from an
+        /// agent registry that doesn't tell the causes apart.
+        #[serde(default, skip_serializing_if = "Presence::is_missing")]
+        cause: Presence<HubFenceCause>,
     }
 );
