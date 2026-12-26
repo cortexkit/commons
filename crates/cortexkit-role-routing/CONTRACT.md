@@ -3182,11 +3182,16 @@ breaking release, after callers have migrated to `route.select`.
   and the dollar-cap rule of `select_media.price` never refuses it for that. When
   it isn't listed in `preferred` it ranks with an unknown cost, as before: a slow
   engine must not win by being free.
-- [pinned] `select_media.local_bias`: (added in 0.10.12) `bias: true` is a wish
-  for an engine with `local: true`, a module's or the caller's, and stays a
-  requirement for every other. Among engines that this leaves equal, one with
-  `bias_limit` comes first. This is an exception from §13's matching for
-  `route.select` only.
+- [pinned] `select_media.local_bias`: (added in 0.10.12) `bias: true` stays a
+  requirement for every engine as long as an engine with `bias_limit` is left
+  after every other filter: a free recognizer that takes no word list must not win
+  over one that spells the names right. An engine with `local: true` and no
+  `bias_limit`, a module's or the caller's, may take such a request in three cases:
+  it is listed in `preferred`; a pin or the person's own ladder names it; or no
+  engine with `bias_limit` is left. Whoever runs it drops the terms and says so
+  (media contract, `media.bias.local`). An engine that isn't local never takes a
+  request with bias without `bias_limit`. This is an exception from §13's matching
+  for `route.select` only.
 - [pinned] `select_media.answer`: For a non-llm kind the answer is
   `{decision_id, expires_at_ms, engine: {provider, model, local, caller_local,
   module?, index?}, price?}`. The engine matrix, caller-local index and exact
