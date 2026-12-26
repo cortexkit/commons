@@ -333,6 +333,15 @@ pub trait MediaSubject: Send + Sync {
     async fn preferred_declaration(&self) -> SubjectResult<Vec<PreferredEngine>> {
         Err(SubjectError::unsupported("preferred_declaration"))
     }
+    /// Whether the declaration that the provider publishes has the member `preferred`, also
+    /// as an empty list. A router sends `bias` to a local engine without `bias_limit` only
+    /// then, and [`Self::preferred_declaration`] can't tell an empty list from an absent one.
+    /// Read it from the declaration, not from describe.
+    ///
+    /// The default can't tell, which makes `bias_local_sends_preferred` inapplicable.
+    async fn declares_preferred(&self) -> SubjectResult<bool> {
+        Err(SubjectError::unsupported("declares_preferred"))
+    }
     async fn configure_peers(
         &self,
         _routing: RecordingRoutingPeer,

@@ -59,6 +59,7 @@ pub const CASES: &[&str] = &[
     "describe_checker_codes",
     local_engines::PREFERRED,
     local_engines::BIAS,
+    local_engines::BIAS_SAYS_SO,
     WORDS,
     "deadline_counts_queue_time",
     "refusal_class_decides_retry",
@@ -285,7 +286,7 @@ pub async fn run_case<S: MediaSubject>(subject: &S, name: &str) -> Outcome {
                 return Ok(Some(reason));
             }
             Ok(())
-        } else if [local_engines::PREFERRED, local_engines::BIAS].contains(&name) {
+        } else if local_engines::CASES.contains(&name) {
             if let Some(reason) = local_engines::run(subject, name).await? {
                 return Ok(Some(reason));
             }

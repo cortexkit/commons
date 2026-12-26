@@ -57,7 +57,7 @@ pub const CHECKS: &[CheckSpec] = &[
     check("select_media_preferred_order", "select_media_preferred: listed engines keep the list's order; of several providers the smaller module id comes first"),
     check("select_media_preferred_policy", "select_media_preferred: a pin, an exclusion, eligible_routes and a ladder decide before the list"),
     check("select_media_preferred_filters", "select_media_preferred: a listed engine that fails a requirement is not chosen"),
-    check("select_media_preferred_malformed", "select_media_preferred: a malformed, online or repeated entry and a malformed list cost no other entry or engine anything"),
+    check("select_media_preferred_malformed", "select_media_preferred: a malformed, online or repeated entry and a malformed list cost no other entry or engine anything, and a malformed list still says that the module takes words"),
     check("select_media_preferred_removed_engine", "select_media_preferred: an entry whose engine has just gone from the slot costs no other entry or engine anything"),
     check("select_media_preferred_paused", "select_media_preferred: a listed engine in a pause ranks as unlisted and stays in the set; the next one moves up"),
     check("select_media_local_unlisted", "select_media_preferred: an unlisted local engine ranks with an unknown cost and does not win by being free"),

@@ -13,7 +13,10 @@ record content, not identity or permission; absent caller means unknown owner.
 submits with and without a soundtrack, and the expected fields for invalid
 shapes. `describe.json` includes image and video engine facts for matching, and
 answers with and without `preferred`, the list of engines on this computer that come
-first. Its rejected `preferred` lists name the entry in `field`.
+first. An empty list and an absent one are both valid, but say different things
+(`media.describe.preferred`): `preferred_empty_list` and `no_preferred_list`. The row
+`preferred_empty_means_absent` holds the same value as `preferred_empty_list`; its name
+is wrong and stays only because it was published. The rejected `preferred` lists name the entry in `field`.
 
 `call-usage.json` is one attached voice-front call with routed realtime token
 usage and billed companion transcription seconds. Both records carry the same

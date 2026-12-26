@@ -1081,6 +1081,10 @@ mod tests {
                 "select_media_preferred_first",
             ),
             (
+                "select_media_preferred_malformed_reads_as_absent",
+                "select_media_preferred_malformed",
+            ),
+            (
                 "select_media_local_bias_named_without_preferred",
                 "select_media_local_bias_named",
             ),
@@ -1108,7 +1112,7 @@ mod tests {
                 }
             }
         }
-        assert_eq!(checked, 17);
+        assert_eq!(checked, 18);
         assert!(wrong.is_empty(), "{}", wrong.join("\n"));
     }
 

@@ -59,7 +59,14 @@ impl EngineState {
                     }) {
                         continue;
                     }
-                    if slot.takes_words_locally() {
+                    let unread_list = slot
+                        .ignored_preferred
+                        .iter()
+                        .any(|ignored| ignored.field == "preferred");
+                    if slot.takes_words_locally()
+                        && !(unread_list
+                            && list_fault == "select_media_preferred_malformed_reads_as_absent")
+                    {
                         self.modules_that_take_words_locally
                             .insert(module.principal.clone());
                     }

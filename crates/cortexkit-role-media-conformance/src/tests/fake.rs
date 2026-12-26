@@ -106,7 +106,7 @@ impl Fake {
         self.state.get_mut().unwrap().no_media_rule = true;
         self
     }
-    /// An adapter of a provider that lists no preferred engines.
+    /// An adapter without the hooks for preferred engines.
     pub(super) fn without_preferred(mut self) -> Self {
         self.state.get_mut().unwrap().no_preferred = true;
         self
@@ -853,7 +853,7 @@ impl State {
             | "realtime.call_ended" => self.extra_call(p, method, params),
             "role.describe" => {
                 let mut v = json!({"groups":["jobs","usage_feed","stream_transcribe","realtime","bias_packs","word_times"],"jobs_survive_restart":self.survives,"token_max_ttl_ms":500,"call_silence_timeout_s":3,"engines":self.engines});
-                if !self.preferred.is_empty() {
+                if !self.preferred.is_empty() || !self.fault("describe_drops_empty_preferred") {
                     v["preferred"] = json!(self.preferred);
                 }
                 if self.no_usage_feed {
@@ -1303,6 +1303,13 @@ impl MediaSubject for Fake {
             preferred.reverse();
         }
         Ok(preferred)
+    }
+    async fn declares_preferred(&self) -> SubjectResult<bool> {
+        let state = self.state.lock().unwrap();
+        if state.no_preferred {
+            return Err(SubjectError::unsupported("declares_preferred"));
+        }
+        Ok(!state.preferred.is_empty() || !state.fault("bias_local_sends_preferred"))
     }
     async fn configure_peers(
         &self,

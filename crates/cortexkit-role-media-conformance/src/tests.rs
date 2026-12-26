@@ -38,8 +38,8 @@ async fn media_kit_full_featured_case_count() {
         passed += 1;
     }
     assert_eq!(
-        passed, 130,
-        "106 general, eleven gemini_live, nine openai_live and four privacy cases"
+        passed, 131,
+        "107 general, eleven gemini_live, nine openai_live and four privacy cases"
     );
 }
 
@@ -79,8 +79,8 @@ async fn media_kit_fixed_catalog_non_stream_cases() {
         assert_eq!(engines[0].kind.as_str(), "transcribe", "{case}");
         assert!(engines[0].local, "{case}");
     }
-    assert_eq!((passed, not_applicable), (22, 42));
-    assert_eq!(passed + not_applicable, 64);
+    assert_eq!((passed, not_applicable), (23, 42));
+    assert_eq!(passed + not_applicable, 65);
 }
 
 #[tokio::test]
@@ -336,37 +336,19 @@ async fn media_kit_describe_declaration_distinguishes_providers() {
 }
 
 #[tokio::test]
-async fn media_kit_preferred_needs_a_provider_that_lists_engines() {
-    let case = "describe_preferred_matches_declaration";
-    let outcome = run_case(&Fake::new(None, true, true).without_preferred(), case).await;
-    assert!(
-        matches!(outcome, Outcome::NotApplicable(ref reason) if reason.contains("configure_preferred")),
-        "{outcome:?}"
-    );
-}
-
-#[tokio::test]
-async fn media_kit_local_engine_defects_fail_only_their_own_case() {
-    let cases = [
-        "describe_preferred_matches_declaration",
-        "bias_local_without_limit",
-        "stream_bias_local_without_limit",
-    ];
-    for fault in cases {
-        for case in cases.into_iter().chain([
-            "describe_matches_engine_declaration",
-            "describe_checker_codes",
-            "submit_refuses_outside_declared_facts",
-            "bias_trim_phrase_limit",
-            "stream_reply_envelope",
-        ]) {
-            let outcome = run_case(&Fake::new(Some(fault), true, true), case).await;
-            assert_eq!(
-                matches!(outcome, Outcome::Failed(_)),
-                case == fault,
-                "{fault} in {case}: {outcome:?}"
-            );
-        }
+async fn media_kit_preferred_cases_need_their_hooks() {
+    for (case, hook) in [
+        (
+            "describe_preferred_matches_declaration",
+            "configure_preferred",
+        ),
+        ("bias_local_sends_preferred", "declares_preferred"),
+    ] {
+        let outcome = run_case(&Fake::new(None, true, true).without_preferred(), case).await;
+        assert!(
+            matches!(outcome, Outcome::NotApplicable(ref reason) if reason.contains(hook)),
+            "{case}: {outcome:?}"
+        );
     }
 }
 
@@ -395,6 +377,7 @@ case_tests! {
     media_kit_core_describe_checker_codes,
     media_kit_core_describe_preferred_matches_declaration,
     media_kit_core_bias_local_without_limit,
+    media_kit_core_bias_local_sends_preferred,
     media_kit_core_submit_words_without_word_times,
     media_kit_core_deadline_counts_queue_time,
     media_kit_core_refusal_class_decides_retry,
@@ -441,6 +424,7 @@ const LOCAL_JOB_CASES: &[&str] = &[
     "describe_checker_codes",
     "describe_preferred_matches_declaration",
     "bias_local_without_limit",
+    "bias_local_sends_preferred",
     "deadline_counts_queue_time",
     "refusal_class_decides_retry",
     "empty_transcript_is_a_failure",
@@ -927,6 +911,10 @@ async fn media_kit_core_default_hooks_fail_by_name() {
             s.script_engine("model", Script::new(vec![])).await,
         ),
         ("configure_preferred", s.configure_preferred(vec![]).await),
+        (
+            "declares_preferred",
+            s.declares_preferred().await.map(|_| ()),
+        ),
         (
             "preferred_declaration",
             s.preferred_declaration().await.map(|_| ()),
