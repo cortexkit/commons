@@ -21,7 +21,9 @@
 - `diff` of a tree without Git shows a symlink as the path it holds, with mode
   120000. It showed the content of the linked file, or failed if there was none.
   A file that became a link, or the reverse, counts as removed and added.
-- `diff` of a tree without Git reads a binary file only up to its first 8 KiB.
+- To write a patch, `diff` of a tree without Git reads a binary file only up to
+  its first 8 KiB. Two binary files of the same size are still compared first,
+  up to the first difference, and in full if they are equal.
 - `diff` of a Git workspace runs up to four Git calls at the same time for its
   untracked files. The answer keeps the order of the paths.
 
