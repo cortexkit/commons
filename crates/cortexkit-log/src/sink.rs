@@ -26,6 +26,9 @@ use crate::Retention;
 /// Open only one sink per path. Rotation renames the file, and a second sink
 /// that still holds it open would go on writing into the old generation. To
 /// feed one file from several pipes, share one sink behind a lock.
+///
+/// A relative path is resolved against the working directory once, on open. The
+/// sink stays with that file if the process changes its working directory.
 pub struct LineSink {
     destination: FileDestination,
 }
@@ -72,11 +75,14 @@ struct FileDestination {
 
 impl FileDestination {
     fn open(path: &Path, retention: Retention, now: SystemTime) -> io::Result<Self> {
-        prepare_dir(parent_dir(path)?, false)?;
-        prune_generations(path, retention, now)?;
-        let file = open_append(path)?;
+        // Rotation finds the file and its generations by name long after this
+        // open, when the process may have changed its working directory.
+        let path = std::path::absolute(path)?;
+        prepare_dir(parent_dir(&path)?, false)?;
+        prune_generations(&path, retention, now)?;
+        let file = open_append(&path)?;
         Ok(Self {
-            path: path.to_owned(),
+            path,
             file: Some(file),
             retention,
         })
@@ -113,16 +119,10 @@ impl FileDestination {
     }
 }
 
-/// The folder `path` lies in: the working directory for a bare file name, whose
-/// parent `Path` gives as an empty path that names no folder.
+/// The folder the absolute `path` lies in.
 fn parent_dir(path: &Path) -> io::Result<&Path> {
-    let parent = path
-        .parent()
-        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "log path has no parent"))?;
-    if parent.as_os_str().is_empty() {
-        return Ok(Path::new("."));
-    }
-    Ok(parent)
+    path.parent()
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "log path has no parent"))
 }
 
 fn rotate_paths(path: &Path, retention: Retention, now: SystemTime) -> io::Result<()> {
