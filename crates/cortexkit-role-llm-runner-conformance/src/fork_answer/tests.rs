@@ -202,6 +202,7 @@ fn defect(name: &str) -> ForkDefect {
         "fork_answer_account_blocked_refusal" => ForkDefect::BlockedMapping,
         "fork_answer_conversation_key_bounded" => ForkDefect::Key,
         "fork_answer_survives_restart" => ForkDefect::Restart,
+        "fork_answer_cleans_answer" => ForkDefect::KeepsNotation,
         "fork_answer_effort_values" => ForkDefect::EffortValues,
         "fork_answer_effort_ask_id_reuse" => ForkDefect::EffortReplay,
         "fork_answer_effort_invalid" => ForkDefect::EffortInvalid,
@@ -268,6 +269,7 @@ conforming_case!(
     fork_answer_refuses_mismatched_base,
     fork_answer_refuses_tool_call,
     fork_answer_model_failure_finishes,
+    fork_answer_cleans_answer,
     fork_answer_ask_id_replays,
     fork_answer_idle_expiry,
     fork_answer_never_writes_head,
@@ -284,6 +286,20 @@ conforming_case!(
     fork_answer_effort_applied_bound,
     fork_answer_effort_undeclared,
 );
+
+#[tokio::test]
+async fn fork_answer_cleaning_is_checked_on_the_answer_its_replay_and_the_next_request() {
+    for (defect, why) in [
+        (ForkDefect::KeepsNotation, "still differs from its cleaned"),
+        (ForkDefect::StoresNotation, "replay changed answer"),
+        (ForkDefect::CarriesCleaned, "the model's own text"),
+    ] {
+        let error = case_result("fork_answer_cleans_answer", defect)
+            .await
+            .unwrap_err();
+        assert!(error.contains(why), "{defect:?}: {error}");
+    }
+}
 
 #[tokio::test]
 async fn fork_answer_base_allows_only_cache_marker_relocation() {
@@ -319,8 +335,12 @@ async fn fork_answer_optional_hooks_are_inapplicable_not_passed() {
             "fork_answer_account_blocked_refusal",
             "routing_peer_error_replies",
         ),
+        ("fork_answer_cleans_answer", "shown_part_number"),
     ] {
-        let mut fake = FakeSubject::new(Defects::default());
+        let mut fake = FakeSubject::new(Defects {
+            shown_part_numbers_missing: true,
+            ..Defects::default()
+        });
         fake.fork_peer_errors = false;
         fake.fork_head_key_fixture = false;
         fake.capabilities

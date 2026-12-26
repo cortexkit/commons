@@ -29,6 +29,9 @@ pub enum ForkDefect {
     EffortAppliedBound,
     EffortUndeclared,
     EffortReplay,
+    KeepsNotation,
+    StoresNotation,
+    CarriesCleaned,
 }
 
 #[derive(Default)]
@@ -68,6 +71,8 @@ struct Fork {
 
 #[derive(Serialize, Deserialize)]
 struct Pending {
+    /// The model's own text, when the answer is a cleaned one.
+    written: Option<String>,
     id: String,
     question: String,
     effort: Option<Value>,
@@ -160,6 +165,26 @@ pub(super) fn apply_plan(route: &FakeRoute, method: &str, params: &Value) {
     store.save(&route.module);
 }
 
+/// Removes part numbers (`§4§` with the space after it) and lone `§` signs. That covers
+/// the one text that the kit scripts, not every form a runner has to clean.
+fn without_notation(text: &str) -> String {
+    let mut pieces = text.split('§');
+    let mut out = pieces.next().unwrap_or_default().to_owned();
+    let mut after_number = false;
+    for piece in pieces {
+        let number = !piece.is_empty() && piece.bytes().all(|b| b.is_ascii_digit());
+        if !number {
+            out.push_str(if after_number {
+                piece.trim_start_matches(' ')
+            } else {
+                piece
+            });
+        }
+        after_number = number;
+    }
+    out
+}
+
 fn usage(turn: &ScriptedTurn) -> Value {
     match &turn.usage {
         Some(u) => {
@@ -199,16 +224,24 @@ fn finish(
     }
     if answer["finish"] != "model_error" || broken(module, ForkDefect::Failure) {
         fork.branch.push(json!(pending.question));
-        fork.branch.push(answer["answer"].clone());
+        fork.branch.push(match &pending.written {
+            Some(written) if !broken(module, ForkDefect::CarriesCleaned) => json!(written),
+            _ => answer["answer"].clone(),
+        });
     }
     if answer["finish"] == "tool_call_refused" {
         fork.ended = true;
     }
     fork.deadline = session.now + 2000;
-    fork.answers.insert(
-        pending.id,
-        (pending.question, pending.effort, answer.clone()),
-    );
+    let mut stored = answer.clone();
+    if let Some(written) = pending
+        .written
+        .filter(|_| broken(module, ForkDefect::StoresNotation))
+    {
+        stored["answer"] = json!(written);
+    }
+    fork.answers
+        .insert(pending.id, (pending.question, pending.effort, stored));
     release(module, session_name, &pending.admission);
     if fork.revoked {
         return refuse(errors::UNKNOWN_FORK, None);
@@ -570,6 +603,17 @@ fn begin(route: &FakeRoute, method: &str, params: &Value) -> Reply {
         answer.clear();
         finish_reason = "model_error";
     }
+    let numbered = module
+        .sessions
+        .lock()
+        .unwrap()
+        .get(&route.session)
+        .is_some_and(|sess| !part_numbers(sess).is_empty());
+    let written = (numbered && !broken(module, ForkDefect::KeepsNotation)).then(|| {
+        let written = answer.clone();
+        answer = without_notation(&written);
+        written
+    });
     let mut usage = usage(&turn);
     if let Some(tier) = module
         .world
@@ -600,6 +644,7 @@ fn begin(route: &FakeRoute, method: &str, params: &Value) -> Reply {
             .is_ok());
     }
     fork.pending = Some(Pending {
+        written,
         id: ask_id.into(),
         question: question.into(),
         effort: params.get("effort").cloned(),

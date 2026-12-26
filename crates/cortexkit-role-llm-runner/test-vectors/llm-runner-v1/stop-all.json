@@ -13,5 +13,11 @@
     {"provider":"two","outcome":"no_answer"},
     {"provider":"three","outcome":"not_declared"},
     {"provider":"four","outcome":"unreachable"}
-  ],"runner":{"items":[{"kind":"consult","label":"Open question","outcome":"paused"}]}}
+  ],"runner":{"items":[{"kind":"consult","label":"Open question","outcome":"paused"}]}},
+  "reply_with_peers":{"providers":[
+    {"provider":"one","outcome":"answered","items":[]},
+    {"provider":"one","peer":"computer-b","outcome":"answered","items":[]},
+    {"provider":"one","peer":"computer-c","outcome":"unreachable"}
+  ],"runner":{"items":[]}},
+  "refusal":{"code":"stop_all_turn_not_ended","message":"The turn didn't end in time. Try again."}
 }

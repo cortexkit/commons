@@ -1315,6 +1315,26 @@ pub trait LlmRunnerSubject: Harness {
     ) -> Result<bool, HarnessError> {
         Ok(false)
     }
+    /// Like [`Self::install_stop_all`], with one provider that the session's plan reaches
+    /// on two connected computers and that answers on both. Return its two targets, or
+    /// `None` when the fixture has only one computer; that case is then inapplicable.
+    async fn install_stop_all_on_two_computers(
+        &self,
+        _session: &str,
+    ) -> Result<Option<Vec<crate::StopAllTarget>>, HarnessError> {
+        Ok(None)
+    }
+    /// While `withheld`, keep the runner from making the end of this session's turn
+    /// durable, for example by blocking that one write, without failing it. The runner
+    /// still receives the stop. With `false` the write goes through. Return false when
+    /// the fixture can't do this; that case is then inapplicable.
+    async fn withhold_turn_end(
+        &self,
+        _session: &str,
+        _withheld: bool,
+    ) -> Result<bool, HarnessError> {
+        Ok(false)
+    }
     /// Read actual stop requests and durable turn/reply commits from outside
     /// the runner, using one monotonically ordered observation log.
     async fn observe_stop_all(

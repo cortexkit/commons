@@ -687,6 +687,10 @@ pub const FORK_UNSUPPORTED: &str = "fork_unsupported";
 pub const FORK_ACCOUNT_HELD: &str = "fork_account_held";
 /// Routing permanently refused the fork's admission.
 pub const FORK_ACCOUNT_BLOCKED: &str = "fork_account_blocked";
+/// `session.stop_all` couldn't make the turn's end durable within its budget. No
+/// provider was asked and no reply is stored. Retryable with the same `request_id`,
+/// which goes on where this one stopped.
+pub const STOP_ALL_TURN_NOT_ENDED: &str = "stop_all_turn_not_ended";
 
 /// A harness move op for a harness this runner doesn't list in `exports` or
 /// `imports` (§9.29). Detail: `harness`.
@@ -836,6 +840,7 @@ pub const CODES: &[&str] = &[
     FORK_UNSUPPORTED,
     FORK_ACCOUNT_HELD,
     FORK_ACCOUNT_BLOCKED,
+    STOP_ALL_TURN_NOT_ENDED,
     ACCOUNT_SELECTION_REFUSED,
     ACCOUNT_LIMIT_EXHAUSTED,
     ACCOUNT_SELECTION_FINAL,
@@ -955,6 +960,7 @@ pub fn is_retryable(code: &str) -> bool {
             | SESSION_MOVING
             | FORK_BUSY
             | FORK_ACCOUNT_HELD
+            | STOP_ALL_TURN_NOT_ENDED
             | HARNESS_MOVE_NOT_FROZEN
             | HARNESS_MOVE_SOURCE_UNAVAILABLE
             | HARNESS_MOVE_CONFLICT

@@ -905,6 +905,9 @@ reports the rule inapplicable by name. Compaction isolation is deliberately
 not observable in this kit. `rule-map.json` records that exception and the
 executable cases for every pinned `fork_answer` rule.
 
+`fork_answer_cleans_answer` needs a session whose requests show part numbers, as
+`shown_part_number` reports them for the head's own entries. Otherwise it is inapplicable.
+
 `ForkEffort` adapters declare `fork_effort` only with `fork_answer`. The kit
 checks acceptance of `low`, `medium` and `high`, invalid effort refusal naming
 `effort`, and the value set and hint bound of any `effort_applied`. A runner

@@ -368,6 +368,7 @@ pub(crate) async fn run<S: LlmRunnerSubject<Route: RunnerRoute>>(
             )
             .await?;
         }
+        "fork_answer_cleans_answer" => return cleaned(case, name).await,
         "fork_answer_model_failure_finishes" => {
             let failure = RunError::new("transient", "scripted model failure", "provider_error");
             let session = seed(
@@ -412,6 +413,53 @@ pub(crate) async fn run<S: LlmRunnerSubject<Route: RunnerRoute>>(
         | "fork_answer_account_blocked_refusal" => return routing(case, name).await,
         other => return Err(format!("unknown fork case {other}")),
     }
+    Ok(Ending::Passed)
+}
+
+/// What a model writes that copied the part numbers of its base: a number in front, one
+/// in the middle, and a lone sign.
+const WRITTEN: &str = "§12§ The file §4§ holds it; cost§ nothing.";
+/// `clean_reply(WRITTEN)`, written out so that the check doesn't share the runner's code.
+const CLEANED: &str = "The file holds it; cost nothing.";
+
+async fn cleaned<S: LlmRunnerSubject<Route: RunnerRoute>>(
+    case: &Case<'_, S>,
+    name: &str,
+) -> Check<Ending> {
+    let session = seed(case, name, vec![text(WRITTEN), text("second answer")], None).await?;
+    let numbered = read_all(&session.route).await?.1.iter().any(|entry| {
+        case.subject
+            .read_parts(&entry.message)
+            .iter()
+            .any(|(key, _)| {
+                case.subject
+                    .shown_part_number(&session.name, &entry.mid, key)
+                    .is_some()
+            })
+    });
+    if !numbered {
+        return Ok(Ending::Inapplicable(format!(
+            "{name}: the session shows no part numbers, or shown_part_number is unsupported"
+        )));
+    }
+    let fork = prepare(&session.route).await?;
+    let first = ask(&session.route, &fork, "first", "where is it").await?;
+    if first["answer"] != CLEANED {
+        return Err(format!(
+            "the answer still differs from its cleaned text {CLEANED:?}: {}",
+            first["answer"]
+        ));
+    }
+    let count = requests(case, &session.name).await?.len();
+    replay(&session.route, &fork, "first", "where is it", &first).await?;
+    if requests(case, &session.name).await?.len() != count {
+        return Err("the replay of a cleaned answer made another model call".into());
+    }
+    ask(&session.route, &fork, "second", "and then").await?;
+    if !contains(&fork_request(case, &session.name, &fork).await?, WRITTEN) {
+        return Err("the next ask's request doesn't carry the model's own text".into());
+    }
+    end(&session.route, &fork).await?;
     Ok(Ending::Passed)
 }
 

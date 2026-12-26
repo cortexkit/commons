@@ -55,7 +55,7 @@ mod step_limits;
 pub use call_yield::CallYieldObservation;
 mod call_control_dependencies;
 mod stop_all;
-pub use stop_all::StopAllObservation;
+pub use stop_all::{StopAllObservation, StopAllTarget};
 mod history_intake;
 mod host_history;
 mod host_start;

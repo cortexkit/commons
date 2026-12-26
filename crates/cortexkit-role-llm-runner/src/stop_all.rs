@@ -77,6 +77,10 @@ pub mod outcomes {
 #[non_exhaustive]
 pub struct ProviderStop {
     pub provider: String,
+    /// The computer that the provider runs on, as the plan item's `tool_routes` names
+    /// it; `None` is this computer. One provider on two computers has two entries.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub peer: Option<String>,
     pub outcome: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub items: Option<Vec<Value>>,
@@ -87,10 +91,15 @@ impl ProviderStop {
     pub fn new(provider: impl Into<String>, outcome: impl Into<String>) -> Self {
         Self {
             provider: provider.into(),
+            peer: None,
             outcome: outcome.into(),
             items: None,
             more: None,
         }
+    }
+    pub fn with_peer(mut self, peer: impl Into<String>) -> Self {
+        self.peer = Some(peer.into());
+        self
     }
     pub fn with_items(mut self, items: Vec<Value>) -> Self {
         self.items = Some(items);
