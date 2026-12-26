@@ -877,14 +877,8 @@ fn create_journal(
     }
 
     cortexkit_lease::create_private_dir(dir).map_err(StoreError::Io)?;
-    // The store directory now names `removals/`; make that name durable too. For
-    // a bare database name it is the working directory, which `parent` gives as
-    // an empty path that can't be opened.
-    let store_dir = dir
-        .parent()
-        .filter(|parent| !parent.as_os_str().is_empty())
-        .unwrap_or(Path::new("."));
-    sync_dir(store_dir).map_err(StoreError::Io)?;
+    // The store directory now names `removals/`; make that name durable too.
+    sync_dir(dir.parent().unwrap_or(dir)).map_err(StoreError::Io)?;
     write_journal_atomically(dir, contents.as_bytes())?;
     Ok(records)
 }

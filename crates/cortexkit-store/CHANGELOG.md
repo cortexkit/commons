@@ -15,6 +15,11 @@
   `:memory:`, and a reader initializer does not run for it.
 - A database whose stored fence epoch is `u64::MAX` is refused with
   `StoreError::Lease` instead of opening with an epoch another writer may hold.
+- A store opened by a relative path stays with its own files when the process
+  changes its working directory. Before, `SqliteStore::remove` could write to the
+  removals journal of a store in the new directory, and `with_read` could read
+  that store. This also holds for `StoreLease` and its copies. Such a path is
+  refused if the working directory's name isn't valid UTF-8.
 - On Unix, `open_sqlite_with_removals` can create the journal for a bare
   database name such as `store.db`.
 

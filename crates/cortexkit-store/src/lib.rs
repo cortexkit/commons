@@ -1404,6 +1404,24 @@ mod sqlite_backend {
             .unwrap_or_else(|| PathBuf::from("."))
     }
 
+    /// A database file's path, resolved against the working directory. A store
+    /// opens its readers and its removals journal by path long after its writer.
+    /// If the process has changed its working directory by then, a relative path
+    /// would lead them to another store. An in-memory database or a SQLite URI
+    /// is returned as it is.
+    fn absolute_file_path(path: String) -> Result<String, StoreError> {
+        if is_memory_or_uri(&path) {
+            return Ok(path);
+        }
+        let path = std::path::absolute(path).map_err(StoreError::Io)?;
+        path.into_os_string().into_string().map_err(|path| {
+            StoreError::Backend(format!(
+                "database path {} is not valid UTF-8",
+                Path::new(&path).display()
+            ))
+        })
+    }
+
     fn check_options(options: &SqliteOpenOptions) -> Result<(), StoreError> {
         if options.read_pool_size == 0 {
             return Err(StoreError::Backend(
@@ -1424,7 +1442,8 @@ mod sqlite_backend {
     }
 
     /// Prepare a store's directory and take its single-writer lease, without
-    /// opening the database. Returns the database path with the held lease.
+    /// opening the database. Returns the database path, made absolute for a file,
+    /// with the held lease.
     ///
     /// This is the only place the lease's location and key are derived from a
     /// descriptor. [`open_sqlite_with`] and [`acquire_store_lease`] both go
@@ -1441,7 +1460,10 @@ mod sqlite_backend {
             return Ok((path, Box::new(lease)));
         }
         let parent = parent_dir(&path);
+        // With the path as given: a bare file name says that its directory, the
+        // working directory, isn't the store's own.
         prepare_store_dir(&path, &parent)?;
+        let path = absolute_file_path(path)?;
         let lease = FileLeaseStore::new(&parent)
             .acquire(&lease_key(descriptor))
             .map_err(StoreError::Lease)?;
@@ -1736,9 +1758,9 @@ mod sqlite_backend {
         /// take the lease between the check and the open. The returned store
         /// keeps the lease until it is dropped.
         ///
-        /// This uses the lease's own store path as given. A relative path must
-        /// keep resolving to the same file while the lease is held; prefer an
-        /// absolute path.
+        /// This uses the lease's own store path. A relative one was resolved when
+        /// the lease was taken, so the process may have changed its working
+        /// directory since.
         ///
         /// Applies the same checks and SQLite settings as [`open_sqlite_with`],
         /// including refusing a store that requires a removals handler.
@@ -1838,7 +1860,7 @@ mod sqlite_backend {
         ) -> Result<SqliteStore, StoreError> {
             prepare_store_dir(&path, &parent_dir(&path))?;
             open_under_lease(
-                path,
+                absolute_file_path(path)?,
                 &self.descriptor,
                 options,
                 Arc::clone(&self.lease),

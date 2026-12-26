@@ -616,6 +616,72 @@ fn adoption_works_for_a_bare_database_name() {
     assert!(db.journal().is_file(), "the child ran");
 }
 
+/// A store opened by a relative path stays with its own files when the process
+/// changes its working directory. The other directory holds a store at the same
+/// sequence, so nothing but its path tells its journal from the right one.
+/// A child process does the work, as above.
+#[test]
+fn a_relative_store_keeps_its_journal_and_readers_after_a_directory_change() {
+    const CHILD: &str = "CORTEXKIT_STORE_CHANGED_DIRECTORY_CHILD";
+    let relative = |db: &TestDb| {
+        let mut descriptor = db.descriptor.clone();
+        descriptor.backend = StorageBackend::Sqlite {
+            path: "store.db".into(),
+        };
+        descriptor
+    };
+    if let Some(other) = std::env::var_os(CHILD) {
+        let descriptor = relative(&TestDb::new());
+        let mine = std::env::current_dir().unwrap();
+        let store =
+            open_sqlite_with_removals(&descriptor, SqliteOpenOptions::default(), &Items).unwrap();
+        std::env::set_current_dir(&other).unwrap();
+        remove(&store, &["a"]);
+        assert_eq!(items(&store), ["b", "c", "d"], "read from another store");
+        drop(store);
+
+        // The same for a held lease, and for a copy opened by a relative path.
+        std::env::set_current_dir(&mine).unwrap();
+        let lease = acquire_store_lease(&descriptor).unwrap();
+        let copy = lease
+            .open_scratch_with_removals("copy.db", SqliteOpenOptions::default(), &Items)
+            .unwrap();
+        std::env::set_current_dir(&other).unwrap();
+        assert_eq!(items(&copy), ["b", "c", "d"], "read from another copy");
+        lease
+            .open_scratch_with_removals(mine.join("late.db"), SqliteOpenOptions::default(), &Items)
+            .map(|late| assert_eq!(items(&late), ["b", "c", "d"]))
+            .unwrap();
+        return;
+    }
+
+    let (mine, other) = (TestDb::new(), TestDb::new());
+    for db in [&mine, &other] {
+        seeded(db);
+        db.save_db("copy.db");
+    }
+    mine.save_db("late.db");
+    let other_journal = other.journal_text();
+    let output = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "a_relative_store_keeps_its_journal_and_readers_after_a_directory_change",
+            "--nocapture",
+        ])
+        .env(CHILD, &other.root)
+        .current_dir(&mine.root)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(lines(&mine.journal_text()).len(), 2, "header and record 1");
+    assert_eq!(other.journal_text(), other_journal);
+    assert_eq!(items(&other.open().unwrap()), ["a", "b", "c", "d"]);
+}
+
 /// A restore tool opens a copy of an older backup as a scratch store: the
 /// live store's journal is replayed onto it before `open_scratch_with_removals`
 /// returns, and a plain scratch open is refused.
