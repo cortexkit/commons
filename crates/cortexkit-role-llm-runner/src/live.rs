@@ -813,7 +813,7 @@ impl LiveEvent {
             .and_then(Value::as_str)
             .ok_or("an event without a type")?;
         fn typed<T: serde::de::DeserializeOwned>(kind: &str, value: &Value) -> Result<T, String> {
-            serde_json::from_value(value.clone()).map_err(|e| format!("{kind}: {e}"))
+            T::deserialize(value).map_err(|e| format!("{kind}: {e}"))
         }
         Ok(match kind {
             t::SESSION_REFRESH_FAILED => Self::SessionRefreshFailed(typed(kind, value)?),
@@ -1049,7 +1049,7 @@ impl SubscribeEvent {
     pub fn live_event(&self) -> Option<LiveEvent> {
         self.body
             .get(EVENT_FIELD)
-            .map(|event| serde_json::from_value(event.clone()).expect("lenient decoding"))
+            .map(|event| LiveEvent::decode_unvalidated(event).unwrap_or(LiveEvent::DisplayReset))
     }
 
     pub fn with_seq(mut self, seq: u64) -> Self {
