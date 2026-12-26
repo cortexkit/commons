@@ -137,11 +137,7 @@ impl Options {
                 .env("CORTEXKIT_DOCTOR_TEST_PRESENCE", "no_presence");
             return false;
         }
-        command.envs(
-            PROMPT_VARS
-                .iter()
-                .filter_map(|&key| std::env::var_os(key).map(|value| (key, value))),
-        );
+        command.envs(current_vars(PROMPT_VARS));
         !self.force_setsid
     }
 }
@@ -323,6 +319,19 @@ const PROMPT_VARS: &[&str] = &[
 #[cfg(not(any(target_os = "linux", windows)))]
 const PROMPT_VARS: &[&str] = &[];
 
+/// Windows writes places in the registry with these names, `%USERPROFILE%` for
+/// example in the search path. Without them a check looks in a wrong folder.
+#[cfg(windows)]
+const CHECK_VARS: &[&str] = &["SystemRoot", "USERPROFILE"];
+#[cfg(not(windows))]
+const CHECK_VARS: &[&str] = &[];
+
+fn current_vars(names: &'static [&'static str]) -> impl Iterator<Item = (&'static str, OsString)> {
+    names
+        .iter()
+        .filter_map(|&name| std::env::var_os(name).map(|value| (name, value)))
+}
+
 fn invoke<T>(
     program: &Path,
     args: &[&str],
@@ -377,6 +386,9 @@ fn isolated_command(program: &Path, args: &[&str], options: &Options) -> Result<
         .stdin(Stdio::null())
         .stderr(Stdio::null())
         .stdout(Stdio::piped());
+    if args[0] == "check" {
+        command.envs(current_vars(CHECK_VARS));
+    }
     Ok(command)
 }
 

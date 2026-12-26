@@ -423,9 +423,14 @@ fn runner_helper_environment() {
             };
             vars
         };
+        // A check on Windows needs these to understand places in the registry.
+        let mut expected_unread = expected.clone();
+        expected_unread.extend(fixture_prompt_env(&root).into_iter().filter(|(name, _)| {
+            cfg!(windows) && ["SystemRoot", "USERPROFILE"].contains(&name.as_str())
+        }));
         // A check returns findings, so it alone is told which of their members
         // this version reads.
-        let mut expected_check = expected.clone();
+        let mut expected_check = expected_unread.clone();
         expected_check.insert(READS.into(), "finding-extras/v1".into());
         let finding = finding(&program, &options);
         assert_eq!(env(), expected_check);
@@ -459,7 +464,7 @@ fn runner_helper_environment() {
             runner::check(&program, Mode::Quick, &options).unwrap();
             assert_eq!(env(), expected_check);
             runner::check_without_reads_probe(&program, Mode::Quick, &options).unwrap();
-            assert_eq!(env(), expected);
+            assert_eq!(env(), expected_unread);
             runner::manifest(&program, &options).unwrap();
             assert_eq!(env(), expected);
             fix(&program, &finding, &options).unwrap();

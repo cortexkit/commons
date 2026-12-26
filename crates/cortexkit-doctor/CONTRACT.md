@@ -24,7 +24,9 @@ is unchanged and does not emit template ids.
   finish within 10 seconds.
   The runner clears the environment and sets only `XDG_DATA_HOME`,
   `XDG_CONFIG_HOME`, `XDG_STATE_HOME`, and `CORTEXKIT_DOCTOR_READS` (see
-  below), leaving `HOME` unset; checks must
+  below), leaving `HOME` unset. On Windows it also passes `SystemRoot` and
+  `USERPROFILE` on, because places in the registry are written with them. A
+  runner before 0.7.5 doesn't. Checks must
   not look for stores outside those roots, including a module's old storage
   location.
 - [pinned] A check reads a SQLite store only if nobody has it in use.
@@ -404,7 +406,8 @@ arguments, limits, and output interpretation as `check`.
   `USERPROFILE` with `AppData/Local` appended; then `HOME` with `.local/state`
   appended. An unresolved or relative home refuses to run with `home_relative`.
   For `check` in either mode the runner also sets
-  `CORTEXKIT_DOCTOR_READS=finding-extras/v1` (see §1). It passes no other
+  `CORTEXKIT_DOCTOR_READS=finding-extras/v1` (see §1), and on Windows it passes
+  `SystemRoot` and `USERPROFILE` on when they are set. It passes no other
   variables to `check` or `manifest`. A fix returns no findings, so it doesn't
   get that variable. For `fix` the runner also preserves these prompt
   variables when set: on Linux `DBUS_SESSION_BUS_ADDRESS`, `XDG_RUNTIME_DIR`,
