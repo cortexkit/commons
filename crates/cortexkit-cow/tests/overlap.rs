@@ -143,6 +143,22 @@ fn a_neighbour_whose_name_begins_like_the_source_is_accepted() {
     assert_eq!(names(root.path()), ["source"]);
 }
 
+#[cfg(unix)]
+#[test]
+fn a_destination_without_a_name_of_its_own_is_refused() {
+    let root = tempfile::tempdir().unwrap();
+    let source = root.path().join("source");
+    std::fs::create_dir(&source).unwrap();
+    std::fs::create_dir_all(root.path().join("target/sub")).unwrap();
+    std::fs::write(root.path().join("target/kept"), "keep me").unwrap();
+    let before = contents(root.path());
+    let error = backend(BackendKind::Rcopy)
+        .start(&source, &root.path().join("target/sub/.."))
+        .unwrap_err();
+    assert!(error.message().contains("doesn't end in a name"), "{error}");
+    assert_eq!(contents(root.path()), before);
+}
+
 // Windows drops `link\..` from a path before it looks at the disk, so this path
 // leads to the source. Following the junction first leads to another folder.
 #[cfg(windows)]

@@ -44,6 +44,7 @@ mod overlap;
 mod overlayfs;
 mod projfs;
 mod rcopy;
+mod reservation;
 mod spawn;
 mod windows_block_clone;
 mod zfs;
@@ -253,6 +254,11 @@ pub trait IsolationBackend: Send + Sync {
     /// before anything is created or removed. Links and the file system's own
     /// treatment of upper and lower case are taken into account, on Linux also
     /// bind mounts.
+    ///
+    /// While one `start` works, another one for the same `merged` is refused, in
+    /// this process and in others. A lock file beside `merged` sees to that; it
+    /// is gone when `start` returns, and one that a killed process has left
+    /// behind doesn't count. `ProjFS`, which clears nothing, keeps no such file.
     fn start(&self, lower: &Path, merged: &Path) -> IsoResult<()>;
 
     fn stop(&self, merged: &Path) -> IsoResult<()>;

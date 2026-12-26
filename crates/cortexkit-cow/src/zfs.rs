@@ -95,15 +95,7 @@ mod imp {
             ))
         })?;
 
-        if let Some(parent) = merged.parent() {
-            fs::create_dir_all(parent).map_err(|err| {
-                IsoError::other(format!(
-                    "unable to create parent of {}: {err}",
-                    merged.display()
-                ))
-            })?;
-        }
-
+        let _reservation = crate::reservation::Reservation::take(&merged)?;
         stop(&merged)?;
 
         let suffix = dataset_suffix(&merged);

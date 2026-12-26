@@ -160,7 +160,6 @@ async fn many_untracked_files_are_captured_in_the_order_of_their_names() {
 #[cfg(unix)]
 #[test]
 fn a_failed_start_leaves_no_worktree_behind() {
-    use std::os::unix::fs::PermissionsExt;
     configure_for_tests();
     for (hook, failure) in [
         ("mkdir new.txt", "copy "),
@@ -172,15 +171,7 @@ fn a_failed_start_leaves_no_worktree_behind() {
         std::fs::create_dir(&lower).unwrap();
         common::seed_repo(&lower);
         std::fs::write(lower.join("new.txt"), "fresh\n").unwrap();
-        let hooks = root.path().join("hooks");
-        std::fs::create_dir(&hooks).unwrap();
-        let script = hooks.join("post-checkout");
-        std::fs::write(&script, format!("#!/bin/sh\n{hook}\n")).unwrap();
-        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
-        common::git(
-            &lower,
-            &["config", "core.hooksPath", hooks.to_str().unwrap()],
-        );
+        install_hook(&lower, &root.path().join("hooks"), hook);
         let before = git_output(&lower, &["worktree", "list", "--porcelain"]);
 
         let error = backend(BackendKind::Rcopy)
@@ -194,6 +185,69 @@ fn a_failed_start_leaves_no_worktree_behind() {
             before
         );
     }
+}
+
+#[cfg(unix)]
+fn install_hook(lower: &std::path::Path, hooks: &std::path::Path, body: &str) {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::create_dir(hooks).unwrap();
+    let script = hooks.join("post-checkout");
+    std::fs::write(&script, format!("#!/bin/sh\n{body}\n")).unwrap();
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+    common::git(
+        lower,
+        &["config", "core.hooksPath", hooks.to_str().unwrap()],
+    );
+}
+
+// The second start comes from a hook that Git runs in the middle of the first
+// one, and from another process, so nothing here depends on timing.
+#[cfg(unix)]
+#[test]
+fn a_start_for_the_same_place_is_refused_while_another_is_at_work() {
+    const ROOT: &str = "CORTEXKIT_COW_TEST_SECOND_START";
+    configure_for_tests();
+    if let Some(root) = std::env::var_os(ROOT) {
+        let root = PathBuf::from(root);
+        for kind in [BackendKind::Rcopy, BackendKind::native()] {
+            let error = backend(kind)
+                .start(&root.join("lower"), &root.join("link/merged"))
+                .unwrap_err();
+            assert!(error.message().starts_with("another start is"), "{error}");
+        }
+        return;
+    }
+    let root = tempfile::tempdir().unwrap();
+    let lower = root.path().join("lower");
+    let merged = root.path().join("merged");
+    std::fs::create_dir(&lower).unwrap();
+    common::seed_repo(&lower);
+    std::os::unix::fs::symlink(".", root.path().join("link")).unwrap();
+    // A process that was killed leaves its file behind. That reserves nothing.
+    std::fs::write(root.path().join(".merged.cortexkit-cow-start"), "").unwrap();
+    install_hook(
+        &lower,
+        &root.path().join("hooks"),
+        &format!(
+            "[ -z \"${ROOT}\" ] || exit 0\nunset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE\n\
+             {ROOT}='{}' exec '{}' --exact --nocapture \
+             a_start_for_the_same_place_is_refused_while_another_is_at_work",
+            root.path().display(),
+            std::env::current_exe().unwrap().display()
+        ),
+    );
+
+    let cow = backend(BackendKind::Rcopy);
+    cow.start(&lower, &merged).unwrap();
+
+    assert_eq!(std::fs::read(merged.join("file.txt")).unwrap(), b"before\n");
+    cow.stop(&merged).unwrap();
+    let mut left: Vec<_> = std::fs::read_dir(root.path())
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name())
+        .collect();
+    left.sort();
+    assert_eq!(left, ["hooks", "link", "lower"]);
 }
 
 #[tokio::test]

@@ -101,6 +101,7 @@ mod imp {
     pub fn start(lower: &Path, merged: &Path) -> IsoResult<()> {
         let lower = canonical_existing_dir(lower)?;
         let merged = &crate::overlap::separate_destination(&lower, merged)?;
+        let _reservation = crate::reservation::Reservation::take(merged)?;
         prepare_destination(merged)?;
 
         let mut command = crate::spawn::command("btrfs")
@@ -167,11 +168,6 @@ mod imp {
     }
 
     fn prepare_destination(merged: &Path) -> IsoResult<()> {
-        if let Some(parent) = merged.parent() {
-            fs::create_dir_all(parent).map_err(|err| {
-                IsoError::other(format!("create parent of {}: {err}", merged.display()))
-            })?;
-        }
         delete_subvolume_or_tree(merged).map_err(|err| match err {
             IsoError::Other(message) => IsoError::other(format!(
                 "unable to clear {} before btrfs snapshot: {message}",
