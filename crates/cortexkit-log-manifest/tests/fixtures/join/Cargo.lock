@@ -34,7 +34,7 @@ dependencies = [
 
 [[package]]
 name = "cortexkit-lease"
-version = "0.1.15"
+version = "0.1.16"
 dependencies = [
  "fs2",
  "libc",
@@ -43,7 +43,7 @@ dependencies = [
 
 [[package]]
 name = "cortexkit-log"
-version = "0.3.9"
+version = "0.3.10"
 dependencies = [
  "chrono",
  "cortexkit-lease",
