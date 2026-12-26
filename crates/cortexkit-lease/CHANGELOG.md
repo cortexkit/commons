@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Taking a file lease no longer empties the file before it writes the new epoch,
+  so an interruption in between can't restart the epochs at 1.
+- An exclusive acquire of a lease whose epoch is already `u64::MAX` is refused
+  with `LeaseError::Io` instead of handing out the same epoch again.
+
 ## 0.1.15
 
 - Add `FileLeaseStore::any_held`, which tells whether somebody holds a lease in
