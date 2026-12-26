@@ -144,6 +144,7 @@ fast() {
         run_step 'Unbound fail-open checker self-tests' bash scripts/checks/no-unbound-fail-open.test.sh
         run_step 'Sibling requirements are high enough and kits pin their contract' sibling_floors
         run_step 'Sibling requirement checker self-tests' python3 scripts/checks/sibling-floors.test.py
+        run_step 'Dependency floor checker self-tests' python3 scripts/check-dep-floors.test.py
         run_step 'Every feature is in the test commands' feature_tests
         run_step 'Feature test checker self-tests' python3 scripts/checks/feature-tests.test.py
         run_step 'New crate versions can be packaged' python3 scripts/checks/packaging.py
