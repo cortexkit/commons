@@ -8,8 +8,10 @@
 Version 0.10.12 adds `select_media_preferred`: a media provider's slot may list engines
 on this computer that come before every other engine (CONTRACT.md §16.4.1).
 `parse_engine_declarations` returns the usable entries as `preferred` and names the
-others in `ignored_preferred` for the router's health. `select_media::retain_for_bias`
-says which engine without `bias_limit` may take a request with `bias: true`.
+others in `ignored_preferred` for the router's health. Since 0.10.13, use
+`select_media::retain_for_bias_with_local_policy` to decide which local engines without
+`bias_limit` can take `bias: true`. `EngineDeclarations::takes_words_locally()` says
+whether the provider sent `preferred`, even if it listed no engines.
 
 Version 0.7.37 adds `select_workload`. Once routing advertises the group, modules
 can declare a workload such as `code` for a consumer or override it with

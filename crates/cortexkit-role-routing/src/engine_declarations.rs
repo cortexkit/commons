@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 
 use cortexkit_role_media::describe::{Engine, Kind};
-use serde::{Deserialize, Serialize};
+use serde::{ser::SerializeStruct, Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::Value;
 
 /// One entry of a slot's `preferred` list: an engine of the same module, on this
@@ -82,19 +82,26 @@ impl std::fmt::Display for IgnoredPreferred {
 
 /// A media declaration is returned only after every engine has passed.
 /// The caller must separately require the catalog's nonce verification.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Clone, Debug)]
 #[non_exhaustive]
 pub struct EngineDeclarations {
     pub engines: Vec<Engine>,
     /// The usable entries of the slot's `preferred` list, best first. Each names an engine
     /// of `engines` with `local: true`, once. Only a router that declares
     /// `select_media_preferred` ranks by it.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub preferred: Vec<PreferredEngine>,
     /// What was left out of `preferred`, for the router's health. Never on the wire.
-    #[serde(skip)]
     pub ignored_preferred: Vec<IgnoredPreferred>,
+    preferred_present: bool,
+}
+
+impl PartialEq for EngineDeclarations {
+    fn eq(&self, other: &Self) -> bool {
+        self.engines == other.engines
+            && self.preferred == other.preferred
+            && self.ignored_preferred == other.ignored_preferred
+            && self.takes_words_locally() == other.takes_words_locally()
+    }
 }
 
 impl EngineDeclarations {
@@ -103,13 +110,62 @@ impl EngineDeclarations {
             engines,
             preferred: Vec::new(),
             ignored_preferred: Vec::new(),
+            preferred_present: false,
         }
     }
 
-    /// For a provider that writes its slot: engines of its own list, best first.
+    /// For a provider that writes its slot: engines of its own list, best first. An empty
+    /// list still writes the member and says the provider can drop words for a local engine.
     pub fn with_preferred(mut self, preferred: Vec<PreferredEngine>) -> Self {
         self.preferred = preferred;
+        self.preferred_present = true;
         self
+    }
+
+    /// Whether the slot has `preferred`, even if empty or with no usable entries. The
+    /// member declares that the module takes the words and drops them for a local engine
+    /// without `bias_limit`. Use this rather than testing whether `preferred` is nonempty.
+    pub fn takes_words_locally(&self) -> bool {
+        self.preferred_present || !self.preferred.is_empty()
+    }
+}
+
+impl Serialize for EngineDeclarations {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let present = self.takes_words_locally();
+        let mut slot =
+            serializer.serialize_struct("EngineDeclarations", 1 + usize::from(present))?;
+        slot.serialize_field("engines", &self.engines)?;
+        if present {
+            slot.serialize_field("preferred", &self.preferred)?;
+        }
+        slot.end()
+    }
+}
+
+impl<'de> Deserialize<'de> for EngineDeclarations {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        fn present_list<'de, D: Deserializer<'de>>(
+            deserializer: D,
+        ) -> Result<Option<Vec<PreferredEngine>>, D::Error> {
+            // Only a missing member defaults to None. A present null still isn't a list.
+            Vec::deserialize(deserializer).map(Some)
+        }
+
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields, rename = "EngineDeclarations")]
+        struct Slot {
+            engines: Vec<Engine>,
+            #[serde(default, deserialize_with = "present_list")]
+            preferred: Option<Vec<PreferredEngine>>,
+        }
+
+        let Slot { engines, preferred } = Slot::deserialize(deserializer)?;
+        let slot = Self::new(engines);
+        Ok(match preferred {
+            Some(preferred) => slot.with_preferred(preferred),
+            None => slot,
+        })
     }
 }
 
@@ -156,6 +212,7 @@ pub fn parse_engine_declarations(
         .ok_or_else(|| EngineDeclarationError::new("invalid_params", "engines"))?;
     let mut declarations = EngineDeclarations::new(parse_engines(engines, "engines", false)?);
     if let Some(preferred) = object.get("preferred") {
+        declarations.preferred_present = true;
         read_preferred(preferred, &mut declarations);
     }
     Ok(declarations)

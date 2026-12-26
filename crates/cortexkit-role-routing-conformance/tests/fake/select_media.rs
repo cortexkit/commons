@@ -179,6 +179,8 @@ impl FakeRoute {
                 .or_else(|| defaults.and_then(|d| d.ladder.as_ref()))
         };
         if self.media_preferred_control {
+            use media::LocalBiasPolicy;
+
             let bias = &request.requirements.engine;
             // The defect leaves a named engine alone, which has its own check.
             if self.fault("select_media_local_bias_last")
@@ -188,25 +190,41 @@ impl FakeRoute {
             {
                 candidates.retain(|_| bias.bias != Some(true));
             }
-            media::retain_for_bias(
+            media::retain_for_bias_with_local_policy(
                 bias,
                 &mut candidates,
                 |c| &c.engine,
                 |c| {
+                    if list_place(c).is_some() && !self.fault("select_media_local_bias_listed") {
+                        return LocalBiasPolicy::Listed;
+                    }
                     let route = key(&c.engine);
                     let named = pin == Some(&route)
                         || ladder.is_some_and(|entries| entries.contains(&route));
-                    (list_place(c).is_some() && !self.fault("select_media_local_bias_listed"))
-                        || (named && !self.fault("select_media_local_bias_named"))
-                        || (c.selected.caller_local
-                            && self.fault("select_media_local_bias_unchanged"))
-                        || (!c.selected.caller_local
-                            && state
+                    if c.selected.caller_local
+                        || c.selected.module.as_ref().is_some_and(|module| {
+                            state
                                 .engine
-                                .preferred
-                                .iter()
-                                .all(|(_, entry)| !entry.names(&c.engine))
-                            && self.fault("select_media_local_bias_word_list_wins"))
+                                .modules_that_take_words_locally
+                                .contains(module)
+                        })
+                        || (named && self.fault("select_media_local_bias_named_without_preferred"))
+                        || (!named && self.fault("select_media_local_bias_last_without_preferred"))
+                    {
+                        LocalBiasPolicy::MayDropTerms {
+                            named: (named && !self.fault("select_media_local_bias_named"))
+                                || (c.selected.caller_local
+                                    && self.fault("select_media_local_bias_unchanged"))
+                                || (!c.selected.caller_local
+                                    && state.engine.preferred.iter().all(|(module, entry)| {
+                                        c.selected.module.as_ref() != Some(module)
+                                            || !entry.names(&c.engine)
+                                    })
+                                    && self.fault("select_media_local_bias_word_list_wins")),
+                        }
+                    } else {
+                        LocalBiasPolicy::CannotDropTerms
+                    }
                 },
             );
         }

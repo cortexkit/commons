@@ -2,6 +2,11 @@
 
 ## 0.12.17
 
+- Requires `cortexkit-role-routing` 0.10.13. `select_media_local_bias_named` and
+  `select_media_local_bias_last` now check that an unlisted module engine without
+  `bias_limit` takes bias only when the slot has `preferred`, even if empty. **For
+  adapters:** preserve the difference between `"preferred": []` and an absent member in
+  `configure_catalog_declarations`. Caller-local engines don't need the member.
 - `pool_block_runner_no_proof` keeps the runner that asks in the catalog, without models, accounts
   and route keys. Before, it asked with a runner that the catalog didn't have, which a router has
   to refuse.

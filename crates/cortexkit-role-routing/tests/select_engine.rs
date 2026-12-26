@@ -1,6 +1,7 @@
 use cortexkit_role_media::bias::{BiasLimit, BiasUnit};
 use cortexkit_role_routing::{
     describe::{check_describe, DescribeProblem, RoleDescribe as Describe},
+    engine_declarations::{EngineDeclarations, IgnoredReason, PreferredEngine},
     errors::{NoEngineDetail, RefusalCode},
     parse_engine_declarations,
     select_engine::{
@@ -156,6 +157,43 @@ fn select_engine_declarations_are_atomic_and_use_every_per_engine_check() {
     boundary["kind"] = json!("future_kind");
     boundary["latency_class"] = json!("future_latency");
     assert!(parse_engine_declarations(&json!({"engines":[boundary]})).is_ok());
+}
+
+#[test]
+fn select_engine_declarations_remember_preferred_even_when_empty() {
+    let absent = json!({"engines":[]});
+    let empty = json!({"engines":[], "preferred":[]});
+    for (wire, present) in [(&absent, false), (&empty, true)] {
+        let parsed = parse_engine_declarations(wire).unwrap();
+        assert!(parsed.preferred.is_empty());
+        assert_eq!(parsed.takes_words_locally(), present);
+        assert_eq!(json!(parsed), *wire);
+        assert_eq!(
+            serde_json::from_value::<EngineDeclarations>(wire.clone()).unwrap(),
+            parsed
+        );
+    }
+    assert_eq!(json!(EngineDeclarations::new(vec![])), absent);
+    assert_eq!(
+        json!(EngineDeclarations::new(vec![]).with_preferred(vec![])),
+        empty
+    );
+
+    let malformed = json!({"engines":[], "preferred":null});
+    let parsed = parse_engine_declarations(&malformed).unwrap();
+    assert!(parsed.takes_words_locally());
+    assert_eq!(parsed.ignored_preferred[0].reason, IgnoredReason::Malformed);
+    assert_eq!(json!(parsed), empty);
+    assert!(serde_json::from_value::<EngineDeclarations>(malformed).is_err());
+
+    let mut slot = EngineDeclarations::new(vec![]);
+    slot.preferred
+        .push(PreferredEngine::new(Kind::Transcribe, "vendor", "model"));
+    assert!(slot.takes_words_locally());
+    assert_eq!(
+        serde_json::from_value::<EngineDeclarations>(json!(slot)).unwrap(),
+        slot
+    );
 }
 
 #[test]

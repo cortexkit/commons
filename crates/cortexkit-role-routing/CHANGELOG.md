@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.10.13
+
+- **For routers:** use `select_media::retain_for_bias_with_local_policy` for
+  `select_media_preferred`. Pass `LocalBiasPolicy::Listed` for an unpaused, provider-listed
+  engine. Otherwise pass `MayDropTerms { named }` only for a caller-local engine or when
+  `EngineDeclarations::takes_words_locally()` is true for the module's slot. Pass
+  `CannotDropTerms` for older modules. Set `named` when the pin or the person's ordered
+  list of routes names the engine.
+  The old `retain_for_bias` stays but cannot enforce the slot rule.
+- **For media providers:** `EngineDeclarations::with_preferred(vec![])` now writes
+  `"preferred": []`. Use it if the provider can accept and drop words for local engines
+  without `bias_limit` but has no engines to put first. Omit the member if it can't.
+
 ## 0.10.12
 
 - `route.head_choices` can also say that no program can run: the harness isn't installed

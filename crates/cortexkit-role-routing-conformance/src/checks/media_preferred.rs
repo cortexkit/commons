@@ -440,15 +440,14 @@ impl<S: RoutingSubject> Suite<'_, S> {
             }
             "select_media_local_bias_named" => {
                 params["requirements"] = json!({"bias":true});
-                self.media_slot(
+                let engines = || {
                     vec![
                         word_list("model-c", false),
                         entry("model-d", false),
                         entry("local-a", true),
-                    ],
-                    None,
-                )
-                .await?;
+                    ]
+                };
+                self.media_slot(engines(), Some(json!([]))).await?;
                 params["caller_local"] = json!([entry("caller", true)]);
                 for model in ["local-a", "caller"] {
                     params["pin"] = json!(key(model));
@@ -485,11 +484,35 @@ impl<S: RoutingSubject> Suite<'_, S> {
                     "the ladder names it before the others",
                 )
                 .await?;
+                self.media_slot(engines(), None).await?;
+                expect(
+                    route,
+                    &params,
+                    "model-c",
+                    "the ladder can't name a module engine that refuses the words",
+                )
+                .await?;
+                params["pin"] = json!(key("local-a"));
+                refused(
+                    route,
+                    ops::ROUTE_SELECT,
+                    &params,
+                    RefusalCode::PinUnavailable,
+                    "a pin can't use a module engine without preferred or bias_limit",
+                )
+                .await?;
+                params["pin"] = json!(key("caller"));
+                expect(
+                    route,
+                    &params,
+                    "caller",
+                    "a pin can still use the caller's engine",
+                )
+                .await?;
             }
             "select_media_local_bias_last" => {
                 params["requirements"] = json!({"bias":true});
-                self.media_slot(vec![entry("model-c", false), entry("local-a", true)], None)
-                    .await?;
+                self.media_slot(online_and_local(), Some(json!([]))).await?;
                 expect(
                     route,
                     &params,
@@ -499,7 +522,7 @@ impl<S: RoutingSubject> Suite<'_, S> {
                 .await?;
                 self.media_slot(
                     vec![word_list("model-c", false), entry("local-a", true)],
-                    None,
+                    Some(json!([])),
                 )
                 .await?;
                 params["privacy"] = json!("local_only");
@@ -520,6 +543,15 @@ impl<S: RoutingSubject> Suite<'_, S> {
                     "bias on an online engine without bias_limit",
                 )
                 .await?;
+                self.media_slot(online_and_local(), None).await?;
+                refused(
+                    route,
+                    ops::ROUTE_SELECT,
+                    &params,
+                    RefusalCode::NoRoute,
+                    "the last module engine has neither preferred nor bias_limit",
+                )
+                .await?;
                 params["caller_local"] = json!([entry("caller", true)]);
                 expect(route, &params, "caller", "only the caller's engine is left").await?;
             }
@@ -531,7 +563,7 @@ impl<S: RoutingSubject> Suite<'_, S> {
                 self.media_costs(&[("model-c", 100)]).await?;
                 self.media_slot(
                     vec![word_list("model-c", false), entry("local-a", true)],
-                    None,
+                    Some(json!([])),
                 )
                 .await?;
                 expect(

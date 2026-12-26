@@ -252,3 +252,48 @@ fn bias_admits_a_local_engine_without_a_limit_only_when_chosen_or_alone() {
     );
     assert_eq!(candidates[0].accuracy.map(|score| score.get()), Some(0.9));
 }
+
+#[test]
+fn bias_local_policy_distinguishes_listed_named_and_last_resort_engines() {
+    use cortexkit_role_routing::select_engine::{Engine, EngineRequirements};
+    use LocalBiasPolicy::{CannotDropTerms, Listed, MayDropTerms};
+
+    let candidate = |model, local, limited, policy| {
+        let mut value = json!({"kind":"transcribe","provider":"example","model":model,
+            "local":local,"formats":["audio/wav"],"latency_class":"batch"});
+        if limited {
+            value["bias_limit"] = json!({"unit":"phrase","max":3});
+        }
+        (serde_json::from_value::<Engine>(value).unwrap(), policy)
+    };
+    let candidates = vec![
+        candidate("listed", true, false, Listed),
+        candidate("named", true, false, MayDropTerms { named: true }),
+        candidate("last-resort", true, false, MayDropTerms { named: false }),
+        candidate("old-module", true, false, CannotDropTerms),
+        candidate("online", false, false, MayDropTerms { named: true }),
+    ];
+    let mut with_words = candidates.clone();
+    with_words.push(candidate("words", false, true, CannotDropTerms));
+    let mut requirements = EngineRequirements::new();
+    requirements.bias = Some(true);
+    for (mut candidates, expected) in [
+        (with_words, &["listed", "named", "words"][..]),
+        (candidates.clone(), &["listed", "named", "last-resort"][..]),
+    ] {
+        retain_for_bias_with_local_policy(&requirements, &mut candidates, |c| &c.0, |c| c.1);
+        assert_eq!(
+            candidates
+                .iter()
+                .map(|(e, _)| e.model.as_str())
+                .collect::<Vec<_>>(),
+            expected
+        );
+    }
+    for bias in [None, Some(false)] {
+        requirements.bias = bias;
+        let mut kept = candidates.clone();
+        retain_for_bias_with_local_policy(&requirements, &mut kept, |c| &c.0, |_| unreachable!());
+        assert_eq!(kept, candidates);
+    }
+}

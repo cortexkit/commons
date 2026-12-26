@@ -1075,10 +1075,20 @@ mod tests {
     #[tokio::test]
     async fn select_media_preferred_defects_fail_only_their_own_check() {
         let own = on_this_computer().map(|spec| (spec.name, spec.name));
-        let faults = own.chain([(
-            "select_media_preferred_below_level",
-            "select_media_preferred_first",
-        )]);
+        let faults = own.chain([
+            (
+                "select_media_preferred_below_level",
+                "select_media_preferred_first",
+            ),
+            (
+                "select_media_local_bias_named_without_preferred",
+                "select_media_local_bias_named",
+            ),
+            (
+                "select_media_local_bias_last_without_preferred",
+                "select_media_local_bias_last",
+            ),
+        ]);
         let mut checked = 0;
         let mut wrong = Vec::new();
         for (fault, expected) in faults {
@@ -1098,7 +1108,7 @@ mod tests {
                 }
             }
         }
-        assert_eq!(checked, 15);
+        assert_eq!(checked, 17);
         assert!(wrong.is_empty(), "{}", wrong.join("\n"));
     }
 
