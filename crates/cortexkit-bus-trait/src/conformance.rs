@@ -280,14 +280,39 @@ pub async fn check_register_watch_prefixes<R: Register>(register: &R) -> Result<
                 if !expected.contains(&key) {
                     continue;
                 }
-                let event = watch.next().await.map_err(describe)?;
-                if event != written {
-                    return Err(format!(
-                        "watch({prefix:?}) delivered {event:?}, expected {written:?}"
-                    ));
-                }
+                expect_event(prefix, watch, &written).await?;
             }
         }
+    }
+
+    // `watch("mod")` hasn't been read since its snapshot, because no write was
+    // to its key. Whatever else reached it comes before the update to that key.
+    let written = WatchEvent::Update(RegisterUpdate::Put(RegisterEntry {
+        key: "mod".into(),
+        value: b"last".to_vec(),
+        revision: register
+            .put("mod", b"last".to_vec())
+            .await
+            .map_err(describe)?,
+    }));
+    for (prefix, _, watch) in &mut watches {
+        if matches!(*prefix, "" | "mod") {
+            expect_event(prefix, watch, &written).await?;
+        }
+    }
+    Ok(())
+}
+
+async fn expect_event(
+    prefix: &str,
+    watch: &mut impl RegisterWatch,
+    expected: &WatchEvent,
+) -> Result<(), String> {
+    let event = watch.next().await.map_err(describe)?;
+    if event != *expected {
+        return Err(format!(
+            "watch({prefix:?}) delivered {event:?}, expected {expected:?}"
+        ));
     }
     Ok(())
 }
@@ -315,6 +340,11 @@ mod tests {
 
     fn byte_prefix(prefix: &str, key: &str) -> bool {
         key.starts_with(prefix)
+    }
+
+    /// Only the watch whose key nobody has written yet gets too much.
+    fn leaks_into_mod(prefix: &str, key: &str) -> bool {
+        prefix == "mod" || documented_rule(prefix, key)
     }
 
     /// A register whose snapshot and updates each select keys by their own rule.
@@ -441,8 +471,8 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn byte_prefix_watches_fail_the_watch_property() {
-        let cases: [(Selects, Selects, &[&str]); 3] = [
+    async fn watches_that_select_other_keys_fail_the_watch_property() {
+        let cases: [(Selects, Selects, &[&str]); 4] = [
             (documented_rule, documented_rule, &[]),
             (
                 byte_prefix,
@@ -452,6 +482,11 @@ mod tests {
             (
                 documented_rule,
                 byte_prefix,
+                &["watch_snapshot_then_updates_with_connection_flag"],
+            ),
+            (
+                documented_rule,
+                leaks_into_mod,
                 &["watch_snapshot_then_updates_with_connection_flag"],
             ),
         ];

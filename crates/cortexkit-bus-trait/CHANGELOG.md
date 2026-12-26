@@ -5,6 +5,8 @@
 - `Register::watch` documents which keys a prefix selects: all for an empty one,
   everything below for a trailing dot, else exactly that key. Backends can check
   this with the new `check_register_watch_prefixes`.
+- `check_register_watch_prefixes` also reads the updates of a watch whose snapshot was empty. A
+  backend that sends such a watch updates to other keys no longer passes.
 
 ## 0.3.1
 
