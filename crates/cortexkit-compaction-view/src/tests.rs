@@ -17,6 +17,8 @@ use crate::render::{
 };
 use crate::rules::{check, invalid_signed_parts, Floor};
 
+mod plain;
+
 fn entry(
     ordinal: u64,
     mid: &str,

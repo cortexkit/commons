@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Checking and planning a view is faster for long chats: a view that leaves out
+  no signed part is not searched for gaps, and the edits it carries over in
+  order are found without searching the previous view. No outcome changes.
+
 ## 0.7.0 (breaking)
 
 - **Behaviour change, `PLAN_VERSION` 5:** under `signed_parts: bound`, an

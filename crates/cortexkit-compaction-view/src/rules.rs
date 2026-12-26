@@ -3,7 +3,8 @@
 //! refuses a view that breaks a rule by name. A view may explicitly authorize
 //! stripping invalidated bound parts that arrived after it was built.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::cell::LazyCell;
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use cortexkit_role_compaction::part::Seal;
 use cortexkit_role_compaction::read::Entry;
@@ -224,8 +225,10 @@ fn invalid_bound_parts(
     if rules.signed_parts == SignedParts::None {
         return Vec::new();
     }
-    let layout = Layout::new(entries, floor);
+    invalid_in(&Layout::new(entries, floor), edits, binding)
+}
 
+fn invalid_in(layout: &Layout<'_>, edits: &[Edit], binding: Binding) -> Vec<(String, String)> {
     // Positions of prefix changes for either kept seal, with the version
     // that introduced each. A signed part drop has its own allowance.
     let mut changes: Vec<(Position, u64)> = Vec::new();
@@ -299,6 +302,11 @@ fn invalid_bound_parts(
         .flatten()
         .collect();
 
+    // Only a signed part left out can open a gap, and most views leave out
+    // none, so most checks need no search for one.
+    let signed_dropped = bound_drops
+        .keys()
+        .any(|&position| *layout.seal(position) == Seal::Signed);
     let bound = layout.bound(binding);
     let mut invalid_parts = Vec::new();
     for (index, &position) in bound.iter().enumerate() {
@@ -318,15 +326,18 @@ fn invalid_bound_parts(
                 Seal::Encrypted => bound_drops
                     .range(..position)
                     .any(|(_, since)| *since > generated),
-                _ => layout.has_signed_gap(
-                    &bound[..index],
-                    &bound_drops,
-                    &dropped_messages,
-                    generated,
-                ),
+                _ => {
+                    signed_dropped
+                        && layout.has_signed_gap(
+                            &bound[..index],
+                            &bound_drops,
+                            &dropped_messages,
+                            generated,
+                        )
+                }
             };
         if invalid {
-            let entry = &entries[position.entry];
+            let entry = &layout.entries[position.entry];
             invalid_parts.push((entry.mid.clone(), entry.parts[position.slot - 1].id.clone()));
         }
     }
@@ -343,13 +354,29 @@ pub(crate) fn edits_for_view<'a>(
     floor: Floor<'_>,
     binding: Binding,
 ) -> Result<std::borrow::Cow<'a, [Edit]>, RuleBreak> {
-    let anchor = view
-        .built_through
-        .as_ref()
-        .and_then(|mid| entries.iter().position(|entry| &entry.mid == mid));
     let mut edits = std::borrow::Cow::Borrowed(view.edits.as_slice());
+    if rules.signed_parts == SignedParts::None {
+        return Ok(edits);
+    }
+    let layout = Layout::new(entries, floor);
+    // The messages up to the anchor, when the view permits stripping after
+    // it. The anchor is a message identity, not an ordinal: a new branch can
+    // reuse an old ordinal without having been seen by the view.
+    let seen: LazyCell<Option<HashSet<&str>>, _> = LazyCell::new(|| {
+        let anchor = view
+            .built_through
+            .as_ref()
+            .filter(|_| view.new_signed.as_deref() == Some("strip"))
+            .and_then(|mid| entries.iter().position(|entry| &entry.mid == mid))?;
+        Some(
+            entries[..=anchor]
+                .iter()
+                .map(|entry| entry.mid.as_str())
+                .collect(),
+        )
+    });
     loop {
-        let invalid = invalid_bound_parts(entries, &edits, rules, floor, binding);
+        let invalid = invalid_in(&layout, &edits, binding);
         if invalid.is_empty() {
             return Ok(edits);
         }
@@ -358,12 +385,9 @@ pub(crate) fn edits_for_view<'a>(
                 mid: mid.clone(),
                 part: part.clone(),
             };
-            // The anchor is a message identity, not an ordinal: a new branch
-            // can reuse an old ordinal without having been seen by the view.
-            if view.new_signed.as_deref() != Some("strip")
-                || !anchor.is_some_and(|anchor| {
-                    entries.iter().position(|entry| entry.mid == mid).unwrap() > anchor
-                })
+            if (*seen)
+                .as_ref()
+                .is_none_or(|seen| seen.contains(mid.as_str()))
             {
                 return Err(refusal());
             }
@@ -399,6 +423,12 @@ struct Position {
 
 impl Position {
     const BEFORE_ALL: Position = Position { entry: 0, slot: 0 };
+}
+
+#[cfg(test)]
+thread_local! {
+    /// How many earlier bound parts the gap searches on this thread looked at.
+    pub(crate) static GAP_VISITS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 struct Layout<'a> {
@@ -487,6 +517,8 @@ impl<'a> Layout<'a> {
     ) -> bool {
         let mut seen_kept = false;
         for earlier in before {
+            #[cfg(test)]
+            GAP_VISITS.with(|visits| visits.set(visits.get() + 1));
             if *self.seal(*earlier) != Seal::Signed {
                 continue;
             }
