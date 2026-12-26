@@ -110,6 +110,16 @@ bias packs and realtime calls. Bounds in characters count Unicode scalar values.
   for repeated `(kind, provider, model)`; `fact_too_long`; `bias_limit_invalid`;
   `aspect_ratios_invalid` for a malformed ratio fact; `formats_empty`;
   `local_realtime_engine`; `describe_too_large`.
+- [pinned] `media.describe.preferred`: (added in 0.3.4) optional, in describe and
+  in the declaration, beside `engines`: `preferred: [{kind, provider, model}]`,
+  best first. Each entry names an engine of the same list with `local: true`, once.
+  It says that this engine should take a job of its kind before an online one: the
+  person hasn't chosen otherwise, its model is installed, and it is fast enough on
+  this computer. The provider takes an entry out as soon as one of these ends, and
+  puts it back when they hold again, as with `engines`. An empty list and an absent
+  one mean the same. The routing contract says what a router does with it
+  (`select_media.preferred`). It is never a member of an engine: a router refuses
+  the whole slot for a member of an engine that it doesn't know.
 - [pinned] `media.describe.declaration`: The manifest slot
   `role_declarations["media-provider/v1"]` is an object whose `engines` member
   is required and lists the engines. A provider may also carry describe's other
@@ -283,6 +293,10 @@ bias packs and realtime calls. Bounds in characters count Unicode scalar values.
 
 ## Bias
 
+- [pinned] `media.bias.local`: (added in 0.3.4) a job for an engine with
+  `local: true` and no `bias_limit` may carry `bias`. The provider drops every
+  term and the prompt, runs the job, and reports that in `bias_applied` as for any
+  other drop. For every other engine without `bias_limit`, `bias` is refused.
 - [pinned] `media.bias.trim`: Bias is `{terms: [{text, weight}], prompt?}`,
   ranked by array order, weight 0–1 a hint. Keep the longest leading run whose
   total cost fits the limit; an over-limit first term drops all terms. Then keep
