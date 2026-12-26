@@ -1,5 +1,7 @@
 use async_trait::async_trait;
 
+use crate::{BusError, Register, RegisterEntry, RegisterUpdate, RegisterWatch, WatchEvent};
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BackendKind {
     InMemory,
@@ -210,9 +212,263 @@ pub async fn run_conformance<B: ConformanceBackend>(
     })
 }
 
+/// Checks which keys [`Register::watch`] selects for an empty prefix, a trailing
+/// dot and a bare name, in its snapshot and in its updates. A backend runs this
+/// when it is probed for how its watches deliver a snapshot and then updates,
+/// the property `watch_snapshot_then_updates_with_connection_flag`.
+///
+/// `register` must be empty and have no other writer. The check waits for every
+/// update that it expects, so a backend whose watches can block needs a timeout
+/// around it.
+pub async fn check_register_watch_prefixes<R: Register>(register: &R) -> Result<(), String> {
+    const KEYS: [&str; 3] = ["module", "module.a", "modules.a"];
+    const WATCHES: [(&str, &[&str]); 4] = [
+        ("", &KEYS),
+        ("module", &["module"]),
+        ("module.", &["module.a"]),
+        ("mod", &[]),
+    ];
+
+    for key in KEYS {
+        register
+            .put(key, b"first".to_vec())
+            .await
+            .map_err(describe)?;
+    }
+    let mut watches = Vec::new();
+    for (prefix, expected) in WATCHES {
+        let mut watch = register.watch(prefix).await.map_err(describe)?;
+        let entries = match watch.next().await.map_err(describe)? {
+            WatchEvent::Snapshot { entries, .. } => entries,
+            WatchEvent::Update(update) => {
+                return Err(format!(
+                    "watch({prefix:?}) started with {update:?} instead of a snapshot"
+                ));
+            }
+        };
+        let mut keys = entries
+            .iter()
+            .map(|entry| entry.key.as_str())
+            .collect::<Vec<_>>();
+        keys.sort_unstable();
+        if keys != expected {
+            return Err(format!(
+                "the snapshot of watch({prefix:?}) had the keys {keys:?}, expected {expected:?}"
+            ));
+        }
+        watches.push((prefix, expected, watch));
+    }
+
+    // Each update is read before the next write, because a register that keeps
+    // one revision of a key may skip an overwritten one. An update to a key
+    // outside the prefix shows up when the next expected one is read, so every
+    // round but the last is followed by another.
+    for delete in [false, true, false] {
+        for key in KEYS {
+            let written = if delete {
+                RegisterUpdate::Delete(register.delete(key).await.map_err(describe)?)
+            } else {
+                let value = b"second".to_vec();
+                RegisterUpdate::Put(RegisterEntry {
+                    key: key.into(),
+                    value: value.clone(),
+                    revision: register.put(key, value).await.map_err(describe)?,
+                })
+            };
+            let written = WatchEvent::Update(written);
+            for (prefix, expected, watch) in &mut watches {
+                if !expected.contains(&key) {
+                    continue;
+                }
+                let event = watch.next().await.map_err(describe)?;
+                if event != written {
+                    return Err(format!(
+                        "watch({prefix:?}) delivered {event:?}, expected {written:?}"
+                    ));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+fn describe(error: BusError) -> String {
+    format!("{error:?}")
+}
+
 #[cfg(test)]
 mod tests {
+    use std::sync::{Arc, Mutex};
+
     use super::*;
+    use crate::{BusResult, RegisterValue, Revision, Tombstone};
+
+    type Selects = fn(&str, &str) -> bool;
+
+    fn documented_rule(prefix: &str, key: &str) -> bool {
+        match prefix {
+            "" => true,
+            "module." => key == "module.a",
+            _ => key == prefix,
+        }
+    }
+
+    fn byte_prefix(prefix: &str, key: &str) -> bool {
+        key.starts_with(prefix)
+    }
+
+    /// A register whose snapshot and updates each select keys by their own rule.
+    #[derive(Clone)]
+    struct LogRegister {
+        log: Arc<Mutex<Vec<RegisterUpdate>>>,
+        snapshot_selects: Selects,
+        update_selects: Selects,
+    }
+
+    impl LogRegister {
+        fn new(snapshot_selects: Selects, update_selects: Selects) -> Self {
+            Self {
+                log: Arc::default(),
+                snapshot_selects,
+                update_selects,
+            }
+        }
+    }
+
+    struct LogWatch {
+        register: LogRegister,
+        prefix: String,
+        position: usize,
+        snapshot: Option<WatchEvent>,
+    }
+
+    #[async_trait]
+    impl RegisterWatch for LogWatch {
+        async fn next(&mut self) -> BusResult<WatchEvent> {
+            if let Some(snapshot) = self.snapshot.take() {
+                return Ok(snapshot);
+            }
+            let log = self.register.log.lock().unwrap();
+            while let Some(update) = log.get(self.position) {
+                self.position += 1;
+                let key = match update {
+                    RegisterUpdate::Put(entry) => &entry.key,
+                    RegisterUpdate::Delete(tombstone) => &tombstone.key,
+                };
+                if (self.register.update_selects)(&self.prefix, key) {
+                    return Ok(WatchEvent::Update(update.clone()));
+                }
+            }
+            Err(BusError::unavailable("no update"))
+        }
+
+        fn has_snapshot(&self) -> bool {
+            self.snapshot.is_none()
+        }
+    }
+
+    #[async_trait]
+    impl Register for LogRegister {
+        type Watch = LogWatch;
+
+        async fn put(&self, key: &str, value: Vec<u8>) -> BusResult<Revision> {
+            let mut log = self.log.lock().unwrap();
+            let revision = Revision(log.len() as u64 + 1);
+            log.push(RegisterUpdate::Put(RegisterEntry {
+                key: key.into(),
+                value,
+                revision,
+            }));
+            Ok(revision)
+        }
+
+        async fn get(&self, key: &str) -> BusResult<RegisterValue> {
+            Err(BusError::absent(key))
+        }
+
+        async fn delete(&self, key: &str) -> BusResult<Tombstone> {
+            let mut log = self.log.lock().unwrap();
+            let tombstone = Tombstone {
+                key: key.into(),
+                revision: Revision(log.len() as u64 + 1),
+            };
+            log.push(RegisterUpdate::Delete(tombstone.clone()));
+            Ok(tombstone)
+        }
+
+        /// The check opens its watches after one put of each key, so the log
+        /// itself is the current state then.
+        async fn watch(&self, prefix: &str) -> BusResult<LogWatch> {
+            let log = self.log.lock().unwrap();
+            let entries = log
+                .iter()
+                .filter_map(|update| match update {
+                    RegisterUpdate::Put(entry) => Some(entry.clone()),
+                    RegisterUpdate::Delete(_) => None,
+                })
+                .filter(|entry| (self.snapshot_selects)(prefix, &entry.key))
+                .collect();
+            let position = log.len();
+            Ok(LogWatch {
+                register: self.clone(),
+                prefix: prefix.into(),
+                position,
+                snapshot: Some(WatchEvent::Snapshot {
+                    entries,
+                    revision: Revision(position as u64),
+                }),
+            })
+        }
+    }
+
+    struct WatchPrefixes(LogRegister);
+
+    #[async_trait]
+    impl ConformanceBackend for WatchPrefixes {
+        fn backend_kind(&self) -> BackendKind {
+            BackendKind::Nats
+        }
+
+        async fn probe(&self, property: PropertySpec) -> PropertyOutcome {
+            if property.name != "watch_snapshot_then_updates_with_connection_flag" {
+                return PropertyOutcome::Passed;
+            }
+            match check_register_watch_prefixes(&self.0).await {
+                Ok(()) => PropertyOutcome::Passed,
+                Err(reason) => PropertyOutcome::Failed { reason },
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn byte_prefix_watches_fail_the_watch_property() {
+        let cases: [(Selects, Selects, &[&str]); 3] = [
+            (documented_rule, documented_rule, &[]),
+            (
+                byte_prefix,
+                documented_rule,
+                &["watch_snapshot_then_updates_with_connection_flag"],
+            ),
+            (
+                documented_rule,
+                byte_prefix,
+                &["watch_snapshot_then_updates_with_connection_flag"],
+            ),
+        ];
+        for (snapshot_selects, update_selects, expected) in cases {
+            let backend = WatchPrefixes(LogRegister::new(snapshot_selects, update_selects));
+            let report = run_conformance(&backend, PropertySet::Parity)
+                .await
+                .expect("parity run should be valid");
+            let failed = report
+                .outcomes
+                .iter()
+                .filter(|(_, outcome)| *outcome != PropertyOutcome::Passed)
+                .map(|(property, _)| property.name)
+                .collect::<Vec<_>>();
+            assert_eq!(failed, expected, "{:?}", report.outcomes);
+        }
+    }
 
     struct WeakenedNats;
 

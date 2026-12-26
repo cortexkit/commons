@@ -55,5 +55,21 @@ pub trait Register: Send + Sync {
     async fn put(&self, key: &str, value: Vec<u8>) -> BusResult<Revision>;
     async fn get(&self, key: &str) -> BusResult<RegisterValue>;
     async fn delete(&self, key: &str) -> BusResult<Tombstone>;
+
+    /// Watches the keys that `prefix` selects: a snapshot of their current
+    /// values first, then every later update to them.
+    ///
+    /// - An empty prefix selects every key.
+    /// - A prefix that ends with a dot selects every key below it: `module.`
+    ///   selects `module.a` and `module.a.b`, but not `module`.
+    /// - Any other prefix is one whole key: `module` selects neither
+    ///   `module.a` nor `modules`.
+    ///
+    /// `*` and `>` have no meaning that every backend shares.
+    ///
+    /// A key that is missing from the snapshot was absent when it was taken. A
+    /// backend that can't read the whole snapshot, for example because its
+    /// connection ends, fails with [`BusError::Unavailable`](crate::BusError)
+    /// instead of delivering a part of it.
     async fn watch(&self, prefix: &str) -> BusResult<Self::Watch>;
 }

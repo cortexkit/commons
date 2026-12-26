@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- `watch` selects keys like the NATS backend: a prefix without a trailing dot is
+  one whole key, so `module` no longer matches `module.a` or `modules.a`. Use
+  `module.` to watch everything below it.
+
 ## 0.4.1
 
 - Accepts cortexkit-bus-naming 0.5.

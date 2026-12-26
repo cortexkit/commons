@@ -14,9 +14,9 @@ mod work_queue;
 
 pub use census::CensusWatchGuard;
 pub use conformance::{
-    classify_properties, run_conformance, BackendKind, ConformanceBackend, ConformanceReport,
-    PropertyApplicability, PropertyClassification, PropertyOutcome, PropertySet, PropertySpec,
-    SuiteBug, CONFORMANCE_PROPERTIES,
+    check_register_watch_prefixes, classify_properties, run_conformance, BackendKind,
+    ConformanceBackend, ConformanceReport, PropertyApplicability, PropertyClassification,
+    PropertyOutcome, PropertySet, PropertySpec, SuiteBug, CONFORMANCE_PROPERTIES,
 };
 pub use error::{
     attribute_sentinel_failure, map_connection_failure, map_credential_sign_failure,

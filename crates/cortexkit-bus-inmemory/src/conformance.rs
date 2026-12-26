@@ -3,10 +3,10 @@ use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
 use cortexkit_bus_trait::{
-    map_connection_failure, map_credential_sign_failure, terminally_dispose, BackendKind, BusError,
-    ClaimOutcome, ConformanceBackend, ConnectionFailure, ContentDigest, CredentialSignFailure,
-    DurableOwner, Headers, PropertyOutcome, PropertySpec, Register, RegisterUpdate, RegisterWatch,
-    Stream, StreamCursor, WatchEvent, WorkQueue,
+    check_register_watch_prefixes, map_connection_failure, map_credential_sign_failure,
+    terminally_dispose, BackendKind, BusError, ClaimOutcome, ConformanceBackend, ConnectionFailure,
+    ContentDigest, CredentialSignFailure, DurableOwner, Headers, PropertyOutcome, PropertySpec,
+    Register, RegisterUpdate, RegisterWatch, Stream, StreamCursor, WatchEvent, WorkQueue,
 };
 
 use crate::{BackendEvent, InMemoryBus, InMemoryConfig, WorkQueueConfig};
@@ -295,7 +295,8 @@ async fn register_watch() -> Result<(), String> {
             WatchEvent::Update(RegisterUpdate::Put(_))
         ),
         "watch did not distinguish an update",
-    )
+    )?;
+    check_register_watch_prefixes(&InMemoryBus::new(InMemoryConfig::default())).await
 }
 
 async fn work_redelivery() -> Result<(), String> {

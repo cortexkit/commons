@@ -256,6 +256,15 @@ pub(crate) struct Watcher {
     pub sender: mpsc::UnboundedSender<RegisterUpdate>,
 }
 
+/// Whether a watch on `prefix` includes `key`; see `Register::watch`.
+pub(crate) fn watch_selects(prefix: &str, key: &str) -> bool {
+    if prefix.is_empty() || prefix.ends_with('.') {
+        key.starts_with(prefix)
+    } else {
+        key == prefix
+    }
+}
+
 pub(crate) struct QueueEntry {
     pub token: DeliveryToken,
     pub message: Message,
@@ -276,7 +285,7 @@ impl State {
             RegisterUpdate::Delete(tombstone) => &tombstone.key,
         };
         self.watchers.retain(|watcher| {
-            !key.starts_with(&watcher.prefix) || watcher.sender.send(update.clone()).is_ok()
+            !watch_selects(&watcher.prefix, key) || watcher.sender.send(update.clone()).is_ok()
         });
     }
 }
