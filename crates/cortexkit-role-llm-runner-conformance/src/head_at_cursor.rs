@@ -14,6 +14,7 @@ use crate::{
     drive::{call, checked_head, decode, expect_ok, wait_run_end, wait_send_run},
     rich_ui_stamp::{conflicting_stamp, fixture_stamp},
     session_change::{baseline, refresh},
+    subject::NO_MODEL_HOLD,
     LlmRunnerSubject, RunnerRoute, Script, ScriptedPart, ScriptedTurn,
 };
 
@@ -168,7 +169,7 @@ pub(crate) async fn run<S: LlmRunnerSubject<Route: RunnerRoute>>(
             }
             let before = baseline(&session.route).await?;
             if let Some(reason) = no_immediate_apply(&before) {
-                unavailable = Some(reason.into());
+                unavailable = Some(Ending::Inapplicable(reason.into()));
                 return Ok(None);
             }
             let generation = refresh_while_held(&session.route, &plan, &before).await?;
@@ -184,7 +185,15 @@ pub(crate) async fn run<S: LlmRunnerSubject<Route: RunnerRoute>>(
                 .err(),
             );
             if let Err(error) = case.subject.hold_next_model_step(&session.name).await {
-                unavailable = Some(format!("the adapter cannot hold a model step: {error}"));
+                if error.message != NO_MODEL_HOLD {
+                    return Err(format!("the adapter failed to hold a model step: {error}"));
+                }
+                // The runner accepted a change inside a run, so the case applies to it. Only the
+                // adapter is missing something, and the verdict has to say so.
+                unavailable = Some(Ending::Skipped {
+                    missing: vec![],
+                    reason: format!("adapter supplies no hold_next_model_step: {error}"),
+                });
                 return Ok(None);
             }
             Ok::<_, String>(Some(generation))
@@ -208,7 +217,7 @@ pub(crate) async fn run<S: LlmRunnerSubject<Route: RunnerRoute>>(
                         .await.err(),
                 );
             } else {
-                unavailable = Some(format!("no mid-run {label} at the held-tool boundary; the adapter did not establish a riding point"));
+                unavailable = Some(Ending::Inapplicable(format!("no mid-run {label} at the held-tool boundary; the adapter did not establish a riding point")));
             }
             Ok::<_, String>(())
         }.await;
@@ -220,10 +229,7 @@ pub(crate) async fn run<S: LlmRunnerSubject<Route: RunnerRoute>>(
     if !mismatches.is_empty() {
         return Err(mismatches.join("; "));
     }
-    Ok(match unavailable {
-        Some(reason) => Ending::Inapplicable(reason),
-        None => Ending::Passed,
-    })
+    Ok(unavailable.unwrap_or(Ending::Passed))
 }
 
 async fn check_head<R: RunnerRoute>(

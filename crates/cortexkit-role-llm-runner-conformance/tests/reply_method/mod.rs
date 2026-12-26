@@ -64,6 +64,52 @@ async fn mid_run_case_is_inapplicable_when_no_apply_occurs() {
     }
 }
 
+const HEAD_CASES: [&str; 2] = ["reply_method_head_at_cursor", RICH_UI_HEAD];
+
+/// A runner that both head cases apply to, with an adapter that answers `hold_error` when
+/// they ask it to hold a model step.
+fn head_subject(hold_error: &'static str) -> FakeSubject {
+    let mut subject = subject(true, None);
+    subject.rich_ui_stamp_group = true;
+    subject.head_hold_error = Some(hold_error);
+    // Without a real kill, every whole run fails, whatever else it finds.
+    subject.claim_process_kill = true;
+    subject
+}
+
+#[tokio::test]
+async fn head_cases_without_a_model_hold_are_skipped_and_named_in_the_verdict() {
+    let report = exercise(&head_subject(NO_MODEL_HOLD)).await;
+    for name in HEAD_CASES {
+        assert!(
+            matches!(report.outcome(name), Some(CaseOutcome::SkippedWithReason { missing, reason })
+                if missing.is_empty() && reason.contains("hold_next_model_step")),
+            "{name}: {:?}",
+            report.outcome(name)
+        );
+        assert!(
+            matches!(&report.verdict, SuiteVerdict::ConformingForDeclaredCapabilities { skipped, .. }
+                if skipped.contains(&Capability::CaseFixture(name))),
+            "{name}: {:?}",
+            report.verdict
+        );
+    }
+}
+
+/// An adapter that has the hold but can't make it work is broken, not incomplete.
+#[tokio::test]
+async fn head_cases_fail_when_the_model_hold_fails() {
+    let report = exercise(&head_subject("the scripted model is gone")).await;
+    for name in HEAD_CASES {
+        let reason = failed(&report, name);
+        assert!(
+            reason.contains("failed to hold a model step: the scripted model is gone"),
+            "{name}: {reason}"
+        );
+    }
+    assert_none_failed_but(&report, &HEAD_CASES);
+}
+
 #[tokio::test]
 async fn reply_method_head_rejects_newest_step_stamp_after_apply_and_clear() {
     let name = "reply_method_head_at_cursor";

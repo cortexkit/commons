@@ -941,7 +941,7 @@ use cortexkit_role_llm_runner::points;
 use cortexkit_role_llm_runner::send::{delivered_as, Delivered};
 use cortexkit_role_llm_runner_conformance::{
     harness::KillMechanism, progress, run_suite, run_suite_with, Capability, CaseOutcome, CaseSpec,
-    SetupError, SuiteOptions, SuiteProgress, SuiteReport, SuiteVerdict, CASES,
+    SetupError, SuiteOptions, SuiteProgress, SuiteReport, SuiteVerdict, CASES, NO_MODEL_HOLD,
 };
 use fake::{CallStepDefect, Defects, DirectiveDefect, FakeSubject, LineageDefect, RetentionDefect};
 use std::{

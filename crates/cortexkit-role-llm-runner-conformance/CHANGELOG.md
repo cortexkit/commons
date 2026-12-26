@@ -10,6 +10,14 @@
   `Capability::CaseFixture("rich_ui_stamp_head_at_cursor")` in `skipped`; the report prints
   `fixture_for:rich_ui_stamp_head_at_cursor`. If the sessions can't do that, the case is not
   applicable.
+- The same goes for an adapter that doesn't implement `hold_next_model_step`, in the cases
+  `rich_ui_stamp_head_at_cursor` and `reply_method_head_at_cursor`. If your runner's sessions apply
+  a refresh inside a run, these cases were not applicable (`N/A`), and the verdict could be
+  `Passed`. Now they are skipped (`SKIP`), and the verdict is `ConformingForDeclaredCapabilities`
+  with `fixture_for:` and the case's name in its `not run` list. If you implement
+  `hold_next_model_step` and it returns an error, the cases now fail with that error. If you
+  implement it for only some of your runners, answer an error with the new `NO_MODEL_HOLD` as its
+  message for the others.
 - The four `host_start_*` cases are not applicable (`N/A`, before: `SKIP`) for a runner that
   doesn't list `harness.host_start`. That doesn't change the verdict.
 
