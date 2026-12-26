@@ -1220,6 +1220,10 @@ mod sqlite_backend {
     ///   at once. Call `Connection::busy_timeout` afterwards to choose a different
     ///   timeout (and to match a store opened with a non-default one).
     /// - `foreign_keys` to `ON`, matching the store's writer.
+    /// - `secure_delete` to `FAST`, matching the store's writer: deleted content is
+    ///   overwritten with zeros on every page that the deletion writes anyway. A
+    ///   page that becomes free as a whole keeps its old bytes until it is reused
+    ///   or given back to the file system.
     /// - On Apple platforms only, `fullfsync` and `checkpoint_fullfsync` to `ON`
     ///   ([`DriveCacheFlush::Full`]): plain fsync does not flush the drive's write
     ///   cache there, so without these flags a power cut during a checkpoint can
@@ -1246,6 +1250,11 @@ mod sqlite_backend {
             apply_drive_cache_flush(conn, DriveCacheFlush::default()).map_err(map_sqlite_error)?;
         }
         conn.pragma_update(None, "foreign_keys", "ON")
+            .map_err(map_sqlite_error)?;
+        // SQLite otherwise only marks deleted bytes as free, so what a person deleted
+        // could still be read in the file and in every copy of it. FAST clears them
+        // wherever the page is written anyway, and so costs no extra writes.
+        conn.pragma_update(None, "secure_delete", "FAST")
             .map_err(map_sqlite_error)?;
         Ok(())
     }
