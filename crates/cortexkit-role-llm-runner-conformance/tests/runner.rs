@@ -186,14 +186,9 @@ fn frozen_plan_subject(defect: Option<&'static str>) -> FakeSubject {
 }
 
 #[tokio::test]
-async fn frozen_plan_senders_send_faithful_runner_passes() {
+async fn frozen_plan_senders_faithful_runner_passes() {
     let report = run(&frozen_plan_subject(None)).await;
     assert_feature_passed(&report, "frozen_plan_senders_send_refused");
-}
-
-#[tokio::test]
-async fn frozen_plan_senders_refresh_faithful_runner_passes() {
-    let report = run(&frozen_plan_subject(None)).await;
     assert_feature_passed(&report, "frozen_plan_senders_refresh_refused");
 }
 
@@ -992,10 +987,20 @@ async fn run(subject: &FakeSubject) -> FakeReport {
     FakeReport::new(subject, run_suite(subject, dir.path()).await.unwrap())
 }
 
+/// Run `case` alone. The verdict of such a run is always a failure, so look at the outcome.
+async fn run_only(subject: &FakeSubject, case: &'static str) -> SuiteReport {
+    let dir = tempfile::tempdir().unwrap();
+    let options = SuiteOptions::new().only(move |name| name == case);
+    let report = run_suite_with(subject, dir.path(), options).await.unwrap();
+    let ran: Vec<&str> = report.cases.iter().map(|case| case.case).collect();
+    assert_eq!(ran, [case]);
+    report
+}
+
 #[tokio::test]
 async fn tool_routes_call_step_reports_wrong_metadata() {
     let name = "tool_routes_call_step";
-    let no_fixture = run(&FakeSubject::new(Defects::default())).await;
+    let no_fixture = run_only(&FakeSubject::new(Defects::default()), name).await;
     assert!(
         matches!(no_fixture.outcome(name), Some(CaseOutcome::Inapplicable { reason })
         if reason.contains("tool_routes_fixture"))
@@ -1007,7 +1012,7 @@ async fn tool_routes_call_step_reports_wrong_metadata() {
             ..Defects::default()
         });
         subject.capabilities.insert(Capability::ToolRoutesFixture);
-        run(&subject).await
+        run_only(&subject, name).await
     };
     let faithful = run_routed(None).await;
     assert_eq!(

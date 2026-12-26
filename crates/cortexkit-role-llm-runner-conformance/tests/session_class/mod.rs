@@ -25,10 +25,12 @@ async fn exercise(subject: &FakeSubject) -> SuiteReport {
     run_suite_with(subject, dir.path(), options).await.unwrap()
 }
 
+/// One run checks the cases of `session_class` and of `plan_view`: both would use the same
+/// fake, without any defect.
 #[tokio::test]
-async fn session_class_control_passes() {
+async fn session_class_and_plan_view_control_passes() {
     let report = exercise(&subject(None)).await;
-    for name in CASE_NAMES {
+    for name in CASE_NAMES.iter().chain(plan_view::CASE_NAMES) {
         assert_eq!(
             report.outcome(name),
             Some(&CaseOutcome::Passed),
