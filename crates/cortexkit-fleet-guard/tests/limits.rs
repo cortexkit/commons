@@ -322,10 +322,17 @@ fn a_thousand_records_do_not_cost_the_square_of_their_number() {
             .unwrap()
             .max(Duration::from_micros(1))
     };
-    let few = time(&mixed(1_000));
-    let many = time(&mixed(8_000));
+    let (small, large) = (mixed(1_000), mixed(8_000));
+    let mut seen = Vec::new();
     // Eight times the records take about eight times as long; the square would be 64 times.
-    assert!(many < few * 28, "1,000: {few:?}, 8,000: {many:?}");
+    // A machine that is busy during one of the two measurements can spoil a comparison, but
+    // no luck brings the square below 28 times.
+    let linear = (0..5).any(|_| {
+        let (few, many) = (time(&small), time(&large));
+        seen.push((few, many));
+        many < few * 28
+    });
+    assert!(linear, "times for 1,000 and 8,000 records: {seen:?}");
 }
 
 #[test]
