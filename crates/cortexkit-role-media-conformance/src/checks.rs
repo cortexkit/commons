@@ -15,6 +15,7 @@ mod live_calls;
 mod openai_live;
 mod privacy;
 mod stream_realtime;
+mod vendor_jobs;
 mod visual_jobs;
 mod wire;
 pub use stream_realtime::CASES as STREAM_REALTIME_CASES;
@@ -78,6 +79,7 @@ pub const CASES: &[&str] = &[
     "restart_keeps_terminal_jobs",
     "cancel_then_restart_records_cancelled",
     "running_restart_records_failure",
+    vendor_jobs::RESTART,
     "chunked_result_checksum",
     "upload_resumes_at_received",
     "upload_gone_after_restart",
@@ -179,6 +181,14 @@ pub async fn run_case<S: MediaSubject>(subject: &S, name: &str) -> Outcome {
     if name == "running_restart_records_failure" && !subject.capabilities().jobs_survive_restart {
         return Outcome::NotApplicable("jobs_survive_restart is false".into());
     }
+    let vendor_job_kind = if name == vendor_jobs::RESTART {
+        let Some(kind) = subject.capabilities().vendor_job_kind else {
+            return Outcome::NotApplicable("vendor_job_kind is not set".into());
+        };
+        Some(kind)
+    } else {
+        None
+    };
     let gemini_model = if name.starts_with("gemini_live_") {
         let Some(model) = subject.capabilities().gemini_live_model else {
             return Outcome::NotApplicable("gemini_live_model is not set".into());
@@ -272,6 +282,8 @@ pub async fn run_case<S: MediaSubject>(subject: &S, name: &str) -> Outcome {
                 return Ok(Some(reason));
             }
             Ok(())
+        } else if let Some(kind) = &vendor_job_kind {
+            vendor_jobs::run(subject, &routing, &vendor, kind).await
         } else if let Some(model) = &gemini_model {
             gemini_live::run(subject, &routing, &vendor, model, name).await
         } else if let Some(model) = &openai_live_model {
@@ -543,6 +555,7 @@ fn local_inapplicable_reason(name: &str) -> Option<&'static str> {
         privacy::JOB | privacy::ACCEPTED_JOB => {
             Some("the person's media rule never refuses a local job")
         }
+        vendor_jobs::RESTART => Some("a local job has no vendor that could go on with it"),
         "renewal_lapse_ends_work" => Some("local jobs have no routing admission lease to lapse"),
         "usage_absent_is_not_zero"
         | "usage_no_rounding"

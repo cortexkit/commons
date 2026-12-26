@@ -31,6 +31,12 @@ pub struct Capabilities {
     /// Also script billing for this companion model on `openai_live` calls.
     /// Without it, the vendor fixture bills only the routed model, in seconds.
     pub openai_live_companion_model: Option<String>,
+    /// The provider's vendor takes work of this job kind as an asynchronous job of its
+    /// own. Run the case about such a job and a restart against the engine of this kind.
+    /// Setting it requires playing `ScriptStep::VendorJob` through
+    /// `RecordingVendor::start_job`, `RecordingVendor::job_output` and
+    /// `RecordingVendor::cancel_job`. Without it that case is not applicable.
+    pub vendor_job_kind: Option<Kind>,
 }
 
 impl Capabilities {
@@ -63,6 +69,10 @@ impl Capabilities {
     }
     pub fn with_openai_live_companion_model(mut self, model: impl Into<String>) -> Self {
         self.openai_live_companion_model = Some(model.into());
+        self
+    }
+    pub fn with_vendor_job_kind(mut self, kind: Kind) -> Self {
+        self.vendor_job_kind = Some(kind);
         self
     }
 }
@@ -160,6 +170,12 @@ pub enum ScriptStep {
     Final(Value),
     Progress(f64),
     Pause,
+    /// The vendor takes the attempt as an asynchronous job of its own. The adapter's
+    /// vendor calls `RecordingVendor::start_job` for the provider's request and answers it
+    /// with the returned id, and answers every later question about that id from
+    /// `RecordingVendor::job_output`. The attempt ends when the kit finishes the job. Only
+    /// scripted with `Capabilities::vendor_job_kind`.
+    VendorJob,
 }
 
 #[derive(Clone, Debug, Default)]

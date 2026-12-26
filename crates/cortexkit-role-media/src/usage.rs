@@ -107,6 +107,9 @@ pub struct UsageRecord {
         skip_serializing_if = "std::ops::Not::not",
         deserialize_with = "deserialize_incomplete"
     )]
+    /// The vendor may have billed more than the measurements say: an ended call without
+    /// its closing totals, or a failed or cancelled job attempt that was sent and whose
+    /// amount the provider can't learn.
     pub incomplete: bool,
     pub selectors: BTreeMap<String, String>,
     pub measurements: Vec<Measurement>,
@@ -225,7 +228,12 @@ pub fn check_usage_record(record: &UsageRecord) -> CheckResult {
     if (record.status == UsageStatus::Failed) != record.failure.is_some() {
         return Err(CheckError::new("invalid_usage_record").with_field("failure"));
     }
-    if record.incomplete && (record.call_id.is_none() || record.status != UsageStatus::Ended) {
+    let ended_call = record.call_id.is_some() && record.status == UsageStatus::Ended;
+    // Local work is never billed, so nothing about it can be missing.
+    let unfinished_job = record.job_id.is_some()
+        && matches!(record.status, UsageStatus::Failed | UsageStatus::Cancelled)
+        && record.charge_basis != ChargeBasis::Local;
+    if record.incomplete && !ended_call && !unfinished_job {
         return Err(CheckError::new("invalid_usage_record").with_field("incomplete"));
     }
     if record.charge_basis == ChargeBasis::Local

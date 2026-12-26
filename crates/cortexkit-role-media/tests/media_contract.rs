@@ -976,6 +976,25 @@ fn media_contract_usage_refuses_r_done() {
 }
 
 #[test]
+fn media_contract_usage_incomplete_only_where_a_bill_may_be_unknown() {
+    let unfinished: Vec<_> = vector("usage.json")["records"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|record| record["incomplete"] == true)
+        .map(|record| record["status"].clone())
+        .collect();
+    assert_eq!(unfinished, ["failed", "cancelled"]);
+    for id in [
+        "r-incomplete-done",
+        "r-incomplete-stream",
+        "r-incomplete-local",
+    ] {
+        refused_usage_sample(id);
+    }
+}
+
+#[test]
 fn media_contract_usage_refuses_r_ended() {
     refused_usage_sample("r-ended");
 }

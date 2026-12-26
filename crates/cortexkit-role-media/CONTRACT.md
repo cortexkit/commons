@@ -245,7 +245,7 @@ bias packs and realtime calls. Bounds in characters count Unicode scalar values.
   start a newly admitted next attempt or fail module_restarted. Otherwise all
   queued/running jobs fail module_restarted and release; callers use new ids.
   The one exception is an attempt that goes on under `media.jobs.resume`.
-- [pinned] `media.jobs.resume` (added in 0.3.4): may, not must. Once a vendor has
+- [pinned] `media.jobs.resume`: may, not must (added in 0.3.4). Once a vendor has
   accepted a remote attempt as an asynchronous job of its own and the provider
   has durably saved that job's reference, the provider may go on with the same
   attempt after a restart and after its admission has lapsed, whatever

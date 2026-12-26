@@ -39,6 +39,8 @@ struct Job {
     script: Script,
     steps: VecDeque<ScriptStep>,
     last_routing_code: Option<String>,
+    /// The provider's saved reference to the vendor's asynchronous job.
+    vendor_job: Option<String>,
 }
 struct Upload {
     mime: String,
@@ -77,8 +79,22 @@ struct State {
     /// remote engines.
     local_only: BTreeSet<Kind>,
     no_media_rule: bool,
+    after_restart: AfterRestart,
+}
+/// What the fixture does after a restart with an attempt that runs at the vendor.
+#[derive(Clone, Copy, Default, PartialEq)]
+pub(super) enum AfterRestart {
+    #[default]
+    GiveUp,
+    NextAttempt,
+    GoOn,
 }
 impl Fake {
+    pub(super) fn with_vendor_jobs(mut self, after: AfterRestart) -> Self {
+        self.capabilities = self.capabilities.with_vendor_job_kind(Kind::Video);
+        self.state.get_mut().unwrap().after_restart = after;
+        self
+    }
     pub(super) fn without_usage_feed(mut self) -> Self {
         self.state.get_mut().unwrap().no_usage_feed = true;
         self
@@ -389,6 +405,17 @@ impl State {
         while let Some(step) = j.steps.pop_front() {
             match step {
                 ScriptStep::Pause => return Ok(()),
+                ScriptStep::VendorJob => {
+                    let vendor = self.extra.vendor.clone();
+                    let job = j.vendor_job.get_or_insert_with(|| vendor.start_job());
+                    j.steps.push_front(match vendor.job_output(job)? {
+                        Some(output) => ScriptStep::Output(output),
+                        None => ScriptStep::VendorJob,
+                    });
+                    if matches!(j.steps[0], ScriptStep::VendorJob) {
+                        return Ok(());
+                    }
+                }
                 ScriptStep::Failure(mut f) => {
                     f["message"] = json!(f["message"]
                         .as_str()
@@ -759,6 +786,7 @@ impl State {
             steps: script.steps.clone().into(),
             script,
             last_routing_code: None,
+            vendor_job: None,
         };
         self.process(&id, &mut j)?;
         self.jobs.insert(id.clone(), j);
@@ -1029,6 +1057,8 @@ impl State {
                     )?;
                 } else if cancelled {
                     self.end(&id, &mut j, "cancelled", None)?;
+                } else if j.vendor_job.is_some() && self.after_restart != AfterRestart::GiveUp {
+                    self.restart_vendor_job(&id, &mut j)?;
                 } else if self.fault("running_restart_records_failure") {
                     j.state = "failed".into();
                     j.active = false;
@@ -1053,6 +1083,40 @@ impl State {
                 j.output = Value::Null;
             }
             self.jobs.insert(id, j);
+        }
+        Ok(())
+    }
+    fn restart_vendor_job(&mut self, id: &str, j: &mut Job) -> SubjectResult<()> {
+        let restarted = failed("module_restarted", "transient");
+        if self.after_restart == AfterRestart::NextAttempt {
+            self.end(id, j, "failed", Some(restarted))?;
+            j.failure = None;
+            j.attempt += 1;
+            j.admission = format!("{id}/{}", j.attempt);
+            if !self.fault("vendor_job_next_attempt_without_admission") {
+                j.pin = self.admit(id, &j.request, j.attempt)?;
+            }
+            j.vendor_job = None;
+            j.state = "queued".into();
+            return self.process(id, j);
+        }
+        if self.fault("vendor_job_sent_again") {
+            j.vendor_job = Some(self.extra.vendor.start_job());
+        }
+        if self.fault("vendor_job_second_admission") {
+            self.admit(id, &j.request, 2)?;
+        }
+        if self.fault("vendor_job_started_again") {
+            self.observe(j, "admission_started")?;
+        }
+        if self.fault("vendor_job_released_at_restart") {
+            self.observe(j, "run_finished")?;
+        }
+        if self.fault("vendor_job_records_restart") {
+            self.record(id, j, "failed", Some(restarted));
+        }
+        if self.fault("vendor_job_other_attempt") {
+            j.attempt = 2;
         }
         Ok(())
     }
@@ -1117,6 +1181,9 @@ impl State {
                             }
                         }
                     }
+                }
+                if j.active && j.vendor_job.is_some() {
+                    self.process(&id, &mut j)?;
                 }
                 self.jobs.insert(id, j);
             }
