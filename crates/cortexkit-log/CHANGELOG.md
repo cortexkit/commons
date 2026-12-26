@@ -6,6 +6,9 @@
   file. Before, it deleted all but today's.
 - `LineSink` can open a bare file name such as `capture.log` on Unix. It keeps
   the working directory's mode.
+- `LineSink` stays with its file when it was opened by a relative path and the
+  process then changes its working directory. Before, rotation renamed and
+  removed files of the same names in the new directory.
 - Recording a span field again replaces its value instead of keeping every
   earlier one, so events under a long-lived span stay cheap. The rendered lines
   are unchanged.

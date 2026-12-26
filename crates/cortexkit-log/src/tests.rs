@@ -1234,6 +1234,57 @@ fn line_sink_opens_and_rotates_a_bare_file_name() {
     assert_eq!(unix_mode(temp.path()), 0o755);
 }
 
+/// A sink opened by a relative path stays with its own file when the process
+/// changes its working directory: rotation there must not touch the files of
+/// the same names. A child process does the work, as above.
+#[test]
+fn line_sink_rotates_its_own_file_after_the_working_directory_changes() {
+    const CHILD: &str = "CORTEXKIT_LOG_CHANGED_DIRECTORY_CHILD";
+    if std::env::var_os(CHILD).is_some() {
+        for (name, keep) in [("kept.log", 1), ("dropped.log", 0)] {
+            std::env::set_current_dir("../mine").unwrap();
+            let retention = Retention::from_bytes_for_testing(8, keep, 14);
+            let mut sink = LineSink::open(Path::new(name), retention).unwrap();
+            sink.write_line(b"first").unwrap();
+            std::env::set_current_dir("../other").unwrap();
+            sink.write_line(b"second").unwrap();
+        }
+        return;
+    }
+
+    let temp = TempDir::new().expect("temp dir");
+    let (mine, other) = (temp.path().join("mine"), temp.path().join("other"));
+    fs::create_dir(&mine).unwrap();
+    fs::create_dir(&other).unwrap();
+    let theirs = ["kept.log", "kept.log.1", "kept.log.2", "dropped.log"];
+    for name in theirs {
+        fs::write(other.join(name), "theirs").unwrap();
+    }
+    let output = Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "tests::line_sink_rotates_its_own_file_after_the_working_directory_changes",
+            "--nocapture",
+        ])
+        .env(CHILD, "1")
+        .current_dir(&mine)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+
+    for name in theirs {
+        assert_eq!(fs::read(other.join(name)).unwrap(), b"theirs", "{name}");
+    }
+    assert_eq!(fs::read_dir(&other).unwrap().count(), theirs.len());
+    assert_eq!(fs::read(mine.join("kept.log")).unwrap(), b"second\n");
+    assert_eq!(fs::read(mine.join("kept.log.1")).unwrap(), b"first\n");
+    assert_eq!(fs::read(mine.join("dropped.log")).unwrap(), b"second\n");
+}
+
 #[test]
 fn two_line_sinks_on_one_file_never_tear_a_line() {
     // A torn line is what a second write for the newline would produce; the
