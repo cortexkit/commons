@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.10.12
+
+- `route.head_choices` can also say that no program can run: the harness isn't installed
+  (`EmptyReason::ProgramNotInstalled`), a person switched it off (`ProgramSwitchedOff`), or the
+  vault doesn't let the router list a group of keys that a chat could use (`KeysWithheld`, with
+  the groups' names in `EmptyChoices::categories`; build it with
+  `HeadChoicesAnswer::with_keys_withheld`). `check_head_choices` refuses `categories` beside any
+  other reason, and `keys_withheld` that names no group (`HeadChoicesProblem::EmptyCategories`).
+  **For routers:** the two program reasons come from the runner's `serves.absent` (runner
+  contract 0.10.82) and before every other reason. **For apps:** add a sentence for each new
+  reason; an app on an older version reads them as no reason, as before, so routers may send them
+  at once.
+- `errors::AuthRequiredDetail` reads why `auth_required` was refused: a condition of the login, or
+  keys that the vault withholds. The plain refusal with `{}` stays and reads as `None`.
+- `route.account_for` takes `card: "never"` (`AccountCard`, `AccountForRequest::with_card`), so
+  that a spending limit files no card about a question that nobody waits for. Any other value is
+  refused naming `card`. It isn't compared when an `admission_id` is repeated. **Routers first:** a
+  router reads it and then declares `account_for_card`
+  (`capabilities::ACCOUNT_FOR_CARD`); a router without the group refuses the member by name.
+  Runners send it for side questions, classifications, extractions and one-off calls, never for a
+  turn of an agent or a worker.
+- New operation `route.account_release`, group `account_release` (module `account_release`): a
+  runner whose run ends without having started has the router withdraw its spending card, free its
+  place and give its budget hold back. **Routers first**, as with every operation; runners call it
+  only where the group is declared.
+
 ## 0.10.11
 
 - Contract text, §11.5: says what `default_variant` of a head choice means, and that the runner

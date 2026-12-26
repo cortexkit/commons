@@ -213,7 +213,8 @@
       "name": "account_not_authorized",
       "ops": [
         "route.account_for",
-        "route.account_observe"
+        "route.account_observe",
+        "route.account_release"
       ],
       "body": {
         "code": "account_not_authorized",
@@ -231,6 +232,43 @@
         "code": "auth_required",
         "message": "no account of example-subscription is signed in",
         "detail": {}
+      },
+      "wait_until_ms": null
+    },
+    {
+      "name": "auth_required_login_condition",
+      "ops": [
+        "route.account_for"
+      ],
+      "body": {
+        "code": "auth_required",
+        "message": "no account of example-subscription can be used",
+        "detail": {
+          "cause": "login_condition",
+          "reasons": [
+            "example_condition"
+          ],
+          "credential_ids": [
+            "credential-1"
+          ]
+        }
+      },
+      "wait_until_ms": null
+    },
+    {
+      "name": "auth_required_keys_withheld",
+      "ops": [
+        "route.account_for"
+      ],
+      "body": {
+        "code": "auth_required",
+        "message": "no account of example-subscription can be used",
+        "detail": {
+          "cause": "keys_withheld",
+          "categories": [
+            "example-group"
+          ]
+        }
       },
       "wait_until_ms": null
     },

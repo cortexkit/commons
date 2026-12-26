@@ -1,6 +1,8 @@
 //! The checks, each run against the live provider through its routes,
 //! from a freshly reset and configured provider.
 
+mod absent_program;
+mod account_release;
 mod continuation;
 #[cfg(test)]
 mod credit;
@@ -302,6 +304,12 @@ impl<'a, S: RoutingSubject> Suite<'a, S> {
         }
         if name.starts_with("account_observe_success_") {
             return self.observe_success_check(name).await;
+        }
+        if name.starts_with("account_release_") {
+            return self.account_release_check(name).await;
+        }
+        if name == "head_choices_absent_program" {
+            return self.absent_program_check().await;
         }
         if name.starts_with("account_head_turn_") {
             return self.head_turn_check(name).await;

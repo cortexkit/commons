@@ -99,6 +99,10 @@ pub struct HeadChoicesAnswer {
 #[non_exhaustive]
 pub struct EmptyChoices {
     pub reason: EmptyReason,
+    /// Beside [`EmptyReason::KeysWithheld`], and only there: the vault's names of the
+    /// groups of keys that it doesn't let the router list. At least one; an open set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub categories: Option<Vec<String>>,
 }
 
 /// Why no model is offered, so that a person can be told what helps.
@@ -106,11 +110,18 @@ pub struct EmptyChoices {
 #[serde(rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum EmptyReason {
+    /// The harness can't start, because its program isn't on this computer.
+    ProgramNotInstalled,
+    /// The harness can't start, because a person switched it off.
+    ProgramSwitchedOff,
     /// The program hasn't said yet which models it can run. A later answer differs.
     ListPending,
     /// The program is ready, and no saved login works with it, or only one that has
     /// to be signed in to again.
     NoLoginFits,
+    /// No login fits among those that the router may see, and the vault doesn't let it
+    /// list a group of keys that a chat could use. Whether such keys exist isn't known.
+    KeysWithheld,
     /// A saved login would work, but the settings leave no model for chats.
     SwitchedOff,
 }
@@ -134,9 +145,22 @@ impl HeadChoicesAnswer {
         }
     }
 
-    /// Say why the list is empty.
+    /// Say why the list is empty. For [`EmptyReason::KeysWithheld`] use
+    /// [`Self::with_keys_withheld`], which also names the groups.
     pub fn with_empty(mut self, reason: EmptyReason) -> Self {
-        self.empty = Some(EmptyChoices { reason });
+        self.empty = Some(EmptyChoices {
+            reason,
+            categories: None,
+        });
+        self
+    }
+
+    /// Say that the vault withholds these groups of keys; name at least one.
+    pub fn with_keys_withheld(mut self, categories: Vec<String>) -> Self {
+        self.empty = Some(EmptyChoices {
+            reason: EmptyReason::KeysWithheld,
+            categories: Some(categories),
+        });
         self
     }
 }
@@ -155,10 +179,19 @@ pub fn parse_head_choices_request(params: &Value) -> Result<HeadChoicesRequest, 
 pub enum HeadChoicesProblem {
     RunnerModule,
     ModelsOrder,
-    VariantsOrder { index: usize },
-    ServiceTiersOrder { index: usize },
-    DefaultVariant { index: usize },
+    VariantsOrder {
+        index: usize,
+    },
+    ServiceTiersOrder {
+        index: usize,
+    },
+    DefaultVariant {
+        index: usize,
+    },
     EmptyWithModels,
+    /// `empty.categories` is missing or empty beside `keys_withheld`, or stands beside
+    /// another reason.
+    EmptyCategories,
 }
 
 impl std::fmt::Display for HeadChoicesProblem {
@@ -180,6 +213,9 @@ impl std::fmt::Display for HeadChoicesProblem {
                 write!(f, "models[{index}].default_variant is not in variants")
             }
             Self::EmptyWithModels => f.write_str("empty stands beside a list that has models"),
+            Self::EmptyCategories => f.write_str(
+                "empty.categories must name at least one group beside keys_withheld, and stands beside no other reason",
+            ),
         }
     }
 }
@@ -197,6 +233,13 @@ pub fn check_head_choices(
     }
     if answer.empty.is_some() && !answer.models.is_empty() {
         return Err(HeadChoicesProblem::EmptyWithModels);
+    }
+    if let Some(empty) = &answer.empty {
+        let named = empty.categories.as_ref().map(|names| !names.is_empty());
+        let expected = (empty.reason == EmptyReason::KeysWithheld).then_some(true);
+        if named != expected {
+            return Err(HeadChoicesProblem::EmptyCategories);
+        }
     }
     if !answer
         .models
@@ -287,6 +330,8 @@ mod tests {
     fn head_choices_say_why_the_list_is_empty_and_only_then() {
         let (request, answer) = fixture();
         for (reason, text) in [
+            (EmptyReason::ProgramNotInstalled, "program_not_installed"),
+            (EmptyReason::ProgramSwitchedOff, "program_switched_off"),
             (EmptyReason::ListPending, "list_pending"),
             (EmptyReason::NoLoginFits, "no_login_fits"),
             (EmptyReason::SwitchedOff, "switched_off"),
@@ -307,8 +352,35 @@ mod tests {
     }
 
     #[test]
+    fn head_choices_name_withheld_groups_only_beside_their_reason() {
+        let request = HeadChoicesRequest::new("runner");
+        let answer = HeadChoicesAnswer::new("catalog-1", "runner");
+        let withheld = answer
+            .clone()
+            .with_keys_withheld(vec!["example-group".into()]);
+        assert_eq!(check_head_choices(&request, &withheld), Ok(()));
+        assert_eq!(
+            serde_json::to_value(&withheld).unwrap()["empty"],
+            serde_json::json!({"reason": "keys_withheld", "categories": ["example-group"]})
+        );
+        let mut beside_another_reason = withheld.clone();
+        beside_another_reason.empty.as_mut().unwrap().reason = EmptyReason::NoLoginFits;
+        for wrong in [
+            answer.clone().with_keys_withheld(vec![]),
+            answer.with_empty(EmptyReason::KeysWithheld),
+            beside_another_reason,
+        ] {
+            assert_eq!(
+                check_head_choices(&request, &wrong),
+                Err(HeadChoicesProblem::EmptyCategories)
+            );
+        }
+    }
+
+    #[test]
     fn head_choices_read_an_unknown_reason_as_none() {
         for empty in [
+            serde_json::json!({"reason": "from_a_later_version", "categories": ["group"], "more": 1}),
             serde_json::json!({"reason": "from_a_later_version"}),
             serde_json::json!({}),
             serde_json::json!("list_pending"),

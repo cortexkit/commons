@@ -15,8 +15,8 @@ use cortexkit_role_routing::{
     capabilities,
     describe::{check_describe, RoleDescribe},
     errors::{
-        AccountHoldDetail, AccountUnservableDetail, ConsumerNotOwnedDetail, FieldDetail,
-        NoRouteDetail, NoRouteReason, PinUnavailableDetail, Refusal, RefusalCode,
+        AccountHoldDetail, AccountUnservableDetail, AuthRequiredDetail, ConsumerNotOwnedDetail,
+        FieldDetail, NoRouteDetail, NoRouteReason, PinUnavailableDetail, Refusal, RefusalCode,
         RoutingAmbiguousDetail, UnknownConsumerDetail, CONSUMER_CODES, WAITING_FOR_SAVED_RESET,
     },
     observe::{parse_account_observe_request, AccountObserveAnswer, AccountObserveRequest},
@@ -60,6 +60,7 @@ const FILES: &[&str] = &[
     "route-account-for.json",
     "route-account-observe-optional.json",
     "route-account-observe.json",
+    "route-account-release.json",
     "route-account-status.json",
     "route-budget-quote.json",
     "route-consumer-models.json",
@@ -658,18 +659,32 @@ fn route_account_observe() {
 
 #[test]
 fn optional_members() {
+    let parse_with_card = |params: &Value| {
+        cortexkit_role_routing::account::parse_account_for_request_serving(
+            params,
+            &[capabilities::ACCOUNT_FOR_CARD],
+        )
+    };
     check_op::<AccountForRequest, AccountForAnswer>(
         "route-account-for-optional.json",
-        parse_account_for_request,
+        parse_with_card,
     );
+    for case in cases(
+        &load("route-account-for-optional.json"),
+        "refused_without_group",
+    ) {
+        let refusal = parse_account_for_request(&case["params"]).expect_err(name(case));
+        assert_eq!(refusal.code.as_str(), case["refusal"]["code"]);
+        assert_eq!(Value::Object(refusal.detail), case["refusal"]["detail"]);
+    }
     check_op::<AccountObserveRequest, AccountObserveAnswer>(
         "route-account-observe-optional.json",
         parse_account_observe_request,
     );
     check_op::<ReportRequest, ReportAnswer>("route-report-optional.json", parse_report_request);
     for case in cases(&load("route-account-for-optional.json"), "bodies") {
-        let first = parse_account_for_request(&case["first"]).unwrap();
-        let second = parse_account_for_request(&case["second"]).unwrap();
+        let first = parse_with_card(&case["first"]).unwrap();
+        let second = parse_with_card(&case["second"]).unwrap();
         assert_eq!(first.same_body(&second), case["same"], "{}", name(case));
     }
     for case in cases(&load("route-report-optional.json"), "bodies") {
@@ -825,6 +840,13 @@ fn every_refusal_code_has_a_vector() {
             RefusalCode::NoEngine => refusal
                 .detail_as::<cortexkit_role_routing::errors::NoEngineDetail>()
                 .is_some(),
+            // Only the plain refusal has nothing to read.
+            RefusalCode::AuthRequired => {
+                refusal
+                    .detail_as::<AuthRequiredDetail>()
+                    .map(|detail| json!(detail))
+                    == (name != "auth_required").then(|| body["detail"].clone())
+            }
             RefusalCode::AccountHold => refusal.detail_as::<AccountHoldDetail>().is_some(),
             RefusalCode::SpendLimitReached => refusal.detail_as::<SpendLimitReached>().is_some(),
             RefusalCode::AccountUnservable => {

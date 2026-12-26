@@ -254,6 +254,33 @@
         "models": [],
         "empty": {"reason": "switched_off"}
       }
+    },
+    {
+      "name": "empty_program_not_installed",
+      "answer": {
+        "catalog_version": "catalog-1",
+        "runner_module": "runner-one",
+        "models": [],
+        "empty": {"reason": "program_not_installed"}
+      }
+    },
+    {
+      "name": "empty_program_switched_off",
+      "answer": {
+        "catalog_version": "catalog-1",
+        "runner_module": "runner-one",
+        "models": [],
+        "empty": {"reason": "program_switched_off"}
+      }
+    },
+    {
+      "name": "empty_keys_withheld",
+      "answer": {
+        "catalog_version": "catalog-1",
+        "runner_module": "runner-one",
+        "models": [],
+        "empty": {"reason": "keys_withheld", "categories": ["example-group"]}
+      }
     }
   ],
   "read_as_without_empty": [
@@ -265,6 +292,15 @@
         "models": [],
         "empty": {"reason": "from_a_later_version"}
       }
+    },
+    {
+      "name": "empty_reason_from_a_later_version_with_members",
+      "answer": {
+        "catalog_version": "catalog-1",
+        "runner_module": "runner-one",
+        "models": [],
+        "empty": {"reason": "from_a_later_version", "categories": ["example-group"], "later_member": 1}
+      }
     }
   ],
   "refused_by_check": [
@@ -275,7 +311,38 @@
         "runner_module": "runner-one",
         "models": [{"provider": "example-provider", "model": "model-a", "variants": [], "service_tiers": []}],
         "empty": {"reason": "no_login_fits"}
-      }
+      },
+      "problem": "EmptyWithModels"
+    },
+    {
+      "name": "categories_beside_another_reason",
+      "answer": {
+        "catalog_version": "catalog-1",
+        "runner_module": "runner-one",
+        "models": [],
+        "empty": {"reason": "no_login_fits", "categories": ["example-group"]}
+      },
+      "problem": "EmptyCategories"
+    },
+    {
+      "name": "keys_withheld_without_a_category",
+      "answer": {
+        "catalog_version": "catalog-1",
+        "runner_module": "runner-one",
+        "models": [],
+        "empty": {"reason": "keys_withheld", "categories": []}
+      },
+      "problem": "EmptyCategories"
+    },
+    {
+      "name": "keys_withheld_without_categories",
+      "answer": {
+        "catalog_version": "catalog-1",
+        "runner_module": "runner-one",
+        "models": [],
+        "empty": {"reason": "keys_withheld"}
+      },
+      "problem": "EmptyCategories"
     }
   ],
   "invalid_answers": [

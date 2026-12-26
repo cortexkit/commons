@@ -1,7 +1,7 @@
 use super::*;
 use cortexkit_role_routing::{
-    account_status, budget, consumer_models, describe, explain, head_choices, media_choices,
-    observe, panel, report, select,
+    account_release, account_status, budget, consumer_models, describe, explain, head_choices,
+    media_choices, observe, panel, report, select,
 };
 
 const GROUP_FILES: &[&str] = &[
@@ -9,6 +9,7 @@ const GROUP_FILES: &[&str] = &[
     "route-budget-quote.json",
     "route-explain.json",
     "route-account-status.json",
+    "route-account-release.json",
     "route-head-choices.json",
     "route-consumer-models.json",
     "route-media-choices.json",
@@ -50,7 +51,7 @@ fn new_group_vectors_describe_pairs() {
             }
         }
     }
-    assert_eq!(GROUP_FILES.len(), 15);
+    assert_eq!(GROUP_FILES.len(), 16);
 }
 
 fn check_refusal(case: &Value, refusal: Refusal) {
@@ -254,7 +255,11 @@ fn new_group_vectors_inspection() {
         let answer = serde_json::from_value(case["answer"].clone()).unwrap();
         assert_eq!(
             head_choices::check_head_choices(&request, &answer),
-            Err(head_choices::HeadChoicesProblem::EmptyWithModels),
+            Err(match case["problem"].as_str().unwrap() {
+                "EmptyWithModels" => head_choices::HeadChoicesProblem::EmptyWithModels,
+                "EmptyCategories" => head_choices::HeadChoicesProblem::EmptyCategories,
+                problem => panic!("unexpected problem {problem}"),
+            }),
             "{}",
             name(case)
         );
@@ -263,6 +268,40 @@ fn new_group_vectors_inspection() {
         assert!(
             serde_json::from_value::<head_choices::HeadChoicesAnswer>(case["answer"].clone())
                 .is_err(),
+            "{}",
+            name(case)
+        );
+    }
+}
+
+#[test]
+fn new_group_vectors_account_release() {
+    use account_release::*;
+    check_op::<AccountReleaseRequest, AccountReleaseAnswer>(
+        "route-account-release.json",
+        parse_account_release_request,
+    );
+    let file = load("route-account-release.json");
+    let request = parse_account_release_request(&file["requests"][0]["params"]).unwrap();
+    let new = || AccountReleaseAnswer::new("admission-1");
+    for (case, built) in cases(&file, "answers").iter().zip([
+        new(),
+        new().with_released(),
+        new().with_state("released").with_lease_ended(),
+        new().with_state("started"),
+    ]) {
+        assert_eq!(json!(built), case["answer"], "{}", name(case));
+        assert_eq!(check_account_release(&request, &built), Ok(()));
+    }
+    for case in cases(&file, "refused_by_check") {
+        let answer = serde_json::from_value(case["answer"].clone()).unwrap();
+        assert_eq!(
+            check_account_release(&request, &answer),
+            Err(match case["problem"].as_str().unwrap() {
+                "AdmissionId" => AccountReleaseProblem::AdmissionId,
+                "LeaseEnded" => AccountReleaseProblem::LeaseEnded,
+                problem => panic!("unexpected problem {problem}"),
+            }),
             "{}",
             name(case)
         );

@@ -600,6 +600,38 @@ impl<'de> Deserialize<'de> for AccountUnservableDetail {
     }
 }
 
+/// The detail of `auth_required` when the router says what stands in the way. Read it
+/// with [`Refusal::detail_as`]: the plain refusal has the detail `{}` and reads as `None`,
+/// and so does a cause from a later version. The names in the lists are open sets.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "cause", rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum AuthRequiredDetail {
+    /// A condition of the login itself.
+    #[non_exhaustive]
+    LoginCondition {
+        reasons: Vec<String>,
+        credential_ids: Vec<String>,
+    },
+    /// The vault doesn't let the router list groups of keys that the work could use.
+    /// Whether such keys exist isn't known.
+    #[non_exhaustive]
+    KeysWithheld { categories: Vec<String> },
+}
+
+impl AuthRequiredDetail {
+    pub fn login_condition(reasons: Vec<String>, credential_ids: Vec<String>) -> Self {
+        Self::LoginCondition {
+            reasons,
+            credential_ids,
+        }
+    }
+
+    pub fn keys_withheld(categories: Vec<String>) -> Self {
+        Self::KeysWithheld { categories }
+    }
+}
+
 /// The detail of `account_hold`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AccountHoldDetail {

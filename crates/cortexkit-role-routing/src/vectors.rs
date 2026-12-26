@@ -103,6 +103,9 @@ pub const ROUTE_REPORT_OPTIONAL_JSON: &str =
 /// The `account_status` optional group.
 pub const ROUTE_ACCOUNT_STATUS_JSON: &str =
     include_str!("../test-vectors/routing-v1/route-account-status.json");
+/// The `account_release` optional group.
+pub const ROUTE_ACCOUNT_RELEASE_JSON: &str =
+    include_str!("../test-vectors/routing-v1/route-account-release.json");
 /// The `budget_quote` optional group.
 pub const ROUTE_BUDGET_QUOTE_JSON: &str =
     include_str!("../test-vectors/routing-v1/route-budget-quote.json");
@@ -173,6 +176,7 @@ pub const FILES: &[(&str, &str)] = &[
         ROUTE_ACCOUNT_OBSERVE_OPTIONAL_JSON,
     ),
     ("route-account-observe.json", ROUTE_ACCOUNT_OBSERVE_JSON),
+    ("route-account-release.json", ROUTE_ACCOUNT_RELEASE_JSON),
     ("route-account-status.json", ROUTE_ACCOUNT_STATUS_JSON),
     ("route-budget-quote.json", ROUTE_BUDGET_QUOTE_JSON),
     ("route-consumer-models.json", ROUTE_CONSUMER_MODELS_JSON),

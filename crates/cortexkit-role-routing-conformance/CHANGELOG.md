@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.12.16
+
+- Requires `cortexkit-role-routing` 0.10.12.
+- New check `head_choices_absent_program`: when the runner says that a program is absent, the
+  router gives that reason before any other; without a harness only when no program can run, and
+  for a word that it doesn't know none. It uses the hook `configure_runner_serves` with the new
+  member `absent`, so an adapter that decodes the list needs `cortexkit-role-llm-runner` 0.10.82.
+  Not applicable without that hook, and for a router that never says why a list is empty.
+- New checks for routers that declare `account_release`: `account_release_unknown`,
+  `account_release_unstarted`, `account_release_started` and `account_release_twice`. A router that
+  also declares `account_head_turn` is checked for who gets the freed place, through the existing
+  hook `configure_account_concurrency`.
+
 ## 0.12.15
 
 - Requires `cortexkit-role-routing` 0.10.11, whose contract text changed. No check changes.
