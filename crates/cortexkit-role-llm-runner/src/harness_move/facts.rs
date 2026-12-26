@@ -84,6 +84,7 @@ entry_facts! {
         delivered_as: crate::delivery_order::EntryDelivery,
         rich_ui: crate::rich_ui::RichUiStamp,
         reply_method: crate::reply_method::ReplyMethod,
+        turn_end_word: crate::turn_end_stamp::TurnEndStamp,
         client_message_id: String,
         sender: String,
         send_id: String,

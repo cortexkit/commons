@@ -85,6 +85,7 @@ pub mod event_types {
     pub const TOOL_CHANGED: &str = "tool_changed";
     pub const RICH_UI_CHANGED: &str = "rich_ui_changed";
     pub const REPLY_METHOD_CHANGED: &str = "reply_method_changed";
+    pub const TURN_END_WORD_CHANGED: &str = "turn_end_word_changed";
     pub const MESSAGE_STARTED: &str = "message_started";
     pub const MESSAGE_FINISHED: &str = "message_finished";
     pub const TOOL_STARTED: &str = "tool_started";
@@ -475,6 +476,14 @@ pub struct RunStarted {
         deserialize_with = "crate::reply_method::deserialize_optional"
     )]
     pub reply_method: Option<crate::reply_method::ReplyMethod>,
+    /// What that plan says about its end-of-turn word, on a runner declaring
+    /// `turn_end_stamp` (CONTRACT §9.32).
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::turn_end_stamp::deserialize_optional"
+    )]
+    pub turn_end_word: Option<crate::turn_end_stamp::TurnEndStamp>,
 }
 
 impl RunStarted {
@@ -484,6 +493,7 @@ impl RunStarted {
             send_id: None,
             rich_ui: None,
             reply_method: None,
+            turn_end_word: None,
         }
     }
 
@@ -496,6 +506,15 @@ impl RunStarted {
     /// Name the method of the plan the run started with.
     pub fn with_reply_method(mut self, reply_method: crate::reply_method::ReplyMethod) -> Self {
         self.reply_method = Some(reply_method);
+        self
+    }
+
+    /// Name what that plan says about its end-of-turn word.
+    pub fn with_turn_end_word(
+        mut self,
+        turn_end_word: crate::turn_end_stamp::TurnEndStamp,
+    ) -> Self {
+        self.turn_end_word = Some(turn_end_word);
         self
     }
 
@@ -746,6 +765,7 @@ pub enum LiveEvent {
     ToolChanged(ToolChanged),
     RichUiChanged(RichUiChanged),
     ReplyMethodChanged(ReplyMethodChanged),
+    TurnEndWordChanged(TurnEndWordChanged),
     MessageStarted(MessageEvent),
     MessageFinished(MessageEvent),
     ToolStarted(ToolStarted),
@@ -820,6 +840,7 @@ impl LiveEvent {
             t::TOOL_CHANGED => Self::ToolChanged(typed(kind, value)?),
             t::RICH_UI_CHANGED => Self::RichUiChanged(typed(kind, value)?),
             t::REPLY_METHOD_CHANGED => Self::ReplyMethodChanged(typed(kind, value)?),
+            t::TURN_END_WORD_CHANGED => Self::TurnEndWordChanged(typed(kind, value)?),
             t::MESSAGE_STARTED => Self::MessageStarted(typed(kind, value)?),
             t::MESSAGE_FINISHED => Self::MessageFinished(typed(kind, value)?),
             t::TOOL_STARTED => Self::ToolStarted(typed(kind, value)?),
@@ -847,6 +868,7 @@ impl LiveEvent {
             Self::ToolChanged(_) => t::TOOL_CHANGED,
             Self::RichUiChanged(_) => t::RICH_UI_CHANGED,
             Self::ReplyMethodChanged(_) => t::REPLY_METHOD_CHANGED,
+            Self::TurnEndWordChanged(_) => t::TURN_END_WORD_CHANGED,
             Self::MessageStarted(_) => t::MESSAGE_STARTED,
             Self::MessageFinished(_) => t::MESSAGE_FINISHED,
             Self::ToolStarted(_) => t::TOOL_STARTED,
@@ -924,6 +946,21 @@ pub struct ReplyMethodChanged {
 impl ReplyMethodChanged {
     pub fn new(reply_method: Option<crate::reply_method::ReplyMethod>) -> Self {
         Self { reply_method }
+    }
+}
+
+/// A mid-run plan apply changed the end-of-turn word for the run's later live
+/// words (CONTRACT §9.32).
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[non_exhaustive]
+pub struct TurnEndWordChanged {
+    /// The required new word. `null` when the applied plan has none.
+    pub turn_end_word: crate::turn_end_stamp::TurnEndStamp,
+}
+
+impl TurnEndWordChanged {
+    pub fn new(turn_end_word: crate::turn_end_stamp::TurnEndStamp) -> Self {
+        Self { turn_end_word }
     }
 }
 
