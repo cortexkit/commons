@@ -18,6 +18,9 @@
   routing gives it, never past a pinned one and never on another payment method.
   `resume_not_before_ms` is absent when no time is known. **For readers:** don't expect the time, and
   don't take the account from before the pause as the one that goes on.
+- `harness_broken` can say `detail.cause: "switched_off"` (`errors::CAUSE_SWITCHED_OFF`): the person
+  switched the harness off. Then also reads and other session operations that need the harness's
+  program answer it, instead of `invalid_params`.
 
 ## 0.10.82
 
