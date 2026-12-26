@@ -11,7 +11,7 @@ Add to `Cargo.toml`:
 
 ```toml
 [dependencies]
-cortexkit-bus-trait = "0.3.0"
+cortexkit-bus-trait = "0.3.2"
 ```
 
 See the [crate source](src/lib.rs) for the interfaces. Backends are available for [in-memory use](../cortexkit-bus-inmemory/README.md) and [NATS](../cortexkit-bus-nats/README.md).

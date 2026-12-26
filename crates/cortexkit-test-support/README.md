@@ -10,7 +10,7 @@ Licensed under MIT. This crate contains no application-store dependencies.
 
 ```toml
 [dev-dependencies]
-cortexkit-test-support = "0.1.8"
+cortexkit-test-support = "0.1.20"
 ```
 
 ## Scratch fixtures
