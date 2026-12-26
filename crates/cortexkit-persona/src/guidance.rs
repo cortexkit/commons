@@ -18,6 +18,10 @@ pub use shape::FactsShape;
 #[derive(Clone, Debug)]
 pub struct GuidanceSet {
     templates: BTreeMap<String, String>,
+    /// Computed once, since the sources never change. See [`Self::digest`].
+    digest: Digest,
+    /// Each source's digest, as every render reports them.
+    template_digests: BTreeMap<String, Digest>,
 }
 
 /// The output and source identities of a guidance render.
@@ -68,7 +72,14 @@ impl GuidanceSet {
         for (id, text) in &sources {
             crate::template::analyse(text, &origin(id), &declared, false)?;
         }
-        Ok(Self { templates: sources })
+        Ok(Self {
+            digest: Digest::of(&serde_json::to_vec(&sources).expect("string map serializes")),
+            template_digests: sources
+                .iter()
+                .map(|(id, text)| (id.clone(), Digest::of(text.as_bytes())))
+                .collect(),
+            templates: sources,
+        })
     }
 
     /// SHA-256 of the compact JSON object mapping ids to LF-normalized texts.
@@ -77,7 +88,7 @@ impl GuidanceSet {
     /// and source boundaries unambiguous. Every template participates, even if
     /// no entry currently references it.
     pub fn digest(&self) -> Digest {
-        Digest::of(&serde_json::to_vec(&self.templates).expect("string map serializes"))
+        self.digest
     }
 
     /// Check every source and branch against an object-shaped facts declaration.
@@ -135,11 +146,7 @@ impl GuidanceSet {
         Ok(Rendered {
             output_digest: Digest::of(text.as_bytes()),
             text,
-            template_digests: self
-                .templates
-                .iter()
-                .map(|(id, text)| (id.clone(), Digest::of(text.as_bytes())))
-                .collect(),
+            template_digests: self.template_digests.clone(),
         })
     }
 }
@@ -154,5 +161,32 @@ fn error(id: &str, message: impl Into<String>) -> PersonaError {
     PersonaError::Guidance {
         template: id.into(),
         message: message.into(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+    use crate::digest::HASHED_BYTES;
+
+    #[test]
+    fn renders_hash_their_output_and_no_source_again() {
+        let set =
+            GuidanceSet::new([("main", "Hello {{ name }}"), ("unused", "never shown")]).unwrap();
+        HASHED_BYTES.with(|bytes| bytes.set(0));
+        for name in ["a", "bc"] {
+            let rendered = set
+                .render("main", &json!({"name": name}), RenderLimits::default())
+                .unwrap();
+            assert_eq!(rendered.text, format!("Hello {name}"));
+            assert_eq!(rendered.template_digests.len(), 2);
+            set.digest();
+        }
+        assert_eq!(
+            HASHED_BYTES.with(std::cell::Cell::get),
+            "Hello a".len() + "Hello bc".len()
+        );
     }
 }

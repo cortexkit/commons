@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- `GuidanceSet` computes its digests once, when it is built. Repeated renders
+  no longer hash every template again.
+
 ## 0.3.0
 
 - Add `GuidanceSet` for caller-supplied named templates, without persona tiers,
