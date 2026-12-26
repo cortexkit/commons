@@ -10692,9 +10692,11 @@ name or password for it.
   ask the vault answers `transient`. A runner that can wait for the sign-in
   pauses the run with `auth_required` instead.
 - [pinned] `session.send` answers `model_unknown` wherever the model came from,
-  the send or the session's plan. A `session.start` or a plan that names a model
-  the runner can't run keeps `invalid_params` with
-  `reason: "unsupported_model"`. Readers word both alike.
+  the send or the plan that the session has accepted before. A plan that is
+  being admitted is judged first and keeps `invalid_params` with
+  `reason: "unsupported_model"`, also for a missing sign-in (§9.3.4): at
+  `session.start`, at `session.refresh`, and in the plan that a
+  session-creating send carries. Readers word both alike.
 
 Compaction refusals and unavailable providers follow the Refusals and
 Failures and restarts sections of `cortexkit-role-compaction/CONTRACT.md`
