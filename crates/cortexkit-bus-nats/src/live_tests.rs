@@ -946,36 +946,62 @@ async fn snapshot_of(watch: &mut crate::NatsRegisterWatch) -> Vec<(String, u64)>
     }
 }
 
+/// Opens a watch of `module.` while `during` runs, which has to end before the
+/// snapshot can be complete.
+async fn watch_opened_during(
+    register: &crate::NatsRegister,
+    during: impl std::future::Future<Output = ()>,
+) -> Result<crate::NatsRegisterWatch, BusError> {
+    tokio::time::timeout(Duration::from_secs(60), async {
+        let opening = register.watch("module.");
+        tokio::pin!(opening);
+        tokio::select! {
+            biased;
+            opened = &mut opening => panic!(
+                "the watch opened too early, with the error {:?}",
+                opened.err()
+            ),
+            () = during => {}
+        }
+        opening.await
+    })
+    .await
+    .expect("the watch opens or fails")
+}
+
+/// Waits until a watch on `connection` has accepted the entry at `revision`.
+async fn wait_until_accepted(connection: &NatsConnection, revision: u64) {
+    connection
+        .accepted_revision
+        .subscribe()
+        .wait_for(|accepted| *accepted == revision)
+        .await
+        .unwrap();
+}
+
 #[tokio::test]
 async fn a_register_snapshot_waits_for_entries_that_are_still_pending() {
     for already_passed in [0, 1] {
         let Some((server, _register)) = server_with_two_watched_keys().await else {
             return;
         };
-        let passes = Arc::new(Semaphore::new(already_passed));
-        let proxy = OutageProxy::holding_deliveries(&server.url, passes.clone()).await;
+        let deliveries = Arc::new(HeldDeliveries::passing(already_passed));
+        let proxy = OutageProxy::holding_deliveries(&server.url, deliveries.clone()).await;
         let connection = connect(&proxy.url, "UPAUSED").await;
         let register = connection.register("CK_WATCHED").await.unwrap();
-        let (watch, ()) = tokio::join!(register.watch("module."), async {
+        let watch = watch_opened_during(&register, async {
+            wait_until_accepted(&connection, already_passed as u64).await;
+            deliveries.wait_until_waiting(2 - already_passed).await;
             sleep(Duration::from_millis(300)).await;
-            passes.add_permits(2);
+            deliveries.passes.add_permits(2);
         });
-        let mut watch = watch.expect("the snapshot completes after the pause");
+        let mut watch = watch.await.expect("the snapshot completes after the pause");
         assert_eq!(
             snapshot_of(&mut watch).await,
             [("module.a".to_owned(), 1), ("module.b".to_owned(), 2)],
             "{already_passed} entries arrived before the pause"
         );
     }
-}
-
-/// Waits until the proxy has used its only permit, and a little longer for the
-/// client to read the entry.
-async fn wait_until_first_entry_is_read(passes: &Semaphore) {
-    while passes.available_permits() > 0 {
-        sleep(Duration::from_millis(10)).await;
-    }
-    sleep(Duration::from_millis(100)).await;
 }
 
 /// Opens a watch that loses its connection after `module.a` and before
@@ -985,18 +1011,20 @@ async fn snapshot_across_outage(
     server: &TestServer,
     during_outage: impl std::future::Future<Output = ()>,
 ) -> Vec<(String, u64)> {
-    let passes = Arc::new(Semaphore::new(1));
-    let proxy = OutageProxy::holding_deliveries(&server.url, passes.clone()).await;
+    let deliveries = Arc::new(HeldDeliveries::passing(1));
+    let proxy = OutageProxy::holding_deliveries(&server.url, deliveries.clone()).await;
     let connection = connect(&proxy.url, "UOUTAGE").await;
     let register = connection.register("CK_WATCHED").await.unwrap();
-    let (watch, ()) = tokio::join!(register.watch("module."), async {
-        wait_until_first_entry_is_read(&passes).await;
+    let watch = watch_opened_during(&register, async {
+        wait_until_accepted(&connection, 1).await;
         proxy.cut();
         during_outage.await;
-        passes.add_permits(10);
+        deliveries.passes.add_permits(10);
         proxy.restore();
     });
-    let mut watch = watch.expect("the snapshot completes after the outage");
+    let mut watch = watch
+        .await
+        .expect("the snapshot completes after the outage");
     snapshot_of(&mut watch).await
 }
 
@@ -1040,8 +1068,8 @@ async fn a_register_watch_whose_snapshot_stalls_is_unavailable() {
     let Some((server, _register)) = server_with_two_watched_keys().await else {
         return;
     };
-    let passes = Arc::new(Semaphore::new(1));
-    let proxy = OutageProxy::holding_deliveries(&server.url, passes).await;
+    let deliveries = Arc::new(HeldDeliveries::passing(1));
+    let proxy = OutageProxy::holding_deliveries(&server.url, deliveries).await;
     let connection = connect(&proxy.url, "USTALLED").await;
     let register = connection.register("CK_WATCHED").await.unwrap();
     let error = register
@@ -1063,8 +1091,8 @@ async fn a_register_watch_whose_connection_ends_before_its_snapshot_is_unavailab
     let Some((server, _register)) = server_with_two_watched_keys().await else {
         return;
     };
-    let passes = Arc::new(Semaphore::new(1));
-    let proxy = OutageProxy::holding_deliveries(&server.url, passes.clone()).await;
+    let deliveries = Arc::new(HeldDeliveries::passing(1));
+    let proxy = OutageProxy::holding_deliveries(&server.url, deliveries).await;
     let connection = NatsConnection::connect(
         &proxy.url,
         ConnectOptions::new().max_reconnects(1),
@@ -1073,11 +1101,12 @@ async fn a_register_watch_whose_connection_ends_before_its_snapshot_is_unavailab
     .await
     .unwrap();
     let register = connection.register("CK_WATCHED").await.unwrap();
-    let (watch, ()) = tokio::join!(register.watch("module."), async {
-        wait_until_first_entry_is_read(&passes).await;
+    let watch = watch_opened_during(&register, async {
+        wait_until_accepted(&connection, 1).await;
         proxy.cut();
     });
     let error = watch
+        .await
         .err()
         .expect("the connection ends before the second entry");
     assert!(
@@ -2792,19 +2821,44 @@ impl Drop for OutageProxy {
     }
 }
 
+/// The server's messages from KV buckets that an [`OutageProxy`] holds back.
+struct HeldDeliveries {
+    /// Each permit lets one message through.
+    passes: Semaphore,
+    /// How many messages wait for a permit now.
+    waiting: tokio::sync::watch::Sender<usize>,
+}
+
+impl HeldDeliveries {
+    fn passing(count: usize) -> Self {
+        Self {
+            passes: Semaphore::new(count),
+            waiting: tokio::sync::watch::channel(0).0,
+        }
+    }
+
+    async fn wait_until_waiting(&self, count: usize) {
+        self.waiting
+            .subscribe()
+            .wait_for(|waiting| *waiting == count)
+            .await
+            .unwrap();
+    }
+}
+
 impl OutageProxy {
     async fn to(target: &str) -> Self {
         Self::start(target, None).await
     }
 
-    /// A proxy that holds back the server's messages from KV buckets. Each
-    /// permit in `passes` lets one of them through. Everything else passes, so
-    /// the client sees a stalled delivery and not a stalled connection.
-    async fn holding_deliveries(target: &str, passes: Arc<Semaphore>) -> Self {
-        Self::start(target, Some(passes)).await
+    /// A proxy that lets the server's messages from KV buckets through only as
+    /// `deliveries` says. Everything else passes, so the client sees a stalled
+    /// delivery and not a stalled connection.
+    async fn holding_deliveries(target: &str, deliveries: Arc<HeldDeliveries>) -> Self {
+        Self::start(target, Some(deliveries)).await
     }
 
-    async fn start(target: &str, passes: Option<Arc<Semaphore>>) -> Self {
+    async fn start(target: &str, deliveries: Option<Arc<HeldDeliveries>>) -> Self {
         use std::sync::atomic::Ordering;
 
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
@@ -2828,7 +2882,7 @@ impl OutageProxy {
                         continue;
                     }
                     let target = target.clone();
-                    let passes = passes.clone();
+                    let deliveries = deliveries.clone();
                     links
                         .lock()
                         .expect("links lock")
@@ -2836,8 +2890,8 @@ impl OutageProxy {
                             let Ok(mut outbound) = TcpStream::connect(target).await else {
                                 return;
                             };
-                            if let Some(passes) = passes {
-                                copy_holding_deliveries(inbound, outbound, &passes).await;
+                            if let Some(deliveries) = deliveries {
+                                copy_holding_deliveries(inbound, outbound, &deliveries).await;
                             } else {
                                 let _ = tokio::io::copy_bidirectional(&mut inbound, &mut outbound)
                                     .await;
@@ -2868,15 +2922,17 @@ impl OutageProxy {
 }
 
 /// Copies between a client and its server until either side ends, and holds each
-/// message from a KV bucket until `passes` has a permit for it.
-async fn copy_holding_deliveries(client: TcpStream, server: TcpStream, passes: &Semaphore) {
+/// message from a KV bucket until `held.passes` has a permit for it.
+async fn copy_holding_deliveries(client: TcpStream, server: TcpStream, held: &HeldDeliveries) {
     use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 
     let (mut client_read, client_write) = client.into_split();
     let (server_read, mut server_write) = server.into_split();
     let client_write = tokio::sync::Mutex::new(client_write);
     let mut server_read = BufReader::new(server_read);
-    let (hold, mut held) = tokio::sync::mpsc::unbounded_channel::<Vec<u8>>();
+    let (hold, mut frames) = tokio::sync::mpsc::unbounded_channel::<Vec<u8>>();
+    // An earlier connection may have ended while messages waited on it.
+    held.waiting.send_replace(0);
 
     let from_client = async {
         let _ = tokio::io::copy(&mut client_read, &mut server_write).await;
@@ -2901,6 +2957,7 @@ async fn copy_holding_deliveries(client: TcpStream, server: TcpStream, passes: &
                 }
             }
             if is_delivery {
+                held.waiting.send_modify(|waiting| *waiting += 1);
                 let _ = hold.send(frame);
             } else if client_write.lock().await.write_all(&frame).await.is_err() {
                 return;
@@ -2908,8 +2965,9 @@ async fn copy_holding_deliveries(client: TcpStream, server: TcpStream, passes: &
         }
     };
     let deliveries = async {
-        while let Some(frame) = held.recv().await {
-            passes.acquire().await.unwrap().forget();
+        while let Some(frame) = frames.recv().await {
+            held.passes.acquire().await.unwrap().forget();
+            held.waiting.send_modify(|waiting| *waiting -= 1);
             if client_write.lock().await.write_all(&frame).await.is_err() {
                 return;
             }
