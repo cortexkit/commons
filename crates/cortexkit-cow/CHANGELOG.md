@@ -19,6 +19,8 @@
   120000. It showed the content of the linked file, or failed if there was none.
   A file that became a link, or the reverse, counts as removed and added.
 - `diff` of a tree without Git reads a binary file only up to its first 8 KiB.
+- `diff` of a Git workspace runs up to four Git calls at the same time for its
+  untracked files. The answer keeps the order of the paths.
 
 ## 0.1.2
 
