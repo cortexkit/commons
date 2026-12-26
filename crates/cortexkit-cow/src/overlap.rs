@@ -35,6 +35,7 @@ pub fn separate_destination(lower: &Path, merged: &Path) -> IsoResult<PathBuf> {
     for path in [&destination.place, &destination.target] {
         if contains(lower, path).map_err(unresolved)?
             || contains(path, lower).map_err(unresolved)?
+            || shares_files(lower, path).map_err(unresolved)?
         {
             return Err(IsoError::other(format!(
                 "refusing to create a workspace at {}: it overlaps its source {}",
@@ -88,6 +89,25 @@ fn contains(outer: &Path, inner: &Path) -> io::Result<bool> {
             return Ok(true);
         }
     }
+    Ok(false)
+}
+
+/// Whether a bind mount shows files of one directory in the other. Comparing the
+/// directories above them can't tell: a folder of the source that is mounted
+/// elsewhere has other parents there.
+#[cfg(target_os = "linux")]
+fn shares_files(lower: &Path, path: &Path) -> io::Result<bool> {
+    let answer = fs::read("/proc/self/mountinfo")
+        .and_then(|table| crate::mounts::share_files(&table, lower, path));
+    match (answer, fs::symlink_metadata(path)) {
+        // Nothing is there that clearing the destination could delete.
+        (Err(_), Err(err)) if err.kind() == io::ErrorKind::NotFound => Ok(false),
+        (answer, _) => answer,
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+fn shares_files(_lower: &Path, _path: &Path) -> io::Result<bool> {
     Ok(false)
 }
 
