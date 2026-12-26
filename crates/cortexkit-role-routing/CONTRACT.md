@@ -2423,7 +2423,10 @@ Replacement params and answer:
 | Request (`AccountStatusRequest`) | `{provider, account_id}` |
 | Answer (`AccountStatusAnswer`) | `{provider, account_id, limit_state, reset_at_ms?}` |
 
-- [pinned] Any caller may ask; the answer contains only public ids and times.
+- [pinned] Any module may ask on its own connection, and the person. A router
+  may refuse an agent's scope, also through another module, with
+  `account_not_authorized`: an account's id can be an email address. The answer
+  contains only ids and times.
   Unknown accounts get `limit_state: "unknown"`, never an existence refusal.
   Malformed params get `invalid_request {field}`.
 - [pinned] `limit_state` is open: `available`, `limited`, `unknown`. Reset is
@@ -3224,7 +3227,10 @@ breaking release, after callers have migrated to `route.select`.
   over one that spells the names right. An engine with `local: true` and no
   `bias_limit`, a module's or the caller's, may take such a request in three cases:
   it is listed in `preferred` and its route isn't in a pause; a pin or the person's
-  own ladder names it; or no engine with `bias_limit` is left. Whoever runs it
+  own ladder names it; or no engine with `bias_limit` is left. For a module's
+  engine the last two hold only when the module's slot has the member
+  `preferred`, filled or empty: that says that the module takes the words for such
+  an engine and drops them. An older module refuses them. Whoever runs it
   drops the terms and says so (media contract, `media.bias.local`). An engine that
   isn't local never takes a request with bias without `bias_limit`. This is an
   exception from §13's matching for `route.select` only.
