@@ -1,6 +1,8 @@
 # Changelog
 
-## 0.3.4
+## 0.3.5
+
+0.3.4 was never published: it asked for a `cortexkit-role-budget` that was too old for it.
 
 - `errors::spend_limit_failure_detail` always names the `reason`, as a refused submit does. Without it
   an app couldn't tell a reached limit from other computers' spending that couldn't be checked.
