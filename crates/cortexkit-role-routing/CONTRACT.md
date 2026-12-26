@@ -2081,7 +2081,7 @@ What a runner saw on an account, so the provider's headroom stays current.
 | `unknown_decision` | `route.report` (§6), `route.account_for` (§9.1), panel replacement (§11.1), `route.budget_quote`, `route.explain` (§11) | `{}` | no |
 | `report_conflict` | `route.report` (§8) | `{}` | no |
 | `account_not_authorized` | `route.account_for`, `route.account_observe` (§9) | `{}` | no |
-| `auth_required` | `route.account_for` (§9.1) | `{}` | no |
+| `auth_required` | `route.account_for` (§9.1) | `{}`; `{cause: "login_condition", reasons, credential_ids}` when a condition of the login itself stands in the way; `{cause: "keys_withheld", categories}` (added in 0.10.12) when the vault doesn't let routing list a group of keys that the work could use (§11.5) | no |
 | `account_hold` | `route.account_for` (§9.1) | `{until_ms, reason?}`; fork parent unavailable: `reason: "fork_parent_account_unavailable"` | yes, by `until_ms` |
 | `account_quota_unknown` | `route.account_for` (§9.1) | `{}` | no |
 | `account_pool_exhausted` | `route.account_for` (§9.1) | `{reset_at_ms?}` | when `reset_at_ms` is present; quota rechecks follow §5.3 |
@@ -2462,14 +2462,26 @@ Example request and alternative responses:
   another value is malformed. Billing is checked when decoding the answer
   before `check_head_choices`; unknown answer members remain tolerated.
   Both optional members are omitted when not set; no new group is required.
-- [pinned] `empty: {reason}` may say why `models` is empty, so that an app can tell its
+- [pinned] `empty: {reason, categories?}` may say why `models` is empty, so that an app can tell its
   person what helps. It never stands beside a model (`check_head_choices`). The reasons:
 
   | `reason` | Means | What helps |
   |---|---|---|
+  | `program_not_installed` (0.10.12) | The harness can't start, because its program isn't on this computer (`serves.absent` of the runner contract: `not_installed`). | Installing the program |
+  | `program_switched_off` (0.10.12) | The same, because a person switched it off (`switched_off`). | Switching it on |
   | `list_pending` | The program is known, but hasn't said yet which models it can run. | Asking again |
   | `no_login_fits` | The program is ready, and no saved login works with it, or only one that has to be signed in to again. | Another sign-in or key, or signing in again |
+  | `keys_withheld` (0.10.12) | No login fits among those that routing may see, and the vault doesn't let it list a group of keys that a chat could use. | Giving routing that permission back |
   | `switched_off` | A saved login would work, but the settings leave no model for chats. | The routing settings |
+
+  The two `program_…` reasons come before every other one, since without a program neither a
+  login nor a setting helps. For a request without a harness they come only when every harness that
+  a new chat could take is absent; where the words differ, `program_not_installed` is given,
+  because installing one is enough. A word in `serves.absent` that routing doesn't know gives no
+  reason. `keys_withheld` comes only where the answer would be `no_login_fits`. Beside it, and only
+  there, stands `categories`: the vault's names of the groups, at least one, an open set. Routing
+  doesn't know whether such keys exist, so the sentence for a person says only that routing may not
+  look there.
 
   `list_pending` promises that a later answer differs. A router therefore doesn't give
   it for a program that is ready and still has sent no list after several minutes; it

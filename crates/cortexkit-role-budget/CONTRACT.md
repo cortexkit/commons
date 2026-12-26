@@ -78,7 +78,8 @@ VerdictRequest = {
   decision_id?:   string,   // routing's account decision id, for the record only
   hold_id?:       string,   // extend this hold instead of placing a new one
   media?:         MediaSpend, // only with kind "media"; see "Media spend"
-  card?:          "never"   // file no card for this request; see "No card"
+  card?:          "never",  // file no card for this request; see "No card"
+  est_covers?:    "run"     // the estimate is for a whole run; see "An estimate for a whole run"
 }
 ```
 
@@ -124,8 +125,8 @@ under, never by an extension's.
 Verdict =
   | { decision: "allow",    hold_id?: string, hold_expires_at_ms?: integer }
   | { decision: "refuse",   limit: SpendLimit }
-  | { decision: "pending",  limit: SpendLimit, card_id: string, approval?: ApprovalCard }
-  | { decision: "ask",      rule: MediaRule, card_id: string, approval?: ApprovalCard }  // see "Media spend"
+  | { decision: "pending",  limit: SpendLimit, card_id: string, approval?: ApprovalCard, card_expires_at_ms?: integer }
+  | { decision: "ask",      rule: MediaRule, card_id: string, approval?: ApprovalCard, card_expires_at_ms?: integer }  // see "Media spend"
   | { decision: "declined", rule: MediaRule, card_id: string, approval?: ApprovalCard }  // see "Media spend"
 
 ApprovalCard = {
@@ -235,6 +236,30 @@ In Rust it is a type of its own (`UnpricedVerdictRequest`), and only
 `decode_verdict_ask` returns it. `validate_verdict_request` still refuses a
 missing estimate, so an owner that hasn't added support never reads zero.
 
+### An estimate for a whole run
+
+**[pinned]** `est_covers: "run"` (added in 0.1.13) says that `est_cost_nanos`,
+and `max_cost_nanos` beside it, are for everything the run will cost and not
+only for its next step. Absent means what always held: the estimate is for the
+next step. A router knows what such a task costs on average and wants it
+reserved when the work starts, but that amount must not be added to the
+estimates of the steps that follow.
+
+- **[pinned]** The hold then reserves the larger of two amounts, neither below
+  zero: the run's estimate less what its priced calls have cost since the hold
+  was first granted, and the sum of the estimates of its steps that have no
+  price yet. So a run that cost more than its estimate reserves only its
+  unpriced steps.
+- **[pinned]** It stands only on a request that places a hold. With `hold_id`,
+  without `est_cost_nanos` or with `media`, the owner refuses it as
+  `malformed`, naming `est_covers`. Steps extend the hold as before, without it.
+- **[pinned]** It is an open string with one defined value, `"run"`; an owner
+  refuses any other value as `malformed`. A repeat with the same `request_id`
+  carries the same value.
+- **[pinned]** Readers first: a spender sends it only while the owner lists
+  `budget-run-estimate/v1`. Without that capability it sends the estimate of
+  the first step.
+
 ### The Approvals card
 
 **[pinned]** `card_id` is the owner's own name for the card. It is not the
@@ -250,6 +275,19 @@ asks again with the same `request_id`, no more than once every 2 seconds while
 it waits. A changed request gets a new card, so both ids change. `approval` is
 never present on `allow` or `refuse`. Readers ignore it until they need it, so
 owners may send it before every spender reads it.
+
+**[pinned]** `card_expires_at_ms` (Unix time in milliseconds, added in 0.1.13)
+stands on `pending` and `ask` only: until then the card can still be answered.
+It is the card's own end at Approvals as the owner knows it, and it never moves
+on a repeat of the same `request_id`. It is absent while the card has not been
+filed yet, and from an owner that doesn't state it. After that time an
+unanswered card counts as denied: a repeat answers `refuse` (after `pending`)
+or `declined` (after `ask`). A spender may use the time to forget a question
+that nobody will answer, or to tell the person until when the work waits. It is
+not an answer: a card can be answered or taken back earlier, and only the next
+reply says so. A clock that differs between the two sides changes when a
+spender forgets, never what it may spend. Readers ignore the member until they
+need it.
 
 ### A single request waits on its card
 

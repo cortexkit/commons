@@ -244,6 +244,20 @@ bias packs and realtime calls. Bounds in characters count Unicode scalar values.
   jobs_survive_restart, queued jobs keep admissions and running jobs either
   start a newly admitted next attempt or fail module_restarted. Otherwise all
   queued/running jobs fail module_restarted and release; callers use new ids.
+  The one exception is an attempt that goes on under `media.jobs.resume`.
+- [pinned] `media.jobs.resume` (added in 0.3.4): may, not must. Once a vendor has
+  accepted a remote attempt as an asynchronous job of its own and the provider
+  has durably saved that job's reference, the provider may go on with the same
+  attempt after a restart and after its admission has lapsed, whatever
+  `jobs_survive_restart` says. Otherwise the vendor finishes and bills work that
+  nobody fetches, and the person pays again for the next try. The provider then
+  only asks the vendor for that job's state and result, or cancels it; it sends
+  no new work. The attempt keeps its number, its admission_id and its one usage
+  record. The deadline still counts from acceptance, and privacy checks before a
+  send are unchanged. An admission that lapses meanwhile isn't renewed again;
+  its run_finished is sent once, when the attempt ends. A caller learns what
+  became of a job from its status alone, and sends a replacement only for a
+  job that has ended.
 - [informative] `media.jobs.capacity`: Capacity belongs to the provider; shared
   local hardware may queue media behind interactive work. A caller may keep its
   own limit on how many submissions it has outstanding at once. That limit
@@ -342,7 +356,8 @@ bias packs and realtime calls. Bounds in characters count Unicode scalar values.
   validity, not after queueing.
 - [pinned] `media.admission.lapse`: Retry refused/unanswered renewals until the
   pin lapses. Then queued jobs fail without records, running attempts/streams
-  stop and fail with records, attached calls end with records. Use
+  stop and fail with records (except an attempt that goes on under
+  `media.jobs.resume`), attached calls end with records. Use
   routing_refused with the last routing_code or admission_lapsed if unanswered;
   finish once. Queued admissions lapsed during a surviving restart also fail.
   A call that was never attached ends without a failure when its admission
@@ -386,8 +401,10 @@ bias packs and realtime calls. Bounds in characters count Unicode scalar values.
   model, charge_basis, credential_ref?, auth_method?, vendor_request_id?,
   started_at_ms, finished_at_ms, status, failure?, incomplete?, selectors,
   measurements}` with exactly one work id. `incomplete` is present only as
-  `true`, on an ended call record whose vendor never delivered its end-of-call
-  totals (`media.realtime.report`): its measurements are exactly what was
+  `true`: on an ended call record whose vendor never delivered its end-of-call
+  totals (`media.realtime.report`), and (added in 0.3.4) on the failed or
+  cancelled record of a job attempt that was sent and may be billed, when the
+  provider can't learn the amount. Its measurements are exactly what was
   reported, priced as given, and readers show the record as possibly
   understated, never estimate the remainder. Readers first: the usage reader
   stores and shows `incomplete` before any provider sends it. `budget_request_id` is present on a record whose
