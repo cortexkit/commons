@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Cancelling `TestDaemon::wait`, for example with a timeout or `select!`, leaves the daemon
+  running. On Unix it was stopped, although the caller still held its handle.
+
 ## 0.1.19
 
 - Tests that start a program of their own work on macOS 15. It refuses to rename a

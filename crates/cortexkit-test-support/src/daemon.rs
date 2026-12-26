@@ -119,8 +119,9 @@ impl TestDaemonCommand {
                 format!("spawn test daemon watcher python3 (requires python3 on PATH): {error}"),
             )
         });
-        let child = result?;
-        Ok(TestDaemon { child })
+        let mut child = result?;
+        let lifetime = child.stdin.take();
+        Ok(TestDaemon { child, lifetime })
     }
 }
 
@@ -129,6 +130,9 @@ impl TestDaemonCommand {
 /// directory is deleted.
 pub struct TestDaemon {
     child: tokio::process::Child,
+    /// The child's stdin. The watcher stops the daemon when this closes. It is kept
+    /// outside `child` because Tokio closes a child's stdin when waiting for it.
+    lifetime: Option<tokio::process::ChildStdin>,
 }
 
 impl TestDaemon {
@@ -139,7 +143,7 @@ impl TestDaemon {
         self.child.try_wait()
     }
     pub fn start_kill(&mut self) -> std::io::Result<()> {
-        self.child.stdin.take();
+        self.lifetime.take();
         #[cfg(unix)]
         if let Some(pid) = self.child.id() {
             // On Unix the spawned child is the watcher script, which leads its own
@@ -153,13 +157,10 @@ impl TestDaemon {
         self.child.start_kill()?;
         Ok(())
     }
+    /// Waits for the daemon to exit. Dropping the future, for example after a
+    /// timeout, leaves the daemon running.
     pub async fn wait(&mut self) -> std::io::Result<ExitStatus> {
-        // Tokio closes a child's stdin when waiting. The watcher's stdin is a
-        // lifetime pipe, not input, so keep it owned until the watcher exits.
-        let pipe = self.child.stdin.take();
-        let result = self.child.wait().await;
-        drop(pipe);
-        result
+        self.child.wait().await
     }
     pub async fn kill(&mut self) -> std::io::Result<()> {
         self.start_kill()?;
@@ -347,9 +348,27 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn cancelling_a_wait_leaves_the_daemon_running() {
+        let (_scratch, mut daemon, pid) = fixture().await;
+        let wait = tokio::time::timeout(Duration::from_millis(50), daemon.wait()).await;
+        assert!(wait.is_err(), "the daemon exited on its own: {wait:?}");
+        // The watcher looks at its pipe ten times a second.
+        let deadline = Instant::now() + Duration::from_secs(1);
+        while Instant::now() < deadline {
+            assert!(
+                alive(pid) && daemon.try_wait().unwrap().is_none(),
+                "cancelling the wait stopped the daemon"
+            );
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        daemon.kill().await.unwrap();
+        assert_gone(pid).await;
+    }
+
+    #[tokio::test]
     async fn parent_pipe_eof_reaps_its_daemon_without_drop() {
         let (_scratch, mut daemon, pid) = fixture().await;
-        daemon.child.stdin.take();
+        daemon.lifetime.take();
         tokio::time::timeout(Duration::from_secs(5), daemon.wait())
             .await
             .unwrap()
