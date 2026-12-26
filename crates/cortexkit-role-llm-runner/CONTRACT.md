@@ -9128,8 +9128,13 @@ itself. Stopping the running turn alone leaves all of these open.
   `reason` is the request's open word, which the runner only repeats;
   `agent_asleep` is the word for Sleep. `waiting` counts the sends that would
   start or continue a turn.
-- [pinned] **Time.** The hold doesn't count toward any limit of the runner. A
-  time that the sender set, such as `expires_at_ms`, stays as it is.
+- [pinned] **Time.** The hold doesn't count toward the runner's own limits,
+  such as the hour after a restart. It doesn't extend an expiry that the sender
+  set (`expires_at_ms`), nor a deadline after which the runner has promised never
+  to start the send. Each has its usual outcome during a hold, too: `expired` for
+  the sender's expiry, `not_delivered` for the five minutes of a reloading
+  vault. A predicted end, such as `deadline_ms` of `runner_restart`, is no such
+  promise.
 - [pinned] **Off:** a run that was cut or waited goes on first, then the sends
   start in their order, as if the chat had just become idle.
 - [pinned] **How long.** The hold lasts over restarts and goes along with a move
