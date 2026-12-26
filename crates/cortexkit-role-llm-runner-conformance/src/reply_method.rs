@@ -1,17 +1,22 @@
 //! Admission and served reply methods, including durable mid-run replay.
+//!
+//! The end-of-turn word is stamped and served the same way as the method, so
+//! [`Stamp`] names the member that the shared checks look at.
 
 use cortexkit_role_llm_runner::{
     baseline::BaselineReply,
     capabilities as groups,
+    describe::RoleDescribe,
     display::DisplayEntry,
     errors,
-    live::LiveEvent,
+    live::{LiveEvent, RunStarted},
     ops,
     plan_view::PlanView,
-    read::{ReadPage, ReadRequest},
+    read::{fields, HeadMeta, ReadPage, ReadRequest},
     reply_method::{ReplyMethod, PLAN_REPLY_METHOD, PLAN_REPLY_METHOD_FIELD},
     send::SendReply,
     subscribe::{kinds, SubscribeFrom},
+    turn_end_word::PLAN_TURN_END_WORD,
 };
 use serde_json::{json, Value};
 
@@ -26,7 +31,80 @@ use crate::{
     RunnerRoute,
 };
 
-const PROMPT: &str = "Answer the question";
+pub(crate) const PROMPT: &str = "Answer the question";
+
+/// A plan member that a runner stores with each assistant message and serves
+/// again under the same name.
+#[derive(Clone, Copy)]
+pub(crate) enum Stamp {
+    ReplyMethod,
+    TurnEndWord,
+}
+
+/// In the values below `None` is an absent member, and `Some(Value::Null)` is
+/// one served as `null`.
+impl Stamp {
+    fn member(self) -> &'static str {
+        match self {
+            Self::ReplyMethod => PLAN_REPLY_METHOD,
+            Self::TurnEndWord => PLAN_TURN_END_WORD,
+        }
+    }
+
+    /// The read request's opt-in, and the field that a refusal names.
+    fn opt_in(self) -> &'static str {
+        match self {
+            Self::ReplyMethod => fields::INCLUDE_REPLY_METHOD,
+            Self::TurnEndWord => fields::INCLUDE_TURN_END_WORD,
+        }
+    }
+
+    fn label(self) -> &'static str {
+        match self {
+            Self::ReplyMethod => "reply-method",
+            Self::TurnEndWord => "turn-end-stamp",
+        }
+    }
+
+    fn of_row(self, entry: &DisplayEntry) -> Option<Value> {
+        match self {
+            Self::ReplyMethod => entry.row.reply_method.map(|method| json!(method)),
+            Self::TurnEndWord => entry.row.turn_end_word.as_ref().map(|word| json!(word)),
+        }
+    }
+
+    fn of_run_started(self, start: &RunStarted) -> Option<Value> {
+        match self {
+            Self::ReplyMethod => start.reply_method.map(|method| json!(method)),
+            Self::TurnEndWord => start.turn_end_word.as_ref().map(|word| json!(word)),
+        }
+    }
+
+    /// What the head says is in force after the latest run.
+    fn of_head(self, head: &HeadMeta) -> Option<Value> {
+        match self {
+            Self::ReplyMethod => head.last_run_reply_method.map(|method| json!(method)),
+            Self::TurnEndWord => head
+                .plan_reply
+                .as_ref()
+                .and_then(|reply| reply.turn_end_word.as_ref())
+                .map(|word| json!(word)),
+        }
+    }
+
+    /// The new value when `event` says that this member changed.
+    fn of_change(self, event: &LiveEvent) -> Option<Value> {
+        match (self, event) {
+            (Self::ReplyMethod, LiveEvent::ReplyMethodChanged(change)) => {
+                Some(json!(change.reply_method))
+            }
+            (Self::TurnEndWord, LiveEvent::TurnEndWordChanged(change)) => {
+                Some(json!(change.turn_end_word))
+            }
+            _ => None,
+        }
+    }
+}
 
 pub(crate) async fn run<S: LlmRunnerSubject<Route: RunnerRoute>>(
     case: &Case<'_, S>,
@@ -49,16 +127,19 @@ pub(crate) async fn run<S: LlmRunnerSubject<Route: RunnerRoute>>(
         name,
         "reply_method_mid_run_apply" | "reply_method_head_at_cursor"
     ) {
-        if describe.declares(groups::REFRESH_RELAUNCH) {
-            return Ok(Ending::Inapplicable(
-                "a refresh requiring host relaunch cannot apply mid-run".into(),
-            ));
+        if let Some(ending) = needs_relaunch(&describe) {
+            return Ok(ending);
         }
         if name == "reply_method_head_at_cursor" {
             return crate::head_at_cursor::run(case, crate::head_at_cursor::Field::ReplyMethod)
                 .await;
         }
-        return mid_run(case).await;
+        return mid_run(
+            case,
+            Stamp::ReplyMethod,
+            [json!(ReplyMethod::Say), json!(ReplyMethod::Text)],
+        )
+        .await;
     }
 
     let (answer, _) = case.mint.text("reply-method-answer");
@@ -74,15 +155,7 @@ pub(crate) async fn run<S: LlmRunnerSubject<Route: RunnerRoute>>(
     let mut params = case.params(&session, PROMPT, &send_id, None);
 
     if name == "reply_method_read_undeclared_refused" {
-        let label = "session.read with undeclared include_reply_method";
-        let reply = call(
-            &session.route,
-            ops::SESSION_READ,
-            json!({"include_reply_method": true}),
-        )
-        .await?;
-        check_refusal(label, reply, "include_reply_method")?;
-        return Ok(Ending::Passed);
+        return check_read_refused(&session, Stamp::ReplyMethod).await;
     }
 
     let Some(plan) = params.get_mut("plan").and_then(Value::as_object_mut) else {
@@ -126,30 +199,72 @@ pub(crate) async fn run<S: LlmRunnerSubject<Route: RunnerRoute>>(
         "reply_method_display_stamp" | "reply_method_unstamped" => {
             let rows = display_walk(&session.route, None).await?;
             let expected = (name == "reply_method_display_stamp").then_some(method);
-            check_rows(&rows, |_| expected)?;
+            check_rows(Stamp::ReplyMethod, &rows, |_| {
+                expected.map(|method| json!(method))
+            })?;
         }
         "reply_method_run_started" => {
-            let events = stream(&session.route, SubscribeFrom::Start).await?;
-            if !events.iter().any(|frame| matches!(
-                &frame.event,
-                Some(LiveEvent::RunStarted(start)) if start.run_id == run_id && start.reply_method == Some(method)
-            )) {
-                return Err("run_started did not carry the starting plan's reply_method".into());
-            }
+            check_run_started(&session, &run_id, Stamp::ReplyMethod, &json!(method)).await?;
         }
         "reply_method_plan_view" => {
             if plan_view(&session).await?.reply_method != Some(method) {
                 return Err("plan_view did not carry the applied plan's reply_method".into());
             }
         }
-        "reply_method_read_opt_in" => check_read(&session, method).await?,
+        "reply_method_read_opt_in" => {
+            check_read(&session, Stamp::ReplyMethod, |_| json!(method)).await?;
+        }
         _ => return Err(format!("unknown reply_method case {name}")),
     }
     Ok(Ending::Passed)
 }
 
-fn no_plan() -> Ending {
+pub(crate) fn no_plan() -> Ending {
     Ending::Inapplicable("adapter supplies no admission plan".into())
+}
+
+/// Why a case with a mid-run apply can't run on a runner that starts its host
+/// again for a refresh.
+pub(crate) fn needs_relaunch(describe: &RoleDescribe) -> Option<Ending> {
+    describe.declares(groups::REFRESH_RELAUNCH).then(|| {
+        Ending::Inapplicable("a refresh requiring host relaunch cannot apply mid-run".into())
+    })
+}
+
+pub(crate) async fn check_read_refused<R: RunnerRoute>(
+    session: &Session<R>,
+    stamp: Stamp,
+) -> Result<Ending, String> {
+    let field = stamp.opt_in();
+    let reply = call(&session.route, ops::SESSION_READ, json!({field: true})).await?;
+    check_refusal(
+        &format!("session.read with undeclared {field}"),
+        reply,
+        field,
+    )?;
+    Ok(Ending::Passed)
+}
+
+pub(crate) async fn check_run_started<R: RunnerRoute>(
+    session: &Session<R>,
+    run_id: &str,
+    stamp: Stamp,
+    expected: &Value,
+) -> Result<(), String> {
+    let events = stream(&session.route, SubscribeFrom::Start).await?;
+    if events.iter().any(|frame| {
+        matches!(
+            &frame.event,
+            Some(LiveEvent::RunStarted(start))
+                if start.run_id == run_id && stamp.of_run_started(start).as_ref() == Some(expected)
+        )
+    }) {
+        return Ok(());
+    }
+    Err(format!(
+        "run_started did not carry the starting plan's {}: expected {expected}",
+        stamp.member()
+    ))
 }
 
 fn check_refusal(label: &str, reply: crate::route::Reply, field: &str) -> Result<(), String> {
@@ -164,9 +279,10 @@ fn check_refusal(label: &str, reply: crate::route::Reply, field: &str) -> Result
     Ok(())
 }
 
-fn check_rows(
+pub(crate) fn check_rows(
+    stamp: Stamp,
     rows: &[DisplayEntry],
-    expected: impl Fn(&str) -> Option<ReplyMethod>,
+    expected: impl Fn(&str) -> Option<Value>,
 ) -> Result<(), String> {
     if !rows.iter().any(|entry| entry.row.role == "assistant") {
         return Err("no assistant display row to check".into());
@@ -177,10 +293,13 @@ fn check_rows(
         } else {
             None
         };
-        if entry.row.reply_method != want {
+        let served = stamp.of_row(entry);
+        if served != want {
             return Err(format!(
-                "display row {} ({}) has reply_method {:?}, expected {want:?}",
-                entry.mid, entry.row.role, entry.row.reply_method
+                "display row {} ({}) has {} {served:?}, expected {want:?}",
+                entry.mid,
+                entry.row.role,
+                stamp.member()
             ));
         }
     }
@@ -192,68 +311,83 @@ async fn plan_view<R: RunnerRoute>(session: &Session<R>) -> Result<PlanView, Str
     decode("session.plan_view", expect_ok("session.plan_view", reply)?)
 }
 
-async fn check_read<R: RunnerRoute>(
+/// Check the opted-in read, and that it differs from the plain read only by
+/// the stamps. `expected` gives the value for the assistant entry with that
+/// message id (`mid`). Returns the message ids of the assistant entries, in
+/// order.
+pub(crate) async fn check_read<R: RunnerRoute>(
     session: &Session<R>,
-    method: ReplyMethod,
-) -> Result<(), String> {
+    stamp: Stamp,
+    expected: impl Fn(&str) -> Value,
+) -> Result<Vec<String>, String> {
     let read = |request| async move {
         expect_ok(
             "session.read",
-            call(
-                &session.route,
-                ops::SESSION_READ,
-                crate::drive::request_params(&request),
-            )
-            .await?,
+            call(&session.route, ops::SESSION_READ, request).await?,
         )
     };
-    let plain = read(ReadRequest::range(1)).await?;
-    let mut opted = read(ReadRequest::range(1).with_include_reply_method(true)).await?;
+    let member = stamp.member();
+    let request = crate::drive::request_params(&ReadRequest::range(1));
+    let mut opting_in = request.clone();
+    opting_in[stamp.opt_in()] = json!(true);
+    let plain = read(request).await?;
+    let mut opted = read(opting_in).await?;
     let page: ReadPage = decode("session.read opt-in", opted.clone())?;
     let entries = opted["messages"]
         .as_array_mut()
         .ok_or("read page has no messages array")?;
-    let mut found = false;
+    let mut assistant = Vec::new();
     for (decoded, wire) in page.messages.iter().zip(entries) {
         let role = decoded
             .role
             .as_deref()
             .or_else(|| decoded.message["role"].as_str());
-        let stamp = wire
+        let served = wire
             .as_object_mut()
             .ok_or("read entry is not an object")?
-            .remove("reply_method");
+            .remove(member);
         if role == Some("assistant") {
-            found = true;
-            if stamp != Some(json!(method)) {
-                return Err("opted-in assistant read entry did not carry its reply_method".into());
+            let want = expected(&decoded.mid);
+            if served.as_ref() != Some(&want) {
+                return Err(format!(
+                    "opted-in assistant read entry did not carry its {member} {want}: got {}",
+                    served.map_or("no member".into(), |value| value.to_string())
+                ));
             }
-        } else if stamp.is_some() {
-            return Err("opted-in non-assistant read entry carried a reply_method".into());
+            assistant.push(decoded.mid.clone());
+        } else if served.is_some() {
+            return Err(format!(
+                "opted-in non-assistant read entry carried a {member}"
+            ));
         }
     }
-    if !found {
+    if assistant.is_empty() {
         return Err("opted-in read page has no assistant entry".into());
     }
     if plain != opted {
-        return Err("reply_method opt-in changed more than the assistant entry's sidecar (or leaked to the plain read)".into());
+        return Err(format!("{member} opt-in changed more than the assistant entry's sidecar (or leaked to the plain read)"));
     }
-    Ok(())
+    Ok(assistant)
 }
 
-async fn mid_run<S: LlmRunnerSubject<Route: RunnerRoute>>(
+/// A refresh applies between two steps of one run. The run starts under a plan
+/// whose member is `before`, and the refreshed plan has `after`.
+pub(crate) async fn mid_run<S: LlmRunnerSubject<Route: RunnerRoute>>(
     case: &Case<'_, S>,
+    stamp: Stamp,
+    [before_apply, after_apply]: [Value; 2],
 ) -> Result<Ending, String> {
-    let mut tool = case.mint.call("reply-method-held-tool");
+    let (member, label) = (stamp.member(), stamp.label());
+    let mut tool = case.mint.call(&format!("{label}-held-tool"));
     tool.hold = true;
-    let mut second_tool = case.mint.call("reply-method-second-held-tool");
+    let mut second_tool = case.mint.call(&format!("{label}-second-held-tool"));
     second_tool.hold = true;
-    let (first, first_marker) = case.mint.text("before-reply-method-apply");
-    let (second, second_marker) = case.mint.text("after-reply-method-apply");
-    let (tail, _) = case.mint.text("end-reply-method-apply");
+    let (first, first_marker) = case.mint.text(&format!("before-{label}-apply"));
+    let (second, second_marker) = case.mint.text(&format!("after-{label}-apply"));
+    let (tail, _) = case.mint.text(&format!("end-{label}-apply"));
     let session = case
         .open(
-            "reply-method-mid-run",
+            &format!("{label}-mid-run"),
             Script {
                 turns: vec![
                     ScriptedTurn::new(vec![first, ScriptedPart::ToolCall(tool.clone())]),
@@ -263,14 +397,14 @@ async fn mid_run<S: LlmRunnerSubject<Route: RunnerRoute>>(
             },
         )
         .await?;
-    let send_id = case.mint.next("reply-method-mid-run-send");
+    let send_id = case.mint.next(&format!("{label}-mid-run-send"));
     let mut params = case.params(&session, PROMPT, &send_id, None);
     let Some(plan) = params.get_mut("plan").and_then(Value::as_object_mut) else {
         return Ok(no_plan());
     };
     let mut replacement = plan.clone();
-    plan.insert(PLAN_REPLY_METHOD.into(), json!(ReplyMethod::Say));
-    replacement.insert(PLAN_REPLY_METHOD.into(), json!(ReplyMethod::Text));
+    plan.insert(member.into(), before_apply.clone());
+    replacement.insert(member.into(), after_apply.clone());
     let send: SendReply = decode(
         "session.send",
         expect_ok(
@@ -290,7 +424,7 @@ async fn mid_run<S: LlmRunnerSubject<Route: RunnerRoute>>(
         }
         let generation = refresh_while_held(&session.route, &replacement, &before).await?;
         let rows = display_walk(&session.route, None).await?;
-        check_rows(&rows, |_| Some(ReplyMethod::Say))?;
+        check_rows(stamp, &rows, |_| Some(before_apply.clone()))?;
         let first = assistant_mid(&rows, &first_marker)?;
         Ok(Ok((generation, first.to_owned())))
     }
@@ -313,7 +447,7 @@ async fn mid_run<S: LlmRunnerSubject<Route: RunnerRoute>>(
             if baseline(&session.route).await?.applied_generation != *generation {
                 return Ok(false);
             }
-            check_display_replay(&session.route, &second_marker).await?;
+            check_display_replay(&session.route, stamp, &after_apply, &second_marker).await?;
             Ok::<_, String>(true)
         }
         .await
@@ -338,7 +472,9 @@ async fn mid_run<S: LlmRunnerSubject<Route: RunnerRoute>>(
         .await?
         .run_id;
     if baseline(&session.route).await?.applied_generation != generation {
-        return Err("applied reply_method generation changed before the run ended".into());
+        return Err(format!(
+            "applied {member} generation changed before the run ended"
+        ));
     }
     let rows = display_walk(&session.route, None).await?;
     let second_mid = assistant_mid(&rows, &second_marker)?;
@@ -347,11 +483,11 @@ async fn mid_run<S: LlmRunnerSubject<Route: RunnerRoute>>(
             "the second step did not start a new message or rewrote the first step's mid".into(),
         );
     }
-    check_rows(&rows, |mid| {
+    check_rows(stamp, &rows, |mid| {
         Some(if mid == first_mid {
-            ReplyMethod::Say
+            before_apply.clone()
         } else {
-            ReplyMethod::Text
+            after_apply.clone()
         })
     })?;
     let latest = head(&session.route).await?;
@@ -360,12 +496,14 @@ async fn mid_run<S: LlmRunnerSubject<Route: RunnerRoute>>(
         .as_ref()
         .map(|last| last.run_id.as_str())
         != Some(run_id.as_str())
-        || latest.last_run_reply_method != Some(ReplyMethod::Text)
+        || stamp.of_head(&latest).as_ref() != Some(&after_apply)
     {
-        return Err("session.head did not carry the applied reply_method for the run".into());
+        return Err(format!(
+            "session.head did not carry the applied {member} for the run"
+        ));
     }
     let frames = stream(&session.route, SubscribeFrom::Start).await?;
-    let change = change_index(&frames)?;
+    let change = change_index(&frames, stamp, &after_apply)?;
     let second = frames
         .iter()
         .position(|frame| {
@@ -385,16 +523,21 @@ async fn mid_run<S: LlmRunnerSubject<Route: RunnerRoute>>(
         })
         .ok_or("first step's stored boundary is missing from replay")?;
     if !(first < change && change < second) {
-        return Err(
-            "reply_method_changed was not replayed between the first and second steps".into(),
-        );
+        return Err(format!(
+            "{member}_changed was not replayed between the first and second steps"
+        ));
     }
     Ok(Ending::Passed)
 }
 
-async fn check_display_replay<R: RunnerRoute>(route: &R, marker: &str) -> Result<(), String> {
+async fn check_display_replay<R: RunnerRoute>(
+    route: &R,
+    stamp: Stamp,
+    applied: &Value,
+    marker: &str,
+) -> Result<(), String> {
     let frames = stream(route, SubscribeFrom::Start).await?;
-    let change = change_index(&frames)?;
+    let change = change_index(&frames, stamp, applied)?;
     let second = frames
         .iter()
         .position(|frame| {
@@ -409,7 +552,10 @@ async fn check_display_replay<R: RunnerRoute>(route: &R, marker: &str) -> Result
         .position(|frame| frame.frame.kind == kinds::DISPLAY)
         .unwrap_or(second);
     if change >= display {
-        return Err("reply_method_changed followed the replayed second-step display frames".into());
+        return Err(format!(
+            "{}_changed followed the replayed second-step display frames",
+            stamp.member()
+        ));
     }
     Ok(())
 }
@@ -421,24 +567,24 @@ fn assistant_mid<'a>(rows: &'a [DisplayEntry], marker: &str) -> Result<&'a str, 
         .ok_or_else(|| format!("no assistant display row contains {marker:?}"))
 }
 
-fn change_index(frames: &[Frame]) -> Result<usize, String> {
-    let mut changes = frames
-        .iter()
-        .enumerate()
-        .filter(|(_, frame)| matches!(&frame.event, Some(LiveEvent::ReplyMethodChanged(_))));
-    let (index, frame) = changes
+fn change_index(frames: &[Frame], stamp: Stamp, applied: &Value) -> Result<usize, String> {
+    let member = stamp.member();
+    let mut changes = frames.iter().enumerate().filter_map(|(index, frame)| {
+        let value = stamp.of_change(frame.event.as_ref()?)?;
+        Some((index, frame, value))
+    });
+    let (index, frame, value) = changes
         .next()
-        .ok_or("reply_method_changed is missing from durable replay")?;
+        .ok_or_else(|| format!("{member}_changed is missing from durable replay"))?;
     if changes.next().is_some() {
-        return Err("more than one reply_method_changed in a run with one apply".into());
+        return Err(format!(
+            "more than one {member}_changed in a run with one apply"
+        ));
     }
-    if frame.frame.kind != kinds::CONTROL
-        || !matches!(&frame.event, Some(LiveEvent::ReplyMethodChanged(change)) if change.reply_method == Some(ReplyMethod::Text))
-    {
-        return Err(
-            "reply_method_changed did not carry the applied reply method on the control lane"
-                .into(),
-        );
+    if frame.frame.kind != kinds::CONTROL || value != *applied {
+        return Err(format!(
+            "{member}_changed did not carry the applied {member} on the control lane"
+        ));
     }
     Ok(index)
 }

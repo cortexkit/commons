@@ -21,7 +21,7 @@ fn subject(declared: bool, defect: Option<(&'static str, &'static str)>) -> Fake
     subject
 }
 
-async fn exercise(subject: &FakeSubject) -> SuiteReport {
+pub(super) async fn exercise(subject: &FakeSubject) -> SuiteReport {
     let current = subject.current_case.clone();
     let options = SuiteOptions::new().with_progress(move |progress| match progress {
         SuiteProgress::CaseStarted { case, .. } => *current.lock().unwrap() = Some(*case),

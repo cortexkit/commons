@@ -462,6 +462,9 @@ pub(crate) fn check_row_against_projection(
     // Neither identity is in the native body; dedicated cases check them.
     expected.output_refs = shown.output_refs.clone();
     expected.rich_ui = shown.rich_ui.clone();
+    // The end-of-turn word comes from the plan the reply was written under. A
+    // runner declaring turn_end_stamp serves it on every reply, also as `null`.
+    expected.turn_end_word = shown.turn_end_word.clone();
     // Under call_identity the runner adds a tool call's key and, for a
     // dispatched provider tool, its pin. The stored body carries
     // neither, so they're copied here and the call_identity cases

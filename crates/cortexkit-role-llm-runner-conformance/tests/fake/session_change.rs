@@ -147,6 +147,14 @@ impl ChangeState {
     pub(super) fn pending_turn_end_word(&self) -> Option<&str> {
         self.pending.as_ref()?.turn_end_word.as_deref()
     }
+
+    /// The word and the method of the pending plan.
+    pub(super) fn pending_reply(
+        &self,
+    ) -> Option<(Option<&str>, Option<super::reply_method::ReplyMethod>)> {
+        let pending = self.pending.as_ref()?;
+        Some((pending.turn_end_word.as_deref(), pending.reply_method))
+    }
 }
 
 /// Apply one of the group's durable records to the session it names.
@@ -555,6 +563,9 @@ impl Module {
         if running && request.policy == rungs::IMMEDIATELY && defects.refresh_applies_mid_run {
             self.apply_change(session, "append")?;
         }
+        if !running && super::turn_end_stamp::fault(&self.world) == Some("apply_when_idle") {
+            self.apply_change(session, "append")?;
+        }
         Ok(Reply::Response(answer))
     }
 
@@ -767,7 +778,10 @@ impl Module {
     /// Record the mid-run apply before sending the model request that follows
     /// the held tool result, so the record controls later steps on replay.
     pub(super) fn apply_mid_run_change(&self, sess: &Sess, run_id: &str) -> Result<bool, Killed> {
-        if super::reply_method::fault(self) == Some("no_riding_point") {
+        let stamp_fault = super::turn_end_stamp::fault(&self.world);
+        if super::reply_method::fault(self) == Some("no_riding_point")
+            || stamp_fault == Some("no_riding_point")
+        {
             return Ok(false);
         }
         let change = &sess.change;
@@ -785,6 +799,10 @@ impl Module {
                 "reply_method": pending.reply_method,
                 "reply_method_changed": pending.reply_method != change.applied_reply_method
                     && super::reply_method::fault(self) != Some("omit_change"),
+                "turn_end_word": pending.turn_end_word,
+                "turn_end_word_changed": self.world.serves(groups::TURN_END_STAMP)
+                    && pending.turn_end_word != change.applied_turn_end_word
+                    && stamp_fault != Some("omit_change"),
                 "rich_ui": pending.rich_ui,
                 "rich_ui_changed": pending.rich_ui != sess.rich_ui,
             }),

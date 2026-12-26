@@ -144,6 +144,7 @@ impl Module {
         !self.world.defects.no_mid_run_apply
             && [
                 (groups::REPLY_METHOD, "reply-method-mid-run"),
+                (groups::TURN_END_STAMP, "turn-end-stamp-mid-run"),
                 (groups::RICH_UI_STAMP, "rich-ui-mid-run-head"),
             ]
             .into_iter()
