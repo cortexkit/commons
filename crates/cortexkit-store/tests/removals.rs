@@ -579,6 +579,43 @@ fn adoption_creates_an_owner_only_journal_with_its_header() {
     }
 }
 
+/// A bare database name keeps its journal in the working directory. A child
+/// process does the work, since the working directory belongs to the whole
+/// process.
+#[test]
+fn adoption_works_for_a_bare_database_name() {
+    const CHILD: &str = "CORTEXKIT_STORE_BARE_NAME_CHILD";
+    if std::env::var_os(CHILD).is_some() {
+        let mut descriptor = TestDb::new().descriptor.clone();
+        descriptor.backend = StorageBackend::Sqlite {
+            path: "store.db".into(),
+        };
+        open_sqlite_with_removals(&descriptor, SqliteOpenOptions::default(), &Items)
+            .map(|_| ())
+            .unwrap();
+        return;
+    }
+
+    let db = TestDb::new();
+    std::fs::create_dir_all(&db.root).unwrap();
+    let output = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "adoption_works_for_a_bare_database_name",
+            "--nocapture",
+        ])
+        .env(CHILD, "1")
+        .current_dir(&db.root)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(db.journal().is_file(), "the child ran");
+}
+
 /// A restore tool opens a copy of an older backup as a scratch store: the
 /// live store's journal is replayed onto it before `open_scratch_with_removals`
 /// returns, and a plain scratch open is refused.
