@@ -104,6 +104,10 @@ pub struct NatsConnection {
     request_timeout: Duration,
     inbox_prefix: String,
     forged_deliveries_dropped: Arc<AtomicU64>,
+    /// The last revision that a register watch accepted. Only it tells a test
+    /// that the watch has read an entry, and not just that one was sent.
+    #[cfg(test)]
+    pub(crate) accepted_revision: watch::Sender<u64>,
 }
 
 impl NatsConnection {
@@ -219,6 +223,8 @@ impl NatsConnection {
             request_timeout: config.request_timeout,
             inbox_prefix,
             forged_deliveries_dropped: Arc::new(AtomicU64::new(0)),
+            #[cfg(test)]
+            accepted_revision: watch::channel(0).0,
         })
     }
 

@@ -428,6 +428,10 @@ impl KvDeliveries {
         }
         self.consumer_sequence = info.consumer_sequence;
         self.stream_sequence = info.stream_sequence;
+        #[cfg(test)]
+        self.connection
+            .accepted_revision
+            .send_replace(info.stream_sequence);
         if !self.seen_current && info.pending == 0 {
             self.seen_current = true;
         }
