@@ -1095,34 +1095,38 @@ fn read_epoch(file: &mut File) -> std::io::Result<u64> {
 }
 
 /// Read the persisted epoch (0 if new/empty), increment, write it back, return the
-/// new value. Called while holding the OS lock.
+/// new value. Called while holding the OS lock. Refused at `u64::MAX`, because no
+/// larger epoch exists and handing out the same one twice would fence nobody.
+///
+/// Not synced to disk: a crash of this process keeps what was written, and a
+/// power cut that loses it also ends every holder.
 fn bump_epoch(file: &mut File) -> std::io::Result<u64> {
-    let mut buf = String::new();
-    file.seek(SeekFrom::Start(0))?;
-    file.read_to_string(&mut buf)?;
-    let prev: u64 = buf.trim().parse().unwrap_or(0);
-    let next = prev.saturating_add(1);
-    file.set_len(0)?;
-    file.seek(SeekFrom::Start(0))?;
-    file.write_all(next.to_string().as_bytes())?;
-    file.flush()?;
+    let next = read_epoch(file)?.checked_add(1).ok_or_else(|| {
+        io::Error::other("the lease epoch is at its largest value and cannot be increased")
+    })?;
+    overwrite_epoch(file, next)?;
     Ok(next)
 }
 
-/// Persist `epoch` as the file's whole contents and sync it to disk. Called
-/// only by an exclusive holder, through the handle that holds the OS lock (on
-/// Windows the byte-range lock refuses writes through any other handle).
+/// Persist `epoch` as the file's whole contents and sync it to disk. A crash
+/// before the sync can still leave partial contents.
+fn write_epoch(file: &File, epoch: u64) -> io::Result<()> {
+    overwrite_epoch(file, epoch)?;
+    file.sync_all()
+}
+
+/// Write `epoch` as the file's whole contents. Called only by an exclusive
+/// holder, through the handle that holds the OS lock (on Windows the byte-range
+/// lock refuses writes through any other handle).
 ///
 /// The new digits are written over the old ones before the file is cut to the
-/// new length and synced, rather than truncating first, so the write never
-/// starts by emptying the file (an empty file reads as epoch 0). A crash during
-/// the write or before the sync can still leave partial contents.
-fn write_epoch(mut file: &File, epoch: u64) -> io::Result<()> {
+/// new length, rather than truncating first, so an interruption never leaves an
+/// empty file, which would read as epoch 0.
+fn overwrite_epoch(mut file: &File, epoch: u64) -> io::Result<()> {
     let text = epoch.to_string();
     file.seek(SeekFrom::Start(0))?;
     file.write_all(text.as_bytes())?;
-    file.set_len(text.len() as u64)?;
-    file.sync_all()
+    file.set_len(text.len() as u64)
 }
 
 /// FNV-1a 64-bit, hex: a dependency-free deterministic filename hash.
@@ -1784,6 +1788,84 @@ mod tests {
 
         let next = FileLeaseStore::new(&dir).acquire(&k).expect("re-acquire");
         assert_eq!(next.epoch(), 8, "the raised epoch was persisted");
+        drop(next);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// The last epoch can be taken by a raise, but never by a second holder:
+    /// the next exclusive acquisition is refused and leaves the file as it was.
+    #[test]
+    fn the_largest_epoch_is_refused_instead_of_repeated() {
+        let (store, dir) = tmp_store();
+        let k = key("largest");
+
+        let lease = store.acquire(&k).expect("acquire");
+        assert_eq!(lease.raise_epoch(u64::MAX).expect("raise"), u64::MAX);
+        drop(lease);
+
+        for _ in 0..2 {
+            match store.acquire(&k) {
+                Err(LeaseError::Io(error)) => {
+                    assert!(error.to_string().contains("largest value"), "{error}")
+                }
+                other => panic!("an epoch was repeated: {other:?}"),
+            }
+        }
+        let shared = store.acquire_shared(&k).expect("the lock was released");
+        assert_eq!(shared.epoch(), u64::MAX);
+        drop(shared);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// An acquisition that fails while it writes the new epoch leaves the old
+    /// one in the file, so the next holder still gets a larger epoch. The child
+    /// process may not write any file data (a file size limit of 0), but may
+    /// still cut files shorter.
+    #[cfg(unix)]
+    #[test]
+    fn an_interrupted_acquisition_keeps_the_last_epoch() {
+        const CHILD_DIR: &str = "CORTEXKIT_LEASE_INTERRUPTED_DIR";
+        let k = key("interrupted");
+        if let Some(dir) = std::env::var_os(CHILD_DIR) {
+            let limit = libc::rlimit {
+                rlim_cur: 0,
+                rlim_max: 0,
+            };
+            // SAFETY: both calls only change this child process's own settings,
+            // and `limit` outlives the call that reads it. Without the ignored
+            // signal, the write would end the process instead of failing.
+            unsafe {
+                libc::signal(libc::SIGXFSZ, libc::SIG_IGN);
+                assert_eq!(libc::setrlimit(libc::RLIMIT_FSIZE, &limit), 0);
+            }
+            let result = FileLeaseStore::new(dir).acquire(&k);
+            assert!(matches!(result, Err(LeaseError::Io(_))), "{result:?}");
+            return;
+        }
+
+        let (store, dir) = tmp_store();
+        let lease = store.acquire(&k).expect("acquire");
+        lease.raise_epoch(9).expect("raise");
+        drop(lease);
+
+        let child = std::process::Command::new(std::env::current_exe().expect("test binary"))
+            .args([
+                "--exact",
+                "tests::an_interrupted_acquisition_keeps_the_last_epoch",
+                "--nocapture",
+            ])
+            .env(CHILD_DIR, &dir)
+            .output()
+            .expect("run the child");
+        assert!(
+            child.status.success(),
+            "{}{}",
+            String::from_utf8_lossy(&child.stdout),
+            String::from_utf8_lossy(&child.stderr)
+        );
+
+        let next = store.acquire(&k).expect("acquire after the interruption");
+        assert_eq!(next.epoch(), 10);
         drop(next);
         let _ = std::fs::remove_dir_all(dir);
     }
