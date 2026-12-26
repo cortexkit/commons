@@ -296,7 +296,18 @@ async fn register_watch() -> Result<(), String> {
         ),
         "watch did not distinguish an update",
     )?;
-    check_register_watch_prefixes(&InMemoryBus::new(InMemoryConfig::default())).await
+    register_watch_prefixes(&InMemoryBus::new(InMemoryConfig::default())).await
+}
+
+/// The check waits for every update that it expects, and a watch stays open as
+/// long as its bus. Without a limit, one lost update would hang the whole run.
+async fn register_watch_prefixes<R: Register>(register: &R) -> Result<(), String> {
+    tokio::time::timeout(
+        Duration::from_secs(10),
+        check_register_watch_prefixes(register),
+    )
+    .await
+    .map_err(|_| "a watch did not deliver an update that its prefix selects")?
 }
 
 async fn work_redelivery() -> Result<(), String> {
@@ -535,8 +546,8 @@ fn debug(error: impl std::fmt::Debug) -> String {
 mod tests {
     use super::*;
     use cortexkit_bus_trait::{
-        classify_properties, run_conformance, PropertyApplicability, PropertySet, SuiteBug,
-        CONFORMANCE_PROPERTIES,
+        classify_properties, run_conformance, BusResult, PropertyApplicability, PropertySet,
+        RegisterValue, Revision, SuiteBug, Tombstone, CONFORMANCE_PROPERTIES,
     };
 
     struct WeakenedNatsFixture;
@@ -568,6 +579,62 @@ mod tests {
             assert_eq!(outcome, &PropertyOutcome::Passed, "{}", property.name);
         }
         assert!(report.passed());
+    }
+
+    /// An in-memory register whose watches lose every update.
+    struct SnapshotOnly(InMemoryBus);
+
+    struct SnapshotOnlyWatch(crate::InMemoryRegisterWatch);
+
+    #[async_trait]
+    impl Register for SnapshotOnly {
+        type Watch = SnapshotOnlyWatch;
+
+        async fn put(&self, key: &str, value: Vec<u8>) -> BusResult<Revision> {
+            self.0.put(key, value).await
+        }
+
+        async fn get(&self, key: &str) -> BusResult<RegisterValue> {
+            self.0.get(key).await
+        }
+
+        async fn delete(&self, key: &str) -> BusResult<Tombstone> {
+            self.0.delete(key).await
+        }
+
+        async fn watch(&self, prefix: &str) -> BusResult<Self::Watch> {
+            self.0.watch(prefix).await.map(SnapshotOnlyWatch)
+        }
+    }
+
+    #[async_trait]
+    impl RegisterWatch for SnapshotOnlyWatch {
+        async fn next(&mut self) -> BusResult<WatchEvent> {
+            if self.0.has_snapshot() {
+                std::future::pending::<()>().await;
+            }
+            self.0.next().await
+        }
+
+        fn has_snapshot(&self) -> bool {
+            self.0.has_snapshot()
+        }
+    }
+
+    /// The paused clock jumps to the next deadline once nothing else can run.
+    #[tokio::test(start_paused = true)]
+    async fn a_lost_watch_update_fails_the_probe_instead_of_hanging_it() {
+        let register = SnapshotOnly(InMemoryBus::new(InMemoryConfig::default()));
+        let result = tokio::time::timeout(
+            Duration::from_secs(3_600),
+            register_watch_prefixes(&register),
+        )
+        .await
+        .expect("the probe gives up by itself");
+        assert_eq!(
+            result,
+            Err("a watch did not deliver an update that its prefix selects".into())
+        );
     }
 
     #[tokio::test]
