@@ -207,6 +207,10 @@ fn a_destination_that_shows_files_of_the_source_through_a_mount_is_refused() {
         };
         let possible = unshared("true".as_ref()).output();
         if !possible.is_ok_and(|output| output.status.success()) {
+            assert!(
+                std::env::var_os("CK_REQUIRE_MOUNT_NAMESPACE").is_none(),
+                "this computer has to let a test mount folders (unshare failed)"
+            );
             eprintln!(
                 "SKIPPED a_destination_that_shows_files_of_the_source_through_a_mount_is_refused: \
                  this computer doesn't let a test mount folders (unshare failed)"

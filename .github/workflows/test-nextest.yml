@@ -75,6 +75,15 @@ jobs:
         timeout-minutes: 20
         run: scripts/ci-apt-install.sh bubblewrap
 
+      # Ubuntu restricts what a program may do in a namespace of its own. A test of
+      # cortexkit-cow mounts folders there. Only this disposable machine is changed.
+      - name: Let tests mount folders in a namespace
+        if: runner.os == 'Linux'
+        run: |
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          unshare --user --map-root-user --mount true
+          echo 'CK_REQUIRE_MOUNT_NAMESPACE=1' >> "$GITHUB_ENV"
+
       # One OS proves broker semantics; macOS and Windows keep skipping live
       # NATS tests when no server is installed.
       - name: Install pinned NATS server
