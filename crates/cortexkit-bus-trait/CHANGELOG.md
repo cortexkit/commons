@@ -5,6 +5,11 @@
 - `Register::watch` documents which keys a prefix selects: all for an empty one,
   everything below for a trailing dot, else exactly that key. Backends can check
   this with the new `check_register_watch_prefixes`.
+- `Register::watch` documents what its updates promise: they lead to each key's
+  current value, but a backend may leave out an update that a newer one has
+  replaced, so they are no history. Use a `Stream` if you need every change. A key
+  that was deleted before the snapshot is only missing from it. The check refuses
+  a backend that reports that delete as an update.
 - `check_register_watch_prefixes` also reads the updates of a watch whose snapshot was empty. A
   backend that sends such a watch updates to other keys no longer passes.
 

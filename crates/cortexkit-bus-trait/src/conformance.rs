@@ -217,6 +217,9 @@ pub async fn run_conformance<B: ConformanceBackend>(
 /// when it is probed for how its watches deliver a snapshot and then updates,
 /// the property `watch_snapshot_then_updates_with_connection_flag`.
 ///
+/// It also checks that a watch doesn't report the delete of a key that was gone
+/// before its snapshot.
+///
 /// `register` must be empty and have no other writer. The check waits for every
 /// update that it expects, so a backend whose watches can block needs a timeout
 /// around it.
@@ -229,12 +232,13 @@ pub async fn check_register_watch_prefixes<R: Register>(register: &R) -> Result<
         ("mod", &[]),
     ];
 
-    for key in KEYS {
+    for key in KEYS.into_iter().chain(["mod"]) {
         register
             .put(key, b"first".to_vec())
             .await
             .map_err(describe)?;
     }
+    register.delete("mod").await.map_err(describe)?;
     let mut watches = Vec::new();
     for (prefix, expected) in WATCHES {
         let mut watch = register.watch(prefix).await.map_err(describe)?;
@@ -353,6 +357,8 @@ mod tests {
         log: Arc<Mutex<Vec<RegisterUpdate>>>,
         snapshot_selects: Selects,
         update_selects: Selects,
+        /// Whether a watch reports the deletes from before its snapshot.
+        repeats_deletes: bool,
     }
 
     impl LogRegister {
@@ -361,6 +367,7 @@ mod tests {
                 log: Arc::default(),
                 snapshot_selects,
                 update_selects,
+                repeats_deletes: false,
             }
         }
     }
@@ -369,6 +376,7 @@ mod tests {
         register: LogRegister,
         prefix: String,
         position: usize,
+        snapshot_position: usize,
         snapshot: Option<WatchEvent>,
     }
 
@@ -380,8 +388,10 @@ mod tests {
             }
             let log = self.register.log.lock().unwrap();
             while let Some(update) = log.get(self.position) {
+                let is_old = self.position < self.snapshot_position;
                 self.position += 1;
                 let key = match update {
+                    RegisterUpdate::Put(_) if is_old => continue,
                     RegisterUpdate::Put(entry) => &entry.key,
                     RegisterUpdate::Delete(tombstone) => &tombstone.key,
                 };
@@ -426,23 +436,22 @@ mod tests {
             Ok(tombstone)
         }
 
-        /// The check opens its watches after one put of each key, so the log
-        /// itself is the current state then.
         async fn watch(&self, prefix: &str) -> BusResult<LogWatch> {
             let log = self.log.lock().unwrap();
-            let entries = log
-                .iter()
-                .filter_map(|update| match update {
-                    RegisterUpdate::Put(entry) => Some(entry.clone()),
-                    RegisterUpdate::Delete(_) => None,
-                })
-                .filter(|entry| (self.snapshot_selects)(prefix, &entry.key))
-                .collect();
+            let mut entries = Vec::<RegisterEntry>::new();
+            for update in log.iter() {
+                match update {
+                    RegisterUpdate::Put(entry) => entries.push(entry.clone()),
+                    RegisterUpdate::Delete(gone) => entries.retain(|entry| entry.key != gone.key),
+                }
+            }
+            entries.retain(|entry| (self.snapshot_selects)(prefix, &entry.key));
             let position = log.len();
             Ok(LogWatch {
                 register: self.clone(),
                 prefix: prefix.into(),
-                position,
+                position: if self.repeats_deletes { 0 } else { position },
+                snapshot_position: position,
                 snapshot: Some(WatchEvent::Snapshot {
                     entries,
                     revision: Revision(position as u64),
@@ -503,6 +512,16 @@ mod tests {
                 .collect::<Vec<_>>();
             assert_eq!(failed, expected, "{:?}", report.outcomes);
         }
+    }
+
+    #[tokio::test]
+    async fn a_watch_that_repeats_an_older_delete_fails_the_check() {
+        let mut register = LogRegister::new(documented_rule, documented_rule);
+        assert_eq!(check_register_watch_prefixes(&register).await, Ok(()));
+        register.log = Arc::default();
+        register.repeats_deletes = true;
+        let error = check_register_watch_prefixes(&register).await.unwrap_err();
+        assert!(error.contains("delivered Update(Delete"), "{error}");
     }
 
     struct WeakenedNats;

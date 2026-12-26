@@ -57,7 +57,13 @@ pub trait Register: Send + Sync {
     async fn delete(&self, key: &str) -> BusResult<Tombstone>;
 
     /// Watches the keys that `prefix` selects: a snapshot of their current
-    /// values first, then every later update to them.
+    /// values first, then later updates to them. A key that was deleted before
+    /// the snapshot is only missing from it, without an update.
+    ///
+    /// The updates lead to the current value of each key, but they aren't its
+    /// history. A backend may leave out an update that a newer one to the same
+    /// key has replaced, for example while its connection was lost. A reader
+    /// that needs every change uses a [`Stream`](crate::Stream).
     ///
     /// - An empty prefix selects every key.
     /// - A prefix that ends with a dot selects every key below it: `module.`
