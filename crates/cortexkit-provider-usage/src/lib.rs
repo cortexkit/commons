@@ -29,6 +29,7 @@
 //! - A window is emitted when it has a `usedPercent`; `resetsAt` is OPTIONAL and
 //!   omitted when the provider reports no reset (never fabricated).
 
+pub use cortexkit_causes::{Cause, Causes};
 use serde::{Deserialize, Serialize};
 
 /// One rate-limit window: how much of a quota pool is spent and when it resets.
@@ -861,6 +862,33 @@ pub struct ProviderUsage {
     /// is happening rather than reporting a fault.
     #[serde(skip_serializing_if = "Option::is_none", default)]
     pub stale: Option<Stale>,
+    /// What went wrong, as facts that an app can say in the person's language:
+    /// on an entry without figures, and on one whose figures are old
+    /// ([`Self::stale`]). Absent on a healthy entry and from a producer that
+    /// predates this field.
+    ///
+    /// The codes and their values are the producer's published list
+    /// (`cortexkit.causes/v1`). [`Self::error_class`] stays what programs decide
+    /// by, and [`Self::error`] stays the text for whoever repairs something.
+    ///
+    /// Reading is lenient, so that an entry never disappears because of it: a
+    /// cause without a valid code or group is passed over, and a member that
+    /// holds none is absent.
+    #[serde(
+        skip_serializing_if = "Option::is_none",
+        default,
+        deserialize_with = "lenient_causes"
+    )]
+    pub causes: Option<Causes>,
+}
+
+fn lenient_causes<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<Causes>, D::Error> {
+    let causes = serde_json::Value::deserialize(deserializer)?;
+    Ok(Causes::from_object(
+        &serde_json::json!({ "causes": causes }),
+    ))
 }
 
 /// Why an entry is being served through a failure, and since when.
@@ -905,6 +933,7 @@ impl ProviderUsage {
             error: None,
             error_class: None,
             stale: None,
+            causes: None,
         }
     }
 
@@ -928,6 +957,7 @@ impl ProviderUsage {
             error: Some(error.to_string()),
             error_class: None,
             stale: None,
+            causes: None,
         }
     }
 
@@ -1673,6 +1703,41 @@ mod tests {
         let older: ProviderUsage =
             serde_json::from_str(r#"{"provider":"codex","source":"vault"}"#).unwrap();
         assert_eq!(older.credential_ref, None);
+    }
+
+    #[test]
+    fn causes_are_optional_and_never_cost_the_entry() {
+        let mut entry = ProviderUsage::degraded("deepseek", "text for a repairer");
+        assert!(!serde_json::to_string(&entry).unwrap().contains("causes"));
+
+        let cause = Cause::new("key_refused", cortexkit_causes::Group::SIGN_IN)
+            .with_value("provider", cortexkit_causes::Value::thing("deepseek"));
+        entry.causes = Some(cause.into());
+        let mut wire = serde_json::to_value(&entry).unwrap();
+        assert_eq!(wire["causes"][0]["code"], "key_refused");
+        assert_eq!(
+            serde_json::from_value::<ProviderUsage>(wire.clone()).unwrap(),
+            entry
+        );
+
+        // One bad cause is passed over, the good one beside it counts.
+        wire["causes"]
+            .as_array_mut()
+            .unwrap()
+            .insert(0, serde_json::json!({"code": 7}));
+        let back: ProviderUsage = serde_json::from_value(wire.clone()).unwrap();
+        assert_eq!(back, entry);
+        for nothing in [
+            serde_json::json!(null),
+            serde_json::json!([]),
+            serde_json::json!("a sentence"),
+            serde_json::json!([{"group": "sign_in"}]),
+        ] {
+            wire["causes"] = nothing;
+            let back: ProviderUsage = serde_json::from_value(wire.clone()).unwrap();
+            assert_eq!(back.causes, None);
+            assert_eq!(back.provider, "deepseek");
+        }
     }
 
     #[test]

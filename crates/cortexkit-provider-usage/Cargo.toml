@@ -19,7 +19,6 @@ authors.workspace = true
 description = "Shared wire types for the ai-provider-quota usage.get payload: ProviderUsage, Usage, RateWindow, and account/reset metadata. Pure serde, no logic."
 
 [dependencies]
+cortexkit-causes = { path = "../cortexkit-causes", version = "0.1.0" }
 serde = { version = "1", features = ["derive"] }
-
-[dev-dependencies]
 serde_json = "1"
