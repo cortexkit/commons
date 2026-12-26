@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- The `llm.extract/v1` input schema takes `step: "year"` on an estimate and date
+  bounds on a forecast, which the validator already accepted.
+- The `llm.classify/v1` input schema and validator refuse a number or a boolean
+  as a choice option's description.
+
 ## 0.4.0
 
 - Require extractor `0.3.0`. The public `Field`, `Item`, `Options`, and
