@@ -724,7 +724,11 @@ where
         if let (false, Some(span)) = (visitor.bound.is_empty(), context.span(id)) {
             let mut extensions = span.extensions_mut();
             match extensions.get_mut::<SpanBound>() {
-                Some(existing) => existing.0.extend(visitor.bound),
+                Some(existing) => {
+                    for (key, value) in visitor.bound {
+                        bind(&mut existing.0, &key, value);
+                    }
+                }
                 None => extensions.insert(SpanBound(visitor.bound)),
             }
         }
@@ -767,6 +771,16 @@ where
     }
 }
 
+/// Sets `key` to `value`, in the place the key already has or else at the end, so
+/// a span that updates a field over and over keeps only its latest value.
+fn bind(bound: &mut Vec<(String, String)>, key: &str, value: String) {
+    match bound.iter_mut().find(|(existing, _)| existing == key) {
+        Some(slot) => slot.1 = value,
+        None => bound.push((key.to_owned(), value)),
+    }
+}
+
+/// The fields bound to one span, each key once, in the order first recorded.
 #[derive(Clone)]
 struct SpanBound(Vec<(String, String)>);
 
@@ -780,7 +794,7 @@ impl BoundVisitor {
         // An empty value binds nothing: `session_span("", "")` and a plugin
         // with no harness must produce a line with no bracket, never `key=`.
         if !value.is_empty() {
-            self.bound.push((field.name().to_owned(), value));
+            bind(&mut self.bound, field.name(), value);
         }
     }
 }

@@ -483,6 +483,67 @@ fn span_fields_are_bound_context_root_first_and_inner_overrides() {
         .contains(" [harness=opencode agent=agent_1 lane=urgent] in inner"));
 }
 
+/// A span that lives long and updates a field often keeps one value per field,
+/// so an event under it doesn't walk through every value the field ever had.
+#[test]
+fn updating_a_span_field_replaces_its_value_in_place() {
+    let temp = TempDir::new().expect("temp dir");
+    let capture = CaptureWriter::default();
+    let (layer, handle) = build_test_layer(config(temp.path().to_owned(), "aft"), &capture);
+    let dispatcher = dispatch(layer);
+
+    tracing::dispatcher::with_default(&dispatcher, || {
+        let job = tracing::info_span!(
+            "job",
+            step = 0_u64,
+            agent = "agent_1",
+            note = tracing::field::Empty
+        );
+        for step in 1..=1000_u64 {
+            job.record("step", step);
+        }
+        job.record("note", "late");
+        job.record("agent", "");
+
+        let registry = dispatcher.downcast_ref::<Registry>().expect("registry");
+        let span = registry
+            .span(&job.id().expect("span id"))
+            .expect("span data");
+        let kept = span
+            .extensions()
+            .get::<SpanBound>()
+            .expect("bound fields")
+            .0
+            .clone();
+        let pair = |key: &str, value: &str| (key.to_owned(), value.to_owned());
+        assert_eq!(
+            kept,
+            [
+                pair("step", "1000"),
+                pair("agent", "agent_1"),
+                pair("note", "late")
+            ]
+        );
+
+        let _job = job.enter();
+        tracing::info!("in job");
+        let inner = tracing::info_span!("inner", step = 7_u64);
+        let _inner = inner.enter();
+        tracing::info!("in inner");
+    });
+
+    let contents = read_segment(&handle);
+    let mut lines = contents.lines();
+    assert!(lines
+        .next()
+        .unwrap()
+        .contains(" [step=1000 agent=agent_1 note=late] in job"));
+    assert!(lines
+        .next()
+        .unwrap()
+        .contains(" [step=7 agent=agent_1 note=late] in inner"));
+}
+
 #[test]
 fn session_span_binds_the_whole_id_and_empty_halves_bind_nothing() {
     let temp = TempDir::new().expect("temp dir");
