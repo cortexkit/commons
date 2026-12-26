@@ -9,6 +9,9 @@
 - `LineSink` stays with its file when it was opened by a relative path and the
   process then changes its working directory. Before, rotation renamed and
   removed files of the same names in the new directory.
+- `LineSink` removes only old generations that it can have written itself: the
+  log's name followed by a number from 1 to 255. A file such as
+  `capture.log.20261225` or `capture.log.0003` beside the log is left alone.
 - Recording a span field again replaces its value instead of keeping every
   earlier one, so events under a long-lived span stay cheap. The rendered lines
   are unchanged.
