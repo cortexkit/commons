@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- A very large `max_age_days` (for example 4294967295) keeps every day's log
+  file. Before, it deleted all but today's.
+
 ## 0.3.9
 
 - On Unix, every missing folder above the log folder is now created with mode
