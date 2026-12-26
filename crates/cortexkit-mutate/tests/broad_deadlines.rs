@@ -369,7 +369,7 @@ fn broad_nextest_metadata_timeout_is_a_build_timeout() {
             r#"#!/usr/bin/env python3
 import os, sys, time
 if sys.argv[1:2] == ["metadata"]:
-    time.sleep(10)
+    time.sleep(600)
 real = {}
 os.execv(real, [real] + sys.argv[1:])
 "#,
@@ -381,11 +381,13 @@ os.execv(real, [real] + sys.argv[1:])
     let mut paths = vec![bin];
     paths.extend(std::env::split_paths(&std::env::var_os("PATH").unwrap()));
     let path = std::env::join_paths(paths).unwrap();
+    // The list of tests, which also builds them, comes first and has to fit into this limit
+    // on a busy computer. Only `cargo metadata` may exceed it.
     let rows = f.run_configured(
         &[1],
         "nextest",
         "--test own",
-        "build_timeout_s = 4",
+        "build_timeout_s = 30",
         |command| {
             command.env("PATH", path);
         },

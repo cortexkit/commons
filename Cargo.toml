@@ -23,3 +23,8 @@ cortexkit-fleet-records = { path = "crates/cortexkit-fleet-records" }
 # build. Our own crates stay unoptimized, with their checks for overflow.
 [profile.dev.package."*"]
 opt-level = 2
+
+# A test of this crate checks that published copies lose their debug map, so its own test program needs one,
+# also where CI builds without debug information.
+[profile.dev.package.cortexkit-test-support]
+debug = 1
