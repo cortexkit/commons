@@ -100,6 +100,11 @@ answer:
 - After an `allow` that placed a hold, a repeat returns the same `hold_id` and
   `hold_expires_at_ms` and adds nothing. A spender that lost the hold id (a
   restart) gets it back this way.
+- After an `allow` whose hold the spender released, and with no usage recorded
+  for it, a repeat is checked fresh, with the sign-in and the estimate it names
+  then. A fresh `allow` places a new hold with a new `hold_id`; releasing the
+  old one again answers `released: false`. This happens when the sign-in changes
+  before the run starts: the released hold reserves nothing any more.
 - After a `refuse`, or an `allow` with no hold, a repeat is checked fresh, so a
   raised or newly set limit takes effect. A fresh `allow` may place a hold under
   that `request_id`.

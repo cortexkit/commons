@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.12
+
+- Contract text: asking again with the same `request_id` after the spender
+  released the hold is a fresh check and can place a new hold. The text said
+  that it returns the old one, which reserves nothing any more. No code or
+  sample changes.
+
 ## 0.1.11
 
 - Contract text: an expired hold with an estimate and a request of unknown
