@@ -173,6 +173,31 @@ An extension (`hold_id` set) carries its own `request_id`, for example
 hold. Priced spend still matches the hold by the `request_id` it was placed
 under, never by an extension's.
 
+**[pinned]** (added in 0.1.18) The `request_id` of an extension stands for exactly
+one target: the run and its step, the sign-in that pays (`credential_id`, or that
+none is known), and the hold. A run can come back to a paused step under another
+sign-in or with another hold. That ask is for another target, so it carries another
+`request_id`; a repeat always names the target it named before.
+
+- The spender makes the id from the target, so that a restart arrives at the same one
+  without a stored counter, and going back to the first sign-in repeats the first ask:
+  for example `<run id>:step-<n>:<digest>`. The digest covers the run id, the step, the
+  `credential_id` and the `request_id` of the hold, each with its length in front, and
+  says it apart when there is no `credential_id`. A spender that can replace a hold under
+  the same `request_id` puts the `hold_id` in, too. The limit of 128 characters holds;
+  a run id that doesn't fit stands only in the digest. The owner reads nothing out of
+  the id.
+- What was granted for the earlier target stays reserved until its bill comes or the
+  hold ends. The spender doesn't have to prove that nothing was sent.
+- Before it asks for the new target, the spender withdraws (`budget.withdraw`) each
+  question that it knows to be open for the earlier one. A question that it lost in a
+  crash, or that an older owner can't withdraw, expires. An approval never moves to
+  another target because of an id.
+- An id that a spender made before it knew this rule isn't repeated once the spender can't
+  tell that the hold is still the same. It withdraws the question that it knows under
+  that id and asks for the step under an id made as above. What was granted before stands
+  on its own hold.
+
 ```
 Verdict =
   | { decision: "allow",    hold_id?: string, hold_expires_at_ms?: integer }
@@ -378,6 +403,10 @@ named.
   computer. What it covers (one limit, one sign-in, an amount) is its own rule, and the
   card says it. A step that isn't covered is asked as before, with a card of its own. No
   answer says whether an approval was used: `allow` is `allow`.
+- **[pinned]** (added in 0.1.18) While the run's question is open, another `request_id` of
+  the same run that needs the same question gets `refuse`. It gets no second card, and
+  never the `card_id` or the `approval` of the other step. A later repeat is judged by
+  itself.
 - **[pinned]** The runner tells the owner when the run has ended for good:
   `ended_run_id` on the `budget.release` of its last hold, never on a release that
   makes room for another hold, before a pause or before a restart. The approval ends
