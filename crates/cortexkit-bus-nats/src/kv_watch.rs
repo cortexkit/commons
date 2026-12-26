@@ -56,18 +56,21 @@ pub(crate) struct KvEntry {
     pub(crate) value: Bytes,
     pub(crate) revision: u64,
     pub(crate) operation: Operation,
-    /// The watch has caught up with the bucket: no message was pending when
-    /// this one, or an earlier one, was delivered.
-    pub(crate) seen_current: bool,
 }
 
 pub(crate) enum KvChange {
     Entry(KvEntry),
-    BucketReset { bucket: String },
+    /// A recreated consumer had nothing left to deliver, so the watch has
+    /// caught up without another entry to show it.
+    CaughtUp,
+    BucketReset {
+        bucket: String,
+    },
 }
 
 enum Recreated {
     Resumed,
+    CaughtUp,
     BucketReset,
     Closed,
 }
@@ -99,6 +102,8 @@ pub(crate) struct KvDeliveries {
     heartbeat_deadline: Option<Instant>,
     connection_state: watch::Receiver<NatsConnectionState>,
     last_state: NatsConnectionState,
+    /// The watch has caught up with the bucket: the consumer had no message
+    /// pending when it was created or when it delivered one.
     seen_current: bool,
     warned_foreign: bool,
     warned_missing: bool,
@@ -154,14 +159,20 @@ impl KvDeliveries {
             warned_missing: false,
             retry: None,
         };
-        let num_pending = deliveries.create(DeliverPolicy::LastPerSubject).await?;
-        deliveries.seen_current = num_pending == 0;
+        let unread = deliveries.create(DeliverPolicy::LastPerSubject).await?;
+        deliveries.seen_current = unread == 0;
         Ok(deliveries)
     }
 
+    /// Whether every key's latest revision has been delivered once.
+    pub(crate) fn seen_current(&self) -> bool {
+        self.seen_current
+    }
+
     /// Subscribes to a fresh inbox, then creates the consumer delivering to
-    /// it, and returns the consumer's pending count at creation. Subscribing
-    /// first means no delivery can arrive before the subscription exists.
+    /// it, and returns how many messages the inbox will receive for the
+    /// bucket's state at creation. Subscribing first means no delivery can
+    /// arrive before the subscription exists.
     async fn create(&mut self, deliver_policy: DeliverPolicy) -> Result<u64, async_nats::Error> {
         let client = self.connection.client();
         let deliver_subject = client.new_inbox();
@@ -180,7 +191,9 @@ impl KvDeliveries {
         self.subscriber = Some(subscriber);
         self.consumer_sequence = 0;
         self.heartbeat_deadline = None;
-        Ok(info.num_pending)
+        // Delivery can start before the server answers. What it has already
+        // sent is no longer pending there, but is still unread here.
+        Ok(info.num_pending + info.delivered.consumer_sequence)
     }
 
     async fn try_recreate(&mut self) -> Result<Recreated, async_nats::Error> {
@@ -208,13 +221,16 @@ impl KvDeliveries {
                 start_sequence: self.stream_sequence + 1,
             }
         };
-        let pending = self.create(policy).await?;
+        let unread = self.create(policy).await?;
         self.warned_missing = false;
         if reset {
             self.stream_created_at = created_at;
             self.stream_sequence = 0;
-            self.seen_current = pending == 0;
+            self.seen_current = unread == 0;
             Ok(Recreated::BucketReset)
+        } else if !self.seen_current && unread == 0 {
+            self.seen_current = true;
+            Ok(Recreated::CaughtUp)
         } else {
             Ok(Recreated::Resumed)
         }
@@ -290,15 +306,16 @@ impl KvDeliveries {
         self.last_state = state;
     }
 
-    /// Returns the next accepted change or bucket reset, or `None` once the delivery
-    /// subscription or the connection has ended. Cancelling this future loses
-    /// no accepted message: a message is only taken off the subscription once
-    /// it can be handled without waiting.
+    /// Returns the next accepted change, bucket reset or end of catching up, or
+    /// `None` once the delivery subscription or the connection has ended.
+    /// Cancelling this future loses no accepted message: a message is only
+    /// taken off the subscription once it can be handled without waiting.
     pub(crate) async fn next(&mut self) -> BusResult<Option<KvChange>> {
         loop {
             if self.subscriber.is_none() {
                 match self.recreate().await {
                     Recreated::Closed => return Ok(None),
+                    Recreated::CaughtUp => return Ok(Some(KvChange::CaughtUp)),
                     Recreated::BucketReset => {
                         return Ok(Some(KvChange::BucketReset {
                             bucket: self.bucket.clone(),
@@ -419,7 +436,6 @@ impl KvDeliveries {
             value: message.message.payload.clone(),
             revision: info.stream_sequence,
             operation: operation(&message.message),
-            seen_current: self.seen_current,
         })
     }
 
