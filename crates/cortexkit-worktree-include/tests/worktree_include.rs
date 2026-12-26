@@ -335,6 +335,50 @@ fn worktree_include_literal_prefixes_prune_before_entry_limit() {
 }
 
 #[test]
+fn worktree_include_escaped_names_reach_into_ignored_folders() {
+    let dir = repo();
+    let root = dir.path().canonicalize().unwrap();
+    write(
+        &root,
+        ".gitignore",
+        "/!cache/\n/#notes/\n/\\[old\\]/\n/unrelated/\n",
+    );
+    write(
+        &root,
+        ".worktreeinclude",
+        "\\!cache/item.txt\n\\#notes/item.txt\n/\\[old\\]/deep\\ er/*.txt\n",
+    );
+    for file in [
+        "!cache/item.txt",
+        "!cache/other.txt",
+        "#notes/item.txt",
+        "[old]/deep er/item.txt",
+    ] {
+        write(&root, file, "x");
+    }
+    for index in 0..24 {
+        write(&root, &format!("[old]/else/padding-{index}.txt"), "x");
+        write(&root, &format!("unrelated/item-{index}.txt"), "x");
+    }
+    // The padding alone exceeds the limit if either of its folders is entered.
+    let options = Options {
+        max_entries: 16,
+        ..Options::default()
+    };
+    assert_eq!(
+        result_json(select(&root, &options)),
+        json!({
+            "selected": [
+                {"path": "!cache/item.txt", "bytes": 1},
+                {"path": "#notes/item.txt", "bytes": 1},
+                {"path": "[old]/deep er/item.txt", "bytes": 1}
+            ],
+            "skipped": []
+        })
+    );
+}
+
+#[test]
 fn worktree_include_credential_names_are_ascii_case_insensitive() {
     for name in [
         ".ENV",
