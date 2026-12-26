@@ -1,0 +1,1728 @@
+{
+  "incompatible": [
+    {
+      "name": "removed_code",
+      "problem": "removed_code",
+      "why": "b_code was removed from the list",
+      "old": {
+        "schema": "cortexkit.causes/v1",
+        "owner": "insula",
+        "causes": [
+          {
+            "code": "a_code",
+            "group": "limit",
+            "about": "A thing happened. Do the other thing.",
+            "values": [
+              {
+                "name": "count",
+                "type": "count"
+              },
+              {
+                "name": "mode",
+                "type": "choice",
+                "options": [
+                  "expired",
+                  "revoked"
+                ]
+              }
+            ]
+          },
+          {
+            "code": "b_code",
+            "group": "sign_in",
+            "about": "A thing happened. Do the other thing.",
+            "values": [
+              {
+                "name": "provider",
+                "type": "thing",
+                "of": "provider"
+              }
+            ]
+          },
+          {
+            "code": "retired_code",
+            "group": "settings",
+            "about": "A thing happened. Do the other thing.",
+            "retired": true
+          }
+        ]
+      },
+      "new": {
+        "schema": "cortexkit.causes/v1",
+        "owner": "insula",
+        "causes": [
+          {
+            "code": "a_code",
+            "group": "limit",
+            "about": "A thing happened. Do the other thing.",
+            "values": [
+              {
+                "name": "count",
+                "type": "count"
+              },
+              {
+                "name": "mode",
+                "type": "choice",
+                "options": [
+                  "expired",
+                  "revoked"
+                ]
+              }
+            ]
+          },
+          {
+            "code": "retired_code",
+            "group": "settings",
+            "about": "A thing happened. Do the other thing.",
+            "retired": true
+          }
+        ]
+      }
+    },
+    {
+      "name": "removed_already_retired_code",
+      "problem": "removed_code",
+      "why": "an already retired code was dropped from the list",
+      "old": {
+        "schema": "cortexkit.causes/v1",
+        "owner": "insula",
+        "causes": [
+          {
+            "code": "a_code",
+            "group": "limit",
+            "about": "A thing happened. Do the other thing.",
+            "values": [
+              {
+                "name": "count",
+                "type": "count"
+              },
+              {
+                "name": "mode",
+                "type": "choice",
+                "options": [
+                  "expired",
+                  "revoked"
+                ]
+              }
+            ]
+          },
+          {
+            "code": "b_code",
+            "group": "sign_in",
+            "about": "A thing happened. Do the other thing.",
+            "values": [
+              {
+                "name": "provider",
+                "type": "thing",
+                "of": "provider"
+              }
+            ]
+          },
+          {
+            "code": "retired_code",
+            "group": "settings",
+            "about": "A thing happened. Do the other thing.",
+            "retired": true
+          }
+        ]
+      },
+      "new": {
+        "schema": "cortexkit.causes/v1",
+        "owner": "insula",
+        "causes": [
+          {
+            "code": "a_code",
+            "group": "limit",
+            "about": "A thing happened. Do the other thing.",
+            "values": [
+              {
+                "name": "count",
+                "type": "count"
+              },
+              {
+                "name": "mode",
+                "type": "choice",
+                "options": [
+                  "expired",
+                  "revoked"
+                ]
+              }
+            ]
+          },
+          {
+            "code": "b_code",
+            "group": "sign_in",
+            "about": "A thing happened. Do the other thing.",
+            "values": [
+              {
+                "name": "provider",
+                "type": "thing",
+                "of": "provider"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "unretired_code",
+      "problem": "unretired_code",
+      "why": "retired_code is sent again",
+      "old": {
+        "schema": "cortexkit.causes/v1",
+        "owner": "insula",
+        "causes": [
+          {
+            "code": "a_code",
+            "group": "limit",
+            "about": "A thing happened. Do the other thing.",
+            "values": [
+              {
+                "name": "count",
+                "type": "count"
+              },
+              {
+                "name": "mode",
+                "type": "choice",
+                "options": [
+                  "expired",
+                  "revoked"
+                ]
+              }
+            ]
+          },
+          {
+            "code": "b_code",
+            "group": "sign_in",
+            "about": "A thing happened. Do the other thing.",
+            "values": [
+              {
+                "name": "provider",
+                "type": "thing",
+                "of": "provider"
+              }
+            ]
+          },
+          {
+            "code": "retired_code",
+            "group": "settings",
+            "about": "A thing happened. Do the other thing.",
+            "retired": true
+          }
+        ]
+      },
+      "new": {
+        "schema": "cortexkit.causes/v1",
+        "owner": "insula",
+        "causes": [
+          {
+            "code": "a_code",
+            "group": "limit",
+            "about": "A thing happened. Do the other thing.",
+            "values": [
+              {
+                "name": "count",
+                "type": "count"
+              },
+              {
+                "name": "mode",
+                "type": "choice",
+                "options": [
+                  "expired",
+                  "revoked"
+                ]
+              }
+            ]
+          },
+          {
+            "code": "b_code",
+            "group": "sign_in",
+            "about": "A thing happened. Do the other thing.",
+            "values": [
+              {
+                "name": "provider",
+                "type": "thing",
+                "of": "provider"
+              }
+            ]
+          },
+          {
+            "code": "retired_code",
+            "group": "settings",
+            "about": "A thing happened. Do the other thing.",
+            "retired": false
+          }
+        ]
+      }
+    },
+    {
+      "name": "changed_group",
+      "problem": "changed_group",
+      "why": "a_code changed group from limit to settings",
+      "old": {
+        "schema": "cortexkit.causes/v1",
+        "owner": "insula",
+        "causes": [
+          {
+            "code": "a_code",
+            "group": "limit",
+            "about": "A thing happened. Do the other thing.",
+            "values": [
+              {
+                "name": "count",
+                "type": "count"
+              },
+              {
+                "name": "mode",
+                "type": "choice",
+                "options": [
+                  "expired",
+                  "revoked"
+                ]
+              }
+            ]
+          },
+          {
+            "code": "b_code",
+            "group": "sign_in",
+            "about": "A thing happened. Do the other thing.",
+            "values": [
+              {
+                "name": "provider",
+                "type": "thing",
+                "of": "provider"
+              }
+            ]
+          },
+          {
+            "code": "retired_code",
+            "group": "settings",
+            "about": "A thing happened. Do the other thing.",
+            "retired": true
+          }
+        ]
+      },
+      "new": {
+        "schema": "cortexkit.causes/v1",
+        "owner": "insula",
+        "causes": [
+          {
+            "code": "a_code",
+            "group": "settings",
+            "about": "A thing happened. Do the other thing.",
+            "values": [
+              {
+                "name": "count",
+                "type": "count"
+              },
+              {
+                "name": "mode",
+                "type": "choice",
+                "options": [
+                  "expired",
+                  "revoked"
+                ]
+              }
+            ]
+          },
+          {
+            "code": "b_code",
+            "group": "sign_in",
+            "about": "A thing happened. Do the other thing.",
+            "values": [
+              {
+                "name": "provider",
+                "type": "thing",
+                "of": "provider"
+              }
+            ]
+          },
+          {
+            "code": "retired_code",
+            "group": "settings",
+            "about": "A thing happened. Do the other thing.",
+            "retired": true
+          }
+        ]
+      }
+    },
+    {
+      "name": "removed_required_value",
+      "problem": "removed_value",
+      "why": "required value count was removed from a_code",
+      "old": {
+        "schema": "cortexkit.causes/v1",
+        "owner": "insula",
+        "causes": [
+          {
+            "code": "a_code",
+            "group": "limit",
+            "about": "A thing happened. Do the other thing.",
+            "values": [
+              {
+                "name": "count",
+                "type": "count"
+              },
+              {
+                "name": "mode",
+                "type": "choice",
+                "options": [
+                  "expired",
+                  "revoked"
+                ]
+              }
+            ]
+          },
+          {
+            "code": "b_code",
+            "group": "sign_in",
+            "about": "A thing happened. Do the other thing.",
+            "values": [
+              {
+                "name": "provider",
+                "type": "thing",
+                "of": "provider"
+              }
+            ]
+          },
+          {
+            "code": "retired_code",
+            "group": "settings",
+            "about": "A thing happened. Do the other thing.",
+            "retired": true
+          }
+        ]
+      },
+      "new": {
+        "schema": "cortexkit.causes/v1",
+        "owner": "insula",
+        "causes": [
+          {
+            "code": "a_code",
+            "group": "limit",
+            "about": "A thing happened. Do the other thing.",
+            "values": [
+              {
+                "name": "mode",
+                "type": "choice",
+                "options": [
+                  "expired",
+                  "revoked"
+                ]
+              }
+            ]
+          },
+          {
+            "code": "b_code",
+            "group": "sign_in",
+            "about": "A thing happened. Do the other thing.",
+            "values": [
+              {
+                "name": "provider",
+                "type": "thing",
+                "of": "provider"
+              }
+            ]
+          },
+          {
+            "code": "retired_code",
+            "group": "settings",
+            "about": "A thing happened. Do the other thing.",
+            "retired": true
+          }
+        ]
+      }
+    },
+    {
+      "name": "removed_optional_value",
+      "problem": "removed_value",
+      "why": "optional value extra present in old was removed in new",
+      "old": {
+        "schema": "cortexkit.causes/v1",
+        "owner": "insula",
+        "causes": [
+          {
+            "code": "a_code",
+            "group": "limit",
+            "about": "A thing happened. Do the other thing.",
+            "values": [
+              {
+                "name": "count",
+                "type": "count"
+              },
+              {
+                "name": "mode",
+                "type": "choice",
+                "options": [
+                  "expired",
+                  "revoked"
+                ]
+              }
+            ]
+          },
+          {
+            "code": "b_code",
+            "group": "sign_in",
+            "about": "A thing happened. Do the other thing.",
+            "values": [
+              {
+                "name": "provider",
+                "type": "thing",
+                "of": "provider"
+              },
+              {
+                "name": "extra",
+                "type": "count",
+                "optional": true
+              }
+            ]
+          },
+          {
+            "code": "retired_code",
+            "group": "settings",
+            "about": "A thing happened. Do the other thing.",
+            "retired": true
+          }
+        ]
+      },
+      "new": {
+        "schema": "cortexkit.causes/v1",
+        "owner": "insula",
+        "causes": [
+          {
+            "code": "a_code",
+            "group": "limit",
+            "about": "A thing happened. Do the other thing.",
+            "values": [
+              {
+                "name": "count",
+                "type": "count"
+              },
+              {
+                "name": "mode",
+                "type": "choice",
+                "options": [
+                  "expired",
+                  "revoked"
+                ]
+              }
+            ]
+          },
+          {
+            "code": "b_code",
+            "group": "sign_in",
+            "about": "A thing happened. Do the other thing.",
+            "values": [
+              {
+                "name": "provider",
+                "type": "thing",
+                "of": "provider"
+              }
+            ]
+          },
+          {
+            "code": "retired_code",
+            "group": "settings",
+            "about": "A thing happened. Do the other thing.",
+            "retired": true
+          }
+        ]
+      }
+    },
+    {
+      "name": "changed_value_type",
+      "problem": "changed_value_type",
+      "why": "value count changed type from count to size",
+      "old": {
+        "schema": "cortexkit.causes/v1",
+        "owner": "insula",
+        "causes": [
+          {
+            "code": "a_code",
+            "group": "limit",
+            "about": "A thing happened. Do the other thing.",
+            "values": [
+              {
+                "name": "count",
+                "type": "count"
+              },
+              {
+                "name": "mode",
+                "type": "choice",
+                "options": [
+                  "expired",
+                  "revoked"
+                ]
+              }
+            ]
+          },
+          {
+            "code": "b_code",
+            "group": "sign_in",
+            "about": "A thing happened. Do the other thing.",
+            "values": [
+              {
+                "name": "provider",
+                "type": "thing",
+                "of": "provider"
+              }
+            ]
+          },
+          {
+            "code": "retired_code",
+            "group": "settings",
+            "about": "A thing happened. Do the other thing.",
+            "retired": true
+          }
+        ]
+      },
+      "new": {
+        "schema": "cortexkit.causes/v1",
+        "owner": "insula",
+        "causes": [
+          {
+            "code": "a_code",
+            "group": "limit",
+            "about": "A thing happened. Do the other thing.",
+            "values": [
+              {
+                "name": "count",
+                "type": "size"
+              },
+              {
+                "name": "mode",
+                "type": "choice",
+                "options": [
+                  "expired",
+                  "revoked"
+                ]
+              }
+            ]
+          },
+          {
+            "code": "b_code",
+            "group": "sign_in",
+            "about": "A thing happened. Do the other thing.",
+            "values": [
+              {
+                "name": "provider",
+                "type": "thing",
+                "of": "provider"
+              }
+            ]
+          },
+          {
+            "code": "retired_code",
+            "group": "settings",
+            "about": "A thing happened. Do the other thing.",
+            "retired": true
+          }
+        ]
+      }
+    },
+    {
+      "name": "changed_thing_of",
+      "problem": "changed_thing_of",
+      "why": "thing provider changed of from provider to model",
+      "old": {
+        "schema": "cortexkit.causes/v1",
+        "owner": "insula",
+        "causes": [
+          {
+            "code": "a_code",
+            "group": "limit",
+            "about": "A thing happened. Do the other thing.",
+            "values": [
+              {
+                "name": "count",
+                "type": "count"
+              },
+              {
+                "name": "mode",
+                "type": "choice",
+                "options": [
+                  "expired",
+                  "revoked"
+                ]
+              }
+            ]
+          },
+          {
+            "code": "b_code",
+            "group": "sign_in",
+            "about": "A thing happened. Do the other thing.",
+            "values": [
+              {
+                "name": "provider",
+                "type": "thing",
+                "of": "provider"
+              }
+            ]
+          },
+          {
+            "code": "retired_code",
+            "group": "settings",
+            "about": "A thing happened. Do the other thing.",
+            "retired": true
+          }
+        ]
+      },
+      "new": {
+        "schema": "cortexkit.causes/v1",
+        "owner": "insula",
+        "causes": [
+          {
+            "code": "a_code",
+            "group": "limit",
+            "about": "A thing happened. Do the other thing.",
+            "values": [
+              {
+                "name": "count",
+                "type": "count"
+              },
+              {
+                "name": "mode",
+                "type": "choice",
+                "options": [
+                  "expired",
+                  "revoked"
+                ]
+              }
+            ]
+          },
+          {
+            "code": "b_code",
+            "group": "sign_in",
+            "about": "A thing happened. Do the other thing.",
+            "values": [
+              {
+                "name": "provider",
+                "type": "thing",
+                "of": "model"
+              }
+            ]
+          },
+          {
+            "code": "retired_code",
+            "group": "settings",
+            "about": "A thing happened. Do the other thing.",
+            "retired": true
+          }
+        ]
+      }
+    },
+    {
+      "name": "required_to_optional",
+      "problem": "changed_optional",
+      "why": "value count became optional",
+      "old": {
+        "schema": "cortexkit.causes/v1",
+        "owner": "insula",
+        "causes": [
+          {
+            "code": "a_code",
+            "group": "limit",
+            "about": "A thing happened. Do the other thing.",
+            "values": [
+              {
+                "name": "count",
+                "type": "count"
+              },
+              {
+                "name": "mode",
+                "type": "choice",
+                "options": [
+                  "expired",
+                  "revoked"
+                ]
+              }
+            ]
+          },
+          {
+            "code": "b_code",
+            "group": "sign_in",
+            "about": "A thing happened. Do the other thing.",
+            "values": [
+              {
+                "name": "provider",
+                "type": "thing",
+                "of": "provider"
+              }
+            ]
+          },
+          {
+            "code": "retired_code",
+            "group": "settings",
+            "about": "A thing happened. Do the other thing.",
+            "retired": true
+          }
+        ]
+      },
+      "new": {
+        "schema": "cortexkit.causes/v1",
+        "owner": "insula",
+        "causes": [
+          {
+            "code": "a_code",
+            "group": "limit",
+            "about": "A thing happened. Do the other thing.",
+            "values": [
+              {
+                "name": "count",
+                "type": "count",
+                "optional": true
+              },
+              {
+                "name": "mode",
+                "type": "choice",
+                "options": [
+                  "expired",
+                  "revoked"
+                ]
+              }
+            ]
+          },
+          {
+            "code": "b_code",
+            "group": "sign_in",
+            "about": "A thing happened. Do the other thing.",
+            "values": [
+              {
+                "name": "provider",
+                "type": "thing",
+                "of": "provider"
+              }
+            ]
+          },
+          {
+            "code": "retired_code",
+            "group": "settings",
+            "about": "A thing happened. Do the other thing.",
+            "retired": true
+          }
+        ]
+      }
+    },
+    {
+      "name": "optional_to_required",
+      "problem": "changed_optional",
+      "why": "value count went from optional to required",
+      "old": {
+        "schema": "cortexkit.causes/v1",
+        "owner": "insula",
+        "causes": [
+          {
+            "code": "a_code",
+            "group": "limit",
+            "about": "A thing happened. Do the other thing.",
+            "values": [
+              {
+                "name": "count",
+                "type": "count",
+                "optional": true
+              },
+              {
+                "name": "mode",
+                "type": "choice",
+                "options": [
+                  "expired",
+                  "revoked"
+                ]
+              }
+            ]
+          },
+          {
+            "code": "b_code",
+            "group": "sign_in",
+            "about": "A thing happened. Do the other thing.",
+            "values": [
+              {
+                "name": "provider",
+                "type": "thing",
+                "of": "provider"
+              }
+            ]
+          },
+          {
+            "code": "retired_code",
+            "group": "settings",
+            "about": "A thing happened. Do the other thing.",
+            "retired": true
+          }
+        ]
+      },
+      "new": {
+        "schema": "cortexkit.causes/v1",
+        "owner": "insula",
+        "causes": [
+          {
+            "code": "a_code",
+            "group": "limit",
+            "about": "A thing happened. Do the other thing.",
+            "values": [
+              {
+                "name": "count",
+                "type": "count"
+              },
+              {
+                "name": "mode",
+                "type": "choice",
+                "options": [
+                  "expired",
+                  "revoked"
+                ]
+              }
+            ]
+          },
+          {
+            "code": "b_code",
+            "group": "sign_in",
+            "about": "A thing happened. Do the other thing.",
+            "values": [
+              {
+                "name": "provider",
+                "type": "thing",
+                "of": "provider"
+              }
+            ]
+          },
+          {
+            "code": "retired_code",
+            "group": "settings",
+            "about": "A thing happened. Do the other thing.",
+            "retired": true
+          }
+        ]
+      }
+    },
+    {
+      "name": "added_required_value",
+      "problem": "added_required_value",
+      "why": "a new required value was added to existing a_code",
+      "old": {
+        "schema": "cortexkit.causes/v1",
+        "owner": "insula",
+        "causes": [
+          {
+            "code": "a_code",
+            "group": "limit",
+            "about": "A thing happened. Do the other thing.",
+            "values": [
+              {
+                "name": "count",
+                "type": "count"
+              },
+              {
+                "name": "mode",
+                "type": "choice",
+                "options": [
+                  "expired",
+                  "revoked"
+                ]
+              }
+            ]
+          },
+          {
+            "code": "b_code",
+            "group": "sign_in",
+            "about": "A thing happened. Do the other thing.",
+            "values": [
+              {
+                "name": "provider",
+                "type": "thing",
+                "of": "provider"
+              }
+            ]
+          },
+          {
+            "code": "retired_code",
+            "group": "settings",
+            "about": "A thing happened. Do the other thing.",
+            "retired": true
+          }
+        ]
+      },
+      "new": {
+        "schema": "cortexkit.causes/v1",
+        "owner": "insula",
+        "causes": [
+          {
+            "code": "a_code",
+            "group": "limit",
+            "about": "A thing happened. Do the other thing.",
+            "values": [
+              {
+                "name": "count",
+                "type": "count"
+              },
+              {
+                "name": "mode",
+                "type": "choice",
+                "options": [
+                  "expired",
+                  "revoked"
+                ]
+              },
+              {
+                "name": "size",
+                "type": "size"
+              }
+            ]
+          },
+          {
+            "code": "b_code",
+            "group": "sign_in",
+            "about": "A thing happened. Do the other thing.",
+            "values": [
+              {
+                "name": "provider",
+                "type": "thing",
+                "of": "provider"
+              }
+            ]
+          },
+          {
+            "code": "retired_code",
+            "group": "settings",
+            "about": "A thing happened. Do the other thing.",
+            "retired": true
+          }
+        ]
+      }
+    },
+    {
+      "name": "choice_option_removed",
+      "problem": "changed_choice_options",
+      "why": "option revoked was removed from choice value mode",
+      "old": {
+        "schema": "cortexkit.causes/v1",
+        "owner": "insula",
+        "causes": [
+          {
+            "code": "a_code",
+            "group": "limit",
+            "about": "A thing happened. Do the other thing.",
+            "values": [
+              {
+                "name": "count",
+                "type": "count"
+              },
+              {
+                "name": "mode",
+                "type": "choice",
+                "options": [
+                  "expired",
+                  "revoked"
+                ]
+              }
+            ]
+          },
+          {
+            "code": "b_code",
+            "group": "sign_in",
+            "about": "A thing happened. Do the other thing.",
+            "values": [
+              {
+                "name": "provider",
+                "type": "thing",
+                "of": "provider"
+              }
+            ]
+          },
+          {
+            "code": "retired_code",
+            "group": "settings",
+            "about": "A thing happened. Do the other thing.",
+            "retired": true
+          }
+        ]
+      },
+      "new": {
+        "schema": "cortexkit.causes/v1",
+        "owner": "insula",
+        "causes": [
+          {
+            "code": "a_code",
+            "group": "limit",
+            "about": "A thing happened. Do the other thing.",
+            "values": [
+              {
+                "name": "count",
+                "type": "count"
+              },
+              {
+                "name": "mode",
+                "type": "choice",
+                "options": [
+                  "expired"
+                ]
+              }
+            ]
+          },
+          {
+            "code": "b_code",
+            "group": "sign_in",
+            "about": "A thing happened. Do the other thing.",
+            "values": [
+              {
+                "name": "provider",
+                "type": "thing",
+                "of": "provider"
+              }
+            ]
+          },
+          {
+            "code": "retired_code",
+            "group": "settings",
+            "about": "A thing happened. Do the other thing.",
+            "retired": true
+          }
+        ]
+      }
+    },
+    {
+      "name": "owner_changed",
+      "problem": "owner_changed",
+      "why": "the list owner changed",
+      "old": {
+        "schema": "cortexkit.causes/v1",
+        "owner": "insula",
+        "causes": [
+          {
+            "code": "a_code",
+            "group": "limit",
+            "about": "A thing happened. Do the other thing.",
+            "values": [
+              {
+                "name": "count",
+                "type": "count"
+              },
+              {
+                "name": "mode",
+                "type": "choice",
+                "options": [
+                  "expired",
+                  "revoked"
+                ]
+              }
+            ]
+          },
+          {
+            "code": "b_code",
+            "group": "sign_in",
+            "about": "A thing happened. Do the other thing.",
+            "values": [
+              {
+                "name": "provider",
+                "type": "thing",
+                "of": "provider"
+              }
+            ]
+          },
+          {
+            "code": "retired_code",
+            "group": "settings",
+            "about": "A thing happened. Do the other thing.",
+            "retired": true
+          }
+        ]
+      },
+      "new": {
+        "schema": "cortexkit.causes/v1",
+        "owner": "other-owner",
+        "causes": [
+          {
+            "code": "a_code",
+            "group": "limit",
+            "about": "A thing happened. Do the other thing.",
+            "values": [
+              {
+                "name": "count",
+                "type": "count"
+              },
+              {
+                "name": "mode",
+                "type": "choice",
+                "options": [
+                  "expired",
+                  "revoked"
+                ]
+              }
+            ]
+          },
+          {
+            "code": "b_code",
+            "group": "sign_in",
+            "about": "A thing happened. Do the other thing.",
+            "values": [
+              {
+                "name": "provider",
+                "type": "thing",
+                "of": "provider"
+              }
+            ]
+          },
+          {
+            "code": "retired_code",
+            "group": "settings",
+            "about": "A thing happened. Do the other thing.",
+            "retired": true
+          }
+        ]
+      }
+    }
+  ],
+  "compatible": [
+    {
+      "name": "add_code",
+      "why": "adding a new code is allowed",
+      "old": {
+        "schema": "cortexkit.causes/v1",
+        "owner": "insula",
+        "causes": [
+          {
+            "code": "a_code",
+            "group": "limit",
+            "about": "A thing happened. Do the other thing.",
+            "values": [
+              {
+                "name": "count",
+                "type": "count"
+              },
+              {
+                "name": "mode",
+                "type": "choice",
+                "options": [
+                  "expired",
+                  "revoked"
+                ]
+              }
+            ]
+          },
+          {
+            "code": "b_code",
+            "group": "sign_in",
+            "about": "A thing happened. Do the other thing.",
+            "values": [
+              {
+                "name": "provider",
+                "type": "thing",
+                "of": "provider"
+              }
+            ]
+          },
+          {
+            "code": "retired_code",
+            "group": "settings",
+            "about": "A thing happened. Do the other thing.",
+            "retired": true
+          }
+        ]
+      },
+      "new": {
+        "schema": "cortexkit.causes/v1",
+        "owner": "insula",
+        "causes": [
+          {
+            "code": "a_code",
+            "group": "limit",
+            "about": "A thing happened. Do the other thing.",
+            "values": [
+              {
+                "name": "count",
+                "type": "count"
+              },
+              {
+                "name": "mode",
+                "type": "choice",
+                "options": [
+                  "expired",
+                  "revoked"
+                ]
+              }
+            ]
+          },
+          {
+            "code": "b_code",
+            "group": "sign_in",
+            "about": "A thing happened. Do the other thing.",
+            "values": [
+              {
+                "name": "provider",
+                "type": "thing",
+                "of": "provider"
+              }
+            ]
+          },
+          {
+            "code": "c_new_code",
+            "group": "wait",
+            "about": "A thing happened. Do the other thing."
+          },
+          {
+            "code": "retired_code",
+            "group": "settings",
+            "about": "A thing happened. Do the other thing.",
+            "retired": true
+          }
+        ]
+      }
+    },
+    {
+      "name": "add_optional_value",
+      "why": "adding an optional value is allowed",
+      "old": {
+        "schema": "cortexkit.causes/v1",
+        "owner": "insula",
+        "causes": [
+          {
+            "code": "a_code",
+            "group": "limit",
+            "about": "A thing happened. Do the other thing.",
+            "values": [
+              {
+                "name": "count",
+                "type": "count"
+              },
+              {
+                "name": "mode",
+                "type": "choice",
+                "options": [
+                  "expired",
+                  "revoked"
+                ]
+              }
+            ]
+          },
+          {
+            "code": "b_code",
+            "group": "sign_in",
+            "about": "A thing happened. Do the other thing.",
+            "values": [
+              {
+                "name": "provider",
+                "type": "thing",
+                "of": "provider"
+              }
+            ]
+          },
+          {
+            "code": "retired_code",
+            "group": "settings",
+            "about": "A thing happened. Do the other thing.",
+            "retired": true
+          }
+        ]
+      },
+      "new": {
+        "schema": "cortexkit.causes/v1",
+        "owner": "insula",
+        "causes": [
+          {
+            "code": "a_code",
+            "group": "limit",
+            "about": "A thing happened. Do the other thing.",
+            "values": [
+              {
+                "name": "count",
+                "type": "count"
+              },
+              {
+                "name": "mode",
+                "type": "choice",
+                "options": [
+                  "expired",
+                  "revoked"
+                ]
+              },
+              {
+                "name": "extra",
+                "type": "name",
+                "optional": true
+              }
+            ]
+          },
+          {
+            "code": "b_code",
+            "group": "sign_in",
+            "about": "A thing happened. Do the other thing.",
+            "values": [
+              {
+                "name": "provider",
+                "type": "thing",
+                "of": "provider"
+              }
+            ]
+          },
+          {
+            "code": "retired_code",
+            "group": "settings",
+            "about": "A thing happened. Do the other thing.",
+            "retired": true
+          }
+        ]
+      }
+    },
+    {
+      "name": "retire_code_in_place",
+      "why": "marking a code retired while keeping it in the list is allowed",
+      "old": {
+        "schema": "cortexkit.causes/v1",
+        "owner": "insula",
+        "causes": [
+          {
+            "code": "a_code",
+            "group": "limit",
+            "about": "A thing happened. Do the other thing.",
+            "values": [
+              {
+                "name": "count",
+                "type": "count"
+              },
+              {
+                "name": "mode",
+                "type": "choice",
+                "options": [
+                  "expired",
+                  "revoked"
+                ]
+              }
+            ]
+          },
+          {
+            "code": "b_code",
+            "group": "sign_in",
+            "about": "A thing happened. Do the other thing.",
+            "values": [
+              {
+                "name": "provider",
+                "type": "thing",
+                "of": "provider"
+              }
+            ]
+          },
+          {
+            "code": "retired_code",
+            "group": "settings",
+            "about": "A thing happened. Do the other thing.",
+            "retired": true
+          }
+        ]
+      },
+      "new": {
+        "schema": "cortexkit.causes/v1",
+        "owner": "insula",
+        "causes": [
+          {
+            "code": "a_code",
+            "group": "limit",
+            "about": "A thing happened. Do the other thing.",
+            "values": [
+              {
+                "name": "count",
+                "type": "count"
+              },
+              {
+                "name": "mode",
+                "type": "choice",
+                "options": [
+                  "expired",
+                  "revoked"
+                ]
+              }
+            ],
+            "retired": true
+          },
+          {
+            "code": "b_code",
+            "group": "sign_in",
+            "about": "A thing happened. Do the other thing.",
+            "values": [
+              {
+                "name": "provider",
+                "type": "thing",
+                "of": "provider"
+              }
+            ]
+          },
+          {
+            "code": "retired_code",
+            "group": "settings",
+            "about": "A thing happened. Do the other thing.",
+            "retired": true
+          }
+        ]
+      }
+    },
+    {
+      "name": "improve_about_wording",
+      "why": "editing about text does not break compatibility",
+      "old": {
+        "schema": "cortexkit.causes/v1",
+        "owner": "insula",
+        "causes": [
+          {
+            "code": "a_code",
+            "group": "limit",
+            "about": "A thing happened. Do the other thing.",
+            "values": [
+              {
+                "name": "count",
+                "type": "count"
+              },
+              {
+                "name": "mode",
+                "type": "choice",
+                "options": [
+                  "expired",
+                  "revoked"
+                ]
+              }
+            ]
+          },
+          {
+            "code": "b_code",
+            "group": "sign_in",
+            "about": "A thing happened. Do the other thing.",
+            "values": [
+              {
+                "name": "provider",
+                "type": "thing",
+                "of": "provider"
+              }
+            ]
+          },
+          {
+            "code": "retired_code",
+            "group": "settings",
+            "about": "A thing happened. Do the other thing.",
+            "retired": true
+          }
+        ]
+      },
+      "new": {
+        "schema": "cortexkit.causes/v1",
+        "owner": "insula",
+        "causes": [
+          {
+            "code": "a_code",
+            "group": "limit",
+            "about": "The five hours ran out. Wait for the reset or change plan.",
+            "values": [
+              {
+                "name": "count",
+                "type": "count"
+              },
+              {
+                "name": "mode",
+                "type": "choice",
+                "options": [
+                  "expired",
+                  "revoked"
+                ]
+              }
+            ]
+          },
+          {
+            "code": "b_code",
+            "group": "sign_in",
+            "about": "A thing happened. Do the other thing.",
+            "values": [
+              {
+                "name": "provider",
+                "type": "thing",
+                "of": "provider"
+              }
+            ]
+          },
+          {
+            "code": "retired_code",
+            "group": "settings",
+            "about": "A thing happened. Do the other thing.",
+            "retired": true
+          }
+        ]
+      }
+    },
+    {
+      "name": "reorder_choice_options",
+      "why": "reordering the same choice words does not change the set",
+      "old": {
+        "schema": "cortexkit.causes/v1",
+        "owner": "insula",
+        "causes": [
+          {
+            "code": "a_code",
+            "group": "limit",
+            "about": "A thing happened. Do the other thing.",
+            "values": [
+              {
+                "name": "count",
+                "type": "count"
+              },
+              {
+                "name": "mode",
+                "type": "choice",
+                "options": [
+                  "expired",
+                  "revoked"
+                ]
+              }
+            ]
+          },
+          {
+            "code": "b_code",
+            "group": "sign_in",
+            "about": "A thing happened. Do the other thing.",
+            "values": [
+              {
+                "name": "provider",
+                "type": "thing",
+                "of": "provider"
+              }
+            ]
+          },
+          {
+            "code": "retired_code",
+            "group": "settings",
+            "about": "A thing happened. Do the other thing.",
+            "retired": true
+          }
+        ]
+      },
+      "new": {
+        "schema": "cortexkit.causes/v1",
+        "owner": "insula",
+        "causes": [
+          {
+            "code": "a_code",
+            "group": "limit",
+            "about": "A thing happened. Do the other thing.",
+            "values": [
+              {
+                "name": "count",
+                "type": "count"
+              },
+              {
+                "name": "mode",
+                "type": "choice",
+                "options": [
+                  "revoked",
+                  "expired"
+                ]
+              }
+            ]
+          },
+          {
+            "code": "b_code",
+            "group": "sign_in",
+            "about": "A thing happened. Do the other thing.",
+            "values": [
+              {
+                "name": "provider",
+                "type": "thing",
+                "of": "provider"
+              }
+            ]
+          },
+          {
+            "code": "retired_code",
+            "group": "settings",
+            "about": "A thing happened. Do the other thing.",
+            "retired": true
+          }
+        ]
+      }
+    },
+    {
+      "name": "reorder_values_in_definition",
+      "why": "order of value declarations in memory is not a change",
+      "old": {
+        "schema": "cortexkit.causes/v1",
+        "owner": "insula",
+        "causes": [
+          {
+            "code": "a_code",
+            "group": "limit",
+            "about": "A thing happened. Do the other thing.",
+            "values": [
+              {
+                "name": "count",
+                "type": "count"
+              },
+              {
+                "name": "mode",
+                "type": "choice",
+                "options": [
+                  "expired",
+                  "revoked"
+                ]
+              }
+            ]
+          },
+          {
+            "code": "b_code",
+            "group": "sign_in",
+            "about": "A thing happened. Do the other thing.",
+            "values": [
+              {
+                "name": "provider",
+                "type": "thing",
+                "of": "provider"
+              }
+            ]
+          },
+          {
+            "code": "retired_code",
+            "group": "settings",
+            "about": "A thing happened. Do the other thing.",
+            "retired": true
+          }
+        ]
+      },
+      "new": {
+        "schema": "cortexkit.causes/v1",
+        "owner": "insula",
+        "causes": [
+          {
+            "code": "a_code",
+            "group": "limit",
+            "about": "A thing happened. Do the other thing.",
+            "values": [
+              {
+                "name": "mode",
+                "type": "choice",
+                "options": [
+                  "expired",
+                  "revoked"
+                ]
+              },
+              {
+                "name": "count",
+                "type": "count"
+              }
+            ]
+          },
+          {
+            "code": "b_code",
+            "group": "sign_in",
+            "about": "A thing happened. Do the other thing.",
+            "values": [
+              {
+                "name": "provider",
+                "type": "thing",
+                "of": "provider"
+              }
+            ]
+          },
+          {
+            "code": "retired_code",
+            "group": "settings",
+            "about": "A thing happened. Do the other thing.",
+            "retired": true
+          }
+        ]
+      }
+    }
+  ]
+}

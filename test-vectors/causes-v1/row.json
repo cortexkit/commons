@@ -1,0 +1,16 @@
+{
+  "id": "row-42",
+  "state": "failed",
+  "label": "Import saved keys",
+  "causes": [
+    {
+      "code": "two_keys_stored",
+      "group": "sign_in",
+      "values": {
+        "provider": {
+          "id": "prov-two"
+        }
+      }
+    }
+  ]
+}

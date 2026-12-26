@@ -1,0 +1,17 @@
+{
+  "code": "quota_read_failed",
+  "message": "Could not read the quota plan: group from a newer release",
+  "detail": {
+    "causes": [
+      {
+        "code": "two_keys_stored",
+        "group": "future_group",
+        "values": {
+          "provider": {
+            "id": "prov-main"
+          }
+        }
+      }
+    ]
+  }
+}
