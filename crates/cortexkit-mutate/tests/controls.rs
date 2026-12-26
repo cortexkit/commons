@@ -2870,6 +2870,9 @@ fn long_run_retains_expected_and_collateral_failures_for_both_runners() {
         .unwrap();
         let mut c = f.control();
         c.runner = runner.into();
+        // nextest starts a process for each of the 356 tests, one after another. On a busy
+        // Windows computer that takes more than a minute.
+        c.timeout_s = 300;
         c.target = Some("--tests".into());
         c.file = None;
         c.old = None;
