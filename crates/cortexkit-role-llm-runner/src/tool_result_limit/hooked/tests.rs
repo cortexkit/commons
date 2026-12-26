@@ -1,4 +1,5 @@
 use super::*;
+use cortexkit_role_tool_provider::result::{RefusedBy, RefusedReply};
 use serde_json::{json, Value};
 use std::{
     path::{Path, PathBuf},
@@ -488,6 +489,7 @@ fn every_member_of_a_result_is_kept_or_left_out_on_purpose() {
     .with_structured_content(data)
     .with_error("scripted");
     full.held = Some(held.clone());
+    full.refused = Some(RefusedReply::new(RefusedBy::Policy));
 
     let kept = without_second_version(full.clone(), true);
     let mut expected = ToolResult::new(vec![
@@ -496,6 +498,7 @@ fn every_member_of_a_result_is_kept_or_left_out_on_purpose() {
     ])
     .with_error("scripted");
     expected.held = Some(HeldReply::new("running").with_yielded());
+    expected.refused = Some(RefusedReply::new(RefusedBy::Policy));
     assert_eq!(kept, expected);
     assert!(!serde_json::to_string(&kept).unwrap().contains("key-123"));
     assert_eq!(without_second_version(full.clone(), false), full);
@@ -503,7 +506,7 @@ fn every_member_of_a_result_is_kept_or_left_out_on_purpose() {
     for (found, kept, left_out) in [
         (
             members(&full),
-            &["content", "is_error", "error_code", "held"][..],
+            &["content", "is_error", "error_code", "held", "refused"][..],
             &["structured_content"][..],
         ),
         (members(&held), &["reason", "yielded"], &["detail"]),

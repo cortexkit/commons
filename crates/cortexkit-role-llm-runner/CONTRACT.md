@@ -10279,7 +10279,7 @@ on keeping it apply to a runner that keeps it.
   that hides secrets must be able to rely on nothing else carrying the text.
   Without a `replace` that changed something these members stay, except
   `structuredContent` when the runner keeps no program data.
-  `isError`, the error code, the images themselves and `held` with its `reason`
+  `isError`, the error code, `refused`, the images themselves and `held` with its `reason`
   and `yielded` always stay: a late answer is collected by its `call_key`, not
   by `detail`. If a runner keeps program data and the same hook was given
   `structuredContent`, it keeps that data as the hook left it, because the hook
