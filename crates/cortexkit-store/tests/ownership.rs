@@ -524,6 +524,7 @@ fn private_in_memory_stores_with_the_same_descriptor_both_open() {
         "file:private?mode=memory",
         "file::memory:?cache=private",
         "file:private-last?mode=memory&cache=shared&cache=private",
+        "file:?cache=shared",
     ] {
         let descriptor = memory_descriptor(path);
         let first = open_sqlite(&descriptor).unwrap();
