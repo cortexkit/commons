@@ -4,6 +4,14 @@
 
 - `errors::spend_limit_failure_detail` always names the `reason`, as a refused submit does. Without it
   an app couldn't tell a reached limit from other computers' spending that couldn't be checked.
+- `check_usage_record` accepts `incomplete` on the failed or cancelled record of a job attempt that
+  was sent and may be billed, when the provider can't learn the amount. It still refuses it on a
+  done job, on a stream and on local work. **Readers first:** the usage reader stores and shows
+  `incomplete` on a job's record before any provider sends it there.
+- New rule `media.jobs.resume` in the contract: once a vendor has accepted an attempt as a job of
+  its own, a provider may go on with that same attempt after a restart, so that nobody pays twice
+  for it. It may, but it doesn't have to. A caller waits for a job's status, and sends a
+  replacement only for a job that has ended.
 
 ## 0.3.3
 

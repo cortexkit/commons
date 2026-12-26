@@ -2,7 +2,12 @@
 
 ## 0.3.5
 
-- Uses `cortexkit-role-media` 0.3.4. No new case.
+- Uses `cortexkit-role-media` 0.3.4.
+- New case `restart_with_vendor_job_ends_once`: the provider restarts while a vendor works on a job
+  that it has accepted. The attempt ends once, as `module_restarted` or as the same attempt that
+  went on, and the vendor gets no second start for it. **For adapters:** the case is not applicable
+  until the adapter names the kind with `Capabilities::with_vendor_job_kind` and plays the new
+  `ScriptStep::VendorJob` through `RecordingVendor::start_job`, `job_output` and `cancel_job`.
 
 ## 0.3.4
 

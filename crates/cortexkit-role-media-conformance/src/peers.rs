@@ -124,9 +124,17 @@ struct VendorState {
     live_usage: BTreeMap<String, Value>,
     tool_calls: BTreeMap<String, usize>,
     live_sessions: Vec<LiveSession>,
+    jobs: Vec<VendorJob>,
 }
 
 impl VendorState {
+    fn job(&mut self, hook: &str, vendor_job_id: &str) -> SubjectResult<&mut VendorJob> {
+        self.jobs
+            .iter_mut()
+            .find(|job| job.vendor_job_id == vendor_job_id)
+            .ok_or_else(|| SubjectError::new(format!("{hook}: unknown vendor job")))
+    }
+
     fn require_session(&self, hook: &str, vendor_session_id: &str) -> SubjectResult<()> {
         if self
             .live_sessions
@@ -151,6 +159,16 @@ pub struct LiveSession {
     pub offer_sha256: String,
     pub closed: bool,
 }
+/// One asynchronous job a provider started through [`RecordingVendor::start_job`].
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct VendorJob {
+    pub vendor_job_id: String,
+    /// The finished work. `None` while the job runs, and for good once it was cancelled.
+    pub output: Option<Value>,
+    pub cancelled: bool,
+}
+
 /// Synthetic sessions only; no real token is stored or printed.
 #[derive(Clone, Debug, Default)]
 #[non_exhaustive]
@@ -214,6 +232,45 @@ impl RecordingVendor {
             .ok_or_else(|| SubjectError::new("close_live_session: unknown session"))?;
         session.closed = true;
         Ok(())
+    }
+    /// The vendor takes one attempt as an asynchronous job and names it. An adapter calls
+    /// this for every request of its provider that starts new work, and for nothing else:
+    /// each call records a job that the vendor would bill, so a provider that sends the
+    /// same work twice shows up in [`Self::jobs`].
+    pub fn start_job(&self) -> String {
+        let mut state = self.0.lock().unwrap();
+        let id = format!("kit-vendor-job-{}", state.jobs.len() + 1);
+        state.jobs.push(VendorJob {
+            vendor_job_id: id.clone(),
+            output: None,
+            cancelled: false,
+        });
+        id
+    }
+    /// The provider asks how a job is getting on, also after a restart: `None` while it
+    /// runs or when it was cancelled, else the finished engine output.
+    pub fn job_output(&self, vendor_job_id: &str) -> SubjectResult<Option<Value>> {
+        let mut state = self.0.lock().unwrap();
+        Ok(state.job("job_output", vendor_job_id)?.output.clone())
+    }
+    /// The provider cancels a job at the vendor. A finished job stays finished.
+    pub fn cancel_job(&self, vendor_job_id: &str) -> SubjectResult<()> {
+        let mut state = self.0.lock().unwrap();
+        let job = state.job("cancel_job", vendor_job_id)?;
+        job.cancelled = job.output.is_none();
+        Ok(())
+    }
+    /// Every asynchronous job started so far, in the order of their starts.
+    pub fn jobs(&self) -> Vec<VendorJob> {
+        self.0.lock().unwrap().jobs.clone()
+    }
+    /// The vendor finishes everything that still runs.
+    pub(crate) fn finish_jobs(&self, output: &Value) {
+        for job in &mut self.0.lock().unwrap().jobs {
+            if !job.cancelled && job.output.is_none() {
+                job.output = Some(output.clone());
+            }
+        }
     }
     /// Script what the vendor bills for a session made by
     /// [`Self::create_live_session`]: a measurement array for the routed model, or

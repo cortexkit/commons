@@ -117,6 +117,20 @@ billed `caller_reported` `input_video` measurement in seconds; the kit compares
 its decimal value, so `1.25` and `1.250` are equal. Let `advance_clock` drive
 the attached duration the provider measures.
 
+Some vendors take an attempt as an asynchronous job of their own, which goes on while the
+provider restarts. If the provider uses one, name its job kind with
+`Capabilities::with_vendor_job_kind(kind)` to run `restart_with_vendor_job_ends_once`. The
+kit then scripts `ScriptStep::VendorJob` for the engine of that kind. The adapter's vendor
+calls `RecordingVendor::start_job` for every request of the provider that starts new work
+and answers it with the returned id; it answers a question about that id from
+`job_output(vendor_job_id)`, where `None` means that the job still runs, and forwards a
+cancel to `cancel_job`. Keep these jobs over the provider's `restart`: they are the
+vendor's, not the provider's. A provider may give the attempt up as `module_restarted` or
+go on with it. The case checks that each admitted attempt has one start at the vendor, one
+usage record, one `admission_started` and one `run_finished`, and that an attempt that goes
+on keeps its number and asks routing for no new admission. Without the kind the case
+reports `NotApplicable`.
+
 Implement `configure_media_rule(kind, rule)` to run the `privacy_` cases. It sets
 the person's media rule for one kind at the place where the provider itself reads
 it, not in a context pack: a pack only tells callers about the rule. The cases

@@ -15,7 +15,7 @@ use crate::{
 };
 use async_trait::async_trait;
 use cortexkit_role_media::{bias::MediaPrivacy, describe::Kind};
-use fake::Fake;
+use fake::{AfterRestart, Fake};
 use serde_json::{json, Value};
 const CONTRACT: &str = include_str!("../../cortexkit-role-media/CONTRACT.md");
 
@@ -27,7 +27,8 @@ async fn media_kit_full_featured_case_count() {
             run_case(
                 &Fake::new(None, true, true)
                     .with_gemini_live()
-                    .with_openai_live(),
+                    .with_openai_live()
+                    .with_vendor_jobs(AfterRestart::GoOn),
                 case
             )
             .await,
@@ -37,8 +38,8 @@ async fn media_kit_full_featured_case_count() {
         passed += 1;
     }
     assert_eq!(
-        passed, 125,
-        "101 general, eleven gemini_live, nine openai_live and four privacy cases"
+        passed, 126,
+        "102 general, eleven gemini_live, nine openai_live and four privacy cases"
     );
 }
 
@@ -78,8 +79,8 @@ async fn media_kit_fixed_catalog_non_stream_cases() {
         assert_eq!(engines[0].kind.as_str(), "transcribe", "{case}");
         assert!(engines[0].local, "{case}");
     }
-    assert_eq!((passed, not_applicable), (21, 39));
-    assert_eq!(passed + not_applicable, 60);
+    assert_eq!((passed, not_applicable), (21, 40));
+    assert_eq!(passed + not_applicable, 61);
 }
 
 #[tokio::test]
@@ -527,6 +528,10 @@ async fn media_kit_local_remote_only_cases_are_inapplicable() {
             "the person's media rule never refuses a local job",
         ),
         (
+            &["restart_with_vendor_job_ends_once"][..],
+            "a local job has no vendor that could go on with it",
+        ),
+        (
             &["renewal_lapse_ends_work"][..],
             "local jobs have no routing admission lease to lapse",
         ),
@@ -563,6 +568,89 @@ async fn media_kit_local_remote_only_cases_are_inapplicable() {
                 "{case}"
             );
         }
+    }
+}
+
+const VENDOR_JOB: &str = "restart_with_vendor_job_ends_once";
+
+#[tokio::test]
+async fn media_kit_vendor_job_may_go_on_or_be_given_up() {
+    for (after, survives) in [
+        (AfterRestart::GiveUp, false),
+        (AfterRestart::GiveUp, true),
+        (AfterRestart::NextAttempt, true),
+        (AfterRestart::GoOn, false),
+        (AfterRestart::GoOn, true),
+    ] {
+        let subject = Fake::new(None, true, survives).with_vendor_jobs(after);
+        assert_eq!(run_case(&subject, VENDOR_JOB).await, Outcome::Passed);
+    }
+    assert_eq!(
+        run_case(&Fake::new(None, true, true), VENDOR_JOB).await,
+        Outcome::NotApplicable("vendor_job_kind is not set".into())
+    );
+}
+
+#[tokio::test]
+async fn media_kit_vendor_job_rejects_faulty_providers_by_case_name() {
+    use AfterRestart::{GiveUp, GoOn, NextAttempt};
+    for (after, survives, fault, why) in [
+        (
+            GoOn,
+            true,
+            "vendor_job_sent_again",
+            "2 starts at the vendor",
+        ),
+        (
+            GoOn,
+            true,
+            "vendor_job_second_admission",
+            "asked routing for another admission",
+        ),
+        (
+            GoOn,
+            true,
+            "vendor_job_started_again",
+            "admission_started was sent",
+        ),
+        (
+            GoOn,
+            true,
+            "vendor_job_released_at_restart",
+            "run_finished was sent",
+        ),
+        (
+            GoOn,
+            true,
+            "vendor_job_records_restart",
+            "status differs from its given-up attempt",
+        ),
+        (
+            GoOn,
+            true,
+            "vendor_job_other_attempt",
+            "no longer the first",
+        ),
+        (
+            GiveUp,
+            true,
+            "running_restart_records_failure",
+            "wrote no usage record",
+        ),
+        (NextAttempt, false, "none", "without jobs_survive_restart"),
+        (
+            NextAttempt,
+            true,
+            "vendor_job_next_attempt_without_admission",
+            "differs from its given-up attempt",
+        ),
+    ] {
+        let subject = Fake::new(Some(fault), true, survives).with_vendor_jobs(after);
+        let bad = run_case(&subject, VENDOR_JOB).await;
+        assert!(
+            matches!(bad, Outcome::Failed(ref reason) if reason.starts_with(&format!("{VENDOR_JOB}:")) && reason.contains(why)),
+            "{fault}: {bad:?}"
+        );
     }
 }
 
