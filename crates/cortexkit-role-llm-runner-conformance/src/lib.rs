@@ -109,6 +109,7 @@ mod sender_succession;
 mod service_tier;
 mod session_change;
 mod session_class;
+mod session_hold;
 mod session_retention;
 mod session_usage;
 mod signed_tool_change;

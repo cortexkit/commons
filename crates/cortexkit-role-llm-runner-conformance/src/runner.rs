@@ -190,6 +190,8 @@ where
                             .await
                         }
                     }
+                } else if spec.name == "session_hold_restart" {
+                    crate::session_hold::restart(subject, work_dir, &declared, &mint).await
                 } else if spec.name == "input_token_cap_restart_between_episodes" {
                     crate::input_token_cap::restart(
                         subject,
@@ -674,6 +676,8 @@ fn gate(spec: &CaseSpec, declared: &BTreeSet<Capability>) -> Option<CaseOutcome>
             || spec.name.starts_with("head_selection_")
             || spec.name.starts_with("cache_policy_")
             || spec.name.starts_with("session_class_")
+            || spec.name.starts_with("session_hold_")
+            || spec.name == "start_refused"
             || spec.name.starts_with("plan_view_")
             || spec.name.starts_with("turn_end_word_")
             || spec.name.starts_with("turn_end_stamp_")

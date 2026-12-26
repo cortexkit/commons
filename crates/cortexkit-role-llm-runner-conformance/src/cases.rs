@@ -109,6 +109,9 @@ where
                 crate::call_control_dependencies::run(self, name).await
             }
             name if name.starts_with("stop_all_") => crate::stop_all::run(self, name).await,
+            name if name.starts_with("session_hold_") || name == "start_refused" => {
+                crate::session_hold::run(self, name).await
+            }
             name if name.starts_with("call_yield_") => crate::call_yield::run(self, name).await,
             name if name.starts_with("held_release_") => crate::held_release::run(self, name).await,
             name if name.starts_with("notice_yield_") => crate::notice_yield::run(self, name).await,

@@ -595,6 +595,8 @@ pub enum RunReason {
     /// A pending send whose run can't get its credential yet, because the
     /// credential vault is reloading. Ends at `deadline_ms`.
     CredentialVaultUnavailable,
+    /// Waiting for the session owner to wake the session.
+    AgentAsleep,
     Unknown(String),
 }
 impl From<String> for RunReason {
@@ -616,6 +618,7 @@ impl From<String> for RunReason {
             RUN_REASON_COMPACTION_WAIT => Self::CompactionWait,
             RUN_REASON_RUNNER_RESTART => Self::RunnerRestart,
             RUN_REASON_CREDENTIAL_VAULT_UNAVAILABLE => Self::CredentialVaultUnavailable,
+            crate::awaits::reasons::AGENT_ASLEEP => Self::AgentAsleep,
             _ => Self::Unknown(value),
         }
     }
@@ -639,6 +642,7 @@ impl From<RunReason> for String {
             RunReason::CompactionWait => RUN_REASON_COMPACTION_WAIT.into(),
             RunReason::RunnerRestart => RUN_REASON_RUNNER_RESTART.into(),
             RunReason::CredentialVaultUnavailable => RUN_REASON_CREDENTIAL_VAULT_UNAVAILABLE.into(),
+            RunReason::AgentAsleep => crate::awaits::reasons::AGENT_ASLEEP.into(),
             RunReason::Unknown(s) => s,
         }
     }

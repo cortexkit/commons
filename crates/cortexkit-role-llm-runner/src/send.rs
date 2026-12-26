@@ -1503,6 +1503,8 @@ pub const REASON_ROUTING_REFUSED: &str = "routing_refused";
 /// The model list was withdrawn when the send's run was due, so no request left
 /// the computer (§14.8). The words may be sent again as a new send.
 pub const REASON_CATALOG_WITHDRAWN: &str = "catalog_withdrawn";
+/// The send's own run was refused before its first step; the run error says why.
+pub const REASON_START_REFUSED: &str = "start_refused";
 /// The send's run was due but got no credential from a reloading credential
 /// vault within [`CREDENTIAL_VAULT_WAIT_MS`], so it never started and never will
 /// (§9). The words may be sent again as a new send. Emit only after callers'
@@ -1662,6 +1664,14 @@ impl<'de> Deserialize<'de> for SendReply {
         if wire.state != states::PENDING && wire.send_awaits.is_some() {
             return Err(serde::de::Error::custom(
                 "send_awaits is only allowed on a pending reply",
+            ));
+        }
+        if wire.send_awaits.as_ref().is_some_and(|wait| {
+            wait.reason == Some(crate::run::RunReason::AgentAsleep)
+                && *wait != RunAwaits::session_hold(wait.since_ms, wait.reason.clone())
+        }) {
+            return Err(serde::de::Error::custom(
+                "send_awaits with agent_asleep must name the person and since_ms without other wait fields",
             ));
         }
         Ok(Self {

@@ -29,15 +29,16 @@
   nobody waits for ends at a spending limit with `spend_limit_reached` instead of filing a card and
   pausing. A send that had not started ends `not_delivered` with the new reason
   `spend_limit_reached`. **Runners first**, then senders, and only where the group is declared.
-- New group `session_hold` with `session.hold` (§9.34): while a Fonso sleeps, no turn of its chat
-  starts or goes on by itself, whatever waits or comes. What waits says so with the word of the hold.
-- `not_delivered` has the general reason `start_refused` for a waiting send whose run was refused
+- New group `session_hold` with `session.hold` (§9.34, `SessionHoldRequest`, `SessionHoldReply`,
+  `SessionHoldState` and `session_hold::apply`): while a chat sleeps, no turn starts or goes on by
+  itself. What waits says so with the word of the hold, such as `RunReason::AgentAsleep`.
+- `not_delivered` has the general reason `start_refused` (`send::REASON_START_REFUSED`) for a waiting send whose run was refused
   before its first step, for example because its model's sign-in is gone. Until now such a send
   ended `finished` with an error, and whether its words ran was a guess. A sender sends the words
   again when the run's `class` is `transient`, or once what the error names has changed.
-- `awaits.person` can say `cause: "key_refused"` beside `sign_in`: the provider refused a saved API
+- `awaits.person` can say `cause: "key_refused"` (`AwaitCause::KeyRefused`) beside `sign_in`: the provider refused a saved API
   key, so there is nothing to sign in to.
-- `fork_account_held` says how long to wait where routing knows it: `retry_after_s` and
+- `fork_account_held` (`ForkAccountHeldDetail`) says how long to wait where routing knows it: `retry_after_s` and
   `retry_after_secs`, as on `session.send`.
 - Contract text: a caller whose release with `expect` is refused as `queued` twice, and that wants
   the chat gone, releases without it (§9.14).

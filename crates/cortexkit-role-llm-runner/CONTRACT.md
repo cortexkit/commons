@@ -3062,10 +3062,9 @@ state, polled without reading the transcript.
   `errors::expected_party(&RunError)` mapping uses `provider_code` only:
   `caller` for `is_wait`, with `next_ms` from §12's precedence
   (`retry_after_secs`, then `resets_at_ms`); `caller` for any other
-  `is_retryable` code; `person` with `action: sign_in` for `auth_required`,
-  and with `cause: "key_refused"` where the provider refused an API key
-  instead of a sign-in (below);
-  `nobody` otherwise. `errors::ending_awaits` builds that ending from its
+  `is_retryable` code; `person` with `action: sign_in` and no cause for
+  `auth_required`; `nobody` otherwise. A runner that knows the provider refused
+  a saved API key may add `cause: "key_refused"`. `errors::ending_awaits` builds that ending from its
   observed time. Unknown or already-past times are omitted. `completed`,
   `cancelled` and all other terminal states carry none. `RunResult` carries
   none while non-terminal, even when status/head/stream report a wait.

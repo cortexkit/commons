@@ -83,6 +83,8 @@ pub enum Capability {
     CacheToolWaits,
     /// Opaque session labels with frozen labelled-session admission.
     SessionClass,
+    /// The owner can hold a session against new or automatically resumed turns.
+    SessionHold,
     /// Applied plan system text and offered tools, admitted like session reads.
     PlanView,
     /// Display-only end-of-turn word on the plan and applied plan view.
@@ -346,6 +348,7 @@ impl Capability {
         Self::CachePolicy,
         Self::CacheToolWaits,
         Self::SessionClass,
+        Self::SessionHold,
         Self::PlanView,
         Self::TurnEndWord,
         Self::ServiceTier,
@@ -454,6 +457,7 @@ impl Capability {
             Self::CachePolicy => groups::CACHE_POLICY,
             Self::CacheToolWaits => groups::CACHE_TOOL_WAITS,
             Self::SessionClass => groups::SESSION_CLASS,
+            Self::SessionHold => groups::SESSION_HOLD,
             Self::PlanView => groups::PLAN_VIEW,
             Self::TurnEndWord => groups::TURN_END_WORD,
             Self::ServiceTier => groups::SERVICE_TIER,
@@ -1191,6 +1195,23 @@ pub enum AttributionFixture {
 /// contract; this kit does not check that protocol.
 #[async_trait]
 pub trait LlmRunnerSubject: Harness {
+    /// Whether dropping the handle and reopening its state root can exercise
+    /// a real orderly restart with pending sends on a held session.
+    fn supports_session_hold_restart(&self) -> bool {
+        false
+    }
+
+    /// Make the next queued turn fail admission before its first model request.
+    /// Return the class and provider code the real admission path will report,
+    /// or `None` if the adapter cannot arrange that refusal. Do not refuse the
+    /// send itself or synthesize the send status or run result.
+    async fn stage_start_refusal(
+        &self,
+        _session: &str,
+    ) -> Result<Option<cortexkit_role_llm_runner::run::RunError>, HarnessError> {
+        Ok(None)
+    }
+
     /// Stop the runner through its planned-stop path, with a zero tool drain
     /// budget, and return once the runner has stopped. Leave any held provider
     /// call unanswered through the seal; do not kill the process or simulate

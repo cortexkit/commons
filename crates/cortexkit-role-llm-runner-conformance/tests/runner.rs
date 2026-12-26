@@ -14,6 +14,7 @@ mod plan_view;
 mod reply_method;
 mod rich_ui_fixture;
 mod session_class;
+mod session_hold;
 mod tool_result_program_data_native;
 mod turn_end_stamp;
 mod turn_end_word;
