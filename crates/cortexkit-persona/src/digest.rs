@@ -9,9 +9,17 @@ use sha2::{Digest as _, Sha256};
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Digest([u8; 32]);
 
+#[cfg(test)]
+thread_local! {
+    /// How many bytes [`Digest::of`] hashed on this thread.
+    pub(crate) static HASHED_BYTES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 impl Digest {
     /// SHA-256 of `bytes`.
     pub fn of(bytes: &[u8]) -> Self {
+        #[cfg(test)]
+        HASHED_BYTES.with(|hashed| hashed.set(hashed.get() + bytes.len()));
         Digest(Sha256::digest(bytes).into())
     }
 
