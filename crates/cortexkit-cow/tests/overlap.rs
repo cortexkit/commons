@@ -23,6 +23,22 @@ fn names(dir: &Path) -> Vec<String> {
     names
 }
 
+/// Everything below `dir`, with the content of the files. Links aren't followed.
+fn contents(dir: &Path) -> Vec<(std::path::PathBuf, Option<Vec<u8>>)> {
+    let mut found = Vec::new();
+    for entry in std::fs::read_dir(dir).unwrap() {
+        let entry = entry.unwrap();
+        let kind = entry.file_type().unwrap();
+        if kind.is_dir() {
+            found.extend(contents(&entry.path()));
+        }
+        let content = kind.is_file().then(|| std::fs::read(entry.path()).unwrap());
+        found.push((entry.path(), content));
+    }
+    found.sort();
+    found
+}
+
 /// Start every backend in a tree of its own, with a source at `outer/source`.
 /// `prepare` may add links and returns the destination to ask for.
 fn assert_refused(prepare: impl Fn(&Path) -> std::path::PathBuf) {
@@ -34,7 +50,7 @@ fn assert_refused(prepare: impl Fn(&Path) -> std::path::PathBuf) {
         std::fs::write(source.join("marker"), "keep me").unwrap();
         std::fs::write(outer.join("neighbour"), "keep me, too").unwrap();
         let merged = prepare(root.path());
-        let before = [names(root.path()), names(&outer), names(&source)];
+        let before = contents(root.path());
 
         let cow = backend(kind);
         let error = cow.start(&source, &merged).unwrap_err();
@@ -44,12 +60,7 @@ fn assert_refused(prepare: impl Fn(&Path) -> std::path::PathBuf) {
             assert!(error.message().contains("overlaps"), "{kind}: {error}");
         }
         assert_eq!(
-            std::fs::read(source.join("marker")).unwrap(),
-            b"keep me",
-            "{kind}"
-        );
-        assert_eq!(
-            [names(root.path()), names(&outer), names(&source)],
+            contents(root.path()),
             before,
             "{kind}: a refusal must neither create nor remove anything"
         );
@@ -149,4 +160,87 @@ fn the_source_named_through_a_junction_and_back_is_refused_as_destination() {
         assert!(made.status.success(), "{made:?}");
         link.join("..").join("source")
     });
+}
+
+// Mounting needs its own process: a user namespace in which this test is root.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_destination_that_shows_files_of_the_source_through_a_mount_is_refused() {
+    use std::process::Command;
+    const INSIDE: &str = "CORTEXKIT_COW_TEST_MOUNTS";
+    let bind = |from: &Path, to: &Path| {
+        std::fs::create_dir_all(from).unwrap();
+        std::fs::create_dir_all(to).unwrap();
+        let mounted = Command::new("mount")
+            .arg("--bind")
+            .args([from, to])
+            .status();
+        assert!(mounted.unwrap().success());
+    };
+    if std::env::var_os(INSIDE).is_none() {
+        // The mounts end with the process, and only then can this be removed.
+        let temporary = tempfile::tempdir().unwrap();
+        let unshared = |program: &std::ffi::OsStr| {
+            let mut command = Command::new("unshare");
+            command
+                .args(["--user", "--map-root-user", "--mount"])
+                .arg(program)
+                .env(INSIDE, "1")
+                .env("TMPDIR", temporary.path());
+            command
+        };
+        let possible = unshared("true".as_ref()).output();
+        if !possible.is_ok_and(|output| output.status.success()) {
+            eprintln!(
+                "SKIPPED a_destination_that_shows_files_of_the_source_through_a_mount_is_refused: \
+                 this computer doesn't let a test mount folders (unshare failed)"
+            );
+            return;
+        }
+        let status = unshared(std::env::current_exe().unwrap().as_os_str())
+            .args([
+                "--exact",
+                "a_destination_that_shows_files_of_the_source_through_a_mount_is_refused",
+                "--nocapture",
+            ])
+            .status();
+        assert!(status.unwrap().success());
+        return;
+    }
+
+    let page = |folder: &Path| {
+        std::fs::create_dir_all(folder).unwrap();
+        std::fs::write(folder.join("page"), "keep me").unwrap();
+    };
+    // A folder of the source is mounted elsewhere, and the destination is in it.
+    assert_refused(|root| {
+        page(&root.join("outer/source/docs/notes"));
+        bind(&root.join("outer/source/docs"), &root.join("shared"));
+        root.join("shared/notes")
+    });
+    // The source has a folder from elsewhere mounted inside it.
+    assert_refused(|root| {
+        page(&root.join("elsewhere/notes"));
+        bind(&root.join("elsewhere"), &root.join("outer/source/sub"));
+        root.join("elsewhere/notes")
+    });
+    // The source is mounted below the destination.
+    assert_refused(|root| {
+        bind(&root.join("outer/source"), &root.join("target/deep"));
+        root.join("target")
+    });
+
+    // A mount of the file system alone is no reason to refuse.
+    let root = tempfile::tempdir().unwrap();
+    page(&root.path().join("outer/source"));
+    page(&root.path().join("outer/target"));
+    bind(&root.path().join("outer"), &root.path().join("shared"));
+    std::fs::write(root.path().join("outer/target/old"), "").unwrap();
+    backend(BackendKind::Rcopy)
+        .start(
+            &root.path().join("outer/source"),
+            &root.path().join("shared/target"),
+        )
+        .unwrap();
+    assert_eq!(names(&root.path().join("outer/target")), ["page"]);
 }

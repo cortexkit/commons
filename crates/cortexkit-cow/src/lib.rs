@@ -38,6 +38,8 @@ mod apfs;
 mod btrfs;
 mod diff;
 mod linux_reflink;
+#[cfg(target_os = "linux")]
+mod mounts;
 mod overlap;
 mod overlayfs;
 mod projfs;
@@ -249,7 +251,8 @@ pub trait IsolationBackend: Send + Sync {
     ///
     /// A `merged` that is `lower`, lies inside it or contains it is refused
     /// before anything is created or removed. Links and the file system's own
-    /// treatment of upper and lower case are taken into account.
+    /// treatment of upper and lower case are taken into account, on Linux also
+    /// bind mounts.
     fn start(&self, lower: &Path, merged: &Path) -> IsoResult<()>;
 
     fn stop(&self, merged: &Path) -> IsoResult<()>;

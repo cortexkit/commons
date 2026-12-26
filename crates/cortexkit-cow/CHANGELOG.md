@@ -5,6 +5,9 @@
 - `start` refuses a destination that is the source, lies inside it or contains
   it, on every backend and before anything is created or removed. Until now it
   cleared the destination first, which could delete the source.
+- On Linux that includes a folder of the source that is mounted at a second
+  path. If the mounts can't settle it, for example with two exports of one file
+  server, `start` refuses to replace something that exists.
 - On Windows `start` clears the path that it has checked. A destination such as
   `link\..\project`, where `link` leads elsewhere, could name the source to
   Windows and another folder to the check.
