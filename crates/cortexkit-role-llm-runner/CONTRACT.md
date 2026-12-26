@@ -8968,7 +8968,7 @@ word is therefore stamped on each reply, as `reply_method` is, and
 - [pinned] **Stamp.** Each assistant message a run writes carries what the
   plan in force said when the model step that wrote it was sent: its word, or
   `null`. A run of a declaring runner that writes under a plan never leaves
-  the member out. The rules for the stamp of §9.28 hold: it is stored with
+  the member out; a run without any plan always does. The rules for the stamp of §9.28 hold: it is stored with
   the message, never rewritten by a later plan, refresh or restart, and never
   on a user, steered, tool or adopted row or entry.
 - [pinned] **Earlier replies.** A runner may state the word for a reply that
