@@ -10,6 +10,7 @@ use crate::{
 
 open_enum!(ChargeBasis { Vendor => "vendor", Local => "local" });
 open_enum!(AuthMethod { ApiKey => "api_key", Oauth => "oauth" });
+open_enum!(UsagePurpose { VoiceCall => "voice_call", Dictation => "dictation", VoiceMessage => "voice_message" });
 open_enum!(Unit { Second => "second", Character => "character", Image => "image", Request => "request", Token => "token" });
 open_enum!(MeasurementRole {
     InputAudio => "input_audio",
@@ -66,9 +67,13 @@ wire_struct!(UsageDevice {
     pairing_id: String,
     name: String
 });
-wire_struct!(UsageCaller {
+wire_struct!(
+    /// Attribution stored with the usage record. Purpose is a label, not a permission.
+    UsageCaller {
     agent_id: Option<String>,
     device: Option<UsageDevice>
+} optional {
+    purpose: UsagePurpose => with_purpose
 });
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -216,6 +221,14 @@ pub fn bounded_vendor_request_id(value: &str) -> String {
 pub fn check_usage_record(record: &UsageRecord) -> CheckResult {
     if crate::encoded_len(record)? >= USAGE_RECORD_MAX {
         return Err(CheckError::new("usage_record_too_large"));
+    }
+    if record
+        .caller
+        .as_ref()
+        .and_then(|caller| caller.purpose.as_ref())
+        .is_some_and(|purpose| purpose.as_str().trim().is_empty())
+    {
+        return Err(CheckError::new("invalid_usage_record").with_field("caller.purpose"));
     }
     if [&record.job_id, &record.stream_id, &record.call_id]
         .iter()

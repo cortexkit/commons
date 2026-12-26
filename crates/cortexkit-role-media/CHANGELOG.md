@@ -25,8 +25,9 @@
   engines first; until then it may still pass over a local engine without a limit for a request
   with `bias: true`. Older routers refuse a declaration with any member besides
   `engines`.
-- A usage record's `caller` can say what the person did, `purpose`: `voice_call`, `dictation` or
-  `voice_message`. An open word and only a label. Readers that don't know it ignore it.
+- A usage record's `caller` can say what the person did (`UsageCaller::with_purpose`): `voice_call`,
+  `dictation` or `voice_message`. `UsagePurpose` is an open word and only a label. Readers that
+  don't know it ignore it.
 - A caller can ask for word times: `words: true` in a transcribe input
   (`TranscribeInput::with_words`), new group `word_times` (`Group::WordTimes`). An engine without
   word times answers `words: []` and refuses nothing. **For the media provider:** read the member,

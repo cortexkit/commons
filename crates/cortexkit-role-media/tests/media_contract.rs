@@ -740,10 +740,36 @@ fn media_contract_attribution_vectors() {
     let relayed = records[0].caller.as_ref().unwrap();
     assert_eq!(relayed.agent_id.as_deref(), Some("agent-relayed"));
     assert_eq!(relayed.device.as_ref().unwrap().pairing_id, "pairing-1");
+    assert_eq!(relayed.purpose, Some(UsagePurpose::VoiceCall));
     let local = records[1].caller.as_ref().unwrap();
     assert_eq!(local.agent_id.as_deref(), Some("agent-local"));
     assert_eq!(local.device, None);
+    assert_eq!(local.purpose, None);
     assert_eq!(records[2].caller, None);
+}
+
+#[test]
+fn media_contract_usage_purpose_is_open_bounded_and_part_of_the_record() {
+    let original = vector("attribution.json")["records"][0].clone();
+    let mut changed = original.clone();
+    changed["caller"]["purpose"] = json!("future_purpose");
+    let record: UsageRecord = round_trip(&changed);
+    check_usage_record(&record).unwrap();
+    assert_eq!(
+        record.caller.as_ref().unwrap().purpose,
+        Some(UsagePurpose::Unknown("future_purpose".into()))
+    );
+    assert_ne!(record, decode(&original));
+    for bad in [String::new(), "a".repeat(257)] {
+        changed["caller"]["purpose"] = json!(bad);
+        assert_eq!(
+            check_usage_record(&decode(&changed))
+                .unwrap_err()
+                .field
+                .as_deref(),
+            Some("caller.purpose")
+        );
+    }
 }
 
 #[test]
