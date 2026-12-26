@@ -880,6 +880,7 @@ fn event_consumer_grants_and_federation_publishes_are_exact() {
                     "ck.box_readers.event.broca.run.started.v1",
                     "ck.box_readers.event.broca.run.paused.v1",
                     "ck.box_readers.event.broca.run.ended.v1",
+                    "ck.box_readers.event.cingulate.card_settled.v1.cerebellum",
                 ]
                 .into_iter()
                 .filter(|_| module_id == "cerebellum")

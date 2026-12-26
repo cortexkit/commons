@@ -131,7 +131,7 @@ fn federation_hub_streams_keep_their_bounds_and_do_not_enter_local_rows() {
         let specs = hub_streams(&box_id, &hub_name, hub);
         let streams: Vec<_> = specs.iter().map(|spec| spec.stream.clone()).collect();
         validate_streams(&streams).unwrap();
-        assert_eq!(specs.len(), 15);
+        assert_eq!(specs.len(), 16);
         assert!(specs.contains(&hub_inbox_stream(&box_id, &hub_name)));
         assert!(specs.contains(&hub_memory_stream()));
         assert!(specs.contains(&vault_shared_logins_bucket(hub).backing_stream));
@@ -144,6 +144,7 @@ fn federation_hub_streams_keep_their_bounds_and_do_not_enter_local_rows() {
             fleet_record_results_bucket(hub).backing_stream,
             hub_plexus_events_stream(),
             plexus_watches_bucket(hub).backing_stream,
+            engram_deletions_bucket(hub).backing_stream,
         ]));
         for spec in &specs {
             assert!(!local
@@ -169,6 +170,7 @@ fn federation_hub_streams_keep_their_bounds_and_do_not_enter_local_rows() {
             | StreamKind::KvFleetRecordResults
             | StreamKind::HubPlexusEvents
             | StreamKind::KvPlexusWatches
+            | StreamKind::KvEngramDeletions
             | StreamKind::ObjCuts
             | StreamKind::Fedout
     )));
@@ -249,9 +251,22 @@ fn federation_hub_streams_keep_their_bounds_and_do_not_enter_local_rows() {
                 64 * MIB,
                 false,
             ),
+            (
+                engram_deletions_bucket(hub),
+                "engram-deletions",
+                "KV_engram-deletions",
+                1024,
+                64 * MIB,
+                false,
+            ),
         ] {
             assert_eq!(kv.bucket, bucket);
             assert_eq!(kv.history, 1);
+            // Only a deletion may never be overwritten; every other record changes.
+            assert_eq!(
+                kv.backing_stream.discard_new_per_subject,
+                bucket == "engram-deletions"
+            );
             assert_eq!(kv.backing_stream.replicas, Some(replicas));
             let stream = kv.backing_stream.stream;
             assert_eq!(stream.name, stream_name);
@@ -395,7 +410,7 @@ fn federation_leaf_grant_is_unique_scoped_and_has_no_effect_subject() {
     for box_text in [SAMPLE_BOX, "fedcba9876543210fedcba9876543210"] {
         let box_id = BoxId::parse(box_text).unwrap();
         let grant = leaf_user_grant(&box_id, &hub_name);
-        assert_eq!(grant.publish.len(), 137);
+        assert_eq!(grant.publish.len(), 134);
         assert_eq!(grant.subscribe.len(), 5);
         let inbox_suffix = format!("{box_text}_{hub_name}");
         for entries in [&grant.publish, &grant.subscribe] {
@@ -463,6 +478,7 @@ fn federation_leaf_grant_is_unique_scoped_and_has_no_effect_subject() {
             VAULT_SYNCED_ITEMS_STREAM,
             HUB_PLEXUS_EVENTS_STREAM,
             PLEXUS_WATCHES_STREAM,
+            ENGRAM_DELETIONS_STREAM,
         ] {
             assert!(may_publish(&format!(
                 "$JS.hub.API.CONSUMER.CREATE.{stream}"
@@ -585,6 +601,7 @@ fn base_stream_json(stream: &StreamSpec) -> Value {
             StreamKind::KvFleetRecordResults => "kv_fleet_record_results",
             StreamKind::HubPlexusEvents => "hub_plexus_events",
             StreamKind::KvPlexusWatches => "kv_plexus_watches",
+            StreamKind::KvEngramDeletions => "kv_engram_deletions",
             StreamKind::ObjCuts => "obj_cuts",
             _ => panic!("not a hub stream"),
         },
@@ -611,6 +628,10 @@ fn stream_json(spec: &HubStreamSpec) -> Value {
     object.insert("replicas".into(), json!(spec.replicas));
     object.insert("allow_rollup_hdrs".into(), json!(spec.allow_rollup_hdrs));
     object.insert("allow_direct".into(), json!(spec.allow_direct));
+    // Named only where it's on, so that the other streams' samples stay as they are.
+    if spec.discard_new_per_subject {
+        object.insert("discard_new_per_subject".into(), json!(true));
+    }
     object.insert("deny_delete".into(), json!(spec.deny_delete));
     document
 }
@@ -772,6 +793,8 @@ fn federation_golden_matches_bytes() {
             "hub_plexus_events": stream_json(&hub_plexus_events_stream()),
             "plexus_watches_self_hosted": bucket_json(plexus_watches_bucket(HubKind::SelfHosted)),
             "plexus_watches_hosted": bucket_json(plexus_watches_bucket(HubKind::Hosted)),
+            "engram_deletions_self_hosted": bucket_json(engram_deletions_bucket(HubKind::SelfHosted)),
+            "engram_deletions_hosted": bucket_json(engram_deletions_bucket(HubKind::Hosted)),
         },
     });
     assert_golden(
@@ -1037,14 +1060,13 @@ fn federation_plexus_events_stream_suppresses_repeats_for_a_day_and_keeps_a_mont
 
 // Subjects a reader or writer of the Service Connections event stream or watch
 // bucket would use on the hub.
-const PLEXUS_PROBES: [&str; 17] = [
+const PLEXUS_PROBES: [&str; 16] = [
     "ck.fleet.plexus.events.github.push",
     "$JS.hub.API.STREAM.INFO.HUB_PLEXUS_EVENTS",
     "$JS.hub.API.DIRECT.GET.HUB_PLEXUS_EVENTS",
     "$JS.hub.API.CONSUMER.CREATE.HUB_PLEXUS_EVENTS",
     "$JS.hub.API.CONSUMER.CREATE.HUB_PLEXUS_EVENTS.reader.ck.fleet.plexus.events.github.push",
     "$JS.hub.API.CONSUMER.INFO.HUB_PLEXUS_EVENTS.reader",
-    "$JS.hub.API.CONSUMER.DELETE.HUB_PLEXUS_EVENTS.reader",
     "$JS.ACK.HUB_PLEXUS_EVENTS.reader.1.2.3.1700000000000000000.0",
     "$JS.FC.HUB_PLEXUS_EVENTS.reader.reply",
     "$JS.hub.API.$KV.plexus-watches.github.repo",
@@ -1080,7 +1102,6 @@ fn federation_plexus_alone_gets_its_event_stream_and_watch_bucket() {
             "CONSUMER.CREATE.{}",
             "CONSUMER.CREATE.{}.>",
             "CONSUMER.INFO.{}.>",
-            "CONSUMER.DELETE.{}.>",
         ] {
             expected.push(format!("$JS.hub.API.{}", api.replace("{}", stream)));
         }
@@ -1111,6 +1132,7 @@ fn federation_plexus_alone_gets_its_event_stream_and_watch_bucket() {
         assert!(may_publish(subject), "plexus: missing {subject}");
     }
     for subject in [
+        "$JS.hub.API.CONSUMER.DELETE.HUB_PLEXUS_EVENTS.reader",
         "$JS.hub.API.STREAM.MSG.GET.HUB_PLEXUS_EVENTS",
         "$JS.hub.API.STREAM.MSG.DELETE.HUB_PLEXUS_EVENTS",
         "$JS.hub.API.STREAM.PURGE.HUB_PLEXUS_EVENTS",

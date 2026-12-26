@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.5.36
+
+- Add the hub bucket `engram-deletions`, in which Backup and Restore remembers for good which chats were
+  deleted. A key is written once: the new `HubStreamSpec::discard_new_per_subject` makes the server refuse
+  a second message for it, also a delete marker.
+- `event.cingulate.card_settled.v1.cerebellum` moves from the saved reader `m_cerebellum` to a
+  live subscription. Browser and Computer Use looks for answered cards at each start and
+  reconnect anyway, so it needs the notice only while it is connected.
+- Linked computers and modules can no longer delete another reader's consumer
+  on a shared hub stream. A stream-wide delete grant cannot tell who owns a
+  consumer. Only a computer's leaf and Agent Coordination (`prefrontal`) grants
+  can delete its two fixed `HUB_ROOMS` consumers, `rooms_<box id>` and
+  `rooms_<box id>_repair`, to rebuild them after a backup restore. Readers that
+  already leave shared consumers alone need no changes. The hub refuses all
+  other shared consumer deletions; stop reading an ephemeral consumer and it
+  will expire after its `inactive_threshold`. A computer can still delete
+  consumers on its own hub inbox, and local bus permissions are unchanged.
+
 ## 0.5.35
 
 - Add `event.cingulate.card_settled.v1.cerebellum` to `m_cerebellum`, so that Browser and Computer

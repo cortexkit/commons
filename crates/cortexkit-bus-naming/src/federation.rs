@@ -59,6 +59,8 @@ pub const FLEET_RECORD_RESULTS_STREAM: &str = "KV_fleet-record-results";
 /// by every computer so the next watcher resumes where the last one stopped.
 pub const PLEXUS_WATCHES_BUCKET: &str = "plexus-watches";
 pub const PLEXUS_WATCHES_STREAM: &str = "KV_plexus-watches";
+pub const ENGRAM_DELETIONS_BUCKET: &str = "engram-deletions";
+pub const ENGRAM_DELETIONS_STREAM: &str = "KV_engram-deletions";
 /// Events Service Connections receives from outside services such as GitHub.
 /// The token after `events` names the source, for example
 /// `ck.fleet.plexus.events.github.<kind>`.
@@ -107,6 +109,7 @@ const HUB_FLEET_OUTBOX_MODULE: &str = "cingulate";
 /// [`PLEXUS_WATCHES_STREAM`];
 /// the spending tracker uses only [`SPEND_TOTALS_STREAM`]. The fleet carrier
 /// and outbox use [`FLEET_RECORDS_STREAM`] and [`FLEET_RECORD_RESULTS_STREAM`].
+/// Backup and Restore uses [`CUTS_STREAM`] and [`ENGRAM_DELETIONS_STREAM`].
 pub const HUB_MODULES: [&str; 9] = [
     HUB_MEMORY_MODULE,
     HUB_ROOMS_MODULE,
@@ -359,6 +362,24 @@ pub fn hub_room_subject(room_id: &str) -> Result<String, NamingError> {
     Ok(format!("ck.fleet.room.{room_id}"))
 }
 
+/// Name a computer's regular consumer on `HUB_ROOMS`.
+pub fn hub_rooms_consumer_name(box_id: &BoxId) -> String {
+    format!("rooms_{box_id}")
+}
+
+/// Name a computer's repair consumer on `HUB_ROOMS`.
+pub fn hub_rooms_repair_consumer_name(box_id: &BoxId) -> String {
+    format!("{}_repair", hub_rooms_consumer_name(box_id))
+}
+
+fn hub_rooms_consumer_delete_grants(box_id: &BoxId) -> [String; 2] {
+    [
+        hub_rooms_consumer_name(box_id),
+        hub_rooms_repair_consumer_name(box_id),
+    ]
+    .map(|name| format!("{HUB_API_PREFIX}.CONSUMER.DELETE.{HUB_ROOMS_STREAM}.{name}"))
+}
+
 /// Address a shared memory on the hub rather than on an individual computer.
 /// Project memories and primers use a project ID, workspace memories use a
 /// workspace ID, agent memories use the owning agent's durable ID, and global
@@ -412,6 +433,10 @@ pub struct HubStreamSpec {
     pub allow_rollup_hdrs: bool,
     pub allow_direct: bool,
     pub deny_delete: bool,
+    /// Refuse a message for a subject that has reached `max_msgs_per_subject`,
+    /// instead of replacing the older one. With one message per subject, a key
+    /// can be written once and then never changed, not even by a delete marker.
+    pub discard_new_per_subject: bool,
 }
 
 impl HubStreamSpec {
@@ -423,6 +448,7 @@ impl HubStreamSpec {
             allow_rollup_hdrs: false,
             allow_direct: false,
             deny_delete: false,
+            discard_new_per_subject: false,
         }
     }
 }
@@ -658,6 +684,38 @@ fn hub_kv_bucket(
     KvBucketSpec::new(bucket.to_owned(), 1, backing_stream)
 }
 
+/// Remembers for good which chats were deleted, so that a computer that wasn't
+/// reachable then can't bring one back later. It has two kinds of keys, both
+/// with an empty value:
+///
+/// - `d.<id>`: this chat was deleted. Any computer may write it.
+/// - `s.<box id>`: that computer has put every deletion it knows into this hub.
+///   Only the computer itself may write it.
+///
+/// The server refuses a second message for a key, also a delete marker. A new
+/// hub starts empty and each computer fills it from its own store, so a missing
+/// `d.` key means something only once every computer's `s.` key is there.
+pub fn engram_deletions_bucket(hub: HubKind) -> KvBucketSpec {
+    let mut bucket = hub_kv_bucket(
+        hub,
+        StreamKind::KvEngramDeletions,
+        ENGRAM_DELETIONS_BUCKET,
+        ENGRAM_DELETIONS_STREAM,
+        1024,
+        64 * MIB,
+    );
+    bucket.backing_stream.discard_new_per_subject = true;
+    bucket
+}
+
+/// The keys of [`engram_deletions_bucket`] that one computer may write.
+fn engram_deletion_subjects(box_id: &BoxId) -> [String; 2] {
+    [
+        format!("{HUB_API_PREFIX}.$KV.{ENGRAM_DELETIONS_BUCKET}.d.*"),
+        format!("{HUB_API_PREFIX}.$KV.{ENGRAM_DELETIONS_BUCKET}.s.{box_id}"),
+    ]
+}
+
 pub fn cuts_object_store() -> HubStreamSpec {
     let mut stream = StreamSpec::new(
         StreamKind::ObjCuts,
@@ -694,6 +752,7 @@ pub fn hub_streams(box_id: &BoxId, hub_name: &HubName, hub: HubKind) -> Vec<HubS
         fleet_record_results_bucket(hub).backing_stream,
         hub_plexus_events_stream(),
         plexus_watches_bucket(hub).backing_stream,
+        engram_deletions_bucket(hub).backing_stream,
     ]
 }
 
@@ -751,6 +810,7 @@ pub fn leaf_user_grant(box_id: &BoxId, hub_name: &HubName) -> LeafUserGrant {
         HUB_PLEXUS_EVENTS_SUBJECT.to_owned(),
     ]);
     publish.extend(hub_file_subjects(box_id));
+    publish.extend(engram_deletion_subjects(box_id));
     for stream in [
         HUB_IDLOG_STREAM,
         HUB_ROOMS_STREAM,
@@ -766,6 +826,7 @@ pub fn leaf_user_grant(box_id: &BoxId, hub_name: &HubName) -> LeafUserGrant {
         FLEET_RECORD_RESULTS_STREAM,
         HUB_PLEXUS_EVENTS_STREAM,
         PLEXUS_WATCHES_STREAM,
+        ENGRAM_DELETIONS_STREAM,
     ] {
         publish.push(format!("{HUB_API_PREFIX}.STREAM.INFO.{stream}"));
         // These buckets use direct gets instead of STREAM.MSG.GET, and the
@@ -783,15 +844,20 @@ pub fn leaf_user_grant(box_id: &BoxId, hub_name: &HubName) -> LeafUserGrant {
         ) {
             publish.push(format!("{HUB_API_PREFIX}.STREAM.MSG.GET.{stream}"));
         }
+        // A stream-wide delete grant cannot distinguish who owns a consumer.
+        // Unnamed consumers expire after they stop being read. The two fixed
+        // room consumer names are the only exceptions on shared streams.
         for suffix in [
             format!("DIRECT.GET.{stream}"),
             format!("DIRECT.GET.{stream}.>"),
             format!("CONSUMER.CREATE.{stream}"),
             format!("CONSUMER.CREATE.{stream}.>"),
             format!("CONSUMER.INFO.{stream}.>"),
-            format!("CONSUMER.DELETE.{stream}.>"),
         ] {
             publish.push(format!("{HUB_API_PREFIX}.{suffix}"));
+        }
+        if stream == HUB_ROOMS_STREAM {
+            publish.extend(hub_rooms_consumer_delete_grants(box_id));
         }
     }
     LeafUserGrant::new(
@@ -840,11 +906,14 @@ pub fn hub_module_grant(box_id: &BoxId, module_id: &str) -> Option<HubUserGrant>
         ),
         HUB_ROOMS_MODULE => (
             &[HUB_ROOMS_STREAM],
-            vec![
+            [
                 HUB_ROOMS_SUBJECT.to_owned(),
                 format!("$JS.ACK.{HUB_ROOMS_STREAM}.>"),
                 format!("$JS.FC.{HUB_ROOMS_STREAM}.*.*"),
-            ],
+            ]
+            .into_iter()
+            .chain(hub_rooms_consumer_delete_grants(box_id))
+            .collect(),
         ),
         HUB_IDLOG_MODULE => (
             &[HUB_IDLOG_STREAM, RESIDENCE_STREAM],
@@ -859,12 +928,18 @@ pub fn hub_module_grant(box_id: &BoxId, module_id: &str) -> Option<HubUserGrant>
             ],
         ),
         HUB_CUTS_MODULE => (
-            &[CUTS_STREAM],
+            &[CUTS_STREAM, ENGRAM_DELETIONS_STREAM],
             hub_file_subjects(box_id)
                 .into_iter()
+                .chain(engram_deletion_subjects(box_id))
                 .chain([
                     format!("{HUB_API_PREFIX}.STREAM.MSG.GET.{CUTS_STREAM}"),
                     format!("$JS.FC.{CUTS_STREAM}.*.*"),
+                    // Before it hands out an old part of a chat, Backup and Restore
+                    // asks whether the chat was deleted. That question goes to the
+                    // leader: a direct get can come from a replica that lags behind.
+                    format!("{HUB_API_PREFIX}.STREAM.MSG.GET.{ENGRAM_DELETIONS_STREAM}"),
+                    format!("$JS.FC.{ENGRAM_DELETIONS_STREAM}.*.*"),
                 ])
                 .collect(),
         ),
@@ -946,11 +1021,13 @@ pub fn hub_module_grant(box_id: &BoxId, module_id: &str) -> Option<HubUserGrant>
             format!("{HUB_API_PREFIX}.DIRECT.GET.{stream}.>"),
         ]);
         if module_id != HUB_FLEET_OUTBOX_MODULE {
+            // A stream-wide delete grant cannot distinguish who owns a consumer.
+            // Unnamed consumers expire after they stop being read. Only the room
+            // reader gets exact delete grants for its two fixed consumer names.
             publish.extend([
                 format!("{HUB_API_PREFIX}.CONSUMER.CREATE.{stream}"),
                 format!("{HUB_API_PREFIX}.CONSUMER.CREATE.{stream}.>"),
                 format!("{HUB_API_PREFIX}.CONSUMER.INFO.{stream}.>"),
-                format!("{HUB_API_PREFIX}.CONSUMER.DELETE.{stream}.>"),
             ]);
         }
     }
@@ -1007,6 +1084,57 @@ mod tests {
     }
 
     #[test]
+    fn federation_hub_consumer_deletion_is_limited_to_owned_consumers() {
+        const ROOM_DELETES: [&str; 2] = [
+            "$JS.hub.API.CONSUMER.DELETE.HUB_ROOMS.rooms_0123456789abcdef0123456789abcdef",
+            "$JS.hub.API.CONSUMER.DELETE.HUB_ROOMS.rooms_0123456789abcdef0123456789abcdef_repair",
+        ];
+        let box_id = BoxId::parse(SAMPLE_BOX).unwrap();
+        let hub_name = HubName::parse("0f1e2d3c4b5a6978").unwrap();
+        let inbox = hub_inbox_stream_name(&box_id, &hub_name);
+        let leaf = leaf_user_grant(&box_id, &hub_name);
+        let inbox_delete = format!("$JS.hub.API.CONSUMER.DELETE.{inbox}.*");
+        assert!(
+            leaf.publish
+                .iter()
+                .any(|allow| subject_filter_is_subset(&inbox_delete, allow).unwrap()),
+            "the leaf cannot delete consumers on its own inbox {inbox}"
+        );
+
+        let grants = std::iter::once(("leaf", leaf.publish)).chain(
+            HUB_MODULES
+                .into_iter()
+                .map(|module| (module, hub_module_grant(&box_id, module).unwrap().publish)),
+        );
+        let streams = hub_streams(&box_id, &hub_name, HubKind::SelfHosted);
+        for (reader, publish) in grants {
+            let room_deletes: &[_] = if matches!(reader, "leaf" | "prefrontal") {
+                &ROOM_DELETES
+            } else {
+                &[]
+            };
+            for &subject in room_deletes {
+                assert!(
+                    publish.iter().any(|allow| allow.as_str() == subject),
+                    "{reader}: missing {subject}"
+                );
+            }
+            // Reject every overlapping allow except the exact room grants, so
+            // neither foreign box IDs nor wildcard grants can slip through.
+            for spec in streams.iter().filter(|spec| spec.stream.name != inbox) {
+                let delete = format!("$JS.hub.API.CONSUMER.DELETE.{}.>", spec.stream.name);
+                for allow in &publish {
+                    assert!(
+                        !subject_filters_overlap(allow, &delete).unwrap()
+                            || room_deletes.contains(&allow.as_str()),
+                        "{reader}: {allow} overlaps {delete}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
     fn federation_hub_module_grants_overlap_only_on_shared_subjects() {
         // The two manifest readers share read APIs and flow control, not KV writes or inboxes.
         let shared = [
@@ -1016,7 +1144,6 @@ mod tests {
             "$JS.hub.API.CONSUMER.CREATE.KV_vault-manifest-active",
             "$JS.hub.API.CONSUMER.CREATE.KV_vault-manifest-active.>",
             "$JS.hub.API.CONSUMER.INFO.KV_vault-manifest-active.>",
-            "$JS.hub.API.CONSUMER.DELETE.KV_vault-manifest-active.>",
             "$JS.FC.KV_vault-manifest-active.*.*",
         ];
         // The fleet carrier and outbox both read both buckets and write grants, lifts and settings.
@@ -1268,7 +1395,6 @@ mod tests {
             format!("$JS.hub.API.CONSUMER.CREATE.{stream}"),
             format!("$JS.hub.API.CONSUMER.CREATE.{stream}.watch.{key}"),
             format!("$JS.hub.API.CONSUMER.INFO.{stream}.watch"),
-            format!("$JS.hub.API.CONSUMER.DELETE.{stream}.watch"),
             format!("$JS.FC.{stream}.watch.reply"),
         ];
         let delivery = format!("ckdel.{box_id}.{HUB_VAULT_MODULE}.watch");
@@ -1372,6 +1498,45 @@ mod tests {
                     "unexpected KV write permission: {allow}"
                 );
             }
+        }
+    }
+
+    #[test]
+    fn deletions_are_written_by_backup_and_restore_and_the_seeded_mark_only_by_its_computer() {
+        let box_id = BoxId::parse(SAMPLE_BOX).unwrap();
+        let other = "f".repeat(32);
+        let prefix = format!("{HUB_API_PREFIX}.$KV.{ENGRAM_DELETIONS_BUCKET}");
+        let module = hub_module_grant(&box_id, HUB_CUTS_MODULE).unwrap();
+        let hub = HubName::from_key_pin(&"0f".repeat(32)).unwrap();
+        let leaf = leaf_user_grant(&box_id, &hub);
+        for publish in [&module.publish, &leaf.publish] {
+            let may = |subject: &str| {
+                publish
+                    .iter()
+                    .any(|allow| subject_filter_is_subset(subject, allow).unwrap())
+            };
+            assert!(may(&format!("{prefix}.d.{}", "ab".repeat(32))));
+            assert!(may(&format!("{prefix}.s.{SAMPLE_BOX}")));
+            for refused in [
+                format!("{prefix}.s.{other}"),
+                format!("{prefix}.d.a.b"),
+                format!("{prefix}.x"),
+                format!("{HUB_API_PREFIX}.STREAM.PURGE.{ENGRAM_DELETIONS_STREAM}"),
+                format!("{HUB_API_PREFIX}.STREAM.MSG.DELETE.{ENGRAM_DELETIONS_STREAM}"),
+                format!("{HUB_API_PREFIX}.STREAM.UPDATE.{ENGRAM_DELETIONS_STREAM}"),
+            ] {
+                assert!(!may(&refused), "{refused}");
+            }
+        }
+        for id in HUB_MODULES.into_iter().filter(|id| *id != HUB_CUTS_MODULE) {
+            let grant = hub_module_grant(&box_id, id).unwrap();
+            assert!(
+                !grant
+                    .publish
+                    .iter()
+                    .any(|allow| allow.contains(ENGRAM_DELETIONS_BUCKET)),
+                "{id}"
+            );
         }
     }
 

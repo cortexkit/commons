@@ -52,6 +52,7 @@ pub enum StreamKind {
     KvFleetRecords,
     KvFleetRecordResults,
     KvPlexusWatches,
+    KvEngramDeletions,
     ObjCuts,
 }
 

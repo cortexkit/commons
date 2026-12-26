@@ -108,7 +108,17 @@ Each hub provisions `HUB_INBOX_{box}_{hub}` for a computer. Use
 `HubName::from_key_pin` with the full lowercase hexadecimal SHA-256 pin of the
 hub's Subject Public Key Info (SPKI) to construct the 16-character hub name.
 Pass the same hub name when building its streams and leaf grant so inbox
-operations, including purge, name the issuing hub's stream.
+operations, including purge and consumer deletion, name the issuing hub's stream.
+
+Linked computers and modules cannot delete consumers on shared hub streams,
+except for a computer's two fixed `HUB_ROOMS` consumers: `rooms_<box id>` and
+`rooms_<box id>_repair`. Only that computer's leaf and Agent Coordination
+(`prefrontal`) grants allow those two deletions, so Agent Coordination can
+rebuild them after restoring its store from backup. A stream-wide delete grant
+cannot tell who owns a consumer. The hub refuses all other shared consumer
+deletions; ephemeral consumers expire after their `inactive_threshold`. The
+hub restriction does not apply to local bus grants for modules' own named
+consumers.
 
 Every box-account user must receive `box_account_denies(&account)` alongside its
 allow list, including bus and system users. These explicit denies protect the
@@ -126,8 +136,9 @@ and custody replies to agents. They have unlimited delivery attempts so
 delayed naks can defer a frame throughout the seven-day retention.
 
 `HUB_ROOMS` stores `ck.fleet.room.{room_id}` with a per-room history cap, not a
-box-scoped subject (`fleet` cannot be a canonical box id). Its leaf APIs match
-HUB_IDLOG's read and consumer APIs and permit neither stream purge nor delete.
+box-scoped subject (`fleet` cannot be a canonical box id). Apart from the two
+consumer deletions, its leaf APIs match `HUB_IDLOG`'s read and consumer APIs and
+permit neither stream purge nor stream deletion.
 
 `HUB_MEMORY` stores memory changes on `ck.fleet.memory.{kind}.{owner}`. Publishers
 encrypt each change before sending it so the hub cannot read its contents.
@@ -140,7 +151,7 @@ binding and leaf publish grant accept exactly those two token positions.
 Each computer reads changes in stream order with its own durable consumer.
 To let new computers replay from the beginning, the stream has no expiry and
 refuses new writes once it reaches 1 GiB. It caps each message at 64 KiB. Leaf
-users have the same read and consumer APIs as for `HUB_ROOMS`, not purge or
+users have the same read and consumer APIs as for `HUB_IDLOG`, not purge or
 deletion access to stored changes.
 
 `HUB_PLEXUS_EVENTS` carries events that Service Connections (`plexus`)
@@ -161,6 +172,16 @@ stopped. Only `plexus` among the hub modules may put, get, watch and update it
 (including compare-and-set on a record's revision), and any computer's
 `plexus` may read and write every record. It keeps one revision per key, never
 expires records, and caps values at 64 KiB and the bucket at 64 MiB.
+
+The `engram-deletions` KV bucket remembers for good which chats were deleted, so
+that a computer that was off then can't bring one back later. Only `engram`
+among the hub modules may use it. Keys are `d.<id>`, which any computer's
+`engram` may write, and `s.<box id>`, which only that computer writes, once it
+has put every deletion it knows into this hub. Values are empty. The server
+refuses a second message for a key, also a delete marker, and nothing expires.
+Nothing is copied between hubs: each computer fills a new hub from its own
+store, so a missing `d.` key means something only once the `s.` key of every
+computer is there. The bucket is capped at 64 MiB; a full one refuses new keys.
 
 The vault module can read and watch all of `vault-shared-logins`, but can write
 only lists whose key starts with its own box ID, through the `$JS.hub.API`
