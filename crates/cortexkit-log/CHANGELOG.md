@@ -4,6 +4,9 @@
 
 - A very large `max_age_days` (for example 4294967295) keeps every day's log
   file. Before, it deleted all but today's.
+- Recording a span field again replaces its value instead of keeping every
+  earlier one, so events under a long-lived span stay cheap. The rendered lines
+  are unchanged.
 
 ## 0.3.9
 
