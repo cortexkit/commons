@@ -15,7 +15,7 @@
   a `pending` or `ask` verdict can still be answered. `decode_verdict_reply_with_approval` reads
   it and calls a reply that has it on another verdict unreadable. Nobody has to do anything:
   `decode_verdict_reply` ignores it, and an owner may send it before spenders read it.
-- `SpendLimit` gains `held_nanos`: how much of `spent_nanos` is only set aside for running work. At a
+- `SpendLimit` gains `held_nanos` (`with_held_nanos`): how much of `spent_nanos` is only set aside for running work. At a
   limit people read "$4.80 spent" when 20 cents were gone. An owner may send it at once.
 - Contract text: a repeat with the same `request_id` after its hold expired without a call is
   checked fresh, as after a release. The text let an old `allow` count hours later, for example

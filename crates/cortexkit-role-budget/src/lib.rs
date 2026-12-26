@@ -176,23 +176,66 @@ impl From<RefuseReason> for String {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct SpendLimit {
     pub scope: Scope,
     /// The agent, project or credential id. Absent for an overall limit.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub id: Option<String>,
     pub period: Period,
-    #[serde(with = "nanos")]
     pub limit_nanos: u64,
     /// Counted spend plus open reservations this period, before this request.
-    #[serde(with = "nanos")]
     pub spent_nanos: u64,
+    /// The part of `spent_nanos` held by open reservations. A larger value
+    /// contradicts the total and makes the limit unreadable.
+    pub held_nanos: Option<u64>,
     pub resets_at_ms: u64,
     /// Only set on a refusal and its relayed detail, never on a pending verdict.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reason: Option<RefuseReason>,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(remote = "SpendLimit")]
+struct SpendLimitWire {
+    scope: Scope,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    id: Option<String>,
+    period: Period,
+    #[serde(with = "nanos")]
+    limit_nanos: u64,
+    #[serde(with = "nanos")]
+    spent_nanos: u64,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        with = "optional_nanos"
+    )]
+    held_nanos: Option<u64>,
+    resets_at_ms: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    reason: Option<RefuseReason>,
+}
+
+impl<'de> Deserialize<'de> for SpendLimit {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let limit = SpendLimitWire::deserialize(deserializer)?;
+        if limit
+            .held_nanos
+            .is_some_and(|held| held > limit.spent_nanos)
+        {
+            return Err(serde::de::Error::custom("held_nanos exceeds spent_nanos"));
+        }
+        Ok(limit)
+    }
+}
+
+impl Serialize for SpendLimit {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        if self.held_nanos.is_some_and(|held| held > self.spent_nanos) {
+            return Err(serde::ser::Error::custom("held_nanos exceeds spent_nanos"));
+        }
+        SpendLimitWire::serialize(self, serializer)
+    }
 }
 
 impl SpendLimit {
@@ -209,6 +252,7 @@ impl SpendLimit {
             period,
             limit_nanos,
             spent_nanos,
+            held_nanos: None,
             resets_at_ms,
             reason: None,
         }
@@ -221,6 +265,11 @@ impl SpendLimit {
 
     pub fn with_reason(mut self, reason: RefuseReason) -> Self {
         self.reason = Some(reason);
+        self
+    }
+
+    pub fn with_held_nanos(mut self, held_nanos: u64) -> Self {
+        self.held_nanos = Some(held_nanos);
         self
     }
 
