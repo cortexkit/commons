@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.4
+
+- `errors::spend_limit_failure_detail` always names the `reason`, as a refused submit does. Without it
+  an app couldn't tell a reached limit from other computers' spending that couldn't be checked.
+
 ## 0.3.3
 
 - `errors::routing_refusal_class` and the contract count `routing_not_ready` and

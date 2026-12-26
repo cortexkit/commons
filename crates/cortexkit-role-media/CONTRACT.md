@@ -64,7 +64,10 @@ bias packs and realtime calls. Bounds in characters count Unicode scalar values.
   instead of pausing, as `budget/v1` pins; its terminal failure keeps the
   string-only detail rule and carries the limit as code members: `scope`, `id`
   (absent for overall), `period`, `limit_nanos`, `spent_nanos` and
-  `resets_at_ms` as decimal strings, and `card_id` when a card is open.
+  `resets_at_ms` as decimal strings, `reason` as `budget/v1` has it, always
+  present (added in 0.3.4; `limit_reached` where the owner named none), and
+  `card_id` when a card is open. An app says that a limit was reached only for
+  `limit_reached`, and treats a missing `reason` as that.
   The provider mints the `budget/v1` `request_id` for each paid job, stream or
   call itself: printable ASCII, at most 100 bytes (room for an extension
   suffix such as `:minute-<n>`), unique on the computer, for example its module

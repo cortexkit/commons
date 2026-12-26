@@ -111,6 +111,7 @@ mod tests {
         capabilities,
         describe::{check_describe, DescribeProblem},
         display::DisplayRow,
+        harness_move::EntryFacts,
         live::{LiveEvent, RunStarted},
         read::{HeadMeta, ReadMessage, ReadRequest},
         vectors::{cases, load},
@@ -225,6 +226,15 @@ mod tests {
         }
         let file = load(FILE);
         check::<DisplayRow>(&file["display_rows"][0]["row"], "");
+        // A move takes the read row's facts along.
+        for stamp in [Value::Null, json!("done")] {
+            let row = ReadMessage::new(1, "m", Value::Null)
+                .with_turn_end_word(serde_json::from_value(stamp.clone()).unwrap());
+            let facts = json!(EntryFacts::from_read(row).unwrap());
+            assert_eq!(facts, json!({"turn_end_word": stamp}));
+            let moved: EntryFacts = serde_json::from_value(facts).unwrap();
+            assert_eq!(json!(moved.turn_end_word), stamp);
+        }
         check::<ReadMessage>(&file["read_entries"][0]["entry"], "");
         check::<RunStarted>(&file["events"][0]["event"], "");
         check::<HeadMeta>(&file["heads"][0]["answer"], "plan_reply");
