@@ -736,6 +736,28 @@ pub struct ProviderUsage {
     /// predates this field.
     #[serde(skip_serializing_if = "Option::is_none", default)]
     pub credential_ref: Option<String>,
+    /// The word that the person chose when they stored this credential, for
+    /// telling two of one provider apart ("DeepSeek" and "DeepSeek · server").
+    ///
+    /// For display only: never key on it, and never join two entries because
+    /// their labels are equal. It can hold a name or an address, so a renderer
+    /// that hides [`Self::credential_ref`] hides it too. Absent when the person
+    /// chose none.
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub label: Option<String>,
+    /// The credential store's id for this stored credential, the same on every
+    /// computer of the person that holds the same one.
+    ///
+    /// Two entries from different computers with an equal `same_key` are one
+    /// key, so show them as one line. **Anything else stays two lines:** absent
+    /// or different ids don't say whether the keys, or the accounts behind them,
+    /// are the same, and neither does an equal `credential_ref` or `label`.
+    ///
+    /// Opaque, and not for history: it changes when the key is replaced on
+    /// another computer, and can differ for a moment while the computers
+    /// exchange their lists. Key history on `credential_ref` instead.
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub same_key: Option<String>,
     /// Which retrieval path produced this (e.g. "oauth") — observability only.
     ///
     /// **Per lane, not per account, and it moves.** One account can be reached
@@ -872,6 +894,8 @@ impl ProviderUsage {
             account,
             person_id: None,
             credential_ref: None,
+            label: None,
+            same_key: None,
             source: Some(source.to_string()),
             account_info: None,
             fetched_at: None,
@@ -893,6 +917,8 @@ impl ProviderUsage {
             account: None,
             person_id: None,
             credential_ref: None,
+            label: None,
+            same_key: None,
             source: None,
             account_info: None,
             fetched_at: None,
@@ -1647,6 +1673,31 @@ mod tests {
         let older: ProviderUsage =
             serde_json::from_str(r#"{"provider":"codex","source":"vault"}"#).unwrap();
         assert_eq!(older.credential_ref, None);
+    }
+
+    #[test]
+    fn label_and_same_key_are_camel_case_and_omitted_when_absent() {
+        let mut entry = ProviderUsage::healthy("deepseek", None, "vault", Usage::default());
+        let json = serde_json::to_string(&entry).unwrap();
+        assert!(
+            !json.contains("label") && !json.contains("sameKey"),
+            "{json}"
+        );
+
+        entry.label = Some("server".to_string());
+        entry.same_key = Some("0123456789abcdef0123456789abcdef".to_string());
+        let json = serde_json::to_string(&entry).unwrap();
+        assert!(json.contains("\"label\":\"server\""), "{json}");
+        assert!(
+            json.contains("\"sameKey\":\"0123456789abcdef0123456789abcdef\""),
+            "{json}"
+        );
+        let back: ProviderUsage = serde_json::from_str(&json).unwrap();
+        assert_eq!(back, entry);
+        // An entry from a producer that predates the fields still decodes.
+        let older: ProviderUsage =
+            serde_json::from_str(r#"{"provider":"deepseek","source":"vault"}"#).unwrap();
+        assert_eq!((older.label, older.same_key), (None, None));
     }
 
     #[test]

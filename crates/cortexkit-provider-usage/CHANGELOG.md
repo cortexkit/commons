@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.20.0
+
+- `ProviderUsage` gains `label`, omitted when unset: the word that the person
+  chose when they stored the credential, for telling two of one provider apart.
+  For display only.
+- `ProviderUsage` gains `same_key`, serialized as `sameKey` and omitted when
+  unset: the same on every computer that holds the same stored credential. Two
+  entries from different computers with an equal `sameKey` are one key.
+  Different or absent ids say nothing, and neither do equal labels.
+- Minor bump: `ProviderUsage` gains public fields, so code that builds it with a
+  struct literal has to name them.
+
 ## 0.19.0
 
 - `Usage` gains `unmetered_pools`, serialized as `unmeteredPools` and omitted
