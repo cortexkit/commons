@@ -1,0 +1,319 @@
+{
+  "description": "The turn_end_stamp group (CONTRACT §9.32). A string is the word of the plan a reply was written under, null says that this plan had none, and an absent member means not known.",
+  "describe": {
+    "accept": {
+      "majors": [
+        {
+          "version": "llm-runner/v1",
+          "ops": [
+            "role.describe",
+            "session.baseline",
+            "session.send",
+            "session.read",
+            "session.head",
+            "session.plan_view"
+          ],
+          "stability": "alpha"
+        }
+      ],
+      "implementation_version": "0.10.82",
+      "capabilities": [
+        "plans",
+        "plan_view",
+        "turn_end_word",
+        "reply_method",
+        "turn_end_stamp"
+      ],
+      "session_capabilities_from": "baseline"
+    },
+    "refused": [
+      {
+        "name": "without the word",
+        "answer": {
+          "majors": [
+            {
+              "version": "llm-runner/v1",
+              "ops": [
+                "role.describe",
+                "session.baseline",
+                "session.send",
+                "session.read",
+                "session.head",
+                "session.plan_view"
+              ],
+              "stability": "alpha"
+            }
+          ],
+          "implementation_version": "0.10.82",
+          "capabilities": [
+            "plans",
+            "plan_view",
+            "reply_method",
+            "turn_end_stamp"
+          ],
+          "session_capabilities_from": "baseline"
+        },
+        "problem": "turn_end_stamp_without_turn_end_word"
+      },
+      {
+        "name": "without the method",
+        "answer": {
+          "majors": [
+            {
+              "version": "llm-runner/v1",
+              "ops": [
+                "role.describe",
+                "session.baseline",
+                "session.send",
+                "session.read",
+                "session.head",
+                "session.plan_view"
+              ],
+              "stability": "alpha"
+            }
+          ],
+          "implementation_version": "0.10.82",
+          "capabilities": [
+            "plans",
+            "plan_view",
+            "turn_end_word",
+            "turn_end_stamp"
+          ],
+          "session_capabilities_from": "baseline"
+        },
+        "problem": "turn_end_stamp_without_reply_method"
+      }
+    ]
+  },
+  "plans": [
+    {
+      "name": "word and method",
+      "plan": {
+        "reply_method": "say",
+        "turn_end_word": "sent"
+      },
+      "plan_reply": {
+        "reply_method": "say",
+        "turn_end_word": "sent"
+      }
+    },
+    {
+      "name": "method alone",
+      "plan": {
+        "reply_method": "text"
+      },
+      "plan_reply": {
+        "reply_method": "text",
+        "turn_end_word": null
+      }
+    },
+    {
+      "name": "neither",
+      "plan": {},
+      "plan_reply": {
+        "turn_end_word": null
+      }
+    }
+  ],
+  "display_rows": [
+    {
+      "name": "reply that may end with the word",
+      "row": {
+        "role": "assistant",
+        "text": "sent",
+        "parts": [],
+        "reply_method": "say",
+        "turn_end_word": "sent"
+      }
+    },
+    {
+      "name": "reply under a plan without a word",
+      "row": {
+        "role": "assistant",
+        "text": "The parcel is sent.",
+        "parts": [],
+        "reply_method": "text",
+        "turn_end_word": null
+      }
+    },
+    {
+      "name": "reply from before the group",
+      "row": {
+        "role": "assistant",
+        "text": "sent",
+        "parts": [],
+        "reply_method": "say"
+      }
+    }
+  ],
+  "read_requests": [
+    {
+      "name": "opted in",
+      "request": {
+        "include_turn_end_word": true
+      },
+      "undeclared_field": "include_turn_end_word"
+    },
+    {
+      "name": "with the method",
+      "request": {
+        "include_reply_method": true,
+        "include_turn_end_word": true
+      },
+      "undeclared_field": "include_turn_end_word"
+    },
+    {
+      "name": "no opt-in",
+      "request": {},
+      "undeclared_field": null
+    }
+  ],
+  "read_entries": [
+    {
+      "name": "with the opt-in",
+      "entry": {
+        "ordinal": 2,
+        "mid": "m1",
+        "message": {
+          "role": "assistant",
+          "text": "sent"
+        },
+        "role": "assistant",
+        "turn_end_word": "sent"
+      }
+    },
+    {
+      "name": "with the opt-in, a plan without a word",
+      "entry": {
+        "ordinal": 4,
+        "mid": "m2",
+        "message": {
+          "role": "assistant",
+          "text": "Sunny tomorrow."
+        },
+        "role": "assistant",
+        "turn_end_word": null
+      }
+    },
+    {
+      "name": "with the opt-in, not known",
+      "entry": {
+        "ordinal": 6,
+        "mid": "m3",
+        "message": {
+          "role": "assistant",
+          "text": "sent"
+        },
+        "role": "assistant"
+      }
+    }
+  ],
+  "heads": [
+    {
+      "name": "an agent that talks through its tool",
+      "answer": {
+        "first_ordinal": 1,
+        "last_ordinal": 3,
+        "history_version": 1,
+        "incarnation": "log-1",
+        "updated_at": 1790000000000,
+        "last_run_state": {
+          "run_id": "run-7",
+          "state": "completed"
+        },
+        "last_run_reply_method": "say",
+        "plan_reply": {
+          "reply_method": "say",
+          "turn_end_word": "sent"
+        }
+      }
+    },
+    {
+      "name": "the agent lost its tool since its last run",
+      "answer": {
+        "first_ordinal": 1,
+        "last_ordinal": 3,
+        "history_version": 1,
+        "incarnation": "log-1",
+        "updated_at": 1790000000000,
+        "last_run_state": {
+          "run_id": "run-7",
+          "state": "completed"
+        },
+        "last_run_reply_method": "say",
+        "plan_reply": {
+          "reply_method": "text",
+          "turn_end_word": null
+        }
+      }
+    },
+    {
+      "name": "a plan that names no method",
+      "answer": {
+        "first_ordinal": 1,
+        "last_ordinal": 3,
+        "history_version": 1,
+        "incarnation": "log-1",
+        "updated_at": 1790000000000,
+        "plan_reply": {
+          "turn_end_word": null
+        }
+      }
+    },
+    {
+      "name": "nothing written yet",
+      "answer": {
+        "history_version": 0,
+        "incarnation": "log-2",
+        "plan_reply": {
+          "reply_method": "say",
+          "turn_end_word": "sent"
+        }
+      }
+    },
+    {
+      "name": "no plan in force",
+      "answer": {
+        "first_ordinal": 1,
+        "last_ordinal": 3,
+        "history_version": 1,
+        "incarnation": "log-1",
+        "updated_at": 1790000000000
+      }
+    }
+  ],
+  "events": [
+    {
+      "name": "start with a word",
+      "event": {
+        "type": "run_started",
+        "run_id": "run-7",
+        "reply_method": "say",
+        "turn_end_word": "sent"
+      }
+    },
+    {
+      "name": "start without a word",
+      "event": {
+        "type": "run_started",
+        "run_id": "run-8",
+        "reply_method": "text",
+        "turn_end_word": null
+      }
+    },
+    {
+      "name": "another word",
+      "event": {
+        "type": "turn_end_word_changed",
+        "turn_end_word": "done"
+      }
+    },
+    {
+      "name": "no word any more",
+      "event": {
+        "type": "turn_end_word_changed",
+        "turn_end_word": null
+      }
+    }
+  ]
+}

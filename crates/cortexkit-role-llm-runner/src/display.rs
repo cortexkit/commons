@@ -186,6 +186,10 @@ pub struct DisplayRow {
     /// any. Never on a user, steered, tool or adopted row.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reply_method: Option<crate::reply_method::ReplyMethod>,
+    /// What that plan said about its end-of-turn word (CONTRACT §9.32), stored
+    /// and served where the method is.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub turn_end_word: Option<crate::turn_end_stamp::TurnEndStamp>,
 }
 
 // Match DisplayRow's wire fields while ignoring unknown members. The
@@ -242,6 +246,11 @@ struct DisplayRowFields {
         deserialize_with = "crate::reply_method::deserialize_optional"
     )]
     reply_method: Option<crate::reply_method::ReplyMethod>,
+    #[serde(
+        default,
+        deserialize_with = "crate::turn_end_stamp::deserialize_optional"
+    )]
+    turn_end_word: Option<crate::turn_end_stamp::TurnEndStamp>,
 }
 
 #[derive(Deserialize)]
@@ -315,6 +324,7 @@ impl DisplayRow {
             keep: false,
             rich_ui: None,
             reply_method: None,
+            turn_end_word: None,
         }
     }
 
@@ -327,6 +337,15 @@ impl DisplayRow {
     /// Stamp this assistant row with the method of the plan that wrote it.
     pub fn with_reply_method(mut self, reply_method: crate::reply_method::ReplyMethod) -> Self {
         self.reply_method = Some(reply_method);
+        self
+    }
+
+    /// Stamp this assistant row with what that plan said about its word.
+    pub fn with_turn_end_word(
+        mut self,
+        turn_end_word: crate::turn_end_stamp::TurnEndStamp,
+    ) -> Self {
+        self.turn_end_word = Some(turn_end_word);
         self
     }
 

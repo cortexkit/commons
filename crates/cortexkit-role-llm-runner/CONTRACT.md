@@ -433,6 +433,7 @@ format stays between the catalog and the runner.
 | `sender_succession` | `session.send` (plan sender predecessors and keyed retry lookup); extends `session.send_status` where served | §9.7 |
 | `rich_ui_stamp` | `session.read` (the `include_rich_ui` opt-in), `session.head` (`last_run_rich_ui`); also the rich UI stamp on assistant display rows and `run_started` where those are served | §9.17 |
 | `reply_method` | `session.send` with `plan.reply_method`; `session.read` (the `include_reply_method` opt-in), `session.head` (`last_run_reply_method`), `session.plan_view`; the stamp on assistant display rows and `run_started`, and `reply_method_changed`, where those are served (requires `plans` and `plan_view`) | §9.28 |
+| `turn_end_stamp` | `session.read` (the `include_turn_end_word` opt-in), `session.head` (`plan_reply`); the word on assistant display rows and `run_started`, and `turn_end_word_changed`, where those are served (requires `turn_end_word` and `reply_method`) | §9.32 |
 | `client_message_id` | `session.send` with `client_message_id` | §9.11 |
 | `run_cause` | `session.subscribe` with `send_id` on `run_started` (it requires `live_events`) | §7.1 |
 | `attachments` | `session.upload_begin`, `session.upload_append`, `session.upload_status`, `session.upload_commit`, `session.media_read`, `session.send`, `session.read` | §9.12 |
@@ -659,7 +660,7 @@ Read admission follows §9.19 when the plan carries `readers`; without that
 member it keeps that runner's current read admission.
 
 `{from_ordinal?, after_mid?, history_version?, lineage_id?, limit?, max_bytes?,
-include_originals?, view?, media?, tool_media?, include_rich_ui?, include_reply_method?, include_display_facts?}` (`ReadRequest`).
+include_originals?, view?, media?, tool_media?, include_rich_ui?, include_reply_method?, include_turn_end_word?, include_display_facts?}` (`ReadRequest`).
 
 - [pinned] **Tail.** No cursor means the newest page of the active path.
 - [pinned] **Range.** `from_ordinal` reads forward from that ordinal. 0 and 1
@@ -699,6 +700,10 @@ include_originals?, view?, media?, tool_media?, include_rich_ui?, include_reply_
   absent means `false`, encoders omit `false`, and a runner not declaring
   `reply_method` refuses it as `invalid_params` naming
   `include_reply_method` before read work.
+- [pinned] `include_turn_end_word: true` (added in 0.10.82) adds
+  `turn_end_word` to each stamped assistant entry (§9.32), on the same terms:
+  a runner not declaring `turn_end_stamp` refuses it as `invalid_params`
+  naming `include_turn_end_word` before read work.
 - [pinned] `include_display_facts: true` adds the entry facts in §4.2. Absent
   means false, and encoders omit false. A caller sends it only to a runner
   declaring `read_display_facts`; any other runner refuses `invalid_params
@@ -1181,6 +1186,10 @@ pruned_reasoning?, reasoning_pruned?}` (`ReadPage`).
   `reply_method: "say" | "text"` (`ReadMessage::reply_method`) beside `mid`,
   never inside `message` (§9.28), and no entry carries it without the
   opt-in.
+- [pinned] With `include_turn_end_word`, a stamped assistant entry carries
+  `turn_end_word: string | null` (`ReadMessage::turn_end_word`) beside `mid`,
+  never inside `message` (§9.32), and no entry carries it without the
+  opt-in.
 - [pinned] `head` is the last durable event covered by the same snapshot as
   the page (§7). It is a JSON object, opaque to consumers, and absent on a
   session with no events.
@@ -1319,7 +1328,7 @@ that a model meant as content; it does not tell decoration from content.
 
 - [pinned] Head metadata without bodies: `{last_ordinal?, first_ordinal?,
   cut?, history_version, incarnation, head?, last_run_state?, last_run_error?,
-  last_run_rich_ui?, last_run_reply_method?, last_run_spend_limit?, updated_at?, input?, model?, service_tier?, usage?, sender?, reasoning_pruned?, history_intake?, host?}`
+  last_run_rich_ui?, last_run_reply_method?, last_run_spend_limit?, plan_reply?, updated_at?, input?, model?, service_tier?, usage?, sender?, reasoning_pruned?, history_intake?, host?}`
   (`HeadMeta`). The required cache identity follows §4.5.
 - [pinned] Under `restart_survival`, `host: "unknown"` (`read::HostState::Unknown`)
   is present while the host's liveness cannot be established (§14.4 R2).
@@ -1451,6 +1460,11 @@ that a model meant as content; it does not tell decoration from content.
   no method is in force, sits beside `last_run_state` as
   `last_run_rich_ui` does, and a head carrying it without `last_run_state`
   is not `snapshot_consistent`.
+- [pinned] `plan_reply?: {reply_method?, turn_end_word}`
+  (`read::HeadMeta::plan_reply`, added in 0.10.82) is what the plan in force
+  on the session says about replies, on a runner declaring `turn_end_stamp`
+  (§9.32). It needs no run, so a session whose plan is in force and which
+  never ran can carry it.
 - [pinned] `last_run_spend_limit?: {limit, card_id?}`
   (`read::HeadMeta::last_run_spend_limit`, added in 0.10.22) is the
   `budget/v1` spend limit of the run `last_run_state` names, in the same
@@ -3742,6 +3756,12 @@ new members.
     lane. An older lenient live decoder reads it as `display_reset`; an older
     strict decoder refuses the unknown type, so event readers accept it
     before any runner declares `reply_method`.
+  - [pinned] `turn_end_word_changed {turn_end_word}`
+    (`live::TurnEndWordChanged`, added in 0.10.82) is the same for the
+    end-of-turn word, on a session declaring both `mid_run_apply` and
+    `turn_end_stamp`, at the same moment. `turn_end_word` is required: the
+    word, or `null` when the applied plan has none (§9.32). Event readers
+    accept it before any runner declares `turn_end_stamp`.
   - `message_started {mid, live_id?, changed_by?}` and
     `message_finished {mid, changed_by?}` for every stored
     message, started first. Both carry the stored entry's `changed_by` (§11.2),
@@ -3767,7 +3787,7 @@ new members.
     without content it counts the error's message, and never text the runner
     adds for display. It is a size to show, not a length to check a received
     text against.
-  - `run_started {run_id, send_id?, rich_ui?, reply_method?}`, `run_finished {run_id, reason}` with `reason` an
+  - `run_started {run_id, send_id?, rich_ui?, reply_method?, turn_end_word?}`, `run_finished {run_id, reason}` with `reason` an
     open string (`live::run_reasons`: `completed`, `cancelled`,
     `interrupted`, `max_steps`, `error`, `budget_exhausted`,
     `context_ceiling`, ...), and `run_paused {run_id, reason, resume_not_before_ms?, awaits?}` for a run
@@ -8610,7 +8630,9 @@ assistant message it writes.
   means the plan in force carried no method, so the method is unknown. A
   reader then decides by its own rule for unknown turns and never infers a
   method from the offered tools, another turn or today's plan. From a runner
-  without the group, absence says nothing.
+  without the group, absence says nothing. What such a reader shows is a
+  guess: it may look at anything it knows, the plan in force included, but it
+  never stores or passes on the guess as a method (changed in 0.10.82).
 - [pinned] **Order.** Readers of display rows, `run_started`,
   `session.head`, read entries, `session.plan_view` and live events accept
   the members and the event before any runner declares the group; the
@@ -8882,6 +8904,81 @@ A move to another computer and an archive take the data of an agent through `age
 - [pinned] `sealed_history.part_marks` (added in 0.10.78): that a session was left travels in the stream. The receiver writes this mark, the owner, and which chat needs the part, before the part can be opened. So nobody on the receiver can wake the session or delete the part in between.
 - [pinned] `sealed_history.part_order` (added in 0.10.78): `activate` of the parts and of the live session may come in any order. The mover repeats a failed one, and the source keeps everything until all have succeeded. A runner that reads another module's store can't tell a part that is still on its way from one that is gone. So for ten minutes after the session that runs the chat was activated on this computer, it refuses a closed row whose part isn't there with `sealed_part_unreadable {reason: "io"}`, and no reader keeps that answer. After that, `missing` holds. No model request waits for it (`sealed_history.not_needed`).
 - [pinned] `sealed_history.source_release` (added in 0.10.78): a chat that moved away leaves nothing readable behind. `agent_data.release` of a part ends only the hold that `prepare` took on its files. Once the registry says that the move is final, the coordinator on the source calls `sealed_history.release_part` for each part, as for a retired agent, except for a part that another of its chats names. After an archive it doesn't (changed in 0.10.79): the parts stay beside the archived session's own files, hidden like them. When the agent is retired, the coordinator calls `sealed_history.release_part` for each of them, after the release of the live session. The part's reference stays registered, because the next move or archive starts from it. For `release_part`, a session that has moved away counts neither as one that wasn't left nor as one that names the part, also when it is already deleted. When the agent comes back before a part was released, the coordinator drops that release in the same step in which it takes the agent in.
+
+### 9.32 `turn_end_stamp`: the word each reply could end with
+
+A reader that hides a closing line (§9.27) needs the word of the plan that the
+reply was written under. Until 0.10.82 it could only read today's plan, from
+`session.plan_view`. That is a large answer to wait for while a person opens a
+chat, and it is the wrong plan once an agent has lost or changed its word. The
+word is therefore stamped on each reply, as `reply_method` is, and
+`session.head` says what the plan in force says.
+
+- [pinned] `turn_end_stamp` is an opt-in describe group (added in 0.10.82); it
+  requires `turn_end_word` and `reply_method`. It adds nothing to the plan.
+- [pinned] **Three answers.** `turn_end_word` is, wherever this section serves
+  it, the word exactly as the plan has it (1 to 32 bytes, §9.27), `null` when
+  the plan had none, or absent, which means **not known**
+  (`Option<turn_end_stamp::TurnEndStamp>`). A runner stores `null` and "not
+  known" apart and never turns one into the other.
+- [pinned] **Stamp.** Each assistant message a run writes carries what the
+  plan in force said when the model step that wrote it was sent: its word, or
+  `null`. A run of a declaring runner that writes under a plan never leaves
+  the member out. The rules for the stamp of §9.28 hold: it is stored with
+  the message, never rewritten by a later plan, refresh or restart, and never
+  on a user, steered, tool or adopted row or entry.
+- [pinned] **Earlier replies.** A runner may state the word for a reply that
+  it wrote before it declared the group, when it stored the plan of that
+  reply's run and that plan names a word. It never states `null` for one: the
+  plans of that time were composed for a runner that may not have declared
+  `turn_end_word`, so a missing word proves nothing.
+- [pinned] **Imports and moves.** An agent moved to another computer, archived
+  and restored, or moved to another harness keeps its messages' words, and a
+  sealed row (§9.31) carries its own. An importer carries the word only when
+  the source recorded one or `null`, and leaves it absent otherwise.
+- [pinned] **Where it is served**, always beside the reply method:
+  - `turn_end_word` on every display row (`display::DisplayRow`, §4.7) of an
+    assistant message that carries a stamp, on `session.history` with
+    `form: "display"` and on the live surface;
+  - `turn_end_word` on stamped assistant `session.read` entries
+    (`read::ReadMessage`), only when the request sets `include_turn_end_word`
+    (§4.1). Without the opt-in, read replies are byte for byte what they were;
+  - `turn_end_word` on `run_started` (`live::RunStarted`, §7.1): what the plan
+    the run started with says.
+- [pinned] **Live changes.** On a session declaring both `mid_run_apply` and
+  `turn_end_stamp`, the runner sends `turn_end_word_changed {turn_end_word}`
+  (§7.1) when a mid-run apply changes the word in force, after the apply's
+  durable write and before any live frame of the next model step. When the
+  same apply changes the reply method, both events are sent, in any order.
+- [pinned] **The plan in force.** `plan_reply: {reply_method?, turn_end_word}`
+  on `session.head` (`turn_end_stamp::PlanReply`, §4.3) is what the plan in
+  force on the session says about replies: `reply_method` is absent when that
+  plan names none, and `turn_end_word` is `null` when it has no word. The
+  member is absent exactly when no plan is in force. An accepted plan that
+  hasn't applied yet isn't in force, as for `session.plan_view` (§4.9). While
+  a run goes on it is the value for the run's next live words, so a reader
+  that attaches in the middle of a run seeds from it, at the head's cursor.
+- [pinned] A runner answers `plan_reply` from what it holds or reads for the
+  head anyway. The head never waits for a plan, a host or a composer because
+  of it, also while a history is being taken in. A change of it moves neither
+  the head's `history_version` nor `updated_at`.
+- [pinned] **It says nothing about stored replies.** A reader uses a reply's
+  own stamp. Without one the word is not known, and `plan_reply` isn't the
+  answer: a reader that hides a closing line there does so by a rule of its
+  own, as a guess, and never passes the guess on as a stamp.
+- [pinned] **Malformed values.** A reader decodes a string that breaks the
+  rules of §9.27 as absent, so that one bad stamp doesn't cost it a page. It
+  refuses any other type. In `turn_end_word_changed`, whose member is
+  required, both are refused.
+- [pinned] **Order.** Readers of display rows, read entries, `run_started`,
+  `session.head` and live events accept the members and the event before any
+  runner declares the group; the members are optional on every type here, and
+  an older strict live decoder refuses the unknown event type. A
+  package or stream of a move that refuses facts it doesn't know needs its
+  receiver first (§9.29.6). A composer changes nothing.
+- [pinned] `turn-end-stamp.json` pins the discovery answers, plans with and
+  without a word, stamped and unstamped display rows, the read opt-in and
+  stamped entries, heads and live events, including `null`.
 
 ## 10. `session.baseline` and the admission reply
 
@@ -9592,7 +9689,8 @@ message, not a second rewrite of everything after it.
   the same holds for the reply method (§9.28): a row takes the method of the
   plan in force when its step was sent, earlier rows keep theirs, and the
   runner announces a change for the new step with `reply_method_changed`
-  (§7.1).
+  (§7.1). The end-of-turn word goes the same way on a session declaring
+  `turn_end_stamp` (§9.32), with `turn_end_word_changed`.
 - [pinned] The kit case `plan_mid_run_apply_restart` runs on a declaring
   session whose test route makes a later step of a run a riding point: a
   pending change applies at that step, the runner restarts after the step's

@@ -106,6 +106,9 @@ pub mod fields {
     pub const INCLUDE_RICH_UI: &str = "include_rich_ui";
     /// The `session.read` opt-in to each assistant entry's reply method.
     pub const INCLUDE_REPLY_METHOD: &str = "include_reply_method";
+    /// The `session.read` opt-in to what each reply's plan said about its
+    /// end-of-turn word.
+    pub const INCLUDE_TURN_END_WORD: &str = "include_turn_end_word";
     pub const INCLUDE_SEALED: &str = "include_sealed";
     pub const INCLUDE_DISPLAY_FACTS: &str = "include_display_facts";
 }
@@ -219,6 +222,11 @@ pub struct ReadRequest {
     /// runner declaring `reply_method`; absent means `false`.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub include_reply_method: bool,
+    /// Add to each stamped assistant entry what its plan said about its
+    /// end-of-turn word. Only served by a runner declaring `turn_end_stamp`;
+    /// absent means `false`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub include_turn_end_word: bool,
     /// Allow a page of closed rows. Send only to a runner declaring `sealed_history`.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub include_sealed: bool,
@@ -324,6 +332,13 @@ impl ReadRequest {
         self
     }
 
+    /// Ask for each stamped assistant entry's end-of-turn word. Send it only
+    /// to a runner whose `role.describe` declares `turn_end_stamp`.
+    pub fn with_include_turn_end_word(mut self, include_turn_end_word: bool) -> Self {
+        self.include_turn_end_word = include_turn_end_word;
+        self
+    }
+
     pub fn with_include_sealed(mut self, include_sealed: bool) -> Self {
         self.include_sealed = include_sealed;
         self
@@ -374,6 +389,19 @@ impl ReadRequest {
                 .any(|group| group.as_ref() == crate::capabilities::REPLY_METHOD)
         {
             return Err(fields::INCLUDE_REPLY_METHOD);
+        }
+        Ok(())
+    }
+
+    /// The field an `invalid_params` refusal names when the request asks for
+    /// end-of-turn words without the declared group.
+    pub fn check_turn_end_word<S: AsRef<str>>(&self, groups: &[S]) -> Result<(), &'static str> {
+        if self.include_turn_end_word
+            && !groups
+                .iter()
+                .any(|group| group.as_ref() == crate::capabilities::TURN_END_STAMP)
+        {
+            return Err(fields::INCLUDE_TURN_END_WORD);
         }
         Ok(())
     }
@@ -591,6 +619,10 @@ pub struct ReadMessage {
     /// beside `mid`, never inside `message`, only with `include_reply_method`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reply_method: Option<crate::reply_method::ReplyMethod>,
+    /// What the plan of this assistant message said about its end-of-turn word
+    /// (CONTRACT §9.32). Served beside `mid`, only with `include_turn_end_word`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub turn_end_word: Option<crate::turn_end_stamp::TurnEndStamp>,
     /// The sent user message's client id, exactly as on its display row.
     /// Present only with `include_display_facts`, never inside `message`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -857,6 +889,11 @@ struct ReadMessageFields {
         deserialize_with = "crate::reply_method::deserialize_optional"
     )]
     reply_method: Option<crate::reply_method::ReplyMethod>,
+    #[serde(
+        default,
+        deserialize_with = "crate::turn_end_stamp::deserialize_optional"
+    )]
+    turn_end_word: Option<crate::turn_end_stamp::TurnEndStamp>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     client_message_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1870,6 +1907,7 @@ impl ReadMessage {
             delivered_as: None,
             rich_ui: None,
             reply_method: None,
+            turn_end_word: None,
             client_message_id: None,
             sender: None,
             send_id: None,
@@ -1907,6 +1945,15 @@ impl ReadMessage {
     /// Serve this assistant entry's stored method when the read opted in.
     pub fn with_reply_method(mut self, reply_method: crate::reply_method::ReplyMethod) -> Self {
         self.reply_method = Some(reply_method);
+        self
+    }
+
+    /// Serve what this entry's plan said about its word when the read opted in.
+    pub fn with_turn_end_word(
+        mut self,
+        turn_end_word: crate::turn_end_stamp::TurnEndStamp,
+    ) -> Self {
+        self.turn_end_word = Some(turn_end_word);
         self
     }
 
@@ -2114,6 +2161,12 @@ pub struct HeadMeta {
         deserialize_with = "crate::reply_method::deserialize_optional"
     )]
     pub last_run_reply_method: Option<crate::reply_method::ReplyMethod>,
+    /// What the plan in force says about replies (CONTRACT §9.32), on a runner
+    /// declaring `turn_end_stamp`. Absent when no plan is in force yet. It
+    /// doesn't describe stored replies, and the head's version doesn't move
+    /// for it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plan_reply: Option<crate::turn_end_stamp::PlanReply>,
     /// The `budget/v1` spend limit of the run `last_run_state` names,
     /// present exactly while that run is paused for `spend_limit` (CONTRACT
     /// §4.3, §6.1). It describes that same run, so a resumed run, a later
@@ -2419,6 +2472,7 @@ impl HeadMeta {
             last_run_error: None,
             last_run_rich_ui: None,
             last_run_reply_method: None,
+            plan_reply: None,
             last_run_spend_limit: None,
             updated_at: None,
             input: None,
@@ -2505,6 +2559,12 @@ impl HeadMeta {
         reply_method: crate::reply_method::ReplyMethod,
     ) -> Self {
         self.last_run_reply_method = Some(reply_method);
+        self
+    }
+
+    /// Say what the plan in force says about replies.
+    pub fn with_plan_reply(mut self, plan_reply: crate::turn_end_stamp::PlanReply) -> Self {
+        self.plan_reply = Some(plan_reply);
         self
     }
 
