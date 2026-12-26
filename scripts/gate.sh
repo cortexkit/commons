@@ -138,7 +138,7 @@ fast() {
         run_step 'Path-dependency checker self-tests' bash scripts/no-external-path-deps.test.sh
         run_step 'No unbound fail-open hazards' bash scripts/checks/no-unbound-fail-open.sh
         run_step 'Unbound fail-open checker self-tests' bash scripts/checks/no-unbound-fail-open.test.sh
-        run_step 'Sibling requirements are high enough' sibling_floors
+        run_step 'Sibling requirements are high enough and kits pin their contract' sibling_floors
         run_step 'Sibling requirement checker self-tests' python3 scripts/checks/sibling-floors.test.py
         run_step 'New crate versions can be packaged' python3 scripts/checks/packaging.py
     fi

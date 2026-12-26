@@ -45,5 +45,24 @@ class SiblingFloors(unittest.TestCase):
                                crate("kit", "0.19.57", runner="=0.10.53", base__dev="^0.15.38")), [])
 
 
+class KitPins(unittest.TestCase):
+    def loose(self, **needs):
+        return list(floors.loose_kits({"packages": [
+            crate("inbox", "0.1.2"), crate("harness", "0.1.0"), crate("inbox-conformance", "0.1.0", **needs)]}))
+
+    def test_a_kit_that_pins_the_current_contract_passes(self):
+        # Only the contract is pinned; other siblings may stay a range.
+        self.assertEqual(self.loose(inbox="=0.1.2", harness="^0.1.0"), [])
+
+    def test_a_range_and_an_older_pin_are_named(self):
+        for requirement in ("^0.1.2", "=0.1.1"):
+            self.assertEqual(self.loose(inbox=requirement),
+                             [f"inbox-conformance: require inbox =0.1.2, not {requirement}"])
+
+    def test_a_development_dependency_is_no_pin(self):
+        self.assertEqual(self.loose(inbox__dev="=0.1.2"),
+                         ["inbox-conformance: require inbox =0.1.2, not no version"])
+
+
 if __name__ == "__main__":
     unittest.main()

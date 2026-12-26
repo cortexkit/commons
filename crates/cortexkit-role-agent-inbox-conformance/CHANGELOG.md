@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- The kit takes exactly the version of `cortexkit-role-agent-inbox` that it was written for, so a
+  later release of the contract can't change what the same kit checks.
+
 ## 0.1.0
 
 - Add a transport-free Subject adapter, named live cases and rendered report.
