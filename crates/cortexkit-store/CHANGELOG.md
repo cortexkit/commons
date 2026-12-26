@@ -15,6 +15,8 @@
   `:memory:`, and a reader initializer does not run for it.
 - A database whose stored fence epoch is `u64::MAX` is refused with
   `StoreError::Lease` instead of opening with an epoch another writer may hold.
+- On Unix, `open_sqlite_with_removals` can create the journal for a bare
+  database name such as `store.db`.
 
 ## 0.5.8
 
