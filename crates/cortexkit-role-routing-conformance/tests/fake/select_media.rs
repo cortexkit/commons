@@ -180,7 +180,10 @@ impl FakeRoute {
         };
         if self.media_preferred_control {
             let bias = &request.requirements.engine;
+            // The defect leaves a named engine alone, which has its own check.
             if self.fault("select_media_local_bias_last")
+                && pin.is_none()
+                && ladder.is_none()
                 && candidates.iter().all(|c| c.engine.bias_limit.is_none())
             {
                 candidates.retain(|_| bias.bias != Some(true));
