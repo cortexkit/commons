@@ -37,7 +37,7 @@ A module's tombstones live inside `store.db`, so an older copy of the database (
 - Records are never compacted: an older generation can come back at any time.
 - The open refuses to serve when the journal is damaged (`RemovalsUnreadable`), ends before the database's applied removals (`RemovalsBehindStore`), is missing while the database has applied removals (`RemovalsMissing`), or names another owner (`RemovalsOwnerMismatch`). A torn final line, left by a crash during an append, is dropped: its erase never ran.
 - Once a store has a `removals/` directory or has applied a removal, a plain `open_sqlite` or `StoreLease::open_scratch` is refused with `RemovalsHandlerRequired`.
-- A restore tool holds `acquire_store_lease` and opens its copy with `StoreLease::open_scratch_with_removals(path, options, &handler)`, which replays the live store's journal onto the copy before it returns, and refuses a copy that is ahead of that journal.
+- A restore tool holds `acquire_store_lease` and opens its copy with `StoreLease::open_scratch_with_removals(path, options, &handler)`, which replays the live store's journal onto the copy before it returns, and refuses a copy that is ahead of that journal. It never changes the live journal's contents. When the journal's final line is torn, it reads the live database: if that has applied the record, the line was damaged after its removal took effect, and the copy is refused (`RemovalsBehindStore`). If the live database has not applied it, or is missing or unreadable, the copy gets the records before that line, with a warning on stderr.
 
 ### Adopting the journal
 
