@@ -35,6 +35,7 @@ from common import Component, NoticesError, contained_file, public_build_note, t
 ACTION_DIR = Path(__file__).resolve().parent
 STORED_TEXTS_DIR = ACTION_DIR / "texts"
 NOTICE_NAME = "THIRD-PARTY-NOTICES.md"
+NOTICES_TITLE = "# Third-party notices for "
 ABOUT_VERSION = "0.9.3"
 RELEASE_URL = f"https://github.com/EmbarkStudios/cargo-about/releases/download/{ABOUT_VERSION}"
 # SHA-256 digests of the archives on the official cargo-about release.
@@ -1609,7 +1610,7 @@ def components_only(program, components, mpl, own):
     """Write the notices of a program without Rust code."""
     sources = "".join(f"- {link(name + ' ' + version, url)}\n" for name, version, url in sorted(mpl))
     section = f"## Source code of parts under the Mozilla Public License\n\n{sources}\n" if sources else ""
-    return (f"# Third-party notices for {inline(program)}\n\n"
+    return (f"{NOTICES_TITLE}{inline(program)}\n\n"
             f"{inline(program)} contains software from the projects below.\n\n{own}{section}"
             f"## Other components\n\n{components}").encode("utf-8")
 
@@ -1739,10 +1740,40 @@ def generate_notices(options, about=None):
     return report
 
 
-def check_linker(path):
+def check_own_notices(path, lines):
+    """Return the programs that bring their own notices, after a look at these notices.
+
+    Such a program was built elsewhere, so the build at hand can't name its parts.
+    Its own release did that. Here it only has to be true that the notices came along.
+    """
+    programs = {}
+    with zipfile.ZipFile(path) as archive:
+        entries = {info.filename: info for info in archive.infolist() if not info.is_dir()}
+        for line in filter(None, (line.strip() for line in lines.splitlines())):
+            program, separator, notices = (part.strip() for part in line.partition("="))
+            if not separator or not program or not notices or program == notices:
+                raise NoticesError(f"programs-with-own-notices: write {line!r} as program=notices")
+            if program in programs:
+                raise NoticesError(f"programs-with-own-notices: {program} is there twice")
+            for name in (program, notices):
+                if name not in entries:
+                    raise NoticesError(f"{path}: {name} isn't in the ZIP; programs-with-own-notices needs the "
+                                       "paths as they are in the ZIP")
+            text = archive.read(entries[notices]).decode("utf-8", errors="replace")
+            if not text.startswith(NOTICES_TITLE):
+                raise NoticesError(f"{path}: {notices} isn't a notices file of this step")
+            if buildtools.has_unlisted_unwinder(archive.read(entries[program])) and "LLVM libunwind" not in text:
+                raise NoticesError(f"{path}: {program} contains LLVM's libunwind, but {notices} doesn't name it")
+            programs[program] = notices
+    return programs
+
+
+def check_linker(path, with_own_notices=()):
     """Refuse a program with LLVM's unwinder if the inputs don't say that Zig linked it."""
     with zipfile.ZipFile(path) as archive:
         for info in archive.infolist():
+            if info.filename in with_own_notices:
+                continue
             if not info.is_dir() and buildtools.has_unlisted_unwinder(archive.read(info)):
                 raise NoticesError(f"{path}: {info.filename} contains LLVM's libunwind, which Zig links in, but the "
                                    "linker input is missing; set linker: zig in the generate and check steps")
@@ -1784,7 +1815,7 @@ def action_options():
         output=value("OUTPUT") or NOTICE_NAME, program_name=value("PROGRAM_NAME"),
         archive=value("ARCHIVE"), components=value("COMPONENTS"), linker=value("LINKER").strip(),
         repository=value("REPOSITORY"), msvc_runtime=value("MSVC_RUNTIME").strip(),
-        own_license=value("OWN_LICENSE"),
+        own_license=value("OWN_LICENSE"), programs_with_own_notices=value("PROGRAMS_WITH_OWN_NOTICES"),
     )
 
 
@@ -1812,6 +1843,8 @@ def parse_args(argv):
         sub.add_argument("--output", default=NOTICE_NAME, help="output path (generate only)")
         if mode == "check":
             sub.add_argument("--archive", required=True, help="finished ZIP archive")
+            sub.add_argument("--programs-with-own-notices", default="",
+                             help="newline-separated program=notices, both as paths in the ZIP")
     return parser.parse_args(argv)
 
 
@@ -1830,8 +1863,9 @@ def main(argv=None):
         expected = generate_notices(options)
         if options.mode == "check":
             target, _ = buildtools.split_target(options.target.strip())
+            finished = check_own_notices(Path(options.archive), options.programs_with_own_notices)
             if manifest_paths(options) and buildtools.GNU_TARGET.fullmatch(target) and not options.linker:
-                check_linker(Path(options.archive))
+                check_linker(Path(options.archive), finished)
             check_zip(Path(options.archive), expected)
             print(f"Verified {NOTICE_NAME} in {options.archive}")
         else:

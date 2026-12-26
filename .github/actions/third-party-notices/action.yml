@@ -45,6 +45,12 @@ inputs:
       Newline-separated license files of the program itself, relative to the
       repository root. Set it to none for a program without an open-source license.
     default: LICENSE
+  programs-with-own-notices:
+    description: >-
+      For check mode. Newline-separated programs in the ZIP that come finished from another release and bring
+      their own notices, each as program=notices with both paths as in the ZIP, for example
+      resources/ck=resources/ck-THIRD-PARTY-NOTICES.md.
+    default: ''
   msvc-runtime:
     description: >-
       static or dynamic, for *-pc-windows-msvc programs. The default for a Rust
@@ -87,4 +93,5 @@ runs:
         NOTICES_REPOSITORY: ${{ inputs.repository }}
         NOTICES_MSVC_RUNTIME: ${{ inputs.msvc-runtime }}
         NOTICES_OWN_LICENSE: ${{ inputs.own-license }}
+        NOTICES_PROGRAMS_WITH_OWN_NOTICES: ${{ inputs.programs-with-own-notices }}
       run: python -B "$NOTICES_ACTION_PATH/notices.py" action
