@@ -1,12 +1,8 @@
 # Changelog
 
-## 0.19.87
+## 0.19.88
 
-- For `cortexkit-role-llm-runner` 0.10.82.
-- New `session_hold` cases cover waiting and wake-up, stale revisions, joins to a running turn,
-  restart, and refusal of a stranger. The restart case is not applicable without an adapter that
-  can restart with the hold in place. The `start_refused` case checks the send status and its run
-  error when an adapter can arrange a real refusal before the first model step.
+- For `cortexkit-role-llm-runner` 0.10.83.
 - New cases for `on_spend_limit` (contract §9.33: `session.send` with `on_spend_limit: "refuse"`
   ends at a person's spending limit instead of pausing on a card). All five are `Inapplicable`
   if the runner doesn't declare the group (also listed as `Capability::OnSpendLimit`):
@@ -18,6 +14,14 @@
   `LlmRunnerSubject::prepare_spend_limit` hook (`SpendLimitPoint::BeforeFirstStep` or
   `AfterToolResults`, with the `budget/v1` `SpendLimit` as JSON). Its default returns `false`,
   which makes those three `Inapplicable`.
+
+## 0.19.87
+
+- For `cortexkit-role-llm-runner` 0.10.82.
+- New `session_hold` cases cover waiting and wake-up, stale revisions, joins to a running turn,
+  restart, and refusal of a stranger. The restart case is not applicable without an adapter that
+  can restart with the hold in place. The `start_refused` case checks the send status and its run
+  error when an adapter can arrange a real refusal before the first model step.
 - New cases for the group `turn_end_stamp` (contract §9.32: each reply keeps the end-of-turn word of
   the plan it was written under). Except for the last one, they are not applicable (`N/A`) if your
   runner doesn't declare the group or lacks another group that the case needs, or if your adapter

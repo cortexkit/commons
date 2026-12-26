@@ -1385,7 +1385,7 @@ that a model meant as content; it does not tell decoration from content.
   summary; a page's `history_state` is a runner member, not pinned.
 - [pinned] While the run is paused for `account_limit`, `last_run_state`
   carries `resume_not_before_ms`, the earliest automatic resume time as `u64`
-  Unix-epoch milliseconds (§6.1). The head alone therefore tells an app that
+  Unix-epoch milliseconds, when the runner knows one (§6.1). The head alone therefore tells an app that
   the run is waiting for the account and until when, without a status read.
 - [pinned] `last_run_error?: {class, retry_after_secs?, resets_at_ms?, provider_code?, limit_window?, cause?}`
   (`read::LastRunError`, added in 0.7.5) may be present only with
@@ -2885,9 +2885,18 @@ state, polled without reading the transcript.
   - `deadline_ms`: on an `active` or `paused` run in a wait the runner owns
     and ends by itself, when that wait ends at the latest (§6, runner-owned
     waits; `context_ceiling_wait` is one such wait); absent otherwise.
-  - `account_limit` means the runner chose to pause rather than end the run
-    because the account's limit reset is close. It resumes the same run by
-    itself on the same account and never moves accounts while paused.
+  - `account_limit` means that no account that the run may use can take its
+    next step now, and the runner paused the run instead of ending it. It goes
+    on with the same run by itself. The runner may look earlier than
+    `resume_not_before_ms` when routing says that something changed, and it
+    sends the step only with an account that routing gives it then. That can be
+    another account than before, but only one that the run was allowed to use
+    from the start: never past an account that the caller pinned, and never on
+    another payment method. The run keeps the error of the step's first
+    refusal, and a runner that ends the wait after a time counts from that
+    refusal, not from its last look. A tool call that was dispatched is never
+    repeated for it. (Until 0.10.82 the runner paused only for a reset that was
+    close, and resumed on the same account.)
   - `spend_limit` means a spending limit the person set (`budget/v1`) was
     reached: the budget owner refused or carded the run's next step on a
     pay-per-use sign-in, or routing answered `spend_limit_reached` to the run's
@@ -2904,7 +2913,9 @@ state, polled without reading the transcript.
     `run.result`, the stream's `paused` control event, and the head as
     `last_run_spend_limit` (§4.3).
   - `resume_not_before_ms`: optional `u64` Unix-epoch milliseconds, present
-    while paused for `account_limit`. It names the earliest time the runner
+    while paused for `account_limit` and the runner knows a time. Without a
+    known time the member is absent, and so are `awaits.next_ms`,
+    `retry_after_secs` and `resets_at_ms`. It names the earliest time the runner
     resumes, and may lag the account's reset slightly for scheduling. It is
     a resume floor, not `deadline_ms`'s latest end of a runner-owned wait.
     The same floor is on the stream's `paused` control event (§7) and the
@@ -3049,7 +3060,8 @@ state, polled without reading the transcript.
   The run pauses and resumes itself on its held account, without moving it or
   rebuilding its prompt cache; this is not that account's usage limit.
   `routing_hold`: routing told the caller to hold. The existing
-  `account_limit` waits on the same account for its limit to reset.
+  `account_limit` waits until an account that the run may use can take its next
+  step.
 - [pinned] **Report what you can see.** A declaring runner reports a wait
   once it has lasted 1 s, or as soon as it starts when it is known to last
   at least 1 s (for example a scheduled retry whose `next_ms` is at least
@@ -3722,8 +3734,8 @@ Added in 0.10.1.
   list changes. It omits the list when empty. This wait has no deadline;
   readers recognize it by the non-empty list, independently of `deadline_ms`.
 - [pinned] While a run is paused for `account_limit`, its durable `paused`
-  control event carries `reason: "account_limit"` and `resume_not_before_ms`
-  with the same earliest resume time as `run.status` (§6.1). On a runner
+  control event carries `reason: "account_limit"` and, when it is known,
+  `resume_not_before_ms` with the same earliest resume time as `run.status` (§6.1). On a runner
   declaring `live_events`, this is the `run_paused` payload below.
 
 ### 7.1 `live_events`: typed events on `session.subscribe`
@@ -9063,7 +9075,7 @@ somebody waits for. A summary or a nightly task has nobody in front of it: its
 sender gives up after some minutes, and the person finds a card about something
 that is long over. Such a sender says so with the send.
 
-- [pinned] `on_spend_limit` is an opt-in describe group (added in 0.10.82). It
+- [pinned] `on_spend_limit` is an opt-in describe group (added in 0.10.83). It
   adds the optional top-level member `on_spend_limit: "wait" | "refuse"` to
   `session.send`. Absent means `wait`: everything is as without the group.
   `null` or another value is refused `invalid_params` naming `on_spend_limit`.
@@ -10827,8 +10839,9 @@ with the ordinary run `error` carrying the mapped `provider_code`,
   satisfies the wait. The caller does nothing while it is paused, waiting
   as on an active run up to its own deadline. If the run is still paused for
   `account_limit` then, it remains an account wait until
-  `resume_not_before_ms` (or the run error's time), never a failure. The runner
-  resumes by itself on the same account and never moves accounts while paused.
+  `resume_not_before_ms` (or the run error's time), never a failure. Where
+  neither gives a time, it remains one as long as the run is paused. The runner
+  resumes by itself, as §6.1 says for `account_limit`.
 
 - [pinned] Only runners that choose accounts at send time refuse sends with
   these account-wait codes. A runner that chooses an account for each model

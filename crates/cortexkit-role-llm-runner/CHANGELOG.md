@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.10.83
+
+- `on_spend_limit` (§9.33) has its types and constants. A runner declares the group from this version on.
+  Types and constants: `capabilities::ON_SPEND_LIMIT` (in `capabilities::GROUPS` requiring
+  `session.send`, so `check_describe` checks it and asks for no discovery metadata), `send::OnSpendLimit`
+  (`Wait` default, `Refuse`), `SendRequest::on_spend_limit` (`Option<OnSpendLimit>`, omitted on the
+  wire when absent and refused `invalid_params` naming `on_spend_limit` when `null` or another value),
+  `SendRequest::with_on_spend_limit`, `SendRequest::on_spend_limit()`,
+  `SendRequest::same_on_spend_limit` (absent equals `wait`; another value is `send_id_reuse` naming
+  `send::ON_SPEND_LIMIT_FIELD`), `send::REASON_SPEND_LIMIT_REACHED` and `errors::SPEND_LIMIT_REACHED`
+  (also `errors::provider_codes::SPEND_LIMIT_REACHED`, both in their `CODES` lists; neither retryable
+  nor an account wait). Samples are in `test-vectors/llm-runner-v1/on-spend-limit.json` and
+  `errors.json`.
+- A pause for `account_limit` (§6.1) waits until any account that the run may use can take its next
+  step, no longer only for a close reset of the same account. It resumes with the account that
+  routing gives it, never past a pinned one and never on another payment method.
+  `resume_not_before_ms` is absent when no time is known. **For readers:** don't expect the time, and
+  don't take the account from before the pause as the one that goes on.
+
 ## 0.10.82
 
 - New group `turn_end_stamp` (§9.32, `capabilities::TURN_END_STAMP`), which requires
@@ -42,16 +61,6 @@
   `retry_after_secs`, as on `session.send`.
 - Contract text: a caller whose release with `expect` is refused as `queued` twice, and that wants
   the chat gone, releases without it (§9.14).
-  Types and constants: `capabilities::ON_SPEND_LIMIT` (in `capabilities::GROUPS` requiring
-  `session.send`, so `check_describe` checks it and asks for no discovery metadata), `send::OnSpendLimit`
-  (`Wait` default, `Refuse`), `SendRequest::on_spend_limit` (`Option<OnSpendLimit>`, omitted on the
-  wire when absent and refused `invalid_params` naming `on_spend_limit` when `null` or another value),
-  `SendRequest::with_on_spend_limit`, `SendRequest::on_spend_limit()`,
-  `SendRequest::same_on_spend_limit` (absent equals `wait`; another value is `send_id_reuse` naming
-  `send::ON_SPEND_LIMIT_FIELD`), `send::REASON_SPEND_LIMIT_REACHED` and `errors::SPEND_LIMIT_REACHED`
-  (also `errors::provider_codes::SPEND_LIMIT_REACHED`, both in their `CODES` lists; neither retryable
-  nor an account wait). Samples are in `test-vectors/llm-runner-v1/on-spend-limit.json` and
-  `errors.json`.
 - `session.stop_all` (§9.22) starts no turn until its reply is stored: a queued send waits and then
   runs. Two requests with the same `request_id` at the same time ask the providers once. If the turn
   doesn't end in time, the runner refuses with the new retryable code `stop_all_turn_not_ended`
