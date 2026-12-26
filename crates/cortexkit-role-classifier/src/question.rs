@@ -176,14 +176,8 @@ pub fn check_question(id: &str, question: &Question) -> Result<(), Refusal> {
             "a question id is 1-64 characters of [a-z0-9_-]",
         ));
     }
-    let unknown_type = |name: &str| {
-        Refusal::invalid_params(
-            at("type"),
-            format!("unknown question type {name}; expected noul, choice or score"),
-        )
-    };
     if let QuestionType::Other(name) = &question.kind {
-        return Err(unknown_type(name));
+        return Err(unknown_type(id, name));
     }
     let instructions_ok = match &question.instructions {
         Value::String(text) => !text.is_empty(),
@@ -210,13 +204,25 @@ pub fn check_question(id: &str, question: &Question) -> Result<(), Refusal> {
             at("criteria"),
             "noul criteria, when present, is {\"true\": string, \"false\": string}",
         )),
-        (QuestionType::Choice, Some(Criteria::Options(options))) => bounded(
-            options.len(),
-            CHOICE_MIN_OPTIONS,
-            CHOICE_MAX_OPTIONS,
-            &at("criteria"),
-            "choice options",
-        ),
+        (QuestionType::Choice, Some(Criteria::Options(options))) => {
+            bounded(
+                options.len(),
+                CHOICE_MIN_OPTIONS,
+                CHOICE_MAX_OPTIONS,
+                &at("criteria"),
+                "choice options",
+            )?;
+            if options
+                .values()
+                .any(|description| description.is_boolean() || description.is_number())
+            {
+                return Err(Refusal::invalid_params(
+                    at("criteria"),
+                    "a choice option's description is a string, an object, an array or null",
+                ));
+            }
+            Ok(())
+        }
         (QuestionType::Choice, _) => Err(Refusal::invalid_params(
             at("criteria"),
             "choice criteria is an object from option id to description",
@@ -232,8 +238,16 @@ pub fn check_question(id: &str, question: &Question) -> Result<(), Refusal> {
             at("criteria"),
             "score criteria is an array of level descriptions, lowest first",
         )),
-        (QuestionType::Other(name), _) => Err(unknown_type(name)),
+        (QuestionType::Other(name), _) => Err(unknown_type(id, name)),
     }
+}
+
+/// The refusal of a request's question whose type this crate does not name.
+pub(crate) fn unknown_type(id: &str, name: &str) -> Refusal {
+    Refusal::invalid_params(
+        format!("questions.{id}.type"),
+        format!("unknown question type {name}; expected noul, choice or score"),
+    )
 }
 
 pub(crate) use cortexkit_model_batch::admission::bounded;
@@ -283,6 +297,30 @@ mod tests {
             let refusal = check_question("q", &Question::score("i", levels(n))).unwrap_err();
             assert_eq!(refusal.field(), Some("questions.q.criteria"));
             assert_eq!(refusal.detail.limit, Some(limit));
+        }
+    }
+
+    #[test]
+    fn a_choice_description_is_a_string_object_array_or_null() {
+        let choice = |description: Value| {
+            let options = [
+                ("a".to_owned(), description),
+                ("b".to_owned(), json!("the other one")),
+            ];
+            check_question("q", &Question::choice("i", options.into()))
+        };
+        for good in [
+            json!("x"),
+            json!({"look": "red"}),
+            json!(["x"]),
+            json!(null),
+        ] {
+            assert_eq!(choice(good.clone()), Ok(()), "{good}");
+        }
+        for bad in [json!(true), json!(42)] {
+            let refusal = choice(bad.clone()).unwrap_err();
+            assert_eq!(refusal.code, INVALID_PARAMS, "{bad}");
+            assert_eq!(refusal.field(), Some("questions.q.criteria"), "{bad}");
         }
     }
 
