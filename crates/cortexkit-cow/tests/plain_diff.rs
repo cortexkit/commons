@@ -172,3 +172,84 @@ async fn a_socket_does_not_stop_the_capture() {
     assert_eq!(diff.files[0].path, Path::new("new.sock"));
     assert!(diff.files[0].diff.is_none());
 }
+
+// The patch is applied to a copy of the old tree, because a mode that is only
+// mentioned in the text would help nobody.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_patch_makes_the_same_files_executable() {
+    use std::os::unix::fs::{symlink, PermissionsExt};
+    let root = tempfile::tempdir().unwrap();
+    let lower = root.path().join("lower");
+    let merged = root.path().join("merged");
+    let applied = root.path().join("applied");
+    std::fs::create_dir(&lower).unwrap();
+    let mode = |path: &Path, mode| {
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
+    };
+    for name in ["edited.sh", "same.sh", "stops.sh"] {
+        std::fs::write(lower.join(name), "echo one\n").unwrap();
+    }
+    std::fs::write(lower.join("program"), b"\0binary").unwrap();
+    std::fs::write(lower.join("group"), "text\n").unwrap();
+    mode(&lower.join("stops.sh"), 0o755);
+    symlink("same.sh", lower.join("was-link")).unwrap();
+    let cow = backend(BackendKind::Rcopy);
+    cow.start(&lower, &merged).unwrap();
+    cow.start(&lower, &applied).unwrap();
+
+    std::fs::write(merged.join("edited.sh"), "echo two\n").unwrap();
+    std::fs::write(merged.join("new.sh"), "echo new\n").unwrap();
+    std::fs::remove_file(merged.join("was-link")).unwrap();
+    std::fs::write(merged.join("was-link"), "echo file\n").unwrap();
+    for name in ["edited.sh", "same.sh", "new.sh", "was-link", "program"] {
+        mode(&merged.join(name), 0o755);
+    }
+    mode(&merged.join("stops.sh"), 0o644);
+    // Git keeps no other permission, so this is no change.
+    mode(&merged.join("group"), 0o664);
+
+    let diff = cow.diff(&lower, &merged).await.unwrap();
+
+    let changes: Vec<_> = diff
+        .files
+        .iter()
+        .map(|file| (file.path.to_str().unwrap(), file.op))
+        .collect();
+    assert_eq!(
+        changes,
+        [
+            ("edited.sh", ChangeKind::Modified),
+            ("new.sh", ChangeKind::Added),
+            ("program", ChangeKind::Modified),
+            ("same.sh", ChangeKind::Modified),
+            ("stops.sh", ChangeKind::Modified),
+            ("was-link", ChangeKind::Removed),
+            ("was-link", ChangeKind::Added),
+        ]
+    );
+    let patch: String = diff
+        .files
+        .iter()
+        .map(|file| file.diff.as_deref().unwrap())
+        .collect();
+    std::fs::write(root.path().join("patch"), patch).unwrap();
+    let output = std::process::Command::new("git")
+        .args(["apply", "../patch"])
+        .current_dir(&applied)
+        // Keeps Git from looking for a repository around the temporary folder.
+        .env("GIT_CEILING_DIRECTORIES", root.path())
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    for entry in std::fs::read_dir(&merged).unwrap() {
+        let name = entry.unwrap().file_name();
+        let state = |tree: &Path| {
+            let path = tree.join(&name);
+            let meta = std::fs::symlink_metadata(&path).unwrap();
+            let executable = meta.permissions().mode() & 0o100 != 0;
+            (meta.is_symlink(), executable, std::fs::read(path).unwrap())
+        };
+        assert_eq!(state(&applied), state(&merged), "{name:?}");
+    }
+}

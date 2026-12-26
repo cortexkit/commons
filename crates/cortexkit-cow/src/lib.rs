@@ -16,7 +16,7 @@
 //! [`IsolationBackend::diff`] delegates to `git diff` so the output is
 //! byte-identical to what `git apply` consumes downstream. For non-git trees
 //! (only reachable via `Rcopy`) it walks both trees and compares the content of
-//! files with the same size.
+//! files with the same size, and on Unix whether they are executable.
 
 // Native filesystem FFI prevents a crate-wide forbid. Only platform syscall
 // modules and metadata helpers opt out of this default deny.
@@ -257,7 +257,8 @@ pub trait IsolationBackend: Send + Sync {
     /// Capture the changes between `lower` and the current state of
     /// `merged`. The default implementation delegates to `git diff` when
     /// `merged` is a git working tree, otherwise walks both trees and
-    /// compares the content of files with the same size.
+    /// compares the content of files with the same size, and on Unix whether
+    /// they are executable.
     ///
     /// Backends are free to override when they know a cheaper path:
     /// overlayfs can scan the upper dir, `ProjFS` can query the placeholder

@@ -7,8 +7,8 @@
 //!   split the output on `diff --git` headers, and emit one [`FileChange`] per
 //!   file. Binary entries surface as `diff: None`.
 //! - **Plain mode.** No `.git`; we walk both trees, compare the bytes of files
-//!   with the same size, and emit a unified diff via `similar` for each pair
-//!   that differs. NUL within the first 8 KiB classifies the file as binary →
+//!   with the same size and whether they are executable, and emit a unified diff
+//!   via `similar` for each pair that differs. NUL within the first 8 KiB classifies the file as binary →
 //!   `diff: None`. A symlink's content is the path it holds; it isn't followed.
 //!
 //! Per the PAL contract: for binary files we don't materialize the bytes
@@ -588,16 +588,23 @@ fn walk_diff_blocking(lower: &Path, merged: &Path) -> IsoResult<Diff> {
                 files.push(plain_change(merged, rel, m_meta, ChangeKind::Added, None)?);
             }
             Some(l_meta) => {
-                if same_content(lower, l_meta, merged, m_meta, rel)? {
-                    continue;
+                if !same_content(lower, l_meta, merged, m_meta, rel)? {
+                    files.push(plain_change(
+                        merged,
+                        rel,
+                        m_meta,
+                        ChangeKind::Modified,
+                        Some((lower, l_meta)),
+                    )?);
+                } else if git_mode(l_meta) != git_mode(m_meta) {
+                    // The mode alone fits into a patch, also for a binary file.
+                    let modes = (git_mode(l_meta), git_mode(m_meta));
+                    files.push(FileChange {
+                        path: rel.clone(),
+                        op: ChangeKind::Modified,
+                        diff: Some(render_unified(rel, ChangeKind::Modified, modes, "", "")),
+                    });
                 }
-                files.push(plain_change(
-                    merged,
-                    rel,
-                    m_meta,
-                    ChangeKind::Modified,
-                    Some(lower),
-                )?);
             }
         }
     }
@@ -611,7 +618,21 @@ fn walk_diff_blocking(lower: &Path, merged: &Path) -> IsoResult<Diff> {
     Ok(Diff { files })
 }
 
-/// Whether an entry of both trees is unchanged. Times can't tell: file systems
+/// The mode of an entry as a Git patch writes it. Git keeps only one permission,
+/// whether the owner may execute the file.
+fn git_mode(meta: &Metadata) -> &'static str {
+    #[cfg(unix)]
+    if meta.is_file() && std::os::unix::fs::MetadataExt::mode(meta) & 0o100 != 0 {
+        return "100755";
+    }
+    if meta.is_symlink() {
+        "120000"
+    } else {
+        "100644"
+    }
+}
+
+/// Whether an entry of both trees has the same content. Times can't tell: file systems
 /// keep them at different resolutions, and an edit right after the copy can fall
 /// into the same tick. Equal lengths are therefore settled by the bytes.
 fn same_content(
@@ -715,14 +736,14 @@ fn walk(root: &Path, dir: &Path, out: &mut BTreeMap<PathBuf, Metadata>) -> IsoRe
 
 /// Build a [`FileChange`] for an entry observed by [`walk_diff_blocking`].
 ///
-/// `op == Modified` requires `peer_root = Some(lower)` so we can read the
-/// counterpart; `Added`/`Removed` only need the side we already know about.
+/// `op == Modified` requires `peer`, the root of `lower` and the metadata there,
+/// so we can read the counterpart; `Added`/`Removed` only need the side we already know about.
 fn plain_change(
     side: &Path,
     rel: &Path,
     meta: &Metadata,
     op: ChangeKind,
-    peer_root: Option<&Path>,
+    peer: Option<(&Path, &Metadata)>,
 ) -> IsoResult<FileChange> {
     let binary = FileChange {
         path: rel.to_path_buf(),
@@ -732,15 +753,16 @@ fn plain_change(
     let Some(primary) = patch_content(&side.join(rel))? else {
         return Ok(binary);
     };
-    let (old_bytes, new_bytes) = match op {
-        ChangeKind::Added => (Vec::new(), primary),
-        ChangeKind::Removed => (primary, Vec::new()),
+    let mode = git_mode(meta);
+    let (old_mode, old_bytes, new_bytes) = match op {
+        ChangeKind::Added => (mode, Vec::new(), primary),
+        ChangeKind::Removed => (mode, primary, Vec::new()),
         ChangeKind::Modified => {
-            let peer = peer_root.expect("modified change requires peer root");
-            let Some(peer_bytes) = patch_content(&peer.join(rel))? else {
+            let (root, peer_meta) = peer.expect("modified change requires its peer");
+            let Some(peer_bytes) = patch_content(&root.join(rel))? else {
                 return Ok(binary);
             };
-            (peer_bytes, primary)
+            (git_mode(peer_meta), peer_bytes, primary)
         }
     };
     let (Ok(old_text), Ok(new_text)) = (
@@ -749,18 +771,25 @@ fn plain_change(
     ) else {
         return Ok(binary);
     };
-    let mode = if meta.is_symlink() {
-        "120000"
-    } else {
-        "100644"
-    };
     Ok(FileChange {
-        diff: Some(render_unified(rel, op, mode, old_text, new_text)),
+        diff: Some(render_unified(
+            rel,
+            op,
+            (old_mode, mode),
+            old_text,
+            new_text,
+        )),
         ..binary
     })
 }
 
-fn render_unified(rel: &Path, op: ChangeKind, mode: &str, old: &str, new: &str) -> String {
+fn render_unified(
+    rel: &Path,
+    op: ChangeKind,
+    (old_mode, new_mode): (&str, &str),
+    old: &str,
+    new: &str,
+) -> String {
     let rel_str = rel.to_string_lossy();
     let (from_label, to_label) = match op {
         ChangeKind::Added => (String::from("/dev/null"), format!("b/{rel_str}")),
@@ -772,10 +801,13 @@ fn render_unified(rel: &Path, op: ChangeKind, mode: &str, old: &str, new: &str) 
     let _ = writeln!(out, "diff --git a/{rel_str} b/{rel_str}");
     match op {
         ChangeKind::Added => {
-            let _ = writeln!(out, "new file mode {mode}");
+            let _ = writeln!(out, "new file mode {new_mode}");
         }
         ChangeKind::Removed => {
-            let _ = writeln!(out, "deleted file mode {mode}");
+            let _ = writeln!(out, "deleted file mode {old_mode}");
+        }
+        ChangeKind::Modified if old_mode != new_mode => {
+            let _ = writeln!(out, "old mode {old_mode}\nnew mode {new_mode}");
         }
         ChangeKind::Modified => {}
     }
