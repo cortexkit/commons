@@ -88,6 +88,7 @@ mod imp {
     pub fn start(lower: &Path, merged: &Path) -> IsoResult<()> {
         let lower = canonical_existing_dir(lower)?;
         let merged = &crate::overlap::separate_destination(&lower, merged)?;
+        let _reservation = crate::reservation::Reservation::take(merged)?;
         prepare_destination(merged)?;
 
         let result = recursive_reflink(&lower, merged);
@@ -130,11 +131,6 @@ mod imp {
     }
 
     fn prepare_destination(merged: &Path) -> IsoResult<()> {
-        if let Some(parent) = merged.parent() {
-            fs::create_dir_all(parent).map_err(|err| {
-                IsoError::other(format!("create parent of {}: {err}", merged.display()))
-            })?;
-        }
         match fs::symlink_metadata(merged) {
             Ok(meta) if meta.is_dir() => fs::remove_dir_all(merged).map_err(|err| {
                 IsoError::other(format!(

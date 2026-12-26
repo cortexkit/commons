@@ -15,7 +15,10 @@ use std::path::{Path, PathBuf};
 
 use async_trait::async_trait;
 
-use crate::{diff::PATCH_FORMAT, BackendKind, IsoError, IsoResult, IsolationBackend, ProbeResult};
+use crate::{
+    diff::PATCH_FORMAT, reservation::Reservation, BackendKind, IsoError, IsoResult,
+    IsolationBackend, ProbeResult,
+};
 
 pub struct RcopyBackend;
 
@@ -36,6 +39,7 @@ impl IsolationBackend for RcopyBackend {
     fn start(&self, lower: &Path, merged: &Path) -> IsoResult<()> {
         let lower = canonical_existing_dir(lower)?;
         let merged = crate::overlap::separate_destination(&lower, merged)?;
+        let _reservation = Reservation::take(&merged)?;
         prepare_destination(&merged)?;
         let created = if is_git_worktree(&lower) {
             // `worktree add --detach HEAD` lands on a clean checkout. omp
@@ -75,7 +79,8 @@ fn remove_tree(merged: &Path) -> IsoResult<()> {
 
 /// Remove what a failed start has created. The caller gets no workspace, so it
 /// has no reason to call `stop`, and Git would keep listing the checkout.
-/// `prepare_destination` has cleared the place, so nothing older is lost.
+/// `prepare_destination` has cleared the place, and the reservation keeps other
+/// starts away from it, so nothing older and nobody else's workspace is lost.
 fn discard_unfinished(merged: &Path, failure: IsoError) -> IsoError {
     let unlisted = if is_git_worktree(merged) {
         git_worktree_remove(merged)
@@ -119,11 +124,6 @@ fn canonical_existing_dir(path: &Path) -> IsoResult<PathBuf> {
 }
 
 fn prepare_destination(merged: &Path) -> IsoResult<()> {
-    if let Some(parent) = merged.parent() {
-        std::fs::create_dir_all(parent).map_err(|err| {
-            IsoError::other(format!("create parent of {}: {err}", merged.display()))
-        })?;
-    }
     match std::fs::remove_dir_all(merged) {
         Ok(()) => {}
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}

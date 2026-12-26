@@ -80,14 +80,7 @@ mod imp {
     pub fn start(lower: &Path, merged: &Path) -> IsoResult<()> {
         let lower = canonical_existing_dir(lower)?;
         let merged = &crate::overlap::separate_destination(&lower, merged)?;
-        if let Some(parent) = merged.parent() {
-            fs::create_dir_all(parent).map_err(|err| {
-                IsoError::other(format!(
-                    "unable to create parent of {}: {err}",
-                    merged.display()
-                ))
-            })?;
-        }
+        let _reservation = crate::reservation::Reservation::take(merged)?;
         // `clonefile` refuses to overwrite. Drop any stale tree first.
         if merged.exists() {
             fs::remove_dir_all(merged).map_err(|err| {

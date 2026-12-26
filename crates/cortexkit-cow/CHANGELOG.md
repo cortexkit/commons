@@ -11,6 +11,10 @@
 - On Windows `start` clears the path that it has checked. A destination such as
   `link\..\project`, where `link` leads elsewhere, could name the source to
   Windows and another folder to the check.
+- While one `start` creates a workspace, another one for the same path is
+  refused, also in another process. Two at once could delete the workspace that
+  the first had just returned. A file `.<name>.cortexkit-cow-start` lies beside
+  the destination for as long as the call takes.
 - `Rcopy` takes the local changes of a Git source over whatever diff viewer,
   text conversion or patch format the person has configured. With a viewer that
   prints nothing, the workspace silently had the committed contents.
