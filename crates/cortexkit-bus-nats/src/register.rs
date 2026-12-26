@@ -1,4 +1,4 @@
-use std::collections::{HashSet, VecDeque};
+use std::collections::{HashMap, VecDeque};
 use std::time::Duration;
 
 use async_nats::jetstream::kv::{self, DeleteError, DeleteErrorKind, Operation};
@@ -9,15 +9,19 @@ use cortexkit_bus_trait::{
     BusError, BusResult, Register, RegisterEntry, RegisterUpdate, RegisterValue, RegisterWatch,
     Revision, Tombstone, WatchEvent,
 };
+use tokio::time::Instant;
 
 use crate::error::map_operation_error;
 use crate::kv_watch::{is_valid_key, KvChange, KvDeliveries, KV_OPERATION};
 use crate::NatsConnection;
 
 /// How long opening a watch waits for each further entry of its snapshot. The
-/// wait starts again with every entry, so a large bucket on a slow link can
-/// still be read, while an outage doesn't hold the caller up for long.
+/// wait starts again with every entry, so an outage doesn't hold the caller up
+/// for as long as a large bucket on a slow link may take.
 const SNAPSHOT_ENTRY_TIMEOUT: Duration = Duration::from_secs(5);
+/// How long opening a watch may take in all. While a bucket changes faster than
+/// it can be read, there is always a further entry.
+const SNAPSHOT_TIMEOUT: Duration = Duration::from_secs(30);
 
 #[derive(Clone)]
 pub struct NatsRegister {
@@ -133,6 +137,7 @@ impl Register for NatsRegister {
     }
 
     async fn watch(&self, prefix: &str) -> BusResult<Self::Watch> {
+        let deadline = Instant::now() + SNAPSHOT_TIMEOUT;
         let mut events = self.connection.event_receiver();
         // The same consumer filters async-nats's `watch_many_with_history`
         // and `watch_with_history` create, delivering the latest revision of
@@ -156,28 +161,36 @@ impl Register for NatsRegister {
         // Only the consumer knows whether more entries are on their way. A gap
         // between two deliveries looks the same as the end of the snapshot, and
         // readers take a key that is missing from the snapshot as absent.
-        let mut changes = Vec::new();
+        //
+        // A key that is written while the snapshot is read arrives again. Only
+        // its last revision is current, and keeping the others would take memory
+        // for as long as the writing goes on.
+        let mut latest = HashMap::new();
+        let mut entry_deadline = Instant::now() + SNAPSHOT_ENTRY_TIMEOUT;
         while !watch.seen_current() {
-            let next = tokio::time::timeout(SNAPSHOT_ENTRY_TIMEOUT, watch.next())
+            let timed_out = || {
+                BusError::unavailable("register watch timed out before its snapshot was complete")
+            };
+            // An entry that is already there wins against a deadline that has
+            // passed, so the timeout alone wouldn't stop a steady flow of them.
+            if Instant::now() >= deadline {
+                return Err(timed_out());
+            }
+            let next = tokio::time::timeout_at(deadline.min(entry_deadline), watch.next())
                 .await
-                .map_err(|_| {
-                    BusError::unavailable(
-                        "register watch timed out before its snapshot was complete",
-                    )
-                })?;
+                .map_err(|_| timed_out())?;
             match next? {
-                Some(KvChange::Entry(entry)) => changes.push(entry),
-                Some(KvChange::SnapshotRestarted) => changes.clear(),
+                Some(KvChange::Entry(entry)) => {
+                    latest.insert(entry.key.clone(), entry);
+                    entry_deadline = Instant::now() + SNAPSHOT_ENTRY_TIMEOUT;
+                }
+                Some(KvChange::SnapshotRestarted) => latest.clear(),
                 Some(KvChange::BucketReset { bucket }) => return Err(reset_unavailable(&bucket)),
                 None => return Err(BusError::unavailable("register watch ended")),
             }
         }
-        // A key that is written while the snapshot is read arrives again. Only
-        // its last revision is current.
-        let mut seen = HashSet::new();
-        changes.reverse();
-        changes.retain(|entry| seen.insert(entry.key.clone()));
-        changes.reverse();
+        let mut changes: Vec<_> = latest.into_values().collect();
+        changes.sort_unstable_by_key(|entry| entry.revision);
 
         let mut snapshot = Vec::new();
         let mut buffered = VecDeque::new();

@@ -1075,18 +1075,58 @@ async fn a_register_snapshot_drops_a_key_that_is_removed_after_it_was_read() {
     assert_eq!(snapshot, [("module.b".to_owned(), 3)]);
 }
 
+/// The write arrives on the same consumer, because the two entries before it say
+/// that another one is pending.
 #[tokio::test]
 async fn a_register_snapshot_has_only_the_last_revision_of_a_key() {
-    let Some((server, register)) = server_with_two_watched_keys().await else {
+    let Some((server, direct)) = server_with_two_watched_keys().await else {
         return;
     };
-    let snapshot = snapshot_across_outage(&server, async {
-        register.put("module.a", b"second".to_vec()).await.unwrap();
-    })
-    .await;
+    let deliveries = Arc::new(HeldDeliveries::passing(2).claiming_more(2));
+    let proxy = OutageProxy::holding_deliveries(&server.url, deliveries.clone()).await;
+    let connection = connect(&proxy.url, "UREWRITTEN").await;
+    let register = connection.register("CK_WATCHED").await.unwrap();
+    let watch = watch_opened_during(&register, async {
+        wait_until_accepted(&connection, 2).await;
+        direct.put("module.a", b"second".to_vec()).await.unwrap();
+        deliveries.passes.add_permits(1);
+    });
     assert_eq!(
-        snapshot,
+        snapshot_of(&mut watch.await.unwrap()).await,
         [("module.b".to_owned(), 2), ("module.a".to_owned(), 3)]
+    );
+}
+
+/// Every entry says that another one is pending, as when writers are always
+/// ahead of the watch, and none of them comes late.
+#[tokio::test]
+async fn a_register_watch_that_never_catches_up_is_unavailable() {
+    let Some((server, direct)) = server_with_two_watched_keys().await else {
+        return;
+    };
+    let deliveries = HeldDeliveries::passing(Semaphore::MAX_PERMITS).claiming_more(usize::MAX);
+    let proxy = OutageProxy::holding_deliveries(&server.url, Arc::new(deliveries)).await;
+    let connection = connect(&proxy.url, "UBEHIND").await;
+    let register = connection.register("CK_WATCHED").await.unwrap();
+    let writer = async {
+        loop {
+            direct.put("module.a", b"again".to_vec()).await.unwrap();
+            sleep(Duration::from_millis(50)).await;
+        }
+    };
+    let opened = tokio::select! {
+        opened = tokio::time::timeout(Duration::from_secs(60), register.watch("module.")) => {
+            opened.expect("the watch gives up while the writing goes on")
+        }
+        () = writer => unreachable!("the writer never stops"),
+    };
+    let error = opened.err().expect("the snapshot is never complete");
+    assert!(
+        matches!(
+            &error,
+            BusError::Unavailable { reason, .. } if reason.contains("timed out before its snapshot")
+        ),
+        "{error:?}"
     );
 }
 
@@ -2854,6 +2894,9 @@ struct HeldDeliveries {
     passes: Semaphore,
     /// How many messages wait for a permit now.
     waiting: tokio::sync::watch::Sender<usize>,
+    /// How many of the next messages say that another one is pending after
+    /// them, whatever the server says.
+    claiming_more: std::sync::Mutex<usize>,
 }
 
 impl HeldDeliveries {
@@ -2861,7 +2904,33 @@ impl HeldDeliveries {
         Self {
             passes: Semaphore::new(count),
             waiting: tokio::sync::watch::channel(0).0,
+            claiming_more: 0.into(),
         }
+    }
+
+    fn claiming_more(mut self, count: usize) -> Self {
+        self.claiming_more = count.into();
+        self
+    }
+
+    /// Changes the message whose first line is `line` if it has to say that
+    /// another one is pending. That count ends its acknowledgement subject.
+    fn claim_more(&self, line: &str, frame: Vec<u8>) -> Vec<u8> {
+        {
+            let mut left = self.claiming_more.lock().unwrap();
+            if *left == 0 {
+                return frame;
+            }
+            *left -= 1;
+        }
+        let ack = line
+            .split_whitespace()
+            .find(|field| field.starts_with("$JS.ACK."))
+            .expect("a consumer's delivery");
+        let claimed = format!("{}.1", ack.rsplit_once('.').unwrap().0);
+        let mut changed = line.replace(ack, &claimed).into_bytes();
+        changed.extend_from_slice(&frame[line.len()..]);
+        changed
     }
 
     async fn wait_until_waiting(&self, count: usize) {
@@ -2985,7 +3054,7 @@ async fn copy_holding_deliveries(client: TcpStream, server: TcpStream, held: &He
             }
             if is_delivery {
                 held.waiting.send_modify(|waiting| *waiting += 1);
-                let _ = hold.send(frame);
+                let _ = hold.send(held.claim_more(&line, frame));
             } else if client_write.lock().await.write_all(&frame).await.is_err() {
                 return;
             }
