@@ -250,6 +250,74 @@ fn a_start_for_the_same_place_is_refused_while_another_is_at_work() {
     assert_eq!(left, ["hooks", "link", "lower"]);
 }
 
+// A process that is killed never calls `stop`.
+#[test]
+fn a_workspace_left_behind_is_replaced_in_the_list_of_git_too() {
+    configure_for_tests();
+    let root = tempfile::tempdir().unwrap();
+    let lower = root.path().join("lower");
+    let merged = root.path().join("merged");
+    let unplugged = root.path().join("unplugged");
+    std::fs::create_dir(&lower).unwrap();
+    common::seed_repo(&lower);
+    let cow = backend(BackendKind::Rcopy);
+    // Git also misses the files of this one, but it is none of our business.
+    cow.start(&lower, &unplugged).unwrap();
+    std::fs::remove_dir_all(&unplugged).unwrap();
+    cow.start(&lower, &merged).unwrap();
+    let listed = git_output(&lower, &["worktree", "list", "--porcelain"]);
+    let locked = lower.join(".git/worktrees/merged/locked");
+    for left_behind in ["everything", "nothing", "no .git", "a started checkout"] {
+        std::fs::write(merged.join("old.txt"), "old").unwrap();
+        match left_behind {
+            "nothing" => std::fs::remove_dir_all(&merged).unwrap(),
+            "no .git" => std::fs::remove_file(merged.join(".git")).unwrap(),
+            "a started checkout" => std::fs::write(&locked, "initializing").unwrap(),
+            _ => {}
+        }
+        cow.start(&lower, &merged)
+            .unwrap_or_else(|error| panic!("{left_behind}: {error}"));
+        assert_eq!(
+            std::fs::read(merged.join("file.txt")).unwrap(),
+            b"before\n",
+            "{left_behind}"
+        );
+        assert!(!merged.join("old.txt").exists(), "{left_behind}");
+        assert_eq!(
+            git_output(&lower, &["worktree", "list", "--porcelain"]),
+            listed,
+            "{left_behind}"
+        );
+    }
+}
+
+#[test]
+fn a_locked_checkout_and_the_repository_of_the_source_are_not_replaced() {
+    configure_for_tests();
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("project");
+    let linked = root.path().join("linked");
+    let kept = root.path().join("kept");
+    std::fs::create_dir(&project).unwrap();
+    common::seed_repo(&project);
+    for checkout in [&linked, &kept] {
+        common::git(
+            &project,
+            &["worktree", "add", "--detach", checkout.to_str().unwrap()],
+        );
+    }
+    common::git(&project, &["worktree", "lock", kept.to_str().unwrap()]);
+    for (merged, reason) in [(&kept, "locked"), (&project, "repository of its source")] {
+        std::fs::write(merged.join("mine.txt"), "mine").unwrap();
+        let error = backend(BackendKind::Rcopy)
+            .start(&linked, merged)
+            .unwrap_err();
+        assert!(error.message().contains(reason), "{error}");
+        assert_eq!(std::fs::read(merged.join("mine.txt")).unwrap(), b"mine");
+        assert_eq!(git_output(merged, &["status", "--short"]), "?? mine.txt\n");
+    }
+}
+
 #[tokio::test]
 async fn a_captured_patch_applies_whatever_the_diff_settings_are() {
     configure_for_tests();

@@ -17,7 +17,8 @@ layer. Its copyright and license are in `THIRD-PARTY-NOTICES.md`.
 `start` replaces what is at `merged`, so it refuses a `merged` that is `lower`,
 lies inside it or contains it, also through links and Linux bind mounts, before it
 touches anything. It also refuses while another `start`, in any process, is
-creating a workspace at the same path.
+creating a workspace at the same path. With a Git source, `Rcopy` replaces a
+checkout that a killed process has left there, but not a locked one.
 Drive these blocking operations from a blocking thread when using an async
 runtime. `diff(lower, merged)` captures changes asynchronously, using git for
 git trees. Otherwise it walks both trees and compares the bytes of files with
