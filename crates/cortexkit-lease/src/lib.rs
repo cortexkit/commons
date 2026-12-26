@@ -1087,6 +1087,10 @@ fn is_lock_contended(e: &std::io::Error) -> bool {
 /// Read the persisted epoch without modifying it (0 if new/empty). Called while
 /// holding a shared OS lock; must not write (concurrent shared holders read the
 /// same file).
+///
+/// Text that isn't a number counts as 0 too, so a damaged file starts the epochs
+/// over instead of keeping the module from ever starting. A store then raises the
+/// lease above the epoch its database was last written with.
 fn read_epoch(file: &mut File) -> std::io::Result<u64> {
     let mut buf = String::new();
     file.seek(SeekFrom::Start(0))?;
@@ -1115,18 +1119,33 @@ fn write_epoch(file: &File, epoch: u64) -> io::Result<()> {
     file.sync_all()
 }
 
+/// The length of a lease file: enough for the digits of `u64::MAX`.
+const EPOCH_WIDTH: usize = 20;
+
 /// Write `epoch` as the file's whole contents. Called only by an exclusive
 /// holder, through the handle that holds the OS lock (on Windows the byte-range
 /// lock refuses writes through any other handle).
 ///
-/// The new digits are written over the old ones before the file is cut to the
-/// new length, rather than truncating first, so an interruption never leaves an
-/// empty file, which would read as epoch 0.
+/// The number is padded with spaces to [`EPOCH_WIDTH`], so writing the next one
+/// never makes the file longer. A full disk then can't cut a write short and
+/// leave a smaller number behind, such as the 1 of a 10 written over a 9. A
+/// shorter file, as versions before 0.1.16 wrote it, gets its padding before its
+/// number changes. Those versions ignore spaces around the number.
+///
+/// The spaces go in front of the number, because then even an interrupted
+/// overwrite leaves no smaller number: its new leading digits are followed by
+/// the old remaining ones.
 fn overwrite_epoch(mut file: &File, epoch: u64) -> io::Result<()> {
-    let text = epoch.to_string();
+    let len = file.seek(SeekFrom::End(0))?;
+    if let Some(missing) = (EPOCH_WIDTH as u64).checked_sub(len) {
+        file.write_all(&[b' '; EPOCH_WIDTH][..missing as usize])?;
+    }
     file.seek(SeekFrom::Start(0))?;
-    file.write_all(text.as_bytes())?;
-    file.set_len(text.len() as u64)
+    file.write_all(format!("{epoch:>EPOCH_WIDTH$}").as_bytes())?;
+    if len > EPOCH_WIDTH as u64 {
+        file.set_len(EPOCH_WIDTH as u64)?;
+    }
+    Ok(())
 }
 
 /// FNV-1a 64-bit, hex: a dependency-free deterministic filename hash.
@@ -1817,19 +1836,49 @@ mod tests {
         let _ = std::fs::remove_dir_all(dir);
     }
 
-    /// An acquisition that fails while it writes the new epoch leaves the old
+    /// A lease file has the same length for every epoch, and older versions,
+    /// which trim the content and parse it, read the same number.
+    #[test]
+    fn a_lease_file_keeps_its_length_and_older_versions_can_read_it() {
+        let (store, dir) = tmp_store();
+        let k = key("width");
+        let path = store.lease_path(&k);
+        std::fs::create_dir_all(&dir).expect("create the lease directory");
+        // As version 0.1.15 wrote it, and a longer text that is no number.
+        for (old, next) in [("9", 10), ("no number, and longer than any epoch", 1)] {
+            std::fs::write(&path, old).expect("write an old lease file");
+            for raise in [None, Some(100), Some(u64::MAX)] {
+                let lease = store.acquire(&k).expect("acquire");
+                if let Some(epoch) = raise {
+                    lease.raise_epoch(epoch).expect("raise");
+                } else {
+                    assert_eq!(lease.epoch(), next, "{old:?}");
+                }
+                let epoch = lease.epoch();
+                drop(lease);
+                let text = std::fs::read_to_string(&path).expect("read the lease file");
+                assert_eq!(text.len(), EPOCH_WIDTH, "{old:?}: {text:?}");
+                assert_eq!(text.trim().parse(), Ok(epoch), "{old:?}: {text:?}");
+            }
+        }
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// An acquisition that fails while it writes the new epoch leaves no smaller
     /// one in the file, so the next holder still gets a larger epoch. The child
-    /// process may not write any file data (a file size limit of 0), but may
-    /// still cut files shorter.
+    /// process may not write past a file size limit, but may still cut files
+    /// shorter. A write that reaches the limit is cut short there.
     #[cfg(unix)]
     #[test]
     fn an_interrupted_acquisition_keeps_the_last_epoch() {
         const CHILD_DIR: &str = "CORTEXKIT_LEASE_INTERRUPTED_DIR";
+        const CHILD_LIMIT: &str = "CORTEXKIT_LEASE_INTERRUPTED_LIMIT";
         let k = key("interrupted");
         if let Some(dir) = std::env::var_os(CHILD_DIR) {
+            let bytes = std::env::var(CHILD_LIMIT).unwrap().parse().unwrap();
             let limit = libc::rlimit {
-                rlim_cur: 0,
-                rlim_max: 0,
+                rlim_cur: bytes,
+                rlim_max: bytes,
             };
             // SAFETY: both calls only change this child process's own settings,
             // and `limit` outlives the call that reads it. Without the ignored
@@ -1844,29 +1893,45 @@ mod tests {
         }
 
         let (store, dir) = tmp_store();
-        let lease = store.acquire(&k).expect("acquire");
-        lease.raise_epoch(9).expect("raise");
-        drop(lease);
+        for (old_file, limit, expected) in [
+            // Nothing of the new epoch is written.
+            (false, 0, 10),
+            // The 9 of an older version's file: there is room for one digit of
+            // the 10 that comes next, but not for both.
+            (true, 1, 10),
+            // Only the last digit is missing: the 9 in its place makes a 19.
+            (false, EPOCH_WIDTH - 1, 20),
+        ] {
+            let lease = store.acquire(&k).expect("acquire");
+            if !old_file {
+                lease.raise_epoch(9).expect("raise");
+            }
+            drop(lease);
+            if old_file {
+                std::fs::write(store.lease_path(&k), "9").expect("write an old lease file");
+            }
 
-        let child = std::process::Command::new(std::env::current_exe().expect("test binary"))
-            .args([
-                "--exact",
-                "tests::an_interrupted_acquisition_keeps_the_last_epoch",
-                "--nocapture",
-            ])
-            .env(CHILD_DIR, &dir)
-            .output()
-            .expect("run the child");
-        assert!(
-            child.status.success(),
-            "{}{}",
-            String::from_utf8_lossy(&child.stdout),
-            String::from_utf8_lossy(&child.stderr)
-        );
+            let child = std::process::Command::new(std::env::current_exe().expect("test binary"))
+                .args([
+                    "--exact",
+                    "tests::an_interrupted_acquisition_keeps_the_last_epoch",
+                    "--nocapture",
+                ])
+                .env(CHILD_DIR, &dir)
+                .env(CHILD_LIMIT, limit.to_string())
+                .output()
+                .expect("run the child");
+            assert!(
+                child.status.success(),
+                "limit {limit}: {}{}",
+                String::from_utf8_lossy(&child.stdout),
+                String::from_utf8_lossy(&child.stderr)
+            );
 
-        let next = store.acquire(&k).expect("acquire after the interruption");
-        assert_eq!(next.epoch(), 10);
-        drop(next);
+            let next = store.acquire(&k).expect("acquire after the interruption");
+            assert_eq!(next.epoch(), expected, "limit {limit}");
+            next.remove().expect("start the next case afresh");
+        }
         let _ = std::fs::remove_dir_all(dir);
     }
 
