@@ -9,7 +9,8 @@
   text conversion or patch format the person has configured. With a viewer that
   prints nothing, the workspace silently had the committed contents.
 - A captured Git patch has the real text of a file for which a text conversion
-  is configured, so that it applies.
+  is configured, and three lines of context whatever `diff.context` says, so
+  that it applies.
 - `diff` of a tree without Git reports a file that became executable or stopped
   being so, and writes the mode of a new or removed script into the patch.
 - A `start` of `Rcopy` that fails removes what it has created. A failure after
