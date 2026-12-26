@@ -172,6 +172,9 @@ pub enum Capability {
     /// Open an unknown plain-scope session through `session.adopt`, applying
     /// its plan without a prompt. Requires `adopt` and `plans` on the runner.
     AdoptOpen,
+    /// Give an imported chat its first plan through `session.adopt`, without a
+    /// message or run. Requires `adopt` and `plans` on the runner.
+    AdoptImport,
     /// `run.tool_calls`: a run's tool calls as a paged list.
     RunToolCalls,
     /// Per-run token usage (`usage`) on `run.result` and `run.status`.
@@ -394,6 +397,7 @@ impl Capability {
         Self::StructuredOutput,
         Self::Adopt,
         Self::AdoptOpen,
+        Self::AdoptImport,
         Self::RunToolCalls,
         Self::RunUsage,
         Self::FinishReason,
@@ -506,6 +510,7 @@ impl Capability {
             Self::StructuredOutput => groups::STRUCTURED_OUTPUT,
             Self::Adopt => groups::ADOPT,
             Self::AdoptOpen => groups::ADOPT_OPEN,
+            Self::AdoptImport => groups::ADOPT_IMPORT,
             Self::RunToolCalls => groups::RUN_TOOL_CALLS,
             Self::RunUsage => groups::RUN_USAGE,
             Self::FinishReason => groups::FINISH_REASON,
@@ -870,6 +875,9 @@ impl ModelToolResultObservation {
 #[derive(Clone, Debug, Default, PartialEq)]
 #[non_exhaustive]
 pub struct ModelRequestObservation {
+    /// Provider, model and variant observed at model dispatch, not taken from
+    /// the plan or a runner reply. Used by the imported-session sender case.
+    pub model: Option<cortexkit_role_llm_runner::read::HeadModel>,
     /// Applied abstract level decoded from the request actually received by
     /// the model, not inferred from the send or runner's usage.
     pub service_tier_applied: Option<String>,
@@ -2284,9 +2292,9 @@ pub trait LlmRunnerSubject: Harness {
     fn capabilities(&self) -> BTreeSet<Capability>;
 
     /// The owner identity cases use to start and manage their sessions.
-    /// With `MessageMarks`, `NoticeWithSpeaksFor`, `NoticeKeep`, `TagRead` or `AdoptOpen`, this must be a daemon-attested
-    /// plain-scope route whose principal owns the scope, so cases can mark
-    /// messages with `speaks_for` or open a session without a message.
+    /// With `MessageMarks`, `NoticeWithSpeaksFor`, `NoticeKeep`, `TagRead`,
+    /// `AdoptOpen` or `AdoptImport`, this must be a daemon-attested plain-scope
+    /// route whose principal owns the scope.
     fn owner_stamp(&self) -> RouteStamp;
 
     /// An identity that is not the owner of any session the owner stamp
@@ -2644,6 +2652,32 @@ pub trait LlmRunnerSubject: Harness {
     /// cases inapplicable. The `adopt_open` cases use a different fixture.
     fn supports_adopt_host_sessions(&self) -> bool {
         true
+    }
+
+    /// Whether the adapter can create the unplanned import fixture. The
+    /// default leaves the `adopt_import` cases inapplicable.
+    fn supports_adopt_import(&self) -> bool {
+        false
+    }
+
+    /// Import a few messages into `session` for `owner` using the runner's
+    /// real import path, not by constructing its stored state by hand. Leave
+    /// no run or plan in force: do not send or adopt. Install the session's
+    /// view after import if the runner needs one for admission.
+    ///
+    /// Return a plan and its expected admission error (for example a stale
+    /// plan and `plan_stale`). The ordinary and alternate [`Self::host_plan`]
+    /// must both be valid for the import. For the sender case,
+    /// [`Self::send_fields_with_plan`] supplies a valid explicit `plan.model`
+    /// and [`Self::plan_sender`] supplies a non-owner who can open a route to
+    /// the chat. [`Self::model_requests`] observes any dispatch on the session.
+    async fn import_session_for_adopt(
+        &self,
+        _handle: &Self::Handle,
+        _session: &str,
+        _owner: &RouteStamp,
+    ) -> Result<(Map<String, Value>, String), HarnessError> {
+        Err(HarnessError::new("adopt_import fixture is not implemented"))
     }
 
     /// A plan for a `session.refresh` of `session`, a session admitted with

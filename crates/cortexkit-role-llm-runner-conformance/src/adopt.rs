@@ -6,6 +6,7 @@
 //! reads the transcript before and after each adoption: an adoption starts no
 //! run, writes no message, and leaves a run in progress running.
 //! The `open` submodule checks admission of unknown sessions with `adopt_open`.
+//! The `import` submodule checks first-plan admission with `adopt_import`.
 
 use cortexkit_role_harness::RouteStamp;
 use cortexkit_role_llm_runner::{
@@ -34,6 +35,7 @@ use crate::{
 
 type Check = Result<(), String>;
 
+mod import;
 mod open;
 
 /// What the transcript holds: the head metadata and every message.
@@ -89,10 +91,14 @@ async fn adopt<R: RunnerRoute>(
     send_id: &str,
     plan: &Map<String, Value>,
 ) -> Result<AdoptReply, String> {
-    let reply: AdoptReply = decode(
+    checked_adopt_reply(expect_ok(
         "session.adopt",
-        expect_ok("session.adopt", adopt_raw(route, send_id, plan).await?)?,
-    )?;
+        adopt_raw(route, send_id, plan).await?,
+    )?)
+}
+
+fn checked_adopt_reply(value: Value) -> Result<AdoptReply, String> {
+    let reply: AdoptReply = decode("session.adopt", value)?;
     if !reply.owner_bound || reply.applied_plan_digest.is_empty() {
         return Err(format!(
             "session.adopt answered {reply:?}: owner_bound must be true and \
@@ -265,6 +271,9 @@ where
 {
     if name.starts_with("adopt_open_") {
         return open::run(case, name).await;
+    }
+    if name.starts_with("adopt_import_") {
+        return import::run(case, name).await;
     }
     if name == "adopt_host_turn_is_a_run" {
         return host_turn_is_a_run(case).await;

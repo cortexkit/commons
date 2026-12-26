@@ -179,6 +179,7 @@ const INPUT_CAP: &[Capability] = &[Capability::InputTokenCap, Queue, TranscriptR
 const STRUCTURED: &[Capability] = &[Capability::StructuredOutput, Queue, TranscriptReads, RunOps];
 const ADOPT: &[Capability] = &[Capability::Adopt, TranscriptReads];
 const ADOPT_OPEN: &[Capability] = &[Capability::AdoptOpen, TranscriptReads];
+const ADOPT_IMPORT: &[Capability] = &[Capability::AdoptImport, TranscriptReads];
 const TOOL_CALLS: &[Capability] = &[Capability::RunToolCalls, Queue, TranscriptReads];
 const USAGE: &[Capability] = &[Capability::RunUsage, Queue, RunOps];
 const SESSION_USAGE: &[Capability] = &[
@@ -1048,6 +1049,16 @@ pub const CASES: &[CaseSpec] = &[
         "adopting an already owned session with another plan refuses plan_drift without reapplying it"),
     case("adopt_open_non_owner_refused", ADOPT_OPEN,
         "a non-owner carrier cannot open an unknown plain-scope session: scope_owner_mismatch writes nothing; inapplicable only when the optional carrier route hook is unavailable"),
+    case("adopt_import_gives_the_plan", ADOPT_IMPORT,
+        "the owner adopts an imported chat's first plan: the reply names the last imported ordinal, baseline is ready, and the transcript, run state and model requests are unchanged"),
+    case("adopt_import_admits_the_senders", ADOPT_IMPORT,
+        "with head_sender and delivery_order, a named sender is refused before adoption but starts the first run on the plan's model afterwards"),
+    case("adopt_import_refusal_writes_nothing", ADOPT_IMPORT,
+        "an admission refusal leaves the imported session unchanged; a good plan with a new send_id succeeds"),
+    case("adopt_import_repeat_and_drift", ADOPT_IMPORT,
+        "an exact repeat replays the reply and the same plan succeeds under a new id; a different plan refuses plan_drift under a new id or send_id_reuse naming plan under the original id"),
+    case("adopt_import_non_owner_refused", ADOPT_IMPORT,
+        "another caller is refused scope_owner_mismatch without writing; the owner can still adopt a different plan with that send_id"),
     case("adopt_exact_repeat_replays_reply", ADOPT,
         "an exact repeat of session.adopt is answered with the original reply and writes nothing; inapplicable without an outside turn fixture"),
     case("adopt_send_id_reuse_names_plan", ADOPT,

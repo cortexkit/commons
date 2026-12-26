@@ -12,6 +12,10 @@
   change. They need two new hooks, `LlmRunnerSubject::prepare_account_wait` and `release_account_wait`; by
   default these say "can't do that", and the cases that need them don't apply. The README says which case
   needs what else.
+- **For runners:** five cases for `adopt_import`: an imported chat gets a plan without changing its
+  history, creating a run or calling the model. Check named-sender admission,
+  refusal without writes, replay and drift, and non-owner refusal. Adapters
+  can opt into the cases through the real import fixture.
 
 ## 0.19.90
 

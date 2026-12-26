@@ -1,4 +1,9 @@
 {
+  "adopt_import.first_plan": {"case": "adopt_import_gives_the_plan", "bug_shaped": true},
+  "adopt_import.first_sender_run": {"case": "adopt_import_admits_the_senders", "bug_shaped": true},
+  "adopt_import.admission_refusal": {"case": "adopt_import_refusal_writes_nothing", "bug_shaped": true},
+  "adopt_import.repeat_and_drift": {"case": "adopt_import_repeat_and_drift", "bug_shaped": true},
+  "adopt_import.non_owner": {"case": "adopt_import_non_owner_refused", "bug_shaped": true},
   "call_identity.imported_call_carrier": {"case": "call_identity_imported_call_carrier", "bug_shaped": true},
   "call_outcomes.members": {"case": "call_outcomes_members_and_order", "bug_shaped": true},
   "call_outcomes.recorded_first": {"case": "call_outcomes_members_and_order", "bug_shaped": true},

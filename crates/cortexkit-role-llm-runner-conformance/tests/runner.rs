@@ -2,6 +2,7 @@
 //! Conformance of a real runner is run by that runner, never here.
 
 mod account_route;
+mod adopt_import;
 mod adopt_open;
 mod cache_policy;
 mod compaction_change;
@@ -2198,6 +2199,7 @@ const OPTIONAL_GROUPS: &[Capability] = &[
     Capability::StructuredOutput,
     Capability::Adopt,
     Capability::AdoptOpen,
+    Capability::AdoptImport,
     Capability::RunToolCalls,
     Capability::RunUsage,
     Capability::SessionUsage,
@@ -2725,6 +2727,7 @@ async fn a_subject_declaring_nothing_is_skipped_or_inapplicable_and_never_passes
             || spec.name.starts_with("tool_media_refs_")
             || spec.name.starts_with("plan_notes_")
             || spec.name.starts_with("adopt_open_")
+            || spec.name.starts_with("adopt_import_")
             || spec.name.starts_with("sender_attribution_")
             || spec.name.starts_with("notices_")
             || spec.name.starts_with("cleared_ride_")

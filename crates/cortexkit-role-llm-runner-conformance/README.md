@@ -5,6 +5,18 @@
 > Breaking changes will happen between versions, including changes to its settings,
 > stored data and interfaces. Pin an exact version if you depend on it.
 
+The five `adopt_import_*` cases check that the owner's first plan takes effect
+without changing imported messages, that a named sender can start the first
+run, and that refusals, replay and drift work as specified. Enable
+`supports_adopt_import` and use
+`import_session_for_adopt` to import a few messages for the attested plain-scope
+owner through the real import path, before any send or adoption. Install a view
+if admission needs it, and supply a plan known to fail admission and its error
+code. Capture actual model requests so the kit can tell that adoption did not
+call the model. The sender case requires both `head_sender` and `delivery_order`.
+It uses a plan with an explicit `model`; if the adapter cannot capture the model
+selection at dispatch, only that rule is inapplicable.
+
 Version **0.17.78** pins runner **0.8.64**. Checked `session.head` replies
 reject `model.default_variant` alongside `model.variant`.
 

@@ -672,6 +672,7 @@ fn gate(spec: &CaseSpec, declared: &BTreeSet<Capability>) -> Option<CaseOutcome>
             || spec.name.starts_with("notice_keep_")
             || spec.name.starts_with("tag_read_")
             || spec.name.starts_with("adopt_open_")
+            || spec.name.starts_with("adopt_import_")
             || spec.name.starts_with("sender_succession_")
             || spec.name.starts_with("head_selection_")
             || spec.name.starts_with("cache_policy_")

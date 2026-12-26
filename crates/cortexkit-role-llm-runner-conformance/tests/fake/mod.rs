@@ -630,6 +630,7 @@ pub struct Defects {
     pub adopt_writes_message: bool,
     /// A deliberately incorrect implementation of opening or replaying adoption.
     pub adopt_open: Option<&'static str>,
+    pub adopt_import: Option<(&'static str, &'static str)>,
     /// Opt in to host start; `faithful` serves the contract, other values
     /// select one isolated host-start defect.
     pub host_start: Option<&'static str>,
@@ -1222,6 +1223,11 @@ fn legacy_text(body: &Value) -> Option<String> {
 const NO_LEGACY_CONTENT: &str = "Tool returned no model-facing content.";
 
 impl World {
+    fn adopt_import_fault(&self) -> Option<&'static str> {
+        let (case, fault) = self.defects.adopt_import?;
+        (*self.current_case.lock().unwrap() == Some(case)).then_some(fault)
+    }
+
     fn now(&self) -> u64 {
         1_790_000_000_000
             + self.epoch.elapsed().as_millis() as u64
@@ -1449,6 +1455,7 @@ struct UserCommandRec {
 
 #[derive(Clone, Debug, Default)]
 struct Sess {
+    imported: bool,
     call_outcomes: Shared<BTreeMap<String, call_outcomes::Finish>>,
     pending_call_results: Shared<BTreeMap<String, Value>>,
     pre_delivery: Shared<BTreeMap<String, Value>>,
@@ -2112,7 +2119,7 @@ impl Module {
         if !self.alive.load(Ordering::SeqCst) {
             return Err(Killed);
         }
-        if matches!(record["kind"].as_str(), Some("start" | "fork"))
+        if matches!(record["kind"].as_str(), Some("start" | "fork" | "import"))
             && record.get("incarnation").is_none()
         {
             record["incarnation"] = json!(new_incarnation());
@@ -2206,7 +2213,7 @@ impl Module {
             }
             return;
         }
-        if kind == "start" {
+        if matches!(kind.as_str(), "start" | "import") {
             // A session started again over an expired one keeps raising its
             // history version: it never decreases.
             let history_version = sessions.get(&session).map_or(0, |old| {
@@ -2216,6 +2223,7 @@ impl Module {
             sessions.insert(
                 session.clone(),
                 Sess {
+                    imported: kind == "import",
                     opened_by_adopt: record["opened_by_adopt"] == json!(true),
                     incarnation: record["incarnation"].as_str().map(str::to_owned),
                     owner: text("owner"),
@@ -2295,7 +2303,7 @@ impl Module {
             sess.plan_model = None;
             sess.head_model = None;
         }
-        if matches!(kind.as_str(), "start" | "refresh") {
+        if matches!(kind.as_str(), "start" | "refresh" | "adopt") {
             if let Ok(mut model) = serde_json::from_value::<
                 cortexkit_role_llm_runner::head_selection::PlanModel,
             >(record["selection"].clone())
@@ -2543,6 +2551,17 @@ impl Module {
             }
             "adopt" => {
                 sess.owner = text("owner");
+                if let Some(plan) = record["import_plan"].as_object() {
+                    sess.plan_digest = Some(plan_digest(plan));
+                    sess.tools =
+                        serde_json::from_value(plan.get("tools").cloned().unwrap_or_default())
+                            .unwrap_or_default();
+                    sess.senders = order::plan_senders(plan).unwrap();
+                    sess.readers = plan
+                        .get("readers")
+                        .cloned()
+                        .map(|value| serde_json::from_value(value).unwrap());
+                }
                 if let Some(digest) = record["reapplied_plan"].as_str() {
                     sess.plan_digest = Some(digest.to_owned());
                 }
@@ -2550,6 +2569,11 @@ impl Module {
                     text("send_id"),
                     (record["request"].clone(), record["reply"].clone()),
                 );
+            }
+            "import" => {
+                for message in record["messages"].as_array().unwrap() {
+                    sess.push(message.clone(), "", vec![]);
+                }
             }
             "standalone_handoff" => sess.standalone_handed_off = true,
             "user_command_reservation" => {
@@ -3532,6 +3556,18 @@ impl Module {
                 };
                 let mut observation =
                     observe_request(tools, frozen.as_ref()).with_rendered(rendered_texts(&sess));
+                if sess.imported && self.world.adopt_import_fault() != Some("unobserved_model") {
+                    let default = || {
+                        cortexkit_role_llm_runner::read::HeadModel::new(FAKE_PROVIDER, FAKE_MODEL)
+                    };
+                    observation.model = Some(
+                        if self.world.adopt_import_fault() == Some("default_model") {
+                            default()
+                        } else {
+                            sess.head_model.clone().unwrap_or_else(default)
+                        },
+                    );
+                }
                 let text_only = self
                     .world
                     .defects
@@ -4357,16 +4393,28 @@ impl Module {
             .filter(|scope| scope.scope_ref != "flow-scope" && scope.scope_ref != "run-scope");
         let opens =
             self.world.serves(groups::ADOPT_OPEN) && sess.is_none() && plain_scope.is_some();
+        let import_fault = self.world.adopt_import_fault();
+        let unplanned_import = self.world.serves(groups::ADOPT_IMPORT)
+            && sess
+                .as_ref()
+                .is_some_and(|sess| sess.imported && sess.plan_digest.is_none());
+        let imports = unplanned_import
+            && (plain_scope.is_some_and(|scope| scope.owner == stamp.principal)
+                || import_fault == Some("non_owner"));
         if opens
             && plain_scope.unwrap().owner != stamp.principal
             && self.world.defects.adopt_open != Some("non_owner")
         {
             return Ok(refuse(errors::SCOPE_OWNER_MISMATCH, None));
         }
+        if unplanned_import && plain_scope.is_some_and(|scope| scope.owner != stamp.principal) {
+            return Ok(refuse(errors::SCOPE_OWNER_MISMATCH, None));
+        }
         if let Some(sess) = &sess {
             if !sess.owner.is_empty()
                 && sess.owner != stamp.principal
                 && !self.world.defects.adopt_takes_over_owner
+                && !(imports && import_fault == Some("non_owner"))
             {
                 return Ok(refuse(
                     errors::SCOPE_OWNER_MISMATCH,
@@ -4377,7 +4425,10 @@ impl Module {
                 let earlier: AdoptRequest =
                     serde_json::from_value(earlier.clone()).expect("stored adopt requests decode");
                 return Ok(match request.reused_field(&earlier) {
-                    Some(_) if self.world.defects.adopt_open == Some("reuse_plan") => {
+                    Some(_)
+                        if self.world.defects.adopt_open == Some("reuse_plan")
+                            || import_fault == Some("replay_different_plan") =>
+                    {
                         Reply::Response(reply.clone())
                     }
                     Some(field) => refuse(errors::SEND_ID_REUSE, Some(json!({ "field": field }))),
@@ -4388,7 +4439,7 @@ impl Module {
         let sent = plan_digest(&request.plan);
         let applied = sess.as_ref().and_then(|sess| sess.plan_digest.as_deref());
         if let Err(detail) = check_drift(applied, &sent) {
-            if !opens && self.world.defects.adopt_open != Some("reapply") {
+            if !opens && !imports && self.world.defects.adopt_open != Some("reapply") {
                 return Ok(refuse(
                     errors::PLAN_DRIFT,
                     Some(serde_json::to_value(detail).unwrap()),
@@ -4405,15 +4456,42 @@ impl Module {
                 "senders": request.plan.get("senders"), "readers": request.plan.get("readers"),
             }))?;
         }
+        if imports {
+            if let Err(field) = order::plan_senders(&request.plan) {
+                return Ok(invalid(field));
+            }
+            let missing_tool = request
+                .plan
+                .get("tools")
+                .and_then(Value::as_array)
+                .and_then(|tools| {
+                    tools
+                        .iter()
+                        .find(|tool| tool.as_str() != Some(SCRIPTED_TOOL))
+                });
+            if let Some(tool) = missing_tool {
+                if import_fault == Some("write_on_refusal") {
+                    self.commit(session, json!({"kind":"unattributed", "marker":"refused"}))?;
+                }
+                return Ok(refuse(
+                    errors::PLAN_STALE,
+                    Some(json!({"differences":[{"kind":"tool", "name":tool}]})),
+                ));
+            }
+        }
         let mut reply = AdoptReply::new(sent.clone());
-        if let Some(last) = sess.as_ref().and_then(|sess| sess.messages.last()) {
-            reply = reply.with_last_ordinal(last.ordinal);
+        if import_fault != Some("forget_ordinal") {
+            if let Some(last) = sess.as_ref().and_then(|sess| sess.messages.last()) {
+                reply = reply.with_last_ordinal(last.ordinal);
+            }
         }
         let reply = serde_json::to_value(reply).unwrap();
         self.commit(
             session,
             json!({ "kind": "adopt", "owner": stamp.principal, "send_id": request.send_id,
                     "request": request, "reply": reply,
+                    "import_plan": imports.then_some(&request.plan),
+                    "selection": if imports { request.plan.get("model") } else { None },
                     "reapplied_plan": (self.world.defects.adopt_open == Some("reapply")).then_some(&sent) }),
         )?;
         if self.world.defects.adopt_writes_message
@@ -4425,6 +4503,21 @@ impl Module {
             )?;
         }
         Ok(Reply::Response(reply))
+    }
+
+    fn import_chat(
+        &self,
+        stamp: &RouteStamp,
+        session: &str,
+        messages: &[Value],
+    ) -> Result<(), Killed> {
+        self.commit(
+            session,
+            json!({
+                "kind": "import", "owner": stamp.principal,
+                "lineage": format!("lin-{session}"), "messages": messages,
+            }),
+        )
     }
 
     /// Start `session` as a person's app would: the plan applied, no owner
@@ -4619,6 +4712,16 @@ impl Module {
                 errors::SCOPE_OWNER_MISMATCH,
                 Some(json!({ "accepted": owner })),
             ),
+            Some(_)
+                if self
+                    .sessions
+                    .lock()
+                    .unwrap()
+                    .get(session)
+                    .is_some_and(|sess| sess.imported && sess.plan_digest.is_none()) =>
+            {
+                respond(BaselineReply::not_yet())
+            }
             Some(_)
                 if self.world.defects.adopt_open == Some("ignore_plan")
                     && self.sessions.lock().unwrap()[session].opened_by_adopt =>
@@ -9628,6 +9731,7 @@ impl LlmRunnerSubject for FakeSubject {
             scope: (self.capabilities.contains(&Capability::MessageMarks)
                 || self.capabilities.contains(&Capability::TagRead)
                 || self.capabilities.contains(&Capability::AdoptOpen)
+                || self.capabilities.contains(&Capability::AdoptImport)
                 || self.defects.host_start.is_some())
             .then(|| cortexkit_role_harness::ScopeStamp {
                 owner: "reserved:owner".into(),
@@ -9831,6 +9935,12 @@ impl LlmRunnerSubject for FakeSubject {
         let mut fields = self.send_fields(session, first);
         if let Some(plan) = fields.get_mut("plan").and_then(Value::as_object_mut) {
             plan.extend(members.clone());
+            if session.contains("adopt_import_admits_the_senders") {
+                plan.insert(
+                    "model".into(),
+                    json!({"provider": FAKE_PROVIDER, "model": "imported-chat-model"}),
+                );
+            }
             let numbered = ["order-part-gone", "fork_answer_cleans_answer"]
                 .iter()
                 .any(|label| session.contains(label));
@@ -10015,6 +10125,29 @@ impl LlmRunnerSubject for FakeSubject {
 
     fn supports_adopt_host_sessions(&self) -> bool {
         !self.defects.no_adopt_host_sessions
+    }
+
+    fn supports_adopt_import(&self) -> bool {
+        self.capabilities.contains(&Capability::AdoptImport)
+            && self.defects.adopt_import.map(|(_, fault)| fault) != Some("no_fixture")
+    }
+
+    async fn import_session_for_adopt(
+        &self,
+        handle: &FakeHandle,
+        session: &str,
+        owner: &RouteStamp,
+    ) -> Result<(Map<String, Value>, String), HarnessError> {
+        let messages = [
+            json!({"role": "user", "text": "An imported question"}),
+            json!({"role": "assistant", "text": "An imported answer"}),
+        ];
+        handle
+            .0
+            .import_chat(owner, session, &messages)
+            .map_err(|Killed| HarnessError::new("the module was killed"))?;
+        let plan = Map::from_iter([("tools".into(), json!(["removed-import-tool"]))]);
+        Ok((plan, errors::PLAN_STALE.into()))
     }
 
     fn tool_provider_module(&self) -> String {
