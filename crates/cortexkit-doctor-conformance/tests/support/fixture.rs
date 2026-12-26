@@ -83,6 +83,18 @@ mod fixture {
                 ignore_what_the_caller_reads()
             }
             ("check", "unasked-in-full-check") if full_check => ignore_what_the_caller_reads(),
+            ("check", "unasked-causes") if !full_check => {
+                return write_unasked_causes(r#"[{"code":"queue_full","group":"limit"}]"#);
+            }
+            ("check", "unasked-null-causes") if full_check => {
+                return write_unasked_causes("null");
+            }
+            ("check", "unasked-object-causes") if !full_check => {
+                return write_unasked_causes("{}");
+            }
+            ("check", "unasked-invalid-causes") if !full_check => {
+                return write_unasked_causes("[{}]");
+            }
             ("check", "write-data") if !full_check => {
                 fs::write(data.join("nested/item"), "new").unwrap()
             }
@@ -324,6 +336,18 @@ mod fixture {
     /// what the caller reads. This process has no other thread yet.
     fn ignore_what_the_caller_reads() {
         std::env::set_var("CORTEXKIT_DOCTOR_READS", "finding-extras/v1");
+    }
+
+    /// Simulate a module that writes even a malformed `causes` member itself.
+    fn write_unasked_causes(causes: &str) -> ExitCode {
+        println!(
+            concat!(
+                r#"{{"schema":"ck.doctor-check/v1","findings":[{{"id":"history.backlog","severity":"info","#,
+                r#""summary":"History is full.","evidence":[],"fix":{{"class":"none","needs_stop":false}},"causes":{}}}]}}"#,
+            ),
+            causes
+        );
+        ExitCode::SUCCESS
     }
 
     fn informational(id: &str) -> Finding {

@@ -18,7 +18,7 @@ use std::time::Duration;
 use cortexkit_store_types::{resolve_config_home, resolve_data_home};
 
 use crate::{
-    CheckOutput, DecodeError, FindingId, FixOutput, Manifest, Mode, CONFIRMATION_LIMIT,
+    CheckOutput, DecodeError, FindingId, FixOutput, Manifest, Mode, CAUSES, CONFIRMATION_LIMIT,
     FINDING_EXTRAS, FULL_CHECK_LIMIT, QUICK_CHECK_LIMIT, READS_VARIABLE,
 };
 pub use crate::{Crash, RunError};
@@ -146,8 +146,8 @@ impl Options {
 /// An older helper that rejects `--full` returns [`RunError::NoDoctor`]; this
 /// function does not retry in quick mode.
 ///
-/// The program is told that this version reads a finding's detail, commands and
-/// setup step. Show [`Finding::commands`](crate::Finding::commands) to the
+/// The program is told that this version reads a finding's detail, commands,
+/// setup step, and causes. Show [`Finding::commands`](crate::Finding::commands) to the
 /// person; never run them.
 pub fn check(
     program: impl AsRef<Path>,
@@ -232,13 +232,40 @@ pub fn check_without_reads_probe(
     mode: Mode,
     options: &Options,
 ) -> Result<CheckOutput, RunError> {
+    run_without_reads(program.as_ref(), mode, options, CheckOutput::decode)
+}
+
+/// Conformance only: detect optional members on the wire, even if a lenient
+/// decoder would discard them.
+#[cfg(feature = "conformance")]
+#[doc(hidden)]
+pub fn check_unasked_members_probe(
+    program: impl AsRef<Path>,
+    mode: Mode,
+    options: &Options,
+) -> Result<bool, RunError> {
+    run_without_reads(
+        program.as_ref(),
+        mode,
+        options,
+        crate::output::has_optional_finding_members,
+    )
+}
+
+#[cfg(feature = "conformance")]
+fn run_without_reads<T>(
+    program: &Path,
+    mode: Mode,
+    options: &Options,
+    decode: impl FnOnce(&[u8]) -> Result<T, DecodeError>,
+) -> Result<T, RunError> {
     let (args, timeout): (&[&str], _) = match mode {
         Mode::Quick => (&["check", "--json"], options.limits.check),
         Mode::Full => (&["check", "--full", "--json"], options.limits.full_check),
     };
-    let mut command = isolated_command(program.as_ref(), args, options)?;
+    let mut command = isolated_command(program, args, options)?;
     let stdout = process::run(&mut command, false, "check", timeout, options.limits, None)?;
-    CheckOutput::decode(&stdout).map_err(RunError::InvalidOutput)
+    decode(&stdout).map_err(RunError::InvalidOutput)
 }
 
 /// Conformance only: check for nonempty stdout from a successful help request.
@@ -357,7 +384,7 @@ fn invoke_with_cancel<T>(
     if args[0] == "check" {
         // Only a check answers with findings. A program that doesn't know the
         // variable ignores it.
-        command.env(READS_VARIABLE, FINDING_EXTRAS);
+        command.env(READS_VARIABLE, [FINDING_EXTRAS, CAUSES].join(","));
     }
     let terminal_handoff = args[0] == "fix" && options.configure_fix(&mut command);
     let stdout = process::run(

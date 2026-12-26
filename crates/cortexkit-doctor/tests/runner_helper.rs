@@ -8,8 +8,6 @@ use std::process::Command;
 use std::time::{Duration, Instant};
 
 use cortexkit_doctor::runner::{self, Cancel, Crash, Limits, Options, RunError};
-#[cfg(feature = "test-vectors")]
-use cortexkit_doctor::CheckOutput;
 use cortexkit_doctor::{
     DecodeError, Finding, FixOutput, FixResult, LogSource, Manifest, Mode, ModuleId, Template,
     MAX_OUTPUT_BYTES,
@@ -266,13 +264,20 @@ fn runner_helper_full_fix_uses_full_flag_and_allowance() {
 }
 
 /// The recorded answers are what version 0.6.1 wrote for this finding, and what
-/// this version writes for it when the caller reads the optional members.
+/// the 0.7.0 helper wrote when the caller asked for the original extras.
 #[cfg(feature = "test-vectors")]
 #[test]
 fn runner_helper_only_a_caller_that_asks_gets_the_optional_finding_members() {
     let vectors = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../test-vectors/doctor-v1");
     let old = fs::read(vectors.join("check-0.6.1.json")).unwrap();
     let new = fs::read(vectors.join("check-finding-extras.json")).unwrap();
+    let with_causes = |bytes: &[u8]| {
+        let mut doc: serde_json::Value = serde_json::from_slice(bytes).unwrap();
+        doc["findings"][0]["causes"] = serde_json::json!([
+            {"code": "search_tool_missing", "group": "not_found"}
+        ]);
+        doc
+    };
     let fixture = Fixture::new();
     let program = fixture.program("finding-extras");
     let stdout = |full: bool, reads: Option<&str>| {
@@ -295,13 +300,31 @@ fn runner_helper_only_a_caller_that_asks_gets_the_optional_finding_members() {
         output.stdout
     };
     for full in [false, true] {
-        assert_eq!(stdout(full, None), old);
-        assert_eq!(stdout(full, Some("other/v1")), old);
-        assert_eq!(stdout(full, Some("finding-extras/v1")), new);
+        assert_eq!(stdout(full, None), old, "caller asked for neither entry");
+        assert_eq!(
+            stdout(
+                full,
+                Some("other/v1,causes/v10,prefix-causes/v1, causes/v1")
+            ),
+            old
+        );
+        assert_eq!(
+            stdout(full, Some("finding-extras/v1")),
+            new,
+            "caller asked for finding extras but not causes"
+        );
+        for (reads, expected) in [
+            ("causes/v1", &old),
+            ("other/v1,causes/v1,finding-extras/v1", &new),
+        ] {
+            let actual: serde_json::Value =
+                serde_json::from_slice(&stdout(full, Some(reads))).unwrap();
+            assert_eq!(actual, with_causes(expected), "{reads}");
+        }
     }
 
     let checked = runner::check(&program, Mode::Quick, &fixture.options()).unwrap();
-    assert_eq!(checked, CheckOutput::decode(&new).unwrap());
+    assert_eq!(serde_json::to_value(&checked).unwrap(), with_causes(&new));
     // The digest of the plan the person sees still selects the fix.
     let fixed = fix(&program, &checked.findings()[0], &fixture.options()).unwrap();
     assert_eq!(fixed.result(), FixResult::Fixed);
@@ -431,7 +454,7 @@ fn runner_helper_environment() {
         // A check returns findings, so it alone is told which of their members
         // this version reads.
         let mut expected_check = expected_unread.clone();
-        expected_check.insert(READS.into(), "finding-extras/v1".into());
+        expected_check.insert(READS.into(), "finding-extras/v1,causes/v1".into());
         let finding = finding(&program, &options);
         assert_eq!(env(), expected_check);
         runner::check(&program, Mode::Full, &options).unwrap();

@@ -760,7 +760,7 @@ dependencies = [
 
 [[package]]
 name = "cortexkit-causes"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "serde",
  "serde_json",
@@ -810,9 +810,10 @@ dependencies = [
 
 [[package]]
 name = "cortexkit-doctor"
-version = "0.7.5"
+version = "0.7.6"
 dependencies = [
  "chrono",
+ "cortexkit-causes",
  "cortexkit-lease",
  "cortexkit-log",
  "cortexkit-store",
@@ -834,7 +835,7 @@ dependencies = [
 
 [[package]]
 name = "cortexkit-doctor-conformance"
-version = "0.7.5"
+version = "0.7.6"
 dependencies = [
  "cortexkit-doctor",
  "libc",

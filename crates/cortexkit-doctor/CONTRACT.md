@@ -229,6 +229,7 @@ is unchanged and does not emit template ids.
      in place of an optional member. Integer kinds and members require an
      integer token; `10.0`, `1e3`, and `-0` are invalid. Malformed digests and
      template ids outside `[0-9a-f]{12}` fail here, not at a digest stage.
+     A finding's `causes` value is read leniently as described in §1.
   5. `repository` (`DecodeError::Repository`): a manifest repository string
      is not an accepted GitHub repository URL (see §5). Missing or non-string
      repository members still fail at `shape`.
@@ -421,7 +422,7 @@ arguments, limits, and output interpretation as `check`.
   `USERPROFILE` with `AppData/Local` appended; then `HOME` with `.local/state`
   appended. An unresolved or relative home refuses to run with `home_relative`.
   For `check` in either mode the runner also sets
-  `CORTEXKIT_DOCTOR_READS=finding-extras/v1` (see §1), and on Windows it passes
+  `CORTEXKIT_DOCTOR_READS=finding-extras/v1,causes/v1` (see §1), and on Windows it passes
   `SystemRoot` and `USERPROFILE` on when they are set. It passes no other
   variables to `check` or `manifest`. A fix returns no findings, so it doesn't
   get that variable. For `fix` the runner also preserves these prompt
@@ -818,8 +819,9 @@ or emits the original value to resolve a collision.
   `check.full` checks that a full check decodes and leaves all three homes unchanged.
   `check.unasked_members` runs the quick and full checks without
   `CORTEXKIT_DOCTOR_READS` and fails with `unasked_members` if a finding has
-  `detail`, `commands`, or `setup_step`. It leaves out a mode whose own rule
-  failed, and is `skipped` when both did.
+  `detail`, `commands`, `setup_step`, or `causes`, even if `causes` would
+  decode as absent. It leaves out a mode whose own rule failed, and is
+  `skipped` when both did.
   None of these rules uses the stand-in. `fix.stale_digest` and
   `fix.no_presence_prompt` use the quick fixable id; `fix.module_running` uses the
   `needs_stop` id. `fix.full_recheck` uses the full-only fixable id. A named

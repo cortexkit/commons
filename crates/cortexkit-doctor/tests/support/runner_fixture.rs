@@ -26,6 +26,7 @@ mod fixture {
     use std::thread;
     use std::time::Duration;
 
+    use cortexkit_causes::Cause;
     use cortexkit_doctor::module::{self, FixOutcome, Hooks, Outcome};
     use cortexkit_doctor::{
         CheckOutput, Evidence, EvidenceValue, Finding, FindingId, Fix, LogSource, Manifest, Mode,
@@ -128,7 +129,7 @@ mod fixture {
     }
 
     /// The finding of the recorded answers check-0.6.1.json and
-    /// check-finding-extras.json, with all three optional members set.
+    /// check-finding-extras.json, with a cause for callers that ask for it.
     fn finding_with_extras() -> Finding {
         let id = FindingId::new("search.tool_missing").unwrap();
         let steps = vec!["Use the built-in search".into()];
@@ -152,6 +153,8 @@ mod fixture {
         ])
         .unwrap()
         .with_setup_step(SetupStepId::new("example.search_tool").unwrap())
+        .unwrap()
+        .with_causes(vec![Cause::new("search_tool_missing", "not_found")])
         .unwrap()
     }
 

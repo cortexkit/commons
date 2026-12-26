@@ -210,6 +210,10 @@ fn kit_core_rejects_each_optional_finding_member_nobody_asked_for() {
         "unasked-commands",
         "unasked-setup-step",
         "unasked-in-full-check",
+        "unasked-causes",
+        "unasked-null-causes",
+        "unasked-object-causes",
+        "unasked-invalid-causes",
     ] {
         let runs = run(&mut Fixture::new(mode));
         assert_eq!(

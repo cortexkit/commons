@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.7.6
+
+- Built with `cortexkit-doctor` 0.7.6. `check.unasked_members` now rejects an
+  unasked `causes` member, even if the decoder would ignore its contents.
+
 ## 0.7.5
 
 - Built with `cortexkit-doctor` 0.7.5.
