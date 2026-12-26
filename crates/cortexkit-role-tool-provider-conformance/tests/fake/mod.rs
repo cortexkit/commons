@@ -1235,7 +1235,7 @@ impl Module {
             QUICK if self.defects.mcp_shaped_legacy => {
                 vec![ObservedFrame::Response(
                     if request.arguments["fail"] == true {
-                        json!({"content": [{"type": "text", "text": "Invented failure."}], "isError": true})
+                        json!({"content": [{"type": "text", "text": "The card expired."}], "isError": true})
                     } else {
                         json!({"content": [{"type": "text", "text": "Legacy greeting."}], "isError": false})
                     },
@@ -1544,7 +1544,7 @@ impl FakeSubject {
                     ),
                     (
                         (QUICK.into(), json!({"fail": true})),
-                        json!({"content": [{"type": "text", "text": "Invented failure."}], "isError": true}),
+                        json!({"content": [{"type": "text", "text": "The card expired."}], "isError": true}),
                     ),
                 ]
             } else {
