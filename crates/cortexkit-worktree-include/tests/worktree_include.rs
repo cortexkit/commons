@@ -379,6 +379,48 @@ fn worktree_include_escaped_names_reach_into_ignored_folders() {
 }
 
 #[test]
+fn worktree_include_final_wildcard_does_not_walk_unrelated_folders() {
+    let dir = repo();
+    let root = dir.path().canonicalize().unwrap();
+    write(&root, ".gitignore", "/!cache/\n/logs/\n/notes/\n/two/\n");
+    // The other patterns do match something further down, and keep doing so.
+    write(
+        &root,
+        ".worktreeinclude",
+        "\\!cache/*.txt\n/logs/2*\n/notes/**/*.txt\n/two/*/*.txt\n/two/*.txt\n",
+    );
+    for file in [
+        "!cache/item.txt",
+        "logs/2026/day/log",
+        "notes/a/b/note.txt",
+        "two/a/item.txt",
+    ] {
+        write(&root, file, "x");
+    }
+    for index in 0..40 {
+        write(&root, &format!("!cache/build/{index}/part.txt"), "x");
+        write(&root, &format!("logs/1999/{index}"), "x");
+    }
+    // The padding alone exceeds the limit if either of its folders is entered.
+    let options = Options {
+        max_entries: 32,
+        ..Options::default()
+    };
+    assert_eq!(
+        result_json(select(&root, &options)),
+        json!({
+            "selected": [
+                {"path": "!cache/item.txt", "bytes": 1},
+                {"path": "logs/2026/day/log", "bytes": 1},
+                {"path": "notes/a/b/note.txt", "bytes": 1},
+                {"path": "two/a/item.txt", "bytes": 1}
+            ],
+            "skipped": []
+        })
+    );
+}
+
+#[test]
 fn worktree_include_credential_names_are_ascii_case_insensitive() {
     for name in [
         ".ENV",

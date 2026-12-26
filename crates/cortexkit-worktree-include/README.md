@@ -30,7 +30,9 @@ For bounded cost, unlike Claude Code, the selector enters a folder Git ignores
 as a whole only when a pattern matches the folder itself or a literal pattern
 prefix reaches inside it. File patterns like `*.log` and `**/x.json` therefore
 do not find files within wholly ignored folders like `target/` or `node_modules/`.
-Name the folder or a path inside it to reach it.
+Name the folder or a path inside it to reach it. A last part with `*` or `?`
+matches only directly in the named folder: `/cache/*.txt` doesn't enter
+`cache/build`, but `/cache/**/*.txt` does.
 The selector resolves the checkout root once, then never enters `.git` or
 traverses symlinks or Windows reparse points (such as directory junctions)
 within the checkout. A symlink entry is reported only if it matches the include
