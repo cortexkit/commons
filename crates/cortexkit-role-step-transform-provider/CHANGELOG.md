@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- `HookCall::check_message_size` measures a request without building its
+  encoding, so checking a large message takes no extra memory.
+
 ## 0.6.3
 
 - Contract text (`post_tool`): the module that served a call may keep its

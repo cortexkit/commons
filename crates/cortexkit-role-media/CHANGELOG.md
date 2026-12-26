@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- The message size checks measure a value without building its encoding, so
+  checking a large message takes no extra memory.
+
 ## 0.3.1
 
 - A `gemini_live` call has one admission. A repeated `realtime.token` renews it and
