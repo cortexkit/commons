@@ -9,6 +9,10 @@
   unset: the same on every computer that holds the same stored credential. Two
   entries from different computers with an equal `sameKey` are one key.
   Different or absent ids say nothing, and neither do equal labels.
+- `ProviderUsage` gains `causes`, omitted when unset: what went wrong, as codes
+  with named values (`cortexkit-causes`), on an entry without figures or with old
+  ones. A malformed cause is passed over and never fails the entry. `error_class`
+  and `error` keep their meaning.
 - Minor bump: `ProviderUsage` gains public fields, so code that builds it with a
   struct literal has to name them.
 
