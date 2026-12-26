@@ -87,6 +87,7 @@ mod imp {
 
     pub fn start(lower: &Path, merged: &Path) -> IsoResult<()> {
         let lower = canonical_existing_dir(lower)?;
+        crate::overlap::refuse_overlap(&lower, merged)?;
         prepare_destination(merged)?;
 
         let result = recursive_reflink(&lower, merged);

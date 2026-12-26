@@ -88,6 +88,7 @@ mod imp {
 
         let lower = canonical_existing_dir(lower)?;
         let merged = absolute_path(merged);
+        crate::overlap::refuse_overlap(&lower, &merged)?;
         let source = dataset_for_mountpoint(&lower)?.ok_or_else(|| {
             IsoError::unavailable(format!(
                 "{} is not exactly a mounted ZFS dataset mountpoint",

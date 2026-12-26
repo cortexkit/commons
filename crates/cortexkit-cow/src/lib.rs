@@ -38,6 +38,7 @@ mod apfs;
 mod btrfs;
 mod diff;
 mod linux_reflink;
+mod overlap;
 mod overlayfs;
 mod projfs;
 mod rcopy;
@@ -244,6 +245,11 @@ pub trait IsolationBackend: Send + Sync {
 
     fn probe(&self) -> ProbeResult;
 
+    /// Create the writable view of `lower` at `merged`, replacing what is there.
+    ///
+    /// A `merged` that is `lower`, lies inside it or contains it is refused
+    /// before anything is created or removed. Links and the file system's own
+    /// treatment of upper and lower case are taken into account.
     fn start(&self, lower: &Path, merged: &Path) -> IsoResult<()>;
 
     fn stop(&self, merged: &Path) -> IsoResult<()>;

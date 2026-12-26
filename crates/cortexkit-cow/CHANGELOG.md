@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- `start` refuses a destination that is the source, lies inside it or contains
+  it, on every backend and before anything is created or removed. Until now it
+  cleared the destination first, which could delete the source.
+
 ## 0.1.2
 
 - The package carries the license text and copyright of oh-my-pi's `pi-iso`,
