@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- `StoreLease::open_scratch_with_removals` no longer changes the live removals
+  journal. When that journal's final line is torn, it asks the live database
+  whether it has applied the record, and refuses the copy with
+  `StoreError::RemovalsBehindStore` if so: before, the copy could bring removed
+  data back. A live database that is missing or unreadable doesn't stop the
+  restore.
+- `RemovalJournal::rewrite_owner` keeps a torn final line instead of leaving it
+  out, so the next open can still tell whether that removal took effect.
+
 ## 0.5.8
 
 - Add `prepare_sqlite_connection(&Connection)` for a writable `rusqlite` 0.43

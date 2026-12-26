@@ -645,6 +645,124 @@ fn open_scratch_refuses_a_copy_ahead_of_the_live_journal() {
     }
 }
 
+/// Damage to the live journal's last record while a restore is prepared: the
+/// backup predates that record, so only the live database can tell that its
+/// erase committed. The copy is refused and the journal keeps its bytes. The
+/// second round leaves the live database as a crash does, with its last
+/// removals still in the WAL.
+#[test]
+fn open_scratch_refuses_when_the_live_database_applied_the_damaged_record() {
+    for crashed in [false, true] {
+        let db = TestDb::new();
+        seeded(&db);
+        remove(&db.open().unwrap(), &["a"]);
+        let backup = db.save_db("backup.db");
+        let live_files = ["store.db", "store.db-wal"];
+        {
+            let store = db.open().unwrap();
+            remove(&store, &["b"]);
+            for name in live_files {
+                std::fs::copy(db.root.join(name), db.root.join(format!("crashed-{name}"))).unwrap();
+            }
+        }
+        if crashed {
+            for name in live_files {
+                std::fs::copy(db.root.join(format!("crashed-{name}")), db.root.join(name)).unwrap();
+            }
+        }
+        let text = db.journal_text();
+        let damaged = text.replacen("[\"b\"]", "[\"x\"]", 1);
+        assert_ne!(damaged, text);
+
+        let lease = acquire_store_lease(&db.descriptor).unwrap();
+        for journal in [damaged, text.trim_end_matches('\n').to_owned()] {
+            db.write_journal(&journal);
+            match lease.open_scratch_with_removals(&backup, SqliteOpenOptions::default(), &Items) {
+                Err(StoreError::RemovalsBehindStore {
+                    journal_seq: 1,
+                    store_seq: 2,
+                }) => {}
+                other => panic!(
+                    "crashed {crashed}: expected RemovalsBehindStore 1 < 2, got {:?}",
+                    other.map(|_| ())
+                ),
+            }
+            assert_eq!(
+                db.journal_text(),
+                journal,
+                "the refused copy changed the live journal"
+            );
+            if !crashed {
+                assert_no_sidecars(&db.path());
+            }
+        }
+    }
+}
+
+/// A torn final line doesn't stop a restore when the live database shows that
+/// its erase never ran, nor when that database is gone or broken: the copy gets
+/// the whole records, and the live journal keeps its bytes either way.
+#[test]
+fn open_scratch_goes_on_without_a_torn_line_and_leaves_the_journal() {
+    let db = TestDb::new();
+    seeded(&db);
+    let backup = db.save_db("backup.db");
+    remove(&db.open().unwrap(), &["a"]);
+    let torn = format!("{}{{\"seq\":2,\"kind\":\"it", db.journal_text());
+    db.write_journal(&torn);
+
+    let lease = acquire_store_lease(&db.descriptor).unwrap();
+    for live in ["readable", "broken", "missing"] {
+        match live {
+            "broken" => std::fs::write(db.path(), "not a database".repeat(1000)).unwrap(),
+            "missing" => std::fs::remove_file(db.path()).unwrap(),
+            _ => {}
+        }
+        let copy = db.root.join(format!("copy-{live}.db"));
+        std::fs::copy(&backup, &copy).unwrap();
+        let scratch = lease
+            .open_scratch_with_removals(&copy, SqliteOpenOptions::default(), &Items)
+            .unwrap_or_else(|error| panic!("live database {live}: {error:?}"));
+        assert_eq!(items(&scratch), ["b", "c", "d"], "live database {live}");
+        assert_eq!(scratch.applied_removal_seq().unwrap(), 1);
+        assert_eq!(db.journal_text(), torn, "live database {live}");
+    }
+}
+
+/// Rewriting the owner can't tell whether a damaged final record took effect,
+/// so it keeps the line, and the next open refuses instead of losing it.
+#[test]
+fn rewrite_owner_keeps_a_damaged_final_record() {
+    let db = TestDb::new();
+    seeded(&db);
+    {
+        let store = db.open().unwrap();
+        remove(&store, &["a"]);
+        remove(&store, &["b"]);
+    }
+    let damaged = db.journal_text().replacen("[\"b\"]", "[\"x\"]", 1);
+    db.write_journal(&damaged);
+    let mut renamed = db.descriptor.clone();
+    renamed.storage_namespace = "renamed".into();
+    Connection::open(db.path())
+        .unwrap()
+        .execute("DELETE FROM cortexkit_owner", [])
+        .unwrap();
+
+    let lease = acquire_store_lease(&renamed).unwrap();
+    RemovalJournal::rewrite_owner(&lease, "removals-tests", "default").unwrap();
+    drop(lease);
+
+    assert_eq!(lines(&db.journal_text())[1..], lines(&damaged)[1..]);
+    assert!(matches!(
+        open_sqlite_with_removals(&renamed, SqliteOpenOptions::default(), &Items),
+        Err(StoreError::RemovalsBehindStore {
+            journal_seq: 1,
+            store_seq: 2,
+        })
+    ));
+}
+
 /// A module that changes its owner value rewrites the journal header under
 /// the maintenance lease, keeping every record; without the rewrite it would
 /// refuse its own journal.

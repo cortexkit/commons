@@ -1330,21 +1330,12 @@ mod sqlite_backend {
                 )));
             }
         }
-        // Request existing shared memory read-only. Unlike immutable=1, this
-        // still reads committed WAL frames rather than ignoring a live writer.
-        let mut uri = String::from("file:");
         let path = path
             .to_str()
             .ok_or_else(|| unavailable("database path is not UTF-8".into()))?;
-        for byte in path.bytes() {
-            if byte.is_ascii_alphanumeric() || b"/:-_.".contains(&byte) {
-                uri.push(char::from(byte));
-            } else {
-                use std::fmt::Write;
-                write!(uri, "%{byte:02X}").expect("writing to a String");
-            }
-        }
-        uri.push_str("?mode=ro&readonly_shm=1");
+        // Request existing shared memory read-only. Unlike immutable=1, this
+        // still reads committed WAL frames rather than ignoring a live writer.
+        let uri = read_only_uri(path, "&readonly_shm=1");
         let read = || -> rusqlite::Result<BTreeMap<String, u64>> {
             let mut conn = Connection::open_with_flags(
                 uri,
@@ -1385,6 +1376,23 @@ mod sqlite_backend {
         read().map(Some).map_err(|error| {
             unavailable(format!("{error}; read-only WAL access requires usable existing shared memory; no shared memory may be present"))
         })
+    }
+
+    /// A URI that opens the file at `path` read-only. `parameters` is appended to
+    /// the query as is, for example `&immutable=1`.
+    fn read_only_uri(path: &str, parameters: &str) -> String {
+        let mut uri = String::from("file:");
+        for byte in path.bytes() {
+            if byte.is_ascii_alphanumeric() || b"/:-_.".contains(&byte) {
+                uri.push(char::from(byte));
+            } else {
+                use std::fmt::Write;
+                write!(uri, "%{byte:02X}").expect("writing to a String");
+            }
+        }
+        uri.push_str("?mode=ro");
+        uri.push_str(parameters);
+        uri
     }
 
     /// The directory a SQLite file lives in; `.` for a path with no parent.

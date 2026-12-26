@@ -130,8 +130,9 @@ impl RemovalJournal {
     ///
     /// The new journal is written to a temporary file, synced, and renamed over
     /// the old one, so a crash leaves either the old journal or the new one. A
-    /// torn final line is left out, as an open would drop it. A journal that
-    /// already names the new owner is left untouched, so running the migration
+    /// torn final line is copied as it is: the next open compares it with the
+    /// database, and drops it or refuses. A journal that already names the new
+    /// owner is left untouched, so running the migration
     /// again succeeds. A header naming neither owner is refused with
     /// [`StoreError::RemovalsOwnerMismatch`]; a missing or damaged journal with
     /// [`StoreError::RemovalsUnreadable`].
@@ -150,7 +151,7 @@ impl RemovalJournal {
         }
         check_journal_owner(parsed.owner, previous_module_id, previous_storage_namespace)?;
         let mut contents = header_line(&new.module_id, &new.storage_namespace).into_bytes();
-        contents.extend_from_slice(&bytes[parsed.header_len..parsed.valid_len]);
+        contents.extend_from_slice(&bytes[parsed.header_len..]);
         write_journal_atomically(&journal_dir(&lease.live_path), &contents)
     }
 }
@@ -209,7 +210,7 @@ pub fn open_sqlite_with_removals(
         Arc::from(lease),
         AppliedRemovals::Allow,
     )?;
-    let journal_seq = replay_journal(&store, &path, descriptor, handler, IfMissing::Create)?;
+    let journal_seq = replay_journal(&store, &path, descriptor, handler, Target::Live)?;
     store.removals = Some(Mutex::new(JournalWriter {
         path: journal_file(&path),
         next_seq: journal_seq + 1,
@@ -229,9 +230,15 @@ impl StoreLease {
     /// against the scratch database: a copy whose applied sequence is ahead of
     /// the live journal is refused with [`StoreError::RemovalsBehindStore`],
     /// and one that has applied removals while the live journal is missing
-    /// with [`StoreError::RemovalsMissing`], so neither is placed. A torn final
-    /// line of the live journal is truncated away, as the module's own open
-    /// would do.
+    /// with [`StoreError::RemovalsMissing`], so neither is placed.
+    ///
+    /// The live journal's contents are never changed here. When its final line is
+    /// torn, the live database is read to see whether it has applied that record.
+    /// If it has, the record was damaged after its removal took effect, and the
+    /// open is refused with [`StoreError::RemovalsBehindStore`]: the copy could
+    /// bring removed data back. If it has not, or if the live database is missing
+    /// or unreadable, the copy gets the records before that line, with a warning
+    /// on stderr.
     ///
     /// When the live store has no journal and the copy has applied no removal,
     /// there is nothing to replay and no journal is created: the module adopts
@@ -253,7 +260,7 @@ impl StoreLease {
             &self.live_path,
             &self.descriptor,
             handler,
-            IfMissing::Accept,
+            Target::Scratch,
         )?;
         Ok(store)
     }
@@ -385,14 +392,20 @@ pub(super) struct JournalWriter {
     poisoned: Option<String>,
 }
 
-/// What [`replay_journal`] does when the journal file does not exist and the
-/// database has applied no removal.
-enum IfMissing {
-    /// Create it, with the handler's backfill: the module is adopting it.
-    Create,
-    /// Leave it missing: a scratch copy is being prepared, and the module
-    /// adopts the journal itself on its next open.
-    Accept,
+/// Which database [`replay_journal`] brings up to date. Only the live one's own
+/// open may change the journal.
+enum Target {
+    /// The database the journal belongs to. A missing journal is created with
+    /// the handler's backfill, since the module is adopting it, and a torn final
+    /// line is cut off.
+    Live,
+    /// A copy being prepared under the live store's lease. A missing journal
+    /// stays missing: the module adopts it itself on its next open. A torn final
+    /// line stays too, because an older copy can't tell an append that never
+    /// finished from a record that was damaged after its erase committed. Only
+    /// the live database can, and when it has applied that record, the copy is
+    /// refused.
+    Scratch,
 }
 
 /// Bring `store`'s database up to the journal beside `journal_db_path` (the
@@ -404,7 +417,7 @@ fn replay_journal(
     journal_db_path: &str,
     owner: &StorageDescriptor,
     handler: &dyn RemovalsHandler,
-    if_missing: IfMissing,
+    target: Target,
 ) -> Result<u64, StoreError> {
     let dir = journal_dir(journal_db_path);
     let journal = journal_file(journal_db_path);
@@ -421,8 +434,8 @@ fn replay_journal(
             check_journal_owner(parsed.owner, &owner.module_id, &owner.storage_namespace)?;
             let journal_seq = parsed.records.last().map_or(0, |r| r.seq);
             // Checked against the records that stay, so a final line whose
-            // erase committed (only possible when the journal is older than the
-            // database) is refused rather than dropped as torn.
+            // erase committed is refused rather than dropped as torn: the
+            // journal is older than the database, or its last record was damaged.
             if journal_seq < applied {
                 return Err(StoreError::RemovalsBehindStore {
                     journal_seq,
@@ -430,19 +443,43 @@ fn replay_journal(
                 });
             }
             if let Some(why) = &parsed.torn_tail {
-                eprintln!(
-                    "warning: removals journal {} ended in a torn record ({why}); dropping it, \
-                     since its erase never ran",
-                    journal.display()
-                );
-                truncate_journal(&journal, parsed.valid_len)?;
+                match target {
+                    Target::Live => {
+                        eprintln!(
+                            "warning: removals journal {} ended in a torn record ({why}); \
+                             dropping it, since its erase never ran",
+                            journal.display()
+                        );
+                        truncate_journal(&journal, parsed.valid_len)?;
+                    }
+                    Target::Scratch => {
+                        let checked = match read_live_applied_seq(journal_db_path) {
+                            Ok(store_seq) if store_seq > journal_seq => {
+                                return Err(StoreError::RemovalsBehindStore {
+                                    journal_seq,
+                                    store_seq,
+                                });
+                            }
+                            Ok(_) => "the live database has not applied it".to_owned(),
+                            Err(error) => format!(
+                                "the live database could not be read to see whether it applied \
+                                 it: {error}"
+                            ),
+                        };
+                        eprintln!(
+                            "warning: removals journal {} ended in a torn record ({why}); \
+                             preparing the copy without it ({checked})",
+                            journal.display()
+                        );
+                    }
+                }
             }
             parsed.records
         }
         None if applied > 0 => return Err(StoreError::RemovalsMissing { store_seq: applied }),
-        None => match if_missing {
-            IfMissing::Accept => return Ok(0),
-            IfMissing::Create => {
+        None => match target {
+            Target::Scratch => return Ok(0),
+            Target::Live => {
                 let backfill = store.with_conn(|conn| handler.backfill(conn))?;
                 create_journal(&dir, owner, backfill)?
             }
@@ -737,6 +774,41 @@ fn read_journal(path: &Path) -> Result<Option<ParsedJournal>, StoreError> {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
         Err(error) => Err(unreadable(path, error)),
     }
+}
+
+/// The last removal the closed live database at `db_path` has applied, read
+/// without changing the database. The error says why it could not be read.
+fn read_live_applied_seq(db_path: &str) -> Result<u64, String> {
+    let path = std::fs::canonicalize(db_path).map_err(|e| e.to_string())?;
+    // SQLite deletes a WAL it finds beside a main file without a single page,
+    // and that WAL may be all that is left of the data.
+    if std::fs::metadata(&path).map_err(|e| e.to_string())?.len() < 512 {
+        return Err("the file is too short to be a database".to_owned());
+    }
+    let mut wal = path.as_os_str().to_os_string();
+    wal.push("-wal");
+    let has_wal = match std::fs::metadata(&wal) {
+        Ok(metadata) => metadata.len() > 0,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => false,
+        Err(error) => return Err(error.to_string()),
+    };
+    // A crash can leave the newest removals in the WAL, which `immutable` would
+    // ignore. Without a WAL, even a read-only connection would create one beside
+    // the database, unless the file is declared immutable.
+    let parameters = if has_wal { "" } else { "&immutable=1" };
+    let path = path.to_str().ok_or("the path is not UTF-8")?;
+    let read = || -> rusqlite::Result<u64> {
+        let conn = Connection::open_with_flags(
+            read_only_uri(path, parameters),
+            OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_URI,
+        )?;
+        conn.set_db_config(
+            rusqlite::config::DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE,
+            true,
+        )?;
+        read_applied_seq(&conn)
+    };
+    read().map_err(|e| e.to_string())
 }
 
 fn check_journal_owner(
