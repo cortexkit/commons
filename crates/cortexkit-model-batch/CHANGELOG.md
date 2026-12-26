@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- A `data:` URL with anything between its content type and `;base64`, such as a
+  second `;base64`, is refused at admission. Until now the inline check let it
+  through, and a host that resolves references refused it later.
+- An image sent as a JSON array of its members is refused. It used to decode as
+  the object form.
+
 ## 0.3.4
 
 - Add optional `ItemErrorDetail.routing_code` and its `with_routing_code`
