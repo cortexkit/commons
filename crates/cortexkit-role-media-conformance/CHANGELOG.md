@@ -13,6 +13,8 @@
   in describe and in the declaration, in the same order, also after an entry was taken out or put
   back. **For adapters:** not applicable until the adapter implements the new hooks
   `configure_preferred` and `preferred_declaration`.
+- New case `submit_words_without_word_times`: an engine without word times answers a job with
+  `words: true` with its text and empty `words`. Not applicable without the group `word_times`.
 - New cases `bias_local_without_limit` and `stream_bias_local_without_limit`: a job or a stream with
   `bias` on a local engine without `bias_limit` runs and reports every term as dropped. A provider
   that still refuses it fails them. `submit_refuses_outside_declared_facts` therefore wants the

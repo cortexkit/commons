@@ -3,9 +3,9 @@
 use super::*;
 use crate::wire::select_engine as engine;
 
-const MEDIA: &str = "example-media";
+pub(super) const MEDIA: &str = "example-media";
 
-fn entry(model: &str, local: bool) -> Value {
+pub(super) fn entry(model: &str, local: bool) -> Value {
     json!({"kind":"transcribe","provider":fixture::SUBSCRIPTION_PROVIDER,
         "model":model,"local":local,"formats":["audio/wav"],"latency_class":"interactive"})
 }
@@ -22,11 +22,11 @@ fn module(engines: Vec<Value>) -> CatalogModule {
     }
 }
 
-fn request() -> Value {
+pub(super) fn request() -> Value {
     json!({"consumer":SUMMARY,"kind":"transcribe","requirements":{},"privacy":"remote_allowed"})
 }
 
-async fn selected<R: RoutingRoute>(route: &R, params: &Value) -> Result<Value, String> {
+pub(super) async fn selected<R: RoutingRoute>(route: &R, params: &Value) -> Result<Value, String> {
     let value: Value = answer(route, ops::ROUTE_SELECT, params, "media select").await?;
     let decoded: crate::wire::select_media::SelectMediaAnswer =
         serde_json::from_value(value.clone()).map_err(|e| format!("media answer: {e}"))?;
@@ -83,10 +83,20 @@ impl<S: RoutingSubject> Suite<'_, S> {
                 "select_media does not serve {kind}"
             )));
         }
+        let on_this_computer = ["select_media_preferred_", "select_media_local_"]
+            .iter()
+            .any(|prefix| name.starts_with(prefix));
+        if on_this_computer && !describe.serves(capabilities::SELECT_MEDIA_PREFERRED) {
+            return Ok(Ending::NotApplicable(
+                "role.describe does not declare select_media_preferred".into(),
+            ));
+        }
         let required_fields: &[&str] = match name {
             "select_media_input_characters" => &["input_characters"],
             "select_media_video" => &["output_duration_ms", "aspect_ratio", "audio"],
             "select_media_metric_limit" | "select_media_ranking" => &["metric_limit"],
+            "select_media_preferred_filters" => &["language"],
+            name if name.starts_with("select_media_local_bias_") => &["bias"],
             _ => &[],
         };
         if let Some(field) = required_fields.iter().find(|field| {
@@ -102,6 +112,10 @@ impl<S: RoutingSubject> Suite<'_, S> {
         self.subject
             .configure_catalog_declarations(&[module(vec![entry("model-c", false)])])
             .await?;
+        if on_this_computer {
+            self.media_preferred_check(name, &route, &describe).await?;
+            return Ok(Ending::Passed);
+        }
         let mut params = request();
         match name {
             "select_media_input_characters" => {
@@ -1034,8 +1048,83 @@ mod tests {
         select_media_demand,
         select_media_ungraded_level,
         select_media_policy,
+        select_media_preferred_first,
+        select_media_preferred_order,
+        select_media_preferred_policy,
+        select_media_preferred_filters,
+        select_media_preferred_malformed,
+        select_media_preferred_removed_engine,
+        select_media_preferred_paused,
+        select_media_local_unlisted,
+        select_media_local_price,
+        select_media_local_bias_unchanged,
+        select_media_local_bias_listed,
+        select_media_local_bias_named,
+        select_media_local_bias_last,
+        select_media_local_bias_word_list_wins,
         select_media_report_admission
     );
+
+    fn on_this_computer() -> impl Iterator<Item = &'static crate::CheckSpec> {
+        crate::CHECKS.iter().filter(|spec| {
+            spec.name.starts_with("select_media_preferred_")
+                || spec.name.starts_with("select_media_local_")
+        })
+    }
+
+    #[tokio::test]
+    async fn select_media_preferred_defects_fail_only_their_own_check() {
+        let own = on_this_computer().map(|spec| (spec.name, spec.name));
+        let faults = own.chain([(
+            "select_media_preferred_below_level",
+            "select_media_preferred_first",
+        )]);
+        let mut checked = 0;
+        for (fault, expected) in faults {
+            checked += 1;
+            for spec in crate::CHECKS
+                .iter()
+                .filter(|spec| spec.name.starts_with("select_media_"))
+            {
+                let subject = FakeSubject::with_media_declarations(Defects {
+                    extension: Some(fault),
+                    ..Defects::default()
+                });
+                let report = crate::runner::run_check(&Suite::new(&subject), spec).await;
+                assert_eq!(
+                    matches!(report.outcome, crate::CheckOutcome::Failed { .. }),
+                    spec.name == expected,
+                    "{fault}: {report:?}"
+                );
+            }
+        }
+        assert_eq!(checked, 15);
+    }
+
+    #[tokio::test]
+    async fn select_media_preferred_needs_its_group() {
+        for spec in on_this_computer() {
+            let subject = FakeSubject::without_media_preferred(Defects::default());
+            let report = crate::runner::run_check(&Suite::new(&subject), spec).await;
+            assert!(
+                matches!(&report.outcome, crate::CheckOutcome::NotApplicable { reason }
+                    if reason.contains("select_media_preferred")),
+                "{report:?}"
+            );
+        }
+        // Without the group the fake ranks as before, and the older checks still hold.
+        for spec in crate::CHECKS
+            .iter()
+            .filter(|spec| spec.name.starts_with("select_media_"))
+        {
+            let subject = FakeSubject::without_media_preferred(Defects::default());
+            let report = crate::runner::run_check(&Suite::new(&subject), spec).await;
+            assert!(
+                !matches!(report.outcome, crate::CheckOutcome::Failed { .. }),
+                "{report:?}"
+            );
+        }
+    }
 
     #[tokio::test]
     async fn select_media_report_admission_rejects_missing_conversation_acceptance() {

@@ -176,53 +176,77 @@ fn media_unit_prices_are_verbatim_and_validate_without_token_rates() {
 }
 
 #[test]
-fn bias_is_a_wish_only_for_local_engines_and_only_in_media_selection() {
+fn bias_admits_a_local_engine_without_a_limit_only_when_chosen_or_alone() {
     use cortexkit_role_routing::{
         engine_measurements::{apply_evaluations, parse_engine_eval_request},
-        select_engine::{self, Engine, EngineCandidate},
+        select_engine::{Engine, EngineCandidate},
     };
-    let engine = |local: bool, limited: bool| -> Engine {
-        let mut value = json!({"kind":"transcribe","provider":"example","model":"speech",
-            "local":local,"languages":["en"],"formats":["audio/wav"],"latency_class":"batch"});
+    let engine = |model: &str, local: bool, limited: bool| -> Engine {
+        let mut value = json!({"kind":"transcribe","provider":"example","model":model,
+            "local":local,"formats":["audio/wav"],"latency_class":"batch"});
         if limited {
             value["bias_limit"] = json!({"unit":"phrase","max":3});
         }
         serde_json::from_value(value).unwrap()
     };
-    let request = parse_select_media_request(
-        &json!({"consumer":"example.task","kind":"transcribe","privacy":"remote_allowed",
-            "requirements":{"bias":true,"language":"en"}}),
-        capabilities::KNOWN,
-        &["transcribe"],
-    )
-    .unwrap();
-    let wanted = &request.requirements.engine;
-    for (local, limited, media, legacy) in [
-        (true, false, true, false),
-        (true, true, true, true),
-        (false, false, false, false),
-        (false, true, true, true),
+    let parse = |bias: bool| {
+        parse_select_media_request(
+            &json!({"consumer":"example.task","kind":"transcribe","privacy":"remote_allowed",
+                "requirements":{"bias":bias}}),
+            capabilities::KNOWN,
+            &["transcribe"],
+        )
+        .unwrap()
+    };
+    let request = parse(true);
+    let free = || engine("free", true, false);
+    let chosen = || engine("chosen", true, false);
+    let online = || engine("online", false, false);
+    let words = || engine("words", false, true);
+    for (engines, left) in [
+        (
+            vec![free(), chosen(), online(), words()],
+            vec!["chosen", "words"],
+        ),
+        (vec![free(), online(), words()], vec!["words"]),
+        (vec![free(), chosen(), online()], vec!["free", "chosen"]),
+        (vec![online()], vec![]),
+        (
+            vec![engine("local-words", true, true), free()],
+            vec!["local-words"],
+        ),
     ] {
-        let engine = engine(local, limited);
-        assert_eq!(meets_requirements(&engine, wanted), media);
-        assert_eq!(select_engine::meets_requirements(&engine, wanted), legacy);
+        let mut kept = engines.clone();
+        retain_for_bias(
+            &request.requirements.engine,
+            &mut kept,
+            |engine| engine,
+            |engine| engine.model == "chosen" || engine.model == "online",
+        );
+        assert_eq!(
+            kept.iter().map(|e| e.model.as_str()).collect::<Vec<_>>(),
+            left,
+            "an online engine never counts as chosen"
+        );
+        let mut unchanged = engines.clone();
+        let named = |_: &Engine| false;
+        retain_for_bias(
+            &parse(false).requirements.engine,
+            &mut unchanged,
+            |e| e,
+            named,
+        );
+        assert_eq!(unchanged, engines);
     }
-    // Every other requirement still counts for a local engine.
-    let mut german = wanted.clone();
-    german.language = Some("de".into());
-    assert!(!meets_requirements(&engine(true, false), &german));
 
     // A measured result counts for a local engine without a limit too.
     let evaluation = parse_engine_eval_request(&json!({"kind":"transcribe",
-        "engine":{"provider":"example","model":"speech"},"metric":"wer","score":0.9,
+        "engine":{"provider":"example","model":"free"},"metric":"wer","score":0.9,
         "set":{"id":"canonical","items":10},"measured_at_ms":1}))
     .unwrap();
-    let mut candidates = [EngineCandidate::<_, u64>::new(
-        "example-media",
-        engine(true, false),
-    )];
+    let mut candidates = [EngineCandidate::<_, u64>::new("example-media", free())];
     apply_evaluations(
-        &request.evaluation_request(),
+        &request.request_without_bias(),
         &mut candidates,
         &[evaluation],
     );

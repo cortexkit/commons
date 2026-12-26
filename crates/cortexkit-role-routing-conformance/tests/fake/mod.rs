@@ -475,6 +475,8 @@ pub struct FakeSubject {
     pub accounts_blocked_rechecks_early: bool,
     search_control: bool,
     media_control: bool,
+    /// Declares select_media_preferred.
+    media_preferred_control: bool,
     policy_control: bool,
     model_input_hook: bool,
     extensions: bool,
@@ -512,7 +514,15 @@ impl FakeSubject {
     pub fn with_media(defects: Defects) -> Self {
         Self {
             media_control: true,
+            media_preferred_control: true,
             ..Self::new(defects)
+        }
+    }
+    #[allow(dead_code)] // Used by unit checks, not by every shared fake test target.
+    pub fn without_media_preferred(defects: Defects) -> Self {
+        Self {
+            media_preferred_control: false,
+            ..Self::with_media(defects)
         }
     }
     #[allow(dead_code)] // Used by unit checks, not by every shared fake test target.
@@ -551,6 +561,7 @@ impl FakeSubject {
             accounts_blocked_rechecks_early: false,
             search_control: false,
             media_control: false,
+            media_preferred_control: false,
             policy_control: false,
             model_input_hook: true,
             extensions: true,
@@ -792,7 +803,11 @@ impl RoutingSubject for FakeSubject {
         let mut state = self.state.lock().unwrap();
         state.declarations.clear();
         state.runner_declarations.clear();
-        state.engine.configure(modules, self.defects.engine_fault);
+        state.engine.configure(
+            modules,
+            self.defects.engine_fault,
+            self.defects.extension.unwrap_or_default(),
+        );
         state.search.configure(modules, self.defects.extension);
         for module in modules
             .iter()
@@ -995,6 +1010,7 @@ impl RoutingSubject for FakeSubject {
             search_control: self.search_control,
             policy_control: self.policy_control,
             media_control: self.media_control,
+            media_preferred_control: self.media_preferred_control,
             extensions: self.extensions,
             panel_calls: Arc::clone(&self.panel_calls),
             uses_saved_resets: self.uses_saved_resets,
@@ -1020,6 +1036,8 @@ pub struct FakeRoute {
     accounts_blocked_rechecks_early: bool,
     search_control: bool,
     media_control: bool,
+    /// Declares select_media_preferred.
+    media_preferred_control: bool,
     policy_control: bool,
     extensions: bool,
     panel_calls: Arc<std::sync::atomic::AtomicUsize>,
@@ -1248,6 +1266,9 @@ impl FakeRoute {
                     .iter()
                     .map(|field| (*field).into()),
             );
+        }
+        if self.media_preferred_control {
+            describe = describe.with_capability("select_media_preferred");
         }
         if self.policy_control {
             for group in placement::GROUPS {

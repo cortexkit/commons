@@ -21,6 +21,8 @@ mod visual_jobs;
 mod wire;
 pub use stream_realtime::CASES as STREAM_REALTIME_CASES;
 
+const WORDS: &str = "submit_words_without_word_times";
+
 /// Wall-clock ceiling for asynchronous scripted work; never advances provider time.
 pub const STATUS_POLL_TIMEOUT: Duration = Duration::from_secs(30);
 const POLL_INTERVAL: Duration = Duration::from_millis(50);
@@ -57,6 +59,7 @@ pub const CASES: &[&str] = &[
     "describe_checker_codes",
     local_engines::PREFERRED,
     local_engines::BIAS,
+    WORDS,
     "deadline_counts_queue_time",
     "refusal_class_decides_retry",
     "empty_transcript_is_a_failure",
@@ -334,6 +337,10 @@ async fn declared_inapplicable_reason<S: MediaSubject>(
             return Ok(outside_fact_probes(&declared)?
                 .is_empty()
                 .then(|| "no declared fact could be probed".into()));
+        }
+        WORDS => {
+            return Ok((!describe(s).await?.groups.contains(&Group::WordTimes))
+                .then(|| "describe does not declare word_times".into()));
         }
         "usage_feed_identity_answer" | "usage_feed_oversize_entry_acks" => {
             return Ok((!describe(s).await?.groups.contains(&Group::UsageFeed))
@@ -1170,6 +1177,19 @@ async fn run<S: MediaSubject>(s: &S, r: &RecordingRoutingPeer, name: &str) -> Re
                 crate::describe_checks::checker_codes()?;
             }
             Ok(())
+        }
+        WORDS => {
+            let mut output = transcript("words");
+            output["words"] = json!([]);
+            script(s, "transcribe", vec![ScriptStep::Output(output)]).await?;
+            let mut req = request("words-wanted", "transcribe");
+            req["input"]["words"] = json!(true);
+            let id = submit(s, req).await?;
+            let out = result(s, &id).await?;
+            require(
+                out["text"] == "words" && out["words"] == json!([]),
+                "an engine without word times didn't answer the text with empty words",
+            )
         }
         "deadline_counts_queue_time" => {
             s.hold_engine("transcribe").await.map_err(err)?;

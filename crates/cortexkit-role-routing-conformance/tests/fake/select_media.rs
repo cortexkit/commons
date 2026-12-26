@@ -79,7 +79,38 @@ impl FakeRoute {
                 .iter()
                 .any(|(_, e)| e.kind == request.kind && key(e) == *pin)
         });
+        // The place of a listed engine that isn't in a pause, for a router with the group.
+        let list_place = |candidate: &engine::EngineCandidate<measurements::EvalScore, u64>| {
+            if !self.media_preferred_control
+                || (self.fault("select_media_preferred_first") && request.caller_local.is_some())
+            {
+                return None;
+            }
+            let paused = state
+                .cooldowns
+                .get(&key(&candidate.engine))
+                .is_some_and(|until| *until > now_ms());
+            let place = state.engine.preferred.iter().position(|(module, entry)| {
+                candidate.selected.module.as_ref() == Some(module) && entry.names(&candidate.engine)
+            });
+            if self.fault("select_media_preferred_order") {
+                return place.filter(|_| !paused).map(|_| 0);
+            }
+            place.filter(|_| !paused || self.fault("select_media_preferred_paused"))
+        };
+        let billed_to_nobody =
+            |candidate: &engine::EngineCandidate<measurements::EvalScore, u64>| {
+                self.media_preferred_control
+                    && candidate.engine.local
+                    && !candidate.selected.caller_local
+            };
+        let unfiltered_bias = if self.media_preferred_control {
+            request.request_without_bias()
+        } else {
+            request.engine_request()
+        };
         candidates.retain(|candidate| {
+            let is_listed = list_place(candidate).is_some();
             let e = &candidate.engine;
             let route = key(e);
             let facts = state
@@ -88,7 +119,8 @@ impl FakeRoute {
                 .get(&route)
                 .unwrap_or(&default_facts);
             e.kind == request.kind
-                && engine::meets_requirements(e, &request.requirements.engine)
+                && (engine::meets_requirements(e, &unfiltered_bias.requirements)
+                    || (is_listed && self.fault("select_media_preferred_filters")))
                 && (request.privacy == engine::Privacy::RemoteAllowed || e.local)
                 && (e.local
                     || !state
@@ -123,11 +155,12 @@ impl FakeRoute {
                             .is_none_or(|routes| routes.iter().any(|r| r.route_key() == route))
                         && !facts.not_for.contains(&request.consumer)))
                 && (self.fault("select_media_pin")
+                    || (is_listed && self.fault("select_media_preferred_policy"))
                     || pin.is_none_or(|pin| {
                         route == *pin && (!module_pin || !candidate.selected.caller_local)
                     }))
         });
-        let mut engine_request = request.engine_request();
+        let mut engine_request = unfiltered_bias;
         if let Some(limit) = &request.requirements.metric_limit {
             engine_request.requirements.metric = Some(limit.metric.clone());
             measurements::apply_evaluations(
@@ -136,6 +169,38 @@ impl FakeRoute {
                 &state.engine.evaluations,
             );
             candidates.retain(|c| limit.admits(c.accuracy.map(|s| s.get())));
+        }
+        let ladder = if self.fault("select_media_ladder") {
+            None
+        } else {
+            state
+                .ladders
+                .get(&request.consumer)
+                .or_else(|| defaults.and_then(|d| d.ladder.as_ref()))
+        };
+        if self.media_preferred_control {
+            let bias = &request.requirements.engine;
+            if self.fault("select_media_local_bias_last")
+                && candidates.iter().all(|c| c.engine.bias_limit.is_none())
+            {
+                candidates.retain(|_| bias.bias != Some(true));
+            }
+            media::retain_for_bias(
+                bias,
+                &mut candidates,
+                |c| &c.engine,
+                |c| {
+                    let route = key(&c.engine);
+                    let named = pin == Some(&route)
+                        || ladder.is_some_and(|entries| entries.contains(&route));
+                    (list_place(c).is_some() && !self.fault("select_media_local_bias_listed"))
+                        || (named && !self.fault("select_media_local_bias_named"))
+                        || (c.selected.caller_local
+                            && self.fault("select_media_local_bias_unchanged"))
+                        || (!c.selected.caller_local
+                            && self.fault("select_media_local_bias_word_list_wins"))
+                },
+            );
         }
         engine_request.requirements.metric = request.requirements.engine.metric.clone();
         measurements::apply_evaluations(
@@ -159,6 +224,9 @@ impl FakeRoute {
                         && f.model == candidate.engine.model
                 })
                 .and_then(|f| f.cost);
+            if billed_to_nobody(candidate) {
+                candidate.cost = self.fault("select_media_local_unlisted").then_some(0);
+            }
         }
         let highest = candidates
             .iter()
@@ -171,6 +239,10 @@ impl FakeRoute {
         if pin.is_none() && !self.fault("select_media_demand") {
             if let Some(level) = level {
                 candidates.retain(|c| {
+                    if list_place(c).is_some() && !self.fault("select_media_preferred_below_level")
+                    {
+                        return true;
+                    }
                     let grade = state
                         .selection_facts
                         .media
@@ -186,14 +258,6 @@ impl FakeRoute {
                 });
             }
         }
-        let ladder = if self.fault("select_media_ladder") {
-            None
-        } else {
-            state
-                .ladders
-                .get(&request.consumer)
-                .or_else(|| defaults.and_then(|d| d.ladder.as_ref()))
-        };
         candidates.sort_by(|a, b| {
             let facts = |c: &engine::EngineCandidate<measurements::EvalScore, u64>| {
                 state
@@ -210,8 +274,10 @@ impl FakeRoute {
             let cost = |c: &engine::EngineCandidate<measurements::EvalScore, u64>| {
                 (c.cost.is_none(), c.cost)
             };
+            let unlisted = |c| list_place(c).unwrap_or(usize::MAX);
             ladder_pos(a)
                 .cmp(&ladder_pos(b))
+                .then_with(|| unlisted(a).cmp(&unlisted(b)))
                 .then_with(|| {
                     if level.is_some() && !self.fault("select_media_demand") {
                         let unknown = |candidate| {
@@ -261,6 +327,9 @@ impl FakeRoute {
             .media
             .get(&key(&candidate.engine))
             .and_then(|f| f.price.clone());
+        if billed_to_nobody(candidate) && !self.fault("select_media_local_price") {
+            answer.price = None;
+        }
         // A real router computes rates as f64, so an integral rate goes out as
         // `2.0`, not `2`. Emit rates the same way so a check that compares the
         // integer spelling fails here first.

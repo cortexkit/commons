@@ -38,8 +38,8 @@ async fn media_kit_full_featured_case_count() {
         passed += 1;
     }
     assert_eq!(
-        passed, 129,
-        "105 general, eleven gemini_live, nine openai_live and four privacy cases"
+        passed, 130,
+        "106 general, eleven gemini_live, nine openai_live and four privacy cases"
     );
 }
 
@@ -79,8 +79,8 @@ async fn media_kit_fixed_catalog_non_stream_cases() {
         assert_eq!(engines[0].kind.as_str(), "transcribe", "{case}");
         assert!(engines[0].local, "{case}");
     }
-    assert_eq!((passed, not_applicable), (22, 41));
-    assert_eq!(passed + not_applicable, 63);
+    assert_eq!((passed, not_applicable), (22, 42));
+    assert_eq!(passed + not_applicable, 64);
 }
 
 #[tokio::test]
@@ -98,6 +98,7 @@ async fn media_kit_fixed_catalog_inapplicable_reasons() {
         ("chunked_result_checksum", "synthesize"),
         ("usage_feed_oversize_entry_acks", "usage_feed"),
         ("usage_feed_identity_answer", "usage_feed"),
+        ("submit_words_without_word_times", "word_times"),
     ] {
         let subject =
             Fake::new(None, true, true).with_fixed_catalog(Some(32 * 1024 * 1024), Some(3_600_000));
@@ -394,6 +395,7 @@ case_tests! {
     media_kit_core_describe_checker_codes,
     media_kit_core_describe_preferred_matches_declaration,
     media_kit_core_bias_local_without_limit,
+    media_kit_core_submit_words_without_word_times,
     media_kit_core_deadline_counts_queue_time,
     media_kit_core_refusal_class_decides_retry,
     media_kit_core_empty_transcript_is_a_failure,

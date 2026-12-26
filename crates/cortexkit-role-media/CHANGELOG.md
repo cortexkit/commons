@@ -22,6 +22,11 @@
   it declares `select_media_preferred`; until then it may still pass over a local engine without a
   limit for a request with `bias: true`. Older routers refuse a declaration with any member besides
   `engines`.
+- A caller can ask for word times: `words: true` in a transcribe input
+  (`TranscribeInput::with_words`), new group `word_times` (`Group::WordTimes`). An engine without
+  word times answers `words: []` and refuses nothing. **For the media provider:** read the member,
+  then list the group. **For apps:** send it only to a provider that lists the group; an older one
+  refuses the whole job. Nobody has to go first.
 - New rule `media.jobs.resume` in the contract: once a vendor has accepted an attempt as a job of
   its own, a provider may go on with that same attempt after a restart, so that nobody pays twice
   for it. It may, but it doesn't have to. A caller waits for a job's status, and sends a

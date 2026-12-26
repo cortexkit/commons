@@ -170,18 +170,19 @@ impl SelectMediaRequest {
         }
     }
 
-    /// The request for `engine_measurements::apply_evaluations`, once
-    /// [`meets_requirements`] has filtered the candidates. It leaves out `bias`: the
-    /// function matches as `route.select_engine` does and would take the measured result
-    /// from a local engine that has no `bias_limit`.
-    pub fn evaluation_request(&self) -> engine::SelectEngineRequest {
+    /// The same request without `bias`, for `select_engine::meets_requirements` and
+    /// `engine_measurements::apply_evaluations`. In `route.select` that requirement
+    /// depends on which engines are left, so [`retain_for_bias`] applies it at the end. With
+    /// [`Self::engine_request`] both functions would drop every local engine without
+    /// `bias_limit` before that.
+    pub fn request_without_bias(&self) -> engine::SelectEngineRequest {
         let mut request = self.engine_request();
         request.requirements.bias = None;
         request
     }
 
     /// Reuse the legacy engine matching and location checks, not its ranking.
-    /// Its `bias` is still a requirement for every engine; see [`meets_requirements`].
+    /// Its `bias` is still a requirement for every engine, as for `route.select_engine`.
     pub fn engine_request(&self) -> engine::SelectEngineRequest {
         let mut request = engine::SelectEngineRequest::new(
             &self.consumer,
@@ -446,20 +447,28 @@ impl SelectMediaAnswer {
     }
 }
 
-/// Match requirements for `route.select` in a router that declares
-/// `select_media_preferred`. As §13 does, except that `bias: true` is only a wish for an
-/// engine on this computer, which takes bias and drops what it can't use.
-/// `route.select_engine` keeps [`engine::meets_requirements`].
-pub fn meets_requirements(
-    engine: &engine::Engine,
+/// Apply `bias: true` for a router that declares `select_media_preferred`. Call it after
+/// every other filter and before the demand level and the ranking. An engine without
+/// `bias_limit` goes, except one on this computer that `named` accepts, or every one on
+/// this computer when no engine with `bias_limit` is left.
+///
+/// `named` says whether the person or the provider chose this engine: its provider lists it
+/// as preferred and its route isn't in a pause, or the pin or the person's ladder names it.
+/// Without `bias: true` nothing changes.
+pub fn retain_for_bias<T>(
     requirements: &engine::EngineRequirements,
-) -> bool {
-    if engine.local && requirements.bias == Some(true) {
-        let mut without_bias = requirements.clone();
-        without_bias.bias = None;
-        return engine::meets_requirements(engine, &without_bias);
+    candidates: &mut Vec<T>,
+    engine: impl Fn(&T) -> &engine::Engine,
+    named: impl Fn(&T) -> bool,
+) {
+    if requirements.bias != Some(true) {
+        return;
     }
-    engine::meets_requirements(engine, requirements)
+    let takes_terms = |candidate: &T| engine(candidate).bias_limit.is_some();
+    let one_is_left = candidates.iter().any(takes_terms);
+    candidates.retain(|candidate| {
+        takes_terms(candidate) || engine(candidate).local && (!one_is_left || named(candidate))
+    });
 }
 
 /// Check the reused engine location/privacy rules and provider/model restrictions.
@@ -468,9 +477,10 @@ pub fn check_answer(
     request: &SelectMediaRequest,
     answer: &SelectMediaAnswer,
 ) -> Result<(), Refusal> {
-    // §13's check matches only a caller-local engine, and `bias` is a wish for that one.
+    // §13's check matches only a caller-local engine. Whether that one may take a request
+    // with bias depends on engines that the answer doesn't show.
     engine::check_answer(
-        &request.evaluation_request(),
+        &request.request_without_bias(),
         &engine::SelectEngineAnswer::new(
             &answer.decision_id,
             answer.expires_at_ms,

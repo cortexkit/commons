@@ -27,15 +27,16 @@
   `parse_engine_declarations` reads the list as `EngineDeclarations::preferred` and leaves out what
   isn't usable; `ignored_preferred` says what and why. A mistake in the list never costs the
   provider its engines.
-- With the group, `bias: true` is only a wish for an engine on this computer
-  (`select_media::meets_requirements`). `route.select_engine` matches as before.
-- **For routers:** after the filters, put the entries of `preferred` first, unless a pin or a ladder
-  decides or the engine's route is in a pause. Filter with `select_media::meets_requirements`, and
-  give `apply_evaluations` the new `SelectMediaRequest::evaluation_request`; with
-  `engine_request` a local engine without `bias_limit` would lose its measured result. Send no
-  `price` for a module's local engine, and rank an unlisted one with an unknown cost. Show
-  `ignored_preferred` on health; where `IgnoredReason::is_expected` is true it is a note and no
-  fault. Then declare the group.
+- With the group, an engine on this computer without `bias_limit` may take a request with
+  `bias: true` in three cases: it is listed as preferred, a pin or the person's ladder names it, or
+  no engine with `bias_limit` is left. In every other case the engine that takes the word list still
+  wins, also when it costs money. `route.select_engine` matches as before.
+- **For routers:** filter with `select_engine::meets_requirements` and the new
+  `SelectMediaRequest::request_without_bias`, then with every other filter, and last with
+  `select_media::retain_for_bias`. Then put the entries of `preferred` first, unless a pin or a
+  ladder decides or the engine's route is in a pause. Send no `price` for a module's local engine,
+  and rank an unlisted one with an unknown cost. Show `ignored_preferred` on health; where
+  `IgnoredReason::is_expected` is true it is a note and no fault. Then declare the group.
 - **For media providers:** send `preferred` beside `engines` as soon as you like; `cortexkit-role-media`
   0.3.4 has the type and the check. **Nobody has to go first:** a router without the group ignores
   the list and ranks as before. Only routers before 0.7.9 refuse a slot with any member besides
