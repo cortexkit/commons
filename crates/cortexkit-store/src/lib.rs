@@ -976,8 +976,8 @@ mod sqlite_backend {
         /// readers can initialize concurrently. An error from `init` fails the
         /// reader open and is returned by [`Self::with_read`].
         ///
-        /// In-memory stores (`:memory:` and `file::memory:`) have no read pool:
-        /// they share the writer for reads, so this returns `Ok(())` without
+        /// Stores whose reads share the writer (private in-memory databases, see
+        /// [`Self::with_read`]) have no read pool, so this returns `Ok(())` without
         /// storing or running `init`.
         pub fn set_reader_init(
             &self,
@@ -1004,8 +1004,9 @@ mod sqlite_backend {
         /// started after a commit returns sees that commit. Long reads keep old WAL
         /// frames alive and hold back checkpoints, so keep read closures short.
         ///
-        /// For `:memory:` and `file::memory:` descriptors (including URI query
-        /// parameters), a separate connection cannot see the same private database.
+        /// For a private in-memory database (`:memory:`, an empty path, or a memory
+        /// `file:` URI without `cache=shared`) and for every `file::memory:`
+        /// descriptor, a separate connection cannot see the same private database.
         /// These reads instead hold the existing writer mutex, still using a
         /// read-only transaction. They cannot run beside a writer on that store.
         pub fn with_read<T>(
@@ -1526,12 +1527,13 @@ mod sqlite_backend {
             }
         }
 
+        // Another connection can't see a private memory database. A named one with
+        // a shared cache can be reached by its name, so its readers stay pooled.
+        let shared_cache = uri_parameter(&path, b"cache").as_deref() == Some(b"shared");
+        let reads_use_writer =
+            (is_memory(&path) && !shared_cache) || path.starts_with("file::memory:?");
         Ok(SqliteStore {
-            readers: if path.is_empty()
-                || path == ":memory:"
-                || path == "file::memory:"
-                || path.starts_with("file::memory:?")
-            {
+            readers: if reads_use_writer {
                 None
             } else {
                 Some(ReadPool::new(path, options))
