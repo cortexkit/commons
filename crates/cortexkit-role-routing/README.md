@@ -127,7 +127,8 @@ What the crate holds:
   (`select_hold_control`, `select_harness`, `select_prefer`,
   `select_exclude_providers`, `select_task_ref`, `service_tier`,
   `account_continue`, `select_panel`, `budget_quote`, `explain`,
-  `account_status`, `head_choices`, `select_pin_slot`, `select_available_routes`,
+  `account_status`, `account_for_card`, `account_release`, `head_choices`,
+  `select_pin_slot`, `select_available_routes`,
   `select_prefer_prompt_cache`, `select_settings`, `resolved_limits`, `observe_backoff`,
   `observe_credential_refused`, `select_workload`, `select_harness_capabilities`,
    `report_outcomes`, `select_engine`, `engine_reports`, `engine_evals`);
@@ -177,7 +178,8 @@ their group.
 | `budget` / `route.budget_quote` | `quote`, `check_budget_quote`; retained capacities, saturating ceilings and deterministic limiting ties |
 | `explain` / `route.explain` | `check_explain`; decision, route, runner and serving-provider consistency |
 | `account_status` / `route.account_status` | `check_account_status`; echoed account identity and reset applicability |
-| `head_choices` / `route.head_choices` | `check_head_choices`; runner echo, sorted unique choices and valid default variants; optional `pin_only` and closed `billing::Billing` metadata |
+| `account_release` / `route.account_release` | `parse_account_release_request`, `check_account_release`; admission echo, and a lease that ended only where an admission was released |
+| `head_choices` / `route.head_choices` | `check_head_choices`; runner echo, sorted unique choices and valid default variants; withheld key groups only beside `keys_withheld`; optional `pin_only` and closed `billing::Billing` metadata |
 | `consumer_models` / `route.consumer_models` | `check_consumer_models`; consumer echo, sorted unique pairs, finite `f64` scores and closed billing; select's consumer admission |
 | `select` additions | `check_answer` now checks `available_routes`, slot-pin outcomes and `project_settings` presence; `SelectSettings::check_project_stamp` rejects mismatched trusted project stamps; serving parsers gate harness-capability requirements and panel seats propagate them |
 | `report` additions | `parse_report_request_serving`, `Outcome::effect`; four group-gated outcomes with no availability penalty and the prior route preference (affinity) kept; optional `usage.run_id` with `report_usage_run_id` |
