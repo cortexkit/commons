@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- A request's field of an unknown type is refused at `fields.<id>.type` even if
+  its instructions are malformed.
+
 ## 0.3.2
 
 - Accept `subc-protocol` 0.40 alongside the previously supported versions.

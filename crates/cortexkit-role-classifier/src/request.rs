@@ -28,7 +28,8 @@ use crate::{
     describe::{Limits, ModelEntry, RoleDescribe},
     errors::Refusal,
     question::{
-        bounded, check_question, DecodedImage, Image, ImageReference, Question, ResolveFailure,
+        bounded, check_question, unknown_type, DecodedImage, Image, ImageReference, Question,
+        QuestionType, ResolveFailure,
     },
 };
 
@@ -186,24 +187,28 @@ pub fn parse_request(text: &str) -> Result<ClassifyRequest, Refusal> {
                 "a question is an object",
             ));
         };
-        if !question.get("type").is_some_and(Value::is_string) {
+        let Some(kind) = question.get("type").and_then(Value::as_str) else {
             return Err(malformed(
                 format!("questions.{id}.type"),
                 "type is a string",
             ));
-        }
+        };
+        // What the other members must be depends on the type, so beside an
+        // unknown type a malformed one is refused for the type. When every
+        // member decodes, `check_question` refuses the unknown type.
+        let malformed_member = |member: &str, what: &str| match QuestionType::parse(kind) {
+            QuestionType::Other(name) => unknown_type(id, &name),
+            _ => malformed(format!("questions.{id}.{member}"), what),
+        };
         if !question.contains_key("instructions") {
-            return Err(malformed(
-                format!("questions.{id}.instructions"),
-                "instructions is required",
-            ));
+            return Err(malformed_member("instructions", "instructions is required"));
         }
         if !matches!(
             question.get("criteria"),
             None | Some(Value::Null) | Some(Value::Array(_)) | Some(Value::Object(_))
         ) {
-            return Err(malformed(
-                format!("questions.{id}.criteria"),
+            return Err(malformed_member(
+                "criteria",
                 "criteria is an array or an object",
             ));
         }
@@ -661,6 +666,32 @@ mod tests {
         )
         .unwrap_err();
         assert_eq!(refusal.field(), Some("questions.q.criteria"));
+    }
+
+    #[test]
+    fn an_unknown_question_type_is_named_before_its_other_members() {
+        for question in [
+            r#"{"type":"rank"}"#,
+            r#"{"type":"rank","instructions":"i","criteria":"yes"}"#,
+        ] {
+            let refusal = parse_request(&format!(
+                r#"{{"batch_id":"b","model":"m","questions":{{"q":{question}}},"items":[{{"state":"s"}}]}}"#
+            ))
+            .unwrap_err();
+            assert_eq!(refusal.code, INVALID_PARAMS, "{question}");
+            assert_eq!(refusal.field(), Some("questions.q.type"), "{question}");
+        }
+    }
+
+    #[test]
+    fn an_image_sent_as_an_array_is_refused() {
+        for image in [r#"["image/png","AAAA"]"#, r#"["shot:1"]"#] {
+            let refusal = parse_request(&format!(
+                r#"{{"batch_id":"b","model":"m","questions":{{"q":{{"type":"noul","instructions":"i"}}}},"items":[{{"state":"s","images":[{image}]}}]}}"#
+            ))
+            .unwrap_err();
+            assert_eq!(refusal.field(), Some("items[0].images[0]"), "{image}");
+        }
     }
 
     #[test]

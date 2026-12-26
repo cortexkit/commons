@@ -327,14 +327,7 @@ pub fn check_field(
         ));
     }
     if !field.kind.is_known() {
-        return Err(Refusal::invalid_params(
-            at("type"),
-            format!(
-                "unknown field type {}; expected one of {}",
-                field.kind,
-                types::ALL.join(", ")
-            ),
-        ));
+        return Err(unknown_type(id, &field.kind));
     }
     if !served_types.contains(&field.kind) {
         return Err(Refusal::invalid_params(
@@ -421,6 +414,17 @@ pub fn check_field(
         ));
     }
     Ok(())
+}
+
+/// The refusal of a request's field whose type the role doesn't name.
+pub(crate) fn unknown_type(id: &str, kind: &FieldType) -> Refusal {
+    Refusal::invalid_params(
+        format!("fields.{id}.type"),
+        format!(
+            "unknown field type {kind}; expected one of {}",
+            types::ALL.join(", ")
+        ),
+    )
 }
 
 /// Check that the bounds use the same type, then check the options that

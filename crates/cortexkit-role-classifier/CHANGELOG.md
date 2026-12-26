@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- A `choice` question whose option description is a number or a boolean is
+  refused `invalid_params` at `questions.<id>.criteria`, as the contract says.
+- A request's question of an unknown type is refused at `questions.<id>.type`
+  even if its instructions are missing or its criteria are malformed.
+
 ## 0.6.10
 
 - Use `cortexkit-role-routing` 0.10 (internal only; no API change).

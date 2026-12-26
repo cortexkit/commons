@@ -28,7 +28,7 @@ pub use cortexkit_model_batch::admission::{
 use crate::{
     describe::{Limits, ModelEntry, RoleDescribe},
     errors::Refusal,
-    field::{check_field, Field},
+    field::{check_field, unknown_type, Field, FieldType},
     image::{DecodedImage, Image, ImageReference, ResolveFailure},
 };
 
@@ -291,10 +291,16 @@ pub fn parse_request(text: &str) -> Result<ExtractRequest, Refusal> {
         let Value::Object(field) = field else {
             return Err(malformed(format!("fields.{id}"), "a field is an object"));
         };
-        if !field.get("type").is_some_and(Value::is_string) {
+        let Some(kind) = field.get("type").and_then(Value::as_str) else {
             return Err(malformed(format!("fields.{id}.type"), "type is a string"));
-        }
+        };
         if !matches!(field.get("instructions"), None | Some(Value::String(_))) {
+            // The type is checked before the rest of the field. When the field
+            // decodes, `check_field` refuses an unknown type.
+            let kind = FieldType::parse(kind);
+            if !kind.is_known() {
+                return Err(unknown_type(id, &kind));
+            }
             return Err(malformed(
                 format!("fields.{id}.instructions"),
                 "instructions is a string",
@@ -604,7 +610,7 @@ mod tests {
     use super::*;
     use crate::{
         errors::{INVALID_PARAMS, MODEL_NOT_EXTRACTOR, MODEL_UNKNOWN},
-        field::{types, FieldType},
+        field::types,
         image::InlineImage,
     };
 
@@ -820,6 +826,27 @@ mod tests {
         )
         .unwrap();
         assert_eq!(parsed.fields.keys().collect::<Vec<_>>(), ["z", "a"]);
+    }
+
+    #[test]
+    fn an_unknown_field_type_is_named_before_malformed_instructions() {
+        let refusal = parse_request(
+            r#"{"batch_id":"b","model":"m","fields":{"f":{"type":"rank","instructions":5}},"items":[]}"#,
+        )
+        .unwrap_err();
+        assert_eq!(refusal.code, INVALID_PARAMS);
+        assert_eq!(refusal.field(), Some("fields.f.type"));
+    }
+
+    #[test]
+    fn an_image_sent_as_an_array_is_refused() {
+        for image in [r#"["image/png","AAAA"]"#, r#"["shot:1"]"#] {
+            let refusal = parse_request(&format!(
+                r#"{{"batch_id":"b","model":"m","fields":{{"f":{{"type":"text"}}}},"items":[{{"state":"s","images":[{image}]}}]}}"#
+            ))
+            .unwrap_err();
+            assert_eq!(refusal.field(), Some("items[0].images[0]"), "{image}");
+        }
     }
 
     #[test]
