@@ -15,9 +15,11 @@ pub struct InMemoryRegisterWatch {
 
 impl InMemoryRegisterWatch {
     /// Simulates losing the transport before a pending snapshot can arrive.
+    /// Updates that are already waiting are lost with it.
     pub fn disconnect(&mut self) {
         self.snapshot = None;
-        self.updates.close();
+        // A closed receiver would still hand out what it holds.
+        self.updates = mpsc::unbounded_channel().1;
         self.has_snapshot = false;
     }
 }
@@ -117,6 +119,25 @@ impl RegisterWatch for InMemoryRegisterWatch {
 mod tests {
     use super::*;
     use crate::InMemoryConfig;
+
+    #[tokio::test]
+    async fn a_disconnected_watch_delivers_nothing_more() {
+        let bus = InMemoryBus::new(InMemoryConfig::default());
+        for read_snapshot_first in [false, true] {
+            let mut watch = bus.watch("module.").await.unwrap();
+            if read_snapshot_first {
+                watch.next().await.unwrap();
+            }
+            bus.put("module.a", Vec::new()).await.unwrap();
+            watch.disconnect();
+            let next = watch.next().await;
+            assert!(
+                matches!(next, Err(BusError::Unavailable { .. })),
+                "{next:?}"
+            );
+            assert!(!watch.has_snapshot());
+        }
+    }
 
     fn watcher_count(bus: &InMemoryBus) -> usize {
         bus.inner.lock().unwrap().watchers.len()

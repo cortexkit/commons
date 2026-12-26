@@ -7,6 +7,9 @@
   `module.` to watch everything below it.
 - Dropped register watches no longer stay in memory until one of their keys is
   written.
+- After `InMemoryRegisterWatch::disconnect`, `next` always reports the lost
+  connection. Before, it first delivered the updates that were already waiting,
+  even without a snapshot.
 - `InMemoryConformance` fails the watch property after ten seconds if a watch
   loses an update. Before, the run hung. The Tokio runtime that you run it on
   needs its timer (`enable_time` or `enable_all`).
