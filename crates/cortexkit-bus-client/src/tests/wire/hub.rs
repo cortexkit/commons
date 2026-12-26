@@ -281,6 +281,50 @@ async fn hub_bucket_rig_with_denies(denies: &[&str]) -> Option<HubBucketRig> {
     })
 }
 
+/// The server may send the snapshot before it answers the request for the consumer, and that
+/// answer then says that nothing is pending any more.
+#[tokio::test]
+async fn a_bucket_watch_reads_an_entry_that_was_sent_before_its_consumer_was_confirmed() {
+    let server = Server::start().await;
+    let manager = CredentialManager::start(FakeSubc::new(&server.url))
+        .await
+        .unwrap();
+    let module = BusClient::connect_manager(manager, BusClientOptions::new("occipital").unwrap())
+        .await
+        .unwrap();
+    let (_, hub) = connect_hub(Arc::new(HubIssuer {
+        url: server.url.clone(),
+        ..Default::default()
+    }))
+    .await;
+    for mut watch in [
+        module
+            .bucket("aft", "views")
+            .unwrap()
+            .watch()
+            .await
+            .unwrap(),
+        hub.watch_bucket("hub-fixture").await.unwrap(),
+    ] {
+        let mut items = Vec::new();
+        for _ in 0..2 {
+            let item = tokio::time::timeout(TIMEOUT, watch.next()).await.unwrap();
+            items.push(item.unwrap());
+        }
+        assert_eq!(
+            items,
+            [
+                crate::BucketItem::Put {
+                    key: "only".into(),
+                    revision: 1,
+                    value: "value".into(),
+                },
+                crate::BucketItem::CaughtUp,
+            ]
+        );
+    }
+}
+
 /// A delivery can get lost while a computer's own bus reconnects to the hub, and
 /// its consumer lives on. Nobody writes to the bucket again here, so only the
 /// consumer's heartbeat can tell the watch.

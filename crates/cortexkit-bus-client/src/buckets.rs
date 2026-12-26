@@ -567,7 +567,9 @@ async fn open_bucket_subscription(
     };
     let info = consumer.cached_info();
     Ok(Some(BoundWatch {
-        empty: info.num_pending == 0,
+        // The server can start delivering before it answers. An entry it has
+        // already sent is no longer pending there, but nobody has read it here.
+        empty: info.num_pending == 0 && info.delivered.consumer_sequence == 0,
         created_at,
         reset,
         subscription: WatchSubscription {
