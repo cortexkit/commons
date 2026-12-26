@@ -125,12 +125,26 @@ request's. While its hold or its card is open, or once a call was matched to the
 hold, the owner goes by the `request_id` alone. It answers with that hold, or with
 the card's state and after an approval with the hold that the card approved, and
 changes nothing, whatever sign-in, estimate, maximum or `est_covers` the repeat
-names. So a spender that lost the answer in a restart gets its hold back, also when
-it no longer knows the terms. Only media spend is bound to its facts, which a
-person may have approved: the owner refuses a repeat whose `media`,
-`est_cost_nanos` or `max_cost_nanos` differs as `malformed`, naming the member.
-In every other case a repeat is a new proposal with the terms it names, and
-nothing of the earlier request binds it.
+names, also when the first request had no estimate ("No estimate"). So a
+spender that lost the answer in a restart gets its hold back, also when it no longer
+knows the terms. Only media spend is bound to its facts, which a person may have
+approved: the owner refuses a repeat whose `media`, `est_cost_nanos` or
+`max_cost_nanos` differs as `malformed`, naming the member; `credential_id` isn't
+one of these facts. In every other case a repeat is a new proposal with the terms
+it names, and nothing of the earlier request binds it.
+
+**[pinned]** For media spend the sign-in may come later (added in 0.1.15): a
+provider often learns only after its first question which sign-in will pay, and a
+limit on that sign-in has to hold all the same. The owner checks a repeat with
+`kind: "media"` that names a `credential_id` which the hold isn't bound to yet, or
+another one, against the limits of that sign-in with the whole amount that the hold
+reserves. With room it binds the hold to that sign-in, or places it now if the
+earlier `allow` had none. Without room it answers `refuse` with that limit, never
+with a card, and the hold stays as it was until it is released. A repeat without
+`credential_id`, or with the one that the hold is bound to, changes nothing. For
+every other kind a `credential_id` on a repeat changes nothing either: there a
+spender names the sign-in of a step when it extends the hold, or releases the hold
+and asks again when another sign-in will pay for all of it.
 
 **[pinned]** Asking with zero (added in 0.1.14): a spender that never knew the
 terms, for example a runner whose hold routing placed, asks with the same
@@ -202,7 +216,8 @@ expires with the card.
 Where the owner would answer `pending`, it answers `refuse` with the same
 `limit` instead and places no hold. Every other answer is unchanged: `allow`
 and its hold, `refuse`, `budget.release`, and priced spend matching the hold
-by `request_id`. A repeat with the same `request_id` is checked fresh, as
+by `request_id`. If a card for that `request_id` is already open, it stays open
+and unchanged. A repeat with the same `request_id` is checked fresh, as
 after any `refuse`. Without `card`, the owner's at-limit setting decides, as
 before.
 
@@ -236,9 +251,10 @@ never zero, and a spender that knows a price always sends it.
   If it expires with no usage report, the owner records spend of unknown
   amount and adds nothing to any total.
 - **[pinned]** Such a request carries no `max_cost_nanos` or `media`; the owner
-  refuses each as `malformed`, naming it. Asking again with the same
-  `request_id` stays without an estimate; adding one is refused `malformed`
-  with `detail.field` `est_cost_nanos`.
+  refuses each as `malformed`, naming it. While the hold is open, a repeat with
+  the same `request_id` that names an estimate gets the hold as it is, still
+  without one; an estimate comes with the steps that extend it. (Until 0.1.14
+  such a repeat was refused `malformed`.)
 - **[pinned]** With `hold_id` it extends that hold, for example by a run's step
   that can't be priced. The owner checks the limits as above and reserves
   nothing for the step. The hold keeps what it already reserves and stays open

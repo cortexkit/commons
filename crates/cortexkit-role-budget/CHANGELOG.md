@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.15
+
+- Contract only, and it corrects 0.1.14: for media spend, a repeat of `budget.verdict` that names a
+  `credential_id` which the hold isn't bound to is checked against that sign-in's limits with the
+  hold's whole amount. 0.1.14 let it pass unchecked, so a limit on one sign-in didn't hold when the
+  provider learned only after its first question which one pays. **For owners:** build on this version, not on
+  0.1.14.
+- A repeat that adds an estimate to a hold placed without one gets the hold as it is, no longer
+  `malformed`. A request with `card: "never"` leaves an open card for the same `request_id` alone.
+
 ## 0.1.14
 
 - While the hold or the card of a `request_id` is open, or once a call was matched to the hold, a

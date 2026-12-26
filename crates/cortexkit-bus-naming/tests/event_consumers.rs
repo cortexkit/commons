@@ -96,6 +96,7 @@ fn reviewed_readers_and_basal_share_the_bootstrap_pull_configuration() {
             [
                 format!("ck.{account}.event.thalamus-harness.turn_started.v1"),
                 format!("ck.{account}.event.thalamus-harness.turn_ended.v1"),
+                format!("ck.{account}.event.cingulate.card_settled.v1.cerebellum"),
             ]
         );
     }
