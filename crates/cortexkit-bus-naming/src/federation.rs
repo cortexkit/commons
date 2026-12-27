@@ -372,6 +372,65 @@ pub fn hub_rooms_repair_consumer_name(box_id: &BoxId) -> String {
     format!("{}_repair", hub_rooms_consumer_name(box_id))
 }
 
+/// Name a computer's consumer of repository events on `HUB_PLEXUS_EVENTS`.
+pub fn hub_plexus_events_consumer_name(box_id: &BoxId) -> String {
+    format!("plexus-github-{box_id}")
+}
+
+/// The fixed names that this computer uses on a shared hub stream. Each one
+/// carries the computer's own ID.
+fn hub_consumer_names(box_id: &BoxId, stream: &str) -> Vec<String> {
+    match stream {
+        HUB_ROOMS_STREAM => vec![
+            hub_rooms_consumer_name(box_id),
+            hub_rooms_repair_consumer_name(box_id),
+        ],
+        HUB_PLEXUS_EVENTS_STREAM => vec![hub_plexus_events_consumer_name(box_id)],
+        _ => Vec::new(),
+    }
+}
+
+/// Let a computer make and look at readers of a shared hub stream, but never
+/// under another computer's name: the same request that makes a reader changes
+/// one that exists, for example so that it ends or pauses.
+///
+/// The bare subject makes a reader whose name the hub picks. Nobody else can
+/// learn that name. A named one is made on a subject with its name and, if it
+/// has one, its filter behind that.
+fn hub_consumer_grants(box_id: &BoxId, stream: &str) -> Vec<String> {
+    let mut subjects = vec![
+        format!("{HUB_API_PREFIX}.CONSUMER.CREATE.{stream}"),
+        format!("{HUB_API_PREFIX}.CONSUMER.INFO.{stream}.>"),
+    ];
+    subjects.extend(
+        hub_consumer_names(box_id, stream)
+            .into_iter()
+            .flat_map(|name| {
+                let subject = format!("{HUB_API_PREFIX}.CONSUMER.CREATE.{stream}.{name}");
+                [format!("{subject}.>"), subject]
+            }),
+    );
+    subjects
+}
+
+/// Let a computer confirm messages of its own readers on a shared hub stream.
+/// Whoever confirms in another reader's name makes it miss them. On a stream
+/// without fixed names, a reader's name is known only to the one who made it.
+///
+/// This is NATS' first form of these subjects, which every other grant here
+/// uses, too. Its second one (`js_ack_fc_v2`, off by default) begins with the domain and
+/// the account. Don't add it with `*` in their place: such a grant would also
+/// cover a confirmation of the first form for any reader.
+fn hub_ack_grants(box_id: &BoxId, stream: &str) -> Vec<String> {
+    match hub_consumer_names(box_id, stream) {
+        names if names.is_empty() => vec![format!("$JS.ACK.{stream}.>")],
+        names => names
+            .iter()
+            .map(|name| format!("$JS.ACK.{stream}.{name}.>"))
+            .collect(),
+    }
+}
+
 fn hub_rooms_consumer_delete_grants(box_id: &BoxId) -> [String; 2] {
     [
         hub_rooms_consumer_name(box_id),
@@ -776,8 +835,16 @@ pub fn leaf_user_grant(box_id: &BoxId, hub_name: &HubName) -> LeafUserGrant {
         .iter()
         .map(|family| format!("ck.*.{family}.>"))
         .collect();
-    publish.extend(["$JS.FC.>", "$JS.ACK.>", "_INBOX.>"].map(str::to_owned));
+    publish.extend(["$JS.FC.>", "_INBOX.>"].map(str::to_owned));
     let inbox = hub_inbox_stream_name(box_id, hub_name);
+    publish.push(format!("$JS.ACK.{inbox}.>"));
+    for stream in [
+        HUB_MEMORY_STREAM,
+        HUB_ROOMS_STREAM,
+        HUB_PLEXUS_EVENTS_STREAM,
+    ] {
+        publish.extend(hub_ack_grants(box_id, stream));
+    }
     // Sources create an unnamed consumer on the bare subject, not its `.>` form.
     for suffix in [
         format!("CONSUMER.CREATE.{inbox}"),
@@ -844,18 +911,16 @@ pub fn leaf_user_grant(box_id: &BoxId, hub_name: &HubName) -> LeafUserGrant {
         ) {
             publish.push(format!("{HUB_API_PREFIX}.STREAM.MSG.GET.{stream}"));
         }
-        // A stream-wide delete grant cannot distinguish who owns a consumer.
-        // Unnamed consumers expire after they stop being read. The two fixed
-        // room consumer names are the only exceptions on shared streams.
         for suffix in [
             format!("DIRECT.GET.{stream}"),
             format!("DIRECT.GET.{stream}.>"),
-            format!("CONSUMER.CREATE.{stream}"),
-            format!("CONSUMER.CREATE.{stream}.>"),
-            format!("CONSUMER.INFO.{stream}.>"),
         ] {
             publish.push(format!("{HUB_API_PREFIX}.{suffix}"));
         }
+        publish.extend(hub_consumer_grants(box_id, stream));
+        // A stream-wide delete grant cannot distinguish who owns a consumer.
+        // Unnamed consumers expire after they stop being read. The two fixed
+        // room consumer names are the only exceptions on shared streams.
         if stream == HUB_ROOMS_STREAM {
             publish.extend(hub_rooms_consumer_delete_grants(box_id));
         }
@@ -898,20 +963,22 @@ pub fn hub_module_grant(box_id: &BoxId, module_id: &str) -> Option<HubUserGrant>
     let (streams, extra_publish): (&[&str], _) = match module_id {
         HUB_MEMORY_MODULE => (
             &[HUB_MEMORY_STREAM],
-            vec![
+            [
                 HUB_MEMORY_SUBJECT.to_owned(),
-                format!("$JS.ACK.{HUB_MEMORY_STREAM}.>"),
                 format!("$JS.FC.{HUB_MEMORY_STREAM}.*.*"),
-            ],
+            ]
+            .into_iter()
+            .chain(hub_ack_grants(box_id, HUB_MEMORY_STREAM))
+            .collect(),
         ),
         HUB_ROOMS_MODULE => (
             &[HUB_ROOMS_STREAM],
             [
                 HUB_ROOMS_SUBJECT.to_owned(),
-                format!("$JS.ACK.{HUB_ROOMS_STREAM}.>"),
                 format!("$JS.FC.{HUB_ROOMS_STREAM}.*.*"),
             ]
             .into_iter()
+            .chain(hub_ack_grants(box_id, HUB_ROOMS_STREAM))
             .chain(hub_rooms_consumer_delete_grants(box_id))
             .collect(),
         ),
@@ -968,17 +1035,19 @@ pub fn hub_module_grant(box_id: &BoxId, module_id: &str) -> Option<HubUserGrant>
                 HUB_PLEXUS_EVENTS_STREAM,
                 PLEXUS_WATCHES_STREAM,
             ],
-            vec![
+            [
                 format!("$JS.FC.{VAULT_MANIFEST_ACTIVE_STREAM}.*.*"),
                 HUB_PLEXUS_EVENTS_SUBJECT.to_owned(),
-                format!("$JS.ACK.{HUB_PLEXUS_EVENTS_STREAM}.>"),
                 format!("$JS.FC.{HUB_PLEXUS_EVENTS_STREAM}.*.*"),
                 // Put, delete and compare-and-set update all publish to the
                 // key subject; the expected-revision header makes an update
                 // conditional. Every computer shares every watch record.
                 format!("{HUB_API_PREFIX}.$KV.{PLEXUS_WATCHES_BUCKET}.>"),
                 format!("$JS.FC.{PLEXUS_WATCHES_STREAM}.*.*"),
-            ],
+            ]
+            .into_iter()
+            .chain(hub_ack_grants(box_id, HUB_PLEXUS_EVENTS_STREAM))
+            .collect(),
         ),
         HUB_SPEND_MODULE => (
             &[SPEND_TOTALS_STREAM],
@@ -1024,11 +1093,7 @@ pub fn hub_module_grant(box_id: &BoxId, module_id: &str) -> Option<HubUserGrant>
             // A stream-wide delete grant cannot distinguish who owns a consumer.
             // Unnamed consumers expire after they stop being read. Only the room
             // reader gets exact delete grants for its two fixed consumer names.
-            publish.extend([
-                format!("{HUB_API_PREFIX}.CONSUMER.CREATE.{stream}"),
-                format!("{HUB_API_PREFIX}.CONSUMER.CREATE.{stream}.>"),
-                format!("{HUB_API_PREFIX}.CONSUMER.INFO.{stream}.>"),
-            ]);
+            publish.extend(hub_consumer_grants(box_id, stream));
         }
     }
     publish.extend(extra_publish);
@@ -1142,7 +1207,6 @@ mod tests {
             "$JS.hub.API.DIRECT.GET.KV_vault-manifest-active",
             "$JS.hub.API.DIRECT.GET.KV_vault-manifest-active.>",
             "$JS.hub.API.CONSUMER.CREATE.KV_vault-manifest-active",
-            "$JS.hub.API.CONSUMER.CREATE.KV_vault-manifest-active.>",
             "$JS.hub.API.CONSUMER.INFO.KV_vault-manifest-active.>",
             "$JS.FC.KV_vault-manifest-active.*.*",
         ];
@@ -1240,9 +1304,10 @@ mod tests {
                     carrier || outbox,
                 );
                 check(&format!("$JS.hub.API.CONSUMER.CREATE.{stream}"), carrier);
+                // The hub picks the names of readers here.
                 check(
                     &format!("$JS.hub.API.CONSUMER.CREATE.{stream}.watch.$KV.{bucket}.{key}"),
-                    carrier,
+                    false,
                 );
                 check(&format!("$JS.FC.{stream}.watch.reply"), carrier);
                 for api in ["STREAM.MSG.GET", "STREAM.MSG.DELETE", "STREAM.PURGE"] {
@@ -1326,7 +1391,6 @@ mod tests {
             "$JS.hub.API.DIRECT.GET.KV_vault-shared-logins".to_owned(),
             format!("$JS.hub.API.DIRECT.GET.KV_vault-shared-logins.{key}"),
             "$JS.hub.API.CONSUMER.CREATE.KV_vault-shared-logins".to_owned(),
-            format!("$JS.hub.API.CONSUMER.CREATE.KV_vault-shared-logins.watch.{key}"),
         ];
         for module in HUB_MODULES {
             let grant = hub_module_grant(&box_id, module).unwrap();
@@ -1393,7 +1457,6 @@ mod tests {
             format!("$JS.hub.API.DIRECT.GET.{stream}"),
             format!("$JS.hub.API.DIRECT.GET.{stream}.{key}"),
             format!("$JS.hub.API.CONSUMER.CREATE.{stream}"),
-            format!("$JS.hub.API.CONSUMER.CREATE.{stream}.watch.{key}"),
             format!("$JS.hub.API.CONSUMER.INFO.{stream}.watch"),
             format!("$JS.FC.{stream}.watch.reply"),
         ];
@@ -1417,6 +1480,10 @@ mod tests {
             );
             assert!(
                 !may_publish("$JS.hub.API.STREAM.MSG.GET.KV_vault-synced-items"),
+                "{module}"
+            );
+            assert!(
+                !may_publish(&format!("$JS.hub.API.CONSUMER.CREATE.{stream}.watch.{key}")),
                 "{module}"
             );
             assert!(!may_publish("$KV.vault-synced-items.>"), "{module}");

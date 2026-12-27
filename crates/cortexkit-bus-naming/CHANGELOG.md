@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.5.37
+
+- A linked computer, and a module on the hub's own computer, can no longer make, change or confirm for a
+  reader under another computer's name on a shared hub stream. What stays: readers whose name
+  the hub picks (`CONSUMER.CREATE.<stream>`), and the fixed names with the computer's own ID on `HUB_ROOMS` and
+  `HUB_PLEXUS_EVENTS`. `$JS.ACK.>` is gone from a leaf's rights.
+- **For hubs:** NATS also takes a reader's name from the body of a request on the bare subject. Only
+  ck-nats-engine from 0.1.11 on refuses that there, so the right alone isn't enough.
+- Add `hub_plexus_events_consumer_name`.
+
 ## 0.5.36
 
 - Add the hub bucket `engram-deletions`, in which Backup and Restore remembers for good which chats were
