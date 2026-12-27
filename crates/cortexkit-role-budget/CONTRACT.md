@@ -230,6 +230,16 @@ values without every reader updating first. The same holds for a member that a
 reader doesn't know: it ignores the member or passes it on, and it never throws
 an answer away because its own encoding of it looks different.
 
+**[pinned]** Some published spenders don't follow that rule yet: they drop the
+whole detail when it has a member that they don't know. So the owner sends the
+members that came after the first public release, today only `held_nanos`, to a
+spender that names `open-spend-limit/v1` in the `consumer_capabilities` of its
+`route.open`, and leaves them out on every other route. A spender names it when
+every reader of a `SpendLimit` behind that route ignores or passes on unknown
+members, those included to which it hands the limit in an answer of its own. A
+later optional member of `SpendLimit` needs no new word. Causes beside a
+limit have a word of their own (`causes/v1`, in the `cortexkit-causes` contract).
+
 `resets_at_ms` is the end of the limit's period, not the time at which a refused
 request goes through. Money that is only set aside (`held_nanos`) comes free
 earlier, when its run ends, so a spender asks again before that and an app
@@ -416,6 +426,22 @@ named.
 - **[pinned]** Readers first: a spender sends `run_id` and `ended_run_id` only while the
   owner lists `budget-run-approval/v1`. Without it each approval covers one request, as
   before.
+
+- **[pinned]** (added in 0.1.19) A step's `request_id` that was once asked with `run_id` stays with
+  that caller, run, sign-in and hold. A repeat that names another one of them breaks the rule above
+  that a repeat names the target it named before: the owner answers `refuse` with the limit it saved,
+  and changes nothing. That differs from "Whose terms count on a repeat", which stays as it is for
+  a request without `run_id`. Leaving a member out is no contradiction: a spender that lost its terms
+  still gets its hold back.
+- **[pinned]** (added in 0.1.19) When the owner can't tell whether an expired or released placement of a
+  run was used, because its books and the runner's records don't agree yet, it answers `refuse` while a
+  limit covers the request, never a fresh `allow`.
+
+- **[pinned]** (added in 0.1.19) A runner that resumes a paused run looks its placement up first, with zero and
+  `card: "never"`. While an unexpired card of a step of that run targets the expired hold, open or approved
+  and not used yet, the owner answers that lookup with the hold as it was, instead of checking it fresh:
+  a new hold would leave the card without its target. The answer opens nothing again and reserves nothing, it
+  is no permission to spend, and it doesn't use the card. Only the ask for the step does.
 
 ### The Approvals card
 

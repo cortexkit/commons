@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.1.19
+
+- **For spenders:** name `open-spend-limit/v1` (`OPEN_SPEND_LIMIT_CONSUMER`) in your route's
+  `consumer_capabilities` when none of your readers drops a `SpendLimit` because of a member
+  that it doesn't know. **For owners:** send `held_nanos` only on such a route.
+
+- `SpendLimitReached` keeps `causes` as sent. **For runners that store the detail of a paused run:** read with this
+  version before anybody sends causes there.
+- Contract only, for requests with `run_id`: a repeat that contradicts its first request gets `refuse` and
+  changes nothing, and an owner that can't tell whether an old placement was used refuses too.
+
 ## 0.1.18
 
 - Contract only. **For spenders:** the `request_id` of a hold's extension stands for one

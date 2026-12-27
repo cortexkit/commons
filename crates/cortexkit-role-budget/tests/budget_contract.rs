@@ -1423,3 +1423,22 @@ fn a_repeat_that_is_not_for_media_gets_the_hold_whatever_terms_it_names() {
     assert_eq!(plain.first_repeat_difference(&clip), Some("media"));
     assert_eq!(clip.first_repeat_difference(&plain), Some("media"));
 }
+
+/// A runner stores this detail with a paused run and gives it back later.
+#[test]
+fn causes_beside_a_spending_limit_are_given_back_as_sent() {
+    let envelope: serde_json::Value = serde_json::from_slice(&sample(REFUSALS[0])).unwrap();
+    let detail = envelope["detail"].clone();
+    for causes in [
+        serde_json::json!([{"code": "example.limit", "group": "limit", "later": 1}]),
+        serde_json::json!("no list at all"),
+    ] {
+        let mut sent = detail.clone();
+        sent["causes"] = causes.clone();
+        let read: SpendLimitReached = serde_json::from_value(sent.clone()).unwrap();
+        assert_eq!(read.causes, Some(causes));
+        assert_eq!(serde_json::to_value(&read).unwrap(), sent);
+    }
+    let without: SpendLimitReached = serde_json::from_value(detail.clone()).unwrap();
+    assert_eq!(serde_json::to_value(&without).unwrap(), detail);
+}

@@ -990,7 +990,8 @@ pub fn is_retryable(code: &str) -> bool {
 }
 
 /// Retry advice for a full refusal. For an unreadable sealed part, only a
-/// temporarily unavailable key or an I/O failure allows a retry.
+/// temporarily unavailable key or an I/O failure allows a retry. For a plan item
+/// that wasn't fetched, the provider's own `retryable` counts where it's given.
 pub fn is_retryable_with_detail(code: &str, detail: Option<&Value>) -> bool {
     if code == SEALED_PART_UNREADABLE {
         matches!(
@@ -999,6 +1000,12 @@ pub fn is_retryable_with_detail(code: &str, detail: Option<&Value>) -> bool {
                 .and_then(Value::as_str),
             Some(sealed_part_reasons::KEY_UNAVAILABLE | sealed_part_reasons::IO)
         )
+    } else if code == FETCH_UNAVAILABLE {
+        // A provider that refused the fetch says whether asking again can help.
+        detail
+            .and_then(|detail| detail.get("retryable"))
+            .and_then(Value::as_bool)
+            .unwrap_or(true)
     } else {
         is_retryable(code)
     }
@@ -1410,6 +1417,30 @@ impl MediaLimitExceededDetail {
 mod tests {
     use super::*;
     use crate::vectors;
+
+    #[test]
+    fn a_refused_fetch_is_repeated_only_where_its_provider_allows_it() {
+        let retry =
+            |detail: Option<Value>| is_retryable_with_detail(FETCH_UNAVAILABLE, detail.as_ref());
+        let refused = |retryable: bool| {
+            serde_json::json!({
+                "provider": "example", "reason": "refused", "op": "tool.catalog",
+                "provider_code": "invalid_answer", "retryable": retryable
+            })
+        };
+        assert!(!retry(Some(refused(false))));
+        assert!(retry(Some(refused(true))));
+        // A runner that names only the provider, a provider that didn't answer, and
+        // a reason that this reader doesn't know: as before.
+        assert!(retry(None));
+        assert!(retry(Some(serde_json::json!({"provider": "example"}))));
+        assert!(retry(Some(
+            serde_json::json!({"provider": "example", "reason": "timeout"})
+        )));
+        assert!(retry(Some(
+            serde_json::json!({"provider": "example", "reason": "later", "retryable": "no"})
+        )));
+    }
 
     #[test]
     fn media_too_large_is_terminal_and_names_only_exceeded_limits() {

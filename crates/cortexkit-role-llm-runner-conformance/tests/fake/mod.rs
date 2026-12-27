@@ -6852,6 +6852,22 @@ impl Module {
             head = sealed_formats::head(self, head);
         }
         head.plan_reply = turn_end_stamp::plan_reply(self, sess);
+        let import_run = match self.world.adopt_import_fault() {
+            Some("import_as_ended_run") => Some("completed"),
+            Some("import_as_active_run") => Some("active"),
+            _ => None,
+        };
+        if let Some(state) =
+            import_run.filter(|_| sess.runs.is_empty() && head.last_ordinal.is_some())
+        {
+            head = head.with_last_run_state(LastRunState {
+                run_id: format!("import-{session}"),
+                awaits: None,
+                state: state.into(),
+                reason: None,
+                resume_not_before_ms: None,
+            });
+        }
         if let Some(run) = sess.runs.last() {
             head = head.with_last_run_state(LastRunState {
                 run_id: run.run_id.clone(),

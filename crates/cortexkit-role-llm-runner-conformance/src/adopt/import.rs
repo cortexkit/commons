@@ -59,9 +59,14 @@ where
     let before = transcript(&route).await?;
     if before.1.len() < 2
         || before.0.last_ordinal != before.1.last().map(|message| message.ordinal)
-        || before.0.last_run_state.is_some()
+        // A runner may keep the import itself as a run that has ended.
+        || before
+            .0
+            .last_run_state
+            .as_ref()
+            .is_some_and(|run| run.state != run_states::COMPLETED)
     {
-        return Err("the import fixture must have several committed messages and no run".into());
+        return Err("the import fixture must have several committed messages and no run but the import itself".into());
     }
     let before_baseline = owner_baseline(&route).await?;
     let facts: BaselineReply = decode("imported session.baseline", before_baseline.clone())?;

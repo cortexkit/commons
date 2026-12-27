@@ -1345,7 +1345,7 @@ that a model meant as content; it does not tell decoration from content.
 ### 4.3 Head metadata
 
 - [pinned] Head metadata without bodies: `{last_ordinal?, first_ordinal?,
-  cut?, history_version, incarnation, head?, last_run_state?, last_run_error?,
+  cut?, history_version, incarnation, head?, last_run_state?, last_run_error?, last_run_causes?,
   last_run_rich_ui?, last_run_reply_method?, last_run_spend_limit?, plan_reply?, updated_at?, input?, model?, service_tier?, usage?, sender?, reasoning_pruned?, history_intake?, host?}`
   (`HeadMeta`). The required cache identity follows §4.5.
 - [pinned] Under `restart_survival`, `host: "unknown"` (`read::HostState::Unknown`)
@@ -1384,6 +1384,11 @@ that a model meant as content; it does not tell decoration from content.
   describes the most recent run, never the transcript; `updated_at` is
   milliseconds since the Unix epoch. `last_run_state` is the pinned run
   summary; a page's `history_state` is a runner member, not pinned.
+- [pinned] **An import as a run** (added in 0.10.88). A chat whose history was
+  imported and in which nothing has run here yet has no `last_run_state`, or one
+  whose `state` is `"completed"` and whose run id stands for the import itself.
+  A caller never concludes from it that a model was asked here. `session.adopt`
+  doesn't change it (§9.5); the first real run replaces it.
 - [pinned] While the run is paused for `account_limit`, `last_run_state`
   carries `resume_not_before_ms`, the earliest automatic resume time as `u64`
   Unix-epoch milliseconds, when the runner knows one (§6.1). The head alone therefore tells an app that
@@ -1393,6 +1398,9 @@ that a model meant as content; it does not tell decoration from content.
   `last_run_state` whose `state` is `"error"`, and describes that same run.
   A `paused` run (for example `account_changed`) or an `interrupted` run
   carries none: `reason` already explains why it stopped.
+- [pinned] `last_run_causes?` (added in 0.10.88) are the causes of the run in `last_run_state`
+  (§6.1.2), with `last_run_error` or without it. The head has them only here, never
+  inside `last_run_error`, and never without `last_run_state`.
 - [pinned] Its values equal that run's `RunError.class`, `retry_after_secs`
   and `resets_at_ms`, and, when present, `RunError.provider_code`,
   `RunError.limit_window` and `RunError.cause` as served by
@@ -3095,6 +3103,25 @@ state, polled without reading the transcript.
 - [pinned] **Old fields.** `reason`, `resume_not_before_ms` and top-level
   `deadline_ms` stay unchanged beside `awaits` until the next breaking
   release, which removes them once every reader reads `awaits`.
+
+### 6.1.2 Causes of a run
+
+- [pinned] (added in 0.10.88) A runner that names causes (`cortexkit-causes`) says why a run waits, paused
+  or ended in exactly one place of each answer:
+
+  | Answer | With an error | Without one |
+  |---|---|---|
+  | `run.status`, `run.result` | `error.detail.causes` | `causes`, beside `state` |
+  | the stream's control `error` unit | `detail.causes`; the `run_finished` after it has none | |
+  | `session.head` | `last_run_causes` | `last_run_causes` |
+
+- [pinned] The first entry is the runner's own. It holds the whole run, so its `started` speaks for the run:
+  `no` when no model or tool call of the run went out, `unknown` when nobody can say whether one did, or how
+  it ended, and `yes` in every other case. A second entry never changes that.
+- [pinned] All answers about one run in one state carry the same list. When the run goes on, the
+  list of the wait is gone.
+- [pinned] A reader that can't read the list, or doesn't know the member, reads the answer as before.
+  `state`, `reason`, `awaits` and `provider_code` decide what a program does; causes say it to a person.
 
 ### 6.2 `run_cancel`: `run.cancel`
 
@@ -9196,6 +9223,16 @@ itself. Stopping the running turn alone leaves all of these open.
 - [pinned] **`rev` only goes up.** A higher one sets the state. An equal or a
   lower one changes nothing. The answer always names the state that holds now
   and its `rev`, so an old request that arrives late can't wake anybody.
+- [pinned] **`rev: 0` only reads** (added in 0.10.88). It never changes
+  anything, whatever its `on` says. A session that never had a hold answers
+  `{on: false, rev: 0, waiting}`. An owner's first real `rev` is above 0, so
+  a read can't put a chat to sleep by accident.
+- [pinned] **The highest `rev`** (added in 0.10.88) is 9007199254740991 (2^53 - 1),
+  the largest whole number that every JSON reader keeps. Only `on: false` may
+  carry it: a chat put to sleep with it could never be woken. A higher number,
+  or `on: true` with this one, is refused `invalid_params` with
+  `field: "rev"`, and nothing changes. An owner that gets there reports an
+  error; it never starts again at a low number.
 - [pinned] **While it's on, no turn starts or goes on by itself:** no waiting or
   new send, no answer that a restart cut, no run that waits for an account, for
   capacity, at a spending limit, for a sign-in, or for the late result of a held
@@ -9386,7 +9423,8 @@ keeps the message and sends it by itself.
   for runner-only members such as per-item `upfront` (§9.18) and `routes`
   (§9.25), which
   are never forwarded; provider params remain unchanged.
-- [pinned] Admission refuses as: `fetch_unavailable {provider}`, retryable;
+- [pinned] Admission refuses as: `fetch_unavailable {provider, …}`, retryable
+  unless its detail says otherwise (below);
   `plan_stale`, naming the differences; `tool_name_collision {name, providers}`,
   naming the colliding model-facing name and every provider that offered it;
   `scope_unsupported` when the send is under a scope and the daemon lacks scopes.
@@ -9395,6 +9433,18 @@ keeps the message and sends it by itself.
   the effective plan when no change was accepted) and the sent plan.
   `frozen` is absent only when neither exists: a plan-less first episode
   with no change accepted since.
+- [pinned] **Why a fetch failed** (added in 0.10.88). Beside `provider` the
+  detail of `fetch_unavailable` may say `reason`. `"timeout"` is only for a
+  provider that didn't answer in time. `"refused"` is for one that answered
+  with an error, and then the detail has `op` (which fetch it was),
+  `provider_code` (the provider's own code, or `"invalid_answer"` for an answer
+  that can't be read), `retryable` (a boolean) and, where the provider gave
+  them, `message` and `field`. Each of these texts has at most 512 bytes; a
+  shortened one has `<name>_truncated: true` beside it. A caller doesn't send the
+  same plan again when `retryable` is `false`. Without `retryable`, and with
+  a `reason` that a reader doesn't know, the refusal is retryable as before.
+  A runner of an earlier version may say `reason` and `provider_code` without `op`
+  and `retryable`.
   Except when `adopt_open` opens an unknown session or `adopt_import` gives an
   imported one its first plan, `session.adopt` refuses
   a plan other than the one already applied with the same
@@ -10797,7 +10847,7 @@ treats it as a terminal refusal of that one request.
 | `scope_agent_id_mismatch` | a later send's agent id differs from the frozen value (§9) | `{field: "agent_id"}` | no |
 | `scope_adoption_refused` | a scoped send into a session recorded without a scope that cannot adopt it | `no_recorded_principal` or `principal_mismatch {recorded}` | no |
 | `scope_unsupported` | a send under a scope on a daemon without scopes | — | no |
-| `fetch_unavailable` | a required plan item missed the admission deadline, including when a `session.refresh` fetch misses its deadline (§10.2) | `provider` | **yes** |
+| `fetch_unavailable` | a required plan item wasn't fetched: its provider missed the admission deadline or refused, also for a `session.refresh` (§10.1, §10.2) | `provider`, `reason?`, `op?`, `provider_code?`, `retryable?`, `message?`, `field?` | **yes**, unless `retryable` is `false` |
 | `invalid_params` | malformed `plan.model` under `head_selection`, before accepting admission or refresh (§9.3.4) | `{field: "plan.model"}` | no |
 | `invalid_params` | `plan.model` names a model the host cannot select or serve (§9.3.4); nothing written | `{field: "plan.model", reason: "unsupported_model"}` | no |
 | `invalid_params` | `plan.model.service_tier` is unsupported on the chosen route, including non-standard without `service_tier` (§9.3.4); nothing written | `{field: "plan.model.service_tier", reason: "unsupported_tier"}` | no |

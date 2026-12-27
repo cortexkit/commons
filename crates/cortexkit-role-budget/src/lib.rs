@@ -37,6 +37,10 @@ pub const BUDGET_RUN_ESTIMATE_CAPABILITY: &str = "budget-run-estimate/v1";
 pub const BUDGET_STRICT_PLACEMENT_CAPABILITY: &str = "budget-strict-placement/v1";
 /// Listed by owners whose approvals can cover later steps of a run.
 pub const BUDGET_RUN_APPROVAL_CAPABILITY: &str = "budget-run-approval/v1";
+/// Named by a spender in the `consumer_capabilities` of its route when none of its
+/// readers drops a [`SpendLimit`] because of a member that it doesn't know. The owner
+/// sends `held_nanos` and later optional members only to such a spender.
+pub const OPEN_SPEND_LIMIT_CONSUMER: &str = "open-spend-limit/v1";
 pub const VERDICT: &str = "budget.verdict";
 pub const RELEASE: &str = "budget.release";
 pub const WITHDRAW: &str = "budget.withdraw";
@@ -397,6 +401,11 @@ pub struct SpendLimitReached {
     /// Present while the person's card is open.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub card_id: Option<String>,
+    /// Why, in the shared form of `cortexkit-causes`. Kept as sent, so that a
+    /// program that stores this detail gives back what it got, and a list that
+    /// nobody can read never costs the limit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub causes: Option<serde_json::Value>,
 }
 
 impl SpendLimitReached {
@@ -404,7 +413,13 @@ impl SpendLimitReached {
         Self {
             limit,
             card_id: None,
+            causes: None,
         }
+    }
+
+    pub fn with_causes(mut self, causes: serde_json::Value) -> Self {
+        self.causes = Some(causes);
+        self
     }
 
     pub fn with_card_id(mut self, card_id: impl Into<String>) -> Self {

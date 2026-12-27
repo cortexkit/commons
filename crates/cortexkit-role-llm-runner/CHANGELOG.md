@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.10.88
+
+- Where a run's causes stand (§6.1.2): `error.detail.causes` with an error, else `causes` beside `state`
+  (`RunResult::causes` looks in the right place), and on the head always `last_run_causes`.
+- `session.hold` takes a `rev` up to 2^53 - 1, and `on: true` only below that (§9.34).
+- `session.hold` with `rev: 0` reads and never changes anything (§9.34), and what
+  `last_run_state` says about an imported chat in which nothing has run yet (§4.3).
+
+- `fetch_unavailable` can say why (§10.1): `reason` `timeout` or `refused`, and for a refusal the provider's
+  code and whether trying again can help. `is_retryable_with_detail` reads it. **For callers:** don't send the
+  same plan again when `retryable` is `false`.
+
 ## 0.10.87
 
 - `session.fork_ask` can say why a side question failed: `error: {code, detail?}` beside
