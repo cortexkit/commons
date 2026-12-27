@@ -84,6 +84,14 @@ nobody can guess what it asks for.
   module runs. A module that has done neither after five minutes of running counts as failed. One that needs longer writes `restored-progress.json` with
   `{"progress": {…}}` as in section 4, again whenever work went on; the five minutes count from its last change. The codes are those of a refused command (section 4), or
   one of the module's own; each puts the old state back.
+- **[pinned] The module registers within its usual time, restored data or not.** The service ends a program that hasn't registered within that time (120 seconds, if
+  the module's entry sets no other), whatever progress it writes. So what can take longer than a few seconds, such as converting or checking a large database, comes
+  after the registration, and the module isn't ready until it's done. A takeover that is quick may come before, as with any start.
+- **[pinned] A refusal stays.** The service may start the module once more before `ck` stops it. A start that finds `restored-refused.json`
+  opens nothing, tries nothing again and changes nothing: `Restored::already_refused` gives the code. Otherwise a second try could succeed after
+  `ck` has already decided to put the old state back.
+- For `copy`, `ck` compares every entry's bytes with its `digest` right before it moves the entry into the data folder on the same volume. So what the backup
+  checked about a database when it was made still holds, and the module doesn't have to check the whole file again.
 
 **[pinned]** A reader refuses: another `format`; a `module` that isn't its own; no `entries` member; an entry id or a path that
 stands twice; a path that is not clean and relative; a path that
@@ -123,9 +131,12 @@ extension, as in `aux.txt`). Entry paths differing only in ASCII letter case (`D
   cut off at any point; from an empty one it changes nothing.
 - **An undo throws nothing away.** It can come after the module has started with the restored data, when the person takes a whole run back
   because another module failed. What the module has then goes into `taken-back/` inside the undo folder before the old data comes back;
-  if `taken-back/` is already there, that part is done. `ck` says before the person's yes that what was done here since is taken back,
+  if `taken-back/` is already there, that part of this undo is done. `ck` says before the person's yes that what was done here since is taken back,
   too, and that it's kept for 30 days. So no program refuses an undo because of newer data, and there's no flag for it. A program needs nothing
   from the new files, which the module may have converted. It opens them only to carry over what must never be lost, such as usage records.
+- **[pinned] Every try to place starts with an empty undo folder.** A `place` that was cut off is undone and then called again with the same undo folder. In
+  between, `ck` empties it: it holds half-restored data that no module ever ran with. So a `taken-back/` that a program finds is always from the undo that it is finishing.
+  After an answer of `undone`, `ck` never calls `--undo` again unless another `place` came in between.
 - **A program may finish at its module's first start,** for example because a stopped program gets no keys: it places the data where no old version
   of it would start anything, and leaves `restored.json` in its data folder. Then the same rule holds as for `copy` (section 2): the module
   deletes the file when it has taken the data over, or refuses with `restored-refused.json`, and until then opens nothing of it.
