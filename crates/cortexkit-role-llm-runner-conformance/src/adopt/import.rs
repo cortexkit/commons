@@ -1,7 +1,7 @@
 //! First-plan admission for imported chats leaves their existing history alone.
 
 use super::*;
-use crate::drive::head_model_selection;
+use crate::drive::{self, head_model_selection};
 use cortexkit_role_llm_runner::{delivery_order::PlanSender, head_selection::PlanModel};
 
 pub(super) async fn run<S>(case: &Case<'_, S>, name: &str) -> Result<Ending, String>
@@ -243,7 +243,10 @@ where
     let route = stranger(case, &import.name).await?;
     let id = case.mint.next("adopt");
     let what = "a non-owner adopting the import";
-    let error = expect_error(what, adopt_raw(&route, &id, plan).await?)?;
+    // Without a retention policy: only the owner may send one, so a runner
+    // could refuse the policy instead of the adoption.
+    let refused = drive::request(&route, ops::SESSION_ADOPT, request(&id, plan)).await?;
+    let error = expect_error(what, refused)?;
     expect_code(what, &error, errors::SCOPE_OWNER_MISMATCH)?;
     import.unwritten(case, what).await?;
     // Using a different plan under the refused id detects a stray reservation.
@@ -301,7 +304,9 @@ where
     // The sender uses the adopted plan; it never submits a plan of its own.
     params.as_object_mut().unwrap().remove("plan");
     let what = "named sender before adoption";
-    let error = expect_error(what, call(&route, ops::SESSION_SEND, params.clone()).await?)?;
+    // The sender never sends a retention policy: that is the owner's.
+    let refused = drive::request(&route, ops::SESSION_SEND, params.clone()).await?;
+    let error = expect_error(what, refused)?;
     expect_code(what, &error, errors::SCOPE_OWNER_MISMATCH)?;
     import.unwritten(case, what).await?;
     import.apply(case, &case.mint.next("adopt"), &plan).await?;
@@ -309,7 +314,10 @@ where
     let what = "named sender after adoption";
     let reply: SendReply = decode(
         what,
-        expect_ok(what, call(&route, ops::SESSION_SEND, params).await?)?,
+        expect_ok(
+            what,
+            drive::request(&route, ops::SESSION_SEND, params).await?,
+        )?,
     )?;
     wait_run_end(case.subject, &import.route, case.declared, None, &reply).await?;
     let (_, messages) = read_all(&import.route).await?;

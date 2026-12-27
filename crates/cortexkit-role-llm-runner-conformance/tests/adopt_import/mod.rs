@@ -48,6 +48,17 @@ async fn adopt_import_faithful_runner_passes() {
     assert_none_failed_but(&report, &[]);
 }
 
+/// A runner that backs up an imported chat may refuse to change that (§9.14).
+#[tokio::test]
+async fn adopt_import_keeps_the_storage_that_the_runner_chose() {
+    let mut subject = subject(None);
+    subject.capabilities.insert(Capability::SessionRetention);
+    let report = run(&subject).await;
+    for name in NAMES {
+        passed(&report, name);
+    }
+}
+
 async fn breaks(case: &'static str, fault: &'static str, expected: &str) {
     let report = run(&subject(Some((case, fault)))).await;
     let reason = failed(&report, case);

@@ -4381,9 +4381,14 @@ impl Module {
         if let Some(reply) = self.refuse_fork(session) {
             return Ok(reply);
         }
-        if let Some(field) = unknown_field(&params, &["send_id", PLAN_FIELD]) {
+        let mut members = vec!["send_id", PLAN_FIELD];
+        if self.world.serves(groups::SESSION_RETENTION) {
+            members.push("retention_policy");
+        }
+        if let Some(field) = unknown_field(&params, &members) {
             return Ok(invalid(&field));
         }
+        let backup = params["retention_policy"]["backup"].as_bool();
         let request: AdoptRequest = match serde_json::from_value(params) {
             Ok(request) => request,
             Err(error) if error.to_string().contains(PLAN_FIELD) => return Ok(invalid(PLAN_FIELD)),
@@ -4458,6 +4463,13 @@ impl Module {
                 "tools": if ignore { json!([]) } else { request.plan.get("tools").cloned().unwrap_or(json!([])) },
                 "senders": request.plan.get("senders"), "readers": request.plan.get("readers"),
             }))?;
+        }
+        // This runner chose an imported chat's storage when it imported it.
+        if imports && backup.is_some_and(|backup| !backup) {
+            return Ok(refuse(
+                errors::BACKUP_UNSUPPORTED,
+                Some(json!({ "reason": "backup_fixed_at_creation" })),
+            ));
         }
         if imports {
             if let Err(field) = order::plan_senders(&request.plan) {
@@ -6849,6 +6861,17 @@ impl Module {
         }
         if let Some(last) = sess.messages.last() {
             head = head.with_last_ordinal(last.ordinal);
+        }
+        if sess.imported && self.world.serves(groups::SESSION_RETENTION) {
+            let decode = "a runner's own policy decodes";
+            head = head.with_retention_policy(
+                serde_json::from_value(json!({
+                    "keep": "forever", "archive_after_days": 0, "backup": true,
+                    "request_dumps": false,
+                }))
+                .expect(decode),
+                serde_json::from_value(json!({ "source": "runner" })).expect(decode),
+            );
         }
         head.history_intake = history_intake::state(&self.world, session);
         if self.world.serves(groups::SEALED_HISTORY) {

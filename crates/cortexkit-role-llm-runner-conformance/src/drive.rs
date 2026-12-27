@@ -91,10 +91,13 @@ pub async fn prepare_send<R: RunnerRoute>(route: &R, mut params: Value) -> Resul
                 let mut policy = json!({"keep":"forever","archive_after_days":0,"backup":false,"request_dumps":false});
                 if let Ok(Reply::Response(head)) = route.request(ops::SESSION_HEAD, json!({})).await
                 {
-                    if head["retention_state"]["source"] == "starter"
-                        && head["retention_policy"].is_object()
-                    {
-                        policy = head["retention_policy"].clone();
+                    let current = &head["retention_policy"];
+                    if head["retention_state"]["source"] == "starter" && current.is_object() {
+                        policy = current.clone();
+                    } else if current["backup"].is_boolean() {
+                        // A runner may have chosen the storage when it made the
+                        // session, and then refuses another `backup` (§9.14).
+                        policy["backup"] = current["backup"].clone();
                     }
                 }
                 params["retention_policy"] = policy;
