@@ -7001,8 +7001,10 @@ hint, not an authoritative status reply.
   and re-read `session.send_status` through the runner that owns the send.
 - [pinned] `seq` is an integer no larger than 2^53 − 1, so every JSON reader
   decodes it exactly. It strictly increases across notices for the same
-  `session_ref`. It is not dense and is not comparable across
-  sessions. One runner uses the session log position of the record that
+  `(session_ref, send_id)` and never decreases across those of one
+  `session_ref`. Two sends of a session may have the same `seq` when one
+  durable record changed both, as when a turn with joined sends ends. It is
+  not dense and is not comparable across sessions. One runner uses the session log position of the record that
   changed the send.
 - [pinned] `Nats-Msg-Id` is `<session_ref>:<send_id>:<seq>`, so a republish
   is dropped as a duplicate. The other headers are `kind: send_state`,
