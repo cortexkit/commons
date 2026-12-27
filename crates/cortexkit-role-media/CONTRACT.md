@@ -32,6 +32,10 @@ bias packs and realtime calls. Bounds in characters count Unicode scalar values.
   members. Codes are open strings. Class is open (`transient`, `permanent`);
   unknown classes round-trip verbatim and are treated as permanent. Retry is
   decided by class alone, using the caller's backoff without `retry_after_ms`.
+  An optional `detail.causes` (added in 0.3.8), in the shared form of `cortexkit-causes`,
+  may stand in every refusal beside what a rule pins, also where a rule says that a refusal
+  has no members or exactly the ones it names. It decides nothing; a reader that doesn't
+  know it, or can't read it, passes over it.
   Malformed input is `invalid_params {field}`. Field paths use dotted members
   and array indices, such as `input.references[1].data`.
 - [pinned] `media.failure.shape`: Terminal failures are `{code, class, message,

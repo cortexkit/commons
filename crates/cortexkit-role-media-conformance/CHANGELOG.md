@@ -2,7 +2,9 @@
 
 ## 0.3.8
 
-- Uses `cortexkit-role-media` 0.3.8. No case changes.
+- Uses `cortexkit-role-media` 0.3.8.
+- `SubjectError::refused` leaves `detail.causes` out of the body, so a provider that says why it refused
+  passes the cases that compare a refusal as a whole. **For adapters:** hand over the body as sent.
 
 ## 0.3.7
 
