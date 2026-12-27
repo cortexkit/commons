@@ -33,6 +33,9 @@ impl SessionHoldRequest {
     }
 }
 
+/// The highest `rev`, 2^53 - 1. Only `on: false` may use it.
+pub const MAX_REV: u64 = 9_007_199_254_740_991;
+
 fn is_reason(reason: &str) -> bool {
     (1..=64).contains(&reason.len())
         && reason
@@ -60,6 +63,10 @@ pub fn check_request(params: &Map<String, Value>) -> Result<SessionHoldRequest, 
     }
     let on = params.get("on").and_then(Value::as_bool).ok_or("on")?;
     let rev = params.get("rev").and_then(Value::as_u64).ok_or("rev")?;
+    // A session held at the highest number could never be released again.
+    if rev > MAX_REV || (on && rev == MAX_REV) {
+        return Err("rev".into());
+    }
     let mut request = SessionHoldRequest::new(on, rev);
     if let Some(reason) = params.get("reason") {
         request = request.with_reason(
