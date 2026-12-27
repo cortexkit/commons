@@ -93,6 +93,8 @@ assert!(path.is_absolute());
 - Took the data over: `restored.done()?` deletes `restored.json`.
 - Cannot use the data: `restored.refuse("update_required")?` leaves
   `restored.json` and writes `restored-refused.json` with `{"code": ...}` beside it.
+  If `Restored::take` itself fails, for example on a newer format, there is no
+  `restored` to call it on: use `Restored::refuse_in(data_folder, "update_required")?`.
 - Needs longer than five minutes: `restored.write_progress(done, total, what)?`
   writes `restored-progress.json` with `{"progress": ...}`; `ck` counts the five
   minutes from its last change.

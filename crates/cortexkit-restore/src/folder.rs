@@ -892,19 +892,13 @@ impl Restored {
     /// place and writes `restored-refused.json` with `{"code": ...}` beside it,
     /// so `ck` puts the old state back.
     pub fn refuse(&self, code: &str) -> Result<(), FolderError> {
-        if !valid_code(code) {
-            return Err(FolderError::InvalidRefusalCode {
-                code: code.to_owned(),
-            });
-        }
-        let path = self.sibling(REFUSED_NAME);
-        let bytes = serde_json::to_vec(&CodeFile {
-            code: code.to_owned(),
-        })
-        .map_err(|error| FolderError::MalformedDocument {
-            message: format!("could not encode restored-refused.json: {error}"),
-        })?;
-        write_file_no_link(&path, &bytes)
+        write_refusal(&self.sibling(REFUSED_NAME), code)
+    }
+
+    /// [`Self::refuse`] for a `restored.json` that [`Self::take`] can't read: a
+    /// newer format, another module's document, broken JSON.
+    pub fn refuse_in(data_folder: impl AsRef<Path>, code: &str) -> Result<(), FolderError> {
+        write_refusal(&data_folder.as_ref().join(REFUSED_NAME), code)
     }
 
     /// The code of an earlier start that refused this data. Ask this right after
@@ -949,6 +943,21 @@ impl Restored {
 #[derive(Serialize, Deserialize)]
 struct CodeFile {
     code: String,
+}
+
+fn write_refusal(path: &Path, code: &str) -> Result<(), FolderError> {
+    if !valid_code(code) {
+        return Err(FolderError::InvalidRefusalCode {
+            code: code.to_owned(),
+        });
+    }
+    let bytes = serde_json::to_vec(&CodeFile {
+        code: code.to_owned(),
+    })
+    .map_err(|error| FolderError::MalformedDocument {
+        message: format!("could not encode restored-refused.json: {error}"),
+    })?;
+    write_file_no_link(path, &bytes)
 }
 
 fn read_refusal(path: &Path) -> Result<Option<String>, FolderError> {

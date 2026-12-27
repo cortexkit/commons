@@ -1,5 +1,6 @@
 use std::sync::{Arc, Mutex};
 
+use cortexkit_causes::{Cause, Causes, Group};
 use cortexkit_restore::answer::{
     codes, read_lines, valid_code, Answer, AnswerError, AnswerResult, Clock, CountRow, HereNow,
     Progress, MAX_LINE_BYTES,
@@ -877,4 +878,41 @@ fn a_row_says_what_the_backup_cannot_give_back() {
     let read = read_lines(&out[..], &check_call(), 0).unwrap().answer;
     assert_eq!(read.comes_back[0].not_readable(), 3);
     assert_eq!(read.comes_back[1].not_readable(), 0);
+}
+
+#[test]
+fn no_room_says_its_sizes_in_values() {
+    let line = |answer: &Answer| serde_json::to_value(answer).unwrap();
+    assert_eq!(
+        line(&Answer::no_room("No room.", Some(23), Some(3))),
+        json!({"result": "refused", "code": "no_room", "sentence": "No room.",
+               "values": {"needs_bytes": 23, "free_bytes": 3}})
+    );
+    // A size that nobody could measure is missing, never zero.
+    assert_eq!(
+        line(&Answer::no_room("No room.", Some(23), None))["values"],
+        json!({"needs_bytes": 23})
+    );
+    assert!(line(&Answer::no_room("No room.", None, None))
+        .get("values")
+        .is_none());
+    // The answer survives a read, with its values.
+    let bytes = serde_json::to_vec(&Answer::no_room("No room.", Some(23), Some(3))).unwrap();
+    let read: Answer = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(read.extra["values"]["free_bytes"], json!(3));
+}
+
+#[test]
+fn a_refusal_of_the_modules_own_says_what_it_means() {
+    let cause = Cause::new("needs_recovery_key", Group::VAULT_LOCKED);
+    let answer = Answer::refused("needs_recovery_key", "The recovery key is missing.")
+        .with_causes(&Causes::new(vec![cause]).unwrap());
+    let line = serde_json::to_value(&answer).unwrap();
+    assert_eq!(
+        line,
+        json!({"result": "refused", "code": "needs_recovery_key", "sentence": "The recovery key is missing.",
+               "causes": [{"code": "needs_recovery_key", "group": "vault_locked"}]})
+    );
+    let read: Answer = serde_json::from_value(line).unwrap();
+    assert_eq!(read, answer);
 }

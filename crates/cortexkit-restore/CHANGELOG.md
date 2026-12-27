@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.3
+
+- `Answer::with_causes`: a refusal with a code of the module's own says what it means. The contract asks for it.
+- `Restored::refuse_in` writes a module's refusal when `restored.json` itself can't be
+  read, for example because its format is newer. `Restored::refuse` needs the read document.
+- `Answer::no_room` makes the refusal for too little space with its two sizes in
+  `values`. The contract shows the form, which it had left open.
+
 ## 0.1.2
 
 - `Restored::already_refused` gives the code of an earlier start that refused the
