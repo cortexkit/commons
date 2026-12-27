@@ -1742,6 +1742,7 @@ async fn reallocating_a_repeated_admission_fails() {
         },
         &[
             "warm_credential_admission_conflict",
+            "spending_unsettled_admission",
             "account_for_idempotent_on_admission_id",
         ],
         "hint conflict replaced the original admission answer",

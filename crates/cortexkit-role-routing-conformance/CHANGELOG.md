@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.12.25
+
+- Takes `cortexkit-role-routing` 0.10.20.
+- `spending_unsettled_admission` always notices a router that grants a repeated admission anew. It now also counts the questions to the budget owner; on a fast computer both grants could have the same times.
+
 ## 0.12.24
 
 - **For routers:** the kit checks that the `spending_unsettled` refusal is opt-in, records no decision, and cannot grant a different or unchecked choice on retry.
