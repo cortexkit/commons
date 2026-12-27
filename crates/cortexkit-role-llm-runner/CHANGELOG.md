@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.10.91
+
+- Notices about a send's state (§9.8.1): `seq` strictly increases per send and never decreases per session. Two
+  sends may have the same `seq` when one durable record changed both, as when a turn with joined sends ends.
+
 ## 0.10.90
 
 - `session_hold::check_request` refuses a `rev` above 2^53 - 1, and that number with `on: true`, as the
