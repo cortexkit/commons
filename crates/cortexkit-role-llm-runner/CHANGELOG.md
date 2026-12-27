@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.10.93
+
+- A send that waits for an account (§9.35): another service level that the person picked is another question, too, and an
+  admission whose time ran out before the run could start is used up: the runner asks again with a new id.
+
 ## 0.10.92
 
 - A send that waits for an account (§9.35): one admission id is one question. Every repeat keeps the id and the whole

@@ -9405,17 +9405,21 @@ keeps the message and sends it by itself.
   together with its whole request before it asks for the first time. Every repeat, at
   `next_ms`, after a notice, after a lost answer or after its own restart, sends the same
   id with the same request.
-  The question is another one if the person picked another model or account for the chat
-  and the send left that to the chat, or if other sign-ins than before may take the send
-  now. The second counts only while the send waits for an account: an open spending card
-  is not taken away because of it. New estimates, a later time, another view or a hint
-  about a warm account don't change the question.
+  The question is another one if the person picked another model, account or service level
+  for the chat and the send left that to the chat, or if other sign-ins than before may
+  take the send now. The second counts only while the send waits for an account: an open
+  spending card is not taken away because of it. New estimates, a later time, another view,
+  a new decision id or a hint about a warm account don't change the question.
   For a changed question the runner gives the old id up for good and takes a new one, in
   one durable record, before it asks. It sends `route.account_release` for the old id
   (routing contract §9.2.1), but nothing rests on its answer: whatever the old id still
   gets, an admission or a yes to its card, starts nothing and is released, too. A yes
   that the person gave to the old question's card never counts for the new one; that one
   gets a card of its own.
+  An admission that was granted but whose `admission_valid_until_ms` passed before the run
+  could start is used up: the router repeats it unchanged, and nothing may start on it. The
+  runner then does the same as for a changed question. It needs the grant in hand for this:
+  after a timeout or a lost answer it repeats the old id, because it doesn't know what it got.
   The `send_id` stays the same all the time, and only the newest admission can start its
   one run. `spending_placement_changed` is no reason for a new admission: it's final, and
   the send ends as below.
