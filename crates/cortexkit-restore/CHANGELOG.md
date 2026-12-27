@@ -5,6 +5,8 @@
 - A `comes_back` row can say how many of its kind the backup holds but can't
   give back: `not_readable`, with `CountRow::with_not_readable` and
   `CountRow::not_readable`. Readers of 0.1.0 keep the member without knowing it.
+- The contract says where a stopped program finds its data (the folder of
+  `storage.backend.path`) and that nothing is compared with a backup's `run`.
 
 ## 0.1.0
 

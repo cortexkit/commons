@@ -61,7 +61,8 @@ nobody can guess what it asks for.
 }
 ```
 
-- `run` is the backup's id, the same on every computer: 32 lowercase hexadecimal characters, or 26 of an older form. `restore_run` is the id of this restore; the module sends it to the service (section 5).
+- `run` is the backup's id, the same on every computer: 32 lowercase hexadecimal characters, or 26 of an older form. `restore_run` is the id of this restore; the module sends it to the service (section 5). Nothing is compared with `run`:
+  that this is the confirmed backup is proven by `document_sha256` of the step.
 - `undo` is an empty private folder that `ck` made, on the disk of the module's data. What the program replaces goes there and
   nowhere else.
 - `entries[].path` is a folder inside the handoff and is read, never built from `id`. `to` is the place, relative to the module's data
@@ -227,7 +228,9 @@ taking over agents, bringing back secrets) asks the service instead, on channel 
   `place` and `start` for one module after the other. The service gives out a step only when every step before it is done, so the step itself says that they are. Steps that belong to no data of a module (`remove_lost`, `settings`) have `module` and `phase: "place"` without folders.
 - `folder` and `undo` are the only folders that count. `document_sha256` is the digest of `restore.json` as Backup and Restore wrote it; the
   service has it from that module itself. With `entries[].digest` it proves the contents.
-- `storage` is what the service gives the module at its registration, so a stopped program finds its data in the same place.
+- `storage` is what the service gives the module at its registration, so a stopped program finds its data in the same place. The data
+  folder is the folder of `storage.backend.path` (`…/cortexkit/<module id>`), also for a module that keeps no database there. Without
+  `storage`, the module goes by its normal default. `ck` doesn't hand the variables of the module's entry in the settings to the program.
 - The module does exactly what the plan names. **It deletes for good only ids that stand in `lost_here` of the plan, under whichever module**;
   with one more it changes nothing and refuses with `plan_changed`.
 - `restore.active` names the run that is under way, or has no `run`. Backup and Restore asks it at its start and makes no backup meanwhile.
