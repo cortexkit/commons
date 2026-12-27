@@ -1,0 +1,165 @@
+{
+  "answer_refusals": {
+    "canonical": {
+      "error": {
+        "code": "fed_presence_bad_statement",
+        "detail": {
+          "reason": "canonical"
+        },
+        "message": "invalid presence statement"
+      },
+      "params": {
+        "request_id": "00000000000000000000000000000010",
+        "signature": "MEUCIQDQmldbRJwS08+r6hkx82X5yU4FZju9fuso+/KOw0zJkAIgKdNCgx1bs4eGAbIhYbROUDy2Xo1mn7DHOsh99scMMWQ=",
+        "statement": " {\"answer\":\"approve\",\"computer\":\"0101010101010101010101010101010101010101010101010101010101010101\",\"device_fingerprint\":\"75877bb41d393b5fb8455ce60ecd8dda\",\"expires_at_ms\":\"4102444800000\",\"pairing_id\":\"0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0:1\",\"request_id\":\"00000000000000000000000000000010\",\"summary_sha256\":\"sha256:91b87a27a43ca72a9fe473883bbc5360c15918fde268a1eb8b4e7cde3bfb2ddf\",\"v\":\"cortexkit-operator-presence-v1\"}"
+      }
+    },
+    "expired": {
+      "error": {
+        "code": "fed_presence_expired",
+        "message": "presence request expired"
+      },
+      "params": {
+        "answer": "decline",
+        "request_id": "00000000000000000000000000000013"
+      }
+    },
+    "members": {
+      "error": {
+        "code": "fed_presence_bad_statement",
+        "detail": {
+          "reason": "members"
+        },
+        "message": "invalid presence statement"
+      },
+      "params": {
+        "request_id": "00000000000000000000000000000010",
+        "signature": "MEUCIQDQmldbRJwS08+r6hkx82X5yU4FZju9fuso+/KOw0zJkAIgKdNCgx1bs4eGAbIhYbROUDy2Xo1mn7DHOsh99scMMWQ=",
+        "statement": "{\"answer\":\"approve\",\"computer\":\"0101010101010101010101010101010101010101010101010101010101010101\",\"device_fingerprint\":\"75877bb41d393b5fb8455ce60ecd8dda\",\"expires_at_ms\":\"4102444800000\",\"extra\":\"more\",\"pairing_id\":\"0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0:1\",\"request_id\":\"00000000000000000000000000000010\",\"summary_sha256\":\"sha256:91b87a27a43ca72a9fe473883bbc5360c15918fde268a1eb8b4e7cde3bfb2ddf\",\"v\":\"cortexkit-operator-presence-v1\"}"
+      }
+    },
+    "signature": {
+      "error": {
+        "code": "fed_presence_bad_statement",
+        "detail": {
+          "reason": "signature"
+        },
+        "message": "invalid presence statement"
+      },
+      "params": {
+        "request_id": "00000000000000000000000000000010",
+        "signature": "MEYCIQCG2WKRmuv1RXbRzcvnXvnB5IFIKaU0ADUxUIbEiRhLOAIhAIM7p/gmCuF9+5HpkEykGOkHCHNxUmPsyQLEBTWffd8I",
+        "statement": "{\"answer\":\"approve\",\"computer\":\"0101010101010101010101010101010101010101010101010101010101010101\",\"device_fingerprint\":\"75877bb41d393b5fb8455ce60ecd8dda\",\"expires_at_ms\":\"4102444800000\",\"pairing_id\":\"0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0:1\",\"request_id\":\"00000000000000000000000000000010\",\"summary_sha256\":\"sha256:91b87a27a43ca72a9fe473883bbc5360c15918fde268a1eb8b4e7cde3bfb2ddf\",\"v\":\"cortexkit-operator-presence-v1\"}"
+      }
+    },
+    "unknown": {
+      "error": {
+        "code": "fed_presence_unknown",
+        "message": "unknown presence request"
+      },
+      "params": {
+        "request_id": "00000000000000000000000000000010",
+        "signature": "MEUCIQDQmldbRJwS08+r6hkx82X5yU4FZju9fuso+/KOw0zJkAIgKdNCgx1bs4eGAbIhYbROUDy2Xo1mn7DHOsh99scMMWQ=",
+        "statement": "{\"answer\":\"approve\",\"computer\":\"0101010101010101010101010101010101010101010101010101010101010101\",\"device_fingerprint\":\"75877bb41d393b5fb8455ce60ecd8dda\",\"expires_at_ms\":\"4102444800000\",\"pairing_id\":\"0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0:1\",\"request_id\":\"00000000000000000000000000000010\",\"summary_sha256\":\"sha256:91b87a27a43ca72a9fe473883bbc5360c15918fde268a1eb8b4e7cde3bfb2ddf\",\"v\":\"cortexkit-operator-presence-v1\"}"
+      }
+    },
+    "value": {
+      "error": {
+        "code": "fed_presence_bad_statement",
+        "detail": {
+          "reason": "value"
+        },
+        "message": "invalid presence statement"
+      },
+      "params": {
+        "request_id": "00000000000000000000000000000010",
+        "signature": "MEUCIQDQmldbRJwS08+r6hkx82X5yU4FZju9fuso+/KOw0zJkAIgKdNCgx1bs4eGAbIhYbROUDy2Xo1mn7DHOsh99scMMWQ=",
+        "statement": "{\"answer\":\"wrong\",\"computer\":\"0101010101010101010101010101010101010101010101010101010101010101\",\"device_fingerprint\":\"75877bb41d393b5fb8455ce60ecd8dda\",\"expires_at_ms\":\"4102444800000\",\"pairing_id\":\"0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0:1\",\"request_id\":\"00000000000000000000000000000010\",\"summary_sha256\":\"sha256:91b87a27a43ca72a9fe473883bbc5360c15918fde268a1eb8b4e7cde3bfb2ddf\",\"v\":\"cortexkit-operator-presence-v1\"}"
+      }
+    }
+  },
+  "approval_public_key_sec1_hex": "04f68b1de0f5ce686192f4bd0fd34163863f2e89d385f8bcfb85979533a57ac9b04f022ab6b096c8bf42804d8e67d38b3f88866980cc903f68fde9d2e143d93267",
+  "approve": {
+    "request_id": "00000000000000000000000000000010",
+    "signature": "MEUCIQDQmldbRJwS08+r6hkx82X5yU4FZju9fuso+/KOw0zJkAIgKdNCgx1bs4eGAbIhYbROUDy2Xo1mn7DHOsh99scMMWQ=",
+    "statement": "{\"answer\":\"approve\",\"computer\":\"0101010101010101010101010101010101010101010101010101010101010101\",\"device_fingerprint\":\"75877bb41d393b5fb8455ce60ecd8dda\",\"expires_at_ms\":\"4102444800000\",\"pairing_id\":\"0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0:1\",\"request_id\":\"00000000000000000000000000000010\",\"summary_sha256\":\"sha256:91b87a27a43ca72a9fe473883bbc5360c15918fde268a1eb8b4e7cde3bfb2ddf\",\"v\":\"cortexkit-operator-presence-v1\"}"
+  },
+  "end_notice": {
+    "ended": "answered",
+    "request_id": "00000000000000000000000000000010"
+  },
+  "notice": {
+    "asked_by": "example-module",
+    "computer": "0101010101010101010101010101010101010101010101010101010101010101",
+    "device_fingerprint": "75877bb41d393b5fb8455ce60ecd8dda",
+    "expires_at_ms": 4102444800000,
+    "pairing_id": "0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0:1",
+    "request_id": "00000000000000000000000000000010",
+    "summary": "Confirm this action ✓",
+    "summary_sha256": "sha256:91b87a27a43ca72a9fe473883bbc5360c15918fde268a1eb8b4e7cde3bfb2ddf"
+  },
+  "reopened_watch": {
+    "notices": [
+      {
+        "asked_by": "example-module",
+        "computer": "0101010101010101010101010101010101010101010101010101010101010101",
+        "device_fingerprint": "75877bb41d393b5fb8455ce60ecd8dda",
+        "expires_at_ms": 4102444800000,
+        "pairing_id": "0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0:1",
+        "request_id": "00000000000000000000000000000010",
+        "summary": "Confirm this action ✓",
+        "summary_sha256": "sha256:91b87a27a43ca72a9fe473883bbc5360c15918fde268a1eb8b4e7cde3bfb2ddf"
+      }
+    ]
+  },
+  "request_unavailable": {
+    "expired": {
+      "outcome": "unavailable",
+      "reason": "timed_out"
+    },
+    "immediate": {
+      "bad_request": {
+        "outcome": "unavailable",
+        "reason": "bad_request"
+      },
+      "busy": {
+        "outcome": "unavailable",
+        "reason": "busy"
+      },
+      "no_key": {
+        "outcome": "unavailable",
+        "reason": "no_key"
+      },
+      "not_connected": {
+        "outcome": "unavailable",
+        "reason": "not_connected"
+      },
+      "not_release_proven": {
+        "outcome": "unavailable",
+        "reason": "not_release_proven"
+      }
+    }
+  },
+  "signed_decline": {
+    "notice": {
+      "asked_by": "example-module",
+      "computer": "0101010101010101010101010101010101010101010101010101010101010101",
+      "device_fingerprint": "75877bb41d393b5fb8455ce60ecd8dda",
+      "expires_at_ms": 4102444800000,
+      "pairing_id": "0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0:1",
+      "request_id": "00000000000000000000000000000011",
+      "summary": "Confirm this action ✓",
+      "summary_sha256": "sha256:91b87a27a43ca72a9fe473883bbc5360c15918fde268a1eb8b4e7cde3bfb2ddf"
+    },
+    "params": {
+      "request_id": "00000000000000000000000000000011",
+      "signature": "MEQCIDb1klN2cxd1418SQtaLQwlMTxfz0DeQf8FBg4yl+BKUAiBYne3BKLjjCfKDVtWnRQ7OFzGL9gDYfuodC5LPZOmgTw==",
+      "statement": "{\"answer\":\"decline\",\"computer\":\"0101010101010101010101010101010101010101010101010101010101010101\",\"device_fingerprint\":\"75877bb41d393b5fb8455ce60ecd8dda\",\"expires_at_ms\":\"4102444800000\",\"pairing_id\":\"0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0:1\",\"request_id\":\"00000000000000000000000000000011\",\"summary_sha256\":\"sha256:91b87a27a43ca72a9fe473883bbc5360c15918fde268a1eb8b4e7cde3bfb2ddf\",\"v\":\"cortexkit-operator-presence-v1\"}"
+    }
+  },
+  "unsigned_decline": {
+    "answer": "decline",
+    "request_id": "00000000000000000000000000000012"
+  },
+  "version": "presence-v1"
+}

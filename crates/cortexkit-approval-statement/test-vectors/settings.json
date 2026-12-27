@@ -1,0 +1,536 @@
+{
+  "cases": [
+    {
+      "answer": {
+        "answer_seq": 1,
+        "answered_choice_id": "approve",
+        "answered_surface": "operator_app",
+        "elicitation_id": "el_1",
+        "kind": "config_plan",
+        "signature_b64url": "MEUCIQC1fnIL0ahGRH5ea9vXe4ITvHsiZEYo96sNpKTKKeI5vAIgdSFPs5INu67jaqW2Peqh26yCwqyeC9N2zXcx-oJDqwY",
+        "state": "answered",
+        "statement": "eyJiYXNlX3JldmlzaW9uIjoiNyIsImNvbXB1dGVyIjoiMDEwMTAxMDEwMTAxMDEwMTAxMDEwMTAxMDEwMTAxMDEwMTAxMDEwMTAxMDEwMTAxMDEwMTAxMDEwMTAxMDEwMSIsImRlY2lzaW9uIjoiYXBwcm92ZWQiLCJlbGljaXRhdGlvbl9pZCI6ImVsXzEiLCJpc3N1ZWRfYXRfbXMiOiIxNzYzMTAwMDAyMDAwIiwibG9jYWxfa2V5X2ZpbmdlcnByaW50IjoiZDEyZmIyYTY5NTNmNzFjYTFkYjJiYjM4NTM3MDllMWFmYTE4MzViODNjMGRkMTEzYjY0ZWVhZGVkZGViNDkxMyIsInBsYW5fZGlnZXN0Ijoic2hhMjU2Ojg4NTBmZjFmMDFiNjU2MDM2MjRjMTU3MmEzNjM4MTI1ZjI4NzIzOWQ4YTgwYzc5ZTgyNjZmZmI3MjczNjJkNjciLCJyb3VuZCI6IjAiLCJ2IjoiY2stY29uZmlnLWNvbnNlbnQtbG9jYWwvdjEifQ"
+      },
+      "approval_check_failed": null,
+      "card": {
+        "base_revision": "7",
+        "consent_request_params": {
+          "binding": {
+            "base_revision": "7",
+            "correlation": "000102030405060708090a0b0c0d0e0f",
+            "input_vector": {
+              "inputs": {
+                "subc.jsonc": {
+                  "state": "absent"
+                }
+              }
+            },
+            "plan_digest": "sha256:8850ff1f01b65603624c1572a3638125f287239d8a80c79e8266ffb727362d67"
+          },
+          "config_plan": {
+            "apply": {
+              "modules": [],
+              "operation": "change",
+              "review": null,
+              "rollback_to": null
+            },
+            "base_revision": "7",
+            "changes": [
+              {
+                "apply": "live",
+                "module_id": "example-module",
+                "new": true,
+                "new_source": "project",
+                "old": false,
+                "old_source": "default",
+                "path": "/settings/enabled",
+                "project_id": "example-project"
+              }
+            ],
+            "plan_digest": "sha256:8850ff1f01b65603624c1572a3638125f287239d8a80c79e8266ffb727362d67"
+          },
+          "expires_in_ms": 300000,
+          "kind": "config_plan"
+        },
+        "elicitation_id": "el_1",
+        "expires_at_ms": 1763100300000,
+        "filed_at_ms": 1763100000000,
+        "plan_digest": "sha256:8850ff1f01b65603624c1572a3638125f287239d8a80c79e8266ffb727362d67",
+        "round": 0
+      },
+      "local_registered_key": {
+        "form": "p256_sec1",
+        "public_key_b64url": "BPaLHeD1zmhhkvS9D9NBY4Y_LonThfi8-4WXlTOlesmwTwIqtrCWyL9CgE2OZ9OLP4iGaYDMkD9o_enS4UPZMmc",
+        "status": {
+          "fingerprint": "d12fb2a6953f71ca1db2bb3853709e1afa1835b83c0dd113b64eeadeddeb4913",
+          "registered": true,
+          "registered_at_ms": 1763100000000
+        }
+      },
+      "name": "local_p256_sec1_approve",
+      "outcome": "approved"
+    },
+    {
+      "answer": {
+        "answer_seq": 1,
+        "answered_choice_id": "decline",
+        "answered_surface": "operator_app",
+        "elicitation_id": "el_1",
+        "kind": "config_plan",
+        "signature_b64url": "MEUCIQC4ktqjgdsq2sOGRR0SGLarkXs9FrgvZtiX3jFWl1w-ugIgY35o1yOnMHUczPVVlqqsEDPcws14TaSMFHRYKblvqf4",
+        "state": "answered",
+        "statement": "eyJiYXNlX3JldmlzaW9uIjoiNyIsImNvbXB1dGVyIjoiMDEwMTAxMDEwMTAxMDEwMTAxMDEwMTAxMDEwMTAxMDEwMTAxMDEwMTAxMDEwMTAxMDEwMTAxMDEwMTAxMDEwMSIsImRlY2lzaW9uIjoiZGVjbGluZWQiLCJlbGljaXRhdGlvbl9pZCI6ImVsXzEiLCJpc3N1ZWRfYXRfbXMiOiIxNzYzMTAwMDAyMDAwIiwibG9jYWxfa2V5X2ZpbmdlcnByaW50IjoiZDEyZmIyYTY5NTNmNzFjYTFkYjJiYjM4NTM3MDllMWFmYTE4MzViODNjMGRkMTEzYjY0ZWVhZGVkZGViNDkxMyIsInBsYW5fZGlnZXN0Ijoic2hhMjU2Ojg4NTBmZjFmMDFiNjU2MDM2MjRjMTU3MmEzNjM4MTI1ZjI4NzIzOWQ4YTgwYzc5ZTgyNjZmZmI3MjczNjJkNjciLCJyb3VuZCI6IjAiLCJ2IjoiY2stY29uZmlnLWNvbnNlbnQtbG9jYWwvdjEifQ"
+      },
+      "approval_check_failed": "decision",
+      "card": {
+        "base_revision": "7",
+        "consent_request_params": {
+          "binding": {
+            "base_revision": "7",
+            "correlation": "000102030405060708090a0b0c0d0e0f",
+            "input_vector": {
+              "inputs": {
+                "subc.jsonc": {
+                  "state": "absent"
+                }
+              }
+            },
+            "plan_digest": "sha256:8850ff1f01b65603624c1572a3638125f287239d8a80c79e8266ffb727362d67"
+          },
+          "config_plan": {
+            "apply": {
+              "modules": [],
+              "operation": "change",
+              "review": null,
+              "rollback_to": null
+            },
+            "base_revision": "7",
+            "changes": [
+              {
+                "apply": "live",
+                "module_id": "example-module",
+                "new": true,
+                "new_source": "project",
+                "old": false,
+                "old_source": "default",
+                "path": "/settings/enabled",
+                "project_id": "example-project"
+              }
+            ],
+            "plan_digest": "sha256:8850ff1f01b65603624c1572a3638125f287239d8a80c79e8266ffb727362d67"
+          },
+          "expires_in_ms": 300000,
+          "kind": "config_plan"
+        },
+        "elicitation_id": "el_1",
+        "expires_at_ms": 1763100300000,
+        "filed_at_ms": 1763100000000,
+        "plan_digest": "sha256:8850ff1f01b65603624c1572a3638125f287239d8a80c79e8266ffb727362d67",
+        "round": 0
+      },
+      "local_registered_key": {
+        "form": "p256_sec1",
+        "public_key_b64url": "BPaLHeD1zmhhkvS9D9NBY4Y_LonThfi8-4WXlTOlesmwTwIqtrCWyL9CgE2OZ9OLP4iGaYDMkD9o_enS4UPZMmc",
+        "status": {
+          "fingerprint": "d12fb2a6953f71ca1db2bb3853709e1afa1835b83c0dd113b64eeadeddeb4913",
+          "registered": true,
+          "registered_at_ms": 1763100000000
+        }
+      },
+      "name": "local_p256_sec1_decline",
+      "outcome": "declined"
+    },
+    {
+      "answer": {
+        "answer_seq": 1,
+        "answered_choice_id": "approve",
+        "answered_surface": "operator_app",
+        "elicitation_id": "el_1",
+        "kind": "config_plan",
+        "signature_b64url": "TZo34dzjFz-6TQUNVq9tSWe5TTWeMvIeu1kfdAW0xvl2dE57ZbY4YRwGsDleoGx-6u8Jdv7ulntu9T6hjuwYEag4r6iMxEuOAFIN-dobOyhcCv_V6uZso8peeyuaLWVul65liSYMHYM7sE3wSLuM0NAc1BRVTPvSNlMeydcEkXtd5QcpilaCec1NtJ0cAPDVeQGMvUnAnv0enlSDBHtgdHV9ImZlnnvtYxFLO9h0SN7ZD3tzgeyeBE-baNfz-LL6PRaq-gWQZf4c1oKxo_5JGe57gQU_UNR3YepA9gUuO0rK05J4Xu4F4MB_DZ23rEA8-0jz2q2RbAsA86n-TCRBtg",
+        "state": "answered",
+        "statement": "eyJiYXNlX3JldmlzaW9uIjoiNyIsImNvbXB1dGVyIjoiMDEwMTAxMDEwMTAxMDEwMTAxMDEwMTAxMDEwMTAxMDEwMTAxMDEwMTAxMDEwMTAxMDEwMTAxMDEwMTAxMDEwMSIsImRlY2lzaW9uIjoiYXBwcm92ZWQiLCJlbGljaXRhdGlvbl9pZCI6ImVsXzEiLCJpc3N1ZWRfYXRfbXMiOiIxNzYzMTAwMDAyMDAwIiwibG9jYWxfa2V5X2ZpbmdlcnByaW50IjoiNjcyNjFkOWEzYTU0ODNiYmJlMjJlZWUyZDZiMzU2MWRjMzFkOGViNDU2MTViMDU4NWUzNGYxMDM0NGUyNDZlMyIsInBsYW5fZGlnZXN0Ijoic2hhMjU2Ojg4NTBmZjFmMDFiNjU2MDM2MjRjMTU3MmEzNjM4MTI1ZjI4NzIzOWQ4YTgwYzc5ZTgyNjZmZmI3MjczNjJkNjciLCJyb3VuZCI6IjAiLCJ2IjoiY2stY29uZmlnLWNvbnNlbnQtbG9jYWwvdjEifQ"
+      },
+      "approval_check_failed": null,
+      "card": {
+        "base_revision": "7",
+        "consent_request_params": {
+          "binding": {
+            "base_revision": "7",
+            "correlation": "000102030405060708090a0b0c0d0e0f",
+            "input_vector": {
+              "inputs": {
+                "subc.jsonc": {
+                  "state": "absent"
+                }
+              }
+            },
+            "plan_digest": "sha256:8850ff1f01b65603624c1572a3638125f287239d8a80c79e8266ffb727362d67"
+          },
+          "config_plan": {
+            "apply": {
+              "modules": [],
+              "operation": "change",
+              "review": null,
+              "rollback_to": null
+            },
+            "base_revision": "7",
+            "changes": [
+              {
+                "apply": "live",
+                "module_id": "example-module",
+                "new": true,
+                "new_source": "project",
+                "old": false,
+                "old_source": "default",
+                "path": "/settings/enabled",
+                "project_id": "example-project"
+              }
+            ],
+            "plan_digest": "sha256:8850ff1f01b65603624c1572a3638125f287239d8a80c79e8266ffb727362d67"
+          },
+          "expires_in_ms": 300000,
+          "kind": "config_plan"
+        },
+        "elicitation_id": "el_1",
+        "expires_at_ms": 1763100300000,
+        "filed_at_ms": 1763100000000,
+        "plan_digest": "sha256:8850ff1f01b65603624c1572a3638125f287239d8a80c79e8266ffb727362d67",
+        "round": 0
+      },
+      "local_registered_key": {
+        "form": "rsa2048_spki",
+        "public_key_b64url": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAqZbyxTbhvfI9R_cRstzwb0HVZZIzBdvTdrC79oDMLY-3qPaLVuVLiYJtQ1KcxbdAZTG5bwjWFuJdCTCe62LV_Ynwmi-A4uc8ZQgv3ERyHL9325YEY3AWkTjgbP-QTbTw5v-uWsG4KZeA56MicL5yPmYIMLbJGRKqXu_ao2M7nwt9m17LjkmqqRCP0bRwrGppBoH8VpyIZN7HC9fKe616BIggk91wGr1LS3_G8FFQJY0-jPFRtzP_EoUtK_2asSLX53T88XXLkh-e31XM6hCFV4Bb5cB4bdxyPkwwPdJyU6Qv_TN9YmBbuSqyy7GaihPcQHCbH33ALGYYp9BRxC2I5wIDAQAB",
+        "status": {
+          "fingerprint": "67261d9a3a5483bbbe22eee2d6b3561dc31d8eb45615b0585e34f10344e246e3",
+          "registered": true,
+          "registered_at_ms": 1763100000000
+        }
+      },
+      "name": "local_rsa2048_spki_approve",
+      "outcome": "approved"
+    },
+    {
+      "answer": {
+        "answer_seq": 1,
+        "answered_choice_id": "decline",
+        "answered_surface": "operator_app",
+        "elicitation_id": "el_1",
+        "kind": "config_plan",
+        "signature_b64url": "J7jN7ltXbBrUA5aZTBjkYsHoVDcwp4c8k7t3vRQ3yd-fNca-bDBPpFvi4IQlFmKpUJLhYL50aWiqXUYTEiMc3QzSk9WQr0oY03HU61FrtloUv3-k7rvlah7VjR3qI7ROiDUjPU19wFhF0Oh9LsWODzIaVX8LVkUs0CBj2W9dnBy-BSqKycbvSwzwuy6OYKZ7KGWcZ1OWrmC5iCb0ST84FpLz0TUgJY1qpWnWoQdn7fv5bAsGxKoDMi_Q7qZeLZBIPTf-bdX3DSLAzdQ_w0pwa1NSp2sG4TTBgLDHpxm1uWZoMmbPg4LlE8MlVYzFa3rdh4eGG1SkTUf_geL2-Qjtpg",
+        "state": "answered",
+        "statement": "eyJiYXNlX3JldmlzaW9uIjoiNyIsImNvbXB1dGVyIjoiMDEwMTAxMDEwMTAxMDEwMTAxMDEwMTAxMDEwMTAxMDEwMTAxMDEwMTAxMDEwMTAxMDEwMTAxMDEwMTAxMDEwMSIsImRlY2lzaW9uIjoiZGVjbGluZWQiLCJlbGljaXRhdGlvbl9pZCI6ImVsXzEiLCJpc3N1ZWRfYXRfbXMiOiIxNzYzMTAwMDAyMDAwIiwibG9jYWxfa2V5X2ZpbmdlcnByaW50IjoiNjcyNjFkOWEzYTU0ODNiYmJlMjJlZWUyZDZiMzU2MWRjMzFkOGViNDU2MTViMDU4NWUzNGYxMDM0NGUyNDZlMyIsInBsYW5fZGlnZXN0Ijoic2hhMjU2Ojg4NTBmZjFmMDFiNjU2MDM2MjRjMTU3MmEzNjM4MTI1ZjI4NzIzOWQ4YTgwYzc5ZTgyNjZmZmI3MjczNjJkNjciLCJyb3VuZCI6IjAiLCJ2IjoiY2stY29uZmlnLWNvbnNlbnQtbG9jYWwvdjEifQ"
+      },
+      "approval_check_failed": "decision",
+      "card": {
+        "base_revision": "7",
+        "consent_request_params": {
+          "binding": {
+            "base_revision": "7",
+            "correlation": "000102030405060708090a0b0c0d0e0f",
+            "input_vector": {
+              "inputs": {
+                "subc.jsonc": {
+                  "state": "absent"
+                }
+              }
+            },
+            "plan_digest": "sha256:8850ff1f01b65603624c1572a3638125f287239d8a80c79e8266ffb727362d67"
+          },
+          "config_plan": {
+            "apply": {
+              "modules": [],
+              "operation": "change",
+              "review": null,
+              "rollback_to": null
+            },
+            "base_revision": "7",
+            "changes": [
+              {
+                "apply": "live",
+                "module_id": "example-module",
+                "new": true,
+                "new_source": "project",
+                "old": false,
+                "old_source": "default",
+                "path": "/settings/enabled",
+                "project_id": "example-project"
+              }
+            ],
+            "plan_digest": "sha256:8850ff1f01b65603624c1572a3638125f287239d8a80c79e8266ffb727362d67"
+          },
+          "expires_in_ms": 300000,
+          "kind": "config_plan"
+        },
+        "elicitation_id": "el_1",
+        "expires_at_ms": 1763100300000,
+        "filed_at_ms": 1763100000000,
+        "plan_digest": "sha256:8850ff1f01b65603624c1572a3638125f287239d8a80c79e8266ffb727362d67",
+        "round": 0
+      },
+      "local_registered_key": {
+        "form": "rsa2048_spki",
+        "public_key_b64url": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAqZbyxTbhvfI9R_cRstzwb0HVZZIzBdvTdrC79oDMLY-3qPaLVuVLiYJtQ1KcxbdAZTG5bwjWFuJdCTCe62LV_Ynwmi-A4uc8ZQgv3ERyHL9325YEY3AWkTjgbP-QTbTw5v-uWsG4KZeA56MicL5yPmYIMLbJGRKqXu_ao2M7nwt9m17LjkmqqRCP0bRwrGppBoH8VpyIZN7HC9fKe616BIggk91wGr1LS3_G8FFQJY0-jPFRtzP_EoUtK_2asSLX53T88XXLkh-e31XM6hCFV4Bb5cB4bdxyPkwwPdJyU6Qv_TN9YmBbuSqyy7GaihPcQHCbH33ALGYYp9BRxC2I5wIDAQAB",
+        "status": {
+          "fingerprint": "67261d9a3a5483bbbe22eee2d6b3561dc31d8eb45615b0585e34f10344e246e3",
+          "registered": true,
+          "registered_at_ms": 1763100000000
+        }
+      },
+      "name": "local_rsa2048_spki_decline",
+      "outcome": "declined"
+    },
+    {
+      "answer": {
+        "answer_seq": 1,
+        "answered_choice_id": "approve",
+        "answered_surface": "operator_app",
+        "elicitation_id": "el_1",
+        "kind": "config_plan",
+        "signature_b64url": "MEUCIQC1fnIL0ahGRH5ea9vXe4ITvHsiZEYo96sNpKTKKeI5vAIgdSFPs5INu67jaqW2Peqh26yCwqyeC9N2zXcx-oJDqwY",
+        "state": "answered",
+        "statement": "eyJiYXNlX3JldmlzaW9uIjoiNyIsImNvbXB1dGVyIjoiMDEwMTAxMDEwMTAxMDEwMTAxMDEwMTAxMDEwMTAxMDEwMTAxMDEwMTAxMDEwMTAxMDEwMTAxMDEwMTAxMDEwMSIsImRlY2lzaW9uIjoiYXBwcm92ZWQiLCJlbGljaXRhdGlvbl9pZCI6ImVsXzEiLCJpc3N1ZWRfYXRfbXMiOiIxNzYzMTAwMDAyMDAwIiwibG9jYWxfa2V5X2ZpbmdlcnByaW50IjoiZDEyZmIyYTY5NTNmNzFjYTFkYjJiYjM4NTM3MDllMWFmYTE4MzViODNjMGRkMTEzYjY0ZWVhZGVkZGViNDkxMyIsInBsYW5fZGlnZXN0Ijoic2hhMjU2Ojg4NTBmZjFmMDFiNjU2MDM2MjRjMTU3MmEzNjM4MTI1ZjI4NzIzOWQ4YTgwYzc5ZTgyNjZmZmI3MjczNjJkNjciLCJyb3VuZCI6IjAiLCJ2IjoiY2stY29uZmlnLWNvbnNlbnQtbG9jYWwvdjEifQ"
+      },
+      "approval_check_failed": "key",
+      "card": {
+        "base_revision": "7",
+        "consent_request_params": {
+          "binding": {
+            "base_revision": "7",
+            "correlation": "000102030405060708090a0b0c0d0e0f",
+            "input_vector": {
+              "inputs": {
+                "subc.jsonc": {
+                  "state": "absent"
+                }
+              }
+            },
+            "plan_digest": "sha256:8850ff1f01b65603624c1572a3638125f287239d8a80c79e8266ffb727362d67"
+          },
+          "config_plan": {
+            "apply": {
+              "modules": [],
+              "operation": "change",
+              "review": null,
+              "rollback_to": null
+            },
+            "base_revision": "7",
+            "changes": [
+              {
+                "apply": "live",
+                "module_id": "example-module",
+                "new": true,
+                "new_source": "project",
+                "old": false,
+                "old_source": "default",
+                "path": "/settings/enabled",
+                "project_id": "example-project"
+              }
+            ],
+            "plan_digest": "sha256:8850ff1f01b65603624c1572a3638125f287239d8a80c79e8266ffb727362d67"
+          },
+          "expires_in_ms": 300000,
+          "kind": "config_plan"
+        },
+        "elicitation_id": "el_1",
+        "expires_at_ms": 1763100300000,
+        "filed_at_ms": 1763100000000,
+        "plan_digest": "sha256:8850ff1f01b65603624c1572a3638125f287239d8a80c79e8266ffb727362d67",
+        "round": 0
+      },
+      "local_registered_key": {
+        "form": "rsa2048_spki",
+        "public_key_b64url": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAqZbyxTbhvfI9R_cRstzwb0HVZZIzBdvTdrC79oDMLY-3qPaLVuVLiYJtQ1KcxbdAZTG5bwjWFuJdCTCe62LV_Ynwmi-A4uc8ZQgv3ERyHL9325YEY3AWkTjgbP-QTbTw5v-uWsG4KZeA56MicL5yPmYIMLbJGRKqXu_ao2M7nwt9m17LjkmqqRCP0bRwrGppBoH8VpyIZN7HC9fKe616BIggk91wGr1LS3_G8FFQJY0-jPFRtzP_EoUtK_2asSLX53T88XXLkh-e31XM6hCFV4Bb5cB4bdxyPkwwPdJyU6Qv_TN9YmBbuSqyy7GaihPcQHCbH33ALGYYp9BRxC2I5wIDAQAB",
+        "status": {
+          "fingerprint": "67261d9a3a5483bbbe22eee2d6b3561dc31d8eb45615b0585e34f10344e246e3",
+          "registered": true,
+          "registered_at_ms": 1763100000000
+        }
+      },
+      "name": "local_key_replaced",
+      "outcome": "refused",
+      "previous_local_key": {
+        "form": "p256_sec1",
+        "public_key_b64url": "BPaLHeD1zmhhkvS9D9NBY4Y_LonThfi8-4WXlTOlesmwTwIqtrCWyL9CgE2OZ9OLP4iGaYDMkD9o_enS4UPZMmc",
+        "status": {
+          "fingerprint": "d12fb2a6953f71ca1db2bb3853709e1afa1835b83c0dd113b64eeadeddeb4913",
+          "registered": true,
+          "registered_at_ms": 1763100000000
+        }
+      },
+      "reason_code": "key"
+    },
+    {
+      "answer": {
+        "answer_seq": 1,
+        "answered_choice_id": "approve",
+        "answered_surface": "operator_app",
+        "elicitation_id": "el_1",
+        "kind": "config_plan",
+        "signature_b64url": "MEUCIQD4MOHQiJxYOEYU8MC5piV5swrOHJOghCnzAx9SsEI-VgIgR69YNId21Zoar6FREafDjy80GW97yxVucZ7rjb6oEhY",
+        "state": "answered",
+        "statement": "eyJiYXNlX3JldmlzaW9uIjoiNyIsImNvbXB1dGVyIjoiMDEwMTAxMDEwMTAxMDEwMTAxMDEwMTAxMDEwMTAxMDEwMTAxMDEwMTAxMDEwMTAxMDEwMTAxMDEwMTAxMDEwMSIsImRlY2lzaW9uIjoiYXBwcm92ZWQiLCJkZXZpY2VfZmluZ2VycHJpbnQiOiI2NDhhYTVjNTc5ZmIzMGYzOGFmNzQ0ZDk3ZDZlYzg0MCIsImVsaWNpdGF0aW9uX2lkIjoiZWxfMSIsImlzc3VlZF9hdF9tcyI6IjE3NjMxMDAwMDIwMDAiLCJwYWlyaW5nX2lkIjoiMGYxZTJkM2MtNGI1YS02OTc4LTg3OTYtYTViNGMzZDJlMWYwOjEiLCJwbGFuX2RpZ2VzdCI6InNoYTI1Njo4ODUwZmYxZjAxYjY1NjAzNjI0YzE1NzJhMzYzODEyNWYyODcyMzlkOGE4MGM3OWU4MjY2ZmZiNzI3MzYyZDY3Iiwicm91bmQiOiIwIiwidiI6ImNrLWNvbmZpZy1jb25zZW50L3YzIn0"
+      },
+      "card": {
+        "base_revision": "7",
+        "consent_request_params": {
+          "binding": {
+            "base_revision": "7",
+            "correlation": "000102030405060708090a0b0c0d0e0f",
+            "input_vector": {
+              "inputs": {
+                "subc.jsonc": {
+                  "state": "absent"
+                }
+              }
+            },
+            "plan_digest": "sha256:8850ff1f01b65603624c1572a3638125f287239d8a80c79e8266ffb727362d67"
+          },
+          "config_plan": {
+            "apply": {
+              "modules": [],
+              "operation": "change",
+              "review": null,
+              "rollback_to": null
+            },
+            "base_revision": "7",
+            "changes": [
+              {
+                "apply": "live",
+                "module_id": "example-module",
+                "new": true,
+                "new_source": "project",
+                "old": false,
+                "old_source": "default",
+                "path": "/settings/enabled",
+                "project_id": "example-project"
+              }
+            ],
+            "plan_digest": "sha256:8850ff1f01b65603624c1572a3638125f287239d8a80c79e8266ffb727362d67"
+          },
+          "expires_in_ms": 300000,
+          "kind": "config_plan"
+        },
+        "elicitation_id": "el_1",
+        "expires_at_ms": 1763100300000,
+        "filed_at_ms": 1763100000000,
+        "plan_digest": "sha256:8850ff1f01b65603624c1572a3638125f287239d8a80c79e8266ffb727362d67",
+        "round": 0
+      },
+      "local_registered_key": {
+        "form": "p256_sec1",
+        "public_key_b64url": "BPaLHeD1zmhhkvS9D9NBY4Y_LonThfi8-4WXlTOlesmwTwIqtrCWyL9CgE2OZ9OLP4iGaYDMkD9o_enS4UPZMmc",
+        "status": {
+          "fingerprint": "d12fb2a6953f71ca1db2bb3853709e1afa1835b83c0dd113b64eeadeddeb4913",
+          "registered": true,
+          "registered_at_ms": 1763100000000
+        }
+      },
+      "name": "paired_statement_on_local_route",
+      "outcome": "refused",
+      "paired_device": {
+        "class": "app",
+        "device_fingerprint": "648aa5c579fb30f38af744d97d6ec840",
+        "pairing_id": "0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0:1",
+        "registered_key": {
+          "form": "p256_sec1",
+          "public_key_b64url": "BPaLHeD1zmhhkvS9D9NBY4Y_LonThfi8-4WXlTOlesmwTwIqtrCWyL9CgE2OZ9OLP4iGaYDMkD9o_enS4UPZMmc"
+        },
+        "static_key_hex": "0303030303030303030303030303030303030303030303030303030303030303"
+      },
+      "report_unverified": {
+        "answer_seq": 1,
+        "code": "key",
+        "elicitation_id": "el_1"
+      }
+    },
+    {
+      "answer": {
+        "answer_seq": 1,
+        "answered_choice_id": "approve",
+        "answered_device": "648aa5c579fb30f38af744d97d6ec840",
+        "elicitation_id": "el_1",
+        "kind": "config_plan",
+        "signature_b64url": "MEUCIQC1fnIL0ahGRH5ea9vXe4ITvHsiZEYo96sNpKTKKeI5vAIgdSFPs5INu67jaqW2Peqh26yCwqyeC9N2zXcx-oJDqwY",
+        "state": "answered",
+        "statement": "eyJiYXNlX3JldmlzaW9uIjoiNyIsImNvbXB1dGVyIjoiMDEwMTAxMDEwMTAxMDEwMTAxMDEwMTAxMDEwMTAxMDEwMTAxMDEwMTAxMDEwMTAxMDEwMTAxMDEwMTAxMDEwMSIsImRlY2lzaW9uIjoiYXBwcm92ZWQiLCJlbGljaXRhdGlvbl9pZCI6ImVsXzEiLCJpc3N1ZWRfYXRfbXMiOiIxNzYzMTAwMDAyMDAwIiwibG9jYWxfa2V5X2ZpbmdlcnByaW50IjoiZDEyZmIyYTY5NTNmNzFjYTFkYjJiYjM4NTM3MDllMWFmYTE4MzViODNjMGRkMTEzYjY0ZWVhZGVkZGViNDkxMyIsInBsYW5fZGlnZXN0Ijoic2hhMjU2Ojg4NTBmZjFmMDFiNjU2MDM2MjRjMTU3MmEzNjM4MTI1ZjI4NzIzOWQ4YTgwYzc5ZTgyNjZmZmI3MjczNjJkNjciLCJyb3VuZCI6IjAiLCJ2IjoiY2stY29uZmlnLWNvbnNlbnQtbG9jYWwvdjEifQ"
+      },
+      "card": {
+        "base_revision": "7",
+        "consent_request_params": {
+          "binding": {
+            "base_revision": "7",
+            "correlation": "000102030405060708090a0b0c0d0e0f",
+            "input_vector": {
+              "inputs": {
+                "subc.jsonc": {
+                  "state": "absent"
+                }
+              }
+            },
+            "plan_digest": "sha256:8850ff1f01b65603624c1572a3638125f287239d8a80c79e8266ffb727362d67"
+          },
+          "config_plan": {
+            "apply": {
+              "modules": [],
+              "operation": "change",
+              "review": null,
+              "rollback_to": null
+            },
+            "base_revision": "7",
+            "changes": [
+              {
+                "apply": "live",
+                "module_id": "example-module",
+                "new": true,
+                "new_source": "project",
+                "old": false,
+                "old_source": "default",
+                "path": "/settings/enabled",
+                "project_id": "example-project"
+              }
+            ],
+            "plan_digest": "sha256:8850ff1f01b65603624c1572a3638125f287239d8a80c79e8266ffb727362d67"
+          },
+          "expires_in_ms": 300000,
+          "kind": "config_plan"
+        },
+        "elicitation_id": "el_1",
+        "expires_at_ms": 1763100300000,
+        "filed_at_ms": 1763100000000,
+        "plan_digest": "sha256:8850ff1f01b65603624c1572a3638125f287239d8a80c79e8266ffb727362d67",
+        "round": 0
+      },
+      "local_registered_key": {
+        "form": "p256_sec1",
+        "public_key_b64url": "BPaLHeD1zmhhkvS9D9NBY4Y_LonThfi8-4WXlTOlesmwTwIqtrCWyL9CgE2OZ9OLP4iGaYDMkD9o_enS4UPZMmc",
+        "status": {
+          "fingerprint": "d12fb2a6953f71ca1db2bb3853709e1afa1835b83c0dd113b64eeadeddeb4913",
+          "registered": true,
+          "registered_at_ms": 1763100000000
+        }
+      },
+      "name": "local_statement_on_paired_route",
+      "outcome": "refused",
+      "paired_device": {
+        "class": "app",
+        "device_fingerprint": "648aa5c579fb30f38af744d97d6ec840",
+        "pairing_id": "0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0:1",
+        "registered_key": {
+          "form": "p256_sec1",
+          "public_key_b64url": "BPaLHeD1zmhhkvS9D9NBY4Y_LonThfi8-4WXlTOlesmwTwIqtrCWyL9CgE2OZ9OLP4iGaYDMkD9o_enS4UPZMmc"
+        },
+        "static_key_hex": "0303030303030303030303030303030303030303030303030303030303030303"
+      },
+      "report_unverified": {
+        "answer_seq": 1,
+        "code": "key",
+        "elicitation_id": "el_1"
+      }
+    }
+  ],
+  "computer": "0101010101010101010101010101010101010101010101010101010101010101",
+  "local_statement_version": "ck-config-consent-local/v1",
+  "paired_statement_version": "ck-config-consent/v3",
+  "version": "8.0"
+}
