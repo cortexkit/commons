@@ -96,6 +96,20 @@ impl VerifiedKeyList {
             .map(|(id, entry)| (id, entry.public_key))
     }
 
+    /// Every key that may prove a list of releases which this computer checked and kept
+    /// while its key was active. A retired key still proves the programs that are
+    /// installed already; it must not admit a list from outside, see [`Self::active`].
+    pub fn release_index_for_kept(&self) -> impl Iterator<Item = (&KeyId, VerifyingKey)> {
+        self.parsed
+            .keys
+            .iter()
+            .filter(|(id, entry)| {
+                id.purpose == Purpose::ReleaseIndex
+                    && matches!(entry.state, KeyState::Active | KeyState::Retired)
+            })
+            .map(|(id, entry)| (id, entry.public_key))
+    }
+
     /// Checks list membership only. The caller still verifies the product's signature and rules.
     pub fn for_history(
         &self,

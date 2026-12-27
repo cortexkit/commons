@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.6
+
+- `VerifiedKeyList::release_index_for_kept` gives the keys that may prove a list of releases which was checked and kept while its key was active: active and retired ones, never a compromised one.
+
 ## 0.1.5
 
 - `VerifiedKeyList::active` gives every key that may sign something new for a purpose, for a signature that doesn't name its key.

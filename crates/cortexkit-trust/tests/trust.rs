@@ -602,7 +602,7 @@ fn a_publisher_certificate_without_an_issuer_id_finds_its_issuer() {
 }
 
 #[test]
-fn active_gives_every_key_that_may_sign_something_new_for_a_purpose() {
+fn the_keys_for_a_new_and_for_a_kept_signature_leave_the_closed_ones_out() {
     let f = Fixture::new();
     let named = |id: &str, purpose: &str| {
         let mut key = entry(purpose);
@@ -628,6 +628,19 @@ fn active_gives_every_key_that_may_sign_something_new_for_a_purpose() {
         found,
         [
             ("first", expected(&keys[1])),
+            ("second", expected(&keys[2]))
+        ]
+    );
+    let mut kept: Vec<_> = list
+        .release_index_for_kept()
+        .map(|(id, key)| (id.key_id.as_str(), hex::encode(key.as_bytes())))
+        .collect();
+    kept.sort_unstable();
+    assert_eq!(
+        kept,
+        [
+            ("first", expected(&keys[1])),
+            ("old", expected(&keys[3])),
             ("second", expected(&keys[2]))
         ]
     );
