@@ -4,6 +4,8 @@
 
 - `spend-limit` is a reason why cache warming stopped (§9.3.5): a spending limit that applies to the warm
   request is used up, or would have to ask the person.
+- While routing doesn't answer, a runner may start a new run on the choice that routing made for the
+  session's run just before (§12.1). Never against a refusal, and only if the choice still fits exactly.
 
 ## 0.10.89
 
