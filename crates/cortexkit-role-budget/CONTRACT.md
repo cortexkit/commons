@@ -40,8 +40,9 @@ spender holds single requests on a card only while the owner lists it, and
 otherwise refuses them with `spend_limit_reached` as before. An owner that
 accepts a request without an estimate also lists `budget-unpriced/v1`, and
 `budget-unpriced-extend/v1` if it accepts one that extends a hold. An owner that
-serves the strict placement below lists `budget-strict-placement/v1`, and one whose
-approvals can cover a run lists `budget-run-approval/v1`.
+serves the strict placement below lists `budget-strict-placement/v1`, one whose
+approvals can cover a run lists `budget-run-approval/v1`, and one that says whether any
+limit exists lists `budget-limits-known/v1`.
 
 **[pinned]** The owner admits reserved module principals only; any other
 caller (a local app, a flow) is refused `not_permitted`, because a verdict
@@ -200,7 +201,7 @@ sign-in or with another hold. That ask is for another target, so it carries anot
 
 ```
 Verdict =
-  | { decision: "allow",    hold_id?: string, hold_expires_at_ms?: integer }
+  | { decision: "allow",    hold_id?: string, hold_expires_at_ms?: integer, limits?: "none" | "set" }  // limits: see "When the owner is absent or slow"
   | { decision: "refuse",   limit: SpendLimit }
   | { decision: "pending",  limit: SpendLimit, card_id: string, approval?: ApprovalCard, card_expires_at_ms?: integer }
   | { decision: "ask",      rule: MediaRule, card_id: string, approval?: ApprovalCard, card_expires_at_ms?: integer }  // see "Media spend"
@@ -448,6 +449,10 @@ named.
   and not used yet, the owner answers that lookup with the hold as it was, instead of checking it fresh:
   a new hold would leave the card without its target. The answer opens nothing again and reserves nothing, it
   is no permission to spend, and it doesn't use the card. Only the ask for the step does.
+  The lookup names the `request_id` of the placement, never the step's: the owner may not know the step
+  yet, and would allow it for zero. It leaves out `credential_id`, `run_id`, `hold_id` and `est_covers`: with
+  a sign-in, zero is a proposal that may place a new hold. The ask for the step follows with its own
+  `request_id`, its terms and the hold that the lookup returned.
 
 ### The Approvals card
 
@@ -679,19 +684,86 @@ such an owner is running.
 
 ## When the owner is absent or slow
 
-**[pinned]** A spender bounds its `budget.verdict` call (routing uses about
-300 ms). When no module provides `budget/v1`, the route can't be opened, the
-call fails or the bound passes, the spender **proceeds and logs one WARN per
-outage**, not one per call. Limits are off until the person sets one, an
-owner restart is seconds, and holds already bound a burst; this is the one
-window where a set limit is not enforced.
+A limit that a person set also holds while the owner is away: during an update, after a crash, or
+while a lost computer's data comes back. Whoever set no limit notices nothing. Before 0.1.21 a
+spender went on without the check in every case.
 
-**[pinned]** Alfonso media is the exception: with no rule set, it asks the
-person every time, so proceeding without the owner would skip that ask. A
-request with `media.use: "alfonso"` never proceeds without a verdict. When the
-owner (listing `budget-media/v1`) is absent, its route can't be opened, the
-call fails or the bound passes, the spender refuses its caller with
-`spend_check_unavailable` (retryable), spending nothing.
+**[pinned]** A spender bounds each `budget.verdict` call (routing uses about 300 ms). The owner is
+**away** when the spender gets no readable verdict: the route can't be opened, the bound passes, the
+call fails, the owner refuses it with an error (`unavailable`, `malformed`, `not_permitted` or
+another one), or the reply can't be decoded. None of these is a permission by itself; the table
+below decides. What a readable verdict said about the same `request_id` before (a refusal, an open
+card, `placement_mismatch`) stands until another readable one replaces it.
+A spender needs no lasting record of it for each request: after its own restart, the word for the
+kind (below) decides, which the refusal or the card has set to `"set"`, and an open card stays with
+whoever kept it.
+
+**[pinned]** **Does a limit exist?** (added in 0.1.21) An owner that lists `budget-limits-known/v1`
+adds `limits` to every `allow` on a route whose spender names `limits-known/v1` in its
+`consumer_capabilities`:
+
+- `"none"`: right now no limit or media rule of any scope, sign-in or period could apply to a question
+  of this `kind` on this computer, those that came from the person's other computers included. The
+  owner says it only when it read all of them, never before its first complete view of the settings.
+- `"set"`: every other case. A reader takes an unknown word, and an `allow` without the member, as
+  `"set"`.
+
+It is a fact about the person's rules and says nothing about this request. A hold is no substitute
+for it: an `allow` without a hold still doesn't mean "no limit".
+
+**[pinned]** The spender keeps the last word for each `kind` that it asks about, also over its own
+restart:
+
+- `refuse`, `pending`, `ask` and `declined` show a limit or a rule, so they set the word to `"set"`
+  as an `allow` with `"set"` does.
+- `"none"` counts only as the answer to a question that was asked after the last `"set"` arrived. An
+  answer that was on its way meanwhile doesn't clear it.
+- If it never got a word from such an owner, the word is `"set"`.
+
+A person can set their first limit in a moment in which nobody asks. Then a spender learns it with
+its next question, and an outage before that still counts as `"none"`.
+
+**[pinned]** **What a spender does while the owner is away:**
+
+| What the service's catalog says | What the spender does |
+| --- | --- |
+| A module that provides `budget-limits-known/v1` is installed and not switched off (`configured_enabled` isn't `false`), whether it runs or not | The last word decides: go on with `"none"`, wait with `"set"`. |
+| There is no such module, and `catalog_complete` is `true` | Go on. Nobody keeps limits there, the person switched the owner off, or it is older and behaves as before 0.1.21. |
+| `catalog_complete` is absent | Go on. The service is older and can't say what is installed. |
+| `catalog_complete` is `false`, or the service doesn't answer | As for the last of the three answers above that it got, also before its own restart. Without any, wait. |
+
+A module that doesn't run stays in the catalog with what its manifest provides, so one question
+answers all of this. The Rust client's `find_provider` asks it. When the spender goes on, it logs one
+WARN per outage, not one per call.
+
+**[pinned]** **Waiting** means asking again with the same `request_id` and the same terms, after one
+second at first and at most 15 seconds apart, and at once when the catalog says that the owner runs
+again. Nothing is spent meanwhile. How long depends on who waits:
+
+- **A new question** (a message, a media job, a search, an embedding): up to **60 seconds** from the
+  first try, and less where the caller's own request ends sooner, such as a tap that starts a call.
+  Then the spender refuses its caller with `spend_check_unavailable`, retryable. Whoever called may
+  ask again later.
+- **Work in progress:** a run that has finished a model step doesn't fail for this. It pauses and goes on
+  by itself as soon as the owner answers, without a limit in time. A run that ends at a
+  spending limit instead of waiting (the runner contract, `on_spend_limit: "refuse"`) keeps to the 60 seconds.
+- **Something that already runs** and is asked about in between, such as a live call or a stream: it
+  goes on for up to **5 minutes** after its last answered question. Then it ends as at a limit, with
+  `spend_check_unavailable`.
+- **A model request that was allowed** is never cut, and its bill counts when the owner is back.
+- **With a fallback:** a spender that would take a cheaper way at a limit takes it at once.
+
+Only one spender waits for one request: the one that was asked by the person, the app or the agent.
+A spender in the middle, such as routing, tries once and answers `spend_check_unavailable`,
+retryable; the runner that asked it does the waiting. `budget.release` and `budget.withdraw` are never waited
+for.
+
+**[pinned]** Alfonso media stays strict wherever an owner is installed: with no rule set, the owner
+asks the person every time, so no word lets a request with `media.use: "alfonso"` pass without a
+verdict. When the owner (listing `budget-media/v1`) is away, the spender waits up to the same 60
+seconds. Then, or at once when the person switched the owner off, it refuses its caller with
+`spend_check_unavailable` (retryable), spending nothing. On a computer without any owner the media
+goes ahead, because nobody there could ever give an approval.
 
 ## `spend_limit_reached`
 

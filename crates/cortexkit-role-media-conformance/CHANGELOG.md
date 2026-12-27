@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.9
+
+- **For media providers:** takes in `cortexkit-role-media` 0.3.9. Checks are unchanged.
+
 ## 0.3.8
 
 - Uses `cortexkit-role-media` 0.3.8.

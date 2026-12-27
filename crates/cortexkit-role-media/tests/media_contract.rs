@@ -70,6 +70,20 @@ fn describe_code(value: Value, expected: &str) {
 }
 
 #[test]
+fn media_contract_spend_check_unavailable_is_transient() {
+    let samples = vector("spend-check-unavailable.json");
+    let refusal: Refusal = round_trip(&samples["request_refusal"]);
+    assert_eq!(refusal.code, SPEND_CHECK_UNAVAILABLE);
+    assert!(refusal.detail.class.is_retryable());
+    assert_eq!(refusal.detail.retry_after_ms, Some(15_000));
+    let failure: Failure = round_trip(&samples["terminal_failure"]);
+    assert_eq!(failure.code, SPEND_CHECK_UNAVAILABLE);
+    assert!(failure.class.is_retryable());
+    assert_eq!(failure.retry_after_ms, Some(15_000));
+    check_failure(&failure).unwrap();
+}
+
+#[test]
 fn media_contract_spend_limit_refusal_and_failure() {
     let samples = vector("spend-limit.json");
     let refusal: Refusal = round_trip(&samples["request_refusal"]);

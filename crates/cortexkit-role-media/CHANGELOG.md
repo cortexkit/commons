@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.9
+
+- **For media providers:** when a required spending check cannot answer, wait as `budget/v1` specifies and report `spend_check_unavailable` with a retry time, not a reached limit.
+
 ## 0.3.8
 
 - `causes` beside `failure` in `StatusAnswer`, `WatchEvent` and `StreamFailure`

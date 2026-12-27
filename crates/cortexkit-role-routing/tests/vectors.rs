@@ -773,6 +773,31 @@ fn account_spend_limit_admission_and_continuation() {
 }
 
 #[test]
+fn spend_check_unavailable_refusal_omits_detail() {
+    let file = load("refusals.json");
+    let case = cases(&file, "refusals")
+        .iter()
+        .find(|case| name(case) == "spend_check_unavailable")
+        .unwrap();
+    let body = &case["body"];
+    let error = Refusal::new(
+        RefusalCode::SpendCheckUnavailable,
+        body["message"].as_str().unwrap(),
+    );
+    assert_eq!(
+        error.code.as_str(),
+        cortexkit_role_routing::errors::SPEND_CHECK_UNAVAILABLE
+    );
+    assert_eq!(error.wait_until_ms(), None);
+    assert_eq!(serde_json::to_value(error).unwrap(), *body);
+    assert!(body.get("detail").is_none());
+    assert_eq!(
+        cortexkit_role_routing::SPEND_CHECK_WAIT_CONSUMER,
+        "spend-check-wait/v1"
+    );
+}
+
+#[test]
 fn every_refusal_code_has_a_vector() {
     let file = load("refusals.json");
     let spend_limit = load("account-spend-limit.json");
@@ -784,12 +809,19 @@ fn every_refusal_code_has_a_vector() {
     {
         let name = name(case);
         let body = &case["body"];
-        let keys: Vec<&String> = body.as_object().unwrap().keys().collect();
-        assert_eq!(
-            keys.len(),
-            3,
-            "{name}: a refusal body is code, message, detail"
-        );
+        let mut keys: Vec<&str> = body
+            .as_object()
+            .unwrap()
+            .keys()
+            .map(String::as_str)
+            .collect();
+        keys.sort_unstable();
+        let expected_keys: &[&str] = if name == "spend_check_unavailable" {
+            &["code", "message"]
+        } else {
+            &["code", "detail", "message"]
+        };
+        assert_eq!(keys, expected_keys, "{name}: refusal body members");
         let refusal: Refusal = round_trip(name, body, body);
         // The same bytes read through the wire helper.
         let read = wire::read_refusal(&serde_json::to_vec(body).unwrap()).unwrap();

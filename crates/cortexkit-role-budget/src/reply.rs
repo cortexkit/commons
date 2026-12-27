@@ -1,14 +1,64 @@
 use std::{error::Error, fmt};
 
-use serde::{de::DeserializeOwned, Deserialize, Deserializer};
+use serde::{de::DeserializeOwned, Deserialize, Deserializer, Serialize};
 use serde_json::{Map, Value};
 
-use crate::{is_wire_id, ApprovalCard, ReleaseReply, Verdict, VerdictReply, WithdrawReply};
+use crate::{
+    is_wire_id, present, ApprovalCard, Limits, ReleaseReply, Verdict, VerdictReply, WithdrawReply,
+};
 
 /// Decode the raw body of a `budget.verdict` reply or owner refusal.
 /// A verdict of `refuse` is a successfully decoded [`Verdict::Refuse`].
 pub fn decode_verdict_reply(body: &[u8]) -> Result<Verdict, ReplyDecodeError> {
     decode_reply(body)
+}
+
+/// Read the optional word alongside a verdict. Only an `allow` carries a word.
+pub fn decode_verdict_reply_with_limits(
+    body: &[u8],
+) -> Result<(Verdict, Option<Limits>), ReplyDecodeError> {
+    let VerdictWithLimits { verdict, limits } = decode_reply(body)?;
+    let limits = if matches!(verdict, Verdict::Allow { .. }) {
+        limits
+    } else {
+        None
+    };
+    Ok((verdict, limits))
+}
+
+/// Write a `budget.verdict` result body. Supply a word only for an `allow` on a
+/// route whose spender names `limits-known/v1`.
+pub fn encode_verdict_reply_with_limits(
+    verdict: &Verdict,
+    limits: Option<&Limits>,
+) -> Result<Vec<u8>, serde_json::Error> {
+    if limits.is_some() && !matches!(verdict, Verdict::Allow { .. }) {
+        return Err(serde::ser::Error::custom(
+            "`limits` is only allowed on an `allow` verdict",
+        ));
+    }
+    #[derive(Serialize)]
+    struct ResultBody<'a> {
+        result: AllowedLimits<'a>,
+    }
+    #[derive(Serialize)]
+    struct AllowedLimits<'a> {
+        #[serde(flatten)]
+        verdict: &'a Verdict,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        limits: Option<&'a Limits>,
+    }
+    serde_json::to_vec(&ResultBody {
+        result: AllowedLimits { verdict, limits },
+    })
+}
+
+#[derive(Deserialize)]
+struct VerdictWithLimits {
+    #[serde(flatten)]
+    verdict: Verdict,
+    #[serde(default, deserialize_with = "present")]
+    limits: Option<Limits>,
 }
 
 /// Decode a `budget.verdict` reply or owner refusal, reading a filed Approvals card.

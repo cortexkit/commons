@@ -66,6 +66,10 @@ pub const FILES: &[(&str, &str)] = &[
         include_str!("../test-vectors/media-v1/refusals.json"),
     ),
     (
+        "spend-check-unavailable.json",
+        include_str!("../test-vectors/media-v1/spend-check-unavailable.json"),
+    ),
+    (
         "spend-limit.json",
         include_str!("../test-vectors/media-v1/spend-limit.json"),
     ),

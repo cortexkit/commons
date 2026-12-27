@@ -31,6 +31,10 @@ checks each constant against its wire name before round-tripping the samples.
 (CONTRACT §14.8): a refused send, a queued send that never ran, and runs that
 stopped after one step, each on every surface that reports it.
 
+`spend-check-wait.json` samples a `spend_check_wait` declaration, a paused run
+with and without a deadline, its session head, a waiting and an undelivered
+send, a retryable run ending, and a side-question refusal (CONTRACT §9.36).
+
 `on-spend-limit.json` samples the `on_spend_limit` group (CONTRACT §9.33):
 `role.describe` declaring `on_spend_limit` (with no discovery metadata), a
 `session.send` carrying `on_spend_limit: "refuse"`, the `spend_limit_reached`

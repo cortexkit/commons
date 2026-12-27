@@ -50,7 +50,7 @@ bias packs and realtime calls. Bounds in characters count Unicode scalar values.
   `admission_lapsed`, and `job_not_done` for queued/running work are transient.
   Providers may mark `model_loading`, `engine_crashed` and `lane_paused`
   transient. Routing refusals follow the routing rule below. Every other code
-  this contract defines is permanent (except `spend_limit_reached`, below).
+  this contract defines is permanent (except the spending refusals below).
   A code this contract doesn't define,
   such as a provider's own, takes the class its refusal or failure carries,
   and a caller never infers a class from such a code. Queue-full refusals
@@ -78,6 +78,13 @@ bias packs and realtime calls. Bounds in characters count Unicode scalar values.
   id plus a random UUID. It never uses a caller-chosen id. Every usage record
   for that job, stream or call carries the same value as `budget_request_id`,
   so the budget owner matches priced spend to the hold without reading caller ids.
+- [pinned] `media.refusal.spend_check_unavailable`: when a required spending check
+  gets no readable verdict, a job or stream that hasn't begun waits up to 60
+  seconds (less if the caller's request ends sooner). A live call or stream
+  goes on for up to 5 minutes from the last answered check, then ends as at a
+  spending limit. The refusal or terminal failure is `spend_check_unavailable`,
+  class transient, with `retry_after_ms`. See `budget/v1`, "When the owner is
+  absent or slow", for when to wait, including strict media without an owner.
 - [pinned] `media.wire.extension`: Groups, engine kind, latency class, bias unit,
   job status, refusal class, charge basis, authentication method, measurement
   unit and role, call protocol, realtime purpose, realtime watch type and tool,
@@ -994,6 +1001,7 @@ bias packs and realtime calls. Bounds in characters count Unicode scalar values.
   provider's grace period or 30 days, which a kit run can't force.
   `media.front.hand_off_message`,
   `media.front.hand_off_send_id` and `media.packs.privacy` are `caller_side`,
-  checked by crate helpers' tests. `media.refusal.spend_limit` is an
-  `informative_dependency`: it needs a budget owner (`budget/v1`), which the
+  checked by crate helpers' tests. `media.refusal.spend_limit` and
+  `media.refusal.spend_check_unavailable` are
+  `informative_dependency`: they need a budget owner (`budget/v1`), which the
   kit adapter does not provide. Other pinned ids are provider-observable.

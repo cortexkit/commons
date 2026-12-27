@@ -454,6 +454,7 @@ format stays between the catalog and the runner.
 | `causes` | Structured causes on refusals, runs, waiting sends and `session.head`; extends `session.send` and `session.head` and the run surfaces the runner serves | §6.1.2, §6.1.3 |
 | `session_hold` | `session.hold` | §9.34 |
 | `wait_for_account` | `session.send` with `wait_for_account`; `session.head` (`waiting_send`); no added op or discovery metadata | §9.35 |
+| `spend_check_wait` | `run.status`, `session.head`, `session.send` and `send_status` with the reason `spend_check`; no added op or discovery metadata | §9.36 |
 | `run_cause` | `session.subscribe` with `send_id` on `run_started` (it requires `live_events`) | §7.1 |
 | `attachments` | `session.upload_begin`, `session.upload_append`, `session.upload_status`, `session.upload_commit`, `session.media_read`, `session.send`, `session.read` | §9.12 |
 | `media_only_send` | `session.send` with media content and no prompt text; requires `attachments` | §9, §9.12 |
@@ -3069,7 +3070,8 @@ state, polled without reading the transcript.
   `party` is `runner` and `next_ms` comes from routing's `reset_at_ms`.
   The run pauses and resumes itself on its held account, without moving it or
   rebuilding its prompt cache; this is not that account's usage limit.
-  `routing_hold`: routing told the caller to hold. The existing
+  `routing_hold`: routing told the caller to hold. `spend_check`: a spending
+  limit may count and nobody can check it right now (§9.36). The existing
   `account_limit` waits until an account that the run may use can take its next
   step.
 - [pinned] **Report what you can see.** A declaring runner reports a wait
@@ -8987,7 +8989,7 @@ Harness names in this section are the coordinator's harness ids: `broca` (Model 
 
   OpenAI accepts `encrypted_content` only together with its item's `id`. A source that didn't keep the `id` leaves the signature out; it never makes one up. When a source stores one item as several parts, the first of them carries the whole item, with every summary and the newest `encrypted_content`, and the others carry no signature. An importer that can't read a payload drops the signature and keeps the reasoning for display. That isn't a failed move.
 - [pinned] `harness_move.reasoning_import`: the importer keeps a signature only when the destination head sends to the same `provider` and the same exact `model`: providers refuse another model's signed reasoning, even from the same company. Otherwise it drops the signature. An importer may apply a stricter rule of its own, never a looser one. Reasoning is never sent to a model as plain text: reasoning without a usable signature is kept for display and reads only.
-- [pinned] `harness_move.calls`: tool-call parts keep the call id the provider minted, name, input, and an optional `signature` in the same form (a provider that signs the call rather than a reasoning part). Each `kind: "tool"` carries the result at the call position with its W4.4 `status`, not a separate error flag. Identify occurrences by `(source_entry, part.id)`; a later call may reuse `call_id`. An importer that must mint new ids records each change in the move list's `id_map`, so Code Tools can match the new call id to the original call. An importer that keeps ids leaves `id_map` empty.
+- [pinned] `harness_move.calls`: tool-call parts keep the call id the provider minted, name, input, and an optional `signature` in the same form (a provider that signs the call rather than a reasoning part). Each `kind: "tool"` carries the result at the call position with its W4.4 `status`, not a separate error flag. Identify occurrences by `(source_entry, part.id)`; a later call may reuse `call_id`. An importer that must mint new ids records each change in the move list's `id_map`, so the Agent Foundational Toolkit can match the new call id to the original call. An importer that keeps ids leaves `id_map` empty.
 - [pinned] `harness_move.media`: media travels by reference only: `{media_ref, mime, bytes, sha256}` in the part, with the bytes read through `media_page`. No media is inline in an entry line. A destination whose model can't take a media type keeps the reference; what the model is sent then follows the compaction contract's attachment-limit rules.
 - [pinned] `harness_move.not_carried`: plan bytes (system text and tools), host settings, runner-written bookkeeping rows and developer notes are not in the package. The destination composes its own plan.
 - [pinned] `harness_move.part_fields`: use full W4.3–5 content, never the compact projection. Preserve `id`, `kind`, `seal` and `omitted`. Do not carry `digest`, `tokens` or `tag`; the destination computes its own projections. Host-written text carries `host_written: true`. Signatures on parts and attachments use the reasoning signature shape and the same restrictions on reuse. A summary is opaque display-only JSON. Reject unknown package fields rather than dropping content.
@@ -9453,6 +9455,54 @@ keeps the message and sends it by itself.
   that was refused isn't stored, so a repeat of it is judged anew.
 - [pinned] A steer into a running turn ignores the member: that turn has its
   account, and a run that has started waits by the rules of §6.
+
+### 9.36 `spend_check_wait`: work waits while spending limits can't be checked
+
+A limit that a person set also holds while the Spending Tracker restarts. When a
+question waits and what counts as "away" is in `budget/v1`, "When the owner is
+absent or slow". This section says what a chat shows and how it ends.
+
+- [pinned] `spend_check_wait` is an opt-in describe group (added in 0.10.94). A
+  runner that declares it follows the rules here. Routing's
+  `spend_check_unavailable`, a retryable answer, is the same case as a budget owner
+  that the runner asks itself and can't reach.
+- [pinned] **A run that has finished a model step** shows as `paused` with the reason
+  `spend_check` and `awaits {party: "runner", reason: "spend_check", since_ms}`,
+  without `deadline_ms`, from the first unanswered question on (§6.1.1 says when a
+  short wait is reported). It asks again by itself and goes on when it gets an answer,
+  also after a restart of the runner. Whether the runner holds the host's request
+  meanwhile or ends the step and starts it again is its own affair. The run never moves
+  to another account or model for this, and tools that already run finish and are stored. If the answer is a
+  limit, the run waits or ends as at any limit.
+- [pinned] **A new send** stays `pending` for at most 60 seconds, with
+  `send_awaits {party: "runner", reason: "spend_check", since_ms, deadline_ms}`.
+  Then it ends `not_delivered` with the reason `spend_check_unavailable`, its run
+  ends `error` with that code and without a model step, and nothing was spent. The code is
+  retryable: the sender may send the words again as a new send. An app keeps the
+  person's words. A sender with nobody in front of it, such as a notice to a Fonso,
+  sends again by itself later.
+- [pinned] **Words that are in the chat already.** Some runners can ask only after the
+  words were stored in the chat or handed to a host, whichever program that is. Then the
+  send keeps its ordinary receipt and only the run ends that way, as in §9.33. Nobody sends
+  those words again: the next turn carries them.
+- [pinned] The same 60 seconds count for every step of a run with
+  `on_spend_limit: "refuse"`, and its `awaits` carries the `deadline_ms`. It ends
+  `error` with `spend_check_unavailable`, and what it finished stays. `cause` is absent.
+- [pinned] **A run that waits for the person at a limit** (`spend_limit`) keeps that
+  pause and its card. While nobody can check, asking for the card's outcome gets no answer, and
+  that changes nothing: neither the reason, nor the card, nor a time.
+- [pinned] A send with `wait_for_account` (§9.35) that already waits for an account
+  doesn't end because of this. It asks again at its next time.
+- [pinned] **A side question** (`session.fork`) is a new question: it waits up to 60
+  seconds, or until the caller's own deadline if that is sooner, and is then refused
+  `spend_check_unavailable`.
+- [pinned] **A request that only keeps a cache warm** is left out while nobody can
+  check. Warming goes on at its next time and isn't reported as stopped, because no
+  limit was reached.
+- [pinned] The wait is never reported as a limit. No card is filed, and no account
+  is marked. An app says that spending limits can't be checked at the moment. Once a wait
+  has lasted more than a minute, it also says what helps: the Spending Tracker may need
+  attention, and while it is switched off, work goes on without limits.
 
 ## 10. `session.baseline` and the admission reply
 

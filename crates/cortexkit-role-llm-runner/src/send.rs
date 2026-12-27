@@ -1648,6 +1648,8 @@ pub const REASON_SESSION_MOVED: &str = "session_moved";
 /// after callers' readers (the code reading the send's reply) accept this
 /// reason: older readers resend unknown reasons automatically.
 pub const REASON_SPEND_LIMIT_REACHED: &str = "spend_limit_reached";
+/// A pending send ended before delivery because spending limits could not be checked.
+pub const REASON_SPEND_CHECK_UNAVAILABLE: &str = crate::errors::SPEND_CHECK_UNAVAILABLE;
 /// A handed prompt was provably never used and can no longer run. The send's
 /// own run took no model step, and the runner's record of every request proves
 /// none carried the words, including in other runs. Withdrawal was acknowledged,

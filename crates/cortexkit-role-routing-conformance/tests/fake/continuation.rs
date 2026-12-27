@@ -170,6 +170,21 @@ impl FakeRoute {
                 .first()
                 .map(|c| c.account.clone());
         }
+        if account.is_some() && self.spend_check_unavailable(state, &route.provider) {
+            if self.fault("spend_check_records_continuation") {
+                state.continue_answers.insert(
+                    key,
+                    (
+                        request,
+                        ContinueAnswer::Hold(ContinueHold::new(
+                            "spend_check_unavailable",
+                            json!({}),
+                        )),
+                    ),
+                );
+            }
+            return Err(Self::spend_check_refusal());
+        }
         let answer = if let Some(account) = account {
             let decision_id = state.next("continue-decision");
             state

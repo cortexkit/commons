@@ -181,7 +181,7 @@ class TableTests(unittest.TestCase):
 
     def test_every_module_has_its_name_and_identifier(self):
         projects = ("CortexKit", "io.cortexkit.projects")
-        tools = ("Code Tools", "io.cortexkit.code-tools")
+        tools = ("Agent Foundational Toolkit", "io.cortexkit.code-tools")
         expected = {
             "entorhinal": ("ck-entorhinal", *projects),
             "prefrontal": ("ck-prefrontal", *projects),

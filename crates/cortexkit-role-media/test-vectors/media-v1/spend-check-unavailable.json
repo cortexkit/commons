@@ -1,0 +1,13 @@
+{
+  "request_refusal": {
+    "code": "spend_check_unavailable",
+    "message": "Spending limits cannot be checked right now.",
+    "detail": {"class":"transient","retry_after_ms":15000}
+  },
+  "terminal_failure": {
+    "code": "spend_check_unavailable",
+    "class": "transient",
+    "message": "Spending limits cannot be checked right now.",
+    "retry_after_ms": 15000
+  }
+}

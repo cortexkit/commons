@@ -80,6 +80,7 @@ mod plan_notes;
 mod plan_view;
 mod post_tool_hooks;
 mod refusal_causes;
+mod spend_check_wait;
 pub use post_tool_hooks::{saved_output::SavedOutputPlace, PostToolReply, ScriptedPostToolHook};
 mod step_hooks;
 mod stopped_reply;
@@ -146,9 +147,9 @@ pub use subject::{
     LiveIdsObservation, LlmRunnerSubject, ModelRequestObservation, ModelToolResultObservation,
     PlanNotesFixture, PlanSenderIdentity, RawModelRequestObservation, RefreshPlan, RefreshVariant,
     Script, ScriptedLateEntry, ScriptedPart, ScriptedToolCall, ScriptedToolOutcome, ScriptedTurn,
-    ScriptedUsage, SpendLimitPoint, StoredToolResult, SystemTextDefaultObservation,
-    ToolResultCutObservation, ToolResultLimitObservation, ToolResultObservation,
-    UserCommandFixture, UserCommandObservation, NO_MODEL_HOLD,
+    ScriptedUsage, SpendCheckActivity, SpendLimitPoint, StoredToolResult,
+    SystemTextDefaultObservation, ToolResultCutObservation, ToolResultLimitObservation,
+    ToolResultObservation, UserCommandFixture, UserCommandObservation, NO_MODEL_HOLD,
 };
 
 /// The one tool every scripted call names. The runner adapter's scripted tool

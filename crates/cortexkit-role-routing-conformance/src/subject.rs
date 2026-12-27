@@ -567,6 +567,55 @@ pub trait RoutingSubject: Send + Sync {
 
     /// Open a route to the provider under `stamp`.
     async fn route(&self, stamp: &RouteStamp) -> Result<Self::Route, String>;
+
+    /// Open a real route with the given `route.open` `consumer_capabilities`.
+    /// `None` means the adapter cannot set those words on a route.
+    async fn route_with_consumer_capabilities(
+        &self,
+        _stamp: &RouteStamp,
+        _capabilities: &[&str],
+    ) -> Result<Option<Self::Route>, String> {
+        Ok(None)
+    }
+
+    /// Make the installed, enabled budget owner stop answering spending checks
+    /// with limits known to be set, or restore an allowing answer. Drive the
+    /// router's actual dependency, not its route replies. Return `false` if
+    /// there is no fixture that can drive this state.
+    async fn configure_spend_check_outage(&self, _away: bool) -> Result<bool, String> {
+        Ok(false)
+    }
+
+    /// Count records and placements independently of management replies.
+    /// A snapshot before and after the refused request isolates its effects.
+    async fn spend_check_effects(&self) -> Result<Option<SpendCheckEffects>, String> {
+        Ok(None)
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct SpendCheckEffects {
+    pub decisions: usize,
+    pub placements: usize,
+    pub admission_answers: usize,
+    pub continuation_answers: usize,
+}
+
+impl SpendCheckEffects {
+    pub fn new(
+        decisions: usize,
+        placements: usize,
+        admission_answers: usize,
+        continuation_answers: usize,
+    ) -> Self {
+        Self {
+            decisions,
+            placements,
+            admission_answers,
+            continuation_answers,
+        }
+    }
 }
 
 /// Facts joined by route key for the consumer/placement conformance cases.

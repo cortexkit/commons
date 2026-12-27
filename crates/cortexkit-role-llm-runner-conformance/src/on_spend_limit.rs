@@ -56,7 +56,7 @@ pub(crate) async fn run<S: LlmRunnerSubject<Route: RunnerRoute>>(
 /// A `budget/v1` `SpendLimit` at its daily limit, resetting in an hour so no
 /// runner treats the window as already expired. Names are invented for the
 /// case alone.
-fn limit_value(project_id: String) -> Value {
+pub(crate) fn limit_value(project_id: String) -> Value {
     let now_ms = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|elapsed| u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX / 4))

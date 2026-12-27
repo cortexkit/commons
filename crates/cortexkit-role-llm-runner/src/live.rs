@@ -162,6 +162,7 @@ pub mod run_reasons {
     pub const ERROR: &str = "error";
     pub const BUDGET_EXHAUSTED: &str = "budget_exhausted";
     pub const SPEND_LIMIT: &str = "spend_limit";
+    pub const SPEND_CHECK: &str = "spend_check";
     pub const CONTEXT_CEILING: &str = "context_ceiling";
 }
 

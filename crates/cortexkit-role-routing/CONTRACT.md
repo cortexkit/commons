@@ -276,8 +276,9 @@ Placement no longer reads these, but `route.account_for`, a runner's
   answer, and a body with any other top-level key, by name
   (`wire::read_reply`, `ReplyShapeError`).
 - [pinned] A refusal is an `ERROR` frame whose body is
-  `{code, message, detail}` (`errors::Refusal`). `detail` is always an
-  object; every refusal field other than `code` and `message` lives in it.
+  `{code, message, detail}` (`errors::Refusal`). `detail` is an object and is
+  omitted for `spend_check_unavailable` (§9.1); every refusal field other
+  than `code` and `message` lives in it.
   A reader decodes a `detail` sent as `null`, or left out, as an empty
   object.
 - [pinned] Refusal codes are an open set (`RefusalCode`, non-exhaustive). A
@@ -1537,6 +1538,20 @@ The answer (`account::AccountForAnswer`):
   llm-runner §6) and asks again with the same `admission_id`, which returns
   the card's outcome; it never treats this refusal as final. The code is
   never used for quota; quota stays `account_pool_exhausted`.
+- [pinned] **While nobody can check a limit** (added in 0.10.18). When the budget owner is
+  away and `budget/v1`, "When the owner is absent or slow", says to wait, the router doesn't
+  wait itself. It refuses with the error `spend_check_unavailable`, transient, not timed and
+  with no `detail` member. It does so only on a route that named `spend-check-wait/v1` in its
+  `consumer_capabilities`. An older runner doesn't know the code and may end the run for good,
+  so for it the router goes on as before.
+  - One bounded attempt may need more than one question, such as finding the hold again and
+    then extending it. All of them share one deadline, and if one gets no answer, nothing is granted.
+  - The refusal is no decision. The router records no answer, and the same question under the same
+    `admission_id` is judged anew. The router can't know whether a lost answer
+    left a hold or a card at the owner; asking again with the same id finds it.
+  - It counts for `route.account_for` in every mode. With `mode: "continue"` it's an error
+    beside the three answers of §9.1.1, not one of them: nothing is stored as the first
+    answer, and the runner repeats the same question with the same `selection_id`.
 - [pinned] The router passes a limit on in two places: `detail.limit` of that
   refusal, and `result.detail.limit` of a continuation offer (§9.1.1). In both
   it keeps `held_nanos`, and any later member that `budget/v1` adds, only for a
@@ -1556,7 +1571,8 @@ The answer (`account::AccountForAnswer`):
   `account_unservable {reason, ...}` (permanent, not timed),
   `admission_conflict`, `pin_generation_conflict`,
   `spend_limit_reached {limit, card_id?}` (a spending limit the person set;
-  see the spend-limits bullet above).
+  see the spend-limits bullet above), `spend_check_unavailable` (transient, only to a
+  runner that knows it; see the same bullets).
 - [pinned] `account_selection_disabled` means account selection is off on
   this router; use your own credential. The switch is module-wide, never
   per provider or per pool. The refusal is untimed and carries no

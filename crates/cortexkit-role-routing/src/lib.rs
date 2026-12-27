@@ -162,6 +162,9 @@ pub const RUNNER_OPS: &[&str] = &[ops::ROUTE_ACCOUNT_FOR, ops::ROUTE_ACCOUNT_OBS
 /// it; other providers refuse them. Consumer manifest declarations follow
 /// their own rules (CONTRACT §16.1). The route fact stream group describes the
 /// router's bus reader.
+/// A runner names this in `route.open` when it can retry an unanswered spending check.
+pub const SPEND_CHECK_WAIT_CONSUMER: &str = "spend-check-wait/v1";
+
 pub mod capabilities {
     /// Consumer demand, ladder, placement, selectors and kind declarations.
     pub const CONSUMER_DECLARATIONS: &str = "consumer_declarations";

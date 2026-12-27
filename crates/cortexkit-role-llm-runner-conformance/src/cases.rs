@@ -330,6 +330,9 @@ where
         name if name.starts_with("wait_for_account_") => {
             Box::pin(async move { crate::wait_for_account::run(case, name).await })
         }
+        name if name.starts_with("spend_check_wait_") => {
+            Box::pin(async move { crate::spend_check_wait::run(case, name).await })
+        }
         name if name.starts_with("reply_method_") => {
             Box::pin(async move { crate::reply_method::run(case, name).await })
         }

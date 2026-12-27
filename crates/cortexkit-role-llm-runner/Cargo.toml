@@ -9,7 +9,7 @@
 # production build never pulls in the suite.
 [package]
 name = "cortexkit-role-llm-runner"
-version = "0.10.93"
+version = "0.10.94"
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
@@ -36,7 +36,7 @@ sha2 = "0.10"
 cortexkit-causes = { version = "0.1.2", path = "../cortexkit-causes", optional = true }
 cortexkit-lease = { version = "0.1.14", path = "../cortexkit-lease", optional = true }
 cortexkit-rich-ui-syntax = { version = "0.4.0", path = "../cortexkit-rich-ui-syntax" }
-cortexkit-role-budget = { version = "0.1.0", path = "../cortexkit-role-budget" }
+cortexkit-role-budget = { version = "0.1.5", path = "../cortexkit-role-budget" }
 cortexkit-role-tool-provider = { version = "0.15.45", path = "../cortexkit-role-tool-provider" }
 
 [dev-dependencies]

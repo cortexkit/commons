@@ -29,7 +29,7 @@
       }
     },
     {
-      "name": "Code Tools",
+      "name": "Agent Foundational Toolkit",
       "identifier": "io.cortexkit.code-tools",
       "modules": {
         "aft": "ck-aft",
