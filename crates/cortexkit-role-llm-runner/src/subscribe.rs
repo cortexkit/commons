@@ -78,6 +78,11 @@ impl SubscribeRequest {
     }
 }
 
+/// `runner_event` of the durable `control` event that says the first reading of
+/// a chat's older messages has ended: from then on the head has no
+/// `history_intake` (CONTRACT §4.3). Runners from before 0.10.95 don't send it.
+pub const HISTORY_INTAKE_ENDED: &str = "history_intake_ended";
+
 /// One event on the stream. `kind` may be any string, and every field other
 /// than `kind` and `cursor` is kept as received.
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]

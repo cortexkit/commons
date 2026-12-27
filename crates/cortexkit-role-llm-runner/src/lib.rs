@@ -594,6 +594,10 @@ pub mod capabilities {
     /// (CONTRACT §10.2, [`crate::session_change::hook_plan`]). Requires
     /// [`SESSION_CHANGE`].
     pub const HOOKS_AT_ACCEPTANCE: &str = "hooks_at_acceptance";
+    /// A session works in the folder that its scope's live epoch names. The runner
+    /// looks before every start, that of a queued send included, and refuses with
+    /// [`crate::errors::WorkdirMissingDetail`] when it isn't there (CONTRACT §9.37).
+    pub const FOLLOWS_FOLDER: &str = "follows_folder";
     /// A run whose session's scope has ended waits 60 seconds for a later
     /// epoch, then ends with [`crate::errors::provider_codes::SCOPE_ENDED`]
     /// (§9).
@@ -820,6 +824,7 @@ pub mod capabilities {
         (HOOK_STRUCTURED, &[]),
         (PRE_USER_REPLACE, &[ops::SESSION_READ]),
         (HOOKS_AT_ACCEPTANCE, &[ops::SESSION_REFRESH]),
+        (FOLLOWS_FOLDER, &[]),
         (SCOPE_END_WAIT, &[]),
         (STOPPED_REPLY, &[]),
         (SAVED_OUTPUT, &[]),

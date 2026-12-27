@@ -512,6 +512,7 @@ format stays between the catalog and the runner.
 | `saved_output` | The whole text of a result that was cut is saved in a file for up to seven days, and the note names it. Adds no operation | §11.3.1 |
 | `hooks_at_acceptance` | A refreshed plan's hooks count from its acceptance on, not only once the rest of the plan does; requires `session_change` | §10.2 |
 | `scope_end_wait` | A run whose session's scope has ended waits 60 seconds for a later epoch, then ends `scope_ended`. Adds no operation | §9 |
+| `follows_folder` | A session works in the folder that its scope names now, checked before every start. Adds no operation | §9.37 |
 | `send_status` | `session.send_status` | §9.8 |
 | `call_input_receipt` | `session.call_input_receipt` | §9.30 |
 | `send_promote` | `session.promote`; only where `steer` is declared | §9.24 |
@@ -1373,6 +1374,13 @@ that a model meant as content; it does not tell decoration from content.
   that does not declare `history_intake` promises nothing about intake or
   seeding safety through this member. The optional member is omitted when
   absent, preserving existing head reply bytes.
+- [pinned] **The end of the intake is an event** (added in 0.10.95). When it ends, a
+  declaring runner that serves `session.subscribe` emits one durable `control` event with
+  `runner_event: "history_intake_ended"` (`subscribe::HISTORY_INTAKE_ENDED`), in the write
+  that removes the head's member and after the event of the last imported message. A head read
+  after this event has no `history_intake`. A reader that doesn't know the event
+  ignores it, as it does any unknown `runner_event`. A runner from before 0.10.95 emits none, so
+  a reader still reads the head again from time to time while the member is present.
 - [pinned] `first_ordinal` is the first entry the newest host marker keeps for
   the model, or 1 without a marker. It is at most `last_ordinal + 1` when the
   cut keeps no entry. It does not bound reads.
@@ -3188,6 +3196,7 @@ outer code, decide which operation to take, or infer whether work began.
 | `session_held_elsewhere`; `session_left` | `chat_elsewhere`; `chat_switched` |
 | `expired` for a transcript; `expired` for a send past `expires_at_ms` | `chat_deleted`; `message_expired`, respectively. `session_released` alone does not establish deletion: ordinary release may still be pending. |
 | `needs_owner`, `needs_folder` | `chat_without_fonso`, `folder_missing` |
+| `invalid_params` with `problem: "workdir_missing"` | `folder_missing` |
 | `send_retracted`; a refused take-back | `message_withdrawn`; `message_already_started` if work has started |
 | A send that ended `not_delivered` | What kept it from going; absent a finer cause, `message_not_delivered` only with proof |
 | `outcome_unknown` on a send or tool | `message_uncertain` or `tool_uncertain`, respectively |
@@ -9504,6 +9513,51 @@ absent or slow". This section says what a chat shows and how it ends.
   has lasted more than a minute, it also says what helps: the Spending Tracker may need
   attention, and while it is switched off, work goes on without limits.
 
+### 9.37 `follows_folder`: a chat works where its scope says
+
+When a person renames or moves a project's folder, its chats go on in the new place.
+The folder isn't part of who a session is: its `session_ref` (§14.1), numbers, queue
+and records stay the same, and nothing is stored under a new key.
+
+- [pinned] `follows_folder` is an opt-in describe group (added in 0.10.95). It adds no
+  operation. A runner that declares it follows the rules here. It says so because the
+  scope's owner has to know it first: for a session of a runner without the
+  group, the owner doesn't raise the scope's epoch for a moved folder.
+- [pinned] **The session's folder is the `workdir` of its scope's live epoch.** Neither
+  the folder of the session's first start nor the one where the runner stores
+  things says where work happens. A scope without a `workdir` keeps the rules
+  that it has today.
+- [pinned] **The owner raises the epoch only between turns**, so no running turn changes
+  its folder. If the folder disappears during a turn, the turn goes on. The provider of a tool
+  that needs the folder refuses the call, and the runner neither ends the turn for
+  that nor repeats the call in another folder.
+- [pinned] **Before every start of a run**, that of a queued send included, the runner takes the
+  live epoch's `workdir` and tries whether it can be opened as a directory on this computer
+  at that moment:
+  - It can: the run works there, also when the session worked elsewhere before, and
+    also when the old folder still exists.
+  - It can't: the start is refused as below. A missing folder, a file in its
+    place and a folder that can't be read are all `workdir_missing`.
+- [pinned] **When the owner doesn't answer.** The runner stores for each session the newest
+  live epoch that it has seen, with its `workdir`: from `scope.describe`, or from a
+  route that the owner opened. That one counts while nobody answers. If there is
+  none, for example in a session from before this group, the runner doesn't fall
+  back to any other folder: it refuses a direct send with the retryable `transient`, and a
+  queued send stays `pending` and is tried again. A scope that has ended has its own
+  rule (§9, `scope_end_wait`), which comes first.
+- [pinned] **One refusal in two places.** `session.send` and `session.start` answer
+  `invalid_params` with the detail
+  `{field: "scope", problem: "workdir_missing", path: "<the live epoch's workdir>"}`. A queued
+  send ends `not_delivered` with the reason `start_refused` and its `run_id` (§9), and
+  that run's `error` has `class: "permanent"`, `provider_code: "invalid_params"` and the same
+  `detail`. The path stands in these two places only, never in a notice or a send-state
+  notification.
+- [pinned] The refusal is final for that `send_id`. Only the program that sent the
+  words sends them again, with a new id: the scope's owner for its own messages, an app for
+  what a person typed. Nobody does it for another one.
+- [pinned] **A file that was placed in the old folder** for a send isn't moved and
+  isn't placed a second time. Older words of the chat that name old paths stay as they are.
+
 ## 10. `session.baseline` and the admission reply
 
 - [pinned] `session.baseline` is required of every runner and answered only
@@ -11336,6 +11390,7 @@ The provider codes this role names:
 | `account_selection_final` | routing refused the run's account choice and waiting cannot change it; a final failure |
 | `provider_not_signed_in` | no active key or sign-in is left for the provider of the request's model, and the runner can't start one; `class: "permanent"`; the request was never sent |
 | `model_unknown` | the runner's model list has no such model; `class: "permanent"`; the request was never sent |
+| `invalid_params` | a queued send's run couldn't start because the folder of its session's scope isn't there; `class: "permanent"`, with the detail of §9.37 (`errors::WorkdirMissingDetail`); the request was never sent |
 | `scope_ended` | the session's scope, or its parent, has ended and none has taken its place, so the run can open no route any more (§9); `class: "permanent"`. A new send under a live scope starts a new run |
 | `billing_exhausted` | the provider account's billing or spending allowance is exhausted |
 | `account_changed` | the provider served an account different from the run's frozen account |
