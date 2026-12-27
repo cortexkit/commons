@@ -29,6 +29,7 @@ pub mod manifest;
 pub mod plan;
 pub mod run;
 mod what;
+pub use path_rule::check_relative_path;
 pub use what::What;
 
 pub(crate) fn is_lower_hex_64(text: &str) -> bool {

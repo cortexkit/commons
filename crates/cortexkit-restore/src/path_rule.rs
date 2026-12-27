@@ -1,6 +1,13 @@
-/// Checks a relative path with `/`-separated parts using string rules rather than
-/// `Path::components`, so a Windows drive or stream name is refused on Unix too.
-pub(crate) fn check_relative_path(path: &str) -> Result<(), &'static str> {
+/// Whether `path` means the same place on every system: relative, with `/`
+/// between the parts, as the contract asks for in `restore.json`. The error says
+/// what is wrong in English.
+///
+/// The library checks the paths in the documents with it. It doesn't check the
+/// names below an entry that is a folder: a module that brings back data made on
+/// another system can do that itself.
+// It uses string rules rather than `Path::components`, so a Windows drive or
+// stream name is refused on Unix too.
+pub fn check_relative_path(path: &str) -> Result<(), &'static str> {
     if path.is_empty() {
         return Err("the path is empty");
     }

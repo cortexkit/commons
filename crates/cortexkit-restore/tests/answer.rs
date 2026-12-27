@@ -916,3 +916,12 @@ fn a_refusal_of_the_modules_own_says_what_it_means() {
     let read: Answer = serde_json::from_value(line).unwrap();
     assert_eq!(read, answer);
 }
+
+#[test]
+fn a_path_that_means_another_place_elsewhere_is_refused() {
+    use cortexkit_restore::check_relative_path;
+    assert_eq!(check_relative_path("files/a b/ü.db"), Ok(()));
+    for path in ["", "/a", "a//b", "a/../b", "a\\b", "C:x", "a /b", "aux.txt"] {
+        assert!(check_relative_path(path).is_err(), "{path:?}");
+    }
+}
