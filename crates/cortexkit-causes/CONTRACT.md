@@ -192,10 +192,70 @@ list published by then, that isn't retired. A module isn't held back by missing 
 English for its codes before it publishes its list, and doesn't wait for the translations. On a person's
 computer the two can still differ, and then the group's general sentence stands.
 
+## Phrases: our other texts, as facts
+
+Not every text of a program says that something went wrong. An approval card, a notice, the name of a
+permission or a line above a tool call are texts, too, and need the person's language (since 0.1.3).
+
+```
+Text =
+    { code: string, values?: {name: value}, module?: string }   // a phrase of ours
+  | "as_written"                                                // not ours; never inside `of`
+  | { join: string, of: [Text, …] }                             // several in a row
+  | { written: string }                                         // only inside `of`
+```
+
+- **A phrase** has the same `code`, `values` and `module` as a cause, by the same rules, and no `group` and no
+  `started`.
+- **`"as_written"`** stands for a text that isn't ours: a command, a path, a name, an email. A reader shows the
+  English member's text as it stands, apart from our own words.
+- **`join`** is `sentences`, `paragraphs`, `dots` (" · "), `commas`, `semicolons` or `lines`. `of` has 1 to 32 texts, and a
+  `join` inside a `join` is the deepest that's allowed. How a language puts sentences together is the reader's business.
+- **`written`** is one part of a row that isn't ours, such as a line that a script printed. The rules for strings in values hold for it.
+
+**[pinned]** The English text stays where it is, complete and required, and both are made from the same data. The texts stand beside it in a
+member `words`, under the names of the members that they say. The contract of the thing defines which members that are. A program's own test
+proves for each of its samples that the English made from `words` is exactly the text.
+
+**[pinned]** **All or English.** `words` has a text for every member that is shown to a person, or it isn't there. A reader shows all texts of
+one thing (a card, a notice, a row) in the person's language, or all of them in English. It shows English if it doesn't know one code,
+if one value has another form than its list says, if a `choices` value has a word that it doesn't know, if it doesn't know a `join`, or if one phrase isn't translated yet. There's no general sentence for a phrase, and
+nobody shows a mixture. It also shows English if it would have to change a value from outside to show it safely, by one letter: taking out invisible characters or cutting a long
+address would hide a part of what the person reads and perhaps allows.
+
+**[pinned]** What a person allows stands in the values, never in the choice of words: the address, the time, the amount, for whom. A reader checks its own
+sentences for using every value that isn't `optional`. An optional value that is there and that the sentence doesn't use counts as an unknown code.
+
+**[pinned]** In a phrase, a `thing` always has its `name`. The reader still prefers its own name for the id. A name or an address that a stranger
+chose is sent as the English text has it, already cleaned. Where a text gets too long, the value is cut, never the sentence.
+
+**[pinned]** The program's list has them under `phrases`, sorted by code, beside `causes`:
+
+```
+"phrases": [
+  {
+    "code": "always_allow_emails",
+    "as": "button",
+    "about": "The answer that allows every later email to this address.",
+    "values": [
+      {"name": "address", "type": "name"},
+      {"name": "where", "type": "choice", "options": ["this_computer", "all_computers"]}
+    ]
+  }
+]
+```
+
+`as` says where the text stands, because "missing" as a label is another word than "missing" in a sentence: `title`, `label`, `value` (the right side of a fact, such as
+"Until you revoke it"), `button`, `sentence`, or `system_reason` (what follows "Alfonso is trying to" in a window of macOS, in the language of the system). A reader treats another word as
+`sentence`. A code stands once in the whole file, as a cause or as a phrase. What holds for causes between two releases holds for phrases. An app isn't
+held back by a phrase that it doesn't know, because the English text is always there.
+
+**[pinned]** A program sends `words` only where the reader's contract says that it takes them. Where an unknown member is skipped, it sends them without asking.
+
 ## What isn't here
 
-- **Approval cards.** What a card says decides what a person allows. An app says it from checked facts
-  that it knows. It never shows a general sentence, an unknown code or a group beside "Allow".
+- **What stands on an approval card.** That's in the contract of Approvals. A card never shows a general sentence, an unknown
+  code or a group beside "Allow": it's all in the person's language, or all in English.
 - **Words.** The sentences and their translations live with the shared library.
 - **What to do about it.** Buttons such as "Sign in again" belong to the words, keyed by module and
   code, so that each app opens its own page.

@@ -1,6 +1,6 @@
 //! Compatibility between two releases of a program's cause list.
 
-use crate::{CauseDefinition, CauseList, ThingOf, ValueSpec, ValueType};
+use crate::{CauseList, ThingOf, ValueSpec, ValueType};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
@@ -17,6 +17,12 @@ pub enum Problem {
     UnretiredCode { code: String },
     /// An existing code's group changed.
     ChangedGroup {
+        code: String,
+        old: String,
+        new: String,
+    },
+    /// An existing phrase's `as` changed.
+    ChangedAs {
         code: String,
         old: String,
         new: String,
@@ -62,6 +68,7 @@ impl Problem {
             Self::RemovedCode { .. } => "removed_code",
             Self::UnretiredCode { .. } => "unretired_code",
             Self::ChangedGroup { .. } => "changed_group",
+            Self::ChangedAs { .. } => "changed_as",
             Self::RemovedValue { .. } => "removed_value",
             Self::ChangedValueType { .. } => "changed_value_type",
             Self::ChangedThingOf { .. } => "changed_thing_of",
@@ -71,13 +78,14 @@ impl Problem {
         }
     }
 
-    /// The cause code this problem is about, if any.
+    /// The code this problem is about, if any.
     pub fn code(&self) -> Option<&str> {
         match self {
             Self::OwnerChanged { .. } => None,
             Self::RemovedCode { code }
             | Self::UnretiredCode { code }
             | Self::ChangedGroup { code, .. }
+            | Self::ChangedAs { code, .. }
             | Self::RemovedValue { code, .. }
             | Self::ChangedValueType { code, .. }
             | Self::ChangedThingOf { code, .. }
@@ -98,6 +106,9 @@ impl fmt::Display for Problem {
             Self::UnretiredCode { code } => write!(f, "retired code {code:?} is sent again"),
             Self::ChangedGroup { code, old, new } => {
                 write!(f, "group of {code:?} changed from {old:?} to {new:?}")
+            }
+            Self::ChangedAs { code, old, new } => {
+                write!(f, "\"as\" of {code:?} changed from {old:?} to {new:?}")
             }
             Self::RemovedValue { code, value } => {
                 write!(f, "value {value:?} of {code:?} was removed")
@@ -146,8 +157,9 @@ impl std::error::Error for Problem {}
 /// marking an active code `retired: true` (it stays in the list), and editing
 /// `about` wording.
 ///
-/// Refused: removing a code (retired or not), sending a retired code again,
-/// changing an existing code's group, removing or changing a value (its type,
+/// Refused: removing a code (including moving it between causes and phrases),
+/// sending a retired code again, changing a cause's group or a phrase's `as`,
+/// removing or changing a value (its type,
 /// `of` on a `thing`, `optional` flag, or `options` on a `choice` or `choices`),
 /// adding a required value to an existing code, or changing `owner`.
 ///
@@ -160,8 +172,8 @@ pub fn compatible(old: &CauseList, new: &CauseList) -> Vec<Problem> {
         }];
     }
 
-    let old_by_code = index_by_code(&old.causes);
-    let new_by_code = index_by_code(&new.causes);
+    let old_by_code = index_by_code(&old.causes, |def| &def.code);
+    let new_by_code = index_by_code(&new.causes, |def| &def.code);
     let mut problems = Vec::new();
 
     for (code, old_def) in old_by_code {
@@ -171,11 +183,7 @@ pub fn compatible(old: &CauseList, new: &CauseList) -> Vec<Problem> {
             });
             continue;
         };
-        if old_def.retired && !new_def.retired {
-            problems.push(Problem::UnretiredCode {
-                code: code.to_owned(),
-            });
-        }
+        compare_retirement(code, old_def.retired, new_def.retired, &mut problems);
         if old_def.group.as_str() != new_def.group.as_str() {
             problems.push(Problem::ChangedGroup {
                 code: code.to_owned(),
@@ -183,74 +191,106 @@ pub fn compatible(old: &CauseList, new: &CauseList) -> Vec<Problem> {
                 new: new_def.group.as_str().to_owned(),
             });
         }
-
-        let old_values = index_values(&old_def.values);
-        let new_values = index_values(&new_def.values);
-        for (value_name, old_spec) in &old_values {
-            let Some(new_spec) = new_values.get(value_name).copied() else {
-                problems.push(Problem::RemovedValue {
-                    code: code.to_owned(),
-                    value: (*value_name).to_owned(),
-                });
-                continue;
-            };
-            if old_spec.value_type != new_spec.value_type {
-                problems.push(Problem::ChangedValueType {
-                    code: code.to_owned(),
-                    value: (*value_name).to_owned(),
-                    old: old_spec.value_type,
-                    new: new_spec.value_type,
-                });
-            }
-            if old_spec.value_type == ValueType::Thing && new_spec.value_type == ValueType::Thing {
-                let old_of = old_spec.of.as_ref().map(ThingOf::as_str);
-                let new_of = new_spec.of.as_ref().map(ThingOf::as_str);
-                if old_of != new_of {
-                    problems.push(Problem::ChangedThingOf {
-                        code: code.to_owned(),
-                        value: (*value_name).to_owned(),
-                        old: old_of.map(str::to_owned),
-                        new: new_of.map(str::to_owned),
-                    });
-                }
-            }
-            if matches!(old_spec.value_type, ValueType::Choice | ValueType::Choices)
-                && new_spec.value_type == old_spec.value_type
-                && option_set(old_spec) != option_set(new_spec)
-            {
-                problems.push(Problem::ChangedChoiceOptions {
-                    code: code.to_owned(),
-                    value: (*value_name).to_owned(),
-                    old: old_spec.options.clone(),
-                    new: new_spec.options.clone(),
-                });
-            }
-            if old_spec.optional != new_spec.optional {
-                problems.push(Problem::ChangedOptional {
-                    code: code.to_owned(),
-                    value: (*value_name).to_owned(),
-                    old: old_spec.optional,
-                    new: new_spec.optional,
-                });
-            }
-        }
-        for (value_name, new_spec) in &new_values {
-            if !old_values.contains_key(value_name) && !new_spec.optional {
-                problems.push(Problem::AddedRequiredValue {
-                    code: code.to_owned(),
-                    value: (*value_name).to_owned(),
-                });
-            }
-        }
+        compare_values(code, &old_def.values, &new_def.values, &mut problems);
     }
 
+    // Compare each kind separately: moving a code does not keep its old meaning.
+    let old_by_code = index_by_code(&old.phrases, |def| &def.code);
+    let new_by_code = index_by_code(&new.phrases, |def| &def.code);
+    for (code, old_def) in old_by_code {
+        let Some(new_def) = new_by_code.get(code).copied() else {
+            problems.push(Problem::RemovedCode {
+                code: code.to_owned(),
+            });
+            continue;
+        };
+        compare_retirement(code, old_def.retired, new_def.retired, &mut problems);
+        if old_def.r#as != new_def.r#as {
+            problems.push(Problem::ChangedAs {
+                code: code.to_owned(),
+                old: old_def.r#as.as_str().to_owned(),
+                new: new_def.r#as.as_str().to_owned(),
+            });
+        }
+        compare_values(code, &old_def.values, &new_def.values, &mut problems);
+    }
+    problems.sort_by(|a, b| a.code().cmp(&b.code()));
     problems
 }
 
-fn index_by_code(defs: &[CauseDefinition]) -> BTreeMap<&str, &CauseDefinition> {
+fn compare_retirement(code: &str, old: bool, new: bool, problems: &mut Vec<Problem>) {
+    if old && !new {
+        problems.push(Problem::UnretiredCode {
+            code: code.to_owned(),
+        });
+    }
+}
+
+fn compare_values(code: &str, old: &[ValueSpec], new: &[ValueSpec], problems: &mut Vec<Problem>) {
+    let old_values = index_values(old);
+    let new_values = index_values(new);
+    for (value_name, old_spec) in &old_values {
+        let Some(new_spec) = new_values.get(value_name).copied() else {
+            problems.push(Problem::RemovedValue {
+                code: code.to_owned(),
+                value: (*value_name).to_owned(),
+            });
+            continue;
+        };
+        if old_spec.value_type != new_spec.value_type {
+            problems.push(Problem::ChangedValueType {
+                code: code.to_owned(),
+                value: (*value_name).to_owned(),
+                old: old_spec.value_type,
+                new: new_spec.value_type,
+            });
+        }
+        if old_spec.value_type == ValueType::Thing && new_spec.value_type == ValueType::Thing {
+            let old_of = old_spec.of.as_ref().map(ThingOf::as_str);
+            let new_of = new_spec.of.as_ref().map(ThingOf::as_str);
+            if old_of != new_of {
+                problems.push(Problem::ChangedThingOf {
+                    code: code.to_owned(),
+                    value: (*value_name).to_owned(),
+                    old: old_of.map(str::to_owned),
+                    new: new_of.map(str::to_owned),
+                });
+            }
+        }
+        if matches!(old_spec.value_type, ValueType::Choice | ValueType::Choices)
+            && new_spec.value_type == old_spec.value_type
+            && option_set(old_spec) != option_set(new_spec)
+        {
+            problems.push(Problem::ChangedChoiceOptions {
+                code: code.to_owned(),
+                value: (*value_name).to_owned(),
+                old: old_spec.options.clone(),
+                new: new_spec.options.clone(),
+            });
+        }
+        if old_spec.optional != new_spec.optional {
+            problems.push(Problem::ChangedOptional {
+                code: code.to_owned(),
+                value: (*value_name).to_owned(),
+                old: old_spec.optional,
+                new: new_spec.optional,
+            });
+        }
+    }
+    for (value_name, new_spec) in &new_values {
+        if !old_values.contains_key(value_name) && !new_spec.optional {
+            problems.push(Problem::AddedRequiredValue {
+                code: code.to_owned(),
+                value: (*value_name).to_owned(),
+            });
+        }
+    }
+}
+
+fn index_by_code<T>(defs: &[T], code: impl Fn(&T) -> &str) -> BTreeMap<&str, &T> {
     let mut map = BTreeMap::new();
     for def in defs {
-        map.entry(def.code.as_str()).or_insert(def);
+        map.entry(code(def)).or_insert(def);
     }
     map
 }

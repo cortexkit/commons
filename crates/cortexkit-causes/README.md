@@ -64,14 +64,42 @@ something, and is never shown to a person as the explanation (offer it only as "
 with the code). A reader offers "Try again" as a harmless button only with `started: "no"` or
 where the code's own words say that repeating changes nothing.
 
+## Phrases and other texts
+
+Use a `Text` in `words` beside complete English wording, where the enclosing contract permits
+it. Unlike causes, an invalid part makes the entire `Text::from_json` or serde read fail. A reader
+uses English for the whole item if it cannot render all of its texts in the person's language.
+
+```rust
+use cortexkit_causes::{As, Join, Phrase, StaticCauseList, StaticPhraseDefinition, Text};
+
+const LIST: StaticCauseList = StaticCauseList { owner: "parcel-desk", causes: &[] };
+const PHRASES: &[StaticPhraseDefinition] = &[
+    StaticPhraseDefinition::new("delivery_requested", As::SENTENCE, "A delivery awaits approval."),
+];
+let list = LIST.to_list_with_phrases(PHRASES);
+let prompt = Text::joined(Join::SENTENCES, vec![
+    Text::Phrase(Phrase::new("delivery_requested")),
+    Text::written("Pine Lane"),
+]);
+assert!(list.check().is_ok() && prompt.check().is_ok());
+assert_eq!(list.allows_text(&prompt), Ok(0)); // no phrases from another owner
+```
+
+`to_list_with_phrases` takes a separate slice, so existing `StaticCauseList` literals and
+`.to_list()` calls are unchanged. `allows_text` checks phrases belonging to this list and reports
+how many phrases belong to other owners; check those against their own lists before rendering.
+
 ## Compatibility between releases
 
 `compatible(&old, &new)` returns a list of `Problem`s for breaking changes: removing a code
 (even a retired one), un-retiring a code, changing a code's group, removing or changing a value
 (type, `of`, `optional` flag or `choice` options), or adding a required value to an existing code.
 Adding codes, adding optional values and retiring a code in place are allowed.
+The same rules apply to phrases. Changing a phrase's `as` or moving a code between causes and
+phrases is breaking.
 
 ## Test vectors
 
-`test-vectors/causes-v1` in the repository holds the shared samples and their `SHA256SUMS`.
+`test-vectors/causes-v1` and `test-vectors/phrases-v1` hold the shared samples and their `SHA256SUMS`.
 Integration tests that read them run with `cargo test -p cortexkit-causes --features test-vectors`.

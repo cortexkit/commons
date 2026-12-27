@@ -1,0 +1,24 @@
+{
+  "title": {"code": "parcel_title"},
+  "prompt": {
+    "join": "sentences",
+    "of": [
+      {"code": "delivery_requested"},
+      {"code": "parcel_ready", "values": {"locker": {"id": "locker-a", "name": "Locker A"}}}
+    ]
+  },
+  "facts": [
+    {
+      "label": {"code": "address_label"},
+      "value": "as_written"
+    },
+    {
+      "label": {"code": "delivery_label"},
+      "value": {"code": "delivery_window", "values": {"window": "morning"}}
+    }
+  ],
+  "options": [
+    {"label": {"code": "allow_delivery"}},
+    {"label": {"code": "decline_delivery"}}
+  ]
+}

@@ -1,0 +1,47 @@
+[
+  {
+    "name": "code_in_both_arrays",
+    "list": {
+      "schema": "cortexkit.causes/v1",
+      "owner": "parcel-desk",
+      "causes": [{"code": "locker_unavailable", "group": "not_found", "about": "The locker is unavailable."}],
+      "phrases": [{"code": "locker_unavailable", "as": "title", "about": "Title of the approval."}]
+    },
+    "reason": "duplicate_code"
+  },
+  {
+    "name": "unsorted_phrases",
+    "list": {
+      "schema": "cortexkit.causes/v1",
+      "owner": "parcel-desk",
+      "causes": [],
+      "phrases": [
+        {"code": "parcel_title", "as": "title", "about": "Title of the approval."},
+        {"code": "allow_delivery", "as": "button", "about": "The answer that allows this delivery."}
+      ]
+    },
+    "reason": "codes_not_sorted"
+  },
+  {
+    "name": "multiline_about",
+    "list": {
+      "schema": "cortexkit.causes/v1",
+      "owner": "parcel-desk",
+      "causes": [],
+      "phrases": [{"code": "parcel_title", "as": "title", "about": "One line.\nAnother line."}]
+    },
+    "reason": "invalid_about"
+  },
+  {
+    "name": "missing_choice_options",
+    "list": {
+      "schema": "cortexkit.causes/v1",
+      "owner": "parcel-desk",
+      "causes": [],
+      "phrases": [
+        {"code": "delivery_window", "as": "value", "about": "The selected delivery window.", "values": [{"name": "window", "type": "choice"}]}
+      ]
+    },
+    "reason": "missing_choice_options"
+  }
+]
