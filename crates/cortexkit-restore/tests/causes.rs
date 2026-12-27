@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use cortexkit_causes::{CauseList, Value, ValueType};
-use cortexkit_restore::answer::codes::{NO_ROOM, SHARED_REFUSAL_CODES};
+use cortexkit_restore::answer::codes::{NO_ROOM, SHARED_REFUSAL_CODES, UNDELIVERED};
 use cortexkit_restore::causes::{refusal_cause, CAUSE_LIST_JSON};
 
 #[test]
@@ -28,6 +28,10 @@ fn packaged_causes_are_exactly_the_shared_refusals() {
                 .values
                 .iter()
                 .all(|v| v.value_type == ValueType::Size && v.optional));
+        } else if definition.code == UNDELIVERED {
+            let values: Vec<_> = definition.values.iter().map(|v| v.name.as_str()).collect();
+            assert_eq!(values, ["module", "to_computer"]);
+            assert!(definition.values.iter().all(|v| v.optional));
         } else {
             assert!(definition.values.is_empty());
         }

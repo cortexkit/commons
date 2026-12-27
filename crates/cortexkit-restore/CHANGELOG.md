@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.5
+
+- `Handoff::verify_with` calls back with the bytes read so far. A command that hashes
+  a large database writes its progress lines from it.
+- `undelivered` can name the module or the computer that still waits: `Answer::undelivered`.
+- The contract asks a command that checked or copied for a while to ask about the run
+  once more before it exchanges anything.
+
 ## 0.1.4
 
 - `check_relative_path`, the contract's rule for paths, is public, for modules

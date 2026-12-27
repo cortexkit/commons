@@ -395,6 +395,13 @@ impl Default for Answer {
     }
 }
 
+/// Who must receive something from here before it may be deleted.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum WaitsFor {
+    Module { id: String },
+    Computer { id: String, name: Option<String> },
+}
+
 impl Answer {
     /// An answer for one of the four good results, whose code is the result's name.
     /// Use [`Answer::refused`] for `Refused`.
@@ -431,6 +438,27 @@ impl Answer {
                 .collect();
         if !values.is_empty() {
             answer.extra.insert("values".into(), Value::Object(values));
+        }
+        answer
+    }
+
+    /// Something here would be lost, because `waits_for` hasn't received it yet.
+    pub fn undelivered(sentence: impl Into<String>, waits_for: Option<WaitsFor>) -> Self {
+        let mut answer = Self::refused(codes::UNDELIVERED, sentence);
+        if let Some(waits_for) = waits_for {
+            let (name, thing) = match waits_for {
+                WaitsFor::Module { id } => ("module", serde_json::json!({ "id": id })),
+                WaitsFor::Computer { id, name: None } => {
+                    ("to_computer", serde_json::json!({ "id": id }))
+                }
+                WaitsFor::Computer {
+                    id,
+                    name: Some(name),
+                } => ("to_computer", serde_json::json!({"id": id, "name": name})),
+            };
+            answer
+                .extra
+                .insert("values".into(), serde_json::json!({ name: thing }));
         }
         answer
     }

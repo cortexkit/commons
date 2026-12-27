@@ -157,6 +157,9 @@ call, with the reason on standard error and no answer. Everything else counts as
  "needs_bytes": 0, "undo": "/private/path/undo/example", "todo": [{"code": "switch_on", "group": "settings", "values": {"count": 3}}]}
 ```
 
+- **A command that checked or copied for longer than a few seconds asks the service about the run once more, right before it exchanges
+  anything** (section 5). If the run no longer runs, its step or `document_sha256` is another one, or the service doesn't answer, it refuses with
+  `run_unknown` and has changed nothing. `ck` ends a command with all its children before the run goes on, so this counts for the case that `ck` itself was ended.
 - **A progress line says that work went on.** It's written only when something was done since the last line, never by a timer, and at
   most every ten seconds. `ck` ends a program that says nothing for five minutes. `total` may be missing. Waiting for another module is no
   progress, here and in `restored-progress.json`: after five minutes the run stops with that reason, and the person can go on later.
@@ -166,7 +169,8 @@ call, with the reason on standard error and no answer. Everything else counts as
   version), `other_module`, `folder_unreadable` (the folder breaks a rule of section 2), `in_use` (the module still runs), `no_room`,
   `no_destination`, `would_delete` (section 3), `here_unreadable` (what is here now can't be read, so nobody can say what would be lost), `undelivered` (section 3), `plan_changed` and `run_unknown` (section 5).
   These shared codes belong to `cortexkit-restore` in `causes-cortexkit-restore.json`; a reader uses that list to make a cause without
-  changing the outer answer. Only `no_room` has values: `needs_bytes` and `free_bytes`, both optional sizes, in a member `values`:
+  changing the outer answer. Two of them have values, all optional, in a member `values`: `undelivered` names who hasn't received it yet, a `module` (`{"id": "…"}`) or a computer as
+  `to_computer` (`{"id": "…", "name": "…"}`), and `no_room` has the sizes `needs_bytes` and `free_bytes`:
   `{"result": "refused", "code": "no_room", "values": {"needs_bytes": 23, "free_bytes": 3}, "sentence": "…"}`. The `needs_bytes` beside `result` belongs to the good results.
 - **A refusal with a code of the module's own carries `causes`,** rows of the form `cortexkit.causes/v1` with that code, its group and its
   values, from the module's own list: `"causes": [{"code": "needs_recovery_key", "group": "vault_locked"}]`. Nobody else knows the

@@ -10,7 +10,10 @@
     {"code": "other_module", "group": "defect", "about": "The handoff belongs to a different module than the one asked to restore it."},
     {"code": "plan_changed", "group": "permission", "about": "What would be deleted no longer matches the confirmed plan, so a new confirmation is needed."},
     {"code": "run_unknown", "group": "defect", "about": "The service did not authorize this step of a running restore."},
-    {"code": "undelivered", "group": "wait", "about": "The restore would delete data that another module has not yet received."},
+    {"code": "undelivered", "group": "wait", "about": "The restore would delete data that another module or computer has not yet received. The value says which.", "values": [
+      {"name": "module", "type": "thing", "of": "module", "optional": true},
+      {"name": "to_computer", "type": "thing", "of": "computer", "optional": true}
+    ]},
     {"code": "update_required", "group": "update", "about": "The installed program must be updated before it can read this backup."},
     {"code": "would_delete", "group": "permission", "about": "A manual restore would delete data that the person has not confirmed may be replaced."}
   ]

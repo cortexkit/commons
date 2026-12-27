@@ -3,7 +3,7 @@ use std::sync::{Arc, Mutex};
 use cortexkit_causes::{Cause, Causes, Group};
 use cortexkit_restore::answer::{
     codes, read_lines, valid_code, Answer, AnswerError, AnswerResult, Clock, CountRow, HereNow,
-    Progress, MAX_LINE_BYTES,
+    Progress, WaitsFor, MAX_LINE_BYTES,
 };
 use cortexkit_restore::call::Call;
 use serde_json::json;
@@ -878,6 +878,38 @@ fn a_row_says_what_the_backup_cannot_give_back() {
     let read = read_lines(&out[..], &check_call(), 0).unwrap().answer;
     assert_eq!(read.comes_back[0].not_readable(), 3);
     assert_eq!(read.comes_back[1].not_readable(), 0);
+}
+
+#[test]
+fn undelivered_says_who_still_waits() {
+    let values = |waits_for| {
+        let answer = Answer::undelivered("Not handed over yet.", waits_for);
+        assert_eq!(answer.code, "undelivered");
+        let values = serde_json::to_value(&answer).unwrap()["values"].take();
+        // The same values make a cause of the shared list.
+        let rows = serde_json::from_value(values.clone()).unwrap_or_default();
+        cortexkit_restore::causes::refusal_cause("undelivered", rows).unwrap();
+        values
+    };
+    assert_eq!(values(None), json!(null));
+    assert_eq!(
+        values(Some(WaitsFor::Module {
+            id: "example".into()
+        })),
+        json!({"module": {"id": "example"}})
+    );
+    let computer = |name| WaitsFor::Computer {
+        id: "box_1".into(),
+        name,
+    };
+    assert_eq!(
+        values(Some(computer(None))),
+        json!({"to_computer": {"id": "box_1"}})
+    );
+    assert_eq!(
+        values(Some(computer(Some("Studio".into())))),
+        json!({"to_computer": {"id": "box_1", "name": "Studio"}})
+    );
 }
 
 #[test]
