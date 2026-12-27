@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.4
+
+- `check_relative_path`, the contract's rule for paths, is public, for modules
+  that want to check the names below a folder that they bring back.
+
 ## 0.1.3
 
 - `Answer::with_causes`: a refusal with a code of the module's own says what it means. The contract asks for it.
