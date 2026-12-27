@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.16
+
+- Contract only: a release (§9.2.1) clears up and never makes an `admission_id` free for another question.
+
 ## 0.10.15
 
 - Names `spending_placement_changed` as a permanent, untimed `account_unservable`

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.12.21
+
+- Takes `cortexkit-role-routing` 0.10.16. No case changes.
+
 ## 0.12.20
 
 - Pins the contract crate `cortexkit-role-routing` to 0.10.15. The conformance cases are unchanged.

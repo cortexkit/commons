@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.10.92
+
+- A send that waits for an account (§9.35): one admission id is one question. Every repeat keeps the id and the whole
+  request; a changed question (another model, or other sign-ins) gets a new admission of the same send, and nothing of
+  the old one counts for it.
+- The message id of a send-state notice names its sender (§9.8.1): `<sender module id>:<session_ref>:<send_id>:<seq>`,
+  made by `send_state_message_id`. Two modules may use the same `send_id` in one session, and when one record
+  changed both sends, the second notice had the first one's id and was lost. The body and the readers don't change.
+
 ## 0.10.91
 
 - Notices about a send's state (§9.8.1): `seq` strictly increases per send and never decreases per session. Two

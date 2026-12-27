@@ -1,7 +1,7 @@
 use std::{collections::BTreeMap, fs, path::Path};
 
 use cortexkit_role_llm_runner::{
-    send_state_msg_id, vectors::send_state as vectors, SendStateNotice, SEND_STATE_EVENT,
+    send_state_message_id, vectors::send_state as vectors, SendStateNotice, SEND_STATE_EVENT,
     SEND_STATE_VERSION,
 };
 use serde_json::{json, Value};
@@ -22,6 +22,7 @@ fn send_state_vectors_pin_exact_jcs_bodies_and_envelopes() {
         ("sender-b", "app-send-7", 51, "active"),
         ("sender-b", "app-send-7", 60, "paused"),
         ("sender-b", "app-send-7", 72, "finished"),
+        ("sender-b", "sender-a-notice-1", 41, "finished"),
     ];
     assert_eq!(vectors::FILES.len(), cases.len() + 1);
     for ((name, contents), (sender, send_id, seq, state)) in vectors::FILES.iter().zip(cases) {
@@ -43,7 +44,7 @@ fn send_state_vectors_pin_exact_jcs_bodies_and_envelopes() {
                     "kind": SEND_STATE_EVENT, "send_id": send_id,
                     "seq": seq.to_string(), "session_ref": SESSION
                 },
-                "nats_msg_id": send_state_msg_id(SESSION, send_id, seq),
+                "nats_msg_id": send_state_message_id(sender, SESSION, send_id, seq),
                 "subject": format!("ck.box_test.event.runner-a.{SEND_STATE_EVENT}.v{SEND_STATE_VERSION}.{sender}")
             }),
             "{name}"
@@ -69,7 +70,7 @@ fn send_state_vectors_match_disk_and_sha256sums() {
         .map(|line| line.split_once("  ").unwrap())
         .map(|(digest, name)| (name, digest))
         .collect();
-    assert_eq!(checksums.len(), 9);
+    assert_eq!(checksums.len(), 10);
     assert_eq!(checksums.len(), vectors::SHA256SUMS.lines().count());
     assert_eq!(checksums.len(), vectors::FILES.len());
     let names: Vec<_> = vectors::SHA256SUMS
@@ -266,17 +267,19 @@ fn send_state_requires_typed_members_and_rejects_duplicates() {
 }
 
 #[test]
-fn send_state_msg_ids_separate_sessions_sends_and_changes() {
-    assert_eq!(
-        send_state_msg_id(SESSION, "send:1", 41),
-        format!("{SESSION}:send:1:41")
-    );
-    let id = send_state_msg_id(SESSION, "send:1", 41);
-    assert_eq!(id, send_state_msg_id(SESSION, "send:1", 41));
-    assert_ne!(
-        id,
-        send_state_msg_id("0123456789abcdef0123456789abcdef", "send:1", 41)
-    );
-    assert_ne!(id, send_state_msg_id(SESSION, "send:2", 41));
-    assert_ne!(id, send_state_msg_id(SESSION, "send:1", 42));
+fn send_state_message_ids_separate_sessions_senders_sends_and_changes() {
+    let id = send_state_message_id("sender-a", SESSION, "send:1", 41);
+    assert_eq!(id, format!("sender-a:{SESSION}:send:1:41"));
+    assert_eq!(id, send_state_message_id("sender-a", SESSION, "send:1", 41));
+    let other_session = "0123456789abcdef0123456789abcdef";
+    for (session, sender, send_id, seq) in [
+        (other_session, "sender-a", "send:1", 41),
+        // Two modules may use the same key in one session, and one record can
+        // change both sends.
+        (SESSION, "sender-b", "send:1", 41),
+        (SESSION, "sender-a", "send:2", 41),
+        (SESSION, "sender-a", "send:1", 42),
+    ] {
+        assert_ne!(id, send_state_message_id(sender, session, send_id, seq));
+    }
 }

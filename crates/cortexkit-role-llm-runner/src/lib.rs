@@ -103,7 +103,9 @@ pub use run::{
     COMPACTION_WAIT_REPORT_AFTER_MS, RUN_REASON_COMPACTION_WAIT, RUN_REASON_CONTEXT_CEILING_WAIT,
 };
 
-pub use send_state::{send_state_msg_id, SendStateNotice, SEND_STATE_EVENT, SEND_STATE_VERSION};
+pub use send_state::{
+    send_state_message_id, send_state_msg_id, SendStateNotice, SEND_STATE_EVENT, SEND_STATE_VERSION,
+};
 
 #[allow(deprecated)]
 pub use session_ref::{session_ref, session_ref_v1, SessionIdentity};

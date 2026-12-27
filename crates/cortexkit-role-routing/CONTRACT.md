@@ -2083,6 +2083,10 @@ place under a concurrency cap, a budget hold. This operation takes them back
   card. `released` says whether anything was withdrawn, freed or given back, and
   `lease_ended` whether an unstarted admission's lease ended by this call. An
   unknown id is no error, and asking twice changes nothing.
+- [pinned] A release clears up. It never makes the id free for another question: a yes to a
+  card can arrive before the withdrawal does, and a repeated release would take back what
+  belongs to the new question. A runner whose question has changed asks with a new
+  `admission_id` (runner contract §9.35).
 - [pinned] A runner sends it once its `route.account_for` is answered or given
   up. A release that arrives before the question finds nothing and doesn't stop
   a question that arrives after it, so a runner that gave up on an answer sends
