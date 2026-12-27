@@ -61,7 +61,8 @@ nobody can guess what it asks for.
 }
 ```
 
-- `run` is the backup's id, the same on every computer: 32 lowercase hexadecimal characters, or 26 of an older form. `restore_run` is the id of this restore; the module sends it to the service (section 5). Nothing is compared with `run`:
+- `run` is the backup's id, the same on every computer. Backup and Restore writes 32 lowercase hexadecimal characters, or 26 of an older form. A reader
+  takes 1 to 64 letters, digits, `-` and `_`, so that a later form needs no new version of every module. `restore_run` is the id of this restore; the module sends it to the service (section 5). Nothing is compared with `run`:
   that this is the confirmed backup is proven by `document_sha256` of the step.
 - `undo` is an empty private folder that `ck` made, on the disk of the module's data. What the program replaces goes there and
   nowhere else.
@@ -122,7 +123,7 @@ extension, as in `aux.txt`). Entry paths differing only in ASCII letter case (`D
 - **Without `--run` it's a restore by hand.** If it would delete something for good, the program refuses with `would_delete` and names it in
   `here_now`, unless it's called with `--replace`: "the person has confirmed what `--check` named". `ck` never passes `--replace` in a run.
 - `--here` answers `nothing` with `here_now`, or `refused`. It reads the module's data without changing it, whether the module runs or not. `ck` asks it before the
-  person's yes when the module doesn't run, and again with `--run` once all modules are stopped and before anything is changed. A program with
+  person's yes unless the running module answers itself (section 5), and again with `--run` once all modules are stopped and before anything is changed. A program with
   something that another module doesn't have yet, such as a usage record, refuses with `undelivered`.
 - `--check` may take the module's lock and may make an empty data folder. It changes nothing else.
 - The destination is never an argument. By hand the program finds its data by its usual rule; if it has none for a stopped module, it
@@ -254,11 +255,17 @@ taking over agents, bringing back secrets) asks the service instead, on channel 
   with one more it changes nothing and refuses with `plan_changed`.
 - `restore.active` names the run that is under way, or has no `run`. Backup and Restore asks it at its start and makes no backup meanwhile.
 
-**What a restore would delete, asked before the yes:** a module that may delete something for good serves the query `restore.here {}` with
-`{"here_now": [ … ]}`, rows as in section 4 with `ids` and `names`. `ck` reads it from the running module for the plan. A module that
-doesn't serve it deletes nothing for good. The reply can also be `{"here_now": [], "refused": {"code": "…", "values": {…}}}`, with one of the shared codes or one of
-the module's own: then there is no plan at all, and the person sees why. The query comes as an ordinary call of a local program (principal `direct`, no
-scope). A module answers it in the form in which it answers its other queries: the object itself or `{"result": <object>}`; the reader takes both.
+**What a restore would delete, asked before the yes.** A module that may delete something for good **lists the query `restore.here` in the management
+surface of its manifest**. While it runs, `ck` asks it there: `{"method": "restore.here", "params": {}}` on a management route, as an ordinary local
+program (principal `direct`, no scope); `ck` calls Backup and Restore and Connected Devices in the same way. The answer is `{"here_now": [ … ]}`, rows
+as in section 4 with `ids` and `names`, or `{"here_now": [], "refused": {"code": "…", "values": {…}}}` with one of the shared codes or one of the
+module's own: then there is no plan at all, and the person sees why. It may stand alone or in `{"result": <object>}`; the reader takes both.
+
+- **[pinned]** The manifest decides, not the refusal: modules refuse a method that they don't know in many ways, and `ck` couldn't tell those from
+  "I couldn't look". A module that lists the query has to answer it; any refusal of the call ends the plan.
+- If the module doesn't list it, or is stopped, `ck` calls `restore --here --json` of its program (`command` and `running`). So that call has to work
+  beside the running module.
+- `ck` calls no program of a `copy` module. If such a module deletes something for good at its next start, it has to list the query.
 
 ## 6. The plan
 
