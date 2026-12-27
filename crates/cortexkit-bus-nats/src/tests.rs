@@ -190,11 +190,18 @@ async fn reconnect_exhaustion_closes_state_when_terminal_event_is_lost() {
         .await
         .expect("the client retries and closes the rejected handshake")
         .unwrap();
-    // Keep the event queue full until the handler drops its command receiver.
-    assert!(tokio::time::timeout(timeout, connection.client().flush())
-        .await
-        .expect("the capped handler stops processing commands")
-        .is_err());
+    // Keep the event queue full until the handler drops its command receiver. A flush
+    // that enters the channel in that very moment is never answered and never dropped,
+    // so each one gets little time and the next one asks again.
+    tokio::time::timeout(timeout, async {
+        let patience = Duration::from_millis(200);
+        while !matches!(
+            tokio::time::timeout(patience, connection.client().flush()).await,
+            Ok(Err(_))
+        ) {}
+    })
+    .await
+    .expect("the capped handler stops processing commands");
     release.send(()).unwrap();
 
     tokio::time::timeout(

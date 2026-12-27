@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.12
+
+- `NatsConnection::subscribe` fails as unavailable when the server doesn't confirm it within the
+  request timeout. It could wait for ever if the client gave up its connection at that very moment.
+
 ## 0.5.11
 
 - A register watch's snapshot is complete even if its entries arrive slowly.
