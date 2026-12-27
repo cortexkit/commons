@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.12.22
+
+- Built with `cortexkit-role-routing` 0.10.17. Checks are unchanged.
+
 ## 0.12.21
 
 - Takes `cortexkit-role-routing` 0.10.16. No case changes.

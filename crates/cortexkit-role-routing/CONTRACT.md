@@ -1537,6 +1537,14 @@ The answer (`account::AccountForAnswer`):
   llm-runner §6) and asks again with the same `admission_id`, which returns
   the card's outcome; it never treats this refusal as final. The code is
   never used for quota; quota stays `account_pool_exhausted`.
+- [pinned] The router passes a limit on in two places: `detail.limit` of that
+  refusal, and `result.detail.limit` of a continuation offer (§9.1.1). In both
+  it keeps `held_nanos`, and any later member that `budget/v1` adds, only for a
+  runner whose `route.open` named `open-spend-limit/v1` in its
+  `consumer_capabilities`, and leaves them out for every other one. The route
+  that asks decides, also when the router repeats an answer that it recorded
+  for another route. `causes/v1` and `account-final-on-resume/v1` have no part
+  in it.
 - [pinned] Refusals: `invalid_request {field}`, `unknown_decision`,
   `account_not_authorized`, `auth_required`, `account_hold {until_ms}`
   (timed), `no_route {reason: "concurrency_full", reset_at_ms}` (§5.3.1)
