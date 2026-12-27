@@ -80,6 +80,22 @@ impl VerifiedKeyList {
         })
     }
 
+    /// Every key that may sign something new for this purpose, for a signature that
+    /// doesn't name its key. Empty when there is none, and for a purpose that this
+    /// version doesn't know. A list seldom has more than one, and two while a new key
+    /// takes over.
+    pub fn active(&self, purpose: &Purpose) -> impl Iterator<Item = (&KeyId, VerifyingKey)> {
+        let known = !matches!(purpose, Purpose::Other(_));
+        let purpose = purpose.clone();
+        self.parsed
+            .keys
+            .iter()
+            .filter(move |(id, entry)| {
+                known && id.purpose == purpose && entry.state == KeyState::Active
+            })
+            .map(|(id, entry)| (id, entry.public_key))
+    }
+
     /// Checks list membership only. The caller still verifies the product's signature and rules.
     pub fn for_history(
         &self,

@@ -602,6 +602,41 @@ fn a_publisher_certificate_without_an_issuer_id_finds_its_issuer() {
 }
 
 #[test]
+fn active_gives_every_key_that_may_sign_something_new_for_a_purpose() {
+    let f = Fixture::new();
+    let named = |id: &str, purpose: &str| {
+        let mut key = entry(purpose);
+        key["key_id"] = json!(id);
+        key
+    };
+    let release = |id: &str| named(id, "release-index");
+    let keys = [
+        entry("catalog-root"),
+        release("first"),
+        release("second"),
+        closed(&release("old"), "retired", None),
+        closed(&release("stolen"), "compromised", None),
+        named("other", "account-key"),
+    ];
+    let list = f.list(1, &keys);
+    let found: Vec<_> = list
+        .active(&Purpose::ReleaseIndex)
+        .map(|(id, key)| (id.key_id.as_str(), hex::encode(key.as_bytes())))
+        .collect();
+    let expected = |key: &Value| key["public_key"].as_str().unwrap().to_owned();
+    assert_eq!(
+        found,
+        [
+            ("first", expected(&keys[1])),
+            ("second", expected(&keys[2]))
+        ]
+    );
+    assert_eq!(list.active(&Purpose::BotPolicy).count(), 0);
+    let unknown = Purpose::Other("release-index".into());
+    assert_eq!(list.active(&unknown).count(), 0);
+}
+
+#[test]
 fn only_an_active_account_key_certifies_an_account() {
     let f = Fixture::new();
     let key = entry("account-key");
