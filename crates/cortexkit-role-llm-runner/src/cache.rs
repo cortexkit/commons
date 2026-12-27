@@ -271,6 +271,7 @@ impl Report {
                         "cost-cap"
                             | "count-cap"
                             | "deadline-missed"
+                            | "spend-limit"
                             | "outside-hours"
                             | "run-ended"
                             | "session-ended"

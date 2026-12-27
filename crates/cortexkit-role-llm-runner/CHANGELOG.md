@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.10.90
+
+- `spend-limit` is a reason why cache warming stopped (§9.3.5): a spending limit that applies to the warm
+  request is used up, or would have to ask the person.
+
 ## 0.10.89
 
 - **For runners:** declare `causes` to carry structured causes beside the existing

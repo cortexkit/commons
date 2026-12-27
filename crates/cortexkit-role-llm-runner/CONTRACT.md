@@ -5417,14 +5417,17 @@ A runner that declares `retract` serves `session.retract`.
   Any real request resets that count and resets the `auto` cost cap too.
   When warming stops, its reason in the step cache report (§14.3) is one of
   `cost-cap`, `count-cap`, `deadline-missed`, `outside-hours`, `run-ended`,
-  `session-ended` or `unsupported`. `run-ended` means the run ended (it
+  `session-ended`, `spend-limit` or `unsupported`. A reader keeps a word it
+  doesn't know and takes it for "stopped". `run-ended` means the run ended (it
   finished, failed or was cancelled) while `tool_waits` was warming one of its
   tool waits; a tool wait that ends in the run's next real request needs no
   stop reason. `deadline-missed` means a warm that was due could not
   complete before the cached prefix's lifetime ended (it would have landed
   inside the skip margin, it was not sent in time, or its send did not finish
   before expiry), so warming stopped. This is a timing failure; `cost-cap`
-  means only the `auto` or `tool_waits` cost cap.
+  means only the `auto` or `tool_waits` cost cap. `spend-limit` (since
+  0.10.90) means that a spending limit which applies to the warm request is
+  used up, or would have to ask the person first: warming never asks.
   Real-time warming schedules, cost/count caps and local-time transitions
   are not exercised by the conformance kit.
 

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.19.95
+
+- Take in `cortexkit-role-llm-runner` 0.10.90.
+
 ## 0.19.94
 
 - **For runners:** targets `cortexkit-role-llm-runner` 0.10.89. The new opt-in
